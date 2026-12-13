@@ -52,7 +52,7 @@ Read from main at `7530f70e`. Every claim below names its file.
 | Area | Today |
 | --- | --- |
 | Runner | One owned worker per turn (`runner/antigravity_worker.go`, `runAntigravityACPTurn`) drives one exchange: `initialize`, `session/new` or `session/resume`, `session/set_config_option` for model and effort, then `session/prompt` (`antigravity_acp_protocol.go`, `antigravity_acp_exchange.go`). Two profiles share it: Antigravity (`agy acp --stdio`) and Grok Build (`grok agent --no-leader stdio`, `grok_acp.go`). No `adapter: acp` for any other agent is registered (`adapter/factory`). |
-| Protocol | Version 1 only. `initialize` must advertise `sessionCapabilities.resume`. Frames are capped at 1 MiB. Setup updates, cancel frames, permission requests and config options are bounded. Anything unexpected fails the turn closed (`antigravity_acp_protocol.go`, `Receive`). |
+| Protocol | Version 1 only: `initialize` asks for 1 and refuses any other answer, so no agent Looptender talks to negotiates v2 today, whatever it supports. Which adapter releases speak v2 has not been checked. `initialize` must advertise `sessionCapabilities.resume`. Frames are capped at 1 MiB. Setup updates, cancel frames, permission requests and config options are bounded. Anything unexpected fails the turn closed (`antigravity_acp_protocol.go`, `Receive`). |
 | Session | The `sessionId` from `session/new` is saved per target (`antigravity_runner.go`, `rememberAntigravitySession`) and resumed exactly with `session/resume`, never replaced by `session/new`. |
 | Send lock | `antigravity_runner.go`, `holdSend`: one named lock per target. A running turn refuses a send. A reservation without an outcome makes the turn `unknown`, and that turn is never replayed (`ClearUnconfirmed`). |
 | Permission | `session/request_permission` cancels the turn with `session/cancel`, answers `cancelled`, and saves a create-once hold (`antigravity_acp_hold.go`). It is never answered. |
@@ -221,14 +221,27 @@ Each gap went to the ACP coordinator as one grounded note under shared rule
    tell a used-up allowance from an account restriction or a policy block.
    Fallback: stay `unknown` and hold.
 2. **Mid-turn reply (#1261 evidence).** Studio's Reply to a running lane has
-   no ACP v1 carrier. Fallback: deliver after the turn, as Queue.
+   no ACP v1 carrier. Fallback: deliver after the turn, as Queue. ACP v2
+   changes the base: `session/prompt` returns once the message is inserted,
+   so a prompt sent while the agent works is allowed and the agent may hold
+   it. A way to advertise steering or queueing, and a typed "taken now,
+   queued or refused" answer, is still open (#1261).
 3. **Unattended permission level (#3003 evidence).** A lane needs "never
    prompt, deny what is not already allowed". Today the gate cancels the turn
    on any request, which loses the turn. Fallback: hold for a person.
 4. **Reattach after a worker restart (#2208 evidence).** A v1 turn is tied to
    the stdio connection. If the worker dies mid-turn the outcome is unknown,
-   and ACP has no way to ask the agent whether that prompt finished.
-   Fallback: hold as `unknown`, never replay.
+   and ACP v1 has no way to ask the agent whether that prompt finished.
+   Fallback on v1: hold as `unknown`, never replay. ACP v2 largely answers
+   this. `session/prompt` takes an optional client-generated
+   `idempotencyKey`, and a retry with the same key returns the same
+   `messageId` without inserting again, for as long as the agent keeps the
+   key. `session/resume` sends the current `state_update`, which carries the
+   `stopReason` once idle. The spec's own limits: the agent may forget the
+   key, and a replay may omit messages, so absence is not proof of failure.
+   A v2 slice would resume, read the state, and retry with the same key only
+   when the state says the prompt was never taken. #2208 (durable transport)
+   is separate.
 
 ## 5. Slices
 
@@ -248,10 +261,14 @@ Each slice is one pull request.
    Needs question 3.
 6. **Queue and Reply as a follow-up turn** in the same session (`lanes tell`
    from Studio). Needs question 3.
-7. **Generic `adapter: acp` profile** for claude-agent-acp ≥ v0.117.1 and
+7. **ACP v2 in the gate**, negotiated when the agent offers it: the idle
+   `state_update` error for `-32003`, `idempotencyKey` on every prompt, and
+   state on resume, so fewer unknown outcomes hold. Needs an inventory of
+   which adapter releases speak v2.
+8. **Generic `adapter: acp` profile** for claude-agent-acp ≥ v0.117.1 and
    codex-acp ≥ v2.14.0, with a version check at `doctor` and `auth/status` as
    the sign-in check. This is slice 4 of the decided design. Needs question 5.
-8. **Coordinator transcript** at `targets/<id>/events.jsonl`. Needs question 2.
+9. **Coordinator transcript** at `targets/<id>/events.jsonl`. Needs question 2.
 
 ## 6. Questions for the owner
 
