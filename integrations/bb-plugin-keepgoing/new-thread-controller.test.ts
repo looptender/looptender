@@ -318,7 +318,7 @@ test("a creation that could not be confirmed names what may exist and where, and
   const o = await failed.outcome();
   assert.equal(o.state, "failed");
   assert.match(o.loop!, /^example-app-[a-z0-9]{4}$/); assert.equal(o.configPath, `/private/${o.loop}/keepgoing.yaml`);
-  assert.match(o.message, new RegExp(`A switched-off setup named ${o.loop} may exist`)); assert.match(o.message, /was not started/); assert.match(o.message, /delete its directory/);
+  assert.match(o.message, new RegExp(`A switched-off setup named ${o.loop} may exist`)); assert.match(o.message, /was not started/); assert.match(o.message, /registry remove --id <id> for it .*then delete its directory/);
   assert.ok(!JSON.stringify(o).includes("Fictional"));
   await failed.c.advance("thr_new"); await failed.outcome();
   assert.equal(failed.w.setups.filter(s => s.action === "create").length, 1);

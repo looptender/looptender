@@ -603,6 +603,35 @@
           },
           "description": "Routes the move review would allow now. Only with identifiers; absent for an ignored or inactive loop and whenever the review would refuse for a reason the snapshot can see."
         },
+        "moveToProvider": {
+          "type": "boolean",
+          "description": "True when the loop's first and current routes are BB threads on its own route list, so move_to_options and move_to can offer another provider. Only with identifiers; absent for an ignored or inactive loop."
+        },
+        "personMoves": {
+          "type": "object",
+          "required": [
+            "used",
+            "max"
+          ],
+          "properties": {
+            "used": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "renewals": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unreadable": {
+              "type": "boolean"
+            }
+          },
+          "description": "Threads started by a person's move against the loop's own cap (loop.limits.max_person_threads), counted apart from max_new_threads. A person renews the count with renew_person_moves. unreadable: the count cannot be read, so moves that start a new BB thread are refused until it is renewed. Absent for an ignored or inactive loop."
+        },
         "moveWaiting": {
           "type": "object",
           "required": [
@@ -1230,6 +1259,87 @@
         },
         "connect": {
           "$ref": "#/$defs/accountConnect"
+        },
+        "moveChoices": {
+          "$ref": "#/$defs/moveChoices"
+        }
+      }
+    },
+    "moveChoices": {
+      "type": "object",
+      "description": "Reply to move_to_options: what a person can pick in Move to another provider, so nothing is typed.",
+      "required": [
+        "current",
+        "providers"
+      ],
+      "properties": {
+        "current": {
+          "type": "object",
+          "required": [
+            "provider"
+          ],
+          "properties": {
+            "provider": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "reasoning": {
+              "type": "string"
+            }
+          }
+        },
+        "providers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "available",
+              "models"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "examples": [
+                  "claude-code",
+                  "codex"
+                ]
+              },
+              "available": {
+                "type": "boolean",
+                "description": "False when BB's model list for this provider could not be read."
+              },
+              "models": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "efforts"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "default": {
+                      "type": "boolean"
+                    },
+                    "efforts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2212,7 +2322,8 @@
         "scope": {
           "enum": [
             "user",
-            "project"
+            "project",
+            "route"
           ]
         },
         "project": {
@@ -2220,7 +2331,7 @@
         },
         "folder": {
           "type": "string",
-          "description": "The skills folder, always sent: ~/ plus the harness folder for your own skills, or the project name plus the harness folder for a project's."
+          "description": "The skills folder, always sent: ~/ plus the harness folder for your own skills, the project name plus the harness folder for a project's, or Route <rank> · skills for a route's login folder."
         },
         "location": {
           "type": "string",
@@ -2228,7 +2339,7 @@
         },
         "path": {
           "type": "string",
-          "description": "Only with identifiers=1; the home directory is written ~."
+          "description": "Only with identifiers=1; the home directory is written ~. Never sent for a route folder."
         },
         "state": {
           "type": "string",
@@ -2254,7 +2365,7 @@
         },
         "linkTarget": {
           "type": "string",
-          "description": "Only with identifiers=1."
+          "description": "Only with identifiers=1. Never sent for a route folder."
         }
       }
     },
@@ -2272,7 +2383,8 @@
         "scope": {
           "enum": [
             "user",
-            "project"
+            "project",
+            "route"
           ]
         },
         "project": {
@@ -2280,11 +2392,11 @@
         },
         "folder": {
           "type": "string",
-          "description": "The skills folder, always sent: ~/ plus the harness folder for your own skills, or the project name plus the harness folder for a project's."
+          "description": "The skills folder, always sent: ~/ plus the harness folder for your own skills, the project name plus the harness folder for a project's, or Route <rank> · skills for a route's login folder."
         },
         "path": {
           "type": "string",
-          "description": "Only with identifiers=1."
+          "description": "Only with identifiers=1. Never sent for a route folder."
         },
         "state": {
           "type": "string"
@@ -2304,6 +2416,17 @@
         "stoppedAt": {
           "type": "string",
           "description": "For a partial read, the subfolder, relative to the folder, where reading stopped."
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/skillRoute"
+          },
+          "description": "For a route folder, the routes that load it."
+        },
+        "defaultFolder": {
+          "type": "string",
+          "description": "For a route folder, the folder the same harness loads without a login folder, such as ~/.claude/skills."
         }
       }
     },
@@ -2362,6 +2485,19 @@
         "omitted": {
           "type": "integer",
           "minimum": 0
+        },
+        "routeFoldersOmitted": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Route folders beyond the cap of 16, not read."
+        },
+        "routeFoldersProblem": {
+          "enum": [
+            "routes_unreadable",
+            "catalog_unreadable",
+            "accounts_directory_unavailable"
+          ],
+          "description": "Route login folders could not be looked up; none were read and coverage is incomplete."
         }
       }
     },
@@ -5046,6 +5182,35 @@
         }
       },
       "additionalProperties": false
+    },
+    "skillRoute": {
+      "type": "object",
+      "description": "A route that loads a route folder's skills; never an account name, id or path.",
+      "required": [
+        "rank",
+        "providerName",
+        "model"
+      ],
+      "properties": {
+        "rank": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The route's 1-based place in the standard routes."
+        },
+        "id": {
+          "type": "string",
+          "description": "Only with identifiers=1."
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        }
+      }
     }
   }
 }

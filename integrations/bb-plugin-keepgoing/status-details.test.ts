@@ -185,14 +185,23 @@ test("status after a move says the target is new, not that it was never checked"
   assert.equal(lastLabel("idle", null), "idle");
 });
 
-test("status says how many registered loops the plugin does not show, and how to show them", async () => {
+test("status says how many registered loops could not be read, and how to look at them", async () => {
   const { notShownLine } = await import("./status-details.ts");
   assert.equal(notShownLine(["a", "b"], ["a", "b", "c"]), "");
   const one = notShownLine(["a", "b"], ["a"]);
-  assert.match(one, /^1 registered loop is not shown here \(b\)\./); assert.match(one, /configs setting, one path per line/); assert.match(one, /registry list/);
+  assert.match(one, /^1 registered loop could not be read here \(b\)\./); assert.match(one, /client status --id/); assert.match(one, /registry list/);
+  assert.doesNotMatch(one, /configs setting/);
   const many = notShownLine(Array.from({ length: 11 }, (_, i) => `loop-${i}`), []);
-  assert.match(many, /^11 registered loops are not shown here \(loop-0, .*loop-7, and 3 more\)\./);
+  assert.match(many, /^11 registered loops could not be read here \(loop-0, .*loop-7, and 3 more\)\./);
   assert.equal(notShownLine([], ["a"]), "");
+});
+
+test("a registered loop that is not attached is a row of its own, never a footnote", async () => {
+  const { registeredRow } = await import("./status-details.ts");
+  const row = registeredRow("example-loop", "enabled");
+  assert.deepEqual(row.split("\t").slice(0, 3), ["example-loop", "enabled", "reference=registry"]);
+  assert.match(row, /not attached here/);
+  assert.match(registeredRow("example-loop", undefined), /\tstate unavailable\t/);
 });
 
 test("a long control note is one short line in the listing", async () => {

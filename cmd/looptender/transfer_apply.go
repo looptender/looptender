@@ -238,8 +238,11 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 	if p.Version == 2 {
 		sourceProvider, destProvider = p.FromProvider, p.ToProvider
 	}
-	if source.Project != dest.Project || source.Environment != dest.Environment || source.Host != dest.Host || filepath.Clean(sourcePath) != filepath.Clean(destPath) || source.Provider != sourceProvider || dest.Provider != destProvider {
+	if source.Host != dest.Host || source.Provider != sourceProvider || dest.Provider != destProvider {
 		return fail(errors.New("BB project, environment, host, working directory or provider differs; transfer refused"))
+	}
+	if source.Project != dest.Project || source.Environment != dest.Environment || filepath.Clean(sourcePath) != filepath.Clean(destPath) {
+		return fail(fmt.Errorf("BB project, environment, host, working directory or provider differs; transfer refused. The source thread is in environment %s of project %s, and transfer apply moves a loop only to a thread there. Create the destination in that environment, or use Move to… in Looptender Studio, which starts the new thread there. Nothing changed", source.Environment, source.Project))
 	}
 	if e.ctx.Err() != nil {
 		return fail(errors.New("operation interrupted before transfer"))

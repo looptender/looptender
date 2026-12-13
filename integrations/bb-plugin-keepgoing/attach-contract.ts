@@ -36,6 +36,52 @@ export const attachableLoopSchema = z.object({
   controlState: z.string().max(64).optional(),
 });
 export type AttachableLoop = z.infer<typeof attachableLoopSchema>;
+export const notAttachableReasons = ["several", "fallbacks", "owner", "transfer", "location", "provider", "unverified"] as const;
+export const recognizedLoopSchema = z.object({
+  registryId,
+  loop: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+  displayName: z.string().max(120).optional(),
+  controlState: z.string().max(64).optional(),
+  attachable: z.boolean(),
+  reason: z.enum(notAttachableReasons).optional(),
+});
+export type RecognizedLoop = z.infer<typeof recognizedLoopSchema>;
+export const recognitionSchema = z.object({
+  recognized: z.array(recognizedLoopSchema).max(16),
+  complete: z.boolean(),
+  undetermined: z.number().int().min(0).max(1024).optional(),
+  unchecked: z.enum(["not_git", "host", "environment", "thread"]).optional(),
+});
+const notSupervising = new Set(["disabled", "stop requested", "stopped", "superseded"]);
+export function supervises(l: RecognizedLoop): boolean {
+  return !l.controlState || !notSupervising.has(l.controlState);
+}
+export function blockingLoops(r: Recognition | undefined): RecognizedLoop[] {
+  return (r?.recognized ?? []).filter(supervises);
+}
+export function uncheckedText(u: Recognition["unchecked"]): string {
+  switch (u) {
+    case "not_git": return "this thread's workspace is not a Git repository";
+    case "host": return "this thread's host is not connected";
+    case "environment": return "this thread's environment is not ready";
+    default: return "this thread could not be confirmed";
+  }
+}
+export function undeterminedText(n: number): string {
+  return `${n} registered loop${n === 1 ? "" : "s"} on this device could not be read, so ${n === 1 ? "it" : "they"} might name this thread. looptender registry list shows the registrations; looptender client status --id <id> says why one cannot be read; looptender registry remove --id <id> removes one whose loop is gone.`;
+}
+export type Recognition = z.infer<typeof recognitionSchema>;
+export function notAttachableText(reason: RecognizedLoop["reason"]): string {
+  switch (reason) {
+    case "several": return "more than one registered loop names this thread, so none is attached automatically";
+    case "fallbacks": return "it has fallbacks or follows a route list, which this panel does not attach";
+    case "owner": return "its owner is another thread";
+    case "transfer": return "a transfer of it is pending";
+    case "location": return "its files are not in a private location outside the project";
+    case "provider": return "it was set up for another provider on this thread";
+    default: return "its registration could not be verified";
+  }
+}
 export const attachHostInput = z.object({
   bin: z.string().min(1).max(4096),
   target: targetSchema,
@@ -47,4 +93,5 @@ export const attachHostResult = z.object({
   candidates: attachResult.shape.candidates,
   snapshot: attachSnapshot.optional(),
   matched: attachableLoopSchema.optional(),
+  recognition: recognitionSchema.optional(),
 });
