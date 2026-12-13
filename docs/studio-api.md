@@ -200,17 +200,28 @@ Rules:
   the account is only assumed, or when an observed directory differs from the
   account the route names ([accounts](accounts.md#which-account-a-bb-route-is-observed-on)
   covers how directories are observed). It never names a path.
-- **Hold note.** A held entry in `needsYou` may carry the note left with the
-  hold: the text given to `looptender await-user --note` or `pause --note` and
-  stored in the loop's control record, never transcript or prompt text. It is
-  sent only with `?identifiers=1`, as `note` (whole, at most 280 characters,
-  the same clip as the panel); `noteMasked` is true when a word in it is shaped
-  like an identifier (a `thr_`, `loop_`, `proj_`, `env_` or `host_` ID, a path,
-  a web or email address, an IPv4 address, a long code), and `maskedNote` is
-  then the text with each such word read as `[hidden]`, so a surface can hide
-  them at once. Default reads (remote Studio, Ask, API reads without
-  `?identifiers=1`) carry no note text, only `noteWithheld: true` when a note
-  exists. Nothing is decided from a note.
+- **Hold note.** An entry in `needsYou` for a loop held for a person may
+  carry the note stored with that hold in the loop's control record: the text
+  given to `looptender await-user --note`, never transcript or prompt text. A note only reaches
+  Studio while the loop is in `needsYou`; a paused loop is not listed there,
+  so the note given to `pause --note` does not reach Studio. It is sent only
+  with `?identifiers=1`, as `note` (whole, at most 280 characters, the same
+  clip as the panel); `noteMasked` is true when a word in it is shaped like an
+  identifier, and `maskedNote` is then the text with each such word read as
+  `[hidden]`. Default reads (remote Studio, Ask, API reads without
+  `?identifiers=1`, and their live updates) carry no note text, only
+  `noteWithheld: true` when a note exists. Nothing is decided from a note.
+  - **Local Studio shows the note as written.** It reads with identifiers, and
+    the person at their own machine must be able to read what the loop is
+    asking, so it shows `note`, not `maskedNote`.
+  - **What masking does not hide.** Masking is shape-based. It hides `thr_`,
+    `loop_`, `proj_`, `env_` and `host_` IDs, absolute and home paths, web and
+    email addresses, IPv4 addresses and long letter-and-digit codes. It does
+    not hide short secrets or passwords, digits-only codes, bare hostnames,
+    `org/repo` names, or people's and account names. Withholding, not
+    masking, is what keeps a note from remote Studio, Ask and default reads;
+    anyone who can see the local Studio screen can read it. Do not put
+    secrets in a hold note.
 - `needsYou[].actions` and `loops[].can` list the changes the loop's control
   record allows now. Whether this session may carry them out is decided at
   `prepare` (resume needs a person's session on a panel a person started).
