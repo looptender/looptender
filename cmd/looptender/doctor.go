@@ -41,21 +41,23 @@ type doctorCheck struct {
 }
 
 type doctorReport struct {
-	Notifications *report.DeliveryStatus    `json:"notifications,omitempty"`
-	SchemaVersion int                       `json:"schemaVersion"`
-	Version       string                    `json:"version"`
-	Loop          string                    `json:"loop,omitempty"`
-	Target        string                    `json:"target,omitempty"`
-	TargetAgent   *agentRef                 `json:"targetAgent,omitempty"`
-	QuotaGroup    string                    `json:"quotaGroup,omitempty"`
-	ControlState  string                    `json:"controlState,omitempty"`
-	Archived      *archiveView              `json:"archived,omitempty"`
-	ArchiveLapsed *archiveView              `json:"archiveLapsed,omitempty"`
-	CheckedAt     time.Time                 `json:"checkedAt"`
-	LastCheckAt   *time.Time                `json:"lastCheckAt,omitempty"`
-	StaleAfter    string                    `json:"staleAfter"`
-	NextCheck     string                    `json:"nextCheck"`
-	Checks        []doctorCheck             `json:"checks"`
+	Notifications *report.DeliveryStatus `json:"notifications,omitempty"`
+	SchemaVersion int                    `json:"schemaVersion"`
+	Version       string                 `json:"version"`
+	Loop          string                 `json:"loop,omitempty"`
+	Target        string                 `json:"target,omitempty"`
+	TargetAgent   *agentRef              `json:"targetAgent,omitempty"`
+	QuotaGroup    string                 `json:"quotaGroup,omitempty"`
+	ControlState  string                 `json:"controlState,omitempty"`
+	Archived      *archiveView           `json:"archived,omitempty"`
+	ArchiveLapsed *archiveView           `json:"archiveLapsed,omitempty"`
+	CheckedAt     time.Time              `json:"checkedAt"`
+	LastCheckAt   *time.Time             `json:"lastCheckAt,omitempty"`
+	StaleAfter    string                 `json:"staleAfter"`
+	NextCheck     string                 `json:"nextCheck"`
+	Checks        []doctorCheck          `json:"checks"`
+	holds         []string
+	offline       bool
 	Sessions      map[string]*sessionStatus `json:"sessions,omitempty"`
 	Daemon        *daemonStatus             `json:"daemon,omitempty"`
 	BBAutomation  *bbAutomationStatus       `json:"bbAutomation,omitempty"`
@@ -112,7 +114,7 @@ func doctor(e env, args []string, run doctorRun) int {
 		e.errf("doctor: --telegram-dir requires --telegram")
 		return exitUsage
 	}
-	r := doctorReport{SchemaVersion: 1, Version: version, CheckedAt: time.Now().UTC(), StaleAfter: stale.String(), NextCheck: unknownNextCheck, Checks: []doctorCheck{}}
+	r := doctorReport{SchemaVersion: 1, Version: version, CheckedAt: time.Now().UTC(), StaleAfter: stale.String(), NextCheck: unknownNextCheck, Checks: []doctorCheck{}, offline: *offline}
 	if *telegramCheck {
 		doctorTelegram(&r, *telegramDir)
 	}
@@ -230,6 +232,7 @@ func doctor(e env, args []string, run doctorRun) int {
 			r.add("transfer", "error", "Configuration does not match the transferred BB target.", "Select the current loop configuration.")
 		}
 		r.ControlState = ctl.Summary()
+		r.holds = controlHolds(ctl)
 		r.add("control", "ok", "Control state: "+r.ControlState+".", "")
 		if j := readLaunchJob(cfg.Loop.StateDir); j != nil {
 			r.add("daemon.launch_job", "ok", "The daemon runs as the "+j.Kind+" job "+j.Label+", outside BB, so it keeps running when BB quits.", "End it with "+launchStopCommand(j.Kind, j.Label, j.Target)+" or by terminating its PID.")
@@ -557,6 +560,7 @@ func printDoctor(e env, r doctorReport, asJSON bool) int {
 		return code
 	}
 	fmt.Fprintf(e.stdout, "looptender doctor (%s)\n", r.Version)
+	fmt.Fprintln(e.stdout, doctorVerdict(r))
 	if r.Loop != "" {
 		fmt.Fprintf(e.stdout, "loop: %s; control: %s; target: %s\n", r.Loop, r.ControlState, r.Target)
 	}
