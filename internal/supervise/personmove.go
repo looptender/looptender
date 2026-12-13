@@ -1,6 +1,7 @@
 package supervise
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -24,12 +25,27 @@ func (t *tick) takeMove() {
 		return
 	}
 	t.move = req
+	if req == nil {
+		return
+	}
+	switch err := control.ClaimMoveGrant(t.loop.StateDir, *req, t.now); {
+	case err == nil:
+	case errors.Is(err, control.ErrMoveGrantExpiry):
+		t.moveGrantExpired = true
+	case errors.Is(err, control.ErrMoveNotIssued):
+		t.moveNotIssued = true
+	default:
+		t.warn("the record of moves issued by Looptender Studio could not be read: %v", err)
+		t.moveNotIssued = true
+	}
 }
 
 func (t *tick) personMoveVerdict(target string, obs decide.Observation, in decide.Input, d decide.Decision, skipOnce bool) (config.Candidate, decide.MoveVerdict) {
 	req := t.move
 	mi := decide.MoveInput{
 		Control:          in.Control,
+		NotIssued:        t.moveNotIssued,
+		GrantExpired:     t.moveGrantExpired,
 		RequestAge:       t.now.Sub(req.RequestedAt),
 		Route:            req.Route,
 		From:             req.From,
@@ -44,7 +60,7 @@ func (t *tick) personMoveVerdict(target string, obs decide.Observation, in decid
 		NetworkDown:      in.NetworkDown,
 		AdmissionDefer:   t.admission.Defer,
 	}
-	c := moveCandidate(&mi, t.fb, t.st, t.loop.Limits.MaxNewThreads, t.now)
+	c := moveCandidate(&mi, t.fb, t.st, t.loop, t.now)
 	v := decide.PersonMove(mi)
 	if v == decide.MoveAllowed && t.networkDown() {
 		mi.NetworkDown = true
@@ -60,7 +76,7 @@ func (t *tick) settleMoveIfUnsettled() {
 	t.settleMove("refused", "check_stopped", "the check stopped before it could decide (its state, its session claim or its window could not be read), so the move to "+t.move.Route+" was dropped")
 }
 
-func moveCandidate(mi *decide.MoveInput, fb *config.Fallbacks, st state.File, maxNewThreads int, now time.Time) config.Candidate {
+func moveCandidate(mi *decide.MoveInput, fb *config.Fallbacks, st state.File, loop config.Loop, now time.Time) config.Candidate {
 	var c config.Candidate
 	if fb != nil {
 		c, mi.Configured = fb.Find(mi.Route)
@@ -68,7 +84,8 @@ func moveCandidate(mi *decide.MoveInput, fb *config.Fallbacks, st state.File, ma
 	}
 	if mi.Configured && isNewThread(c) {
 		mi.NewThread = true
-		mi.NewThreadGate = decide.NewThreadGate(st.NewThreadsCreated, maxNewThreads, now.Sub(st.LastNewThreadAt), config.MinNewThreadInterval, !st.LastNewThreadAt.IsZero())
+		persons, err := control.LoadPersonThreads(loop.StateDir)
+		mi.NewThreadGate = decide.PersonNewThreadGate(now.Sub(st.LastNewThreadAt), config.MinNewThreadInterval, !st.LastNewThreadAt.IsZero(), persons.Created, loop.Limits.PersonThreads(), err == nil)
 	}
 	return c
 }
@@ -85,17 +102,24 @@ func currentObservedOnly(cfg *config.Config, fb *config.Fallbacks, current strin
 }
 
 type MovePreview struct {
-	Candidate     config.Candidate
-	Current       string
-	Verdict       decide.MoveVerdict
-	NewThread     bool
-	InPlace       bool
-	NewThreadsMax int
-	NewThreadsBy  int
+	Candidate      config.Candidate
+	Current        string
+	Verdict        decide.MoveVerdict
+	NewThread      bool
+	InPlace        bool
+	NewThreadsMax  int
+	NewThreadsBy   int
+	PersonMax      int
+	PersonUsed     int
+	PersonCountErr error
 }
 
 func PreviewPersonMove(cfg *config.Config, st state.File, gate decide.Control, route string, now time.Time) MovePreview {
 	fb, _ := EffectiveRoutes(cfg, st)
+	return previewMove(cfg, fb, st, gate, route, now)
+}
+
+func PreviewPersonMoveWith(cfg *config.Config, fb *config.Fallbacks, st state.File, gate decide.Control, route string, now time.Time) MovePreview {
 	return previewMove(cfg, fb, st, gate, route, now)
 }
 
@@ -110,8 +134,10 @@ func previewMove(cfg *config.Config, fb *config.Fallbacks, st state.File, gate d
 		DeclineHeld:      st.DeclineHeldTarget != "",
 		NewThreadPending: st.NewThreadIntent != nil,
 	}
-	c := moveCandidate(&mi, fb, st, cfg.Loop.Limits.MaxNewThreads, now)
-	p := MovePreview{Candidate: c, Current: mi.Current, Verdict: decide.PersonMove(mi), NewThread: mi.NewThread, NewThreadsMax: cfg.Loop.Limits.MaxNewThreads, NewThreadsBy: st.NewThreadsCreated}
+	c := moveCandidate(&mi, fb, st, cfg.Loop, now)
+	persons, personsErr := control.LoadPersonThreads(cfg.Loop.StateDir)
+	p := MovePreview{Candidate: c, Current: mi.Current, Verdict: decide.PersonMove(mi), NewThread: mi.NewThread, NewThreadsMax: cfg.Loop.Limits.MaxNewThreads, NewThreadsBy: st.NewThreadsCreated,
+		PersonMax: cfg.Loop.Limits.PersonThreads(), PersonUsed: persons.Created, PersonCountErr: personsErr}
 	p.InPlace = !p.NewThread && c.BB != nil && c.BB.SwitchInPlace
 	return p
 }

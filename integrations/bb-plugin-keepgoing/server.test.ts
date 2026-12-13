@@ -23,6 +23,7 @@ test("SDK RPC resolves host metadata, persists references, and routes controls w
     pluginId: "keepgoing", settings: { keepgoingPath: "keepgoing", configs: "" },
     sdk: { threads: { get: async () => thread, update: async () => thread }, environments: { get: async () => environment }, hosts: { get: async () => host }, threadSections: { list: async () => [], create: async ({ name }: { name: string }) => ({ id: "sec_looptender_example", name, createdAt: 1, updatedAt: 1 }) } },
     experimental_callHostRpc: async ({ method, input, hostId }) => {
+      if (method === "attachment" && (input as { matchThread?: boolean }).matchThread) return { recognition: { recognized: [], complete: true } };
       assert.equal(hostId, host.id);
       if (method === "init") {
         const p = hostContract.init.input.parse(input); operations.push(p.dryRun ? "preview" : "create");
@@ -85,7 +86,7 @@ test("reference coverage failures withhold private configured paths and remain u
     assert.ok(!JSON.stringify(r).includes(path));
     const cli = await harness.behavior.runCli(["status"]);
     assert.equal(cli.exitCode, 1); assert.ok(!JSON.stringify(cli).includes(path));
-    assert.match(String(cli.stdout), /CLI registry\/menu coverage is separate/);
+    assert.match(String(cli.stdout), /registered loops that are not attached \(reference=registry\)/);
     assert.match(String(cli.stderr), /configured loop reference is unavailable/);
     assert.deepEqual(harness.inspection.sdk.callsTo("threads.spawn"), []);
   } finally { await harness.lifecycle.dispose(); }
@@ -114,6 +115,7 @@ test("inspect, preview, create, and start preserve non-Claude thread provider an
       hosts: { get: async () => host },
     },
     experimental_callHostRpc: async ({ method, input }) => {
+      if (method === "attachment" && (input as { matchThread?: boolean }).matchThread) return { recognition: { recognized: [], complete: true } };
       if (method === "standardRoutes") return { available: false };
       if (method === "init") {
         const p = hostContract.init.input.parse(input);
