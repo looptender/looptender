@@ -35,6 +35,7 @@ const (
 	studioPagePrefix        = "studio/"
 	studioOpenKey           = "studio"
 	studioAccountsPage      = "accounts"
+	studioWorkPage          = "work"
 	studioSchemaVersion     = 2
 	studioMaxStreams        = 8
 	studioKeepAlive         = 25 * time.Second

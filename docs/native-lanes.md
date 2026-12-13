@@ -50,11 +50,17 @@ Enable lanes for example-coordinator? [y/N]
   reason. Enable refuses when none can.
 - A loop enabled by an earlier build has no recorded lane provider and keeps
   Claude Code lanes until a person enables it again.
-- Claude Code is the default lane provider and is not recorded, so a Claude
-  Code loop's record stays version 1. Recording any other lane provider
-  writes the lanes record as version 2.
-- Rolling back to an older build after a loop's record became version 2:
-  that build cannot read the record, treats the loop's child work as
+- Claude Code is the default lane provider and is not recorded. Recording any
+  other lane provider, or a lane's session (below), writes the lanes record
+  as version 2. From this build every new lane records where its session is
+  saved, and a lane that settles records its session ID, so a Claude Code
+  loop's record becomes version 2 at its first spawn, or when a lane that was
+  running at the upgrade settles. A version 1 record with neither stays
+  version 1.
+- Rolling back to any earlier build after a loop's record became version 2:
+  v0.5.0 and earlier read version 1 only, and builds after v0.5.0 that
+  predate the session fields refuse a record carrying them. That build
+  cannot read the record, treats the loop's child work as
   unverified and never wakes the loop, and its `lanes enable` and
   `lanes disable` cannot rewrite the record either. Restore that loop's
   `lanes.json` from a backup taken before the upgrade, or install the newer
@@ -103,6 +109,11 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   with.
 - Grok Build, Antigravity and other ACP routes are refused as not supported
   yet.
+- `--branch` must be ASCII letters, digits, `-`, `_`, `.` and `/`, at most
+  100 characters, in parts that start with a letter or digit. It is
+  published in the lane's [record](#records-unreleased), so name branches
+  after the work, never an account, person or path; a pattern cannot tell a
+  token from a word.
 - The brief is copied into the lane's directory.
 - The worktree is `<state_dir>/native-lanes/<id>/worktree`, on a new branch
   made with `git worktree add -b`. Looptender never commits, pushes, merges
@@ -209,6 +220,43 @@ looptender lanes list -c /private/example/looptender.yaml [--json]
 looptender lanes show -c /private/example/looptender.yaml [--json] docs
 ```
 
+`lanes spawn`, `lanes list` and `lanes show` give each lane's place in Studio,
+as a location rather than a link: `see it in: Studio → Work →
+example-coordinator → docs` (`studio` with `--json`), naming the coordinator
+as Studio does. Looptender does not print a Studio address: opening Studio
+mints a one-time address for the person who runs `looptender panel`, and
+nothing here starts it. A coordinator that starts lanes, or is asked about
+them, lists them with their state and that place; the finished-lanes notice
+in its wake says so in one sentence. This is guidance only and grants
+nothing.
+
+### A lane's session
+
+Each lane records two things about its agent session, both from structured
+sources only:
+
+- **Where the session is saved** (`sessionHome`), decided when the lane is
+  spawned from the environment its turn gets: `route` when the route's own
+  `env` sets `CLAUDE_CONFIG_DIR` (Claude Code) or `CODEX_HOME` (Codex),
+  `environment` when the route does not and the environment `lanes spawn`
+  ran in does, `default` otherwise. Never the folder's path or an account
+  name.
+- **The session ID** (`sessionId`), recorded when the turn ends, from the
+  runner's structured output: Claude Code's final `session_id`, or Codex's
+  `thread.started` `thread_id`. Never read from transcript text. A lane that
+  ended without one (a crash, or an earlier build) says `session: not
+  recorded`.
+
+For a settled lane with a session, `lanes show` prints a terminal command
+that resumes it in its worktree (`resume` with `--json`), for example
+`cd '<worktree>' && claude --resume <id>` or `... && codex resume <id>`.
+When the session is not in the provider's default folder it says to set the
+same `CLAUDE_CONFIG_DIR` or `CODEX_HOME` first. Looptender never runs that
+command, and does not see or record anything a resumed session does. Studio
+shows the same ID and command in a lane's detail, locally only. Whether
+`codex resume` finds a session that `codex exec` started has not been checked
+live.
+
 `status` shows one `lanes:` line for a loop that has lanes.
 
 At every check of the parent loop, running lanes count as child work, so the
@@ -248,6 +296,110 @@ Looptender lane docs: settled, outcome complete. Details: looptender lanes show 
 A send the agent did not accept is tried again at later wakes, up to
 `loop.errors.max_reprompts` times.
 
+## Records (unreleased)
+
+When a lane has settled (`settled`, `no_handoff` or `error`), the next
+writing check writes one record of what the lane produced. It is unsigned:
+there is no key and no signature yet, and nothing is sent anywhere. The
+design, and the signing that may follow, are in the Traceweave lane-record
+design.
+
+```sh
+looptender lanes record  -c /private/example/looptender.yaml docs [--publishable] [--json]
+looptender lanes records -c /private/example/looptender.yaml --commit 2222222 [--json]
+```
+
+At spawn, after `git worktree add` and before the lane's session starts,
+Looptender saves what it knows about the new worktree in
+`native-lanes/.records/<id>/spawn.json`: the worktree's Git link and Git
+folders, the commit it was created at, and the repository's
+`remote.origin.url`. The URL is read with `git config --no-includes --file`
+on the repository's own config file, with every inherited `GIT_*` variable
+removed and the global and system configuration off. At settle no Git
+command runs: the check reads the lane's `HEAD` and its branch (a loose ref,
+else `packed-refs`) as files, never through a link, and only after it finds
+the worktree's `.git` link is still the one saved at spawn. Repository
+configuration (hooks, signature programs, includes, promisor remotes) is
+never used, nothing is fetched, and the repository is not written.
+
+What a record holds, and where each fact comes from:
+
+| Field | Source |
+| --- | --- |
+| `recordVersion`, `draft` | fixed: `looptender-lane-record-draft-1`, `true` |
+| `repository.urlSha256` | SHA-256 of `remote.origin.url` at spawn, with any user name, password, query and fragment removed |
+| `repository.url` | always `null` in this build (`not_allow_listed`); there is no allow-list yet |
+| `base.commit` | the commit the lane's worktree was created at, saved at spawn |
+| `head.commit` | the lane's `HEAD`, read from its Git files when the record is written |
+| `head.branch`, `head.onSpawnedBranch` | the `--branch` given at spawn, and whether `HEAD` was still on it; the branch the lane switched to, if any, is in the local form only |
+| `pullRequest` | always `null` in this build (`no_structured_source`) |
+| `loop`, `lane` | the loop's configured name and the lane's ID |
+| `route.provider` | the lane's provider, recorded at spawn; `route.model` is `null` (`not_recorded_at_spawn`) |
+| `startedAt`, `settledAt` | the lanes record, RFC 3339 UTC to the second; claimed by Looptender, not proved |
+| `observedAt` | when the check that wrote the record read the head |
+| `outcome` | `{"state":"settled","outcome":…}`, `{"state":"no_handoff"}` or `{"state":"error","errorClass":…}` |
+| `handoffSha256`, `reportSha256` | SHA-256 of the exact bytes of the handoff document and `report.md`; the files are hashed, never read for meaning |
+| `looptender` | this build's version, and its commit when the build is stamped with one and has no local changes |
+| `nullReasons` | for every `null` above, its fixed reason code |
+
+A value Looptender cannot read is `null` and named in `nullReasons`, never
+guessed. Reason codes: `worktree_missing`, `git_link_changed`,
+`ref_unreadable`, `detached_head`, `no_origin_remote`, `remote_unparsable`,
+`local_path_remote`, `branch_not_publishable`, `no_handoff_file`, `no_report_file`,
+`not_regular_file`, `too_large`, `unreadable`, `not_recorded`,
+`not_recorded_at_spawn`, `no_structured_source`, `not_allow_listed`,
+`build_not_stamped`, `build_has_local_changes`. Digests are 64 lowercase hex
+digits. A remote that is a local path, or that does not parse, is not hashed.
+
+Two forms are written, each once, in `native-lanes/.records/<id>/`, a folder
+that is not inside the lane's folder, its worktree or its handoff folder:
+
+- **Publishable** (`record.json`): the fields above and nothing else. No
+  route ID (route IDs can name accounts), no account name, no path, no remote
+  URL, no branch the lane chose, no brief, report or transcript text.
+  `--publishable --json` prints these stored bytes exactly, with no newline
+  added.
+- **Local** (`record.local.json`): the same members plus `local`, which holds
+  the route ID, the `--base` ref, the worktree path, the observed branch and
+  the remote URL with credentials removed. `--json` prints these bytes. It
+  stays on the device.
+
+Both are [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) canonical JSON,
+written through a temporary file and linked into place, so an existing file
+or a link at that path is refused, never replaced or followed, and left
+read-only. Once written, no check writes them again. The check that writes
+them also keeps the bytes in memory, which is what a later signing slice is
+meant to sign; it is not meant to read a record back from disk.
+
+The records folder is outside every folder a Codex lane may write. A lane
+whose own permission settings let it write anywhere the person's account can
+(for example a Claude Code route in a permissive mode) can still change files
+there, as it can change `lanes.json`: an unsigned record is Looptender's
+account of what it saw, not evidence against such a lane.
+
+A digest of a public repository URL can be matched by anyone who guesses the
+URL; it keeps the URL out of the record, it does not make it secret.
+
+`lanes records --commit` lists the lanes of the loop whose record names that
+head commit (7 to 64 hex digits, matched as a prefix), with the SHA-256 of
+each publishable record. It reads the loop's lane records; there is no index
+across loops.
+
+Recording runs under its own time limit of at most 10 seconds per check,
+inside the check's own limit. A check that runs out of time writes nothing
+for the lanes it did not finish, and a later check writes them; `observedAt`
+then says when the head was read. A dry run writes nothing.
+
+A record that cannot be written changes nothing else: the lane keeps its
+state and outcome, and the coordinator is woken as usual. `lanes show` then
+says `record: not written (<reason>)`, and `--json` carries
+`record.written: false` with the reason. A lane spawned before this build has
+no spawn facts and gets no record (`record: none; the lane was spawned before
+lane records`). If `spawn.json` cannot be written, or a file is already at
+that path, the lane gets no record and `lanes show` says the facts known at
+spawn could not be saved; an existing file is never adopted. Any `record.failed` in the records folder, whatever it holds, means the
+record is not written.
+
 ## Not yet
 
 Not verified for Codex, because Codex's own sandbox cannot run inside the
@@ -259,6 +411,13 @@ its handoff write is allowed, what a real usage limit looks like in `exec
 a lane. These wait for the owner's live trial.
 
 ACP routes, `lanes stop`, follow-up turns, native lanes in `lanes
-inventory` and `lanes cleanup`, moving lanes with a loop, and the panel are
-later slices. Studio's Work page lists native lanes read-only. Every check in this repository uses stand-in agents. No real Codex lane has
+inventory` and `lanes cleanup`, moving lanes with a loop, opening a lane in a
+provider's app, and a lane's transcript are later slices. Studio's Work page
+lists native lanes read-only, and says "No transcript recorded for this lane"
+instead of offering a reply that would reach no one. The menu shows "N lanes
+running" under each coordinator with running lanes (Looptender lanes and BB
+lanes working at its last check), which opens Studio's Work page on it; a
+Looptender lane that ended in error in the last 72 hours (so a Friday
+failure still shows on Monday; an end time in the future does not count)
+raises the same "has a failed lane" notice as a BB lane. Every check in this repository uses stand-in agents. No real Codex lane has
 run.

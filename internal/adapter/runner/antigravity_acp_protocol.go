@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -18,6 +19,7 @@ const (
 	antigravityACPReadyUpdateLimit = 256
 	antigravityACPCancelFrameLimit = 1024
 	antigravityACPConfigLimit      = 64
+	antigravityACPQuotaUpdateLimit = 256
 )
 
 type AntigravityACPSettings struct {
@@ -26,15 +28,17 @@ type AntigravityACPSettings struct {
 }
 
 type AntigravityACPOutcome struct {
-	SessionID    string
-	NeedsUser    bool
-	TurnReturned bool
-	Failed       bool
-	Refused      bool
-	Model        string
-	ModelBlocked bool
-	PromptError  bool
-	ErrorCode    int
+	SessionID     string
+	NeedsUser     bool
+	TurnReturned  bool
+	Failed        bool
+	Refused       bool
+	Model         string
+	ModelBlocked  bool
+	PromptError   bool
+	ErrorCode     int
+	QuotaExceeded bool
+	QuotaResetsAt time.Time
 }
 
 type AntigravityACPGate struct {
@@ -47,6 +51,8 @@ type AntigravityACPGate struct {
 	pending      [][2]string
 	model        string
 	wantModel    string
+	quota        bool
+	quotaUpdates int
 }
 
 func NewAntigravityACPGate(saved string) (*AntigravityACPGate, error) {
@@ -279,6 +285,9 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		if result || rpcError || !params {
 			return nil, g.fail()
 		}
+		if acpStringEquals(fields, "method", "quota/status_update") {
+			return nil, g.quotaUpdate(hasID, fields["params"])
+		}
 		return g.receiveMethod(fields, id, hasID)
 	}
 	if !hasID || result == rpcError || params {
@@ -295,6 +304,12 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 	if rpcError {
 		if g.phase == "prompting" && len(g.permissions) == 0 {
 			g.out.PromptError, g.out.ErrorCode = acpErrorCode(fields["error"])
+			if g.quota && g.out.PromptError && g.out.ErrorCode == acpQuotaExceededCode {
+				g.out.QuotaExceeded = true
+				if body, err := cursorObject(fields["error"]); err == nil {
+					g.out.QuotaResetsAt, _ = acpQuotaReset(body)
+				}
+			}
 		}
 		return nil, g.fail()
 	}
@@ -319,6 +334,8 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		if _, err = cursorObject(sessions["resume"]); err != nil {
 			return nil, g.fail()
 		}
+		_, err = cursorObject(capabilities["quota"])
+		g.quota = err == nil
 		g.phase = "initialized"
 	case "opening":
 		session := g.saved
@@ -363,6 +380,14 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		}
 	}
 	return nil, nil
+}
+
+func (g *AntigravityACPGate) quotaUpdate(hasID bool, params json.RawMessage) error {
+	if _, err := cursorObject(params); err != nil || hasID || !g.quota || g.quotaUpdates >= antigravityACPQuotaUpdateLimit {
+		return g.fail()
+	}
+	g.quotaUpdates++
+	return nil
 }
 
 func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id json.RawMessage, hasID bool) ([][]byte, error) {

@@ -79,6 +79,8 @@ type Lane struct {
 	SettledAt      *time.Time `json:"settledAt,omitempty"`
 	AnnouncedAt    *time.Time `json:"announcedAt,omitempty"`
 	NoticeAttempts int        `json:"noticeAttempts,omitempty"`
+	SessionID      string     `json:"sessionId,omitempty"`
+	SessionHome    string     `json:"sessionHome,omitempty"`
 }
 
 func (l Lane) Finished() bool {
@@ -106,6 +108,11 @@ func (f File) Provider() string {
 func (f File) recordVersion() int {
 	if f.LaneProvider != "" {
 		return VersionWithProvider
+	}
+	for _, l := range f.Lanes {
+		if l.SessionID != "" || l.SessionHome != "" {
+			return VersionWithProvider
+		}
 	}
 	return Version
 }
@@ -160,7 +167,7 @@ func Load(stateDir string) (f File, exists bool, err error) {
 	}
 	seen := map[string]bool{}
 	for _, l := range f.Lanes {
-		if !ValidID(l.ID) || seen[l.ID] {
+		if !ValidID(l.ID) || seen[l.ID] || !validSession(l) {
 			return File{}, true, ErrRecord
 		}
 		seen[l.ID] = true
