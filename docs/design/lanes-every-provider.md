@@ -1,10 +1,34 @@
 # Looptender lanes on every provider (design)
 
-Status: **proposal, needs a decision.** Nothing here is built. No code,
+Status: **decided 2026-12-13, planned.** Nothing here is built yet. No code,
 configuration key, command or record format changes with this document, and
-AGENTS.md is not edited: the wording in
-[the safety boundary](#3-the-safety-boundary) is a quoted proposal only.
-Questions are in [section 5](#5-slices-after-the-first-and-questions-for-the-owner).
+AGENTS.md is not edited here.
+
+## Decided 2026-12-13
+
+The owner accepted every recommended answer in
+[section 5](#questions) ("as recommended"):
+
+1. **Where the lane provider lives:** per loop, recorded at `lanes enable`,
+   defaulting to the primary route's provider.
+2. **The supervisor starts requested lanes:** yes. The AGENTS.md wording in
+   [section 3](#3-the-safety-boundary) is approved in principle only; the
+   pull request that edits AGENTS.md shows it to the owner again.
+3. **Handoff folder:** yes, `native-lanes/<id>/out/` for every new lane.
+4. **Git directory as a writable root:** yes if the trial needs it, shown at
+   enable.
+5. **No sandbox bypass for lanes:** refuse, with no opt-in in slice 1.
+6. **A lane at a limit:** no new work on another account of the same
+   provider in slice 1.
+7. **Spawn into a spent window:** refuse (exit 75).
+8. **Enable shows a review:** yes, y/N, with `--yes` for a script the person
+   runs.
+9. **Live trial:** yes, once slice 1 is installed. Starting it remains the
+   owner's own step.
+10. **Order:** Antigravity ACP lanes before Grok Build and the generic ACP
+    adapter.
+
+Next: slice 1, Codex lanes for a Codex coordinator.
 
 ## Why
 
