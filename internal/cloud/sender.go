@@ -1,0 +1,283 @@
+package cloud
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+)
+
+type Due string
+
+const (
+	DueOff       Due = "off"
+	DueWaiting   Due = "waiting"
+	DueTooSoon   Due = "too_soon"
+	DueUnchanged Due = "unchanged"
+	DueChanged   Due = "changed"
+	DueHeartbeat Due = "heartbeat"
+)
+
+func Decide(enabled bool, st Status, change string, now time.Time) Due {
+	switch {
+	case !enabled:
+		return DueOff
+	case !st.RetryAt.IsZero() && now.Before(st.RetryAt):
+		return DueWaiting
+	case !st.LastAttemptAt.IsZero() && now.Sub(st.LastAttemptAt) < PushFloor:
+		return DueTooSoon
+	case st.LastPushAt.IsZero():
+		return DueChanged
+	case change != st.LastDigest:
+		return DueChanged
+	case now.Sub(st.LastPushAt) >= Heartbeat:
+		return DueHeartbeat
+	default:
+		return DueUnchanged
+	}
+}
+
+func ChangeDigest(p Payload) string {
+	p.PushedAt, p.ReadAt = "", ""
+	b, _ := json.Marshal(p)
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
+
+func NextMidnightUTC(now time.Time) time.Time {
+	y, m, d := now.UTC().Date()
+	return time.Date(y, m, d+1, 0, 0, 0, 0, time.UTC)
+}
+
+type Sender struct {
+	Dir      Dir
+	Secrets  SecretStore
+	HTTP     func() ClientDoer
+	Snapshot func(context.Context) ([]byte, error)
+	Now      func() time.Time
+	OS       string
+	Build    string
+}
+
+type ClientDoer interface {
+	Push(ctx context.Context, s DeviceSecrets, deviceID string, seq uint64, body []byte) (PushResult, error)
+}
+
+type Outcome struct {
+	Due     Due
+	Result  string
+	Note    string
+	RetryAt time.Time
+}
+
+func (s Sender) PushOnce(ctx context.Context) (Outcome, error) {
+	settings, err := s.Dir.LoadSettings()
+	if err != nil {
+		return Outcome{}, err
+	}
+	if !settings.Enabled {
+		return Outcome{Due: DueOff, Result: "off"}, nil
+	}
+	st, err := s.Dir.LoadStatus()
+	if err != nil {
+		return Outcome{}, err
+	}
+	now := s.Now().UTC()
+	if !st.RetryAt.IsZero() && now.Before(st.RetryAt) {
+		return Outcome{Due: DueWaiting, Result: st.Result, Note: st.Note, RetryAt: st.RetryAt}, nil
+	}
+	secrets, err := s.Secrets.Load()
+	if err != nil {
+		return Outcome{}, fmt.Errorf("sending is on but %w", err)
+	}
+	raw, err := s.Snapshot(ctx)
+	if err != nil {
+		return Outcome{}, err
+	}
+	snap, err := ParseSnapshot(raw)
+	if err != nil {
+		return Outcome{}, err
+	}
+	snap.Build = s.Build
+	p, err := Build(snap, Device{ID: settings.DeviceID, Name: settings.DeviceName, OS: s.OS, LoopSecret: secrets.LoopSecret}, settings.Masking, now)
+	if err != nil {
+		return Outcome{}, err
+	}
+	change := ChangeDigest(p)
+	due := Decide(true, st, change, now)
+	if due != DueChanged && due != DueHeartbeat {
+		return Outcome{Due: due, Result: st.Result, Note: st.Note}, nil
+	}
+	body, err := Encode(p)
+	if err != nil {
+		st.LastAttemptAt, st.Result, st.Note = now, "refused_locally", err.Error()
+		return Outcome{Due: due, Result: st.Result, Note: st.Note}, errors.Join(err, s.Dir.SaveStatus(st))
+	}
+	st.Seq++
+	st.LastAttemptAt = now
+	if err := s.Dir.SaveStatus(st); err != nil {
+		return Outcome{}, err
+	}
+	if err := s.Dir.SaveLastPayload(body); err != nil {
+		return Outcome{}, err
+	}
+	r, perr := s.HTTP().Push(ctx, secrets, settings.DeviceID, st.Seq, body)
+	st.IgnoredFields = r.Ignored
+	switch {
+	case perr != nil:
+		st.Result, st.Note, st.RetryAt = "failed", oneLine(perr.Error()), now.Add(MinRetry)
+	case r.Revoked:
+		settings.Enabled = false
+		st.Result, st.Note, st.RetryAt = "revoked", "The service no longer accepts this device. Sending is off and this device's online Studio secrets were deleted.", time.Time{}
+		if err := s.Dir.SaveSettings(settings); err != nil {
+			return Outcome{}, err
+		}
+		if err := s.Secrets.Delete(); err != nil {
+			st.Note += " Deleting the secrets failed: " + oneLine(err.Error())
+		}
+	case r.Accepted:
+		st.Result, st.Note, st.RetryAt, st.LastPushAt, st.LastDigest = "accepted", "", time.Time{}, now, change
+	case r.Paused:
+		until := now.Add(r.RetryAfter)
+		if m := NextMidnightUTC(now); until.Before(m) {
+			until = m
+		}
+		st.Result, st.RetryAt = "paused", until
+		st.Note = "Online Studio paused by its host until " + until.Format(time.RFC3339) + "."
+	default:
+		st.Result, st.RetryAt = "refused", now.Add(r.RetryAfter)
+		st.Note = fmt.Sprintf("The service did not accept the push (HTTP %d); next try after %s.", r.HTTPStatus, st.RetryAt.Format(time.RFC3339))
+	}
+	if err := s.Dir.SaveStatus(st); err != nil {
+		return Outcome{}, err
+	}
+	return Outcome{Due: due, Result: st.Result, Note: st.Note, RetryAt: st.RetryAt}, nil
+}
+
+func oneLine(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > 200 {
+		s = s[:200]
+	}
+	return s
+}
+
+type Confirm func(ctx context.Context, digest string, preview []byte) error
+
+type Connector struct {
+	Dir      Dir
+	Secrets  SecretStore
+	Client   Client
+	Snapshot func(context.Context) ([]byte, error)
+	Now      func() time.Time
+	Sleep    func(context.Context, time.Duration) error
+	Out      io.Writer
+	OS       string
+	Build    string
+	Confirm  Confirm
+}
+
+var ErrAlreadyConnected = errors.New("this device is already connected; disconnect it first")
+
+func (c Connector) Connect(ctx context.Context, name string, m Masking) error {
+	settings, err := c.Dir.LoadSettings()
+	if err != nil {
+		return err
+	}
+	if settings.Enabled {
+		return ErrAlreadyConnected
+	}
+	if !m.Valid() {
+		return fmt.Errorf("unknown masking level %q", m)
+	}
+	name = label(name)
+	start, err := c.Client.StartDevice(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(c.Out, "Open %s, sign in with GitHub, check the code %s and name this device.\n", start.VerificationURI, start.UserCode)
+	deadline := c.Now().Add(start.ExpiresIn)
+	var poll DevicePoll
+	for {
+		if err := c.Sleep(ctx, start.Interval); err != nil {
+			return err
+		}
+		if poll, err = c.Client.PollDevice(ctx, start.DeviceCode); err != nil {
+			return err
+		}
+		if poll.Status == "approved" {
+			break
+		}
+		if poll.Status != "pending" || c.Now().After(deadline) {
+			return fmt.Errorf("the connection was not approved (%s); nothing was stored", map[bool]string{true: poll.Status, false: "expired"}[poll.Status != "pending"])
+		}
+	}
+	key, loop, err := NewDeviceKeys()
+	if err != nil {
+		return err
+	}
+	secrets := DeviceSecrets{Token: poll.Token, SigningKey: key, LoopSecret: loop}
+	abandon := func(cause error) error {
+		_ = c.Client.Disconnect(context.WithoutCancel(ctx), secrets)
+		return cause
+	}
+	raw, err := c.Snapshot(ctx)
+	if err != nil {
+		return abandon(err)
+	}
+	snap, err := ParseSnapshot(raw)
+	if err != nil {
+		return abandon(err)
+	}
+	snap.Build = c.Build
+	p, err := Build(snap, Device{ID: poll.DeviceID, Name: name, OS: c.OS, LoopSecret: loop}, m, c.Now())
+	if err != nil {
+		return abandon(err)
+	}
+	preview, err := Encode(p)
+	if err != nil {
+		return abandon(err)
+	}
+	fmt.Fprintf(c.Out, "This is what the next push would send (masking: %s):\n%s\n", m, preview)
+	sum := sha256.Sum256(preview)
+	if err := c.Confirm(ctx, hex.EncodeToString(sum[:]), preview); err != nil {
+		return abandon(fmt.Errorf("not confirmed, nothing was stored: %w", err))
+	}
+	if err := c.Client.BindKey(ctx, secrets, poll.DeviceID); err != nil {
+		return abandon(err)
+	}
+	if err := c.Secrets.Save(secrets); err != nil {
+		return abandon(err)
+	}
+	if err := c.Dir.Forget(); err != nil {
+		return abandon(err)
+	}
+	settings = Settings{Version: SettingsVersion, Enabled: true, BaseURL: c.Client.BaseURL, Masking: m, DeviceID: poll.DeviceID, DeviceName: name, ConnectedAt: c.Now().UTC()}
+	if err := c.Dir.SaveSettings(settings); err != nil {
+		_ = c.Secrets.Delete()
+		return abandon(err)
+	}
+	return nil
+}
+
+func Disconnect(ctx context.Context, d Dir, secrets SecretStore, client Client) (string, error) {
+	settings, err := d.LoadSettings()
+	if err != nil {
+		settings = DefaultSettings()
+	}
+	note := "Disconnected: sending is off and this device's online Studio secrets are deleted."
+	if s, lerr := secrets.Load(); lerr == nil && client.BaseURL != "" {
+		if err := client.Disconnect(ctx, s); err != nil {
+			note += " The service could not be told (" + oneLine(err.Error()) + "); it expires the device's token on its own."
+		}
+	}
+	settings.Enabled = false
+	settings.DeviceID = ""
+	errs := []error{d.SaveSettings(settings), secrets.Delete(), d.Forget()}
+	return note, errors.Join(errs...)
+}

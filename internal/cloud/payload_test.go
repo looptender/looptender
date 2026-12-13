@@ -1,0 +1,192 @@
+package cloud
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+var testLoopSecret = bytes.Repeat([]byte{7}, 32)
+
+const testDeviceID = "0b5c7e1a-4f2d-4c3b-9a8e-1f2e3d4c5b6a"
+
+func fullSnapshot(t *testing.T) Snapshot {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/full-snapshot.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := ParseSnapshot(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func buildBody(t *testing.T, m Masking) []byte {
+	t.Helper()
+	p, err := Build(fullSnapshot(t), Device{ID: testDeviceID, Name: "Fictional Laptop", OS: "darwin", LoopSecret: testLoopSecret}, m, time.Date(2026, 12, 13, 10, 0, 1, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := Encode(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
+func TestPayloadNeverCarriesAFieldOutsideTheList(t *testing.T) {
+	for _, m := range []Masking{MaskCounts, MaskOrdinal, MaskNames} {
+		body := buildBody(t, m)
+		for _, secret := range []string{"SECRET", "/Users/", "fictional-person", "example.com", "thr_", "loop-key-", "alpha-internal", "Rocinante", "4242", "[1m]", "/tmp", "acme-internal"} {
+			if bytes.Contains(body, []byte(secret)) {
+				t.Errorf("masking %s: payload carries %q:\n%s", m, secret, body)
+			}
+		}
+		if err := PushFields().Check(body); err != nil {
+			t.Errorf("masking %s: %v", m, err)
+		}
+	}
+}
+
+func TestMaskingLevels(t *testing.T) {
+	var counts, masked, names Payload
+	for m, dst := range map[Masking]*Payload{MaskCounts: &counts, MaskOrdinal: &masked, MaskNames: &names} {
+		if err := json.Unmarshal(buildBody(t, m), dst); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, m := range []Masking{MaskCounts, MaskOrdinal} {
+		if body := buildBody(t, m); bytes.Contains(bytes.ToLower(body), []byte("acme")) || bytes.Contains(body, []byte("Beta")) || bytes.Contains(body, []byte("Fictional Laptop")) {
+			t.Fatalf("masking %s sends a name:\n%s", m, body)
+		}
+	}
+	if counts.Loops != nil || counts.Device.DeviceName != "Device 1" || counts.Summary.Loops != 2 {
+		t.Fatalf("counts only: %+v", counts)
+	}
+	if masked.Device.DeviceName != "Device 1" || masked.Loops[0].Name != "Loop 1" || masked.Loops[0].Lanes[0].Title != "Lane 1" {
+		t.Fatalf("masked: %+v", masked)
+	}
+	if names.Device.DeviceName != "Fictional Laptop" || names.Loops[0].Name != "Acme Client Corp rollout" || names.Loops[1].Name != "Beta loop" {
+		t.Fatalf("names: %+v", names.Loops)
+	}
+	if names.Loops[0].Lanes[0].Title != "Fix the acme login lane" || names.Loops[0].Lanes[1].Title != "Second lane" || names.Loops[1].Lanes[0].Title != "Lane 7" {
+		t.Fatalf("names lanes: %+v", names.Loops)
+	}
+	a, b := masked.Loops[0], masked.Loops[1]
+	if a.Hold == nil || a.Hold.Kind != "waiting" || a.Hold.Waiting != "asked" || a.Hold.By != "agent" || a.Hold.Since != "2026-12-13T09:30:00Z" {
+		t.Fatalf("hold: %+v", a.Hold)
+	}
+	if a.Provider != "claude-code" || a.Model != "claude-opus-5-5" || a.Sends == nil || a.Sends.Max != 40 {
+		t.Fatalf("loop: %+v", a)
+	}
+	if b.State != "other" || b.Supervisor != "other" || b.Provider != "codex" || b.Model != "" || b.Hold != nil {
+		t.Fatalf("unknown values must fall back, not pass through: %+v", b)
+	}
+	if a.Lanes[1].State != "other" {
+		t.Fatalf("lane state: %+v", a.Lanes[1])
+	}
+	if masked.Device.Build != "other" {
+		t.Fatalf("a build label with a path must not be sent: %q", masked.Device.Build)
+	}
+	if a.LoopRef != LoopRef(testLoopSecret, "loop-key-alpha") || len(a.LoopRef) != 64 {
+		t.Fatalf("loopRef: %q", a.LoopRef)
+	}
+}
+
+func TestLoopRefDependsOnTheDeviceSecret(t *testing.T) {
+	other := bytes.Repeat([]byte{8}, 32)
+	if LoopRef(testLoopSecret, "k") == LoopRef(other, "k") {
+		t.Fatal("loopRef must differ between devices")
+	}
+	if _, err := Build(Snapshot{}, Device{ID: testDeviceID}, MaskOrdinal, time.Now()); !errors.Is(err, ErrNoLoopSecret) {
+		t.Fatalf("no secret: %v", err)
+	}
+}
+
+func TestFieldListRefusesAnythingElse(t *testing.T) {
+	good := buildBody(t, MaskOrdinal)
+	if err := PushFields().Check(good); err != nil {
+		t.Fatalf("control: the built payload must pass: %v", err)
+	}
+	cases := map[string]string{
+		"extra top-level field": `,"transcript":"x"}`,
+	}
+	for name, tail := range cases {
+		bad := append(bytes.Clone(bytes.TrimSuffix(good, []byte("}"))), []byte(tail)...)
+		if err := PushFields().Check(bad); !errors.Is(err, ErrOutsideFieldList) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	mutate := func(edit func(m map[string]any)) []byte {
+		var m map[string]any
+		_ = json.Unmarshal(good, &m)
+		edit(m)
+		b, _ := json.Marshal(m)
+		return b
+	}
+	loop := func(m map[string]any) map[string]any { return m["loops"].([]any)[0].(map[string]any) }
+	for name, b := range map[string][]byte{
+		"extra loop field":   mutate(func(m map[string]any) { loop(m)["path"] = "/x" }),
+		"extra lane field":   mutate(func(m map[string]any) { loop(m)["lanes"].([]any)[0].(map[string]any)["reason"] = "x" }),
+		"extra device field": mutate(func(m map[string]any) { m["device"].(map[string]any)["hostname"] = "h" }),
+		"enum outside list":  mutate(func(m map[string]any) { loop(m)["state"] = "rm -rf" }),
+		"name with control":  mutate(func(m map[string]any) { loop(m)["name"] = "a\u0007b" }),
+		"name too long":      mutate(func(m map[string]any) { loop(m)["name"] = strings.Repeat("x", 121) }),
+		"wrong version":      mutate(func(m map[string]any) { m["schemaVersion"] = 2 }),
+		"missing summary":    mutate(func(m map[string]any) { delete(m, "summary") }),
+		"time with offset":   mutate(func(m map[string]any) { m["readAt"] = "2026-12-13T10:00:00+01:00" }),
+		"count negative":     mutate(func(m map[string]any) { m["summary"].(map[string]any)["loops"] = -1 }),
+	} {
+		if err := PushFields().Check(b); !errors.Is(err, ErrOutsideFieldList) {
+			t.Errorf("%s: want refusal, got %v", name, err)
+		}
+	}
+}
+
+func TestFieldListRefusesKeywordsItDoesNotEnforce(t *testing.T) {
+	if _, err := ParseFieldList([]byte(`{"type":"object","additionalProperties":false,"properties":{"a":{"type":"string","maxLength":3}}}`)); err != nil {
+		t.Fatalf("control: %v", err)
+	}
+	for name, s := range map[string]string{
+		"format":            `{"type":"object","additionalProperties":false,"properties":{"a":{"type":"string","maxLength":3,"format":"uri"}}}`,
+		"open object":       `{"type":"object","properties":{}}`,
+		"additional true":   `{"type":"object","additionalProperties":true}`,
+		"unbounded string":  `{"type":"object","additionalProperties":false,"properties":{"a":{"type":"string"}}}`,
+		"unbounded array":   `{"type":"object","additionalProperties":false,"properties":{"a":{"type":"array","items":{"type":"boolean"}}}}`,
+		"remote ref":        `{"type":"object","additionalProperties":false,"properties":{"a":{"$ref":"https://example.com/x"}}}`,
+		"patternProperties": `{"type":"object","additionalProperties":false,"patternProperties":{}}`,
+	} {
+		if _, err := ParseFieldList([]byte(s)); err == nil {
+			t.Errorf("%s: want refusal", name)
+		}
+	}
+}
+
+func TestPayloadOverTheCapIsNotSent(t *testing.T) {
+	s := fullSnapshot(t)
+	base := s.Loops[0]
+	s.Loops = nil
+	for i := 0; i < 200; i++ {
+		l := base
+		l.Key = strings.Repeat("k", i+1)
+		l.Name = strings.Repeat("n", 120)
+		l.Lanes.Items = nil
+		for j := 0; j < 20; j++ {
+			l.Lanes.Items = append(l.Lanes.Items, SnapshotLane{Number: j, State: "working", Title: strings.Repeat("t", 120)})
+		}
+		s.Loops = append(s.Loops, l)
+	}
+	p, err := Build(s, Device{ID: testDeviceID, OS: "darwin", LoopSecret: testLoopSecret}, MaskNames, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Encode(p); !errors.Is(err, ErrPayloadTooLarge) {
+		t.Fatalf("want too large, got %v", err)
+	}
+}
