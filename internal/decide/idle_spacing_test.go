@@ -243,3 +243,115 @@ func TestIdleHoldReasonWording(t *testing.T) {
 		t.Fatalf("reason %q", d.Reason)
 	}
 }
+
+func TestIdleTurnFact(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		counts   *TurnCounts
+		last     string
+		recorded bool
+		want     IdleTurns
+	}{
+		{"BB turn counts: the wake's own request and start are expected", &TurnCounts{Requests: 4, Starts: 4, CompletedNotices: 1}, "", false, IdleTurns{Now: "3/3", AfterWake: "4/4", Known: true}},
+		{"turn counts win over a runner record", &TurnCounts{Requests: 2, Starts: 1}, "turn_example", true, IdleTurns{Now: "2/1", AfterWake: "3/2", Known: true}},
+		{"a runner's last turn: compared with the turn the wake starts, read after it", nil, "turn_example", true, IdleTurns{Now: "last:turn_example", ReadAfterWake: true, Known: true}},
+		{"a runner that has never run a turn", nil, "", true, IdleTurns{Now: "last:none", ReadAfterWake: true, Known: true}},
+		{"no turn fact: the comparison is incomplete", nil, "", false, IdleTurns{Now: "unknown", AfterWake: "unknown"}},
+		{"no turn fact, whatever the identifier", nil, "turn_example", false, IdleTurns{Now: "unknown", AfterWake: "unknown"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := IdleTurnFact(c.counts, c.last, c.recorded); got != c.want {
+				t.Fatalf("got %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestIdleTurnAfterWake(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		id   string
+		read bool
+		want string
+	}{
+		{"the turn the wake started", "turn_example", true, "last:turn_example"},
+		{"no record after the wake: never equal to a later check", "", true, "unread"},
+		{"the record could not be read: never equal to a later check", "turn_example", false, "unread"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := IdleTurnAfterWake(c.id, c.read); got != c.want {
+				t.Fatalf("got %q, want %q", got, c.want)
+			}
+			if got := IdleLastTurn(c.id, c.read); c.want != "unread" && got != c.want {
+				t.Fatalf("a later check reads %q, the wake recorded %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestHeadlessIdleSpacingKeepsTheMustWakeCases(t *testing.T) {
+	m := time.Minute
+	headless := func() Input {
+		in := base()
+		in.ProgressTracked = true
+		in.IdleSpacing = IdleSpacing{First: 10 * m, Max: 50 * m, Unchanged: 3, SinceIdleWake: 20 * m, HoldAfter: 6, Verified: true}
+		return in
+	}
+	cases := []struct {
+		name string
+		mut  func(*Input)
+		want Action
+		wait IdleWait
+		hold bool
+	}{
+		{"turn finished with exit 0, nothing changed, inside the wait: spaced", func(*Input) {}, None, IdleUnchanged, false},
+		{"the wait has passed: one idle wake", func(i *Input) { i.IdleSpacing.SinceIdleWake = 40 * m }, Wake, "", false},
+		{"hold_after unchanged wakes on a complete comparison: held in place of the wake", func(i *Input) { i.IdleSpacing.Unchanged, i.IdleSpacing.SinceIdleWake = 6, 50*m }, AwaitUser, "", true},
+		{"no turn fact: never held, woken", func(i *Input) {
+			i.IdleSpacing.Unchanged, i.IdleSpacing.SinceIdleWake, i.IdleSpacing.Verified = 6, 50*m, false
+		}, Wake, "", false},
+		{"a hold released, a goal revision, a resume or a commit changed a fact: woken", func(i *Input) { i.IdleSpacing.Unchanged = 0 }, Wake, "", false},
+		{"a settled lane's result: woken, not spaced", func(i *Input) { i.UnannouncedLanes, i.MaxLaneNotices = 1, 3 }, Wake, "", false},
+		{"a limit: the error rules decide, not the spacing", func(i *Input) {
+			i.Obs.State, i.Obs.ErrorClass, i.Failover.ResetIn = Error, ErrRateLimit, 30*m
+		}, None, "", false},
+		{"a failed turn with a non-zero exit: re-prompted, not spaced", func(i *Input) { i.Obs.State, i.Obs.ErrorClass = Error, ErrUnknown }, Reprompt, "", false},
+		{"stop wins", func(i *Input) { i.Control.Stop = true }, None, "", false},
+		{"pause wins", func(i *Input) { i.Control.Paused = true }, None, "", false},
+		{"pause wins over the hold", func(i *Input) { i.Control.Paused, i.IdleSpacing.Unchanged, i.IdleSpacing.SinceIdleWake = true, 6, 50*m }, None, "", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			in := headless()
+			c.mut(&in)
+			got := Decide(in)
+			if got.Action != c.want || got.IdleWait != c.wait || got.IdleHold != c.hold {
+				t.Fatalf("got %+v, want %s wait %q hold %v", got, c.want, c.wait, c.hold)
+			}
+		})
+	}
+}
+
+func TestObservedWakeIsSpacedButNeverHeld(t *testing.T) {
+	m := time.Minute
+	for _, c := range []struct {
+		name string
+		s    IdleSpacing
+		want Action
+		wait IdleWait
+	}{
+		{"inside the wait: spaced", IdleSpacing{First: 10 * m, Max: 50 * m, Unchanged: 2, SinceIdleWake: 5 * m}, None, IdleUnchanged},
+		{"after the wait: woken", IdleSpacing{First: 10 * m, Max: 50 * m, Unchanged: 2, SinceIdleWake: 30 * m}, Wake, ""},
+		{"past hold_after on a complete comparison: woken, never held", IdleSpacing{First: 10 * m, Max: 50 * m, Unchanged: 9, SinceIdleWake: 50 * m, HoldAfter: 3, Verified: true}, Wake, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := base()
+			in.ObservedOnly, in.ObservedWake = true, true
+			in.IdleSpacing = c.s
+			got := Decide(in)
+			if got.Action != c.want || got.IdleWait != c.wait || got.IdleHold {
+				t.Fatalf("got %+v, want %s %q", got, c.want, c.wait)
+			}
+		})
+	}
+}
