@@ -1,6 +1,6 @@
 # Release signing records
 
-Each release published by [`release.yml`](../.github/workflows/release.yml) carries a Traceweave CI signing record next to its archives. The record is made by Traceweave's reusable signing workflow, called at a pinned commit of [`connorburgess/traceweave-spec`](https://github.com/connorburgess/traceweave-spec) (`3e5140be11ef244bf7e3d04f81d6b4edcaef3e5d`). That workflow is a draft on Traceweave's side: its formats, inputs and reason codes are not frozen.
+From the next release, each release published by [`release.yml`](../.github/workflows/release.yml) carries a Traceweave CI signing record next to its archives. Releases up to and including v0.5.0 have none. The record is made by Traceweave's reusable signing workflow, called at a pinned commit of [`connorburgess/traceweave-spec`](https://github.com/connorburgess/traceweave-spec) (`3e5140be11ef244bf7e3d04f81d6b4edcaef3e5d`). That workflow is a draft on Traceweave's side: its formats, inputs and reason codes are not frozen.
 
 ## What a record shows, and what it does not
 
@@ -16,11 +16,15 @@ A tag push runs three jobs:
 
 1. **Build and check** (`contents: read`) builds the archives and `checksums.txt` and uploads them as the run artifact `release-files`.
 2. **Sign** (`contents: read`, `id-token: write`) calls `traceweave-sign-reusable.yml` in release mode on `release-files`. It signs each file, waits until the token has expired, and uploads the record as the run artifact `traceweave-record`.
-3. **Publish** (`contents: write`, no token) runs only when Sign succeeded. It waits until the token has expired, checks `checksums.txt` again, and creates the GitHub release with the archives, `checksums.txt` and three record files: `<tag>.traceweave-bundle.json`, `<tag>.traceweave-ci-binding.json` and `<tag>.traceweave-release-manifest.txt`.
+3. **Publish** (`contents: write`, no `id-token`) runs only when Sign succeeded. It waits until the token has expired, checks `checksums.txt` again, checks that the files are exactly those the signed release manifest names, with the same SHA-256 and size (`scripts/check-release-manifest.py`), and creates the GitHub release with the archives, `checksums.txt` and three record files: `<tag>.traceweave-bundle.json`, `<tag>.traceweave-ci-binding.json` and `<tag>.traceweave-release-manifest.txt`.
 
 The workflow has no other permissions and uses no secrets.
 
-**Fail closed.** If signing fails for any reason, Publish does not run and no release is created. An unsigned release is never published by this workflow. A maintainer fixes the cause and pushes the tag again, or decides to publish by hand and says so in the release notes.
+**Who can start a release.** Anyone who can push tags to this repository can start the workflow, and a `v*` tag publishes a release. Today that is the owner only; there is no tag ruleset. A trial tag's Publish job also holds `contents: write`, though its only write step is skipped.
+
+**An outside dependency.** Signing runs code from `connorburgess/traceweave-spec` at the pinned commit. If that repository stops being public, or the commit stops being fetchable, Sign fails and no release is published until the pin changes or a maintainer publishes by hand.
+
+**Fail closed.** If signing fails for any reason, Publish does not run and no release is created. An unsigned release is never published by this workflow. A maintainer fixes the cause and re-runs the workflow, or deletes and re-pushes the tag, or decides to publish by hand and says so in the release notes.
 
 ## Trial tags
 
@@ -36,7 +40,7 @@ A tag named `release-signing-trial-*` runs the same three jobs without tests, wi
    git merge-base --is-ancestor 3e5140be11ef244bf7e3d04f81d6b4edcaef3e5d origin/main && echo "on main"
    ```
 
-3. Write a policy with one `ciIdentities` entry in the shape of Traceweave's [`spec-repo-policy.json`](https://github.com/connorburgess/traceweave-spec/blob/3e5140be11ef244bf7e3d04f81d6b4edcaef3e5d/records/ci/spec-repo-policy.json): `repositoryId` `1450789372` and `repositoryOwnerId` `356492347` (confirm both with GitHub), `workflowRefs` `["looptender/looptender/.github/workflows/release.yml"]`, `jobWorkflowRefs` `["connorburgess/traceweave-spec/.github/workflows/traceweave-sign-reusable.yml"]`, `jobWorkflowShas` the pinned commit, `events` `["push"]`, `refs` `["refs/tags/v*"]`, `runnerEnvironments` `["github-hosted"]`, and GitHub's issuer keys from a snapshot you trust.
+3. Write a policy with one `ciIdentities` entry in the shape of Traceweave's [`spec-repo-policy.json`](https://github.com/connorburgess/traceweave-spec/blob/3e5140be11ef244bf7e3d04f81d6b4edcaef3e5d/records/ci/spec-repo-policy.json): `repositoryId` `1450789372` and `repositoryOwnerId` `356492347` (confirm both with GitHub), `workflowRefs` `["looptender/looptender/.github/workflows/release.yml"]`, `jobWorkflowRefs` `["connorburgess/traceweave-spec/.github/workflows/traceweave-sign-reusable.yml"]`, `jobWorkflowShas` the pinned commit, `issuer` `https://token.actions.githubusercontent.com`, `maxTokenLifetimeSeconds` `3600`, `events` `["push"]`, `refs` `["refs/tags/v*"]`, `runnerEnvironments` `["github-hosted"]`, and GitHub's issuer keys from a snapshot you trust.
 4. From the Traceweave clone:
 
    ```sh

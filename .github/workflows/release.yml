@@ -93,6 +93,7 @@ jobs:
         run: |
           set -euo pipefail
           (cd dist && shasum -a 256 -c checksums.txt)
+          python3 -I scripts/check-release-manifest.py record/release-manifest.txt "$GITHUB_REF_NAME" dist
           mkdir signing
           cp record/registration.bundle.json "signing/$GITHUB_REF_NAME.traceweave-bundle.json"
           cp record/ci-binding.json "signing/$GITHUB_REF_NAME.traceweave-ci-binding.json"

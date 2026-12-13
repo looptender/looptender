@@ -120,7 +120,7 @@ brew install looptender/tap/looptender
 looptender version
 ```
 
-Or download an archive for macOS, Linux or Windows from the [latest release](https://github.com/looptender/looptender/releases/latest) and check it against the published `checksums.txt`. Releases published by the release workflow also carry a [Traceweave signing record](docs/release-signing.md), which shows only that a one-time key signed a statement naming the release's bytes, in this repository's release workflow run. The archives are not code-signed or notarized, and the executable inside them is named `keepgoing`. Or build the current source with Go 1.26.6 or newer:
+Or download an archive for macOS, Linux or Windows from the [latest release](https://github.com/looptender/looptender/releases/latest) and check it against the published `checksums.txt`. From the next release, releases also carry a [Traceweave signing record](docs/release-signing.md), which shows only that a one-time key signed a statement naming the release's bytes, in this repository's release workflow run. The archives are not code-signed or notarized, and the executable inside them is named `keepgoing`. Or build the current source with Go 1.26.6 or newer:
 
 ```sh
 go install github.com/looptender/looptender/cmd/looptender@main
