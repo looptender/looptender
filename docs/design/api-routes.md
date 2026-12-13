@@ -26,7 +26,10 @@ The owner accepted every recommended answer in the
 10. **Release:** v0.6.0 for slice 1.
 11. **The inherited key gap:** a `doctor` warning now, in its own pull
     request ([#1087](https://github.com/looptender/looptender/pull/1087)),
-    and removal once routes declare their basis in slice 1.
+    and removal once routes declare their basis in slice 1. Since
+    [#1089](https://github.com/looptender/looptender/issues/1089) the warning
+    reflects the names the running daemon recorded at start; there is no
+    acknowledge flag.
 12. **Live trials:** yes, the metered and the local trial, one at a time,
     once slice 1 is merged. Each is the owner's own step to start.
 
