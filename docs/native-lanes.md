@@ -103,6 +103,11 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   with.
 - Grok Build, Antigravity and other ACP routes are refused as not supported
   yet.
+- `--branch` must be ASCII letters, digits, `-`, `_`, `.` and `/`, at most
+  100 characters, in parts that start with a letter or digit. It is
+  published in the lane's [record](#records-unreleased), so name branches
+  after the work, never an account, person or path; a pattern cannot tell a
+  token from a word.
 - The brief is copied into the lane's directory.
 - The worktree is `<state_dir>/native-lanes/<id>/worktree`, on a new branch
   made with `git worktree add -b`. Looptender never commits, pushes, merges
@@ -247,6 +252,110 @@ Looptender lane docs: settled, outcome complete. Details: looptender lanes show 
 
 A send the agent did not accept is tried again at later wakes, up to
 `loop.errors.max_reprompts` times.
+
+## Records (unreleased)
+
+When a lane has settled (`settled`, `no_handoff` or `error`), the next
+writing check writes one record of what the lane produced. It is unsigned:
+there is no key and no signature yet, and nothing is sent anywhere. The
+design, and the signing that may follow, are in the Traceweave lane-record
+design.
+
+```sh
+looptender lanes record  -c /private/example/looptender.yaml docs [--publishable] [--json]
+looptender lanes records -c /private/example/looptender.yaml --commit 2222222 [--json]
+```
+
+At spawn, after `git worktree add` and before the lane's session starts,
+Looptender saves what it knows about the new worktree in
+`native-lanes/.records/<id>/spawn.json`: the worktree's Git link and Git
+folders, the commit it was created at, and the repository's
+`remote.origin.url`. The URL is read with `git config --no-includes --file`
+on the repository's own config file, with every inherited `GIT_*` variable
+removed and the global and system configuration off. At settle no Git
+command runs: the check reads the lane's `HEAD` and its branch (a loose ref,
+else `packed-refs`) as files, never through a link, and only after it finds
+the worktree's `.git` link is still the one saved at spawn. Repository
+configuration (hooks, signature programs, includes, promisor remotes) is
+never used, nothing is fetched, and the repository is not written.
+
+What a record holds, and where each fact comes from:
+
+| Field | Source |
+| --- | --- |
+| `recordVersion`, `draft` | fixed: `looptender-lane-record-draft-1`, `true` |
+| `repository.urlSha256` | SHA-256 of `remote.origin.url` at spawn, with any user name, password, query and fragment removed |
+| `repository.url` | always `null` in this build (`not_allow_listed`); there is no allow-list yet |
+| `base.commit` | the commit the lane's worktree was created at, saved at spawn |
+| `head.commit` | the lane's `HEAD`, read from its Git files when the record is written |
+| `head.branch`, `head.onSpawnedBranch` | the `--branch` given at spawn, and whether `HEAD` was still on it; the branch the lane switched to, if any, is in the local form only |
+| `pullRequest` | always `null` in this build (`no_structured_source`) |
+| `loop`, `lane` | the loop's configured name and the lane's ID |
+| `route.provider` | the lane's provider, recorded at spawn; `route.model` is `null` (`not_recorded_at_spawn`) |
+| `startedAt`, `settledAt` | the lanes record, RFC 3339 UTC to the second; claimed by Looptender, not proved |
+| `observedAt` | when the check that wrote the record read the head |
+| `outcome` | `{"state":"settled","outcome":…}`, `{"state":"no_handoff"}` or `{"state":"error","errorClass":…}` |
+| `handoffSha256`, `reportSha256` | SHA-256 of the exact bytes of the handoff document and `report.md`; the files are hashed, never read for meaning |
+| `looptender` | this build's version, and its commit when the build is stamped with one and has no local changes |
+| `nullReasons` | for every `null` above, its fixed reason code |
+
+A value Looptender cannot read is `null` and named in `nullReasons`, never
+guessed. Reason codes: `worktree_missing`, `git_link_changed`,
+`ref_unreadable`, `detached_head`, `no_origin_remote`, `remote_unparsable`,
+`local_path_remote`, `branch_not_publishable`, `no_handoff_file`, `no_report_file`,
+`not_regular_file`, `too_large`, `unreadable`, `not_recorded`,
+`not_recorded_at_spawn`, `no_structured_source`, `not_allow_listed`,
+`build_not_stamped`, `build_has_local_changes`. Digests are 64 lowercase hex
+digits. A remote that is a local path, or that does not parse, is not hashed.
+
+Two forms are written, each once, in `native-lanes/.records/<id>/`, a folder
+that is not inside the lane's folder, its worktree or its handoff folder:
+
+- **Publishable** (`record.json`): the fields above and nothing else. No
+  route ID (route IDs can name accounts), no account name, no path, no remote
+  URL, no branch the lane chose, no brief, report or transcript text.
+  `--publishable --json` prints these stored bytes exactly, with no newline
+  added.
+- **Local** (`record.local.json`): the same members plus `local`, which holds
+  the route ID, the `--base` ref, the worktree path, the observed branch and
+  the remote URL with credentials removed. `--json` prints these bytes. It
+  stays on the device.
+
+Both are [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) canonical JSON,
+written through a temporary file and linked into place, so an existing file
+or a link at that path is refused, never replaced or followed, and left
+read-only. Once written, no check writes them again. The check that writes
+them also keeps the bytes in memory, which is what a later signing slice is
+meant to sign; it is not meant to read a record back from disk.
+
+The records folder is outside every folder a Codex lane may write. A lane
+whose own permission settings let it write anywhere the person's account can
+(for example a Claude Code route in a permissive mode) can still change files
+there, as it can change `lanes.json`: an unsigned record is Looptender's
+account of what it saw, not evidence against such a lane.
+
+A digest of a public repository URL can be matched by anyone who guesses the
+URL; it keeps the URL out of the record, it does not make it secret.
+
+`lanes records --commit` lists the lanes of the loop whose record names that
+head commit (7 to 64 hex digits, matched as a prefix), with the SHA-256 of
+each publishable record. It reads the loop's lane records; there is no index
+across loops.
+
+Recording runs under its own time limit of at most 10 seconds per check,
+inside the check's own limit. A check that runs out of time writes nothing
+for the lanes it did not finish, and a later check writes them; `observedAt`
+then says when the head was read. A dry run writes nothing.
+
+A record that cannot be written changes nothing else: the lane keeps its
+state and outcome, and the coordinator is woken as usual. `lanes show` then
+says `record: not written (<reason>)`, and `--json` carries
+`record.written: false` with the reason. A lane spawned before this build has
+no spawn facts and gets no record (`record: none; the lane was spawned before
+lane records`). If `spawn.json` cannot be written, or a file is already at
+that path, the lane gets no record and `lanes show` says the facts known at
+spawn could not be saved; an existing file is never adopted. Any `record.failed` in the records folder, whatever it holds, means the
+record is not written.
 
 ## Not yet
 
