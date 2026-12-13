@@ -1,29 +1,37 @@
 package decide
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
 
 type LimitRoute struct {
-	ID       string
-	Provider string
-	Model    string
-	Enter    string
-	Disabled bool
+	ID        string
+	Provider  string
+	Model     string
+	NewThread bool
+	Disabled  bool
 }
 
 type LimitFacts struct {
-	Stopped        bool
-	Held           bool
-	List           string
-	ListUnreadable bool
-	FailoverOn     []string
-	Provider       string
-	Routes         []LimitRoute
-	Healthy        []string
-	Meets          bool
-	Skipped        int
-	SwitchAt       float64
-	Reserve        int
-	Router         bool
+	Control           Control
+	List              string
+	ListUnreadable    bool
+	FailoverOn        []string
+	WaitIfResetWithin time.Duration
+	Provider          string
+	Routes            []LimitRoute
+	SameGroup         int
+	Healthy           []string
+	Meets             bool
+	Skipped           int
+	SwitchAt          float64
+	Reserve           float64
+	Reading           bool
+	NewThreadsUsed    int
+	NewThreadsMax     int
+	NewThreadPending  bool
+	Router            bool
 }
 
 type AtLimitKind string
@@ -31,24 +39,30 @@ type AtLimitKind string
 const (
 	AtLimitNext    AtLimitKind = "next"
 	AtLimitWaits   AtLimitKind = "waits"
+	AtLimitHolds   AtLimitKind = "holds"
 	AtLimitHeld    AtLimitKind = "held"
 	AtLimitStopped AtLimitKind = "stopped"
 )
 
 const (
-	AtLimitWhyHandoffOff    = "handoff_off"
-	AtLimitWhyNoList        = "no_list"
-	AtLimitWhyListEmpty     = "list_empty"
-	AtLimitWhyListUnread    = "list_unreadable"
-	AtLimitWhyAllOff        = "all_off"
-	AtLimitWhyNotHere       = "not_usable_here"
-	AtLimitWhyNoneReady     = "none_ready"
-	AtLimitWhyTooFewReady   = "too_few_ready"
-	AtLimitEarlySwitchAt    = "switch_at"
-	AtLimitEarlyReserve     = "reserve"
-	enterNewConversation    = "new_conversation"
-	atLimitPercent          = 100
-	atLimitSwitchAtFraction = 1
+	AtLimitWhyHandoffOff     = "handoff_off"
+	AtLimitWhyNoList         = "no_list"
+	AtLimitWhyListEmpty      = "list_empty"
+	AtLimitWhyListUnread     = "list_unreadable"
+	AtLimitWhyAllOff         = "all_off"
+	AtLimitWhyNotHere        = "not_usable_here"
+	AtLimitWhySameGroup      = "same_group"
+	AtLimitWhyNoneReady      = "none_ready"
+	AtLimitWhyTooFewReady    = "too_few_ready"
+	AtLimitWhyNewThreadCap   = "new_thread_cap"
+	AtLimitWhyNewThreadOpen  = "new_thread_pending"
+	AtLimitWhyCompleted      = "completed"
+	AtLimitWhyDisabled       = "disabled"
+	AtLimitEarlySwitchAt     = "switch_at"
+	AtLimitEarlyReserve      = "reserve"
+	atLimitPercent           = 100
+	atLimitHypotheticalReset = 24 * time.Hour
+	atLimitReadingAge        = time.Hour
 )
 
 type AtLimit struct {
@@ -63,54 +77,118 @@ type AtLimit struct {
 }
 
 func NextAtLimit(f LimitFacts) AtLimit {
-	switch {
-	case f.Stopped:
-		return AtLimit{Kind: AtLimitStopped}
-	case f.Held:
-		return AtLimit{Kind: AtLimitHeld}
+	at := Decide(limitInput(f))
+	if at.Action != Handoff {
+		switch c := f.Control; {
+		case c.Stop:
+			return AtLimit{Kind: AtLimitStopped}
+		case !c.Enabled:
+			return AtLimit{Kind: AtLimitStopped, Why: AtLimitWhyDisabled}
+		case c.Paused, c.AwaitingUser:
+			return AtLimit{Kind: AtLimitHeld}
+		case c.Completed:
+			return AtLimit{Kind: AtLimitStopped, Why: AtLimitWhyCompleted}
+		}
 	}
 	out := AtLimit{Kind: AtLimitWaits, Router: f.Router}
-	handoff := slices.Contains(f.FailoverOn, string(ErrRateLimit))
-	next, why := readyRoute(f)
-	early, at := "", 0
-	if why == "" {
-		early, at = earlyMove(f)
+	early, earlyAt := earlyMove(f)
+	if at.Action != Handoff && early == "" {
+		out.Why = waitWhy(f)
+		return out
 	}
-	switch {
-	case why != "":
-		out.Why = why
-		if !handoff && (why == AtLimitWhyNoneReady || why == AtLimitWhyTooFewReady) {
-			out.Why = AtLimitWhyHandoffOff
-		}
-	case !handoff && early == "":
-		out.Why = AtLimitWhyHandoffOff
-	default:
-		out.Kind, out.Route, out.Early, out.EarlyAt = AtLimitNext, next, early, at
-		out.OtherProvider = f.Provider != "" && next.Provider != "" && next.Provider != f.Provider
-		out.NewConversation = next.Enter == enterNewConversation
-		if !handoff {
-			out.Why = AtLimitWhyHandoffOff
-		}
+	next, why := gatedRoute(f)
+	if why != "" {
+		out.Kind, out.Why = AtLimitHolds, why
+		return out
+	}
+	out.Kind, out.Route, out.Early, out.EarlyAt = AtLimitNext, next, early, earlyAt
+	out.OtherProvider = f.Provider != "" && next.Provider != "" && next.Provider != f.Provider
+	out.NewConversation = next.NewThread
+	if at.Action != Handoff {
+		out.Why = waitWhy(f)
 	}
 	return out
 }
 
-func readyRoute(f LimitFacts) (LimitRoute, string) {
-	if why := noRouteWhy(f); why != "" {
-		return LimitRoute{}, why
+func limitInput(f LimitFacts) Input {
+	return Input{
+		Control:      f.Control,
+		InWindow:     true,
+		MaxReprompts: 1,
+		Obs:          Observation{State: Error, ErrorClass: ErrRateLimit},
+		Failover: Failover{
+			Eligible:          slices.Contains(f.FailoverOn, string(ErrRateLimit)),
+			Available:         f.Meets && len(f.Healthy) > 0,
+			ResetIn:           atLimitHypotheticalReset,
+			WaitIfResetWithin: f.WaitIfResetWithin,
+		},
 	}
-	if !f.Meets || len(f.Healthy) == 0 {
-		if len(f.Healthy) > 0 {
-			return LimitRoute{}, AtLimitWhyTooFewReady
+}
+
+func earlyMove(f LimitFacts) (string, int) {
+	if !f.Reading {
+		return "", 0
+	}
+	idle := limitInput(f)
+	idle.Obs = Observation{State: Idle}
+	why, at := "", 0
+	if f.SwitchAt > 0 && f.SwitchAt < 1 {
+		in := idle
+		in.QuotaSwitch = QuotaSwitch{Threshold: f.SwitchAt, ReadingAvailable: true, HighestUsed: f.SwitchAt, MaxAge: atLimitReadingAge}
+		if d := Decide(in); d.Action == Handoff && d.QuotaSwitch {
+			why, at = AtLimitEarlySwitchAt, percentBelow(f.SwitchAt)
 		}
-		return LimitRoute{}, AtLimitWhyNoneReady
 	}
-	for _, r := range f.Routes {
-		if r.ID == f.Healthy[0] && !r.Disabled {
+	if f.Reserve > 0 && f.Reserve < 1 {
+		in := idle
+		in.PersonalReserve = PersonalReserve{Reserve: f.Reserve, ReadingAvailable: true, HighestUsed: 1 - f.Reserve, MaxAge: atLimitReadingAge}
+		if d := Decide(in); d.Action == Handoff {
+			if r := percentBelow(1 - f.Reserve); why == "" || r < at {
+				why, at = AtLimitEarlyReserve, r
+			}
+		}
+	}
+	return why, at
+}
+
+func percentBelow(fraction float64) int {
+	return max(1, min(atLimitPercent-1, int(fraction*atLimitPercent+1e-9)))
+}
+
+func gatedRoute(f LimitFacts) (LimitRoute, string) {
+	if f.NewThreadPending {
+		return LimitRoute{}, AtLimitWhyNewThreadOpen
+	}
+	capped := false
+	for _, id := range f.Healthy {
+		for _, r := range f.Routes {
+			if r.ID != id || r.Disabled {
+				continue
+			}
+			if r.NewThread && NewThreadGate(f.NewThreadsUsed, f.NewThreadsMax, 0, 0, false) == NewThreadCapped {
+				capped = true
+				continue
+			}
 			return r, ""
 		}
 	}
+	if capped {
+		return LimitRoute{}, AtLimitWhyNewThreadCap
+	}
 	return LimitRoute{}, AtLimitWhyNoneReady
+}
+
+func waitWhy(f LimitFacts) string {
+	if why := noRouteWhy(f); why != "" {
+		return why
+	}
+	if !slices.Contains(f.FailoverOn, string(ErrRateLimit)) {
+		return AtLimitWhyHandoffOff
+	}
+	if len(f.Healthy) > 0 {
+		return AtLimitWhyTooFewReady
+	}
+	return AtLimitWhyNoneReady
 }
 
 func noRouteWhy(f LimitFacts) string {
@@ -131,21 +209,10 @@ func noRouteWhy(f LimitFacts) string {
 		return ""
 	case len(f.Routes) > 0:
 		return AtLimitWhyAllOff
+	case f.SameGroup > 0:
+		return AtLimitWhySameGroup
 	case f.Skipped > 0:
 		return AtLimitWhyNotHere
 	}
 	return AtLimitWhyListEmpty
-}
-
-func earlyMove(f LimitFacts) (string, int) {
-	at, why := 0, ""
-	if f.SwitchAt > 0 && f.SwitchAt < atLimitSwitchAtFraction {
-		at, why = int(f.SwitchAt*atLimitPercent+0.5), AtLimitEarlySwitchAt
-	}
-	if f.Reserve > 0 && f.Reserve < atLimitPercent {
-		if r := atLimitPercent - f.Reserve; why == "" || r < at {
-			at, why = r, AtLimitEarlyReserve
-		}
-	}
-	return why, at
 }

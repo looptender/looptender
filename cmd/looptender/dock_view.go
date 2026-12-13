@@ -15,7 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/accountuse"
 	"github.com/looptender/looptender/internal/config"
-	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/probe"
@@ -199,7 +198,7 @@ type dockLoop struct {
 	Cortex            *dockCortexView        `json:"cortex,omitempty"`
 	Timing            *dockTimingView        `json:"timing,omitempty"`
 	repositories      []string
-	atLimit           *decide.LimitFacts
+	atLimit           *atLimitFacts
 	move              *studioLoopMove
 	repoSlug          string
 	contextLimit      *studioLoopLimit
@@ -863,7 +862,7 @@ type dockInput struct {
 	RepoSlug     string
 	Move         *studioLoopMove
 	NativeLanes  []nativelane.Lane
-	AtLimit      *decide.LimitFacts
+	AtLimit      *atLimitFacts
 }
 
 type dockHold struct {

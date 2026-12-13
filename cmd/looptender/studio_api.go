@@ -225,11 +225,12 @@ type studioAccount struct {
 }
 
 type studioSwitching struct {
-	On           bool     `json:"on"`
-	Available    bool     `json:"available"`
-	Provider     string   `json:"provider,omitempty"`
-	ProviderName string   `json:"providerName,omitempty"`
-	Accounts     *int     `json:"accounts,omitempty"`
+	On           bool   `json:"on"`
+	Available    bool   `json:"available"`
+	Provider     string `json:"provider,omitempty"`
+	ProviderName string `json:"providerName,omitempty"`
+	Accounts     *int   `json:"accounts,omitempty"`
+	pointed      []string
 	Text         string   `json:"text,omitempty"`
 	Problems     []string `json:"problems,omitempty"`
 	serving      string
@@ -526,13 +527,11 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	studioPlaceAccounts(&out.Accounts, r.AccountUse, studioLoopsRead{unknown: r.accountUnknown, all: r.accountLoopsRead}, r.routerSwitching, r.ReadAt)
 	accountOf := map[string]string{}
 	basisOf := map[string]string{}
-	reserveOf := map[string]int{}
 	for _, a := range r.AccountUse {
 		for _, lu := range a.Loops {
 			if lu.Basis != "unknown" && accountOf[lu.Loop] == "" {
 				accountOf[lu.Loop] = studioAccountLabel(a.Label, a.Provider)
 				basisOf[lu.Loop] = lu.Basis
-				reserveOf[lu.Loop] = studioReserveOf(a, r.accountReserves)
 			}
 		}
 	}
@@ -579,7 +578,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 			row.Reason = w.Reason
 		}
 		if !row.Archived && !row.Inactive {
-			row.AtLimit = studioAtLimitOf(l.atLimit, r.routerSwitching != nil && r.routerSwitching.On, reserveOf[l.Name], r.Identifiers)
+			row.AtLimit = studioAtLimitOf(l.atLimit, r.routerSwitching, r.Identifiers)
 		}
 		row.setMove(l.move, r.Identifiers)
 		if u := l.UsageBurn; u != nil {
@@ -704,7 +703,12 @@ func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRoute
 			out.Complete = false
 			break
 		}
-		reserve := studioReserveOf(a, reserves)
+		reserve := reserves[a.Handle]
+		for _, e := range a.Entries {
+			if r := reserves[e.Handle]; r > reserve {
+				reserve = r
+			}
+		}
 		row := studioAccount{ID: a.Handle, Label: studioAccountLabel(a.Label, a.Provider), Provider: a.Provider, ProviderName: studioProviderName(a.Provider), State: a.QuotaState, Text: a.QuotaText, Freshness: a.Freshness, ObservedAt: a.ReadAt, FailedRefreshAt: a.FailedRefreshAt, FailedRefreshText: a.FailedRefreshText, Loops: []string{}, ReservePercent: reserve, CanReauth: canReauth[a.Handle], DefaultLogin: a.DefaultLogin, Windows: []studioWindow{}}
 		for _, lu := range a.Loops {
 			if lu.Basis != "unknown" {

@@ -71,6 +71,11 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 	}
 	pointed := ps != nil && len(ps.Entries) > 0
 	out.On = st.Enabled && pointed
+	if out.On {
+		for _, pe := range ps.Entries {
+			out.pointed = append(out.pointed, canonicalDir(filepath.Dir(pe.Path)))
+		}
+	}
 	fix, _ := routerSwitchingService(ctx, dir, defAcc, &in, false)
 	plan, refusal, need := planRouterOnNeed(in)
 	step := routerSwitchingNeedStep(in, need)
