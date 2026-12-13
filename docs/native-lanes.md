@@ -107,6 +107,41 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
 - Only the loop's own session (or a person) may spawn for a loop. A lane
   cannot spawn lanes.
 
+## A Codex coordinator requests, the supervisor starts
+
+A Codex coordinator runs its commands inside Codex's own sandbox. A lane
+started from there would inherit that sandbox, and the coordinator cannot
+write the lanes record. So when the loop's lane provider is Codex and
+`lanes spawn` runs in the loop's own session (the supervised session, or the
+loop's BB thread), it starts nothing:
+
+- It checks everything spawn checks (enabled, lane provider, the route's
+  profile, the caps, the spent window, the brief) and writes one request to
+  `<state_dir>/native-lanes/requests/<id>.json`, with the brief in it. It
+  prints `lane <id> requested`. A pending request counts toward both caps.
+- The loop's supervisor, started by a person outside any agent sandbox,
+  takes the request at its next check: only when the loop is enabled and not
+  paused, stopped, held or past its deadline, and only when the machine's load
+  admits new work (otherwise the request waits for a later check). It checks
+  the caps again, removes the request, creates the worktree and starts the
+  lane. A request is started at most once: a lane ID already in the record is
+  never started again. A start it cannot confirm becomes an `unknown` lane,
+  held and never retried.
+- A request that cannot start (a route no longer configured, a cap, a spent
+  window, a failed `git worktree add`) is refused, not retried. `lanes list`
+  shows it with the reason for seven days, and it counts toward
+  `--max-per-day` for 24 hours.
+- Requested lanes count as child work, so the coordinator is not woken while
+  they wait or run.
+- For the coordinator to write a request, the supervisor adds the request
+  folder, and nothing else, to the coordinator's own Codex turns with
+  `--add-dir`, while lanes are enabled with provider Codex. Enable shows the
+  folder. Codex keeps a session's folders from its first turn, so this takes
+  effect from the coordinator's next new session. Lanes are never given the
+  request folder.
+- A person at a terminal, or a Claude Code coordinator, still starts the lane
+  at once.
+
 ## Watch and finish
 
 ```sh
@@ -147,14 +182,6 @@ A send the agent did not accept is tried again at later wakes, up to
 `loop.errors.max_reprompts` times.
 
 ## Not yet
-
-A Codex coordinator that runs inside Codex's own sandbox cannot start a lane
-with this build: a lane started from inside that sandbox would inherit it,
-and the coordinator cannot write the lanes record outside its writable roots.
-Having the loop's supervisor start a lane the coordinator requested is the
-next part of this slice, and waits for the owner's AGENTS.md wording. Until
-then a person at a terminal, or a coordinator that is not sandboxed, spawns
-Codex lanes.
 
 Not verified for Codex, because Codex's own sandbox cannot run inside the
 loopback-only test sandbox: whether a lane can commit in its linked worktree

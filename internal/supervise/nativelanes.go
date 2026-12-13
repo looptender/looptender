@@ -2,13 +2,70 @@ package supervise
 
 import (
 	"context"
+	"time"
 
+	"github.com/looptender/looptender/internal/admission"
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
+	"github.com/looptender/looptender/internal/state"
 )
 
+var LaneStartAdmitted = func() bool {
+	s, _ := admission.Load()
+	return !decide.Admit(s.DeferAt, ReadLoad(nil)).Defer
+}
+
+func (t *tick) startRequestedLanes(ctx context.Context) int {
+	if t.opts.DryRun {
+		pending, _ := nativelane.PendingRequests(t.loop.StateDir, t.loop.Name)
+		return len(pending)
+	}
+	spent := func(route string) time.Time {
+		u, err := state.LoadUsageLimit(t.loop.StateDir)
+		if err != nil {
+			return time.Time{}
+		}
+		until, _ := nativelane.WindowSpent(u, route, t.now)
+		return until
+	}
+	results, err := nativelane.StartRequested(ctx, t.loop.StateDir, t.loop.Name, nativelane.RouteResolver(t.cfg), nativelane.StartDeps{
+		Deps:       nativelane.Deps{Now: func() time.Time { return t.now }, Git: nativelane.RunGit, Start: nativelane.StartHeadless},
+		Admitted:   LaneStartAdmitted,
+		SpentUntil: spent,
+	})
+	if err != nil {
+		t.warn("the loop's lane requests could not be read; none was started: %v", err)
+	}
+	for _, r := range results {
+		switch {
+		case r.Refused != "":
+			t.warn("lane request %s refused, nothing started: %s", r.ID, r.Refused)
+		case r.Err != nil:
+			t.warn("lane %s recorded but its turn was not confirmed started; it is held and will not be retried: %v", r.ID, r.Err)
+		}
+	}
+	pending, _ := nativelane.PendingRequests(t.loop.StateDir, t.loop.Name)
+	return len(pending)
+}
+
+func coordinatorRequestFolder(a config.Agent, stateDir string) config.Agent {
+	if a.Adapter != "codex" || a.Codex == nil {
+		return a
+	}
+	f, _, err := nativelane.Load(stateDir)
+	if err != nil || !f.Enabled || f.Provider() != "codex" {
+		return a
+	}
+	c := *a.Codex
+	c.AddDirs = []string{nativelane.RequestsDir(stateDir)}
+	a.Codex = &c
+	return a
+}
+
 func (t *tick) observeNativeLanes(ctx context.Context, obs decide.Observation) decide.Observation {
+	requested := t.startRequestedLanes(ctx)
 	s, err := nativelane.Settle(ctx, t.loop.StateDir, nativelane.RouteResolver(t.cfg), t.now, !t.opts.DryRun)
 	if err != nil {
 		t.warn("the loop's Looptender lanes could not be read; child work is unverified: %v", err)
@@ -17,7 +74,7 @@ func (t *tick) observeNativeLanes(ctx context.Context, obs decide.Observation) d
 		return obs
 	}
 	t.nativeLanes = s
-	obs.ActiveChildren += s.Running
+	obs.ActiveChildren += s.Running + requested
 	return obs
 }
 

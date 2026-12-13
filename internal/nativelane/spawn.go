@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -39,6 +40,21 @@ type Deps struct {
 	Now   func() time.Time
 	Git   func(ctx context.Context, dir string, args ...string) error
 	Start func(ctx context.Context, agent config.Agent, turnDir, prompt string) error
+}
+
+func RunGit(ctx context.Context, dir string, args ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if len(msg) > 400 {
+			msg = msg[:400]
+		}
+		return fmt.Errorf("%w: %s", err, msg)
+	}
+	return nil
 }
 
 func StartHeadless(ctx context.Context, agent config.Agent, turnDir, prompt string) error {

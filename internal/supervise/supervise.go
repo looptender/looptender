@@ -2887,6 +2887,7 @@ func (t *tick) newAdapter(a config.Agent, stateDir, target string) (adapter.Adap
 	if t.opts.StopOnly {
 		a, _ = stopAgent(a, t.st)
 	}
+	a = coordinatorRequestFolder(a, stateDir)
 	ad, err := t.opts.NewAdapter(a, stateDir, target)
 	if c, ok := ad.(adapter.CheckTimer); ok && err == nil {
 		c.CheckAt(t.now)

@@ -3,9 +3,10 @@
 Status: **decided 2026-12-13; slice 1 in progress.** Built so far: the lane
 provider recorded at `lanes enable` with the review, Codex lane routes and their
 profile, the handoff folder, and the spent-window refusal
-([native lanes](../native-lanes.md)). Not built: the supervisor starting a
-lane the coordinator requested, which waits for the AGENTS.md wording in
-[section 3](#3-the-safety-boundary). AGENTS.md is not edited here.
+([native lanes](../native-lanes.md)). The supervisor starting a lane the
+coordinator requested is built in a second pull request that waits for the
+AGENTS.md wording in [section 3](#3-the-safety-boundary). AGENTS.md is not
+edited here.
 
 ## Decided 2026-12-13
 
