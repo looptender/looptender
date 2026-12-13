@@ -524,7 +524,12 @@ so any process running as the person's account reads the secret with
 `security find-generic-password` and no prompt. That includes every BB
 thread, every supervised session and the loop's own agent, whose work the
 records describe. On Linux the same holds for the mode-0600 key file: the
-file mode keeps out other accounts, not other processes of this one.
+file mode keeps out other accounts, not other processes of this one. The
+same goes for `records-key/device.json` and `retired-*.json`: an agent on the
+account can plant a retired-key file, so that a bundle it signed with its own
+key shows as signed by "a key this device retired". The key origin shown by
+`lanes show` and `lanes record` is read from those files and is no stronger
+than them.
 
 So a signature does not show that Looptender, rather than an agent or any
 other program on the same account, produced it. It shows that something with

@@ -777,6 +777,9 @@ signed and what a signature shows.
   prompt, and on Linux the 0600 file is readable by the same account. That
   includes BB threads and the loop's own agent, so a signature does not show
   that Looptender rather than an agent on the account produced it. The
+  public files in `records-key/`, `device.json` and `retired-*.json`, are
+  writable by that account too, so the key origin `lanes show` reports is no
+  stronger than they are. The
   person-only check on `records key create`, `records key retire` and
   `records signing on|off` is cooperative: an agent can get past it from a
   detached process with the markers removed, or by writing
