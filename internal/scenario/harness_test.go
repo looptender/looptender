@@ -129,6 +129,7 @@ type World struct {
 	env              []string
 
 	sendsSeen, callsSeen, hooksSeen, probesSeen, movesSeen int
+	probeAccountsSeen                                      int
 	sendsTotal                                             int
 	Journal                                                []*Step
 }
@@ -408,17 +409,20 @@ func (w *World) settle() {
 	if w.Headless == "" {
 		return
 	}
-	dir := runner.Dir(filepath.Join(filepath.Dir(w.Config), "state", "targets", "primary"))
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		st, err := dir.Status()
-		if err == nil && st.Phase != runner.Running {
-			return
+	targets, _ := filepath.Glob(filepath.Join(filepath.Dir(w.Config), "state", "targets", "*"))
+	for _, target := range targets {
+		dir := runner.Dir(target)
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			st, err := dir.Status()
+			if err == nil && st.Phase != runner.Running {
+				break
+			}
+			if time.Now().After(deadline) {
+				w.t.Fatalf("the headless turn in %s did not end: %v %+v", filepath.Base(target), err, st)
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
-		if time.Now().After(deadline) {
-			w.t.Fatalf("the headless turn did not end: %v %+v", err, st)
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -472,6 +476,7 @@ type Step struct {
 	Sent      []Send
 	Calls     [][]string
 	Probes    [][]string
+	ProbedOn  []string
 	Moves     []Move
 	Reports   []Report
 	NetChecks int
@@ -490,6 +495,7 @@ type Send struct {
 	Provider  string `json:"provider,omitempty"`
 	Model     string `json:"model,omitempty"`
 	Reasoning string `json:"reasoning,omitempty"`
+	Account   string `json:"account,omitempty"`
 }
 
 type Move struct {
@@ -521,6 +527,9 @@ type Status struct {
 	TargetAgent  struct {
 		BBThread string `json:"bbThread"`
 		Model    string `json:"model"`
+		Account  struct {
+			Label string `json:"label"`
+		} `json:"account"`
 	} `json:"targetAgent"`
 	NewThreads struct {
 		Created int  `json:"created"`
@@ -661,6 +670,10 @@ func (w *World) record(label string, r Result, line map[string]any) *Step {
 	readLines(w.t, filepath.Join(w.world, "probes.jsonl"), &probes)
 	s.Probes = probes[w.probesSeen:]
 	w.probesSeen = len(probes)
+	var probedOn []string
+	readLines(w.t, filepath.Join(w.world, "probe-accounts.jsonl"), &probedOn)
+	s.ProbedOn = probedOn[w.probeAccountsSeen:]
+	w.probeAccountsSeen = len(probedOn)
 	var moves []Move
 	readLines(w.t, filepath.Join(w.world, "moves.jsonl"), &moves)
 	s.Moves = moves[w.movesSeen:]

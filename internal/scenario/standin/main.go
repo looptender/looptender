@@ -49,6 +49,10 @@ func play(world, name string, args []string) int {
 		if isCodexProbe(args) {
 			return codexProbe(world, args)
 		}
+		if len(args) == 0 || args[0] != "exec" {
+			fmt.Fprintln(os.Stderr, "fictional: the stand-in runs only exec turns")
+			return 1
+		}
 		return turn(world, name, args)
 	case "agent":
 		if len(args) == 1 && args[0] == "--version" {
@@ -294,7 +298,12 @@ func claude(world string, args []string) int {
 		fmt.Fprintln(os.Stderr, "fictional: could not connect")
 		return 1
 	}
-	if _, err := os.Stat(filepath.Join(world, "probe-limited."+model)); err == nil {
+	account := accountOf("claude")
+	if len(args) > 0 && args[0] == "-p" {
+		appendLine(filepath.Join(world, "probe-accounts.jsonl"), account)
+	}
+	_, limited := os.Stat(filepath.Join(world, "probe-limited."+model))
+	if limited == nil || accountMode(world, account) == "limit" {
 		fmt.Println(`{"type":"result","subtype":"error_during_execution","is_error":true,"api_error_status":429,"result":"fictional limit"}`)
 		return 1
 	}
@@ -439,8 +448,14 @@ func isCodexProbe(args []string) bool {
 
 func codexProbe(world string, args []string) int {
 	appendLine(filepath.Join(world, "probes.jsonl"), args)
+	account := accountOf("codex")
+	appendLine(filepath.Join(world, "probe-accounts.jsonl"), account)
 	if readMode(filepath.Join(world, "net.mode"), "online") != "online" {
 		fmt.Fprintln(os.Stderr, "fictional: could not connect")
+		return 1
+	}
+	if accountMode(world, account) == "limit" {
+		fmt.Println(`{"type":"turn.failed","error":{"type":"usage_limit_reached","status":429}}`)
 		return 1
 	}
 	fmt.Println(`{"type":"turn.completed"}`)
@@ -468,7 +483,8 @@ func turn(world, cli string, args []string) int {
 			}
 		}
 	}
-	appendLine(filepath.Join(world, "sends.jsonl"), map[string]string{"kind": "turn", "thread": cli, "mode": resumed, "message": string(prompt)})
+	account := accountOf(cli)
+	appendLine(filepath.Join(world, "sends.jsonl"), map[string]string{"kind": "turn", "thread": cli, "mode": resumed, "message": string(prompt), "account": account})
 	var received []string
 	for _, n := range append(append([]string{}, envvar.SupervisorSession...), control.SupervisedLoopVar) {
 		if _, set := os.LookupEnv(n); set {
@@ -476,9 +492,18 @@ func turn(world, cli string, args []string) int {
 		}
 	}
 	appendLine(filepath.Join(world, "turn-session-vars.jsonl"), map[string]string{"cli": cli, "received": strings.Join(received, " ")})
-	mode := readMode(filepath.Join(world, "headless.mode"), "")
+	mode := accountMode(world, account)
+	if mode == "" {
+		mode = readMode(filepath.Join(world, "headless.mode"), "")
+	}
 	if mode == "" {
 		mode = readMode(filepath.Join(world, "net.mode"), "online")
+	}
+	if declined(cli, mode) {
+		if cli == "claude" && mode == "refused" {
+			return 0
+		}
+		return 1
 	}
 	switch mode {
 	case "silent":
@@ -580,4 +605,51 @@ func holdUntilReleased(world, command string) {
 			return
 		}
 	}
+}
+
+func accountOf(cli string) string {
+	name := map[string]string{"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}[cli]
+	if dir := os.Getenv(name); name != "" && dir != "" {
+		return filepath.Base(dir)
+	}
+	return ""
+}
+
+func accountMode(world, account string) string {
+	if account == "" {
+		return ""
+	}
+	return readMode(filepath.Join(world, "account."+account), "")
+}
+
+func declined(cli, mode string) bool {
+	claude := map[string]string{
+		"limit":      `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":%q,"api_error_status":429}`,
+		"refused":    `{"type":"result","subtype":"success","is_error":false,"session_id":%q,"stop_reason":"refusal"}`,
+		"restricted": `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":%q,"api_error_status":403}`,
+		"unknown":    `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":%q,"api_error_status":null}`,
+	}
+	codex := map[string]string{
+		"limit":      `{"type":"turn.failed","error":{"type":"usage_limit_reached","status":429}}`,
+		"refused":    `{"type":"turn.failed","error":{"code":"cyberpolicy","type":"invalid_request_error","status":400}}`,
+		"restricted": `{"type":"turn.failed","error":{"type":"permission_error","status":403}}`,
+		"unknown":    `{"type":"turn.failed","error":{"type":"fictional_unclassified_error"}}`,
+	}
+	switch cli {
+	case "claude":
+		line, ok := claude[mode]
+		if !ok {
+			return false
+		}
+		fmt.Printf(line+"\n", HeadlessSession)
+	case "codex":
+		line, ok := codex[mode]
+		if !ok {
+			return false
+		}
+		fmt.Printf(`{"type":"thread.started","thread_id":%q}`+"\n"+line+"\n", HeadlessSession)
+	default:
+		return false
+	}
+	return true
 }
