@@ -139,7 +139,7 @@ Studio has in source today; each open row is a roadmap item under
 | --- | --- | --- | --- |
 | Overview: loops, states, counts | the Overview screen's counts and Loops table | 1 | shipped |
 | Needs you | the Needs-you list | 1 | shipped |
-| Pause, stop, resume (and pause/stop all) | Needs-you and loop actions through `api/v2` prepare/confirm | 1 | shipped for one loop; pause all and stop all missing |
+| Pause, stop, resume (and pause/stop all) | Needs-you and loop actions through `api/v2` prepare/confirm | 1 | shipped, with Pause all… and Stop all… on the Overview (#930) |
 | Lanes of each loop | lane rows under each loop with a reason, finished and failed lanes folded behind a count; titles only once identifiers can be shown (S6) | 1 | shipped without titles |
 | Account quotas and usage | the Accounts screen with usage burn; every account listed with its provider, "no reading" when there is none | 1 | shipped |
 | Opening from the menu | the menu's sole panel item, **Open Studio** (`--allow-changes --studio`) | 1 | shipped (**Open Classic Panel** removed from menu); in source, **Open Account in Studio…** opens that account on Studio's Accounts page and **Manage Account in Classic Panel…** keeps the old page for connect and remove |
@@ -147,28 +147,29 @@ Studio has in source today; each open row is a roadmap item under
 | Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 | partial in source: sign in again, review selection, check sign-in, order and reserves; connecting a new account with a label and removing an account missing |
 | Account usage updates on and off (`api/v1/account-usage-updates`) | a switch on each Accounts row | 2 | missing |
 | Saved-accounts snapshot (`api/v1/accounts`) | the Accounts screen reads it through the Studio API | 2 | partial: usage only, not connection or selection state |
-| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 | missing |
-| Route plan preview (`api/v1/routes/plan`) | the Routes screen's "what if" view, from the same planner | 2 | missing |
-| Send allowance and timing (switch, reserve) | Routes screen, per loop | 2 | missing (wakes used are shown) |
-| Handoff and local claim approvals (`api/v1/handoff-requests`, `api/v1/local-enrollment`) | Needs-you list, as approvals | 2 | missing |
-| Enrollment grants (enroll, advance, re-enroll) | the same approvals, each with the OS presence check; withdraw never prompts | 2 | missing; grants fail closed until the presence helper exists |
-| Ignoring a loop (`api/v1/loops/ignored`) | a loop action in the detail drawer | 2 | missing |
-| Showing identifiers on request | a per-session switch in Studio settings | 2 | missing |
+| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 | shipped (#932): ranked standard routes with switch thresholds, reorder, off, on and remove, and each loop's follow-standard or own list; adding a route to a loop missing; not yet checked against the panel's forms |
+| Route plan preview (`api/v1/routes/plan`) | the Routes screen's "what if" view, from the same planner | 2 | shipped (#932), read-only |
+| Send allowance and timing (switch, reserve) | Routes screen, per loop | 2 | shipped (#932): each loop's send allowance and timing reserve, and the device's timing switch |
+| Handoff and local claim approvals (`api/v1/handoff-requests`, `api/v1/local-enrollment`) | Needs-you list, as approvals | 2 | shipped (#936) |
+| Enrollment grants (enroll, advance, re-enroll) | the same approvals, each with the OS presence check; withdraw never prompts | 2 | shipped (#936), with the macOS presence helper (#820); no person has confirmed the real prompt |
+| Ignoring a loop (`api/v1/loops/ignored`) | a loop action in the detail drawer | 2 | shipped (#930), labelled Archive |
+| Showing identifiers on request | a per-session switch in Studio settings | 2 | shipped (#928) |
 | Build replacement (Versions) | a CLI step; Studio shows the build in its header | 2 | header shows the build; CLI step to document |
-| Notification choices | Studio settings, one row each | 2 | missing |
-| Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 | partial: state, reason, route, lanes, wakes, last check; limits and build freshness missing |
-| Loop page: assignments | the detail drawer | 2 | missing |
-| Loop page: PR delivery (`api/v1/pr-delivery`) | dropped: the PR list lives on GitHub; Studio links to the loop's repository | — | link missing |
+| Notification choices | Studio settings, one row each | 2 | shipped (#928) |
+| Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 | shipped: state, reason, route, lanes, wakes, last check, and limits and build freshness (#930) |
+| Loop page: assignments | the detail drawer | 2 | shipped (#930) |
+| Loop page: PR delivery (`api/v1/pr-delivery`) | dropped: the PR list lives on GitHub; Studio links to the loop's repository | — | the drawer shows the repository's path (#930); link missing |
 | Usage page (`api/v1/usage`): wakes withheld, messages sent, context readings | dropped from Studio: the diagnostic counts stay in `looptender status`; Studio's Accounts table carries usage | — | — |
-| Host load and disk notices | one notice line in the screen's header, from the snapshot | 2 | missing |
+| Host load and disk notices | one notice line in the screen's header, from the snapshot | 2 | shipped (#928), also on the Settings page |
 | A person's panel taking over one an agent started | kept as is: the same process, renamed, keeps its takeover rule | 1 | kept |
 
 Every way into the old page now leads to Studio except `looptender panel
 --classic` (and `looptender dock` on Windows, where Studio does not run yet).
 What still keeps the page's code: connecting a new account with a label,
 removing an account, replacing a loop's own build (its CLI step is not written),
-adding a route to a loop, and a page on Windows. Some "Studio now" cells above
-predate later Studio work and are checked again in the removal pull request.
+adding a route to a loop, and a page on Windows. The "Studio now" cells were
+checked against the pinned Studio (`ad141134`) on 2026-12-14; the removal pull
+request checks each row against the panel again.
 
 Not panel jobs, but wanted in Studio before or soon after the removal:
 schedules (the [owned schedules](../schedules.md) and their next runs),
