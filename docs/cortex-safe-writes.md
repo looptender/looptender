@@ -23,45 +23,77 @@ looptender cortex check --memory /private/example/memory --private
 
 Every command takes `--memory DIR` (an absolute path; a symbolic link to the
 folder, such as a provider's memory path linked to Cortex, is resolved once)
-or `-c looptender.yaml` for the folder the loop names. Writes take `--json`.
+or `-c looptender.yaml` for the folder the loop names (`memory-dir set`
+accepts only a resolved folder, so that one has no link to resolve). Writes
+take `--json`.
 
 ## What every write does
 
 - **Stays inside the memory folder.** Paths are relative, plain names
   (letters, digits, `.`, `_`, `-`), at most eight folders deep, ending in
   `.md`. Hidden folders such as `.journal` and `.proposals` cannot be named,
-  and no part of the path may be a symbolic link inside the folder.
+  no part of the path may be a symbolic link inside the folder, and the target
+  must be a regular file.
+- **Names files as they are on disk.** `MEMORY.md` is refused as a note in any
+  case (`memory.md` too), and so is a note named like the decision record. On a
+  case-insensitive file system (macOS by default) a path whose case differs
+  from the file or folder on disk is refused with `file_name_case`, so one file
+  never has two names in the journal.
 - **Takes the same lock as typed records.** Each file is opened without
   following links, must be a regular file, and is locked exclusively without
   waiting, as [`cortex records append`](cortex-records.md#append-a-feedback-record)
-  does. If another writer holds it the command refuses with `file_locked`; if
-  the file was replaced while it waited, `file_changed`. Both say to try again.
-  The lock is advisory: an editor that does not take it is not held off, and
-  its change shows as unattributed (below).
+  does. A new file is not created until it is written: its folder is locked
+  instead. If another writer holds the lock the command refuses with
+  `file_locked`; if the file was replaced between opening and locking,
+  `file_changed`. Both say to try again.
+- **Refuses rather than overwrite a direct edit.** The lock is advisory, so an
+  editor that does not take it (an agent's own file tools) is not held off.
+  Just before replacing the file, the command checks that it is still the same
+  file (device and inode) with exactly the bytes it read, and refuses with
+  `file_changed` if not; a new file must still not exist, and is put in place
+  with a link that fails if something appeared. A window remains between that
+  check and the rename, a few system calls long: an edit landing exactly there
+  is lost, and nothing records it. The lock cannot close it for writers that do
+  not take it.
 - **Is atomic and never truncates.** The new content is written to a private
   temporary file beside the target, synced and renamed over it, so a crash
-  leaves the old file or the new one. An append keeps every earlier byte.
+  leaves the old file or the new one; a crash never leaves an empty new note.
+  An append keeps every earlier byte and the file's line endings (CRLF stays
+  CRLF). A temporary file left by a killed write is removed by the next write
+  to the same file.
 - **Keeps file modes.** An existing file keeps its mode; a new file is `0600`
   and a new folder `0700`.
 - **Is journaled without text.** One line per changed file goes into
   `.journal/writes.jsonl` (`0600`, in a `0700` folder): sequence number,
   operation, file, SHA-256 before and after, size, time and `by`. Never the
-  text. The journal is capped at 64 MiB; notes and the index at 2 MiB.
+  text. When the journal would pass 4 MiB it is rotated: the old file is kept
+  as `writes-<last sequence>.jsonl` beside it, and the new one starts with the
+  latest entry for each file, so sequence numbers continue and every journaled
+  file keeps its unattributed-write check. Notes and the index are limited to
+  2 MiB; a larger file is refused with `file_too_large`.
 
 ### Who wrote it
 
 `by` is the shape the design fixes, shared with the accounts design:
-`{kind, loop, lane, device, person}`.
+`{kind, loop, lane, device, person}`. The command fills it from its options
+and environment; it cannot verify any of it.
 
 | Kind | When |
 | --- | --- |
-| `person` | No agent marker is set (`BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP`, `KEEPGOING_SUPERVISED_LOOP`). `person` stays empty until accounts define one. |
-| `loop` | An agent session. It must name its loop with `-c` or `--loop`; without one it is refused with `by_loop_required`. An agent session never writes as a person. |
-| `lane` | `--lane NAME`, with the loop from `-c` or `--loop` when given. |
-| `automation` | `--automation NAME`, for a scheduled run such as the daily sweep. |
+| `person` | No agent marker is set (`BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP`, `KEEPGOING_SUPERVISED_LOOP`) and neither `--lane` nor `--automation` is given. The `person` field stays empty until accounts define one. |
+| `loop` | An agent marker is set. |
+| `lane` | `--lane NAME`. |
+| `automation` | `--automation`, for a scheduled run of the loop, such as the daily sweep. |
 
-The markers are a cooperative check, not proof of a person. `device` is not
-filled yet: there is no local device identifier to use.
+Every kind but `person` needs a loop: from `-c` (its configured name) or
+`--loop NAME`; without one the write is refused with `by_loop_required`.
+`--loop` cannot differ from the loop `-c` names (`loop_mismatch`).
+
+This is a cooperative check, not proof of anything. The markers are
+environment variables: an agent that unsets them writes as `person`, and the
+loop and lane names are whatever the caller passes. The journal says who the
+caller said it was. `device` is not filled yet: there is no local device
+identifier to use.
 
 ## `cortex note append`
 
@@ -105,24 +137,32 @@ operation, writes the note that carries it:
 - `--one-off` records a decision that covered a single action and needs no
   note. The row says `Memory: one-off`.
 
-The row goes to `--record` (default `coordinator/DECISIONS.md`, created when
-missing) as one list item:
+The decision text may not itself name a note: text containing `Memory:`,
+`[[` or `](` is refused with `text_names_a_note`, so the row's only note
+reference is the one the command wrote. The row goes to `--record` (default
+`coordinator/DECISIONS.md`, created when missing) as one list item:
 
 ```text
 - 2030-01-02 03:04 UTC · loop example-coordinator · Route lanes to the fictional provider. Memory: [example-routing](../example-routing.md)
 ```
 
-The command cannot write a row naming a note it did not write. All the files
-are locked before anything is written, and they are written in this order:
-the note, the index, the record, the journal. A crash between two writes
-leaves a note without its row (and, if it stops before the index, a note
-`cortex check` shows as unindexed), never a row without its note. A crash
+All the files are locked before anything is written, and they are written in
+this order: the note, the index, the record, the journal. A crash between two
+writes leaves a note without its row (and, if it stops before the index, a
+note `cortex check` shows as unindexed), never a row without its note. A crash
 after the record and before the journal leaves the writes unjournaled; `cortex
 status` then shows them as unattributed if those files were journaled before.
 
+Running the same command again is safe. If the note already ends with the
+same decision text (a retry after a partial write), it is not appended again.
+If the record already has a row with the same text and note, the command
+refuses with `decision_exists` and writes nothing. An existing note that is
+empty (a 0-byte file left by an older build or another tool) is written as a
+new note, with front matter.
+
 ## `cortex check`
 
-Lists, from paths and links only, the three structural gaps behind missing
+Lists, from paths and links only, the structural gaps behind missing
 decisions. It never judges what a note says.
 
 | Gap | When |
@@ -130,9 +170,13 @@ decisions. It never judges what a note says.
 | `decision_note_missing` | A decision record names a note that does not exist |
 | `note_not_indexed` | A top-level note with a description that no index line links (the same rule as [`cortex index check`](cortex-index.md)'s `unindexed_note`) |
 | `index_target_missing` | An index line links a file inside the memory that does not exist (`cortex index check`'s `missing_target`) |
+| `note_empty` | A Markdown file with nothing but white space |
 
-Decision records are `--record` (repeatable) or, by default, whichever of
+Decision records are `--record` (repeatable; a named record that does not
+exist is refused with `record_unavailable`) or, by default, whichever of
 `coordinator/DECISIONS.md`, `coordinator/LEDGER.md` and `DECISIONS.md` exist.
+A record that exists but cannot be read (over 2 MiB, or not a regular file)
+stops the check with `record_unreadable` rather than being skipped.
 A record names a note through:
 
 - a table column headed `Memory` (each cell split on commas, `;`, `+` and
@@ -145,7 +189,9 @@ A record names a note through:
 
 A bare name resolves to a note with that file name or front matter `name`;
 a path is tried from the memory folder and then from the record's folder.
-Links that leave the memory folder, and prose, are not read as names.
+Links that leave the memory folder, and prose, are not read as names. Fenced
+code blocks are skipped, and so are code spans, except a span holding a
+single name such as `` `example-note.md` ``.
 
 Exit status: `0` no gaps, `3` gaps found, `1` the check could not run, `2`
 usage. Default output gives kinds, record files and line numbers; `--private`
@@ -172,10 +218,18 @@ from a file's owner or time.
 
 ## Platforms
 
-Linux and macOS. On other platforms looptender has no no-follow exclusive
-file lock yet, so the write commands refuse with `safe_write_unsupported` and
-say to edit the file directly (which then shows as unattributed). `cortex
-check` reads only and uses the same reader as `cortex index check`.
+Linux and macOS, on a local disk. On other platforms looptender has no
+no-follow exclusive file lock yet, so the write commands refuse with
+`safe_write_unsupported` and say to edit the file directly (which then shows
+as unattributed). `cortex check` reads only and uses the same reader as
+`cortex index check`.
+
+The lock is `flock`. On SMB shares and most FUSE mounts it holds only on one
+machine; on Linux NFS it becomes a POSIX lock that needs the lock service
+running. In a folder synced by iCloud Drive, Dropbox or similar, the sync
+client writes without the lock, so its changes show as unattributed at best,
+and a change it makes in the window described above is lost. Keep Cortex
+memory on a local disk.
 
 ## What this is not
 

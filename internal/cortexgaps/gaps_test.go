@@ -141,7 +141,7 @@ func TestCheckSkipsURLsAndProseMemoryWords(t *testing.T) {
 }
 
 func TestDecisionRefsSkipCodeButKeepNamedTokens(t *testing.T) {
-	record := []byte("- a ```Memory: example-in-code``` shown as code\n- b `Memory: example-in-span` too\n- c Memory: `example-kept.md`\n```\nMemory: example-in-fence\n```\n- d Memory: example-after-fence\n")
+	record := []byte("- a ```Memory: example-in-code```\n- b `Memory: example-in-span`\n- c Memory: `example-kept.md`\n```\nMemory: example-in-fence\n```\n- d Memory: example-after-fence\n")
 	got := DecisionRefs(record)
 	want := []Ref{{3, SourceLabel, "example-kept.md"}, {7, SourceLabel, "example-after-fence"}}
 	if !reflect.DeepEqual(got, want) {

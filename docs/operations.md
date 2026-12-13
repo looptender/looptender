@@ -666,9 +666,10 @@ and that should say who made it, use the [safe memory writes](cortex-safe-writes
 `cortex note append` for coordinator work and decision files,
 `cortex index line add|replace` for the index, and `cortex decision add` to
 record a decision together with the note that carries it. An agent session
-names its loop (`-c` or `--loop`). `cortex check` lists decision rows naming a
-missing note, unindexed notes and broken index lines, and exits 3 when there
-are any; a scheduled sweep can run it. `cortex status` shows journaled files
+names its loop (`-c` or `--loop`); who wrote what is what the caller says, a
+cooperative record, not proof. `cortex check` lists decision rows naming a
+missing note, unindexed or empty notes and broken index lines, and exits 3
+when there are any; a scheduled sweep can run it. `cortex status` shows journaled files
 changed since by other means as unattributed. None of this is read by a check
 or a wake.
 

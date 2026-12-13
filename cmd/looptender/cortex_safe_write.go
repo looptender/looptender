@@ -24,9 +24,9 @@ import (
 )
 
 const (
-	cortexNoteUsage      = "usage: looptender cortex note append (--memory DIR | -c looptender.yaml) --file RELATIVE.md [--stamp=true|false] [--text TEXT] [--loop NAME | --lane NAME | --automation NAME] [--json] < text"
-	cortexIndexLineUsage = "usage: looptender cortex index line add|replace|digest (--memory DIR | -c looptender.yaml) [--line TEXT] [--expect DIGEST --old TEXT --new TEXT] [--loop NAME | --lane NAME | --automation NAME] [--json]"
-	cortexDecisionUsage  = "usage: looptender cortex decision add (--memory DIR | -c looptender.yaml) (--note NAME [--description TEXT] | --one-off) [--record RELATIVE.md] [--text TEXT] [--loop NAME | --lane NAME | --automation NAME] [--json] < text"
+	cortexNoteUsage      = "usage: looptender cortex note append (--memory DIR | -c looptender.yaml) --file RELATIVE.md [--stamp=true|false] [--text TEXT] [--loop NAME] [--lane NAME | --automation] [--json] < text"
+	cortexIndexLineUsage = "usage: looptender cortex index line add|replace|digest (--memory DIR | -c looptender.yaml) [--line TEXT] [--expect DIGEST --old TEXT --new TEXT] [--loop NAME] [--lane NAME | --automation] [--json]"
+	cortexDecisionUsage  = "usage: looptender cortex decision add (--memory DIR | -c looptender.yaml) (--note NAME [--description TEXT] | --one-off) [--record RELATIVE.md] [--text TEXT] [--loop NAME] [--lane NAME | --automation] [--json] < text"
 	cortexCheckUsage     = "usage: looptender cortex check (--memory DIR | -c looptender.yaml) [--record RELATIVE.md ...] [--private] [--json]"
 
 	cortexDefaultDecisionRecord = "coordinator/DECISIONS.md"
