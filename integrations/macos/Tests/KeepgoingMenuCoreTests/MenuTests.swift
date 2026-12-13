@@ -51,7 +51,7 @@ final class MenuTests: XCTestCase {
         ])
         let api = model.rows[4]
         XCTAssertEqual(api.accessibilityLabel, "example-api, Needs you")
-        XCTAssertEqual(api.accessibilityHelp, "Opens this loop in the panel.")
+        XCTAssertEqual(api.accessibilityHelp, "Opens this loop in Studio.")
         XCTAssertEqual(model.rows[0].accessibilityLabel, "Open Studio")
         XCTAssertEqual(model.rows[0].accessibilityHelp, "Opens Looptender Studio in your browser: what needs you, loops, lanes and accounts. Pause, stop and resume each go through a review.")
         XCTAssertNil(model.rows.first { $0.command == .openPanel || $0.title == "Open Classic Panel" })
@@ -158,10 +158,10 @@ final class MenuTests: XCTestCase {
             let row = MenuBuilder.build(.read(list([loop(can)]), at: now), now: now).rows.first { $0.kind == .loop }!
             return row.submenu.map { $0.kind == .separator ? "---" : $0.title }
         }
-        XCTAssertEqual(choices(["pause", "stop"]), ["Open in Panel", "---", "Pause…", "Stop…"])
-        XCTAssertEqual(choices(["stop", "resume"]), ["Open in Panel", "---", "Resume…", "Stop…"])
-        XCTAssertEqual(choices(["pause", "resume"]), ["Open in Panel", "---", "Pause…", "Resume…"])
-        XCTAssertEqual(choices(["resume", "enable", "take-over"]), ["Open in Panel", "---", "Resume…"], "a change this menu does not know is not offered")
+        XCTAssertEqual(choices(["pause", "stop"]), ["Open in Studio", "---", "Pause…", "Stop…"])
+        XCTAssertEqual(choices(["stop", "resume"]), ["Open in Studio", "---", "Resume…", "Stop…"])
+        XCTAssertEqual(choices(["pause", "resume"]), ["Open in Studio", "---", "Pause…", "Resume…"])
+        XCTAssertEqual(choices(["resume", "enable", "take-over"]), ["Open in Studio", "---", "Resume…"], "a change this menu does not know is not offered")
         for can in [nil, [], ["enable"]] as [[String]?] {
             XCTAssertEqual(choices(can), [], "\(String(describing: can))")
             let row = MenuBuilder.build(.read(list([loop(can)]), at: now), now: now).rows.first { $0.kind == .loop }!
@@ -233,7 +233,7 @@ final class MenuTests: XCTestCase {
         XCTAssertEqual(last(.read(list(three.loops, needsYou: 1, complete: false), at: now)), "Not every loop was read. Read just now.")
         XCTAssertEqual(last(.read(list(three.loops, omitted: 4), at: now)), "Read just now")
         XCTAssertTrue(MenuBuilder.build(.read(list(three.loops, omitted: 4), at: now), now: now).rows.contains { $0.title == "All 7 Loops in Studio" && $0.command == .openStudio })
-        XCTAssertEqual(last(.unsupported), "The menu and looptender are different versions. Use the panel.")
+        XCTAssertEqual(last(.unsupported), "The menu and looptender are different versions. Use Studio.")
         XCTAssertEqual(last(.unavailable), "Can't reach looptender. Run keepgoing doctor.")
         XCTAssertEqual(last(.read(three, at: now), refreshing: true), "Reading…")
         XCTAssertEqual(last(.read(three, at: now), notice: "The panel could not be opened. Run keepgoing panel in a terminal."), "The panel could not be opened. Run keepgoing panel in a terminal.")

@@ -34,6 +34,7 @@ const (
 	studioLoopArchivePrefix = "api/v2/loop-archive/"
 	studioPagePrefix        = "studio/"
 	studioOpenKey           = "studio"
+	studioAccountsPage      = "accounts"
 	studioSchemaVersion     = 2
 	studioMaxStreams        = 8
 	studioKeepAlive         = 25 * time.Second

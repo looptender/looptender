@@ -246,7 +246,7 @@ func TestPanelRouteEndpointUsesExistingNetworkAndSessionGuards(t *testing.T) {
 			}
 			for _, want := range []string{
 				"<h2>Panel modes and full-mode entry</h2>",
-				"looptender panel --allow-changes",
+				"looptender panel --classic --allow-changes",
 				"Run these commands in an ordinary terminal outside BB.",
 				"<h2>Edit one loop's Preferred routes</h2>",
 			} {
