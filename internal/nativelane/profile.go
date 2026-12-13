@@ -200,3 +200,35 @@ func WindowSpent(u *state.UsageLimit, route string, now time.Time) (time.Time, b
 	}
 	return u.ResetsAt, true
 }
+
+func LoopRepos(cfg *config.Config) []string {
+	if len(cfg.Loop.Progress.Repositories) > 0 {
+		out := make([]string, 0, len(cfg.Loop.Progress.Repositories))
+		for _, r := range cfg.Loop.Progress.Repositories {
+			if filepath.IsAbs(r) {
+				out = append(out, filepath.Clean(r))
+			}
+		}
+		return out
+	}
+	if cfg.Loop.Claude != nil && filepath.IsAbs(cfg.Loop.Claude.Workdir) {
+		return []string{filepath.Clean(cfg.Loop.Claude.Workdir)}
+	}
+	if cfg.Loop.Codex != nil && filepath.IsAbs(cfg.Loop.Codex.Workdir) {
+		return []string{filepath.Clean(cfg.Loop.Codex.Workdir)}
+	}
+	return nil
+}
+
+func RepoAllowed(allowed []string, repo string) bool {
+	if !filepath.IsAbs(repo) {
+		return false
+	}
+	clean := filepath.Clean(repo)
+	for _, a := range allowed {
+		if clean == a {
+			return true
+		}
+	}
+	return false
+}

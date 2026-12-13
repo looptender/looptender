@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/supervise"
 	"github.com/looptender/looptender/internal/testexec"
 )
 
@@ -36,7 +38,12 @@ if [ -n "$LOOPTENDER_LANE_ID" ]; then
   exit 0
 fi
 cat >> "$d/parent-prompts"
+printf '%%s\n' "$@" > "$d/parent-argv"
 echo '{"type":"thread.started","thread_id":"00000000-0000-4000-8000-0000000000c2"}'
+if [ -f "$d/parent-limit" ]; then
+  echo '{"type":"turn.failed","error":{"code":"usage_limit_reached","type":"usage_limit"}}'
+  exit 1
+fi
 echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 `
 
@@ -158,5 +165,237 @@ func TestCodexLanesForACodexCoordinator(t *testing.T) {
 		if l.Route != "primary" {
 			t.Fatalf("lane %s moved to route %s", l.ID, l.Route)
 		}
+	}
+}
+
+type codexRequestFixture struct {
+	t                         *testing.T
+	cfg, stateDir, repo, fake string
+	brief                     string
+}
+
+func newCodexRequestFixture(t *testing.T) *codexRequestFixture {
+	f := newFixture(t)
+	fake := filepath.Join(f.dir, "fake")
+	os.Mkdir(fake, 0o700)
+	codex := filepath.Join(f.dir, "bin", "codex-lanes")
+	testexec.Script(t, codex, fmt.Sprintf(fakeLaneCodex, fake))
+	repo := filepath.Join(f.dir, "repo")
+	gitInit(t, repo)
+	cfg := filepath.Join(f.dir, "coordinator.yaml")
+	write(t, cfg, fmt.Sprintf("version: 1\nloop:\n  name: example-coordinator\n  state_dir: coordinator-state\n  prompt: Continue the fictional coordination task.\n  adapter: codex\n  codex: {workdir: %s, cli: %s, model: example-model, sandbox: workspace-write}\n", repo, codex), 0o600)
+	brief := filepath.Join(f.dir, "brief.md")
+	write(t, brief, "Fictional brief: update the example docs page.\n", 0o600)
+	prevPerson, prevAdmit, prevLoad := lanesEnableByPerson, lanesAdmitted, supervise.LaneStartAdmitted
+	t.Cleanup(func() {
+		lanesEnableByPerson, lanesAdmitted, supervise.LaneStartAdmitted = prevPerson, prevAdmit, prevLoad
+	})
+	lanesAdmitted = func() (bool, string) { return true, "admitted" }
+	supervise.LaneStartAdmitted = func() bool { return true }
+	lanesEnableByPerson = func() bool { return true }
+	x := &codexRequestFixture{t: t, cfg: cfg, stateDir: filepath.Join(f.dir, "coordinator-state"), repo: repo, fake: fake, brief: brief}
+	if code, out, errs := x.cli("lanes", "enable", "-c", cfg, "--max-active", "2", "--max-per-day", "4", "--yes"); code != exitOK || !strings.Contains(out, "this loop's supervisor, when the coordinator asks") || !strings.Contains(out, nativelane.RequestsDir(x.stateDir)) || !strings.Contains(out, "refused unstarted after 24h") {
+		t.Fatalf("enable: %d %s %s", code, out, errs)
+	}
+	if fi, err := os.Lstat(nativelane.RequestsDir(x.stateDir)); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("enable did not create the request folder: %v", err)
+	}
+	if code, out, errs := x.cli("enable", "-c", cfg); code != exitOK {
+		t.Fatalf("enable loop: %d %s %s", code, out, errs)
+	}
+	return x
+}
+
+func (x *codexRequestFixture) cli(args ...string) (int, string, string) {
+	var out, errb bytes.Buffer
+	code := run(context.Background(), args, &out, &errb)
+	return code, out.String(), errb.String()
+}
+
+func (x *codexRequestFixture) request(id string) {
+	x.t.Helper()
+	x.t.Setenv("LOOPTENDER_SUPERVISED_LOOP", x.stateDir)
+	defer os.Setenv("LOOPTENDER_SUPERVISED_LOOP", "")
+	if code, out, errs := x.cli("lanes", "spawn", "-c", x.cfg, "--id", id, "--route", "primary", "--repo", x.repo, "--base", "main", "--branch", "lt/"+id, "--prompt-file", x.brief); code != exitOK || !strings.Contains(out, "lane "+id+" requested") {
+		x.t.Fatalf("request: %d %s %s", code, out, errs)
+	}
+}
+
+func (x *codexRequestFixture) laneStarted(id string) bool {
+	_, err := os.Stat(nativelane.LaneDir(x.stateDir, id))
+	return err == nil
+}
+
+func TestACodexCoordinatorRequestsAndTheSupervisorStarts(t *testing.T) {
+	x := newCodexRequestFixture(t)
+	x.t.Setenv("LOOPTENDER_SUPERVISED_LOOP", x.stateDir)
+	if code, _, errs := x.cli("lanes", "spawn", "-c", x.cfg, "--id", "elsewhere", "--route", "primary", "--repo", filepath.Join(filepath.Dir(x.repo), "other-project"), "--base", "main", "--branch", "lt/elsewhere", "--prompt-file", x.brief); code == exitOK || !strings.Contains(errs, "own repositories") {
+		t.Fatalf("a request for another repository: %d %s", code, errs)
+	}
+	os.Setenv("LOOPTENDER_SUPERVISED_LOOP", "")
+	x.request("docs")
+	if x.laneStarted("docs") {
+		t.Fatal("the coordinator's command created the lane")
+	}
+	if code, out, _ := x.cli("lanes", "list", "-c", x.cfg); code != exitOK || !strings.Contains(out, "1 requested") || !strings.Contains(out, "docs\trequested") || !strings.Contains(out, "expires ") {
+		t.Fatalf("list: %d %s", code, out)
+	}
+	if code, _, errs := x.cli("pause", "-c", x.cfg); code != exitOK {
+		t.Fatalf("pause: %d %s", code, errs)
+	}
+	x.cli("tick", "-c", x.cfg)
+	if nativelane.PendingCount(x.stateDir) != 1 || x.laneStarted("docs") {
+		t.Fatal("a paused loop's check started a requested lane")
+	}
+	if code, _, errs := x.cli("resume", "-c", x.cfg); code != exitOK {
+		t.Fatalf("resume: %d %s", code, errs)
+	}
+	if code, out, errs := x.cli("tick", "-c", x.cfg); code != exitOK {
+		t.Fatalf("tick: %d %s %s", code, out, errs)
+	}
+	if nativelane.PendingCount(x.stateDir) != 0 || !x.laneStarted("docs") {
+		t.Fatal("the request was not taken")
+	}
+	waitUntil(t, "the lane's turn to end", func() bool {
+		st, err := runner.Dir(nativelane.TurnDir(x.stateDir, "docs")).Status()
+		return err == nil && st.Phase == runner.Finished
+	})
+	if _, err := os.Stat(filepath.Join(x.fake, "parent-prompts")); err == nil {
+		t.Fatal("the coordinator was woken while its requested lane ran")
+	}
+	if code, out, errs := x.cli("tick", "-c", x.cfg); code != exitOK {
+		t.Fatalf("tick: %d %s %s", code, out, errs)
+	}
+	waitUntil(t, "the coordinator's wake", func() bool {
+		b, _ := os.ReadFile(filepath.Join(x.fake, "parent-prompts"))
+		return len(b) > 0
+	})
+	if b, _ := os.ReadFile(filepath.Join(x.fake, "parent-prompts")); !strings.Contains(string(b), "Looptender lane docs: settled, outcome complete") {
+		t.Fatalf("wake:\n%s", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(x.fake, "parent-argv")); !strings.Contains(string(b), "--add-dir\n"+nativelane.RequestsDir(x.stateDir)+"\n") {
+		t.Fatalf("coordinator argv lacks its request folder:\n%s", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(x.fake, "docs-argv")); strings.Contains(string(b), nativelane.RequestsDir(x.stateDir)) {
+		t.Fatalf("a lane was given the request folder:\n%s", b)
+	}
+	x.cli("tick", "-c", x.cfg)
+	if b, _ := os.ReadFile(filepath.Join(x.fake, "docs-starts")); string(b) != "start\n" {
+		t.Fatalf("the lane was started %q", b)
+	}
+}
+
+func TestAStoppedLoopStartsNoRequestedLane(t *testing.T) {
+	x := newCodexRequestFixture(t)
+	x.request("docs")
+	if code, _, errs := x.cli("stop", "-c", x.cfg); code != exitOK {
+		t.Fatalf("stop: %d %s", code, errs)
+	}
+	x.cli("tick", "-c", x.cfg)
+	if x.laneStarted("docs") {
+		t.Fatal("a stopped loop's check started a requested lane")
+	}
+	if nativelane.PendingCount(x.stateDir) != 0 {
+		t.Fatal("a stop left the request pending")
+	}
+	if code, out, _ := x.cli("lanes", "list", "-c", x.cfg); code != exitOK || !strings.Contains(out, "docs\trefused\tthe loop was stopped") {
+		t.Fatalf("list: %d %s", code, out)
+	}
+}
+
+func TestALimitInTheSameCheckStartsNoRequestedLane(t *testing.T) {
+	x := newCodexRequestFixture(t)
+	write(t, filepath.Join(x.fake, "parent-limit"), "", 0o600)
+	x.request("warmup")
+	x.cli("tick", "-c", x.cfg)
+	waitUntil(t, "the first lane's turn to end", func() bool {
+		st, err := runner.Dir(nativelane.TurnDir(x.stateDir, "warmup")).Status()
+		return err == nil && st.Phase == runner.Finished
+	})
+	x.cli("tick", "-c", x.cfg)
+	waitUntil(t, "the coordinator's failed turn", func() bool {
+		st, err := runner.Dir(filepath.Join(x.stateDir, "targets", "primary")).Status()
+		return err == nil && (st.Phase == runner.Finished || st.Phase == runner.Crashed)
+	})
+	x.request("docs")
+	code, out, errs := x.cli("tick", "-c", x.cfg)
+	if !strings.Contains(out, `"state":"error"`) || !strings.Contains(out, "rate_limit") {
+		t.Fatalf("the check did not find the coordinator at a limit: %d %s %s", code, out, errs)
+	}
+	if x.laneStarted("docs") {
+		t.Fatal("a check that found the coordinator at a limit started a requested lane")
+	}
+	if nativelane.PendingCount(x.stateDir) != 1 {
+		t.Fatal("the request did not wait")
+	}
+}
+
+func TestAStopWrittenDuringTheCheckWins(t *testing.T) {
+	x := newCodexRequestFixture(t)
+	x.request("docs")
+	stopped := false
+	supervise.LaneStartAdmitted = func() bool {
+		if !stopped {
+			stopped = true
+			if code, _, errs := x.cli("stop", "-c", x.cfg); code != exitOK {
+				t.Errorf("stop: %d %s", code, errs)
+			}
+		}
+		return true
+	}
+	x.cli("tick", "-c", x.cfg)
+	if !stopped {
+		t.Fatal("the check never reached the start step")
+	}
+	if x.laneStarted("docs") {
+		t.Fatal("a stop written during the check did not win")
+	}
+}
+
+func TestAFailedWakeSendStartsNoRequestedLane(t *testing.T) {
+	x := newCodexRequestFixture(t)
+	x.request("warmup")
+	x.cli("tick", "-c", x.cfg)
+	waitUntil(t, "the first lane's turn to end", func() bool {
+		st, err := runner.Dir(nativelane.TurnDir(x.stateDir, "warmup")).Status()
+		return err == nil && st.Phase == runner.Finished
+	})
+	x.request("docs")
+	held, err := lock.AcquireNamed(filepath.Join(x.stateDir, "targets", "primary"), "turn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Release()
+	code, out, errs := x.cli("tick", "-c", x.cfg)
+	if !strings.Contains(out, `"action":"wake"`) || !strings.Contains(errs+out, "turn lock is not available") {
+		t.Fatalf("the check did not try and fail to wake the coordinator: %d %s %s", code, out, errs)
+	}
+	if x.laneStarted("docs") {
+		t.Fatal("a check whose wake send failed started a requested lane")
+	}
+	if nativelane.PendingCount(x.stateDir) != 1 {
+		t.Fatal("the request did not wait")
+	}
+}
+
+func TestALoopWithoutLanesGetsNoRequestFolder(t *testing.T) {
+	f := newFixture(t)
+	fake := filepath.Join(f.dir, "fake")
+	os.Mkdir(fake, 0o700)
+	codex := filepath.Join(f.dir, "bin", "codex-lanes")
+	testexec.Script(t, codex, fmt.Sprintf(fakeLaneCodex, fake))
+	repo := filepath.Join(f.dir, "repo")
+	gitInit(t, repo)
+	cfg := filepath.Join(f.dir, "coordinator.yaml")
+	write(t, cfg, fmt.Sprintf("version: 1\nloop:\n  name: example-coordinator\n  state_dir: coordinator-state\n  prompt: Continue the fictional coordination task.\n  adapter: codex\n  codex: {workdir: %s, cli: %s, model: example-model, sandbox: workspace-write}\n", repo, codex), 0o600)
+	var out, errb bytes.Buffer
+	if code := run(context.Background(), []string{"enable", "-c", cfg}, &out, &errb); code != exitOK {
+		t.Fatalf("enable loop: %d %s", code, errb.String())
+	}
+	if code := run(context.Background(), []string{"tick", "-c", cfg}, &out, &errb); code != exitOK || !strings.Contains(out.String(), `"action":"wake"`) {
+		t.Fatalf("tick: %d %s %s", code, out.String(), errb.String())
+	}
+	if _, err := os.Lstat(nativelane.RequestsDir(filepath.Join(f.dir, "coordinator-state"))); !os.IsNotExist(err) {
+		t.Fatalf("a check of a loop without lanes made a request folder: %v", err)
 	}
 }
