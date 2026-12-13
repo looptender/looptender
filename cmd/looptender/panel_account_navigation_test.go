@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"runtime"
 	"strings"
@@ -154,5 +157,22 @@ func TestEarlierCLIOpeningsStillWorkOnThisPanel(t *testing.T) {
 		if !strings.HasSuffix(target, want) {
 			t.Errorf("%q opens %q, want suffix %q", key, target, want)
 		}
+	}
+}
+
+func TestPanelWorkNeedsALoopAndStudio(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("panel directories are Unix sockets here")
+	}
+	dir := panelShortDir(t)
+	for _, args := range [][]string{{"--work"}, {"--work", "--no-open"}, {"--work", "--classic", "--loop", "example-coordinator"}} {
+		var out, errs bytes.Buffer
+		full := append([]string{"--panel-directory", dir, "--offline"}, args...)
+		if code := panelCommand(env{context.Background(), &out, &errs}, full); code != exitUsage || !strings.Contains(errs.String(), "no positional arguments") {
+			t.Errorf("%v: exit %d, %s", args, code, errs.String())
+		}
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("a refused opening wrote %d files", len(entries))
 	}
 }

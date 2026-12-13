@@ -1946,12 +1946,12 @@ func dockObservedHoldAdvice(n *dockNeed, st *statusOut, cause string) {
 	}
 }
 
-const dockNativeFailedFor = 24 * time.Hour
+const dockNativeFailedFor = 72 * time.Hour
 
 func dockNativeLanesFailed(lanes []nativelane.Lane, now time.Time) int {
 	n := 0
 	for _, l := range lanes {
-		if l.State == nativelane.Errored && l.SettledAt != nil && now.Sub(*l.SettledAt) < dockNativeFailedFor {
+		if l.State == nativelane.Errored && l.SettledAt != nil && !l.SettledAt.After(now) && now.Sub(*l.SettledAt) < dockNativeFailedFor {
 			n++
 		}
 	}

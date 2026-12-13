@@ -53,11 +53,14 @@ Enable lanes for example-coordinator? [y/N]
 - Claude Code is the default lane provider and is not recorded. Recording any
   other lane provider, or a lane's session (below), writes the lanes record
   as version 2. From this build every new lane records where its session is
-  saved, so a Claude Code loop's record becomes version 2 at its first spawn;
-  a version 1 record with no lanes since stays version 1.
-- Rolling back to an older build (v0.5.0 and earlier read version 1 only)
-  after a loop's record became version 2:
-  that build cannot read the record, treats the loop's child work as
+  saved, and a lane that settles records its session ID, so a Claude Code
+  loop's record becomes version 2 at its first spawn, or when a lane that was
+  running at the upgrade settles. A version 1 record with neither stays
+  version 1.
+- Rolling back to any earlier build after a loop's record became version 2:
+  v0.5.0 and earlier read version 1 only, and builds after v0.5.0 that
+  predate the session fields refuse a record carrying them. That build
+  cannot read the record, treats the loop's child work as
   unverified and never wakes the loop, and its `lanes enable` and
   `lanes disable` cannot rewrite the record either. Restore that loop's
   `lanes.json` from a backup taken before the upgrade, or install the newer
@@ -252,6 +255,7 @@ lists native lanes read-only, and says "No transcript recorded for this lane"
 instead of offering a reply that would reach no one. The menu shows "N lanes
 running" under each coordinator with running lanes (Looptender lanes and BB
 lanes working at its last check), which opens Studio's Work page on it; a
-Looptender lane that ended in error in the last 24 hours raises the same
-"has a failed lane" notice as a BB lane. Every check in this repository uses stand-in agents. No real Codex lane has
+Looptender lane that ended in error in the last 72 hours (so a Friday
+failure still shows on Monday; an end time in the future does not count)
+raises the same "has a failed lane" notice as a BB lane. Every check in this repository uses stand-in agents. No real Codex lane has
 run.

@@ -44,6 +44,8 @@ final class MenuTests: XCTestCase {
         let lanes = model.rows[docs + 1]
         XCTAssertEqual(lanes.command, .openWork(key: "l000000000002"))
         XCTAssertEqual(lanes.indentation, 1)
+        XCTAssertEqual(lanes.accessibilityLabel, "example-docs, 2 lanes running")
+        XCTAssertEqual(model.rows[app + 1].accessibilityLabel, "example-app, 1 lane running")
         XCTAssertEqual(MenuBuilder.arguments(.openWork(key: "l000000000002")), ["panel", "--loop", "l000000000002", "--work"])
         XCTAssertNil(MenuBuilder.arguments(.openWork(key: "--no-open")))
         let data = Data(#"{"key":"l000000000002","name":"example-docs","state":"supervising","phrase":"Supervising","needsYou":false,"lanesRunning":3}"#.utf8)

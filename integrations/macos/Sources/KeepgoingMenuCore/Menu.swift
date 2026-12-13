@@ -448,7 +448,8 @@ public enum MenuBuilder {
     static func lanesRow(_ loop: PanelLoop) -> MenuRow? {
         guard let n = loop.lanesRunning, n > 0, n <= 999 else { return nil }
         let title = n == 1 ? "1 lane running" : "\(n) lanes running"
-        var row = action(title, .openWork(key: loop.key), symbol: "arrow.triangle.branch", help: "Opens Studio's Work page on this loop and its lanes.")
+        var row = MenuRow(kind: .action, title: title, detail: "", symbol: "arrow.triangle.branch", accessibilityLabel: displayName(loop) + ", " + title,
+                          accessibilityHelp: "Opens Studio's Work page on this loop and its lanes.", toolTip: "", command: .openWork(key: loop.key))
         row.indentation = 1
         return row
     }

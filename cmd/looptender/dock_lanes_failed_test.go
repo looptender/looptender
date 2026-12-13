@@ -1,12 +1,18 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/registry"
 )
 
 func TestDockFailedLaneIsWorthKnowing(t *testing.T) {
@@ -68,7 +74,9 @@ func TestDockFailedLaneIsWorthKnowing(t *testing.T) {
 func TestDockCountsLooptenderLanesAndNoticesOneThatFailed(t *testing.T) {
 	on := &clientControls{Enabled: true}
 	recent := dockNow.Add(-time.Hour)
-	old := dockNow.Add(-30 * time.Hour)
+	weekend := dockNow.Add(-60 * time.Hour)
+	old := dockNow.Add(-80 * time.Hour)
+	future := dockNow.Add(48 * time.Hour)
 	in := dockEvidence{controls: on}.input()
 	in.Entry.ID, in.Entry.Loop = "loop_0123456789abcdef0123456789abcde1", "example-coordinator"
 	in.Client.Snapshot.Loop = "example-coordinator"
@@ -77,7 +85,8 @@ func TestDockCountsLooptenderLanesAndNoticesOneThatFailed(t *testing.T) {
 	in.NativeLanes = []nativelane.Lane{
 		{ID: "docs", State: nativelane.Running},
 		{ID: "tests", State: nativelane.Running},
-		{ID: "usage", State: nativelane.Errored, ErrorClass: "unknown", SettledAt: &recent},
+		{ID: "usage", State: nativelane.Errored, ErrorClass: "unknown", SettledAt: &weekend},
+		{ID: "skewed", State: nativelane.Errored, ErrorClass: "unknown", SettledAt: &future},
 		{ID: "older", State: nativelane.Errored, ErrorClass: "unknown", SettledAt: &old},
 		{ID: "done", State: nativelane.Settled, Outcome: "complete", SettledAt: &recent},
 	}
@@ -109,5 +118,29 @@ func TestDockCountsLooptenderLanesAndNoticesOneThatFailed(t *testing.T) {
 	b, _ := json.Marshal(list)
 	if !strings.Contains(string(b), `"lanesRunning":3`) || strings.Count(string(b), "lanesRunning") != 1 {
 		t.Errorf("panel list: %s", b)
+	}
+}
+
+func TestDockReadsTheLoopsLanesRecord(t *testing.T) {
+	dir, entry := clientFixture(t)
+	if err := control.Save(entry.StateDir, control.File{Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, ok := clientConfig(entry)
+	if !ok {
+		t.Fatal("fixture config")
+	}
+	r := &dockReader{directory: dir, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, query: noDaemon}
+	validated := map[string]*config.Config{entry.ID: cfg}
+	if in := r.readLoop(context.Background(), dir, entry, []registry.Entry{entry}, validated, time.Now()); len(in.NativeLanes) != 0 {
+		t.Fatalf("lanes without a record: %+v", in.NativeLanes)
+	}
+	if err := os.MkdirAll(nativelane.Dir(entry.StateDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(nativelane.Dir(entry.StateDir), "lanes.json"), `{"version":1,"enabled":true,"maxActive":2,"maxPerDay":4,"lanes":[{"id":"docs","loop":"example-coordinator","route":"primary","adapter":"claude","backend":"headless","repo":"/example/repo","base":"main","branch":"lt/docs","worktree":"/example/worktree","spawnedAt":"2030-01-02T03:04:05Z","state":"running"}]}`, 0o600)
+	in := r.readLoop(context.Background(), dir, entry, []registry.Entry{entry}, validated, time.Now())
+	if len(in.NativeLanes) != 1 || in.NativeLanes[0].ID != "docs" || in.NativeLanes[0].State != nativelane.Running {
+		t.Fatalf("the dock did not read lanes.json: %+v", in.NativeLanes)
 	}
 }
