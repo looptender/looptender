@@ -20,7 +20,7 @@ Decided by the owner on 2026-12-12 as a working plan, the owner can edit; the or
 | v0.5.0 | Studio, account switching and Cortex to try on macOS; alpha | Studio S1–S7, Accounts, Cortex, Preferred routes |
 | v0.6.0 | One live-verified journey on macOS: set up, run, switch accounts at a limit, return | Next: first loop in five minutes; delivery priorities 0–1; section 7; Studio S8 |
 | v0.7.0 | The same journey on Linux, Windows and every supported agent | Section 6; section 12 evidence, platforms and reach; schedules; lanes |
-| v0.8.0 | Upgrades and rollback promised and tested; boundaries frozen | Section 12 provider terms and owner decisions; contributor terms |
+| v0.8.0 | Upgrades and rollback promised and tested; boundaries frozen | Section 12 provider terms and owner decisions; contributor terms; the cloud field list, protocol and account boundary ([accounts and online Studio](design/accounts-and-online-studio.md)) |
 | v1.0.0 | Stable: the promises hold until 2.0 | All of the above |
 
 Every 0.x release is alpha. The version number says what a release promises as a whole; the evidence labels (implemented, fixture-tested, installed on one device, live-verified) say how far one feature has been proven.
@@ -887,7 +887,7 @@ Design only: [loops across devices](devices.md). Nothing below is built, and not
 - [ ] **H4 — The cooperative hop over a folder the person configures.** Accepted when a loop offered on one device is taken by exactly one other in fixtures covering every [failure case](devices.md#failure-cases), with bounds carried, the taken loop arriving held and running in the permission mode its taker's allowance names, hops capped and spaced, the origin fenced and no login, transcript or checkout file crossing. Depends on H3, on P9's default bound and device-wide stop, and on P8 for refusing to offer a loop held for a refusal.
 - [ ] **H5 — Other devices' loops in the panel, read-only.** Accepted when a panel lists loops on the fleet's other devices with each device's name and the time it was last seen, and shows an unreachable device as unreachable. Depends on H3, on the panel's route view (V2) and on remote access to a panel (V5).
 - [ ] **H6 — A panel-only device that can pause and stop.** Accepted when a device with the panel role only, such as a phone, can view and add holds, cannot start, resume, move or change routes unless allowed on the device, and loses all of it when revoked. Depends on H5, on the panel's controls (V4) and on the remote write path ordered in [the command center](command-center.md#options-for-the-dock-least-infrastructure-first).
-- [ ] **H7 — A private records repository as the carrier.** Accepted when the same records are committed and pushed to a repository the person created only for them, a work repository is refused, and the hop fixtures pass unchanged. Depends on H4 and on the owner rewording the rule that keepgoing never commits to repositories, a decision to be made when H1 starts; until then the rule stands as written.
+- [ ] **H7 — A private records repository as the carrier.** Accepted when the same records are committed and pushed to a repository the person created only for them, a work repository is refused, and the hop fixtures pass unchanged. Depends on H4. The rule allows it since 2026-12-13: Looptender may write its own files to a repository a person has set aside for that purpose.
 - [ ] **H8 — A relay.** Accepted when status and control pass through a device the person enrolled with the relay role, a relay that drops, repeats or alters messages cannot change what a device does, and no provider request can be sent through it. Depends on H6.
 - [ ] **H9 — A leased loop that can be taken without its origin.** Accepted when a loop marked for it is taken only after its lease has lapsed, the origin holds itself on waking, and the remaining overlap of one running turn is measured and documented. Depends on H7 and on the owner deciding the lease should exist.
 - [ ] **H10 — Lanes on other devices.** Accepted when a lane is offered and taken like a loop, shown with its own device, and cannot exceed the share of the loop's bounds it was given. Depends on P6 and H4.
@@ -1249,6 +1249,16 @@ Partial notification source is described under N1; remote pairing and reach rema
 - [ ] **H3a — Headless enrolment.** A code shown in the terminal and approved on another device, because a server has no browser. A single-use join token for containers and images is an owner decision, because it pre-grants H3's confirmation.
 - [ ] **H5a — Fleet status by outward snapshot.** Each device sends a signed snapshot outward, with "device not seen" as a need and a notification, because P9 forbids reaching into a device and a dead server cannot report itself. Extends H5.
 - [ ] **N2 — Reply actions through the notifier.** A button whose answer the machine pulls, as a signed single-use ticket bound to one hold, for people with no private network. Reuses V5b's ticket and device key.
+
+#### Accounts and online Studio (planned)
+
+Decided by the owner on 2026-12-13 in [accounts and online Studio](design/accounts-and-online-studio.md); nothing here is built. Local use never needs an account. The hosted service is closed source in a separate private repository; the client, the protocol and the field list stay here. Nothing is deployed before an independent security review.
+
+- [ ] **AC1 — Prototype.** GitHub sign-in, one device connected by a person with the presence check, loop and lane state pushed by an allow-listed field list with ordinal names by default, a read-only online Studio, and delete-my-data; on free tiers with no payment method, for the owner only, client behind an off-by-default setting, offered once at the end of setup and in Studio settings, never during install or `init`'s questions. Built now, in parallel with 0.6; deployed only after an independent security review.
+- [ ] **AC2 — Memory in a folder the person syncs (0.7).** Cortex tolerates a memory folder synced by the person's own tool, git included, with per-file conflict copies; no rule change, no account.
+- [ ] **AC3 — Boundary settled (before v0.8.0).** The field list, the protocol, the AGENTS.md sentence on Looptender accounts, with the rule on writing to a repository set aside for Looptender's own files approved on 2026-12-13.
+- [ ] **AC4 — Public preview (after v0.8.0).** Free account and read-only online Studio, versioned as a service apart from local releases, after a privacy policy, terms of service, working deletion and a repeated independent security review by a separate lane.
+- [ ] **AC5 — Pro and Team (after 1.0).** Hosted end-to-end encrypted memory sync; Team organisations, shared memory with attribution, a per-loop shared view, and a team key list for signed lane records that also exports for offline verification.
 
 #### Order
 
