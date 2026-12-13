@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"regexp"
@@ -17,6 +16,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/textfile"
 )
 
 type Turn struct {
@@ -31,6 +31,7 @@ type Handoff struct {
 	Valid   bool
 	Outcome string
 	Problem string
+	Path    string
 }
 
 func Classify(t Turn, h Handoff) (state, outcome, class string) {
@@ -76,14 +77,8 @@ func readTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver) Tu
 	if st.Phase == runner.Running {
 		return Turn{Read: true, Running: true}
 	}
-	route, ok := resolve(l.Route)
-	if !ok {
-		route = config.Agent{Adapter: l.Adapter, Claude: &config.Claude{}}
-	}
-	agent, err := LaneAgent(route, l.Worktree, HandoffPath(stateDir, l.ID), l.ID)
-	if err != nil {
-		return Turn{}
-	}
+	route, found := resolve(l.Route)
+	agent := observeAgent(route, found, l, HandoffPath(stateDir, l.ID))
 	h, ok := runner.New(agent, TurnDir(stateDir, l.ID))
 	if !ok {
 		return Turn{}
@@ -105,7 +100,13 @@ func readTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver) Tu
 }
 
 func readHandoff(stateDir, id string) Handoff {
-	p := HandoffPath(stateDir, id)
+	p := HandoffFor(stateDir, id)
+	h := readHandoffAt(p, id)
+	h.Path = p
+	return h
+}
+
+func readHandoffAt(p, id string) Handoff {
 	fi, err := os.Lstat(p)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -115,13 +116,15 @@ func readHandoff(stateDir, id string) Handoff {
 	case !fi.Mode().IsRegular():
 		return Handoff{Problem: "the handoff path is not a regular file"}
 	}
-	f, err := os.Open(p)
-	if err != nil {
-		return Handoff{Problem: "the handoff file could not be read"}
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, control.AssignmentInputLimit+1))
-	if err != nil {
+	b, _, err := textfile.ReadRegularNoFollow(p, control.AssignmentInputLimit)
+	switch {
+	case errors.Is(err, textfile.ErrTooLarge):
+		return Handoff{Problem: fmt.Sprintf("the handoff file is larger than %d bytes", control.AssignmentInputLimit)}
+	case errors.Is(err, textfile.ErrNotExist):
+		return Handoff{Problem: "no handoff file was written"}
+	case errors.Is(err, textfile.ErrNotRegular):
+		return Handoff{Problem: "the handoff path is not a regular file"}
+	case err != nil:
 		return Handoff{Problem: "the handoff file could not be read"}
 	}
 	h, err := control.ParseLaneHandoff(b, id)
@@ -131,8 +134,9 @@ func readHandoff(stateDir, id string) Handoff {
 	return Handoff{Valid: true, Outcome: h.Outcome}
 }
 
-func HandoffNotAccepted(stateDir, id string) string {
-	return readHandoff(stateDir, id).Problem
+func HandoffNotAccepted(stateDir, id string) (problem, path string) {
+	h := readHandoff(stateDir, id)
+	return h.Problem, h.Path
 }
 
 var safeFieldName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,39}$`)

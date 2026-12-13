@@ -30,6 +30,9 @@ func TestUsageInUseAccountIsReadEveryFiveMinutes(t *testing.T) {
 	inUse.Store(map[string]bool{e.ID: true})
 	stubAccountsInUse(t, &inUse)
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	for usageDefaultJitter(e.ID, at) == 0 {
+		at = at.Add(time.Second)
+	}
 	w := startUsageWorker(t, dir, at)
 	waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
 	w.advance(accountUsageDefaultJitter + time.Second)

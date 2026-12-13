@@ -86,11 +86,11 @@ func TestNativeLaneEndToEnd(t *testing.T) {
 		t.Fatalf("spawn before enable: %d %s", code, errs)
 	}
 	lanesEnableByPerson = func() bool { return false }
-	if code, _, errs := cli("lanes", "enable", "-c", cfg, "--max-active", "1", "--max-per-day", "4"); code != exitFailed || !strings.Contains(errs, "person's action") {
+	if code, _, errs := cli("lanes", "enable", "-c", cfg, "--max-active", "1", "--max-per-day", "4", "--yes"); code != exitFailed || !strings.Contains(errs, "person's action") {
 		t.Fatalf("enable by an agent: %d %s", code, errs)
 	}
 	lanesEnableByPerson = func() bool { return true }
-	if code, out, errs := cli("lanes", "enable", "-c", cfg, "--max-active", "1", "--max-per-day", "4"); code != exitOK {
+	if code, out, errs := cli("lanes", "enable", "-c", cfg, "--max-active", "1", "--max-per-day", "4", "--yes"); code != exitOK {
 		t.Fatalf("enable: %d %s %s", code, out, errs)
 	}
 	t.Setenv("LOOPTENDER_SUPERVISED_LOOP", filepath.Join(f.dir, "another-state"))
@@ -189,7 +189,7 @@ func TestLanesShowSaysWhyAHandoffWasNotAccepted(t *testing.T) {
 	cfg := filepath.Join(f.dir, "coordinator.yaml")
 	write(t, cfg, fmt.Sprintf("version: 1\nloop:\n  name: example-coordinator\n  state_dir: coordinator-state\n  prompt: Continue the fictional coordination task.\n  adapter: claude\n  claude: {workdir: %s}\n", f.dir), 0o600)
 	stateDir := filepath.Join(f.dir, "coordinator-state")
-	if err := os.MkdirAll(nativelane.LaneDir(stateDir, "docs"), 0o700); err != nil {
+	if err := os.MkdirAll(nativelane.OutDir(stateDir, "docs"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(nativelane.Dir(stateDir), "lanes.json"), `{"version":1,"enabled":true,"maxActive":1,"maxPerDay":4,"lanes":[{"id":"docs","loop":"example-coordinator","route":"primary","adapter":"claude","backend":"headless","repo":"/example/repo","base":"main","branch":"lt/docs","worktree":"/example/worktree","spawnedAt":"2030-01-02T03:04:05Z","state":"no_handoff"}]}`, 0o600)
@@ -200,11 +200,26 @@ func TestLanesShowSaysWhyAHandoffWasNotAccepted(t *testing.T) {
 		return code, out.String(), errb.String()
 	}
 	code, out, errs := cli("lanes", "show", "-c", cfg, "docs")
-	if code != exitOK || !strings.Contains(out, "handoff not accepted: the handoff has fields the lane handoff schema does not define: lane, pr, status") {
+	if code != exitOK || !strings.Contains(out, "handoff not accepted: the handoff has fields the lane handoff schema does not define: lane, pr, status (read "+nativelane.HandoffPath(stateDir, "docs")+")") {
 		t.Fatalf("%d %s %s", code, out, errs)
 	}
 	code, out, _ = cli("lanes", "show", "-c", cfg, "--json", "docs")
 	if code != exitOK || !strings.Contains(out, `"handoffNotAccepted":"the handoff has fields`) {
 		t.Fatalf("json: %d %s", code, out)
+	}
+	if err := os.RemoveAll(nativelane.OutDir(stateDir, "docs")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, nativelane.LegacyHandoffPath(stateDir, "docs"), `{"assignment":"docs","declaredBy":"docs"}`, 0o600)
+	code, out, errs = cli("lanes", "show", "-c", cfg, "docs")
+	if code != exitOK || !strings.Contains(out, "handoff not accepted: the handoff is missing required fields: assignmentRevision") || !strings.Contains(out, "(read "+nativelane.LegacyHandoffPath(stateDir, "docs")+")") {
+		t.Fatalf("legacy: %d %s %s", code, out, errs)
+	}
+	if err := os.Remove(nativelane.LegacyHandoffPath(stateDir, "docs")); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ = cli("lanes", "show", "-c", cfg, "--json", "docs")
+	if code != exitOK || !strings.Contains(out, `"handoffNotAccepted":"no handoff file was written"`) {
+		t.Fatalf("neither: %d %s", code, out)
 	}
 }

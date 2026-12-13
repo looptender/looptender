@@ -49,7 +49,7 @@ func TestLoadRefusesWhatThisBuildCannotRead(t *testing.T) {
 		if _, exists, err := Load(dir); !exists || !errors.Is(err, ErrRecord) {
 			t.Errorf("%s: exists %v, err %v", name, exists, err)
 		}
-		if err := Enable(dir, 1, 1); err == nil {
+		if err := Enable(dir, 1, 1, "claude-code"); err == nil {
 			t.Errorf("%s: an unreadable record was rewritten", name)
 		}
 	}
@@ -104,7 +104,7 @@ func TestSpawnNeedsAPersonsOptInAndKeepsTheCaps(t *testing.T) {
 	if _, err := Spawn(context.Background(), spawnRequest(t, dir, "docs"), f.deps(now)); !errors.Is(err, ErrDisabled) || len(f.gitCalls) != 0 {
 		t.Fatalf("disabled: %v, git %v", err, f.gitCalls)
 	}
-	if err := Enable(dir, 1, 2); err != nil {
+	if err := Enable(dir, 1, 2, "claude-code"); err != nil {
 		t.Fatal(err)
 	}
 	lane, err := Spawn(context.Background(), spawnRequest(t, dir, "docs"), f.deps(now))
@@ -133,7 +133,7 @@ func TestSpawnNeedsAPersonsOptInAndKeepsTheCaps(t *testing.T) {
 		t.Fatal("a duplicate lane was spawned")
 	}
 	settleAll(t, dir)
-	if err := Enable(dir, 5, 2); err != nil {
+	if err := Enable(dir, 5, 2, "claude-code"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Spawn(context.Background(), spawnRequest(t, dir, "tests"), f.deps(now.Add(time.Hour))); err != nil {
@@ -161,7 +161,7 @@ func settleAll(t *testing.T, dir string) {
 
 func TestAnUnconfirmedStartIsHeldNotRetried(t *testing.T) {
 	dir := t.TempDir()
-	Enable(dir, 1, 10)
+	Enable(dir, 1, 10, "claude-code")
 	f := &fakeSpawn{startErr: errors.New("wrapper did not confirm")}
 	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	if _, err := Spawn(context.Background(), spawnRequest(t, dir, "docs"), f.deps(now)); err == nil {
@@ -186,7 +186,7 @@ func TestAnUnconfirmedStartIsHeldNotRetried(t *testing.T) {
 
 func TestAFailedWorktreeRecordsNothing(t *testing.T) {
 	dir := t.TempDir()
-	Enable(dir, 1, 10)
+	Enable(dir, 1, 10, "claude-code")
 	f := &fakeSpawn{gitErr: errors.New("fatal: invalid reference")}
 	if _, err := Spawn(context.Background(), spawnRequest(t, dir, "docs"), f.deps(time.Now())); err == nil {
 		t.Fatal("no error")
@@ -197,15 +197,6 @@ func TestAFailedWorktreeRecordsNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(LaneDir(dir, "docs")); !os.IsNotExist(err) {
 		t.Fatalf("lane directory left: %v", err)
-	}
-}
-
-func TestOnlyHeadlessClaudeRoutesInThisSlice(t *testing.T) {
-	if _, err := LaneAgent(config.Agent{Adapter: "codex", Codex: &config.Codex{}}, "/w", "/h", "a"); err == nil {
-		t.Fatal("codex accepted")
-	}
-	if _, err := LaneAgent(config.Agent{Adapter: "bb", BB: &config.BB{}}, "/w", "/h", "a"); err == nil {
-		t.Fatal("bb accepted")
 	}
 }
 
@@ -236,7 +227,7 @@ func TestNoticeSentAnnouncesOrCountsAnAttempt(t *testing.T) {
 
 func TestSpawnPromptText(t *testing.T) {
 	dir := t.TempDir()
-	if err := Enable(dir, 2, 5); err != nil {
+	if err := Enable(dir, 2, 5, "claude-code"); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)

@@ -54,7 +54,7 @@ func TestARejectedHandoffSaysWhy(t *testing.T) {
 	}
 	for _, c := range cases {
 		dir := t.TempDir()
-		if err := os.MkdirAll(LaneDir(dir, "docs"), 0o700); err != nil {
+		if err := os.MkdirAll(OutDir(dir, "docs"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(HandoffPath(dir, "docs"), []byte(c.body), 0o600); err != nil {
@@ -77,5 +77,34 @@ func TestARejectedHandoffSaysWhy(t *testing.T) {
 	}
 	if h := readHandoff(dir, "docs"); !h.Valid || h.Outcome != "complete" || h.Problem != "" {
 		t.Fatalf("valid handoff: %+v", h)
+	}
+}
+
+func TestALegacyHandoffIsRefusedWithItsReasonAndPath(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(LaneDir(dir, "docs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(LegacyHandoffPath(dir, "docs"), []byte(`{"assignment":"docs","declaredBy":"docs"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	problem, path := HandoffNotAccepted(dir, "docs")
+	if !strings.Contains(problem, "missing required fields: assignmentRevision") || path != LegacyHandoffPath(dir, "docs") {
+		t.Fatalf("legacy handoff: %q from %s", problem, path)
+	}
+	if err := os.Remove(LegacyHandoffPath(dir, "docs")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "elsewhere.json"), LegacyHandoffPath(dir, "docs")); err != nil {
+		t.Fatal(err)
+	}
+	if problem, path := HandoffNotAccepted(dir, "docs"); problem != "the handoff path is not a regular file" || path != LegacyHandoffPath(dir, "docs") {
+		t.Fatalf("legacy symlink: %q from %s", problem, path)
+	}
+	if err := os.Remove(LegacyHandoffPath(dir, "docs")); err != nil {
+		t.Fatal(err)
+	}
+	if problem, path := HandoffNotAccepted(dir, "docs"); problem != "no handoff file was written" || path != HandoffPath(dir, "docs") {
+		t.Fatalf("neither file: %q from %s", problem, path)
 	}
 }
