@@ -968,6 +968,8 @@ each of up to four projects from the Cortex project registry, in slug order).
 Gemini, Antigravity, Grok Build, Copilot, opencode, or Agents for the shared
 `.agents/skills`.
 
+It also reads the skills a switched route loads (`scope: "route"`, [below](#route-folders)).
+
 ```json
 {
   "schemaVersion": 2, "readAt": "2026-12-07T09:00:00Z",
@@ -1012,7 +1014,7 @@ Rules:
   that leaves the selected folders (`external_link_unknown`) or was not
   followed (`link_chain_unknown`) is not counted: its target may well exist.
 - **Paths are identifiers.** `path` (with the home directory written `~`) and
-  `linkTarget` are sent only for `?identifiers=1`, the same rule as lane
+  `linkTarget` (resolved and limited as [below](#route-folders)) are sent only for `?identifiers=1`, the same rule as lane
   titles and the panel's data; Studio asks for them once it can show
   identifiers (roadmap S6). Without them, `harness`, `scope` and `project`
   say where a skill lives, and `folder` names the skills folder the way a
@@ -1039,6 +1041,84 @@ Rules:
 - Read-only: a `POST` is refused. Nothing here installs, moves, copies, syncs,
   deletes or enables a skill.
 - At most 200 groups; `omitted` counts the rest.
+
+### Route folders
+
+A route that runs with its own login folder (`account_dir` in `routes.yaml`,
+passed as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`) loads the skills in that
+folder's `skills/` instead of `~/.claude/skills` or `~/.codex/skills`. The
+document adds one root per such folder, after the user and project roots:
+
+```json
+{ "harness": "Claude Code", "scope": "route", "folder": "Routes 2, 4 · skills",
+  "state": "observed", "skills": 26, "defaultFolder": "~/.claude/skills",
+  "routes": [ { "rank": 2, "providerName": "Claude Code",
+                "model": "example-large", "effort": "medium" },
+              { "rank": 4, "providerName": "Claude Code",
+                "model": "example-small" } ] }
+```
+
+- **Which folders.** An enabled standard route (`routes.yaml`, Claude Code or
+  Codex; a disabled route is left out) whose `account_dir` is the folder of an `explicit_directory` account in the
+  accounts catalog, and that folder is inside the accounts directory, resolved
+  the same way Ask and Accounts resolve it. Routes on the same folder share one
+  root. At most 16 folders; `routeFoldersOmitted` counts the rest. If the
+  accounts folder, the catalog or `routes.yaml` cannot be read,
+  `routeFoldersProblem` says which (`accounts_directory_unavailable`,
+  `catalog_unreadable` or `routes_unreadable`), no route folder is read, and
+  `coverage` is `incomplete`; Studio shows "Route folders unavailable". A
+  missing `routes.yaml` is not a problem: there are no routes to read. Antigravity
+  and Grok Build accounts are not read: Antigravity has no per-account folder,
+  and standard routes are Claude Code or Codex only (a Grok Build login
+  folder is used only from a loop's own list).
+- **Only `skills/`.** The only root is `<account folder>/skills`, read by the
+  same inventory code, caps and link rules as every other root. Nothing else
+  in the account folder is opened, listed or examined: no credentials,
+  settings or sessions. A link inside `skills/` is followed only into one of
+  the selected skills folders; a link to anything else in the account folder
+  is reported as `external_link_unknown` and not opened.
+- **Labelled by route.** `folder` is `Route <rank> · skills` (or
+  `Routes 2, 4 · skills`), ranks as on the Routes page. `routes` lists each
+  route's `rank`, `providerName`, `model` and `effort`; its `id` is added only
+  with `?identifiers=1`. The account's name and id are never sent. Route roots
+  and their copies carry no `path` or `linkTarget`, even with identifiers,
+  and with identifiers a `path` or `linkTarget` from any other folder is never
+  the text as written. It is the location the copy really resolves to: its
+  `SKILL.md`, or for `linkTarget` the folder if the file cannot be reached. That
+  location is found by walking the path from `/` one name at a time with open
+  folder handles, never following a link implicitly: `..` is taken from where
+  a link really leads, the text is not cleaned first, and `~` stands for the
+  home folder. The accounts directory, and each account folder the catalog
+  lists inside it, is recognised by its device and inode, read once per
+  request, not by its name, so another spelling or view of it (letter case,
+  either Unicode normalisation form, a macOS firmlink under
+  `/System/Volumes/Data`, a Linux bind mount) is refused the same way. The walk
+  stops at the first folder with one of those identities, before looking at
+  anything in it; a text comparison of the name is only an extra early
+  refusal. The identities are read again just before the response is
+  returned, and if any has changed, every `path` and `linkTarget` in that
+  response is withheld. Each folder
+  is checked to be the one just looked up when it is opened, so a folder swapped
+  in between is refused. A location is sent only when it exists and lies
+  outside the accounts directory. It is withheld in every other case: a dangling
+  link (even one to a folder outside the accounts directory, a loss accepted to
+  keep this rule simple), a location that cannot be resolved or passes more
+  than 16 links, anything inside the accounts directory, and a copy the
+  inventory marked `unsafe_path`. If the identity of the accounts directory or
+  of a listed account folder cannot be read, or the catalog cannot be read,
+  every `path` and `linkTarget` is withheld. A folder that does not exist has
+  nothing to protect: with no accounts directory, paths outside it are sent as
+  usual. Nothing inside the
+  accounts directory is examined to decide, so a link that passes through an
+  account folder is withheld even when it leads back out. On Windows, where the
+  inventory itself is not available, every `path` and `linkTarget` is withheld.
+- **Compared with the default folder.** `defaultFolder` is the folder the
+  same harness loads without a login folder (`~/.claude/skills` or
+  `~/.codex/skills`). Studio compares the two by skill name and digest.
+- **Route copies count like any copy.** A skill in a route folder is one more
+  installation of its group, so it counts toward `duplicate` ("In Several
+  Folders") and, when its bytes differ, `conflict` ("Differ"), and toward the
+  "folders found" count.
 
 In-process, a core that serves this also implements Studio's optional
 `SkillsBackend` interface, `Skills(ctx, identifiers bool)`, returning the

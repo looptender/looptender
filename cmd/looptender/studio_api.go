@@ -811,7 +811,7 @@ type studioAPI struct {
 }
 
 func newStudioAPI(reader *dockReader, refresh time.Duration, dir string) (*studioAPI, error) {
-	s := &studioAPI{reader: reader, refresh: refresh, dir: dir, skills: newStudioSkillSource(), schedules: newStudioScheduleSource(), cache: map[bool]studioSnapshotCached{}}
+	s := &studioAPI{reader: reader, refresh: refresh, dir: dir, skills: newStudioSkillSource(reader), schedules: newStudioScheduleSource(), cache: map[bool]studioSnapshotCached{}}
 	if dir != "" {
 		root, err := os.OpenRoot(dir)
 		if err != nil {
