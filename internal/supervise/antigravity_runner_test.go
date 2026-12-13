@@ -148,6 +148,13 @@ func runSuperviseAntigravityStandIn() {
 					"error":   map[string]any{"code": -32603, "message": "fictional quota exhausted"},
 				})
 				return
+			case "quota_exceeded":
+				writeFrame(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      msg.ID,
+					"error":   map[string]any{"code": -32003, "message": "fictional quota exceeded", "data": map[string]any{"poolId": "plan", "meterId": "five_hour", "resetsAt": time.Now().Add(3 * time.Hour).UTC().Format(time.RFC3339)}},
+				})
+				return
 			case "refusal_prose":
 				_, _ = os.Stderr.WriteString("rate limit 429 quota exceeded retry after 60s\n")
 				writeFrame(map[string]any{
@@ -463,6 +470,24 @@ func TestAntigravityFailedTurnAtASpentWindowDoesNotHandOff(t *testing.T) {
 		}
 	}
 	w.waitNotRunning(t)
+}
+
+func TestAntigravityQuotaExceededTurnHandsOffToAConfirmedFallback(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
+	w.setMode(t, "quota_exceeded")
+	at := time.Now().UTC().Truncate(time.Second)
+	if res, err := w.tick(t, at); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 1: %+v %v", res, err)
+	}
+	obs := w.waitNotRunning(t)
+	if obs.ErrorClass != decide.ErrRateLimit || obs.ResetUnknown || !obs.ResetsAt.After(at.Add(2*time.Hour)) || obs.Evidence.Code != "quota_exceeded" {
+		t.Fatalf("ACP Quota exceeded was not read as a limit with its reset: %+v", obs)
+	}
+	res, err := w.tick(t, at.Add(time.Minute))
+	if err != nil || res.Action != string(decide.Handoff) || res.Target != "claude-other" {
+		t.Fatalf("tick 2: %+v %v", res, err)
+	}
 }
 
 func TestAntigravityPrimaryAtASpentWindowBeforeASend(t *testing.T) {
