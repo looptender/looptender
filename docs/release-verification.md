@@ -21,6 +21,8 @@ The pre-tag record for **v0.5.0**, **BB plugin v0.6.0** and **macOS menu app 0.3
 
 **Candidate install.** The candidate was installed on the maintainer's Mac as `v0.5.0-rc.1`: `CGO_ENABLED=0`, Go 1.27.3, `vcs.modified=false`, executable SHA-256 `4f068a24f734d986b97fda33a89af239c9b0550ceb2b6ee5027d4174e7413df0`. Every loop's state directory and the accounts directory were copied first, but while supervision ran, not with it stopped as [operations](operations.md#upgrading-and-rolling-back) asks. The device was already on state format 11, so this was 11 → 11: every running daemon adopted the build in place, every `control.json` and the accounts catalog stayed byte-identical, and `validate` passed on every registered loop.
 
+**Person-only checks, reported by the owner on 2026-12-13** on the installed candidate: Studio opened from the menu app, and a loop paused and resumed in Studio. These are the owner's report, not observed by an agent. They do not say how the menu app was started or what the Overview showed. The other person-only checks in the [plan](releases/v0.5.0-plan.md#24-live-checks-only-a-person-can-do) were not reported.
+
 **State format and incident journal schema.**
 - The installed candidate's `__adopt-build --probe` reports `{"protocol":1,"stateFormat":11,"version":"v0.5.0-rc.1","configArg":true}`.
 - The archive executable below reports `stateFormat` 11 too.
