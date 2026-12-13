@@ -176,7 +176,7 @@ func TestDisconnectWorksWithoutTheService(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, _ := r.dir.LoadSettings()
-	if st.Enabled || !strings.Contains(note, "expires") {
+	if st.Enabled || !strings.Contains(note, "stays valid there until you revoke this device") || strings.Contains(note, "expires") {
 		t.Fatalf("%+v %q", st, note)
 	}
 	if _, err := r.secrets.Load(); !errors.Is(err, ErrNoSecrets) {
