@@ -299,6 +299,8 @@ type tick struct {
 	hostEpisodeWas           hostEpisode
 	move                     *control.MoveRequest
 	moveSettled              bool
+	moveNotIssued            bool
+	moveGrantExpired         bool
 }
 
 func (t *tick) warn(format string, a ...any) {
@@ -1481,7 +1483,7 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 				}
 			}
 			if isNewThread(c) {
-				if why := t.newThreadGate(c); why != "" {
+				if why := t.newThreadGate(c, reason); why != "" {
 					note.Skipped = append(note.Skipped, id+": "+why)
 					continue
 				}
@@ -1513,7 +1515,7 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 				continue
 			}
 		}
-		if why := t.newThreadGate(c); why != "" {
+		if why := t.newThreadGate(c, reason); why != "" {
 			note.Skipped = append(note.Skipped, id+": "+why)
 			continue
 		}

@@ -167,12 +167,20 @@ type Limits struct {
 	Deadline           string   `yaml:"deadline,omitempty"`
 	MaxSends           int64    `yaml:"max_sends,omitempty"`
 	MaxNewThreads      int      `yaml:"max_new_threads,omitempty"`
+	MaxPersonThreads   int      `yaml:"max_person_threads,omitempty"`
 	MaxChildSuccessors int      `yaml:"max_child_successors,omitempty"`
 }
 
 func (l Limits) DeadlineReached(now time.Time) bool {
 	deadline, err := time.Parse(time.RFC3339, l.Deadline)
 	return err == nil && !now.Before(deadline)
+}
+
+func (l Limits) PersonThreads() int {
+	if l.MaxPersonThreads <= 0 {
+		return DefaultMaxPersonThreads
+	}
+	return l.MaxPersonThreads
 }
 
 func (l Limits) Configured() []string {
@@ -385,6 +393,8 @@ const (
 	DefaultMaxReprompts       = 3
 	DefaultMaxNewThreads      = 3
 	MaxNewThreadsCeiling      = 10
+	DefaultMaxPersonThreads   = 3
+	MaxPersonThreadsCeiling   = 10
 	DefaultMaxChildSuccessors = 10
 	MaxChildSuccessorsCeiling = 50
 	ChildSuccessorsPerRun     = 5
@@ -565,6 +575,9 @@ func (c *Config) applyDefaults() {
 	}
 	if l.Limits.MaxNewThreads == 0 {
 		l.Limits.MaxNewThreads = DefaultMaxNewThreads
+	}
+	if l.Limits.MaxPersonThreads == 0 {
+		l.Limits.MaxPersonThreads = DefaultMaxPersonThreads
 	}
 	if l.Limits.MaxChildSuccessors == 0 {
 		l.Limits.MaxChildSuccessors = DefaultMaxChildSuccessors
@@ -755,6 +768,9 @@ func (c *Config) Validate() error {
 	}
 	if l.Limits.MaxNewThreads < 0 || l.Limits.MaxNewThreads > MaxNewThreadsCeiling {
 		add("loop.limits.max_new_threads must be between 0 and %d (zero means the default)", MaxNewThreadsCeiling)
+	}
+	if l.Limits.MaxPersonThreads < 0 || l.Limits.MaxPersonThreads > MaxPersonThreadsCeiling {
+		add("loop.limits.max_person_threads must be between 0 and %d (zero means the default)", MaxPersonThreadsCeiling)
 	}
 	if l.BB != nil && l.BB.NewThread {
 		add("loop.bb.new_thread is for fallback candidates only: the primary needs an existing thread")

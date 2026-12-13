@@ -407,3 +407,18 @@ func TestTelegramReportingDefaultsAndValidation(t *testing.T) {
 		t.Fatalf("expected format mismatch error, got %v", err)
 	}
 }
+
+func TestPersonThreadCapConfig(t *testing.T) {
+	cfg, err := Parse([]byte(valid))
+	if err != nil || cfg.Loop.Limits.MaxPersonThreads != DefaultMaxPersonThreads {
+		t.Fatalf("default person cap %d err=%v", cfg.Loop.Limits.MaxPersonThreads, err)
+	}
+	if cfg, err := Parse([]byte(valid + "  limits: {max_person_threads: 10}\n")); err != nil || cfg.Loop.Limits.MaxPersonThreads != MaxPersonThreadsCeiling {
+		t.Errorf("ceiling refused: %v", err)
+	}
+	for _, bad := range []string{"-1", "11"} {
+		if _, err := Parse([]byte(valid + "  limits: {max_person_threads: " + bad + "}\n")); err == nil {
+			t.Errorf("person cap %s accepted", bad)
+		}
+	}
+}
