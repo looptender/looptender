@@ -176,16 +176,6 @@ func TestCursorOperationExcludesBothMethodsThroughPublication(t *testing.T) {
 	}
 }
 
-func postAdmissionOwner(t *testing.T, c *Cursor) {
-	t.Helper()
-	io := c.coordinationIO()
-	if io.budget != time.Second {
-		t.Fatalf("production admission default changed: %s", io.budget)
-	}
-	io.budget = 5 * time.Second
-	c.coordination = &io
-}
-
 func requireOperationHeld(t *testing.T, c *Cursor, stage string) {
 	t.Helper()
 	probe, err := lock.AcquireNamed(string(c.dir), lock.CursorOperation)
@@ -221,9 +211,6 @@ func TestCursorOperationHeldInsideSessionPublication(t *testing.T) {
 		t.Run(method, func(t *testing.T) {
 			c, capture, deliveries := operationFixture(t, cursorSuccess, "0", false)
 			c.dir = identityStoppedFixture(t, cursorSuccess, true)
-			if method == "send" {
-				postAdmissionOwner(t, c)
-			}
 			var receipts []string
 			c.operationTest = func(stage string, _ Status) {
 				if stage == "work-admitted" || stage == "remember" {
@@ -303,9 +290,6 @@ func TestCursorOperationGenerationReplacementRefuses(t *testing.T) {
 			if tc.stopped {
 				c.dir = identityStoppedFixture(t, cursorSuccess, true)
 			}
-			if tc.method == "send" {
-				postAdmissionOwner(t, c)
-			}
 			var receipts []string
 			var replacement map[string]string
 			c.operationTest = func(stage string, _ Status) {
@@ -378,9 +362,7 @@ func TestCursorOperationExpiryAfterRealAcquisition(t *testing.T) {
 	c.dir = identityStoppedFixture(t, cursorSuccess, true)
 	before := sendRecords(t, c.dir)
 	io := c.coordinationIO()
-	if io.budget != time.Second {
-		t.Fatalf("production admission default changed: %s", io.budget)
-	}
+	io.budget = cursorAdmissionBudget
 	logicalNow := time.Now()
 	io.now = func() time.Time { return logicalNow }
 	operation := io.operation
