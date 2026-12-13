@@ -57,6 +57,7 @@ func ContextInput(cfg *config.Config, prefix, cfgArg string, ctl *control.File, 
 			in.Progress = p
 		}
 	}
+	in.PersonClaim = personClaimContext(l.StateDir, now)
 	inside, why, err := window.Inside(l.Window, now)
 	in.Window = loopcontext.Window{Set: l.Window != nil, Inside: inside, Text: why}
 	if err != nil {
