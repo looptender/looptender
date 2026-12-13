@@ -2109,6 +2109,22 @@
         "reason": {
           "type": "string",
           "description": "A short fixed sentence for a failed, waiting, unrecognised or stale BB lane."
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+          "description": "Lane document only, local Studio only: the session ID the lane's runner reported in its structured output (Claude Code's final session_id, Codex's thread.started). Never in the snapshot or remotely."
+        },
+        "sessionHome": {
+          "enum": [
+            "default",
+            "route",
+            "environment"
+          ],
+          "description": "Lane document only, local Studio only: where the session is saved. default: the provider's default folder; route: a folder the route sets; environment: a folder set in the environment the lane was spawned from. Never a path."
+        },
+        "resume": {
+          "$ref": "#/$defs/laneResume"
         }
       }
     },
@@ -2214,7 +2230,8 @@
         "file": {
           "enum": [
             "prompt.md",
-            "report.md"
+            "report.md",
+            "events.jsonl"
           ]
         },
         "bytes": {
@@ -2256,6 +2273,10 @@
         },
         "report": {
           "$ref": "#/$defs/laneFile"
+        },
+        "transcript": {
+          "$ref": "#/$defs/laneFile",
+          "description": "The lane's events.jsonl by state only: missing means no transcript is recorded, and nothing sent from Studio would reach the lane."
         },
         "checkpoint": {
           "$ref": "#/$defs/laneCheckpointMeta"
@@ -5439,6 +5460,21 @@
           "type": "string"
         },
         "loop": {
+          "type": "string"
+        }
+      }
+    },
+    "laneResume": {
+      "type": "object",
+      "description": "Lane document only, local Studio only, for a settled lane with a recorded session: a terminal command that resumes it in its worktree.",
+      "required": [
+        "command"
+      ],
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "note": {
           "type": "string"
         }
       }
