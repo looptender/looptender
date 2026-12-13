@@ -7,6 +7,15 @@ original spelling; see the [naming and compatibility boundary](cursor.md).
 
 Release preparation and live compatibility are separate evidence. A successful fixture run does not certify a provider login, paid turn, installed service, or a five-minute onboarding experience.
 
+## Release signing records from the next release
+
+Releases from the next one carry a Traceweave signing record ([what it shows and how to verify it](release-signing.md)). Before any release relied on it, two trial tags ran `release.yml` on 2026-12-13, with tests, smoke checks and publishing skipped as trial tags do:
+
+- **Passing case.** Tag `release-signing-trial-1` at `19b469f2`, [Release run 49105893795](https://github.com/looptender/looptender/actions/runs/49105893795): Build and check, Sign / sign and Publish all succeeded, and no release was created. Traceweave's `verify_repo_signature.py` at `3e5140be`, run offline against the record, the seven files, a fresh clone and a policy for these trial tags, printed `ciIdentity: verified` and `expected: ... met`. With `origin/main` as the main ref it exits 1, because the trial commit is not on `main`; with the freshly fetched pull-request branch as the main ref it exits 0. Given a changed `checksums.txt` it exits 1 (`subject-mismatch`), and given another expected signer workflow it exits 1 (`expected: not met`).
+- **Failing control.** Tag `release-signing-trial-control-1` at `b400bacf`, the same commit with a wrong `audience-prefix`, [Release run 49105935783](https://github.com/looptender/looptender/actions/runs/49105935783): Sign / sign refused (`audience-prefix must be traceweave-ci-v1:`) and Publish was skipped.
+
+Not yet shown: a record for a `v*` tag, a record attached to a published release, and verification of a commit on `main`.
+
 ## Archive contents and packaging from the next release
 
 Every release archive is checked for three things:

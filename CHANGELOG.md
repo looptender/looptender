@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Release: the release workflow signs each release's archives and `checksums.txt` with Traceweave's reusable CI signing workflow, pinned by commit, and attaches the signing record to the release. If signing fails, the release is not published. A record shows only that a one-time key signed a statement naming those bytes in this repository's release workflow run; it does not show authorship or correctness. See [release signing records](docs/release-signing.md).
+
 ## 0.5.0 (2026-12-13)
 
 - Fix: `looptender accounts add --provider cursor` (and `bb` or `other`) no longer fails with only "catalog or selected operation unavailable". These providers can only be stored as `externally_managed`, which `add` and `update` now choose when `--selection` is not given. A wrong selection, a missing or unusable label or provider, and a full catalog are each refused with a message that names what to change, before anything is written.
