@@ -34,7 +34,7 @@ func init() {
 	}
 }
 
-func claimQuery(claim string) string {
+func ClaimQuery(claim string) string {
 	var out []string
 	seen := map[string]bool{}
 	for _, w := range strings.FieldsFunc(strings.ToLower(claim), func(r rune) bool {
@@ -69,7 +69,7 @@ func MarkCovered(ctx context.Context, judge Judge, out *Outcome, memory []cortex
 	for i := range out.Findings {
 		f := &out.Findings[i]
 		f.Covered, f.CoveredBy = false, ""
-		q := claimQuery(f.Claim)
+		q := ClaimQuery(f.Claim)
 		if !f.Standing || q == "" {
 			continue
 		}

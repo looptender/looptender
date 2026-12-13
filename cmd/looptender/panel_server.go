@@ -159,9 +159,14 @@ func panelPageKeyValid(key string) bool {
 
 func panelOpeningKeyValid(key string) bool {
 	if page, ok := strings.CutPrefix(key, studioOpenKey+"/"); ok {
-		return panelKeyPattern.MatchString(page)
+		return page == studioAccountsPage || studioAccountPageValid(page) || panelKeyPattern.MatchString(page)
 	}
 	return key == "" || key == studioOpenKey || panelPageKeyValid(key)
+}
+
+func studioAccountPageValid(page string) bool {
+	id, ok := strings.CutPrefix(page, studioAccountsPage+"/")
+	return ok && panelAccountID.MatchString(id)
 }
 
 func panelOpeningTarget(pagePath, key string) string {
@@ -169,6 +174,10 @@ func panelOpeningTarget(pagePath, key string) string {
 	switch {
 	case key == studioOpenKey:
 		return pagePath + studioPagePrefix
+	case studio && page == studioAccountsPage:
+		return pagePath + studioPagePrefix + studioAccountsPage
+	case studio && studioAccountPageValid(page):
+		return pagePath + studioPagePrefix + studioAccountsPage + "?account=" + strings.TrimPrefix(page, studioAccountsPage+"/")
 	case studio:
 		return pagePath + studioPagePrefix + "?loop=" + page
 	case strings.HasPrefix(key, "a"):
@@ -185,7 +194,7 @@ func (s *panelState) mint(key string, asFile bool) (address, file string, err er
 
 func (s *panelState) mintFor(key string, asFile, person bool) (address, file string, err error) {
 	if !panelOpeningKeyValid(key) {
-		return "", "", errors.New("not a panel page key")
+		return "", "", errors.New(panelEarlierRefusal)
 	}
 	code, err := panelRandom(32)
 	if err != nil {
@@ -455,7 +464,7 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if h.changes == nil {
-			if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopMovePrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) || strings.HasPrefix(rest, studioApprovalsPrefix) || strings.HasPrefix(rest, studioRoutesPrefix) {
+			if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopMovePrefix) || strings.HasPrefix(rest, studioLoopOpenPrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) || strings.HasPrefix(rest, studioApprovalsPrefix) || strings.HasPrefix(rest, studioRoutesPrefix) {
 				http.Error(w, "refused: this panel is read-only; open Studio from a plain terminal or relaunch LooptenderMenu from Finder", http.StatusForbidden)
 				return
 			}

@@ -20,7 +20,7 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/` | `Info` |
 | `/s/<segment>/api/v2/snapshot` | `Snapshot` |
 | `/s/<segment>/api/v2/events` | server-sent events (below) |
-| `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a loop change (`pause`, `stop`, `resume`, `archive`/`ignore`, `unarchive`/`unignore`, `follow_standard`, `own`, `move`), or a bulk change on `<key> = all` (`pause`, `stop`); returns a review |
+| `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a loop change (`pause`, `stop`, `resume`, `archive`/`ignore`, `unarchive`/`unignore`, `follow_standard`, `own`, `move`, `open_pause`, `open_session`, `open_hand_back`), or a bulk change on `<key> = all` (`pause`, `stop`); returns a review |
 | `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed loop or bulk (`all`) change, once |
 | `/s/<segment>/api/v2/accounts/prepare` | `POST`: prepare an Accounts routing, personal reserve, quota refresh, or re-authentication action, returns a review |
 | `/s/<segment>/api/v2/accounts/confirm` | `POST`: carry out a reviewed Accounts action, once |
@@ -200,6 +200,28 @@ Rules:
   the account is only assumed, or when an observed directory differs from the
   account the route names ([accounts](accounts.md#which-account-a-bb-route-is-observed-on)
   covers how directories are observed). It never names a path.
+- **Hold note.** An entry in `needsYou` for a loop held for a person may
+  carry the note stored with that hold in the loop's control record: the text
+  given to `looptender await-user --note`, never transcript or prompt text. A note only reaches
+  Studio while the loop is in `needsYou`; a paused loop is not listed there,
+  so the note given to `pause --note` does not reach Studio. It is sent only
+  with `?identifiers=1`, as `note` (whole, at most 280 characters, the same
+  clip as the panel); `noteMasked` is true when a word in it is shaped like an
+  identifier, and `maskedNote` is then the text with each such word read as
+  `[hidden]`. Default reads (remote Studio, Ask, API reads without
+  `?identifiers=1`, and their live updates) carry no note text, only
+  `noteWithheld: true` when a note exists. Nothing is decided from a note.
+  - **Local Studio shows the note as written.** It reads with identifiers, and
+    the person at their own machine must be able to read what the loop is
+    asking, so it shows `note`, not `maskedNote`.
+  - **What masking does not hide.** Masking is shape-based. It hides `thr_`,
+    `loop_`, `proj_`, `env_` and `host_` IDs, absolute and home paths, web and
+    email addresses, IPv4 addresses and long letter-and-digit codes. It does
+    not hide short secrets or passwords, digits-only codes, bare hostnames,
+    `org/repo` names, or people's and account names. Withholding, not
+    masking, is what keeps a note from remote Studio, Ask and default reads;
+    anyone who can see the local Studio screen can read it. Do not put
+    secrets in a hold note.
 - `needsYou[].actions` and `loops[].can` list the changes the loop's control
   record allows now. Whether this session may carry them out is decided at
   `prepare` (resume needs a person's session on a panel a person started).
@@ -296,7 +318,7 @@ Rules:
   empty when `level` is `ok` or `unknown`. No filesystem paths, hostnames, or
   secrets are included.
 - No paths, transcript text, prompt text, thread IDs or hold notes on default
-  reads.
+  reads; a hold note is sent only with `?identifiers=1` (above).
 - **Loop detail fields (S5).** Each loop in `loops` may also carry additive
   detail fields:
   - `limits`: configured loop bounds (`label`, `phrase`, optional `used`, `max`,
@@ -439,7 +461,11 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   executable, and provider eligibility checks that `reauth` prepare uses —
   `true` only when Looptender can launch isolated sign-in for that account, and
   `false` for inherited or unsupported providers such as `antigravity` or
-  `cursor`); each loop carries optional `routeMode` (`standard`, `own`, `none`)
+  `cursor`) and `defaultLogin` (true on the account a person marked as the
+  default Claude Code login; their statement, not checked), with
+  `defaultLoginHeldAt` when the provider refused a session on the default
+  login (held until a person lifts it; the marked account is not restricted by
+  it) and `defaultLoginHeldUnsaved` while that hold is not saved yet; each loop carries optional `routeMode` (`standard`, `own`, `none`)
   and `routeCan` (`follow_standard`, `own`), and for a person's move to
   another route ([design](design/person-move.md#in-studio)) optional `moveTo`
   (the routes a move would be allowed to now, each `id` and `mode`:
@@ -456,7 +482,16 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   `route` and `from`) and `moveOutcome` (`outcome` — `moved`, `not_moved`,
   `held`, `failed` or `refused` — a fixed `reason` code, a fixed `text`
   sentence with no identifiers, `at`, and with identifiers `route`; shown for a
-  day). `accounts.switching` (absent on
+  day). A headless loop's session ([open a loop's session](open-session.md))
+  is not in the snapshot: Studio's own server reads it only while that loop's
+  detail is open, with `state` (`saved`, `missing`, `unavailable`), `turn`
+  (`running`, `not_running`, `never_run`, `unknown`, read from the runner's
+  turn lock), `held`, `hold`, `personOpen`, `canPause`, `provider`,
+  `unsupported` (a fixed sentence), `rule`, `ways` (each `id`, `label`,
+  `kind`, `tried`, `evidence`, `allowed`, `launch`, `doc`, optional
+  `defaultLoginOnly`, `withheld`, `note` and `setup`, and with identifiers
+  `command` while the way is allowed) and, with identifiers, `id` (the saved
+  resume ID). `accounts.switching` (absent on
   Windows, and where the router has no directory or no subscription is saved) is
   subscription switching at a limit: `on`, `available` (a router service is
   recorded), `text` (what it covers and its order, what is missing to turn it
@@ -498,27 +533,46 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     counts subscriptions. When that login is an account but not in the
     router's set, and adding it would make at least two in the set, it returns
     `needs_router_set`. Neither text names a terminal command. For
-    `needs_default_login`, `result.text` is one line on why the login needs a
-    name, and `result.lines` has two entries: `Login folder: <path>` and
-    whether the login was compared with the accounts already listed. It never
-    is today: no sign-in check runs before the entry is added, so a login that
-    is the same subscription as a listed account is listed twice and the router
-    treats the two as separate subscriptions. While either step is missing,
-    `accounts.switching.text` is a short state, `Off · 1 step left: name the
-    default login` or `Off · 1 step left: add <account> to the router's set`.
-  - `{"action": "add_default_login", "label": "<name>"}` and
+    `needs_default_login`, `result.text` is the one-line question, `result.lines`
+    has two entries (`Login folder: <path>`, then a note that no sign-in check
+    runs), and `result.choices` lists the Claude Code accounts with a login
+    folder of their own (`id`, `label`) that the person can pick as the
+    default login. While either step is missing, `accounts.switching.text` is
+    a short state, `Off · 1 step left: name the default login` or
+    `Off · 1 step left: add <account> to the router's set`.
+  - `{"action": "add_default_login", "label": "<name>"}`,
+    `{"action": "add_default_login", "account": "<id>"}` and
     `{"action": "add_to_router_set"}`: person-only, with the same refusals as
-    turning switching on. `add_default_login` adds a Claude Code entry with
-    selection `inherited` under that name, reading no credential, and adds it
-    to the router's set when the router keeps one. `add_to_router_set` adds
-    the existing default-login account to the set. Each is refused when
-    switching no longer needs it. `add_default_login` returns `name_refused`
-    for a name that is empty, over 120 bytes, padded with spaces or taken,
-    and `refused` (naming the setting or variable, never its value) when a
-    login setting or variable can choose that login. When the entry is added
-    but the router's set cannot be written, `confirm` returns
-    `added_not_in_set`. `label` is accepted only on `add_default_login`
-    `prepare`. Neither turns switching on.
+    turning switching on. With `label`, `add_default_login` adds a Claude Code
+    entry with selection `inherited` under that name, reading no credential.
+    With `account`, it adds no entry: it marks that listed account
+    (`defaultLogin` in the catalog) as the subscription the default login is
+    signed in to, so switching treats the two as one subscription. Only an
+    account from `result.choices` is taken, never both `label` and `account`,
+    and never while another account is marked or an `inherited` Claude Code
+    account exists. Either form adds the account to the router's set when the
+    router keeps one. `add_to_router_set` adds the existing default-login
+    account to the set. Each is refused when switching no longer needs it.
+    `add_default_login` returns `name_refused` for a name that is empty, over
+    120 bytes, padded with spaces or taken, and `refused` (naming the setting
+    or variable, never its value) when a login setting or variable can choose
+    that login. When the entry is added or marked but the router's set cannot
+    be written, `confirm` returns `added_not_in_set`. `label` and `account`
+    are accepted only on `add_default_login` `prepare`. None of them turns
+    switching on.
+  - `{"action": "set_default_login"}`,
+    `{"action": "set_default_login", "account": "<id or handle>"}` and
+    `{"action": "clear_default_login", "account": "<id or handle>"}`:
+    person-only, refused inside a BB thread or a supervised session, and only
+    while an account is marked. Without `account`, `set_default_login` changes
+    nothing and returns `result.outcome` `choose_default_login` with the
+    question, the same two `lines` and `choices` (the other Claude Code
+    accounts with a login folder of their own). With `account`, it moves the
+    mark to that account; `clear_default_login` names the marked account and
+    removes the mark, writing the lowest accounts-file schema the remaining
+    accounts need. Both ask for a review again when the mark or any account
+    changed since `prepare`. Clearing while switching is on leaves sessions on
+    the default login without switching until it is named again.
   - `{"action": "set_default_route_order", "enabled": true|false}` — person-only;
     toggles `account-routing.json` and, when enabling, previews and projects the
     current account order onto `routes.yaml` for bound routes.
@@ -640,6 +694,27 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     or the move already waiting changed. Confirm writes `move-request.json` in
     the loop's state directory and nothing else. `primary` is not a target,
     and any other field, an empty route or one over 128 bytes is a `400`.
+  - `{"action": "open_pause"}` — person-only, local only; pauses a headless
+    loop with the fixed note that a person has its session open, so it does
+    not wake while they have it open ([open a loop's session](open-session.md)).
+    A running turn is not stopped. Only a loop that is not held and has no note
+    of its own is paused; a loop already held is refused with "already" and
+    opens on that hold, and a loop with a note is refused, so nothing is
+    overwritten.
+  - `{"action": "open_hand_back"}` — person-only, local only; lifts only the
+    pause and note `open_pause` added, while the note is still that fixed
+    note. Any other hold stays and the result names it. Refused when there is
+    nothing to hand back.
+  - `{"action": "open_session", "way": "<way id>"}` — person-only, local
+    only; opens the loop's saved session in a provider's app (`claude-desktop`
+    or `codex-app`, each only when the runner recorded the session in the
+    default config folder) on this computer. Studio never opens a terminal: a
+    terminal way is refused with "copy the command". Every way lets a person
+    type, so a way is allowed only while the loop is held and no turn is
+    running; one whose `allowed` is false is refused with its note. The review
+    repeats the way's evidence when it is unverified; `confirm` checks again
+    and returns `review_again` if the saved session changed. Any other field,
+    or a way id outside the provider table, is a `400`.
   - `{"action": "move_to_options"}` — person-only, local only, `prepare`
     only; replies with `moveChoices`: the loop's `current` provider, model and
     reasoning, and `providers` (`claude-code`, `codex`), each `available`
@@ -941,6 +1016,13 @@ Build stream verification remain open):
   passkey assertion bound to the action digest and target, with one
   metadata-only entry written to `remote-audit.jsonl`. `internal/decide` and
   `internal/supervise` never import `internal/worklog` or `internal/workdiff`.
+- Nothing in this build writes a lane's `events.jsonl` or delivers a recorded
+  action to the lane's session: `lanes spawn` runs Claude Code with
+  `--output-format json` and Codex with `exec --json`, and neither output is
+  copied into the event log. A lane with no `events.jsonl` therefore shows an
+  empty transcript, and `prepare` and `confirm` refuse every action for it
+  with `400` ("This lane has no recorded transcript, so nothing sent from
+  Studio would reach its session. Nothing was recorded."), writing nothing.
 
 ### Starting a lane from Work
 
@@ -1465,8 +1547,12 @@ private tailnet with WebAuthn passkeys ([Studio from your phone](studio-remote.m
 `looptender panel --loop NAME` on `studio/?loop=KEY`); the single-use
 opening page in between is what sets the session cookie, as the security
 review requires, and it is not a redirect from the panel root.
-`looptender panel --classic` lands on the classic panel page, and
-`--account` still opens the classic page, where account sign-in lives. The
+`looptender panel --account ID` lands on `studio/accounts?account=HANDLE`
+(the row of that account's login, scrolled to and marked; a value the catalog
+does not know shows the whole page with a "No such account" line, and an
+account past the listed ones says it is not among those shown), and
+`looptender panel --classic` lands on the old panel page, which stays only for
+the jobs Studio does not do yet and is retired in S8. The
 `studio` to `studio/` redirect stays only for old links.
 `looptender panel --studio-dir DIR` still serves a directory of static files
 at the same path instead of the embedded Studio, for development and

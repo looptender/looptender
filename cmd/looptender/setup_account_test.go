@@ -255,10 +255,16 @@ func TestInitWizardOffersNamedAccountsForAThread(t *testing.T) {
 		accounts.Entry{Label: "team codex", Provider: "codex", Mode: "inherited"},
 	)
 	args := []string{"--name", "example-loop", "--agent", "bb", "--thread", "thr_example", "--provider", "claude-code", "--project", f.project, "--directory", f.destination, "--task", "Complete and verify the fictional example task.", "--with-goal=false", "--routes", "own"}
-	input := "2\n\n\n\n\n\n\n\n\n\n"
+	prevPerson := cortexImportPerson
+	cortexImportPerson = func() bool { return true }
+	t.Cleanup(func() { cortexImportPerson = prevPerson })
+	input := "2\n\n\n\n\n\n\n\n\n\n\n"
 	code, out, errOut := f.run(t, args, input)
 	if code != exitOK {
 		t.Fatalf("%d %s\n%s", code, errOut, out)
+	}
+	if !strings.Contains(out, "Bring this conversation's context into project memory?") {
+		t.Errorf("the context import question was not asked:\n%s", out)
 	}
 	if !strings.Contains(out, "1) studio") || !strings.Contains(out, "2) bb-home") || strings.Contains(out, "team codex") {
 		t.Errorf("offered the wrong accounts:\n%s", out)

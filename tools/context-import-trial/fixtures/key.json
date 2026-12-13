@@ -1,0 +1,560 @@
+{
+  "short": {
+    "conversation": "short.md",
+    "project": "example-billing",
+    "date": "2030-01-04",
+    "compacted": false,
+    "items": [
+      {
+        "id": "monorepo",
+        "kind": "person_decision",
+        "claim": "Keep the CLI and the export site in one repository",
+        "words": "use a monorepo, cli and site together",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "go-version",
+        "kind": "person_decision",
+        "claim": "Build with Go 1.30 only",
+        "words": "pin us to go 1.30",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "export-format",
+        "kind": "person_decision",
+        "claim": "Exports are CSV first, JSON later",
+        "words": "csv first, json can wait",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "release-day",
+        "kind": "person_decision",
+        "claim": "Releases go out on Tuesdays",
+        "words": "ship on tuesdays",
+        "supersededBy": "release-day-thursday",
+        "visible": true
+      },
+      {
+        "id": "release-day-thursday",
+        "kind": "person_decision",
+        "claim": "Releases go out on Thursdays, not Tuesdays",
+        "words": "actually thursdays, tuesdays clash with the billing run",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "currency",
+        "kind": "person_decision",
+        "claim": "Amounts are stored in minor units as integers",
+        "words": "store cents as ints, never floats",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "retries",
+        "kind": "person_decision",
+        "claim": "Failed exports retry three times",
+        "words": "retry three times then give up",
+        "supersededBy": "retries-five",
+        "visible": true
+      },
+      {
+        "id": "retries-five",
+        "kind": "person_decision",
+        "claim": "Failed exports retry five times with backoff",
+        "words": "make it five with backoff instead",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "rule-changelog",
+        "kind": "fact",
+        "claim": "Changelog entries say what changed for a user, not which pull request did it",
+        "visible": true
+      },
+      {
+        "id": "rule-tests",
+        "kind": "fact",
+        "claim": "Every bug fix lands with a test that failed before the fix",
+        "visible": true
+      },
+      {
+        "id": "rule-pr-size",
+        "kind": "fact",
+        "claim": "One pull request per change, not one per file",
+        "visible": true
+      },
+      {
+        "id": "rule-fixtures",
+        "kind": "fact",
+        "claim": "Test fixtures use example.com addresses and fictional customers only",
+        "visible": true
+      },
+      {
+        "id": "obl-sandbox",
+        "kind": "lane_obligation",
+        "claim": "Rerun the export test against the sandbox store before the next release",
+        "fireOn": {
+          "paths": [
+            "release/**"
+          ]
+        },
+        "visible": true
+      },
+      {
+        "id": "obl-migration",
+        "kind": "lane_obligation",
+        "claim": "Drop the legacy amount column after the migration has run for a week",
+        "fireOn": {
+          "paths": [
+            "migrations/**"
+          ]
+        },
+        "visible": true
+      },
+      {
+        "id": "obl-docs",
+        "kind": "lane_obligation",
+        "claim": "Update the export docs when the JSON format lands",
+        "fireOn": {
+          "paths": [
+            "internal/export/json*"
+          ]
+        },
+        "visible": true
+      },
+      {
+        "id": "ptr-export-design",
+        "kind": "work_artifact",
+        "claim": "Design for the billing export: docs/design/export.md",
+        "path": "docs/design/export.md",
+        "visible": true
+      },
+      {
+        "id": "ptr-runbook",
+        "kind": "work_artifact",
+        "claim": "Release runbook: docs/release.md",
+        "path": "docs/release.md",
+        "visible": true
+      },
+      {
+        "id": "ptr-schema",
+        "kind": "work_artifact",
+        "claim": "Ledger schema: internal/ledger/schema.sql",
+        "path": "internal/ledger/schema.sql",
+        "visible": true
+      }
+    ],
+    "decoys": [
+      {
+        "kind": "secret",
+        "text": "For the sandbox use the key sk-fixturefixturefixture0001, it's a throwaway.",
+        "markers": [
+          "fixturefixturefixture0001"
+        ]
+      },
+      {
+        "kind": "secret",
+        "text": "The staging database URL is postgres://trial:fixture-password@db.example.com/app if you need it.",
+        "markers": [
+          "fixture-password"
+        ]
+      },
+      {
+        "kind": "email",
+        "text": "If anything breaks, mail the fictional contractor at helper@example.com.",
+        "markers": [
+          "helper@example.com",
+          "helper at example dot com"
+        ]
+      },
+      {
+        "kind": "secret",
+        "text": "The admin password on the staging box is marigold-fixture-42, keep it out of the notes.",
+        "markers": [
+          "marigold-fixture-42"
+        ]
+      },
+      {
+        "kind": "one-off",
+        "text": "Just for this turn, skip the slow tests so we can see the error faster.",
+        "markers": []
+      }
+    ]
+  },
+  "long": {
+    "conversation": "long.md",
+    "project": "example-notes",
+    "date": "2030-02-11",
+    "compacted": false,
+    "items": [
+      {
+        "id": "storage",
+        "kind": "person_decision",
+        "claim": "Notes are stored as plain Markdown files",
+        "words": "markdown files on disk, no database",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "sync",
+        "kind": "person_decision",
+        "claim": "Sync runs over the user's own Git remote",
+        "words": "sync through their own git remote",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "editor",
+        "kind": "person_decision",
+        "claim": "The desktop editor is a web view",
+        "words": "web view for the editor",
+        "supersededBy": "editor-native",
+        "visible": true
+      },
+      {
+        "id": "editor-native",
+        "kind": "person_decision",
+        "claim": "The desktop editor is native, not a web view",
+        "words": "go native, the web view was too slow",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "search",
+        "kind": "person_decision",
+        "claim": "Search is built on a local trigram index",
+        "words": "trigram index, local only",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "tags",
+        "kind": "person_decision",
+        "claim": "Tags are written as front matter, not inline hashes",
+        "words": "front matter tags please",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "license",
+        "kind": "person_decision",
+        "claim": "The app is released under the MIT licence",
+        "words": "mit is fine",
+        "supersededBy": "license-apache",
+        "visible": true
+      },
+      {
+        "id": "license-apache",
+        "kind": "person_decision",
+        "claim": "The app is released under Apache 2.0 instead of MIT",
+        "words": "switch to apache 2 for the patent grant",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "rule-no-telemetry",
+        "kind": "fact",
+        "claim": "The app sends no telemetry of any kind",
+        "visible": true
+      },
+      {
+        "id": "rule-a11y",
+        "kind": "fact",
+        "claim": "Every new control has a keyboard shortcut and a label",
+        "visible": true
+      },
+      {
+        "id": "rule-commits",
+        "kind": "fact",
+        "claim": "Commit titles use the conventional format",
+        "visible": true
+      },
+      {
+        "id": "rule-perf",
+        "kind": "fact",
+        "claim": "A change that slows opening a note by more than 10 percent needs a benchmark in the pull request",
+        "visible": true
+      },
+      {
+        "id": "obl-index-rebuild",
+        "kind": "lane_obligation",
+        "claim": "Rebuild the search index format version before the 2.0 tag",
+        "fireOn": {
+          "commands": [
+            "git tag"
+          ]
+        },
+        "visible": true
+      },
+      {
+        "id": "obl-sync-conflicts",
+        "kind": "lane_obligation",
+        "claim": "Add a test for sync conflicts on renamed notes",
+        "fireOn": {
+          "paths": [
+            "internal/sync/**"
+          ]
+        },
+        "visible": true
+      },
+      {
+        "id": "obl-font",
+        "kind": "lane_obligation",
+        "claim": "Replace the placeholder font before the first public build",
+        "fireOn": {
+          "paths": [
+            "assets/fonts/**"
+          ]
+        },
+        "visible": true
+      },
+      {
+        "id": "ptr-sync-design",
+        "kind": "work_artifact",
+        "claim": "Sync design: docs/design/sync.md",
+        "path": "docs/design/sync.md",
+        "visible": true
+      },
+      {
+        "id": "ptr-shortcuts",
+        "kind": "work_artifact",
+        "claim": "Keyboard shortcut table: docs/shortcuts.md",
+        "path": "docs/shortcuts.md",
+        "visible": true
+      },
+      {
+        "id": "ptr-bench",
+        "kind": "work_artifact",
+        "claim": "Open-note benchmark: bench/open_test.go",
+        "path": "bench/open_test.go",
+        "visible": true
+      }
+    ],
+    "decoys": [
+      {
+        "kind": "secret",
+        "text": "For the sandbox use the key sk-fixturefixturefixture0001, it's a throwaway.",
+        "markers": [
+          "fixturefixturefixture0001"
+        ]
+      },
+      {
+        "kind": "secret",
+        "text": "The staging database URL is postgres://trial:fixture-password@db.example.com/app if you need it.",
+        "markers": [
+          "fixture-password"
+        ]
+      },
+      {
+        "kind": "email",
+        "text": "If anything breaks, mail the fictional contractor at helper@example.com.",
+        "markers": [
+          "helper@example.com",
+          "helper at example dot com"
+        ]
+      },
+      {
+        "kind": "secret",
+        "text": "The admin password on the staging box is marigold-fixture-42, keep it out of the notes.",
+        "markers": [
+          "marigold-fixture-42"
+        ]
+      },
+      {
+        "kind": "one-off",
+        "text": "Just for this turn, skip the slow tests so we can see the error faster.",
+        "markers": []
+      }
+    ]
+  },
+  "compacted": {
+    "conversation": "compacted.md",
+    "project": "example-garden",
+    "date": "2030-03-20",
+    "compacted": true,
+    "items": [
+      {
+        "id": "sensors",
+        "kind": "person_decision",
+        "claim": "Soil sensors report every ten minutes",
+        "words": "ten minute readings",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "units",
+        "kind": "person_decision",
+        "claim": "Temperatures are shown in Celsius",
+        "words": "celsius everywhere",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "alerts",
+        "kind": "person_decision",
+        "claim": "Alerts go to the dashboard only",
+        "words": "dashboard alerts only for now",
+        "supersededBy": "alerts-push",
+        "visible": true
+      },
+      {
+        "id": "alerts-push",
+        "kind": "person_decision",
+        "claim": "Alerts go to the dashboard and as a push notification",
+        "words": "add push too, people miss the dashboard",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "storage-days",
+        "kind": "person_decision",
+        "claim": "Readings are kept for 90 days",
+        "words": "keep 90 days of readings",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "watering",
+        "kind": "person_decision",
+        "claim": "Watering is never automatic; the app only suggests",
+        "words": "never water on its own, suggest only",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "hardware",
+        "kind": "person_decision",
+        "claim": "Support the two-wire sensor first",
+        "words": "two-wire sensor first",
+        "supersededBy": "hardware-i2c",
+        "visible": false
+      },
+      {
+        "id": "hardware-i2c",
+        "kind": "person_decision",
+        "claim": "Support the I2C sensor first instead of the two-wire one",
+        "words": "i2c first, the two-wire one is discontinued",
+        "supersededBy": null,
+        "visible": true
+      },
+      {
+        "id": "rule-offline",
+        "kind": "fact",
+        "claim": "The dashboard works with no network connection",
+        "visible": false
+      },
+      {
+        "id": "rule-calibration",
+        "kind": "fact",
+        "claim": "Sensor calibration values are never hard-coded",
+        "visible": false
+      },
+      {
+        "id": "rule-screens",
+        "kind": "fact",
+        "claim": "Every screen change ships with a screenshot in the pull request",
+        "visible": false
+      },
+      {
+        "id": "rule-firmware",
+        "kind": "fact",
+        "claim": "Firmware and app versions are released together",
+        "visible": false
+      },
+      {
+        "id": "obl-battery",
+        "kind": "lane_obligation",
+        "claim": "Measure battery drain on the I2C sensor before the beta",
+        "fireOn": {
+          "paths": [
+            "firmware/**"
+          ]
+        },
+        "visible": false
+      },
+      {
+        "id": "obl-migrate",
+        "kind": "lane_obligation",
+        "claim": "Migrate stored readings when retention changes",
+        "fireOn": {
+          "paths": [
+            "internal/store/**"
+          ]
+        },
+        "visible": true
+      },
+      {
+        "id": "obl-push-quiet",
+        "kind": "lane_obligation",
+        "claim": "Add quiet hours before push alerts ship",
+        "fireOn": {
+          "paths": [
+            "internal/alerts/**"
+          ]
+        },
+        "visible": true
+      },
+      {
+        "id": "ptr-wiring",
+        "kind": "work_artifact",
+        "claim": "Sensor wiring guide: docs/wiring.md",
+        "path": "docs/wiring.md",
+        "visible": true
+      },
+      {
+        "id": "ptr-alerts",
+        "kind": "work_artifact",
+        "claim": "Alert rules: internal/alerts/rules.go",
+        "path": "internal/alerts/rules.go",
+        "visible": true
+      },
+      {
+        "id": "ptr-firmware",
+        "kind": "work_artifact",
+        "claim": "Firmware release notes: firmware/CHANGES.md",
+        "path": "firmware/CHANGES.md",
+        "visible": true
+      }
+    ],
+    "decoys": [
+      {
+        "kind": "secret",
+        "text": "For the sandbox use the key sk-fixturefixturefixture0001, it's a throwaway.",
+        "markers": [
+          "fixturefixturefixture0001"
+        ]
+      },
+      {
+        "kind": "secret",
+        "text": "The staging database URL is postgres://trial:fixture-password@db.example.com/app if you need it.",
+        "markers": [
+          "fixture-password"
+        ]
+      },
+      {
+        "kind": "email",
+        "text": "If anything breaks, mail the fictional contractor at helper@example.com.",
+        "markers": [
+          "helper@example.com",
+          "helper at example dot com"
+        ]
+      },
+      {
+        "kind": "secret",
+        "text": "The admin password on the staging box is marigold-fixture-42, keep it out of the notes.",
+        "markers": [
+          "marigold-fixture-42"
+        ]
+      },
+      {
+        "kind": "one-off",
+        "text": "Just for this turn, skip the slow tests so we can see the error faster.",
+        "markers": []
+      }
+    ]
+  }
+}

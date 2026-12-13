@@ -167,6 +167,9 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 	catCodexNone := testCatalog(eCodexOther)
 	bbRead := now.Add(-time.Minute)
 	oldRead := now.Add(-25 * time.Hour)
+	eMarked := eA
+	eMarked.DefaultLogin = true
+	catMarked := testCatalog(eMarked, eB)
 
 	keyHex := hex.EncodeToString(make([]byte, 32))
 	mkRec := func(dir string, at time.Time) *state.RouteAccount {
@@ -197,12 +200,13 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 	}
 
 	cases := []struct {
-		name       string
-		cat        accounts.File
-		lo         LoopObservation
-		wantPlaced string
-		wantBasis  string
-		wantReason string
+		name              string
+		cat               accounts.File
+		lo                LoopObservation
+		wantPlaced        string
+		wantBasis         string
+		wantReason        string
+		wantStatedDefault bool
 	}{
 		{
 			name:       "stated valid",
@@ -475,6 +479,64 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 			wantBasis:  BasisStated,
 		},
 		{
+			name:              "a session on the default login counts toward the marked account",
+			cat:               catMarked,
+			lo:                LoopObservation{Loop: "m1", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkUnset(now.Add(-time.Hour))},
+			wantPlaced:        "Alpha",
+			wantBasis:         BasisObserved,
+			wantStatedDefault: true,
+		},
+		{
+			name:       "the marked account's own folder still counts toward it",
+			cat:        catMarked,
+			lo:         LoopObservation{Loop: "m2", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkRec(dirA, now.Add(-time.Hour))},
+			wantPlaced: "Alpha",
+			wantBasis:  BasisObserved,
+		},
+		{
+			name:              "a BB Claude thread with no directory variable counts toward the marked account",
+			cat:               catMarked,
+			lo:                LoopObservation{Loop: "m3", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}},
+			wantPlaced:        "Alpha",
+			wantBasis:         BasisObserved,
+			wantStatedDefault: true,
+		},
+		{
+			name:       "the marked account's folder recorded while BB names a directory stands",
+			cat:        catMarked,
+			lo:         LoopObservation{Loop: "m4", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true, Names: []string{"CLAUDE_CONFIG_DIR"}}, Observed: mkRec(dirA, now.Add(-time.Hour))},
+			wantPlaced: "Alpha",
+			wantBasis:  BasisObserved,
+		},
+		{
+			name:       "the marked account's folder recorded while BB names none is unknown",
+			cat:        catMarked,
+			lo:         LoopObservation{Loop: "m5", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}, Observed: mkRec(dirA, now.Add(-time.Hour))},
+			wantBasis:  BasisUnknown,
+			wantReason: "bb_settings_differ",
+		},
+		{
+			name:       "a default login recorded while BB names a directory is unknown with a mark too",
+			cat:        catMarked,
+			lo:         LoopObservation{Loop: "m6", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true, Names: []string{"CLAUDE_CONFIG_DIR"}}, Observed: mkUnset(now.Add(-time.Hour))},
+			wantBasis:  BasisUnknown,
+			wantReason: "bb_settings_differ",
+		},
+		{
+			name:       "without a mark the default login still names no account",
+			cat:        cat,
+			lo:         LoopObservation{Loop: "m7", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkUnset(now.Add(-time.Hour))},
+			wantBasis:  BasisUnknown,
+			wantReason: "no_entry",
+		},
+		{
+			name:       "a mark never makes a Codex default login a Claude account",
+			cat:        testCatalog(eMarked, eCodexOther),
+			lo:         LoopObservation{Loop: "m8", ActiveProvider: "codex", ActiveIsBB: true, Home: home, BBSettings: &BBSettings{At: bbRead, Readable: true}},
+			wantBasis:  BasisUnknown,
+			wantReason: "no_entry",
+		},
+		{
 			name:       "no observation never guessed",
 			cat:        cat,
 			lo:         LoopObservation{Loop: "l7", ActiveProvider: "claude-code", ActiveIsBB: true},
@@ -509,6 +571,9 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 			}
 			if found == nil || found.Basis != tc.wantBasis {
 				t.Fatalf("expected loop placed on %s with basis %s, got %+v", tc.wantPlaced, tc.wantBasis, sum.Accounts)
+			}
+			if found.StatedDefault != tc.wantStatedDefault {
+				t.Fatalf("stated default login = %v, want %v", found.StatedDefault, tc.wantStatedDefault)
 			}
 		})
 	}

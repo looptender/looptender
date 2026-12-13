@@ -1,0 +1,1 @@
+- Studio no longer records a reply, queued message, interrupt or decision for a Looptender lane that has no recorded transcript. Nothing in this build delivers those to a lane's session, so Studio said "Recorded" for a message the lane never received; `prepare` and `confirm` now refuse with a reason and write nothing.

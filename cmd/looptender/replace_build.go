@@ -18,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/reply"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -150,7 +151,7 @@ func (b *buildSession) assess(entry registry.Entry, daemon daemonStatus, now tim
 	c := dockBuildChange{}
 	rec, err := state.LoadCheckExecutable(entry.StateDir)
 	if b == nil {
-		c.Text = "A panel started with looptender panel --allow-changes can replace a loop's own copy of the build."
+		c.Text = "A panel started with looptender panel --classic --allow-changes can replace a loop's own copy of the build on the classic page."
 		return c, rec
 	}
 	if b.agent {
@@ -569,7 +570,7 @@ func (b *buildSession) backUp(entry registry.Entry, old []byte, now time.Time) (
 var errBuildTooLarge = errors.New("state too large")
 
 func buildSkipState(name string) bool {
-	return strings.HasSuffix(name, ".lock") || name == buildUpdateName || name == buildUpdateName+".present" || name == buildBackupsDir
+	return strings.HasSuffix(name, ".lock") || name == buildUpdateName || name == buildUpdateName+".present" || name == buildBackupsDir || name == reply.FileName
 }
 
 func buildCopyFile(src, dst string, mode os.FileMode) error {

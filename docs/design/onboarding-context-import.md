@@ -1,8 +1,12 @@
 # Bringing a project in with its context (design)
 
-Status: **decided 2026-12-13, planned.** Nothing here is built. No command,
-Studio page, record kind, proposal folder or wake line in this document exists
-yet. Target: v0.6.0, with the onboarding work. The questions are in
+Status: **decided 2026-12-13; slice 1's command line is built (unreleased).**
+`cortex import` with `guide`, `check`, `done` and `review`, the staging folder
+and manifest, the fixed wake line and the setup question exist; how they work
+is in [Bringing a conversation's context into Cortex](../cortex-import.md).
+Studio's list and action, the cost estimate, the `import` provenance kind, the
+BB plugin form and the trial are not built. Target: v0.6.0, with the
+onboarding work. The questions are in
 [section 7](#7-slices-and-questions-for-the-owner).
 
 The owner, 2026-12-13: "lets imagine someone new wants to bring a project into
@@ -136,11 +140,12 @@ request rides on a message the conversation was going to get anyway.
 - **Added from a plain terminal or from Studio** with no conversation in
   front of the person: there is no current conversation, so the question is
   not asked at setup. The person can run it later (section 6).
-- **Done.** The supervisor learns the import finished only from structure: a
-  new `manifest.json` in the staging folder (by `lstat`, never opening it), or
-  the agent's explicit `looptender cortex import done` call. It never reads the
-  proposals. A request with no manifest after the next full wake is shown in
-  Studio as "import not written" and is not repeated by itself; the person can
+- **Done.** The supervisor never looks at the staging folder, not even by
+  `lstat`. Whether the import finished is read by the person's own commands
+  (`cortex import review`, Studio), which compute the check themselves; the
+  manifest the agent writes is its own account and decides nothing. A request
+  that was carried, followed by another wake with no finished proposals, is
+  shown as "import not written" and is not repeated by itself; the person can
   ask again.
 
 ## 3. What is extracted

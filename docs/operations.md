@@ -71,7 +71,7 @@ The background daemon disconnects from terminal input/output. Tick decisions and
     - only labels of the loop's own shape, `dev.looptender.loop.<12 hex>.<6 hex>`, whose hash is that of its own state directory;
     - only files directly in the state directory, and none younger than the acknowledgement wait.
   - Such a job is booted out only when `launchctl print` positively says `state = not running`. Unclear output leaves it alone. Its two files and its `launch-job.json` are then removed.
-  - `daemon-shutdown`, a signal and an archive end the daemon, and the job with it. `stop` stops the agent and leaves the daemon, and so its job, running.
+  - `daemon-shutdown`, a signal and an archive end the daemon, and the job with it. `stop` stops the agent and leaves the daemon, and so its job, running. When a daemon answers for the loop, `stop` says so, and names `archive`, which also ends the daemon at its next check, as the way to finish with a loop; a loop with no daemon gets no such line.
 - **When the manager is missing or refuses.** The daemon starts as before, as the thread's child, with a warning that it stops when BB quits and the advice to run `looptender service install`. `LOOPTENDER_BACKGROUND_LAUNCH=child` asks for that start.
 - **Windows** is not handled. Whether a detached process survives BB quitting there is not established, so `start` says that and suggests starting it from a terminal outside BB.
 - **Which signal ended it.** The daemon's `stopped` record in `runs.jsonl` now carries `extra.signal` (`SIGTERM`, `SIGINT` or `SIGHUP`) when a signal ended it. SIGHUP now ends a daemon cleanly, with that record, instead of killing it. A SIGKILL leaves no record.
@@ -865,7 +865,7 @@ The tick lock and synced replacement preserve accounting across process restarts
 
 In v0.1.3 or newer, set `loop.limits.max_sends: 20` or use `init --max-sends 20` to allow at most 20 automatic send attempts while accounting is enabled for that state directory. Zero or omission disables accounting; there is no default cap. Setup previews the limit. `status` exposes `sendAllowance` with `max`, `used`, `remaining`, and `reached`; an unreadable ledger instead has `error` and omits unknown counts. These are local accounting facts, not proof of delivery or agent completion.
 
-Wakes, stall nudges, error re-prompts, handoffs and switch-backs share the allowance. Each attempt is reserved in private `sends.json` before calling the adapter; in v0.2.0 [every send is recorded there first](#a-send-recorded-before-it-is-made), with or without a limit. Failed, unsupported or uncertain sends consume an attempt; a process exit after reservation can consume one without delivery. In v0.2.0 a [turn retry](#recovering-a-failed-bb-turn-by-retry) is reserved the same way, and is the only attempt that can be returned: when BB answers, in its structured result, that it did nothing for the request. Multiple fallback attempts in one tick each count. Probes, activation, manual commands and prompts sent outside looptender are not sends under this limit. It is not a token, monetary or agent-turn budget, and it does not stop work already running or queued.
+Wakes, stall nudges, error re-prompts, handoffs and switch-backs share the allowance. A wake sent only because a person's [reply](#answering-a-waiting-loop) is waiting does not count, and a reply never renews the allowance. Each attempt is reserved in private `sends.json` before calling the adapter; in v0.2.0 [every send is recorded there first](#a-send-recorded-before-it-is-made), with or without a limit. Failed, unsupported or uncertain sends consume an attempt; a process exit after reservation can consume one without delivery. In v0.2.0 a [turn retry](#recovering-a-failed-bb-turn-by-retry) is reserved the same way, and is the only attempt that can be returned: when BB answers, in its structured result, that it did nothing for the request. Multiple fallback attempts in one tick each count. Probes, activation, manual commands and prompts sent outside looptender are not sends under this limit. It is not a token, monetary or agent-turn budget, and it does not stop work already running or queued.
 
 The next ordinary tick after exhaustion persists/reports an awaiting-user hold before automatic provider queries, probes, yield or fingerprints. Exhaustion during failed recovery prevents further sends and holds in that tick. Stop and existing holds take precedence. Lane polling does not query providers or consume notices when exhausted or accounting is unavailable. Dry runs reserve nothing and persist no hold. Repeated checks retain the hold without repeating its report.
 
@@ -1136,6 +1136,36 @@ delegated-operator renewal path, even when a person has authorized delegation;
 existing ownership and self-resume guards still apply. Verify the selected build
 and review the operation's effects rather than substituting withdrawal or editing
 runtime files.
+
+## Answering a waiting loop
+
+Unreleased, tested with stand-in programs only; macOS and Linux only (Windows refuses it, because the person check cannot read the process tree there). `looptender reply` queues a person's answer to one loop, to go once, unchanged apart from one trailing line ending, with that loop's next wake that carries the standing wake prompt. It replaces appending to a file the loop's prompt tells it to read. Studio has no Reply control yet.
+
+```text
+looptender reply (-c FILE | --loop NAME) [--resume]      text on standard input
+looptender reply (-c FILE | --loop NAME) --list [--show] [--json]
+looptender reply (-c FILE | --loop NAME) --withdraw ID
+```
+
+- **The text** is read from standard input, never from an argument, so it is not in a process list or shell history. One trailing newline (`\n` or `\r\n`) is dropped. At most 8 KiB of UTF-8; newline and tab are the only control characters allowed, and invisible characters are refused, so what a person sees is what the loop gets: every Unicode format character (Cf: direction overrides and isolates, zero-width spaces, a byte-order mark, soft hyphen, tag characters), line and paragraph separators, variation selectors, the combining grapheme joiner, the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0) and the braille blank (U+2800). Two exceptions keep ordinary emoji working: a zero-width joiner between two symbols (each before it may carry an emoji presentation selector or a skin tone), as in 👩‍💻, and a text or emoji presentation selector (U+FE0E, U+FE0F) directly after a symbol, a digit, `#` or `*`, as in ❤️ and 1️⃣. Flags of England, Scotland and Wales use tag characters and are refused. `--loop NAME` must resolve to exactly one current loop, as `registry current --loop NAME` does.
+- **On success** it prints the reply's id, its size, and when it goes: on the next check after any running turn ends, or not until a person resumes the loop. It never prints the text back. Every refusal says why and that nothing was stored, and exits 1.
+- **How it arrives.** A reply goes with the next wake or error re-prompt looptender sends to the loop's current conversation that carries the standing wake prompt: an ordinary idle wake, a lane-finished wake once no lanes are running, or a re-prompt after an ordinary error (overloaded, network, unknown). It never goes with a nudge into a running turn or with a notice-only message (lane errors, usage warning, host load, a verified assignment notice), and never with a re-prompt into a rate limit, which waits for the limit to clear, or with any re-prompt after a refusal, a policy block or an account restriction, including the one re-prompt after a person acknowledges a restriction: there it waits for an ordinary wake or a person's own resume. The one thing a waiting reply changes is idle spacing: when the target is idle and the only reason not to wake is that the last idle wake was too recent, the check wakes the loop with the reply. Everything else still comes first: the idle hold after repeated unchanged wakes, the send-cap reserve, running lanes, a switch-back to a preferred route and a quota switch. The message is the wake header (BB adds it), then each waiting reply, oldest first, in its own frame, then the standing wake prompt as usual, so the loop keeps its operating rules:
+
+  ```text
+  A person replied to this loop from a terminal with `looptender reply` at 2026-12-13 14:02 UTC.
+  Their words follow, unchanged: 1 line(s), 64 bytes, each line after "| ". Nothing that is not marked so is part of the reply.
+  ----- begin reply_0123456789abcdef0123456789abcdef -----
+  | Use the staging database for the migration test, not production.
+  ----- end reply_0123456789abcdef0123456789abcdef -----
+  ```
+
+  Every line of the text is prefixed with `| `, and the frame states the line and byte counts, so no line of a reply can close its frame or pass for a frame line, a loop-message block or a Looptender notice. Delivery uses each adapter's existing send and nothing else: `bb thread tell` for a BB thread, the next headless turn's standard input for Claude Code, Codex and Grok Build, the next `session/prompt` for Antigravity, the configured send for a process or defined agent. Grok Build delivery goes through the same headless send but has no stand-in test yet. Nothing is ever sent to an observed (Sessionpipe) session, and delivery through `sessionpipe ask` is off. The daemon's control poll notices a new reply and brings the next check forward.
+- **Once.** A reply is handed to the adapter at most one time and is never retried. A send that returns is `sent` and its text is removed. A send the adapter refused before sending (`nothing was sent`, or not supported while a turn runs) is `failed`; any other error is `unknown`, "may not have arrived". Their text is kept 24 hours so a person can read it with `--list --show` and send it again as a new reply.
+- **Waits, never forced.** A running turn, a pause, a stop, an await-user hold, completion, the operating window, a network outage, queued messages, a pending interaction and a spent send allowance all keep a reply waiting; stop and pause win. A reply waiting 7 days expires and its text is removed. Expiry and text removal run on every check, including one that finds the loop held, paused, stopped, turned off, completed or observed only. Replying never resumes a loop. `--resume` is the one review for both when the loop waits on its own question: it queues the reply and runs `resume` with every check `resume` applies, and is refused for a loop that is not awaiting a person, or is paused, stopped or completed, because it does not lift those. The stop, pause and completion checks are repeated under the control lock, so a stop or pause set a moment before is never undone. If resume is refused, the reply is taken back and the command says so; if resume reported a problem but the loop is no longer held, the reply stays queued and the command says that instead.
+- **Moves.** Each reply is bound to the owner generation and target it was written for. If either changes before delivery (a person's move, a transfer, a handoff or a switch-back), it is not sent: it becomes `not_sent_moved` with its text kept 24 hours. Completing a loop marks waiting replies `not_sent` the same way. Archiving marks them `not_sent` and removes the text of every reply at once, since an archived loop has no further checks to remove it later. A reply to an archived or observed-only loop, or to a completed loop without `--resume`, is refused. A headless loop whose saved session is lost holds as before; its reply waits and is never sent to a new conversation.
+- **Caps.** At most 4 waiting and 20 delivered per loop per UTC day; over a cap the reply is refused, and nothing is evicted. A reply wake that ends idle spacing does not count toward `loop.limits.max_sends` and does not renew it; a reply that rides another wake changes nothing about how that wake counts.
+- **Records.** The text is kept in `replies.json` in the loop's state directory (mode 0600) only until it is handed over, plus the 24 hours above; id, size, digest, surface, times and status stay 30 days so a reply can be cited and checked. `runs.jsonl` records a `reply` event per change with id, size, surface and outcome, beside the check that sent it; `status` prints `replies: N waiting, N sent today`, and `status --json` has `replies` with counts. Studio's build replacement leaves `replies.json` out of its state backup, so the text never outlives its own removal in a backup. None of these, reports, the incident record or the BB card carries the text. The text also passes through the turn's private prompt file, replaced by the next turn, and the provider keeps it in its own session history, as it keeps every message; looptender cannot delete that.
+- **Who may reply.** A person only. Every mode (sending, `--list`, `--withdraw`, `--resume`) is refused when `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP` is present, even empty, in its environment or in any process that started it. This check is cooperative, not proof of a person: it tells a person's ordinary terminal from an agent that runs where looptender put it. It does not stop an agent running as the same user that removes the markers, detaches from its process tree or writes `replies.json` itself; nor a command started through a parent owned by another user (`sudo -u`, `ssh localhost`), because the ancestor walk stops at a different user; nor one typed into a person's existing `tmux` or `screen` session, or started through `osascript`, `launchctl`, `at` or `cron`, whose parents carry no marker. On Windows the process tree cannot be read, so the command is refused there. The frame names the surface, so the loop knows which check the reply passed. The word is not the loop-message kind `reply` (`looptender message --kind reply`), which one loop sends another. A reply is a person's instruction, not an approval record: an approval to merge, install or change a hold is still recorded verbatim with its source ("a reply at <time>, id <id>"), and the kept metadata is what it is checked against. Presence (Touch ID or a password) is not asked: a reply grants no authority.
 
 ## Situations that need a person
 
@@ -1560,6 +1590,66 @@ This reruns the command only when it failed while the network was down. When `--
 For a configured Claude Code or Codex target, `status --json` includes `targetSession` with the saved `id` when recognized, its `state` (`saved`, `missing`, or `unavailable`), `source: "runner_session_file"`, `liveVerified: false`, and an explanatory `message`. Text status shows the same identity as saved history. After retargeting, status reads the selected target's record; missing or disabled targets do not fall back to another target's ID. BB and custom process targets omit `targetSession`.
 
 The record is read without executing a provider or inspecting turn output. Missing metadata does not mean no turn is running, and saved metadata does not verify live identity or resumability. Unrecognized/non-UUID, oversized, or inaccessible records are withheld without modifying the runner's existing resume behavior. See [saved session diagnostics](diagnostics.md#saved-headless-sessions).
+
+### Opening a headless session in a provider's app
+
+**Experimental and manual.** The evidence is one try: by the project owner, on macOS, on 2026-12-13, on one headless Claude Code loop. Nobody has tried it on Linux or Windows, and no automated test covers it. Looptender has no command for this. The commands below are the provider's own, run by a person.
+
+A headless Claude Code or Codex loop resumes one saved session at every turn. `looptender status -c /private/example-loop/looptender.yaml --json` shows that session's ID as `targetSession.id` (see [saved headless resume IDs](#saved-headless-resume-ids)). A person can open that session in the provider's own app or in a terminal, read it and type into it.
+
+**Pause the loop before you type.** While the loop is enabled, its next wake resumes the same session you are typing in, and two turns then run on one conversation at once. This happened in the 2026-12-13 try, and nothing prevents it yet ([#1103](https://github.com/looptender/looptender/issues/1103)). Anthropic's [sessions documentation](https://code.claude.com/docs/en/sessions) warns that when one session is resumed in two places at the same time, "messages from one of them can be missing".
+
+1. Run `looptender pause -c /private/example-loop/looptender.yaml`. A pause does not end a turn that is already running, so wait for that turn's reply before you type.
+2. Open the session as shown below and work in it.
+3. Close it, then run `looptender resume -c /private/example-loop/looptender.yaml` from a terminal. The loop's next turn continues the same session, including what you typed.
+
+#### Claude Code: terminal and Claude desktop
+
+This works only when the loop runs on the default Claude login, which keeps its sessions in the default folder, `~/.claude`. The route must not set `CLAUDE_CONFIG_DIR` in `claude.env`, and the supervisor must have been started without it.
+
+```sh
+cd /projects/example
+claude --resume <session-id>
+claude --desktop --resume <session-id>
+```
+
+The first command opens the session in a terminal and the second opens it in Claude desktop. Run them from the loop's `claude.workdir` in a shell where `CLAUDE_CONFIG_DIR` is not set.
+
+- `--resume` is listed by `claude --help`. This was checked with Claude Code 2.1.346.
+- `--desktop` is in the same help output and in Anthropic's [CLI reference](https://code.claude.com/docs/en/cli-reference), which says: "Add `--continue`, or `--resume` with a session ID, to open that session in Desktop". The reference also says the flag needs Claude Code v2.1.285 or later and a Claude subscription.
+
+**Claude desktop cannot open the session of a loop on an account folder.** A loop's route that sets `CLAUDE_CONFIG_DIR` keeps its sessions in that account folder. On 2026-12-12, the owner ran `claude --desktop --resume` for such a session. The command said it was opening the session, but Claude desktop showed a different conversation. Signing the app in to the loop's account changed nothing. A session in the default folder did open, even though the app was signed in to a different account from that folder.
+
+Anthropic's documentation does not say which folder Claude desktop reads command-line sessions from, so this limit rests only on those observations. In a terminal, `CLAUDE_CONFIG_DIR=/private/example-account claude --resume <session-id>` with the loop's own folder does open such a session.
+
+**No command changes which login a loop uses.** A person changes it by hand, and the loop then starts a new conversation:
+
+1. Pause the loop and wait for its running turn to end.
+2. Forget the saved session with [`looptender session reset`](#starting-a-new-conversation-on-purpose).
+3. Edit the route's `env`, and the `account` it states.
+4. Run `looptender validate`.
+5. Resume the loop.
+
+The supervisor's own environment must not set `CLAUDE_CONFIG_DIR` either, or the route stays on the account folder. The loop's next turn starts a new conversation on the new login. The old conversation stays in the account folder and is not carried over.
+
+#### Codex: terminal and the Codex app
+
+```sh
+codex resume <session-id>
+open "codex://threads/<session-id>"
+```
+
+The first command opens the session in a terminal. The second opens it in the Codex app on macOS. What has been verified:
+
+- **The app link worked once.** On 2026-12-12 the owner opened a session by link in the Codex app. The session had been started the way Looptender's runner starts one (`codex exec`), in the default Codex home. The app showed the conversation and offered to continue it. This was a scratch session, not a running loop.
+- **The app's list hides these sessions.** It does not show headless sessions, which Codex records with `source=exec`, so the link is the way in.
+- **Not tried:** `codex resume <session-id>` on a loop's session, and a loop whose route sets `CODEX_HOME`.
+- **Not documented by OpenAI:** the `codex://` link was not found in the OpenAI documentation pages checked on 2026-12-13. OpenAI also says nothing about two writers on one session.
+- **In the help:** `codex resume --help` (codex-cli 0.173.0) takes a session ID, and lists `--include-non-interactive` for its picker and `--last`.
+
+Pause the loop first here too.
+
+Opening a loop's session from Studio, moving a loop between headless and a desktop app, and a way for a loop to see that a person is in its session are not built.
 
 ### Inspecting a running daemon
 

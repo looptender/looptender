@@ -90,6 +90,7 @@ type panelForm struct {
 	studioAccounts                 *panelStudioAccountReview
 	studioLoopRoute                *panelStudioLoopRouteReview
 	studioLoopMove                 *panelStudioLoopMoveReview
+	studioLoopOpen                 *panelStudioLoopOpenReview
 	studioLoopMoveTo               *panelStudioLoopMoveToReview
 	studioPersonMovesRenew         *studioPersonMoves
 	studioWorkNew                  *panelStudioWorkNewReview
@@ -211,10 +212,11 @@ type panelPreview struct {
 }
 
 type panelResult struct {
-	Outcome string   `json:"outcome"`
-	Text    string   `json:"text"`
-	Retry   bool     `json:"retry,omitempty"`
-	Lines   []string `json:"lines,omitempty"`
+	Outcome string                     `json:"outcome"`
+	Text    string                     `json:"text"`
+	Retry   bool                       `json:"retry,omitempty"`
+	Lines   []string                   `json:"lines,omitempty"`
+	Choices []routerDefaultLoginChoice `json:"choices,omitempty"`
 }
 
 type panelChangeReply struct {
@@ -271,9 +273,9 @@ func (c *panelChanges) nonPersonSessionReason(session string) string {
 
 func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, session string) {
 	if c.controlsOnly {
-		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioLoopMovePrefix, studioLoopArchivePrefix, studioSchedulesPrefix, studioSettingsPrefix, studioApprovalsPrefix, studioRoutesPrefix} {
+		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioLoopMovePrefix, studioLoopOpenPrefix, studioLoopArchivePrefix, studioSchedulesPrefix, studioSettingsPrefix, studioApprovalsPrefix, studioRoutesPrefix} {
 			if strings.HasPrefix(rest, p) {
-				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopMovePrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) || strings.HasPrefix(rest, studioApprovalsPrefix) || strings.HasPrefix(rest, studioRoutesPrefix) {
+				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopMovePrefix) || strings.HasPrefix(rest, studioLoopOpenPrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) || strings.HasPrefix(rest, studioApprovalsPrefix) || strings.HasPrefix(rest, studioRoutesPrefix) {
 					if !c.isPersonStudioSession(session) {
 						reason := c.nonPersonSessionReason(session)
 						if reason == "" {
@@ -370,6 +372,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 	}
 	if strings.HasPrefix(rest, studioLoopMovePrefix) {
 		c.serveStudioLoopMove(w, r, rest, session)
+		return
+	}
+	if strings.HasPrefix(rest, studioLoopOpenPrefix) {
+		c.serveStudioLoopOpen(w, r, rest, session)
 		return
 	}
 	if strings.HasPrefix(rest, studioLoopArchivePrefix) {
@@ -756,6 +762,9 @@ func applyClientArchive(ctx context.Context, directory, id, operation, origin, c
 			r.Controls = &clientControls{f.Enabled, f.Paused, f.Stop, f.AwaitingUser, f.Completed}
 			if state.Append(entry.StateDir, state.Event{Loop: entry.Loop, Event: "control", Action: "archive", Reason: f.Summary()}) != nil {
 				r.Issues = append(r.Issues, "run_history_unavailable")
+			}
+			if closeArchivedReplies(entry.StateDir, time.Now().UTC()) != nil {
+				r.Issues = append(r.Issues, "replies_unavailable")
 			}
 			return nil
 		}
