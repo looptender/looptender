@@ -234,7 +234,7 @@ What each check is:
   settings file is sealed with a key derived from those secrets, and no
   command seals a file whose seal does not verify, apart from connecting and
   turning sending on after the presence check; a file changed any other way
-  counts as off with the least masking. That catches an edit made without
+  counts as off with masking counts, the most masked level. That catches an edit made without
   computing a new seal, not a process that computes it. What still bounds
   such a process: the service stores only listed fields, a device token
   cannot delete the account or another device, and a new device needs the
@@ -895,7 +895,7 @@ The client is public, so these refusals can be read and tested by anyone.
   and the public schema, changed only on the device. A person's commands
   change them, and an agent or another process running as the person can edit
   the file; an edit that breaks its seal turns sending off and is treated as
-  the least masking until a person turns sending on again with the presence
+  masking counts, the most masked level, until a person turns sending on again with the presence
   check. The service cannot
   widen the field list, lower the masking, raise the push rate, enable a
   feature or download code or configuration.
