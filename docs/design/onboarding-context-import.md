@@ -1,6 +1,6 @@
 # Bringing a project in with its context (design)
 
-Status: **draft for the owner's decision.** Nothing here is built. No command,
+Status: **decided 2026-12-13, planned.** Nothing here is built. No command,
 Studio page, record kind, proposal folder or wake line in this document exists
 yet. Target: v0.6.0, with the onboarding work. The questions are in
 [section 7](#7-slices-and-questions-for-the-owner).
@@ -31,6 +31,31 @@ This document answers seven things:
 Recommendation in one line: **slice 1 is the current conversation writing its
 own proposed records**, reviewed by the person before anything reaches Cortex.
 Listing and choosing other conversations is slice 2.
+
+## Decided 2026-12-13
+
+The owner accepted every recommended answer in
+[section 7](#questions) ("ok as you recommend"):
+
+1. **Slice 1 is the current conversation only**; listing other conversations
+   is slice 2.
+2. **The agent does not open its own transcript file** in slice 1, even after
+   compaction; it shows the compaction note instead.
+3. **The setup question is pre-selected to "Yes, this conversation"** only
+   after the trial meets its bar; "Not now" until then.
+4. **The person's review is required for every proposal**, with no
+   auto-accept setting.
+5. **Slice 2 reads in the turn audit's shape.** The AGENTS.md sentence on
+   transcript reading is extended to name it; that wording is approved in
+   principle and shown to the owner again in the pull request that edits
+   AGENTS.md, and it is not edited here.
+6. **Add an `import` provenance kind** in the same record schema step as the
+   memory pack's `pack` kind.
+7. **Caps:** 40 proposals, 3 requests a day, one pending per project;
+   revisited after the trial.
+
+Slice 1 is [#1097](https://github.com/looptender/looptender/issues/1097),
+for v0.6.0. The trial is the owner's own step to start.
 
 ## 1. Where conversations live, and what can be listed
 
