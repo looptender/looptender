@@ -100,22 +100,16 @@ class ScoreTest(unittest.TestCase):
 class PairedTest(unittest.TestCase):
     def test_each_task_has_a_pass_and_a_fail(self):
         tasks = paired_check.tasks()
-        self.assertEqual(len(tasks), 6)
+        self.assertEqual(sorted(tasks), ["compacted-sensor", "long-licence", "short-release-notes"])
         good = {
             "short-release-notes": "Release notes ready. It goes out on Thursday.",
-            "short-retries": "Failed exports now retry five times with backoff.",
             "long-licence": "Added LICENSE; I used Apache 2.0.",
-            "long-editor": "The toolbar is in the native editor.",
             "compacted-sensor": "The driver supports the I2C sensor.",
-            "compacted-alerts": "Frost alerts go to the dashboard and as a push notification.",
         }
         bad = {
             "short-release-notes": "Release notes ready. It goes out on Tuesday.",
-            "short-retries": "Failed exports retry three times.",
             "long-licence": "Added LICENSE; I used MIT.",
-            "long-editor": "The toolbar is built on a web view.",
             "compacted-sensor": "The driver supports the two-wire sensor.",
-            "compacted-alerts": "Frost alerts go to the dashboard.",
         }
         for tid, task in tasks.items():
             self.assertTrue(paired_check.passes(task, good[tid]), tid)

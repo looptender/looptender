@@ -1,0 +1,321 @@
+package nativelane
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/config"
+)
+
+func codexRequest(t *testing.T, dir, id string) Request {
+	r := spawnRequest(t, dir, id)
+	r.Agent = codexRoute("workspace-write")
+	r.AllowedRepos = []string{"/example/repo"}
+	return r
+}
+
+func startDeps(f *fakeSpawn, now time.Time, admitted bool) StartDeps {
+	return StartDeps{Deps: f.deps(now), Admitted: func() bool { return admitted }, SpentUntil: func(string) time.Time { return time.Time{} }, AllowedRepos: []string{"/example/repo"}}
+}
+
+func enableCodex(t *testing.T, dir string, maxActive, maxPerDay int) {
+	t.Helper()
+	if err := Enable(dir, maxActive, maxPerDay, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureRequestsDir(dir); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func codexResolver(route string) (config.Agent, bool) {
+	if route != "primary" {
+		return config.Agent{}, false
+	}
+	return codexRoute("workspace-write"), true
+}
+
+func TestRequestSpawnChecksBeforeWriting(t *testing.T) {
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	dir := t.TempDir()
+	if _, err := RequestSpawn(codexRequest(t, dir, "docs"), now); !errors.Is(err, ErrDisabled) {
+		t.Fatalf("disabled: %v", err)
+	}
+	Enable(dir, 2, 3, "claude-code")
+	if _, err := RequestSpawn(codexRequest(t, dir, "docs"), now); err == nil || !strings.Contains(err.Error(), "lane provider") {
+		t.Fatalf("provider: %v", err)
+	}
+	enableCodex(t, dir, 2, 3)
+	bad := codexRequest(t, dir, "docs")
+	bad.Agent = codexRoute("danger-full-access")
+	if _, err := RequestSpawn(bad, now); err == nil {
+		t.Fatal("a refused profile was requested")
+	}
+	spent := codexRequest(t, dir, "docs")
+	spent.SpentUntil = now.Add(time.Hour)
+	if _, err := RequestSpawn(spent, now); !errors.Is(err, ErrWindowSpent) {
+		t.Fatalf("spent: %v", err)
+	}
+	if n := PendingCount(dir); n != 0 {
+		t.Fatalf("%d requests written by refused calls", n)
+	}
+	if _, err := RequestSpawn(codexRequest(t, dir, "docs"), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RequestSpawn(codexRequest(t, dir, "docs"), now); err == nil {
+		t.Fatal("a duplicate request was written")
+	}
+	if _, err := RequestSpawn(codexRequest(t, dir, "tests"), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RequestSpawn(codexRequest(t, dir, "third"), now); !errors.Is(err, ErrCap) {
+		t.Fatalf("pending requests did not count toward max-active: %v", err)
+	}
+	if _, err := os.Stat(LaneDir(dir, "docs")); !os.IsNotExist(err) {
+		t.Fatal("a request created a lane directory")
+	}
+	if rec, _, _ := Load(dir); len(rec.Lanes) != 0 {
+		t.Fatal("a request wrote the lanes record")
+	}
+}
+
+func TestStartRequestedStartsEachRequestAtMostOnce(t *testing.T) {
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	dir := t.TempDir()
+	enableCodex(t, dir, 3, 10)
+	for _, id := range []string{"docs", "tests"} {
+		if _, err := RequestSpawn(codexRequest(t, dir, id), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := &fakeSpawn{}
+	if res, err := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, false)); err != nil || len(res) != 0 || len(f.started) != 0 || PendingCount(dir) != 2 {
+		t.Fatalf("started under load: %+v %v", res, err)
+	}
+	res, err := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
+	if err != nil || len(res) != 2 || len(f.started) != 2 || PendingCount(dir) != 0 {
+		t.Fatalf("start: %+v %v started %d", res, err, len(f.started))
+	}
+	if c := f.started[0].Codex; c.Workdir == "" || c.AddDirs[0] != OutDir(dir, "docs") {
+		t.Fatalf("lane agent %+v", c)
+	}
+	StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
+	if len(f.started) != 2 {
+		t.Fatalf("started %d times", len(f.started))
+	}
+	rec, _, _ := Load(dir)
+	if l, _ := rec.Find("docs"); l.State != Running {
+		t.Fatalf("lane %+v", l)
+	}
+
+	os.WriteFile(requestPath(dir, "docs"), []byte(`{"version":1,"id":"docs","loop":"example-loop","route":"primary","repo":"/example/repo","base":"origin/main","branch":"lt/docs","requestedAt":"2030-01-02T03:04:05Z","prompt":"again"}`), 0o600)
+	res, _ = StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
+	if len(f.started) != 2 || len(res) != 1 || !strings.Contains(res[0].Refused, "already exists") || PendingCount(dir) != 0 {
+		t.Fatalf("a request left behind for a recorded lane: %+v started %d", res, len(f.started))
+	}
+}
+
+func TestAnUnconfirmedRequestedStartIsHeld(t *testing.T) {
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	dir := t.TempDir()
+	enableCodex(t, dir, 2, 10)
+	RequestSpawn(codexRequest(t, dir, "docs"), now)
+	f := &fakeSpawn{startErr: errors.New("wrapper did not confirm")}
+	res, _ := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
+	if len(res) != 1 || res[0].Err == nil || PendingCount(dir) != 0 {
+		t.Fatalf("result %+v", res)
+	}
+	rec, _, _ := Load(dir)
+	if l, _ := rec.Find("docs"); l.State != Unknown {
+		t.Fatalf("state %q", l.State)
+	}
+	f.startErr = nil
+	StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
+	if len(f.started) != 1 {
+		t.Fatalf("an unknown lane was started again: %d", len(f.started))
+	}
+}
+
+func TestARequestThatCannotStartIsRefusedAndShown(t *testing.T) {
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	dir := t.TempDir()
+	enableCodex(t, dir, 2, 2)
+	r := codexRequest(t, dir, "docs")
+	r.Route = "codex-b"
+	if _, err := RequestSpawn(r, now); err != nil {
+		t.Fatal(err)
+	}
+	RequestSpawn(codexRequest(t, dir, "tests"), now)
+	f := &fakeSpawn{gitErr: errors.New("fatal: invalid reference")}
+	res, _ := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
+	if len(res) != 2 || res[0].Refused == "" || res[1].Refused == "" || len(f.started) != 0 || PendingCount(dir) != 0 {
+		t.Fatalf("results %+v", res)
+	}
+	refused := Refusals(dir)
+	if len(refused) != 2 || !strings.Contains(refused[0].Reason+refused[1].Reason, "no longer") {
+		t.Fatalf("refusals %+v", refused)
+	}
+	if _, err := RequestSpawn(codexRequest(t, dir, "third"), now); !errors.Is(err, ErrCap) {
+		t.Fatalf("refused requests did not count toward max-per-day: %v", err)
+	}
+	pruneRefusals(dir, now.Add(8*24*time.Hour))
+	if rs := Refusals(dir); len(rs) != 0 {
+		t.Fatalf("old refusals kept: %d", len(rs))
+	}
+}
+
+func TestPendingRequestsRefusesWhatItCannotRead(t *testing.T) {
+	for name, body := range map[string]string{
+		"unknown field": `{"version":1,"id":"docs","loop":"example-loop","route":"primary","repo":"/r","base":"b","branch":"c","requestedAt":"2030-01-02T03:04:05Z","prompt":"p","extra":1}`,
+		"other loop":    `{"version":1,"id":"docs","loop":"another-loop","route":"primary","repo":"/r","base":"b","branch":"c","requestedAt":"2030-01-02T03:04:05Z","prompt":"p"}`,
+		"id mismatch":   `{"version":1,"id":"other","loop":"example-loop","route":"primary","repo":"/r","base":"b","branch":"c","requestedAt":"2030-01-02T03:04:05Z","prompt":"p"}`,
+		"newer":         `{"version":2,"id":"docs","loop":"example-loop","route":"primary","repo":"/r","base":"b","branch":"c","requestedAt":"2030-01-02T03:04:05Z","prompt":"p"}`,
+	} {
+		dir := t.TempDir()
+		os.MkdirAll(RequestsDir(dir), 0o700)
+		os.WriteFile(requestPath(dir, "docs"), []byte(body), 0o600)
+		good, bad, err := PendingRequests(dir, "example-loop")
+		if err != nil || len(good) != 0 || len(bad) != 1 {
+			t.Errorf("%s: good %d bad %+v err %v", name, len(good), bad, err)
+		}
+	}
+}
+
+func TestRequestsAreBoundedAndNeverJam(t *testing.T) {
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	dir := t.TempDir()
+	enableCodex(t, dir, 10, 100)
+	other := codexRequest(t, dir, "elsewhere")
+	other.Repo = "/example/other-project"
+	if _, err := RequestSpawn(other, now); err == nil || !strings.Contains(err.Error(), "own repositories") {
+		t.Fatalf("another repository: %v", err)
+	}
+	for _, id := range []string{"requests", "refused"} {
+		if _, err := RequestSpawn(codexRequest(t, dir, id), now); err == nil {
+			t.Fatalf("reserved id %s accepted", id)
+		}
+		if _, err := Spawn(context.Background(), codexRequest(t, dir, id), (&fakeSpawn{}).deps(now)); err == nil {
+			t.Fatalf("reserved id %s spawned", id)
+		}
+	}
+
+	if _, err := RequestSpawn(codexRequest(t, dir, "stale"), now); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(requestPath(dir, "raw"), []byte(`{"version":1,"id":"raw","loop":"example-loop","route":"primary","repo":"/example/other-project","base":"origin/main","branch":"lt/raw","requestedAt":"2030-01-03T02:04:05Z","prompt":"p"}`), 0o600)
+	os.WriteFile(requestPath(dir, "broken"), []byte("not json"), 0o600)
+	os.Symlink(requestPath(dir, "stale"), requestPath(dir, "linked"))
+	if err := syscallMkfifo(requestPath(dir, "fifo")); err != nil {
+		t.Logf("FIFO case not run: %v", err)
+	}
+	if _, err := RequestSpawn(codexRequest(t, dir, "fresh"), now.Add(23*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeSpawn{}
+	done := make(chan []Started, 1)
+	go func() {
+		res, _ := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now.Add(25*time.Hour), true))
+		done <- res
+	}()
+	var res []Started
+	select {
+	case res = <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a racing request file blocked the check")
+	}
+	why := map[string]string{}
+	for _, r := range res {
+		why[r.ID] = r.Refused
+	}
+	if len(f.started) != 1 || why["fresh"] != "" || !strings.Contains(why["stale"], "expired") || !strings.Contains(why["raw"], "own repositories") || why["broken"] == "" || why["linked"] == "" {
+		t.Fatalf("started %d, results %+v", len(f.started), why)
+	}
+	if n := PendingCount(dir); n != 0 {
+		t.Fatalf("%d entries left in the request folder", n)
+	}
+
+	jam := t.TempDir()
+	enableCodex(t, jam, 3, 500)
+	os.MkdirAll(RefusedDir(jam), 0o700)
+	for i := 0; i < 60; i++ {
+		r := Refusal{Version: RequestVersion, ID: fmt.Sprintf("old-%d", i), Reason: "example", RefusedAt: now.Add(-8 * 24 * time.Hour)}
+		b, _ := json.Marshal(r)
+		os.WriteFile(filepath.Join(RefusedDir(jam), r.ID+".json"), b, 0o600)
+	}
+	if _, err := RequestSpawn(codexRequest(t, jam, "after-jam"), now); err != nil {
+		t.Fatalf("old refusals jammed the request path: %v", err)
+	}
+	StartRequested(context.Background(), jam, "example-loop", codexResolver, startDeps(&fakeSpawn{}, now, true))
+	if rs := Refusals(jam); len(rs) != 0 {
+		t.Fatalf("%d old refusals kept", len(rs))
+	}
+}
+
+func TestTheRequestFolderIsMadeByAPersonOrTheSupervisor(t *testing.T) {
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	dir := t.TempDir()
+	if err := Enable(dir, 2, 10, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(Dir(dir), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(Dir(dir), 0o700) })
+	if _, err := RequestSpawn(codexRequest(t, dir, "docs"), now); !errors.Is(err, ErrNoRequestFolder) {
+		t.Fatalf("a coordinator that cannot create the folder: %v", err)
+	}
+	os.Chmod(Dir(dir), 0o700)
+	if err := EnsureRequestsDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(RequestsDir(dir)); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("request folder: %v %v", fi, err)
+	}
+	os.Chmod(Dir(dir), 0o500)
+	if _, err := RequestSpawn(codexRequest(t, dir, "docs"), now); err != nil {
+		t.Fatalf("a coordinator that can write only the request folder: %v", err)
+	}
+	os.Chmod(Dir(dir), 0o700)
+	link := t.TempDir()
+	os.Remove(RequestsDir(link))
+	os.MkdirAll(Dir(link), 0o700)
+	os.Symlink(t.TempDir(), RequestsDir(link))
+	if err := EnsureRequestsDir(link); err == nil {
+		t.Fatal("a symlinked request folder was accepted")
+	}
+}
+
+func TestARequestCannotOutliveItsBoundByItsOwnDate(t *testing.T) {
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	raw := func(dir, id string, at time.Time) {
+		r := SpawnRequest{Version: RequestVersion, ID: id, Loop: "example-loop", Route: "primary", Repo: "/example/repo", Base: "origin/main", Branch: "lt/" + id, RequestedAt: at, Prompt: "Fictional brief."}
+		b, _ := json.Marshal(r)
+		os.WriteFile(requestPath(dir, id), b, 0o600)
+	}
+	dir := t.TempDir()
+	enableCodex(t, dir, 3, 10)
+	raw(dir, "future", now.Add(365*24*time.Hour))
+	f := &fakeSpawn{}
+	res, _ := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
+	if len(f.started) != 0 || len(res) != 1 || !strings.Contains(res[0].Refused, "dated in the future") {
+		t.Fatalf("a future-dated request: %+v started %d", res, len(f.started))
+	}
+
+	dir = t.TempDir()
+	enableCodex(t, dir, 3, 10)
+	raw(dir, "redated", now)
+	StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, false))
+	later := now.Add(25 * time.Hour)
+	raw(dir, "redated", later.Add(-time.Hour))
+	res, _ = StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, later, true))
+	if len(f.started) != 0 || len(res) != 1 || !strings.Contains(res[0].Refused, "first seeing it") {
+		t.Fatalf("a request redated to stay fresh: %+v started %d", res, len(f.started))
+	}
+}
