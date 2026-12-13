@@ -1,9 +1,8 @@
 # Looptender accounts and an online Studio
 
-Status: decided by the owner on 2026-12-13, except one question. Questions
-1 to 5 and 7 to 10 were taken as recommended, and question 11 was answered
-"closed"; question 6, the rule against committing to repositories, is pending
-wording ([decisions](#10-decisions)). Nothing here is built. No price is set
+Status: decided by the owner on 2026-12-13. Questions 1 to 5 and 7 to 10 were
+taken as recommended, question 11 was answered "closed", and question 6 was
+settled by new AGENTS.md wording ([decisions](#10-decisions)). Nothing here is built. No price is set
 anywhere in this page: every price is to be decided.
 
 ## Where this comes from
@@ -31,9 +30,15 @@ The owner, on 2026-12-13, in order:
    need the never commits to repositors line at all seems stupid to lock
    ourselves in".
 
-The last two remarks are why this page has a [security
-section](#security-the-hosted-service-is-the-main-attack-surface) and why
-question 6 is still open.
+9. On the review before the public preview: "no outside seurity review
+   needed".
+10. On first run, no cloud sign-up at install or `init`, one optional offer at
+    the end of setup and in Studio settings: "yea bc poeple will want remote
+    etc".
+11. On question 6, the AGENTS.md wording approved at 11:58Z: "Looptender never changes a project's code: it never edits, commits to or merges the repositories its agents work in. It may write its own files (memory and records) to a repository a person has set aside for that purpose."
+
+The remarks in item 8 are why this page has a [security
+section](#security-the-hosted-service-is-the-main-attack-surface).
 
 ## Summary
 
@@ -164,6 +169,19 @@ GitHub is a third party in every sign-in; the privacy policy says so. Losing
 the GitHub account loses the Looptender account; recovery is to sign in with
 a new GitHub account and enroll devices again, since the server holds only
 replaceable state (see [retention](#retention)).
+
+### First run
+
+Setup never asks for an account. Installing Looptender and running `init`
+complete fully with no account and no question about one. At the end of
+setup, after the loop is created, one optional line offers it: "See your loops
+from any device: sign in with GitHub", with Skip as the default. The same offer
+is in Studio settings. Skipping is remembered and the offer is never shown
+again unprompted; the setting stays where the person can find it. Accepting
+leads into the person step below, presence check included, and is refused
+from an agent, a BB thread or a supervised session like the rest of it. The
+owner's reason for offering it at all: "yea bc poeple will want remote etc":
+seeing loops from another device, and later sync, are why people opt in.
 
 ### Device enrollment
 
@@ -384,26 +402,24 @@ and pushes; other devices pull, open and write the plain files into their
 local Cortex folder. The git host sees file sizes, times and which device
 pushed, never content.
 
-**This needs a rule reworded, and the wording is pending.** AGENTS.md says
-Looptender "never edits, commits to, or merges repositories". The owner, on
-2026-12-13, questioned the rule itself: "why do we need the never commits to
-repositors line at all seems stupid to lock ourselves in". The coordinator is
-settling the AGENTS.md wording with him; this page does not edit AGENTS.md and
-step 2 below waits for that wording. The narrowest wording, from the [devices
-design](../devices.md#where-an-offer-is-published), adapted for memory:
+**The rule allows it.** AGENTS.md said Looptender "never edits, commits to, or
+merges repositories". The owner questioned the rule ("why do we need the never
+commits to repositors line at all seems stupid to lock ourselves in") and
+approved new wording on 2026-12-13:
 
-> It never edits, commits to, or merges a work repository or an agent's
-> checkout. The one kind of repository it may write to is a private records
-> repository a person creates only for Looptender's own records or sealed
-> memory, and it writes only its own files there.
+> Looptender never changes a project's code: it never edits, commits to or merges the repositories its agents work in. It may write its own files (memory and records) to a repository a person has set aside for that purpose.
 
-Two steps, so 0.7 does not wait on the rewording:
+A memory repository is such a repository: the person sets it aside only for
+memory, and Looptender writes only its own sealed files there. It is refused
+if it is a repository an agent works in.
+
+Two steps, so 0.7 can ship the simpler one first:
 
 1. **0.7, no rule change:** Cortex tolerates a folder the person syncs with
    their own tool, git included: the person commits and pushes; Looptender
    only reads and writes files. Documented, with conflict handling below.
    Content is not sealed in this step; the docs say so.
-2. **After the rewording:** Looptender commits and pushes sealed memory itself.
+2. **Next, target 0.8:** Looptender commits and pushes sealed memory itself.
 
 Alternative: hosted sync only. Simpler for people without git, but it makes
 the first sync path depend on our service and on an account, against the
@@ -837,8 +853,8 @@ model above, the service's code and configuration, the client's refusals, and
 the providers' account settings. Independent means a reviewer who did not
 write or brief the code. Every finding is fixed, or accepted by the owner in
 writing, before the deploy. The review is repeated before the public preview,
-and whether that one is done by an outside reviewer is the owner's decision
-(cost to be decided).
+by a separate lane that took no part in the build; no outside reviewer is
+needed (owner, 2026-12-13: "no outside seurity review needed").
 
 ## 8. Measuring use
 
@@ -865,7 +881,7 @@ the optional hosted service counts only what a connected device sends."
 | This design | During 0.6 | Agreed: the owner kicked it off. |
 | The prototype | May start the day the owner approves, in parallel, for the owner only; client code unreleased behind an off-by-default setting | It is in a separate repository, needs no local behaviour change while off, and the 0.6 journey does not depend on it. It answers the question that matters before any promise: does a read-only page of your own loops get used? |
 | Memory in a folder synced by the person's own tool, git included | 0.7 | No rule change, no account, no service. 0.7 is about platforms and every agent; this is docs, conflict tolerance and tests. |
-| Looptender committing sealed memory to a records repository | After the owner rewords the rule; target 0.8 | The rule change is a boundary, and 0.8 is where boundaries freeze. |
+| Looptender committing sealed memory to a repository set aside for it | Target 0.8 | The rule allows it since 2026-12-13; the sealing and conflict rules are part of what 0.8 freezes. |
 | Field list, protocol, account boundary and the AGENTS.md sentence | Settled before v0.8.0 freezes boundaries | Agreed with the coordinator's starting point: a field list that leaves the machine is exactly the kind of promise 0.8 freezes. |
 | Free account and read-only online Studio, public preview | After v0.8.0 ships, versioned as a service apart from local releases | Argued against "around 0.8": the preview should ride the frozen field list, not be frozen in the same release that freezes it. It also needs the privacy policy, terms and deletion first. |
 | Controls from the online Studio | Not placed; separate owner decision | Needs the relay, a pinned client and the owner lifting the phone-and-board hold by name. |
@@ -892,7 +908,8 @@ Precise enough to start the day it is approved.
 **In:**
 
 1. GitHub sign-in on the online Studio, allow-listed logins only.
-2. One device connected by a person: `looptender cloud connect` or local
+2. One device connected by a person: the end-of-setup offer,
+   `looptender cloud connect` or local
    Studio, device flow, payload preview, presence check (macOS only, as
    grants are today).
 3. Loop and lane state pushed per the [field list](#sent-prototype), masked by
@@ -922,6 +939,9 @@ at a simulated database suspension the client backs off and local Studio says
 so; the owner signs in on a real phone and sees one real device's masked
 loops. Until that last step, live acceptance is recorded as open.
 
+No other prompt is added to install or `init`: the [first-run
+offer](#first-run) is the only one.
+
 **Deliberately left out:** memory sync of any kind, Teams and organisations,
 any remote control or answer, billing and plans, account usage readings,
 history of states, Linux and Windows connect (no presence helper yet), email,
@@ -940,7 +960,7 @@ prototype](#production-beyond-the-prototype).
 
 Asked most consequential first. The owner, 2026-12-13, on this page at
 `a72e2b63`: "Agtreee with all". Questions 1 to 5 and 7 to 10 are decided as
-recommended; question 11 is decided as closed; question 6 is pending wording.
+recommended; question 11 is decided as closed; question 6 was settled by the AGENTS.md wording approved the same day.
 
 
 1. **Decided, as recommended.** **May a device send loop state to our hosted service at all, under the
@@ -962,15 +982,13 @@ recommended; question 11 is decided as closed; question 6 is pending wording.
    device?** Recommended: yes.
 5. **Decided, as recommended.** **Memory leaves the machine only end-to-end encrypted, and the first way is
    a repository you own, with no account?** Recommended: yes; 0.7 tolerates a
-   folder you sync yourself, and sealed sync by Looptender waits for question 6.
-6. **Pending wording.** **Reword "never commits to repositories" to allow a
-   private records repository Looptender writes only its own sealed files
-   to?** The recommendation was yes, with the wording in [section
-   5](#bring-your-own-repository-open-no-account), before 0.8. The owner
+   folder you sync yourself, and sealed sync by Looptender follows in 0.8.
+6. **Decided: reworded.** **Reword "never commits to repositories" to allow
+   a repository Looptender writes only its own files to?** The owner
    questioned the rule itself ("why do we need the never commits to
-   repositors line at all seems stupid to lock ourselves in"); the coordinator
-   is settling the AGENTS.md wording with him. This page leaves AGENTS.md
-   unchanged.
+   repositors line at all seems stupid to lock ourselves in") and approved
+   this wording on 2026-12-13, now in AGENTS.md, the README, architecture and
+   devices: "Looptender never changes a project's code: it never edits, commits to or merges the repositories its agents work in. It may write its own files (memory and records) to a repository a person has set aside for that purpose."
 7. **Decided, as recommended.** **GitHub sign-in, storing only the GitHub ID and login, contact email
    optional?** Recommended: yes.
 8. **Decided, as recommended.** **Public preview after v0.8.0, not with it?** Recommended: after, so it

@@ -12,7 +12,7 @@ Headless in the sense of a headless CMS: it has no agent app of its own and plug
 
 Coding agents can work for hours, but something has to keep them working. A session goes idle with the task unfinished, a subscription reaches its usage limit, the network drops, a turn fails, or a decision needs a person and nobody notices. looptender runs on your machine beside the agent tools you already use and handles those cases: it wakes idle sessions, recovers from limits and failures within bounds you set, moves work to the next route you configured, and holds for you when a person is needed.
 
-The agent does the repository work. looptender never edits, commits to or merges a repository (the one exception: `lanes spawn` creates a branch and a worktree for a lane, nothing more), and it is not another chat interface: each session stays in the tool where it lives.
+The agent does the repository work. looptender never changes a project's code: it never edits, commits to or merges the repositories its agents work in (the one exception: `lanes spawn` creates a branch and a worktree for a lane, nothing more), and it is not another chat interface: each session stays in the tool where it lives.
 
 The goal is one place that coordinates what runs next, when and where it runs, and which of your configured accounts and models it uses, with progress, problems and decisions visible throughout.
 
@@ -83,7 +83,7 @@ Every decision comes from structured signals: exit codes, JSON fields, HTTP stat
 
 ## What it never does
 
-- Edit, commit to or merge a repository.
+- Edit, commit to or merge a repository its agents work in.
 - Read your conversation to make a supervision decision. The optional Cortex turn checks read recent turns only when you run them or add their hook.
 - Sign in for you or create accounts. `looptender accounts connect` starts the provider's own sign-in only when you run it in a terminal, and you finish it in your browser.
 - Write, refresh or copy a login. With subscription switching on, the account router reads a connected subscription's access token from the provider tool's own store when it sends a request on that subscription, keeps it in memory only, and attaches it only to the provider's message paths. Studio's Accounts page reads only the expiry from a Codex login file, and off macOS a Claude Code one, to show whether it is present or expired. [What the router reads, holds and writes](docs/design/router.md#the-boundary-with-its-evidence).
