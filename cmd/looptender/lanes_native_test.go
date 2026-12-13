@@ -163,7 +163,7 @@ func TestNativeLaneEndToEnd(t *testing.T) {
 	var shown struct {
 		Lane struct {
 			State, Outcome, SessionID, SessionHome, Studio string
-			Announced                              bool
+			Announced                                      bool
 		}
 		Resume *nativelane.Resume
 	}
