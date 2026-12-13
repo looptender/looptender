@@ -137,8 +137,10 @@ A record names a note through:
 
 - a table column headed `Memory` (each cell split on commas, `;`, `+` and
   "and"; `one-off`, `none`, `n/a` and dashes name no note);
-- a `Memory:` label on a line, followed by note names, paths or links;
-- a Markdown link to a `.md` file inside the memory, relative to the record;
+- a `Memory:` label (capital M; a lowercase "memory:" in prose is not one), followed by note names, paths or links;
+- a Markdown link to a `.md` file inside the memory, relative to the record
+  (links with a scheme such as `file:` or `https:`, and absolute paths, are
+  not read);
 - a `[[name]]` link.
 
 A bare name resolves to a note with that file name or front matter `name`;

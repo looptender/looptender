@@ -130,3 +130,12 @@ func TestDecisionRefsFollowATableAcrossBlankLinesAndHeadings(t *testing.T) {
 		t.Fatalf("refs\n got %#v\nwant %#v", got, want)
 	}
 }
+
+func TestCheckSkipsURLsAndProseMemoryWords(t *testing.T) {
+	in := fixture()
+	in.Files[3].Content = append(in.Files[3].Content, []byte("- e brief [example-brief.md](file:///private/example/thread-storage/example-brief.md) and [site](https://example.com/x.md)\n- f answers recorded in owner-decisions memory: (1) D1, D6 adopt\n- g Memory: example-never-written\n")...)
+	r := Check(in)
+	if r.Total() != 1 || r.Gaps[0].Line != 6 || r.Gaps[0].Target != "example-never-written.md" {
+		t.Fatalf("got %+v", r.Gaps)
+	}
+}

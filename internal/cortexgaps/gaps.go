@@ -33,7 +33,8 @@ var NoNote = []string{"one-off", "oneoff", "none", "n/a", "na", "-", "—", "–
 var (
 	markdownLink = regexp.MustCompile(`\[[^\]]*\]\(([^)\s]+)\)`)
 	wikiLink     = regexp.MustCompile(`\[\[([^\]]+)\]\]`)
-	memoryLabel  = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_-])memory:\s*(.*)$`)
+	memoryLabel  = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])Memory:\s*(.*)$`)
+	urlScheme    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
 	parenthetic  = regexp.MustCompile(`\([^()]*\)`)
 	tokenShape   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
 	splitter     = regexp.MustCompile(`\s*[,;+]\s*|\s+and\s+|\s+/\s+`)
@@ -279,7 +280,7 @@ func resolveRef(record string, ref Ref, resolve func(string) string, exists func
 	if i := strings.IndexByte(raw, '#'); i >= 0 {
 		raw = raw[:i]
 	}
-	if raw == "" {
+	if raw == "" || urlScheme.MatchString(raw) || strings.HasPrefix(raw, "/") {
 		return resolved{}, false
 	}
 	if ref.Source == SourceWiki {
