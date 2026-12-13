@@ -220,7 +220,7 @@ func Build(s Snapshot, d Device, m Masking, pushedAt time.Time) (Payload, error)
 		if l.Provider != "" {
 			row.Provider = pick(f.Enum("loops", "[]", "provider"), canonicalProvider(l.Provider), "other")
 		}
-		if model := strings.ToLower(strings.TrimSpace(l.Model)); modelPattern.MatchString(model) {
+		if model := strings.ToLower(strings.TrimSpace(l.Model)); m == MaskNames && modelPattern.MatchString(model) {
 			row.Model = model
 		}
 		if l.Sends != nil && l.Sends.Used >= 0 && l.Sends.Max >= 0 {
@@ -304,7 +304,7 @@ func canonicalProvider(p string) string {
 
 func label(s string) string {
 	s = strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || r == utf8.RuneError {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == utf8.RuneError {
 			return -1
 		}
 		return r

@@ -19,7 +19,8 @@ single source of what a device sends. It is embedded in the client, which:
 - builds the payload from the Studio snapshot read **without identifiers**,
   copying only listed fields, mapping any value outside a listed set to
   `other` and dropping a model ID, build label or name that does not match its
-  pattern;
+  pattern; names lose control and format characters (bidirectional overrides
+  included), and the schema refuses them;
 - checks the encoded bytes against the schema before sending, and refuses to
   send anything that does not pass;
 - refuses to load a schema that uses a keyword it does not enforce, leaves an
@@ -51,33 +52,49 @@ Chosen per device in `cloud.json`, changed only locally:
 | Level | Loop rows | Names |
 | --- | --- | --- |
 | `counts` | none | device shown as `Device 1` |
-| `masked` (default) | yes | `Device 1`, `Loop 3`, `Lane 2` |
-| `names` | yes | the device name typed at connect, loop display names, lane titles where the default snapshot carries them |
+| `masked` (default) | yes, without `model` | `Device 1`, `Loop 3`, `Lane 2` |
+| `names` | yes, with `model` | the device name given at connect, loop display names, lane titles where the default snapshot carries them |
 
-Moving to `names` is a person's step with the presence check; moving to
-`masked` or `counts` never asks.
+The model ID is sent only at `names`, because a private deployment or
+fine-tune name can identify its owner. Sending more (`counts` to `masked`, or
+anything to `names`) is a person's step with the presence check, whether or
+not sending is on; sending less never asks.
 
 ## Requests
 
 Every request is a `POST` with a JSON body to the base URL plus the path. Every
-answer is JSON. Identifiers are random: account, device and loop IDs are
-128-bit, tokens and device codes 256-bit (unpadded base64url, 43 characters).
+answer is JSON. Identifiers are random: account and device IDs are
+version 4 UUIDs (122 random bits), tokens and device codes 256-bit (unpadded
+base64url, 43 characters).
 
 ### Connect a device
 
-1. `POST /v1/device/start` with `{}` answers
-   `{"deviceCode","userCode","verificationUri","expiresIn","interval"}`.
-   `userCode` is `XXXX-XXXX`; `verificationUri` must be on the same base URL,
-   or the client stops. The code expires in at most 10 minutes and is single
-   use.
-2. The person opens `verificationUri` in a browser, signs in with GitHub,
-   checks the code and names the device.
+The person runs `looptender cloud connect --url URL --github LOGIN`, naming
+the GitHub account they expect to approve it.
+
+1. `POST /v1/device/start` with `{"platform"}` (`darwin`, `linux` or
+   `windows`) and, only at masking `names`, `"name"`, answers
+   `{"deviceCode","userCode","matchCode","verificationUri","expiresIn","interval"}`.
+   `userCode` is `XXXX-XXXX` and `matchCode` is `NNN-NNN`; `verificationUri`
+   must be on the same base URL, or the client stops. The code expires in at
+   most 10 minutes and is single use. The client prints the user code and the
+   match code.
+2. The person opens `verificationUri` in a browser, signs in with GitHub and
+   enters the code. The page then shows the device's name (or the number it
+   will get), platform, how long ago the code was requested, whether that was
+   from the same network as the browser, and the match code, with a warning to
+   approve only a code their own terminal printed with the same match code.
+   Approving is a second, separate step.
 3. `POST /v1/device/poll` with `{"deviceCode"}` answers `{"status"}`:
-   `pending`, `denied`, `expired`, or once only `approved` with `deviceId`
-   and `token`. The client polls at `interval` (5 to 60 seconds).
-4. The client shows the exact payload the next push would send and asks for
-   the Touch ID or password check over its SHA-256 digest. If it does not pass,
-   the client sends `POST /v1/device/disconnect` with the token and stores
+   `pending`, `denied`, `expired`, or once only `approved` with `deviceId`,
+   `token` and `login`, the GitHub login that approved it. The client polls at
+   `interval` (5 to 60 seconds).
+4. If `login` is not the account the person named (compared without case),
+   the client sends `POST /v1/device/disconnect` with the token, stores nothing
+   and says which account approved it. Otherwise it shows that account and the
+   exact payload the next push would send, and asks for the Touch ID or
+   password check over its SHA-256 digest, with the account in the prompt. If
+   the check does not pass, the client disconnects the same way and stores
    nothing.
 5. `POST /v1/device/key` with `Authorization: Bearer <token>` and
    `{"publicKey","proof"}` binds the device's Ed25519 public key (raw, base64url).
@@ -86,14 +103,17 @@ answer is JSON. Identifiers are random: account, device and loop IDs are
    no key cannot push.
 6. Only then does the client store the token, the signing key and the loop
    secret (macOS keychain, item `looptender-cloud`; a `0600` file elsewhere)
-   and set `enabled: true`.
+   and set `enabled: true`, sealing `cloud.json` (below).
 
 ### Push
 
 `POST /v1/push` with the payload as the body and three headers:
 
 - `Authorization: Bearer <token>`
-- `Looptender-Seq: <n>`, a decimal number above the device's last one
+- `Looptender-Seq: <n>`, a decimal number above the device's last one. The
+  client sends the larger of its last sequence plus one and the current time
+  in milliseconds since 1970, so a lost `cloud-status.json` does not leave
+  every later push refused
 - `Looptender-Signature`: Ed25519 over
   `looptender-cloud-push-v1\n<deviceId>\n<n>\n<hex SHA-256 of the body>`,
   base64url
@@ -116,15 +136,16 @@ HTTP 503 or 402 means the host has paused the service; the client waits at
 least until the next midnight UTC and says "Online Studio paused by its host
 until …" in `looptender cloud status`.
 
-### Disconnect and delete
+### Disconnect
 
-- `POST /v1/device/disconnect` with the bearer token deletes the device and its
-  state. The client deletes its local secrets whether or not the service
-  answers.
-- `POST /v1/account/delete` with the bearer token, a body `{"at"}` (within 5
-  minutes of the service's clock) and `Looptender-Signature` over
-  `looptender-cloud-delete-account-v1\n<deviceId>\n<hex SHA-256 of the body>`
-  deletes the account, its devices and all state.
+`POST /v1/device/disconnect` with the bearer token deletes that device and its
+state, and nothing else. The client deletes its local secrets whether or not
+the service answers.
+
+A device token can never delete the account or another device. Deleting the
+account, its devices and all state happens only in a signed-in browser, after
+a GitHub sign-in from the last 5 minutes; `looptender cloud disconnect` prints
+where.
 
 ## What the client refuses from the service
 
@@ -137,8 +158,7 @@ until …" in `looptender cloud status`.
   status.
 - **Revocation only restricts.** Nothing the service answers turns anything on.
 - **Nothing configurable from the service.** The base URL, the field list, the
-  masking level and the cadence come only from `cloud.json` and the schema,
-  changed only by a person on the device.
+  masking level and the cadence come only from `cloud.json` and the schema.
 - **No path to supervision.** `internal/cloud` imports only the standard library
   and the embedded schema; a test fails if it imports anything else. It writes
   only its own files.
@@ -159,13 +179,40 @@ separate from every loop's `state.json`; older builds ignore them.
 
 | File | Written by | Holds |
 | --- | --- | --- |
-| `cloud.json` | a person's command; revocation only to turn sending off | `version` (1), `enabled` (default `false`), `baseURL`, `masking`, `deviceId`, `deviceName`, `connectedAt` |
+| `cloud.json` | a person's command; revocation only to turn sending off | `version` (1), `enabled` (default `false`), `baseURL`, `masking`, `deviceId`, `deviceName`, `githubLogin`, `connectedAt`, `seal` |
 | `cloud-status.json` | each push attempt | sequence number, last attempt and push times, result, a note, retry time, ignored field names |
 | `last-payload.json` | each push attempt | the exact bytes sent |
 | `device-secret` | connect (off macOS only) | token, signing key seed, loop secret |
 
 With `enabled: false`, no request leaves the machine and the snapshot is not
-read.
+read. Inside the 5-minute floor, a push reads neither the secrets nor the
+snapshot.
+
+`seal` is an HMAC over the other fields under a key derived from the device's
+loop secret. The `cloud` commands write it; `push` and `run` check it, and if
+`cloud.json` was changed any other way they turn sending off, send nothing and
+say so, and `status` names the change. A person turns sending back on with
+`looptender cloud on`, which shows the payload and asks for the check.
+
+## What is a real check and what is cooperative
+
+- **Real:** the presence check (Touch ID or the password) on connect, `on`
+  and sending more; approval in a browser signed in to the allow-listed GitHub
+  account; the match code and the approving account checked before anything
+  is stored; the service's field list, which bounds what it stores whatever a
+  device sends.
+- **Cooperative:** the refusal of `connect`, `on`, sending more, `push` and
+  `run` when `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or
+  `KEEPGOING_SUPERVISED_LOOP` is set. An agent can unset them.
+- **Not a guard against a process running as you.** Such a process can read
+  the keychain item or `device-secret` (on macOS the item is created by
+  `/usr/bin/security` and is normally readable again by the same user without
+  a prompt), recompute the seal, and sign pushes itself. The seal catches an
+  edit made without the secrets, not one made with them. What still bounds
+  it: the service stores only listed fields, a device token cannot delete the
+  account or other devices, and connecting a new device needs the browser
+  approval. A keychain item that needs presence to read is the real fix and is
+  not built.
 
 ## Cadence
 
@@ -180,12 +227,11 @@ daemon or check runs them.
 | Command | Who | Asks for the check |
 | --- | --- | --- |
 | `status`, `preview`, `last-payload` | anyone | no |
-| `connect --url URL [--name] [--masking]` | a person (refused with `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP` set, a cooperative check) | yes, macOS only |
+| `connect --url URL --github LOGIN [--name] [--masking]` | a person (refused with `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP` set, a cooperative check) | yes, macOS only |
 | `on` | a person | yes |
-| `masking names` | a person | yes |
-| `masking masked`, `masking counts`, `off`, `disconnect` | anyone | never |
-| `push`, `run` | anyone; sends only what a person turned on | no |
-| `delete-account --yes` | a person | no |
+| `masking` towards sending more | a person | yes, whether or not sending is on |
+| `masking` towards sending less, `off`, `disconnect` | anyone | never |
+| `push`, `run` | a person; sends only what a person turned on, and only with a sealed `cloud.json` | no |
 
 Connect is never offered at install or `init`: a device connects only when a
 person runs `looptender cloud connect`.

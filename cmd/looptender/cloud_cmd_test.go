@@ -91,7 +91,7 @@ func (r *cloudRig) connected(t *testing.T, enabled bool, m cloud.Masking) {
 	if err := (cloud.FileStore{Path: filepath.Join(r.dir, "device-secret")}).Save(cloud.DeviceSecrets{Token: strings.Repeat("t", 43), SigningKey: key, LoopSecret: loop}); err != nil {
 		t.Fatal(err)
 	}
-	if err := (cloud.Dir{Path: r.dir}).SaveSettings(cloud.Settings{Enabled: enabled, BaseURL: r.url, Masking: m, DeviceID: "0b5c7e1a-4f2d-4c3b-9a8e-1f2e3d4c5b6a"}); err != nil {
+	if err := (cloud.Dir{Path: r.dir}).SaveSealed(cloud.Settings{Enabled: enabled, BaseURL: r.url, Masking: m, DeviceID: "0b5c7e1a-4f2d-4c3b-9a8e-1f2e3d4c5b6a", Login: "fictional-owner"}, loop); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -134,7 +134,7 @@ func TestCloudPersonStepsRefuseAgents(t *testing.T) {
 	for _, marker := range completionMarkers {
 		r := newCloudRig(t)
 		r.env[marker] = "fictional-value"
-		if code, _, errs := r.run(t, "connect", "--url", r.url); code != exitFailed || !strings.Contains(errs, marker) {
+		if code, _, errs := r.run(t, "connect", "--url", r.url, "--github", "fictional-owner"); code != exitFailed || !strings.Contains(errs, marker) {
 			t.Fatalf("%s connect: %d %q", marker, code, errs)
 		}
 		r.connected(t, false, cloud.MaskOrdinal)
@@ -144,8 +144,8 @@ func TestCloudPersonStepsRefuseAgents(t *testing.T) {
 		if code, _, _ := r.run(t, "masking", "names"); code != exitFailed || r.settings(t).Masking != cloud.MaskOrdinal {
 			t.Fatalf("%s masking names", marker)
 		}
-		if code, _, _ := r.run(t, "delete-account", "--yes"); code != exitFailed {
-			t.Fatalf("%s delete-account", marker)
+		if code, _, _ := r.run(t, "masking", "names"); code != exitFailed {
+			t.Fatalf("%s masking names again", marker)
 		}
 		if r.hits.Load() != 0 || r.asked.Load() != 0 {
 			t.Fatalf("%s: %d requests, %d presence prompts", marker, r.hits.Load(), r.asked.Load())
@@ -191,13 +191,16 @@ func TestCloudTurningOnNeedsPresenceAndOffNeverAsks(t *testing.T) {
 func TestCloudConnectRefusesWithoutPresenceBeforeAnyRequest(t *testing.T) {
 	r := newCloudRig(t)
 	r.presence = cloudFakePresence{available: false, asked: r.asked}
-	if code, _, errs := r.run(t, "connect", "--url", r.url); code != exitFailed || !strings.Contains(errs, "nothing was changed") {
+	if code, _, errs := r.run(t, "connect", "--url", r.url, "--github", "fictional-owner"); code != exitFailed || !strings.Contains(errs, "nothing was changed") {
 		t.Fatalf("%d %q", code, errs)
 	}
 	if r.hits.Load() != 0 {
 		t.Fatal("no request may leave before the check is known to be available")
 	}
-	if code, _, _ := r.run(t, "connect", "--url", "http://service.example.com"); code != exitUsage {
+	if code, _, _ := r.run(t, "connect", "--url", r.url); code != exitUsage {
+		t.Fatal("connect names the GitHub account it expects")
+	}
+	if code, _, _ := r.run(t, "connect", "--url", "http://service.example.com", "--github", "fictional-owner"); code != exitUsage {
 		t.Fatal("plain http to another machine must be refused")
 	}
 }
@@ -209,5 +212,91 @@ func TestCloudStatusJSONCarriesNoSecret(t *testing.T) {
 	var v map[string]any
 	if err := json.Unmarshal([]byte(out), &v); err != nil || strings.Contains(out, strings.Repeat("t", 43)) {
 		t.Fatalf("%v %q", err, out)
+	}
+}
+
+func TestCloudPushAndRunRefuseAgents(t *testing.T) {
+	for _, marker := range completionMarkers {
+		r := newCloudRig(t)
+		r.connected(t, true, cloud.MaskOrdinal)
+		r.env[marker] = "fictional-value"
+		for _, cmd := range []string{"push", "run"} {
+			if code, _, errs := r.run(t, cmd); code != exitFailed || !strings.Contains(errs, marker) {
+				t.Fatalf("%s %s: %d %q", marker, cmd, code, errs)
+			}
+		}
+		if r.hits.Load() != 0 {
+			t.Fatalf("%s: %d requests", marker, r.hits.Load())
+		}
+		delete(r.env, marker)
+		if code, out, _ := r.run(t, "push"); code != exitOK || !strings.Contains(out, "accepted") || r.hits.Load() != 1 {
+			t.Fatalf("control: a person's push sends: %d %q", code, out)
+		}
+	}
+}
+
+func TestCloudSendingMoreAlwaysAsksAndSendingLessNever(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		r := newCloudRig(t)
+		r.connected(t, enabled, cloud.MaskCounts)
+		r.presence = cloudFakePresence{available: true, ok: false, asked: r.asked}
+		for _, level := range []string{"masked", "names"} {
+			before := r.asked.Load()
+			if code, _, _ := r.run(t, "masking", level); code != exitFailed || r.settings(t).Masking != cloud.MaskCounts || r.asked.Load() != before+1 {
+				t.Fatalf("enabled=%v %s: a declined check leaves the masking: asked %d", enabled, level, r.asked.Load()-before)
+			}
+		}
+		r.presence = cloudFakePresence{available: true, ok: true, asked: r.asked}
+		before := r.asked.Load()
+		if code, out, _ := r.run(t, "masking", "names"); code != exitOK || r.settings(t).Masking != cloud.MaskNames || r.asked.Load() != before+1 || !strings.Contains(out, `"schemaVersion":1`) {
+			t.Fatalf("enabled=%v: masking names asks for Touch ID over a preview: %q", enabled, out)
+		}
+		before = r.asked.Load()
+		if code, _, _ := r.run(t, "masking", "counts"); code != exitOK || r.asked.Load() != before {
+			t.Fatalf("enabled=%v: narrowing never asks", enabled)
+		}
+		if s := r.settings(t); s.Enabled != enabled {
+			t.Fatalf("masking never changes whether sending is on: %+v", s)
+		}
+	}
+}
+
+func TestCloudEditedSettingsTurnSendingOffInsteadOfSending(t *testing.T) {
+	r := newCloudRig(t)
+	r.connected(t, false, cloud.MaskOrdinal)
+	p := filepath.Join(r.dir, "cloud.json")
+	b, _ := os.ReadFile(p)
+	edited := strings.Replace(strings.Replace(string(b), `"enabled": false`, `"enabled": true`, 1), `"masking": "masked"`, `"masking": "names"`, 1)
+	if edited == string(b) {
+		t.Fatal("the edit must change the file")
+	}
+	if err := os.WriteFile(p, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, out, _ := r.run(t, "status"); !strings.Contains(out, "changed outside") {
+		t.Fatalf("status names the change: %q", out)
+	}
+	if code, _, errs := r.run(t, "push"); code != exitFailed || !strings.Contains(errs, "changed outside") {
+		t.Fatalf("%d %q", code, errs)
+	}
+	if r.hits.Load() != 0 || r.settings(t).Enabled || r.asked.Load() != 0 {
+		t.Fatalf("nothing sent and sending off: hits %d %+v", r.hits.Load(), r.settings(t))
+	}
+	if code, _, _ := r.run(t, "on"); code != exitOK || !r.settings(t).Enabled || r.asked.Load() != 1 {
+		t.Fatal("control: a person turns it back on with the check")
+	}
+	if code, out, _ := r.run(t, "push"); code != exitOK || !strings.Contains(out, "accepted") {
+		t.Fatalf("control: after the person's step it sends: %q", out)
+	}
+}
+
+func TestCloudDisconnectPointsToTheWebForDeletion(t *testing.T) {
+	r := newCloudRig(t)
+	r.connected(t, true, cloud.MaskOrdinal)
+	if code, out, _ := r.run(t, "disconnect"); code != exitOK || !strings.Contains(out, r.url+"/account/delete") {
+		t.Fatalf("%d %q", code, out)
+	}
+	if code, _, _ := r.run(t, "delete-account", "--yes"); code != exitUsage {
+		t.Fatal("there is no device-side account deletion")
 	}
 }

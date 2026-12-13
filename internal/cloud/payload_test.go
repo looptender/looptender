@@ -43,7 +43,7 @@ func buildBody(t *testing.T, m Masking) []byte {
 func TestPayloadNeverCarriesAFieldOutsideTheList(t *testing.T) {
 	for _, m := range []Masking{MaskCounts, MaskOrdinal, MaskNames} {
 		body := buildBody(t, m)
-		for _, secret := range []string{"SECRET", "/Users/", "fictional-person", "example.com", "thr_", "loop-key-", "alpha-internal", "Rocinante", "4242", "[1m]", "/tmp", "acme-internal"} {
+		for _, secret := range []string{"SECRET", "/Users/", "fictional-person", "example.com", "thr_", "loop-key-", "alpha-internal", "Fictional-Lark", "4242", "[1m]", "/tmp", "acme-internal"} {
 			if bytes.Contains(body, []byte(secret)) {
 				t.Errorf("masking %s: payload carries %q:\n%s", m, secret, body)
 			}
@@ -72,6 +72,9 @@ func TestMaskingLevels(t *testing.T) {
 	if masked.Device.DeviceName != "Device 1" || masked.Loops[0].Name != "Loop 1" || masked.Loops[0].Lanes[0].Title != "Lane 1" {
 		t.Fatalf("masked: %+v", masked)
 	}
+	if names.Loops[0].Model != "claude-opus-5-5" {
+		t.Fatalf("the model is sent only at names: %+v", names.Loops[0])
+	}
 	if names.Device.DeviceName != "Fictional Laptop" || names.Loops[0].Name != "Acme Client Corp rollout" || names.Loops[1].Name != "Beta loop" {
 		t.Fatalf("names: %+v", names.Loops)
 	}
@@ -82,7 +85,7 @@ func TestMaskingLevels(t *testing.T) {
 	if a.Hold == nil || a.Hold.Kind != "waiting" || a.Hold.Waiting != "asked" || a.Hold.By != "agent" || a.Hold.Since != "2026-12-13T09:30:00Z" {
 		t.Fatalf("hold: %+v", a.Hold)
 	}
-	if a.Provider != "claude-code" || a.Model != "claude-opus-5-5" || a.Sends == nil || a.Sends.Max != 40 {
+	if a.Provider != "claude-code" || a.Model != "" || a.Sends == nil || a.Sends.Max != 40 {
 		t.Fatalf("loop: %+v", a)
 	}
 	if b.State != "other" || b.Supervisor != "other" || b.Provider != "codex" || b.Model != "" || b.Hold != nil {

@@ -49,7 +49,7 @@ func newRig(t *testing.T, base string, enabled bool) *rig {
 		t.Fatal(err)
 	}
 	s := Settings{Enabled: enabled, BaseURL: base, Masking: MaskOrdinal, DeviceID: testDeviceID, DeviceName: "Fictional Laptop"}
-	if err := r.dir.SaveSettings(s); err != nil {
+	if err := r.dir.SaveSealed(s, loop); err != nil {
 		t.Fatal(err)
 	}
 	for name, body := range map[string]string{
@@ -331,7 +331,8 @@ func TestPushIsSignedAndSequenced(t *testing.T) {
 			t.Fatalf("after %v: %+v %v", st.after, out, err)
 		}
 	}
-	if len(seqs) != 2 || seqs[0] != 1 || seqs[1] != 2 {
+	start := uint64(time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC).UnixMilli())
+	if len(seqs) != 2 || seqs[0] != start || seqs[1] <= seqs[0] {
 		t.Fatalf("sequence: %v", seqs)
 	}
 	last, err := r.dir.LastPayload()

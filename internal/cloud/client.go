@@ -37,6 +37,8 @@ var (
 	userCodePattern   = regexp.MustCompile(`^[A-Z0-9]{4}-[A-Z0-9]{4}$`)
 	deviceCodePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 	fieldNamePattern  = regexp.MustCompile(`^[A-Za-z0-9_]{1,32}$`)
+	matchCodePattern  = regexp.MustCompile(`^[0-9]{3}-[0-9]{3}$`)
+	LoginPattern      = regexp.MustCompile(`^[A-Za-z0-9-]{1,39}$`)
 )
 
 type Client struct {
@@ -163,25 +165,31 @@ func ClampRetry(d time.Duration) time.Duration {
 type DeviceStart struct {
 	DeviceCode      string
 	UserCode        string
+	MatchCode       string
 	VerificationURI string
 	ExpiresIn       time.Duration
 	Interval        time.Duration
 }
 
-func (c Client) StartDevice(ctx context.Context) (DeviceStart, error) {
-	a, err := c.call(ctx, "/v1/device/start", []byte("{}"), nil, "deviceCode", "userCode", "verificationUri", "expiresIn", "interval")
+func (c Client) StartDevice(ctx context.Context, name, platform string) (DeviceStart, error) {
+	req := map[string]string{"platform": platform}
+	if name != "" {
+		req["name"] = name
+	}
+	body, _ := json.Marshal(req)
+	a, err := c.call(ctx, "/v1/device/start", body, nil, "deviceCode", "userCode", "matchCode", "verificationUri", "expiresIn", "interval")
 	if err != nil {
 		return DeviceStart{}, err
 	}
 	if a.status != http.StatusOK {
 		return DeviceStart{}, fmt.Errorf("the service refused to start a connection (HTTP %d)", a.status)
 	}
-	s := DeviceStart{DeviceCode: a.text("deviceCode"), UserCode: a.text("userCode"), VerificationURI: a.text("verificationUri")}
+	s := DeviceStart{DeviceCode: a.text("deviceCode"), UserCode: a.text("userCode"), MatchCode: a.text("matchCode"), VerificationURI: a.text("verificationUri")}
 	exp, _ := a.seconds("expiresIn")
 	iv, _ := a.seconds("interval")
 	s.ExpiresIn = max(time.Minute, min(exp, 10*time.Minute))
 	s.Interval = max(5*time.Second, min(iv, time.Minute))
-	if !deviceCodePattern.MatchString(s.DeviceCode) || !userCodePattern.MatchString(s.UserCode) || !strings.HasPrefix(s.VerificationURI, c.BaseURL+"/") || len(s.VerificationURI) > 256 || strings.ContainsAny(s.VerificationURI, " \t\r\n\"'<>") {
+	if !deviceCodePattern.MatchString(s.DeviceCode) || !userCodePattern.MatchString(s.UserCode) || !matchCodePattern.MatchString(s.MatchCode) || !strings.HasPrefix(s.VerificationURI, c.BaseURL+"/") || len(s.VerificationURI) > 256 || strings.ContainsAny(s.VerificationURI, " \t\r\n\"'<>") {
 		return DeviceStart{}, fmt.Errorf("%w: the connection start is malformed or points to another site", ErrFailedResponse)
 	}
 	return s, nil
@@ -191,11 +199,12 @@ type DevicePoll struct {
 	Status   string
 	DeviceID string
 	Token    string
+	Login    string
 }
 
 func (c Client) PollDevice(ctx context.Context, deviceCode string) (DevicePoll, error) {
 	body, _ := json.Marshal(map[string]string{"deviceCode": deviceCode})
-	a, err := c.call(ctx, "/v1/device/poll", body, nil, "status", "deviceId", "token")
+	a, err := c.call(ctx, "/v1/device/poll", body, nil, "status", "deviceId", "token", "login")
 	if err != nil {
 		return DevicePoll{}, err
 	}
@@ -204,8 +213,8 @@ func (c Client) PollDevice(ctx context.Context, deviceCode string) (DevicePoll, 
 	case "pending", "denied", "expired":
 		return DevicePoll{Status: p.Status}, nil
 	case "approved":
-		p.DeviceID, p.Token = a.text("deviceId"), a.text("token")
-		if a.status == http.StatusOK && uuidPattern.MatchString(p.DeviceID) && tokenPattern.MatchString(p.Token) {
+		p.DeviceID, p.Token, p.Login = a.text("deviceId"), a.text("token"), a.text("login")
+		if a.status == http.StatusOK && uuidPattern.MatchString(p.DeviceID) && tokenPattern.MatchString(p.Token) && LoginPattern.MatchString(p.Login) {
 			return p, nil
 		}
 	}
@@ -281,22 +290,6 @@ func (c Client) Disconnect(ctx context.Context, s DeviceSecrets) error {
 	}
 	if a.status != http.StatusOK {
 		return fmt.Errorf("the service answered HTTP %d", a.status)
-	}
-	return nil
-}
-
-func (c Client) DeleteAccount(ctx context.Context, s DeviceSecrets, deviceID string, now time.Time) error {
-	body, _ := json.Marshal(map[string]string{"at": stamp(now)})
-	h := map[string]string{
-		"Authorization":        "Bearer " + s.Token,
-		"Looptender-Signature": signed(s.SigningKey, "looptender-cloud-delete-account-v1", deviceID, digest(body)),
-	}
-	a, err := c.call(ctx, "/v1/account/delete", body, h, "accepted")
-	if err != nil {
-		return err
-	}
-	if a.status != http.StatusOK || !a.boolean("accepted") {
-		return fmt.Errorf("the service did not confirm the deletion (HTTP %d)", a.status)
 	}
 	return nil
 }

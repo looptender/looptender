@@ -15,7 +15,7 @@
     {"key": "loop-key-alpha", "name": "Acme Client Corp rollout", "internalName": "acme-internal-SECRET",
      "project": "SECRET-PROJECT-SLUG", "state": "waiting_for_you", "phrase": "SECRET-PHRASE", "reason": "SECRET-LOOP-REASON",
      "needsYou": true, "provider": "claude", "providerName": "Claude Code", "model": "claude-opus-5-5",
-     "account": "SECRET-ACCOUNT-Rocinante", "accountBasis": "stated", "accountNote": "SECRET-ACCOUNT-NOTE",
+     "account": "SECRET-ACCOUNT-Fictional-Lark", "accountBasis": "stated", "accountNote": "SECRET-ACCOUNT-NOTE",
      "checkedAt": "2026-12-13T09:59:00Z", "supervisor": "answering", "can": ["pause", "stop"],
      "sends": {"used": 3, "max": 40},
      "repository": {"path": "/Users/fictional-person/src/SECRET-REPO", "url": "https://github.com/fictional-org/SECRET-REPO.git"},

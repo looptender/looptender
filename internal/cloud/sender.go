@@ -75,6 +75,12 @@ type Outcome struct {
 	RetryAt time.Time
 }
 
+var ErrSettingsChanged = errors.New("cloud.json was changed outside the looptender cloud commands, so sending is now off; check it with `looptender cloud status` and turn it back on with `looptender cloud on`")
+
+func NextSeq(last uint64, now time.Time) uint64 {
+	return max(last+1, uint64(max(0, now.UnixMilli())))
+}
+
 func (s Sender) PushOnce(ctx context.Context) (Outcome, error) {
 	settings, err := s.Dir.LoadSettings()
 	if err != nil {
@@ -91,9 +97,19 @@ func (s Sender) PushOnce(ctx context.Context) (Outcome, error) {
 	if !st.RetryAt.IsZero() && now.Before(st.RetryAt) {
 		return Outcome{Due: DueWaiting, Result: st.Result, Note: st.Note, RetryAt: st.RetryAt}, nil
 	}
+	if !st.LastAttemptAt.IsZero() && now.Sub(st.LastAttemptAt) < PushFloor {
+		return Outcome{Due: DueTooSoon, Result: st.Result, Note: st.Note}, nil
+	}
 	secrets, err := s.Secrets.Load()
 	if err != nil {
 		return Outcome{}, fmt.Errorf("sending is on but %w", err)
+	}
+	if !settings.SealedBy(secrets.LoopSecret) {
+		settings.Enabled = false
+		if err := s.Dir.SaveSealed(settings, secrets.LoopSecret); err != nil {
+			return Outcome{}, errors.Join(ErrSettingsChanged, err)
+		}
+		return Outcome{Due: DueOff, Result: "off", Note: ErrSettingsChanged.Error()}, ErrSettingsChanged
 	}
 	raw, err := s.Snapshot(ctx)
 	if err != nil {
@@ -118,7 +134,7 @@ func (s Sender) PushOnce(ctx context.Context) (Outcome, error) {
 		st.LastAttemptAt, st.Result, st.Note = now, "refused_locally", err.Error()
 		return Outcome{Due: due, Result: st.Result, Note: st.Note}, errors.Join(err, s.Dir.SaveStatus(st))
 	}
-	st.Seq++
+	st.Seq = NextSeq(st.Seq, now)
 	st.LastAttemptAt = now
 	if err := s.Dir.SaveStatus(st); err != nil {
 		return Outcome{}, err
@@ -167,7 +183,7 @@ func oneLine(s string) string {
 	return s
 }
 
-type Confirm func(ctx context.Context, digest string, preview []byte) error
+type Confirm func(ctx context.Context, digest string, preview []byte, account string) error
 
 type Connector struct {
 	Dir      Dir
@@ -184,7 +200,7 @@ type Connector struct {
 
 var ErrAlreadyConnected = errors.New("this device is already connected; disconnect it first")
 
-func (c Connector) Connect(ctx context.Context, name string, m Masking) error {
+func (c Connector) Connect(ctx context.Context, name string, m Masking, expectLogin string) error {
 	settings, err := c.Dir.LoadSettings()
 	if err != nil {
 		return err
@@ -195,12 +211,23 @@ func (c Connector) Connect(ctx context.Context, name string, m Masking) error {
 	if !m.Valid() {
 		return fmt.Errorf("unknown masking level %q", m)
 	}
+	if !LoginPattern.MatchString(expectLogin) {
+		return fmt.Errorf("the GitHub account to connect to is not a GitHub login: %q", expectLogin)
+	}
 	name = label(name)
-	start, err := c.Client.StartDevice(ctx)
+	sentName := ""
+	if m == MaskNames {
+		sentName = name
+	}
+	platform := pick(PushFields().Enum("device", "os"), c.OS, "")
+	if platform == "" {
+		return fmt.Errorf("this platform (%s) cannot connect to the online Studio", c.OS)
+	}
+	start, err := c.Client.StartDevice(ctx, sentName, platform)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(c.Out, "Open %s, sign in with GitHub, check the code %s and name this device.\n", start.VerificationURI, start.UserCode)
+	fmt.Fprintf(c.Out, "Open %s, sign in with GitHub as %s and enter the code %s.\nApprove only if the page shows the match code %s.\n", start.VerificationURI, expectLogin, start.UserCode, start.MatchCode)
 	deadline := c.Now().Add(start.ExpiresIn)
 	var poll DevicePoll
 	for {
@@ -226,6 +253,9 @@ func (c Connector) Connect(ctx context.Context, name string, m Masking) error {
 		_ = c.Client.Disconnect(context.WithoutCancel(ctx), secrets)
 		return cause
 	}
+	if !strings.EqualFold(poll.Login, expectLogin) {
+		return abandon(fmt.Errorf("the code was approved by the GitHub account %s, not %s; this device was disconnected again and nothing was stored", poll.Login, expectLogin))
+	}
 	raw, err := c.Snapshot(ctx)
 	if err != nil {
 		return abandon(err)
@@ -243,9 +273,9 @@ func (c Connector) Connect(ctx context.Context, name string, m Masking) error {
 	if err != nil {
 		return abandon(err)
 	}
-	fmt.Fprintf(c.Out, "This is what the next push would send (masking: %s):\n%s\n", m, preview)
+	fmt.Fprintf(c.Out, "Approved by GitHub account %s.\nThis is what the next push would send to that account (masking: %s):\n%s\n", poll.Login, m, preview)
 	sum := sha256.Sum256(preview)
-	if err := c.Confirm(ctx, hex.EncodeToString(sum[:]), preview); err != nil {
+	if err := c.Confirm(ctx, hex.EncodeToString(sum[:]), preview, poll.Login); err != nil {
 		return abandon(fmt.Errorf("not confirmed, nothing was stored: %w", err))
 	}
 	if err := c.Client.BindKey(ctx, secrets, poll.DeviceID); err != nil {
@@ -257,8 +287,8 @@ func (c Connector) Connect(ctx context.Context, name string, m Masking) error {
 	if err := c.Dir.Forget(); err != nil {
 		return abandon(err)
 	}
-	settings = Settings{Version: SettingsVersion, Enabled: true, BaseURL: c.Client.BaseURL, Masking: m, DeviceID: poll.DeviceID, DeviceName: name, ConnectedAt: c.Now().UTC()}
-	if err := c.Dir.SaveSettings(settings); err != nil {
+	settings = Settings{Version: SettingsVersion, Enabled: true, BaseURL: c.Client.BaseURL, Masking: m, DeviceID: poll.DeviceID, DeviceName: name, Login: poll.Login, ConnectedAt: c.Now().UTC()}
+	if err := c.Dir.SaveSealed(settings, loop); err != nil {
 		_ = c.Secrets.Delete()
 		return abandon(err)
 	}

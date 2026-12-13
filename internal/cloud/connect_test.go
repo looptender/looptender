@@ -19,6 +19,8 @@ import (
 
 type standIn struct {
 	mu          sync.Mutex
+	login       string
+	startBody   map[string]any
 	verifyURI   string
 	pollStatus  string
 	boundKey    string
@@ -39,7 +41,10 @@ func (s *standIn) server(t *testing.T) *httptest.Server {
 		if uri == "" {
 			uri = srv.URL + "/connect"
 		}
-		reply(w, map[string]any{"deviceCode": strings.Repeat("d", 43), "userCode": "WXYZ-2345", "verificationUri": uri, "expiresIn": 600, "interval": 5})
+		s.mu.Lock()
+		_ = json.NewDecoder(r.Body).Decode(&s.startBody)
+		s.mu.Unlock()
+		reply(w, map[string]any{"deviceCode": strings.Repeat("d", 43), "userCode": "WXYZ-2345", "matchCode": "481-207", "verificationUri": uri, "expiresIn": 600, "interval": 5})
 	})
 	mux.HandleFunc("/v1/device/poll", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
@@ -48,7 +53,11 @@ func (s *standIn) server(t *testing.T) *httptest.Server {
 			reply(w, map[string]any{"status": s.pollStatus})
 			return
 		}
-		reply(w, map[string]any{"status": "approved", "deviceId": testDeviceID, "token": testToken[:43]})
+		login := s.login
+		if login == "" {
+			login = "fictional-owner"
+		}
+		reply(w, map[string]any{"status": "approved", "deviceId": testDeviceID, "token": testToken[:43], "login": login})
 	})
 	mux.HandleFunc("/v1/device/key", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
@@ -94,11 +103,11 @@ func TestConnectNeedsTheConfirmation(t *testing.T) {
 	s := &standIn{pollStatus: "approved"}
 	srv := s.server(t)
 	var seenDigest string
-	c, d, fs, out := connector(t, srv.URL, func(_ context.Context, digest string, preview []byte) error {
+	c, d, fs, out := connector(t, srv.URL, func(_ context.Context, digest string, preview []byte, _ string) error {
 		seenDigest = digest
 		return errors.New("the person did not confirm")
 	})
-	if err := c.Connect(context.Background(), "Fictional Laptop", MaskOrdinal); err == nil {
+	if err := c.Connect(context.Background(), "Fictional Laptop", MaskOrdinal, "fictional-owner"); err == nil {
 		t.Fatal("connect without the presence check must fail")
 	}
 	if st, _ := d.LoadSettings(); st.Enabled {
@@ -110,14 +119,14 @@ func TestConnectNeedsTheConfirmation(t *testing.T) {
 	if s.keyCalls != 0 || s.disconnects != 1 {
 		t.Fatalf("key calls %d, disconnects %d", s.keyCalls, s.disconnects)
 	}
-	if len(seenDigest) != 64 || !strings.Contains(out.String(), `"schemaVersion":1`) || !strings.Contains(out.String(), "WXYZ-2345") {
+	if len(seenDigest) != 64 || !strings.Contains(out.String(), `"schemaVersion":1`) || !strings.Contains(out.String(), "WXYZ-2345") || !strings.Contains(out.String(), "481-207") || !strings.Contains(out.String(), "fictional-owner") {
 		t.Fatalf("the preview and code must be shown before asking:\n%s", out)
 	}
 
 	ok := &standIn{pollStatus: "approved"}
 	srv2 := ok.server(t)
-	c2, d2, fs2, _ := connector(t, srv2.URL, func(context.Context, string, []byte) error { return nil })
-	if err := c2.Connect(context.Background(), "Fictional Laptop", MaskOrdinal); err != nil {
+	c2, d2, fs2, _ := connector(t, srv2.URL, func(context.Context, string, []byte, string) error { return nil })
+	if err := c2.Connect(context.Background(), "Fictional Laptop", MaskOrdinal, "fictional-owner"); err != nil {
 		t.Fatalf("control: a confirmed connect succeeds: %v", err)
 	}
 	st, _ := d2.LoadSettings()
@@ -125,7 +134,7 @@ func TestConnectNeedsTheConfirmation(t *testing.T) {
 	if !st.Enabled || st.DeviceID != testDeviceID || st.Masking != MaskOrdinal || err != nil || ok.boundKey != PublicKeyText(sec.SigningKey) {
 		t.Fatalf("connected: %+v %v", st, err)
 	}
-	if err := c2.Connect(context.Background(), "again", MaskOrdinal); !errors.Is(err, ErrAlreadyConnected) {
+	if err := c2.Connect(context.Background(), "again", MaskOrdinal, "fictional-owner"); !errors.Is(err, ErrAlreadyConnected) {
 		t.Fatalf("second connect: %v", err)
 	}
 }
@@ -134,8 +143,8 @@ func TestConnectRefusesALinkToAnotherSite(t *testing.T) {
 	s := &standIn{pollStatus: "approved", verifyURI: "https://evil.example.com/connect"}
 	srv := s.server(t)
 	asked := false
-	c, d, _, _ := connector(t, srv.URL, func(context.Context, string, []byte) error { asked = true; return nil })
-	if err := c.Connect(context.Background(), "x", MaskOrdinal); !errors.Is(err, ErrFailedResponse) {
+	c, d, _, _ := connector(t, srv.URL, func(context.Context, string, []byte, string) error { asked = true; return nil })
+	if err := c.Connect(context.Background(), "x", MaskOrdinal, "fictional-owner"); !errors.Is(err, ErrFailedResponse) {
 		t.Fatalf("want refusal, got %v", err)
 	}
 	if st, _ := d.LoadSettings(); st.Enabled || asked {
@@ -147,8 +156,8 @@ func TestConnectStopsWhenNotApproved(t *testing.T) {
 	for _, status := range []string{"denied", "expired", "launch-the-missiles"} {
 		s := &standIn{pollStatus: status}
 		srv := s.server(t)
-		c, d, fs, _ := connector(t, srv.URL, func(context.Context, string, []byte) error { t.Fatal("must not ask"); return nil })
-		if err := c.Connect(context.Background(), "x", MaskOrdinal); err == nil {
+		c, d, fs, _ := connector(t, srv.URL, func(context.Context, string, []byte, string) error { t.Fatal("must not ask"); return nil })
+		if err := c.Connect(context.Background(), "x", MaskOrdinal, "fictional-owner"); err == nil {
 			t.Fatalf("%s: want an error", status)
 		}
 		if st, _ := d.LoadSettings(); st.Enabled {
