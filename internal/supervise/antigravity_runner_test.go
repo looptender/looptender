@@ -63,6 +63,9 @@ func runSuperviseAntigravityStandIn() {
 					},
 				},
 			}
+			if mode == "quota_exceeded" {
+				result["agentCapabilities"].(map[string]any)["quota"] = map[string]any{}
+			}
 			if needsAuth {
 				result["authMethods"] = []any{map[string]any{"id": "example.com", "name": "Example sign-in"}}
 			}
@@ -153,6 +156,13 @@ func runSuperviseAntigravityStandIn() {
 					"jsonrpc": "2.0",
 					"id":      msg.ID,
 					"error":   map[string]any{"code": -32003, "message": "fictional quota exceeded", "data": map[string]any{"poolId": "plan", "meterId": "five_hour", "resetsAt": time.Now().Add(3 * time.Hour).UTC().Format(time.RFC3339)}},
+				})
+				return
+			case "private_32003":
+				writeFrame(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      msg.ID,
+					"error":   map[string]any{"code": -32003, "message": "fictional account suspended", "data": map[string]any{"resetsAt": time.Now().Add(3 * time.Hour).UTC().Format(time.RFC3339)}},
 				})
 				return
 			case "refusal_prose":
@@ -488,6 +498,30 @@ func TestAntigravityQuotaExceededTurnHandsOffToAConfirmedFallback(t *testing.T) 
 	if err != nil || res.Action != string(decide.Handoff) || res.Target != "claude-other" {
 		t.Fatalf("tick 2: %+v %v", res, err)
 	}
+}
+
+func TestAntigravityPrivateMinus32003WithoutQuotaDoesNotHandOff(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
+	w.setMode(t, "private_32003")
+	at := time.Now().UTC().Truncate(time.Second)
+	if res, err := w.tick(t, at); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 1: %+v %v", res, err)
+	}
+	obs := w.waitNotRunning(t)
+	if obs.ErrorClass != decide.ErrUnknown || !obs.ResetsAt.IsZero() || obs.ResetUnknown {
+		t.Fatalf("-32003 from an agent that did not advertise quota was read as a limit: %+v", obs)
+	}
+	res, err := w.tick(t, at.Add(time.Minute))
+	if err != nil || res.Action == string(decide.Handoff) || res.Target != "primary" {
+		t.Fatalf("tick 2 moved the work: %+v %v", res, err)
+	}
+	for id, fb := range w.adapters {
+		if id != "primary" && fb != nil && len(fb.sent) != 0 {
+			t.Fatalf("%s received a brief", id)
+		}
+	}
+	w.waitNotRunning(t)
 }
 
 func TestAntigravityPrimaryAtASpentWindowBeforeASend(t *testing.T) {

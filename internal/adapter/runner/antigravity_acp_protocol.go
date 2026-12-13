@@ -37,6 +37,7 @@ type AntigravityACPOutcome struct {
 	ModelBlocked  bool
 	PromptError   bool
 	ErrorCode     int
+	QuotaExceeded bool
 	QuotaResetsAt time.Time
 }
 
@@ -285,7 +286,7 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 			return nil, g.fail()
 		}
 		if acpStringEquals(fields, "method", "quota/status_update") {
-			return nil, g.quotaUpdate(hasID)
+			return nil, g.quotaUpdate(hasID, fields["params"])
 		}
 		return g.receiveMethod(fields, id, hasID)
 	}
@@ -303,7 +304,8 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 	if rpcError {
 		if g.phase == "prompting" && len(g.permissions) == 0 {
 			g.out.PromptError, g.out.ErrorCode = acpErrorCode(fields["error"])
-			if g.out.PromptError && g.out.ErrorCode == acpQuotaExceededCode {
+			if g.quota && g.out.PromptError && g.out.ErrorCode == acpQuotaExceededCode {
+				g.out.QuotaExceeded = true
 				if body, err := cursorObject(fields["error"]); err == nil {
 					g.out.QuotaResetsAt, _ = acpQuotaReset(body)
 				}
@@ -380,8 +382,8 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 	return nil, nil
 }
 
-func (g *AntigravityACPGate) quotaUpdate(hasID bool) error {
-	if hasID || !g.quota || g.phase == "initializing" || g.quotaUpdates >= antigravityACPQuotaUpdateLimit {
+func (g *AntigravityACPGate) quotaUpdate(hasID bool, params json.RawMessage) error {
+	if _, err := cursorObject(params); err != nil || hasID || !g.quota || g.quotaUpdates >= antigravityACPQuotaUpdateLimit {
 		return g.fail()
 	}
 	g.quotaUpdates++

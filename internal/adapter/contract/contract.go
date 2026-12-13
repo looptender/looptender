@@ -171,7 +171,7 @@ var contracts = map[string]Contract{
 		Prompt:     PromptProtocol,
 		Completion: Source{true, "the session/prompt reply's stopReason end_turn and the worker's exit"},
 		Waiting:    Source{true, "session/request_permission, cancelled and saved as a durable interaction hold"},
-		Errors:     Source{true, "the session/prompt reply's stopReason refusal; the JSON-RPC error -32003 answering session/prompt (ACP Quota exceeded) as rate_limit; rate_limit for an idle session, from the usage reading; every other failed turn is unknown, because agy's -32603 does not tell a limit from a restriction"},
+		Errors:     Source{true, "the session/prompt reply's stopReason refusal; the JSON-RPC error -32003 answering session/prompt (ACP Quota exceeded) as rate_limit, only when initialize advertised quota; rate_limit for an idle session, from the usage reading; every other failed turn is unknown, because agy's -32603 does not tell a limit from a restriction"},
 		Limits:     Source{true, "a fresh model-free /usage reading for the route's model family, taken before a send while the session is idle; and -32003, whose reset is read only from a future RFC 3339 data.resetsAt"},
 		Stop:       StopOwnedProcess,
 		Continuity: Continuity{SameSession: Supported, AttachExisting: Unsupported, ExplicitTransfer: Unsupported, SuccessorLink: NotEstablished, HostCoordination: Unsupported},

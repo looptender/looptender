@@ -357,11 +357,12 @@ func TestAntigravityRunnerTakesACPQuotaExceededAsALimitWithoutAUsageRead(t *test
 		resetUnknown bool
 		code         string
 	}{
-		"quota exceeded with a future reset": {"quota-exceeded", decide.ErrRateLimit, true, false, "quota_exceeded"},
-		"quota exceeded with a past reset":   {"quota-exceeded-past", decide.ErrRateLimit, false, true, "quota_exceeded"},
-		"quota exceeded with no data":        {"quota-exceeded-bare", decide.ErrRateLimit, false, true, "quota_exceeded"},
-		"a quota snapshot then a clean turn": {"quota-snapshot", decide.ErrNone, false, false, ""},
-		"an internal error stays unknown":    {"prompt-error", decide.ErrUnknown, false, false, "usage_limit_reached"},
+		"quota exceeded with a future reset":                {"quota-exceeded", decide.ErrRateLimit, true, false, "quota_exceeded"},
+		"quota exceeded with a past reset":                  {"quota-exceeded-past", decide.ErrRateLimit, false, true, "quota_exceeded"},
+		"quota exceeded with no data":                       {"quota-exceeded-bare", decide.ErrRateLimit, false, true, "quota_exceeded"},
+		"a quota snapshot then a clean turn":                {"quota-snapshot", decide.ErrNone, false, false, ""},
+		"an internal error stays unknown":                   {"prompt-error", decide.ErrUnknown, false, false, "usage_limit_reached"},
+		"-32003 without the quota capability stays unknown": {"private-32003", decide.ErrUnknown, false, false, "usage_limit_reached"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newAntigravityWorld(t, tc.mode, false)
@@ -397,13 +398,15 @@ func TestAntigravityFactsKeepAQuotaResetOnlyForQuotaExceeded(t *testing.T) {
 	ended := time.Now().Add(-time.Minute).Truncate(time.Millisecond)
 	reset := time.Now().Add(time.Hour).UTC().Truncate(time.Millisecond)
 	for name, tc := range map[string]struct {
-		facts antigravityFacts
-		want  time.Time
+		facts   antigravityFacts
+		limited bool
+		want    time.Time
 	}{
-		"quota exceeded":         {antigravityFacts{turn: "fictional-turn", promptError: true, errorCode: acpQuotaExceededCode, endedAt: ended, quotaResetsAt: reset}, reset},
-		"quota exceeded no time": {antigravityFacts{turn: "fictional-turn", promptError: true, errorCode: acpQuotaExceededCode, endedAt: ended}, time.Time{}},
-		"another error":          {antigravityFacts{turn: "fictional-turn", promptError: true, errorCode: -32603, endedAt: ended, quotaResetsAt: reset}, time.Time{}},
-		"no prompt error":        {antigravityFacts{turn: "fictional-turn", errorCode: acpQuotaExceededCode, endedAt: ended, quotaResetsAt: reset}, time.Time{}},
+		"quota exceeded":                {antigravityFacts{turn: "fictional-turn", promptError: true, errorCode: acpQuotaExceededCode, endedAt: ended, quotaExceeded: true, quotaResetsAt: reset}, true, reset},
+		"quota exceeded no time":        {antigravityFacts{turn: "fictional-turn", promptError: true, errorCode: acpQuotaExceededCode, endedAt: ended, quotaExceeded: true}, true, time.Time{}},
+		"-32003 without the capability": {antigravityFacts{turn: "fictional-turn", promptError: true, errorCode: acpQuotaExceededCode, endedAt: ended, quotaResetsAt: reset}, false, time.Time{}},
+		"another error":                 {antigravityFacts{turn: "fictional-turn", promptError: true, errorCode: -32603, endedAt: ended, quotaExceeded: true, quotaResetsAt: reset}, false, time.Time{}},
+		"no prompt error":               {antigravityFacts{turn: "fictional-turn", errorCode: acpQuotaExceededCode, endedAt: ended, quotaExceeded: true, quotaResetsAt: reset}, false, time.Time{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := Dir(t.TempDir())
@@ -411,19 +414,36 @@ func TestAntigravityFactsKeepAQuotaResetOnlyForQuotaExceeded(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, ok := d.antigravityFacts("fictional-turn")
-			if !ok || !got.quotaResetsAt.Equal(tc.want) {
-				t.Fatalf("facts %+v ok %v, want reset %v", got, ok, tc.want)
+			if !ok || got.quotaExceeded != tc.limited || !got.quotaResetsAt.Equal(tc.want) {
+				t.Fatalf("facts %+v ok %v, want limited %v reset %v", got, ok, tc.limited, tc.want)
 			}
 		})
 	}
-	t.Run("a reset on another error is refused", func(t *testing.T) {
-		d := Dir(t.TempDir())
-		b := fmt.Sprintf(`{"version":1,"turn":"fictional-turn","model":"","refused":false,"modelBlocked":false,"promptError":true,"errorCode":-32603,"endedAtMs":%d,"resetsAtMs":%d}`, ended.UnixMilli(), reset.UnixMilli())
-		if err := os.WriteFile(d.path(antigravityFactsName), []byte(b), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, ok := d.antigravityFacts("fictional-turn"); ok {
-			t.Fatal("accepted a reset that only -32003 may carry")
-		}
-	})
+	base := fmt.Sprintf(`"version":1,"turn":"fictional-turn","model":"","refused":false,"modelBlocked":false,"endedAtMs":%d`, ended.UnixMilli())
+	for name, tc := range map[string]struct {
+		body string
+		ok   bool
+	}{
+		"an earlier build's eight fields":      {base + `,"promptError":true,"errorCode":-32003`, true},
+		"quota exceeded with a reset":          {base + fmt.Sprintf(`,"promptError":true,"errorCode":-32003,"quotaExceeded":true,"resetsAtMs":%d`, reset.UnixMilli()), true},
+		"quota exceeded with no reset":         {base + `,"promptError":true,"errorCode":-32003,"quotaExceeded":true,"resetsAtMs":0`, true},
+		"a negative reset":                     {base + `,"promptError":true,"errorCode":-32003,"quotaExceeded":true,"resetsAtMs":-1`, false},
+		"a reset without quota exceeded":       {base + fmt.Sprintf(`,"promptError":true,"errorCode":-32003,"quotaExceeded":false,"resetsAtMs":%d`, reset.UnixMilli()), false},
+		"quota exceeded on another error":      {base + `,"promptError":true,"errorCode":-32603,"quotaExceeded":true,"resetsAtMs":0`, false},
+		"quota exceeded with no prompt error":  {base + `,"promptError":false,"errorCode":0,"quotaExceeded":true,"resetsAtMs":0`, false},
+		"a ninth field alone":                  {base + fmt.Sprintf(`,"promptError":true,"errorCode":-32003,"resetsAtMs":%d`, reset.UnixMilli()), false},
+		"an unknown ninth field":               {base + `,"promptError":true,"errorCode":-32003,"other":1`, false},
+		"ten fields with an unknown one":       {base + `,"promptError":true,"errorCode":-32003,"quotaExceeded":true,"other":1`, false},
+		"quota exceeded that is not a boolean": {base + `,"promptError":true,"errorCode":-32003,"quotaExceeded":1,"resetsAtMs":0`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := Dir(t.TempDir())
+			if err := os.WriteFile(d.path(antigravityFactsName), []byte("{"+tc.body+"}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := d.antigravityFacts("fictional-turn"); ok != tc.ok {
+				t.Fatalf("accepted %v, want %v", ok, tc.ok)
+			}
+		})
+	}
 }
