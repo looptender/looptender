@@ -63,7 +63,7 @@ func runSuperviseAntigravityStandIn() {
 					},
 				},
 			}
-			if mode == "quota_exceeded" {
+			if mode == "quota_exceeded" || mode == "quota_far" {
 				result["agentCapabilities"].(map[string]any)["quota"] = map[string]any{}
 			}
 			if needsAuth {
@@ -156,6 +156,13 @@ func runSuperviseAntigravityStandIn() {
 					"jsonrpc": "2.0",
 					"id":      msg.ID,
 					"error":   map[string]any{"code": -32003, "message": "fictional quota exceeded", "data": map[string]any{"poolId": "plan", "meterId": "five_hour", "resetsAt": time.Now().Add(3 * time.Hour).UTC().Format(time.RFC3339)}},
+				})
+				return
+			case "quota_far":
+				writeFrame(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      msg.ID,
+					"error":   map[string]any{"code": -32003, "message": "fictional quota exceeded", "data": map[string]any{"resetsAt": "9999-12-31T23:59:59Z"}},
 				})
 				return
 			case "private_32003":
@@ -498,6 +505,24 @@ func TestAntigravityQuotaExceededTurnHandsOffToAConfirmedFallback(t *testing.T) 
 	if err != nil || res.Action != string(decide.Handoff) || res.Target != "claude-other" {
 		t.Fatalf("tick 2: %+v %v", res, err)
 	}
+}
+
+func TestAntigravityFarFutureQuotaResetIsUnknownNotAWait(t *testing.T) {
+	w := newAGYSuperviseWorld(t, false)
+	w.setMode(t, "quota_far")
+	at := time.Now().UTC().Truncate(time.Second)
+	if res, err := w.tick(t, at); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 1: %+v %v", res, err)
+	}
+	obs := w.waitNotRunning(t)
+	if obs.ErrorClass != decide.ErrRateLimit || !obs.ResetUnknown || !obs.ResetsAt.IsZero() {
+		t.Fatalf("a year-9999 reset must count as unknown: %+v", obs)
+	}
+	res, err := w.tick(t, at.Add(time.Minute))
+	if err != nil || res.Action != string(decide.Reprompt) {
+		t.Fatalf("tick 2 must re-prompt once, not wait: %+v %v", res, err)
+	}
+	w.waitNotRunning(t)
 }
 
 func TestAntigravityPrivateMinus32003WithoutQuotaDoesNotHandOff(t *testing.T) {

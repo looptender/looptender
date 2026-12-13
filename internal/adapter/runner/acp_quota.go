@@ -5,7 +5,10 @@ import (
 	"time"
 )
 
-const acpQuotaExceededCode = -32003
+const (
+	acpQuotaExceededCode = -32003
+	acpResetHorizon      = 35 * 24 * time.Hour
+)
 
 func acpQuotaReset(errorBody map[string]json.RawMessage) (time.Time, bool) {
 	data, err := cursorObject(errorBody["data"])
@@ -28,7 +31,7 @@ func acpQuotaReset(errorBody map[string]json.RawMessage) (time.Time, bool) {
 }
 
 func acpFutureReset(at time.Time, now time.Time) (time.Time, bool) {
-	if at.IsZero() || !at.After(now) {
+	if at.IsZero() || !at.After(now) || at.Sub(now) > acpResetHorizon {
 		return time.Time{}, false
 	}
 	return at, true

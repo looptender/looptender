@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "readAt": "2026-12-13T10:00:00Z",
+  "complete": true,
+  "build": "v0.6.0-dev /Users/fictional-person/src/looptender",
+  "host": {"hostname": "fictional-host.example.com", "text": "disk nearly full on /Volumes/SECRET-DISK"},
+  "summary": {"loops": 2, "working": 1, "needsYou": 1, "atLimit": 0, "lanes": 3, "inactive": 0, "archived": 1},
+  "needsYou": [
+    {"key": "loop-key-alpha", "loop": "alpha-internal-name", "kind": "waiting", "waiting": "asked", "by": "agent",
+     "reason": "SECRET-REASON-TEXT about acme-client-corp", "since": "2026-12-13T09:30:00Z",
+     "note": "SECRET-HOLD-NOTE", "maskedNote": "SECRET-MASKED-NOTE", "actions": ["resume"],
+     "approvalId": "SECRET-APPROVAL-ID", "digest": "SECRET-DIGEST", "principal": "thr_fictional0001"}
+  ],
+  "loops": [
+    {"key": "loop-key-alpha", "name": "Acme Client Corp rollout", "internalName": "acme-internal-SECRET",
+     "project": "SECRET-PROJECT-SLUG", "state": "waiting_for_you", "phrase": "SECRET-PHRASE", "reason": "SECRET-LOOP-REASON",
+     "needsYou": true, "provider": "claude", "providerName": "Claude Code", "model": "claude-opus-5-5",
+     "account": "SECRET-ACCOUNT-Fictional-Lark", "accountBasis": "stated", "accountNote": "SECRET-ACCOUNT-NOTE",
+     "checkedAt": "2026-12-13T09:59:00Z", "supervisor": "answering", "can": ["pause", "stop"],
+     "sends": {"used": 3, "max": 40},
+     "repository": {"path": "/Users/fictional-person/src/SECRET-REPO", "url": "https://github.com/fictional-org/SECRET-REPO.git"},
+     "lanes": {"availability": "available", "usage": "not_reported", "omitted": 0,
+       "items": [
+         {"number": 1, "state": "working", "phrase": "SECRET-LANE-PHRASE", "title": "Fix the acme login lane", "reason": "SECRET-LANE-REASON"},
+         {"number": 2, "state": "teleporting", "phrase": "x", "title": "Second lane"}
+       ]},
+     "inactive": false, "archived": false},
+    {"key": "loop-key-beta", "name": "Beta\u0007 loop", "state": "a-future-state", "needsYou": false,
+     "provider": "acp-codex", "model": "gpt-5.5 [1m] /tmp/SECRET-MODEL-PATH", "supervisor": "something-new",
+     "sends": {"used": 1, "max": 2},
+     "lanes": {"availability": "available", "usage": "not_reported", "omitted": 0,
+       "items": [{"number": 7, "state": "waiting", "phrase": "y"}]},
+     "inactive": false, "archived": true}
+  ],
+  "accounts": {"state": "ok", "complete": true, "items": [{"id": "SECRET-ACCOUNT-ID", "label": "SECRET-ACCOUNT-LABEL", "provider": "claude", "providerName": "Claude Code", "state": "ok", "loops": ["alpha"], "canReauth": false, "updates": {}, "windows": []}]},
+  "work": {"lanes": [{"worktree": "/Users/fictional-person/SECRET-WORKTREE", "branch": "SECRET-BRANCH", "sessionId": "SECRET-SESSION-ID", "pr": 4242}]}
+}
