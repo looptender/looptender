@@ -293,7 +293,8 @@ says `record: not written (<reason>)`, and `--json` carries
 no spawn facts and gets no record (`record: none; the lane was spawned before
 lane records`). If `spawn.json` cannot be written, or a file is already at
 that path, the lane gets no record and `lanes show` says the facts known at
-spawn could not be saved; an existing file is never adopted.
+spawn could not be saved; an existing file is never adopted. Any `record.failed` in the records folder, whatever it holds, means the
+record is not written.
 
 ## Not yet
 
