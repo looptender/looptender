@@ -150,7 +150,7 @@ final class ControlsTests: XCTestCase {
         var stopped = PanelStatus(schemaVersion: 1, running: false, idleRemainingSeconds: nil)
         stopped.exposure = exposure
         let open = try XCTUnwrap(ConfirmationBuilder.openWithControls(stopped, accountID: accountID))
-        XCTAssertEqual(open.messageText, "Open the management panel?")
+        XCTAssertEqual(open.messageText, "Open the classic panel for management?")
         XCTAssertTrue(open.informativeText.contains(exposure))
         XCTAssertFalse(open.informativeText.contains("read-only"))
         var allowing = readOnly
