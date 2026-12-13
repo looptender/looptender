@@ -22,7 +22,7 @@ The goal is one place that coordinates what runs next, when and where it runs, a
 
 - **BB threads:** the fullest support; watching, limits, handoff, a coordinator's lanes and stop run live, and takeover in a new conversation is tested with stand-ins.
 - **Claude Code CLI:** headless sessions; probes and usage readings run live, the rest is tested with stand-in CLIs. Looptender lanes run here.
-- **Codex CLI:** headless sessions; probes and a usage limit observed live, the rest tested with stand-in CLIs.
+- **Codex CLI:** headless sessions; probes and a usage limit observed live, the rest tested with stand-in CLIs. Looptender lanes for a Codex coordinator, tested with stand-ins only.
 - **Grok Build (formerly Cursor) CLI:** a session watched, resumed and stopped live once on macOS; limits and fallbacks through ACP tested with stand-ins only.
 - **Antigravity CLI:** sessions, resume, stop and permission holds run live on macOS; limits and fallbacks tested with stand-ins only.
 - **sessionpipe:** observes the sessions sessionpipe reports; tested with stand-ins only.
@@ -47,6 +47,7 @@ People who run coding agents for long stretches and step away from them:
 - **Waits out outages.** Checks reachability before any recovery work and sends nothing while the network is down. A [service](docs/services.md) can run checks again after sleep or a restart.
 - **Bounds unattended work.** Deadlines, send limits, a no-progress timeout based on Git activity (which a coordinator can opt to extend, a bounded number of times, when its lanes start and finish turns), and spacing between idle wakes limit how much an agent does while you are away. [Operations](docs/operations.md).
 - **Holds for a person.** A provider refusal, a policy block, an error it cannot classify or an outcome it cannot confirm never moves work to another route. The loop holds and says why.
+- **Lets you answer a waiting loop (unreleased).** `looptender reply` takes your answer on standard input and delivers it once, unchanged apart from one trailing line ending, at the front of the loop's next wake that carries its standing prompt, on BB and on headless Claude Code, Codex and Antigravity loops (Grok Build uses the same send but is untested). A waiting reply ends idle spacing and nothing else; it never rides a notice-only message, a re-prompt into a rate limit, or any re-prompt after a refusal or restriction. Archiving a loop drops the text of its replies. Replying never resumes a loop unless you add `--resume`, a reply wake does not count against send limits, and it is refused from an agent or a supervised session (a cooperative check) and on Windows. [Answering a waiting loop](docs/operations.md#answering-a-waiting-loop).
 - **Supports a coordinator and its lanes.** For a BB coordinator it tracks lanes by count and state, leaves an idle coordinator alone while lanes are working, retries a failed lane when you opt in, and can record what was assigned and handed back. [Coordinating lanes](docs/coordinating-lanes.md).
 - **Shows every loop in Looptender Studio.** `looptender panel` opens Studio, a local page served only to the same machine, with each loop's state, the reason for any hold, its routes and lanes. Pause, stop or resume a loop, or move it to another of its configured routes on its next check, each after a review. The earlier panel page (`looptender panel --classic`) is still there for arranging routes and signing in accounts. Studio covers loops, lanes (including person-confirmed native lane launches; live event streams, read-only diffs and turn-boundary checkpoints are also exposed on core `api/v2` ahead of the Studio UI pin), accounts, skills, multi-project Cortex memory with the shared rules for every project, and optional read-only [Ask](docs/ask.md) questions with person-confirmed action proposals on your own route. [Panel](docs/dock.md).
 - **Keeps account usage current.** For signed-in accounts whose provider offers a reading that uses no model request (Codex, Antigravity, Claude Code on Apple silicon Macs, and Grok Build (formerly Cursor) where its `grok usage --json` answers), it reads quota and reset times and refreshes them about every 5 minutes for accounts in use (by a running loop or the account router) and about every 15 for the rest, while the panel or menu is running. With the account router on, the Accounts page also shows the newer usage the router sees on live Claude answers. [Accounts](docs/accounts.md).
@@ -134,8 +135,8 @@ Sign in to a supported agent CLI, or have an existing BB thread. Then, from a Gi
 looptender init
 ```
 
-1. Choose a task, an agent and operating limits. The default is one agent with no other routes.
-2. Review the plan. Setup writes a **disabled** private configuration outside your checkout and runs nothing.
+1. Answer four questions: a name for the loop, the task and how to tell it is done, which agent to keep going, and for a BB thread its ID (`bb status` in that thread shows it). One more comes only when the current directory is not a Git checkout with a commit, or when BB cannot confirm the thread. Everything else takes a default: one agent with no other routes, your current login and model, and standard limits. `looptender init --advanced` asks every question.
+2. Review the plan and the defaults, then type the loop's name to create it. On a terminal that cannot report typed-ahead input (Windows consoles, systems other than macOS and Linux), use `looptender init --advanced` or the flags with `--non-interactive` instead; see [setup](docs/setup.md). Setup writes a **disabled** private configuration outside your checkout and runs nothing.
 3. Run the `doctor` command that setup prints, and read its warnings.
 4. Run the printed `start --foreground` command to supervise the loop, or `--background` to detach.
 
@@ -145,11 +146,12 @@ Then, with the configuration path setup printed (this one is fictional):
 looptender status -c /private/example-loop/looptender.yaml
 looptender pause -c /private/example-loop/looptender.yaml --note "reviewing by hand"
 looptender resume -c /private/example-loop/looptender.yaml
+echo "Use the staging database, not production." | looptender reply -c /private/example-loop/looptender.yaml
 looptender stop -c /private/example-loop/looptender.yaml
 looptender panel
 ```
 
-`stop` ends the supervised conversation at the next check, `resume` clears a hold, and `panel` opens Looptender Studio, the local pages for every loop. On macOS the printed path contains a space, so keep the quotes setup prints around it.
+`stop` ends the supervised conversation at the next check, `resume` clears a hold, `reply` answers the loop with its next wake, and `panel` opens Looptender Studio, the local pages for every loop. On macOS the printed path contains a space, so keep the quotes setup prints around it.
 
 The agent finishes the loop itself: when the whole task is done and verified, it runs the `complete` command its prompt names, and the loop holds and sends nothing more. A person can run `complete` too. To be done with the loop, run `stop`, then `looptender archive -c …`: the loop is listed apart, later setups in the same project stop warning about it, and a background daemon exits at its next check. `stop` alone leaves a background daemon running; `looptender daemon-shutdown -c …` ends it without archiving, and Ctrl-C ends a `--foreground` one. [Uninstalling](docs/install.md#uninstall) lists everything looptender keeps on your machine.
 

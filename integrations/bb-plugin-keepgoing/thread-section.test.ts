@@ -70,6 +70,7 @@ async function createThrough(opts: { thread?: Partial<ReturnType<typeof makeThre
       threadSections: { list: async () => opts.sections ?? [], create: async ({ name }: { name: string }) => ({ id: "sec_made_example", name, createdAt: 1, updatedAt: 1 }) },
     },
     experimental_callHostRpc: async ({ method, input }) => {
+      if (method === "attachment" && (input as { matchThread?: boolean }).matchThread) return { recognition: { recognized: [], complete: true } };
       if (method === "init") {
         const p = hostContract.init.input.parse(input);
         return { plan: { loop: p.name, project: p.target.project, configPath: "/private/example-loop/keepgoing.yaml", stateDir: "/private/example-loop/state", threadId: p.target.threadId, provider: p.target.provider, limits: { interval: "5m", wakeEvery: "1h", stallAfter: "30m", backoff: "10m", maxNudges: 3, maxReprompts: 3 } } };

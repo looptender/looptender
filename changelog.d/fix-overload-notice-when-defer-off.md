@@ -1,1 +1,0 @@
-- Fix: skip `[keepgoing:host-load]` overload notices when `load.defer_at` is set to `off` in `admission.yaml`, so overloaded hosts with load admission disabled send the ordinary wake prompt cleanly rather than telling sessions to wait on `looptender admission check` (exit 75).

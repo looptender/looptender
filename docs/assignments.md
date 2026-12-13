@@ -93,6 +93,8 @@ The lane can validate and emit it without accessing the coordinator's runtime:
 keepgoing assignment handoff --draft --file /private/example/lane-handoff.json > /private/example/validated-handoff.json
 ```
 
+Without a lane ID, `--draft` checks a BB or ACP lane's document, whose `declaredBy` is a thread or ACP lane ID. A [Looptender lane](native-lanes.md) declares its own lane ID instead: run the check inside the lane, where `LOOPTENDER_LANE_ID` is set, or pass `--lane ID`. It then applies the rule that lane's settlement applies and names what is wrong.
+
 The existing coordinator owner imports the received declaration, then separately acknowledges it. Here `assignment_example` and revision numbers stand for values inspected in the private record:
 
 ```sh

@@ -34,6 +34,7 @@ const (
 	studioLoopArchivePrefix = "api/v2/loop-archive/"
 	studioPagePrefix        = "studio/"
 	studioOpenKey           = "studio"
+	studioAccountsPage      = "accounts"
 	studioSchemaVersion     = 2
 	studioMaxStreams        = 8
 	studioKeepAlive         = 25 * time.Second
@@ -77,6 +78,10 @@ type studioNeed struct {
 	RequiresPresence bool       `json:"requiresPresence,omitempty"`
 	ExpiresAt        *time.Time `json:"expiresAt,omitempty"`
 	ActionNote       string     `json:"actionNote,omitempty"`
+	Note             string     `json:"note,omitempty"`
+	NoteMasked       bool       `json:"noteMasked,omitempty"`
+	MaskedNote       string     `json:"maskedNote,omitempty"`
+	NoteWithheld     bool       `json:"noteWithheld,omitempty"`
 }
 
 type studioLane struct {
@@ -156,6 +161,8 @@ type studioLoop struct {
 	RouteMode      string                `json:"routeMode,omitempty"`
 	RouteCan       []string              `json:"routeCan,omitempty"`
 	MoveTo         []studioMoveTarget    `json:"moveTo,omitempty"`
+	MoveToProvider bool                  `json:"moveToProvider,omitempty"`
+	PersonMoves    *studioPersonMoves    `json:"personMoves,omitempty"`
 	MoveWaiting    *studioMoveWaiting    `json:"moveWaiting,omitempty"`
 	MoveOutcome    *studioMoveOutcome    `json:"moveOutcome,omitempty"`
 	Sends          *studioSends          `json:"sends,omitempty"`
@@ -494,6 +501,17 @@ func studioCan(can []string) []string {
 	return out
 }
 
+func studioNeedNote(need *studioNeed, n dockNeed, identifiers bool) {
+	if n.Note == "" {
+		return
+	}
+	if !identifiers {
+		need.NoteWithheld = true
+		return
+	}
+	need.Note, need.NoteMasked, need.MaskedNote = n.Note, n.NoteMasked, n.MaskedNote
+}
+
 func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out := studioSnapshot{SchemaVersion: studioSchemaVersion, ReadAt: r.ReadAt, Complete: r.Complete, Build: build,
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}}
@@ -590,7 +608,9 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		if actions == nil {
 			actions = []string{}
 		}
-		out.NeedsYou = append(out.NeedsYou, studioNeed{Key: n.Key, Loop: n.Loop, Kind: n.Kind, Waiting: n.Waiting, By: n.By, Reason: n.Reason, Since: n.Since, Actions: actions})
+		need := studioNeed{Key: n.Key, Loop: n.Loop, Kind: n.Kind, Waiting: n.Waiting, By: n.By, Reason: n.Reason, Since: n.Since, Actions: actions}
+		studioNeedNote(&need, n, r.Identifiers)
+		out.NeedsYou = append(out.NeedsYou, need)
 	}
 	out.NeedsYou = append(out.NeedsYou, studioApprovalNeedsFromReport(r)...)
 	out.Summary.NeedsYou = len(out.NeedsYou)
@@ -816,7 +836,7 @@ type studioAPI struct {
 }
 
 func newStudioAPI(reader *dockReader, refresh time.Duration, dir string) (*studioAPI, error) {
-	s := &studioAPI{reader: reader, refresh: refresh, dir: dir, skills: newStudioSkillSource(), schedules: newStudioScheduleSource(), cache: map[bool]studioSnapshotCached{}}
+	s := &studioAPI{reader: reader, refresh: refresh, dir: dir, skills: newStudioSkillSource(reader), schedules: newStudioScheduleSource(), cache: map[bool]studioSnapshotCached{}}
 	if dir != "" {
 		root, err := os.OpenRoot(dir)
 		if err != nil {
@@ -1136,7 +1156,7 @@ func studioChangePath(r *http.Request, rest string) (string, bool) {
 	if studioLoopRouteAction[req.Action] {
 		return studioLoopRoutesPrefix + key + "/" + step, true
 	}
-	if req.Action == studioMoveAction {
+	if req.Action == studioMoveAction || req.Action == studioMoveToAction || req.Action == studioMoveToOptionsAction || req.Action == studioRenewPersonMovesAction {
 		return studioLoopMovePrefix + key + "/" + step, true
 	}
 	return "", false
