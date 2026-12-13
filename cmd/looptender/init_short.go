@@ -253,7 +253,7 @@ func collectShortInit(e env, o *initOptions, p initPrompter, installed []string,
 	if !p.canSeeTypedAhead() {
 		return errInitTerminalBlind
 	}
-	fmt.Fprintln(e.stdout, "Four questions: a name, the task, the agent and, for a BB thread, its ID. One more comes only when this directory is not a Git checkout with a commit, or when BB cannot confirm the thread. Everything else takes a default, shown before anything is written; looptender init --advanced asks every question.")
+	fmt.Fprintln(e.stdout, "Four questions: a name, the task, the agent and, for a BB thread, its ID. One more comes only when this directory is not a Git checkout with a commit, or when BB cannot confirm the thread; for a BB thread you are also asked whether to bring its context into project memory. Everything else takes a default, shown before anything is written; looptender init --advanced asks every question.")
 	if o.project == "" {
 		cwd, err := os.Getwd()
 		if err != nil {
@@ -297,6 +297,9 @@ func collectShortInit(e env, o *initOptions, p initPrompter, installed []string,
 	}
 	if o.agent == "bb" {
 		if err := collectShortThread(e, o, p, lookPath, visited); err != nil {
+			return err
+		}
+		if err := initAskContextImport(o, visited, p.ask, e.stdout); err != nil {
 			return err
 		}
 	}

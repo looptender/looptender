@@ -507,3 +507,9 @@ func HostOverloadOnly(running int) Message {
 		"(run `looptender admission check`; exit 75 means wait). "+
 		"looptender has not paused, stopped or messaged any lane. This is not an instruction to continue the task.\n", running, lanes)}
 }
+
+const ContextImportLine = "Context import: the person asked you to write proposed project memory from this conversation before continuing. Run `looptender cortex import guide` and follow it. Write only to the staging folder it names. Do not open transcript files. Then continue the task.\n"
+
+func WithContextImportLine(text string) string {
+	return strings.TrimRight(text, "\n") + "\n\n" + ContextImportLine
+}
