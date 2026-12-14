@@ -63,17 +63,18 @@ func TestLoadRefusesALaneGitRecordThatDoesNotHoldTogether(t *testing.T) {
 
 func TestALanesOriginNeverCarriesACredential(t *testing.T) {
 	for raw, want := range map[string]string{
-		"https://example-user:example-token@git.example.com/example/app.git": "https://git.example.com/example/app.git",
-		"https://example-token@git.example.com/example/app.git":              "https://git.example.com/example/app.git",
-		"https://git.example.com/example/app.git?access_token=example-token": "https://git.example.com/example/app.git",
-		"ssh://git@git.example.com/example/app.git":                          "ssh://git@git.example.com/example/app.git",
-		"ssh://git:example-token@git.example.com/example/app.git":            "ssh://git.example.com/example/app.git",
-		"git@git.example.com:example/app.git":                                "git@git.example.com:example/app.git",
-		"git:example-token@git.example.com:example/app.git":                  "git.example.com:example/app.git",
-		"/srv/example/app.git":                                               "/srv/example/app.git",
-		"file:///srv/example/app.git":                                        "/srv/example/app.git",
-		"https://exa mple.com/app.git":                                       "",
-		"":                                                                   "",
+		"https://example-user:example-token@git.example.com/example/app.git":                    "https://git.example.com/example/app.git",
+		"https://example-token@git.example.com/example/app.git":                                 "https://git.example.com/example/app.git",
+		"https://git.example.com/example/app.git?access_token=example-token":                    "https://git.example.com/example/app.git",
+		"ssh://git@git.example.com/example/app.git":                                             "ssh://git@git.example.com/example/app.git",
+		"ssh://git@git.example.com/example/app.git?access_token=example-token#example-fragment": "ssh://git@git.example.com/example/app.git",
+		"ssh://git:example-token@git.example.com/example/app.git":                               "ssh://git.example.com/example/app.git",
+		"git@git.example.com:example/app.git":                                                   "git@git.example.com:example/app.git",
+		"git:example-token@git.example.com:example/app.git":                                     "git.example.com:example/app.git",
+		"/srv/example/app.git":         "/srv/example/app.git",
+		"file:///srv/example/app.git":  "/srv/example/app.git",
+		"https://exa mple.com/app.git": "",
+		"":                             "",
 	} {
 		if got := laneOriginURL(raw); got != want {
 			t.Errorf("%q: got %q, want %q", raw, got, want)
