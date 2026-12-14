@@ -20,6 +20,12 @@ import (
 	"github.com/looptender/looptender/internal/registry"
 )
 
+const handoffRouteList = `version: 1
+routes:
+  - {id: codex-first, provider: codex, model: example-codex-large, group: codex-large, enter: same_conversation}
+  - {id: codex-second, provider: codex, model: example-codex, effort: high, group: codex-second, enter: same_conversation}
+`
+
 func TestRouteProfileApprovalKeepsToWhatThePersonReviewed(t *testing.T) {
 	makeFakeBBOnPath(t)
 	root := t.TempDir()
@@ -32,7 +38,7 @@ func TestRouteProfileApprovalKeepsToWhatThePersonReviewed(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(config.RoutesFileEnv, list)
-	write(t, list, routeProfileInitList+"profiles:\n  codex-only: [codex-second]\n  claude-only: [claude-first]\n", 0o600)
+	write(t, list, handoffRouteList+"profiles:\n  second-only: [codex-second]\n  first-only: [codex-first]\n", 0o600)
 
 	predCfg, predState := writePausedPredecessorLoop(t, root, project, "example-prev", "thr_example_prev")
 	base, err := os.ReadFile(predCfg)
@@ -47,7 +53,7 @@ func TestRouteProfileApprovalKeepsToWhatThePersonReviewed(t *testing.T) {
 		}
 		write(t, predCfg, string(base)+lines, 0o600)
 	}
-	setProfile("codex-only")
+	setProfile("second-only")
 	if _, err := registry.Add(regDir, "example-prev", predCfg, predState); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +94,7 @@ func TestRouteProfileApprovalKeepsToWhatThePersonReviewed(t *testing.T) {
 	}
 	w := panelChangeWorld{dir: panelDir, root: root, page: page, rec: rec, cookie: cookie, origin: "http://127.0.0.1:" + strconv.Itoa(rec.Port), form: served.Form}
 
-	review := func(line string) string {
+	review := func(want ...string) string {
 		t.Helper()
 		_, prep := postHandoffPanel(t, w, created.Request.ID, "prepare", w.form, `{"action":"approve"}`, nil)
 		if prep.Preview == nil {
@@ -98,8 +104,10 @@ func TestRouteProfileApprovalKeepsToWhatThePersonReviewed(t *testing.T) {
 		for _, l := range prep.Preview.Lines {
 			shown.WriteString(l.render(time.Now()) + "\n")
 		}
-		if !strings.Contains(shown.String(), line) {
-			t.Fatalf("the review does not say %q:\n%s", line, shown.String())
+		for _, line := range want {
+			if !strings.Contains(shown.String(), line) {
+				t.Fatalf("the review does not say %q:\n%s", line, shown.String())
+			}
 		}
 		return prep.Preview.Form
 	}
@@ -118,9 +126,9 @@ func TestRouteProfileApprovalKeepsToWhatThePersonReviewed(t *testing.T) {
 		}
 	}
 
-	const codexLine = "route profile codex-only"
-	for _, changed := range []string{"claude-only", "", "not-in-the-list"} {
-		setProfile("codex-only")
+	const codexLine = "route profile second-only of the standard route list, as the earlier loop does; its routes can change later in routes.yaml."
+	for _, changed := range []string{"first-only", "", "not-in-the-list"} {
+		setProfile("second-only")
 		form := review(codexLine)
 		setProfile(changed)
 		if res := approve(form); res.Outcome != "review_again" || !strings.Contains(res.Text, "route profile changed after you reviewed") {
@@ -130,25 +138,47 @@ func TestRouteProfileApprovalKeepsToWhatThePersonReviewed(t *testing.T) {
 	}
 
 	setProfile("")
-	form := review("Routes: follows the standard route list.")
-	setProfile("codex-only")
+	form := review("Routes: follows the standard route list; its routes can change later", "in order: 1. codex-first (codex, example-codex-large); 2. codex-second (codex, example-codex, high).")
+	setProfile("second-only")
 	if res := approve(form); res.Outcome != "review_again" {
 		t.Fatalf("profile added after the review: %+v", res)
 	}
 	notCreated("profile added")
 
 	form = review(codexLine)
-	write(t, list, routeProfileInitList, 0o600)
-	if res := approve(form); res.Outcome != "refused" || !strings.Contains(res.Text, "route profile codex-only, which is not in the standard route list") || strings.Contains(res.Text, root) {
+	write(t, list, handoffRouteList, 0o600)
+	if res := approve(form); res.Outcome != "refused" || !strings.Contains(res.Text, "route profile second-only, which is not in the standard route list") || strings.Contains(res.Text, root) {
 		t.Fatalf("profile missing from the list: %+v", res)
 	}
 	notCreated("profile missing")
-
-	write(t, list, routeProfileInitList+routeProfileInitProfile, 0o600)
-	if res := approve(review(codexLine)); res.Outcome != "done" {
-		t.Fatalf("unchanged profile: %+v", res)
+	if _, prep := postHandoffPanel(t, w, created.Request.ID, "prepare", w.form, `{"action":"approve"}`, nil); prep.Preview != nil || prep.Result == nil || !strings.Contains(prep.Result.Text, "route profile second-only, which is not in the standard route list") {
+		t.Fatalf("a review was offered for a missing profile: %+v", prep)
 	}
-	if cfg := loadRouteProfileConfig(t, filepath.Join(succDir, config.FileName)); cfg.Loop.RouteProfile != "codex-only" {
+
+	const reviewed = handoffRouteList + "profiles:\n  second-only: [codex-second, codex-first]\n"
+	const shownRoutes = "Routes after its first, in order: 1. codex-second (codex, example-codex, high); 2. codex-first (codex, example-codex-large)."
+	for name, edited := range map[string]string{
+		"order":   strings.Replace(reviewed, "[codex-second, codex-first]", "[codex-first, codex-second]", 1),
+		"removed": strings.Replace(reviewed, "[codex-second, codex-first]", "[codex-second]", 1),
+		"model":   strings.Replace(reviewed, "model: example-codex,", "model: example-codex-other,", 1),
+		"off":     strings.Replace(reviewed, "group: codex-large, enter: same_conversation}", "group: codex-large, enter: same_conversation, disabled: true}", 1),
+	} {
+		write(t, list, reviewed, 0o600)
+		form := review(codexLine, shownRoutes)
+		write(t, list, edited, 0o600)
+		if res := approve(form); res.Outcome != "review_again" || !strings.Contains(res.Text, "routes the new loop would get changed") {
+			t.Fatalf("%s changed after the review: %+v", name, res)
+		}
+		notCreated(name)
+	}
+
+	write(t, list, reviewed, 0o600)
+	form = review(codexLine, shownRoutes)
+	write(t, list, reviewed+"  another: [codex-first]\n", 0o600)
+	if res := approve(form); res.Outcome != "done" {
+		t.Fatalf("a change to another profile stopped the approval: %+v", res)
+	}
+	if cfg := loadRouteProfileConfig(t, filepath.Join(succDir, config.FileName)); cfg.Loop.RouteProfile != "second-only" {
 		t.Fatalf("the new loop keeps to %q", cfg.Loop.RouteProfile)
 	}
 }

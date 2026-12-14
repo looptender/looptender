@@ -111,7 +111,7 @@ func TestRouteProfileIsCarriedByAnApprovedHandoff(t *testing.T) {
 	if cfg.Loop.RouteProfile != "codex-only" || slices.Contains(candidateIDs(cfg.FallbackSet), "claude-first") {
 		t.Fatalf("approved successor keeps %q and resolves %v", cfg.Loop.RouteProfile, candidateIDs(cfg.FallbackSet))
 	}
-	if line := handoffRoutesLine(loadRouteProfileConfig(t, predecessor)); !strings.Contains(line, "route profile codex-only") {
+	if line := handoffRoutesLine(cfg); !strings.Contains(line, "route profile codex-only") || !strings.Contains(line, "can change later") {
 		t.Fatalf("the approval does not name the profile: %q", line)
 	}
 }
