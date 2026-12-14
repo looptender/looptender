@@ -54,7 +54,7 @@ The helper is signed with the **hardened runtime** (`--options runtime,kill,hard
 | **Wedge** a grant: a binary the kernel refuses during exec can leave the start waiting | The start is bounded by the two-minute deadline and refuses. A wedge only blocks the grant; it never confirms. |
 
 **What this does not establish.**
-- **Direct file writes.** A same-user process can still write the loop's `control.json` directly. The [enrollment docs](operations.md#local-claim-enrollment-unreleased-macos-and-linux) already say so. The helper guards looptender's grant path, not the file system.
+- **Direct file writes.** A same-user process can still write the loop's `control.json` directly. The [enrollment docs](operations.md#local-claim-enrollment-unreleased-macos-and-linux) already say so. The same holds for [remote Studio](studio-remote.md#pair-a-phone): pairing a phone asks the helper, but the paired-device list it writes is not sealed, so a passkey added to that file directly is trusted. The helper guards looptender's grant and pairing paths, not the file system.
 - **Debugging looptender itself.** looptender is not built with the hardened runtime. A same-user process allowed to debug it (Developer Mode, or root) could alter it, and could equally write `control.json`.
 - **What the prompt says.** A person who confirms a prompt they did not read approves it.
 - **Trust in the pin.** The pin is only as trustworthy as the looptender binary that carries it.

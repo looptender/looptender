@@ -4,7 +4,7 @@
   "complete": true,
   "build": "v0.6.0-dev /Users/fictional-person/src/looptender",
   "host": {"hostname": "fictional-host.example.com", "text": "disk nearly full on /Volumes/SECRET-DISK"},
-  "summary": {"loops": 2, "working": 1, "needsYou": 1, "atLimit": 0, "lanes": 3, "inactive": 0, "archived": 1},
+  "summary": {"loops": 2, "working": 1, "needsYou": 1, "atLimit": 0, "lanes": 3, "inactive": 2, "archived": 1},
   "needsYou": [
     {"key": "loop-key-alpha", "loop": "alpha-internal-name", "kind": "waiting", "waiting": "asked", "by": "agent",
      "reason": "SECRET-REASON-TEXT about acme-client-corp", "since": "2026-12-13T09:30:00Z",
@@ -30,7 +30,20 @@
      "sends": {"used": 1, "max": 2},
      "lanes": {"availability": "available", "usage": "not_reported", "omitted": 0,
        "items": [{"number": 7, "state": "waiting", "phrase": "y"}]},
-     "inactive": false, "archived": true}
+     "inactive": false, "archived": false},
+    {"key": "loop-key-gamma", "name": "Gamma archived loop", "state": "archived", "needsYou": false,
+     "provider": "codex", "supervisor": "none_recorded", "checkedAt": "2026-11-20T09:00:00Z",
+     "lanes": {"availability": "available", "usage": "not_reported", "omitted": 0,
+       "items": [{"number": 1, "state": "failed", "phrase": "z"}]},
+     "inactive": true, "archived": true},
+    {"key": "loop-key-delta", "name": "Delta finished loop", "state": "finished", "needsYou": false,
+     "provider": "codex", "supervisor": "not_answering", "checkedAt": "2026-11-21T09:00:00Z",
+     "lanes": {"availability": "available", "usage": "not_reported", "omitted": 0, "items": []},
+     "inactive": true, "archived": false},
+    {"key": "loop-key-epsilon", "name": "Epsilon stopped loop", "state": "waiting_for_you", "needsYou": true,
+     "provider": "codex", "supervisor": "not_answering", "checkedAt": "2026-11-22T09:00:00Z",
+     "lanes": {"availability": "available", "usage": "not_reported", "omitted": 0, "items": []},
+     "inactive": true, "archived": false}
   ],
   "accounts": {"state": "ok", "complete": true, "items": [{"id": "SECRET-ACCOUNT-ID", "label": "SECRET-ACCOUNT-LABEL", "provider": "claude", "providerName": "Claude Code", "state": "ok", "loops": ["alpha"], "canReauth": false, "updates": {}, "windows": []}]},
   "work": {"lanes": [{"worktree": "/Users/fictional-person/SECRET-WORKTREE", "branch": "SECRET-BRANCH", "sessionId": "SECRET-SESSION-ID", "pr": 4242}]}
