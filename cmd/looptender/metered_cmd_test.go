@@ -102,7 +102,7 @@ func TestOnlyAPersonApprovesMeteredRoutesAndClearsSpend(t *testing.T) {
 	}
 	id := f.Turns[1].ID
 	code, out := runMetered(t, nil, "show", "-c", path)
-	if code != exitOK || !strings.Contains(out, "primary: an estimated $1.25 of $5.00") || !strings.Contains(out, id) || !strings.Contains(out, "spend_unknown") {
+	if code != exitOK || !strings.Contains(out, "primary: at least an estimated $1.25 of $5.00, 1 turn unknown") || !strings.Contains(out, id) || !strings.Contains(out, "spend_unknown") {
 		t.Fatalf("%d %s", code, out)
 	}
 	if code, out := runMetered(t, nil, "clear", "-c", path, "--turn", f.Turns[0].ID); code == exitOK {

@@ -104,8 +104,9 @@ func meteredShow(e env, cfg *config.Config, asJSON bool, now time.Time) int {
 	}
 	if len(out.Routes) == 0 {
 		fmt.Fprintf(e.stdout, "Loop %s allows no metered route.\n", cfg.Loop.Name)
-	} else {
-		fmt.Fprintf(e.stdout, "Loop %s, UTC day %s: an estimated $%.2f of $%.2f spent on metered routes.\n", cfg.Loop.Name, out.Day, out.SpentUSD, out.DailyCeilingUSD)
+	}
+	if len(out.Routes)+len(out.Turns) > 0 || out.SpendUnreadable {
+		fmt.Fprintf(e.stdout, "Loop %s, UTC day %s: %s.\n", cfg.Loop.Name, out.Day, out.text(" spent on metered routes"))
 	}
 	printMeteredRoutes(e.stdout, out)
 	return exitOK
@@ -168,8 +169,12 @@ func meteredClear(e env, cfg *config.Config, id string, now time.Time) int {
 			e.errf("metered clear: refused, nothing changed: whether a turn on route %s still runs could not be read: %v", turn.Route, err)
 			return exitFailed
 		}
+		last := ""
 		if running {
-			e.errf("metered clear: refused, nothing changed: a turn on route %s is still running, so what it costs is not known yet; try again when it has ended", turn.Route)
+			last, _ = r.LastTurn()
+		}
+		if running && f.RunningTurn(turn.Route, last) == id {
+			e.errf("metered clear: refused, nothing changed: that turn on route %s is still running, so what it costs is not known yet; try again when it has ended", turn.Route)
 			return exitUsage
 		}
 		if s, ok := r.LatestTurnSpend(); ok {

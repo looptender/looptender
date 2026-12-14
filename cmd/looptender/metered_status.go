@@ -16,26 +16,32 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
+type meteredAmount struct {
+	DailyCeilingUSD float64  `json:"dailyCeilingUsd"`
+	SpentUSD        *float64 `json:"estimatedSpentUsd,omitempty"`
+	TurnsUnknown    int      `json:"turnsUnknown,omitempty"`
+	TurnsRunning    int      `json:"turnsRunning,omitempty"`
+	TurnsCleared    int      `json:"turnsCleared,omitempty"`
+}
+
 type meteredStatus struct {
-	Day             string             `json:"utcDay"`
-	DailyCeilingUSD float64            `json:"dailyCeilingUsd"`
-	SpentUSD        float64            `json:"estimatedSpentUsd"`
+	Day string `json:"utcDay"`
+	meteredAmount
 	SpendUnreadable bool               `json:"spendUnreadable,omitempty"`
 	Routes          []meteredRouteView `json:"routes"`
 	Turns           []meteredTurnRow   `json:"turnsToAnswer,omitempty"`
 }
 
 type meteredRouteView struct {
-	ID              string  `json:"id,omitempty"`
-	Position        int     `json:"position"`
-	DailyCeilingUSD float64 `json:"dailyCeilingUsd"`
-	SpentUSD        float64 `json:"estimatedSpentUsd"`
-	HoldCode        string  `json:"holdCode,omitempty"`
-	Hold            string  `json:"hold,omitempty"`
+	ID       string `json:"id,omitempty"`
+	Position int    `json:"position"`
+	meteredAmount
+	HoldCode string `json:"holdCode,omitempty"`
+	Hold     string `json:"hold,omitempty"`
 }
 
 type meteredTurnRow struct {
-	ID      string    `json:"id"`
+	ID      string    `json:"id,omitempty"`
 	Route   string    `json:"route,omitempty"`
 	At      time.Time `json:"at"`
 	Running bool      `json:"running,omitempty"`
@@ -93,6 +99,7 @@ func approvedMetered(cfg *config.Config, path string) (decide.MeteredPolicy, map
 
 type meteredTurnReader interface {
 	TurnRunning() (bool, error)
+	LastTurn() (string, bool)
 	LatestTurnSpend() (adapter.TurnSpend, bool)
 }
 
@@ -116,13 +123,21 @@ func meteredReader(cfg *config.Config, route string) (meteredTurnReader, error) 
 	return r, nil
 }
 
-func readMeteredSpend(cfg *config.Config, now time.Time) (f spendlog.File, running string, err error) {
-	f, err = spendlog.Load(cfg.Loop.StateDir)
+type meteredRecord struct {
+	spendlog.File
+	saved   map[string]bool
+	running map[string]string
+}
+
+func readMeteredSpend(cfg *config.Config, now time.Time) (meteredRecord, error) {
+	out := meteredRecord{saved: map[string]bool{}, running: map[string]string{}}
+	f, err := spendlog.Load(cfg.Loop.StateDir)
 	if err != nil {
-		return f, "", err
+		return out, err
 	}
 	asked := map[string]bool{}
 	for _, u := range append([]spendlog.Turn{}, f.Turns...) {
+		out.saved[u.ID] = true
 		if !u.Open || asked[u.Route] {
 			continue
 		}
@@ -134,16 +149,20 @@ func readMeteredSpend(cfg *config.Config, now time.Time) (f spendlog.File, runni
 		if on, err := r.TurnRunning(); err != nil {
 			continue
 		} else if on {
-			running = u.Route
+			turn, _ := r.LastTurn()
+			if id := f.RunningTurn(u.Route, turn); id != "" {
+				out.running[u.Route] = id
+			}
 			continue
 		}
 		if s, ok := r.LatestTurnSpend(); ok {
 			if err := f.Settle(u.Route, s.ID, s.EndedAt, now, s.CostUSD); err != nil {
-				return f, running, err
+				return out, err
 			}
 		}
 	}
-	return f, running, nil
+	out.File = f
+	return out, nil
 }
 
 func meteredHere(cfg *config.Config) (here *config.Config, notAllowed []string) {
@@ -164,8 +183,9 @@ func meteredHere(cfg *config.Config) (here *config.Config, notAllowed []string) 
 func meteredStatusOf(loaded *config.Config, now time.Time) *meteredStatus {
 	cfg, notAllowed := meteredHere(loaded)
 	routes := cfg.MeteredRoutes()
-	f, running, readErr := readMeteredSpend(cfg, now)
-	if len(routes)+len(notAllowed)+len(f.Unanswered(now)) == 0 {
+	rec, readErr := readMeteredSpend(cfg, now)
+	unanswered := rec.Unanswered(now)
+	if len(routes)+len(notAllowed)+len(unanswered) == 0 && readErr == nil {
 		return nil
 	}
 	path, err := config.MeteredApprovalsPath()
@@ -173,40 +193,102 @@ func meteredStatusOf(loaded *config.Config, now time.Time) *meteredStatus {
 		path = ""
 	}
 	policy, refused := approvedMetered(cfg, path)
-	day := decide.SumSpend(f.Records(running), now)
-	out := &meteredStatus{Day: day.Day, DailyCeilingUSD: policy.LoopDailyCeilingUSD, SpentUSD: day.Loop, SpendUnreadable: readErr != nil, Routes: []meteredRouteView{}}
+	st, _ := state.Load(cfg.Loop.StateDir)
+	day := decide.SumSpend(rec.Records(rec.running[st.Target()]), now)
+	amountOf := func(ceiling, spent float64, ours func(route string) bool) meteredAmount {
+		a := meteredAmount{DailyCeilingUSD: ceiling}
+		if readErr != nil {
+			return a
+		}
+		a.SpentUSD = &spent
+		for _, r := range rec.Turns {
+			switch {
+			case !ours(r.Route):
+			case rec.running[r.Route] == r.ID:
+				a.TurnsRunning++
+			case r.Unknown():
+				a.TurnsUnknown++
+			case !r.ClearedAt.IsZero() && (r.CostUSD == nil || r.Open) && decide.UTCDay(r.At) == day.Day:
+				a.TurnsCleared++
+			}
+		}
+		return a
+	}
+	out := &meteredStatus{Day: day.Day, SpendUnreadable: readErr != nil, Routes: []meteredRouteView{},
+		meteredAmount: amountOf(policy.LoopDailyCeilingUSD, day.Loop, func(string) bool { return true })}
+	add := func(id string, ceiling float64, hold string) {
+		out.Routes = append(out.Routes, meteredRouteView{ID: id, Hold: hold, HoldCode: reasonCode(hold),
+			meteredAmount: amountOf(ceiling, day.Routes[id], func(route string) bool { return route == id })})
+	}
 	for _, r := range routes {
-		v := meteredRouteView{ID: r.ID, DailyCeilingUSD: r.DailyCeilingUSD, SpentUSD: day.Routes[r.ID], Hold: refused[r.ID]}
-		if v.Hold == "" {
-			v.DailyCeilingUSD = policy.Routes[r.ID]
-			v.Hold = decide.GateMeteredTurn(policy, r.ID, day).Reason
+		ceiling, hold := r.DailyCeilingUSD, refused[r.ID]
+		if hold == "" {
+			ceiling, hold = policy.Routes[r.ID], decide.GateMeteredTurn(policy, r.ID, day).Reason
 		}
 		if readErr != nil {
-			v.Hold = decide.SpendUnknown + ": " + readErr.Error()
+			hold = decide.SpendUnknown + ": " + readErr.Error()
 		}
-		out.Routes = append(out.Routes, v)
+		add(r.ID, ceiling, hold)
 	}
 	for _, id := range notAllowed {
-		out.Routes = append(out.Routes, meteredRouteView{ID: id, SpentUSD: day.Routes[id], Hold: config.MeteredNotAllowed})
+		add(id, 0, config.MeteredNotAllowed)
 	}
 	positions := map[string]int{}
 	for _, b := range routeBasesOf(cfg, cfg.FallbackSet) {
 		positions[b.ID] = b.Position
 	}
 	for i := range out.Routes {
-		v := &out.Routes[i]
-		v.Position, v.HoldCode = positions[v.ID], reasonCode(v.Hold)
+		out.Routes[i].Position = positions[out.Routes[i].ID]
 	}
-	for _, u := range f.Unanswered(now) {
-		row := meteredTurnRow{ID: u.ID, Route: u.Route, At: u.At, Running: u.Open && u.Route == running, Ahead: u.At.After(now)}
+	for _, u := range unanswered {
+		row := meteredTurnRow{Route: u.Route, At: u.At, Running: rec.running[u.Route] == u.ID, Ahead: u.At.After(now)}
+		if rec.saved[u.ID] && !row.Running {
+			row.ID = u.ID
+		}
 		if u.CostUSD != nil && !u.Open {
 			row.CostUSD = u.CostUSD
 		} else {
-			row.Unknown = !row.Running && u.ClearedAt.IsZero()
+			row.Unknown = !row.Running && u.Unknown()
 		}
 		out.Turns = append(out.Turns, row)
 	}
 	return out
+}
+
+func (a meteredAmount) notes() string {
+	out := ""
+	for _, n := range []struct {
+		count int
+		what  string
+	}{{a.TurnsUnknown, "unknown"}, {a.TurnsRunning, "running"}, {a.TurnsCleared, "cleared without its cost"}} {
+		if n.count == 1 {
+			out += ", 1 turn " + n.what
+		} else if n.count > 1 {
+			out += fmt.Sprintf(", %d turns %s", n.count, n.what)
+		}
+	}
+	return out
+}
+
+func (a meteredAmount) text(after string) string {
+	of := ""
+	if a.DailyCeilingUSD > 0 {
+		of = fmt.Sprintf("$%.2f", a.DailyCeilingUSD)
+	}
+	if a.SpentUSD == nil {
+		if of != "" {
+			of = ", ceiling " + of
+		}
+		return "today's spend could not be read" + of
+	}
+	if of != "" {
+		of = " of " + of
+	}
+	notes, least := a.notes(), ""
+	if notes != "" {
+		least = "at least "
+	}
+	return fmt.Sprintf("%san estimated $%.2f%s%s%s", least, *a.SpentUSD, of, after, notes)
 }
 
 func reasonCode(reason string) string {
@@ -253,11 +335,7 @@ func withoutRouteNames(bases []routeBasis, left []skippedRoute, m *meteredStatus
 
 func printMeteredRoutes(w io.Writer, out *meteredStatus) {
 	for _, r := range out.Routes {
-		if out.SpendUnreadable {
-			fmt.Fprintf(w, "  %s: today's spend could not be read, ceiling $%.2f\n", r.ID, r.DailyCeilingUSD)
-		} else {
-			fmt.Fprintf(w, "  %s: an estimated $%.2f of $%.2f\n", r.ID, r.SpentUSD, r.DailyCeilingUSD)
-		}
+		fmt.Fprintf(w, "  %s: %s\n", r.ID, r.text(""))
 		if r.Hold != "" {
 			fmt.Fprintf(w, "    no turn starts: %s\n", r.Hold)
 		}
@@ -273,7 +351,14 @@ func printMeteredRoutes(w io.Writer, out *meteredStatus) {
 		if u.Ahead {
 			what += ", dated ahead of this device's clock"
 		}
-		fmt.Fprintf(w, "  turn %s on %s at %s: %s\n", u.ID, u.Route, u.At.UTC().Format(time.RFC3339), what)
+		name := "turn " + u.ID
+		if u.ID == "" {
+			name = "a turn"
+			if !u.Running {
+				what += ", not in the record until the next check"
+			}
+		}
+		fmt.Fprintf(w, "  %s on %s at %s: %s\n", name, u.Route, u.At.UTC().Format(time.RFC3339), what)
 	}
 }
 
@@ -281,11 +366,7 @@ func printMeteredStatus(w io.Writer, out *meteredStatus) {
 	if out == nil {
 		return
 	}
-	if out.SpendUnreadable {
-		fmt.Fprintf(w, "metered:   UTC %s, today's spend could not be read (loop ceiling $%.2f)\n", out.Day, out.DailyCeilingUSD)
-	} else {
-		fmt.Fprintf(w, "metered:   UTC %s, an estimated $%.2f of $%.2f spent on this loop's metered routes\n", out.Day, out.SpentUSD, out.DailyCeilingUSD)
-	}
+	fmt.Fprintf(w, "metered:   UTC %s, %s\n", out.Day, out.text(" spent on this loop's metered routes"))
 	printMeteredRoutes(w, out)
 }
 
@@ -298,13 +379,19 @@ func doctorMetered(r *doctorReport, cfg *config.Config, now time.Time) {
 	}
 	for _, v := range out.Routes {
 		check := "routes." + v.ID + ".metered"
+		spent := fmt.Sprintf("Metered route %s, UTC %s: %s; this loop's metered routes: %s.", v.ID, out.Day, v.text(""), out.text(""))
 		if v.Hold != "" {
-			r.add(check, "warning", "No turn starts on metered route "+v.ID+": "+v.Hold+".", "See looptender metered show. "+providerCapAdvice)
+			r.add(check, "warning", "No turn starts on metered route "+v.ID+": "+v.Hold+". "+spent, "See looptender metered show. "+providerCapAdvice)
 			continue
 		}
-		r.add(check, "ok", fmt.Sprintf("Metered route %s has spent an estimated $%.2f of its $%.2f for UTC %s; this loop's metered routes, $%.2f of $%.2f. %s", v.ID, v.SpentUSD, v.DailyCeilingUSD, out.Day, out.SpentUSD, out.DailyCeilingUSD, providerCapAdvice), "")
+		r.add(check, "ok", spent+" "+providerCapAdvice, "")
 	}
-	if len(out.Routes) == 0 {
-		r.add("routes.metered", "warning", fmt.Sprintf("%d earlier turn(s) on a metered route still need an answer, although this loop allows none now.", len(out.Turns)), "Run looptender metered show, then metered clear --turn ID.")
+	if len(out.Routes) > 0 {
+		return
 	}
+	if out.SpendUnreadable {
+		r.add("routes.metered", "warning", "This loop allows no metered route now, and its spend record could not be read, so whether an earlier turn still needs an answer is unknown.", "Repair or remove "+spendlog.FileName+" in the loop's state directory.")
+		return
+	}
+	r.add("routes.metered", "warning", fmt.Sprintf("%d earlier turn(s) on a metered route still need an answer, although this loop allows none now.", len(out.Turns)), "Run looptender metered show, then metered clear --turn ID.")
 }

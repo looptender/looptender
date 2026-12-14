@@ -83,9 +83,30 @@ func TestOnlyTheRunningRoutesOpenTurnIsSetAside(t *testing.T) {
 	f := File{Version: 1}
 	f.Begin("example-gateway", at)
 	f.Begin("example-anthropic-key", at)
-	d := decide.SumSpend(f.Records("example-gateway"), at)
+	d := decide.SumSpend(f.Records(f.RunningTurn("example-gateway", "")), at)
 	if d.Unknown["example-gateway"] || !d.Unknown["example-anthropic-key"] {
 		t.Fatalf("%+v", d)
+	}
+}
+
+func TestAnOlderLostTurnIsNotSetAsideWithTheRunningOne(t *testing.T) {
+	f := File{Version: 1}
+	lost, _ := f.Begin("example-gateway", at)
+	tagged, _ := f.Begin("example-gateway", at.Add(time.Hour))
+	f.Tag(tagged, "example-turn")
+	untagged, _ := f.Begin("example-gateway", at.Add(2*time.Hour))
+	for turn, want := range map[string]string{"example-turn": tagged, "another-turn": untagged, "": untagged} {
+		if got := f.RunningTurn("example-gateway", turn); got != want {
+			t.Errorf("running %q: %s, want %s", turn, got, want)
+		}
+	}
+	f.Drop(untagged)
+	if d := decide.SumSpend(f.Records(f.RunningTurn("example-gateway", "example-turn")), at); !d.Unknown["example-gateway"] {
+		t.Fatal("the lost turn is hidden by the running one")
+	}
+	f.Clear(lost, at)
+	if d := decide.SumSpend(f.Records(f.RunningTurn("example-gateway", "example-turn")), at); d.Unknown["example-gateway"] {
+		t.Fatal("the running turn is not set aside")
 	}
 }
 
