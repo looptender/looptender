@@ -29,6 +29,8 @@ The helper runs with only `PATH=/usr/bin:/bin` in its environment and accepts no
 
 A build that does not pin a helper, a non-macOS platform, a missing or linked helper file, a helper writable by other users or owned by another user, a sandbox that refuses process tracing, and a signature or code hash that does not match all refuse the grant. The refusal reads "Granting a local claim needs the operating system's Touch ID or password check, and its helper is not installed or not usable here (*reason*). Nothing was changed. Withdrawing and rejecting still work without it." The dock refuses at Review before showing an Approve button.
 
+Remote Studio follows the build rather than the helper file: a build that pins no helper, or any build off macOS, cannot pair a device, so `studio remote serve` refuses to start while any device is listed as paired ([Studio from your phone](studio-remote.md#pair-a-phone)). A pinned build whose helper file is missing or broken still serves, and only its pairing is refused.
+
 ## How the helper is verified
 
 The trust anchor is the helper's **code directory hash (CDHash)**, pinned in the looptender binary at build time (`-ldflags "-X main.presenceHelperCDHashes=<hash>[,<hash>]"`, one per architecture slice). Nothing at runtime (flag, environment, configuration) can add a pin. An empty or malformed pin list trusts nothing. Each time, looptender:

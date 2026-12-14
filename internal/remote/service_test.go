@@ -25,7 +25,7 @@ func newTestService(t *testing.T) (*Service, *clock, string) {
 	t.Helper()
 	dir := t.TempDir()
 	c := &clock{t: time.Date(2030, 1, 2, 10, 0, 0, 0, time.UTC)}
-	s, err := New(Options{Dir: dir, Settings: Settings{Version: 1, Enabled: true, Transport: TransportNode, Host: testHost, AllowedLogins: []string{phone.Login}}, Now: c.now})
+	s, err := New(Options{Dir: dir, Settings: Settings{Version: 1, Enabled: true, Transport: TransportNode, Host: testHost, AllowedLogins: []string{phone.Login}}, Now: c.now, CanPair: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +336,7 @@ func TestPeersAndLimits(t *testing.T) {
 
 func TestOffRefusesEverything(t *testing.T) {
 	dir := t.TempDir()
-	s, err := New(Options{Dir: dir, Settings: Settings{Version: 1, Transport: TransportNode, Host: testHost}})
+	s, err := New(Options{Dir: dir, Settings: Settings{Version: 1, Transport: TransportNode, Host: testHost}, CanPair: true})
 	if err != nil {
 		t.Fatal(err)
 	}

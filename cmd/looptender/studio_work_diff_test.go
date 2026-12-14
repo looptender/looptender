@@ -432,7 +432,7 @@ func TestRemoteWorkDiffAuthenticatedAndUnauthenticated(t *testing.T) {
 	}})
 
 	remoteDir := t.TempDir()
-	svc, err := remote.New(remote.Options{Dir: remoteDir, Settings: remote.Settings{Version: 1, Enabled: true, Transport: remote.TransportNode, Host: remoteTestHost, AllowedLogins: []string{"person@example.com"}}})
+	svc, err := remote.New(remote.Options{Dir: remoteDir, Settings: remote.Settings{Version: 1, Enabled: true, Transport: remote.TransportNode, Host: remoteTestHost, AllowedLogins: []string{"person@example.com"}}, CanPair: true})
 	if err != nil {
 		t.Fatal(err)
 	}

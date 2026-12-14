@@ -145,7 +145,11 @@ func remoteStatusCommand(e env, dir string, args []string) int {
 		_ = json.NewEncoder(e.stdout).Encode(out)
 		return exitOK
 	}
-	fmt.Fprintf(e.stdout, "remote: %s, transport %s, %d paired device(s)\n", map[bool]string{true: "on", false: "off"}[out.Enabled], out.Transport, out.Devices)
+	unserved := ""
+	if out.Devices > 0 && !remoteCanPair() {
+		unserved = ", not served by this build because it cannot pair"
+	}
+	fmt.Fprintf(e.stdout, "remote: %s, transport %s, %d paired device(s)%s\n", map[bool]string{true: "on", false: "off"}[out.Enabled], out.Transport, out.Devices, unserved)
 	if out.Host != "" {
 		fmt.Fprintf(e.stdout, "address: https://%s/\n", out.Host)
 	}
@@ -563,6 +567,10 @@ func remoteServeCommand(e env, dir string, args []string) int {
 		e.errf("studio remote: remote access is off; turn it on with: looptender studio remote enable")
 		return exitFailed
 	}
+	if err := remoteListServable(dir, remoteServeCanPair()); err != nil {
+		e.errf("studio remote: %v", err)
+		return exitFailed
+	}
 	registryDir, err := registryDirectory(*registryFlag)
 	if err != nil {
 		return exitUsage
@@ -584,9 +592,9 @@ func remoteServeCommand(e env, dir string, args []string) int {
 	var t remoteTransport
 	switch st.Transport {
 	case remote.TransportServe:
-		t, err = startServeTransport(ctx, remotePortOf(st), remoteTailscaleCLI)
+		t, err = remoteStartServe(ctx, remotePortOf(st), remoteTailscaleCLI)
 	default:
-		t, err = startRemoteNode(ctx, dir, authKey, func(s nodeStatus) {
+		t, err = remoteStartNode(ctx, dir, authKey, func(s nodeStatus) {
 			prev := live.setNode(s)
 			if s.AuthURL != "" && prev.AuthURL != s.AuthURL {
 				fmt.Fprintf(e.stdout, "sign the node in to your tailnet: %s\n", s.AuthURL)
@@ -621,7 +629,7 @@ func remoteServeCommand(e env, dir string, args []string) int {
 		e.errf("studio remote: no tailnet login is allowed; enable again with --allow-login")
 		return exitFailed
 	}
-	svc, err := remote.New(remote.Options{Dir: dir, Settings: st})
+	svc, err := remote.New(remote.Options{Dir: dir, Settings: st, CanPair: remoteServeCanPair()})
 	if err != nil {
 		e.errf("studio remote: %v", err)
 		return exitFailed
@@ -670,4 +678,21 @@ func remoteOwnerLogin(ctx context.Context, t remoteTransport) string {
 		return detectTailscale(ctx, v.tsRun).Login
 	}
 	return ""
+}
+
+var (
+	remoteStartNode    = startRemoteNode
+	remoteStartServe   = startServeTransport
+	remoteServeCanPair = remoteCanPair
+)
+
+func remoteListServable(dir string, canPair bool) error {
+	d, err := remote.LoadDevices(dir)
+	if err != nil {
+		return err
+	}
+	if err := remote.CheckPairable(d, canPair); err != nil {
+		return fmt.Errorf("%w; run the macOS build with the presence helper that paired them, or revoke each with looptender studio remote revoke <id> (listed by looptender studio remote devices), or run looptender studio remote forget", err)
+	}
+	return nil
 }

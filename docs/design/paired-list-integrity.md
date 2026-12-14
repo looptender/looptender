@@ -2,7 +2,8 @@
 
 Status: decided on 2026-12-14 (see [Decided](#decided-2026-12-14)): questions 2
 to 5 as recommended; question 1 accepted in principle and blocked until the
-owner has his own Apple developer account. Nothing here is built.
+owner has his own Apple developer account. Slice 1 is built (unreleased);
+nothing else here is built.
 It follows [Studio remote access, slice 1](remote.md), whose threat model
 states the limit this page is about. It shares a root problem with
 [#1138](https://github.com/looptender/looptender/issues/1138), and away mode's
@@ -278,7 +279,8 @@ spike should answer all three; #1138 stays parked.
 
 ## Slices
 
-1. **No list where pairing is impossible.** On a build without a pinned
+1. **No list where pairing is impossible.** Built, unreleased: `remote.New`
+   and `studio remote serve` both refuse. On a build without a pinned
    helper, or on a platform other than macOS, `serve` refuses a list with any
    active entry, since pairing could not have produced it, and says how to
    forget it. The condition is the build and platform, not whether the helper
