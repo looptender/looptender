@@ -1,8 +1,8 @@
 # Paired-device list integrity
 
 Status: decided on 2026-12-14 (see [Decided](#decided-2026-12-14)): questions 2
-to 5 as recommended; question 1 is open until its condition is established.
-Nothing here is built.
+to 5 as recommended; question 1 accepted in principle and blocked until the
+owner has his own Apple developer account. Nothing here is built.
 It follows [Studio remote access, slice 1](remote.md), whose threat model
 states the limit this page is about. It shares a root problem with
 [#1138](https://github.com/looptender/looptender/issues/1138), and away mode's
@@ -332,9 +332,14 @@ answer is no". The owner answered: "As recommended".
 - **Question 3:** yes. The allowed logins, host and transport are sealed.
 - **Question 4:** yes. Slice 1 goes ahead as its own pull request.
 - **Question 5:** yes. The scope stated above meets relay decision 7.
-- **Question 1:** yes only if C costs nothing beyond an Apple Developer
-  Program membership the owner already holds and signs with. That is **not
-  established**, so question 1 stays open and slices 2 to 6 do not start.
+- **Question 1:** accepted in principle, **blocked until the owner has his
+  own Apple developer account**. Asked about the membership, he said: "re
+  Apple developer I need new acct current one is work one". The account
+  available today is his employer's and is not used for Looptender; no
+  personal account exists yet, and no paid plan starts without his word.
+  Slices that need the team-signed helper bundle (the slice 2 spike and
+  slices 3 to 6) wait for that account. Slice 1 needs no signing and goes
+  ahead.
 
 Evidence for question 1, gathered read-only on 2026-12-14 (no keychain,
 signing identity or Apple account was read):
@@ -350,9 +355,8 @@ signing identity or Apple account was read):
   - On the owner's machine, `codesign -dv` on the installed build's
     `looptender-presence` reports `Signature=adhoc` and `TeamIdentifier=not
     set`, and so does the `looptender` beside it.
-  - So the premise "the membership you already sign with" is not shown by
-    anything in this repository or its releases. Whether the owner holds a
-    membership is his to say.
+  - So no Developer ID, the employer's or any other, signs anything in this
+    repository's releases.
 - **Apple's documentation** (read 2026-12-14):
   - [Apple Developer Program](https://developer.apple.com/programs/whats-included/):
     "The Apple Developer Program is 99 USD per membership year". Membership
@@ -381,7 +385,8 @@ signing identity or Apple account was read):
   signing the helper needs a macOS release job and the Account Holder's
   signing identity available to it.
 
-To close question 1, the owner says whether he holds an Apple Developer
-Program membership with a Developer ID certificate. Any sentence this design
-needs in AGENTS.md goes into the implementation pull request that needs it.
+The owner's answer above settles the premise: the membership he signs with
+is his employer's, so C needs a new personal membership at 99 USD a year,
+which waits for his word. Any sentence this design needs in AGENTS.md goes
+into the implementation pull request that needs it.
 
