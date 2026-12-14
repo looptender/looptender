@@ -239,10 +239,65 @@ func TestStudioAccountsDefaultOrderAndReorder(t *testing.T) {
 	prep = w.request(http.MethodPost, studioAccountsPrefix+"prepare", body, withForm(info.Form))
 	reply = panelChangeReply{}
 	if prep.Code != 200 || json.Unmarshal(prep.Body.Bytes(), &reply) != nil || reply.Preview == nil {
+		t.Fatalf("cross-provider reorder prepare: %d %s", prep.Code, prep.Body)
+	}
+	if previewText := fmt.Sprintf("%+v", reply.Preview.Lines); !strings.Contains(previewText, "Moving an account across providers changes no route.") {
+		t.Fatalf("moving a Codex account above a Claude Code account should move no route: %s", previewText)
+	}
+
+	f, err := accounts.Load(acctDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cli, workDir string
+	for _, e := range f.Entries {
+		if e.Provider == "claude-code" {
+			cli, workDir = e.CLI, e.Workdir
+		}
+	}
+	dirC := filepath.Join(t.TempDir(), "claude-c")
+	if err := os.MkdirAll(dirC, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var idC string
+	if err := accounts.Update(acctDir, func(f *accounts.File) error {
+		eC := accounts.NewEntry(*f, accounts.Entry{Label: "claude-c", Provider: "claude-code", Mode: "explicit_directory", Directory: dirC, CLI: cli, Workdir: workDir}, "person", dockNow, []string{"HOME=/example"})
+		f.Entries = append(f.Entries, eC)
+		idC = eC.ID
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(routesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := fmt.Sprintf(`  - id: claude-c-headless
+    provider: claude-code
+    model: example-medium
+    group: claude-c-limit
+    enter: headless
+    account_dir: %s
+    account: %s
+`, dirC, idC)
+	if err := os.WriteFile(routesPath, append(raw, []byte(extra)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err = accounts.Load(acctDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hC := f.Handle(idC)
+	w.h.changes.reader.forget()
+
+	body = fmt.Sprintf(`{"action":"set_account_order","ids":[%q,%q,%q]}`, hB, hC, hA)
+	prep = w.request(http.MethodPost, studioAccountsPrefix+"prepare", body, withForm(info.Form))
+	reply = panelChangeReply{}
+	if prep.Code != 200 || json.Unmarshal(prep.Body.Bytes(), &reply) != nil || reply.Preview == nil {
 		t.Fatalf("reorder prepare: %d %s", prep.Code, prep.Body)
 	}
 	previewText := fmt.Sprintf("%+v", reply.Preview.Lines)
-	if !strings.Contains(previewText, "codex-headless → unbound-route → claude-headless") {
+	if !strings.Contains(previewText, "claude-c-headless → unbound-route → codex-headless → claude-headless") {
 		t.Fatalf("preview missing projected order: %s", previewText)
 	}
 	if !strings.Contains(previewText, "example-follower") {
@@ -259,8 +314,8 @@ func TestStudioAccountsDefaultOrderAndReorder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadRoutes: %v", err)
 	}
-	gotIDs := []string{std.Routes[0].ID, std.Routes[1].ID, std.Routes[2].ID}
-	wantIDs := []string{"codex-headless", "unbound-route", "claude-headless"}
+	gotIDs := []string{std.Routes[0].ID, std.Routes[1].ID, std.Routes[2].ID, std.Routes[3].ID}
+	wantIDs := []string{"claude-c-headless", "unbound-route", "codex-headless", "claude-headless"}
 	if !slices.Equal(gotIDs, wantIDs) {
 		t.Fatalf("routes.yaml order = %v, want %v", gotIDs, wantIDs)
 	}
