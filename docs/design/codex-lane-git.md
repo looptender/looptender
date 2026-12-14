@@ -1,6 +1,10 @@
 # Git for Codex lanes and Codex coordinators
 
-Status: decided by the owner on 2026-12-14; not implemented yet. The facts
+Status: decided by the owner on 2026-12-14. Decisions 2, 3 and 4 (the
+per-lane repository, the generated profile and lane network) are in source,
+unreleased, behind `lanes enable --lane-git`
+([Looptender lanes](../native-lanes.md#git-for-codex-lanes-unreleased)); 5, 6
+and 7 are not built yet. The facts
 in section 1 were shown on 2026-12-14 with Codex 0.177.3's own sandbox on a
 fictional repository; no model request was made and no real repository or
 loop was touched.

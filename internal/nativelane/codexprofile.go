@@ -1,13 +1,18 @@
 package nativelane
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/looptender/looptender/internal/config"
 )
 
 const (
@@ -90,4 +95,31 @@ func checkProfilePath(p string) error {
 		}
 	}
 	return nil
+}
+
+func NewProfileNonce() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func LaneProfileArgs(stateDir string, l Lane) ([]string, error) {
+	canon, err := filepath.EvalSymlinks(stateDir)
+	if err != nil {
+		return nil, fmt.Errorf("native lanes: the state folder: %w", err)
+	}
+	return CodexLaneProfileArgs(canon, l.ID, l.ProfileNonce, l.ProfileNetwork)
+}
+
+func WithLaneProfile(a config.Agent, profile []string) (config.Agent, error) {
+	if a.Adapter != "codex" || a.Codex == nil {
+		return config.Agent{}, errors.New("native lanes: lane Git is for Codex lanes only")
+	}
+	c := *a.Codex
+	c.Sandbox, c.AddDirs = "", nil
+	c.ExtraArgs = append(append([]string(nil), c.ExtraArgs...), profile...)
+	a.Codex = &c
+	return a, nil
 }

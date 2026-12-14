@@ -5773,6 +5773,35 @@
         "unreadable": {
           "type": "boolean",
           "description": "The away record could not be read or checked, so it counts as ended."
+        },
+        "digest": {
+          "type": "object",
+          "required": [
+            "every",
+            "sent",
+            "held"
+          ],
+          "properties": {
+            "every": {
+              "$ref": "#/$defs/awayDigestEvery"
+            },
+            "sent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 12,
+              "description": "Digests pushed in this absence, at most 12."
+            },
+            "lastAt": {
+              "$ref": "#/$defs/time"
+            },
+            "held": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Notices in scope waiting for the next digest."
+            }
+          },
+          "additionalProperties": false,
+          "description": "The digest cadence while away. A pushed digest carries counts and short labels only, never titles, names or record text."
         }
       },
       "additionalProperties": false,
@@ -5802,6 +5831,16 @@
         }
       },
       "additionalProperties": false
+    },
+    "awayDigestEvery": {
+      "enum": [
+        "off",
+        "1h",
+        "2h",
+        "4h",
+        "8h"
+      ],
+      "description": "How often a digest is built and pushed while away, or off."
     },
     "awaySummary": {
       "type": "object",
@@ -6156,6 +6195,54 @@
         },
         "summary": {
           "$ref": "#/$defs/awaySummary"
+        },
+        "digests": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "required": [
+              "at",
+              "n",
+              "needsYou",
+              "decided",
+              "failed",
+              "held",
+              "accepted"
+            ],
+            "properties": {
+              "at": {
+                "$ref": "#/$defs/time"
+              },
+              "n": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              "needsYou": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "decided": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "held": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "accepted": {
+                "type": "boolean",
+                "description": "Whether a push channel accepted this digest. Acceptance does not prove it reached the person."
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "The So far digests of the current or latest absence, oldest first: when each was built and the counts it carried. Numbers can have gaps, since a digest that was claimed but could not be built is not listed."
         }
       },
       "additionalProperties": false
@@ -6192,10 +6279,13 @@
             "type": "string",
             "pattern": "^project:[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$"
           }
+        },
+        "digestEvery": {
+          "$ref": "#/$defs/awayDigestEvery"
         }
       },
       "additionalProperties": false,
-      "maxProperties": 4
+      "maxProperties": 5
     },
     "awayEndRequest": {
       "type": "object",

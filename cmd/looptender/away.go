@@ -161,6 +161,9 @@ func afkCommand(e env, args []string) int {
 	fmt.Fprintf(e.stdout, "%s: %s at %s, %s, until %s. No permission, route, control or hold changed; the return summary is built from records only.\n", verb, r.ID, r.Level, strings.Join(r.Scope, ", "), awayEndText(*r))
 	fmt.Fprintf(e.stdout, "agents in scope are told with their next wake: %s\n", away.Meaning(r.Level))
 	fmt.Fprintf(e.stdout, "digests: %s\n", awayDigestText(*r))
+	if !extended && r.Digest != nil && r.Digest.Held > 0 {
+		fmt.Fprintf(e.stdout, "held from your last absence, which ended without you: %d; the count goes into the next digest. `looptender away history` lists that absence, and `looptender away summary --id` shows what it needed\n", r.Digest.Held)
+	}
 	if accepted {
 		for _, n := range results {
 			fmt.Fprintf(e.stdout, "notice: %s %s\n", n.Channel, n.Outcome)

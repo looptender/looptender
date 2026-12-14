@@ -335,6 +335,9 @@ func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 			extending = false
 		}
 	}
+	if !extending && cur != nil && cur.Digest != nil && cur.EndedBy != EndPerson {
+		next.Digest.Held = cur.Digest.Held
+	}
 	if !extending && !ValidID(next.ID) {
 		return Record{}, false, errors.New("a new away state needs an id")
 	}

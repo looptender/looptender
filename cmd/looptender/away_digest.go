@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/report"
+	"github.com/looptender/looptender/internal/state"
 )
 
 type awayDigestNotice struct {
@@ -19,18 +19,24 @@ type awayDigestNotice struct {
 	Decided  int
 	Failed   int
 	Held     int
+	Unread   int
+	Unknown  bool
+	Ended    string
 }
 
 func (n awayDigestNotice) Text() string {
-	level := n.Level
-	if level != "" {
-		level = strings.ToUpper(level[:1]) + level[1:]
-	}
-	return fmt.Sprintf("So far (%s): %d need you · %d decided · %d failed · %d held", level, n.NeedsYou, n.Decided, n.Failed, n.Held)
+	return "away digest"
 }
 
 func (n awayDigestNotice) Data() map[string]any {
-	return map[string]any{"digest": true, "level": n.Level, "needsYou": n.NeedsYou, "decided": n.Decided, "failed": n.Failed, "held": n.Held}
+	out := map[string]any{"digest": true, "level": n.Level, "held": n.Held}
+	if n.Ended != "" {
+		out["ended"] = n.Ended
+	}
+	if !n.Unknown {
+		out["needsYou"], out["decided"], out["failed"], out["unread"] = n.NeedsYou, n.Decided, n.Failed, n.Unread
+	}
+	return out
 }
 
 func awayDigestText(r away.Record) string {
@@ -89,7 +95,7 @@ func awaySelfInScope(cfg *config.Config, r away.Record, loops []awayLoopRef) boo
 	return r.InScope(key, cfg.Loop.Name)
 }
 
-func awayAllHeld(r away.Record, loops []awayLoopRef) bool {
+func awayAllHeld(r away.Record, loops []awayLoopRef, self string, selfWaits bool) bool {
 	scoped := awayInScope(r, loops)
 	if len(scoped) == 0 {
 		return false
@@ -99,7 +105,10 @@ func awayAllHeld(r away.Record, loops []awayLoopRef) bool {
 		if err != nil {
 			continue
 		}
-		if hold, _ := away.HoldOf(ctl); hold == "" && !ctl.Completed {
+		if hold, _ := away.HoldOf(ctl); hold != "" || ctl.Completed || (selfWaits && l.entry.StateDir == self) {
+			continue
+		}
+		if st, err := state.Load(l.entry.StateDir); err == nil && !st.AwaitingReported {
 			return false
 		}
 	}
@@ -123,8 +132,11 @@ func awayHoldNotice(cfg *config.Config, e report.Event, now time.Time) bool {
 		return false
 	}
 	hold, _ := away.HoldOf(ctl)
+	if h, _ := e.Data["hold"].(string); h == away.HoldRefused || h == away.HoldRestricted {
+		hold = h
+	}
 	sendLimit := e.Data["hold"] == "send_limit"
-	if away.Immediate(e.Type, hold, sendLimit, awayAllHeld(*r, loops)) {
+	if away.Immediate(e.Type, hold, sendLimit, awayAllHeld(*r, loops, cfg.Loop.StateDir, e.Data["pendingInteraction"] == true)) {
 		return false
 	}
 	held := false
@@ -184,34 +196,32 @@ func awayDigestTick(e env, cfg *config.Config) {
 		return
 	}
 	s, built := awayBuildSummaryWithin(e.ctx, *claimed, "", now)
-	if !built {
-		e.errf("warning: away digest not sent: the summary could not be read within %s; it is not sent again", awaySummaryLimit)
-		awayRestoreHeld(e, dir, claimed.ID, held, now)
-		return
+	n := awayDigestNotice{Level: claimed.Level, Held: held, Unknown: !built || s.UnreadLoops < 0, Ended: claimed.EndedBy}
+	if built {
+		n.NeedsYou, n.Decided, n.Failed, n.Unread = s.Counts.NeedsYou, s.Counts.Decided, s.Counts.Failed, s.UnreadLoops
+	} else {
+		e.errf("warning: the away digest carries no counts: the summary could not be read within %s", awaySummaryLimit)
 	}
-	n := awayDigestNotice{Level: claimed.Level, NeedsYou: s.Counts.NeedsYou, Decided: s.Counts.Decided, Failed: s.Counts.Failed, Held: held}
-	if !flush {
-		if err := away.AppendDigest(dir, away.DigestEntry{ID: claimed.ID, At: now, N: claimed.Digest.Sent, NeedsYou: n.NeedsYou, Decided: n.Decided, Failed: n.Failed, Held: n.Held}); err != nil {
+	_, accepted := awayNotify(e.ctx, awayChannels(loops, *claimed), n)
+	if !flush && !n.Unknown {
+		if err := away.AppendDigest(dir, away.DigestEntry{ID: claimed.ID, At: now, N: claimed.Digest.Sent, NeedsYou: n.NeedsYou, Decided: n.Decided, Failed: n.Failed, Held: n.Held, Accepted: accepted}); err != nil {
 			e.errf("warning: away digest %d was not recorded: %v", claimed.Digest.Sent, err)
 		}
 	}
-	if _, accepted := awayNotify(e.ctx, awayChannels(loops, *claimed), n); !accepted {
+	if !accepted {
 		e.errf("warning: no channel accepted an away digest; it is not sent again, and the notices it counted stay counted")
-		awayRestoreHeld(e, dir, claimed.ID, held, now)
+		return
 	}
-}
-
-func awayRestoreHeld(e env, dir, id string, held int, now time.Time) {
 	if held == 0 {
 		return
 	}
 	if _, err := away.Update(dir, func(cur *away.Record, unreadable bool) (away.Change, error) {
-		if unreadable || cur == nil || cur.ID != id || cur.Digest == nil {
+		if unreadable || cur == nil || cur.ID != claimed.ID || cur.Digest == nil {
 			return away.Change{}, nil
 		}
-		next := away.RestoreHeld(*cur, held, now)
+		next := away.NoteAccepted(*cur, held, now)
 		return away.Change{Next: &next}, nil
 	}); err != nil {
-		e.errf("warning: %d held notices could not be counted again: %v", held, err)
+		e.errf("warning: the away digest went out, but its %d held notices stay counted: %v", held, err)
 	}
 }

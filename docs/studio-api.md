@@ -1561,7 +1561,7 @@ remote device yet: remote Studio returns `403` on all three.
   `projects` with registered loops, and the absence's `summary` when there is
   one. `state.digest` gives the cadence (`every`), digests `sent` (at most
   12), `lastAt` and notices `held` since the last, and `digests` lists each
-  digest's time, number and counts. Scope and decision file names are withheld unless the request adds
+  digest's time, number, counts and whether a channel `accepted` it. Scope and decision file names are withheld unless the request adds
   `?identifiers=1`. The chooser's project names are shown without it to a
   session that may start away mode, as the routes page shows a person what
   they may edit; a non-person or controls-only session gets none. Loop names

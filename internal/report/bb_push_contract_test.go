@@ -91,11 +91,11 @@ func TestBBPushAwayDigestCarriesOnlyCounts(t *testing.T) {
 		{"digest": true, "level": "quiet", "needsYou": "example-secret-app", "decided": 0, "failed": 0, "held": 0},
 		{"digest": true, "level": "quiet", "needsYou": 1, "decided": -1, "failed": 0, "held": 0},
 		{"digest": true, "level": "quiet", "needsYou": 1, "decided": 0, "failed": 1.5, "held": 0},
-		{"digest": true, "level": "quiet", "needsYou": 1, "decided": 0, "failed": 0},
-		{"digest": true, "level": "quiet", "needsYou": 1, "decided": 0, "failed": 0, "held": 100000},
+		{"digest": true, "level": "quiet", "needsYou": 1, "decided": -2, "failed": 0},
+		{"digest": true, "level": "quiet", "needsYou": 100000, "decided": 0, "failed": 0, "held": 100000},
 	} {
 		_, body = bbPushContent(Event{Type: "away", Data: bad}, "example-device")
-		if body != "So far (Quiet): counts unknown · Device: example-device" {
+		if body != "So far (Quiet): counts unknown · Device: example-device" && body != "So far (Quiet): counts unknown · 0 held · Device: example-device" {
 			t.Fatalf("digest push with bad counts %v: %q", bad, body)
 		}
 	}
@@ -110,6 +110,27 @@ func TestBBPushAwayDigestCarriesOnlyCounts(t *testing.T) {
 	for _, s := range []string{body, title} {
 		if strings.Contains(s, "private") || strings.Contains(s, "secret") {
 			t.Fatalf("private text leaked: %q", s)
+		}
+	}
+}
+
+func TestBBPushAwayDigestSaysWhatItCouldNotReadAndThatItEnded(t *testing.T) {
+	for _, c := range []struct {
+		data        map[string]any
+		title, body string
+	}{
+		{map[string]any{"needsYou": 0, "decided": 0, "failed": 0, "held": 1, "unread": 2}, "Looptender: so far",
+			"So far (Quiet): 0 need you · 0 decided · 0 failed · 1 held · 2 loops could not be read, so more may need you"},
+		{map[string]any{"held": 3}, "Looptender: so far", "So far (Quiet): counts unknown · 3 held"},
+		{map[string]any{"needsYou": 1, "decided": 0, "failed": 0, "held": 2, "ended": "agent_lowered"}, "Looptender: away mode ended",
+			"Away mode ended by an agent (Quiet): 1 need you · 0 decided · 0 failed · 2 held"},
+		{map[string]any{"held": 2, "ended": "end_time"}, "Looptender: away mode ended", "Away mode ended at its end time (Quiet): counts unknown · 2 held"},
+		{map[string]any{"held": 2, "ended": "example private end"}, "Looptender: so far", "So far (Quiet): counts unknown · 2 held"},
+	} {
+		c.data["digest"], c.data["level"] = true, "quiet"
+		title, body := bbPushContent(Event{Type: "away", Data: c.data}, "example-device")
+		if title != c.title || body != c.body+" · Device: example-device" {
+			t.Errorf("%v = %q %q", c.data, title, body)
 		}
 	}
 }

@@ -55,6 +55,9 @@ func TestRestrictedSessionHoldsAndRaisesAQuestion(t *testing.T) {
 		t.Fatalf("%+v sent=%v", res, p.sent)
 	}
 	touched(t, w)
+	if last := w.reports[len(w.reports)-1]; last.Type != "await_user" || last.Data["hold"] != "restricted" {
+		t.Fatalf("report = %+v", last)
+	}
 	for _, n := range res.Probes {
 		if n.Tier == probe.Exact {
 			t.Fatalf("an exact probe ran: %+v", n)
@@ -181,7 +184,7 @@ func TestRefusalStreakReportsAndTheQuestion(t *testing.T) {
 		t.Fatalf("a streak report on the asking check: %s", w.reportTypes())
 	}
 	asked := w.reports[len(w.reports)-1]
-	if asked.Type != "await_user" || !strings.Contains(asked.Text, "has stopped sending continues and is asking") || strings.Contains(asked.Text, "keeps sending") || asked.Data["streak"] != 10 {
+	if asked.Type != "await_user" || !strings.Contains(asked.Text, "has stopped sending continues and is asking") || strings.Contains(asked.Text, "keeps sending") || asked.Data["streak"] != 10 || asked.Data["hold"] != "refused" {
 		t.Fatalf("%+v", asked)
 	}
 	c, _ := control.Load(w.dir)
