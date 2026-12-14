@@ -285,19 +285,30 @@ func awaySummaryText(s away.Summary) string {
 	if len(s.Failures) > 0 {
 		b.WriteString("\nFailed\n")
 		for _, f := range s.Failures {
-			fmt.Fprintf(&b, "  %s  %s  %s %s\n", f.At.Local().Format("15:04"), f.Loop, f.Kind, f.Detail)
+			what := "check failed"
+			if f.Kind == away.FailLane {
+				what = "lane failed"
+			}
+			if f.Detail != "" {
+				what += ": " + awayCodeText(f.Detail)
+			}
+			fmt.Fprintf(&b, "  %s  %s  %s\n", f.At.Local().Format("15:04"), f.Loop, what)
 		}
 	}
 	if len(s.Lanes) > 0 {
 		b.WriteString("\nLanes\n")
 		for _, l := range s.Lanes {
-			fmt.Fprintf(&b, "  %s  %s  %s %s\n", l.Loop, l.ID, l.State, l.Outcome)
+			what := awayCodeText(l.State)
+			if l.Outcome != "" {
+				what += ", " + awayCodeText(l.Outcome)
+			}
+			fmt.Fprintf(&b, "  %s  %s  %s\n", l.Loop, l.ID, what)
 		}
 	}
 	if len(s.Controls) > 0 {
 		b.WriteString("\nHolds and controls\n")
 		for _, c := range s.Controls {
-			fmt.Fprintf(&b, "  %s  %s  %s\n", c.At.Local().Format("15:04"), c.Loop, c.Action)
+			fmt.Fprintf(&b, "  %s  %s  %s\n", c.At.Local().Format("15:04"), c.Loop, awayCodeText(c.Action))
 		}
 	}
 	if len(s.Unread) > 0 {
@@ -308,6 +319,34 @@ func awaySummaryText(s away.Summary) string {
 	}
 	b.WriteString("Built from records only; no transcript was read.\n")
 	return b.String()
+}
+
+var awayCodeWords = map[string]string{
+	"running":    "running",
+	"settled":    "finished",
+	"no_handoff": "ended without a handoff",
+	"error":      "stopped with an error",
+	"unknown":    "outcome unknown",
+	"complete":   "complete",
+	"waiting":    "waiting for you",
+	"unfinished": "unfinished",
+	"superseded": "superseded",
+	"await_user": "waiting for you",
+	"pause":      "paused",
+	"resume":     "resumed",
+	"stop":       "stopped",
+	"start":      "started",
+}
+
+func awayCodeText(code string) string {
+	if code == "" {
+		return ""
+	}
+	words, ok := awayCodeWords[code]
+	if !ok {
+		words = strings.ReplaceAll(code, "_", " ")
+	}
+	return words + " (" + code + ")"
 }
 
 func awayHoldText(kind string) string {

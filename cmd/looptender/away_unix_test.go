@@ -252,7 +252,7 @@ func TestBackEndsItFromAnywhereAndPrintsTheSummary(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("back = %d %s %s", code, out, errs)
 	}
-	for _, want := range []string{"back: aw-", "1 need you", "example-loop: waiting for you", "1 failed", "adapter_error", "2 checks", "1 sent (caps 40)", "Built from records only"} {
+	for _, want := range []string{"back: aw-", "1 need you", "example-loop: waiting for you", "1 failed", "check failed: adapter error (adapter_error)", "2 checks", "1 sent (caps 40)", "Built from records only"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("summary lacks %q:\n%s", want, out)
 		}
