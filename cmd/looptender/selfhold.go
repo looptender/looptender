@@ -167,10 +167,10 @@ func waitCmd(e env, cfg *config.Config, until, note string, forDur time.Duration
 		}
 		h.Before = *f
 		h.Thread, h.Generation = ownerOf(*f)
-		h.Caller = controlCaller(*f)
+		h.Caller = recordedCaller(*f)
 		f.AwaitingUser, f.Note, f.AwaitingOrigin = true, label, nil
 		return nil
-	}, func(f control.File, c *incident.ControlChange) { c.Caller = controlCaller(f) })
+	}, func(f control.File, c *incident.ControlChange) { c.Caller = recordedCaller(f) })
 	if err != nil && !errors.Is(err, errControlHistory) {
 		e.errf("%v", err)
 		return exitFailed
@@ -301,7 +301,7 @@ func withdrawCmd(e env, cfg *config.Config, note string) int {
 		}
 		restored = *f
 		return nil
-	}, func(f control.File, c *incident.ControlChange) { c.Caller = controlCaller(f) })
+	}, func(f control.File, c *incident.ControlChange) { c.Caller = recordedCaller(f) })
 	switch {
 	case errors.Is(err, control.ErrSelfHoldChanged):
 		return refuse("the control record changed after the question was set")
