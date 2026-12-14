@@ -323,6 +323,15 @@ the worktree's `.git` link is still the one saved at spawn. Repository
 configuration (hooks, signature programs, includes, promisor remotes) is
 never used, nothing is fetched, and the repository is not written.
 
+The same reading covers a lane whose worktree has its own repository in the
+lane's folder (`native-lanes/<id>/git`, planned for Codex lanes with Git in
+[Git for Codex lanes](design/codex-lane-git.md#2-the-per-lane-repository)):
+its `.git` link names that folder, which is both its Git folder and its
+common folder, and the URL is read from that repository's own config file.
+The common folder saved at spawn is the one read at settle, so a
+`commondir` file the lane adds later is not followed. No build spawns such a
+lane yet.
+
 What a record holds, and where each fact comes from:
 
 | Field | Source |
