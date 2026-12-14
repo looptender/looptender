@@ -82,6 +82,8 @@ type Status struct {
 	Note          string    `json:"note,omitempty"`
 	RetryAt       time.Time `json:"retryAt,omitzero"`
 	IgnoredFields []string  `json:"ignoredFields,omitempty"`
+
+	LoopNumbers LoopNumbers `json:"loopNumbers,omitzero"`
 }
 
 func DefaultSettings() Settings {

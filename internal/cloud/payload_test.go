@@ -222,3 +222,52 @@ func TestArchivedAndInactiveLoopsAreCountedNotListed(t *testing.T) {
 		t.Error("an archived loop is never listed, even when it is marked as needing the person")
 	}
 }
+
+func TestMaskedLoopNumbersStayWithTheirLoop(t *testing.T) {
+	names := func(s Snapshot, n *LoopNumbers) map[string]string {
+		t.Helper()
+		p, err := Build(s, Device{ID: testDeviceID, OS: "darwin", LoopSecret: testLoopSecret, Numbers: n}, MaskOrdinal, time.Date(2026, 12, 13, 10, 0, 1, 0, time.UTC))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, l := range p.Loops {
+			out[l.LoopRef] = l.Name
+		}
+		return out
+	}
+	ref := func(key string) string { return LoopRef(testLoopSecret, key) }
+	var n LoopNumbers
+	first := fullSnapshot(t)
+	before := names(first, &n)
+	if before[ref("loop-key-alpha")] != "Loop 1" || before[ref("loop-key-beta")] != "Loop 2" || before[ref("loop-key-epsilon")] != "Loop 3" {
+		t.Fatalf("first numbering: %v", before)
+	}
+	second := fullSnapshot(t)
+	second.Loops[0].Archived = true
+	second.Loops = append(second.Loops, SnapshotLoop{Key: "loop-key-zeta", Name: "Zeta", State: "supervising", Supervisor: "answering"})
+	after := names(second, &n)
+	if _, listed := after[ref("loop-key-alpha")]; listed {
+		t.Fatal("the archived loop is no longer listed")
+	}
+	if after[ref("loop-key-beta")] != "Loop 2" || after[ref("loop-key-epsilon")] != "Loop 3" {
+		t.Fatalf("a loop keeps its number when an earlier loop stops being listed: %v", after)
+	}
+	if after[ref("loop-key-zeta")] != "Loop 4" {
+		t.Fatalf("a new loop takes the next number and never an earlier loop's: %v", after)
+	}
+	third := fullSnapshot(t)
+	third.Loops = third.Loops[1:]
+	third.Loops = append(third.Loops, SnapshotLoop{Key: "loop-key-eta", Name: "Eta", State: "supervising", Supervisor: "answering"})
+	again := names(third, &n)
+	if again[ref("loop-key-eta")] != "Loop 5" {
+		t.Fatalf("a removed loop's number is not reused: %v", again)
+	}
+	if _, kept := n.ByRef[ref("loop-key-alpha")]; kept {
+		t.Error("a loop gone from the snapshot is forgotten locally")
+	}
+	var fresh LoopNumbers
+	if got := names(fullSnapshot(t), &fresh); got[ref("loop-key-alpha")] != "Loop 1" {
+		t.Fatalf("control: positions number a device with no saved numbers: %v", got)
+	}
+}
