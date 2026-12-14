@@ -52,7 +52,6 @@ type studioAwayDoc struct {
 	CanStart      bool              `json:"canStart"`
 	Levels        []studioAwayLevel `json:"levels"`
 	Projects      []string          `json:"projects"`
-	DefaultScope  string            `json:"defaultScope,omitempty"`
 	Summary       *away.Summary     `json:"summary,omitempty"`
 }
 
@@ -130,7 +129,7 @@ func (s *studioAPI) serveAway(w http.ResponseWriter, r *http.Request, h *panelHa
 	doc := studioAwayDoc{SchemaVersion: studioSchemaVersion, ReadAt: awayNow().UTC().Truncate(time.Second), State: studioAwayStateOf(rec, unreadable, identifiers),
 		CanStart: studioAwayCanStart(changes, session), Levels: studioAwayLevels(), Projects: []string{}}
 	loops, err := awayLoops(s.reader.directory)
-	if err == nil && identifiers {
+	if err == nil && (identifiers || doc.CanStart) {
 		doc.Projects = awayProjects(loops)
 	}
 	if rec != nil {

@@ -1559,8 +1559,11 @@ remote device yet: remote Studio returns `403` on all three.
   `notice`, or `unreadable: true` when the record could not be read or
   checked), `canStart`, `levels` (each with `available` and `maxHours`),
   `projects` with registered loops, and the absence's `summary` when there is
-  one. Scope, project names and decision file names are withheld unless the
-  request adds `?identifiers=1`. A summary that takes more than 20 seconds is
+  one. Scope and decision file names are withheld unless the request adds
+  `?identifiers=1`. The chooser's project names are shown without it to a
+  session that may start away mode, as the routes page shows a person what
+  they may edit; a non-person or controls-only session gets none. Loop names
+  appear in the summary as elsewhere in Studio. A summary that takes more than 20 seconds is
   cancelled and left out. `POST` returns `405`.
 - **`POST api/v2/away/prepare` and `confirm`** take
   `{"action": "start", "level": "quiet", "scope": ["project:<name>"], "forMinutes": 5-4320}`

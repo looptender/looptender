@@ -99,8 +99,8 @@ func TestStudioAwayStartAndEndFromAPersonsSession(t *testing.T) {
 		t.Fatalf("doc while away = %+v", doc)
 	}
 	masked, raw := s.doc(t, false)
-	if len(masked.State.Scope) != 0 || len(masked.Projects) != 0 || strings.Contains(string(raw), "example-app") {
-		t.Fatalf("identifiers leaked without ?identifiers=1: %s", raw)
+	if len(masked.State.Scope) != 0 || len(masked.Summary.Scope) != 0 || strings.Contains(string(raw), "project:example-app") {
+		t.Fatalf("scope leaked without ?identifiers=1: %s", raw)
 	}
 	snap := s.w.request(http.MethodGet, studioSnapshotPath, "", nil)
 	studioValidateServed(t, "snapshot", snap.Body.Bytes())
@@ -258,5 +258,55 @@ func TestStudioAwayListIsReadOnly(t *testing.T) {
 	rec := s.w.request(http.MethodPost, studioAwayPath, `{"action":"end"}`, func(r *http.Request) { r.Header.Set(panelFormHeader, s.form) })
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST away = %d", rec.Code)
+	}
+}
+
+func TestStudioAwayOffersProjectsToAPersonWithoutIdentifiers(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	doc, _ := s.doc(t, false)
+	if !doc.CanStart || len(doc.Projects) != 1 || doc.Projects[0] != "example-app" {
+		t.Fatalf("doc = %+v", doc)
+	}
+	body := `{"action":"start","level":"quiet","forMinutes":60,"scope":["project:` + doc.Projects[0] + `"]}`
+	if conf := s.run(t, body); conf.Result.Outcome != "done" {
+		t.Fatalf("start = %+v", conf.Result)
+	}
+
+	a := newStudioAwayWorld(t, true, false, studioFakePresence{})
+	if doc, raw := a.doc(t, false); doc.CanStart || len(doc.Projects) != 0 || strings.Contains(string(raw), "example-app") {
+		t.Fatalf("an agent session got project names: %s", raw)
+	}
+}
+
+func TestStudioAwayWithholdsDecisionFilesWithoutIdentifiers(t *testing.T) {
+	s := newStudioAwayWorld(t, true, false, studioFakePresence{})
+	if code, out, errs := s.cmd("afk"); code != exitOK {
+		t.Fatalf("afk = %d %s %s", code, out, errs)
+	}
+	awayNow = func() time.Time { return awayT0.Add(2 * time.Hour) }
+	awayJournal(t, s.cortexMemory(t, "example-app", s.repo), "decisions/retry-budget.md")
+	full, _ := s.doc(t, true)
+	if full.Summary == nil || len(full.Summary.Decisions) != 1 || full.Summary.Decisions[0].File != "decisions/retry-budget.md" {
+		t.Fatalf("full summary = %+v", full.Summary)
+	}
+	masked, raw := s.doc(t, false)
+	if masked.Summary == nil || len(masked.Summary.Decisions) != 1 || masked.Summary.Decisions[0].File != studioWithheld || strings.Contains(string(raw), "retry-budget") {
+		t.Fatalf("decision file leaked: %s", raw)
+	}
+}
+
+func TestStudioAwayStartChecksThePersonAgainAtConfirm(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	code, prep, raw := s.post(t, "prepare", s.form, studioAwayStart)
+	if code != http.StatusOK || prep.Preview == nil {
+		t.Fatalf("prepare = %d %s", code, raw)
+	}
+	t.Setenv("BB_THREAD_ID", "thr_example")
+	_, conf, raw := s.post(t, "confirm", prep.Preview.Form, studioAwayStart)
+	if conf.Result == nil || conf.Result.Outcome != "refused" {
+		t.Fatalf("confirm from a session that lost person authority = %s", raw)
+	}
+	if r, _ := away.Load(s.awayDir); r != nil {
+		t.Fatalf("record written: %+v", r)
 	}
 }
