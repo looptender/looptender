@@ -135,6 +135,7 @@ func accountsCommand(e env, args []string, run accountRun) int {
 		return exitFailed
 	}
 	var resultID, revision, checkedWith string
+	schemaBefore := accounts.BillingSchema
 	switch op {
 	case "list":
 	case "add", "update":
@@ -222,6 +223,7 @@ func accountsCommand(e env, args []string, run accountRun) int {
 			}
 		}
 		err = accounts.Update(path, func(f *accounts.File) error {
+			schemaBefore = f.SchemaVersion
 			if op == "update" {
 				old := accounts.Find(f, *id)
 				if old == nil || *expect == "" || old.Revision != *expect {
@@ -230,6 +232,9 @@ func accountsCommand(e env, args []string, run accountRun) int {
 				selected = accounts.Revise(*f, *old, selected, caller, now, effective)
 				if supplied["billing"] {
 					selected.Billing = billingOf(*billingFlag)
+					if selected.Billing == "" && !supplied["key-source"] {
+						selected.KeySource = ""
+					}
 				}
 				if supplied["key-source"] {
 					selected.KeySource = *keySource
@@ -273,6 +278,9 @@ func accountsCommand(e env, args []string, run accountRun) int {
 			e.errf("accounts: catalog or selected operation unavailable")
 		}
 		return exitFailed
+	}
+	if (op == "add" || op == "update") && schemaBefore < accounts.BillingSchema && catalogSchema(path) >= accounts.BillingSchema {
+		e.errf("%s", billingSchemaNotice(routerServiceProgram()))
 	}
 	view := accounts.ReadView(path, time.Now().UTC())
 	if !view.Complete {
@@ -729,3 +737,19 @@ func billingOf(flag string) string {
 type errAccountBilling struct{ text string }
 
 func (e errAccountBilling) Error() string { return e.text }
+
+func catalogSchema(dir string) int {
+	f, err := accounts.Load(dir)
+	if err != nil {
+		return 0
+	}
+	return f.SchemaVersion
+}
+
+func billingSchemaNotice(service string) string {
+	text := "notice: the accounts catalog is now schema 5 because an entry is metered or local. A Looptender build before this one cannot read it: its accounts list reports the catalog unavailable, and its account router will not start on it (a router already running stops at its next restart). The router's build cannot be read from its recorded state, so nothing was refused."
+	if service != "" {
+		text += " The router service runs " + service + ", not this program; if that is an older build, restart the router on this build."
+	}
+	return text + " To go back, see \"Catalog schema 5\" in docs/accounts.md."
+}

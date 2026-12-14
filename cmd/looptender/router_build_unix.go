@@ -306,7 +306,7 @@ func routerInSet(set []string, id string) bool {
 func routerAllEntries(cat accounts.File) []accounts.Entry {
 	var out []accounts.Entry
 	for _, entry := range cat.Entries {
-		if entry.Provider == login.ProviderClaude {
+		if entry.Provider == login.ProviderClaude && entry.Subscription() {
 			out = append(out, entry)
 		}
 	}
@@ -324,7 +324,7 @@ func routerAllIDs(cat accounts.File) []string {
 func routerSetEntries(cat accounts.File) []accounts.Entry {
 	var out []accounts.Entry
 	for _, entry := range cat.Entries {
-		if routerProvider(entry.Provider) {
+		if routerProvider(entry.Provider) && entry.Subscription() {
 			out = append(out, entry)
 		}
 	}
@@ -353,7 +353,7 @@ func routerEntryDir(e accounts.Entry, home string) string {
 
 func routerSubscriptions(cat accounts.File, set []string, home string, providers ...string) (order []string, subs []login.Subscription, entries []accounts.Entry) {
 	for _, entry := range cat.Entries {
-		if !slices.Contains(providers, entry.Provider) || !routerInSet(set, entry.ID) {
+		if !slices.Contains(providers, entry.Provider) || !routerInSet(set, entry.ID) || !entry.Subscription() {
 			continue
 		}
 		dir := login.ClaudeSelectedDirectory(entry.Mode, entry.Directory)

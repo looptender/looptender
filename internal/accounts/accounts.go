@@ -134,6 +134,8 @@ func validBilling(e Entry) bool {
 
 func (e Entry) BillingBasis() billing.Basis { return billing.Of(e.Billing) }
 
+func (e Entry) Subscription() bool { return e.BillingBasis() == billing.Subscription }
+
 func BillingProblem(e Entry) string {
 	switch {
 	case e.Billing != "" && e.Billing != string(billing.Metered) && e.Billing != string(billing.Local):
@@ -147,7 +149,7 @@ func BillingProblem(e Entry) string {
 	case e.DefaultLogin:
 		return "this computer's default Claude Code login is never a metered or local account"
 	case e.KeySource != "" && e.KeySource != KeySourceToolStore && e.KeySource != KeySourceKeychainHelper:
-		return "--key-source must be tool_store or keychain_helper; a key in the environment is not supported yet"
+		return "--key-source must be tool_store or keychain_helper: the name of where the agent program finds the key, never a command or the key itself"
 	case e.Billing == string(billing.Metered) && e.KeySource == "":
 		return "a metered account needs --key-source tool_store or keychain_helper: where the agent program finds the key"
 	}

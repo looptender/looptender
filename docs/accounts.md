@@ -256,10 +256,14 @@ agent program finds the key, never the key itself:
 `local`; `--key-source` is `tool_store` (the agent program's own login store)
 or `keychain_helper` (the directory's `settings.json` runs a helper that reads
 the keychain). A metered entry needs a key source; a local one may have none.
-A key in the environment is not a key source yet. The default-login entry and
-any other provider are refused. `accounts update` keeps the basis unless
-`--billing` or `--key-source` is given, and clears it if the entry stops being
-a Claude Code account directory. A route that names the entry with `account:`
+A key in the environment is not a key source yet, and a command or the key
+itself is refused. The default-login entry and any other provider are
+refused. `accounts update` keeps the basis unless `--billing` or
+`--key-source` is given, clears it if the entry stops being a Claude Code
+account directory, and clears the key source when `--billing subscription`
+is given. A metered or local entry is never in the account router's set and
+is never offered by Studio's subscription switching: switching moves
+subscriptions only. A route that names the entry with `account:`
 must declare the same `billing`, or `validate` refuses it
 (`billing_mismatch`). Studio's account cards carry `billing` (always) and
 `keySource` (when set); showing them is a later Studio change. See
@@ -269,19 +273,42 @@ What is written when: only a write that leaves some entry with `billing` or
 `keySource` set writes schema 5. Reading never rewrites the file, and any
 other write to a catalog with no such entry writes the schema it wrote before.
 Setting an entry back to subscription (`accounts update --billing
-subscription --key-source ""`) writes the lowest schema the rest of the
+subscription`) writes the lowest schema the rest of the
 catalog needs (4 with the default-login mark, 3 with a Grok Build home, 2 with
-plan evidence, otherwise 1). A build without this change refuses a schema-5
-catalog as a whole, as it refuses any schema it does not know: everything in
-that build that reads the catalog (the `accounts` commands, Studio's Accounts
-page, usage readings, subscription switching) treats it as unreadable, and
-`validate` warns that the catalog could not be read but does not stop
-supervision. To roll
-back, set every metered or local entry back to subscription with this build
-first, then install the older one; or restore a copy of `accounts.json` taken
-before the first such entry was added (anything recorded after the copy is
-lost). Do not lower `schemaVersion` by hand: a file with billing fields under
-an older number is refused by both builds.
+plan evidence, otherwise 1). The command that first writes schema 5 says so
+in a notice.
+
+**An older build cannot read a schema-5 catalog, and its account router will
+not start on one.** A build without this change refuses the whole file, as it
+refuses any schema it does not know: `accounts list` prints "accounts:
+catalog unavailable", Studio's Accounts page and usage readings have no
+catalog, and `validate` warns that the catalog could not be read but does not
+stop supervision. Its account router prints "router: cannot load accounts
+catalog" and exits when it starts. A router already running keeps its last
+reading until its next restart (a service restart, a reboot or a reinstall),
+and then does not start; while a login's `settings.json` still points at the
+router's front, sessions on that login cannot reach the provider until the
+router runs again or switching is turned off (not verified live). The command
+that writes the catalog and the router's service can be different builds:
+the service runs the program recorded when it was installed, so writing
+schema 5 with a newer command breaks an older router service at its next
+restart. The notice names that program when it differs from the command's
+own; whether it is new enough cannot be read from the router's recorded
+state, so the command does not refuse.
+
+To roll back, in this order:
+
+1. With this build, set every metered or local entry back to subscription
+   (`looptender accounts update --id ID --expect REVISION ... --billing
+   subscription`). The catalog is written at its earlier schema.
+2. With the older build, check that `looptender accounts list` lists the
+   catalog.
+3. Install the older build and let the router restart on it.
+
+Or restore a copy of `accounts.json` taken before the first such entry was
+added (anything recorded after the copy is lost). Do not lower
+`schemaVersion` by hand: a file with billing fields under an older number is
+refused by both builds.
 `looptender accounts default-login` with no flag shows which account is marked.
 "Person only" here is based on the environment: the command and the Studio
 steps are refused when `BB_THREAD_ID` or the supervised-loop variable is set,
