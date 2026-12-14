@@ -1,6 +1,6 @@
 # Studio remote access, slice 1: private network and passkeys
 
-Status: decided on 2026-12-07; the core is built (see [Studio from your phone](../studio-remote.md) for what works today). It refines
+Status: decided on 2026-12-07; the core is built (see [Studio from your phone](../studio-remote.md) for what works today). Sealing the paired-device list against a process running as the person is proposed in [Paired-device list integrity](paired-list-integrity.md). It refines
 [Remote access in the Studio design](own-interface.md#remote-access) into a
 first slice. Every decision at the end was taken as recommended, option (a)
 in each case.
