@@ -178,7 +178,7 @@ func meteredClear(e env, cfg *config.Config, id string, now time.Time) int {
 			return exitUsage
 		}
 		if s, ok := r.LatestTurnSpend(); ok {
-			if f, err = spendlog.Update(cfg.Loop.StateDir, func(f *spendlog.File) error { return f.Settle(turn.Route, s.ID, s.EndedAt, now, s.CostUSD) }); err != nil {
+			if f, err = spendlog.Update(cfg.Loop.StateDir, func(f *spendlog.File) error { return f.Settle(turn.Route, s.ID, s.EndedAt, now, s.CostUSD, s.Guessed) }); err != nil {
 				e.errf("metered clear: %v; nothing changed", err)
 				return exitFailed
 			}

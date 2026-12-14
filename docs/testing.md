@@ -2017,3 +2017,22 @@ The existing macOS unix-file selectors discover the new command/report/superviso
 fixtures; Linux full race partitions discover them normally. Portable config and
 parser tests can compile on Windows, but that is not Windows native delivery
 qualification. No roadmap acceptance checkbox changes follow from these tests.
+
+## The real Claude Code against a fake endpoint
+
+Opt-in and macOS only; CI skips it. It runs a real `claude` on
+[API routes](api-routes.md#what-the-real-claude-code-reports) cases with no real
+key and no provider request:
+
+```sh
+LOOPTENDER_DEVICE_CLAUDE="$(command -v claude)" go test ./internal/adapter/runner -run TestDevice -v -timeout 15m
+```
+
+It starts a fake endpoint on the loopback interface and runs `claude` with an
+empty environment, a scratch home and account folder, and an `apiKeyHelper` that
+prints a fictional key. `sandbox-exec` refuses every connection except the one
+to that endpoint, name lookups included, and refuses reads of your home folder
+and the keychain command. The first test proves that with a connection that must
+fail and one that must work. It takes about five minutes, because Claude Code
+retries a 401 and a 403 for that long. Run it again when a Claude Code release
+changes what a turn reports.

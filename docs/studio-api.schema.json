@@ -888,7 +888,7 @@
             "estimatedSpentUsd": {
               "type": "number",
               "minimum": 0,
-              "description": "An estimate in US dollars for the UTC day. Absent when the spend record could not be read (spendUnreadable): never treat absent as 0. A lower bound, not the total, when turnsUnknown, turnsRunning or turnsCleared is present."
+              "description": "An estimate in US dollars for the UTC day. Absent when the spend record could not be read (spendUnreadable): never treat absent as 0. A lower bound, not the total, when turnsUnknown, turnsRunning, turnsCleared or turnsPriceGuessed is present."
             },
             "turnsUnknown": {
               "type": "integer",
@@ -904,6 +904,11 @@
               "type": "integer",
               "minimum": 1,
               "description": "Turns of the UTC day a person cleared without a cost; they count as nothing in the amount. Absent when there are none or the record could not be read."
+            },
+            "turnsPriceGuessed": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Turns of the UTC day whose model the agent program has no price for, so it guessed one. Their cost is in the amount and may be under the real bill. Absent when there are none or the record could not be read."
             },
             "spendUnreadable": {
               "type": "boolean",
@@ -936,7 +941,7 @@
                   "estimatedSpentUsd": {
                     "type": "number",
                     "minimum": 0,
-                    "description": "An estimate in US dollars for the UTC day. Absent when the spend record could not be read (spendUnreadable): never treat absent as 0. A lower bound, not the total, when turnsUnknown, turnsRunning or turnsCleared is present."
+                    "description": "An estimate in US dollars for the UTC day. Absent when the spend record could not be read (spendUnreadable): never treat absent as 0. A lower bound, not the total, when turnsUnknown, turnsRunning, turnsCleared or turnsPriceGuessed is present."
                   },
                   "turnsUnknown": {
                     "type": "integer",
@@ -952,6 +957,11 @@
                     "type": "integer",
                     "minimum": 1,
                     "description": "Turns of the UTC day a person cleared without a cost; they count as nothing in the amount. Absent when there are none or the record could not be read."
+                  },
+                  "turnsPriceGuessed": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Turns of the UTC day whose model the agent program has no price for, so it guessed one. Their cost is in the amount and may be under the real bill. Absent when there are none or the record could not be read."
                   },
                   "holdCode": {
                     "type": "string",

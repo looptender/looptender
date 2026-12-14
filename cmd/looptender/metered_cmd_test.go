@@ -92,10 +92,10 @@ func TestOnlyAPersonApprovesMeteredRoutesAndClearsSpend(t *testing.T) {
 	at := time.Date(2026, 12, 14, 11, 0, 0, 0, time.UTC)
 	f, err := spendlog.Update(cfg.Loop.StateDir, func(f *spendlog.File) error {
 		cost := 1.25
-		if err := f.Settle("primary", "a", at, at, &cost); err != nil {
+		if err := f.Settle("primary", "a", at, at, &cost, false); err != nil {
 			return err
 		}
-		return f.Settle("primary", "b", at, at, nil)
+		return f.Settle("primary", "b", at, at, nil, false)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -139,9 +139,9 @@ func TestShowListsEarlierUnknownTurnsAndClearAnswersOneDatedAhead(t *testing.T) 
 	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
 	f, err := spendlog.Update(cfg.Loop.StateDir, func(f *spendlog.File) error {
 		today, later := 4.9, 0.05
-		f.Settle("primary", "today", now.Add(-time.Hour), now, &today)
-		f.Settle("removed-route", "old", now.AddDate(0, 0, -3), now, nil)
-		return f.Settle("primary", "ahead", now.AddDate(0, 0, 400), now.AddDate(0, 0, 400), &later)
+		f.Settle("primary", "today", now.Add(-time.Hour), now, &today, false)
+		f.Settle("removed-route", "old", now.AddDate(0, 0, -3), now, nil, false)
+		return f.Settle("primary", "ahead", now.AddDate(0, 0, 400), now.AddDate(0, 0, 400), &later, false)
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -230,6 +230,25 @@ looptender metered show                # today's estimated spend and any hold
   records are kept, and older ones for 14 days; one with unknown spend stays
   until it is cleared. A file that cannot be read holds the loop. Deleting the
   file makes the day's spend read as zero.
+- **One turn's own cost.** Claude Code reports a resumed session's running
+  total, not the last turn's cost, so Looptender records the difference from
+  the total it saw before. That total is kept on disk beside the turn
+  (`session-cost.json`), so a restart does not lose it. Looptender subtracts
+  only when the session is the same, the total did not go down and the token
+  counts also add up as a running total; otherwise it counts the whole amount
+  reported, so a doubt counts too much rather than too little. After a turn with no
+  cost, the next one's difference includes it. The first metered turn of a
+  session that already has turns, or that an earlier Looptender ran, counts the
+  whole total once.
+- **A guessed price.** Claude Code reports an amount even for a model it has no
+  price for, such as a gateway's or a local model, and marks it as a guess.
+  Looptender counts the amount against the ceilings, keeps the mark in
+  `spend.json` (`priceGuessed`) and says so wherever the spend is shown. The
+  real bill can be higher, and the cap on each turn uses the same guess, so **on
+  such a route the provider's own cap is the only real stop**. A setting per
+  route that treats a guessed price as unknown spend, so the loop holds after
+  each such turn, is a possible later addition; the mark in the record is what
+  it would need.
 - **Unknown spend.** A turn with no spend reading holds the loop with
   `spend_unknown`: no turn starts on any of its metered routes, not only the
   one that turn ran on, and the hold does not end with the day. Check what the
@@ -274,7 +293,9 @@ looptender metered show                # today's estimated spend and any hold
   be read, the text says so, and the JSON sets `spendUnreadable` and has no
   `estimatedSpentUsd` at all. While a turn's cost is unknown, still running or
   cleared without its cost, the amount reads "at least", with the number of
-  such turns beside it (`turnsUnknown`, `turnsRunning`, `turnsCleared`).
+  such turns beside it (`turnsUnknown`, `turnsRunning`, `turnsCleared`). The
+  same goes for turns priced by guess (`turnsPriceGuessed`): "2 turns priced by
+  guess (may be under the real bill)".
 - **Every turn ID shown is one `metered clear` takes.** A running turn has none
   yet, and neither has an ended turn that the next check has still to record. A
   turn lost earlier on the same route keeps its ID and its hold while another
@@ -381,11 +402,30 @@ The rules every check applies to a metered route are in the decision engine
 
 ## What is not built yet
 
-A device-wide budget, and the on-device check under the loopback network
-sandbox. Not yet verified with the real Claude Code program: that
-`total_cost_usd` covers one turn and not the whole resumed session, what it
-reports for a gateway or a model without a known price, what a real 402 looks
-like, and that `--max-budget-usd` stops a running turn. The Studio API
+A device-wide budget, and prices a person enters for a model Claude Code has
+none for. The Studio API
 sends `routeBilling` and `metered`; Studio's pages show them in a later Studio
 change. `billingLeftOut` and `firstRouteBilling` are in `status --json` and the
 panel's own report, not in the Studio API yet.
+
+## What the real Claude Code reports
+
+Checked on macOS with Claude Code 2.1.346 against a local fake endpoint and a
+fictional key, under a sandbox that refuses every connection but the one to
+that endpoint. No provider was reached and nothing was spent, so each row is
+still to be confirmed by a paid run. How to repeat it is in
+[testing](testing.md#the-real-claude-code-against-a-fake-endpoint).
+
+| Case | What Claude Code 2.1.346 does |
+| --- | --- |
+| Three equal turns in one resumed session | `total_cost_usd` reads 0.21, 0.42, 0.63: the session's running total |
+| `--max-budget-usd` on a resumed session | Applies to the turn alone. It stops after the request that crosses it (0.42 spent on a cap of 0.30), with `error_max_budget_usd` |
+| A model without a known price, through a gateway or a local endpoint | Reports an amount, with `costBasis` `unknown` for that model |
+| HTTP 402 | Stops at once; `api_error_status` 402, cost 0 |
+| HTTP 401 or 403 | Retries for about four minutes, even when told not to, then reports the status |
+| HTTP 429 or 529 | Retries for about three minutes, or not at all when the endpoint sends `x-should-retry: false`, then reports the status |
+| A refusal | Tries once more, then reports `stop_reason` `refusal`; both tries cost |
+
+The body's `error.type` is not passed on. Claude Code also tried to send its own
+telemetry to `api.anthropic.com` although the endpoint was another host; the
+sandbox refused it. Its settings decide that, not Looptender.

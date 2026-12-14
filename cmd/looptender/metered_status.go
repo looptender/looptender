@@ -22,6 +22,7 @@ type meteredAmount struct {
 	TurnsUnknown    int      `json:"turnsUnknown,omitempty"`
 	TurnsRunning    int      `json:"turnsRunning,omitempty"`
 	TurnsCleared    int      `json:"turnsCleared,omitempty"`
+	TurnsGuessed    int      `json:"turnsPriceGuessed,omitempty"`
 }
 
 type meteredStatus struct {
@@ -156,7 +157,7 @@ func readMeteredSpend(cfg *config.Config, now time.Time) (meteredRecord, error) 
 			continue
 		}
 		if s, ok := r.LatestTurnSpend(); ok {
-			if err := f.Settle(u.Route, s.ID, s.EndedAt, now, s.CostUSD); err != nil {
+			if err := f.Settle(u.Route, s.ID, s.EndedAt, now, s.CostUSD, s.Guessed); err != nil {
 				return out, err
 			}
 		}
@@ -210,6 +211,8 @@ func meteredStatusOf(loaded *config.Config, now time.Time) *meteredStatus {
 				a.TurnsUnknown++
 			case !r.ClearedAt.IsZero() && (r.CostUSD == nil || r.Open) && decide.UTCDay(r.At) == day.Day:
 				a.TurnsCleared++
+			case r.Guessed && r.CostUSD != nil && decide.UTCDay(r.At) == day.Day:
+				a.TurnsGuessed++
 			}
 		}
 		return a
@@ -260,12 +263,15 @@ func (a meteredAmount) notes() string {
 	for _, n := range []struct {
 		count int
 		what  string
-	}{{a.TurnsUnknown, "unknown"}, {a.TurnsRunning, "running"}, {a.TurnsCleared, "cleared without its cost"}} {
+	}{{a.TurnsUnknown, "unknown"}, {a.TurnsRunning, "running"}, {a.TurnsCleared, "cleared without its cost"}, {a.TurnsGuessed, "priced by guess"}} {
 		if n.count == 1 {
 			out += ", 1 turn " + n.what
 		} else if n.count > 1 {
 			out += fmt.Sprintf(", %d turns %s", n.count, n.what)
 		}
+	}
+	if a.TurnsGuessed > 0 {
+		out += " (may be under the real bill)"
 	}
 	return out
 }

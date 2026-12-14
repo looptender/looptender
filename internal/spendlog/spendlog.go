@@ -39,6 +39,7 @@ type Turn struct {
 	Turn      string    `json:"turn,omitempty"`
 	Open      bool      `json:"open,omitempty"`
 	CostUSD   *float64  `json:"estimatedCostUsd,omitempty"`
+	Guessed   bool      `json:"priceGuessed,omitempty"`
 	ClearedAt time.Time `json:"clearedAt,omitzero"`
 }
 
@@ -200,7 +201,7 @@ func (f *File) Drop(id string) {
 	f.Turns = kept
 }
 
-func (f *File) Settle(route, turn string, ended, now time.Time, cost *float64) error {
+func (f *File) Settle(route, turn string, ended, now time.Time, cost *float64, guessed bool) error {
 	if cost != nil && !validCost(*cost) {
 		cost = nil
 	}
@@ -230,7 +231,7 @@ func (f *File) Settle(route, turn string, ended, now time.Time, cost *float64) e
 		match = len(f.Turns) - 1
 	}
 	r := &f.Turns[match]
-	r.Turn, r.Open, r.CostUSD = turn, false, cost
+	r.Turn, r.Open, r.CostUSD, r.Guessed = turn, false, cost, guessed && cost != nil
 	if cost == nil {
 		r.ClearedAt = time.Time{}
 	}

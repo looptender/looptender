@@ -78,6 +78,9 @@ type Reading struct {
 	Evidence      evidence.Detail
 	Usage         *adapter.TurnUsage
 	CostUSD       *float64
+	CostGuessed   bool
+	TurnTokens    float64
+	SessionTokens float64
 }
 
 type Limits struct {
@@ -423,7 +426,14 @@ func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) e
 	if h.spec.AccountEnv != "" {
 		h.dir.recordSessionHome(h.spec.AccountEnv, h.set.Env)
 	}
-	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, "")
+	key := ""
+	if h.spec.Capabilities.TurnSpend {
+		if key, err = randomStopID(); err != nil {
+			return err
+		}
+		h.dir.keepSessionCost(st, h.sessionCostAfter(st), key)
+	}
+	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, key)
 	return err
 }
 
@@ -458,7 +468,8 @@ func (h *Headless) LatestTurnSpend() (adapter.TurnSpend, bool) {
 		out.EndedAt = at
 	}
 	if st.Phase == Finished {
-		out.CostUSD = h.spec.Read(st).CostUSD
+		r := h.spec.Read(st)
+		out.CostUSD, out.Guessed = h.dir.sessionCostBefore(st).turnCost(r), r.CostGuessed
 	}
 	return out, true
 }

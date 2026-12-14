@@ -29,7 +29,8 @@ var claudeSpec = &Spec{
 			return Reading{Class: decide.ErrUnknown}
 		}
 		class := r.Class()
-		return Reading{Session: r.SessionID, Completed: !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0, Class: class, Evidence: r.evidence(turn), CostUSD: r.cost()}
+		turnTokens, sessionTokens := r.tokens()
+		return Reading{Session: r.SessionID, Completed: !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0, Class: class, Evidence: r.evidence(turn), CostUSD: r.cost(), CostGuessed: r.guessed(), TurnTokens: turnTokens, SessionTokens: sessionTokens}
 	},
 	Probe: ProbeSpec{
 		Command: func(p ProbeRequest) ([]string, string) {
@@ -63,6 +64,30 @@ type ClaudeResult struct {
 	StopReason     string `json:"stop_reason"`
 
 	TotalCostUSD json.RawMessage `json:"total_cost_usd"`
+	Usage        json.RawMessage `json:"usage"`
+	ModelUsage   json.RawMessage `json:"modelUsage"`
+}
+
+func (r ClaudeResult) tokens() (turn, session float64) {
+	var u struct {
+		Input         float64 `json:"input_tokens"`
+		Output        float64 `json:"output_tokens"`
+		CacheRead     float64 `json:"cache_read_input_tokens"`
+		CacheCreation float64 `json:"cache_creation_input_tokens"`
+	}
+	var models map[string]struct {
+		Input         float64 `json:"inputTokens"`
+		Output        float64 `json:"outputTokens"`
+		CacheRead     float64 `json:"cacheReadInputTokens"`
+		CacheCreation float64 `json:"cacheCreationInputTokens"`
+	}
+	if json.Unmarshal(r.Usage, &u) != nil || json.Unmarshal(r.ModelUsage, &models) != nil {
+		return 0, 0
+	}
+	for _, m := range models {
+		session += m.Input + m.Output + m.CacheRead + m.CacheCreation
+	}
+	return u.Input + u.Output + u.CacheRead + u.CacheCreation, session
 }
 
 func (r ClaudeResult) cost() *float64 {
@@ -71,6 +96,21 @@ func (r ClaudeResult) cost() *float64 {
 		return nil
 	}
 	return v
+}
+
+func (r ClaudeResult) guessed() bool {
+	var models map[string]struct {
+		Basis string `json:"costBasis"`
+	}
+	if json.Unmarshal(r.ModelUsage, &models) != nil {
+		return false
+	}
+	for _, m := range models {
+		if m.Basis == "unknown" {
+			return true
+		}
+	}
+	return false
 }
 
 func (r ClaudeResult) Refused() bool { return r.StopReason == "refusal" }
