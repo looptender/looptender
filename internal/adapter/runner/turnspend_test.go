@@ -48,7 +48,7 @@ func TestClaudeTurnSpendAndCap(t *testing.T) {
 	cli := filepath.Join(bin, "claude")
 	testexec.Script(t, cli, `#!/bin/sh
 cat > /dev/null
-echo '{"type":"result","subtype":"success","is_error":false,"session_id":"00000000-0000-4000-8000-000000000001","total_cost_usd":0.25}'
+echo '{"type":"result","subtype":"success","is_error":false,"session_id":"00000000-0000-4000-8000-000000000001","total_cost_usd":0.25,"usage":{"input_tokens":100}}'
 `)
 	for _, tc := range []struct {
 		own  float64
@@ -86,7 +86,7 @@ func TestNoCostIsReadFromATurnThatCrashedOrWhoseOutputWasNotRead(t *testing.T) {
 	cli := filepath.Join(bin, "claude")
 	testexec.Script(t, cli, `#!/bin/sh
 cat > /dev/null
-echo '{"type":"result","subtype":"success","is_error":false,"session_id":"00000000-0000-4000-8000-000000000001","total_cost_usd":0.25}'
+echo '{"type":"result","subtype":"success","is_error":false,"session_id":"00000000-0000-4000-8000-000000000001","total_cost_usd":0.25,"usage":{"input_tokens":100}}'
 `)
 	h := NewClaude(config.Claude{CLI: cli, Workdir: bin}, dir)
 	if err := h.Send(context.Background(), "example", adapter.ModeAuto); err != nil {
