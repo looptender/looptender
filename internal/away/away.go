@@ -1,0 +1,255 @@
+package away
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+const (
+	Version = 1
+
+	Quiet     = "quiet"
+	Routine   = "routine"
+	Extended  = "extended"
+	Unleashed = "unleashed"
+
+	ByPerson = "person"
+	ByAgent  = "agent"
+
+	CheckSession  = "session"
+	CheckPresence = "presence"
+
+	EndPerson     = "person"
+	EndTime       = "end_time"
+	EndCeiling    = "ceiling"
+	EndStop       = "stop"
+	EndAgent      = "agent_lowered"
+	EndUnreadable = "unreadable"
+
+	ScopeProject = "project"
+	ScopeLoop    = "loop"
+
+	DefaultCeiling = 24 * time.Hour
+	MinFor         = 5 * time.Minute
+	Skew           = 5 * time.Minute
+	MaxScopes      = 8
+)
+
+var Levels = []string{Quiet, Routine, Extended, Unleashed}
+
+var Available = []string{Quiet}
+
+var (
+	ErrLevel     = errors.New("that level is not available")
+	ErrScope     = errors.New("the scope must be project:<name> or loop:<name>")
+	ErrUntil     = errors.New("the end must be in the future")
+	ErrTooLong   = errors.New("the end is past the level's ceiling")
+	ErrNotPerson = errors.New("only a person may start or extend away mode")
+)
+
+var scopeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$`)
+
+var idPattern = regexp.MustCompile(`^aw-[0-9a-f]{4,16}$`)
+
+type By struct {
+	Kind   string `json:"kind"`
+	Device string `json:"device,omitempty"`
+	Check  string `json:"check,omitempty"`
+}
+
+type Record struct {
+	Version    int       `json:"version"`
+	ID         string    `json:"id"`
+	Scope      []string  `json:"scope"`
+	Level      string    `json:"level"`
+	Since      time.Time `json:"since"`
+	Until      time.Time `json:"until,omitzero"`
+	Ceiling    time.Time `json:"ceiling"`
+	By         By        `json:"by"`
+	ChangedAt  time.Time `json:"changedAt"`
+	EndedAt    time.Time `json:"endedAt,omitzero"`
+	EndedBy    string    `json:"endedBy,omitempty"`
+	Generation int64     `json:"generation"`
+}
+
+func MaxFor(level string) time.Duration {
+	switch level {
+	case Quiet, Routine:
+		return 72 * time.Hour
+	case Extended:
+		return 24 * time.Hour
+	case Unleashed:
+		return 8 * time.Hour
+	}
+	return 0
+}
+
+func ValidID(id string) bool { return idPattern.MatchString(id) }
+
+func NewID() (string, error) {
+	b := make([]byte, 2)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return "aw-" + hex.EncodeToString(b), nil
+}
+
+func ParseScope(s string) (kind, name string, err error) {
+	kind, name, ok := strings.Cut(strings.TrimSpace(s), ":")
+	if !ok || (kind != ScopeProject && kind != ScopeLoop) || !scopeName.MatchString(name) {
+		return "", "", ErrScope
+	}
+	return kind, name, nil
+}
+
+func validEnd(s string) bool {
+	return slices.Contains([]string{EndPerson, EndTime, EndCeiling, EndStop, EndAgent, EndUnreadable}, s)
+}
+
+func (r Record) Valid() bool {
+	if r.Version != Version || !ValidID(r.ID) || !slices.Contains(Levels, r.Level) || r.Since.IsZero() || r.Ceiling.IsZero() || r.ChangedAt.IsZero() || r.Generation <= 0 {
+		return false
+	}
+	if r.By.Kind != ByPerson || (r.By.Check != CheckSession && r.By.Check != CheckPresence) {
+		return false
+	}
+	if len(r.Scope) == 0 || len(r.Scope) > MaxScopes {
+		return false
+	}
+	for _, s := range r.Scope {
+		if _, _, err := ParseScope(s); err != nil {
+			return false
+		}
+	}
+	if !r.Ceiling.After(r.Since) || r.Ceiling.Sub(r.Since) > MaxFor(r.Level)+Skew {
+		return false
+	}
+	if !r.Until.IsZero() && r.Until.After(r.Ceiling) {
+		return false
+	}
+	return r.EndedAt.IsZero() == (r.EndedBy == "") && (r.EndedBy == "" || validEnd(r.EndedBy))
+}
+
+func (r Record) Active() bool { return r.EndedAt.IsZero() }
+
+func (r Record) Lapse(now time.Time) (string, time.Time, bool) {
+	if !r.Active() {
+		return "", time.Time{}, false
+	}
+	if r.Since.After(now.Add(Skew)) || r.ChangedAt.After(now.Add(Skew)) {
+		return EndUnreadable, now, true
+	}
+	if !r.Until.IsZero() && !now.Before(r.Until) {
+		return EndTime, r.Until, true
+	}
+	if !now.Before(r.Ceiling) {
+		return EndCeiling, r.Ceiling, true
+	}
+	return "", time.Time{}, false
+}
+
+func (r Record) End() time.Time {
+	if !r.Until.IsZero() {
+		return r.Until
+	}
+	return r.Ceiling
+}
+
+func (r Record) InScope(project, loop string) bool {
+	for _, s := range r.Scope {
+		kind, name, err := ParseScope(s)
+		if err != nil {
+			continue
+		}
+		if (kind == ScopeProject && project != "" && strings.EqualFold(name, project)) || (kind == ScopeLoop && name == loop) {
+			return true
+		}
+	}
+	return false
+}
+
+type Start struct {
+	Level string
+	Scope []string
+	Until time.Time
+	For   time.Duration
+	By    By
+	ID    string
+}
+
+func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
+	if s.By.Kind != ByPerson {
+		return Record{}, false, ErrNotPerson
+	}
+	if !slices.Contains(Available, s.Level) {
+		return Record{}, false, fmt.Errorf("%w: %q (available now: %s)", ErrLevel, s.Level, strings.Join(Available, ", "))
+	}
+	if len(s.Scope) == 0 || len(s.Scope) > MaxScopes {
+		return Record{}, false, ErrScope
+	}
+	scope := make([]string, 0, len(s.Scope))
+	for _, raw := range s.Scope {
+		kind, name, err := ParseScope(raw)
+		if err != nil {
+			return Record{}, false, err
+		}
+		if v := kind + ":" + name; !slices.Contains(scope, v) {
+			scope = append(scope, v)
+		}
+	}
+	slices.Sort(scope)
+	limit := MaxFor(s.Level)
+	until := s.Until
+	if s.For > 0 {
+		until = now.Add(s.For)
+	}
+	if !until.IsZero() {
+		if !until.After(now.Add(MinFor - time.Second)) {
+			return Record{}, false, ErrUntil
+		}
+		if until.Sub(now) > limit {
+			return Record{}, false, fmt.Errorf("%w: at most %s at %s", ErrTooLong, limit, s.Level)
+		}
+	}
+	next := Record{Version: Version, ID: s.ID, Scope: scope, Level: s.Level, Since: now, Until: until, By: s.By, ChangedAt: now, Generation: 1}
+	extending := cur != nil && cur.Active()
+	if extending {
+		if _, _, lapsed := cur.Lapse(now); !lapsed {
+			next.ID, next.Since, next.Generation = cur.ID, cur.Since, cur.Generation+1
+		} else {
+			extending = false
+		}
+	}
+	if !extending && !ValidID(next.ID) {
+		return Record{}, false, errors.New("a new away state needs an id")
+	}
+	next.Ceiling = now.Add(min(DefaultCeiling, limit))
+	if !next.Until.IsZero() {
+		next.Ceiling = next.Until
+	}
+	if next.Ceiling.Sub(next.Since) > limit {
+		next.Ceiling = next.Since.Add(limit)
+		if !next.Until.IsZero() && next.Until.After(next.Ceiling) {
+			return Record{}, false, fmt.Errorf("%w: this absence began at %s, and %s is the most at %s", ErrTooLong, next.Since.Local().Format("15:04"), limit, s.Level)
+		}
+	}
+	return next, extending, nil
+}
+
+func Finish(cur Record, endedBy string, at time.Time) (Record, bool) {
+	if !cur.Active() || !validEnd(endedBy) {
+		return cur, false
+	}
+	next := cur
+	next.EndedAt, next.EndedBy, next.ChangedAt, next.Generation = at, endedBy, at, cur.Generation+1
+	if next.EndedAt.Before(next.Since) {
+		next.EndedAt = next.Since
+	}
+	return next, true
+}

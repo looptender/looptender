@@ -1,0 +1,246 @@
+package away
+
+import (
+	"slices"
+	"sort"
+	"strings"
+	"time"
+)
+
+const (
+	HoldStop      = "stop"
+	HoldPaused    = "paused"
+	HoldQuestion  = "question"
+	HoldAwaitUser = "await_user"
+	HoldEpisode   = "episode"
+	HoldBrief     = "brief"
+
+	FailCheck = "check"
+	FailLane  = "lane"
+
+	maxRows = 50
+)
+
+var sendActions = []string{"wake", "nudge", "reprompt", "handoff", "switch_back"}
+
+type Event struct {
+	At      time.Time
+	Event   string
+	Action  string
+	Reason  string
+	Outcome string
+	Failed  bool
+}
+
+type Lane struct {
+	ID        string
+	State     string
+	Outcome   string
+	Error     string
+	Failed    bool
+	Finished  bool
+	SpawnedAt time.Time
+	SettledAt time.Time
+}
+
+type Decision struct {
+	File string
+	At   time.Time
+	By   string
+}
+
+type Loop struct {
+	Key        string
+	Name       string
+	Project    string
+	Hold       string
+	HoldSince  time.Time
+	Events     []Event
+	EventsRead bool
+	SendsUsed  int64
+	SendsCap   int64
+	SendsRead  bool
+	Lanes      []Lane
+	Decisions  []Decision
+}
+
+type Counts struct {
+	NeedsYou int   `json:"needsYou"`
+	Decided  int   `json:"decided"`
+	Failed   int   `json:"failed"`
+	Sends    int64 `json:"sends"`
+	SendsCap int64 `json:"sendsCap"`
+	Checks   int   `json:"checks"`
+	Lanes    int   `json:"lanes"`
+}
+
+type Need struct {
+	Loop  string    `json:"loop"`
+	Key   string    `json:"key"`
+	Kind  string    `json:"kind"`
+	Since time.Time `json:"since,omitzero"`
+}
+
+type Control struct {
+	Loop   string    `json:"loop"`
+	At     time.Time `json:"at"`
+	Action string    `json:"action"`
+}
+
+type Failure struct {
+	Loop   string    `json:"loop"`
+	At     time.Time `json:"at"`
+	Kind   string    `json:"kind"`
+	Detail string    `json:"detail,omitempty"`
+}
+
+type LaneRow struct {
+	Loop      string    `json:"loop"`
+	ID        string    `json:"id"`
+	State     string    `json:"state"`
+	Outcome   string    `json:"outcome,omitempty"`
+	SpawnedAt time.Time `json:"spawnedAt"`
+	SettledAt time.Time `json:"settledAt,omitzero"`
+}
+
+type DecisionRow struct {
+	Loop string    `json:"loop"`
+	File string    `json:"file"`
+	At   time.Time `json:"at"`
+	By   string    `json:"by"`
+}
+
+type SendRow struct {
+	Loop string `json:"loop"`
+	Sent int64  `json:"sent"`
+	Used int64  `json:"used"`
+	Cap  int64  `json:"cap,omitempty"`
+}
+
+type Summary struct {
+	ID        string        `json:"id"`
+	Level     string        `json:"level"`
+	Scope     []string      `json:"scope"`
+	Since     time.Time     `json:"since"`
+	Until     time.Time     `json:"until,omitzero"`
+	EndedAt   time.Time     `json:"endedAt,omitzero"`
+	EndedBy   string        `json:"endedBy,omitempty"`
+	Ongoing   bool          `json:"ongoing"`
+	BuiltAt   time.Time     `json:"builtAt"`
+	AllClear  bool          `json:"allClear"`
+	Loops     int           `json:"loops"`
+	Counts    Counts        `json:"counts"`
+	NeedsYou  []Need        `json:"needsYou"`
+	Approvals int           `json:"approvals"`
+	Controls  []Control     `json:"controls"`
+	Failures  []Failure     `json:"failures"`
+	Lanes     []LaneRow     `json:"lanes"`
+	Decisions []DecisionRow `json:"decisions"`
+	Sends     []SendRow     `json:"sends"`
+	Unread    []string      `json:"unread"`
+	Truncated bool          `json:"truncated,omitempty"`
+}
+
+func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {
+	end := now
+	if !r.Active() {
+		end = r.EndedAt
+	}
+	in := func(t time.Time) bool { return !t.Before(r.Since) && !t.After(end) }
+	s := Summary{ID: r.ID, Level: r.Level, Scope: slices.Clone(r.Scope), Since: r.Since, Until: r.Until, EndedAt: r.EndedAt, EndedBy: r.EndedBy, Ongoing: r.Active(), BuiltAt: now, Approvals: approvals,
+		NeedsYou: []Need{}, Controls: []Control{}, Failures: []Failure{}, Lanes: []LaneRow{}, Decisions: []DecisionRow{}, Sends: []SendRow{}, Unread: []string{}}
+	for _, l := range loops {
+		if !r.InScope(l.Project, l.Name) {
+			continue
+		}
+		s.Loops++
+		if l.Hold != "" {
+			s.NeedsYou = append(s.NeedsYou, Need{Loop: l.Name, Key: l.Key, Kind: l.Hold, Since: l.HoldSince})
+		}
+		if !l.EventsRead {
+			s.Unread = append(s.Unread, l.Name+": run log")
+		}
+		var sent int64
+		for _, e := range l.Events {
+			if !in(e.At) {
+				continue
+			}
+			switch {
+			case e.Event == "tick":
+				s.Counts.Checks++
+				if e.Failed {
+					s.Failures = append(s.Failures, Failure{Loop: l.Name, At: e.At, Kind: FailCheck, Detail: e.Reason})
+				}
+				if slices.Contains(sendActions, e.Action) && e.Outcome == "succeeded" {
+					sent++
+				}
+				if e.Action == "await_user" && e.Outcome == "succeeded" {
+					s.Controls = append(s.Controls, Control{Loop: l.Name, At: e.At, Action: "await_user"})
+				}
+			case e.Event == "control" || strings.HasPrefix(e.Event, "control_"):
+				s.Controls = append(s.Controls, Control{Loop: l.Name, At: e.At, Action: firstNonEmpty(e.Action, strings.TrimPrefix(e.Event, "control_"))})
+			}
+		}
+		if l.SendsRead {
+			s.Sends = append(s.Sends, SendRow{Loop: l.Name, Sent: sent, Used: l.SendsUsed, Cap: l.SendsCap})
+			s.Counts.Sends += sent
+			if l.SendsCap > 0 {
+				s.Counts.SendsCap += l.SendsCap
+			}
+		} else {
+			s.Unread = append(s.Unread, l.Name+": sends")
+		}
+		for _, ln := range l.Lanes {
+			started, settled := in(ln.SpawnedAt), !ln.SettledAt.IsZero() && in(ln.SettledAt)
+			if !started && !settled {
+				continue
+			}
+			s.Lanes = append(s.Lanes, LaneRow{Loop: l.Name, ID: ln.ID, State: ln.State, Outcome: ln.Outcome, SpawnedAt: ln.SpawnedAt, SettledAt: ln.SettledAt})
+			if ln.Failed && (settled || !ln.Finished) {
+				at := ln.SettledAt
+				if at.IsZero() {
+					at = ln.SpawnedAt
+				}
+				s.Failures = append(s.Failures, Failure{Loop: l.Name, At: at, Kind: FailLane, Detail: firstNonEmpty(ln.Error, ln.Outcome, ln.State)})
+			}
+		}
+		for _, d := range l.Decisions {
+			if in(d.At) {
+				s.Decisions = append(s.Decisions, DecisionRow{Loop: l.Name, File: d.File, At: d.At, By: d.By})
+			}
+		}
+	}
+	sort.SliceStable(s.NeedsYou, func(i, j int) bool { return s.NeedsYou[i].Loop < s.NeedsYou[j].Loop })
+	byTime := func(a, b time.Time) bool { return a.After(b) }
+	sort.SliceStable(s.Controls, func(i, j int) bool { return byTime(s.Controls[i].At, s.Controls[j].At) })
+	sort.SliceStable(s.Failures, func(i, j int) bool { return byTime(s.Failures[i].At, s.Failures[j].At) })
+	sort.SliceStable(s.Lanes, func(i, j int) bool { return byTime(s.Lanes[i].SpawnedAt, s.Lanes[j].SpawnedAt) })
+	sort.SliceStable(s.Decisions, func(i, j int) bool { return byTime(s.Decisions[i].At, s.Decisions[j].At) })
+	sort.SliceStable(s.Sends, func(i, j int) bool { return s.Sends[i].Loop < s.Sends[j].Loop })
+	s.Counts.NeedsYou = len(s.NeedsYou) + approvals
+	s.Counts.Decided = len(s.Decisions)
+	s.Counts.Failed = len(s.Failures)
+	s.Counts.Lanes = len(s.Lanes)
+	s.AllClear = s.Counts.NeedsYou == 0 && s.Counts.Failed == 0 && len(s.Unread) == 0
+	s.Controls, s.Truncated = clip(s.Controls, s.Truncated)
+	s.Failures, s.Truncated = clip(s.Failures, s.Truncated)
+	s.Lanes, s.Truncated = clip(s.Lanes, s.Truncated)
+	s.Decisions, s.Truncated = clip(s.Decisions, s.Truncated)
+	return s
+}
+
+func clip[T any](rows []T, truncated bool) ([]T, bool) {
+	if len(rows) > maxRows {
+		return rows[:maxRows], true
+	}
+	return rows, truncated
+}
+
+func firstNonEmpty(v ...string) string {
+	for _, s := range v {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
+}

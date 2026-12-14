@@ -132,6 +132,9 @@ Control:
                            --list [--show], --withdraw ID); only from a person's terminal
   claim                    claim session (-c FILE | --loop NAME) [--for 2h]: a person is in the loop's session, so
                            its wakes are withheld until --release or expiry (at most 12h); claim list [--json]
+  afk | back | away        afk [--for 2h | --until 18:30] [--scope project:NAME]: a person records that they are
+                           away (Quiet: no agent is told, nothing changes); back ends it and prints a summary
+                           built from records; away status|summary|history [--json]
   stop                     Stop the running session on the next pass, then send nothing
   complete                 Mark the task finished; hold until resume
   await-user               Mark the loop as waiting for a person; --withdraw --note WHY: the
@@ -334,6 +337,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return recordsCommand(e, rest)
 	case "claim":
 		return claimCommand(e, rest)
+	case "afk":
+		return afkCommand(e, rest)
+	case "back":
+		return backCommand(e, rest)
+	case "away":
+		return awayCommand(e, rest)
 	case "feedback-records":
 		return feedbackRecordsCommand(e, rest)
 	case "transfer":
