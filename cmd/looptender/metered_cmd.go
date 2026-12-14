@@ -10,13 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/looptender/looptender/internal/adapter"
-	"github.com/looptender/looptender/internal/adapter/factory"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/spendlog"
-	"github.com/looptender/looptender/internal/state"
 )
 
 const meteredUsage = "usage: looptender metered show [-c looptender.yaml] [--json]\n" +
@@ -25,32 +22,6 @@ const meteredUsage = "usage: looptender metered show [-c looptender.yaml] [--jso
 	"       looptender metered clear --turn ID [-c looptender.yaml]"
 
 const meteredPersonOnly = "only a person from an ordinary terminal outside BB, with no BB thread or supervised loop among its parent processes, can approve metered routes or clear unknown spend; withdrawing an approval is allowed for any caller"
-
-type meteredOut struct {
-	SchemaVersion   int                `json:"schemaVersion"`
-	Day             string             `json:"utcDay"`
-	DailyCeilingUSD float64            `json:"dailyCeilingUsd"`
-	SpentUSD        float64            `json:"estimatedSpentUsd"`
-	Routes          []meteredRouteView `json:"routes"`
-	Turns           []meteredTurnRow   `json:"turnsToAnswer,omitempty"`
-}
-
-type meteredRouteView struct {
-	ID              string  `json:"id"`
-	DailyCeilingUSD float64 `json:"dailyCeilingUsd"`
-	SpentUSD        float64 `json:"estimatedSpentUsd"`
-	Hold            string  `json:"hold,omitempty"`
-}
-
-type meteredTurnRow struct {
-	ID      string    `json:"id"`
-	Route   string    `json:"route"`
-	At      time.Time `json:"at"`
-	Running bool      `json:"running,omitempty"`
-	Unknown bool      `json:"spendUnknown,omitempty"`
-	Ahead   bool      `json:"datedAheadOfClock,omitempty"`
-	CostUSD *float64  `json:"estimatedCostUsd,omitempty"`
-}
 
 func meteredCommand(e env, args []string) int {
 	return meteredRun(e, args, os.LookupEnv, time.Now())
@@ -104,7 +75,7 @@ func meteredRun(e env, args []string, lookup func(string) (string, bool), now ti
 	}
 	switch sub {
 	case "show":
-		return meteredShow(e, cfg, approvalsPath, *asJSON, now)
+		return meteredShow(e, cfg, *asJSON, now)
 	case "approve":
 		return meteredApprove(e, cfg, approvalsPath, *dryRun, now)
 	case "clear":
@@ -118,74 +89,26 @@ func meteredRun(e env, args []string, lookup func(string) (string, bool), now ti
 	return exitOK
 }
 
-func approvedMetered(cfg *config.Config, path string) (decide.MeteredPolicy, map[string]string) {
-	agents := map[string]config.Agent{}
-	for _, r := range cfg.MeteredRoutes() {
-		if c, ok := cfg.FallbackSet.Find(r.ID); ok {
-			agents[r.ID] = c.Agent
-		} else {
-			agents[r.ID] = cfg.Loop.Agent
-		}
-	}
-	approvals, err := config.LoadMeteredApprovals(path)
-	return cfg.Loop.ApprovedMeteredPolicy(approvals, err, agents)
-}
-
-func meteredShow(e env, cfg *config.Config, path string, asJSON bool, now time.Time) int {
-	policy, refused := approvedMetered(cfg, path)
-	f, readErr := spendlog.Load(cfg.Loop.StateDir)
-	running := runningMeteredRoute(cfg, f)
-	day := decide.SumSpend(f.Records(running), now)
-	out := meteredOut{SchemaVersion: 1, Day: day.Day, DailyCeilingUSD: policy.LoopDailyCeilingUSD, SpentUSD: day.Loop, Routes: []meteredRouteView{}}
-	for _, r := range cfg.MeteredRoutes() {
-		v := meteredRouteView{ID: r.ID, DailyCeilingUSD: r.DailyCeilingUSD, SpentUSD: day.Routes[r.ID], Hold: refused[r.ID]}
-		if v.Hold == "" {
-			v.DailyCeilingUSD = policy.Routes[r.ID]
-			v.Hold = decide.GateMeteredTurn(policy, r.ID, day).Reason
-		}
-		if readErr != nil {
-			v.Hold = decide.SpendUnknown + ": " + readErr.Error()
-		}
-		out.Routes = append(out.Routes, v)
-	}
-	for _, u := range f.Unanswered(now) {
-		row := meteredTurnRow{ID: u.ID, Route: u.Route, At: u.At, Running: u.Open && u.Route == running, Ahead: u.At.After(now)}
-		if u.CostUSD != nil && !u.Open {
-			row.CostUSD = u.CostUSD
-		} else {
-			row.Unknown = !row.Running && u.ClearedAt.IsZero()
-		}
-		out.Turns = append(out.Turns, row)
+func meteredShow(e env, cfg *config.Config, asJSON bool, now time.Time) int {
+	out := meteredStatusOf(cfg, now)
+	if out == nil {
+		out = &meteredStatus{Day: decide.UTCDay(now), Routes: []meteredRouteView{}}
 	}
 	if asJSON {
-		b, _ := json.MarshalIndent(out, "", "  ")
+		b, _ := json.MarshalIndent(struct {
+			SchemaVersion int `json:"schemaVersion"`
+			*meteredStatus
+		}{1, out}, "", "  ")
 		fmt.Fprintln(e.stdout, string(b))
 		return exitOK
 	}
 	if len(out.Routes) == 0 {
 		fmt.Fprintf(e.stdout, "Loop %s allows no metered route.\n", cfg.Loop.Name)
-	} else {
-		fmt.Fprintf(e.stdout, "Loop %s, UTC day %s: an estimated $%.2f of $%.2f spent on metered routes.\n", cfg.Loop.Name, out.Day, out.SpentUSD, out.DailyCeilingUSD)
 	}
-	for _, r := range out.Routes {
-		fmt.Fprintf(e.stdout, "  %s: an estimated $%.2f of $%.2f\n", r.ID, r.SpentUSD, r.DailyCeilingUSD)
-		if r.Hold != "" {
-			fmt.Fprintf(e.stdout, "    no turn starts: %s\n", r.Hold)
-		}
+	if len(out.Routes)+len(out.Turns) > 0 || out.SpendUnreadable {
+		fmt.Fprintf(e.stdout, "Loop %s, UTC day %s: %s.\n", cfg.Loop.Name, out.Day, out.text(" spent on metered routes"))
 	}
-	for _, u := range out.Turns {
-		what := "unknown spend"
-		switch {
-		case u.Running:
-			what = "still running"
-		case u.CostUSD != nil:
-			what = fmt.Sprintf("an estimated $%.2f", *u.CostUSD)
-		}
-		if u.Ahead {
-			what += ", dated ahead of this device's clock"
-		}
-		fmt.Fprintf(e.stdout, "  turn %s on %s at %s: %s\n", u.ID, u.Route, u.At.UTC().Format(time.RFC3339), what)
-	}
+	printMeteredRoutes(e.stdout, out)
 	return exitOK
 }
 
@@ -219,45 +142,6 @@ func meteredApprove(e env, cfg *config.Config, path string, dryRun bool, now tim
 	return exitOK
 }
 
-type meteredTurnReader interface {
-	TurnRunning() (bool, error)
-	LatestTurnSpend() (adapter.TurnSpend, bool)
-}
-
-func meteredReader(cfg *config.Config, route string) (meteredTurnReader, error) {
-	agent := config.Agent{Adapter: "claude", Claude: &config.Claude{}}
-	if route == state.Primary && cfg.Loop.Agent.Claude != nil {
-		agent = cfg.Loop.Agent
-	} else if cfg.FallbackSet != nil {
-		if c, ok := cfg.FallbackSet.Find(route); ok && c.Claude != nil {
-			agent = c.Agent
-		}
-	}
-	a, err := factory.New(agent, cfg.Loop.StateDir, route)
-	if err != nil {
-		return nil, err
-	}
-	r, ok := a.(meteredTurnReader)
-	if !ok {
-		return nil, errors.New("this route's turns cannot be read")
-	}
-	return r, nil
-}
-
-func runningMeteredRoute(cfg *config.Config, f spendlog.File) string {
-	for _, u := range f.Turns {
-		if !u.Open {
-			continue
-		}
-		if r, err := meteredReader(cfg, u.Route); err == nil {
-			if running, err := r.TurnRunning(); err == nil && running {
-				return u.Route
-			}
-		}
-	}
-	return ""
-}
-
 func meteredClear(e env, cfg *config.Config, id string, now time.Time) int {
 	l, err := lock.Acquire(cfg.Loop.StateDir)
 	if errors.Is(err, lock.ErrHeld) {
@@ -285,8 +169,12 @@ func meteredClear(e env, cfg *config.Config, id string, now time.Time) int {
 			e.errf("metered clear: refused, nothing changed: whether a turn on route %s still runs could not be read: %v", turn.Route, err)
 			return exitFailed
 		}
+		last := ""
 		if running {
-			e.errf("metered clear: refused, nothing changed: a turn on route %s is still running, so what it costs is not known yet; try again when it has ended", turn.Route)
+			last, _ = r.LastTurn()
+		}
+		if running && f.RunningTurn(turn.Route, last) == id {
+			e.errf("metered clear: refused, nothing changed: that turn on route %s is still running, so what it costs is not known yet; try again when it has ended", turn.Route)
 			return exitUsage
 		}
 		if s, ok := r.LatestTurnSpend(); ok {

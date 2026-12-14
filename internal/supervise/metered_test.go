@@ -176,6 +176,23 @@ func TestARunningMeteredTurnIsNotUnknownSpend(t *testing.T) {
 	}
 }
 
+func TestALostTurnStillCountsAsUnknownWhileAnotherRuns(t *testing.T) {
+	w, f := newMeteredFirst(t)
+	w.check(t, t0)
+	s := w.spend(t)
+	running := s.Turns[0].ID
+	lost, err := s.Begin(state.Primary, t0.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.obs.State = decide.Active
+	x := &tick{loop: w.cfg.Loop, metered: &meteredState{spend: s}}
+	x.settleSpend(f, state.Primary, f.obs)
+	if x.metered.running != running || running == lost || !decide.SumSpend(s.Records(x.metered.running), t0).Unknown[state.Primary] {
+		t.Fatalf("running %q, want %q; the lost turn is %q", x.metered.running, running, lost)
+	}
+}
+
 func TestAMeteredTurnLostToACrashIsUnknownSpend(t *testing.T) {
 	w, f := newMeteredFirst(t)
 	if _, err := spendlog.Update(w.dir, func(s *spendlog.File) error { _, err := s.Begin("primary", t0); return err }); err != nil {
