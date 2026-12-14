@@ -279,7 +279,26 @@ func readHead(gitDir, common string) (commit, branch, reason string) {
 	return sha, strings.TrimPrefix(ref, "refs/heads/"), ""
 }
 
+func refParentsPlain(common, ref string) bool {
+	dir := common
+	parts := strings.Split(ref, "/")
+	for _, c := range parts[:len(parts)-1] {
+		dir = filepath.Join(dir, c)
+		fi, err := os.Lstat(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+		if err != nil || !fi.IsDir() {
+			return false
+		}
+	}
+	return true
+}
+
 func resolveBranch(common, ref string) string {
+	if !refParentsPlain(common, ref) {
+		return ""
+	}
 	b, _, err := textfile.ReadRegularNoFollow(filepath.Join(common, filepath.FromSlash(ref)), maxGitFileBytes)
 	if err == nil {
 		if s := strings.TrimSpace(string(b)); hexCommit.MatchString(s) {
