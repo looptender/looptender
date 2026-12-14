@@ -307,7 +307,7 @@ func studioAccountCLISummary(action string, entry accounts.Entry) string {
 func studioAccountReviewDetails(entry accounts.Entry) []dockText {
 	cli, _ := studioAccountCLICommand(studioActionAccountReview, entry)
 	lines := []dockText{
-		txt("Rebinds this unchanged selection to this Studio's startup environment. That environment may authenticate differently from another terminal; account identity is not verified."),
+		txt("Rebinds this unchanged selection to this Studio's startup environment."),
 		txt("Provider and label stay: " + studioProviderName(entry.Provider) + " · " + entry.Label + " (" + entry.Mode + ")."),
 	}
 	if entry.Mode != "externally_managed" {
@@ -347,6 +347,9 @@ func (c *panelChanges) prepareStudioAccountCLI(session, action, accountID, handl
 		inner.Preview.Details = studioAccountReviewDetails(entry)
 	}
 	inner.Preview.Lines = []dockText{contextLine}
+	if action == studioActionAccountReview {
+		inner.Preview.Lines = append(inner.Preview.Lines, caveat("Account identity is not verified: this Studio's environment may sign in differently from another terminal."))
+	}
 	return inner
 }
 
