@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/supervise"
 )
 
 type studioReviewKey struct{}
@@ -19,7 +20,7 @@ func wantsStudioReview(r *http.Request) bool {
 	return want
 }
 
-func studioHoldReview(p panelPreview, l panelLoop, ctl control.File) panelPreview {
+func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach supervise.StopReach) panelPreview {
 	if p.Action != "stop" && p.Action != "pause" {
 		return p
 	}
@@ -28,7 +29,7 @@ func studioHoldReview(p panelPreview, l panelLoop, ctl control.File) panelPrevie
 	switch {
 	case p.Action == "stop":
 		p.Lines = []dockText{
-			txt("The loop's next check carries out the stop. This review cannot confirm that the session stopped."),
+			txt(studioStopEffect(reach)),
 			txt("Nothing is sent until you resume it. " + studioStopLanes(p.Stop)),
 		}
 		if p.Stop != nil && p.Stop.Queued != nil && *p.Stop.Queued > 0 {
@@ -58,6 +59,18 @@ func studioHoldReview(p panelPreview, l panelLoop, ctl control.File) panelPrevie
 		txt("If the loop's control record changes before you confirm, nothing is changed and you are asked to review again."),
 		txt("This review expires at ", tm(p.ExpiresAt, "clock"), "."))
 	return p
+}
+
+func studioStopEffect(reach supervise.StopReach) string {
+	switch reach {
+	case supervise.StopCutsTurn:
+		return "The loop's next check cuts off a running turn. This review cannot confirm that the session stopped."
+	case supervise.StopOnlyNextSend:
+		return "A running turn is not cut off: this agent cannot be stopped mid-turn. Stop only prevents the next send."
+	case supervise.StopOnlyChecks:
+		return "looptender stops checking this session. It never stops the session itself, so a running turn finishes."
+	}
+	return "The loop's next check cuts off a running turn if its agent allows that. This review cannot confirm that the session stopped."
 }
 
 func studioStopLanes(c *stopChoices) string {
@@ -91,12 +104,12 @@ func studioGroupHoldReview(p panelPreview, items []panelGroupItem, itemLines int
 	all := p.Lines
 	details := append([]dockText{}, all[:itemLines+1]...)
 	if p.Action == "stop" {
-		when := "Each stop is carried out when you confirm, or by a check already running."
+		when := "Running turns are cut off when you confirm, or by a check already running."
 		switch {
 		case now == 0:
-			when = "Each loop's next check carries out its stop."
+			when = "Each loop's next check cuts off a running turn where its agent allows that."
 		case now < fits:
-			when = fmt.Sprintf("%d %s when you confirm, the other %d at %s next check.", now, plural(now, "stops", "stop"), fits-now, plural(fits-now, "its", "their"))
+			when = fmt.Sprintf("Running turns are cut off where the agent allows: %d %s when you confirm, the other %d at %s next check.", now, plural(now, "loop", "loops"), fits-now, plural(fits-now, "its", "their"))
 		}
 		p.Lines = []dockText{
 			txt(when + " This review cannot confirm that the sessions stopped."),

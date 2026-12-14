@@ -442,14 +442,17 @@ way to open a session that nobody has tried. `Result` has `outcome` (`done`, `re
 fresh review may succeed.
 
 Stop and pause reviews from `api/v2` have exactly two `lines`, so that they are
-in view on a short phone screen: when the stop is carried out and that the
-review cannot confirm it, or what a pause withholds; then that nothing is sent
-until a person resumes, and what happens to running turns and lanes. The
+in view on a short phone screen: what a stop does to a running turn and that
+the review cannot confirm it, or what a pause withholds; then that nothing is
+sent until a person resumes, and what happens to running turns and lanes. The
 loop's current state, the changed-record note, the expiry and, for `all`, the
 list of loops are in `details`. `confirm` is "Stop" or "Pause"; `title` names
-the loop. A stop of one loop from Studio is always carried out by the loop's
-next check, because Studio does not ask for an immediate one. The earlier panel
-(`api/v1`), the menu and the CLI keep their own wording.
+the loop. The current route's adapter decides what a stop does to a running
+turn: it is cut off, or it finishes because the agent cannot be stopped
+mid-turn, or the session is only observed and never stopped. A stop of one loop
+from Studio is always carried out by the loop's next check, because Studio does
+not ask for an immediate one. The earlier panel (`api/v1`), the menu and the
+CLI keep their own wording.
 
 Who may do what:
 

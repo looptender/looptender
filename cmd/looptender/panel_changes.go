@@ -24,6 +24,7 @@ import (
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/schedule"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/supervise"
 )
 
 const (
@@ -621,8 +622,10 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 	expires := now.Add(ttl)
 	p := panelPreviewOf(action, loop, ctl, expires, now)
 	p.Key, p.ExpiresAt = key, expires
+	reach := supervise.StopReachUnknown
 	if action == "stop" {
 		if cfg, ok := clientConfig(entry); ok {
+			reach = supervise.CurrentStopReach(cfg)
 			p.Stop, p.Lines = stopChoicesFor(ctx, cfg, p.Lines)
 		}
 	}
@@ -633,7 +636,7 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 			}
 		}
 	}
-	return panelReviewed{preview: p, studio: studioHoldReview(p, loop, ctl), entry: entry, loop: loop.Name, digest: controlDigest(ctl)}, nil
+	return panelReviewed{preview: p, studio: studioHoldReview(p, loop, ctl, reach), entry: entry, loop: loop.Name, digest: controlDigest(ctl)}, nil
 }
 
 func (c *panelChanges) keep(value string, f panelForm) {

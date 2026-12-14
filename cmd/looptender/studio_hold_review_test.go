@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/supervise"
 )
 
 func reviewTexts(lines []dockText) []string {
@@ -23,7 +24,7 @@ func reviewTexts(lines []dockText) []string {
 func TestStudioHoldReviewsSayTheirLimitsInTwoLines(t *testing.T) {
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	count := func(n int) *int { return &n }
-	stopFirst := "The loop's next check carries out the stop. This review cannot confirm that the session stopped."
+	stopFirst := "The loop's next check cuts off a running turn. This review cannot confirm that the session stopped."
 	for _, tc := range []struct {
 		name, action, confirm string
 		change                func(*panelLoop, *control.File, *panelPreview)
@@ -55,7 +56,7 @@ func TestStudioHoldReviewsSayTheirLimitsInTwoLines(t *testing.T) {
 				tc.change(&loop, &ctl, &p)
 			}
 			title, before := p.Title, reviewTexts(p.Lines)
-			got := studioHoldReview(p, loop, ctl)
+			got := studioHoldReview(p, loop, ctl, supervise.StopCutsTurn)
 			if !slices.Equal(reviewTexts(got.Lines), tc.lines) || got.Confirm != tc.confirm || got.Title != title || !strings.Contains(got.Title, loop.Name) {
 				t.Fatalf("lines %q, confirm %q, title %q", reviewTexts(got.Lines), got.Confirm, got.Title)
 			}
@@ -82,9 +83,9 @@ func TestStudioGroupHoldReviewsSayTheirLimitsInTwoLines(t *testing.T) {
 		items        []panelGroupItem
 		first        string
 	}{
-		{"all now", "stop", []panelGroupItem{{Fits: true, stop: stop(true)}, {Fits: true, stop: stop(true)}}, "Each stop is carried out when you confirm, or by a check already running. This review cannot confirm that the sessions stopped."},
-		{"next checks", "stop", []panelGroupItem{{Fits: true}, {Fits: true}}, "Each loop's next check carries out its stop. This review cannot confirm that the sessions stopped."},
-		{"mixed", "stop", []panelGroupItem{{Fits: true, stop: stop(true)}, {Fits: true}, {}}, "1 stops when you confirm, the other 1 at its next check. This review cannot confirm that the sessions stopped."},
+		{"all now", "stop", []panelGroupItem{{Fits: true, stop: stop(true)}, {Fits: true, stop: stop(true)}}, "Running turns are cut off when you confirm, or by a check already running. This review cannot confirm that the sessions stopped."},
+		{"next checks", "stop", []panelGroupItem{{Fits: true}, {Fits: true}}, "Each loop's next check cuts off a running turn where its agent allows that. This review cannot confirm that the sessions stopped."},
+		{"mixed", "stop", []panelGroupItem{{Fits: true, stop: stop(true)}, {Fits: true}, {}}, "Running turns are cut off where the agent allows: 1 loop when you confirm, the other 1 at its next check. This review cannot confirm that the sessions stopped."},
 		{"pause", "pause", []panelGroupItem{{Fits: true}}, "Nothing is sent to a paused loop until you resume it."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -157,7 +158,7 @@ func TestAStudioStopWaitsForTheNextCheckAsItsReviewSays(t *testing.T) {
 		return reply
 	}
 	prep := ask("prepare", info.Form)
-	if prep.Preview == nil || !strings.HasPrefix(reviewTexts(prep.Preview.Lines)[0], "The loop's next check carries out the stop.") {
+	if prep.Preview == nil || !strings.HasPrefix(reviewTexts(prep.Preview.Lines)[0], "The loop's next check cuts off a running turn.") {
 		t.Fatalf("review: %+v", prep)
 	}
 	done := ask("confirm", prep.Preview.Form)
@@ -182,6 +183,19 @@ func TestRemoteStudioGetsTheShortHoldReview(t *testing.T) {
 			if json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Preview == nil || reply.Preview.Title != want || reply.Preview.Form == "" {
 				t.Errorf("%s%s: %d %s", prefix, key, rec.Code, rec.Body)
 			}
+		}
+	}
+}
+
+func TestAStudioStopReviewSaysWhatHappensToARunningTurn(t *testing.T) {
+	for reach, want := range map[supervise.StopReach]string{
+		supervise.StopCutsTurn:     "next check cuts off a running turn. This review cannot confirm",
+		supervise.StopOnlyNextSend: "A running turn is not cut off",
+		supervise.StopOnlyChecks:   "It never stops the session itself",
+		supervise.StopReachUnknown: "cuts off a running turn if its agent allows that. This review cannot confirm",
+	} {
+		if got := studioStopEffect(reach); !strings.Contains(got, want) {
+			t.Errorf("%s: %q", reach, got)
 		}
 	}
 }
