@@ -33,8 +33,9 @@ type studioAtLimit struct {
 }
 
 type atLimitFacts struct {
-	facts     decide.LimitFacts
-	claudeDir string
+	facts          decide.LimitFacts
+	claudeDir      string
+	missingProfile string
 }
 
 func atLimitFactsOf(cfg *config.Config, reg *health.Registry, controls *clientControls, now time.Time) *atLimitFacts {
@@ -74,6 +75,9 @@ func atLimitFactsOf(cfg *config.Config, reg *health.Registry, controls *clientCo
 	f.Reserve = atLimitReserve(l, st, target, cur)
 	f.Reading = atLimitReading(cur, reg, fb, now)
 	out := &atLimitFacts{facts: f}
+	if cfg.RouteList.ProfileMissing() {
+		out.missingProfile = cfg.RouteList.Profile
+	}
 	for _, s := range cfg.RouteList.Skipped {
 		switch s.Reason {
 		case config.RouteSkipSameGroup:
@@ -253,7 +257,11 @@ func studioAtLimitOf(a *atLimitFacts, sw *studioSwitching, identifiers bool) *st
 		default:
 			out.Text += " · no other route"
 		}
-		detail = append(detail, studioAtLimitDetail[r.Why], studioAtLimitResetNote)
+		why := studioAtLimitDetail[r.Why]
+		if r.Why == decide.AtLimitWhyListUnread && a.missingProfile != "" {
+			why = "Its route profile " + a.missingProfile + " is not in the default route order, so this loop has no other routes until the profile is back."
+		}
+		detail = append(detail, why, studioAtLimitResetNote)
 	}
 	if r.Router {
 		detail = append(detail, studioAtLimitRouterNote)

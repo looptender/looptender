@@ -58,6 +58,8 @@ type loopRoutesView struct {
 	List                  string          `json:"list"`
 	Problem               string          `json:"problem,omitempty"`
 	ListUnreadable        bool            `json:"listUnreadable"`
+	ListProblem           string          `json:"listProblem,omitempty"`
+	RouteProfile          string          `json:"routeProfile,omitempty"`
 	Handoff               string          `json:"handoff"`
 	AllowsNewConversation bool            `json:"allowsNewConversation"`
 	Current               string          `json:"current"`
@@ -265,7 +267,7 @@ func loopRoutes(ref routeLoopRef, now time.Time) loopRoutesView {
 	if cfg.RouteList.Source != "" {
 		view.List = cfg.RouteList.Source
 	}
-	view.ListUnreadable = cfg.RouteList.Unreadable
+	view.ListUnreadable, view.ListProblem, view.RouteProfile = cfg.RouteList.Unreadable, cfg.RouteList.Problem, l.RouteProfile
 	view.AllowsNewConversation = l.AllowsNewConversation()
 	if len(l.Errors.FailoverOn) > 0 {
 		view.Handoff = "on"
@@ -275,7 +277,7 @@ func loopRoutes(ref routeLoopRef, now time.Time) loopRoutesView {
 	}
 	view.Warnings = append(view.Warnings, cfg.RouteList.Warnings...)
 	if view.ListUnreadable {
-		view.Warnings = append(view.Warnings, config.StandardRoutesUnreadable)
+		view.Warnings = append(view.Warnings, cfg.RouteList.UnreadableText())
 	}
 	st, _ := state.Load(l.StateDir)
 	view.Current = st.Target()
@@ -345,6 +347,9 @@ func printRouteLists(e env, out routeListsOut) {
 			continue
 		}
 		list := map[string]string{"standard": "follows the standard list", "own": "has its own list", "none": "has no other routes"}[l.List]
+		if l.RouteProfile != "" {
+			list += ", profile " + l.RouteProfile
+		}
 		fmt.Fprintf(w, "%s: %s; handoff %s; now on %s.\n", l.Loop, list, l.Handoff, l.Current)
 		tw := tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)
 		fmt.Fprintln(tw, "  #\tID\tPROVIDER\tMODEL\tEFFORT\tGROUP\tENTERED AS\tFROM\tHEALTHY")
@@ -466,6 +471,8 @@ func routesProblemText(code string) string {
 		return "no list has been written"
 	case config.RoutesInvalid:
 		return "its contents are not a valid route list; looptender validate shows why"
+	case config.RoutesProfileMissing:
+		return "it has no profile with the name in loop.route_profile; the loop does not fall back to the default route order"
 	}
 	return "it could not be read"
 }

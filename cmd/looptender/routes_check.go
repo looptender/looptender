@@ -25,6 +25,7 @@ type routeCheckOut struct {
 type routeCheckLoop struct {
 	Loop    string         `json:"loop"`
 	Problem string         `json:"problem,omitempty"`
+	Profile string         `json:"profile,omitempty"`
 	Routes  []string       `json:"routes"`
 	Skipped []skippedRoute `json:"skipped"`
 }
@@ -118,7 +119,10 @@ func routesCheckStandard(e env, directory string, asJSON bool) int {
 						continue
 					}
 					fb, skipped := r.Resolve(cfg.Loop)
-					v := routeCheckLoop{Loop: cfg.Loop.Name, Routes: candidateIDs(fb), Skipped: []skippedRoute{}}
+					v := routeCheckLoop{Loop: cfg.Loop.Name, Profile: cfg.Loop.RouteProfile, Routes: candidateIDs(fb), Skipped: []skippedRoute{}}
+					if _, _, ok := r.Profile(v.Profile); v.Profile != "" && !ok {
+						v.Problem = config.RoutesProfileMissing
+					}
 					for _, s := range skipped {
 						v.Skipped = append(v.Skipped, skippedRoute{ID: s.ID, Reason: s.Reason})
 					}
@@ -144,6 +148,10 @@ func routesCheckStandard(e env, directory string, asJSON bool) int {
 		}
 	}
 	for _, l := range out.Loops {
+		if l.Problem == config.RoutesProfileMissing {
+			fmt.Fprintf(e.stdout, "  %s: no other routes: route_profile %s is not in the list, and the loop does not fall back to the default order.\n", l.Loop, l.Profile)
+			continue
+		}
 		if l.Problem != "" {
 			fmt.Fprintf(e.stdout, "  %s: configuration unavailable; inspect it with looptender validate.\n", l.Loop)
 			continue
