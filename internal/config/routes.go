@@ -76,8 +76,6 @@ type RouteStatus struct {
 	Digest     string
 }
 
-const MeteredNotAllowed = "metered_not_allowed: a metered route is used only by a loop that allows it, with spend ceilings, and this version cannot allow one yet"
-
 const StandardRoutesUnreadable = "standard route list unreadable: no other routes available"
 
 func (l Loop) FollowsStandard() bool { return l.Routes == RoutesStandard }
@@ -400,7 +398,7 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 	if rt.Group == l.Agent.Group {
 		return Candidate{}, RouteSkipSameGroup
 	}
-	if billing.Of(rt.Billing) == billing.Metered {
+	if ok, _ := l.MeteredPolicy().Admit(rt.ID); billing.Of(rt.Billing) == billing.Metered && !ok {
 		return Candidate{}, MeteredNotAllowed
 	}
 	c := Candidate{ID: rt.ID, SwitchAt: rt.SwitchAt}
@@ -485,6 +483,9 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 	one.applyDefaults()
 	if err := one.Validate(); err != nil {
 		return Candidate{}, "does not fit this loop's configuration"
+	}
+	if why := l.meteredSkip(rt.ID, one.Candidates[0].Agent); why != "" {
+		return Candidate{}, why
 	}
 	if why := billingSkip(one.Candidates[0].Agent); why != "" {
 		return Candidate{}, why

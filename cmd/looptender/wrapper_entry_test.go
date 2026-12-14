@@ -39,6 +39,7 @@ func TestMain(m *testing.M) {
 	}
 	config.TimingSwitchPath = func() (string, error) { return filepath.Join(switchDir, config.TimingSwitchFileName), nil }
 	config.EffortCeilingPath = func() (string, error) { return filepath.Join(switchDir, config.EffortCeilingFileName), nil }
+	config.MeteredApprovalsPath = func() (string, error) { return filepath.Join(switchDir, config.MeteredApprovalsFileName), nil }
 	os.Setenv(panelOpenerEnv, "/usr/bin/true")
 	os.Setenv(backgroundLaunchEnv, "child")
 	panelPeerAgent = func(net.Conn) bool { return false }

@@ -332,6 +332,28 @@
           ],
           "description": "follow the person's standard route list instead of a fallbacks file of the loop's own"
         },
+        "metered": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["daily_ceiling_usd", "allow"],
+          "description": "the metered routes this loop may use; a person also approves them with looptender metered approve",
+          "properties": {
+            "daily_ceiling_usd": {"type": "number", "exclusiveMinimum": 0, "description": "estimated US dollars this loop may spend per UTC day across its metered routes"},
+            "allow": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["route", "daily_ceiling_usd"],
+                "properties": {
+                  "route": {"type": "string", "description": "a route ID, or primary for the loop's first route"},
+                  "daily_ceiling_usd": {"type": "number", "exclusiveMinimum": 0, "description": "estimated US dollars this loop may spend per UTC day on this route"}
+                }
+              }
+            }
+          }
+        },
         "routes_allow": {
           "type": "array",
           "description": "kinds of standard route this loop opts in to; off by default",

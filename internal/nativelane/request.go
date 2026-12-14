@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/textfile"
@@ -238,6 +239,9 @@ func RequestSpawn(r Request, now time.Time) (SpawnRequest, error) {
 	}
 	if !RepoAllowed(r.AllowedRepos, r.Repo) {
 		return SpawnRequest{}, errors.New("native lanes: a lane request may name only this loop's own repositories (loop.progress.repositories, or the primary route's working directory)")
+	}
+	if r.Agent.BillingBasis() == billing.Metered {
+		return SpawnRequest{}, ErrMetered
 	}
 	prompt, err := resolvePrompt(r)
 	if err != nil {
