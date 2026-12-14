@@ -57,45 +57,81 @@ func (p MeteredPolicy) Admit(route string) (bool, string) {
 }
 
 type SpendRecord struct {
-	Route         string
-	At            time.Time
-	CostUSD       float64
-	Known         bool
-	PersonCleared bool
+	ID      string
+	Route   string
+	At      time.Time
+	CostUSD float64
+	Known   bool
+	Clears  string
 }
 
 type SpendDay struct {
-	Day     string
-	Routes  map[string]float64
-	Loop    float64
-	Unknown map[string]bool
+	Day         string
+	Routes      map[string]float64
+	Loop        float64
+	Unknown     map[string]bool
+	ClockBehind bool
+	Latest      time.Time
 }
 
 func UTCDay(t time.Time) string { return t.UTC().Format("2006-01-02") }
 
+type spendKey struct{ route, id string }
+
 func SumSpend(records []SpendRecord, now time.Time) SpendDay {
-	day := SpendDay{Day: UTCDay(now), Routes: map[string]float64{}, Unknown: map[string]bool{}}
-	sorted := append([]SpendRecord(nil), records...)
-	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].At.Before(sorted[j].At) })
+	var latest time.Time
+	cleared := map[spendKey]bool{}
+	for _, r := range records {
+		if r.At.After(latest) {
+			latest = r.At
+		}
+		if r.Clears != "" {
+			cleared[spendKey{r.Route, r.Clears}] = true
+		}
+	}
+	ref := now
+	behind := latest.After(now)
+	if behind {
+		ref = latest
+	}
+	day := SpendDay{Day: UTCDay(ref), Routes: map[string]float64{}, Unknown: map[string]bool{}, ClockBehind: behind, Latest: latest}
+	sorted := make([]SpendRecord, 0, len(records))
+	for _, r := range records {
+		if r.Clears == "" && UTCDay(r.At) == day.Day {
+			sorted = append(sorted, r)
+		}
+	}
+	sort.SliceStable(sorted, func(i, j int) bool {
+		if !sorted[i].At.Equal(sorted[j].At) {
+			return sorted[i].At.Before(sorted[j].At)
+		}
+		if sorted[i].Route != sorted[j].Route {
+			return sorted[i].Route < sorted[j].Route
+		}
+		return sorted[i].ID < sorted[j].ID
+	})
 	for _, r := range sorted {
-		if UTCDay(r.At) != day.Day || r.At.After(now) {
-			continue
-		}
-		if r.PersonCleared {
-			delete(day.Unknown, r.Route)
-			continue
-		}
 		if !r.Known || !validSpend(r.CostUSD) {
+			if !cleared[spendKey{r.Route, r.ID}] {
+				day.Unknown[r.Route] = true
+			}
+			continue
+		}
+		route, loop := day.Routes[r.Route]+r.CostUSD, day.Loop+r.CostUSD
+		if !validSpend(route) || !validSpend(loop) {
 			day.Unknown[r.Route] = true
 			continue
 		}
-		day.Routes[r.Route] += r.CostUSD
-		day.Loop += r.CostUSD
+		day.Routes[r.Route], day.Loop = route, loop
 	}
 	return day
 }
 
 func validSpend(v float64) bool { return v >= 0 && !math.IsInf(v, 0) && !math.IsNaN(v) }
+
+const MinTurnBudgetUSD = 0.01
+
+const SpendClockBehind = "spend_clock_behind"
 
 type SpendGate struct {
 	Hold         bool
@@ -107,30 +143,62 @@ func GateMeteredTurn(p MeteredPolicy, route string, day SpendDay) SpendGate {
 	if ok, why := p.Admit(route); !ok {
 		return SpendGate{Hold: true, Reason: why}
 	}
+	if day.ClockBehind {
+		return SpendGate{Hold: true, Reason: SpendClockBehind + ": this device's clock reads earlier than the latest spend record (UTC " + day.Latest.UTC().Format(time.RFC3339) + "), so no fresh day's ceiling is granted to metered route " + route + "; check the clock, then resume"}
+	}
 	if day.Unknown[route] {
 		return SpendGate{Hold: true, Reason: SpendUnknown + ": a turn on metered route " + route + " finished today (UTC " + day.Day + ") with no spend reading, so its spend is unknown; check the provider's usage, then resume"}
 	}
 	routeCeiling := p.Routes[route]
 	spent := day.Routes[route]
-	if spent >= routeCeiling {
-		return SpendGate{Hold: true, Reason: fmt.Sprintf("%s: metered route %s has spent an estimated %s of its %s daily ceiling (UTC %s)", SpendCeiling, route, usd(spent), usd(routeCeiling), day.Day)}
+	if centsFloor(routeCeiling-spent) < MinTurnBudgetUSD {
+		return SpendGate{Hold: true, Reason: fmt.Sprintf("%s: metered route %s has spent an estimated %s of its %s daily ceiling (UTC %s)%s", SpendCeiling, route, usdUp(spent), usd(routeCeiling), day.Day, underACent(spent, routeCeiling))}
 	}
-	if day.Loop >= p.LoopDailyCeilingUSD {
-		return SpendGate{Hold: true, Reason: fmt.Sprintf("%s: this loop's metered routes have spent an estimated %s of its %s daily ceiling (UTC %s); next route %s", SpendCeiling, usd(day.Loop), usd(p.LoopDailyCeilingUSD), day.Day, route)}
+	if centsFloor(p.LoopDailyCeilingUSD-day.Loop) < MinTurnBudgetUSD {
+		return SpendGate{Hold: true, Reason: fmt.Sprintf("%s: this loop's metered routes have spent an estimated %s of its %s daily ceiling (UTC %s)%s; next route %s", SpendCeiling, usdUp(day.Loop), usd(p.LoopDailyCeilingUSD), day.Day, underACent(day.Loop, p.LoopDailyCeilingUSD), route)}
 	}
-	return SpendGate{RemainingUSD: math.Min(routeCeiling-spent, p.LoopDailyCeilingUSD-day.Loop)}
+	return SpendGate{RemainingUSD: centsFloor(math.Min(routeCeiling-spent, p.LoopDailyCeilingUSD-day.Loop))}
 }
+
+func GateMove(p MeteredPolicy, route string, metered bool, day SpendDay) SpendGate {
+	if !metered {
+		return SpendGate{}
+	}
+	return GateMeteredTurn(p, route, day)
+}
+
+func centsFloor(v float64) float64 { return math.Floor(v*100+1e-6) / 100 }
 
 func usd(v float64) string { return fmt.Sprintf("$%.2f", v) }
 
+func usdUp(v float64) string { return usd(math.Ceil(v*100-1e-6) / 100) }
+
+func underACent(spent, ceiling float64) string {
+	if spent < ceiling {
+		return ", leaving less than " + usd(MinTurnBudgetUSD) + " for a turn"
+	}
+	return ""
+}
+
 func spends(a Action) bool { return a == Wake || a == Nudge || a == Reprompt }
 
+const MoveHeldSuffix = "; the move onto it is held"
+
+const SwitchBackHeldSuffix = "; the loop stays on its current route"
+
 func gateSpend(in Input, d Decision) Decision {
-	g := in.MeteredTurn
-	if g == nil || !g.Hold || !spends(d.Action) {
-		return d
+	if g := in.MeteredTurn; g != nil && g.Hold && spends(d.Action) {
+		return Decision{Action: AwaitUser, Reason: g.Reason}
 	}
-	return Decision{Action: AwaitUser, Reason: g.Reason}
+	if g := in.MeteredMove; g != nil && g.Hold {
+		switch d.Action {
+		case Handoff:
+			return Decision{Action: AwaitUser, Reason: g.Reason + MoveHeldSuffix}
+		case SwitchBack:
+			return none(g.Reason + SwitchBackHeldSuffix)
+		}
+	}
+	return d
 }
 
 func SpendClass(c ErrorClass, httpStatus int, apiRoute bool) ErrorClass {

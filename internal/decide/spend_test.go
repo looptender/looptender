@@ -84,30 +84,41 @@ func TestSumSpendPerRouteAndLoopPerUTCDay(t *testing.T) {
 			{Route: "example-gateway", At: time.Date(2026, 12, 14, 8, 59, 0, 0, east), CostUSD: 9, Known: true},
 			{Route: "example-gateway", At: at(0, 0), CostUSD: 1, Known: true},
 		}, map[string]float64{"example-gateway": 1}, 1, nil},
-		{"a record after now is not counted", []SpendRecord{
-			{Route: "example-gateway", At: at(13, 0), CostUSD: 9, Known: true},
-		}, map[string]float64{}, 0, nil},
 		{"a turn with no reading leaves the route unknown", []SpendRecord{
 			{Route: "example-gateway", At: at(1, 0), CostUSD: 1, Known: true},
-			{Route: "example-gateway", At: at(2, 0)},
+			{ID: "t2", Route: "example-gateway", At: at(2, 0)},
 		}, map[string]float64{"example-gateway": 1}, 1, []string{"example-gateway"}},
-		{"a negative or NaN reading is no reading", []SpendRecord{
+		{"a negative, NaN or infinite reading is no reading", []SpendRecord{
 			{Route: "example-gateway", At: at(1, 0), CostUSD: -1, Known: true},
 			{Route: "example-anthropic-key", At: at(1, 0), CostUSD: math.NaN(), Known: true},
-		}, map[string]float64{}, 0, []string{"example-anthropic-key", "example-gateway"}},
-		{"a person clears unknown spend", []SpendRecord{
-			{Route: "example-gateway", At: at(2, 0)},
-			{Route: "example-gateway", At: at(3, 0), PersonCleared: true},
+			{Route: "example-local", At: at(1, 0), CostUSD: math.Inf(1), Known: true},
+		}, map[string]float64{}, 0, []string{"example-anthropic-key", "example-gateway", "example-local"}},
+		{"a sum too large to read is unknown, not counted", []SpendRecord{
+			{Route: "example-gateway", At: at(1, 0), CostUSD: math.MaxFloat64, Known: true},
+			{Route: "example-gateway", At: at(2, 0), CostUSD: math.MaxFloat64, Known: true},
+		}, map[string]float64{"example-gateway": math.MaxFloat64}, math.MaxFloat64, []string{"example-gateway"}},
+		{"a person clears the unknown turn the clearing names", []SpendRecord{
+			{ID: "t2", Route: "example-gateway", At: at(2, 0)},
+			{Route: "example-gateway", At: at(3, 0), Clears: "t2"},
 		}, map[string]float64{}, 0, nil},
-		{"a later turn with no reading is unknown again", []SpendRecord{
-			{Route: "example-gateway", At: at(4, 0)},
+		{"a clearing never answers a later unknown turn", []SpendRecord{
+			{ID: "t2", Route: "example-gateway", At: at(2, 0)},
+			{Route: "example-gateway", At: at(3, 0), Clears: "t2"},
+			{ID: "t4", Route: "example-gateway", At: at(4, 0)},
+			{Route: "example-gateway", At: at(5, 0), Clears: "t2"},
+		}, map[string]float64{}, 0, []string{"example-gateway"}},
+		{"a clearing recorded before the turn it names still answers only that turn", []SpendRecord{
+			{Route: "example-gateway", At: at(1, 0), Clears: "t2"},
+			{ID: "t2", Route: "example-gateway", At: at(2, 0)},
+		}, map[string]float64{}, 0, nil},
+		{"a clearing that names another turn leaves this one unknown", []SpendRecord{
 			{Route: "example-gateway", At: at(2, 0)},
-			{Route: "example-gateway", At: at(3, 0), PersonCleared: true},
+			{Route: "example-gateway", At: at(3, 0), Clears: "t9"},
 		}, map[string]float64{}, 0, []string{"example-gateway"}},
 		{"a clearing on one route leaves another unknown", []SpendRecord{
-			{Route: "example-gateway", At: at(2, 0)},
-			{Route: "example-anthropic-key", At: at(2, 0)},
-			{Route: "example-gateway", At: at(3, 0), PersonCleared: true},
+			{ID: "t2", Route: "example-gateway", At: at(2, 0)},
+			{ID: "t2", Route: "example-anthropic-key", At: at(2, 0)},
+			{Route: "example-gateway", At: at(3, 0), Clears: "t2"},
 		}, map[string]float64{}, 0, []string{"example-anthropic-key"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -146,8 +157,13 @@ func TestGateMeteredTurn(t *testing.T) {
 		remaining float64
 	}{
 		{"room on both ceilings", "example-gateway", day(1, 2), false, nil, 3},
-		{"the loop ceiling is the smaller remainder", "example-anthropic-key", day(1, 7), false, nil, 1},
-		{"route at its ceiling", "example-gateway", day(4, 0), true, []string{SpendCeiling + ":", "example-gateway", "$4.00 of its $4.00", "UTC 2026-12-14", "estimated"}, 0},
+		{"the route ceiling is the smaller remainder", "example-anthropic-key", day(1, 7), false, nil, 1},
+		{"the loop ceiling is the smaller remainder", "example-anthropic-key", day(3, 6), false, nil, 1},
+		{"remaining is rounded down to a cent", "example-gateway", day(1.004, 0), false, nil, 2.99},
+		{"less than a cent left on the route holds", "example-gateway", day(3.9999, 0), true, []string{SpendCeiling + ":", "$4.00 of its $4.00", "leaving less than $0.01"}, 0},
+		{"less than a cent left on the loop holds", "example-gateway", day(0, 9.995), true, []string{SpendCeiling + ":", "$10.00 of its $10.00", "leaving less than $0.01"}, 0},
+		{"a clock behind the latest record holds", "example-gateway", func() SpendDay { d := day(0, 0); d.ClockBehind = true; return d }(), true, []string{SpendClockBehind + ":", "example-gateway"}, 0},
+		{"route at its ceiling", "example-gateway", day(4, 0), true, []string{SpendCeiling + ":", "example-gateway", "$4.00 of its $4.00 daily ceiling (UTC 2026-12-14)", "estimated"}, 0},
 		{"route over its ceiling", "example-gateway", day(4.5, 0), true, []string{SpendCeiling + ":", "$4.50"}, 0},
 		{"loop at its ceiling", "example-gateway", day(2, 8), true, []string{SpendCeiling + ":", "$10.00 of its $10.00", "example-gateway"}, 0},
 		{"unknown spend on the route holds", "example-gateway", day(0, 0, "example-gateway"), true, []string{SpendUnknown + ":", "example-gateway"}, 0},
@@ -164,58 +180,170 @@ func TestGateMeteredTurn(t *testing.T) {
 					t.Fatalf("%q lacks %q", g.Reason, w)
 				}
 			}
+			if strings.Contains(g.Reason, "Inf") || strings.Contains(g.Reason, "NaN") {
+				t.Fatalf("unreadable amount: %q", g.Reason)
+			}
 		})
 	}
 }
 
-func TestSpendHoldWithholdsEveryTurnOnTheRoute(t *testing.T) {
-	hold := &SpendGate{Hold: true, Reason: SpendCeiling + ": example"}
-	room := &SpendGate{RemainingUSD: 1}
-	idle := base()
-	active := base()
-	active.Obs.State, active.SinceWake, active.UnchangedFor, active.StallAfter = Active, 2*time.Hour, 2*time.Hour, 30*time.Minute
-	active.ProgressTracked, active.MaxNudges = true, 3
-	errored := base()
-	errored.Obs.State, errored.Obs.ErrorClass = Error, ErrOverloaded
-	stopping := base()
-	stopping.Obs.State, stopping.Control.Stop = Active, true
-	paused := base()
-	paused.Control.Paused = true
-	back := base()
-	back.SwitchBackReady = true
+func TestTheDailySumCannotBeDodgedByTheClock(t *testing.T) {
+	p := MeteredPolicy{LoopDailyCeilingUSD: 10, Routes: map[string]float64{"example-gateway": 5}}
+	records := []SpendRecord{
+		{ID: "t1", Route: "example-gateway", At: time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC), CostUSD: 4.9, Known: true},
+		{ID: "t2", Route: "example-gateway", At: time.Date(2026, 12, 14, 13, 0, 0, 0, time.UTC), CostUSD: 4.9, Known: true},
+	}
 	for _, tc := range []struct {
-		name string
-		in   Input
-		gate *SpendGate
-		want Action
+		name   string
+		now    time.Time
+		day    string
+		behind bool
+		code   string
 	}{
-		{"idle wake held", idle, hold, AwaitUser},
-		{"idle wake with room", idle, room, Wake},
-		{"no metered target", idle, nil, Wake},
-		{"re-prompt held", errored, hold, AwaitUser},
-		{"stop wins", stopping, hold, Stop},
-		{"pause wins", paused, hold, None},
-		{"switch back away from the route is not a turn on it", back, hold, SwitchBack},
+		{"after the latest record", time.Date(2026, 12, 14, 14, 0, 0, 0, time.UTC), "2026-12-14", false, SpendCeiling},
+		{"between the records", time.Date(2026, 12, 14, 12, 30, 0, 0, time.UTC), "2026-12-14", true, SpendClockBehind},
+		{"the day before", time.Date(2026, 12, 13, 23, 0, 0, 0, time.UTC), "2026-12-14", true, SpendClockBehind},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			in := tc.in
-			in.MeteredTurn = tc.gate
-			d := Decide(in)
-			if d.Action != tc.want {
+			d := SumSpend(records, tc.now)
+			if d.Day != tc.day || d.ClockBehind != tc.behind || math.Abs(d.Routes["example-gateway"]-9.8) > 1e-9 {
 				t.Fatalf("%+v", d)
 			}
-			if d.Action == AwaitUser && d.Reason != hold.Reason {
-				t.Fatalf("reason %q", d.Reason)
+			g := GateMeteredTurn(p, "example-gateway", d)
+			if !g.Hold || !strings.HasPrefix(g.Reason, tc.code+":") || g.RemainingUSD != 0 {
+				t.Fatalf("%+v", g)
 			}
 		})
 	}
-	ungated := active
-	if d := Decide(ungated); d.Action != Nudge {
-		t.Fatalf("setup: an active stalled turn is not nudged: %+v", d)
+	next := SumSpend(records, time.Date(2026, 12, 15, 0, 0, 1, 0, time.UTC))
+	if next.Day != "2026-12-15" || next.ClockBehind || next.Loop != 0 {
+		t.Fatalf("a new UTC day after the latest record starts fresh: %+v", next)
 	}
-	ungated.MeteredTurn = hold
-	if d := Decide(ungated); d.Action != AwaitUser {
-		t.Fatalf("nudge not held: %+v", d)
+}
+
+func TestSumSpendIsOrderIndependent(t *testing.T) {
+	at := time.Date(2026, 12, 14, 2, 0, 0, 0, time.UTC)
+	records := []SpendRecord{
+		{ID: "a", Route: "example-gateway", At: at},
+		{Route: "example-gateway", At: at, Clears: "a"},
+		{ID: "b", Route: "example-gateway", At: at},
+		{Route: "example-anthropic-key", At: at, CostUSD: 0.1, Known: true},
+		{Route: "example-local", At: at, CostUSD: 0.2, Known: true},
+		{Route: "example-second-key", At: at, CostUSD: 0.3, Known: true},
+	}
+	want := SumSpend(records, spendNow)
+	if !want.Unknown["example-gateway"] || want.Unknown["example-anthropic-key"] {
+		t.Fatalf("%+v", want)
+	}
+	perm := []int{0, 1, 2, 3, 4, 5}
+	var walk func(int)
+	walk = func(k int) {
+		if k == len(perm) {
+			shuffled := make([]SpendRecord, len(perm))
+			for i, j := range perm {
+				shuffled[i] = records[j]
+			}
+			got := SumSpend(shuffled, spendNow)
+			if got.Loop != want.Loop || len(got.Routes) != 3 || len(got.Unknown) != len(want.Unknown) || !got.Unknown["example-gateway"] {
+				t.Fatalf("order %v: %+v, want %+v", perm, got, want)
+			}
+			return
+		}
+		for i := k; i < len(perm); i++ {
+			perm[k], perm[i] = perm[i], perm[k]
+			walk(k + 1)
+			perm[k], perm[i] = perm[i], perm[k]
+		}
+	}
+	walk(0)
+}
+
+func TestGateMoveOnlyGatesMeteredDestinations(t *testing.T) {
+	full := SpendDay{Day: "2026-12-14", Routes: map[string]float64{"example-gateway": 4}, Loop: 4, Unknown: map[string]bool{"example-anthropic-key": true}}
+	for _, tc := range []struct {
+		name    string
+		route   string
+		metered bool
+		hold    bool
+		code    string
+	}{
+		{"a subscription destination is never gated", "example-subscription", false, false, ""},
+		{"a metered destination the loop does not allow", "never-seen-gateway", true, true, MeteredNotAllowed},
+		{"a metered destination at its ceiling", "example-gateway", true, true, SpendCeiling},
+		{"a metered destination with unknown spend", "example-anthropic-key", true, true, SpendUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := GateMove(policy(), tc.route, tc.metered, full)
+			if g.Hold != tc.hold || !strings.HasPrefix(g.Reason, tc.code) {
+				t.Fatalf("%+v", g)
+			}
+		})
+	}
+	if g := GateMove(policy(), "example-gateway", true, SpendDay{Day: "2026-12-14", Routes: map[string]float64{}, Unknown: map[string]bool{}}); g.Hold || g.RemainingUSD != 4 {
+		t.Fatalf("room: %+v", g)
+	}
+}
+
+func TestTheSpendGateCoversEveryPathThatSendsOrMoves(t *testing.T) {
+	hold := &SpendGate{Hold: true, Reason: SpendCeiling + ": example"}
+	room := &SpendGate{RemainingUSD: 1}
+	idle := func(i *Input) {}
+	observedWake := func(i *Input) { i.ObservedOnly, i.ObservedWake = true, true }
+	reply := func(i *Input) { i.RepliesPending = 1 }
+	lanes := func(i *Input) { i.Obs.ActiveChildren, i.AssignmentReady = 1, 1 }
+	nudge := func(i *Input) {
+		i.Obs.State, i.SinceWake, i.UnchangedFor, i.StallAfter = Active, 2*time.Hour, 2*time.Hour, 30*time.Minute
+		i.ProgressTracked, i.MaxNudges = true, 3
+	}
+	reprompt := func(i *Input) { i.Obs.State, i.Obs.ErrorClass = Error, ErrOverloaded }
+	handoff := func(i *Input) {
+		i.Obs.State, i.Obs.ErrorClass = Error, ErrRateLimit
+		i.Failover = Failover{Eligible: true, Available: true}
+	}
+	quotaSwitch := func(i *Input) {
+		i.Failover = Failover{Available: true}
+		i.QuotaSwitch = QuotaSwitch{Threshold: 0.85, ReadingAvailable: true, HighestUsed: 0.9, ReadingAge: 10 * time.Minute, MaxAge: 6 * time.Hour, Window: "seven_day"}
+	}
+	switchBack := func(i *Input) { i.SwitchBackReady = true }
+	stop := func(i *Input) { i.Obs.State, i.Control.Stop = Active, true }
+	pause := func(i *Input) { i.Control.Paused = true }
+	for _, tc := range []struct {
+		name    string
+		mut     func(*Input)
+		ungated Action
+		turn    *SpendGate
+		move    *SpendGate
+		want    Action
+		reason  string
+	}{
+		{"idle wake", idle, Wake, hold, nil, AwaitUser, hold.Reason},
+		{"idle wake with room", idle, Wake, room, nil, Wake, ""},
+		{"observed wake", observedWake, Wake, hold, nil, AwaitUser, hold.Reason},
+		{"reply wake", reply, Wake, hold, nil, AwaitUser, hold.Reason},
+		{"assignment wake", lanes, Wake, hold, nil, AwaitUser, hold.Reason},
+		{"nudge", nudge, Nudge, hold, nil, AwaitUser, hold.Reason},
+		{"re-prompt", reprompt, Reprompt, hold, nil, AwaitUser, hold.Reason},
+		{"handoff onto a held metered route", handoff, Handoff, nil, hold, AwaitUser, hold.Reason + MoveHeldSuffix},
+		{"handoff onto a metered route with room", handoff, Handoff, nil, room, Handoff, ""},
+		{"handoff away from a held route is not a turn on it", handoff, Handoff, hold, nil, Handoff, ""},
+		{"quota switch onto a held metered route", quotaSwitch, Handoff, nil, hold, AwaitUser, hold.Reason + MoveHeldSuffix},
+		{"switch back onto a held metered route", switchBack, SwitchBack, nil, hold, None, hold.Reason + SwitchBackHeldSuffix},
+		{"switch back away from a held route is not a turn on it", switchBack, SwitchBack, hold, nil, SwitchBack, ""},
+		{"stop wins", stop, Stop, hold, hold, Stop, ""},
+		{"pause wins", pause, None, hold, hold, None, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := base()
+			tc.mut(&in)
+			if d := Decide(in); d.Action != tc.ungated {
+				t.Fatalf("setup: ungated %+v, want %s", d, tc.ungated)
+			}
+			in.MeteredTurn, in.MeteredMove = tc.turn, tc.move
+			d := Decide(in)
+			if d.Action != tc.want || (tc.reason != "" && d.Reason != tc.reason) {
+				t.Fatalf("%+v", d)
+			}
+		})
 	}
 }
 

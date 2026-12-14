@@ -216,18 +216,33 @@ configuration sets an allowance, so every metered route is still left out.
   in US dollars, and has its own daily ceiling across all of them. A route not
   listed is `metered_not_allowed`; an allowance without both ceilings (zero,
   negative, infinite or not a number) is `metered_no_ceiling`.
-- **Spend per day.** Turns are summed per route and for the loop over the
-  current UTC day, from each turn's reported cost (Claude Code's
-  `total_cost_usd`, its own estimate at list price). A turn that ends with no
-  reading, or with a negative or invalid one, leaves that route's spend
-  unknown for the rest of the day until a person clears it.
-- **Before a turn on a metered route.** Unknown spend on that route holds the
-  loop with `spend_unknown`. A route at or above its ceiling, or a loop at or
-  above its own, holds with `spend_ceiling`, naming the route, the estimated
-  amount, the ceiling and the UTC day. Otherwise the smaller of the two
-  remainders is what a turn may spend (used for `--max-budget-usd` in the next
-  part). The hold applies to a wake, a nudge and a re-prompt; stop and pause
-  still win, and a move away from the route is not a turn on it.
+- **Spend per day.** Turns are summed per route and for the loop over one UTC
+  day, from each turn's reported cost (Claude Code's `total_cost_usd`, its own
+  estimate at list price). The day is the later of the device clock and the
+  latest spend record, and records dated in the future are kept, so turning the
+  clock back never grants a fresh day. A turn that ends with no reading, or
+  with a negative, infinite or invalid one, leaves that route's spend unknown,
+  and so does a sum too large to read.
+- **Clearing unknown spend.** A person's clearing names the one turn it
+  answers, by that turn's record, on the same route. It clears that turn only:
+  it never clears a later turn, wherever it falls in time, and the result does
+  not depend on the order the records are read in.
+- **Before a turn on a metered route.** A device clock that reads earlier than
+  the latest spend record holds with `spend_clock_behind`. Unknown spend on the
+  route holds with `spend_unknown`. A route or a loop with less than $0.01 left
+  under its ceiling holds with `spend_ceiling`, naming the route, the estimated
+  amount (rounded up to the cent), the ceiling and the UTC day. Otherwise the
+  smaller of the two remainders, rounded down to the cent, is what a turn may
+  spend (used for `--max-budget-usd` in the next part). The hold applies to
+  every wake, observed-session wakes included, every nudge and every
+  re-prompt; stop and pause still win, and a move away from the route is not a
+  turn on it.
+- **Moving onto a metered route.** The same rules gate the destination of a
+  handoff, a quota switch or a switch-back, whether or not the move creates a
+  new BB thread: no move onto a metered route the loop does not allow, that is
+  at its ceiling, or whose spend is unknown. A held handoff waits for a person;
+  a held switch-back leaves the loop on its current route. A person's move from
+  Studio uses the same destination check when it is wired in.
 - **`spend` class.** A `402` on a metered or local route is `spend`: the loop
   holds for a person and never hands off. `spend` cannot be listed in
   `errors.failover_on`. A `402` on a subscription route keeps its class as read

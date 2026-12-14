@@ -151,6 +151,7 @@ type Input struct {
 	PersonClaim PersonClaim
 
 	MeteredTurn *SpendGate
+	MeteredMove *SpendGate
 }
 
 type PersonClaim string
@@ -408,10 +409,14 @@ const NetworkDownReason = "network down; waiting for connectivity"
 const HandoffDeferredReason = "handoff deferred: no fallback could be confirmed in this check; the next check retries"
 
 func Decide(in Input) Decision {
+	return gateSpend(in, decideUngated(in))
+}
+
+func decideUngated(in Input) Decision {
 	if in.ObservedOnly && in.ObservedWake {
 		return observedWake(in)
 	}
-	return gateSpend(in, decideRules(in))
+	return decideRules(in)
 }
 
 const ObservedWakeSuffix = "; observed with wake only: looptender wakes this session when it is idle and never nudges, re-prompts, stops or moves it"
