@@ -432,7 +432,8 @@ looptender metered check-version --remove 2.1.350   # forget a pass recorded her
 - **A failed check** says which case failed and records the failure for that
   version and SHA-256, replacing an earlier pass. That program then counts in
   full on this device, **even if the release lists its version**, until a later
-  check passes. A check that could not finish changes nothing.
+  check passes; `--remove` does not clear a failure. A check that could not
+  finish changes nothing.
 - **What counts as checked.** Unless a failure is recorded for that program:
   the release's list, or a pass on this device whose version and SHA-256 both
   match the program the turn will start. A pass from any check revision but the
@@ -450,7 +451,10 @@ looptender metered check-version --remove 2.1.350   # forget a pass recorded her
   an agent that can write your files could write the record. The provider's own
   cap remains the real stop.
 - **Where it shows.** A turn counted by a device record says so in `metered
-  show`, apart from one counted by the release's list.
+  show`, apart from one counted by the release's list. A failure shows in
+  `--list`, `metered show` and `doctor`, with the version, the date and the case
+  that failed, and a turn counted in full because of it says "counted in full,
+  version failed the check on this device".
 - **Devices.** Looptender never copies a record to another device. **macOS only
   at first**, because the check depends on its sandbox; on Linux and Windows
   the command refuses, and unlisted versions keep counting in full.
