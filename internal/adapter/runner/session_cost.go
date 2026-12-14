@@ -33,7 +33,7 @@ type sessionCost struct {
 }
 
 func (c sessionCost) turnCost(r Reading, checked []string) (cost *float64, basis, counted string) {
-	if r.CostUSD == nil {
+	if r.CostUSD == nil || r.NoUsage {
 		return nil, "", ""
 	}
 	full := func(counted string) (*float64, string, string) {
@@ -56,10 +56,18 @@ func (c sessionCost) turnCost(r Reading, checked []string) (cost *float64, basis
 const unexplainedUSD = 1e-6
 
 func priceBasis(cost float64, models, before, known map[string]ModelCost) string {
+	if models == nil {
+		return decide.PriceNotReported
+	}
+	current := false
+	for _, m := range models {
+		current = current || m.Basis != ""
+	}
 	basis, explained := decide.PriceListed, 0.0
 	for name, m := range models {
-		grown := m.USD - before[name].USD
-		if grown <= 0 && m.Basis != decide.PriceGuessed {
+		earlier, seen := before[name]
+		grown := m.USD - earlier.USD
+		if grown <= 0 && m.Basis != decide.PriceGuessed && seen && (current || cost > 0) {
 			continue
 		}
 		explained += max(grown, 0)

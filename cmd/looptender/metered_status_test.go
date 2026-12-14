@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/looptender/looptender/internal/adapter"
 	"os"
 	"path/filepath"
@@ -334,8 +335,9 @@ func TestAMarkedCostIsNeverAPlainEstimate(t *testing.T) {
 				return map[string]string{"status": text, "metered show": show, "doctor": doctor}, st, loop
 			}
 			notes, turnNotes := "", ""
+			count := map[string]int{guess: 3, noBasis: 3, noVersion: 2, noTotal: 2, "turnsPriceGuessed": 3, "turnsPriceNotReported": 3, "turnsVersionNotChecked": 2, "turnsTotalNotConfirmed": 2}
 			for _, m := range strings.Split(c.marks, "|") {
-				notes, turnNotes = notes+", 2 turns "+m, turnNotes+", "+m
+				notes, turnNotes = notes+fmt.Sprintf(", %d turns %s", count[m], m), turnNotes+", "+m
 			}
 			shown, st, loop := views()
 			for name, s := range shown {
@@ -344,7 +346,7 @@ func TestAMarkedCostIsNeverAPlainEstimate(t *testing.T) {
 				}
 			}
 			for _, f := range c.fields {
-				if strings.Count(loop, `"`+f+`":2`) != 2 {
+				if strings.Count(loop, fmt.Sprintf(`"%s":%d`, f, count[f])) != 2 {
 					t.Errorf("%s: %s", f, loop)
 				}
 			}

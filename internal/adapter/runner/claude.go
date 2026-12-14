@@ -33,7 +33,8 @@ var claudeSpec = &Spec{
 		}
 		class := r.Class()
 		turnTokens, sessionTokens := r.tokens()
-		return Reading{Session: r.SessionID, Completed: !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0, Class: class, Evidence: r.evidence(turn), CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens}
+		completed := !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0
+		return Reading{Session: r.SessionID, Completed: completed, Class: class, Evidence: r.evidence(turn), CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: (completed || r.Refused()) && r.noUsage()}
 	},
 	Probe: ProbeSpec{
 		Command: func(p ProbeRequest) ([]string, string) {
@@ -71,13 +72,22 @@ type ClaudeResult struct {
 	ModelUsage   json.RawMessage `json:"modelUsage"`
 }
 
+type claudeTurnTokens struct {
+	Input         float64 `json:"input_tokens"`
+	Output        float64 `json:"output_tokens"`
+	CacheRead     float64 `json:"cache_read_input_tokens"`
+	CacheCreation float64 `json:"cache_creation_input_tokens"`
+}
+
+func (u claudeTurnTokens) sum() float64 { return u.Input + u.Output + u.CacheRead + u.CacheCreation }
+
+func (r ClaudeResult) noUsage() bool {
+	var u claudeTurnTokens
+	return json.Unmarshal(r.Usage, &u) != nil || u.sum() <= 0
+}
+
 func (r ClaudeResult) tokens() (turn, session float64) {
-	var u struct {
-		Input         float64 `json:"input_tokens"`
-		Output        float64 `json:"output_tokens"`
-		CacheRead     float64 `json:"cache_read_input_tokens"`
-		CacheCreation float64 `json:"cache_creation_input_tokens"`
-	}
+	var u claudeTurnTokens
 	var models map[string]struct {
 		Input         float64 `json:"inputTokens"`
 		Output        float64 `json:"outputTokens"`
@@ -90,7 +100,7 @@ func (r ClaudeResult) tokens() (turn, session float64) {
 	for _, m := range models {
 		session += m.Input + m.Output + m.CacheRead + m.CacheCreation
 	}
-	return u.Input + u.Output + u.CacheRead + u.CacheCreation, session
+	return u.sum(), session
 }
 
 func (r ClaudeResult) cost() *float64 {
@@ -106,7 +116,7 @@ func (r ClaudeResult) models() map[string]ModelCost {
 		USD   float64 `json:"costUSD"`
 		Basis string  `json:"costBasis"`
 	}
-	if json.Unmarshal(r.ModelUsage, &models) != nil {
+	if json.Unmarshal(r.ModelUsage, &models) != nil || models == nil {
 		return nil
 	}
 	out := make(map[string]ModelCost, len(models))

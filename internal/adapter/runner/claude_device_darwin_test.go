@@ -107,7 +107,7 @@ func (e *deviceEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	for _, ev := range []struct{ name, data string }{
-		{"message_start", fmt.Sprintf(`{"type":"message_start","message":{"id":"msg_example%d","type":"message","role":"assistant","model":%q,"content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":%d,"output_tokens":1}}}`, n, in.Model, a.input)},
+		{"message_start", fmt.Sprintf(`{"type":"message_start","message":{"id":"msg_example%d","type":"message","role":"assistant","model":%q,"content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":%d,"output_tokens":%d}}}`, n, in.Model, a.input, min(a.output, 1))},
 		{"content_block_start", `{"type":"content_block_start","index":0,"content_block":` + block + `}`},
 		{"content_block_delta", `{"type":"content_block_delta","index":0,"delta":` + delta + `}`},
 		{"content_block_stop", `{"type":"content_block_stop","index":0}`},
@@ -223,9 +223,11 @@ func deviceMarks(h *Headless) string {
 	return s.Basis + " " + s.Counted
 }
 
-func deviceVersion(t *testing.T) string {
+func deviceVersion(t *testing.T, d deviceClaude) string {
 	t.Helper()
-	out, err := exec.Command(os.Getenv(deviceClaudeEnv), "--version").Output()
+	cmd := exec.Command(d.cli, "--version")
+	cmd.Dir, cmd.Env = d.work, []string{"CLAUDE_CONFIG_DIR=" + d.account}
+	out, err := cmd.Output()
 	m := cliVersion.FindStringSubmatch(string(out))
 	if err != nil || m == nil {
 		t.Fatalf("the version could not be read: %v %q", err, out)
@@ -253,7 +255,7 @@ func TestDeviceSandboxRefusesEverythingButTheEndpoint(t *testing.T) {
 
 func TestDeviceEachTurnOfAResumedSessionHasItsOwnCostAndCap(t *testing.T) {
 	e, d := deviceSetup(t)
-	version, checked := deviceVersion(t), claudeSpec.SessionTotalVersions
+	version, checked := deviceVersion(t, d), claudeSpec.SessionTotalVersions
 	claudeSpec.SessionTotalVersions = append(append([]string(nil), checked...), version)
 	t.Cleanup(func() {
 		claudeSpec.SessionTotalVersions = checked
@@ -324,6 +326,14 @@ func TestDeviceAModelWithoutAKnownPriceStillReportsAnAmount(t *testing.T) {
 			t.Errorf("%s: %s", name, st.Stdout)
 		}
 	}
+	e.set(deviceAnswer{stop: "end_turn"})
+	free := newDeviceClaude(t, e, fmt.Sprintf(`{"env":{"ANTHROPIC_BASE_URL":%q,"ANTHROPIC_AUTH_TOKEN":"example-local"}}`, e.URL))
+	unmeasured := free.turn(t, "example-gateway/example-model", 0)
+	if s, ok := unmeasured.LatestTurnSpend(); !ok || !s.NoUsage || s.CostUSD != nil {
+		st, _, _ := unmeasured.status()
+		t.Errorf("an endpoint that reports no tokens: %+v %s", s, st.Stdout)
+	}
+	e.set(deviceAnswer{stop: "end_turn", input: 100000, output: 1000})
 	h := d.turn(t, "claude-sonnet-5-5", 0.30)
 	st, _, _ := h.status()
 	if earlier, ok := claudeSpec.Read(st).Models["example-gateway/example-model"]; !ok || earlier.Basis != "" || earlier.USD <= 0 {

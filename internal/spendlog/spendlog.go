@@ -42,6 +42,7 @@ type Turn struct {
 	CostUSD   *float64  `json:"estimatedCostUsd,omitempty"`
 	Basis     string    `json:"priceBasis,omitempty"`
 	Counted   string    `json:"costCounted,omitempty"`
+	NoUsage   bool      `json:"noUsageReported,omitempty"`
 	ClearedAt time.Time `json:"clearedAt,omitzero"`
 }
 
@@ -163,7 +164,7 @@ func (f File) Records(running string) []decide.SpendRecord {
 		if r.Open && r.ID == running {
 			continue
 		}
-		rec := decide.SpendRecord{ID: r.ID, Route: r.Route, At: r.At}
+		rec := decide.SpendRecord{ID: r.ID, Route: r.Route, At: r.At, NoUsage: r.NoUsage}
 		if r.CostUSD != nil && !r.Open {
 			rec.Known, rec.CostUSD, rec.Marks = true, *r.CostUSD, r.Marks()
 		}
@@ -242,6 +243,7 @@ func (f *File) Settle(route string, s adapter.TurnSpend, now time.Time) error {
 	}
 	r := &f.Turns[match]
 	r.Turn, r.Open, r.CostUSD, r.Basis, r.Counted = turn, false, cost, s.Basis, s.Counted
+	r.NoUsage = s.NoUsage && cost == nil
 	if cost == nil {
 		r.ClearedAt, r.Basis, r.Counted = time.Time{}, "", ""
 	}

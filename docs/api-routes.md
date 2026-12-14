@@ -255,7 +255,8 @@ looptender metered show                # today's estimated spend and any hold
   Looptender counts the amount against the ceilings, keeps the mark in
   `spend.json` (`priceBasis`) and says so wherever the spend is shown. An
   amount whose basis Claude Code does not report is marked "no price basis
-  reported", never shown as a plain estimate. A stopped turn's cost arrives
+  reported", never shown as a plain estimate. A guess
+  that comes to $0.00 is marked as well. A stopped turn's cost arrives
   with the next turn's, and the two keep the mark if either was not priced from
   the list. The
   real bill can be higher, and the cap on each turn uses the same guess, so **on
@@ -263,6 +264,14 @@ looptender metered show                # today's estimated spend and any hold
   route that treats a guessed price as unknown spend, so the loop holds after
   each such turn, is a possible later addition; the mark in the record is what
   it would need.
+- **No usage reported.** When a turn ends and the endpoint reported no tokens
+  for it, Claude Code says $0.00. Looptender does not believe that: it records
+  unknown spend and holds the loop, and the reason says "the endpoint reported
+  no usage for this turn". **Looptender cannot cap a gateway that never reports
+  usage**, so a loop there holds after every turn. A setting per route for a
+  person who accepts such a gateway with only the provider's own cap is a
+  possible later addition. A request the provider rejected, for example with a
+  402 or a 429, counts as $0.00 and does not hold for this reason.
 - **Unknown spend.** A turn with no spend reading holds the loop with
   `spend_unknown`: no turn starts on any of its metered routes, not only the
   one that turn ran on, and the hold does not end with the day. Check what the
@@ -441,6 +450,7 @@ still to be confirmed by a paid run. How to repeat it is in
 | --- | --- |
 | Three equal turns in one resumed session | `total_cost_usd` reads 0.21, 0.42, 0.63: the session's running total |
 | The turn after one on a model without a known price | The earlier model is still listed, without a `costBasis` |
+| An endpoint that reports no tokens | Reports a cost of 0 for an unpriced model, with `costBasis` `unknown` |
 | `--max-budget-usd` on a resumed session | Applies to the turn alone. It stops after the request that crosses it (0.42 spent on a cap of 0.30), with `error_max_budget_usd` |
 | A model without a known price, through a gateway or a local endpoint | Reports an amount, with `costBasis` `unknown` for that model |
 | HTTP 402 | Stops at once; `api_error_status` 402, cost 0 |

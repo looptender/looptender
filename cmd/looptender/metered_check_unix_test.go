@@ -77,9 +77,10 @@ candidates:
 
 func TestClearRefusesATurnThatStillRunsAndReadsItsCostOnceItEnds(t *testing.T) {
 	for _, tc := range []struct{ name, cost, says, shows, basis string }{
-		{"ends with a cost", `,"total_cost_usd":1.25,"modelUsage":{"example-model":{"costUSD":1.25,"costBasis":"list"}}`, "ended with an estimated cost of $1.25, which now counts", "an estimated $1.25 of $5.00\n", decide.PriceListed},
-		{"ends with a guessed cost", `,"total_cost_usd":1.25,"modelUsage":{"example-model":{"costUSD":1.25,"costBasis":"unknown"}}`, "ended with an estimated cost of $1.25, priced by guess (may be under the real bill), which now counts", "at least an estimated $1.25 of $5.00, 1 turn priced by guess (may be under the real bill)\n", decide.PriceGuessed},
-		{"ends with no price basis", `,"total_cost_usd":1.25`, "ended with an estimated cost of $1.25, with no price basis reported (may be under the real bill), which now counts", "at least an estimated $1.25 of $5.00, 1 turn with no price basis reported (may be under the real bill)\n", decide.PriceNotReported},
+		{"ends with a cost", `,"usage":{"input_tokens":100},"total_cost_usd":1.25,"modelUsage":{"example-model":{"costUSD":1.25,"costBasis":"list"}}`, "ended with an estimated cost of $1.25, which now counts", "an estimated $1.25 of $5.00\n", decide.PriceListed},
+		{"ends with a guessed cost", `,"usage":{"input_tokens":100},"total_cost_usd":1.25,"modelUsage":{"example-model":{"costUSD":1.25,"costBasis":"unknown"}}`, "ended with an estimated cost of $1.25, priced by guess (may be under the real bill), which now counts", "at least an estimated $1.25 of $5.00, 1 turn priced by guess (may be under the real bill)\n", decide.PriceGuessed},
+		{"ends with no price basis", `,"usage":{"input_tokens":100},"total_cost_usd":1.25`, "ended with an estimated cost of $1.25, with no price basis reported (may be under the real bill), which now counts", "at least an estimated $1.25 of $5.00, 1 turn with no price basis reported (may be under the real bill)\n", decide.PriceNotReported},
+		{"ends with no usage reported", `,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{"example-model":{"costUSD":0,"costBasis":"unknown"}}`, "Cleared", "unknown spend: the endpoint reported no usage for this turn", ""},
 		{"ends with no cost", ``, "Cleared", "unknown spend", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -127,7 +128,7 @@ func TestClearRefusesATurnThatStillRunsAndReadsItsCostOnceItEnds(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, out := runMetered(t, nil, "show", "-c", path); strings.Contains(out, "unknown spend") != (tc.cost == "") || !strings.Contains(out, tc.shows) {
+			if _, out := runMetered(t, nil, "show", "-c", path); strings.Contains(out, "unknown spend") != (tc.basis == "") || !strings.Contains(out, tc.shows) {
 				t.Errorf("show after it ended, before the next check: %s", out)
 			}
 			if after, _ := os.ReadFile(filepath.Join(cfg.Loop.StateDir, spendlog.FileName)); !bytes.Equal(before, after) {
@@ -179,7 +180,7 @@ func TestAnOlderLostTurnStaysShownWhileAnotherRuns(t *testing.T) {
 	if code, out := runMetered(t, nil, "approve", "-c", path); code != exitOK {
 		t.Fatal(out)
 	}
-	a, finish := standInTurn(t, cfg, `,"total_cost_usd":1.25`)
+	a, finish := standInTurn(t, cfg, `,"usage":{"input_tokens":100},"total_cost_usd":1.25`)
 	defer finish()
 	turn, _ := a.(meteredTurnReader).LastTurn()
 	now := time.Now().UTC()

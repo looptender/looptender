@@ -38,7 +38,7 @@ func TestAMeteredClaudeStandInIsCappedRecordedAndLeaksNoKey(t *testing.T) {
 printf '%s|key=%s\n' "$*" "$ANTHROPIC_API_KEY" >> "$seen"
 [ "$1" = --version ] && { echo '2.1.346 (Claude Code)'; exit; }
 cat > /dev/null
-echo '{"type":"result","subtype":"success","is_error":false,"session_id":"00000000-0000-4000-8000-000000000001","api_error_status":null,"terminal_reason":"completed","result":"done","total_cost_usd":1.25}'
+echo '{"type":"result","subtype":"success","is_error":false,"session_id":"00000000-0000-4000-8000-000000000001","api_error_status":null,"terminal_reason":"completed","result":"done","total_cost_usd":1.25,"usage":{"input_tokens":100}}'
 `)
 	w.cfg.Loop.Agent = config.Agent{Adapter: "claude", Provider: "claude-code", Group: "example-gateway", Billing: "metered",
 		Claude: &config.Claude{CLI: cli, Workdir: t.TempDir(), Env: map[string]string{"CLAUDE_CONFIG_DIR": account}}}

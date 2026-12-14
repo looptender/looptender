@@ -83,6 +83,7 @@ type Reading struct {
 	Models        map[string]ModelCost
 	TurnTokens    float64
 	SessionTokens float64
+	NoUsage       bool
 }
 
 type Limits struct {
@@ -472,7 +473,9 @@ func (h *Headless) LatestTurnSpend() (adapter.TurnSpend, bool) {
 		out.EndedAt = at
 	}
 	if st.Phase == Finished {
-		out.CostUSD, out.Basis, out.Counted = h.dir.sessionCostBefore(st).turnCost(h.spec.Read(st), h.spec.SessionTotalVersions)
+		r := h.spec.Read(st)
+		out.NoUsage = r.NoUsage && r.CostUSD != nil
+		out.CostUSD, out.Basis, out.Counted = h.dir.sessionCostBefore(st).turnCost(r, h.spec.SessionTotalVersions)
 	}
 	return out, true
 }

@@ -114,11 +114,11 @@ func TestAResumedTurnCountsOnlyItsOwnCost(t *testing.T) {
 		{"a running total", standInResult(sessionA, 0.42, 100, listed(200, 0.42)), 0.21, decide.PriceListed, decide.CountedDifference},
 		{"no cost reported", claudeResultWith(sessionA, ``, 100, 300), -1, "", ""},
 		{"after an unknown turn", standInResult(sessionA, 0.9, 100, listed(400, 0.9)), 0.48, decide.PriceListed, decide.CountedDifference},
-		{"nothing more spent", standInResult(sessionA, 0.9, 0, listed(400, 0.9)), 0, decide.PriceListed, decide.CountedDifference},
-		{"a higher cost of its own, with tokens that do not add up", standInResult(sessionA, 1.5, 300, listed(600, 1.5)), 1.5, decide.PriceListed, decide.CountedTotalNotConfirmed},
+		{"nothing more spent", standInResult(sessionA, 0.9, 100, listed(500, 0.9)), 0, decide.PriceListed, decide.CountedDifference},
+		{"a higher cost of its own, with tokens that do not add up", standInResult(sessionA, 1.5, 300, listed(700, 1.5)), 1.5, decide.PriceListed, decide.CountedTotalNotConfirmed},
 		{"less than before", standInResult(sessionA, 0.3, 100, listed(900, 0.3)), 0.3, decide.PriceListed, decide.CountedTotalNotConfirmed},
 		{"another session", standInResult(sessionB, 5, 100, listed(2000, 5)), 5, decide.PriceListed, decide.CountedTotalNotConfirmed},
-		{"no models", `{"type":"result","subtype":"success","session_id":"` + sessionB + `","total_cost_usd":6}`, 6, decide.PriceNotReported, decide.CountedTotalNotConfirmed},
+		{"no models", `{"type":"result","subtype":"success","session_id":"` + sessionB + `","total_cost_usd":6,"usage":{"input_tokens":100}}`, 6, decide.PriceNotReported, decide.CountedTotalNotConfirmed},
 		{"after no token counts", standInResult(sessionB, 7, 100, listed(3000, 7)), 7, decide.PriceListed, decide.CountedTotalNotConfirmed},
 	} {
 		s := c.turn(t, v.result, 0)
@@ -130,6 +130,35 @@ func TestAResumedTurnCountsOnlyItsOwnCost(t *testing.T) {
 		}
 		wantSpend(t, v.name, s, v.want, v.basis, v.counted)
 	}
+}
+
+func TestATurnTheEndpointReportsNoUsageForHasAnUnknownCost(t *testing.T) {
+	for _, v := range []struct {
+		name, fields string
+		noUsage      bool
+	}{
+		{"no tokens, guessed price", `"subtype":"success","total_cost_usd":0,"usage":{"input_tokens":0,"output_tokens":0},"modelUsage":{"example-model":{"costUSD":0,"costBasis":"unknown"}}`, true},
+		{"no tokens, listed price", `"subtype":"success","total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{"example-model":{"costUSD":0,"costBasis":"list"}}`, true},
+		{"no usage block", `"subtype":"success","total_cost_usd":0`, true},
+		{"a refusal without tokens", `"subtype":"success","stop_reason":"refusal","total_cost_usd":0,"usage":{"input_tokens":0}`, true},
+		{"tokens at a guessed zero", `"subtype":"success","total_cost_usd":0,"usage":{"input_tokens":1},"modelUsage":{"example-model":{"inputTokens":1,"costUSD":0,"costBasis":"unknown"}}`, false},
+		{"only output tokens", `"subtype":"success","total_cost_usd":0,"usage":{"output_tokens":1}`, false},
+		{"only cached tokens", `"subtype":"success","total_cost_usd":0,"usage":{"cache_read_input_tokens":1}`, false},
+		{"402", `"subtype":"success","is_error":true,"api_error_status":402,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{}`, false},
+		{"429", `"subtype":"success","is_error":true,"api_error_status":429,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{}`, false},
+	} {
+		s := newStandInClaude(t).turn(t, `{"type":"result","session_id":"`+sessionA+`",`+v.fields+`}`, 0)
+		if s.NoUsage != v.noUsage || (s.CostUSD == nil) != v.noUsage {
+			t.Errorf("%s: %+v", v.name, s)
+		}
+	}
+	wantSpend(t, "tokens at zero without models", newStandInClaude(t).turn(t, `{"type":"result","subtype":"success","session_id":"`+sessionA+`","total_cost_usd":0,"usage":{"input_tokens":1},"modelUsage":null}`, 0), 0, decide.PriceNotReported, decide.CountedFirstTurn)
+	c := newStandInClaude(t)
+	c.turn(t, standInResult(sessionA, 0.2, 100, listed(100, 0.2)), 0)
+	if s := c.turn(t, standInResult(sessionA, 0.2, 0, listed(100, 0.2)), 0); !s.NoUsage || s.CostUSD != nil {
+		t.Errorf("a resumed turn without tokens: %+v", s)
+	}
+	wantSpend(t, "the turn after it", c.turn(t, standInResult(sessionA, 0.5, 100, listed(200, 0.5)), 0), 0.3, decide.PriceListed, decide.CountedDifference)
 }
 
 func TestAVersionTheDeviceCheckHasNotCoveredIsCountedInFull(t *testing.T) {
@@ -186,6 +215,49 @@ func TestAnEarlierModelsGuessDoesNotMarkALaterTurnThatDidNotUseIt(t *testing.T) 
 	wantSpend(t, "listed", c.turn(t, standInResult(sessionA, 0.5, 100, guessed, standInModel{"example-next", 100, 0.3, "list"}), 0), 0.3, decide.PriceListed, decide.CountedDifference)
 }
 
+func TestAModelsGuessIsRememberedAcrossTurnsThatDidNotUseIt(t *testing.T) {
+	c := newStandInClaude(t)
+	guessed := standInModel{"example-guessed", 100, 0.2, "unknown"}
+	c.turn(t, standInResult(sessionA, 0.2, 100, guessed), 0)
+	guessed.basis = ""
+	c.turn(t, standInResult(sessionA, 0.5, 100, guessed, listed(100, 0.3)), 0)
+	c.turn(t, "", 143)
+	guessed.tokens, guessed.usd = 200, 0.4
+	wantSpend(t, "after a stopped turn", c.turn(t, standInResult(sessionA, 1, 100, guessed, listed(200, 0.6)), 0), 0.5, decide.PriceGuessed, decide.CountedDifference)
+}
+
+func TestAnEarlierTurnsVersionDoesNotVouchForTheNext(t *testing.T) {
+	c := newStandInClaude(t)
+	c.turn(t, standInResult(sessionA, 0.2, 100, listed(100, 0.2)), 0)
+	c.turn(t, "", 143)
+	c.uncapped = true
+	wantSpend(t, "uncapped", c.turn(t, standInResult(sessionA, 0.5, 100, listed(200, 0.5)), 0), 0.5, decide.PriceListed, decide.CountedVersionNotChecked)
+}
+
+func TestAZeroCostKeepsItsPriceBasis(t *testing.T) {
+	model := func(basis string) map[string]ModelCost { return map[string]ModelCost{"example-model": {Basis: basis}} }
+	earlier := map[string]ModelCost{"example-earlier": {USD: 0.2, Basis: decide.PriceGuessed}}
+	for _, c := range []struct {
+		name          string
+		models, known map[string]ModelCost
+		want          string
+	}{
+		{"guessed", model(decide.PriceGuessed), nil, decide.PriceGuessed},
+		{"no basis", model(""), nil, decide.PriceNotReported},
+		{"listed", model(decide.PriceListed), nil, decide.PriceListed},
+		{"no model used", map[string]ModelCost{}, nil, decide.PriceListed},
+		{"models not reported", nil, nil, decide.PriceNotReported},
+		{"resumed, guessed before", map[string]ModelCost{"example-earlier": {USD: 0.2}}, earlier, decide.PriceGuessed},
+		{"resumed, no basis before", map[string]ModelCost{"example-model": {USD: 0.2}}, map[string]ModelCost{"example-model": {USD: 0.2}}, decide.PriceNotReported},
+		{"resumed, another listed model now", map[string]ModelCost{"example-earlier": {USD: 0.2}, "example-model": {Basis: decide.PriceListed}}, earlier, decide.PriceListed},
+		{"resumed, a new model without a basis", map[string]ModelCost{"example-earlier": {USD: 0.2, Basis: decide.PriceListed}, "example-model": {}}, map[string]ModelCost{"example-earlier": {USD: 0.2, Basis: decide.PriceListed}}, decide.PriceNotReported},
+	} {
+		if got := priceBasis(0, c.models, c.known, c.known); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
 func TestThePriceBasisOfATurnsOwnModels(t *testing.T) {
 	for _, c := range []struct{ models, want string }{
 		{`{"example-model":{"costUSD":0.2,"costBasis":"list"}}`, decide.PriceListed},
@@ -200,7 +272,7 @@ func TestThePriceBasisOfATurnsOwnModels(t *testing.T) {
 		{`null`, decide.PriceNotReported},
 		{`"unreadable"`, decide.PriceNotReported},
 	} {
-		r := claudeSpec.Read(Status{Phase: Finished, Stdout: []byte(`{"type":"result","subtype":"success","session_id":"example","total_cost_usd":0.2,"modelUsage":` + c.models + `}`)})
+		r := claudeSpec.Read(Status{Phase: Finished, Stdout: []byte(`{"type":"result","subtype":"success","session_id":"example","total_cost_usd":0.2,"usage":{"input_tokens":100},"modelUsage":` + c.models + `}`)})
 		if cost, basis, counted := (sessionCost{New: true}).turnCost(r, nil); cost == nil || *cost != 0.2 || basis != c.want || counted != decide.CountedFirstTurn {
 			t.Errorf("%s: %v %s %s", c.models, cost, basis, counted)
 		}

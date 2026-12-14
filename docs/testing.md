@@ -2028,7 +2028,8 @@ key and no provider request:
 LOOPTENDER_DEVICE_CLAUDE="$(command -v claude)" go test ./internal/adapter/runner -run TestDevice -v -timeout 15m
 ```
 
-It starts a fake endpoint on the loopback interface and runs `claude` with an
+It starts a fake endpoint on the loopback interface and runs `claude`, the
+version question included, with an
 empty environment, a scratch home and account folder, and an `apiKeyHelper` that
 prints a fictional key. `sandbox-exec` refuses every connection except the one
 to that endpoint, name lookups included, and refuses reads of your home folder

@@ -24,6 +24,7 @@ type meteredFake struct {
 	turns int
 	cost  *float64
 	basis string
+	blank bool
 	caps  []float64
 	ended time.Time
 }
@@ -40,7 +41,7 @@ func (m *meteredFake) LatestTurnSpend() (adapter.TurnSpend, bool) {
 		return adapter.TurnSpend{}, false
 	}
 	id, _ := m.LastTurn()
-	return adapter.TurnSpend{ID: id, EndedAt: m.ended, CostUSD: m.cost, Basis: m.basis, Counted: decide.CountedVersionNotChecked}, true
+	return adapter.TurnSpend{ID: id, EndedAt: m.ended, CostUSD: m.cost, Basis: m.basis, Counted: decide.CountedVersionNotChecked, NoUsage: m.blank}, true
 }
 
 func (m *meteredFake) CapTurn(usd float64) { m.caps = append(m.caps, usd) }
@@ -177,6 +178,27 @@ func TestAGuessedPriceIsRecordedAsOneAndDoesNotHold(t *testing.T) {
 	}
 	if s := w.spend(t); s.Turns[0].Basis != decide.PriceGuessed || s.Turns[0].Counted != decide.CountedVersionNotChecked || s.Turns[0].CostUSD == nil || *s.Turns[0].CostUSD != 0.42 {
 		t.Fatalf("%+v", s)
+	}
+}
+
+func TestATurnWithoutReportedUsageHoldsAndSaysWhy(t *testing.T) {
+	w, f := newMeteredFirst(t)
+	f.blank, f.ended = true, t0.Add(time.Minute)
+	w.check(t, t0)
+	res := w.check(t, t0.Add(2*time.Hour))
+	if res.Action != "await_user" || !strings.HasPrefix(res.Reason, decide.SpendUnknown+":") || !strings.Contains(res.Reason, "(the endpoint reported no usage for this turn)") || len(f.sent) != 1 {
+		t.Fatalf("%+v", res)
+	}
+	s := w.spend(t)
+	if !s.Turns[0].NoUsage {
+		t.Fatalf("%+v", s)
+	}
+	if _, err := spendlog.Update(w.dir, func(s *spendlog.File) error { _, err := s.Clear(s.Turns[0].ID, t0.Add(2*time.Hour)); return err }); err != nil {
+		t.Fatal(err)
+	}
+	w.resume(t)
+	if res := w.check(t, t0.Add(3*time.Hour)); res.Action != "wake" || len(f.sent) != 2 {
+		t.Fatalf("after clearing %+v", res)
 	}
 }
 

@@ -15,6 +15,8 @@ const (
 	CountedTotalNotConfirmed = "full_total_not_confirmed"
 )
 
+const NoUsageReported = "the endpoint reported no usage for this turn"
+
 type SpendMarks struct {
 	PriceGuessed      int
 	PriceNotReported  int
@@ -24,15 +26,15 @@ type SpendMarks struct {
 
 func MarkSpend(cost float64, basis, counted string) SpendMarks {
 	var m SpendMarks
-	if cost == 0 {
-		return m
-	}
 	switch basis {
 	case PriceListed:
 	case PriceGuessed:
 		m.PriceGuessed = 1
 	default:
 		m.PriceNotReported = 1
+	}
+	if cost == 0 {
+		return m
 	}
 	switch counted {
 	case CountedFirstTurn, CountedDifference:

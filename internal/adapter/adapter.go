@@ -118,6 +118,7 @@ type TurnSpend struct {
 	CostUSD *float64
 	Basis   string
 	Counted string
+	NoUsage bool
 }
 
 type TurnCapper interface {
