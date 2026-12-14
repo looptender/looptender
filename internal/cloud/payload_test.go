@@ -193,3 +193,32 @@ func TestPayloadOverTheCapIsNotSent(t *testing.T) {
 		t.Fatalf("want too large, got %v", err)
 	}
 }
+
+func TestArchivedAndInactiveLoopsAreCountedNotListed(t *testing.T) {
+	for _, m := range []Masking{MaskOrdinal, MaskNames} {
+		var p Payload
+		body := buildBody(t, m)
+		if err := json.Unmarshal(body, &p); err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Loops) != 3 {
+			t.Fatalf("masking %s: want the two active loops and the inactive one that needs the person, got %d:\n%s", m, len(p.Loops), body)
+		}
+		if p.Summary.Inactive != 2 || p.Summary.Archived != 1 {
+			t.Fatalf("masking %s: the counts still carry every loop: %+v", m, p.Summary)
+		}
+		for _, absent := range []string{"Gamma", "Delta", "2026-11-20", "2026-11-21", "failed"} {
+			if bytes.Contains(body, []byte(absent)) {
+				t.Errorf("masking %s: an archived or inactive loop was listed (%q):\n%s", m, absent, body)
+			}
+		}
+		last := p.Loops[2]
+		if !last.NeedsYou || last.Name != map[Masking]string{MaskOrdinal: "Loop 3", MaskNames: "Epsilon stopped loop"}[m] {
+			t.Errorf("masking %s: an inactive loop that needs the person is still listed: %+v", m, last)
+		}
+	}
+	keep := SnapshotLoop{State: "archived", NeedsYou: true}
+	if Listed(keep) {
+		t.Error("an archived loop is never listed, even when it is marked as needing the person")
+	}
+}
