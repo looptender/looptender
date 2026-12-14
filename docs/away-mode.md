@@ -1,8 +1,9 @@
 # Away mode
 
 Status: unreleased. Quiet is the only level so far; it records that you are
-away and builds a summary for when you come back. It changes nothing an agent
-may do, and no agent is told. The levels that hand work over are in the
+away, sends a digest of counts on a cadence you choose, and builds a summary
+for when you come back. It changes nothing an agent may do, and no agent is
+told. The levels that hand work over are in the
 [design](design/away-mode.md) and come in later slices.
 
 ## Going away
@@ -12,6 +13,7 @@ looptender afk                      # until you are back (at most 24 hours)
 looptender afk --for 3h
 looptender afk --until 18:30        # the next 18:30, or an RFC 3339 time
 looptender afk --scope loop:example-api --scope project:example-site
+looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
 ```
 
 - **Scope.** By default the away state covers the project of the current
@@ -47,6 +49,58 @@ looptender afk --scope loop:example-api --scope project:example-site
   accepts the notice, `afk` says so, records it, and asks for the same check;
   if it is not confirmed, the absence ends at once as `unseen`.
 
+## Digests while away
+
+A digest is a short "So far" push of counts while you are away.
+
+- **Cadence.** `--digest 1h|2h|4h|8h|off`; the default is every 2 hours. A
+  digest is due one interval after you went away, then one interval after the
+  last digest, and at most 12 go out in one absence. Running `afk` again
+  without `--digest` keeps the cadence you chose; with it, the new cadence
+  applies and the count so far carries over. `away status` shows the cadence,
+  how many have gone out and how many notices are waiting.
+- **When it goes out.** A loop in scope checks for a due digest after each of
+  its checks (not on a dry run). It claims the digest in the away record before
+  it reads anything, so two loops never send the same one, and a digest whose
+  push fails is not sent again. The notices it counted stay on the record until
+  a channel accepts a push that counts them, so a failed push or a crash does
+  not lose them; one may be counted twice if the push went out and its answer
+  was lost. If the summary cannot be read in time, the push says "counts
+  unknown" and still carries the held count. No digest goes out while no loop in
+  scope is being checked. It never starts a session or a model call.
+- **What a push carries.** The title "Looptender: so far" and a body such as
+  "So far (Quiet): 2 need you · 5 decided · 1 failed · 3 held · Device:
+  example-device", built only from the level and four counts: what needs you
+  now, decisions recorded, failures in the window, and notices held since the
+  last digest. When some loops could not be read it adds how many, "so more may
+  need you". No project, loop or away id, no title and no record text leave
+  the device. It goes through the same BB push channels as the start notice.
+- **Notices wait for the digest.** While a digest cadence is set, a BB push
+  notice from a loop in scope (`await_user`, `child_error`, `complete`) is not
+  sent; it is counted and the count goes out with the next digest. Five kinds
+  still push at once, decided only from structured fields: the away notice
+  itself; a loop's completion; a hold after a refusal or an account restriction,
+  even when its question could not be recorded; a `max_sends` hold
+  (the report's `"hold": "send_limit"` field); and any notice while every loop
+  in scope is held. With `--digest off`, notices push as they happen. Other
+  report channels are not batched. If the away record cannot be read, the
+  notice is sent as usual.
+- **Nothing waits without a digest to come.** A notice is held only while
+  another digest is due before the absence ends. After the 12th digest (12
+  hours at `1h`), or when the end comes before the next digest, notices push
+  as they happen. If notices are already held when digests are switched off,
+  or when the absence ends without you (its end time, the ceiling, or an agent),
+  the next check of a loop in scope sends one last push with their count,
+  outside the 12. After an end it is titled "Looptender: away mode ended" and
+  says how it ended. If you go away again first, the count carries over and
+  `afk` says so. If no channel accepts that push it is tried again at most
+  once an hour, for up to 24 hours after the end. When you come back
+  yourself, `back` prints the count. No check means no push: if no loop in
+  scope is being checked, the count waits for `back` or `away status`.
+- **Records.** Each digest is appended to `away/digests.jsonl` (the away id,
+  the time, its number, the four counts and whether a channel accepted it), private like the rest of the
+  away folder. The Studio API serves the digests of the latest absence.
+
 ## Coming back
 
 ```sh
@@ -78,14 +132,15 @@ failures carry their structured reason code only.
 
 | Part | Source |
 | --- | --- |
-| Needs you | each loop's current hold in `control.json` (held after a refusal or an account restriction, listed first; stop, paused, question, waiting for you, an episode or brief hold), and local enrollment requests waiting |
+| Needs you | each loop's current hold in `control.json` (held after a refusal or an account restriction, listed first; stop, paused, question, waiting for you, an episode or brief hold), a session waiting on a prompt in its own window (from the loop's `state.json`), and local enrollment requests waiting |
 | Checks, sends and failures | `runs.jsonl`: checks run, wakes and other sends that succeeded, and checks that failed, with their reason code; `max_sends` as the cap |
 | Holds and controls | `runs.jsonl` control events, and checks that set a hold |
 | Lanes | lane records started or settled in the window, with their state and outcome |
 | Decided | Cortex journal entries with op `decision` in the window, by file and writer kind, from the Cortex memory of the scope's own project only |
 
 "All clear" means nothing needs you, nothing failed and every record was
-read. Lists are cut to their newest 50 rows.
+read. A loop whose controls, state, lanes, log or configuration cannot be read
+is named under "Could not read", and the heading says how many loops that is. Lists are cut to their newest 50 rows.
 
 Decisions come from the Cortex memory folder that Cortex itself registers for
 the project's repository, never from a folder a loop's memory setting names.
@@ -109,13 +164,16 @@ Studio's Away page and its "I'm back" button use the same steps through the
 local Studio session, reviewed before it starts, with the same start notice and
 presence rule; ending is open to any session. Studio draws only the levels the
 core lists and does not enforce Quiet itself: the core refuses any other level.
-A remote device cannot read or change away mode yet.
+A remote device cannot read or change away mode yet. The
+chooser sets the digest cadence, and Studio lists the digests of the latest
+absence.
 
 ## Records
 
 The away state lives in Looptender's user state folder under `away/`, in a
-private directory: `state.json` holds the current or latest absence, and
-`history.jsonl` keeps every version of every absence. Both are plain files
+private directory: `state.json` holds the current or latest absence,
+`history.jsonl` keeps every version of every absence, and `digests.jsonl`
+keeps the digests sent. Both are plain files
 owned by your account, so every limit here binds cooperative callers only,
 as with claims; the design explains why that is enough for Quiet and not
 for the levels that hand work over.
