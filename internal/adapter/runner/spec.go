@@ -449,7 +449,7 @@ func (h *Headless) LatestTurnSpend() (adapter.TurnSpend, bool) {
 	if !h.spec.Capabilities.TurnSpend {
 		return adapter.TurnSpend{}, false
 	}
-	st, unread, err := h.status()
+	st, _, err := h.status()
 	if err != nil || st.Record.StartedAt.IsZero() || (st.Phase != Finished && st.Phase != Crashed) {
 		return adapter.TurnSpend{}, false
 	}
@@ -457,10 +457,15 @@ func (h *Headless) LatestTurnSpend() (adapter.TurnSpend, bool) {
 	if at, ok := h.dir.FinishedAt(); ok && st.Phase == Finished {
 		out.EndedAt = at
 	}
-	if st.Phase == Finished && !unread && !st.Incomplete {
+	if st.Phase == Finished {
 		out.CostUSD = h.spec.Read(st).CostUSD
 	}
 	return out, true
+}
+
+func (h *Headless) TurnRunning() (bool, error) {
+	st, _, err := h.status()
+	return err == nil && st.Phase == Running, err
 }
 
 func (h *Headless) CapTurn(usd float64) {

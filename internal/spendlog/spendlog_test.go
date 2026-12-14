@@ -70,7 +70,7 @@ func TestClearAnswersOneUnknownTurn(t *testing.T) {
 	if _, err := f.Clear(f.Turns[0].ID, at); err != nil {
 		t.Fatal(err)
 	}
-	if u := f.Unknown("", "2026-12-14"); len(u) != 1 || u[0].Turn != "b" || !decide.SumSpend(f.Records(""), at).Unknown["example-gateway"] {
+	if u := f.Unanswered(at.AddDate(0, 1, 0)); len(u) != 1 || u[0].Turn != "b" || !decide.SumSpend(f.Records(""), at).Unknown["example-gateway"] {
 		t.Fatalf("%+v", u)
 	}
 	f.Clear(f.Turns[1].ID, at)
@@ -90,6 +90,8 @@ func TestOnlyTheRunningRoutesOpenTurnIsSetAside(t *testing.T) {
 }
 
 func TestOldTurnsArePruned(t *testing.T) {
+	defer func(n int) { keepTurns = n }(keepTurns)
+	keepTurns = 1
 	dir := t.TempDir()
 	edit(t, dir, func(f *File) error { return f.Settle("example-gateway", "a", at.Add(-keepFor-time.Hour), at, usd(1)) })
 	f := edit(t, dir, func(f *File) error { return f.Settle("example-gateway", "b", at, at, usd(1)) })
@@ -149,5 +151,62 @@ func TestLoadRefusesARecordItCannotTrust(t *testing.T) {
 				t.Fatalf("an unreadable record was replaced: %v", err)
 			}
 		})
+	}
+}
+
+func TestAnUnknownTurnIsNeverPruned(t *testing.T) {
+	defer func(n int) { keepTurns = n }(keepTurns)
+	keepTurns = 1
+	dir := t.TempDir()
+	edit(t, dir, func(f *File) error { return f.Settle("example-gateway", "a", at.Add(-keepFor-time.Hour), at, nil) })
+	f := edit(t, dir, func(f *File) error { return f.Settle("example-gateway", "b", at, at, usd(1)) })
+	if len(f.Turns) != 2 || len(f.Unanswered(at)) != 1 {
+		t.Fatalf("%+v", f)
+	}
+}
+
+func TestATurnDatedAheadKeepsTodaysSpendAndCanBeAnswered(t *testing.T) {
+	for _, cost := range []*float64{usd(0.05), nil} {
+		dir := t.TempDir()
+		edit(t, dir, func(f *File) error { return f.Settle("example-gateway", "today", at, at, usd(4.9)) })
+		ahead := at.AddDate(0, 0, 400)
+		f := edit(t, dir, func(f *File) error { return f.Settle("example-gateway", "ahead", ahead, ahead, cost) })
+		now := at.Add(time.Hour)
+		if d := decide.SumSpend(f.Records(""), now); !d.ClockBehind || len(f.Turns) != 2 {
+			t.Fatalf("%+v", f)
+		}
+		open := f.Unanswered(now)
+		if len(open) != 1 || open[0].Turn != "ahead" {
+			t.Fatalf("%+v", open)
+		}
+		f = edit(t, dir, func(f *File) error { _, err := f.Clear(open[0].ID, now); return err })
+		want := 4.9
+		if cost != nil {
+			want += *cost
+		}
+		if d := decide.SumSpend(f.Records(""), now); d.ClockBehind || d.Day != "2026-12-14" || d.Loop != want || len(d.Unknown) != 0 {
+			t.Fatalf("%+v", d)
+		}
+	}
+}
+
+func TestAClearingIsDroppedWhenTheTurnThenEndsWithNoCost(t *testing.T) {
+	f := File{Version: 1}
+	id, _ := f.Begin("example-gateway", at)
+	f.Tag(id, "a")
+	f.Clear(id, at)
+	f.Settle("example-gateway", "a", at.Add(time.Minute), at.Add(time.Hour), nil)
+	if !decide.SumSpend(f.Records(""), at.Add(time.Hour)).Unknown["example-gateway"] {
+		t.Fatalf("%+v", f)
+	}
+}
+
+func TestAClearedLostTurnIsNotSettledByALaterOne(t *testing.T) {
+	f := File{Version: 1}
+	id, _ := f.Begin("example-gateway", at)
+	f.Clear(id, at)
+	f.Settle("example-gateway", "later", at.Add(time.Hour), at.Add(time.Hour), nil)
+	if len(f.Turns) != 2 || f.Turns[0].Turn != "" {
+		t.Fatalf("%+v", f)
 	}
 }

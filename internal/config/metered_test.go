@@ -2,8 +2,10 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -60,11 +62,11 @@ func TestMeteredApprovalsRoundTripAndUnreadable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "example", MeteredApprovalsFileName)
 	want := MeteredApproval{Loop: "example-loop", DailyCeilingUSD: 10, Routes: map[string]MeteredRouteApproval{"primary": {DailyCeilingUSD: 5, AccountDir: "/private/example/a"}}}
 	for _, dir := range []string{"/private/example/one", "/private/example/two"} {
-		if err := SaveMeteredApproval(path, dir, &want); err != nil {
+		if err := ApproveMetered(path, dir, want, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := SaveMeteredApproval(path, "/private/example/one", nil); err != nil {
+	if err := WithdrawMetered(path, "/private/example/one"); err != nil {
 		t.Fatal(err)
 	}
 	a, err := LoadMeteredApprovals(path)
@@ -77,12 +79,61 @@ func TestMeteredApprovalsRoundTripAndUnreadable(t *testing.T) {
 	if _, err := LoadMeteredApprovals(path); !errors.Is(err, ErrMeteredApprovalsUnreadable) {
 		t.Fatalf("err %v", err)
 	}
-	if err := SaveMeteredApproval(path, "/private/example/two", &want); err == nil {
+	if err := ApproveMetered(path, "/private/example/two", want, 0); err == nil {
 		t.Fatal("an unreadable file was replaced")
 	}
 	agent := Agent{Claude: &Claude{Env: map[string]string{"CLAUDE_CONFIG_DIR": "/private/example/a"}}}
 	l := Loop{StateDir: "/private/example/two", Metered: &Metered{DailyCeilingUSD: 10, Allow: []MeteredAllow{{Route: "primary", DailyCeilingUSD: 5}}}}
 	if p, refused := l.ApprovedMeteredPolicy(a, ErrMeteredApprovalsUnreadable, map[string]Agent{"primary": agent}); len(p.Routes) != 0 || !strings.HasPrefix(refused["primary"], MeteredNotApproved) {
 		t.Fatalf("%+v %+v", p, refused)
+	}
+}
+
+func TestAWithdrawalIsNeverLostToAnotherLoopsApproval(t *testing.T) {
+	for range 20 {
+		path := filepath.Join(t.TempDir(), MeteredApprovalsFileName)
+		if err := ApproveMetered(path, "/private/example/one", MeteredApproval{DailyCeilingUSD: 1}, 0); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		errs := make(chan error, 9)
+		start := make(chan struct{})
+		for i := range 8 {
+			wg.Go(func() {
+				<-start
+				errs <- ApproveMetered(path, fmt.Sprintf("/private/example/other-%d", i), MeteredApproval{DailyCeilingUSD: 1}, 0)
+			})
+		}
+		wg.Go(func() { <-start; errs <- WithdrawMetered(path, "/private/example/one") })
+		close(start)
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		a, err := LoadMeteredApprovals(path)
+		if _, kept := a.Loops["/private/example/one"]; err != nil || kept || len(a.Loops) != 8 {
+			t.Fatalf("%+v %v", a, err)
+		}
+	}
+}
+
+func TestAnApprovalBegunBeforeAWithdrawalDoesNotOverrideIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), MeteredApprovalsFileName)
+	seen, _ := LoadMeteredApprovals(path)
+	if err := WithdrawMetered(path, "/private/example/one"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApproveMetered(path, "/private/example/one", MeteredApproval{DailyCeilingUSD: 1}, seen.Withdrawals["/private/example/one"]); !errors.Is(err, ErrMeteredWithdrawn) {
+		t.Fatalf("err %v", err)
+	}
+	now, _ := LoadMeteredApprovals(path)
+	if len(now.Loops) != 0 {
+		t.Fatalf("%+v", now)
+	}
+	if err := ApproveMetered(path, "/private/example/one", MeteredApproval{DailyCeilingUSD: 1}, now.Withdrawals["/private/example/one"]); err != nil {
+		t.Fatal(err)
 	}
 }

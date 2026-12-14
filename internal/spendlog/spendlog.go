@@ -26,9 +26,11 @@ const (
 	lockWait = 3 * time.Second
 )
 
+var keepTurns = 5000
+
 var ErrUnreadable = errors.New("the loop's spend record (" + FileName + ") could not be read")
 
-var ErrNoUnknownTurn = errors.New("no metered turn with unknown spend has that ID")
+var ErrNoUnknownTurn = errors.New("no metered turn with unknown spend, or dated ahead of this device's clock, has that ID")
 
 type Turn struct {
 	ID        string    `json:"id"`
@@ -117,14 +119,17 @@ func (f *File) prune() {
 			latest = r.At
 		}
 	}
+	excess := len(f.Turns) - keepTurns
 	kept := f.Turns[:0:0]
-	for _, r := range f.Turns {
-		if latest.Sub(r.At) <= keepFor {
+	for i, r := range f.Turns {
+		if i >= excess || r.unknown() || latest.Sub(r.At) <= keepFor {
 			kept = append(kept, r)
 		}
 	}
 	f.Turns = kept
 }
+
+func (r Turn) unknown() bool { return (r.CostUSD == nil || r.Open) && r.ClearedAt.IsZero() }
 
 func (f File) Records(running string) []decide.SpendRecord {
 	out := make([]decide.SpendRecord, 0, len(f.Turns))
@@ -198,7 +203,7 @@ func (f *File) Settle(route, turn string, ended, now time.Time, cost *float64) e
 			match = i
 			break
 		}
-		if r.Open && r.Turn == "" && !ended.Before(r.At) {
+		if r.Open && r.Turn == "" && r.ClearedAt.IsZero() && !ended.Before(r.At) {
 			match = i
 		}
 	}
@@ -210,6 +215,9 @@ func (f *File) Settle(route, turn string, ended, now time.Time, cost *float64) e
 	}
 	r := &f.Turns[match]
 	r.Turn, r.Open, r.CostUSD = turn, false, cost
+	if cost == nil {
+		r.ClearedAt = time.Time{}
+	}
 	if at := earlier(ended, now); at.After(r.At) {
 		r.At = at.UTC()
 	}
@@ -226,18 +234,33 @@ func earlier(a, b time.Time) time.Time {
 func (f *File) Clear(id string, at time.Time) (Turn, error) {
 	for i := range f.Turns {
 		r := &f.Turns[i]
-		if r.ID == id && (r.CostUSD == nil || r.Open) && r.ClearedAt.IsZero() {
-			r.ClearedAt = at.UTC()
-			return *r, nil
+		if r.ID != id || (!r.unknown() && !r.At.After(at)) {
+			continue
 		}
+		if r.unknown() {
+			r.ClearedAt = at.UTC()
+		}
+		if r.At.After(at) {
+			r.At = at.UTC()
+		}
+		return *r, nil
 	}
 	return Turn{}, ErrNoUnknownTurn
 }
 
-func (f File) Unknown(route, day string) []Turn {
+func (f File) Find(id string) (Turn, bool) {
+	for _, r := range f.Turns {
+		if r.ID == id {
+			return r, true
+		}
+	}
+	return Turn{}, false
+}
+
+func (f File) Unanswered(now time.Time) []Turn {
 	var out []Turn
 	for _, r := range f.Turns {
-		if (route == "" || r.Route == route) && decide.UTCDay(r.At) == day && (r.CostUSD == nil || r.Open) && r.ClearedAt.IsZero() {
+		if r.unknown() || r.At.After(now) {
 			out = append(out, r)
 		}
 	}

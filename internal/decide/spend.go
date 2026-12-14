@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -99,7 +100,13 @@ func SumSpend(records []SpendRecord, now time.Time) SpendDay {
 	day := SpendDay{Day: UTCDay(ref), Routes: map[string]float64{}, Unknown: map[string]bool{}, ClockBehind: behind, Latest: latest}
 	sorted := make([]SpendRecord, 0, len(records))
 	for _, r := range records {
-		if r.Clears == "" && UTCDay(r.At) == day.Day {
+		switch {
+		case r.Clears != "":
+		case !r.Known || !validSpend(r.CostUSD):
+			if !cleared[spendKey{r.Route, r.ID}] {
+				day.Unknown[r.Route] = true
+			}
+		case UTCDay(r.At) == day.Day:
 			sorted = append(sorted, r)
 		}
 	}
@@ -113,12 +120,6 @@ func SumSpend(records []SpendRecord, now time.Time) SpendDay {
 		return sorted[i].ID < sorted[j].ID
 	})
 	for _, r := range sorted {
-		if !r.Known || !validSpend(r.CostUSD) {
-			if !cleared[spendKey{r.Route, r.ID}] {
-				day.Unknown[r.Route] = true
-			}
-			continue
-		}
 		route, loop := day.Routes[r.Route]+r.CostUSD, day.Loop+r.CostUSD
 		if !validSpend(route) || !validSpend(loop) {
 			day.Unknown[r.Route] = true
@@ -146,10 +147,10 @@ func GateMeteredTurn(p MeteredPolicy, route string, day SpendDay) SpendGate {
 		return SpendGate{Hold: true, Reason: why}
 	}
 	if day.ClockBehind {
-		return SpendGate{Hold: true, Reason: SpendClockBehind + ": this device's clock reads earlier than the latest spend record (UTC " + day.Latest.UTC().Format(time.RFC3339) + "), so no fresh day's ceiling is granted to metered route " + route + "; check the clock, then resume"}
+		return SpendGate{Hold: true, Reason: SpendClockBehind + ": this device's clock reads earlier than the latest spend record (UTC " + day.Latest.UTC().Format(time.RFC3339) + "), so no fresh day's ceiling is granted to metered route " + route + "; check the clock first: if it is right, a person runs looptender metered show and metered clear --turn ID for each turn dated ahead of it, and resumes"}
 	}
-	if day.Unknown[route] {
-		return SpendGate{Hold: true, Reason: SpendUnknown + ": a turn on metered route " + route + " finished today (UTC " + day.Day + ") with no spend reading, so its spend is unknown; check the provider's usage, then a person runs looptender metered show and metered clear --turn ID, and resumes"}
+	if unknown := sortedRoutes(day.Unknown); len(unknown) > 0 {
+		return SpendGate{Hold: true, Reason: SpendUnknown + ": a turn on metered route " + strings.Join(unknown, ", ") + " has no spend reading, so this loop's spend is unknown and no turn starts on metered route " + route + "; check the provider's usage, then a person runs looptender metered show and metered clear --turn ID, and resumes"}
 	}
 	routeCeiling := p.Routes[route]
 	spent := day.Routes[route]
@@ -160,6 +161,17 @@ func GateMeteredTurn(p MeteredPolicy, route string, day SpendDay) SpendGate {
 		return SpendGate{Hold: true, Reason: fmt.Sprintf("%s: this loop's metered routes have spent an estimated %s of its %s daily ceiling (UTC %s)%s; next route %s", SpendCeiling, usdUp(day.Loop), usd(p.LoopDailyCeilingUSD), day.Day, underACent(day.Loop, p.LoopDailyCeilingUSD), route)}
 	}
 	return SpendGate{RemainingUSD: centsFloor(math.Min(routeCeiling-spent, p.LoopDailyCeilingUSD-day.Loop))}
+}
+
+func sortedRoutes(set map[string]bool) []string {
+	var out []string
+	for r, in := range set {
+		if in {
+			out = append(out, r)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func GateMove(p MeteredPolicy, route string, metered bool, day SpendDay) SpendGate {

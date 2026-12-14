@@ -4,6 +4,8 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -76,5 +78,57 @@ echo '{"type":"result","subtype":"success","is_error":false,"session_id":"000000
 		if s, ok := h.LatestTurnSpend(); !ok || s.ID != id || s.CostUSD == nil || *s.CostUSD != 0.25 || s.EndedAt.IsZero() {
 			t.Fatalf("%+v %v", s, ok)
 		}
+	}
+}
+
+func TestNoCostIsReadFromATurnThatCrashedOrWhoseOutputWasNotRead(t *testing.T) {
+	bin, dir := t.TempDir(), t.TempDir()
+	cli := filepath.Join(bin, "claude")
+	testexec.Script(t, cli, `#!/bin/sh
+cat > /dev/null
+echo '{"type":"result","subtype":"success","is_error":false,"session_id":"00000000-0000-4000-8000-000000000001","total_cost_usd":0.25}'
+`)
+	h := NewClaude(config.Claude{CLI: cli, Workdir: bin}, dir)
+	if err := h.Send(context.Background(), "example", adapter.ModeAuto); err != nil {
+		t.Fatal(err)
+	}
+	for until := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if running, err := h.TurnRunning(); err == nil && !running {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal("the turn did not finish")
+		}
+	}
+	if s, ok := h.LatestTurnSpend(); !ok || s.CostUSD == nil {
+		t.Fatalf("setup %+v %v", s, ok)
+	}
+	limited, spec := *h, *h.spec
+	spec.MaxOutput = 10
+	limited.spec = &spec
+	if s, ok := limited.LatestTurnSpend(); !ok || s.CostUSD != nil {
+		t.Fatalf("output over the limit: %+v %v", s, ok)
+	}
+	if err := os.Remove(filepath.Join(dir, "exit")); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "run.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec Record
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatal(err)
+	}
+	rec.Abandoned = true
+	b, _ = json.Marshal(rec)
+	if err := os.WriteFile(filepath.Join(dir, "run.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := h.dir.Status(); err != nil || st.Phase != Crashed || len(st.Stdout) == 0 {
+		t.Fatalf("setup: %+v %v", st, err)
+	}
+	if s, ok := h.LatestTurnSpend(); !ok || s.CostUSD != nil {
+		t.Fatalf("a crashed turn: %+v %v", s, ok)
 	}
 }

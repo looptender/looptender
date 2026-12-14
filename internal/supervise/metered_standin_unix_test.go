@@ -42,8 +42,8 @@ echo '{"type":"result","subtype":"success","is_error":false,"session_id":"000000
 		Claude: &config.Claude{CLI: cli, Workdir: t.TempDir(), Env: map[string]string{"CLAUDE_CONFIG_DIR": account}}}
 	w.cfg.Loop.Metered = &config.Metered{DailyCeilingUSD: 10, Allow: []config.MeteredAllow{{Route: "primary", DailyCeilingUSD: 2}}}
 	path, _ := config.MeteredApprovalsPath()
-	if err := config.SaveMeteredApproval(path, w.dir, &config.MeteredApproval{Loop: "example-loop", DailyCeilingUSD: 10,
-		Routes: map[string]config.MeteredRouteApproval{"primary": {DailyCeilingUSD: 2, AccountDir: account}}}); err != nil {
+	if err := config.ApproveMetered(path, w.dir, config.MeteredApproval{Loop: "example-loop", DailyCeilingUSD: 10,
+		Routes: map[string]config.MeteredRouteApproval{"primary": {DailyCeilingUSD: 2, AccountDir: account}}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	check := func() Result {
@@ -72,7 +72,10 @@ echo '{"type":"result","subtype":"success","is_error":false,"session_id":"000000
 		t.Fatalf("first %+v", res)
 	}
 	wait(1)
-	check()
+	if res := check(); res.Action != "wake" {
+		t.Fatalf("second %+v", res)
+	}
+	wait(2)
 	f, err := spendlog.Load(w.dir)
 	if err != nil || len(f.Turns) == 0 || f.Turns[0].Open || f.Turns[0].CostUSD == nil || *f.Turns[0].CostUSD != 1.25 {
 		t.Fatalf("%+v %v", f, err)

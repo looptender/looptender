@@ -13,6 +13,7 @@ import (
 
 	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -88,11 +89,15 @@ const meteredApprovalsLimit = 1 << 20
 
 var MeteredApprovalsPath = func() (string, error) { return userdir.Config(MeteredApprovalsFileName) }
 
+var ErrMeteredWithdrawn = errors.New("the approval was withdrawn while this one was being made")
+
 var ErrMeteredApprovalsUnreadable = errors.New(MeteredApprovalsFileName + " could not be read")
 
 type MeteredApprovals struct {
 	Version int                        `json:"version"`
 	Loops   map[string]MeteredApproval `json:"loops"`
+
+	Withdrawals map[string]int `json:"withdrawals,omitempty"`
 }
 
 type MeteredApproval struct {
@@ -128,21 +133,55 @@ func LoadMeteredApprovals(path string) (MeteredApprovals, error) {
 	return a, nil
 }
 
-func SaveMeteredApproval(path, stateDir string, approval *MeteredApproval) error {
+func ApproveMetered(path, stateDir string, approval MeteredApproval, withdrawalsSeen int) error {
+	return changeMeteredApprovals(path, func(a *MeteredApprovals) error {
+		if a.Withdrawals[stateDir] != withdrawalsSeen {
+			return ErrMeteredWithdrawn
+		}
+		a.Loops[stateDir] = approval
+		return nil
+	})
+}
+
+func WithdrawMetered(path, stateDir string) error {
+	return changeMeteredApprovals(path, func(a *MeteredApprovals) error {
+		if a.Withdrawals == nil {
+			a.Withdrawals = map[string]int{}
+		}
+		a.Withdrawals[stateDir]++
+		delete(a.Loops, stateDir)
+		return nil
+	})
+}
+
+const meteredApprovalsLock = "metered-approvals"
+
+const meteredApprovalsWait = 10 * time.Second
+
+func changeMeteredApprovals(path string, change func(*MeteredApprovals) error) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	var guard *lock.Lock
+	var err error
+	for until := time.Now().Add(meteredApprovalsWait); ; time.Sleep(20 * time.Millisecond) {
+		if guard, err = lock.AcquireNamed(filepath.Dir(path), meteredApprovalsLock); !errors.Is(err, lock.ErrHeld) || time.Now().After(until) {
+			break
+		}
+	}
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
 	a, err := LoadMeteredApprovals(path)
 	if err != nil {
 		return err
 	}
-	if approval == nil {
-		delete(a.Loops, stateDir)
-	} else {
-		a.Loops[stateDir] = *approval
+	if err := change(&a); err != nil {
+		return err
 	}
 	b, err := json.MarshalIndent(a, "", "  ")
 	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	return writeFileAtomic(path, append(b, '\n'))

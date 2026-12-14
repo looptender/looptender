@@ -130,3 +130,37 @@ func TestValidateShowsTheMeteredAllowance(t *testing.T) {
 		t.Fatal("validate printed the key")
 	}
 }
+
+func TestShowListsEarlierUnknownTurnsAndClearAnswersOneDatedAhead(t *testing.T) {
+	cfg, path := meteredFixture(t)
+	if code, out := runMetered(t, nil, "approve", "-c", path); code != exitOK {
+		t.Fatal(out)
+	}
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	f, err := spendlog.Update(cfg.Loop.StateDir, func(f *spendlog.File) error {
+		today, later := 4.9, 0.05
+		f.Settle("primary", "today", now.Add(-time.Hour), now, &today)
+		f.Settle("removed-route", "old", now.AddDate(0, 0, -3), now, nil)
+		return f.Settle("primary", "ahead", now.AddDate(0, 0, 400), now.AddDate(0, 0, 400), &later)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, ahead := f.Turns[1].ID, f.Turns[2].ID
+	_, out := runMetered(t, nil, "show", "-c", path)
+	if !strings.Contains(out, "turn "+old+" on removed-route at 2026-12-11T12:00:00Z: unknown spend\n") || !strings.Contains(out, "turn "+ahead+" on primary at 2028-01-18T12:00:00Z: an estimated $0.05, dated ahead of this device's clock") || !strings.Contains(out, "spend_clock_behind") {
+		t.Fatal(out)
+	}
+	if code, out := runMetered(t, nil, "clear", "-c", path, "--turn", ahead); code != exitOK || !strings.Contains(out, "its estimated $0.05 now counts on UTC day 2026-12-14") {
+		t.Fatalf("%d %s", code, out)
+	}
+	if _, out := runMetered(t, nil, "show", "-c", path); !strings.Contains(out, "$4.95 of $5.00") || !strings.Contains(out, "spend_unknown") || strings.Contains(out, ahead) {
+		t.Fatal(out)
+	}
+	if code, out := runMetered(t, nil, "clear", "-c", path, "--turn", old); code != exitOK {
+		t.Fatal(out)
+	}
+	if _, out := runMetered(t, nil, "show", "-c", path); strings.Contains(out, "no turn starts") || strings.Contains(out, old) {
+		t.Fatal(out)
+	}
+}

@@ -2,6 +2,7 @@ package supervise
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -69,7 +70,7 @@ func approveMetered(t *testing.T, w *world, loopCeiling float64, routes map[stri
 	for id, usd := range routes {
 		a.Routes[id] = config.MeteredRouteApproval{DailyCeilingUSD: usd, AccountDir: "/fictional/accounts/" + id}
 	}
-	if err := config.SaveMeteredApproval(path, w.dir, &a); err != nil {
+	if err := config.ApproveMetered(path, w.dir, a, 0); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -214,9 +215,9 @@ func TestAMeteredFirstRouteNeedsAPersonsApproval(t *testing.T) {
 		want    string
 		cap     float64
 	}{
-		{"none", func(t *testing.T, w *world) { config.SaveMeteredApproval(path, w.dir, nil) }, "await_user", 0},
+		{"none", func(t *testing.T, w *world) { config.WithdrawMetered(path, w.dir) }, "await_user", 0},
 		{"another account directory", func(t *testing.T, w *world) {
-			config.SaveMeteredApproval(path, w.dir, &config.MeteredApproval{DailyCeilingUSD: 10, Routes: map[string]config.MeteredRouteApproval{"primary": {DailyCeilingUSD: 5, AccountDir: "/fictional/accounts/other"}}})
+			config.ApproveMetered(path, w.dir, config.MeteredApproval{DailyCeilingUSD: 10, Routes: map[string]config.MeteredRouteApproval{"primary": {DailyCeilingUSD: 5, AccountDir: "/fictional/accounts/other"}}}, 0)
 		}, "await_user", 0},
 		{"a route ceiling below the configured one", func(t *testing.T, w *world) { approveMetered(t, w, 10, map[string]float64{"primary": 2}) }, "wake", 2},
 		{"a loop ceiling below the configured one", func(t *testing.T, w *world) { approveMetered(t, w, 1, map[string]float64{"primary": 5}) }, "wake", 1},
@@ -312,7 +313,7 @@ func TestNoHandoffToAMeteredRouteThatIsHeld(t *testing.T) {
 func TestAnUnapprovedMeteredFallbackIsLeftOut(t *testing.T) {
 	w, f := newMeteredFallback(t, 4)
 	path, _ := config.MeteredApprovalsPath()
-	if err := config.SaveMeteredApproval(path, w.dir, nil); err != nil {
+	if err := config.WithdrawMetered(path, w.dir); err != nil {
 		t.Fatal(err)
 	}
 	res := w.check(t, t0)
@@ -397,5 +398,129 @@ func TestTheSavedCurrentRouteKeepsAMeteredBasis(t *testing.T) {
 	}
 	if got, ok := LoadCurrentRoute(dir); !ok || got.Billing != "metered" {
 		t.Fatalf("%+v %v", got, ok)
+	}
+}
+
+func TestUnknownSpendHoldsAcrossMidnightUntilCleared(t *testing.T) {
+	late := time.Date(2026, 11, 9, 23, 58, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name   string
+		record func(*spendlog.File) error
+	}{
+		{"a lost turn", func(s *spendlog.File) error { _, err := s.Begin("primary", late); return err }},
+		{"a turn with no cost", func(s *spendlog.File) error { return s.Settle("primary", "earlier", late, late, nil) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, f := newMeteredFirst(t)
+			if _, err := spendlog.Update(w.dir, tc.record); err != nil {
+				t.Fatal(err)
+			}
+			for _, after := range []time.Duration{4 * time.Minute, time.Hour, 40 * 24 * time.Hour} {
+				if res := w.check(t, late.Add(after)); res.Action != "await_user" || !strings.HasPrefix(res.Reason, decide.SpendUnknown+":") || len(f.sent) != 0 {
+					t.Fatalf("after %v: %+v", after, res)
+				}
+				w.resume(t)
+			}
+			s := w.spend(t)
+			if _, err := spendlog.Update(w.dir, func(u *spendlog.File) error {
+				_, err := u.Clear(s.Turns[0].ID, late.Add(41*24*time.Hour))
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if res := w.check(t, late.Add(41*24*time.Hour)); res.Action != "wake" {
+				t.Fatalf("after clearing %+v", res)
+			}
+		})
+	}
+}
+
+func TestAMoveBetweenMeteredRoutesWaitsForTheFirstRoutesUnknownTurn(t *testing.T) {
+	w, f := newMeteredFallback(t, 4)
+	w.cfg.Loop.Agent = meteredAgent("/fictional/accounts/primary")
+	w.cfg.Loop.Group = "example-anthropic-key"
+	w.cfg.Loop.Metered = &config.Metered{DailyCeilingUSD: 4, Allow: []config.MeteredAllow{{Route: "primary", DailyCeilingUSD: 4}, {Route: "example-gateway", DailyCeilingUSD: 4}}}
+	approveMetered(t, w.world, 4, map[string]float64{"primary": 4, "example-gateway": 4})
+	w.fakes[state.Primary] = &meteredFake{fakeAdapter: w.adapters[state.Primary]}
+	spent(t, w, "primary", t0.Add(-time.Hour), nil)
+	res := w.check(t, t0)
+	if res.Action != "await_user" || !strings.HasPrefix(res.Reason, decide.SpendUnknown+": a turn on metered route primary") || !strings.HasSuffix(res.Reason, decide.MoveHeldSuffix) || len(f.sent) != 0 {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestATurnDatedAheadHoldsUntilAnsweredAndKeepsTodaysSpend(t *testing.T) {
+	w, f := newMeteredFirst(t)
+	spent(t, w, "primary", t0, dollars(4.9))
+	ahead := t0.AddDate(0, 0, 400)
+	if _, err := spendlog.Update(w.dir, func(s *spendlog.File) error { return s.Settle("primary", "ahead", ahead, ahead, dollars(0.05)) }); err != nil {
+		t.Fatal(err)
+	}
+	if res := w.check(t, t0.Add(time.Minute)); res.Action != "await_user" || !strings.HasPrefix(res.Reason, decide.SpendClockBehind+":") {
+		t.Fatalf("%+v", res)
+	}
+	if _, err := spendlog.Update(w.dir, func(s *spendlog.File) error {
+		_, err := s.Clear(s.Unanswered(t0.Add(time.Minute))[0].ID, t0.Add(time.Minute))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.resume(t)
+	if res := w.check(t, t0.Add(2*time.Minute)); res.Action != "wake" || len(f.caps) != 1 || f.caps[0] != 0.05 {
+		t.Fatalf("%+v caps %v", res, f.caps)
+	}
+}
+
+func TestATurnOnARouteTheLoopHasLeftIsStillSettled(t *testing.T) {
+	w, f := newMeteredFallback(t, 4)
+	w.primary(decide.Observation{State: decide.Idle})
+	f.turns, f.cost, f.ended = 1, dollars(1.5), t0.Add(-time.Minute)
+	if _, err := spendlog.Update(w.dir, func(s *spendlog.File) error {
+		id, err := s.Begin("example-gateway", t0.Add(-time.Hour))
+		s.Tag(id, "example-turn-1")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.check(t, t0)
+	if s := w.spend(t); len(s.Turns) != 1 || s.Turns[0].Open || s.Turns[0].CostUSD == nil || *s.Turns[0].CostUSD != 1.5 {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestAnUnapprovedCurrentRouteHoldsAndIsNotLeftOut(t *testing.T) {
+	w, f := newMeteredFallback(t, 4)
+	if res := w.check(t, t0); res.Target != "example-gateway" {
+		t.Fatalf("%+v", res)
+	}
+	f.cost, f.ended = dollars(0.1), t0.Add(time.Minute)
+	path, _ := config.MeteredApprovalsPath()
+	if err := config.WithdrawMetered(path, w.dir); err != nil {
+		t.Fatal(err)
+	}
+	res := w.check(t, t0.Add(3*time.Hour))
+	if res.Action != "await_user" || res.Target != "example-gateway" || !strings.HasPrefix(res.Reason, config.MeteredNotApproved+":") || len(f.sent) != 1 {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestBeginSpendRefusesAHeldRouteByItself(t *testing.T) {
+	w, f := newMeteredFirst(t)
+	spent(t, w, "primary", t0, dollars(5))
+	s := w.spend(t)
+	tk := &tick{loop: w.cfg.Loop, res: &Result{}, now: t0, metered: &meteredState{policy: w.cfg.Loop.MeteredPolicy(), spend: s}}
+	if _, err := tk.beginSpend(f, state.Primary); !errors.As(err, &adapter.ErrNotStarted{}) || !strings.Contains(err.Error(), decide.SpendCeiling) || len(f.caps) != 0 || len(w.spend(t).Turns) != 1 {
+		t.Fatalf("err %v caps %v", err, f.caps)
+	}
+}
+
+func TestAPlainSendErrorThatStartedNoTurnLeavesNoRecord(t *testing.T) {
+	w, f := newMeteredFirst(t)
+	f.sendErr = errors.New("example failure")
+	o := w.opts(t0)
+	o.NewAdapter = func(config.Agent, string, string) (adapter.Adapter, error) { return f, nil }
+	Tick(context.Background(), w.cfg, o)
+	if s := w.spend(t); len(f.caps) != 1 || len(s.Turns) != 0 {
+		t.Fatalf("caps %v %+v", f.caps, s)
 	}
 }

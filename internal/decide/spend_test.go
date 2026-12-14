@@ -115,6 +115,14 @@ func TestSumSpendPerRouteAndLoopPerUTCDay(t *testing.T) {
 			{Route: "example-gateway", At: at(2, 0)},
 			{Route: "example-gateway", At: at(3, 0), Clears: "t9"},
 		}, map[string]float64{}, 0, []string{"example-gateway"}},
+		{"an unknown turn of an earlier day is still unknown", []SpendRecord{
+			{ID: "t1", Route: "example-gateway", At: at(0, 0).Add(-2 * time.Minute)},
+			{ID: "t2", Route: "example-anthropic-key", At: at(0, 0).AddDate(0, 0, -40), CostUSD: -1, Known: true},
+		}, map[string]float64{}, 0, []string{"example-gateway", "example-anthropic-key"}},
+		{"an earlier day's unknown turn, cleared", []SpendRecord{
+			{ID: "t1", Route: "example-gateway", At: at(0, 0).Add(-2 * time.Minute)},
+			{Route: "example-gateway", At: at(1, 0), Clears: "t1"},
+		}, map[string]float64{}, 0, nil},
 		{"a clearing on one route leaves another unknown", []SpendRecord{
 			{ID: "t2", Route: "example-gateway", At: at(2, 0)},
 			{ID: "t2", Route: "example-anthropic-key", At: at(2, 0)},
@@ -167,7 +175,7 @@ func TestGateMeteredTurn(t *testing.T) {
 		{"route over its ceiling", "example-gateway", day(4.5, 0), true, []string{SpendCeiling + ":", "$4.50"}, 0},
 		{"loop at its ceiling", "example-gateway", day(2, 8), true, []string{SpendCeiling + ":", "$10.00 of its $10.00", "example-gateway"}, 0},
 		{"unknown spend on the route holds", "example-gateway", day(0, 0, "example-gateway"), true, []string{SpendUnknown + ":", "example-gateway"}, 0},
-		{"unknown spend on another route does not", "example-gateway", day(0, 0, "example-anthropic-key"), false, nil, 4},
+		{"unknown spend on another route of the loop holds", "example-gateway", day(0, 0, "example-anthropic-key"), true, []string{SpendUnknown + ":", "a turn on metered route example-anthropic-key has no spend reading", "no turn starts on metered route example-gateway"}, 0},
 		{"a route the loop does not allow", "never-seen-gateway", day(0, 0), true, []string{MeteredNotAllowed + ":"}, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -259,7 +267,8 @@ func TestSumSpendIsOrderIndependent(t *testing.T) {
 }
 
 func TestGateMoveOnlyGatesMeteredDestinations(t *testing.T) {
-	full := SpendDay{Day: "2026-12-14", Routes: map[string]float64{"example-gateway": 4}, Loop: 4, Unknown: map[string]bool{"example-anthropic-key": true}}
+	full := SpendDay{Day: "2026-12-14", Routes: map[string]float64{"example-gateway": 4}, Loop: 4}
+	unknown := SpendDay{Day: "2026-12-14", Unknown: map[string]bool{"example-anthropic-key": true}}
 	for _, tc := range []struct {
 		name    string
 		route   string
@@ -273,7 +282,11 @@ func TestGateMoveOnlyGatesMeteredDestinations(t *testing.T) {
 		{"a metered destination with unknown spend", "example-anthropic-key", true, true, SpendUnknown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g := GateMove(policy(), tc.route, tc.metered, full)
+			day := full
+			if tc.code == SpendUnknown {
+				day = unknown
+			}
+			g := GateMove(policy(), tc.route, tc.metered, day)
 			if g.Hold != tc.hold || !strings.HasPrefix(g.Reason, tc.code) {
 				t.Fatalf("%+v", g)
 			}
