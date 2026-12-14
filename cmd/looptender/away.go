@@ -22,13 +22,13 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-const afkUsage = "usage: looptender afk [--for DURATION | --until TIME] [--scope project:NAME | --scope loop:NAME ...] [--level quiet|routine] [--digest 1h|2h|4h|8h|off] [--directory DIR] [--json]"
+const afkUsage = "usage: looptender afk [--for DURATION | --until TIME] [--scope project:NAME | --scope loop:NAME ...] [--level quiet|routine|extended] [--extra NAME ...] [--digest 1h|2h|4h|8h|off] [--directory DIR] [--json]"
 
 const backUsage = "usage: looptender back [--directory DIR] [--json]"
 
 const awayUsage = "usage: looptender away status [--json]\n" +
 	"       looptender away ask --question-file FILE [-c looptender.yaml] [--json]\n" +
-	"       looptender away lower --level quiet [--json]\n" +
+	"       looptender away lower (--level quiet|routine | --drop-extra NAME) [--json]\n" +
 	"       looptender away summary [--id ID] [--directory DIR] [--json]\n" +
 	"       looptender away history [--json]"
 
@@ -65,12 +65,14 @@ type awayLoopRef struct {
 func afkCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("afk", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
-	level := fs.String("level", "", "how much is handed over: quiet (no decisions) or routine (the decisions the project's rules already let a coordinator take). Default: routine for a new absence, the current level when already away")
-	forFlag := fs.Duration("for", 0, "how long you are away (at most 72h)")
+	level := fs.String("level", "", "how much is handed over: quiet (no decisions), routine (the decisions the project's rules already let a coordinator take) or extended (routine plus the extras you name; asks Touch ID or the password). Default: routine for a new absence, the current level when already away")
+	forFlag := fs.Duration("for", 0, "how long you are away (at most 72h, or 24h at extended)")
 	untilFlag := fs.String("until", "", "when you are back: HH:MM (the next such time) or an RFC 3339 time")
 	digest := fs.String("digest", "", "how often a digest of counts is pushed while away: 1h, 2h, 4h, 8h or off (default 2h; running afk again keeps the current cadence)")
 	var scopes awayScopeFlag
 	fs.Var(&scopes, "scope", "project:NAME or loop:NAME (repeatable; default: the project of the current directory)")
+	var extras awayScopeFlag
+	fs.Var(&extras, "extra", "with --level extended: "+strings.Join(away.Extras, ", ")+" (repeatable; replaces the current set)")
 	directory := fs.String("directory", "", "private registry directory (default: the registry in the user configuration directory)")
 	asJSON := fs.Bool("json", false, "print the away record as JSON")
 	if err := fs.Parse(args); err != nil {
@@ -119,7 +121,7 @@ func afkCommand(e env, args []string) int {
 		return exitFailed
 	}
 	cur, _ := away.Load(dir)
-	plan, err := awayPlanStart(cur, *level, *digest, scopes, known, loops, until, *forFlag, now)
+	plan, err := awayPlanStart(cur, *level, extras, *digest, scopes, known, loops, until, *forFlag, now)
 	if err != nil {
 		e.errf("afk refused: %v; nothing changed", err)
 		return exitUsage
@@ -128,7 +130,11 @@ func afkCommand(e env, args []string) int {
 	var refusedPresence *awayPresenceRefused
 	switch {
 	case errors.As(err, &refusedPresence):
-		e.errf("afk refused: %v. Set up BB push for a loop in scope or run this at the device", err)
+		if refusedPresence.level == away.Extended {
+			e.errf("afk refused: %v. Run this at the device, or go away at routine", err)
+		} else {
+			e.errf("afk refused: %v. Set up BB push for a loop in scope or run this at the device", err)
+		}
 		return exitFailed
 	case err != nil && res.record == nil:
 		e.errf("afk refused: %v; nothing changed", err)
@@ -159,8 +165,8 @@ func afkCommand(e env, args []string) int {
 	if extended {
 		verb = "still away"
 	}
-	fmt.Fprintf(e.stdout, "%s: %s at %s, %s, until %s. No permission, route, control or hold changed; the return summary is built from records only.\n", verb, r.ID, r.Level, strings.Join(r.Scope, ", "), awayEndText(*r))
-	fmt.Fprintf(e.stdout, "agents in scope are told with their next wake: %s\n", away.Meaning(r.Level))
+	fmt.Fprintf(e.stdout, "%s: %s at %s, %s, until %s. No permission, route, control or hold changed; the return summary is built from records only.\n", verb, r.ID, awayLevelText(*r), strings.Join(r.Scope, ", "), awayEndText(*r))
+	fmt.Fprintf(e.stdout, "agents in scope are told with their next wake: %s\n", away.Meaning(r.Level, r.Extras...))
 	fmt.Fprintf(e.stdout, "digests: %s\n", awayDigestText(*r))
 	if !extended && r.Digest != nil && r.Digest.Held > 0 {
 		fmt.Fprintf(e.stdout, "held from your last absence, which ended without you: %d; the count goes into the next digest. `looptender away history` lists that absence, and `looptender away summary --id` shows what it needed\n", r.Digest.Held)
@@ -307,7 +313,7 @@ func awayStatusCommand(e env, args []string) int {
 	active := r != nil && r.Active()
 	meaning := ""
 	if active {
-		meaning = away.Meaning(r.Level)
+		meaning = away.Meaning(r.Level, r.Extras...)
 	}
 	if *asJSON {
 		return awayPrintJSON(e, struct {
@@ -325,7 +331,7 @@ func awayStatusCommand(e env, args []string) int {
 	case !active:
 		fmt.Fprintln(e.stdout, "not away")
 	default:
-		fmt.Fprintf(e.stdout, "away: %s at %s, %s, since %s, until %s\n", r.ID, r.Level, strings.Join(r.Scope, ", "), r.Since.Local().Format("2006-01-02 15:04"), awayEndText(*r))
+		fmt.Fprintf(e.stdout, "away: %s at %s, %s, since %s, until %s\n", r.ID, awayLevelText(*r), strings.Join(r.Scope, ", "), r.Since.Local().Format("2006-01-02 15:04"), awayEndText(*r))
 		fmt.Fprintln(e.stdout, meaning)
 		fmt.Fprintf(e.stdout, "digests: %s\n", awayDigestText(*r))
 		if r.Digest != nil && r.DigestEvery() != away.DigestOff {
@@ -471,6 +477,13 @@ func parseAwayUntil(s string, now time.Time) (time.Time, error) {
 		t = t.AddDate(0, 0, 1)
 	}
 	return t, nil
+}
+
+func awayLevelText(r away.Record) string {
+	if len(r.Extras) == 0 {
+		return r.Level
+	}
+	return r.Level + " (" + strings.Join(r.Extras, ", ") + ")"
 }
 
 func awayEndText(r away.Record) string {

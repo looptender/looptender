@@ -38,6 +38,8 @@ func TestBegin(t *testing.T) {
 	lapsed := active
 	lapsed.Until, lapsed.Ceiling = t0.Add(-time.Minute), t0.Add(-time.Minute)
 	ended, _ := Finish(active, EndPerson, t0.Add(-time.Minute))
+	old := active
+	old.Since, old.Until, old.Ceiling = t0.Add(-30*time.Hour), t0.Add(30*time.Hour), t0.Add(30*time.Hour)
 	cases := []struct {
 		name       string
 		cur        *Record
@@ -58,7 +60,13 @@ func TestBegin(t *testing.T) {
 		{name: "end too soon", s: func() Start { s := start(Quiet, "project:example-app"); s.For = time.Minute; return s }(), err: ErrUntil},
 		{name: "routine until back", s: start(Routine, "project:example-app"), id: "aw-7f3c", since: t0, ceiling: t0.Add(DefaultCeiling), generation: 1},
 		{name: "routine past 72 hours", s: func() Start { s := start(Routine, "project:example-app"); s.For = 73 * time.Hour; return s }(), err: ErrTooLong},
-		{name: "extended not yet", s: start(Extended, "project:example-app"), err: ErrLevel},
+		{name: "extended with no extra", s: start(Extended, "project:example-app"), err: ErrNoExtra},
+		{name: "extended without the presence check", s: func() Start { s := extended(ExtraDeploy); s.By.Check = CheckSession; return s }(), err: ErrPresence},
+		{name: "extended", s: extended(ExtraDeploy), id: "aw-7f3c", since: t0, ceiling: t0.Add(24 * time.Hour), generation: 1},
+		{name: "extended past 24 hours", s: func() Start { s := extended(ExtraDeploy); s.For = 25 * time.Hour; return s }(), err: ErrTooLong},
+		{name: "an unknown extra", s: extended("everything"), err: ErrExtra},
+		{name: "an extra at routine", s: func() Start { s := start(Routine, "project:example-app"); s.Extras = []string{ExtraDeploy}; return s }(), err: ErrExtraLevel},
+		{name: "raised to extended after its 24 hours", cur: &old, s: extended(ExtraDeploy), err: ErrTooLong},
 		{name: "unleashed not yet", s: start(Unleashed, "project:example-app"), err: ErrLevel},
 		{name: "unknown level", s: start("full", "project:example-app"), err: ErrLevel},
 		{name: "no scope", s: start(Quiet), err: ErrScope},

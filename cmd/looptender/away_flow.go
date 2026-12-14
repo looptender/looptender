@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/away"
@@ -26,13 +27,19 @@ type awayStartResult struct {
 	unseen    bool
 }
 
-type awayPresenceRefused struct{ cause error }
+type awayPresenceRefused struct {
+	cause error
+	level string
+}
 
 func (e *awayPresenceRefused) Error() string {
+	if e.level == away.Extended {
+		return fmt.Sprintf("Extended needs the Touch ID or password check at the device, and it did not confirm (%v); nothing changed", cloudPresenceError(e.cause))
+	}
 	return fmt.Sprintf("no BB push channel is set up for the loops in scope, so the start notice would reach nobody, and the Touch ID or password check did not confirm it (%v); nothing changed", cloudPresenceError(e.cause))
 }
 
-func awayPlanStart(cur *away.Record, level, digest string, scopes []string, known []away.Project, loops []awayLoopRef, until time.Time, length time.Duration, now time.Time) (awayStartPlan, error) {
+func awayPlanStart(cur *away.Record, level string, extras []string, digest string, scopes []string, known []away.Project, loops []awayLoopRef, until time.Time, length time.Duration, now time.Time) (awayStartPlan, error) {
 	projects, err := awayCheckScopes(scopes, loops, known)
 	if err != nil {
 		return awayStartPlan{}, err
@@ -41,12 +48,31 @@ func awayPlanStart(cur *away.Record, level, digest string, scopes []string, know
 	if err != nil {
 		return awayStartPlan{}, err
 	}
-	start := away.Start{Level: level, Scope: scopes, Projects: projects, Until: until, For: length, By: away.By{Kind: away.ByPerson, Device: awayDevice(), Check: away.CheckSession}, ID: id, Digest: digest}
-	trial, _, err := away.Begin(nil, start, now)
+	level = away.StartLevel(cur, level, now)
+	start := away.Start{Level: level, Extras: away.StartExtras(cur, level, extras, now), Scope: scopes, Projects: projects, Until: until, For: length, By: away.By{Kind: away.ByPerson, Device: awayDevice(), Check: away.CheckSession}, ID: id, Digest: digest}
+	trying := start
+	if level == away.Extended {
+		trying.By.Check = away.CheckPresence
+	}
+	trial, _, err := away.Begin(nil, trying, now)
 	if err != nil {
 		return awayStartPlan{}, err
 	}
-	return awayStartPlan{start: start, channels: awayChannels(loops, trial), loops: loops, now: now, level: away.StartLevel(cur, level, now)}, nil
+	if _, _, err := away.Begin(cur, trying, now); err != nil {
+		return awayStartPlan{}, err
+	}
+	return awayStartPlan{start: start, channels: awayChannels(loops, trial), loops: loops, now: now, level: level}, nil
+}
+
+func awayPresenceText(plan awayStartPlan) string {
+	text := "looptender: go away at " + plan.level
+	if len(plan.start.Extras) > 0 {
+		text += " with " + strings.Join(plan.start.Extras, ", ")
+	}
+	if len(plan.channels) == 0 {
+		text += " with no channel to tell you"
+	}
+	return text
 }
 
 func awayRunStart(ctx context.Context, plan awayStartPlan, dir string, presence presenceChecker) (awayStartResult, error) {
@@ -54,11 +80,13 @@ func awayRunStart(ctx context.Context, plan awayStartPlan, dir string, presence 
 	notice := away.NoticeAccepted
 	out := awayStartResult{noChannel: len(plan.channels) == 0}
 	if out.noChannel {
-		if err := confirmPresenceFor(ctx, presence, awayDigest(start.ID), "looptender: go away at "+plan.level+" with no channel to tell you", awayNow); err != nil {
-			return out, &awayPresenceRefused{cause: err}
+		notice = away.NoticeNoChannel
+	}
+	if out.noChannel || plan.level == away.Extended {
+		if err := confirmPresenceFor(ctx, presence, awayDigest(start.ID), awayPresenceText(plan), awayNow); err != nil {
+			return out, &awayPresenceRefused{cause: err, level: plan.level}
 		}
 		start.By.Check = away.CheckPresence
-		notice = away.NoticeNoChannel
 	}
 	r, err := away.Update(dir, func(cur *away.Record, _ bool) (away.Change, error) {
 		next, ext, err := away.Begin(cur, start, plan.now)

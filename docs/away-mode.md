@@ -2,16 +2,18 @@
 
 Status: unreleased. Looptender records that you are away, tells the agents in
 scope with their next wake, sends a digest of counts on a cadence you choose,
-and builds a summary for when you come back. There are two levels, Quiet and
-Routine. Neither changes an agent's permissions, a route, a control or a hold.
-Two further levels are in the [design](design/away-mode.md) and come later.
+and builds a summary for when you come back. There are three levels,
+Quiet, Routine and Extended. None changes an agent's permissions, a route, a
+control or a hold. A fourth is in the [design](design/away-mode.md) and comes
+later.
 
 ## Going away
 
 ```sh
 looptender afk                      # until you are back (at most 24 hours)
 looptender afk --for 3h
-looptender afk --level quiet        # quiet or routine (the default)
+looptender afk --level quiet        # quiet, routine (the default) or extended
+looptender afk --level extended --extra deploy-on-merge   # asks Touch ID or your password
 looptender afk --until 18:30        # the next 18:30, or an RFC 3339 time
 looptender afk --scope loop:example-api --scope project:example-site
 looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
@@ -29,7 +31,7 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   When a name matches more than one, `--scope project:NAME` is refused; run
   `afk` from inside the one you mean.
 - **Ends.** `--for` and `--until` set the end; it may be at most 72
-  hours after you went away. With neither, the state ends when you come back,
+  hours after you went away, or 24 at Extended. With neither, the state ends when you come back,
   or after 24 hours, whichever is first.
 - **A person's step.** `afk` is refused from an agent's session, a BB thread or
   a supervised loop (the same cooperative check as `looptender reply` and
@@ -65,16 +67,27 @@ it is left out of a re-prompt after a refusal, and no line is sent once the stat
 | --- | --- |
 | **Quiet** | Nothing. Agents know you are away, queue questions that can wait for your return, and carry on with other work. |
 | **Routine** | The decisions the project's own rules already let the coordinator take. It takes them without stopping to ask, records each one with the absence's id, and queues the rest for your return. |
+| **Extended** | Routine, plus the extras you name, at least one: `answer-coordinators` (answer another coordinator of a project in the scope), `deploy-on-merge` (merge a change the project deploys on merge), `publish-seen-drafts` (publish a draft a decision record names as seen by you). |
 
-At both levels a hold after a refusal, policy block or restriction, and every
+At every level a hold after a refusal, policy block or restriction, and every
 step that is yours alone (resuming a stop or pause, sign-ins, routes and
 accounts, spend ceilings, installs, grants), still waits for you. Looptender
 does not check whether an agent follows the line or whether a decision fitted
 the level; the summary shows you what was recorded.
 
 ```sh
-looptender away lower --level quiet    # Routine back to Quiet; anyone may
+looptender away lower --level quiet    # down a level; anyone may
+looptender away lower --drop-extra deploy-on-merge   # dropping the last leaves Routine
 ```
+
+**Extended is not enforced.** Each extra is told to agents; Looptender does not
+stop one that was not ticked, or check that a draft was seen. The worst case is
+a bad change on a public site, or a stale draft in your name, until you are
+back. So Extended always asks for Touch ID or your password on the device, each
+time you start it, change its extras or move its end, and is refused where the
+[presence helper](presence-helper.md) is missing. `--extra` replaces the
+current set; without it, running `afk` again keeps the set. An absence raised to
+Extended ends at most 24 hours after it began, not after the raise.
 
 Raising the level is a person's step (`looptender afk --level routine`), with
 the same check and start notice as going away. Lowering keeps the absence, its
