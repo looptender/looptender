@@ -13,6 +13,7 @@ import (
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/session"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/supervise"
 )
 
 const (
@@ -30,6 +31,8 @@ type panelGroupItem struct {
 	why           string
 	digest        string
 	stop          *stopChoices
+	loop          dockLoop
+	reach         supervise.StopReach
 }
 
 func (it panelGroupItem) lanes() bool {
@@ -78,12 +81,14 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 	report := reader.read(ctx, false)
 	order := map[string]int{}
 	phrase := map[string]string{}
+	seen := map[string]dockLoop{}
 	for i, l := range report.Loops {
-		order[l.Key], phrase[l.Key] = i, l.Phrase
+		order[l.Key], phrase[l.Key], seen[l.Key] = i, l.Phrase, l
 	}
 	var items []panelGroupItem
 	for _, e := range f.Entries {
-		it := panelGroupItem{Key: dockKey(e.ID), Name: clip(e.Loop, dockMaxText), ID: e.ID}
+		it := panelGroupItem{Key: dockKey(e.ID), Name: clip(e.Loop, dockMaxText), ID: e.ID, reach: supervise.StopReachUnknown}
+		it.loop = seen[it.Key]
 		ctl, why := panelReadControl(e.StateDir)
 		switch {
 		case why != "" && strings.HasPrefix(why, "looptender is in the middle"):
@@ -169,7 +174,7 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 	}
 	add("If a loop's control record changes before you confirm, that loop is not changed and you are asked to review it again; the others are " + panelDone[action] + ".")
 	add("This review expires ", dockUntil(now, expires), ".")
-	return panelGroupReviewed{preview: p, studio: studioGroupHoldReview(p, items, len(itemLines)), items: items}, nil
+	return panelGroupReviewed{preview: p, studio: studioGroupHoldReview(p, items, summary), items: items}, nil
 }
 
 func panelGroupItemLines(items []panelGroupItem, phrase map[string]string, action string) []string {
@@ -237,6 +242,7 @@ func panelGroupStopChoices(ctx context.Context, entries []registry.Entry, items 
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			it.stop, _ = stopChoicesFor(ctx, cfg, nil)
+			it.reach = supervise.CurrentStopReach(cfg)
 		}(&items[i])
 	}
 	wg.Wait()

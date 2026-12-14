@@ -32,15 +32,15 @@ func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach super
 	switch {
 	case p.Action == "stop":
 		p.Lines = []dockText{
-			txt(studioStopEffect(reach, stopNow)),
-			txt("Nothing is sent until you resume it. " + studioStopLanes(p.Stop)),
-		}
-		if p.Stop != nil && p.Stop.Queued != nil && *p.Stop.Queued > 0 {
-			n := *p.Stop.Queued
-			details = append(details, txt(fmt.Sprintf("%d %s queued in lanes that have not started. BB may run %s.", n, plural(n, "message is", "messages are"), plural(n, "it", "them"))))
+			txt(studioStopEffect(reach, l.Supervisor, stopNow)),
+			txt("Nothing is sent until you resume it. " + studioStopLanes(p.Stop, l.nativeLanes)),
 		}
 		if stopNow {
-			details = append(details, txt("If a check of this loop is running when you confirm, that check or the next one carries out the stop, and the result says so."))
+			fallback := "If a check of this loop is running when you confirm, that check or the next one carries out the stop, and the result says so."
+			if studioNoSupervisor(l.Supervisor) {
+				fallback += " No supervisor is answering for this loop, so a next check may not come."
+			}
+			details = append(details, txt(fallback))
 		}
 		if ctl.Ownership != nil {
 			details = append(details, txt("This loop is supervised for a conversation. Stopping here holds it for that conversation too; it does not tell the conversation why."))
@@ -67,77 +67,56 @@ func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach super
 	return p
 }
 
-func studioStopEffect(reach supervise.StopReach, stopNow bool) string {
+func studioNoSupervisor(supervisor string) bool {
+	return supervisor == "none_recorded" || supervisor == "not_answering"
+}
+
+func studioStopEffect(reach supervise.StopReach, supervisor string, stopNow bool) string {
+	unsure := " This review cannot confirm that the session stopped."
+	cuts := "cuts off a running turn; an edit in progress may be left half done"
 	switch reach {
-	case supervise.StopCutsTurn:
-		when := "The loop's next check"
-		if stopNow {
-			when = "Confirming"
-		}
-		return when + " cuts off a running turn; an edit in progress may be left half done. This review cannot confirm that the session stopped."
 	case supervise.StopOnlyNextSend:
 		return "A running turn is not cut off: this agent cannot be stopped mid-turn. Stop only prevents the next send."
 	case supervise.StopOnlyChecks:
 		return "looptender stops checking this session. It never stops the session itself, so a running turn finishes."
+	case supervise.StopReachUnknown:
+		cuts = "cuts off a running turn if its agent allows that"
 	}
-	return "The loop's next check cuts off a running turn if its agent allows that. This review cannot confirm that the session stopped."
+	if stopNow {
+		return "Confirming " + cuts + "." + unsure
+	}
+	if studioNoSupervisor(supervisor) {
+		return "No supervisor is answering for this loop, so its next check may not come. If it does, it " + cuts + "." + unsure
+	}
+	return "The loop's next check " + cuts + "." + unsure
 }
 
-func studioStopLanes(c *stopChoices) string {
-	if c == nil || c.Lanes == nil {
-		return "Its lanes, if it has any, keep running."
+func studioQueued(n int, lead string) string {
+	if n == 0 {
+		return "."
 	}
-	n := *c.Lanes
+	return fmt.Sprintf("%s %d queued %s may run.", lead, n, plural(n, "message", "messages"))
+}
+
+func studioStopLanes(c *stopChoices, native int) string {
+	queued := 0
+	if c != nil && c.Queued != nil {
+		queued = *c.Queued
+	}
+	if c == nil || c.Lanes == nil {
+		if native > 0 {
+			return fmt.Sprintf("At least %d of its lanes will keep running", native) + studioQueued(queued, ", and")
+		}
+		return "Its lanes, if it has any, keep running" + studioQueued(queued, ", and")
+	}
+	n := *c.Lanes + native
 	switch {
 	case n == 0 && !c.LanesAtLeast:
-		return "None of its lanes is running now."
+		return "None of its lanes is running now" + studioQueued(queued, ", but")
 	case c.LanesAtLeast:
-		return fmt.Sprintf("At least %d of its lanes %s running now and will keep running.", n, plural(n, "is", "are"))
+		return fmt.Sprintf("At least %d of its lanes will keep running", n) + studioQueued(queued, ", and")
 	}
-	return fmt.Sprintf("%d of its lanes %s running now and will keep running.", n, plural(n, "is", "are"))
-}
-
-func studioGroupHoldReview(p panelPreview, items []panelGroupItem, itemLines int) panelPreview {
-	fits, now, queued := 0, 0, 0
-	for _, it := range items {
-		if !it.Fits {
-			continue
-		}
-		fits++
-		if it.now() {
-			now++
-		}
-		if it.stop != nil && it.stop.Queued != nil {
-			queued += *it.stop.Queued
-		}
-	}
-	all := p.Lines
-	details := append([]dockText{}, all[:itemLines+1]...)
-	if p.Action == "stop" {
-		when := "Running turns are cut off when you confirm, or by a check already running."
-		switch {
-		case now == 0:
-			when = "Each loop's next check cuts off a running turn where its agent allows that."
-		case now < fits:
-			when = fmt.Sprintf("Running turns are cut off where the agent allows: %d %s when you confirm, the other %d at %s next check.", now, plural(now, "loop", "loops"), fits-now, plural(fits-now, "its", "their"))
-		}
-		p.Lines = []dockText{
-			txt(when + " This review cannot confirm that the sessions stopped."),
-			txt("Nothing is sent to a stopped loop until you resume it. Lanes keep running."),
-		}
-		details = append(details, txt("An edit in progress in a turn that is cut off may be left half done."))
-		if queued > 0 {
-			details = append(details, txt(fmt.Sprintf("%d %s queued in lanes that have not started. BB may run %s.", queued, plural(queued, "message is", "messages are"), plural(queued, "it", "them"))))
-		}
-	} else {
-		p.Lines = []dockText{
-			txt("Nothing is sent to a paused loop until you resume it."),
-			txt("Sessions are not stopped: running turns, running checks and lanes keep going."),
-		}
-		details = append(details, txt("Routes, notes, other holds and ownership do not change."))
-	}
-	p.Details = append(details, all[len(all)-2:]...)
-	return p
+	return fmt.Sprintf("%d of its lanes will keep running", n) + studioQueued(queued, ", and")
 }
 
 func studioHoldOutcome(action string, r clientHoldReport, stopNow bool) panelResult {

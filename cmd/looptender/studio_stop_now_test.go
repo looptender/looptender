@@ -72,7 +72,7 @@ func TestAStudioStopDuringACheckSaysACheckCarriesItOut(t *testing.T) {
 	f, c, key := studioStopWorld(t)
 	dir := filepath.Join(f.dir, "state")
 	prep := c.prepareAs("example-session", key, "stop", true)
-	if prep.Preview == nil || !strings.Contains(strings.Join(reviewTexts(prep.Preview.Details), "\n"), "If a check of this loop is running when you confirm") {
+	if prep.Preview == nil || !strings.Contains(strings.Join(reviewTexts(prep.Preview.Details), "\n"), "No supervisor is answering for this loop, so a next check may not come.") {
 		t.Fatalf("review %+v", prep)
 	}
 	held, err := lock.Acquire(dir)
@@ -100,7 +100,7 @@ func TestAStudioStopThatCannotReachBBIsLeftToTheNextCheckAndSaysSo(t *testing.T)
 	})
 	t.Setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
 	review, res := reviewThenStop(t, c, key, true)
-	if !strings.HasPrefix(review, "The loop's next check cuts off a running turn;") || res.Outcome != "done" || res.Text != "Stop requested: the next check carries it out." || len(stopCalls(f)) != 0 {
+	if !strings.HasPrefix(review, "No supervisor is answering for this loop, so its next check may not come. If it does, it cuts off a running turn;") || res.Outcome != "done" || res.Text != "Stop requested: the next check carries it out." || len(stopCalls(f)) != 0 {
 		t.Fatalf("review %q, result %+v, %v", review, res, stopCalls(f))
 	}
 }
@@ -157,11 +157,11 @@ func TestARemoteStudioStopIsCarriedOutOnlyAsItsReviewSaid(t *testing.T) {
 }
 
 func TestAnImmediateStudioStopReviewWarnsAboutTheCut(t *testing.T) {
-	if got := studioStopEffect(supervise.StopCutsTurn, true); got != "Confirming cuts off a running turn; an edit in progress may be left half done. This review cannot confirm that the session stopped." {
+	if got := studioStopEffect(supervise.StopCutsTurn, "none_recorded", true); got != "Confirming cuts off a running turn; an edit in progress may be left half done. This review cannot confirm that the session stopped." {
 		t.Fatal(got)
 	}
 	for _, reach := range []supervise.StopReach{supervise.StopOnlyNextSend, supervise.StopOnlyChecks, supervise.StopReachUnknown} {
-		if strings.Contains(studioStopEffect(reach, false), "Confirming") {
+		if strings.Contains(studioStopEffect(reach, "answering", false), "Confirming") {
 			t.Errorf("%s promises a cut on confirm", reach)
 		}
 	}

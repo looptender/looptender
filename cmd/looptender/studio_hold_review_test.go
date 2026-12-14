@@ -34,18 +34,28 @@ func TestStudioHoldReviewsSayTheirLimitsInTwoLines(t *testing.T) {
 		{"stop", "stop", "Stop", nil, []string{stopFirst, "Nothing is sent until you resume it. Its lanes, if it has any, keep running."}, ""},
 		{"stop with lanes", "stop", "Stop", func(_ *panelLoop, _ *control.File, p *panelPreview) {
 			p.Stop = &stopChoices{Immediately: true, Lanes: count(3), Queued: count(2)}
-		}, []string{stopFirst, "Nothing is sent until you resume it. 3 of its lanes are running now and will keep running."}, "2 messages are queued in lanes that have not started. BB may run them."},
+		}, []string{stopFirst, "Nothing is sent until you resume it. 3 of its lanes will keep running, and 2 queued messages may run."}, ""},
 		{"stop with no lane running", "stop", "Stop", func(_ *panelLoop, _ *control.File, p *panelPreview) {
 			p.Stop = &stopChoices{Immediately: true, Lanes: count(0)}
 		}, []string{stopFirst, "Nothing is sent until you resume it. None of its lanes is running now."}, ""},
 		{"stop with lanes partly counted", "stop", "Stop", func(_ *panelLoop, _ *control.File, p *panelPreview) {
 			p.Stop = &stopChoices{Immediately: true, Lanes: count(1), LanesAtLeast: true}
-		}, []string{stopFirst, "Nothing is sent until you resume it. At least 1 of its lanes is running now and will keep running."}, ""},
+		}, []string{stopFirst, "Nothing is sent until you resume it. At least 1 of its lanes will keep running."}, ""},
+		{"stop with only queued lanes", "stop", "Stop", func(_ *panelLoop, _ *control.File, p *panelPreview) {
+			p.Stop = &stopChoices{Immediately: true, Lanes: count(0), Queued: count(4)}
+		}, []string{stopFirst, "Nothing is sent until you resume it. None of its lanes is running now, but 4 queued messages may run."}, ""},
+		{"stop counts Looptender lanes too", "stop", "Stop", func(l *panelLoop, _ *control.File, p *panelPreview) {
+			p.Stop = &stopChoices{Immediately: true, Lanes: count(0)}
+			l.nativeLanes = 2
+		}, []string{stopFirst, "Nothing is sent until you resume it. 2 of its lanes will keep running."}, ""},
+		{"stop of a headless loop with Looptender lanes", "stop", "Stop", func(l *panelLoop, _ *control.File, _ *panelPreview) { l.nativeLanes = 1 }, []string{stopFirst, "Nothing is sent until you resume it. At least 1 of its lanes will keep running."}, ""},
+		{"stop with no supervisor", "stop", "Stop", func(l *panelLoop, _ *control.File, _ *panelPreview) { l.Supervisor = "not_answering" }, []string{"No supervisor is answering for this loop, so its next check may not come. If it does, it cuts off a running turn; an edit in progress may be left half done. This review cannot confirm that the session stopped.", "Nothing is sent until you resume it. Its lanes, if it has any, keep running."}, ""},
 		{"stop of an owned loop", "stop", "Stop", func(_ *panelLoop, c *control.File, _ *panelPreview) {
 			c.Ownership = &control.Ownership{}
 		}, []string{stopFirst, "Nothing is sent until you resume it. Its lanes, if it has any, keep running."}, "it does not tell the conversation why"},
 		{"pause", "pause", "Pause", nil, []string{"Nothing is sent until you resume it.", "The session is not stopped: a running turn, a running check and its lanes keep going."}, "Its route, note, other holds and ownership do not change."},
 		{"pause checking", "pause", "Pause checking", func(l *panelLoop, _ *control.File, _ *panelPreview) { l.Observed = true }, []string{"looptender stops checking this session until you resume checking.", "The session is not stopped: a running turn, a running check and its lanes keep going."}, ""},
+		{"pause checking and wakes", "pause", "Pause checking", func(l *panelLoop, _ *control.File, _ *panelPreview) { l.Observed, l.ObservedWakes = true, true }, []string{"looptender stops checking and idle wakes until you resume checking.", "The session is not stopped: a running turn, a running check and its lanes keep going."}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			loop, ctl := panelLoop{}, control.File{Enabled: true}
@@ -68,38 +78,6 @@ func TestStudioHoldReviewsSayTheirLimitsInTwoLines(t *testing.T) {
 			}
 			if caveatPositions(got.Lines) != nil || !slices.Equal(before, reviewTexts(p.Lines)) {
 				t.Fatalf("a caveat mark, or the other clients' review changed: %q", reviewTexts(p.Lines))
-			}
-		})
-	}
-}
-
-func TestStudioGroupHoldReviewsSayTheirLimitsInTwoLines(t *testing.T) {
-	stop := func(now bool) *stopChoices {
-		return &stopChoices{Immediately: now, Options: []stopOption{{Label: "Stop the Conversation"}}}
-	}
-	expiry := []dockText{txt("If a loop's control record changes."), txt("This review expires soon.")}
-	for _, tc := range []struct {
-		name, action string
-		items        []panelGroupItem
-		first        string
-	}{
-		{"all now", "stop", []panelGroupItem{{Fits: true, stop: stop(true)}, {Fits: true, stop: stop(true)}}, "Running turns are cut off when you confirm, or by a check already running. This review cannot confirm that the sessions stopped."},
-		{"next checks", "stop", []panelGroupItem{{Fits: true}, {Fits: true}}, "Each loop's next check cuts off a running turn where its agent allows that. This review cannot confirm that the sessions stopped."},
-		{"mixed", "stop", []panelGroupItem{{Fits: true, stop: stop(true)}, {Fits: true}, {}}, "Running turns are cut off where the agent allows: 1 loop when you confirm, the other 1 at its next check. This review cannot confirm that the sessions stopped."},
-		{"pause", "pause", []panelGroupItem{{Fits: true}}, "Nothing is sent to a paused loop until you resume it."},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			p := panelPreview{Action: tc.action, Lines: append([]dockText{txt("example-api will be held."), txt("Summary of the loops.")}, expiry...)}
-			got := studioGroupHoldReview(p, tc.items, 1)
-			lines := reviewTexts(got.Lines)
-			if len(lines) != 2 || lines[0] != tc.first || caveatPositions(got.Lines) != nil {
-				t.Fatalf("lines %q", lines)
-			}
-			details := strings.Join(reviewTexts(got.Details), "\n")
-			for _, want := range []string{"example-api will be held.", "Summary of the loops.", "control record changes", "expires"} {
-				if !strings.Contains(details, want) {
-					t.Errorf("details lack %q: %s", want, details)
-				}
 			}
 		})
 	}
@@ -194,7 +172,7 @@ func TestAStudioStopReviewSaysWhatHappensToARunningTurn(t *testing.T) {
 		supervise.StopOnlyChecks:   "It never stops the session itself",
 		supervise.StopReachUnknown: "cuts off a running turn if its agent allows that. This review cannot confirm",
 	} {
-		if got := studioStopEffect(reach, false); !strings.Contains(got, want) {
+		if got := studioStopEffect(reach, "answering", false); !strings.Contains(got, want) {
 			t.Errorf("%s: %q", reach, got)
 		}
 	}

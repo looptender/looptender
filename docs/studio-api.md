@@ -298,7 +298,12 @@ Rules:
   for each route, with the `holdCode` when no turn starts. `estimatedSpentUsd`
   is absent when the record could not be read (`spendUnreadable`): a surface
   says so and never draws 0. With `turnsUnknown`, `turnsRunning` or
-  `turnsCleared` the amount is a lower bound and is shown as "at least". Route
+  `turnsCleared` the amount is a lower bound and is shown as "at least". With
+  `turnsPriceGuessed` or `turnsPriceNotReported` it may be under the real bill;
+  with `turnsVersionNotChecked` or `turnsTotalNotConfirmed` it may be too high,
+  so "at least" is wrong. A turn in `turnsToAnswer` with an `estimatedCostUsd`
+  says the same with `priceBasis` and `costCounted`; it is a plain estimate only
+  with `list` and `first_turn` or `difference`. Route
   ids and the full `hold` need identifiers on. See
   [API routes](api-routes.md#where-the-spend-is-shown).
 - **Names.** `provider` is the identifier (`claude-code`, `codex`,
@@ -436,8 +441,9 @@ Studio says how many are still below on a short screen. Lines in `details` are
 never counted. Today the caveats are the plan-terms line when turning on
 subscription switching, "Not checked: it is your statement" and "Older
 looptender builds refuse the accounts file" when marking a default login, the
-warnings of a route change, a held occurrence when enabling a schedule, and a
-way to open a session that nobody has tried. `Result` has `outcome` (`done`, `refused`, `review_again`,
+warnings of a route change, a held occurrence when enabling a schedule, a way
+to open a session that nobody has tried, and "Account identity is not verified"
+when reviewing an account selection. `Result` has `outcome` (`done`, `refused`, `review_again`,
 `succeeded`, `failed`, `unavailable`, `uncertain`), `text`, and `retry` when a
 fresh review may succeed.
 
@@ -462,6 +468,16 @@ turn was cut off. What a stop does to each agent is in
 [operations](operations.md#what-a-stop-does-to-a-running-turn).
 
 The earlier panel (`api/v1`), the menu and the CLI keep their own wording.
+
+A review of `all` says first, in the same two lines, how many loops are left
+out and why: "mid-check" when looptender was checking the loop, "unreadable"
+when its control record could not be read. They are named first in `details`
+and again in `result.lines`, `result.text` repeats the count, and
+`result.outcome` is then `partial`, never `done`. Loops already held or
+archived are not counted as left out. An observed loop is described as no
+longer checked, never as stopped. Queued lane messages that BB may still run
+are in the second line, and the first says when no supervisor is answering,
+because the next check may then not come.
 
 Who may do what:
 
