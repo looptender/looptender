@@ -1011,10 +1011,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	fmt.Fprintf(w, "primary:   %s\n", out.Primary)
 	fmt.Fprintf(w, "target:    %s", out.Target)
-	if st.Handoffs > 0 {
-		fmt.Fprintf(w, " (%d handoffs, last %s)", st.Handoffs, when(st.LastHandoffAt))
-	}
-	fmt.Fprintln(w)
+	fmt.Fprintln(w, targetMoves(st))
 	if out.TargetAgent.Observed {
 		fmt.Fprintln(w, "observed:  "+observedNotice(out.TargetAgent.Wakes))
 	}
@@ -1794,6 +1791,20 @@ func unreadableFile(out statusOut) string {
 		names = append(names, state.FileName)
 	}
 	return strings.Join(names, " and ")
+}
+
+func targetMoves(st state.File) string {
+	if st.Handoffs == 0 {
+		return ""
+	}
+	kind := "handoff or switch-back"
+	switch st.TargetSetBy {
+	case state.SetByHandoff, state.SetByNewThread:
+		kind = "handoff"
+	case state.SetBySwitchBack:
+		kind = "switch-back"
+	}
+	return fmt.Sprintf(" (handoffs: %d; last %s: %s)", st.Handoffs, kind, when(st.LastHandoffAt))
 }
 
 func when(t time.Time) string {
