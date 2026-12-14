@@ -1514,8 +1514,10 @@ without side effects on `GET`.
   The review names the route being added and its place, the order before and
   the order after as two lines (provider, model, effort and the route's
   account, no route IDs), and the billing the route is saved with
-  (subscription). When routes already on the same account use a different
-  limit label, the review says so: different labels record separate limits.
+  (subscription). An account whose label is the provider's name is not
+  repeated. When routes already on the same account use a different limit
+  label, the review's `summary` starts with "Warning:" and says so, before
+  the lines: different labels record separate limits.
   Headless Codex
   routes take no effort, and a loop's headless add takes none either. An agent
   session is refused, also for a loop its thread owns. Nothing runs a model or

@@ -140,6 +140,37 @@ func TestStudioRoutesAddToLoopRefusesMeteredAndLocalAccounts(t *testing.T) {
 	}
 }
 
+func TestStudioRoutesAddToLoopReviewNamesAccountsAndWarnsOnTheLimitLabel(t *testing.T) {
+	w := newPanelAddWorld(t, "claude-code", "explicit_directory", true)
+	f, err := accounts.Load(w.c.routeCatalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle := f.Handle(w.a.ID)
+	first := fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"example-added-model","limit":"pool-added","behavior":"headless"}`, w.key, handle)
+	reply, _ := w.c.prepareStudioRoute("page", studioLoopAddRequest(t, w, first, true))
+	if reply.Preview == nil {
+		t.Fatalf("prepare: %+v", reply.Result)
+	}
+	if out, _ := w.c.confirmStudioRoute("page", studioLoopAddRequest(t, w, fmt.Sprintf(`{"action":"add","loop":%q}`, w.key), false), reply.Preview.Form); out.Result == nil || out.Result.Outcome != "done" {
+		t.Fatalf("confirm = %+v", out.Result)
+	}
+	second := fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"example-second-model","limit":"pool-other","behavior":"headless"}`, w.key, handle)
+	reply, _ = w.c.prepareStudioRoute("page", studioLoopAddRequest(t, w, second, true))
+	if reply.Preview == nil {
+		t.Fatalf("second prepare: %+v", reply.Result)
+	}
+	joined := strings.Join(append(studioAddLines(reply), reply.Preview.Summary), "\n")
+	for _, want := range []string{
+		"Order before: 1. Claude Code · the CLI's default model, 2. Claude Code · example-added-model on " + w.a.Label + ".",
+		"Warning: routes already on " + w.a.Label + " use the limit label pool-added, not pool-other.",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("loop review lacks %q:\n%s", want, joined)
+		}
+	}
+}
+
 func TestStudioRoutesAddToLoopConfirmChecksTheAccount(t *testing.T) {
 	w := newPanelAddWorld(t, "claude-code", "explicit_directory", true)
 	f, err := accounts.Load(w.c.routeCatalog)
