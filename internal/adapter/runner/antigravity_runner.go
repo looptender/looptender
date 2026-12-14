@@ -747,3 +747,5 @@ func (a *Antigravity) AdoptInteraction(ctx context.Context) error {
 	}
 	return a.dir.antigravityTurnDir(turn).AdoptAntigravityACPHold(turn)
 }
+
+func (a *Antigravity) TellsTurnEnd() bool { return true }

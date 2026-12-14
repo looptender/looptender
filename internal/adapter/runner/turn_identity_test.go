@@ -179,9 +179,9 @@ func TestCursorStoppedIdentityEvidenceAndNoRewrite(t *testing.T) {
 		detail = evidence.Clean(detail)
 		want := decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, Evidence: detail}
 		if finished {
-			want.State, want.ErrorClass, want.TurnCompletedAt = decide.Idle, decide.ErrNone, dir.completedAt()
+			want.State, want.ErrorClass = decide.Idle, decide.ErrNone
 		}
-		if err != nil || obs.TurnCompletedAt.IsZero() == finished || !reflect.DeepEqual(obs, want) || dir.Session() != cursorSession {
+		if err != nil || !reflect.DeepEqual(obs, want) || dir.Session() != cursorSession {
 			t.Fatalf("finished=%t: %+v %v, saved=%q", finished, obs, err, dir.Session())
 		}
 		before, err := os.Stat(dir.path("session"))

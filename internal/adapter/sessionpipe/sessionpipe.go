@@ -87,7 +87,6 @@ type readState struct {
 	LastSeq           int64     `json:"lastSeq,omitempty"`
 	LastAt            time.Time `json:"lastAt,omitzero"`
 	LastTurnAt        time.Time `json:"lastTurnAt,omitzero"`
-	CompletedAt       time.Time `json:"completedAt,omitzero"`
 	Phase             string    `json:"phase,omitempty"`
 	Background        int       `json:"background,omitempty"`
 	Attention         []string  `json:"attention,omitempty"`
@@ -364,12 +363,6 @@ func (a *Adapter) apply(line []byte, s *readState) error {
 		s.HasSeq, s.LastSeq = true, *e.Session.Seq
 	}
 	s.Seen = true
-	switch {
-	case e.Type == "turn.ended" && e.Data.Reason == "stop":
-		s.CompletedAt = at
-	case e.Type == "turn.ended" || s.Phase != "idle" || e.Type == "session.started":
-		s.CompletedAt = time.Time{}
-	}
 	if at.After(s.LastAt) {
 		s.LastAt = at
 	}
@@ -475,7 +468,7 @@ func (a *Adapter) observation(s readState, caughtUp bool) decide.Observation {
 	case s.Phase == "active":
 		o.State = decide.Active
 	case s.Phase == "idle":
-		o.State, o.TurnCompletedAt = decide.Idle, s.CompletedAt
+		o.State = decide.Idle
 	case s.Phase == "error":
 		o.State, o.ErrorClass, o.ErrorTurn = decide.Error, decide.ErrUnknown, s.TurnID
 	}

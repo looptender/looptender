@@ -56,6 +56,7 @@ type Capabilities struct {
 	StructuredWaiting bool
 	TurnUsage         bool
 	TurnSpend         bool
+	TellsTurnEnd      bool
 }
 
 type Settings struct {
@@ -73,6 +74,7 @@ type Reading struct {
 	Session       string
 	UnsafeSession bool
 	Completed     bool
+	EndedNormally bool
 	Waiting       bool
 	Class         decide.ErrorClass
 	Evidence      evidence.Detail
@@ -140,6 +142,9 @@ func (s *Spec) ObservationInputs() []string {
 	if s.ValidSession != nil || s.Capabilities.ExactResume {
 		in = append(in, "SessionLost")
 	}
+	if s.Capabilities.TellsTurnEnd {
+		in = append(in, "TurnCompletedAt")
+	}
 	sort.Strings(in)
 	return in
 }
@@ -156,6 +161,7 @@ func (s *Spec) Abilities() (can, cannot []string) {
 	add(s.Capabilities.ExactResume, "continue the same session on later turns", "continue a session: every turn starts a new one")
 	add(s.Capabilities.Stoppable, "stop a running turn", "stop a running turn")
 	add(s.Capabilities.StructuredErrors, "classify a failed turn from its declared codes", "classify a failed turn: every failure is unknown")
+	add(s.Capabilities.TellsTurnEnd, "tell a turn that finished from one that only stopped", "tell a turn that finished from one that only stopped")
 	add(s.Capabilities.StructuredWaiting, "hold for a person when a turn ends waiting on one", "tell that a turn is waiting on a person")
 	add(s.Probe.Command != nil, "check the account and model with a probe, so it can be a fallback", "check the account and model: it cannot be a fallback without a command probe")
 	add(s.Limits != nil, "ask whether an unclassified failure is a usage limit", "tell a usage limit from another failure unless a declared code says so")
@@ -363,7 +369,11 @@ func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err err
 	guard = nil
 	waiting := h.waiting(r) && !h.dir.waitAdopted(st.Record)
 	if r.Completed {
-		return decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, DeferredInteraction: waiting, Evidence: r.Evidence, TurnCompletedAt: h.dir.completedAt()}, nil
+		obs := decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, DeferredInteraction: waiting, Evidence: r.Evidence}
+		if h.spec.Capabilities.TellsTurnEnd && r.EndedNormally {
+			obs.TurnCompletedAt = h.dir.completedAt()
+		}
+		return obs, nil
 	}
 	obs = decide.Observation{State: decide.Error, ErrorClass: r.Class, DeferredInteraction: waiting, Evidence: r.Evidence}
 	if l := h.spec.Limits; l != nil && obs.ErrorClass == decide.ErrUnknown && !sessionLost {
@@ -486,6 +496,8 @@ func turnID(rec Record) string {
 	sum := sha256.Sum256([]byte(waitKey(rec)))
 	return hex.EncodeToString(sum[:12])
 }
+
+func (h *Headless) TellsTurnEnd() bool { return h.spec.Capabilities.TellsTurnEnd }
 
 func (h *Headless) LastTurn() (string, bool) {
 	rec, err := h.dir.record()

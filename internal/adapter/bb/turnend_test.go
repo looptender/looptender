@@ -74,7 +74,7 @@ func TestLastTurnEndedAt(t *testing.T) {
 	}
 }
 
-func TestOnlyATurnReportedCompletedCountsAsANormalEnd(t *testing.T) {
+func TestOnlyACodexTurnReportedCompletedCountsAsANormalEnd(t *testing.T) {
 	begin, end := now.Add(-10*time.Minute).UnixMilli(), now.Add(-5*time.Minute)
 	for name, tc := range map[string]struct {
 		data string
@@ -87,7 +87,7 @@ func TestOnlyATurnReportedCompletedCountsAsANormalEnd(t *testing.T) {
 		"another provider thread's": {`{"providerThreadId":"p2","status":"completed"}`, false},
 	} {
 		log := fmt.Sprintf(`[{"seq":1,"type":"turn/started","createdAt":%d,"data":{"providerThreadId":"p1"}},{"seq":2,"type":"turn/completed","createdAt":%d,"data":%s}]`, begin, end.UnixMilli(), tc.data)
-		a, _ := newFake(`{"thread":{"status":"idle"}}`, log, false)
+		a, _ := newFake(`{"thread":{"status":"idle","providerId":"codex"}}`, log, false)
 		obs, err := a.Observe(t.Context())
 		if err != nil || obs.State != decide.Idle {
 			t.Fatalf("%s: %+v %v", name, obs, err)
@@ -96,8 +96,19 @@ func TestOnlyATurnReportedCompletedCountsAsANormalEnd(t *testing.T) {
 			t.Errorf("%s: completed at %v, want recorded = %v", name, obs.TurnCompletedAt, tc.want)
 		}
 	}
-	a, _ := newFake(`{"thread":{"status":"idle"}}`, fmt.Sprintf(`[{"seq":1,"type":"turn/started","createdAt":%d,"data":{"providerThreadId":"p1"}},{"seq":2,"type":"turn/completed","createdAt":%d,"data":{"providerThreadId":"p1","status":"completed"}},{"seq":3,"type":"turn/started","createdAt":%d,"data":{"providerThreadId":"p1"}}]`, begin, end.UnixMilli(), now.Add(-time.Minute).UnixMilli()), false)
+	a, _ := newFake(`{"thread":{"status":"idle","providerId":"codex"}}`, fmt.Sprintf(`[{"seq":1,"type":"turn/started","createdAt":%d,"data":{"providerThreadId":"p1"}},{"seq":2,"type":"turn/completed","createdAt":%d,"data":{"providerThreadId":"p1","status":"completed"}},{"seq":3,"type":"turn/started","createdAt":%d,"data":{"providerThreadId":"p1"}}]`, begin, end.UnixMilli(), now.Add(-time.Minute).UnixMilli()), false)
 	if obs, err := a.Observe(t.Context()); err != nil || !obs.TurnCompletedAt.IsZero() {
 		t.Fatalf("a turn with no recorded end counts as ended normally: %+v %v", obs, err)
+	}
+}
+
+func TestWhichBBThreadsTellHowATurnEnded(t *testing.T) {
+	log := fmt.Sprintf(`[{"seq":1,"type":"turn/started","createdAt":%d,"data":{"providerThreadId":"p1"}},{"seq":2,"type":"turn/completed","createdAt":%d,"data":{"providerThreadId":"p1","status":"completed"}}]`, now.Add(-time.Minute).UnixMilli(), now.UnixMilli())
+	for provider, tells := range map[string]bool{"codex": true, "claude-code": false, "acp-cursor": false, "acp-antigravity": false, "example-provider": false, "": false} {
+		a, _ := newFake(`{"thread":{"status":"idle","providerId":"`+provider+`"}}`, log, false)
+		obs, err := a.Observe(t.Context())
+		if err != nil || a.TellsTurnEnd() != tells || obs.TurnCompletedAt.IsZero() == tells {
+			t.Errorf("%q: tells = %v, completed at %v, %v; want %v", provider, a.TellsTurnEnd(), obs.TurnCompletedAt, err, tells)
+		}
 	}
 }
