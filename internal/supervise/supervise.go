@@ -2294,6 +2294,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if d.Reason == decide.SendLimitReason {
 			data["hold"] = "send_limit"
 		}
+		if d.SpendHold {
+			data["hold"] = "spend"
+		}
 		if kind != "" {
 			data["hold"] = kind
 		}

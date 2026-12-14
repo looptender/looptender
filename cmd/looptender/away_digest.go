@@ -132,7 +132,7 @@ func awayHoldNotice(cfg *config.Config, e report.Event, now time.Time) bool {
 		return false
 	}
 	hold, _ := away.HoldOf(ctl)
-	if h, _ := e.Data["hold"].(string); h == away.HoldRefused || h == away.HoldRestricted {
+	if h, _ := e.Data["hold"].(string); h == away.HoldRefused || h == away.HoldRestricted || h == away.HoldSpend {
 		hold = h
 	}
 	sendLimit := e.Data["hold"] == "send_limit"
