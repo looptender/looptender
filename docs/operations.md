@@ -1256,6 +1256,35 @@ looptender reply (-c FILE | --loop NAME) --withdraw ID
 - **Who may reply.** A person only. Every mode (sending, `--list`, `--withdraw`, `--resume`) is refused when `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP` is present, even empty, in its environment or in any process that started it. This check is cooperative, not proof of a person: it tells a person's ordinary terminal from an agent that runs where looptender put it. It does not stop an agent running as the same user that removes the markers, detaches from its process tree or writes `replies.json` itself; nor a command started through a parent owned by another user (`sudo -u`, `ssh localhost`), because the ancestor walk stops at a different user; nor one typed into a person's existing `tmux` or `screen` session, or started through `osascript`, `launchctl`, `at` or `cron`, whose parents carry no marker. On Windows the process tree cannot be read, so the command is refused there. The frame names the surface, so the loop knows which check the reply passed. The word is not the loop-message kind `reply` (`looptender message --kind reply`), which one loop sends another. A reply is a person's instruction, not an approval record: an approval to merge, install or change a hold is still recorded verbatim with its source ("a reply at <time>, id <id>"), and the kept metadata is what it is checked against. Presence (Touch ID or a password) is not asked: a reply grants no authority.
 - **Limits.** A zero-width joiner or non-joiner between two letters of one Arabic or Indic script is allowed because it is ordinary spelling, but where the letters already join (or where no conjunct forms), it changes nothing on screen: such joiners can carry a slow hidden signal of about one bit per letter pair, which a model does not read as text. Soft hyphens are removed before the reply is stored, so its size and digest (SHA-256) are of the cleaned text and differ from the exact bytes typed when they contained soft hyphens.
 
+## When the person is away
+
+Unreleased. While a person's [away state](away-mode.md) covers a loop, each of
+the loop's messages that carries the standing wake prompt (wakes, stall nudges
+and error re-prompts), and each handoff brief, also carries one fixed line:
+
+```text
+[looptender:away id=aw-7f3c level=routine until=2030-03-04T12:40Z extras=- record=away/state.json]
+```
+
+It holds the away id, the level, the end time (or the ceiling when the person
+set none) in UTC, the extras (none exist yet) and the fixed name of the record
+in Looptender's state folder; never a project or loop name or a path.
+`looptender away status` prints the level's meaning and `--json` the record.
+Each level means one sentence:
+
+- Quiet: the person is away until the time shown and has handed over no decisions, so do not stop for a question that can wait: note it for their return and carry on with the work that does not need it.
+- Routine: the person is away until the time shown and has handed over the decisions the project's own rules already let the coordinator take, so take those without stopping to ask, record each one, note any other question for their return and carry on with the work that does not need it.
+
+At both levels: Holds after a refusal, policy block or restriction, and every person-only step, still wait for the person.
+
+The line goes to every adapter with the same text, because it is part of the
+composed wake. It causes no wake or send, changes no spacing and no hold, and
+Looptender never reads it back to decide anything. It is not sent with a
+notice-only message about lanes, usage or host load. When the state ends, or its
+record cannot be read, the next wake has no line; a wake already sent is not
+recalled. Whether an agent follows the line is up to the agent: it tells, it
+does not enforce.
+
 ## Situations that need a person
 
 - **The agent is waiting on a person.** A pending interaction is reported once as `await_user`, and nothing is sent until it is answered. `keepgoing await-user --note` reports at once and holds the loop until `keepgoing resume`.

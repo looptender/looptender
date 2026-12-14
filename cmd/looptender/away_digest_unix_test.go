@@ -247,7 +247,7 @@ func TestDigestPushCarriesNoNames(t *testing.T) {
 	f.notify(t, other, report.Event{Type: "child_error", Loop: "example-other", Text: "example private detail", At: awayT0.Add(time.Hour)})
 	f.digestAt(t, 2*time.Hour)
 	got := f.digests()
-	if len(got) != 1 || got[0] != "Looptender: so far|So far (Quiet): 1 need you · 0 decided · 0 failed · 1 held · Device: example-device" {
+	if len(got) != 1 || got[0] != "Looptender: so far|So far (Routine): 1 need you · 0 decided · 0 failed · 1 held · Device: example-device" {
 		t.Fatalf("digest = %q", got)
 	}
 	r := f.record(t)

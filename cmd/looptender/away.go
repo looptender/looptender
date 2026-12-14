@@ -22,11 +22,12 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-const afkUsage = "usage: looptender afk [--for DURATION | --until TIME] [--scope project:NAME | --scope loop:NAME ...] [--level quiet] [--digest 1h|2h|4h|8h|off] [--directory DIR] [--json]"
+const afkUsage = "usage: looptender afk [--for DURATION | --until TIME] [--scope project:NAME | --scope loop:NAME ...] [--level quiet|routine] [--digest 1h|2h|4h|8h|off] [--directory DIR] [--json]"
 
 const backUsage = "usage: looptender back [--directory DIR] [--json]"
 
 const awayUsage = "usage: looptender away status [--json]\n" +
+	"       looptender away lower --level quiet [--json]\n" +
 	"       looptender away summary [--id ID] [--directory DIR] [--json]\n" +
 	"       looptender away history [--json]"
 
@@ -63,8 +64,8 @@ type awayLoopRef struct {
 func afkCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("afk", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
-	level := fs.String("level", away.Quiet, "how much is handed over; only quiet is available, and it changes nothing an agent may do")
-	forFlag := fs.Duration("for", 0, "how long you are away (at most 72h at quiet)")
+	level := fs.String("level", "", "how much is handed over: quiet (no decisions) or routine (the decisions the project's rules already let a coordinator take). Default: routine for a new absence, the current level when already away")
+	forFlag := fs.Duration("for", 0, "how long you are away (at most 72h)")
 	untilFlag := fs.String("until", "", "when you are back: HH:MM (the next such time) or an RFC 3339 time")
 	digest := fs.String("digest", "", "how often a digest of counts is pushed while away: 1h, 2h, 4h, 8h or off (default 2h; running afk again keeps the current cadence)")
 	var scopes awayScopeFlag
@@ -111,15 +112,16 @@ func afkCommand(e env, args []string) int {
 		known = append(known, p)
 		scopes = awayScopeFlag{away.ScopeProject + ":" + p.Name}
 	}
-	plan, err := awayPlanStart(*level, *digest, scopes, known, loops, until, *forFlag, now)
-	if err != nil {
-		e.errf("afk refused: %v; nothing changed", err)
-		return exitUsage
-	}
 	dir, err := awayDir()
 	if err != nil {
 		e.errf("afk refused: %v; nothing changed", err)
 		return exitFailed
+	}
+	cur, _ := away.Load(dir)
+	plan, err := awayPlanStart(cur, *level, *digest, scopes, known, loops, until, *forFlag, now)
+	if err != nil {
+		e.errf("afk refused: %v; nothing changed", err)
+		return exitUsage
 	}
 	res, err := awayRunStart(e.ctx, plan, dir, awayPresence())
 	var refusedPresence *awayPresenceRefused
@@ -156,7 +158,8 @@ func afkCommand(e env, args []string) int {
 	if extended {
 		verb = "still away"
 	}
-	fmt.Fprintf(e.stdout, "%s: %s at %s, %s, until %s. Nothing an agent may do has changed; the return summary is built from records only.\n", verb, r.ID, r.Level, strings.Join(r.Scope, ", "), awayEndText(*r))
+	fmt.Fprintf(e.stdout, "%s: %s at %s, %s, until %s. No permission, route, control or hold changed; the return summary is built from records only.\n", verb, r.ID, r.Level, strings.Join(r.Scope, ", "), awayEndText(*r))
+	fmt.Fprintf(e.stdout, "agents in scope are told with their next wake: %s\n", away.Meaning(r.Level))
 	fmt.Fprintf(e.stdout, "digests: %s\n", awayDigestText(*r))
 	if accepted {
 		for _, n := range results {
@@ -241,6 +244,8 @@ func awayCommand(e env, args []string) int {
 	switch args[0] {
 	case "status":
 		return awayStatusCommand(e, args[1:])
+	case "lower":
+		return awayLowerCommand(e, args[1:])
 	case "summary":
 		return awaySummaryCommand(e, args[1:])
 	case "history":
@@ -267,12 +272,17 @@ func awayStatusCommand(e env, args []string) int {
 		return exitFailed
 	}
 	active := r != nil && r.Active()
+	meaning := ""
+	if active {
+		meaning = away.Meaning(r.Level)
+	}
 	if *asJSON {
 		return awayPrintJSON(e, struct {
 			Active     bool         `json:"active"`
 			Unreadable bool         `json:"unreadable,omitempty"`
+			Meaning    string       `json:"meaning,omitempty"`
 			Away       *away.Record `json:"away,omitempty"`
-		}{active, unreadable, r})
+		}{active, unreadable, meaning, r})
 	}
 	switch {
 	case unreadable:
@@ -283,6 +293,7 @@ func awayStatusCommand(e env, args []string) int {
 		fmt.Fprintln(e.stdout, "not away")
 	default:
 		fmt.Fprintf(e.stdout, "away: %s at %s, %s, since %s, until %s\n", r.ID, r.Level, strings.Join(r.Scope, ", "), r.Since.Local().Format("2006-01-02 15:04"), awayEndText(*r))
+		fmt.Fprintln(e.stdout, meaning)
 		fmt.Fprintf(e.stdout, "digests: %s\n", awayDigestText(*r))
 		if r.Digest != nil && r.DigestEvery() != away.DigestOff {
 			fmt.Fprintf(e.stdout, "digests sent: %d of %d; notices held since the last: %d\n", r.Digest.Sent, away.MaxDigests, r.Digest.Held)

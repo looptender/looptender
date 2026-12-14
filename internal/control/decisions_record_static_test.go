@@ -101,7 +101,7 @@ var decisionsSamePackage = map[string][]string{
 		"lookupCortexForRepos", "formatCortexErr",
 		"pathWithin",
 	},
-	"prompt.go": {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "FeedbackRecordsObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "feedbackRecordsUnusable", "memoryDirUnusable", "memoryWorkUnusable", "reviewLevelWakeLine",
+	"prompt.go": {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "FeedbackRecordsObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "feedbackRecordsUnusable", "memoryDirUnusable", "memoryWorkUnusable", "reviewLevelWakeLine", "AwayWakeLine",
 		"lanesPolicy"},
 	"handoff.go": {},
 }

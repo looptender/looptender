@@ -48,7 +48,9 @@ const (
 
 var Levels = []string{Quiet, Routine, Extended, Unleashed}
 
-var Available = []string{Quiet}
+var Available = []string{Quiet, Routine}
+
+const DefaultLevel = Routine
 
 var (
 	ErrLevel     = errors.New("that level is not available")
@@ -56,6 +58,8 @@ var (
 	ErrUntil     = errors.New("the end must be in the future")
 	ErrTooLong   = errors.New("the end is past the level's ceiling")
 	ErrNotPerson = errors.New("only a person may start or extend away mode")
+	ErrNotLower  = errors.New("that level is not lower than the current one")
+	ErrNotAway   = errors.New("there is no away state to lower")
 	ErrProject   = errors.New("a project scope needs the identity of its repository")
 )
 
@@ -232,10 +236,41 @@ type Start struct {
 	Digest   string
 }
 
+func (r Record) Standing(now time.Time) bool {
+	_, _, lapsed := r.Lapse(now)
+	return r.Active() && !lapsed
+}
+
+func StartLevel(cur *Record, level string, now time.Time) string {
+	switch {
+	case level != "":
+		return level
+	case cur != nil && cur.Standing(now):
+		return cur.Level
+	}
+	return DefaultLevel
+}
+
+func Lower(cur *Record, level string, now time.Time) (Record, error) {
+	if cur == nil || !cur.Standing(now) {
+		return Record{}, ErrNotAway
+	}
+	if !slices.Contains(Available, level) {
+		return Record{}, fmt.Errorf("%w: %q (available now: %s)", ErrLevel, level, strings.Join(Available, ", "))
+	}
+	if slices.Index(Levels, level) >= slices.Index(Levels, cur.Level) {
+		return Record{}, fmt.Errorf("%w: it is at %s", ErrNotLower, cur.Level)
+	}
+	next := *cur
+	next.Level, next.ChangedAt, next.Generation = level, now, cur.Generation+1
+	return next, nil
+}
+
 func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 	if s.By.Kind != ByPerson {
 		return Record{}, false, ErrNotPerson
 	}
+	s.Level = StartLevel(cur, s.Level, now)
 	if !slices.Contains(Available, s.Level) {
 		return Record{}, false, fmt.Errorf("%w: %q (available now: %s)", ErrLevel, s.Level, strings.Join(Available, ", "))
 	}

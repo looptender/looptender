@@ -1,7 +1,8 @@
 # Away mode and the executive summary (design)
 
 Status: decided on 2026-12-14, every question as recommended; see
-[Decided (2026-12-14)](#decided-2026-12-14). Nothing here is built. Revised
+[Decided (2026-12-14)](#decided-2026-12-14). Slices 1 to 3 are
+being built; [away mode](../away-mode.md) says what is in. Revised
 on 2026-12-14 after an independent review; the changes are listed in
 [revisions](#revisions). No AGENTS.md wording is changed by this page; every
 conflict with it, and the wording each would need, is in

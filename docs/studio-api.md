@@ -1570,7 +1570,9 @@ remote device yet: remote Studio returns `403` on all three.
 - **`POST api/v2/away/prepare` and `confirm`** take
   `{"action": "start", "level": "quiet", "scope": ["project:<name>"], "forMinutes": 5-4320}`
   (or `"until": "<RFC 3339>"` in place of `forMinutes`, or neither for "until
-  I'm back"; one scope per start in this slice; optional
+  I'm back"; one scope per start in this slice; `level` must be
+  `"quiet"`: any other level returns `400`, although `levels` lists Routine as
+  available at the command line; optional
   `"digestEvery": "off"|"1h"|"2h"|"4h"|"8h"`, where leaving it out means 2 hours,
   or the current cadence when already away) or exactly `{"action": "end"}`, with `X-Keepgoing-Form` as for
   other changes. `prepare` returns a preview naming the scope, the end, and

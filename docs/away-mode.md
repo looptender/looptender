@@ -1,21 +1,25 @@
 # Away mode
 
-Status: unreleased. Quiet is the only level so far; it records that you are
-away, sends a digest of counts on a cadence you choose, and builds a summary
-for when you come back. It changes nothing an agent may do, and no agent is
-told. The levels that hand work over are in the
-[design](design/away-mode.md) and come in later slices.
+Status: unreleased. Looptender records that you are away, tells the agents in
+scope with their next wake, sends a digest of counts on a cadence you choose,
+and builds a summary for when you come back. There are two levels, Quiet and
+Routine. Neither changes an agent's permissions, a route, a control or a hold.
+Two further levels are in the [design](design/away-mode.md) and come later.
 
 ## Going away
 
 ```sh
 looptender afk                      # until you are back (at most 24 hours)
 looptender afk --for 3h
+looptender afk --level quiet        # quiet or routine (the default)
 looptender afk --until 18:30        # the next 18:30, or an RFC 3339 time
 looptender afk --scope loop:example-api --scope project:example-site
 looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
 ```
 
+- **Level.** A new absence starts at Routine unless you name a level; running
+  `afk` again keeps the level you are at unless you name one. See
+  [what agents are told](#what-agents-are-told).
 - **Scope.** By default the away state covers the project of the current
   directory: the repository you are in, matched against the first progress
   repository of each registered loop. Name others with `--scope
@@ -24,7 +28,7 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   folder name: two repositories both called `example-app` are two projects.
   When a name matches more than one, `--scope project:NAME` is refused; run
   `afk` from inside the one you mean.
-- **Ends.** `--for` and `--until` set the end; at Quiet it may be at most 72
+- **Ends.** `--for` and `--until` set the end; it may be at most 72
   hours after you went away. With neither, the state ends when you come back,
   or after 24 hours, whichever is first.
 - **A person's step.** `afk` is refused from an agent's session, a BB thread or
@@ -32,7 +36,7 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   `claim session`), and on Windows. Running it again while away extends the
   same absence and keeps its id.
 - **A start notice through BB push.** Starting or extending sends one push
-  ("Away mode started (Quiet), until 18:30 · 2 loops") through each
+  ("Away mode started (Routine), until 18:30 · 2 loops") through each
   [BB push](configuration.md#bb-push-reporter-unreleased-source) channel of
   the loops in scope, whatever events the channel subscribes to. The push
   carries the level, the end time (with the day, as in "Tue 15 Dec 09:00",
@@ -48,6 +52,33 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   refused where the helper is missing. When BB push is set up but no channel
   accepts the notice, `afk` says so, records it, and asks for the same check;
   if it is not confirmed, the absence ends at once as `unseen`.
+
+## What agents are told
+
+While the state stands, each ordinary wake of a loop in scope, on any adapter,
+and each handoff brief carries one fixed line with the away id, the level, the
+end time and the record's fixed name
+([the line](operations.md#when-the-person-is-away)). It never causes a wake,
+and no line is sent once the state has ended or if its record cannot be read.
+
+| Level | What you hand over |
+| --- | --- |
+| **Quiet** | Nothing. Agents know you are away, keep questions that can wait for your return, and carry on with other work. |
+| **Routine** | The decisions the project's own rules already let the coordinator take. It takes them without stopping to ask, records each one, and keeps the rest for your return. |
+
+At both levels a hold after a refusal, policy block or restriction, and every
+step that is yours alone (resuming a stop or pause, sign-ins, routes and
+accounts, spend ceilings, installs, grants), still waits for you. Looptender
+does not check whether an agent follows the line or whether a decision fitted
+the level; the summary shows you what was recorded.
+
+```sh
+looptender away lower --level quiet    # Routine back to Quiet; anyone may
+```
+
+Raising the level is a person's step (`looptender afk --level routine`), with
+the same check and start notice as going away. Lowering keeps the absence, its
+end and its digests, needs no check and sends no notice.
 
 ## Digests while away
 
@@ -66,7 +97,7 @@ A digest is a short "So far" push of counts while you are away.
   notices it counted stay counted and go into the next one. No digest goes out while no loop in
   scope is being checked. It never starts a session or a model call.
 - **What a push carries.** The title "Looptender: so far" and a body such as
-  "So far (Quiet): 2 need you · 5 decided · 1 failed · 3 held · Device:
+  "So far (Routine): 2 need you · 5 decided · 1 failed · 3 held · Device:
   example-device", built only from the level and four counts: what needs you
   now, decisions recorded, failures in the window, and notices held since the
   last digest. No project, loop or away id, no title and no record text leave
@@ -154,8 +185,10 @@ than 20 seconds is cancelled and left out, not left running.
 Studio's Away page and its "I'm back" button use the same steps through the
 [Studio API](studio-api.md#away): going away is a person's step in their own
 local Studio session, reviewed before it starts, with the same start notice and
-presence rule; ending is open to any session. Studio draws only the levels the
-core lists and does not enforce Quiet itself: the core refuses any other level.
+presence rule; ending is open to any session. The core lists Quiet and
+Routine as available, but takes only Quiet from Studio until Studio's request
+contract allows more: start Routine with `looptender afk`. Starting from Studio
+while you are away at Routine lowers the level to Quiet, and the review says so.
 A remote device cannot read or change away mode yet. The
 chooser sets the digest cadence, and Studio lists the digests of the latest
 absence.
@@ -167,5 +200,5 @@ private directory: `state.json` holds the current or latest absence,
 `history.jsonl` keeps every version of every absence, and `digests.jsonl`
 keeps the digests sent. Both are plain files
 owned by your account, so every limit here binds cooperative callers only,
-as with claims; the design explains why that is enough for Quiet and not
-for the levels that hand work over.
+as with claims; the design explains why that is enough for Quiet and Routine,
+which add no authority that Looptender enforces, and not for Unleashed.

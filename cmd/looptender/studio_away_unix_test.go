@@ -80,7 +80,7 @@ func TestStudioAwayStartAndEndFromAPersonsSession(t *testing.T) {
 		studioValidateServed(t, map[bool]string{true: "awayStartRequest", false: "awayEndRequest"}[strings.Contains(req, "start")], []byte(req))
 	}
 	doc, _ := s.doc(t, true)
-	if doc.State.Active || !doc.CanStart || len(doc.Levels) != 4 || !doc.Levels[0].Available || doc.Levels[1].Available || len(doc.Projects) != 1 || doc.Projects[0] != "example-app" || doc.Summary != nil {
+	if doc.State.Active || !doc.CanStart || len(doc.Levels) != 4 || !doc.Levels[0].Available || !doc.Levels[1].Available || doc.Levels[2].Available || doc.Levels[3].Available || len(doc.Projects) != 1 || doc.Projects[0] != "example-app" || doc.Summary != nil {
 		t.Fatalf("doc before = %+v", doc)
 	}
 	conf := s.run(t, studioAwayStart)
@@ -170,6 +170,10 @@ func TestStudioAwayRefusesBadRequestsAndASwappedConfirm(t *testing.T) {
 		`{"action":"start","level":"quiet","forMinutes":4,"scope":["project:example-app"]}`,
 		`{"action":"start","level":"quiet","forMinutes":60,"until":"2030-03-04T12:00:00Z","scope":["project:example-app"]}`,
 		`{"action":"start","level":"quiet","scope":["project:example-app"],"extra":1}`,
+		`{"action":"start","level":"routine","scope":["project:example-app"]}`,
+		`{"action":"start","level":"extended","scope":["project:example-app"]}`,
+		`{"action":"start","level":"","scope":["project:example-app"]}`,
+		`{"action":"start","scope":["project:example-app"]}`,
 		`{"action":"leave"}`,
 		`{"action":"start","level":"quiet","scope":["project:example-app"],"digestEvery":""}`,
 		`{"action":"start","level":"quiet","scope":["project:example-app"],"digestEvery":"3h"}`,
@@ -337,5 +341,21 @@ func TestStudioAwayTakesADigestCadenceAndServesTheDigests(t *testing.T) {
 	}
 	if len(doc.Digests) != 1 || doc.Digests[0].N != 1 || !doc.Digests[0].At.Equal(awayT0.Add(4*time.Hour)) || strings.Contains(string(raw2), "flushAt") {
 		t.Fatalf("digests = %s", raw2)
+	}
+}
+
+func TestStudioAwayReviewSaysQuietLowersRoutine(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	_, prep, raw := s.post(t, "prepare", s.form, studioAwayStart)
+	if prep.Preview == nil || !strings.Contains(raw, "agents in scope are told you are away with their next wake") || strings.Contains(raw, "This lowers the current level") {
+		t.Fatalf("a first start = %s", raw)
+	}
+	s.afk(t)
+	if r := s.record(t); r.Level != away.Routine {
+		t.Fatalf("afk started at %s", r.Level)
+	}
+	_, prep, raw = s.post(t, "prepare", s.form, studioAwayStart)
+	if prep.Preview == nil || !strings.Contains(raw, "This lowers the current level, routine, to quiet.") {
+		t.Fatalf("the review hides the lower level: %s", raw)
 	}
 }
