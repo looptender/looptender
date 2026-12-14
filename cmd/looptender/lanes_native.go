@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -74,6 +75,12 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 	maxPerDay := fs.Int("max-per-day", 0, "lanes that may be spawned in any 24 hours (1-500)")
 	provider := fs.String("provider", "", "lane provider other than the coordinator's own: claude-code or codex")
 	yes := fs.Bool("yes", false, "skip the y/N question, for a script the person runs")
+	var laneGit *bool
+	var laneNetwork *string
+	if enable {
+		laneGit = fs.Bool("lane-git", false, "give each Codex lane its own repository and a permission profile that lets it commit there")
+		laneNetwork = fs.String("lane-network", "off", "with --lane-git: on lets lanes reach any network address")
+	}
 	cfg, code := lanesNativeParse(e, name, fs, path, args)
 	if code >= 0 {
 		return code
@@ -114,6 +121,23 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 		e.errf("lanes enable: lanes on %q are not supported yet; this build runs Claude Code and Codex lanes only", laneProvider)
 		return exitUsage
 	}
+	git := nativelane.GitOptions{On: *laneGit}
+	switch *laneNetwork {
+	case "on":
+		git.Network = true
+	case "off":
+	default:
+		e.errf("lanes enable: --lane-network is on or off")
+		return exitUsage
+	}
+	if git.Network && !git.On {
+		e.errf("lanes enable: --lane-network on needs --lane-git")
+		return exitUsage
+	}
+	if git.On && laneProvider != "codex" {
+		e.errf("lanes enable: --lane-git is for Codex lanes only")
+		return exitUsage
+	}
 	routes := lanesReviewRoutes(cfg, laneProvider)
 	usable := 0
 	for _, r := range routes {
@@ -121,7 +145,7 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 			usable++
 		}
 	}
-	lanesWriteReview(e.stdout, cfg, laneProvider, chosen, routes, *maxActive, *maxPerDay)
+	lanesWriteReview(e.stdout, cfg, laneProvider, chosen, routes, *maxActive, *maxPerDay, git)
 	if usable == 0 {
 		e.errf("lanes enable refused, nothing written: no route of this loop can run %s lanes", laneProvider)
 		return exitFailed
@@ -134,7 +158,7 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 			return exitFailed
 		}
 	}
-	if err := nativelane.Enable(cfg.Loop.StateDir, *maxActive, *maxPerDay, laneProvider); err != nil {
+	if err := nativelane.EnableWith(cfg.Loop.StateDir, *maxActive, *maxPerDay, laneProvider, git); err != nil {
 		e.errf("lanes enable: %v", err)
 		return exitUsage
 	}
@@ -144,7 +168,14 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 			return exitFailed
 		}
 	}
-	fmt.Fprintf(e.stdout, "lanes enabled for %s: provider %s, max-active %d, max-per-day %d\n", cfg.Loop.Name, laneProvider, *maxActive, *maxPerDay)
+	gitNote := ""
+	if git.On {
+		gitNote = ", lane Git on, lane network off"
+		if git.Network {
+			gitNote = ", lane Git on, lane network on"
+		}
+	}
+	fmt.Fprintf(e.stdout, "lanes enabled for %s: provider %s, max-active %d, max-per-day %d%s\n", cfg.Loop.Name, laneProvider, *maxActive, *maxPerDay, gitNote)
 	return exitOK
 }
 
@@ -175,7 +206,7 @@ func lanesReviewRoutes(cfg *config.Config, provider string) []lanesReviewRoute {
 	return out
 }
 
-func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen bool, routes []lanesReviewRoute, maxActive, maxPerDay int) {
+func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen bool, routes []lanesReviewRoute, maxActive, maxPerDay int, git nativelane.GitOptions) {
 	whose := "the coordinator's own"
 	if chosen {
 		whose = "chosen by you"
@@ -203,7 +234,9 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 		}
 		fmt.Fprintf(w, "%s%s\n", label, line)
 	}
-	if provider == "codex" {
+	if git.On {
+		lanesWriteGitReview(w, cfg, git)
+	} else if provider == "codex" {
 		fmt.Fprintf(w, "  Sandbox         %s, network as each route's Codex configuration sets it\n", nativelane.CodexLaneSandbox)
 		fmt.Fprintln(w, "  A lane writes   its worktree; its handoff folder; temporary folders (/tmp, $TMPDIR);")
 		fmt.Fprintln(w, "                  and any writable folders your own Codex configuration adds")
@@ -222,6 +255,28 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 	}
 	fmt.Fprintf(w, "  Caps            %d running, %d a day\n", maxActive, maxPerDay)
 	fmt.Fprintln(w, "  Never           another provider, sandbox bypass, approval flags; a lane at a limit is held")
+}
+
+func lanesWriteGitReview(w io.Writer, cfg *config.Config, git nativelane.GitOptions) {
+	lane := filepath.Join(nativelane.Dir(cfg.Loop.StateDir), "<id>")
+	fmt.Fprintln(w, "  Lane Git        on: each lane gets its own repository in its lane folder; it reads your")
+	fmt.Fprintln(w, "                  repository's objects and writes nothing in your repository")
+	fmt.Fprintf(w, "  Lane folder     %s\n", lane)
+	fmt.Fprintln(w, "  Profile         a Codex permission profile made for each lane, under a random name:")
+	fmt.Fprintln(w, "                  the workspace sandbox (its worktree and temporary folders), plus")
+	fmt.Fprintln(w, "                  write  <lane folder>/out, the handoff folder")
+	fmt.Fprintln(w, "                  write  <lane folder>/git, the lane's own Git folder")
+	fmt.Fprintln(w, "                  read   <lane folder>/worktree/.git and, in the lane's Git folder, config, hooks,")
+	fmt.Fprintln(w, "                         info, objects/info, commondir, config.worktree, worktrees, modules")
+	fmt.Fprintln(w, "                  never your repository, another lane's folder or anything of the coordinator's")
+	if git.Network {
+		fmt.Fprintln(w, "  Network         on: lanes can reach any network address")
+	} else {
+		fmt.Fprintln(w, "  Network         off: the coordinator fetches a lane's branch from its folder and pushes it")
+	}
+	fmt.Fprintln(w, "  Your config     not read by Looptender: its MCP servers and trusted projects apply to every")
+	fmt.Fprintln(w, "                  lane on that account; its sandbox settings and writable roots do not")
+	fmt.Fprintln(w, "  Needs           a full clone; spawn refuses a shallow or partial repository")
 }
 
 func lanesSpawnCaller(cfg *config.Config) error {
@@ -383,8 +438,8 @@ func lanesListCommand(e env, args []string, show bool) int {
 			reqs = append(reqs, map[string]any{"id": r.ID, "route": r.Route, "branch": r.Branch, "requestedAt": r.RequestedAt, "expiresAt": r.ExpiresAt()})
 		}
 		out := map[string]any{"version": nativelane.Version, "loop": cfg.Loop.Name, "enabled": f.Enabled,
-			"maxActive": f.MaxActive, "maxPerDay": f.MaxPerDay, "laneProvider": f.Provider(), "lanes": views,
-			"requested": reqs, "refused": refused}
+			"maxActive": f.MaxActive, "maxPerDay": f.MaxPerDay, "laneProvider": f.Provider(), "laneGit": f.LaneGit,
+			"laneNetwork": f.LaneNetwork, "lanes": views, "requested": reqs, "refused": refused}
 		if show {
 			out = map[string]any{"version": nativelane.Version, "loop": cfg.Loop.Name, "lane": views[0],
 				"handoff": nativelane.HandoffFor(cfg.Loop.StateDir, views[0].ID)}

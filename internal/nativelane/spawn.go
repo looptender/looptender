@@ -38,10 +38,13 @@ type Request struct {
 }
 
 type Deps struct {
-	Now    func() time.Time
-	Git    func(ctx context.Context, dir string, args ...string) error
-	Start  func(ctx context.Context, agent config.Agent, turnDir, prompt string) error
-	Getenv func(string) string
+	Now       func() time.Time
+	Git       func(ctx context.Context, dir string, args ...string) error
+	GitOutput func(ctx context.Context, dir string, args ...string) (string, error)
+	Start     func(ctx context.Context, agent config.Agent, turnDir, prompt string) error
+	Getenv    func(string) string
+	Nonce     func() (string, error)
+	Origin    RemoteRead
 }
 
 func RunGit(ctx context.Context, dir string, args ...string) error {
@@ -57,6 +60,22 @@ func RunGit(ctx context.Context, dir string, args ...string) error {
 		return fmt.Errorf("%w: %s", err, msg)
 	}
 	return nil
+}
+
+func RunGitOutput(ctx context.Context, dir string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if len(msg) > 400 {
+			msg = msg[:400]
+		}
+		return "", fmt.Errorf("%w: %s", err, msg)
+	}
+	return strings.TrimSpace(stdout.String()), nil
 }
 
 func StartHeadless(ctx context.Context, agent config.Agent, turnDir, prompt string) error {
@@ -159,6 +178,23 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	}
 	lane.SessionHome = SessionHomeOf(r.Agent, getenv)
 	err = update(r.StateDir, func(f *File) (bool, error) {
+		var profile []string
+		if f.LaneGit && f.Enabled {
+			if r.Agent.Adapter != "codex" {
+				return false, errors.New("native lanes: lane Git is for Codex lanes only")
+			}
+			nonce, err := newNonce(d)
+			if err != nil {
+				return false, fmt.Errorf("native lanes: the lane's permission profile: %w", err)
+			}
+			lane.ProfileNonce, lane.ProfileNetwork = nonce, f.LaneNetwork
+			if profile, err = LaneProfileArgs(r.StateDir, lane); err != nil {
+				return false, err
+			}
+			if agent, err = WithLaneProfile(agent, profile); err != nil {
+				return false, err
+			}
+		}
 		if f.Enabled {
 			if err := CheckRoute(r.Agent, f.Provider()); err != nil {
 				return false, err
@@ -187,7 +223,16 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 		if err := os.WriteFile(filepath.Join(laneDir, PromptName), []byte(prompt), 0o600); err != nil {
 			return false, err
 		}
-		if err := d.Git(ctx, r.Repo, "worktree", "add", "-b", r.Branch, "--", worktree, r.Base); err != nil {
+		if profile != nil {
+			if err := createLaneRepository(ctx, d, r, laneDir, worktree); err != nil {
+				_ = os.RemoveAll(filepath.Join(laneDir, LaneGitDirName))
+				_ = os.RemoveAll(worktree)
+				_ = os.Remove(filepath.Join(laneDir, PromptName))
+				_ = os.Remove(OutDir(r.StateDir, r.ID))
+				_ = os.Remove(laneDir)
+				return false, err
+			}
+		} else if err := d.Git(ctx, r.Repo, "worktree", "add", "-b", r.Branch, "--", worktree, r.Base); err != nil {
 			_ = os.Remove(filepath.Join(laneDir, PromptName))
 			_ = os.Remove(OutDir(r.StateDir, r.ID))
 			_ = os.Remove(laneDir)
@@ -214,4 +259,71 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 		return false, nil
 	})
 	return lane, err
+}
+
+func newNonce(d Deps) (string, error) {
+	if d.Nonce == nil {
+		return NewProfileNonce()
+	}
+	n, err := d.Nonce()
+	if err != nil {
+		return "", err
+	}
+	if _, err := CodexLaneProfileName(n); err != nil {
+		return "", err
+	}
+	return n, nil
+}
+
+func createLaneRepository(ctx context.Context, d Deps, r Request, laneDir, worktree string) error {
+	gitOut := d.GitOutput
+	if gitOut == nil {
+		gitOut = RunGitOutput
+	}
+	origin := d.Origin
+	if origin == nil {
+		origin = ReadOriginURL
+	}
+	shallow, err := gitOut(ctx, r.Repo, "rev-parse", "--is-shallow-repository")
+	if err != nil {
+		return fmt.Errorf("native lanes: reading the repository: %w", err)
+	}
+	if shallow != "false" {
+		return errors.New("native lanes: lane Git needs a full clone; this repository is shallow")
+	}
+	partial, err := gitOut(ctx, r.Repo, "config", "--default", "", "--get", "extensions.partialclone")
+	if err != nil {
+		return fmt.Errorf("native lanes: reading the repository: %w", err)
+	}
+	if partial != "" {
+		return errors.New("native lanes: lane Git needs a full clone; this repository is a partial clone")
+	}
+	base, err := gitOut(ctx, r.Repo, "rev-parse", "--verify", "--quiet", "--end-of-options", r.Base+"^{commit}")
+	if err != nil || !hexCommit.MatchString(base) {
+		return fmt.Errorf("native lanes: --base %q is not a commit in the repository", r.Base)
+	}
+	common, err := gitOut(ctx, r.Repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil || !filepath.IsAbs(common) {
+		return errors.New("native lanes: the repository's Git folder is unreadable")
+	}
+	url, code, err := origin(ctx, filepath.Join(common, "config"))
+	if err != nil && code != 1 {
+		return errors.New("native lanes: the repository's origin is unreadable")
+	}
+	gitDir := filepath.Join(laneDir, LaneGitDirName)
+	if err := d.Git(ctx, laneDir, "clone", "--quiet", "--shared", "--no-checkout", "--template=", "--separate-git-dir", gitDir, "--", r.Repo, worktree); err != nil {
+		return fmt.Errorf("native lanes: creating the lane's repository: %w", err)
+	}
+	if url != "" {
+		err = d.Git(ctx, worktree, "remote", "set-url", "--", "origin", url)
+	} else {
+		err = d.Git(ctx, worktree, "remote", "remove", "origin")
+	}
+	if err != nil {
+		return fmt.Errorf("native lanes: setting the lane's origin: %w", err)
+	}
+	if err := d.Git(ctx, worktree, "switch", "--quiet", "--no-guess", "-c", r.Branch, base); err != nil {
+		return fmt.Errorf("native lanes: creating the lane's branch: %w", err)
+	}
+	return nil
 }
