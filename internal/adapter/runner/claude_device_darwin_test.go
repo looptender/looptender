@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -168,7 +169,10 @@ exec /usr/bin/env -i HOME='%s' TMPDIR='%s' PATH=/usr/bin:/bin USER=example CLAUD
 
 func (d deviceClaude) turn(t *testing.T, model string, budget float64) *Headless {
 	t.Helper()
-	h := NewClaude(config.Claude{CLI: d.cli, Workdir: d.work, Model: model, MaxBudgetUSD: budget, Env: map[string]string{"CLAUDE_CONFIG_DIR": d.account}, ExtraArgs: []string{"--strict-mcp-config", "--tools", "Read"}}, d.state)
+	h := NewClaude(config.Claude{CLI: d.cli, Workdir: d.work, Model: model, Env: map[string]string{"CLAUDE_CONFIG_DIR": d.account}, ExtraArgs: []string{"--strict-mcp-config", "--tools", "Read"}}, d.state)
+	if budget > 0 {
+		h.CapTurn(budget)
+	}
 	if err := h.Send(context.Background(), "example prompt", adapter.ModeAuto); err != nil {
 		t.Fatal(err)
 	}
@@ -214,9 +218,19 @@ func deviceTurnCost(t *testing.T, h *Headless) float64 {
 	return math.Round(*s.CostUSD*1e6) / 1e6
 }
 
-func deviceGuessed(h *Headless) bool {
-	s, ok := h.LatestTurnSpend()
-	return ok && s.Guessed
+func deviceMarks(h *Headless) string {
+	s, _ := h.LatestTurnSpend()
+	return s.Basis + " " + s.Counted
+}
+
+func deviceVersion(t *testing.T) string {
+	t.Helper()
+	out, err := exec.Command(os.Getenv(deviceClaudeEnv), "--version").Output()
+	m := cliVersion.FindStringSubmatch(string(out))
+	if err != nil || m == nil {
+		t.Fatalf("the version could not be read: %v %q", err, out)
+	}
+	return m[1]
 }
 
 func TestDeviceSandboxRefusesEverythingButTheEndpoint(t *testing.T) {
@@ -239,6 +253,14 @@ func TestDeviceSandboxRefusesEverythingButTheEndpoint(t *testing.T) {
 
 func TestDeviceEachTurnOfAResumedSessionHasItsOwnCostAndCap(t *testing.T) {
 	e, d := deviceSetup(t)
+	version, checked := deviceVersion(t), claudeSpec.SessionTotalVersions
+	claudeSpec.SessionTotalVersions = append(append([]string(nil), checked...), version)
+	t.Cleanup(func() {
+		claudeSpec.SessionTotalVersions = checked
+		if !t.Failed() && !slices.Contains(checked, version) {
+			t.Logf("claude %s reports a running total; it may be added to claudeSessionTotalVersions", version)
+		}
+	})
 	e.set(deviceAnswer{stop: "end_turn", input: 100000, output: 1000})
 	session := ""
 	for i := 1; i <= 3; i++ {
@@ -255,8 +277,12 @@ func TestDeviceEachTurnOfAResumedSessionHasItsOwnCostAndCap(t *testing.T) {
 		if reported := math.Round(*r.cost()*1e6) / 1e6; reported != math.Round(0.21*float64(i)*1e6)/1e6 {
 			t.Errorf("turn %d: claude reports %v, not the session's running total", i, reported)
 		}
-		if own := deviceTurnCost(t, h); own != 0.21 || deviceGuessed(h) {
-			t.Errorf("turn %d: own cost %v", i, own)
+		want := decide.PriceListed + " " + decide.CountedDifference
+		if i == 1 {
+			want = decide.PriceListed + " " + decide.CountedFirstTurn
+		}
+		if own := deviceTurnCost(t, h); own != 0.21 || deviceMarks(h) != want {
+			t.Errorf("turn %d: own cost %v, %s", i, own, deviceMarks(h))
 		}
 	}
 	e.set(deviceAnswer{stop: "tool_use", tool: true, input: 100000, output: 1000})
@@ -294,9 +320,17 @@ func TestDeviceAModelWithoutAKnownPriceStillReportsAnAmount(t *testing.T) {
 	for name, c := range map[string]deviceClaude{"a gateway": d, "a local endpoint": local} {
 		h := c.turn(t, "example-gateway/example-model", 0)
 		st, _, _ := h.status()
-		if !strings.Contains(string(st.Stdout), `"costBasis":"unknown"`) || deviceTurnCost(t, h) <= 0 || !deviceGuessed(h) {
+		if !strings.Contains(string(st.Stdout), `"costBasis":"unknown"`) || deviceTurnCost(t, h) <= 0 || deviceMarks(h) != decide.PriceGuessed+" "+decide.CountedFirstTurn {
 			t.Errorf("%s: %s", name, st.Stdout)
 		}
+	}
+	h := d.turn(t, "claude-sonnet-5-5", 0.30)
+	st, _, _ := h.status()
+	if earlier, ok := claudeSpec.Read(st).Models["example-gateway/example-model"]; !ok || earlier.Basis != "" || earlier.USD <= 0 {
+		t.Errorf("after a model switch: %s", st.Stdout)
+	}
+	if own := deviceTurnCost(t, h); own != 0.21 || deviceMarks(h) != decide.PriceListed+" "+decide.CountedDifference {
+		t.Errorf("after a model switch: own cost %v, %s", own, deviceMarks(h))
 	}
 }
 

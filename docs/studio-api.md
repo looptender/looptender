@@ -298,8 +298,12 @@ Rules:
   for each route, with the `holdCode` when no turn starts. `estimatedSpentUsd`
   is absent when the record could not be read (`spendUnreadable`): a surface
   says so and never draws 0. With `turnsUnknown`, `turnsRunning` or
-  `turnsCleared` the amount is a lower bound and is shown as "at least"; with
-  `turnsPriceGuessed` it is too, and may be under the real bill. Route
+  `turnsCleared` the amount is a lower bound and is shown as "at least". With
+  `turnsPriceGuessed` or `turnsPriceNotReported` it may be under the real bill;
+  with `turnsVersionNotChecked` or `turnsTotalNotConfirmed` it may be too high,
+  so "at least" is wrong. A turn in `turnsToAnswer` with an `estimatedCostUsd`
+  says the same with `priceBasis` and `costCounted`; it is a plain estimate only
+  with `list` and `first_turn` or `difference`. Route
   ids and the full `hold` need identifiers on. See
   [API routes](api-routes.md#where-the-spend-is-shown).
 - **Names.** `provider` is the identifier (`claude-code`, `codex`,

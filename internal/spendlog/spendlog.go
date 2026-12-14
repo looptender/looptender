@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/snapshot"
@@ -39,7 +40,8 @@ type Turn struct {
 	Turn      string    `json:"turn,omitempty"`
 	Open      bool      `json:"open,omitempty"`
 	CostUSD   *float64  `json:"estimatedCostUsd,omitempty"`
-	Guessed   bool      `json:"priceGuessed,omitempty"`
+	Basis     string    `json:"priceBasis,omitempty"`
+	Counted   string    `json:"costCounted,omitempty"`
 	ClearedAt time.Time `json:"clearedAt,omitzero"`
 }
 
@@ -132,6 +134,13 @@ func (f *File) prune() {
 
 func (r Turn) Unknown() bool { return (r.CostUSD == nil || r.Open) && r.ClearedAt.IsZero() }
 
+func (r Turn) Marks() decide.SpendMarks {
+	if r.CostUSD == nil {
+		return decide.SpendMarks{}
+	}
+	return decide.MarkSpend(*r.CostUSD, r.Basis, r.Counted)
+}
+
 func (f File) RunningTurn(route, turn string) string {
 	untagged := ""
 	for _, r := range f.Turns {
@@ -156,7 +165,7 @@ func (f File) Records(running string) []decide.SpendRecord {
 		}
 		rec := decide.SpendRecord{ID: r.ID, Route: r.Route, At: r.At}
 		if r.CostUSD != nil && !r.Open {
-			rec.Known, rec.CostUSD = true, *r.CostUSD
+			rec.Known, rec.CostUSD, rec.Marks = true, *r.CostUSD, r.Marks()
 		}
 		out = append(out, rec)
 		if !r.ClearedAt.IsZero() {
@@ -201,7 +210,8 @@ func (f *File) Drop(id string) {
 	f.Turns = kept
 }
 
-func (f *File) Settle(route, turn string, ended, now time.Time, cost *float64, guessed bool) error {
+func (f *File) Settle(route string, s adapter.TurnSpend, now time.Time) error {
+	turn, ended, cost := s.ID, s.EndedAt, s.CostUSD
 	if cost != nil && !validCost(*cost) {
 		cost = nil
 	}
@@ -231,9 +241,9 @@ func (f *File) Settle(route, turn string, ended, now time.Time, cost *float64, g
 		match = len(f.Turns) - 1
 	}
 	r := &f.Turns[match]
-	r.Turn, r.Open, r.CostUSD, r.Guessed = turn, false, cost, guessed && cost != nil
+	r.Turn, r.Open, r.CostUSD, r.Basis, r.Counted = turn, false, cost, s.Basis, s.Counted
 	if cost == nil {
-		r.ClearedAt = time.Time{}
+		r.ClearedAt, r.Basis, r.Counted = time.Time{}, "", ""
 	}
 	if at := earlier(ended, now); at.After(r.At) {
 		r.At = at.UTC()

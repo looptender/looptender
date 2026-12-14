@@ -178,12 +178,12 @@ func meteredClear(e env, cfg *config.Config, id string, now time.Time) int {
 			return exitUsage
 		}
 		if s, ok := r.LatestTurnSpend(); ok {
-			if f, err = spendlog.Update(cfg.Loop.StateDir, func(f *spendlog.File) error { return f.Settle(turn.Route, s.ID, s.EndedAt, now, s.CostUSD, s.Guessed) }); err != nil {
+			if f, err = spendlog.Update(cfg.Loop.StateDir, func(f *spendlog.File) error { return f.Settle(turn.Route, s, now) }); err != nil {
 				e.errf("metered clear: %v; nothing changed", err)
 				return exitFailed
 			}
 			if turn, _ = f.Find(id); turn.CostUSD != nil && !turn.At.After(now) {
-				fmt.Fprintf(e.stdout, "Turn %s on route %s has ended with an estimated cost of $%.2f, which now counts. There was nothing to clear.\n", id, turn.Route, *turn.CostUSD)
+				fmt.Fprintf(e.stdout, "Turn %s on route %s has ended with an estimated cost of $%.2f%s, which now counts. There was nothing to clear.\n", id, turn.Route, *turn.CostUSD, turn.Marks().TurnText())
 				return exitOK
 			}
 		}
@@ -203,7 +203,7 @@ func meteredClear(e env, cfg *config.Config, id string, now time.Time) int {
 	}
 	counts := "It counts as $0.00 against the ceilings, so check what it cost with the provider."
 	if cleared.ClearedAt.IsZero() {
-		counts = fmt.Sprintf("It was dated %s, ahead of this device's clock; its estimated $%.2f now counts on UTC day %s.", turn.At.UTC().Format(time.RFC3339), *cleared.CostUSD, decide.UTCDay(cleared.At))
+		counts = fmt.Sprintf("It was dated %s, ahead of this device's clock; its estimated $%.2f%s now counts on UTC day %s.", turn.At.UTC().Format(time.RFC3339), *cleared.CostUSD, cleared.Marks().TurnText(), decide.UTCDay(cleared.At))
 	}
 	fmt.Fprintf(e.stdout, "Cleared %s on route %s only. %s If the loop is held, resume it.\n", cleared.ID, cleared.Route, counts)
 	return exitOK

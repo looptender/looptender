@@ -2,6 +2,7 @@ package spendlog
 
 import (
 	"errors"
+	"github.com/looptender/looptender/internal/adapter"
 	"os"
 	"path/filepath"
 	"testing"
@@ -29,7 +30,7 @@ func TestSettleCountsATurnOnce(t *testing.T) {
 	edit(t, dir, func(f *File) (err error) { id, err = f.Begin("example-gateway", at); return err })
 	for range 3 {
 		edit(t, dir, func(f *File) error {
-			return f.Settle("example-gateway", "a", at.Add(time.Minute), at.Add(time.Hour), usd(1.5), false)
+			return f.Settle("example-gateway", spentTurn("a", at.Add(time.Minute), usd(1.5)), at.Add(time.Hour))
 		})
 	}
 	f, err := Load(dir)
@@ -43,7 +44,7 @@ func TestSettleCountsATurnOnce(t *testing.T) {
 
 func TestSettleNeverDatesATurnAfterTheCheck(t *testing.T) {
 	f := File{Version: 1}
-	f.Settle("example-gateway", "a", at.Add(time.Second), at, usd(1), false)
+	f.Settle("example-gateway", spentTurn("a", at.Add(time.Second), usd(1)), at)
 	if decide.SumSpend(f.Records(""), at).ClockBehind {
 		t.Fatalf("%+v", f)
 	}
@@ -51,9 +52,9 @@ func TestSettleNeverDatesATurnAfterTheCheck(t *testing.T) {
 
 func TestAnEarlierTurnDoesNotSettleALostOne(t *testing.T) {
 	f := File{Version: 1}
-	f.Settle("example-gateway", "a", at, at, usd(1), false)
+	f.Settle("example-gateway", spentTurn("a", at, usd(1)), at)
 	f.Begin("example-gateway", at.Add(time.Minute))
-	f.Settle("example-gateway", "a", at, at.Add(time.Hour), usd(1), false)
+	f.Settle("example-gateway", spentTurn("a", at, usd(1)), at.Add(time.Hour))
 	if d := decide.SumSpend(f.Records(""), at.Add(time.Hour)); !d.Unknown["example-gateway"] || d.Loop != 1 {
 		t.Fatalf("%+v", d)
 	}
@@ -61,9 +62,9 @@ func TestAnEarlierTurnDoesNotSettleALostOne(t *testing.T) {
 
 func TestClearAnswersOneUnknownTurn(t *testing.T) {
 	f := File{Version: 1}
-	f.Settle("example-gateway", "a", at, at, nil, false)
-	f.Settle("example-gateway", "b", at, at, nil, false)
-	f.Settle("example-gateway", "c", at, at, usd(2), false)
+	f.Settle("example-gateway", spentTurn("a", at, nil), at)
+	f.Settle("example-gateway", spentTurn("b", at, nil), at)
+	f.Settle("example-gateway", spentTurn("c", at, usd(2)), at)
 	if _, err := f.Clear(f.Turns[2].ID, at); !errors.Is(err, ErrNoUnknownTurn) {
 		t.Fatalf("a known turn was cleared: %v", err)
 	}
@@ -91,10 +92,10 @@ func TestOnlyTheRunningRoutesOpenTurnIsSetAside(t *testing.T) {
 
 func TestAGuessedPriceStaysInTheRecordAndStillCounts(t *testing.T) {
 	dir := t.TempDir()
-	edit(t, dir, func(f *File) error { return f.Settle("example-gateway", "a", at, at, usd(1), true) })
-	edit(t, dir, func(f *File) error { return f.Settle("example-gateway", "b", at, at, nil, true) })
+	edit(t, dir, func(f *File) error { return f.Settle("example-gateway", guessedTurn("a", at, usd(1), true), at) })
+	edit(t, dir, func(f *File) error { return f.Settle("example-gateway", guessedTurn("b", at, nil, true), at) })
 	f, err := Load(dir)
-	if err != nil || !f.Turns[0].Guessed || f.Turns[1].Guessed {
+	if err != nil || f.Turns[0].Basis != decide.PriceGuessed || f.Turns[0].Counted != decide.CountedFirstTurn || f.Turns[1].Basis != "" || f.Turns[1].Counted != "" {
 		t.Fatalf("%+v %v", f, err)
 	}
 	if d := decide.SumSpend(f.Records(""), at); d.Loop != 1 {
@@ -128,9 +129,9 @@ func TestOldTurnsArePruned(t *testing.T) {
 	keepTurns = 1
 	dir := t.TempDir()
 	edit(t, dir, func(f *File) error {
-		return f.Settle("example-gateway", "a", at.Add(-keepFor-time.Hour), at, usd(1), false)
+		return f.Settle("example-gateway", spentTurn("a", at.Add(-keepFor-time.Hour), usd(1)), at)
 	})
-	f := edit(t, dir, func(f *File) error { return f.Settle("example-gateway", "b", at, at, usd(1), false) })
+	f := edit(t, dir, func(f *File) error { return f.Settle("example-gateway", spentTurn("b", at, usd(1)), at) })
 	if len(f.Turns) != 1 || f.Turns[0].Turn != "b" {
 		t.Fatalf("%+v", f)
 	}
@@ -139,7 +140,7 @@ func TestOldTurnsArePruned(t *testing.T) {
 func TestATurnThatEndedBeforeALostOneStartedNeverSettlesIt(t *testing.T) {
 	f := File{Version: 1}
 	f.Begin("example-gateway", at)
-	f.Settle("example-gateway", "older", at.Add(-time.Minute), at.Add(time.Hour), usd(0), false)
+	f.Settle("example-gateway", spentTurn("older", at.Add(-time.Minute), usd(0)), at.Add(time.Hour))
 	if d := decide.SumSpend(f.Records(""), at.Add(time.Hour)); !d.Unknown["example-gateway"] || len(f.Turns) != 2 {
 		t.Fatalf("%+v", f)
 	}
@@ -147,7 +148,7 @@ func TestATurnThatEndedBeforeALostOneStartedNeverSettlesIt(t *testing.T) {
 
 func TestATurnWithNoEndTimeKeepsTheRecordReadable(t *testing.T) {
 	dir := t.TempDir()
-	edit(t, dir, func(f *File) error { return f.Settle("example-gateway", "a", time.Time{}, at, usd(1), false) })
+	edit(t, dir, func(f *File) error { return f.Settle("example-gateway", spentTurn("a", time.Time{}, usd(1)), at) })
 	if f, err := Load(dir); err != nil || !f.Turns[0].At.Equal(at) {
 		t.Fatalf("%+v %v", f, err)
 	}
@@ -160,7 +161,7 @@ func TestAClearedTurnStillCountsItsCostWhenItArrives(t *testing.T) {
 	if _, err := f.Clear(id, at); err != nil {
 		t.Fatal(err)
 	}
-	f.Settle("example-gateway", "a", at.Add(time.Minute), at.Add(time.Hour), usd(3), false)
+	f.Settle("example-gateway", spentTurn("a", at.Add(time.Minute), usd(3)), at.Add(time.Hour))
 	if d := decide.SumSpend(f.Records(""), at.Add(time.Hour)); d.Loop != 3 || len(d.Unknown) != 0 {
 		t.Fatalf("%+v", d)
 	}
@@ -195,9 +196,9 @@ func TestAnUnknownTurnIsNeverPruned(t *testing.T) {
 	keepTurns = 1
 	dir := t.TempDir()
 	edit(t, dir, func(f *File) error {
-		return f.Settle("example-gateway", "a", at.Add(-keepFor-time.Hour), at, nil, false)
+		return f.Settle("example-gateway", spentTurn("a", at.Add(-keepFor-time.Hour), nil), at)
 	})
-	f := edit(t, dir, func(f *File) error { return f.Settle("example-gateway", "b", at, at, usd(1), false) })
+	f := edit(t, dir, func(f *File) error { return f.Settle("example-gateway", spentTurn("b", at, usd(1)), at) })
 	if len(f.Turns) != 2 || len(f.Unanswered(at)) != 1 {
 		t.Fatalf("%+v", f)
 	}
@@ -206,9 +207,9 @@ func TestAnUnknownTurnIsNeverPruned(t *testing.T) {
 func TestATurnDatedAheadKeepsTodaysSpendAndCanBeAnswered(t *testing.T) {
 	for _, cost := range []*float64{usd(0.05), nil} {
 		dir := t.TempDir()
-		edit(t, dir, func(f *File) error { return f.Settle("example-gateway", "today", at, at, usd(4.9), false) })
+		edit(t, dir, func(f *File) error { return f.Settle("example-gateway", spentTurn("today", at, usd(4.9)), at) })
 		ahead := at.AddDate(0, 0, 400)
-		f := edit(t, dir, func(f *File) error { return f.Settle("example-gateway", "ahead", ahead, ahead, cost, false) })
+		f := edit(t, dir, func(f *File) error { return f.Settle("example-gateway", spentTurn("ahead", ahead, cost), ahead) })
 		now := at.Add(time.Hour)
 		if d := decide.SumSpend(f.Records(""), now); !d.ClockBehind || len(f.Turns) != 2 {
 			t.Fatalf("%+v", f)
@@ -233,7 +234,7 @@ func TestAClearingIsDroppedWhenTheTurnThenEndsWithNoCost(t *testing.T) {
 	id, _ := f.Begin("example-gateway", at)
 	f.Tag(id, "a")
 	f.Clear(id, at)
-	f.Settle("example-gateway", "a", at.Add(time.Minute), at.Add(time.Hour), nil, false)
+	f.Settle("example-gateway", spentTurn("a", at.Add(time.Minute), nil), at.Add(time.Hour))
 	if !decide.SumSpend(f.Records(""), at.Add(time.Hour)).Unknown["example-gateway"] {
 		t.Fatalf("%+v", f)
 	}
@@ -243,8 +244,20 @@ func TestAClearedLostTurnIsNotSettledByALaterOne(t *testing.T) {
 	f := File{Version: 1}
 	id, _ := f.Begin("example-gateway", at)
 	f.Clear(id, at)
-	f.Settle("example-gateway", "later", at.Add(time.Hour), at.Add(time.Hour), nil, false)
+	f.Settle("example-gateway", spentTurn("later", at.Add(time.Hour), nil), at.Add(time.Hour))
 	if len(f.Turns) != 2 || f.Turns[0].Turn != "" {
 		t.Fatalf("%+v", f)
 	}
+}
+
+func spentTurn(id string, ended time.Time, cost *float64) adapter.TurnSpend {
+	return adapter.TurnSpend{ID: id, EndedAt: ended, CostUSD: cost, Basis: decide.PriceListed, Counted: decide.CountedFirstTurn}
+}
+
+func guessedTurn(id string, ended time.Time, cost *float64, guessed bool) adapter.TurnSpend {
+	s := spentTurn(id, ended, cost)
+	if guessed {
+		s.Basis = decide.PriceGuessed
+	}
+	return s
 }

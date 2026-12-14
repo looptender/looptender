@@ -27,6 +27,8 @@ type Spec struct {
 	Prompt       PromptVia
 	Capabilities Capabilities
 
+	SessionTotalVersions []string
+
 	MaxOutput      int64
 	ValidSession   func(session string) bool
 	Argv           func(set Settings, session, promptFile string) []string
@@ -78,7 +80,7 @@ type Reading struct {
 	Evidence      evidence.Detail
 	Usage         *adapter.TurnUsage
 	CostUSD       *float64
-	CostGuessed   bool
+	Models        map[string]ModelCost
 	TurnTokens    float64
 	SessionTokens float64
 }
@@ -199,6 +201,8 @@ type Headless struct {
 	spec *Spec
 	set  Settings
 	dir  Dir
+
+	capped bool
 }
 
 func New(a config.Agent, dir string) (h *Headless, ok bool) {
@@ -431,7 +435,7 @@ func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) e
 		if key, err = randomStopID(); err != nil {
 			return err
 		}
-		h.dir.keepSessionCost(st, h.sessionCostAfter(st), key)
+		h.dir.keepSessionCost(st, h.sessionCostForNext(ctx, st, session, key))
 	}
 	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, key)
 	return err
@@ -468,8 +472,7 @@ func (h *Headless) LatestTurnSpend() (adapter.TurnSpend, bool) {
 		out.EndedAt = at
 	}
 	if st.Phase == Finished {
-		r := h.spec.Read(st)
-		out.CostUSD, out.Guessed = h.dir.sessionCostBefore(st).turnCost(r), r.CostGuessed
+		out.CostUSD, out.Basis, out.Counted = h.dir.sessionCostBefore(st).turnCost(h.spec.Read(st), h.spec.SessionTotalVersions)
 	}
 	return out, true
 }
@@ -483,6 +486,7 @@ func (h *Headless) CapTurn(usd float64) {
 	if !h.spec.Capabilities.TurnSpend {
 		return
 	}
+	h.capped = true
 	options := map[string]string{}
 	for k, v := range h.set.Options {
 		options[k] = v

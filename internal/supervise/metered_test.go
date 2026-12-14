@@ -23,7 +23,7 @@ type meteredFake struct {
 	*fakeAdapter
 	turns int
 	cost  *float64
-	guess bool
+	basis string
 	caps  []float64
 	ended time.Time
 }
@@ -40,7 +40,7 @@ func (m *meteredFake) LatestTurnSpend() (adapter.TurnSpend, bool) {
 		return adapter.TurnSpend{}, false
 	}
 	id, _ := m.LastTurn()
-	return adapter.TurnSpend{ID: id, EndedAt: m.ended, CostUSD: m.cost, Guessed: m.guess}, true
+	return adapter.TurnSpend{ID: id, EndedAt: m.ended, CostUSD: m.cost, Basis: m.basis, Counted: decide.CountedVersionNotChecked}, true
 }
 
 func (m *meteredFake) CapTurn(usd float64) { m.caps = append(m.caps, usd) }
@@ -170,12 +170,12 @@ func TestAMeteredTurnWithNoSpendReadingHoldsUntilThatTurnIsCleared(t *testing.T)
 
 func TestAGuessedPriceIsRecordedAsOneAndDoesNotHold(t *testing.T) {
 	w, f := newMeteredFirst(t)
-	f.cost, f.guess, f.ended = dollars(0.42), true, t0.Add(time.Minute)
+	f.cost, f.basis, f.ended = dollars(0.42), decide.PriceGuessed, t0.Add(time.Minute)
 	w.check(t, t0)
 	if res := w.check(t, t0.Add(2*time.Hour)); res.Action == "await_user" {
 		t.Fatalf("%+v", res)
 	}
-	if s := w.spend(t); !s.Turns[0].Guessed || s.Turns[0].CostUSD == nil || *s.Turns[0].CostUSD != 0.42 {
+	if s := w.spend(t); s.Turns[0].Basis != decide.PriceGuessed || s.Turns[0].Counted != decide.CountedVersionNotChecked || s.Turns[0].CostUSD == nil || *s.Turns[0].CostUSD != 0.42 {
 		t.Fatalf("%+v", s)
 	}
 }
@@ -293,7 +293,7 @@ func newMeteredFallback(t *testing.T, usd float64) (*meteredWorld, *meteredFake)
 
 func spent(t *testing.T, w *meteredWorld, route string, at time.Time, cost *float64) {
 	t.Helper()
-	if _, err := spendlog.Update(w.dir, func(s *spendlog.File) error { return s.Settle(route, "earlier-"+route, at, at, cost, false) }); err != nil {
+	if _, err := spendlog.Update(w.dir, func(s *spendlog.File) error { return s.Settle(route, spentTurn("earlier-"+route, at, cost), at) }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -438,7 +438,7 @@ func TestUnknownSpendHoldsAcrossMidnightUntilCleared(t *testing.T) {
 		record func(*spendlog.File) error
 	}{
 		{"a lost turn", func(s *spendlog.File) error { _, err := s.Begin("primary", late); return err }},
-		{"a turn with no cost", func(s *spendlog.File) error { return s.Settle("primary", "earlier", late, late, nil, false) }},
+		{"a turn with no cost", func(s *spendlog.File) error { return s.Settle("primary", spentTurn("earlier", late, nil), late) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, f := newMeteredFirst(t)
@@ -483,7 +483,9 @@ func TestATurnDatedAheadHoldsUntilAnsweredAndKeepsTodaysSpend(t *testing.T) {
 	w, f := newMeteredFirst(t)
 	spent(t, w, "primary", t0, dollars(4.9))
 	ahead := t0.AddDate(0, 0, 400)
-	if _, err := spendlog.Update(w.dir, func(s *spendlog.File) error { return s.Settle("primary", "ahead", ahead, ahead, dollars(0.05), false) }); err != nil {
+	if _, err := spendlog.Update(w.dir, func(s *spendlog.File) error {
+		return s.Settle("primary", spentTurn("ahead", ahead, dollars(0.05)), ahead)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if res := w.check(t, t0.Add(time.Minute)); res.Action != "await_user" || !strings.HasPrefix(res.Reason, decide.SpendClockBehind+":") {
@@ -553,4 +555,8 @@ func TestAPlainSendErrorThatStartedNoTurnLeavesNoRecord(t *testing.T) {
 	if s := w.spend(t); len(f.caps) != 1 || len(s.Turns) != 0 {
 		t.Fatalf("caps %v %+v", f.caps, s)
 	}
+}
+
+func spentTurn(id string, ended time.Time, cost *float64) adapter.TurnSpend {
+	return adapter.TurnSpend{ID: id, EndedAt: ended, CostUSD: cost, Basis: decide.PriceListed, Counted: decide.CountedFirstTurn}
 }

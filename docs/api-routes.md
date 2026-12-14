@@ -234,16 +234,30 @@ looptender metered show                # today's estimated spend and any hold
   total, not the last turn's cost, so Looptender records the difference from
   the total it saw before. That total is kept on disk beside the turn
   (`session-cost.json`), so a restart does not lose it. Looptender subtracts
-  only when the session is the same, the total did not go down and the token
-  counts also add up as a running total; otherwise it counts the whole amount
-  reported, so a doubt counts too much rather than too little. After a turn with no
-  cost, the next one's difference includes it. The first metered turn of a
-  session that already has turns, or that an earlier Looptender ran, counts the
-  whole total once.
+  only for a Claude Code version the [device
+  check](testing.md#the-real-claude-code-against-a-fake-endpoint) has passed on
+  (2.1.337, 2.1.341 and 2.1.346), and only when the session is the same, the
+  total did not go down and the token counts also add up as a running total.
+  Otherwise it counts the whole amount reported, so a doubt counts too much
+  rather than too little. After a turn with no cost, the next one's difference
+  includes it. The first metered turn of a session that already has turns, or
+  that an earlier Looptender ran, counts the whole total once.
+- **Another Claude Code version.** Looptender asks for the version
+  (`claude --version`) before each metered turn that resumes a session. On a
+  version not in that list, or one that cannot be read, every such turn counts
+  the session's whole total again, marked "counted in full, version not
+  checked", so the loop reaches its ceiling early and holds. Claude Code
+  updates itself often, so expect this until the new version is checked; a
+  Looptender release adds versions. Each turn's record says how its cost was
+  taken (`costCounted`).
 - **A guessed price.** Claude Code reports an amount even for a model it has no
   price for, such as a gateway's or a local model, and marks it as a guess.
   Looptender counts the amount against the ceilings, keeps the mark in
-  `spend.json` (`priceGuessed`) and says so wherever the spend is shown. The
+  `spend.json` (`priceBasis`) and says so wherever the spend is shown. An
+  amount whose basis Claude Code does not report is marked "no price basis
+  reported", never shown as a plain estimate. A stopped turn's cost arrives
+  with the next turn's, and the two keep the mark if either was not priced from
+  the list. The
   real bill can be higher, and the cap on each turn uses the same guess, so **on
   such a route the provider's own cap is the only real stop**. A setting per
   route that treats a guessed price as unknown spend, so the loop holds after
@@ -293,9 +307,16 @@ looptender metered show                # today's estimated spend and any hold
   be read, the text says so, and the JSON sets `spendUnreadable` and has no
   `estimatedSpentUsd` at all. While a turn's cost is unknown, still running or
   cleared without its cost, the amount reads "at least", with the number of
-  such turns beside it (`turnsUnknown`, `turnsRunning`, `turnsCleared`). The
-  same goes for turns priced by guess (`turnsPriceGuessed`): "2 turns priced by
-  guess (may be under the real bill)".
+  such turns beside it (`turnsUnknown`, `turnsRunning`, `turnsCleared`).
+- **What is uncertain is marked**, on the day's amounts, in the reason of a
+  `spend_ceiling` hold, on a single turn's line and in what `metered clear`
+  says: "priced by guess (may be under the real bill)" (`turnsPriceGuessed`),
+  "with no price basis reported" (`turnsPriceNotReported`), "counted in full,
+  version not checked" (`turnsVersionNotChecked`) and "counted in full, running
+  total not confirmed" (`turnsTotalNotConfirmed`). The first two make the amount
+  read "at least", unless a turn was counted in full, because the amount may
+  then also be too high. A turn listed on its own has the same as `priceBasis`
+  and `costCounted`.
 - **Every turn ID shown is one `metered clear` takes.** A running turn has none
   yet, and neither has an ended turn that the next check has still to record. A
   turn lost earlier on the same route keeps its ID and its hold while another
@@ -410,15 +431,16 @@ panel's own report, not in the Studio API yet.
 
 ## What the real Claude Code reports
 
-Checked on macOS with Claude Code 2.1.346 against a local fake endpoint and a
+Checked on macOS with Claude Code 2.1.337, 2.1.341 and 2.1.346 against a local fake endpoint and a
 fictional key, under a sandbox that refuses every connection but the one to
 that endpoint. No provider was reached and nothing was spent, so each row is
 still to be confirmed by a paid run. How to repeat it is in
 [testing](testing.md#the-real-claude-code-against-a-fake-endpoint).
 
-| Case | What Claude Code 2.1.346 does |
+| Case | What Claude Code does |
 | --- | --- |
 | Three equal turns in one resumed session | `total_cost_usd` reads 0.21, 0.42, 0.63: the session's running total |
+| The turn after one on a model without a known price | The earlier model is still listed, without a `costBasis` |
 | `--max-budget-usd` on a resumed session | Applies to the turn alone. It stops after the request that crosses it (0.42 spent on a cap of 0.30), with `error_max_budget_usd` |
 | A model without a known price, through a gateway or a local endpoint | Reports an amount, with `costBasis` `unknown` for that model |
 | HTTP 402 | Stops at once; `api_error_status` 402, cost 0 |

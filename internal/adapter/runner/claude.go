@@ -13,16 +13,19 @@ import (
 	"github.com/looptender/looptender/internal/evidence"
 )
 
+var claudeSessionTotalVersions = []string{"2.1.337", "2.1.341", "2.1.346"}
+
 var claudeSpec = &Spec{
-	Name:         "claude",
-	Provider:     "claude-code",
-	DefaultCLI:   "claude",
-	AccountEnv:   "CLAUDE_CONFIG_DIR",
-	SettingNames: []string{"cli", "workdir", "model", "effort", "permission_mode", "max_budget_usd", "extra_args", "env"},
-	Prompt:       PromptStdin,
-	MaxOutput:    8 << 20,
-	Capabilities: Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnSpend: true},
-	Argv:         func(set Settings, session, _ string) []string { return claudeArgv(set, session) },
+	Name:                 "claude",
+	Provider:             "claude-code",
+	DefaultCLI:           "claude",
+	AccountEnv:           "CLAUDE_CONFIG_DIR",
+	SettingNames:         []string{"cli", "workdir", "model", "effort", "permission_mode", "max_budget_usd", "extra_args", "env"},
+	Prompt:               PromptStdin,
+	MaxOutput:            8 << 20,
+	Capabilities:         Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnSpend: true},
+	SessionTotalVersions: claudeSessionTotalVersions,
+	Argv:                 func(set Settings, session, _ string) []string { return claudeArgv(set, session) },
 	Read: func(turn Status) Reading {
 		r, ok := ParseClaudeResult(turn.Stdout)
 		if !ok {
@@ -30,7 +33,7 @@ var claudeSpec = &Spec{
 		}
 		class := r.Class()
 		turnTokens, sessionTokens := r.tokens()
-		return Reading{Session: r.SessionID, Completed: !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0, Class: class, Evidence: r.evidence(turn), CostUSD: r.cost(), CostGuessed: r.guessed(), TurnTokens: turnTokens, SessionTokens: sessionTokens}
+		return Reading{Session: r.SessionID, Completed: !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0, Class: class, Evidence: r.evidence(turn), CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens}
 	},
 	Probe: ProbeSpec{
 		Command: func(p ProbeRequest) ([]string, string) {
@@ -98,19 +101,26 @@ func (r ClaudeResult) cost() *float64 {
 	return v
 }
 
-func (r ClaudeResult) guessed() bool {
+func (r ClaudeResult) models() map[string]ModelCost {
 	var models map[string]struct {
-		Basis string `json:"costBasis"`
+		USD   float64 `json:"costUSD"`
+		Basis string  `json:"costBasis"`
 	}
 	if json.Unmarshal(r.ModelUsage, &models) != nil {
-		return false
+		return nil
 	}
-	for _, m := range models {
-		if m.Basis == "unknown" {
-			return true
+	out := make(map[string]ModelCost, len(models))
+	for name, m := range models {
+		c := ModelCost{USD: m.USD}
+		switch m.Basis {
+		case "list":
+			c.Basis = decide.PriceListed
+		case "unknown":
+			c.Basis = decide.PriceGuessed
 		}
+		out[name] = c
 	}
-	return false
+	return out
 }
 
 func (r ClaudeResult) Refused() bool { return r.StopReason == "refusal" }
