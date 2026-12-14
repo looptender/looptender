@@ -348,6 +348,7 @@ type Decision struct {
 	QuotaSwitch         bool
 	ReserveSwitch       bool
 	ReplyWake           bool
+	SpendHold           bool
 }
 
 const SendLimitReason = "loop send limit reached; resume from Needs you in Looptender Studio to renew the allowance, or raise loop.limits.max_sends"
@@ -755,7 +756,7 @@ func decideError(in Input) Decision {
 		return Decision{Action: Reprompt, Reason: SpendAcknowledgedReason}
 	}
 	if o.ErrorClass == ErrSpend {
-		return Decision{Action: AwaitUser, Reason: SpendClassReason}
+		return Decision{Action: AwaitUser, Reason: SpendClassReason, SpendHold: true}
 	}
 	if o.ErrorClass == ErrRestricted {
 		if in.DeclineAcknowledged {

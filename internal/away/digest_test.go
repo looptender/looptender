@@ -171,6 +171,7 @@ func TestImmediate(t *testing.T) {
 		{name: "away notice", event: "away", want: true},
 		{name: "refused hold", event: "await_user", hold: HoldRefused, want: true},
 		{name: "restricted hold", event: "await_user", hold: HoldRestricted, want: true},
+		{name: "spend hold", event: "await_user", hold: HoldSpend, want: true},
 		{name: "send cap hold", event: "await_user", hold: HoldAwaitUser, sendLimit: true, want: true},
 		{name: "every loop held", event: "degraded", hold: HoldPaused, allHeld: true, want: true},
 		{name: "plain await", event: "await_user", hold: HoldAwaitUser},
