@@ -242,7 +242,7 @@ func TestEndToEndRateLimitHandoff(t *testing.T) {
 		t.Errorf("status json agents: %+v %v", st, err)
 	}
 
-	if _, out, _ := f.run("status"); !strings.Contains(out, "target:    claude-other-account (1 handoffs") {
+	if _, out, _ := f.run("status"); !strings.Contains(out, "target:    claude-other-account (handoffs: 1; last handoff: ") {
 		t.Errorf("status:\n%s", out)
 	}
 	if _, out, _ := f.run("fallbacks", "list"); !strings.Contains(out, "codex-main") {
