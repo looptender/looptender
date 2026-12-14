@@ -119,8 +119,9 @@ looptender away ask --question-file question.txt -c looptender.yaml
 - **You read it** in `looptender back` and `looptender away summary`, under
   Needs you, with the command that answers it. The text is shown only to a
   person's session: an agent that runs either command sees the loop, the time
-  and an id. Digests and pushes carry only a count. Studio does not list the
-  questions yet; its "needs you" count includes them.
+  and an id. Digests and pushes carry only a count. Studio lists the
+  questions with the same command; it shows the text only in your own session
+  on this device, with identifiers on.
 - **You answer** with `looptender reply --loop NAME`, the same
   [reply](operations.md#answering-a-waiting-loop) as at any other time. It goes once,
   with the loop's next wake, whether or not the loop was waiting for it. A
@@ -265,9 +266,9 @@ than 20 seconds is cancelled and left out, not left running.
 Studio's Away page and its "I'm back" button use the same steps through the
 [Studio API](studio-api.md#away): going away is a person's step in their own
 local Studio session, reviewed before it starts, with the same start notice and
-presence rule; ending is open to any session. From Studio
-only Quiet can be started for now: start Routine with `looptender afk`. Starting from Studio
-while you are away at Routine lowers the level to Quiet, and the review says so.
+presence rule; ending is open to any session. From Studio,
+Quiet and Routine can be started; Extended starts at the command line only. The
+review says when a start raises or lowers the level you are at.
 A remote device cannot read or change away mode yet. The
 chooser sets the digest cadence, and Studio lists the digests of the latest
 absence.

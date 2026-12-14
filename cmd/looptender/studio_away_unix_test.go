@@ -81,7 +81,7 @@ func TestStudioAwayStartAndEndFromAPersonsSession(t *testing.T) {
 		studioValidateServed(t, map[bool]string{true: "awayStartRequest", false: "awayEndRequest"}[strings.Contains(req, "start")], []byte(req))
 	}
 	doc, _ := s.doc(t, true)
-	if doc.State.Active || !doc.CanStart || len(doc.Levels) != 4 || !doc.Levels[0].Available || doc.Levels[1].Available || doc.Levels[2].Available || doc.Levels[3].Available || len(doc.Projects) != 1 || doc.Projects[0] != "example-app" || doc.Summary != nil {
+	if doc.State.Active || !doc.CanStart || len(doc.Levels) != 4 || !doc.Levels[0].Available || !doc.Levels[1].Available || doc.Levels[2].Available || doc.Levels[3].Available || len(doc.Projects) != 1 || doc.Projects[0] != "example-app" || doc.Summary != nil {
 		t.Fatalf("doc before = %+v", doc)
 	}
 	conf := s.run(t, studioAwayStart)
@@ -171,7 +171,8 @@ func TestStudioAwayRefusesBadRequestsAndASwappedConfirm(t *testing.T) {
 		`{"action":"start","level":"quiet","forMinutes":4,"scope":["project:example-app"]}`,
 		`{"action":"start","level":"quiet","forMinutes":60,"until":"2030-03-04T12:00:00Z","scope":["project:example-app"]}`,
 		`{"action":"start","level":"quiet","scope":["project:example-app"],"extra":1}`,
-		`{"action":"start","level":"routine","scope":["project:example-app"]}`,
+		`{"action":"start","level":"unleashed","scope":["project:example-app"]}`,
+		`{"action":"start","level":"extended","scope":["project:example-app"],"extras":["deploy-on-merge"]}`,
 		`{"action":"start","level":"extended","scope":["project:example-app"]}`,
 		`{"action":"start","level":"","scope":["project:example-app"]}`,
 		`{"action":"start","scope":["project:example-app"]}`,
@@ -358,6 +359,25 @@ func TestStudioAwayReviewSaysQuietLowersRoutine(t *testing.T) {
 	_, prep, raw = s.post(t, "prepare", s.form, studioAwayStart)
 	if prep.Preview == nil || !strings.Contains(raw, "This lowers the current level, routine, to quiet.") {
 		t.Fatalf("the review hides the lower level: %s", raw)
+	}
+}
+
+func TestStudioAwayStartsRoutineAndSaysWhatItHandsOver(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	s.afk(t, "--level", "quiet")
+	body := strings.Replace(studioAwayStart, "quiet", "routine", 1)
+	studioValidateServed(t, "awayStartRequest", []byte(body))
+	_, _, raw := s.post(t, "prepare", s.form, body)
+	for _, want := range []string{"Stay away · Routine", "recording each one", "This raises the current level, quiet, to routine.", "No permission, route, control or hold changes."} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("the review does not say %q: %s", want, raw)
+		}
+	}
+	if conf := s.run(t, body); conf.Result.Outcome != "done" || !strings.Contains(conf.Result.Text, "Away mode is on at Routine.") {
+		t.Fatalf("start = %+v", conf.Result)
+	}
+	if r := s.record(t); r.Level != away.Routine || r.By.Kind != away.ByPerson {
+		t.Fatalf("record = %+v", r)
 	}
 }
 

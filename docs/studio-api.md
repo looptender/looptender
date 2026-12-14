@@ -1566,16 +1566,21 @@ remote device yet: remote Studio returns `403` on all three.
   session that may start away mode, as the routes page shows a person what
   they may edit; a non-person or controls-only session gets none. Loop names
   appear in the summary as elsewhere in Studio. A summary that takes more than 20 seconds is
-  cancelled and left out. Questions agents queued for the person's return are
-  not served: they count in `counts.needsYou` and keep `allClear` false, and
-  `looptender back` prints them. Nor are the away id on a decision, or a decision recorded after the
-  return, until the contract has fields for them. `POST` returns `405`.
+  cancelled and left out. `summary.questions` lists the
+  questions agents queued for the person's return, each with exactly one of
+  `text` or `withheld`: `person_only` outside a session that may start away
+  mode, `identifiers_off` without `?identifiers=1`, or `unreadable` when the
+  file is missing or changed. They count in `counts.questions` and
+  `counts.needsYou`, and keep `allClear` false. A decision taken under the
+  absence carries its id in `away` and counts in `counts.delegated`; one
+  recorded after the return has `afterReturn` and counts only there. The extras
+  of an Extended absence are not served yet. `POST` returns `405`.
 - **`POST api/v2/away/prepare` and `confirm`** take
-  `{"action": "start", "level": "quiet", "scope": ["project:<name>"], "forMinutes": 5-4320}`
+  `{"action": "start", "level": "quiet"|"routine", "scope": ["project:<name>"], "forMinutes": 5-4320}`
   (or `"until": "<RFC 3339>"` in place of `forMinutes`, or neither for "until
-  I'm back"; one scope per start in this slice; `level` must be
-  `"quiet"`: any other level returns `400`, and `levels` marks only Quiet as
-  available, although Routine starts at the command line; optional
+  I'm back"; one scope per start in this slice; any other
+  `level` returns `400`, and `levels` marks Extended as not available, although
+  it starts at the command line; optional
   `"digestEvery": "off"|"1h"|"2h"|"4h"|"8h"`, where leaving it out means 2 hours,
   or the current cadence when already away) or exactly `{"action": "end"}`, with `X-Keepgoing-Form` as for
   other changes. `prepare` returns a preview naming the scope, the end, and
