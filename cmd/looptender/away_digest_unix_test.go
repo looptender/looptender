@@ -274,7 +274,7 @@ func TestBatchingHoldsNoticesWhileAway(t *testing.T) {
 	}
 	f.afk(t)
 	before := len(f.pushes())
-	for _, typ := range []string{"child_error", "complete", "degraded"} {
+	for _, typ := range []string{"child_error", "child_error", "degraded"} {
 		f.notify(t, f.cfg, report.Event{Type: typ, Loop: "example-loop", At: awayT0})
 	}
 	if _, err := control.Update(f.stateDir, func(c *control.File) { c.AwaitingUser, c.Note = true, "example note" }); err != nil {
@@ -334,6 +334,8 @@ func TestBatchingPushesTheImmediateKindsAtOnce(t *testing.T) {
 		}, event: report.Event{Type: "await_user"}, other: true},
 		{name: "send cap", setup: func(c *control.File) { c.AwaitingUser = true },
 			event: report.Event{Type: "await_user", Data: map[string]any{"hold": "send_limit"}}, other: true},
+		{name: "completion", setup: func(c *control.File) { c.Completed = true },
+			event: report.Event{Type: "complete"}, other: true},
 		{name: "every loop in scope held", setup: func(c *control.File) { c.Paused = true },
 			event: report.Event{Type: "child_error"}},
 	}
@@ -391,5 +393,118 @@ func TestDigestComesOnlyFromALoopInScope(t *testing.T) {
 	awayDigestTick(env{ctx: context.Background(), stdout: &out, stderr: &errb}, f.loadConfig(t, other))
 	if got := f.digests(); len(got) != 1 {
 		t.Fatalf("the loop in scope sent %q %s", got, errb.String())
+	}
+}
+
+func (f *awayFixture) childErrorAt(t *testing.T, at time.Duration) int {
+	t.Helper()
+	awayNow = func() time.Time { return awayT0.Add(at) }
+	before := len(f.pushes())
+	f.notify(t, f.cfg, report.Event{Type: "child_error", Loop: "example-loop", At: awayT0.Add(at)})
+	return len(f.pushes()) - before
+}
+
+func TestNoticesPushAtOnceAfterTheLastDigest(t *testing.T) {
+	f := newBatchFixture(t)
+	f.afk(t, "--digest", "1h")
+	for h := 1; h <= away.MaxDigests; h++ {
+		if n := f.childErrorAt(t, time.Duration(h)*time.Hour-time.Minute); n != 0 {
+			t.Fatalf("hour %d: a notice was not held", h)
+		}
+		f.digestAt(t, time.Duration(h)*time.Hour)
+	}
+	if got := f.digests(); len(got) != away.MaxDigests || !strings.Contains(got[11], "1 held") {
+		t.Fatalf("digests = %q", got)
+	}
+	if n := f.childErrorAt(t, 13*time.Hour); n != 1 {
+		t.Fatal("a notice after the last digest waits for nothing")
+	}
+	if r := f.record(t); !r.Active() || r.Digest.Held != 0 {
+		t.Fatalf("record = %+v", r.Digest)
+	}
+}
+
+func TestNoticesPushAtOnceWhenNoDigestIsDueBeforeTheEnd(t *testing.T) {
+	f := newBatchFixture(t)
+	f.afk(t, "--digest", "2h", "--for", "3h")
+	if n := f.childErrorAt(t, time.Hour); n != 0 {
+		t.Fatal("a notice before the digest was not held")
+	}
+	f.digestAt(t, 2*time.Hour)
+	if n := f.childErrorAt(t, 150*time.Minute); n != 1 {
+		t.Fatal("a notice with no digest left before the end was held")
+	}
+}
+
+func TestHeldNoticesGoOutWhenDigestsAreSwitchedOff(t *testing.T) {
+	f := newBatchFixture(t)
+	f.afk(t, "--digest", "2h")
+	f.childErrorAt(t, time.Hour)
+	f.afk(t, "--digest", "off")
+	f.digestAt(t, 61*time.Minute)
+	if got := f.digests(); len(got) != 1 || !strings.Contains(got[0], "1 held") {
+		t.Fatalf("pushes = %q", got)
+	}
+	if r := f.record(t); r.Digest.Held != 0 || r.Digest.Sent != 0 {
+		t.Fatalf("digest = %+v", r.Digest)
+	}
+}
+
+func TestHeldNoticesGoOutAfterAnEndNobodyMade(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		at   time.Duration
+		end  func(*awayFixture)
+		want int
+	}{
+		{"end time", 4 * time.Hour, func(*awayFixture) {}, 1},
+		{"an agent", time.Hour, func(f *awayFixture) {
+			_, _, _ = awayEndNow(f.awayDir, away.EndAgent, awayT0.Add(time.Hour))
+		}, 1},
+		{"a person", time.Hour, func(f *awayFixture) {
+			_, _, _ = awayEndNow(f.awayDir, away.EndPerson, awayT0.Add(time.Hour))
+		}, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newBatchFixture(t)
+			f.afk(t, "--digest", "2h", "--for", "3h")
+			if n := f.childErrorAt(t, 30*time.Minute); n != 0 {
+				t.Fatal("not held")
+			}
+			c.end(f)
+			f.digestAt(t, c.at)
+			f.digestAt(t, c.at+2*time.Hour)
+			if got := f.digests(); len(got) != c.want {
+				t.Fatalf("pushes after the end = %q, want %d", got, c.want)
+			}
+			if f.record(t).Active() {
+				t.Fatal("still away")
+			}
+		})
+	}
+}
+
+func TestHeldNoticesStayCountedWhenADigestIsNotAccepted(t *testing.T) {
+	f := newBatchFixture(t)
+	f.afk(t)
+	f.childErrorAt(t, time.Hour)
+	write(t, f.pushLog+".fail", "", 0o600)
+	f.digestAt(t, 2*time.Hour)
+	if r := f.record(t); r.Digest.Held != 1 || r.Digest.Sent != 1 {
+		t.Fatalf("digest = %+v", r.Digest)
+	}
+	os.Remove(f.pushLog + ".fail")
+	f.digestAt(t, 4*time.Hour)
+	if got := f.digests(); len(got) != 1 || !strings.Contains(got[0], "1 held") {
+		t.Fatalf("pushes = %q", got)
+	}
+}
+
+func TestBackSaysHowManyNoticesWereHeld(t *testing.T) {
+	f := newBatchFixture(t)
+	f.afk(t)
+	f.childErrorAt(t, time.Hour)
+	if code, out, _ := f.cmd("back"); code != exitOK || !strings.Contains(out, "notices held and not yet in an accepted digest: 1") {
+		t.Fatalf("back = %s", out)
 	}
 }

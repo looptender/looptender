@@ -222,6 +222,9 @@ func backCommand(e env, args []string) int {
 	} else {
 		fmt.Fprintf(e.stdout, "back: %s ended\n", r.ID)
 	}
+	if r.Digest != nil && r.Digest.Held > 0 {
+		fmt.Fprintf(e.stdout, "notices held and not yet in an accepted digest: %d; what still needs you is listed below\n", r.Digest.Held)
+	}
 	if !built {
 		fmt.Fprintf(e.stdout, "the summary could not be read within %s; the away state has ended. Try `looptender away summary --id %s`\n", awaySummaryLimit, r.ID)
 		return exitOK

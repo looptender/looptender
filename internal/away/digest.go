@@ -11,6 +11,7 @@ const (
 	DefaultDigest = "2h"
 	MaxDigests    = 12
 	MinDigestGap  = time.Hour
+	FlushWindow   = 24 * time.Hour
 )
 
 var DigestCadences = []string{DigestOff, "1h", "2h", "4h", "8h"}
@@ -22,6 +23,8 @@ type Digest struct {
 	Sent   int       `json:"sent"`
 	LastAt time.Time `json:"lastAt,omitzero"`
 	Held   int       `json:"held"`
+
+	FlushAt time.Time `json:"flushAt,omitzero"`
 }
 
 func DigestInterval(every string) time.Duration {
@@ -56,19 +59,58 @@ func (r Record) Batching() bool {
 	return r.Active() && r.DigestEvery() != DigestOff
 }
 
-func (r Record) DigestDue(now time.Time) bool {
+func (r Record) NextDigest() (time.Time, bool) {
 	if !r.Batching() || r.Digest.Sent >= MaxDigests {
-		return false
+		return time.Time{}, false
 	}
 	gap := DigestInterval(r.Digest.Every)
 	if gap < MinDigestGap {
-		return false
+		return time.Time{}, false
 	}
 	from := r.Since
 	if !r.Digest.LastAt.IsZero() {
 		from = r.Digest.LastAt
 	}
-	return !now.Before(from.Add(gap))
+	next := from.Add(gap)
+	return next, next.Before(r.End())
+}
+
+func (r Record) DigestDue(now time.Time) bool {
+	next, ok := r.NextDigest()
+	return ok && !now.Before(next)
+}
+
+func (r Record) NoticesWait(now time.Time) bool {
+	_, ok := r.NextDigest()
+	return ok && now.Before(r.End())
+}
+
+func (r Record) FlushDue(now time.Time) bool {
+	if r.Digest == nil || r.Digest.Held == 0 || r.NoticesWait(now) {
+		return false
+	}
+	if !r.Active() && (r.EndedBy == EndPerson || now.Sub(r.EndedAt) > FlushWindow) {
+		return false
+	}
+	return r.Digest.FlushAt.IsZero() || now.Sub(r.Digest.FlushAt) >= MinDigestGap
+}
+
+func NoteFlush(r Record, now time.Time) Record {
+	next := r
+	d := *r.Digest
+	d.FlushAt, d.Held = now, 0
+	next.Digest = &d
+	next.ChangedAt, next.Generation = now, r.Generation+1
+	return next
+}
+
+func RestoreHeld(r Record, held int, now time.Time) Record {
+	next := r
+	d := *r.Digest
+	d.Held += held
+	next.Digest = &d
+	next.ChangedAt, next.Generation = now, r.Generation+1
+	return next
 }
 
 func NoteDigest(r Record, now time.Time) Record {
@@ -98,7 +140,7 @@ func NoteHeld(r Record, now time.Time) Record {
 
 func Immediate(eventType, hold string, sendLimit, allHeld bool) bool {
 	switch {
-	case eventType == "away":
+	case eventType == "away", eventType == "complete":
 		return true
 	case hold == HoldRefused || hold == HoldRestricted:
 		return true

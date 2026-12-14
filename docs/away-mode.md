@@ -62,8 +62,8 @@ A digest is a short "So far" push of counts while you are away.
 - **When it goes out.** A loop in scope checks for a due digest after each of
   its checks (not on a dry run). It claims the digest in the away record before
   it reads anything, so two loops never send the same one, and a digest whose
-  push fails or whose summary cannot be read in time is not sent again: the
-  next one waits for the next interval. No digest goes out while no loop in
+  push fails or whose summary cannot be read in time is not sent again. The
+  notices it counted stay counted and go into the next one. No digest goes out while no loop in
   scope is being checked. It never starts a session or a model call.
 - **What a push carries.** The title "Looptender: so far" and a body such as
   "So far (Quiet): 2 need you · 5 decided · 1 failed · 3 held · Device:
@@ -73,13 +73,23 @@ A digest is a short "So far" push of counts while you are away.
   the device. It goes through the same BB push channels as the start notice.
 - **Notices wait for the digest.** While a digest cadence is set, a BB push
   notice from a loop in scope (`await_user`, `child_error`, `complete`) is not
-  sent; it is counted and the count goes out with the next digest. Four kinds
+  sent; it is counted and the count goes out with the next digest. Five kinds
   still push at once, decided only from structured fields: the away notice
-  itself; a hold after a refusal or an account restriction; a `max_sends` hold
+  itself; a loop's completion; a hold after a refusal or an account restriction; a `max_sends` hold
   (the report's `"hold": "send_limit"` field); and any notice while every loop
   in scope is held. With `--digest off`, notices push as they happen. Other
   report channels are not batched. If the away record cannot be read, the
   notice is sent as usual.
+- **Nothing waits without a digest to come.** A notice is held only while
+  another digest is due before the absence ends. After the 12th digest (12
+  hours at `1h`), or when the end comes before the next digest, notices push
+  as they happen. If notices are already held when digests are switched off,
+  or when the absence ends without you (its end time, the ceiling, or an agent),
+  the next check of a loop in scope sends one last push with their count,
+  outside the 12. If no channel accepts that push it is tried again at most
+  once an hour, for up to 24 hours after the end. When you come back
+  yourself, `back` prints the count. No check means no push: if no loop in
+  scope is being checked, the count waits for `back` or `away status`.
 - **Records.** Each digest is appended to `away/digests.jsonl` (the away id,
   the time, its number and the four counts), private like the rest of the
   away folder. Studio will show the digests of an absence once its side lands;

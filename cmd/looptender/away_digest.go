@@ -38,7 +38,7 @@ func awayDigestText(r away.Record) string {
 	if every == away.DigestOff {
 		return "digests off; notices push as they happen"
 	}
-	return fmt.Sprintf("a digest every %s (at most %d); other notices wait for the next one", every, away.MaxDigests)
+	return fmt.Sprintf("a digest every %s (at most %d); other notices wait for the next one, or push at once when no more are due", every, away.MaxDigests)
 }
 
 type awayBatching struct {
@@ -73,10 +73,7 @@ func awayActive(now time.Time) (string, *away.Record) {
 		return "", nil
 	}
 	r, err := away.Load(dir)
-	if err != nil || r == nil || !r.Batching() {
-		return "", nil
-	}
-	if _, _, lapsed := r.Lapse(now); lapsed {
+	if err != nil || r == nil || !r.NoticesWait(now) {
 		return "", nil
 	}
 	return dir, r
@@ -102,7 +99,7 @@ func awayAllHeld(r away.Record, loops []awayLoopRef) bool {
 		if err != nil {
 			continue
 		}
-		if hold, _ := away.HoldOf(ctl); hold == "" {
+		if hold, _ := away.HoldOf(ctl); hold == "" && !ctl.Completed {
 			return false
 		}
 	}
@@ -132,10 +129,7 @@ func awayHoldNotice(cfg *config.Config, e report.Event, now time.Time) bool {
 	}
 	held := false
 	_, err = away.Update(dir, func(cur *away.Record, unreadable bool) (away.Change, error) {
-		if unreadable || cur == nil || cur.ID != r.ID || !cur.Batching() {
-			return away.Change{}, nil
-		}
-		if _, _, lapsed := cur.Lapse(now); lapsed {
+		if unreadable || cur == nil || cur.ID != r.ID || !cur.NoticesWait(now) {
 			return away.Change{}, nil
 		}
 		next := away.NoteHeld(*cur, now)
@@ -147,8 +141,12 @@ func awayHoldNotice(cfg *config.Config, e report.Event, now time.Time) bool {
 
 func awayDigestTick(e env, cfg *config.Config) {
 	now := awayNow().UTC()
-	dir, r := awayActive(now)
-	if r == nil || !r.DigestDue(now) {
+	dir, err := awayDir()
+	if err != nil {
+		return
+	}
+	r, err := away.Current(dir, now)
+	if err != nil || r == nil || (!r.DigestDue(now) && !r.FlushDue(now)) {
 		return
 	}
 	loops, err := awayLoops("")
@@ -160,16 +158,21 @@ func awayDigestTick(e env, cfg *config.Config) {
 		return
 	}
 	var claimed *away.Record
-	held := 0
+	held, flush := 0, false
 	_, err = away.Update(dir, func(cur *away.Record, unreadable bool) (away.Change, error) {
-		if unreadable || cur == nil || cur.ID != r.ID || !cur.DigestDue(now) {
+		if unreadable || cur == nil || cur.ID != r.ID {
 			return away.Change{}, nil
 		}
-		if _, _, lapsed := cur.Lapse(now); lapsed {
+		var next away.Record
+		switch {
+		case cur.DigestDue(now):
+			next = away.NoteDigest(*cur, now)
+		case cur.FlushDue(now):
+			next, flush = away.NoteFlush(*cur, now), true
+		default:
 			return away.Change{}, nil
 		}
 		held = cur.Digest.Held
-		next := away.NoteDigest(*cur, now)
 		claimed = &next
 		return away.Change{Next: &next}, nil
 	})
@@ -182,15 +185,33 @@ func awayDigestTick(e env, cfg *config.Config) {
 	}
 	s, built := awayBuildSummaryWithin(e.ctx, *claimed, "", now)
 	if !built {
-		e.errf("warning: away digest %d not sent: the summary could not be read within %s; it is not sent again", claimed.Digest.Sent, awaySummaryLimit)
+		e.errf("warning: away digest not sent: the summary could not be read within %s; it is not sent again", awaySummaryLimit)
+		awayRestoreHeld(e, dir, claimed.ID, held, now)
 		return
 	}
 	n := awayDigestNotice{Level: claimed.Level, NeedsYou: s.Counts.NeedsYou, Decided: s.Counts.Decided, Failed: s.Counts.Failed, Held: held}
-	if err := away.AppendDigest(dir, away.DigestEntry{ID: claimed.ID, At: now, N: claimed.Digest.Sent, NeedsYou: n.NeedsYou, Decided: n.Decided, Failed: n.Failed, Held: n.Held}); err != nil {
-		e.errf("warning: away digest %d was not recorded: %v", claimed.Digest.Sent, err)
+	if !flush {
+		if err := away.AppendDigest(dir, away.DigestEntry{ID: claimed.ID, At: now, N: claimed.Digest.Sent, NeedsYou: n.NeedsYou, Decided: n.Decided, Failed: n.Failed, Held: n.Held}); err != nil {
+			e.errf("warning: away digest %d was not recorded: %v", claimed.Digest.Sent, err)
+		}
 	}
-	results, accepted := awayNotify(e.ctx, awayChannels(loops, *claimed), n)
-	if len(results) > 0 && !accepted {
-		e.errf("warning: no channel accepted away digest %d; it is not sent again", claimed.Digest.Sent)
+	if _, accepted := awayNotify(e.ctx, awayChannels(loops, *claimed), n); !accepted {
+		e.errf("warning: no channel accepted an away digest; it is not sent again, and the notices it counted stay counted")
+		awayRestoreHeld(e, dir, claimed.ID, held, now)
+	}
+}
+
+func awayRestoreHeld(e env, dir, id string, held int, now time.Time) {
+	if held == 0 {
+		return
+	}
+	if _, err := away.Update(dir, func(cur *away.Record, unreadable bool) (away.Change, error) {
+		if unreadable || cur == nil || cur.ID != id || cur.Digest == nil {
+			return away.Change{}, nil
+		}
+		next := away.RestoreHeld(*cur, held, now)
+		return away.Change{Next: &next}, nil
+	}); err != nil {
+		e.errf("warning: %d held notices could not be counted again: %v", held, err)
 	}
 }
