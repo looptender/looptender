@@ -46,6 +46,7 @@ func TestOnlyAPlainClaudeSuccessIsANormalEnd(t *testing.T) {
 		"a value not known here":               {`"subtype":"success","is_error":false,"stop_reason":"end_turn","terminal_reason":"example_reason"`, "0", false},
 		"no subtype":                           {`"is_error":false,"stop_reason":"end_turn"`, "0", false},
 		"an API status":                        {`"subtype":"success","is_error":false,"stop_reason":"end_turn","api_error_status":418`, "0", false},
+		"an API error code":                    {`"subtype":"success","is_error":false,"stop_reason":"end_turn","api_error":"example_error"`, "0", false},
 		"a marked error":                       {`"subtype":"success","is_error":true,"stop_reason":"end_turn"`, "0", false},
 		"a nonzero exit":                       {`"subtype":"success","is_error":false,"stop_reason":"end_turn"`, "1", false},
 	} {
