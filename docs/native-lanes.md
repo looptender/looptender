@@ -66,6 +66,81 @@ Enable lanes for example-coordinator? [y/N]
   `lanes.json` from a backup taken before the upgrade, or install the newer
   build again.
 
+### Git for Codex lanes (unreleased)
+
+By default a Codex lane cannot commit (below). `--lane-git` gives each Codex
+lane its own repository and a permission profile that lets it commit there.
+It is decided in [Git for Codex lanes](design/codex-lane-git.md) and is off
+unless a person turns it on:
+
+```sh
+looptender lanes enable -c /private/example/looptender.yaml --max-active 2 --max-per-day 12 --lane-git
+```
+
+The review then shows the exact rules in place of the sandbox lines:
+
+```text
+  Lane Git        on: each lane gets its own repository in its lane folder; it reads your
+                  repository's objects and writes nothing in your repository
+  Lane folder     /private/example/state/native-lanes/<id>
+  Profile         a Codex permission profile made for each lane, under a random name:
+                  the workspace sandbox (its worktree and temporary folders), plus
+                  write  <lane folder>/out, the handoff folder
+                  write  <lane folder>/git, the lane's own Git folder
+                  read   <lane folder>/worktree/.git and, in the lane's Git folder, config, hooks,
+                         info, objects/info, commondir, config.worktree, worktrees, modules
+                  never your repository, another lane's folder or anything of the coordinator's
+  Network         off: the coordinator fetches a lane's branch from its folder and pushes it
+  Your config     not read by Looptender: its MCP servers and trusted projects apply to every
+                  lane on that account; its sandbox settings and writable roots do not
+  Needs           a full clone; spawn refuses a shallow or partial repository
+```
+
+- Lane Git is for Codex lanes only. `--lane-network on` (with `--lane-git`)
+  lets lanes reach any network address; it is off by default. Enabling again
+  without `--lane-git` turns it off for new lanes. Lanes already spawned keep
+  their repository and profile.
+- At spawn Looptender refuses a shallow or partial source repository, a
+  `--branch` the repository already has and a `--base` that is not a
+  commit, then runs
+  `git clone --shared --no-checkout --template= --separate-git-dir <lane>/git`
+  from the repository into the lane's worktree folder. The lane's repository
+  borrows the person's objects (Git's alternates) and has no hooks. Its
+  `origin` is set to the person's `remote.origin.url`, read the same hardened
+  way as for records, with any user name, password or token, query and
+  fragment removed (an `ssh` user name without a password is kept), or
+  removed when there is none or it cannot be read. Nothing else is copied
+  from the repository's configuration: not its `insteadOf` rewrites, extra
+  HTTP headers, credential helpers or push URLs. The lane's branch is
+  made there, at the base commit. Nothing is written in the person's
+  repository: no branch, worktree or configuration. A failure removes what
+  the spawn made and records nothing.
+- Each lane's profile is named `looptender-lane-` and 32 random hexadecimal
+  digits, made at spawn and saved in the lane's record, so a profile of the
+  same name in the person's `config.toml` cannot widen it. It is passed as
+  `-c` settings after the route's `extra_args`, in place of
+  `-s workspace-write` and `--add-dir`. Its paths are the state folder's real
+  path, with links resolved. The resume command `lanes show` prints,
+  `cd '<worktree>' && codex resume '-c' 'default_permissions="looptender-lane-<nonce>"' ... <session>`,
+  passes the same profile; it is offered only for a worktree in its lane
+  folder.
+- `--shared` depends on the person's repository keeping the base's objects;
+  a `git gc --prune` there after the base becomes unreachable would break the
+  lane's repository. The repository's own hooks do not run in the lane;
+  hooks from a global `core.hooksPath` in the person's Git configuration
+  still do, as for any Git command the person runs.
+- Turning lane Git on, or spawning a lane with it, writes the lanes record as
+  version 3. Builds before this one cannot read it: restore `lanes.json` from
+  a backup before rolling back, as for version 2.
+- Shown with Codex 0.177.3's `codex sandbox` on a lane this build spawned in
+  a fictional repository: the lane edits, writes its handoff, commits and
+  makes branches in its own repository; it cannot write its brief, its turn
+  record, its repository's config, hooks or `commondir`, or anything in the
+  person's repository, including its objects; pushing to the person's origin
+  path is refused; with network off a push to a loopback listener is refused
+  and with network on it works. Not shown: a real `codex exec` turn with the
+  profile, and whether a session resumed with `codex resume` keeps it.
+
 ## Spawn
 
 ```sh
@@ -106,8 +181,9 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   temporary folders (`/tmp` and `$TMPDIR`). Enable says so.
 - A Codex lane's first turn adds exactly one writable folder, its handoff
   folder, with `--add-dir`. A resumed session keeps the folders it started
-  with.
-- A Codex lane cannot commit, fetch or push. Its worktree's Git files are in
+  with. With [lane Git](#git-for-codex-lanes-unreleased) the lane's profile
+  gives that folder and its own Git folder instead.
+- Without lane Git, a Codex lane cannot commit, fetch or push. Its worktree's Git files are in
   the repository's `.git/worktrees/<name>`, outside its writable folders, so
   `git add` and `git commit` are refused; with network off, so are fetch and
   push. It can edit files, write its handoff and run the handoff check.
@@ -124,8 +200,9 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   token from a word.
 - The brief is copied into the lane's directory.
 - The worktree is `<state_dir>/native-lanes/<id>/worktree`, on a new branch
-  made with `git worktree add -b`. Looptender never commits, pushes, merges
-  or deletes anything there.
+  made with `git worktree add -b`, or with lane Git a repository of the
+  lane's own (above). Looptender never commits, pushes, merges or deletes
+  anything there.
 - The session is given `LOOPTENDER_LANE_ID` and `LOOPTENDER_LANE_HANDOFF`.
   The lane writes its [handoff document](assignments.md#lane-document-coordinator-import-acknowledgement)
   to that path, with `declaredBy` set to its lane ID. The path is in the
@@ -154,7 +231,8 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   a person who has checked that the lane's turn is not running (`lanes show`
   names its directory; the runner's `run.json` and `exit` files are there)
   raises the cap from their own terminal, for example
-  `looptender lanes enable -c CONFIG --max-active 3 --max-per-day 12`. The
+  `looptender lanes enable -c CONFIG --max-active 3 --max-per-day 12`, with
+  `--lane-git` (and `--lane-network on`) again if the loop had them. The
   unknown lane stays in the record as history and keeps counting toward the
   per-day cap for 24 hours. Do not edit `lanes.json` by hand.
 - Only the loop's own session (or a person) may spawn for a loop. A lane
@@ -318,7 +396,7 @@ looptender lanes record  -c /private/example/looptender.yaml docs [--publishable
 looptender lanes records -c /private/example/looptender.yaml --commit 2222222 [--json]
 ```
 
-At spawn, after `git worktree add` and before the lane's session starts,
+At spawn, after `git worktree add` (or the lane's clone) and before the lane's session starts,
 Looptender saves what it knows about the new worktree in
 `native-lanes/.records/<id>/spawn.json`: the worktree's Git link and Git
 folders, the commit it was created at, and the repository's
@@ -332,13 +410,13 @@ configuration (hooks, signature programs, includes, promisor remotes) is
 never used, nothing is fetched, and the repository is not written.
 
 The same reading covers a lane whose worktree has its own repository in the
-lane's folder (`native-lanes/<id>/git`, planned for Codex lanes with Git in
-[Git for Codex lanes](design/codex-lane-git.md#2-the-per-lane-repository)):
+lane's folder (`native-lanes/<id>/git`, a Codex lane with
+[lane Git](#git-for-codex-lanes-unreleased)):
 its `.git` link names that folder, which is both its Git folder and its
 common folder, and the URL is read from that repository's own config file.
 The common folder saved at spawn is the one read at settle, so a
-`commondir` file the lane adds later is not followed. No build spawns such a
-lane yet.
+`commondir` file the lane adds later is not followed, and a branch whose
+ref folder is a link is not read.
 
 What a record holds, and where each fact comes from:
 
@@ -573,7 +651,8 @@ Shown for Codex with `codex sandbox` 0.177.3 on a fictional repository
 lane's handoff write is allowed, and it cannot commit in its linked
 worktree. Adding the repository's Git common directory as a writable root
 does not fix that (the commit is still refused) and makes the repository's
-hooks and config writable, so it is not done. Not verified, because they
+hooks and config writable, so it is not done; lane Git is the opt-in that
+lets a lane commit. Not verified, because they
 need a real turn: what a real usage limit looks like in `exec --json`,
 whether two sessions in one `CODEX_HOME` interfere, and pushing from a lane.
 

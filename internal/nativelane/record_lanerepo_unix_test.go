@@ -161,3 +161,28 @@ func equalTrees(a, b map[string]string) bool {
 	}
 	return true
 }
+
+func TestABranchBehindALinkedRefFolderIsNotRead(t *testing.T) {
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	git := t.TempDir()
+	os.WriteFile(filepath.Join(git, "HEAD"), []byte("ref: refs/heads/lt/docs\n"), 0o600)
+	os.MkdirAll(filepath.Join(git, "refs", "heads", "lt"), 0o700)
+	os.WriteFile(filepath.Join(git, "refs", "heads", "lt", "docs"), []byte(sha+"\n"), 0o600)
+	if commit, branch, reason := readHead(git, git); commit != sha || branch != "lt/docs" || reason != "" {
+		t.Fatalf("plain folders: %q %q %q", commit, branch, reason)
+	}
+	other := t.TempDir()
+	os.WriteFile(filepath.Join(other, "docs"), []byte(sha+"\n"), 0o600)
+	os.RemoveAll(filepath.Join(git, "refs", "heads", "lt"))
+	if err := os.Symlink(other, filepath.Join(git, "refs", "heads", "lt")); err != nil {
+		t.Fatal(err)
+	}
+	if commit, _, reason := readHead(git, git); commit != "" || reason != ReasonRefUnreadable {
+		t.Fatalf("a linked ref folder was followed: %q %q", commit, reason)
+	}
+	os.Remove(filepath.Join(git, "refs", "heads", "lt"))
+	os.WriteFile(filepath.Join(git, "packed-refs"), []byte(sha+" refs/heads/lt/docs\n"), 0o600)
+	if commit, _, reason := readHead(git, git); commit != sha || reason != "" {
+		t.Fatalf("a packed ref with no loose folder: %q %q", commit, reason)
+	}
+}
