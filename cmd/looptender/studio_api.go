@@ -178,6 +178,8 @@ type studioLoop struct {
 	Archived       bool                  `json:"archived"`
 	Ignored        bool                  `json:"ignored,omitempty"`
 	SelfResumed    *selfResumeView       `json:"selfResumed,omitempty"`
+	RouteBilling   []routeBasis          `json:"routeBilling,omitempty"`
+	Metered        *meteredStatus        `json:"metered,omitempty"`
 }
 
 type studioBurn struct {
@@ -578,7 +580,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 			Can: studioCan(l.Can), RouteMode: studioLoopRouteMode(l), RouteCan: studioLoopRouteCan(l), Sends: studioSendsOf(l),
 			Limits: studioLoopLimitsOf(l), BuildFreshness: studioBuildFreshnessOf(l.BuildFreshness), Assignments: studioAssignmentsOf(l.Assignments),
 			Repository: studioLoopRepositoryOf(l, r.Identifiers),
-			Inactive:   l.Inactive, Archived: l.Archived != nil, Ignored: l.Archived != nil, SelfResumed: studioSelfResumeOf(l.SelfResumed, r.Identifiers)}
+			Inactive:   l.Inactive, Archived: l.Archived != nil, Ignored: l.Archived != nil, SelfResumed: studioSelfResumeOf(l.SelfResumed, r.Identifiers), RouteBilling: l.RouteBilling, Metered: l.Metered}
 		if w := l.Waiting; w != nil && w.Reason != "" {
 			row.Reason = w.Reason
 		}

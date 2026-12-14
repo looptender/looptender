@@ -122,19 +122,35 @@ func (f *File) prune() {
 	excess := len(f.Turns) - keepTurns
 	kept := f.Turns[:0:0]
 	for i, r := range f.Turns {
-		if i >= excess || r.unknown() || latest.Sub(r.At) <= keepFor {
+		if i >= excess || r.Unknown() || latest.Sub(r.At) <= keepFor {
 			kept = append(kept, r)
 		}
 	}
 	f.Turns = kept
 }
 
-func (r Turn) unknown() bool { return (r.CostUSD == nil || r.Open) && r.ClearedAt.IsZero() }
+func (r Turn) Unknown() bool { return (r.CostUSD == nil || r.Open) && r.ClearedAt.IsZero() }
+
+func (f File) RunningTurn(route, turn string) string {
+	untagged := ""
+	for _, r := range f.Turns {
+		if !r.Open || r.Route != route || !r.ClearedAt.IsZero() {
+			continue
+		}
+		if turn != "" && r.Turn == turn {
+			return r.ID
+		}
+		if r.Turn == "" {
+			untagged = r.ID
+		}
+	}
+	return untagged
+}
 
 func (f File) Records(running string) []decide.SpendRecord {
 	out := make([]decide.SpendRecord, 0, len(f.Turns))
 	for _, r := range f.Turns {
-		if r.Open && running != "" && r.Route == running {
+		if r.Open && r.ID == running {
 			continue
 		}
 		rec := decide.SpendRecord{ID: r.ID, Route: r.Route, At: r.At}
@@ -234,10 +250,10 @@ func earlier(a, b time.Time) time.Time {
 func (f *File) Clear(id string, at time.Time) (Turn, error) {
 	for i := range f.Turns {
 		r := &f.Turns[i]
-		if r.ID != id || (!r.unknown() && !r.At.After(at)) {
+		if r.ID != id || (!r.Unknown() && !r.At.After(at)) {
 			continue
 		}
-		if r.unknown() {
+		if r.Unknown() {
 			r.ClearedAt = at.UTC()
 		}
 		if r.At.After(at) {
@@ -260,7 +276,7 @@ func (f File) Find(id string) (Turn, bool) {
 func (f File) Unanswered(now time.Time) []Turn {
 	var out []Turn
 	for _, r := range f.Turns {
-		if r.unknown() || r.At.After(now) {
+		if r.Unknown() || r.At.After(now) {
 			out = append(out, r)
 		}
 	}

@@ -673,6 +673,8 @@ type statusOut struct {
 	Routes                   *supervise.RouteNote       `json:"routes,omitempty"`
 	BillingLeftOut           []skippedRoute             `json:"billingLeftOut,omitempty"`
 	FirstRouteBilling        *firstRouteBilling         `json:"firstRouteBilling,omitempty"`
+	RouteBilling             []routeBasis               `json:"routeBilling"`
+	Metered                  *meteredStatus             `json:"metered,omitempty"`
 	StateDir                 string                     `json:"stateDir"`
 	Version                  string                     `json:"version"`
 	PrimaryAgent             agentRef                   `json:"primaryAgent"`
@@ -1401,6 +1403,8 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		}
 		fmt.Fprintln(w, "; run looptender validate")
 	}
+	printRouteBases(w, out.RouteBilling)
+	printMeteredStatus(w, out.Metered)
 	if r := out.Redundancy; r != nil {
 		verdict := "handoffs allowed"
 		if !r.Meets {
@@ -1747,6 +1751,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	}
 	out.FirstRouteBilling = firstRouteBillingOf(cfg)
 	fb, outsideList := supervise.EffectiveRoutes(cfg, st)
+	out.RouteBilling, out.Metered = routeBasesOf(cfg, fb), meteredStatusOf(cfg, now)
 	if cfg.RouteList.Source == config.RoutesStandard {
 		out.Routes = supervise.NewRouteNote(cfg.RouteList)
 		out.Routes.CurrentNotInList = outsideList
