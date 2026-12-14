@@ -203,3 +203,35 @@ func TestProjectRouteOrder(t *testing.T) {
 		t.Fatalf("empty routes = %v, want nil", got)
 	}
 }
+
+func TestProjectRouteOrderKeepsEachProviderInItsPlaces(t *testing.T) {
+	claudeA := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	claudeB := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	codexA := "cccccccccccccccccccccccccccccccc"
+	codexB := "dddddddddddddddddddddddddddddddd"
+	routes := []config.Route{
+		{ID: "claude-a", Provider: "claude-code", Account: claudeA},
+		{ID: "codex-a", Provider: "codex", Account: codexA},
+		{ID: "claude-b", Provider: "claude-code", Account: claudeB},
+		{ID: "unbound", Provider: "codex"},
+		{ID: "codex-b", Provider: "codex", Account: codexB},
+	}
+	cases := []struct {
+		name  string
+		order []string
+		want  []string
+	}{
+		{"unchanged", []string{claudeA, codexA, claudeB, codexB}, []string{"claude-a", "codex-a", "claude-b", "unbound", "codex-b"}},
+		{"swap within Claude Code", []string{claudeB, claudeA, codexA, codexB}, []string{"claude-b", "codex-a", "claude-a", "unbound", "codex-b"}},
+		{"swap within Codex", []string{claudeA, claudeB, codexB, codexA}, []string{"claude-a", "codex-b", "claude-b", "unbound", "codex-a"}},
+		{"every Codex account first moves no route across providers", []string{codexA, codexB, claudeA, claudeB}, []string{"claude-a", "codex-a", "claude-b", "unbound", "codex-b"}},
+		{"accounts interleaved the other way", []string{codexB, claudeB, codexA, claudeA}, []string{"claude-b", "codex-b", "claude-a", "unbound", "codex-a"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ProjectRouteOrder(tc.order, routes); !slices.Equal(got, tc.want) {
+				t.Fatalf("ProjectRouteOrder = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

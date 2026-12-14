@@ -321,3 +321,63 @@ func Disconnect(ctx context.Context, d Dir, secrets SecretStore, client Client) 
 	errs := []error{d.SaveSettings(settings), secrets.Delete(), d.Forget()}
 	return note, errors.Join(errs...)
 }
+
+type OffDoer interface {
+	Off(ctx context.Context, s DeviceSecrets, deviceID string, seq uint64, body []byte) (OffResult, error)
+}
+
+type OffTold string
+
+const (
+	OffNotConnected OffTold = "not_connected"
+	OffUnsealed     OffTold = "unsealed"
+	OffNotSent      OffTold = "not_sent"
+	OffAccepted     OffTold = "accepted"
+	OffRevoked      OffTold = "revoked"
+	OffNotAccepted  OffTold = "not_accepted"
+	OffUnreachable  OffTold = "unreachable"
+)
+
+var OffNoteWait = 5 * time.Second
+
+func TellOff(ctx context.Context, d Dir, store SecretStore, client func(baseURL string) OffDoer, now time.Time) (OffTold, error) {
+	settings, err := d.LoadSettings()
+	if err != nil {
+		return OffNotSent, fmt.Errorf("reading %s: %w", settingsFile, err)
+	}
+	if settings.DeviceID == "" {
+		return OffNotConnected, nil
+	}
+	secrets, err := store.Load()
+	switch {
+	case errors.Is(err, ErrNoSecrets):
+		return OffNotConnected, nil
+	case err != nil:
+		return OffNotSent, fmt.Errorf("reading this device's secrets: %w", err)
+	}
+	if _, sealed := settings.Checked(secrets.LoopSecret); !sealed || settings.BaseURL == "" || len(secrets.SigningKey) == 0 {
+		return OffUnsealed, nil
+	}
+	st, err := d.LoadStatus()
+	if err != nil {
+		return OffNotSent, fmt.Errorf("reading %s: %w", statusFile, err)
+	}
+	st.Seq = NextSeq(st.Seq, now)
+	if err := d.SaveStatus(st); err != nil {
+		return OffNotSent, fmt.Errorf("writing %s: %w", statusFile, err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, OffNoteWait)
+	defer cancel()
+	r, err := client(settings.BaseURL).Off(ctx, secrets, settings.DeviceID, st.Seq, OffNote(now))
+	switch {
+	case err != nil:
+		return OffUnreachable, err
+	case r.Revoked:
+		st.Result, st.Note, st.RetryAt = "revoked", "The service no longer accepts this device. Sending is off and this device's online Studio secrets were deleted.", time.Time{}
+		return OffRevoked, errors.Join(store.Delete(), d.SaveStatus(st))
+	case r.Accepted:
+		return OffAccepted, nil
+	default:
+		return OffNotAccepted, fmt.Errorf("the service answered HTTP %d", r.HTTPStatus)
+	}
+}

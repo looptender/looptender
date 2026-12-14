@@ -511,7 +511,7 @@ func (c *panelChanges) planProjectedStandardRoutes(order []string) (*routeChange
 		}
 	}
 	if slices.Equal(currentOrder, projected) {
-		return nil, []dockText{txt("The standard route list already matches this account order.")}, 0, nil
+		return nil, []dockText{txt("No route moves: routes only trade places within a provider, and the standard route list already has each provider's routes in this account order. Moving an account across providers changes no route.")}, 0, nil
 	}
 	req := routeChangeRequest{
 		op:       "ladder",
@@ -698,7 +698,7 @@ func (c *panelChanges) prepareStudioAccount(session string, req studioAccountAct
 		}
 		title, confirm = "Save new account priority order?", "Save order"
 		if routing.DefaultRouteOrder {
-			lines = []dockText{txt("Saves the new account order and projects it onto the standard route list (routes.yaml).")}
+			lines = []dockText{txt("Saves the new account order and projects it onto the standard route list (routes.yaml), within each provider.")}
 			rreq, rlines, affected, refused := c.planProjectedStandardRoutes(full)
 			if refused != nil {
 				return panelChangeReply{Result: refused}
