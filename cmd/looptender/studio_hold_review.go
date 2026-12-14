@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/supervise"
 )
 
@@ -20,7 +23,7 @@ func wantsStudioReview(r *http.Request) bool {
 	return want
 }
 
-func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach supervise.StopReach) panelPreview {
+func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach supervise.StopReach, stopNow bool) panelPreview {
 	if p.Action != "stop" && p.Action != "pause" {
 		return p
 	}
@@ -29,12 +32,15 @@ func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach super
 	switch {
 	case p.Action == "stop":
 		p.Lines = []dockText{
-			txt(studioStopEffect(reach)),
+			txt(studioStopEffect(reach, stopNow)),
 			txt("Nothing is sent until you resume it. " + studioStopLanes(p.Stop)),
 		}
 		if p.Stop != nil && p.Stop.Queued != nil && *p.Stop.Queued > 0 {
 			n := *p.Stop.Queued
 			details = append(details, txt(fmt.Sprintf("%d %s queued in lanes that have not started. BB may run %s.", n, plural(n, "message is", "messages are"), plural(n, "it", "them"))))
+		}
+		if stopNow {
+			details = append(details, txt("If a check of this loop is running when you confirm, that check or the next one carries out the stop, and the result says so."))
 		}
 		if ctl.Ownership != nil {
 			details = append(details, txt("This loop is supervised for a conversation. Stopping here holds it for that conversation too; it does not tell the conversation why."))
@@ -61,10 +67,14 @@ func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach super
 	return p
 }
 
-func studioStopEffect(reach supervise.StopReach) string {
+func studioStopEffect(reach supervise.StopReach, stopNow bool) string {
 	switch reach {
 	case supervise.StopCutsTurn:
-		return "The loop's next check cuts off a running turn. This review cannot confirm that the session stopped."
+		when := "The loop's next check"
+		if stopNow {
+			when = "Confirming"
+		}
+		return when + " cuts off a running turn; an edit in progress may be left half done. This review cannot confirm that the session stopped."
 	case supervise.StopOnlyNextSend:
 		return "A running turn is not cut off: this agent cannot be stopped mid-turn. Stop only prevents the next send."
 	case supervise.StopOnlyChecks:
@@ -115,6 +125,7 @@ func studioGroupHoldReview(p panelPreview, items []panelGroupItem, itemLines int
 			txt(when + " This review cannot confirm that the sessions stopped."),
 			txt("Nothing is sent to a stopped loop until you resume it. Lanes keep running."),
 		}
+		details = append(details, txt("An edit in progress in a turn that is cut off may be left half done."))
 		if queued > 0 {
 			details = append(details, txt(fmt.Sprintf("%d %s queued in lanes that have not started. BB may run %s.", queued, plural(queued, "message is", "messages are"), plural(queued, "it", "them"))))
 		}
@@ -127,4 +138,26 @@ func studioGroupHoldReview(p panelPreview, items []panelGroupItem, itemLines int
 	}
 	p.Details = append(details, all[len(all)-2:]...)
 	return p
+}
+
+func studioHoldOutcome(action string, r clientHoldReport, stopNow bool) panelResult {
+	if action != "stop" || !stopNow || r.ControlSave != "confirmed" || r.CarriedOut != "now" {
+		return panelOutcome(action, r)
+	}
+	res := panelResult{Outcome: "done"}
+	switch {
+	case r.stopErr != nil:
+		res.Outcome = "uncertain"
+		res.Text = "Stop saved, so nothing more is sent. looptender could not confirm that a running turn was cut off; the next check tries again."
+	case r.stop.Action == string(decide.Stop):
+		res.Text = "Stopped now: the running turn was cut off."
+	case strings.HasPrefix(r.stop.Reason, "stop no longer requested"):
+		res.Text = "A resume lifted this stop before it was carried out. Nothing was stopped."
+	default:
+		res.Text = "Stopped now: no running turn was seen, so none was cut off."
+	}
+	if slices.Contains(r.Issues, "incident_history_unavailable") || slices.Contains(r.Issues, "run_history_unavailable") {
+		res.Text += " Its history could not record this change."
+	}
+	return res
 }

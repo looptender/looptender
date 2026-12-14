@@ -33,6 +33,7 @@ type remoteForm struct {
 	session, key, action, id, loop, digest, challenge string
 	expires                                           time.Time
 	stop                                              *stopChoices
+	stopNow                                           bool
 	group                                             []panelGroupTarget
 	names                                             map[string]string
 }
@@ -50,7 +51,7 @@ type remoteServer struct {
 	ctx       context.Context
 
 	review      func(ctx context.Context, key, action string, now time.Time) (panelReviewed, *panelResult)
-	apply       func(ctx context.Context, id, action, expect string) clientHoldReport
+	apply       func(ctx context.Context, id, action, expect string, stopNow bool) clientHoldReport
 	reviewGroup func(ctx context.Context, action string, now time.Time) (panelGroupReviewed, *panelResult)
 	applyGroup  func(ctx context.Context, action string, targets []panelGroupTarget, names map[string]string, lanes bool) panelGroupResult
 
@@ -110,8 +111,8 @@ func newRemoteServer(ctx context.Context, svc *remote.Service, t remoteTransport
 	s.review = func(ctx context.Context, key, action string, now time.Time) (panelReviewed, *panelResult) {
 		return panelReviewForCaller(ctx, registryDir, reader, key, action, "", now)
 	}
-	s.apply = func(ctx context.Context, id, action, expect string) clientHoldReport {
-		return panelApply(ctx, registryDir, id, action, remoteOrigin, "", expect, holdOptions{})
+	s.apply = func(ctx context.Context, id, action, expect string, stopNow bool) clientHoldReport {
+		return panelApply(ctx, registryDir, id, action, remoteOrigin, "", expect, holdOptions{Now: stopNow})
 	}
 	s.reviewGroup = func(ctx context.Context, action string, now time.Time) (panelGroupReviewed, *panelResult) {
 		return panelGroupReview(ctx, registryDir, reader, action, now)
@@ -535,7 +536,7 @@ func (s *remoteServer) prepare(w http.ResponseWriter, r *http.Request, peer remo
 	}
 	p := rv.preview
 	if wantsStudioReview(r) {
-		p = rv.studio
+		p, f.stopNow = rv.studio, rv.stopNow
 	}
 	p.Form = value
 	reply.Preview = &p
@@ -627,9 +628,9 @@ func (s *remoteServer) confirm(w http.ResponseWriter, r *http.Request, peer remo
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, panelChangeTimeout)
 	defer cancel()
-	rep := s.apply(ctx, f.id, q.Action, f.digest)
+	rep := s.apply(ctx, f.id, q.Action, f.digest, f.stopNow)
 	s.reader.forget()
-	res := panelOutcome(q.Action, rep)
+	res := studioHoldOutcome(q.Action, rep, f.stopNow)
 	audit.Outcome = res.Outcome
 	if res.Outcome != "done" {
 		audit.Reason = cutRunes(res.Text, 200)

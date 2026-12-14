@@ -31,6 +31,8 @@ type clientHoldReport struct {
 	CarriedOut     string          `json:"carriedOut,omitempty"`
 	LeftBecause    string          `json:"leftBecause,omitempty"`
 	Warnings       []string        `json:"warnings,omitempty"`
+	stop           stopNowResult
+	stopErr        error
 }
 
 type clientLanes struct {
@@ -235,6 +237,7 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 	if operation == "stop" && opts.Now && stopCfg != nil && r.ControlSave == "confirmed" {
 		now, err := stopNow(ctx, stopCfg, stopNowWait, opts.CallerThread)
 		r.CarriedOut, r.LeftBecause = now.CarriedOut, now.Why
+		r.stop, r.stopErr = now, err
 		for _, w := range now.Warnings {
 			if c := stopWarningCode(w); !slices.Contains(r.Warnings, c) {
 				r.Warnings = append(r.Warnings, c)

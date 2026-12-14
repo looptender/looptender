@@ -77,6 +77,7 @@ type panelForm struct {
 	digest                         string
 	expires                        time.Time
 	stop                           *stopChoices
+	stopNow                        bool
 	group                          []panelGroupTarget
 	names                          map[string]string
 	route                          *panelRouteReview
@@ -500,11 +501,11 @@ func (c *panelChanges) prepareAs(session, key, action string, studioReview bool)
 	if err != nil {
 		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "A review could not be prepared. Nothing was changed."}}
 	}
-	c.keep(value, form)
 	p := r.preview
 	if studioReview {
-		p = r.studio
+		p, form.stopNow = r.studio, r.stopNow
 	}
+	c.keep(value, form)
 	p.Form = value
 	return panelChangeReply{Preview: &p}
 }
@@ -576,6 +577,7 @@ func (c *panelChanges) prepareGroup(ctx context.Context, session, action string,
 type panelReviewed struct {
 	preview panelPreview
 	studio  panelPreview
+	stopNow bool
 	entry   registry.Entry
 	loop    string
 	digest  string
@@ -622,10 +624,11 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 	expires := now.Add(ttl)
 	p := panelPreviewOf(action, loop, ctl, expires, now)
 	p.Key, p.ExpiresAt = key, expires
-	reach := supervise.StopReachUnknown
+	reach, stopNow := supervise.StopReachUnknown, false
 	if action == "stop" {
 		if cfg, ok := clientConfig(entry); ok {
 			reach = supervise.CurrentStopReach(cfg)
+			stopNow = reach == supervise.StopCutsTurn && supervise.StopReachable(cfg)
 			p.Stop, p.Lines = stopChoicesFor(ctx, cfg, p.Lines)
 		}
 	}
@@ -636,7 +639,7 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 			}
 		}
 	}
-	return panelReviewed{preview: p, studio: studioHoldReview(p, loop, ctl, reach), entry: entry, loop: loop.Name, digest: controlDigest(ctl)}, nil
+	return panelReviewed{preview: p, studio: studioHoldReview(p, loop, ctl, reach, stopNow), stopNow: stopNow, entry: entry, loop: loop.Name, digest: controlDigest(ctl)}, nil
 }
 
 func (c *panelChanges) keep(value string, f panelForm) {
@@ -694,9 +697,10 @@ func (c *panelChanges) confirm(session, key, action, value string, opts holdOpti
 		c.reader.forget()
 		return panelChangeReply{Result: &panelResult{Outcome: g.Outcome, Text: g.Text, Retry: g.Retry, Lines: g.Lines}}
 	}
+	opts.Now = opts.Now || f.stopNow
 	r := panelApply(ctx, c.registry, f.id, action, panelChangeOrigin, c.caller, f.digest, opts)
 	c.reader.forget()
-	res := panelOutcome(action, r)
+	res := studioHoldOutcome(action, r, f.stopNow)
 	return panelChangeReply{Result: &res}
 }
 

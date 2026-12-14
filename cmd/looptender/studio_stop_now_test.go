@@ -1,0 +1,168 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/supervise"
+)
+
+func studioStopWorld(t *testing.T, change ...func(*fixture)) (*fixture, *panelChanges, string) {
+	t.Helper()
+	f := laneFixture(t)
+	for _, c := range change {
+		c(f)
+	}
+	reg, key := laneRegistry(t, f)
+	reader := &dockReader{ctx: context.Background(), directory: reg, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, query: inspectDaemon}
+	c, err := newPanelChanges(context.Background(), reg, reader, time.Now(), time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.caller = ""
+	return f, c, key
+}
+
+func reviewThenStop(t *testing.T, c *panelChanges, key string, studioReview bool) (string, panelResult) {
+	t.Helper()
+	prep := c.prepareAs("example-session", key, "stop", studioReview)
+	if prep.Preview == nil {
+		t.Fatalf("no review: %+v", prep.Result)
+	}
+	done := c.confirm("example-session", key, "stop", prep.Preview.Form, holdOptions{})
+	if done.Result == nil {
+		t.Fatal("no result")
+	}
+	return strings.Join(reviewTexts(prep.Preview.Lines), "\n"), *done.Result
+}
+
+func TestAStudioStopCutsOffTheRunningTurnOnConfirm(t *testing.T) {
+	f, c, key := studioStopWorld(t)
+	review, res := reviewThenStop(t, c, key, true)
+	if !strings.HasPrefix(review, "Confirming cuts off a running turn; an edit in progress may be left half done.") {
+		t.Errorf("review %q", review)
+	}
+	if res.Outcome != "done" || res.Text != "Stopped now: the running turn was cut off." {
+		t.Errorf("result %+v", res)
+	}
+	if got := strings.Join(stopCalls(f), ","); got != "thr_primary" {
+		t.Errorf("stopped %q; its lanes keep running", got)
+	}
+}
+
+func TestAStudioStopWithNoRunningTurnSaysSo(t *testing.T) {
+	f, c, key := studioStopWorld(t)
+	write(t, filepath.Join(f.bbDir, "thr_primary.show"), `{"thread":{"status":"idle"}}`, 0o600)
+	if _, res := reviewThenStop(t, c, key, true); res.Outcome != "done" || res.Text != "Stopped now: no running turn was seen, so none was cut off." || len(stopCalls(f)) != 0 {
+		t.Fatalf("%+v %v", res, stopCalls(f))
+	}
+}
+
+func TestAStudioStopDuringACheckSaysACheckCarriesItOut(t *testing.T) {
+	f, c, key := studioStopWorld(t)
+	dir := filepath.Join(f.dir, "state")
+	prep := c.prepareAs("example-session", key, "stop", true)
+	if prep.Preview == nil || !strings.Contains(strings.Join(reviewTexts(prep.Preview.Details), "\n"), "If a check of this loop is running when you confirm") {
+		t.Fatalf("review %+v", prep)
+	}
+	held, err := lock.Acquire(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Release()
+	done := c.confirm("example-session", key, "stop", prep.Preview.Form, holdOptions{})
+	if done.Result == nil || done.Result.Outcome != "done" || !strings.Contains(done.Result.Text, "a check of this loop was running, so that check or the next one carries it out") {
+		t.Fatalf("result %+v", done.Result)
+	}
+	if ctl, err := control.Load(dir); err != nil || !ctl.Stop || len(stopCalls(f)) != 0 {
+		t.Fatalf("%+v %v %v", ctl, err, stopCalls(f))
+	}
+}
+
+func TestAStudioStopThatCannotReachBBIsLeftToTheNextCheckAndSaysSo(t *testing.T) {
+	f, c, key := studioStopWorld(t, func(f *fixture) {
+		b, err := os.ReadFile(f.cfg)
+		named := regexp.MustCompile(`cli: [^,}]*/bb`).ReplaceAllString(string(b), "cli: bb")
+		if err != nil || named == string(b) {
+			t.Fatalf("the fixture names no bb path: %v", err)
+		}
+		write(t, f.cfg, named, 0o600)
+	})
+	t.Setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+	review, res := reviewThenStop(t, c, key, true)
+	if !strings.HasPrefix(review, "The loop's next check cuts off a running turn;") || res.Outcome != "done" || res.Text != "Stop requested: the next check carries it out." || len(stopCalls(f)) != 0 {
+		t.Fatalf("review %q, result %+v, %v", review, res, stopCalls(f))
+	}
+}
+
+func TestOnlyAStudioReviewStopsOnConfirmUnasked(t *testing.T) {
+	f, c, key := studioStopWorld(t)
+	if _, res := reviewThenStop(t, c, key, false); res.Text != "Stop requested: the next check carries it out." || len(stopCalls(f)) != 0 {
+		t.Fatalf("%+v %v", res, stopCalls(f))
+	}
+}
+
+func TestStudioStopOutcomesNeverClaimAnUnconfirmedStop(t *testing.T) {
+	for name, tc := range map[string]struct {
+		r       clientHoldReport
+		outcome string
+		want    string
+	}{
+		"failed stop":  {clientHoldReport{ControlSave: "confirmed", CarriedOut: "now", stop: stopNowResult{Action: "stop"}, stopErr: errors.New("example")}, "uncertain", "could not confirm that a running turn was cut off; the next check tries again"},
+		"unread state": {clientHoldReport{ControlSave: "confirmed", CarriedOut: "now", stop: stopNowResult{Action: "none"}, stopErr: errors.New("example")}, "uncertain", "could not confirm"},
+		"lifted":       {clientHoldReport{ControlSave: "confirmed", CarriedOut: "now", stop: stopNowResult{Action: "none", Reason: "stop no longer requested; nothing done"}}, "done", "Nothing was stopped."},
+		"claimed":      {clientHoldReport{ControlSave: "confirmed", CarriedOut: "left_to_check", LeftBecause: "session_claimed"}, "done", "the next check carries it out"},
+		"not saved":    {clientHoldReport{ControlSave: "not_attempted", Issues: []string{"observation_changed"}}, "review_again", "Nothing was changed"},
+	} {
+		got := studioHoldOutcome("stop", tc.r, true)
+		if got.Outcome != tc.outcome || !strings.Contains(got.Text, tc.want) || strings.Contains(got.Text, "Stopped now") {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+func TestARemoteStudioStopIsCarriedOutOnlyAsItsReviewSaid(t *testing.T) {
+	h := newRemoteHarness(t)
+	h.pairAndSignIn()
+	var asked []bool
+	h.rs.review = func(_ context.Context, _, _ string, now time.Time) (panelReviewed, *panelResult) {
+		p := panelPreview{ExpiresAt: now.Add(time.Minute)}
+		return panelReviewed{preview: p, studio: p, stopNow: true, loop: "example-loop", digest: strings.Repeat("d", 64)}, nil
+	}
+	h.rs.apply = func(_ context.Context, _, _, _ string, stopNow bool) clientHoldReport {
+		asked = append(asked, stopNow)
+		return clientHoldReport{ControlSave: "confirmed"}
+	}
+	for _, prefix := range []string{"/api/v2/loops/", "/api/loops/"} {
+		rec := h.do(http.MethodPost, prefix+"example-loop/prepare", map[string]string{"action": "stop"}, nil)
+		var reply remotePrepareReply
+		if json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Preview == nil {
+			t.Fatalf("%s: %d %s", prefix, rec.Code, rec.Body)
+		}
+		h.do(http.MethodPost, prefix+"example-loop/confirm", map[string]string{"action": "stop", "form": reply.Preview.Form}, nil)
+	}
+	if len(asked) != 2 || !asked[0] || asked[1] {
+		t.Fatalf("asked to stop now: %v", asked)
+	}
+}
+
+func TestAnImmediateStudioStopReviewWarnsAboutTheCut(t *testing.T) {
+	if got := studioStopEffect(supervise.StopCutsTurn, true); got != "Confirming cuts off a running turn; an edit in progress may be left half done. This review cannot confirm that the session stopped." {
+		t.Fatal(got)
+	}
+	for _, reach := range []supervise.StopReach{supervise.StopOnlyNextSend, supervise.StopOnlyChecks, supervise.StopReachUnknown} {
+		if strings.Contains(studioStopEffect(reach, false), "Confirming") {
+			t.Errorf("%s promises a cut on confirm", reach)
+		}
+	}
+}

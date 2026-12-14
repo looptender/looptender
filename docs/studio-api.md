@@ -447,12 +447,21 @@ the review cannot confirm it, or what a pause withholds; then that nothing is
 sent until a person resumes, and what happens to running turns and lanes. The
 loop's current state, the changed-record note, the expiry and, for `all`, the
 list of loops are in `details`. `confirm` is "Stop" or "Pause"; `title` names
-the loop. The current route's adapter decides what a stop does to a running
-turn: it is cut off, or it finishes because the agent cannot be stopped
-mid-turn, or the session is only observed and never stopped. A stop of one loop
-from Studio is always carried out by the loop's next check, because Studio does
-not ask for an immediate one. The earlier panel (`api/v1`), the menu and the
-CLI keep their own wording.
+the loop.
+
+Confirming a stop of one loop carries it out at once where the current route's
+agent can be stopped mid-turn and can be reached: the running turn is cut off,
+an edit in progress may be left half done, and the loop's lanes keep running.
+`confirm` takes no extra field for this; the review decides it, and its first
+line says "Confirming cuts off a running turn". Where it cannot act at once,
+the first line names the next check instead, or says that the turn is not cut
+off. If a check is running when a person confirms, the stop is left to that
+check or the next one and `result.text` says so. `result.outcome` is
+`uncertain` when the stop was saved but looptender could not confirm that the
+turn was cut off. What a stop does to each agent is in
+[operations](operations.md#what-a-stop-does-to-a-running-turn).
+
+The earlier panel (`api/v1`), the menu and the CLI keep their own wording.
 
 Who may do what:
 
