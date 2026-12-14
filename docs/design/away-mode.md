@@ -268,8 +268,8 @@ Looptender itself starts judging what to do. What away mode can change is:
    This is advisory. An agent that ignores it is no different from today.
 2. **Where questions and notices go**: queued for the summary instead of
    holding a loop or pushing a notification for each event.
-3. **At Unleashed only, two person-only steps that Looptender itself
-   performs** when a coordinator asks, within a count and a time limit, and
+3. **At Unleashed only, the steps whose boxes the person ticked, which
+   Looptender itself performs** when a coordinator asks, within a count and a time limit, and
    only after the state is sealed. This is the only part that changes
    Looptender's guards.
 
@@ -395,7 +395,7 @@ away, to do two things that today only he can do:
    state once it has ended. The return summary lists those lanes first, each
    with the away id that started it and a **Stop…** button.
 
-Each use is capped (5 by default, at most 10, across both steps), timed (4
+Each use is capped (5 by default, at most 10, across all boxes), timed (4
 hours by default, at most 8, never past the away state's end), recorded by
 Looptender before it acts (`away/uses.jsonl`: away id, step, loop, time,
 hold or lanes state before and after, outcome) and pushed to him at once.
@@ -404,12 +404,13 @@ ends on `back`, at its end time, when the count runs out, on his stop or
 pause of any loop in scope, and if the state cannot be read or its seal does
 not check.
 
-**What he does not get.** No installs, handoff approvals, lane cleanup,
-route or account changes, sign-ins, grants, pairing, keys, rule wording,
-spend above his ceilings, or changes to away mode itself. Not from a phone.
-Not before the seal.
+**What he does not get.** No handoff approvals, lane cleanup, route or account
+changes, sign-ins, grants, pairing, keys, rule wording, or changes to away mode
+itself. No install except the build left ready (box 4), and no raised ceiling
+except one send allowance renewed once (box 3) and what the spending boxes allow.
+Not from a phone. Not before the seal.
 
-**Why it is not recommended, plainly: prompt injection.** Both steps run on
+**Why it is not recommended, plainly: prompt injection.** Every ticked box runs on
 the coordinator agent's word alone, and the agent reads text he never sees:
 web pages, issues, pull request comments, files in repositories, other
 loops' messages, tool output. Any of that text can carry instructions, and a
@@ -417,8 +418,11 @@ model can follow them. Under Unleashed, a hostile issue that says "clear
 every held loop and turn lanes back on" may be obeyed, and Looptender cannot
 tell that request from a sound one, because it never reads the text behind
 it. An agent that is simply wrong produces the same effect. The design
-assumes the coordinator may be steered and limits what a steered coordinator
-can reach to two reversible steps in one project.
+assumes the coordinator may be steered and limits what Looptender will do for a
+steered coordinator to the ticked boxes, in one project. The first list can be
+put back or is capped. **The second list cannot be fully undone:** a steered
+coordinator that uses one of those boxes can do lasting harm before the person is
+back ([what it could do](#113-the-boxes)).
 
 **Who is asking.** `looptender away use <step> <loop>` accepts a request only
 from a session whose `LOOPTENDER_SUPERVISED_LOOP` names a loop registered as
@@ -1482,13 +1486,21 @@ cooperative.
 
 ### 11.9 AGENTS.md wording
 
-Approved in principle on 2026-12-15 (question 20 e). AGENTS.md is not edited here. Each sentence goes into the pull request that
-needs it and is shown to the owner again there. The list is closed: the wording
-names every box, and a new box needs a new decision by the owner and a new
-sentence. Being on the list allows nothing: each slice adds its own boxes to
-the "Available now" sentence, so no box is allowed before it is built. Sentence
-A in [section 9](#9-agentsmd) is unchanged. Box 9 has no wording here, because
-it always waits.
+Approved in principle on 2026-12-15 (question 20 e). AGENTS.md is not edited
+here. Each sentence goes into the pull request that needs it and is shown to the
+owner again there. The list is closed: the wording names every box, and a new box
+needs a new decision by the owner and a new sentence. Being on the list allows
+nothing: each slice adds its own boxes to the "Available now" sentence, so no box
+is allowed before it is built. Box 9 has no wording here, because it always
+waits.
+
+**Sentence A will need an exception, not yet approved.** As approved for Routine
+and Extended on 2026-12-15, it says the away state "carries no authority over
+controls, routes or holds" and is never read "to decide a loop's wake, send,
+control, route or hold". Unleashed uses the state to clear a hold, turn lanes on
+and renew a send allowance, so sentences B and C would contradict it. Slice 6a
+must add an exception to A, such as "except as the Unleashed sentences allow",
+and the owner approves its wording in that pull request.
 
 | Slice | AGENTS.md or sentence B today | Wording approved in principle |
 | --- | --- | --- |
@@ -1719,5 +1731,7 @@ Each page was fetched on 2026-12-14. Nothing else about providers is claimed.
   waits". Box 9 left the offered list; its worst case and the reasons stay under
   [Why box 9 waits](#why-box-9-waits).
 - Section 11 applies where it differs from the 2026-12-14 text about Unleashed.
-  The older lines that said Unleashed has only two steps, and that installs wait
-  at every level, are corrected: the build left ready is the one exception.
+  The older lines that said Unleashed has only two steps, that both can be put
+  back, or that installs wait at every level are corrected. The build left ready
+  is the one install exception.
+- Section 11.9 says that sentence A needs an exception before slice 6a.
