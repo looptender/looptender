@@ -36,6 +36,9 @@ func bbPushContent(e Event, source string) (title, body string) {
 		return b.String()
 	}
 	if e.Type == "away" {
+		if digest, _ := e.Data["digest"].(bool); digest {
+			return "Looptender: so far", awayDigestBody(e.Data) + " · Device: " + label(source)
+		}
 		return "Looptender: away", awayPushBody(e.Data) + " · Device: " + label(source)
 	}
 	return "Looptender: " + eventName(e.Type), "Loop: " + label(e.Loop) + " · Device: " + label(source)
@@ -62,14 +65,8 @@ func awayPushBody(data map[string]any) string {
 	if open, _ := data["open"].(bool); open {
 		end = "until you're back, at most until " + until
 	}
-	loops := 0
-	switch n := data["loops"].(type) {
-	case int:
-		loops = n
-	case float64:
-		loops = int(n)
-	}
-	if loops < 0 || loops > 9999 {
+	loops, ok := awayPushCount(data["loops"])
+	if !ok {
 		loops = 0
 	}
 	noun := "loops"
@@ -77,6 +74,38 @@ func awayPushBody(data map[string]any) string {
 		noun = "loop"
 	}
 	return fmt.Sprintf("Away mode %s (%s), %s · %d %s", verb, level, end, loops, noun)
+}
+
+func awayPushCount(v any) (int, bool) {
+	n := -1
+	switch x := v.(type) {
+	case int:
+		n = x
+	case float64:
+		if x == float64(int(x)) {
+			n = int(x)
+		}
+	}
+	if n < 0 || n > 9999 {
+		return 0, false
+	}
+	return n, true
+}
+
+func awayDigestBody(data map[string]any) string {
+	level, ok := awayPushLevels[fmt.Sprint(data["level"])]
+	if !ok {
+		level = "level unknown"
+	}
+	var counts [4]int
+	for i, key := range []string{"needsYou", "decided", "failed", "held"} {
+		n, ok := awayPushCount(data[key])
+		if !ok {
+			return "So far (" + level + "): counts unknown"
+		}
+		counts[i] = n
+	}
+	return fmt.Sprintf("So far (%s): %d need you · %d decided · %d failed · %d held", level, counts[0], counts[1], counts[2], counts[3])
 }
 
 func validBBPushReply(body []byte) bool {

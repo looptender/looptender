@@ -19,6 +19,7 @@ const (
 	LockName    = "away"
 	StateName   = "state.json"
 	HistoryName = "history.jsonl"
+	DigestsName = "digests.jsonl"
 	maxBytes    = 64 << 10
 	historyTail = 1 << 20
 )
@@ -151,7 +152,36 @@ func History(dir string, limit int) ([]Record, error) {
 		}
 		return nil, err
 	}
-	f, err := os.Open(filepath.Join(dir, HistoryName))
+	data, err := readTail(filepath.Join(dir, HistoryName))
+	if data == nil || err != nil {
+		return nil, err
+	}
+	latest := map[string]Record{}
+	order := []string{}
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc.Buffer(make([]byte, 0, 4096), maxBytes)
+	for sc.Scan() {
+		var r Record
+		if json.Unmarshal(sc.Bytes(), &r) != nil || !r.Valid() {
+			continue
+		}
+		if prev, ok := latest[r.ID]; ok && prev.Generation >= r.Generation {
+			continue
+		}
+		if _, ok := latest[r.ID]; !ok {
+			order = append(order, r.ID)
+		}
+		latest[r.ID] = r
+	}
+	out := make([]Record, 0, len(order))
+	for i := len(order) - 1; i >= 0 && (limit <= 0 || len(out) < limit); i-- {
+		out = append(out, latest[order[i]])
+	}
+	return out, nil
+}
+
+func readTail(path string) ([]byte, error) {
+	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -176,26 +206,60 @@ func History(dir string, limit int) ([]Record, error) {
 			data = data[i+1:]
 		}
 	}
-	latest := map[string]Record{}
-	order := []string{}
+	return data, nil
+}
+
+type DigestEntry struct {
+	ID       string    `json:"id"`
+	At       time.Time `json:"at"`
+	N        int       `json:"n"`
+	NeedsYou int       `json:"needsYou"`
+	Decided  int       `json:"decided"`
+	Failed   int       `json:"failed"`
+	Held     int       `json:"held"`
+}
+
+func (d DigestEntry) valid() bool {
+	return ValidID(d.ID) && !d.At.IsZero() && d.N >= 1 && d.N <= MaxDigests && d.NeedsYou >= 0 && d.Decided >= 0 && d.Failed >= 0 && d.Held >= 0
+}
+
+func AppendDigest(dir string, d DigestEntry) error {
+	if !d.valid() {
+		return errors.New("refusing to record an invalid digest")
+	}
+	if err := checkDir(dir, true); err != nil {
+		return err
+	}
+	b, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	return snapshot.AppendLineSync(filepath.Join(dir, DigestsName), append(b, '\n'), 0o600)
+}
+
+func Digests(dir, id string) ([]DigestEntry, error) {
+	if err := checkDir(dir, false); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	data, err := readTail(filepath.Join(dir, DigestsName))
+	if data == nil || err != nil {
+		return nil, err
+	}
+	var out []DigestEntry
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 4096), maxBytes)
 	for sc.Scan() {
-		var r Record
-		if json.Unmarshal(sc.Bytes(), &r) != nil || !r.Valid() {
+		var d DigestEntry
+		if json.Unmarshal(sc.Bytes(), &d) != nil || !d.valid() || d.ID != id {
 			continue
 		}
-		if prev, ok := latest[r.ID]; ok && prev.Generation >= r.Generation {
-			continue
-		}
-		if _, ok := latest[r.ID]; !ok {
-			order = append(order, r.ID)
-		}
-		latest[r.ID] = r
+		out = append(out, d)
 	}
-	out := make([]Record, 0, len(order))
-	for i := len(order) - 1; i >= 0 && (limit <= 0 || len(out) < limit); i-- {
-		out = append(out, latest[order[i]])
+	if len(out) > MaxDigests {
+		out = out[len(out)-MaxDigests:]
 	}
 	return out, nil
 }

@@ -801,6 +801,7 @@ func reporter(e env, cfg *config.Config) report.Reporter {
 	w, err := report.NewRecorded(*cfg.Loop.Report, cfg.Loop.StateDir)
 	if err != nil {
 		e.errf("warning: reports disabled: %v", err)
+		return w
 	}
-	return w
+	return awayBatched(w, cfg)
 }

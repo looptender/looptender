@@ -28,9 +28,14 @@ import (
 
 const awayTailBytes = 2 << 20
 
+type awayPush interface {
+	Text() string
+	Data() map[string]any
+}
+
 type awayChannel struct {
 	Name string
-	Send func(ctx context.Context, n awayNotice) error
+	Send func(ctx context.Context, n awayPush) error
 }
 
 type awayNotice struct {
@@ -95,7 +100,7 @@ func awayChannels(loops []awayLoopRef, r away.Record) []awayChannel {
 		}
 		seen[key] = true
 		stateDir := l.entry.StateDir
-		out = append(out, awayChannel{Name: "BB push", Send: func(ctx context.Context, n awayNotice) error {
+		out = append(out, awayChannel{Name: "BB push", Send: func(ctx context.Context, n awayPush) error {
 			w, err := report.NewRecorded(rc, stateDir)
 			if err != nil {
 				return err
@@ -112,7 +117,7 @@ func awayReportKey(r config.Report) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func awayNotify(parent context.Context, channels []awayChannel, n awayNotice) ([]awayNoticed, bool) {
+func awayNotify(parent context.Context, channels []awayChannel, n awayPush) ([]awayNoticed, bool) {
 	out := make([]awayNoticed, 0, len(channels))
 	accepted := false
 	for _, c := range channels {

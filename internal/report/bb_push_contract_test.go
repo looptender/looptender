@@ -74,3 +74,42 @@ func TestBBPushAwayBodyCarriesOnlyStructuredFields(t *testing.T) {
 		t.Fatalf("free text in the end time %q", body)
 	}
 }
+
+func TestBBPushAwayDigestCarriesOnlyCounts(t *testing.T) {
+	data := map[string]any{"digest": true, "level": "quiet", "needsYou": 2, "decided": float64(5), "failed": 1, "held": 3}
+	title, body := bbPushContent(Event{Type: "away", Loop: "example-secret-loop", Text: "private task", Data: data}, "example-device")
+	if title != "Looptender: so far" || body != "So far (Quiet): 2 need you · 5 decided · 1 failed · 3 held · Device: example-device" {
+		t.Fatalf("digest push %q %q", title, body)
+	}
+	named := map[string]any{"digest": true, "level": "quiet", "needsYou": 0, "decided": 0, "failed": 0, "held": 0,
+		"title": "example private title", "loop": "example-secret-loop", "project": "example-secret-app", "scope": "project:example-secret-app", "id": "aw-7f3c"}
+	title, body = bbPushContent(Event{Type: "away", Loop: "example-secret-loop", Text: "example private title", Data: named}, "example-device")
+	if title != "Looptender: so far" || body != "So far (Quiet): 0 need you · 0 decided · 0 failed · 0 held · Device: example-device" {
+		t.Fatalf("digest push with names %q %q", title, body)
+	}
+	for _, bad := range []map[string]any{
+		{"digest": true, "level": "quiet", "needsYou": "example-secret-app", "decided": 0, "failed": 0, "held": 0},
+		{"digest": true, "level": "quiet", "needsYou": 1, "decided": -1, "failed": 0, "held": 0},
+		{"digest": true, "level": "quiet", "needsYou": 1, "decided": 0, "failed": 1.5, "held": 0},
+		{"digest": true, "level": "quiet", "needsYou": 1, "decided": 0, "failed": 0},
+		{"digest": true, "level": "quiet", "needsYou": 1, "decided": 0, "failed": 0, "held": 100000},
+	} {
+		_, body = bbPushContent(Event{Type: "away", Data: bad}, "example-device")
+		if body != "So far (Quiet): counts unknown · Device: example-device" {
+			t.Fatalf("digest push with bad counts %v: %q", bad, body)
+		}
+	}
+	_, body = bbPushContent(Event{Type: "away", Data: map[string]any{"digest": true, "level": "example private level", "needsYou": 1, "decided": 0, "failed": 0, "held": 0}}, "example-device")
+	if body != "So far (level unknown): 1 need you · 0 decided · 0 failed · 0 held · Device: example-device" {
+		t.Fatalf("digest push with a free-text level %q", body)
+	}
+	title, _ = bbPushContent(Event{Type: "away", Data: map[string]any{"digest": "true", "level": "quiet", "until": "18:40", "loops": 1}}, "example-device")
+	if title != "Looptender: away" {
+		t.Fatalf("a digest flag that is not a boolean made a digest: %q", title)
+	}
+	for _, s := range []string{body, title} {
+		if strings.Contains(s, "private") || strings.Contains(s, "secret") {
+			t.Fatalf("private text leaked: %q", s)
+		}
+	}
+}

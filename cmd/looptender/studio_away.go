@@ -196,7 +196,7 @@ func (c *panelChanges) studioAwayPlan(req studioAwayRequest, now time.Time) (awa
 	if req.Until != nil {
 		until = req.Until.UTC()
 	}
-	return awayPlanStart(req.Level, req.Scope, nil, loops, until, time.Duration(req.ForMinutes)*time.Minute, now)
+	return awayPlanStart(req.Level, "", req.Scope, nil, loops, until, time.Duration(req.ForMinutes)*time.Minute, now)
 }
 
 func studioAwayScopeText(scope []string) string {
