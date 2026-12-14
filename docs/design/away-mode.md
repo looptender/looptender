@@ -67,7 +67,11 @@ builds the summary from records instead of from an agent's account.
   `cortex decision add --away <id>`, and the memory journal records the id.
   Each use of an Unleashed step is written by Looptender itself.
 - **Coming back:** `back` ends it at once; a missed end time ends it on the
-  next check; nothing done under it is undone; the summary opens.
+  next check; nothing done under it is undone; the summary is ready and opens
+  when the person looks, never by itself.
+- **Progress is the thing celebrated:** one segmented bar fills from where
+  the release stood when the person left to where it stands now, with each
+  item labelled merged, installed or verified live.
 - **The executive summary** is built only from records: holds, approvals,
   sends, failures, lane records, decision records, obligations and the
   merged pull requests of the project's repositories. It never reads a
@@ -347,9 +351,10 @@ with **Reply…**, which uses the existing `reply`.
 - **Nothing is undone.** A merge, an install or an answer given while away
   stays. The summary lists each with its record, and the person reverses
   what they want reversed by ordinary means.
-- **The summary opens** in Studio the next time it is opened by the person,
-  and from the menu's notification. It stays available under the away
-  indicator's history until dismissed for good.
+- **The summary is ready, and opens when the person looks.** How each entry
+  point opens it is in [how each window opens](#how-each-window-opens). It
+  stays available from the away indicator's history until dismissed for
+  good.
 
 ## 5. The executive summary
 
@@ -370,6 +375,9 @@ Cortex, but Looptender decides nothing from them.
 | **Decided for you** | Memory journal entries with op `decision` in the window (`.journal/writes.jsonl`), and the decision record text | The `away` field on the journal entry; `--away` on `cortex decision add` |
 | **Unleashed uses** | — | `away/uses.jsonl` (new) |
 | **Merged** | `pr-delivery.json` (head, base, state) for loops that use PR delivery; lane records (base and head commits) | Merges by the coordinator are not recorded anywhere. Proposed: at summary time, a read-only GitHub query per repository the loops name (merged pull requests in the window, their merge commit and the check runs on the head), under the 60-second polling floor |
+| **Installed** (per merged item) | The build installed on this device (`current` and its recorded commit) | A check that the merge commit is an ancestor of the installed build's commit |
+| **Verified live** (per item) | `looptender outcome` computes a `verified` stage, but keeps nothing | A recorded live-evidence entry per item, written by the person or by an evidence run; without one, an item never shows as verified |
+| **Release progress** | The roadmap's release list is Markdown prose, not a record | A structured list per release (for example `docs/releases/v0.6.0-items.json`: item id, title, the pull requests that deliver it, evidence level), read from `main` at the away start and now. Until it exists, the bar uses shipped items only ([the progress bar](#the-progress-bar)) |
 | **Holds** set and cleared | `runs.jsonl` events and `incidents.json` control changes | — |
 | **Sends** | `sends.json` (`used`) and `max_sends`, per loop | — |
 | **Tokens** | `state.json` `turnUsage` per day | Per-window totals; days are the finest grain today |
@@ -382,12 +390,103 @@ Cortex, but Looptender decides nothing from them.
 
 The modal shows, in this order: a row of six numbers (**Need you**,
 **Decided for you**, **Merged**, **Failed**, **Mistakes**, **sends of cap**),
-each linking to its list; **Needs you** with an action on each row
-(**Reply…**, **Resume…**, **Review…**, each opening the existing reviewed
-flow); **Decided for you** with a link to each record; **Merged** with its
-check run; **Holds**; **Failures and mistakes**. Under Unleashed, **Used
-while unleashed** comes first. The footer says it was built from records
-only, with the away id, and offers **Copy as text**.
+each linking to its list; **Needs you**, only when something does, with an
+action on each row (**Reply…**, **Resume…**, **Review…**, each opening the
+existing reviewed flow); **Progress while you were away**: the bar, its
+legend and **Shipped while you were away** with each item's stage and check
+run; then **Decided for you**, **Holds**, and **Failures and mistakes**.
+Under Unleashed, **Used while unleashed** comes first of all. The footer
+says it was built from records only, with the away id, and offers **Copy as
+text**. When nothing needs the person and nothing failed, the heading reads
+**All clear**.
+
+### The progress bar
+
+The owner asked for "smth to signal progress and a bar that fills up prs or
+whatever". A bar of "pull requests merged" has no natural end, so it would
+either be full at an arbitrary number or never full. The bar is therefore
+**segmented: one segment per item**, and its full length is defined by what
+the items are:
+
+- **While a release is in progress:** one segment per item on that release's
+  structured list. Full means every item is verified live. The count beside
+  it reads "6 of 11 v0.6.0 items" and "+3" for the items that moved while
+  the person was away.
+- **When no release list exists:** one segment per pull request merged while
+  away, in the order they merged. Full means every one of them is verified
+  live. The count reads "3 shipped".
+
+Each segment shows its stage, in the same component, never as one colour:
+
+| Stage | Look | Means |
+| --- | --- | --- |
+| Verified live | solid brand blue | A recorded live-evidence entry exists |
+| Installed | lighter blue | The merge commit is in the build installed on this device |
+| Merged | blue hatching | Merged on `main` with its checks passed; nothing more is claimed |
+| To do | track | Not merged |
+
+A thin mark labelled with the start time (for example "14:02") separates
+what was done before the person left from what moved while away. The legend
+under the bar gives the counts per stage, so the split does not rely on
+colour. Merged is never shown as installed, and installed is never shown as
+verified. The bar is an image with a text alternative that states the same
+numbers.
+
+### A moment when it opens
+
+The owner asked for "confetti or something what would be non cheesy", tied
+to progress ("to show progress on feats etc"). The motion belongs to the
+progress, not to decoration. Three options were mocked:
+
+1. **The bar fills (recommended).** The segments that moved while the person
+   was away fill from the start mark, left to right, one after another:
+   360 ms each with a 60 ms stagger, about 600 ms in all. The "+3" appears as
+   the last segment lands. Nothing else moves.
+2. **A drawn check.** When nothing needs the person and nothing failed, a
+   check beside **All clear** draws once in about 500 ms.
+3. **Numbers count up.** The six numbers count from zero. Rejected: the person
+   has to wait to read a number, and the count means nothing until it stops.
+
+Recommended: options 1 and 2 together, earned by the content. When something
+needs the person or failed, the summary opens plainly: no motion, the heading
+says what it is, **Needs you** comes first, and the bar is already at its end
+value. All motion plays once per summary (not on re-opening), never delays
+reading or the buttons (everything is visible and usable from the first
+frame; only the new segments' fill moves), is off under
+`prefers-reduced-motion`, and makes no sound.
+
+**Why not confetti by default.** In an operations tool, confetti says
+"everything is done and good" at the moment the person should be reading
+what still needs them, and merged is not installed is not verified live.
+It is decoration over facts. So it is not a default, but it exists as an
+easter egg:
+
+- **`looptender afk --confetti`** plays a short burst over the return summary
+  for that away state only. It is not listed in `--help`. The release notes
+  (changelog) mention it.
+- It plays every time that summary first opens, whatever the summary says,
+  because the owner wants it "more for showing my friends as a joke".
+- About 1.3 seconds; a few dozen CSS-animated pieces in Studio's own assets,
+  no library and nothing fetched; no sound; off under
+  `prefers-reduced-motion`; the layer takes no clicks, so reading, **Pause
+  all** and closing are never blocked; it changes nothing about the level or
+  any authority. It is stored as `confetti: true` on the away state and dies
+  with it.
+
+**Showing it to friends without showing real work.** Two ways were
+considered:
+
+- **`looptender afk --demo`** (recommended, the simplest): opens Studio at
+  the return summary filled with built-in fictional data, with **Demo ·
+  fictional data** in the header, and with confetti if `--confetti` is also
+  given. It sets no away state, reads no records, tells no agent anything
+  and is refused from an agent session like any Studio launch.
+- **Studio's identifiers-off setting:** the real summary with names masked.
+  It hides loop, project and pull request names, but decision text and
+  queued questions are free text and cannot be masked safely, so those rows
+  would have to be hidden, and counts and times still describe real work.
+  The summary honours identifiers-off anyway, for remote views; it is just
+  not the way to show friends.
 
 ### Digests while away
 
@@ -414,13 +513,40 @@ Static mockups with fictional loops, rendered with headless Chromium. Studio's
 current tokens, type (Manrope, IBM Plex Mono), 1-pixel borders and dialog
 pattern are reused; nothing is served on a live Studio.
 
+### How each window opens
+
+The owner asked "how will u pop open the modal btw". A modal can only appear
+in a Studio page that is already open, so each entry point either opens
+Studio at the right place or shows its own prompt. Nothing opens a window
+when the person did nothing, and no agent session opens one.
+
+| Entry point | What opens |
+| --- | --- |
+| `looptender afk` in a terminal, with a display | Studio, in the person's default browser, at the chooser (`studio/away/start`), the same way `looptender panel` opens Studio today: it starts the local Studio process if it is not running and opens the one-time launch page |
+| `looptender afk` with no display (SSH, a headless Linux box), or with `--prompt` | A prompt in the terminal with the same choices; Extended and Unleashed then ask the presence helper, and are refused where it is missing |
+| `looptender afk --level … [--until …]` | Nothing opens; the state is set (with the presence prompt for Extended and Unleashed) and one line is printed |
+| Menu: **Away…** | Studio at the chooser, through the menu's existing **Open Studio** action with a path |
+| Studio: **Away…** at the foot of the side bar | The chooser, in the page |
+| Phone over the tailnet | Studio's remote view at the chooser, with the passkey step-up |
+| `looptender back` in a terminal | Ends the state, prints the summary as text (counts, what needs the person, links), and opens Studio at the summary when a display is available; `--no-open` keeps it in the terminal |
+| Menu: **I'm back** | Ends the state and opens Studio at the summary |
+| Studio: **I'm back** | Ends the state and shows the summary in the page |
+| The end time or the ceiling passes, nobody present | The state ends and the summary is marked unread. The menu shows a dot on its icon and one notification, "Summary ready"; clicking it opens Studio at the summary. No window opens by itself |
+| A Studio tab already open while a summary is unread | The summary appears the next time the tab gains focus (`visibilitychange` or `focus`), never while the person is looking elsewhere, and never by moving focus to the browser |
+| A digest while away | Not a modal on an unattended device. The digest goes through the notification channels the person already set up, with a link to the summary over the tailnet when remote access is on (otherwise "open Studio on laptop"). An open Studio tab on the device only updates the indicator's count |
+| An agent session | `afk` and the menu are refused. `back` and lowering work, but open nothing: no browser, no menu, no Studio, as an agent never starts the menu or Studio |
+
 | View | 1440 px | 390 px |
 | --- | --- | --- |
 | Start chooser, Routine | [light](away-mode/start-1440-light.png), [dark](away-mode/start-1440-dark.png) | [light](away-mode/start-390-light.png), [dark](away-mode/start-390-dark.png) |
 | Start chooser, Unleashed | [light](away-mode/start-unleashed-1440-light.png) | [dark](away-mode/start-unleashed-390-dark.png) |
 | Away indicator and Overview line | [dark](away-mode/away-1440-dark.png) | [light](away-mode/away-390-light.png) |
 | Digest ("So far") | | [light](away-mode/digest-390-light.png) |
-| Return summary | [light](away-mode/return-1440-light.png), [dark](away-mode/return-1440-dark.png) | [light](away-mode/return-390-light.png), [dark](away-mode/return-390-dark.png) |
+| Return summary, something needs you (opens plainly, bar at its end value) | [light](away-mode/return-1440-light.png), [dark](away-mode/return-1440-dark.png) | [light](away-mode/return-390-light.png), [dark](away-mode/return-390-dark.png) |
+| Return summary, all clear (end state; also the reduced-motion view) | [light](away-mode/return-clear-1440-light.png), [dark](away-mode/return-clear-1440-dark.png) | [light](away-mode/return-clear-390-light.png), [dark](away-mode/return-clear-390-dark.png) |
+| The bar mid-fill and the check mid-draw | [light](away-mode/return-clear-midframe-1440-light.png) | |
+| Reduced motion (bar already at its end value) | | [dark](away-mode/return-clear-reduced-390-dark.png) |
+| `--confetti`, one frame | [light](away-mode/return-confetti-1440-light.png) | [dark](away-mode/return-confetti-390-dark.png) |
 
 Choices, following the owner's stated preferences:
 
@@ -510,8 +636,11 @@ Each slice is useful alone and adds no authority before its own slice.
    summary builder tests on fictional records; Studio mockup screenshots
    against the built page at 390 and 1440, light and dark, with keyboard-only
    and screen-reader passes.
-2. **Digests.** Cadence, caps, batching of notices, the three immediate
-   pushes, counts-only pushes through existing channels. Verify: fake-clock
+2. **Digests and progress.** Cadence, caps, batching of notices, the three
+   immediate pushes, counts-only pushes through existing channels with a
+   link over the tailnet; the progress bar from merged pull requests and the
+   installed build, and from a release's structured item list once one
+   exists; `--confetti` and `--demo`. Verify: fake-clock
    tests for cadence and caps; stand-in channel receivers; proof that a push
    carries no titles.
 3. **Agents are told: Quiet and Routine.** The wake line; `away ask`;
@@ -591,10 +720,25 @@ AGENTS.md:
 12. **The online Studio.** Recommended: add `away.active`, `away.level` and
     `away.until` to the field list when slice 6 comes. Alternative: never
     send away state.
-13. **AGENTS.md.** Recommended: approve both sentences in
+13. **The progress bar.** Recommended: segmented, one segment per item on the
+    release's structured list (a new file per release), falling back to one
+    segment per pull request merged while away; full means verified live.
+    Alternative: a plain count of pull requests merged, with no bar.
+14. **The opening moment.** Recommended: the bar fills and, when all is clear,
+    a check draws; plain when anything needs the person or failed.
+    Alternative: no motion at all.
+15. **Confetti and showing friends.** Recommended: `--confetti` as an easter
+    egg, always playing on that summary, named only in the changelog; and
+    `--demo` with fictional data as the way to show it. Alternative: only
+    identifiers-off on the real summary.
+16. **`back` and windows.** Recommended: `back` opens Studio at the summary
+    when a display is available; nothing opens a window on its own.
+    Alternative: `back` only prints, and Studio shows the summary on next
+    focus.
+17. **AGENTS.md.** Recommended: approve both sentences in
     [section 9](#9-agentsmd) in principle. Alternative: approve slice 3's
     now and decide slice 5's after slices 1–4 are in use.
-14. **Start.** Recommended: build slice 1 now, for v0.6.0 or v0.7.0 as the
+18. **Start.** Recommended: build slice 1 now, for v0.6.0 or v0.7.0 as the
     release plan allows. Alternative: wait until Studio S8 retires the panel.
 
 ## Not verified
@@ -606,6 +750,10 @@ AGENTS.md:
   documented for enrollment grants.
 - Whether a GitHub query per repository fits under the rate limit with many
   loops was not measured.
+- The animation timings were set in CSS and seen only as still frames in
+  headless Chromium; no one has watched them in a browser.
+- Whether a browser's focus event fires as described when Studio is in a
+  background tab, on each platform, was not tested.
 - The mockups were not checked at 200% zoom, with forced colours, or with
   VoiceOver or TalkBack. They are static; no interaction was tested beyond
   opening and focusing the dialogs in headless Chromium.
