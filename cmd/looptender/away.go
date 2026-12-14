@@ -110,7 +110,7 @@ func afkCommand(e env, args []string) int {
 		known = append(known, p)
 		scopes = awayScopeFlag{away.ScopeProject + ":" + p.Name}
 	}
-	projects, err := awayCheckScopes(scopes, loops, known)
+	plan, err := awayPlanStart(*level, scopes, known, loops, until, *forFlag, now)
 	if err != nil {
 		e.errf("afk refused: %v; nothing changed", err)
 		return exitUsage
@@ -120,71 +120,26 @@ func afkCommand(e env, args []string) int {
 		e.errf("afk refused: %v; nothing changed", err)
 		return exitFailed
 	}
-	id, err := away.NewID()
-	if err != nil {
+	res, err := awayRunStart(e.ctx, plan, dir, awayPresence())
+	var refusedPresence *awayPresenceRefused
+	switch {
+	case errors.As(err, &refusedPresence):
+		e.errf("afk refused: %v. Set up BB push for a loop in scope or run this at the device", err)
+		return exitFailed
+	case err != nil && res.record == nil:
 		e.errf("afk refused: %v; nothing changed", err)
 		return exitFailed
-	}
-	start := away.Start{Level: *level, Scope: scopes, Projects: projects, Until: until, For: *forFlag, By: away.By{Kind: away.ByPerson, Device: awayDevice(), Check: away.CheckSession}, ID: id}
-	trial, _, err := away.Begin(nil, start, now)
-	if err != nil {
-		e.errf("afk refused: %v; nothing changed", err)
-		return exitUsage
-	}
-	channels := awayChannels(loops, trial)
-	notice := away.NoticeAccepted
-	if len(channels) == 0 {
-		if err := confirmPresenceFor(e.ctx, awayPresence(), awayDigest(id), "looptender: go away at "+*level+" with no channel to tell you", awayNow); err != nil {
-			e.errf("afk refused: no BB push channel is set up for the loops in scope, so the start notice would reach nobody, and the Touch ID or password check did not confirm it (%v); nothing changed. Set up BB push for a loop in scope or run this at the device", cloudPresenceError(err))
-			return exitFailed
-		}
-		start.By.Check = away.CheckPresence
-		notice = away.NoticeNoChannel
-	}
-	extended := false
-	r, err := away.Update(dir, func(cur *away.Record, _ bool) (away.Change, error) {
-		next, ext, err := away.Begin(cur, start, now)
-		extended = ext
-		next.Notice = notice
-		return away.Change{Next: &next}, err
-	})
-	if err != nil {
-		e.errf("afk refused: %v; nothing changed", err)
+	case err != nil:
+		e.errf("afk: %v", err)
 		return exitFailed
 	}
-	results, accepted := awayNotify(e, channels, awayNoticeFor(*r, extended, loops))
-	if len(channels) > 0 && !accepted {
+	r, extended, results, accepted := res.record, res.extended, res.results, res.accepted
+	if !res.noChannel && !accepted {
 		fmt.Fprintln(e.stdout, "notice: no channel accepted the start notice, so nobody was told that away mode started")
 		for _, n := range results {
 			fmt.Fprintf(e.stdout, "notice: %s %s\n", n.Channel, n.Outcome)
 		}
-		check := away.CheckPresence
-		endedBy := ""
-		if err := confirmPresenceFor(e.ctx, awayPresence(), awayDigest(r.ID+"-unseen"), "looptender: stay away at "+r.Level+" with nobody told", awayNow); err != nil {
-			endedBy = away.EndUnseen
-		}
-		r, err = away.Update(dir, func(cur *away.Record, _ bool) (away.Change, error) {
-			if cur == nil || cur.ID != r.ID || !cur.Active() {
-				return away.Change{}, nil
-			}
-			next := *cur
-			if endedBy != "" {
-				done, ok := away.Finish(*cur, endedBy, awayNow().UTC())
-				if !ok {
-					return away.Change{}, nil
-				}
-				next = done
-			} else {
-				next.By.Check, next.ChangedAt, next.Generation = check, awayNow().UTC(), cur.Generation+1
-			}
-			next.Notice = away.NoticeNone
-			return away.Change{Next: &next}, nil
-		})
-		if err != nil {
-			e.errf("afk: the away state could not be updated after the notice failed: %v", err)
-			return exitFailed
-		}
-		if endedBy != "" {
+		if res.unseen {
 			e.errf("afk: away mode ended at once: nobody was told it started, and the Touch ID or password check did not confirm it. Set up BB push for a loop in scope or run this at the device")
 			return exitFailed
 		}
@@ -206,7 +161,7 @@ func afkCommand(e env, args []string) int {
 			fmt.Fprintf(e.stdout, "notice: %s %s\n", n.Channel, n.Outcome)
 		}
 	}
-	if len(channels) == 0 {
+	if res.noChannel {
 		fmt.Fprintln(e.stdout, "notice: no BB push channel is set up for the loops in scope; you confirmed at the device instead")
 	}
 	fmt.Fprintln(e.stdout, "end it with `looptender back`; see it with `looptender away status`")
@@ -239,23 +194,8 @@ func backCommand(e env, args []string) int {
 		endedBy = away.EndPerson
 	}
 	now := awayNow().UTC()
-	ended := false
-	r, err := away.Update(dir, func(cur *away.Record, unreadable bool) (away.Change, error) {
-		if unreadable || cur == nil || !cur.Active() {
-			return away.Change{}, nil
-		}
-		why, at := endedBy, now
-		if w, t, lapsed := cur.Lapse(now); lapsed {
-			why, at = w, t
-		}
-		next, ok := away.Finish(*cur, why, at)
-		if !ok {
-			return away.Change{}, nil
-		}
-		ended = true
-		return away.Change{Next: &next}, nil
-	})
-	if errors.Is(err, away.ErrUnreadable) || (err == nil && r == nil) {
+	r, ended, err := awayEndNow(dir, endedBy, now)
+	if errors.Is(err, errAwayNotAway) {
 		fmt.Fprintln(e.stdout, "not away: there is no away state to end")
 		return exitOK
 	}
@@ -263,11 +203,7 @@ func backCommand(e env, args []string) int {
 		e.errf("back: %v", err)
 		return exitFailed
 	}
-	if r.Active() {
-		e.errf("back: the away state could not be ended")
-		return exitFailed
-	}
-	s, built := awayBuildSummaryWithin(*r, *directory, now)
+	s, built := awayBuildSummaryWithin(e.ctx, *r, *directory, now)
 	if *asJSON {
 		var sum *away.Summary
 		if built {
@@ -388,7 +324,7 @@ func awaySummaryCommand(e env, args []string) int {
 		e.errf("away summary: no absence is recorded")
 		return exitFailed
 	}
-	s, built := awayBuildSummaryWithin(*r, *directory, awayNow().UTC())
+	s, built := awayBuildSummaryWithin(e.ctx, *r, *directory, awayNow().UTC())
 	if !built {
 		e.errf("away summary: the summary could not be read within %s", awaySummaryLimit)
 		return exitFailed

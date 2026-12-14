@@ -1,0 +1,353 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/looptender/looptender/internal/away"
+)
+
+const (
+	studioAwayPath   = "api/v2/away"
+	studioAwayPrefix = "api/v2/away/"
+	studioAwayKey    = "away"
+	studioWithheld   = "withheld"
+)
+
+type studioAwayState struct {
+	Active     bool      `json:"active"`
+	ID         string    `json:"id,omitempty"`
+	Level      string    `json:"level,omitempty"`
+	Scope      []string  `json:"scope,omitempty"`
+	Since      time.Time `json:"since,omitzero"`
+	Until      time.Time `json:"until,omitzero"`
+	Ceiling    time.Time `json:"ceiling,omitzero"`
+	EndedAt    time.Time `json:"endedAt,omitzero"`
+	EndedBy    string    `json:"endedBy,omitempty"`
+	Notice     string    `json:"notice,omitempty"`
+	Unreadable bool      `json:"unreadable,omitempty"`
+}
+
+type studioAwayLevel struct {
+	Level     string `json:"level"`
+	Available bool   `json:"available"`
+	MaxHours  int    `json:"maxHours,omitempty"`
+}
+
+type studioAwayDoc struct {
+	SchemaVersion int               `json:"schemaVersion"`
+	ReadAt        time.Time         `json:"readAt"`
+	State         studioAwayState   `json:"state"`
+	CanStart      bool              `json:"canStart"`
+	Levels        []studioAwayLevel `json:"levels"`
+	Projects      []string          `json:"projects"`
+	DefaultScope  string            `json:"defaultScope,omitempty"`
+	Summary       *away.Summary     `json:"summary,omitempty"`
+}
+
+type studioAwayRequest struct {
+	Action     string     `json:"action"`
+	Level      string     `json:"level,omitempty"`
+	ForMinutes int        `json:"forMinutes,omitempty"`
+	Until      *time.Time `json:"until,omitempty"`
+	Scope      []string   `json:"scope,omitempty"`
+}
+
+func studioAwayRecord() (*away.Record, bool) {
+	dir, err := awayDir()
+	if err != nil {
+		return nil, true
+	}
+	r, err := away.Current(dir, awayNow().UTC())
+	if err != nil {
+		return nil, true
+	}
+	return r, false
+}
+
+func studioAwayStateOf(r *away.Record, unreadable, identifiers bool) studioAwayState {
+	if unreadable {
+		return studioAwayState{Unreadable: true}
+	}
+	if r == nil {
+		return studioAwayState{}
+	}
+	out := studioAwayState{Active: r.Active(), ID: r.ID, Level: r.Level, Since: r.Since, Until: r.Until, Ceiling: r.Ceiling, EndedAt: r.EndedAt, EndedBy: r.EndedBy, Notice: r.Notice}
+	if identifiers {
+		out.Scope = slices.Clone(r.Scope)
+	}
+	return out
+}
+
+func studioAwaySnapshot(identifiers bool) *studioAwayState {
+	r, unreadable := studioAwayRecord()
+	st := studioAwayStateOf(r, unreadable, identifiers)
+	return &st
+}
+
+func studioAwayLevels() []studioAwayLevel {
+	out := make([]studioAwayLevel, 0, len(away.Levels))
+	for _, l := range away.Levels {
+		out = append(out, studioAwayLevel{Level: l, Available: slices.Contains(away.Available, l), MaxHours: int(away.MaxFor(l) / time.Hour)})
+	}
+	return out
+}
+
+func studioAwayMask(s *away.Summary) {
+	s.Scope = []string{}
+	for i := range s.Decisions {
+		s.Decisions[i].File = studioWithheld
+	}
+}
+
+func studioAwayCanStart(c *panelChanges, session string) bool {
+	return c != nil && !c.controlsOnly && c.isPersonStudioSession(session) && enrollByPerson() && overrideByPerson() == nil
+}
+
+func (s *studioAPI) serveAway(w http.ResponseWriter, r *http.Request, h *panelHandler, session string) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "refused", http.StatusMethodNotAllowed)
+		return
+	}
+	identifiers := r.URL.Query().Get("identifiers") == "1"
+	rec, unreadable := studioAwayRecord()
+	var changes *panelChanges
+	if h != nil {
+		changes = h.changes
+	}
+	doc := studioAwayDoc{SchemaVersion: studioSchemaVersion, ReadAt: awayNow().UTC().Truncate(time.Second), State: studioAwayStateOf(rec, unreadable, identifiers),
+		CanStart: studioAwayCanStart(changes, session), Levels: studioAwayLevels(), Projects: []string{}}
+	loops, err := awayLoops(s.reader.directory)
+	if err == nil && identifiers {
+		doc.Projects = awayProjects(loops)
+	}
+	if rec != nil {
+		if sum, ok := awayBuildSummaryWithin(r.Context(), *rec, s.reader.directory, awayNow().UTC()); ok {
+			if !identifiers {
+				studioAwayMask(&sum)
+			}
+			doc.Summary = &sum
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(doc)
+}
+
+func decodeStudioAwayRequest(body io.Reader) (studioAwayRequest, string, bool) {
+	raw, err := io.ReadAll(body)
+	if err != nil {
+		return studioAwayRequest{}, "", false
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return studioAwayRequest{}, "", false
+	}
+	var req studioAwayRequest
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF {
+		return studioAwayRequest{}, "", false
+	}
+	switch req.Action {
+	case "end":
+		if len(fields) != 1 {
+			return studioAwayRequest{}, "", false
+		}
+	case "start":
+		_, hasFor := fields["forMinutes"]
+		_, hasUntil := fields["until"]
+		if req.Level == "" || len(req.Scope) == 0 || len(req.Scope) > away.MaxScopes || (hasFor && hasUntil) || (hasFor && (req.ForMinutes < 5 || req.ForMinutes > 72*60)) || (hasUntil && req.Until == nil) {
+			return studioAwayRequest{}, "", false
+		}
+		for _, sc := range req.Scope {
+			if kind, _, err := away.ParseScope(sc); err != nil || kind != away.ScopeProject {
+				return studioAwayRequest{}, "", false
+			}
+		}
+	default:
+		return studioAwayRequest{}, "", false
+	}
+	canon, _ := json.Marshal(req)
+	sum := sha256.Sum256(canon)
+	return req, hex.EncodeToString(sum[:]), true
+}
+
+func studioAwayRefused(outcome, text string) panelChangeReply {
+	return panelChangeReply{Result: &panelResult{Outcome: outcome, Text: text}}
+}
+
+func (c *panelChanges) studioAwayPlan(req studioAwayRequest, now time.Time) (awayStartPlan, error) {
+	loops, err := awayLoops(c.reader.directory)
+	if err != nil {
+		return awayStartPlan{}, errors.New("the loop registry could not be read")
+	}
+	var until time.Time
+	if req.Until != nil {
+		until = req.Until.UTC()
+	}
+	return awayPlanStart(req.Level, req.Scope, nil, loops, until, time.Duration(req.ForMinutes)*time.Minute, now)
+}
+
+func studioAwayScopeText(scope []string) string {
+	names := make([]string, 0, len(scope))
+	for _, sc := range scope {
+		_, name, _ := away.ParseScope(sc)
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
+}
+
+func (c *panelChanges) prepareStudioAway(session string, req studioAwayRequest, digest string) panelChangeReply {
+	now := awayNow().UTC()
+	expires := c.now().UTC().Add(panelHoldFormTTL)
+	p := panelPreview{Action: req.Action, Key: studioAwayKey, ExpiresAt: expires, Lines: []dockText{},
+		Lost:    "looptender could not confirm whether away mode changed. Refresh Studio before doing anything else.",
+		Refused: "Studio refused this request before doing anything. Nothing was changed."}
+	add := func(s string) { p.Lines = append(p.Lines, txt(s)) }
+	cur, _ := studioAwayRecord()
+	switch req.Action {
+	case "start":
+		if !studioAwayCanStart(c, session) {
+			return studioAwayRefused("refused", "Going away is a person's step: start it from your own Studio session on this device, opened from a plain terminal or LooptenderMenu. Nothing was changed.")
+		}
+		plan, err := c.studioAwayPlan(req, now)
+		if err != nil {
+			return studioAwayRefused("refused", "Away mode was not started: "+err.Error()+". Nothing was changed.")
+		}
+		trial, _, _ := away.Begin(nil, plan.start, now)
+		verb := "Go away"
+		if cur != nil && cur.Active() {
+			verb = "Stay away"
+		}
+		p.Title = verb + " · Quiet · " + studioAwayScopeText(trial.Scope)
+		p.Confirm = "Start away"
+		end := "until you're back (at most " + trial.Ceiling.Local().Format("Mon 15:04") + ")"
+		if !trial.Until.IsZero() {
+			end = "until " + trial.Until.Local().Format("Mon 15:04")
+		}
+		add("Away from " + studioAwayScopeText(trial.Scope) + " " + end + ".")
+		add("Quiet: no agent is told, and nothing an agent may do changes.")
+		if len(plan.channels) > 0 {
+			add("A notice goes to BB push: “" + awayNoticeFor(trial, cur != nil && cur.Active(), plan.loops, now).Text() + "”. It names no project or loop.")
+			add("If no channel accepts it, the system asks for your password or Touch ID, and without it away mode ends at once.")
+		} else {
+			if err := c.presenceVerifier().Available(); err != nil {
+				return studioAwayRefused("refused", "No BB push channel is set up for the loops in scope, so nobody would be told, and the password or Touch ID check is not available here ("+err.Error()+"). Nothing was changed.")
+			}
+			add("No BB push channel is set up for these loops, so the system will ask for your password or Touch ID.")
+		}
+	case "end":
+		if cur == nil || !cur.Active() {
+			return studioAwayRefused("unchanged", "You are not away. Nothing was changed.")
+		}
+		p.Title, p.Confirm = "I'm back", "End away mode"
+		add("Ends away mode now and shows the summary.")
+	}
+	value, err := panelRandom(32)
+	if err != nil {
+		return studioAwayRefused("refused", "A review could not be prepared. Nothing was changed.")
+	}
+	c.keep(value, panelForm{session: session, key: studioAwayKey, action: req.Action, digest: digest, expires: expires})
+	p.Form = value
+	return panelChangeReply{Preview: &p}
+}
+
+func (c *panelChanges) confirmStudioAway(session string, req studioAwayRequest, digest, value string) panelChangeReply {
+	f, ok := c.take(value)
+	switch {
+	case !ok, f.session != session, f.key != studioAwayKey, f.action != req.Action, f.digest != digest:
+		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This review was already used, or is not this page's. Nothing was changed. Review it again.", Retry: true}}
+	case !c.now().Before(f.expires):
+		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This review expired. Nothing was changed. Review it again.", Retry: true}}
+	}
+	dir, err := awayDir()
+	if err != nil {
+		return studioAwayRefused("refused", "The away state could not be reached. Nothing was changed.")
+	}
+	now := awayNow().UTC()
+	if req.Action == "end" {
+		endedBy := away.EndAgent
+		if c.isPersonStudioSession(session) && enrollByPerson() && overrideByPerson() == nil {
+			endedBy = away.EndPerson
+		}
+		_, ended, err := awayEndNow(dir, endedBy, now)
+		switch {
+		case errors.Is(err, errAwayNotAway) || (err == nil && !ended):
+			return studioAwayRefused("unchanged", "You were not away. Nothing was changed.")
+		case err != nil:
+			return studioAwayRefused("uncertain", "Away mode may not have ended: "+err.Error())
+		}
+		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Away mode ended. The summary is ready."}}
+	}
+	if !studioAwayCanStart(c, session) {
+		return studioAwayRefused("refused", "Going away is a person's step. Nothing was changed.")
+	}
+	plan, err := c.studioAwayPlan(req, now)
+	if err != nil {
+		return studioAwayRefused("refused", "Away mode was not started: "+err.Error()+". Nothing was changed.")
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, presenceTTL)
+	defer cancel()
+	res, err := awayRunStart(ctx, plan, dir, c.presenceVerifier())
+	var refusedPresence *awayPresenceRefused
+	switch {
+	case errors.As(err, &refusedPresence):
+		return studioAwayRefused("refused", "Away mode was not started: "+err.Error()+".")
+	case err != nil && res.record == nil:
+		return studioAwayRefused("refused", "Away mode was not started: "+err.Error()+". Nothing was changed.")
+	case err != nil:
+		return studioAwayRefused("uncertain", "Away mode started, but "+err.Error()+". Check its state before doing anything else.")
+	case res.unseen:
+		return studioAwayRefused("refused", "Away mode ended at once: no channel accepted the start notice, so nobody was told, and the password or Touch ID check did not confirm it.")
+	case res.noChannel:
+		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Away mode is on at Quiet. No BB push channel is set up; you confirmed with your password or Touch ID."}}
+	case !res.accepted:
+		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Away mode is on at Quiet. No channel accepted the start notice; you confirmed with your password or Touch ID."}}
+	}
+	return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Away mode is on at Quiet. BB push accepted the notice, which does not prove it reached you."}}
+}
+
+func (c *panelChanges) serveStudioAway(w http.ResponseWriter, r *http.Request, rest, session string) {
+	step := strings.TrimPrefix(rest, studioAwayPrefix)
+	if r.Method != http.MethodPost || (step != "prepare" && step != "confirm") {
+		http.NotFound(w, r)
+		return
+	}
+	req, digest, ok := decodeStudioAwayRequest(http.MaxBytesReader(w, r.Body, panelMaxBody))
+	if !ok {
+		http.Error(w, "refused", http.StatusBadRequest)
+		return
+	}
+	if req.Action == "start" && c.controlsOnly {
+		http.Error(w, "refused: this Studio session only allows loop controls (pause, stop, resume); restart with looptender panel --allow-changes --studio to go away", http.StatusForbidden)
+		return
+	}
+	value := r.Header.Get(panelFormHeader)
+	var reply panelChangeReply
+	if step == "prepare" {
+		want := c.prepareValue(session)
+		if len(value) != len(want) || subtle.ConstantTimeCompare([]byte(value), []byte(want)) != 1 {
+			http.Error(w, "refused", http.StatusForbidden)
+			return
+		}
+		reply = c.prepareStudioAway(session, req, digest)
+	} else {
+		reply = c.confirmStudioAway(session, req, digest, value)
+	}
+	reply.SchemaVersion = studioSchemaVersion
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(reply)
+}

@@ -1276,6 +1276,9 @@
         },
         "work": {
           "$ref": "#/$defs/work"
+        },
+        "away": {
+          "$ref": "#/$defs/awayState"
         }
       }
     },
@@ -5707,6 +5710,504 @@
           "type": "boolean"
         }
       }
+    },
+    "awayState": {
+      "type": "object",
+      "required": [
+        "active"
+      ],
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^aw-[0-9a-f]{4,16}$"
+        },
+        "level": {
+          "enum": [
+            "quiet",
+            "routine",
+            "extended",
+            "unleashed"
+          ]
+        },
+        "scope": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(project|loop):[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$"
+          }
+        },
+        "since": {
+          "$ref": "#/$defs/time"
+        },
+        "until": {
+          "$ref": "#/$defs/time"
+        },
+        "ceiling": {
+          "$ref": "#/$defs/time"
+        },
+        "endedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "endedBy": {
+          "enum": [
+            "person",
+            "end_time",
+            "ceiling",
+            "stop",
+            "agent_lowered",
+            "unreadable",
+            "unseen"
+          ]
+        },
+        "notice": {
+          "enum": [
+            "accepted",
+            "none_accepted",
+            "no_channel"
+          ],
+          "description": "Whether a push channel accepted the start notice. Acceptance shows the channel took it, not that it reached the person."
+        },
+        "unreadable": {
+          "type": "boolean",
+          "description": "The away record could not be read or checked, so it counts as ended."
+        }
+      },
+      "additionalProperties": false,
+      "description": "A person's away state, or the latest absence when not away. Only a person may start or extend it; anyone may end it."
+    },
+    "awayLevel": {
+      "type": "object",
+      "required": [
+        "level",
+        "available"
+      ],
+      "properties": {
+        "level": {
+          "enum": [
+            "quiet",
+            "routine",
+            "extended",
+            "unleashed"
+          ]
+        },
+        "available": {
+          "type": "boolean"
+        },
+        "maxHours": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "awaySummary": {
+      "type": "object",
+      "required": [
+        "id",
+        "level",
+        "scope",
+        "since",
+        "ongoing",
+        "builtAt",
+        "allClear",
+        "loops",
+        "counts",
+        "needsYou",
+        "approvals",
+        "controls",
+        "failures",
+        "lanes",
+        "decisions",
+        "sends",
+        "unread"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^aw-[0-9a-f]{4,16}$"
+        },
+        "level": {
+          "enum": [
+            "quiet",
+            "routine",
+            "extended",
+            "unleashed"
+          ]
+        },
+        "scope": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(project|loop):[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$"
+          }
+        },
+        "since": {
+          "$ref": "#/$defs/time"
+        },
+        "until": {
+          "$ref": "#/$defs/time"
+        },
+        "endedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "endedBy": {
+          "enum": [
+            "person",
+            "end_time",
+            "ceiling",
+            "stop",
+            "agent_lowered",
+            "unreadable",
+            "unseen"
+          ]
+        },
+        "ongoing": {
+          "type": "boolean"
+        },
+        "builtAt": {
+          "$ref": "#/$defs/time"
+        },
+        "allClear": {
+          "type": "boolean"
+        },
+        "loops": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "counts": {
+          "type": "object",
+          "required": [
+            "needsYou",
+            "decided",
+            "failed",
+            "sends",
+            "sendsCap",
+            "checks",
+            "lanes"
+          ],
+          "properties": {
+            "needsYou": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "decided": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "failed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sends": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sendsCap": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "checks": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "lanes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "needsYou": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "loop",
+              "key",
+              "kind"
+            ],
+            "properties": {
+              "loop": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "refused",
+                  "restricted",
+                  "stop",
+                  "paused",
+                  "question",
+                  "await_user",
+                  "episode",
+                  "brief"
+                ]
+              },
+              "since": {
+                "$ref": "#/$defs/time"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "approvals": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "loop",
+              "at",
+              "action"
+            ],
+            "properties": {
+              "loop": {
+                "type": "string"
+              },
+              "at": {
+                "$ref": "#/$defs/time"
+              },
+              "action": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "loop",
+              "at",
+              "kind"
+            ],
+            "properties": {
+              "loop": {
+                "type": "string"
+              },
+              "at": {
+                "$ref": "#/$defs/time"
+              },
+              "kind": {
+                "enum": [
+                  "check",
+                  "lane"
+                ]
+              },
+              "detail": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "lanes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "loop",
+              "id",
+              "state",
+              "spawnedAt"
+            ],
+            "properties": {
+              "loop": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "spawnedAt": {
+                "$ref": "#/$defs/time"
+              },
+              "settledAt": {
+                "$ref": "#/$defs/time"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "loop",
+              "file",
+              "at",
+              "by"
+            ],
+            "properties": {
+              "loop": {
+                "type": "string"
+              },
+              "file": {
+                "type": "string"
+              },
+              "at": {
+                "$ref": "#/$defs/time"
+              },
+              "by": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "sends": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "loop",
+              "sent",
+              "used"
+            ],
+            "properties": {
+              "loop": {
+                "type": "string"
+              },
+              "sent": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "used": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cap": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "unread": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Built from records only: holds, approvals, the run log, lane records and Cortex decision entries in the window. No transcript, wake, reply, hold note or brief is read, and failures carry a reason code, never error text."
+    },
+    "awayDoc": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "state",
+        "canStart",
+        "levels",
+        "projects"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time"
+        },
+        "state": {
+          "$ref": "#/$defs/awayState"
+        },
+        "canStart": {
+          "type": "boolean",
+          "description": "A person's local session may start or extend away mode here."
+        },
+        "levels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/awayLevel"
+          }
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Projects with registered loops, for the scope picker."
+        },
+        "defaultScope": {
+          "type": "string",
+          "pattern": "^(project|loop):[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$"
+        },
+        "summary": {
+          "$ref": "#/$defs/awaySummary"
+        }
+      },
+      "additionalProperties": false
+    },
+    "awayStartRequest": {
+      "type": "object",
+      "required": [
+        "action",
+        "level",
+        "scope"
+      ],
+      "properties": {
+        "action": {
+          "const": "start"
+        },
+        "level": {
+          "enum": [
+            "quiet"
+          ]
+        },
+        "forMinutes": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 4320
+        },
+        "until": {
+          "$ref": "#/$defs/time"
+        },
+        "scope": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "pattern": "^project:[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "maxProperties": 4
+    },
+    "awayEndRequest": {
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "const": "end"
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

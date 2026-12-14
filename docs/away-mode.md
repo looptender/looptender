@@ -33,7 +33,9 @@ looptender afk --scope loop:example-api --scope project:example-site
   ("Away mode started (Quiet), until 18:30 · 2 loops") through each
   [BB push](configuration.md#bb-push-reporter-unreleased-source) channel of
   the loops in scope, whatever events the channel subscribes to. The push
-  carries the level, the end time, a count of loops and the device name; no
+  carries the level, the end time (with the day, as in "Tue 15 Dec 09:00",
+  when the end falls on another day, and "until you're back, at most until"
+  the ceiling when no end was set), a count of loops and the device name; no
   project or loop name and no away id leave the device. Other report channels
   (Slack, Discord, ntfy, Pushover, webhooks, Sessionpipe) and Telegram get
   nothing and do not count as a channel. The Grok bot joins once it has an
@@ -91,6 +93,23 @@ The summary reads only plain folders and regular files there: a symbolic link
 at any level, a FIFO, a device or a socket is listed under "Could not read"
 instead of being followed or opened, and each file is read only up to its last
 2 MiB.
+
+Each journal file passes three checks, each for a case the others miss. The
+`lstat` before opening keeps a FIFO, device or socket from being opened at
+all, since opening one can block or have side effects. Opening with
+`O_NOFOLLOW` (on Linux and macOS) refuses a link that appears between that
+check and the open. Comparing the opened file with the checked one catches a
+file swapped for another regular file in that gap. A summary that takes more
+than 20 seconds is cancelled and left out, not left running.
+
+## Studio
+
+Studio's Away page and its "I'm back" button use the same steps through the
+[Studio API](studio-api.md#away): going away is a person's step in their own
+local Studio session, reviewed before it starts, with the same start notice and
+presence rule; ending is open to any session. Studio draws only the levels the
+core lists and does not enforce Quiet itself: the core refuses any other level.
+A remote device cannot read or change away mode yet.
 
 ## Records
 

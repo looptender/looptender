@@ -43,7 +43,7 @@ func bbPushContent(e Event, source string) (title, body string) {
 
 var awayPushLevels = map[string]string{"quiet": "Quiet", "routine": "Routine", "extended": "Extended", "unleashed": "Unleashed"}
 
-var awayPushTime = regexp.MustCompile(`^[0-2][0-9]:[0-5][0-9]$`)
+var awayPushTime = regexp.MustCompile(`^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) [1-3]?[0-9] (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) )?[0-2][0-9]:[0-5][0-9]$`)
 
 func awayPushBody(data map[string]any) string {
 	level, ok := awayPushLevels[fmt.Sprint(data["level"])]
@@ -57,6 +57,10 @@ func awayPushBody(data map[string]any) string {
 	verb := "started"
 	if changed, _ := data["changed"].(bool); changed {
 		verb = "changed"
+	}
+	end := "until " + until
+	if open, _ := data["open"].(bool); open {
+		end = "until you're back, at most until " + until
 	}
 	loops := 0
 	switch n := data["loops"].(type) {
@@ -72,7 +76,7 @@ func awayPushBody(data map[string]any) string {
 	if loops == 1 {
 		noun = "loop"
 	}
-	return fmt.Sprintf("Away mode %s (%s), until %s · %d %s", verb, level, until, loops, noun)
+	return fmt.Sprintf("Away mode %s (%s), %s · %d %s", verb, level, end, loops, noun)
 }
 
 func validBBPushReply(body []byte) bool {

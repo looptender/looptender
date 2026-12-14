@@ -65,4 +65,12 @@ func TestBBPushAwayBodyCarriesOnlyStructuredFields(t *testing.T) {
 	if body != "Away mode changed (level unknown), until time unknown · 1 loop · Device: example-device" {
 		t.Fatalf("away push with unexpected fields %q", body)
 	}
+	_, body = bbPushContent(Event{Type: "away", Data: map[string]any{"level": "quiet", "until": "Tue 15 Dec 09:00", "open": true, "loops": 3}}, "example-device")
+	if body != "Away mode started (Quiet), until you're back, at most until Tue 15 Dec 09:00 · 3 loops · Device: example-device" {
+		t.Fatalf("away push for another day %q", body)
+	}
+	_, body = bbPushContent(Event{Type: "away", Data: map[string]any{"level": "quiet", "until": "Tue 15 private 09:00", "loops": 3}}, "example-device")
+	if !strings.Contains(body, "until time unknown") {
+		t.Fatalf("free text in the end time %q", body)
+	}
 }
