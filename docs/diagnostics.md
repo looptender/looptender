@@ -144,7 +144,7 @@ For a headless Claude Code route with its own account directory, doctor compares
 
 | Check | Status |
 | --- | --- |
-| `agent.<target>.billing` | `ok` when they agree; `warning` when the declaration is looser than the directory, when `settings.json` could not be read, or when the account router's state could not be read and a first-party-marked loopback address was taken to be the router's front |
+| `agent.<target>.billing` | `ok` when they agree; `warning` when the declaration is looser than the directory, or when `settings.json` could not be read; when the account router's state could not be read, a loopback address reads as local and the reason says so |
 | `routes.<id>.billing` | `warning`: the route is left out of this loop's order (`billing_mismatch`), with the reason |
 | `config.env.<name>` | `warning`: a name in a Looptender `env` ends in `_TOKEN`, `_KEY` or `_SECRET` and looks like a credential; only the name is shown |
 

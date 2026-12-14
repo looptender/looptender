@@ -313,9 +313,8 @@ What it adds:
    declared `local` or `subscription` (decided under the owner's delegation,
    2026-12-14). A loopback base URL with no key that the account router
    recorded as its front for that settings file reads as `subscription`; if
-   the router's state cannot be read, a loopback base URL marked first-party
-   with no key is taken to be that front, and `doctor` says so. It reads names and the
-   base URL, never a key value.
+   the router's state cannot be read it reads as `local`, with a reason that
+   says so. It reads names and the base URL, never a key value.
 2. The key hygiene above: key-shaped variables refused in Looptender's `env`,
    and removed from the inherited environment of a turn on a `subscription`
    route.

@@ -64,12 +64,36 @@ func TestOnlyTheRoutersRecordedFrontReadsAsSubscription(t *testing.T) {
 	const front = "http://127.0.0.1:43123"
 	marked := `{"env":{"ANTHROPIC_BASE_URL":"` + front + `","_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL":"1"}}`
 	unmarked := `{"env":{"ANTHROPIC_BASE_URL":"` + front + `"}}`
-	derive := func(dir string) (billing.Derived, error) {
+	derive := func(dir string) (billing.Derived, bool, error) {
 		s, err := ReadAccountSettings(dir)
 		if err != nil {
-			return billing.Derived{}, err
+			return billing.Derived{}, false, err
 		}
-		return billing.Derive(s)
+		d, err := billing.Derive(s)
+		return d, s.Router == billing.RouterStateUnread, err
+	}
+	moveStateOut := func(t *testing.T, stateDir string, perm os.FileMode, link bool) {
+		state := filepath.Join(stateDir, routerPointerStateName)
+		raw, err := os.ReadFile(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !link {
+			if err := os.Chmod(state, perm); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		outside := filepath.Join(t.TempDir(), "elsewhere.json")
+		if err := os.WriteFile(outside, raw, perm); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(state); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, state); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, tc := range []struct {
 		name     string
@@ -77,23 +101,27 @@ func TestOnlyTheRoutersRecordedFrontReadsAsSubscription(t *testing.T) {
 		record   func(dir string) map[string]string
 		perm     os.FileMode
 		rawState string
+		fix      func(t *testing.T, stateDir string)
 		want     billing.Basis
 		unread   bool
 	}{
-		{"recorded front", marked, func(d string) map[string]string { return map[string]string{filepath.Join(d, "settings.json"): front} }, 0o700, "", billing.Subscription, false},
+		{"recorded front", marked, func(d string) map[string]string { return map[string]string{filepath.Join(d, "settings.json"): front} }, 0o700, "", nil, billing.Subscription, false},
 		{"recorded front with a trailing slash", unmarked, func(d string) map[string]string {
 			return map[string]string{filepath.Join(d, "settings.json"): front + "/"}
-		}, 0o700, "", billing.Subscription, false},
+		}, 0o700, "", nil, billing.Subscription, false},
 		{"another directory's front", marked, func(string) map[string]string {
 			return map[string]string{filepath.Join(t.TempDir(), "settings.json"): front}
-		}, 0o700, "", billing.Local, false},
+		}, 0o700, "", nil, billing.Local, false},
 		{"a different front address", marked, func(d string) map[string]string {
 			return map[string]string{filepath.Join(d, "settings.json"): "http://127.0.0.1:9"}
-		}, 0o700, "", billing.Local, false},
-		{"no router state, marker only", marked, nil, 0, "", billing.Local, false},
-		{"router state not private, marker", marked, func(d string) map[string]string { return map[string]string{filepath.Join(d, "settings.json"): front} }, 0o755, "", billing.Subscription, true},
-		{"router state not private, no marker", unmarked, func(d string) map[string]string { return map[string]string{filepath.Join(d, "settings.json"): front} }, 0o755, "", billing.Local, false},
-		{"router state invalid, marker", marked, func(string) map[string]string { return map[string]string{} }, 0o700, "{", billing.Subscription, true},
+		}, 0o700, "", nil, billing.Local, false},
+		{"no router state, marker only", marked, nil, 0, "", nil, billing.Local, false},
+		{"router state not private, marker", marked, func(d string) map[string]string { return map[string]string{filepath.Join(d, "settings.json"): front} }, 0o755, "", nil, billing.Local, true},
+		{"router state not private, no marker", unmarked, func(d string) map[string]string { return map[string]string{filepath.Join(d, "settings.json"): front} }, 0o755, "", nil, billing.Local, true},
+		{"router state invalid, marker", marked, func(string) map[string]string { return map[string]string{} }, 0o700, "{", nil, billing.Local, true},
+		{"state file is a symlink to a private file elsewhere", marked, func(d string) map[string]string { return map[string]string{filepath.Join(d, "settings.json"): front} }, 0o700, "", func(t *testing.T, d string) { moveStateOut(t, d, 0o600, true) }, billing.Local, true},
+		{"state file readable by others", marked, func(d string) map[string]string { return map[string]string{filepath.Join(d, "settings.json"): front} }, 0o700, "", func(t *testing.T, d string) { moveStateOut(t, d, 0o644, false) }, billing.Local, true},
+		{"state file private and regular", unmarked, func(d string) map[string]string { return map[string]string{filepath.Join(d, "settings.json"): front} }, 0o700, "", func(t *testing.T, d string) { moveStateOut(t, d, 0o600, false) }, billing.Subscription, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			acct := accountDirWith(t, tc.settings)
@@ -104,14 +132,20 @@ func TestOnlyTheRoutersRecordedFrontReadsAsSubscription(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+				if tc.fix != nil {
+					tc.fix(t, dir)
+				}
 				if err := os.Chmod(dir, tc.perm); err != nil {
 					t.Fatal(err)
 				}
 				t.Cleanup(func() { os.Chmod(dir, 0o700) })
 			}
-			d, err := derive(acct)
-			if err != nil || d.Basis != tc.want || d.RouterStateUnread != tc.unread {
-				t.Fatalf("%+v %v", d, err)
+			d, unread, err := derive(acct)
+			if err != nil || d.Basis != tc.want || unread != tc.unread {
+				t.Fatalf("%+v unread %t %v", d, unread, err)
+			}
+			if unread && !strings.Contains(d.Reason, "router's state could not be read") {
+				t.Fatalf("the reason does not name the router's state: %q", d.Reason)
 			}
 		})
 	}

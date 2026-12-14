@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/router/channel"
@@ -37,14 +38,22 @@ func routerFrontFor(settings os.FileInfo, baseURL string) billing.RouterFront {
 	if _, err := channel.CheckDirectory(dir); err != nil {
 		return billing.RouterStateUnread
 	}
-	f, err := os.Open(filepath.Join(dir, routerPointerStateName))
+	path := filepath.Join(dir, routerPointerStateName)
+	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return billing.NotRouterFront
 	}
+	if err != nil || !privateRegularFile(info) {
+		return billing.RouterStateUnread
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return billing.RouterStateUnread
 	}
 	defer f.Close()
+	if opened, err := f.Stat(); err != nil || !privateRegularFile(opened) || !os.SameFile(info, opened) {
+		return billing.RouterStateUnread
+	}
 	raw, err := io.ReadAll(io.LimitReader(f, routerPointerStateLimit+1))
 	if err != nil || len(raw) > routerPointerStateLimit {
 		return billing.RouterStateUnread
@@ -62,6 +71,11 @@ func routerFrontFor(settings os.FileInfo, baseURL string) billing.RouterFront {
 		}
 	}
 	return billing.NotRouterFront
+}
+
+func privateRegularFile(info os.FileInfo) bool {
+	sys, ok := info.Sys().(*syscall.Stat_t)
+	return info.Mode().IsRegular() && info.Mode().Perm()&0o077 == 0 && ok && int(sys.Uid) == os.Getuid()
 }
 
 func sameURL(a, b string) bool {

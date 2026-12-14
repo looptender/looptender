@@ -66,22 +66,22 @@ such names are also used for things that are not credentials; `validate` and
 
 Looptender reads the account directory's `settings.json` (a regular file, at
 most 1 MiB) by names only: whether `apiKeyHelper` is set, which billing key
-variables its `env` block sets (never their values), whether it sets
-`_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL` to a true-like value (`1`, `true`,
-`yes`, `on`, any case, or JSON `true`; `0`, `false` and anything else do not
-count), and `ANTHROPIC_BASE_URL`, of which only the host is used (lower case, a
-trailing dot removed). For a loopback base URL with no key or helper it also
-reads the account router's own state (the record `router status` reads) to
-see whether that address is the front the router wrote into this
-`settings.json`. The route's own
+variables its `env` block sets (never their values), and `ANTHROPIC_BASE_URL`,
+of which only the host is used (lower case, a trailing dot removed). For a
+loopback base URL with no key or helper it also reads the account router's own
+state (the record `router status` reads: `pointer-state.json` in the router's
+private directory, which must be a regular file owned by you, readable only by
+you and not a symbolic link) to see whether that address is the front the
+router wrote into this `settings.json`. The
+`_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL` marker the router also writes does
+not count on its own. The route's own
 `env` may set `ANTHROPIC_BASE_URL` instead; set in both places to different
 values, it is refused.
 
 | The account directory sets | It reads as |
 | --- | --- |
 | The loopback base URL the [account router](design/router.md) recorded as its front for this `settings.json`, with no key or helper | `subscription` |
-| The router's state cannot be read, and a loopback base URL marked first-party, with no key or helper | `subscription`, and `doctor` warns that it took the address to be the router's front |
-| Any other base URL whose host is a loopback address (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) | `local` |
+| Any other base URL whose host is a loopback address, including the router's front when its state cannot be read (the reason says so) (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) | `local` |
 | A key or helper, and a base URL on any other host | `metered` |
 | A key or helper, and no base URL (the provider's own API) | `metered` |
 | A base URL and no key or helper | `subscription`: the signed-in login is sent to that endpoint |
