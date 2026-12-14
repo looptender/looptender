@@ -63,6 +63,7 @@ internal/worklog            canonical provider-neutral per-lane event log (event
 internal/workdiff           strictly read-only, bounded per-lane Git diff, file stats and branch/dirty reader with symlink/path containment; Studio API only, never imported by internal/decide or internal/supervise
 internal/workcheckpoint     turn-boundary checkpoint packet builder and mode-0600 atomic artifact store (checkpoints.jsonl); explicit person-confirmed Studio handoff only, never imported by internal/decide or internal/supervise
 internal/remote             Studio remote access over tailnet: WebAuthn passkey pairing, sessions, per-action confirmation, policy, rate limits, and metadata-only audit
+internal/relay              the end-to-end encrypted relay protocol, R0 fixture spike only: Noise IK and IKpsk2 over the standard library, padded frames, the pairing link, and a device engine that records what it would do and acts on nothing; imports no other Looptender package, and nothing imports it
 internal/cloud              online Studio prototype client, off by default: the field list from schema/cloud-push.schema.json, the pure payload builder and masking, cloud.json and its status files, device secrets, signed pushes and the refusals of docs/cloud-protocol.md; imports only the standard library and the schema, never loops, holds, routes or Cortex
 internal/adapter            the Adapter interface and the code-to-class mapping
 internal/adapter/bb         BB threads over the bb CLI's JSON
