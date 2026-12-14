@@ -212,16 +212,28 @@ func backCommand(e env, args []string) int {
 		return exitFailed
 	}
 	s, built := awayBuildSummaryWithin(e.ctx, *r, *directory, now)
+	settle := func() int {
+		if !built || endedBy != away.EndPerson || r.EndedBy == away.EndPerson {
+			return exitOK
+		}
+		if err := awaySettleHeld(dir, *r, now); err != nil {
+			e.errf("warning: the held notices could not be marked as seen, so one more push may count them: %v", err)
+		}
+		return exitOK
+	}
 	if *asJSON {
 		var sum *away.Summary
 		if built {
 			sum = &s
 		}
-		return awayPrintJSON(e, struct {
+		if code := awayPrintJSON(e, struct {
 			Away    away.Record   `json:"away"`
 			Ended   bool          `json:"ended"`
 			Summary *away.Summary `json:"summary"`
-		}{*r, ended, sum})
+		}{*r, ended, sum}); code != exitOK {
+			return code
+		}
+		return settle()
 	}
 	if !ended {
 		fmt.Fprintf(e.stdout, "not away: %s had already ended (%s); its summary follows\n", r.ID, awayEndedText(r.EndedBy))
@@ -236,7 +248,21 @@ func backCommand(e env, args []string) int {
 		return exitOK
 	}
 	fmt.Fprint(e.stdout, awaySummaryText(s))
-	return exitOK
+	return settle()
+}
+
+func awaySettleHeld(dir string, r away.Record, now time.Time) error {
+	if r.Digest == nil || r.Digest.Held == 0 {
+		return nil
+	}
+	_, err := away.Update(dir, func(cur *away.Record, unreadable bool) (away.Change, error) {
+		if unreadable || cur == nil || cur.ID != r.ID || cur.Active() || cur.Digest == nil {
+			return away.Change{}, nil
+		}
+		next := away.NoteAccepted(*cur, r.Digest.Held, now)
+		return away.Change{Next: &next}, nil
+	})
+	return err
 }
 
 func awayCommand(e env, args []string) int {

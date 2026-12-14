@@ -207,6 +207,13 @@ func (r Record) project(name string) (Project, bool) {
 	return Project{}, false
 }
 
+func (r Record) ScopesProject() bool {
+	return slices.ContainsFunc(r.Scope, func(s string) bool {
+		kind, _, err := ParseScope(s)
+		return err == nil && kind == ScopeProject
+	})
+}
+
 func (r Record) InScope(projectKey, loop string) bool {
 	for _, s := range r.Scope {
 		kind, name, err := ParseScope(s)
