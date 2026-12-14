@@ -7,16 +7,16 @@ on 2026-12-14 after an independent review; the changes are listed in
 conflict with it, and the wording each would need, is in
 [section 9](#9-agentsmd).
 
-**Amendment proposed on 2026-12-14, not decided:** Unleashed becomes a list of
-tick boxes. The [next section](#proposed-amendment-unleashed-as-tick-boxes) is
-its one-screen summary, [section 11](#11-unleashed-as-tick-boxes-proposed) the
-detail, and questions 20 to 25 are [for the
-owner](#1111-questions-for-the-owner-20-to-25). Until he answers, everything
-under "Decided" stands as written.
+**Amendment decided on 2026-12-15, except question 25:** Unleashed becomes a
+list of tick boxes. The [next section](#amendment-unleashed-as-tick-boxes) is
+its one-screen summary and [section 11](#11-unleashed-as-tick-boxes) the
+detail. The owner decided questions 20 to 24 as recommended. [Question
+25](#1111-questions-for-the-owner-20-to-25), a build merged while the person is
+away, is still open, and until the owner answers it that build always waits.
 
-## Proposed amendment: Unleashed as tick boxes
+## Amendment: Unleashed as tick boxes
 
-Everything here is proposed. Nothing is decided or built.
+Decided on 2026-12-15 except where it says question 25. Nothing here is built.
 
 Choosing Unleashed opens a list of boxes, one per kind of access. Nothing is
 ticked for you. Each box says the worst that can happen and has a limit. You
@@ -49,9 +49,9 @@ waits for you.
   has his own Apple developer account, and is macOS only. Routine and Extended
   need neither, and should come first.
 
-**To decide:** [five questions](#1111-questions-for-the-owner-20-to-25), 20 to
-24, that "as recommended" answers together, and question 25, the build merged
-while you are away, which needs your own answer.
+**Still to decide:** [question 25](#1111-questions-for-the-owner-20-to-25), the
+build merged while you are away. It needs the owner's own words. Questions 20 to
+24 are decided.
 
 ### Pick a level
 
@@ -344,9 +344,9 @@ only stops asking about things its rules already let it do.
 
 ### Unleashed in detail
 
-This is the decided design. [Section 11](#11-unleashed-as-tick-boxes-proposed)
-proposes to widen it; where the two differ, this section stands until the owner
-answers questions 20 to 25.
+This is the design decided on 2026-12-14. [Section
+11](#11-unleashed-as-tick-boxes), decided on 2026-12-15 except question 25,
+widens it; where the two differ, section 11 applies.
 
 The owner asked: "why cant we allow things like touch id etc or passkey for
 like an unrecommended unleashed mode". Here is the honest answer.
@@ -884,7 +884,7 @@ Slices 1 and 2 are buildable now.
 7. **The online Studio state.** Three fields, only after the owner adds them
    to the field list.
 
-**Proposed, not decided** (question 20). Slice 6 would be split, each part in
+**Decided on 2026-12-15** (question 20). Slice 6 is split, each part in
 its own pull request with its own AGENTS.md sentence, all after slice 5:
 
 - **6a. The box list**, with the two decided steps as its first boxes: nothing
@@ -933,8 +933,8 @@ AGENTS.md.
 
 ## 10. Questions for the owner
 
-Questions 1 to 19 are decided. Questions 20 to 25 belong to the proposed
-amendment and are in [section 11.11](#1111-questions-for-the-owner-20-to-25).
+Questions 1 to 19 are decided. Questions 20 to 25 belong to the amendment: 20
+to 24 are decided and 25 is open. They are in [section 11.11](#1111-questions-for-the-owner-20-to-25).
 
 1. **Level names.** Recommended: Quiet, Routine, Extended, Unleashed, with
    the chooser listing the ten things that always wait. Alternative: call the
@@ -1012,9 +1012,11 @@ amendment and are in [section 11.11](#1111-questions-for-the-owner-20-to-25).
     the release plan allows. Alternative: wait until Studio S8 retires the
     panel.
 
-## 11. Unleashed as tick boxes (proposed)
+## 11. Unleashed as tick boxes
 
-Proposed on 2026-12-14. Nothing in this section is decided.
+Proposed on 2026-12-14. The owner decided questions 20 to 24 as recommended on
+2026-12-15, which settles this section except box 9, the build merged while the
+person is away (question 25). Nothing here is built.
 
 **Where it comes from.** Owner direction, 2026-12-14: a list of tick boxes with
 suitable warnings, including actions named in advance on outside services.
@@ -1461,9 +1463,9 @@ that wants deploys sooner can let its own CI deploy on merge, knowing the
 second point in 11.7, and that the limits on its deploy boxes would then be
 cooperative.
 
-### 11.9 AGENTS.md wording (proposed)
+### 11.9 AGENTS.md wording
 
-AGENTS.md is not edited here. Each sentence goes into the pull request that
+Approved in principle on 2026-12-15 (question 20 e). AGENTS.md is not edited here. Each sentence goes into the pull request that
 needs it and is shown to the owner again there. The list is closed: the wording
 names every box, and a new box needs a new decision by the owner and a new
 sentence. Being on the list allows nothing: each slice adds its own boxes to
@@ -1486,7 +1488,7 @@ the recommendation is that it always waits.
 | 6b, 6e (folders) | Lane Git gives a Codex lane a profile that adds "only that lane's own Git directory and handoff folder" | "only that lane's own Git directory and handoff folder, and a folder the person named in an Unleashed box" |
 | 6c, 6e (outside actions) | "It uses only the routes, accounts and devices a person configured; it never creates accounts, signs in by itself, copies credentials, or installs or starts itself anywhere" | Unchanged, followed by **D.** "Looptender's signed helper may hold a narrowly scoped token that a person created for one named outside action and typed into the helper's own window after a presence check. Looptender never creates, widens, renews or reveals such a token, keeps it outside every repository, log, command argument and agent environment, and uses it only for that action, under a ticked box. Before each use the helper itself checks the box, count, time, target and stop; for a deploy it also checks the commit, the named CI results, the build's digest, that no path kept for a person changed, and that a review of that commit is recorded. It cannot check who reviewed: that is cooperative. These checks limit only the helper's own token. They hold only if no other login or token on the device, and no CI an agent can start or merge into, can do the same thing; the person is asked to confirm that at set-up, which is their statement and not proof, and without it the limit is called cooperative. It runs no project command. A failed health check after a deploy puts the previous version back, once." |
 | 6c | "Looptender never changes a project's code: it never edits, commits to or merges the repositories its agents work in." | Unchanged. A deploy changes what a service runs, not the repository |
-| 6c | "Stop and pause win over every other rule on the next check." | Unchanged, followed by: "One exception: after a stop, a failed health check may still put back, once, the version that was live before a deploy already made under an Unleashed box. No new deploy or other use of a box starts after a stop." Only if question 24 is answered as recommended |
+| 6c | "Stop and pause win over every other rule on the next check." | Unchanged, followed by: "One exception: after a stop, a failed health check may still put back, once, the version that was live before a deploy already made under an Unleashed box. No new deploy or other use of a box starts after a stop." Question 24 was decided as recommended |
 | 6d (install) | "nothing else installs or starts looptender" | "nothing else installs or starts looptender, except that under its Unleashed box Looptender may once install the one build whose file digest was fixed when the person left; it keeps the previous build, refuses a higher state format, and puts the previous build back if no check finishes. A build merged after the person left is never installed while they are away" |
 | 6e (pre-release) | "Looptender never changes a project's code", as above; publishing a draft can make GitHub create its tag | Add to that sentence's exceptions: "Under its Unleashed box, Looptender's helper may publish one draft pre-release whose version, commit and file digests were fixed when the person left, which creates that version's tag; never a stable release, and never where that tag starts a workflow that publishes. This limits only Looptender: an agent using the person's GitHub login can publish without it." |
 | 6e (migration) | Nothing covers it | Add to D: "A database migration has its own box and its own token, under the same condition about other logins, runs only the file whose digest the person fixed beforehand, and is never part of a deploy or undone automatically." |
@@ -1505,10 +1507,11 @@ here. Each would need its own proposal and decision.
 
 ### 11.11 Questions for the owner (20 to 25)
 
-"As recommended" answers questions 20 to 24. **It does not answer question 25,**
-which needs your own words either way.
+**Questions 20 to 24 are decided: the recommendation in each, on 2026-12-15.**
+The owner answered "as recommended". **Question 25 is open.** "As recommended"
+does not answer it; it needs the owner's own words either way.
 
-**20. The list.** Recommended: Unleashed becomes the box list. Why: you choose
+**20. The list.** *Decided 2026-12-15, as recommended.* Recommended: Unleashed becomes the box list. Why: you choose
 each access instead of one large yes. Alternative: keep the two decided steps
 only. Details, each answered the same way unless you say otherwise:
 
@@ -1524,7 +1527,7 @@ only. Details, each answered the same way unless you say otherwise:
   people. The licence's "No Liability" clause is general, and this page gives
   no legal opinion on whether it covers boxes like these.
 
-**21. The boxes.** Recommended: offer the twelve below, each unticked. Why: you
+**21. The boxes.** *Decided 2026-12-15, as recommended.* Recommended: offer the twelve below, each unticked. Why: you
 decide each time, with the worst case in view. Alternative: name any that should
 always wait.
 
@@ -1538,7 +1541,7 @@ always wait.
 - e. Box 12, larger spend: yes, only with a key the provider itself caps.
 - f. Box 13, more folders: yes, for sandboxed lanes only.
 
-**22. Outside actions and the token.** Recommended: the signed helper holds the
+**22. Outside actions and the token.** *Decided 2026-12-15, as recommended.* Recommended: the signed helper holds the
 token, makes the checks in 11.2 itself, and runs only actions built into
 Looptender. Why: anywhere else, an agent can read the token and skip the gates.
 This helps only if no other login on the device can do the same thing.
@@ -1555,7 +1558,7 @@ Looptender's limits apply.
   token or CI can do the same thing. Without that, the box is shown as
   cooperative. Alternative: refuse the box without it.
 
-**23. What never gets a box.** Recommended: the list in 11.6. Why: these either
+**23. What never gets a box.** *Decided 2026-12-15, as recommended.* Recommended: the list in 11.6. Why: these either
 harm others or remove the limits the boxes rely on. Alternative: name any in
 (a) you want offered.
 
@@ -1565,7 +1568,7 @@ harm others or remove the limits the boxes rely on. Alternative: name any in
   work another way.
 - c. The limits themselves: no box.
 
-**24. What may still happen after you press stop?** It is asked on its own
+**24. What may still happen after you press stop?** *Decided 2026-12-15, as recommended.* It is asked on its own
 because the first two choices are exceptions to "stop and pause win".
 
 - **Recommended: no new deploy starts, but a failed health check may still put
@@ -1578,7 +1581,7 @@ because the first two choices are exceptions to "stop and pause win".
 
 None of them catches hostile code that answers "healthy".
 
-**25. Box 9: install a build merged while you are away?** Recommended: it
+**25. Box 9: install a build merged while you are away?** *Open.* Recommended: it
 **always waits**, and no box is built. The independent reviewer recommends the
 same. Please answer in your own words: "box 9 waits" or "offer box 9".
 
@@ -1630,7 +1633,7 @@ Each page was fetched on 2026-12-14. Nothing else about providers is claimed.
 - Nothing here was checked against a live Studio, menu or phone.
 - Prompt-injection resistance of any agent was not tested. The design assumes
   none.
-- For the proposed amendment: no token was created, no provider was called and
+- For the amendment: no token was created, no provider was called and
   no deploy, rollback or migration was run. The provider facts come from the
   pages in [section 11.12](#1112-sources) only. Whether a signed helper can
   hold a provider token, read GitHub and make the calls itself is untested, as
@@ -1668,10 +1671,10 @@ Each page was fetched on 2026-12-14. Nothing else about providers is claimed.
   fixed relative name; `--demo` has its own agent check; slice 1 offers Quiet
   only; counts and slices agree with the chooser and the roadmap.
 
-2026-12-14, proposed amendment (not decided):
+2026-12-14, amendment proposed:
 
 - Added the one-screen summary and **Pick a level** at the top, [section
-  11](#11-unleashed-as-tick-boxes-proposed), questions 20 to 25 and the
+  11](#11-unleashed-as-tick-boxes), questions 20 to 25 and the
   box-list mockups. Slices 6a to 6e are proposed under slice 6.
 - The decided sections are unchanged apart from pointers to the amendment.
 - After an independent review of the amendment: every box names who holds its
@@ -1690,3 +1693,10 @@ Each page was fetched on 2026-12-14. Nothing else about providers is claimed.
   a deploy already made (question 24); the AGENTS.md wording claims only what
   Looptender can check about refused work, and allows each box only in the
   slice that builds it.
+
+2026-12-15, amendment decided in part:
+
+- Questions 20 to 24 are decided as recommended and marked so. Question 25, box
+  9, is open and waits for the owner's own words.
+- Section 11 now applies where it differs from [Unleashed in
+  detail](#unleashed-in-detail).
