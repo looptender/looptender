@@ -47,6 +47,8 @@ type Observation struct {
 	ErrorClass          ErrorClass
 	Turn                *TurnActivity
 	TurnUnknown         bool
+	TurnCompletedAt     time.Time
+	TurnEndUntold       bool
 	Queued              int
 	Background          int
 	Gone                bool

@@ -2,8 +2,11 @@ package bb
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/decide"
 )
 
 func TestCursorKeepsTheLatestTurnEnd(t *testing.T) {
@@ -68,5 +71,33 @@ func TestLastTurnEndedAt(t *testing.T) {
 	a.turnEndedAt = now
 	if at, ok := a.LastTurnEndedAt(); !ok || !at.Equal(now) {
 		t.Fatalf("%v %v", at, ok)
+	}
+}
+
+func TestOnlyATurnReportedCompletedCountsAsANormalEnd(t *testing.T) {
+	begin, end := now.Add(-10*time.Minute).UnixMilli(), now.Add(-5*time.Minute)
+	for name, tc := range map[string]struct {
+		data string
+		want bool
+	}{
+		"completed":                 {`{"providerThreadId":"p1","status":"completed"}`, true},
+		"interrupted":               {`{"providerThreadId":"p1","status":"interrupted"}`, false},
+		"failed":                    {`{"providerThreadId":"p1","status":"failed"}`, false},
+		"no status":                 {`{"providerThreadId":"p1"}`, false},
+		"another provider thread's": {`{"providerThreadId":"p2","status":"completed"}`, false},
+	} {
+		log := fmt.Sprintf(`[{"seq":1,"type":"turn/started","createdAt":%d,"data":{"providerThreadId":"p1"}},{"seq":2,"type":"turn/completed","createdAt":%d,"data":%s}]`, begin, end.UnixMilli(), tc.data)
+		a, _ := newFake(`{"thread":{"status":"idle"}}`, log, false)
+		obs, err := a.Observe(t.Context())
+		if err != nil || obs.State != decide.Idle {
+			t.Fatalf("%s: %+v %v", name, obs, err)
+		}
+		if got := obs.TurnCompletedAt.Equal(end); got != tc.want || (!tc.want && !obs.TurnCompletedAt.IsZero()) {
+			t.Errorf("%s: completed at %v, want recorded = %v", name, obs.TurnCompletedAt, tc.want)
+		}
+	}
+	a, _ := newFake(`{"thread":{"status":"idle"}}`, fmt.Sprintf(`[{"seq":1,"type":"turn/started","createdAt":%d,"data":{"providerThreadId":"p1"}},{"seq":2,"type":"turn/completed","createdAt":%d,"data":{"providerThreadId":"p1","status":"completed"}},{"seq":3,"type":"turn/started","createdAt":%d,"data":{"providerThreadId":"p1"}}]`, begin, end.UnixMilli(), now.Add(-time.Minute).UnixMilli()), false)
+	if obs, err := a.Observe(t.Context()); err != nil || !obs.TurnCompletedAt.IsZero() {
+		t.Fatalf("a turn with no recorded end counts as ended normally: %+v %v", obs, err)
 	}
 }
