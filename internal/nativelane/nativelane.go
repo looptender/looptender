@@ -18,6 +18,7 @@ import (
 const (
 	Version             = 1
 	VersionWithProvider = 2
+	VersionWithLaneGit  = 3
 )
 
 const (
@@ -81,7 +82,11 @@ type Lane struct {
 	NoticeAttempts int        `json:"noticeAttempts,omitempty"`
 	SessionID      string     `json:"sessionId,omitempty"`
 	SessionHome    string     `json:"sessionHome,omitempty"`
+	ProfileNonce   string     `json:"profileNonce,omitempty"`
+	ProfileNetwork bool       `json:"profileNetwork,omitempty"`
 }
+
+func (l Lane) LaneRepository() bool { return l.ProfileNonce != "" }
 
 func (l Lane) Finished() bool {
 	return l.State == Settled || l.State == NoHandoff || l.State == Errored
@@ -93,6 +98,8 @@ type File struct {
 	MaxActive    int    `json:"maxActive"`
 	MaxPerDay    int    `json:"maxPerDay"`
 	LaneProvider string `json:"laneProvider,omitempty"`
+	LaneGit      bool   `json:"laneGit,omitempty"`
+	LaneNetwork  bool   `json:"laneNetwork,omitempty"`
 	Lanes        []Lane `json:"lanes"`
 }
 
@@ -106,6 +113,14 @@ func (f File) Provider() string {
 }
 
 func (f File) recordVersion() int {
+	if f.LaneGit || f.LaneNetwork {
+		return VersionWithLaneGit
+	}
+	for _, l := range f.Lanes {
+		if l.ProfileNonce != "" || l.ProfileNetwork {
+			return VersionWithLaneGit
+		}
+	}
 	if f.LaneProvider != "" {
 		return VersionWithProvider
 	}
@@ -162,12 +177,12 @@ func Load(stateDir string) (f File, exists bool, err error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&f) != nil || f.Version != f.recordVersion() || len(f.Lanes) > MaxLanes {
+	if dec.Decode(&f) != nil || f.Version != f.recordVersion() || len(f.Lanes) > MaxLanes || !f.validLaneGit() {
 		return File{}, true, ErrRecord
 	}
 	seen := map[string]bool{}
 	for _, l := range f.Lanes {
-		if !ValidID(l.ID) || seen[l.ID] || !validSession(l) {
+		if !ValidID(l.ID) || seen[l.ID] || !validSession(l) || !validLaneProfile(l) {
 			return File{}, true, ErrRecord
 		}
 		seen[l.ID] = true
@@ -229,15 +244,52 @@ func ValidCaps(maxActive, maxPerDay int) error {
 	return nil
 }
 
+type GitOptions struct {
+	On      bool
+	Network bool
+}
+
+func (f File) validLaneGit() bool {
+	switch {
+	case f.LaneNetwork && !f.LaneGit:
+		return false
+	case f.LaneGit && f.LaneProvider != "codex":
+		return false
+	}
+	return true
+}
+
+func validLaneProfile(l Lane) bool {
+	switch {
+	case l.ProfileNonce == "":
+		return !l.ProfileNetwork
+	case l.Adapter != "codex":
+		return false
+	}
+	_, err := CodexLaneProfileName(l.ProfileNonce)
+	return err == nil
+}
+
 func Enable(stateDir string, maxActive, maxPerDay int, provider string) error {
+	return EnableWith(stateDir, maxActive, maxPerDay, provider, GitOptions{})
+}
+
+func EnableWith(stateDir string, maxActive, maxPerDay int, provider string, git GitOptions) error {
 	if err := ValidCaps(maxActive, maxPerDay); err != nil {
 		return err
 	}
 	if !SupportedProvider(provider) {
 		return fmt.Errorf("native lanes: lanes on %q are not supported yet", provider)
 	}
+	if git.Network && !git.On {
+		return errors.New("native lanes: lane network needs lane Git")
+	}
+	if git.On && provider != "codex" {
+		return errors.New("native lanes: lane Git is for Codex lanes only")
+	}
 	return update(stateDir, func(f *File) (bool, error) {
 		f.Enabled, f.MaxActive, f.MaxPerDay, f.LaneProvider = true, maxActive, maxPerDay, provider
+		f.LaneGit, f.LaneNetwork = git.On, git.Network
 		if provider == LegacyLaneProvider {
 			f.LaneProvider = ""
 		}
