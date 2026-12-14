@@ -362,7 +362,10 @@ title would leave the machine before the person looked.
   prototype, which has the commands instead: `looptender cloud status`,
   `last-payload`, `on`, `off` and `masking`.
 - Turning sending off never prompts and stops the next push
-  (`looptender cloud off`).
+  (`looptender cloud off`). On a connected device it then sends one signed
+  off note carrying only the off state, once and without retry, so the online
+  Studio drops the device's loops and shows it as off (owner, 2026-12-14, "As
+  recommended"; see the protocol's off note).
 - Nothing pushes on its own: a person runs `looptender cloud push` (once, if
   due) or `looptender cloud run` (checks every minute until stopped); no
   service, daemon or check starts either. They send on change, at most once
@@ -988,7 +991,8 @@ Precise enough to start the day it is approved.
 field, `0600`, separate from `state.json`, ignored by older builds) with
 `enabled: false` by default; the payload builder as a pure function from the
 default snapshot with table tests; the device token in the keychain; no change
-to supervision, decisions or `state.json`. Off means no network call at all.
+to supervision, decisions or `state.json`. Off means no push: the one network
+call after it is the single off note `looptender cloud off` sends.
 
 **Service side** in `looptender/looptender-cloud`: the API, the schema, the
 page, the caps; one CI job within the free allowance.
