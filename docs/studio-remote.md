@@ -46,14 +46,17 @@ The check guards Looptender's pairing step, not the files it writes. The
 paired-device list, `remote.json` and the audit are ordinary private files,
 so a program running under your account can change them without the check:
 add a passkey of its own, change which tailnet logins are allowed, or rewrite
-the audit. A passkey added that way can sign in and confirm a resume or an
-approval like a paired phone, and the audit names whatever device name the
-program chose. Such a program could equally change a loop's control record
-directly, as the [presence helper](presence-helper.md#threat-model-an-agent-on-the-same-mac-as-the-same-user)
+the audit. A passkey added that way can sign in and confirm anything a paired
+phone confirms with a passkey, such as a resume, and the audit names whatever
+device name the program chose. Such a program could equally change a loop's
+control record directly, as the [presence helper](presence-helper.md#threat-model-an-agent-on-the-same-mac-as-the-same-user)
 notes, so remote access does not widen what it can do on this computer; what
-it adds is a way to act later, from elsewhere, recorded as one of your
-devices. Check `looptender studio remote devices` for devices you did not
-pair, and run remote only on an account where you trust what runs.
+it adds is a way to act later, from any device that can reach this computer
+on your tailnet as an allowed login, recorded as one of your devices.
+`looptender studio remote devices` lists every entry, but an added one can
+copy a real name and any date, and a replaced passkey does not show there at
+all: it shows when your own phone can no longer sign in. Run remote only on an
+account where you trust what runs.
 
 ## What a phone can do
 
@@ -108,7 +111,8 @@ request while Funnel is on for that address.
 
 Handoff requests and needs-you answers are not yet available from a phone;
 neither are Studio's local Devices screen or the phone layout with bottom tabs.
-The paired-device list, the settings and the audit are not sealed, so they
-trust whatever program runs under your account (see [Pair a phone](#pair-a-phone)).
+The paired-device list, the settings and the audit are not sealed, so
+Looptender trusts whatever a program running under your account writes to
+them (see [Pair a phone](#pair-a-phone)).
 Not verified yet: a real tailnet, a real certificate and a real phone. The
 tests use a software passkey and an in-process test tailnet.
