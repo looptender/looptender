@@ -16,6 +16,7 @@ const (
 	RouteProviderMismatch   = "provider_mismatch"
 	RouteDirectoryMismatch  = "directory_mismatch"
 	RouteCatalogUnavailable = "catalog_unavailable"
+	RouteBillingMismatch    = "billing_mismatch"
 )
 
 type RouteAccount struct {
@@ -84,6 +85,10 @@ func CheckRoute(f *File, a config.Agent) RouteAccount {
 		out.Check, out.Refused = RouteDirectoryMismatch, true
 		return out
 	}
+	if e.BillingBasis() != a.BillingBasis() {
+		out.Check, out.Refused = RouteBillingMismatch, true
+		return out
+	}
 	out.Check = RouteConsistent
 	return out
 }
@@ -126,6 +131,8 @@ func RouteCheckText(check string) string {
 		return "the accounts catalog entry is for another provider"
 	case RouteDirectoryMismatch:
 		return "the accounts catalog entry names another account directory than this route"
+	case RouteBillingMismatch:
+		return "the accounts catalog entry has another billing basis than this route"
 	case RouteCatalogUnavailable:
 		return "the accounts catalog could not be read, so the stated account was not compared"
 	}
