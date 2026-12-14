@@ -327,13 +327,9 @@ func cursorDoctorFixture(t *testing.T, cursor map[string]any) *doctorFixture {
 }
 
 func TestDoctorCursorWithEnvironmentCredentialQueriesOnlyVersion(t *testing.T) {
-	for _, source := range []string{"config", "process", "token"} {
+	for _, source := range []string{"process", "token"} {
 		t.Run(source, func(t *testing.T) {
-			cursor := map[string]any{}
-			if source == "config" {
-				cursor["env"] = map[string]string{"CURSOR_API_KEY": doctorPrivate}
-			}
-			f := cursorDoctorFixture(t, cursor)
+			f := cursorDoctorFixture(t, map[string]any{})
 			switch source {
 			case "process":
 				t.Setenv("CURSOR_API_KEY", doctorPrivate)
@@ -343,7 +339,7 @@ func TestDoctorCursorWithEnvironmentCredentialQueriesOnlyVersion(t *testing.T) {
 			calls := 0
 			code, r, _ := f.run(t, func(_ context.Context, _ string, args []string, env map[string]string, dir string) ([]byte, error) {
 				calls++
-				if !reflect.DeepEqual(args, []string{"--version"}) || dir != f.root || (source == "config" && env["CURSOR_API_KEY"] != doctorPrivate) {
+				if !reflect.DeepEqual(args, []string{"--version"}) || dir != f.root {
 					t.Fatal("unexpected diagnostic command or environment")
 				}
 				return []byte("2030.01.02-abcdef0\n"), nil

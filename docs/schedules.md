@@ -77,6 +77,11 @@ looptender schedule reconcile sch_0123456789ab --occurrence OCC --outcome failed
 Success means the provider's structured result reported a completed turn and
 the process exited 0. It is not a judgement that the work was useful.
 
+Studio's **Schedules** page shows the same list: each schedule's state,
+cadence, next and last run, caps and any hold. From a person's local Studio
+session it enables or disables an agent schedule after a review; a command
+schedule is enabled from the terminal. The classic panel has no schedules card.
+
 ## Command schedules
 
 A command schedule runs one fixed Looptender command directly. It starts no
@@ -192,5 +197,5 @@ build too; disable it and add the sweep again.
 
 ## Not yet
 
-No service registration for `schedule daemon`, no panel card or `status` line,
+No service registration for `schedule daemon`, no `status` line,
 no retries or bounded catch-up, no import or adoption of external schedules.

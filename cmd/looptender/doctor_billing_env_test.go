@@ -54,7 +54,7 @@ func TestDoctorBillingEnvironment(t *testing.T) {
 				v, ok := tc.environ[name]
 				return v, ok
 			}
-			doctorBillingEnvironment(&r, "fallback-a", tc.agent, lookup)
+			doctorBillingEnvironment(&r, "fallback-a", tc.agent, lookup, billingSourceFor(daemonStatus{State: "not_recorded"}))
 			var got []string
 			for _, c := range r.Checks {
 				got = append(got, c.ID)
@@ -62,10 +62,14 @@ func TestDoctorBillingEnvironment(t *testing.T) {
 				if routing && (c.Status != "ok" || c.Fix != "" || !strings.Contains(c.Message, "subscription is still used")) {
 					t.Fatalf("routing notice %s: status %q, fix %q, message %q", c.ID, c.Status, c.Fix, c.Message)
 				}
-				if !routing && (c.Status != "warning" || c.Fix == "") {
+				removed := !routing && !tc.inRoute && tc.agent.Claude != nil
+				if removed && (c.Status != "ok" || c.Fix != "" || !strings.Contains(c.Message, "removes it")) {
+					t.Fatalf("removed variable %s: status %q, fix %q, message %q", c.ID, c.Status, c.Fix, c.Message)
+				}
+				if !routing && !removed && (c.Status != "warning" || c.Fix == "") {
 					t.Fatalf("check %s: status %q, fix %q", c.ID, c.Status, c.Fix)
 				}
-				if !routing && !tc.inRoute && strings.Index(c.Fix, "unsetenv") > strings.Index(c.Fix, "restart supervision") {
+				if !routing && !removed && !tc.inRoute && strings.Index(c.Fix, "unsetenv") > strings.Index(c.Fix, "restart supervision") {
 					t.Fatalf("fix restarts before the service step: %s", c.Fix)
 				}
 				if strings.Contains(c.Message, "route's env") != tc.inRoute {
@@ -85,7 +89,7 @@ func TestDoctorBillingEnvironment(t *testing.T) {
 	}
 }
 
-func TestDoctorWarnsOfInheritedBillingVariableWithoutItsValue(t *testing.T) {
+func TestDoctorReportsTheRemovedBillingVariableWithoutItsValue(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", billingStandIn)
 	f := newDoctorFixture(t)
 	delete(f.loop, "bb")
@@ -97,7 +101,7 @@ func TestDoctorWarnsOfInheritedBillingVariableWithoutItsValue(t *testing.T) {
 		return nil, nil
 	}, "--offline")
 	c := doctorCheckByID(t, r, "agent.primary.environment.anthropic_api_key")
-	if code != 0 || c.Status != "warning" || !strings.Contains(c.Message, "ANTHROPIC_API_KEY") {
+	if code != 0 || c.Status != "ok" || !strings.Contains(c.Message, "ANTHROPIC_API_KEY") || !strings.Contains(c.Message, "removes it") {
 		t.Fatalf("code %d, check %+v", code, c)
 	}
 	b, _ := json.Marshal(r)
@@ -113,16 +117,16 @@ func TestDoctorAndTurnAuditShareTheClaudeBillingList(t *testing.T) {
 	r := doctorReport{}
 	doctorBillingEnvironment(&r, "fallback-a", config.Agent{Adapter: "claude", Claude: &config.Claude{Workdir: "/example/work"}}, func(string) (string, bool) {
 		return billingStandIn, true
-	})
+	}, billingSourceFor(daemonStatus{State: "not_recorded"}))
 	warned := map[string]bool{}
 	for _, c := range r.Checks {
-		if c.Status == "warning" {
+		if strings.Contains(c.Message, "removes it") {
 			warned[strings.ToUpper(strings.TrimPrefix(c.ID, "agent.fallback-a.environment."))] = true
 		}
 	}
 	for _, name := range []string{"CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_MANTLE", "ANTHROPIC_PROFILE"} {
 		if !warned[name] {
-			t.Fatalf("doctor does not warn about %s", name)
+			t.Fatalf("doctor does not report removing %s", name)
 		}
 	}
 	set := map[string]bool{}
@@ -162,7 +166,7 @@ func TestDoctorAndTurnAuditShareTheClaudeBillingList(t *testing.T) {
 		}
 	}
 	if !reflect.DeepEqual(warned, removed) {
-		t.Fatalf("doctor warns about %v but the turn audit's claude call did not receive %v", sortedKeys(warned), sortedKeys(removed))
+		t.Fatalf("doctor reports removing %v but the turn audit's claude call did not receive %v", sortedKeys(warned), sortedKeys(removed))
 	}
 }
 

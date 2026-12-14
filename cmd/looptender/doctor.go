@@ -301,6 +301,10 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	var hasBB bool
 	var bbResolvedCLI, bbHostID string
+	queryCtx, cancel := context.WithTimeout(e.ctx, *timeout)
+	d := inspectDaemon(queryCtx, cfg.Loop.StateDir, version, *offline)
+	cancel()
+	billing := billingSourceFor(d)
 	checkAgent := func(id string, a config.Agent) {
 		if s := savedSession(cfg.Loop.StateDir, id, a.Adapter); s != nil {
 			if r.Sessions == nil {
@@ -317,7 +321,8 @@ func doctor(e env, args []string, run doctorRun) int {
 		}
 		workspace, resolvedBB, hostID := doctorAgentWithBB(e.ctx, &r, id, a, *offline, *timeout, run)
 		if r.Archived == nil {
-			doctorBillingEnvironment(&r, id, a, os.LookupEnv)
+			doctorBillingEnvironment(&r, id, a, os.LookupEnv, billing)
+			doctorAccountBilling(&r, id, a)
 		}
 		if a.BB != nil {
 			hasBB = true
@@ -365,13 +370,13 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	doctorBBConcurrencyLimit(e.ctx, &r, cfg.Loop.StateDir, hasBB, *offline, *timeout, bbResolvedCLI, bbHostID, run)
 	doctorRouteAccounts(&r, cfg, "")
+	if r.Archived == nil {
+		doctorBillingLeftOut(&r, cfg)
+	}
 	if home, err := os.UserHomeDir(); err == nil {
 		doctorAccountDefaultDirectories(&r, doctorAccountsCatalog, home)
 	}
 	doctorRouter(e.ctx, &r, "", *offline)
-	queryCtx, cancel := context.WithTimeout(e.ctx, *timeout)
-	d := inspectDaemon(queryCtx, cfg.Loop.StateDir, version, *offline)
-	cancel()
 	r.Daemon, r.NextCheck = &d, d.NextCheck
 	schedulerStatus, buildStatus := "unavailable", "unavailable"
 	if d.State == "responsive" {

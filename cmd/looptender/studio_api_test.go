@@ -650,7 +650,7 @@ func TestStudioLocalWorkShowsLaneTitlesWhileRedactedOmitsThem(t *testing.T) {
 				t.Fatalf("redacted work lanes empty for %s", key)
 			}
 			for _, ln := range it.Lanes {
-				if !strings.HasPrefix(ln.Name, "#") || strings.Contains(ln.Name, " ") {
+				if ln.Name != "Lane "+strings.TrimPrefix(ln.ID, "bb-") {
 					t.Fatalf("redacted work lane %+v leaked title/loop", ln)
 				}
 			}
@@ -673,7 +673,7 @@ func TestStudioLocalWorkShowsLaneTitlesWhileRedactedOmitsThem(t *testing.T) {
 	for _, it := range local.Work.Items {
 		if it.Loop == key {
 			for _, ln := range it.Lanes {
-				if strings.HasSuffix(ln.Name, " Fix quota bucket display") {
+				if ln.Name == "Fix quota bucket display" {
 					foundLocal = true
 				}
 			}

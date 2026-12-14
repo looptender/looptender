@@ -34,13 +34,21 @@ bb plugin config keepgoing set configs "/absolute/path/to/keepgoing.yaml"
 
 ### After installing a new build
 
-`bb plugin reload keepgoing` does not make BB serve a newer bundle when the plugin's source is a path that goes through a symlink that moved (for example `~/.local/share/looptender/current/bb-plugin-keepgoing`, where `current` points at the newest build directory). BB's server process loads the plugin's modules by that path and keeps them for its lifetime; a reload re-runs the plugin from the modules it already has, and Node resolves the symlink once and remembers it, so moving `current` and reloading changes nothing, and a changed bundle on disk is not read. The reload still prints the plugin as running, and `bb plugin list` shows the same version and the handler counters keep counting across it. Without a restart of BB, the way to load a different bundle is to give the plugin a source path it has not loaded:
+`bb plugin reload keepgoing` does not make BB serve a newer bundle when the plugin's source is a path that goes through a symlink that moved (for example `~/.local/share/looptender/current/bb-plugin-keepgoing`, where `current` points at the newest build directory). BB's server process loads the plugin's modules by that path and keeps them for its lifetime; a reload re-runs the plugin from the modules it already has, and Node resolves the symlink once and remembers it, so moving `current` and reloading changes nothing, and a changed bundle on disk is not read. The reload still prints the plugin as running, and `bb plugin list` shows the same version and the handler counters keep counting across it. To load a different bundle without restarting BB, give the plugin a source path it has not loaded:
 
 ```sh
 bb plugin install path:/absolute/path/to/looptender/builds/<build>/bb-plugin-keepgoing --yes
 ```
 
-Installing a local path for an id already installed from another path moves it and keeps its settings (`bb guide plugins`). **That install step has not been run on a live install** (nor has BB been shown to accept a stamped prerelease version such as `0.6.0-build.<label>` for a path install), and the cause above is an inference from observation, not from BB's source. Try it first with a throwaway plugin id if you can. **Quitting and reopening BB is the way that is known to load a new bundle**: it restarts the process that holds the old modules. To stamp each build, run this in the staged copy before `bb plugin build`:
+Installing a local path for an id already installed from another path moves it and keeps its settings (`bb guide plugins`). This was run on a live install on 2026-12-13, on macOS. The plugin moved from a v0.4.0 build directory to a stamped 0.6.0 build in a new directory, and the running BB app loaded the new bundle with no restart:
+
+- `bb plugin list` and the plugin's log showed the stamped version (`0.6.0-build.<label>`), so BB accepts a stamped prerelease version for a path install.
+- `bb looptender status` said the plugin was built from the build it runs, and the plugin reported itself to looptender as 0.6.0.
+- The existing settings kept their values. The new `agentAdd` setting appeared with its default, off.
+- Every loop's control state was unchanged, and the supervisor processes kept their process IDs and start times.
+- BB's agent sessions kept running.
+
+Not verified: whether BB windows that are already open pick up the new interface without a refresh; that the same holds on Linux or Windows; and what happens to a setup, move or handoff the plugin is running at the moment of the install. The cause given above for a reload not loading a new bundle is still an inference from observation, not from BB's source. To roll back, install the previous build's directory the same way. Quitting and reopening BB also loads a new bundle, but it is not needed for this. To stamp each build, run this in the staged copy before `bb plugin build`:
 
 ```sh
 node stamp-build.mjs <looptender build label>   # package.json becomes <base>-build.<label>; build-label.ts records the label

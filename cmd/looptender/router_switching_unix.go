@@ -63,9 +63,19 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 			return nil
 		}
 	}
-	out := &studioSwitching{Available: in.Recorded}
+	out := &studioSwitching{Available: in.Recorded, Provider: login.ProviderClaude, ProviderName: studioProviderName(login.ProviderClaude)}
+	if in.Catalog != nil {
+		order, _, _ := routerSubscriptions(*in.Catalog, in.Set, in.UserHome, login.ProviderClaude)
+		n := len(order)
+		out.Accounts = &n
+	}
 	pointed := ps != nil && len(ps.Entries) > 0
 	out.On = st.Enabled && pointed
+	if out.On {
+		for _, pe := range ps.Entries {
+			out.pointed = append(out.pointed, canonicalDir(filepath.Dir(pe.Path)))
+		}
+	}
 	fix, _ := routerSwitchingService(ctx, dir, defAcc, &in, false)
 	plan, refusal, need := planRouterOnNeed(in)
 	step := routerSwitchingNeedStep(in, need)

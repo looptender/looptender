@@ -1916,7 +1916,7 @@ func TestDockWaitingSaysWhatAndWho(t *testing.T) {
 		kind, by, reason string
 		state            string
 	}{
-		{"its own thread asked", ask, nil, marked("owner_thread"), "asked", "owner_thread", "Its own thread asked for a person; its note says what for.", "waiting_for_you"},
+		{"its own thread asked", ask, nil, marked("owner_thread"), "asked", "owner_thread", "Its own thread asked for a person; its note says what for. An answer in the conversation does not lift the hold: a person resumes it.", "waiting_for_you"},
 		{"marked from a terminal", ask, nil, marked("terminal"), "held", "terminal", "It was marked as waiting from a terminal.", "waiting_for_you"},
 		{"marked from a client", ask, nil, marked("client"), "held", "client", "It was marked as waiting from a local client, such as the menu.", "waiting_for_you"},
 		{"marked by another thread", ask, nil, marked("other_thread"), "held", "other_thread", "Another BB thread marked it as waiting for a person.", "waiting_for_you"},

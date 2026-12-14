@@ -519,6 +519,9 @@ func TestPanelResumeReviewSaysWhatResumeDoes(t *testing.T) {
 	if text := review(); strings.Contains(text, episode) || strings.Contains(text, question) || !strings.Contains(text, "Resume clears: waiting for you and the note left with the hold.") {
 		t.Errorf("plain hold:\n%s", text)
 	}
+	if text := review(); !strings.Contains(text, "an answer in the conversation does not lift it") || !strings.Contains(text, "looptender resume --await-user-only") {
+		t.Errorf("waiting hold:\n%s", text)
+	}
 	if _, err := control.Update(e.StateDir, func(f *control.File) {
 		f.EpisodeHold, f.Completed, f.OpenQuestion = true, true, &control.OpenQuestion{Note: "fictional question", At: now}
 	}); err != nil {

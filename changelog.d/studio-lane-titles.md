@@ -1,0 +1,1 @@
+- Studio's Work part names a BB child lane by its title (or `Lane N` when the title is withheld or missing) instead of `#N title`; the lane's number stays in its `id` (`bb-N`). Studio tells same-titled lanes apart from that `id`, and the bundled Studio matches lanes by `id` only.

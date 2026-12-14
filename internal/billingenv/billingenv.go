@@ -45,3 +45,38 @@ func WithoutBilling(vars []Variable, environ []string) []string {
 	}
 	return out
 }
+
+func Known(name string) bool {
+	for _, list := range [][]Variable{Claude, Codex} {
+		for _, v := range list {
+			if v.Name == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func Inherited(lookup func(string) (string, bool)) []string {
+	names := []string{}
+	for _, list := range [][]Variable{Claude, Codex} {
+		for _, v := range list {
+			if value, ok := lookup(v.Name); ok && strings.TrimSpace(value) != "" {
+				names = append(names, v.Name)
+			}
+		}
+	}
+	return names
+}
+
+func OnlyKnown(names []string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, name := range names {
+		if Known(name) && !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	return out
+}

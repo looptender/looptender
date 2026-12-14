@@ -16,6 +16,12 @@ var errCursorCleanup = errors.New("cursor: coordination cleanup could not be ful
 var errCursorTurnStarted = errors.New("cursor: turn started")
 var errCursorStartUnknown = errors.New("cursor: launch outcome is unknown; no no-start claim can be made")
 
+const cursorAdmissionBudget = time.Second
+
+var cursorAdmissionLimit = cursorAdmissionBudget
+
+func SetCursorAdmissionBudgetForTest(d time.Duration) { cursorAdmissionLimit = d }
+
 type cursorCoordination struct {
 	query            func(context.Context, string) (admission.State, error)
 	acquire          func(context.Context, string) (*admission.Guard, error)
@@ -31,7 +37,7 @@ func (c *Cursor) coordinationIO() cursorCoordination {
 	if c.coordination != nil {
 		return *c.coordination
 	}
-	return cursorCoordination{query: admission.Query, acquire: admission.Acquire, release: (*admission.Guard).Release, operation: c.operation, releaseOperation: (*lock.Lock).Release, start: c.dir.Start, now: time.Now, budget: time.Second}
+	return cursorCoordination{query: admission.Query, acquire: admission.Acquire, release: (*admission.Guard).Release, operation: c.operation, releaseOperation: (*lock.Lock).Release, start: c.dir.Start, now: time.Now, budget: cursorAdmissionLimit}
 }
 func cursorContext(ctx context.Context, now time.Time, deadline time.Time) error {
 	if e := ctx.Err(); e != nil {

@@ -124,7 +124,9 @@ Control:
   enable | disable         Turn supervision on or off (nothing is sent while off)
                            enable, resume, start, daemon and tick take --routine source/routine[/invocation]
                            to record which scheduler entry and trigger called them
-  pause | resume           Pause; resume also clears stop, awaiting-user, and completion
+  pause | resume           Pause; resume also clears stop, awaiting-user, and completion;
+                           resume --await-user-only --since TIME: a person clears only the
+                           await-user hold; TIME is the control record's last change, as status prints it
   reply                    Answer a waiting loop: text on standard input goes once, unchanged, with its next
                            wake (-c FILE | --loop NAME; --resume also resumes its await-user hold;
                            --list [--show], --withdraw ID); only from a person's terminal
@@ -473,6 +475,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		discard:     fs.Bool("discard-pending-thread", false, "retarget: give up on a BB thread creation whose outcome is unknown, after checking BB for the thread yourself"),
 		takeOver:    fs.Bool("take-over", false, "enable/daemon: explicitly transfer loop ownership; validate: preview transfer eligibility"),
 		keepStop:    fs.Bool("keep-stop", false, "resume: clear the other holds and settle a brief hold, but keep a requested stop"),
+		awaitOnly:   fs.Bool("await-user-only", false, "resume: a person clears only the await-user hold and keeps a pause, stop or completion; only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker"),
+		holdSince:   fs.String("since", "", "resume --await-user-only: the time of the control record's last change, exactly as status prints it"),
 		routine:     fs.String("routine", "", "enable/resume/tick: scheduler identity to record with the run, as source/routine[/invocation]"),
 		staleAfter:  fs.Duration("stale-after", defaultStaleAfter, "status: age at which recorded history is stale"),
 		client:      fs.String("client", "", "status: the calling program's NAME@VERSION (bb-plugin, macos-menu), recorded for the panel's Versions view"),
@@ -526,6 +530,18 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if *f.keepStop && cmd != "resume" {
 		e.errf("--keep-stop is only supported by resume")
 		return exitUsage
+	}
+	if *f.holdSince != "" && !*f.awaitOnly {
+		e.errf("--since is only supported by resume --await-user-only")
+		return exitUsage
+	}
+	if *f.awaitOnly && (cmd != "resume" || *f.keepStop) {
+		e.errf("--await-user-only is only supported by resume, without --keep-stop")
+		return exitUsage
+	}
+	if *f.awaitOnly && !replyByPerson() {
+		e.errf("resume --await-user-only refused: %s; nothing changed. Studio's Resume… in Needs you is the same person's step from Looptender Studio", awaitOnlyNotPerson)
+		return exitFailed
 	}
 	if *f.allowShare && cmd != "enable" {
 		e.errf("--allow-second-loop is only supported by enable, start and init")
@@ -686,6 +702,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return controlCmd(e, cfg, cmd, *f.note, *f.takeOver, *f.keepStop)
 	case "disable", "pause", "resume":
+		if *f.awaitOnly {
+			return awaitOnlyResume(e, cfg, *f.note, *f.holdSince)
+		}
 		return controlCmd(e, cfg, cmd, *f.note, *f.takeOver, *f.keepStop)
 	case "session reset":
 		if *f.dryRun {
@@ -752,6 +771,8 @@ type cliFlags struct {
 	here                            *bool
 	asJSON, dryRun, exact, takeOver *bool
 	discard, allowShare, keepStop   *bool
+	awaitOnly                       *bool
+	holdSince                       *string
 	lanes, immediately, dropQueued  *bool
 }
 

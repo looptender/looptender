@@ -14,6 +14,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/wakecache"
@@ -462,6 +463,7 @@ func Load(path string) (*Config, error) {
 	} else if l.FollowsStandard() {
 		cfg.loadStandardRoutes()
 	}
+	cfg.leaveOutBillingMismatches()
 	l.OwnerTiming = ownerTiming()
 	if err := cfg.checkTimingSteps(); err != nil {
 		if !l.FollowsStandard() {
@@ -736,6 +738,10 @@ func (c *Config) Validate() error {
 	l := c.Loop
 	if err := l.Memory.Validate(); err != nil {
 		add("%s", err)
+	}
+	keyShapedEnv(l, "loop.", add)
+	if l.BillingBasis() == billing.Metered {
+		add("loop.billing metered: %s", MeteredNotAllowed)
 	}
 	if !nameRE.MatchString(l.Name) {
 		add("loop.name must be lowercase letters, digits, and hyphens")

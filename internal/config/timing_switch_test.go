@@ -15,6 +15,7 @@ func TestMain(m *testing.M) {
 	}
 	TimingSwitchPath = func() (string, error) { return filepath.Join(dir, "absent", TimingSwitchFileName), nil }
 	EffortCeilingPath = func() (string, error) { return filepath.Join(dir, "absent", EffortCeilingFileName), nil }
+	RouterStateDir = func() (string, error) { return filepath.Join(dir, "absent", "router"), nil }
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
