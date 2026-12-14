@@ -57,14 +57,17 @@ runs its own Looptender:
 - **A modified build** of this public repository that skips verification.
 
 The scope is therefore: **a quiet, data-only plant becomes one that needs a
-substitute `serve` kept running**, which is visible as a different process
-and, on the relay path, is not enough (see below). That is weaker than "a
+substitute `serve` kept running**, which the person is not told about:
+`studio remote status` reports only that something is serving, not which
+build answers. On the relay path an older build is not enough (see below), but
+a modified one that can read the computer's relay key is. That is weaker than "a
 same-user process cannot pair". Whether it meets relay decision 7 ("the
 paired-client list resists a same-user edit") is a question for the owner.
 
 On the relay path one mitigation does hold: remote resume and approvals over
 the relay exist only in builds that require the seal, so the downgrade route
-reaches the tailnet path at most, never the relay.
+reaches the tailnet path at most, never the relay. A modified build is not
+stopped by this.
 
 ## What any seal must answer
 
@@ -117,8 +120,9 @@ a small store:
   for that group gets a missing-entitlement error. The core asks the helper
   for the public key rather than reading it from a file.
 - **Helper store**, in the same access group, `ThisDeviceOnly`, never
-  synchronizable: for each named record, the highest generation the helper
-  has signed and the set of revoked entries.
+  synchronizable: for each named record, the hash of the sealing public key it
+  belongs to, the highest generation the helper has signed under that key, and
+  the set of revoked entries.
 - **Load.** The core verifies a record through the helper each time it reads
   the file from disk (at `serve` start, and when it reloads), and keeps the
   verified copy in memory; a passkey confirmation checks the in-memory copy,
@@ -134,12 +138,16 @@ without the core's one-time key; a seal would be valuable to anyone. So:
   unsigned write.
 - **Sign** takes the previous sealed record and the new one. The helper
   verifies the previous seal and its generation, computes the difference, and
-  refuses anything but a valid next generation. The first seal of a record
-  starts from an empty record.
+  refuses anything but a valid next generation. A first seal from an empty
+  record is accepted only when the store holds nothing for that record under
+  the current key; otherwise the previous sealed record must be supplied, so
+  deleting the file does not reset a record.
 - The helper **composes the prompt itself from the difference** it is about
-  to sign: each added device's name and short credential hash, and any change
-  to allowed logins, host or transport. It never shows text supplied by the
-  caller.
+  to sign: each added device's short credential hash first, then its name
+  limited to letters, digits, spaces and a few separators (anything else is
+  shown as a replacement mark), and any change to allowed logins, host or
+  transport. A device name therefore cannot pass for a different kind of
+  prompt. It never shows other text supplied by the caller.
 - **Revoke** adds an entry to the helper's revocation set for that record
   without presence: it only removes authority. Anyone can ask, and the worst
   outcome is a revoked phone, which the person reverses by pairing again.
@@ -172,8 +180,10 @@ roll back the keychain database. Slice 2 answers these.
 Migration Assistant to a new Mac, a reinstall of the system, or a Mac without
 a Secure Enclave. Every sealed record then becomes unverified, and the fix is
 pairing again. The helper creates a new key only inside sign with presence,
-never on its own, and the generation and revocation store is bound to that
-device the same way, so it cannot outlive or diverge from the key.
+never on its own. The generation and revocation store is bound to the device
+the same way and records which key each entry belongs to, so under a new key
+each record starts fresh from empty, once, and entries under the old key are
+ignored.
 
 ### D. A separate account or system service that owns the list
 
@@ -202,8 +212,11 @@ the stated limit, with slice 1 refusing a list there.
   start. Going back means `studio remote forget` and pairing again on the
   older build, which then has today's limit. An older build that is handed a
   list in today's format trusts it; that is the downgrade limit above.
-- **Development and unsigned builds** cannot reach the helper's access group,
-  so a list sealed by a release build is unverified there.
+- **Builds without a pinned helper** (most development builds) fall under
+  slice 1: they refuse any list with an active entry.
+- **Builds with a pinned helper that lacks the access group** (an ad hoc
+  signed helper) cannot verify a seal, so a list sealed by a release build is
+  unverified there.
 
 ## An unverified list
 
@@ -211,8 +224,9 @@ When the seal is missing, does not verify, has a lower generation than the
 helper's, or the helper or its key is unavailable:
 
 - Its entries may sign in only to **pause, stop, revoke a device and sign
-  out**. Viewing (Studio's pages, lane events, memory, accounts) and every
-  passkey action are refused.
+  out**, with the minimum view those need: each loop's name and state, and the
+  paired devices. Every other view (lane events, memory, accounts, skills) and
+  every passkey action are refused.
 - The audit records the verification failure once per load, and local Studio
   shows it on the Devices page with the fix (pair again, or forget).
 
@@ -231,11 +245,13 @@ helper's, or the helper or its key is unavailable:
 
 - A process running as the person can still write `control.json` and act on
   loops directly. The seal protects what a remote confirmation means and stops
-  a planted credential from outliving the process; it does not make the
-  person's account safe for untrusted code.
+  a planted credential from outliving the process, unless a substitute `serve`
+  keeps running; it does not make the person's account safe for untrusted
+  code.
 - A process that replaces Looptender's executable, runs an older or modified
   build, or debugs Looptender (Developer Mode or root) decides what is
-  verified on the tailnet path.
+  verified. On the relay path an older build is shut out; a modified one is
+  not.
 - A person who approves a prompt they did not start blesses what it names.
 - `remote-node-v1/`, the tailnet node's identity, is outside every option. A
   process that copies it might present this computer's tailnet address from
@@ -296,6 +312,8 @@ spike should answer all three; #1138 stays parked.
    the presence check (recommended)?
 4. Go ahead now with slice 1?
 5. Does the scope above meet relay decision 7: a seal turns a quiet,
-   data-only plant into one that needs a substitute `serve` kept running, an
-   older or modified build still bypasses it on the tailnet path, and relay
-   resume exists only in builds that require the seal?
+   data-only plant into one that needs a substitute `serve` kept running, which
+   the person is not told about; an older or modified build still bypasses it
+   on the tailnet path; on the relay path an older build cannot, because relay
+   resume exists only in builds that require the seal, but a modified build
+   can?
