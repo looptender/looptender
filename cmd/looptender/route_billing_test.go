@@ -157,10 +157,18 @@ func TestAFirstRouteThatDisagreesIsShownInStatusAndStudio(t *testing.T) {
 	if err := json.Unmarshal(o.Bytes(), &st); err != nil || st.FirstRouteBilling == nil || st.FirstRouteBilling.Probed || !strings.HasPrefix(st.FirstRouteBilling.Reason, "billing_mismatch: ") {
 		t.Fatalf("status --json: %v %+v\n%s", err, st.FirstRouteBilling, o.String())
 	}
-	l, _ := projectDockLoop(dockInput{Status: &st}, dockNow, time.Hour, false)
+	l, _ := projectDockLoop(dockInput{Status: &st}, dockNow, time.Hour, true)
 	b, err := json.Marshal(l)
 	if err != nil {
 		t.Fatal(err)
+	}
+	plain, _ := projectDockLoop(dockInput{Status: &st}, dockNow, time.Hour, false)
+	p, err := json.Marshal(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(p), `"firstRouteBilling":{"reason":"billing_mismatch","probed":false}`) || strings.Contains(string(p), "never-seen-gateway") {
+		t.Fatalf("Studio loop view without identifiers: %s", p)
 	}
 	if !strings.Contains(string(b), `"firstRouteBilling":{"reason":"billing_mismatch: declared billing subscription`) {
 		t.Fatalf("Studio loop view: %s", b)

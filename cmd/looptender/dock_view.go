@@ -201,6 +201,8 @@ type dockLoop struct {
 	Timing            *dockTimingView        `json:"timing,omitempty"`
 	BillingLeftOut    []skippedRoute         `json:"billingLeftOut,omitempty"`
 	FirstRouteBilling *firstRouteBilling     `json:"firstRouteBilling,omitempty"`
+	RouteBilling      []routeBasis           `json:"routeBilling,omitempty"`
+	Metered           *meteredStatus         `json:"metered,omitempty"`
 	repositories      []string
 	atLimit           *atLimitFacts
 	move              *studioLoopMove
@@ -1304,6 +1306,13 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	l.repoSlug = in.RepoSlug
 	if st != nil {
 		l.BillingLeftOut, l.FirstRouteBilling = st.BillingLeftOut, st.FirstRouteBilling
+		l.RouteBilling, l.Metered = st.RouteBilling, st.Metered
+		if !identifiers {
+			l.RouteBilling, l.BillingLeftOut, l.Metered = withoutRouteNames(st.RouteBilling, st.BillingLeftOut, st.Metered)
+			if b := st.FirstRouteBilling; b != nil {
+				l.FirstRouteBilling = &firstRouteBilling{Reason: reasonCode(b.Reason), Probed: b.Probed}
+			}
+		}
 		l.contextLimit = studioContextLimitOf(st)
 	}
 	if snap != nil && st == nil && len(l.Issues) < dockMaxIssues {
@@ -1884,6 +1893,11 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 				held = fmt.Sprintf("%d of them held back", st.State.HeldNudges)
 			}
 			n.Reason = fmt.Sprintf("No progress after %d nudges, %s because the turn looked hung.", st.State.Nudges, held)
+		}
+	}
+	if (cause == "" || cause == "other") && (hold == nil || !hold.Marked) && st != nil && st.State.LastCheck != nil && st.State.LastCheck.Action == "await_user" {
+		if reason, action := spendHoldNeed(st.State.LastCheck.Reason); reason != "" {
+			n.Waiting, n.By, n.Reason, n.Action = "limit", "check", reason, action
 		}
 	}
 	if hold != nil && !hold.At.IsZero() {

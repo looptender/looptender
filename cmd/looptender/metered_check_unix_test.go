@@ -118,6 +118,16 @@ func TestClearRefusesATurnThatStillRunsAndReadsItsCostOnceItEnds(t *testing.T) {
 					t.Fatal("the stand-in did not finish")
 				}
 			}
+			before, err := os.ReadFile(filepath.Join(cfg.Loop.StateDir, spendlog.FileName))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, out := runMetered(t, nil, "show", "-c", path); strings.Contains(out, "unknown spend") != (tc.cost == "") {
+				t.Errorf("show after it ended, before the next check: %s", out)
+			}
+			if after, _ := os.ReadFile(filepath.Join(cfg.Loop.StateDir, spendlog.FileName)); !bytes.Equal(before, after) {
+				t.Error("show changed the spend record")
+			}
 			if code, out := runMetered(t, nil, "clear", "-c", path, "--turn", id); code != exitOK || !strings.Contains(out, tc.says) {
 				t.Fatalf("after it ended: %d %s", code, out)
 			}

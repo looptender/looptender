@@ -260,6 +260,27 @@ looptender metered show                # today's estimated spend and any hold
 - **Lanes.** A lane is refused on a metered route, because its spend would not
   count against the loop's ceilings.
 
+### Where the spend is shown
+
+- **`status`** has a `billing:` line with each route's basis when any route is
+  metered or local, and a `metered:` line with the UTC day's estimated spend
+  against the loop's ceiling. Under it, one line per metered route has its own
+  spend and ceiling, why no turn starts if one is held, and the turns a person
+  has to answer.
+- **`status --json` and Studio's loop view** have the same as `routeBilling`
+  (every route, subscription ones included) and `metered`. A spend record that
+  cannot be read sets `spendUnreadable` and is never shown as nothing spent.
+  Studio leaves out route names, hosts and the full reason unless identifiers
+  are on; each entry then has its place in the order (`position`, 0 for the
+  first route) and the reason's code (`holdCode`, or the code alone in
+  `billingLeftOut` and `firstRouteBilling`). A loop held over spend or a missing
+  approval says so in Studio, with what to do.
+- **`doctor`** reports each metered route, warns when one is held, and repeats
+  that the provider's own cap is the real stop.
+
+All of them only read. A turn that has ended is counted from its own output,
+even before the next check records it. The amounts are estimates.
+
 The ceilings are per loop. Two loops allowed the same key can each spend their
 own ceiling; there is no device-wide budget yet. An older Looptender refuses a
 configuration that has `loop.metered`, so remove it, and move the loop off a
@@ -350,11 +371,10 @@ The rules every check applies to a metered route are in the decision engine
 
 ## What is not built yet
 
-The day's spend in `status`, `doctor` and Studio (`looptender metered show` has
-it today), a device-wide budget, and the on-device check under the loopback
-network sandbox. Not yet verified with the real Claude Code program: that
+A device-wide budget, and the on-device check under the loopback network
+sandbox. Not yet verified with the real Claude Code program: that
 `total_cost_usd` covers one turn and not the whole resumed session, what it
 reports for a gateway or a model without a known price, what a real 402 looks
-like, and that `--max-budget-usd` stops a running turn. Studio shows the
-`billingLeftOut` and `firstRouteBilling` fields of `status --json` in a later
-Studio change.
+like, and that `--max-budget-usd` stops a running turn. Looptender sends
+Studio the `billingLeftOut`, `firstRouteBilling`, `routeBilling` and `metered`
+fields; Studio's pages show them in a later Studio change.
