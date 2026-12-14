@@ -129,8 +129,10 @@ func studioAwayLevels() []studioAwayLevel {
 	return out
 }
 
+const studioAwayUnreadable = "The away record could not be read, so it counts as ended. Nothing was changed."
+
 func studioAwayContract(s *away.Summary) {
-	s.Questions = nil
+	s.LevelChanges, s.Questions = nil, nil
 	s.Counts.Questions, s.Counts.Delegated, s.Counts.AfterReturn = 0, 0, 0
 	s.Decisions = slices.DeleteFunc(s.Decisions, func(d away.DecisionRow) bool { return d.AfterReturn })
 	for i := range s.Decisions {
@@ -272,7 +274,7 @@ func (c *panelChanges) prepareStudioAway(session string, req studioAwayRequest, 
 		Lost:    "looptender could not confirm whether away mode changed. Refresh Studio before doing anything else.",
 		Refused: "Studio refused this request before doing anything. Nothing was changed."}
 	add := func(s string) { p.Lines = append(p.Lines, txt(s)) }
-	cur, _ := studioAwayRecord()
+	cur, unreadable := studioAwayRecord()
 	switch req.Action {
 	case "start":
 		if !studioAwayCanStart(c, session) {
@@ -309,6 +311,9 @@ func (c *panelChanges) prepareStudioAway(session string, req studioAwayRequest, 
 			add("No BB push channel is set up for these loops, so the system will ask for your password or Touch ID.")
 		}
 	case "end":
+		if unreadable {
+			return studioAwayRefused("unchanged", studioAwayUnreadable)
+		}
 		if cur == nil || !cur.Active() {
 			return studioAwayRefused("unchanged", "You are not away. Nothing was changed.")
 		}
@@ -344,6 +349,8 @@ func (c *panelChanges) confirmStudioAway(session string, req studioAwayRequest, 
 		}
 		_, ended, err := awayEndNow(dir, endedBy, now)
 		switch {
+		case errors.Is(err, away.ErrUnreadable):
+			return studioAwayRefused("unchanged", studioAwayUnreadable)
 		case errors.Is(err, errAwayNotAway) || (err == nil && !ended):
 			return studioAwayRefused("unchanged", "You were not away. Nothing was changed.")
 		case err != nil:

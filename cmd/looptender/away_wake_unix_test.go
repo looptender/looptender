@@ -155,6 +155,13 @@ func TestOnlyAPersonRaisesAndAnyoneLowers(t *testing.T) {
 	if len(f.pushes()) != pushes {
 		t.Fatal("lowering sent a notice")
 	}
+	at := awayNow().Local().Format("15:04")
+	want := "quiet, raised to routine at " + at + " by a person, lowered to quiet at " + at + " by an agent"
+	for _, args := range [][]string{{"away", "status"}, {"away", "summary"}, {"away", "history"}} {
+		if _, out, _ := f.cmd(args...); !strings.Contains(out, want) {
+			t.Fatalf("%v does not say who lowered the level and when:\n%s", args, out)
+		}
+	}
 	if code, _, _ := f.cmd("away", "lower"); code != exitUsage {
 		t.Fatalf("lower without a level = %d", code)
 	}
@@ -230,5 +237,34 @@ func TestAwayLineTouchesNoHoldControlOrConfiguration(t *testing.T) {
 		if after, _ := os.ReadFile(f.cfg); string(after) != string(cfg) {
 			t.Fatal("the loop's configuration changed")
 		}
+	}
+}
+
+func TestAnUnreadableAwayRecordIsNotCalledNoAwayState(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	f.afk(t, "--for", "3h")
+	path := filepath.Join(f.awayDir, away.StateName)
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := f.cmd("away", "lower", "--level", "quiet"); code != exitFailed || !strings.Contains(errs, "could not be read") || strings.Contains(errs, "no away state") {
+		t.Fatalf("lower = %d %s", code, errs)
+	}
+	if code, out, errs := f.cmd("back"); code != exitOK || !strings.Contains(out, "could not be read") || strings.Contains(out, "no away state") {
+		t.Fatalf("back = %d %s %s", code, out, errs)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "{" {
+		t.Fatalf("the record was rewritten: %q %v", b, err)
+	}
+}
+
+func TestAPersonsLoweringIsRecordedAsTheirs(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	f.afk(t, "--level", "routine")
+	if code, _, errs := f.cmd("away", "lower", "--level", "quiet"); code != exitOK {
+		t.Fatalf("lower = %d %s", code, errs)
+	}
+	if r := f.record(t); len(r.Changes) != 1 || r.Changes[0].By != away.ByPerson {
+		t.Fatalf("changes = %+v", r.Changes)
 	}
 }

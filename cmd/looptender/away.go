@@ -204,6 +204,10 @@ func backCommand(e env, args []string) int {
 	}
 	now := awayNow().UTC()
 	r, ended, err := awayEndNow(dir, endedBy, now)
+	if errors.Is(err, away.ErrUnreadable) {
+		fmt.Fprintln(e.stdout, "not away: the away record could not be read, so it counts as ended; there is nothing to end")
+		return exitOK
+	}
 	if errors.Is(err, errAwayNotAway) {
 		fmt.Fprintln(e.stdout, "not away: there is no away state to end")
 		return exitOK
@@ -326,6 +330,9 @@ func awayStatusCommand(e env, args []string) int {
 		fmt.Fprintln(e.stdout, "not away")
 	default:
 		fmt.Fprintf(e.stdout, "away: %s at %s, %s, since %s, until %s\n", r.ID, r.Level, strings.Join(r.Scope, ", "), r.Since.Local().Format("2006-01-02 15:04"), awayEndText(*r))
+		if len(r.Changes) > 0 {
+			fmt.Fprintf(e.stdout, "level: %s\n", awayLevelText(r.Level, r.Changes, r.Since))
+		}
 		fmt.Fprintln(e.stdout, meaning)
 		fmt.Fprintf(e.stdout, "digests: %s\n", awayDigestText(*r))
 		if r.Digest != nil && r.DigestEvery() != away.DigestOff {
@@ -431,7 +438,7 @@ func awayHistoryCommand(e env, args []string) int {
 		if !r.Active() {
 			end = r.EndedAt.Local().Format("2006-01-02 15:04") + " (" + awayEndedText(r.EndedBy) + ")"
 		}
-		fmt.Fprintf(e.stdout, "%s  %s  %s  %s → %s\n", r.ID, r.Level, strings.Join(r.Scope, ", "), r.Since.Local().Format("2006-01-02 15:04"), end)
+		fmt.Fprintf(e.stdout, "%s  %s  %s  %s → %s\n", r.ID, awayLevelText(r.Level, r.Changes, r.Since), strings.Join(r.Scope, ", "), r.Since.Local().Format("2006-01-02 15:04"), end)
 	}
 	return exitOK
 }
@@ -478,6 +485,30 @@ func awayEndText(r away.Record) string {
 		return "you are back (at most " + r.Ceiling.Local().Format("2006-01-02 15:04") + ")"
 	}
 	return r.Until.Local().Format("2006-01-02 15:04")
+}
+
+func awayLevelText(level string, changes []away.LevelChange, since time.Time) string {
+	if len(changes) == 0 {
+		return level
+	}
+	day := since.Local().Format(time.DateOnly)
+	parts := []string{changes[0].From}
+	for _, c := range changes {
+		verb, who := "raised", "a person"
+		if slices.Index(away.Levels, c.To) < slices.Index(away.Levels, c.From) {
+			verb = "lowered"
+		}
+		if c.By == away.ByAgent {
+			who = "an agent"
+		}
+		at := c.At.Local()
+		clock := at.Format("15:04")
+		if at.Format(time.DateOnly) != day {
+			clock = at.Format("2006-01-02 15:04")
+		}
+		parts = append(parts, fmt.Sprintf("%s to %s at %s by %s", verb, c.To, clock, who))
+	}
+	return strings.Join(parts, ", ")
 }
 
 func awayEndedText(by string) string {
