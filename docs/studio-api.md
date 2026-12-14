@@ -1449,7 +1449,17 @@ without side effects on `GET`.
   `renewedAt` and `lifetime`; see
   [renewing the send allowance](design/send-allowance-renewal.md)),
   `timing` (`switch`, `own`, `active`, `reservePercent`, `reserve`, `preview`,
-  `changes`), and `can`.
+  `changes`), `can` and, unreleased, `addReason`. Unreleased: `can` lists
+  `add` for a headless Claude Code or Codex loop with its own list or none;
+  otherwise `addReason` says why not (`follows_standard`: give it its own list
+  first; `conversation_loop`: a BB thread's account is BB's per project, so
+  only the router moves it between subscriptions; `tool_unsupported`;
+  `configuration_unavailable`). Unreleased, `addAccounts` lists the Claude Code
+  and Codex accounts a route can name, in the Accounts order: `account` (the
+  same handle as the Accounts snapshot's `items[].id`), `label`, `provider`,
+  `providerName`, `selection`, and `enter` (`headless` for an inherited or
+  existing-directory selection; `same_conversation` and `new_conversation`
+  for an externally managed one).
 - `GET api/v2/routes/preview` evaluates the pure failover planner
   (`internal/routeplan`) with zero side effects. Accepts query parameters
   `scope` (`standard` or `loop`), `ladder` (`standard`), `loop` (`<key>`),
@@ -1469,6 +1479,7 @@ without side effects on `GET`.
   1. `POST api/v2/routes/prepare` with `X-Keepgoing-Form: <Info.form>` and JSON
      body for one of:
      - `{"action": "ladder", "loop": "<optional key>", "order": [...], "disabled": [...], "switchAt": {"<id>": 0..1}, "expectedRevision": "..."}`
+     - `{"action": "add", "loop": "<optional key>", "account": "<handle>", "model": "<model>", "limit": "<group label>", "behavior": "headless"|"same_conversation"|"new_conversation", "effort": "<optional>", "newConversation": true, "at": <optional 1-based position>}` (unreleased; see below)
      - `{"action": "move", "loop": "<optional key>", "id": "<route id>", "to": <1-based position>}`
      - `{"action": "off"|"on"|"remove", "loop": "<optional key>", "id": "<route id>"}`
      - `{"action": "follow_standard"|"own", "loop": "<key>"}`
@@ -1484,6 +1495,19 @@ without side effects on `GET`.
      mismatch, reuse, expiry, or underlying config drift since `prepare`
      returns `outcome: "review_again"` (or `409` `conflict` for stale
      `expectedRevision`) and changes nothing.
+- **Adding a route (unreleased).** Without `loop`, `add` adds a route to the
+  standard list exactly as `looptender routes add` does, creating the list
+  when it is missing; the review names the order before and after and how many
+  following loops gain the route. With `loop`, it adds a headless route to that
+  loop's own list as the classic panel's **+ Add route** does (a loop that
+  follows the standard list must take its own list first; a BB loop is
+  refused). The route ID is generated; `newConversation: true` is required for
+  `new_conversation`; a conversation route needs an externally managed
+  selection and a headless route an inherited or existing-directory one;
+  headless Codex routes take no effort, and a loop's headless add takes none
+  either. Nothing runs a model or probe, signs in, or reads a credential.
+  `confirm` refuses with `review_again` if the account, the registration, the
+  list or the loop changed since `prepare`.
 - **Guards.** Both `prepare` and `confirm` return `403` with a plain-text
   refusal reason for a `--read-only` panel, a controls-only panel (requires
   `--allow-changes`), a BB thread or supervised loop caller, a non-person
