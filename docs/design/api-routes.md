@@ -1,7 +1,18 @@
 # API routes: provider APIs, gateways and local endpoints
 
-Status: decided 2026-12-13, planned. Nothing here is built. Target: v0.6.0
-for the first slice.
+Status: decided 2026-12-13; slice 1 in progress, unreleased. Target: v0.6.0
+for the first slice. Built so far: the billing basis on routes, the key
+hygiene and the comparison with the account directory ([API
+routes](../api-routes.md)). Choices made while building it: the inherited key
+variables are removed from every Claude Code session Looptender starts, not
+only a subscription route's, because slice 1 takes no key from the
+environment (question 4); until the allowance exists no metered route is used
+(a metered first route is refused at load, any other is left out with
+`metered_not_allowed`) and none is probed; and a route whose declaration is
+looser than its account directory is left out with `billing_mismatch` where
+routes are resolved, not only reported by `validate`. The owner added on 2026-12-14 that adding a new API
+or gateway must need configuration only: there is no provider list in
+Looptender, and any host is classified by the rules in "The first slice".
 
 ## Decided 2026-12-13
 
@@ -80,7 +91,7 @@ means the page did not load or did not say.
 
 | Agent program | Provider API key | Gateway | Local endpoint | Source |
 | --- | --- | --- | --- | --- |
-| **Claude Code** | `ANTHROPIC_API_KEY` (sent as `X-Api-Key`), `ANTHROPIC_AUTH_TOKEN` (sent as a bearer token), or `apiKeyHelper`, a setting that runs a command printing the key. Order: cloud-provider variables, then `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `apiKeyHelper`, `CLAUDE_CODE_OAUTH_TOKEN`, and the subscription login last. In print mode "the key is always used when present". | `ANTHROPIC_BASE_URL` "is the variable that points Claude Code at the gateway"; the gateway must expose a supported API format. With a gateway credential set, "the subscription's usage limits don't apply". OpenRouter documents `ANTHROPIC_BASE_URL=https://openrouter.ai/api` with its key in `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY=""`, and warns it "is only guaranteed to work with the Anthropic first-party provider". Cloudflare AI Gateway has an Anthropic endpoint (`…/{gateway}/anthropic/v1/messages`), but neither project documents Claude Code with it, and Cloudflare's gateway header (`cf-aig-authorization`) has no documented Claude Code setting: not verified. | Ollama (`ANTHROPIC_BASE_URL=http://localhost:11434`, `ANTHROPIC_AUTH_TOKEN=ollama`, `ANTHROPIC_API_KEY=""`), LM Studio (`http://localhost:1234`) and vLLM (`/v1/messages`) document an Anthropic-compatible endpoint. | [authentication](https://code.claude.com/docs/en/authentication), [LLM gateway](https://code.claude.com/docs/en/llm-gateway), [OpenRouter: Claude Code](https://openrouter.ai/docs/guides/guides/claude-code-integration), [Cloudflare: Anthropic](https://developers.cloudflare.com/ai-gateway/usage/providers/anthropic/), [Ollama: Claude Code](https://docs.ollama.com/integrations/claude-code), [LM Studio](https://lmstudio.ai/docs/developer/anthropic-compat), [vLLM](https://docs.vllm.ai/en/latest/serving/online_serving/openai_compatible_server/) |
+| **Claude Code** | `ANTHROPIC_API_KEY` (sent as `X-Api-Key`), `ANTHROPIC_AUTH_TOKEN` (sent as a bearer token), or `apiKeyHelper`, a setting that runs a command printing the key. Order: cloud-provider variables, then `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `apiKeyHelper`, `CLAUDE_CODE_OAUTH_TOKEN`, and the subscription login last. In print mode "the key is always used when present". | `ANTHROPIC_BASE_URL` "is the variable that points Claude Code at the gateway"; the gateway must expose a supported API format. With a gateway credential set, "the subscription's usage limits don't apply". OpenRouter documents `ANTHROPIC_BASE_URL=https://openrouter.ai/api` with its key in `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY=""`, and warns it "is only guaranteed to work with the Anthropic first-party provider". DeepSeek documents `ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic` with its key in `ANTHROPIC_AUTH_TOKEN` (read 2026-12-14; documented by the provider, not verified by us). Cloudflare AI Gateway has an Anthropic endpoint (`…/{gateway}/anthropic/v1/messages`), but neither project documents Claude Code with it, and Cloudflare's gateway header (`cf-aig-authorization`) has no documented Claude Code setting: not verified. | Ollama (`ANTHROPIC_BASE_URL=http://localhost:11434`, `ANTHROPIC_AUTH_TOKEN=ollama`, `ANTHROPIC_API_KEY=""`), LM Studio (`http://localhost:1234`) and vLLM (`/v1/messages`) document an Anthropic-compatible endpoint. | [authentication](https://code.claude.com/docs/en/authentication), [LLM gateway](https://code.claude.com/docs/en/llm-gateway), [OpenRouter: Claude Code](https://openrouter.ai/docs/guides/guides/claude-code-integration), [DeepSeek: Claude Code](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/), [Cloudflare: Anthropic](https://developers.cloudflare.com/ai-gateway/usage/providers/anthropic/), [Ollama: Claude Code](https://docs.ollama.com/integrations/claude-code), [LM Studio](https://lmstudio.ai/docs/developer/anthropic-compat), [vLLM](https://docs.vllm.ai/en/latest/serving/online_serving/openai_compatible_server/) |
 | **Codex** | `codex login --with-api-key` in that `CODEX_HOME`, stored where `cli_auth_credentials_store` says (`file`, `keyring`, `auto`, `ephemeral`). Whether `OPENAI_API_KEY` or `CODEX_API_KEY` is read without a login is not documented on the page read; Looptender's own binding treats both as login inputs ([accounts](../accounts.md#following-the-claude-code-launcher)). | A `[model_providers.<id>]` entry in `config.toml`: `base_url`, `env_key` (the name of the variable holding the key), `wire_api` (only `responses`), `http_headers`, `env_http_headers`, selected by `model_provider`. A gateway must therefore speak the Responses API. No OpenRouter or Cloudflare example is documented; whether either serves `POST /responses` to Codex is not verified. Whether Codex can run a command for the key, as Claude Code's `apiKeyHelper` does, is not documented on the pages read. | `--oss` with `oss_provider = "ollama"` or `"lmstudio"`, or a provider entry with `base_url = "http://localhost:11434/v1/"`. LM Studio and vLLM serve `/v1/responses`. | [config reference](https://learn.chatgpt.com/docs/config-file/config-reference), [advanced config](https://learn.chatgpt.com/docs/config-file/config-advanced), [auth](https://learn.chatgpt.com/docs/auth), [Ollama: Codex](https://docs.ollama.com/integrations/codex), [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) |
 | **Grok Build** (formerly Cursor) | `XAI_API_KEY`, billed apart from the subscription; `GROK_XAI_API_BASE_URL` is "for API-key auth". | A `base_url` under `[model.<id>]` is a "Provider endpoint". Gateways not verified. | Not verified. | [router: Grok Build](router.md#grok-build), read there from xAI's docs |
 | **ACP agents** in general | Each agent's own. Antigravity is subscription-only here. Gemini CLI is listed for paid API keys only (roadmap K5, DR9); its authentication page did not load on 2026-12-13: not verified. | Not verified per agent. | OpenCode documents OpenAI-compatible providers (`settings.baseURL`, a key from a named variable), OpenRouter and Ollama; whether OpenCode speaks ACP is not stated on its providers page. Goose's providers page did not load: not verified. | [OpenCode providers](https://opencode.ai/docs/providers/) |
@@ -295,7 +306,15 @@ What it adds:
    `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL` in its
    `env` block) and the base URL's host: a key or helper with a non-loopback
    host is `metered`, a loopback base URL is `local`, and a declaration that
-   disagrees is refused. It reads names and the base URL, never a key value.
+   is looser than the directory is refused. A declaration may be stricter:
+   `metered` may be declared on a loopback base URL (a paid proxy) or on a
+   directory that reads as `subscription` (a Console login stored where
+   Looptender does not read); a key with a non-loopback host may never be
+   declared `local` or `subscription` (decided under the owner's delegation,
+   2026-12-14). A loopback base URL with no key that the account router
+   recorded as its front for that settings file reads as `subscription`; if
+   the router's state cannot be read it reads as `local`, with a reason that
+   says so. It reads names and the base URL, never a key value.
 2. The key hygiene above: key-shaped variables refused in Looptender's `env`,
    and removed from the inherited environment of a turn on a `subscription`
    route.

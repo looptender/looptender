@@ -11,6 +11,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/userdir"
 )
@@ -46,6 +47,7 @@ type Route struct {
 	Effort         string     `yaml:"effort,omitempty"`
 	Group          string     `yaml:"group"`
 	Account        string     `yaml:"account,omitempty"`
+	Billing        string     `yaml:"billing,omitempty"`
 	Enter          string     `yaml:"enter"`
 	PermissionMode string     `yaml:"permission_mode,omitempty"`
 	AccountDir     string     `yaml:"account_dir,omitempty"`
@@ -73,6 +75,8 @@ type RouteStatus struct {
 	Warnings   []string
 	Digest     string
 }
+
+const MeteredNotAllowed = "metered_not_allowed: a metered route is used only by a loop that allows it, with spend ceilings, and this version cannot allow one yet"
 
 const StandardRoutesUnreadable = "standard route list unreadable: no other routes available"
 
@@ -270,6 +274,7 @@ func (r *Routes) Validate() error {
 	if len(r.Routes) > MaxStandardRoutes {
 		add("routes: at most %d routes", MaxStandardRoutes)
 	}
+	keyShapedEnv(r.Routes, "routes.", add)
 	seen := map[string]bool{}
 	for i, rt := range r.Routes {
 		where := fmt.Sprintf("routes[%d].", i)
@@ -298,6 +303,14 @@ func (r *Routes) Validate() error {
 		}
 		if err := validSwitchAt(rt.SwitchAt); err != nil {
 			add("%sswitch_at %v", where, err)
+		}
+		switch {
+		case !billing.Valid(rt.Billing):
+			add("%sbilling must be subscription, metered or local", where)
+		case billing.Of(rt.Billing).API() && (rt.Provider != "claude-code" || rt.Enter != EnterHeadless):
+			add("%sbilling %s applies only to a headless claude-code route in this version", where, rt.Billing)
+		case billing.Of(rt.Billing).API() && rt.AccountDir == "":
+			add("%sbilling %s needs account_dir: the default Claude Code login is never an API route", where, rt.Billing)
 		}
 		switch rt.Enter {
 		case EnterSameConversation, EnterNewConversation, EnterHeadless:
@@ -387,8 +400,11 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 	if rt.Group == l.Agent.Group {
 		return Candidate{}, RouteSkipSameGroup
 	}
+	if billing.Of(rt.Billing) == billing.Metered {
+		return Candidate{}, MeteredNotAllowed
+	}
 	c := Candidate{ID: rt.ID, SwitchAt: rt.SwitchAt}
-	c.Agent = Agent{Provider: rt.Provider, Group: rt.Group, Account: rt.Account}
+	c.Agent = Agent{Provider: rt.Provider, Group: rt.Group, Account: rt.Account, Billing: rt.Billing}
 	c.Probe = Probe{Model: rt.Probe.Model}
 	if rt.Probe.AccountDir != "" {
 		c.Probe.Env = map[string]string{accountEnv(rt.Provider): rt.Probe.AccountDir}
@@ -470,11 +486,14 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 	if err := one.Validate(); err != nil {
 		return Candidate{}, "does not fit this loop's configuration"
 	}
+	if why := billingSkip(one.Candidates[0].Agent); why != "" {
+		return Candidate{}, why
+	}
 	return one.Candidates[0], ""
 }
 
 func RouteOf(l Loop, c Candidate) (Route, bool) {
-	rt := Route{ID: c.ID, Provider: c.Provider, Group: c.Group, Account: c.Account, Probe: RouteProbe{Model: c.Probe.Model}}
+	rt := Route{ID: c.ID, Provider: c.Provider, Group: c.Group, Account: c.Account, Billing: c.Billing, Probe: RouteProbe{Model: c.Probe.Model}}
 	if len(c.Probe.Env) > 1 {
 		return Route{}, false
 	}

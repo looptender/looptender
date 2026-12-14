@@ -162,3 +162,25 @@ func TestProcessExecutorReadsTheCommandResultOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestProcessExecutorDropsInheritedBillingForClaudeCode(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "example-anthropic-key-value-0000")
+	t.Setenv("CLAUDE_CODE_USE_BEDROCK", "1")
+	t.Setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:47100")
+	cli, record := fakeCLI(t, `env > "$(dirname "$0")/env"; echo '{"type":"result","subtype":"success","is_error":false,"session_id":"example-session"}'`)
+	p := ProcessExecutor{Dir: t.TempDir(), cli: map[string]string{"claude-code": cli}}
+	if res := p.Run(context.Background(), claudeJob(t), func(int) error { return nil }); !res.Completed {
+		t.Fatalf("result %+v", res)
+	}
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(record), "env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := string(raw)
+	if strings.Contains(env, "ANTHROPIC_API_KEY=") || strings.Contains(env, "CLAUDE_CODE_USE_BEDROCK=") {
+		t.Fatalf("a scheduled Claude Code session inherited a billing variable")
+	}
+	if !strings.Contains(env, "ANTHROPIC_BASE_URL=http://127.0.0.1:47100") {
+		t.Fatal("the routing variable was dropped")
+	}
+}

@@ -197,6 +197,8 @@ type dockLoop struct {
 	LanesRunning      int                    `json:"lanesRunning,omitempty"`
 	Cortex            *dockCortexView        `json:"cortex,omitempty"`
 	Timing            *dockTimingView        `json:"timing,omitempty"`
+	BillingLeftOut    []skippedRoute         `json:"billingLeftOut,omitempty"`
+	FirstRouteBilling *firstRouteBilling     `json:"firstRouteBilling,omitempty"`
 	repositories      []string
 	atLimit           *atLimitFacts
 	move              *studioLoopMove
@@ -1299,6 +1301,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	l.move = in.Move
 	l.repoSlug = in.RepoSlug
 	if st != nil {
+		l.BillingLeftOut, l.FirstRouteBilling = st.BillingLeftOut, st.FirstRouteBilling
 		l.contextLimit = studioContextLimitOf(st)
 	}
 	if snap != nil && st == nil && len(l.Issues) < dockMaxIssues {

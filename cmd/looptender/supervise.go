@@ -133,6 +133,9 @@ func validate(e env, cfg *config.Config, path string, takeOver ...bool) int {
 	if !validateRouteAccounts(e, cfg, "") {
 		return exitFailed
 	}
+	if !validateRouteBilling(e, cfg) {
+		return exitFailed
+	}
 	return exitOK
 }
 
@@ -660,6 +663,8 @@ type statusOut struct {
 	TimingWould              *timingWould               `json:"timingWould,omitempty"`
 	TimingChanges            []timingChangeView         `json:"timingChanges,omitempty"`
 	Routes                   *supervise.RouteNote       `json:"routes,omitempty"`
+	BillingLeftOut           []skippedRoute             `json:"billingLeftOut,omitempty"`
+	FirstRouteBilling        *firstRouteBilling         `json:"firstRouteBilling,omitempty"`
 	StateDir                 string                     `json:"stateDir"`
 	Version                  string                     `json:"version"`
 	PrimaryAgent             agentRef                   `json:"primaryAgent"`
@@ -1378,6 +1383,16 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			fmt.Fprintln(w, "  the current route is no longer in the list; the loop stays on it until the ordinary rules move it")
 		}
 	}
+	for _, s := range out.BillingLeftOut {
+		fmt.Fprintf(w, "left out: %s, %s\n", s.ID, s.Reason)
+	}
+	if b := out.FirstRouteBilling; b != nil {
+		fmt.Fprintf(w, "first route billing: %s; it stays the first route", b.Reason)
+		if !b.Probed {
+			fmt.Fprint(w, ", it is not probed and work does not switch back to it")
+		}
+		fmt.Fprintln(w, "; run looptender validate")
+	}
 	if r := out.Redundancy; r != nil {
 		verdict := "handoffs allowed"
 		if !r.Meets {
@@ -1719,6 +1734,10 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	if out.Timing != nil {
 		out.TimingChanges = recentTimingChanges(l.StateDir)
 	}
+	for _, s := range billingLeftOut(cfg) {
+		out.BillingLeftOut = append(out.BillingLeftOut, skippedRoute{ID: s.ID, Reason: s.Reason})
+	}
+	out.FirstRouteBilling = firstRouteBillingOf(cfg)
 	fb, outsideList := supervise.EffectiveRoutes(cfg, st)
 	if cfg.RouteList.Source == config.RoutesStandard {
 		out.Routes = &supervise.RouteNote{Source: cfg.RouteList.Source, Unreadable: cfg.RouteList.Unreadable, CurrentNotInList: outsideList}
