@@ -51,6 +51,8 @@ func accountsCommand(e env, args []string, run accountRun) int {
 	cli := fs.String("cli", "", "selected provider executable")
 	accountDir := fs.String("account-dir", "", "existing selected account directory; never copied")
 	workdir := fs.String("workdir", "", "selected working directory")
+	billingFlag := fs.String("billing", "", "add, update: subscription (default), metered or local; metered and local need a Claude Code account directory")
+	keySource := fs.String("key-source", "", "add, update: where the agent program finds a metered account's key: tool_store or keychain_helper; never the key itself")
 	expect := fs.String("expect", "", "required current revision for update")
 	expectRevision := fs.String("revision", "", "expected current revision for remove")
 	asJSON := fs.Bool("json", false, "print minimized structured result")
@@ -74,7 +76,7 @@ func accountsCommand(e env, args []string, run accountRun) int {
 	for k := range supplied {
 		allowed := k == "directory" || k == "json" || ((op == "check" || op == "update" || op == "usage" || op == "usage-polling" || op == "remove") && k == "id") ||
 			(op == "use" && k == "registry") ||
-			((op == "add" || op == "update") && (k == "label" || k == "provider" || k == "selection" || k == "cli" || k == "account-dir" || k == "workdir" || (op == "update" && k == "expect"))) ||
+			((op == "add" || op == "update") && (k == "label" || k == "provider" || k == "selection" || k == "cli" || k == "account-dir" || k == "workdir" || k == "billing" || k == "key-source" || (op == "update" && k == "expect"))) ||
 			(op == "remove" && k == "revision") ||
 			(op == "usage-polling" && (k == "enable" || k == "disable" || k == "default")) ||
 			(op == "connect" && (k == "label" || k == "provider" || k == "cli" || k == "workdir" || k == "like")) ||
@@ -133,6 +135,7 @@ func accountsCommand(e env, args []string, run accountRun) int {
 		return exitFailed
 	}
 	var resultID, revision, checkedWith string
+	schemaBefore := accounts.BillingSchema
 	switch op {
 	case "list":
 	case "add", "update":
@@ -140,7 +143,11 @@ func accountsCommand(e env, args []string, run accountRun) int {
 			e.errf("accounts: %s", msg)
 			return exitUsage
 		}
-		selected := accounts.Entry{Label: *label, Provider: *provider, Mode: *mode}
+		selected := accounts.Entry{Label: *label, Provider: *provider, Mode: *mode, Billing: billingOf(*billingFlag), KeySource: *keySource}
+		if msg := accounts.BillingProblem(selected); op == "add" && msg != "" {
+			e.errf("accounts: %s", msg)
+			return exitUsage
+		}
 		if *provider == "claude-code" || *provider == "codex" || *provider == "antigravity" {
 			if *provider == "antigravity" && *mode == "explicit_directory" {
 				e.errf("accounts: explicit_directory is not supported for antigravity")
@@ -216,12 +223,25 @@ func accountsCommand(e env, args []string, run accountRun) int {
 			}
 		}
 		err = accounts.Update(path, func(f *accounts.File) error {
+			schemaBefore = f.SchemaVersion
 			if op == "update" {
 				old := accounts.Find(f, *id)
 				if old == nil || *expect == "" || old.Revision != *expect {
 					return accounts.ErrChanged
 				}
 				selected = accounts.Revise(*f, *old, selected, caller, now, effective)
+				if supplied["billing"] {
+					selected.Billing = billingOf(*billingFlag)
+					if selected.Billing == "" && !supplied["key-source"] {
+						selected.KeySource = ""
+					}
+				}
+				if supplied["key-source"] {
+					selected.KeySource = *keySource
+				}
+				if msg := accounts.BillingProblem(selected); msg != "" {
+					return errAccountBilling{msg}
+				}
 				*old = selected
 			} else {
 				if len(f.Entries) >= accounts.MaxEntries {
@@ -248,6 +268,8 @@ func accountsCommand(e env, args []string, run accountRun) int {
 			e.errf("accounts: selection or context changed; review again")
 		} else if errors.Is(err, accounts.ErrDefaultLoginMarked) {
 			e.errf("accounts: another Claude Code account is marked as this computer's default login, so an account for the default login (inherited, or a folder at ~/.claude) would list that subscription twice; nothing changed. To add it anyway, clear the mark first with looptender accounts default-login --clear")
+		} else if b := (errAccountBilling{}); errors.As(err, &b) {
+			e.errf("accounts: %s; nothing changed", b.text)
 		} else if errors.Is(err, errAccountCatalogFull) {
 			e.errf("accounts: the catalog already holds %d accounts; remove one first", accounts.MaxEntries)
 		} else if op == "add" || op == "update" {
@@ -256,6 +278,9 @@ func accountsCommand(e env, args []string, run accountRun) int {
 			e.errf("accounts: catalog or selected operation unavailable")
 		}
 		return exitFailed
+	}
+	if (op == "add" || op == "update") && schemaBefore < accounts.BillingSchema && catalogSchema(path) >= accounts.BillingSchema {
+		e.errf("%s", billingSchemaNotice(routerServiceProgram()))
 	}
 	view := accounts.ReadView(path, time.Now().UTC())
 	if !view.Complete {
@@ -700,4 +725,31 @@ func accountSelectionProblem(provider, label string, mode *string, selectionGive
 		}
 	}
 	return ""
+}
+
+func billingOf(flag string) string {
+	if flag == "subscription" {
+		return ""
+	}
+	return flag
+}
+
+type errAccountBilling struct{ text string }
+
+func (e errAccountBilling) Error() string { return e.text }
+
+func catalogSchema(dir string) int {
+	f, err := accounts.Load(dir)
+	if err != nil {
+		return 0
+	}
+	return f.SchemaVersion
+}
+
+func billingSchemaNotice(service string) string {
+	text := "notice: the accounts catalog is now schema 5 because an entry is metered or local. A Looptender build before this one cannot read it: its accounts list reports the catalog unavailable, and its account router will not start on it (a router already running stops at its next restart). The router's build cannot be read from its recorded state, so nothing was refused."
+	if service != "" {
+		text += " The router service runs " + service + ", not this program; if that is an older build, restart the router on this build."
+	}
+	return text + " To go back, see \"Catalog schema 5\" in docs/accounts.md."
 }
