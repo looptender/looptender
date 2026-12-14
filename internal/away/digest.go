@@ -142,7 +142,7 @@ func Immediate(eventType, hold string, sendLimit, allHeld bool) bool {
 	switch {
 	case eventType == "away", eventType == "complete", eventType == "refusal_streak":
 		return true
-	case hold == HoldRefused || hold == HoldRestricted:
+	case hold == HoldRefused || hold == HoldRestricted || hold == HoldSpend:
 		return true
 	case sendLimit, allHeld:
 		return true
