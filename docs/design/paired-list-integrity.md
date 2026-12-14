@@ -290,7 +290,8 @@ spike should answer all three; #1138 stays parked.
    the same user is refused each use, deletion and creation; one presence
    evaluation covers the signature; and C1 holds: an unsigned caller running
    the real helper cannot obtain a seal without a prompt the helper composed
-   from the difference. Record the result here.
+   from the difference. Steps and the acceptance record are in the
+   [spike checklist](paired-list-seal-spike.md); record the result here.
 3. **Sealed list.** The new list version, the helper's three operations for
    named records, unverified handling, and downgrade refusal. Flip the tests in
    `internal/remote/paired_list_test.go` to expect refusal. Testing: the core
