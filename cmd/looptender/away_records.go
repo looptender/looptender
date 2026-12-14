@@ -1,0 +1,433 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/looptender/looptender/internal/away"
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/cortexjournal"
+	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/report"
+	"github.com/looptender/looptender/internal/state"
+)
+
+const awayTailBytes = 2 << 20
+
+type awayChannel struct {
+	Name string
+	Send func(ctx context.Context, n awayNotice) error
+}
+
+type awayNotice struct {
+	Changed bool
+	Level   string
+	Until   time.Time
+	Loops   int
+}
+
+func (n awayNotice) Text() string {
+	verb := "started"
+	if n.Changed {
+		verb = "changed"
+	}
+	level := n.Level
+	if level != "" {
+		level = strings.ToUpper(level[:1]) + level[1:]
+	}
+	loops := "loops"
+	if n.Loops == 1 {
+		loops = "loop"
+	}
+	return fmt.Sprintf("Away mode %s (%s), until %s · %d %s", verb, level, n.Until.Local().Format("15:04"), n.Loops, loops)
+}
+
+func (n awayNotice) Data() map[string]any {
+	return map[string]any{"changed": n.Changed, "level": n.Level, "until": n.Until.Local().Format("15:04"), "loops": n.Loops}
+}
+
+type awayNoticed struct {
+	Channel string `json:"channel"`
+	Outcome string `json:"outcome"`
+}
+
+func awayChannels(loops []awayLoopRef, r away.Record) []awayChannel {
+	seen := map[string]bool{}
+	var out []awayChannel
+	for _, l := range loops {
+		if l.cfg == nil || l.cfg.Loop.Report == nil || l.cfg.Loop.Report.Format != "bb-push" || !r.InScope(l.key, l.entry.Loop) {
+			continue
+		}
+		rc := *l.cfg.Loop.Report
+		rc.Events = []string{"away"}
+		rc.Source = awayDevice()
+		key := awayReportKey(rc)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		stateDir := l.entry.StateDir
+		out = append(out, awayChannel{Name: "BB push", Send: func(ctx context.Context, n awayNotice) error {
+			w, err := report.NewRecorded(rc, stateDir)
+			if err != nil {
+				return err
+			}
+			return w.Report(ctx, report.Event{Type: "away", Loop: "away mode", Text: n.Text(), At: time.Now().UTC(), Data: n.Data()})
+		}})
+	}
+	return out
+}
+
+func awayReportKey(r config.Report) string {
+	b, _ := json.Marshal(r)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func awayNotify(e env, channels []awayChannel, n awayNotice) ([]awayNoticed, bool) {
+	out := make([]awayNoticed, 0, len(channels))
+	accepted := false
+	for _, c := range channels {
+		ctx, cancel := context.WithTimeout(e.ctx, 20*time.Second)
+		err := c.Send(ctx, n)
+		cancel()
+		outcome := "accepted by the channel; receipt unverified"
+		if err != nil {
+			outcome = "not accepted"
+		} else {
+			accepted = true
+		}
+		out = append(out, awayNoticed{Channel: c.Name, Outcome: outcome})
+	}
+	return out, accepted
+}
+
+func awayNoticeFor(r away.Record, changed bool, loops []awayLoopRef) awayNotice {
+	return awayNotice{Changed: changed, Level: r.Level, Until: r.End(), Loops: len(awayInScope(r, loops))}
+}
+
+func awayDigest(id string) string {
+	sum := sha256.Sum256([]byte("away-start:" + id))
+	return hex.EncodeToString(sum[:])
+}
+
+var awaySummaryLimit = 20 * time.Second
+
+var awaySummaryBuild = awayBuildSummary
+
+func awayBuildSummaryWithin(r away.Record, directory string, now time.Time) (away.Summary, bool) {
+	done := make(chan away.Summary, 1)
+	build, limit := awaySummaryBuild, awaySummaryLimit
+	go func() { done <- build(r, directory, now) }()
+	select {
+	case s := <-done:
+		return s, true
+	case <-time.After(limit):
+		return away.Summary{}, false
+	}
+}
+
+func awayBuildSummary(r away.Record, directory string, now time.Time) away.Summary {
+	refs, err := awayLoops(directory)
+	loops := []away.Loop{}
+	journals := map[string]bool{}
+	for _, l := range awayInScope(r, refs) {
+		loops = append(loops, awayReadLoop(l, r.Since, journals))
+	}
+	s := away.Build(r, loops, awayApprovals(refs, r), now)
+	if err != nil {
+		s.Unread = append(s.Unread, "the loop registry")
+		s.AllClear = false
+	}
+	return s
+}
+
+func awayApprovals(refs []awayLoopRef, r away.Record) int {
+	n := 0
+	for _, l := range awayInScope(r, refs) {
+		n += len(pendingEnrollRequests(l.entry.StateDir))
+	}
+	return n
+}
+
+func awayReadLoop(l awayLoopRef, since time.Time, journals map[string]bool) away.Loop {
+	out := away.Loop{Key: dockKey(l.entry.ID), Name: l.entry.Loop, Project: l.project, ProjectKey: l.key}
+	if ctl, err := control.Load(l.entry.StateDir); err == nil {
+		out.Hold, out.HoldSince = away.HoldOf(ctl)
+	}
+	out.Events, out.EventsRead = awayReadEvents(l.entry.StateDir, since)
+	if used, err := state.LoadSends(l.entry.StateDir); err == nil {
+		out.SendsUsed, out.SendsRead = used, true
+		if l.cfg != nil {
+			out.SendsCap = l.cfg.Loop.Limits.MaxSends
+		}
+	}
+	if f, _, err := nativelane.Load(l.entry.StateDir); err == nil {
+		for _, ln := range f.Lanes {
+			row := away.Lane{ID: ln.ID, State: ln.State, Outcome: ln.Outcome, Error: ln.ErrorClass, Finished: ln.Finished(), SpawnedAt: ln.SpawnedAt,
+				Failed: ln.State == nativelane.Errored || ln.State == nativelane.NoHandoff || ln.State == nativelane.Unknown}
+			if ln.SettledAt != nil {
+				row.SettledAt = *ln.SettledAt
+			}
+			out.Lanes = append(out.Lanes, row)
+		}
+	}
+	if l.repo != "" && !journals[l.key] {
+		journals[l.key] = true
+		var read bool
+		out.Decisions, read = awayReadDecisions(l.repo, since)
+		out.DecisionsUnread = !read
+	}
+	return out
+}
+
+func awayTail(path string) ([]byte, error) {
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", filepath.Base(path))
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|awayOpenFlags, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || !os.SameFile(before, info) {
+		return nil, fmt.Errorf("%s changed while it was read", filepath.Base(path))
+	}
+	start := max(int64(0), info.Size()-awayTailBytes)
+	data, err := io.ReadAll(io.NewSectionReader(f, start, awayTailBytes))
+	if err != nil {
+		return nil, err
+	}
+	if start > 0 {
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			data = data[i+1:]
+		}
+	}
+	return data, nil
+}
+
+func awayCortexJournal(repo string) (string, error) {
+	matched, base, _, err := lookupCortexForRepos([]string{repo})
+	if err != nil {
+		return "", err
+	}
+	if matched == nil || base == "" || !control.ValidCortexSlug(matched.Slug) {
+		return "", nil
+	}
+	dir := base
+	for _, part := range []string{matched.Slug, "memory", cortexjournal.Dir} {
+		dir = filepath.Join(dir, part)
+		info, err := os.Lstat(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
+			return "", fmt.Errorf("%s is not a plain directory", part)
+		}
+	}
+	return filepath.Join(dir, cortexjournal.Name), nil
+}
+
+func awayReadEvents(stateDir string, since time.Time) ([]away.Event, bool) {
+	data, err := awayTail(filepath.Join(stateDir, state.LogName))
+	if os.IsNotExist(err) {
+		return nil, true
+	}
+	if err != nil {
+		return nil, false
+	}
+	var out []away.Event
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	for sc.Scan() {
+		var ev state.Event
+		if json.Unmarshal(sc.Bytes(), &ev) != nil || ev.At.Before(since) {
+			continue
+		}
+		dry, _ := ev.Extra["dryRun"].(bool)
+		if dry {
+			continue
+		}
+		out = append(out, away.Event{At: ev.At, Event: ev.Event, Action: ev.Action, Reason: awayReasonCode(ev.Reason), Outcome: ev.Outcome, Failed: ev.Event == "tick" && (ev.Error != "" || ev.Outcome == "failed")})
+	}
+	return out, sc.Err() == nil
+}
+
+var awayCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
+
+func awayReasonCode(s string) string {
+	if !awayCodePattern.MatchString(s) {
+		return ""
+	}
+	return s
+}
+
+func awayReadDecisions(repo string, since time.Time) ([]away.Decision, bool) {
+	path, err := awayCortexJournal(repo)
+	if err != nil {
+		return nil, false
+	}
+	if path == "" {
+		return nil, true
+	}
+	data, err := awayTail(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, true
+	}
+	if err != nil {
+		return nil, false
+	}
+	entries, _ := cortexjournal.Parse(data)
+	var out []away.Decision
+	for _, en := range entries {
+		if en.Op == cortexjournal.OpDecision && !en.Time.Before(since) {
+			out = append(out, away.Decision{File: en.File, At: en.Time, By: en.By.Kind})
+		}
+	}
+	return out, true
+}
+
+func awaySummaryText(s away.Summary) string {
+	var b strings.Builder
+	head := "All clear"
+	if !s.AllClear {
+		head = fmt.Sprintf("%d need you", s.Counts.NeedsYou)
+	}
+	end := "now (still away)"
+	if !s.Ongoing {
+		end = s.EndedAt.Local().Format("2006-01-02 15:04")
+	}
+	fmt.Fprintf(&b, "%s · %s at %s · %s · %s → %s\n", head, s.ID, s.Level, strings.Join(s.Scope, ", "), s.Since.Local().Format("2006-01-02 15:04"), end)
+	sends := fmt.Sprintf("%d sent", s.Counts.Sends)
+	if s.Counts.SendsCap > 0 {
+		sends = fmt.Sprintf("%d sent (caps %d)", s.Counts.Sends, s.Counts.SendsCap)
+	}
+	fmt.Fprintf(&b, "%d loops · %d checks · %s · %d decided · %d lanes · %d failed\n", s.Loops, s.Counts.Checks, sends, s.Counts.Decided, s.Counts.Lanes, s.Counts.Failed)
+	if len(s.NeedsYou) > 0 || s.Approvals > 0 {
+		b.WriteString("\nNeeds you\n")
+		for _, n := range s.NeedsYou {
+			fmt.Fprintf(&b, "  %s: %s\n", n.Loop, awayHoldText(n.Kind))
+		}
+		if s.Approvals > 0 {
+			fmt.Fprintf(&b, "  %d approvals waiting in Studio\n", s.Approvals)
+		}
+	}
+	if len(s.Decisions) > 0 {
+		b.WriteString("\nDecided while you were away\n")
+		for _, d := range s.Decisions {
+			fmt.Fprintf(&b, "  %s  %s  %s (%s)\n", d.At.Local().Format("15:04"), d.Loop, d.File, d.By)
+		}
+	}
+	if len(s.Failures) > 0 {
+		b.WriteString("\nFailed\n")
+		for _, f := range s.Failures {
+			what := "check failed"
+			if f.Kind == away.FailLane {
+				what = "lane failed"
+			}
+			if f.Detail != "" {
+				what += ": " + awayCodeText(f.Detail)
+			}
+			fmt.Fprintf(&b, "  %s  %s  %s\n", f.At.Local().Format("15:04"), f.Loop, what)
+		}
+	}
+	if len(s.Lanes) > 0 {
+		b.WriteString("\nLanes\n")
+		for _, l := range s.Lanes {
+			what := awayCodeText(l.State)
+			if l.Outcome != "" {
+				what += ", " + awayCodeText(l.Outcome)
+			}
+			fmt.Fprintf(&b, "  %s  %s  %s\n", l.Loop, l.ID, what)
+		}
+	}
+	if len(s.Controls) > 0 {
+		b.WriteString("\nHolds and controls\n")
+		for _, c := range s.Controls {
+			fmt.Fprintf(&b, "  %s  %s  %s\n", c.At.Local().Format("15:04"), c.Loop, awayCodeText(c.Action))
+		}
+	}
+	if len(s.Unread) > 0 {
+		fmt.Fprintf(&b, "\nCould not read: %s\n", strings.Join(s.Unread, "; "))
+	}
+	if s.Truncated {
+		b.WriteString("Longer lists were cut to their newest 50 rows.\n")
+	}
+	b.WriteString("Built from records only; no transcript was read.\n")
+	return b.String()
+}
+
+var awayCodeWords = map[string]string{
+	"running":    "running",
+	"settled":    "finished",
+	"no_handoff": "ended without a handoff",
+	"error":      "stopped with an error",
+	"unknown":    "outcome unknown",
+	"complete":   "complete",
+	"waiting":    "waiting for you",
+	"unfinished": "unfinished",
+	"superseded": "superseded",
+	"await_user": "waiting for you",
+	"pause":      "paused",
+	"resume":     "resumed",
+	"stop":       "stopped",
+	"start":      "started",
+}
+
+func awayCodeText(code string) string {
+	if code == "" {
+		return ""
+	}
+	words, ok := awayCodeWords[code]
+	if !ok {
+		words = strings.ReplaceAll(code, "_", " ")
+	}
+	return words + " (" + code + ")"
+}
+
+func awayHoldText(kind string) string {
+	switch kind {
+	case away.HoldStop:
+		return "stopped"
+	case away.HoldPaused:
+		return "paused"
+	case away.HoldRefused:
+		return "held after a refusal"
+	case away.HoldRestricted:
+		return "held after an account restriction"
+	case away.HoldQuestion:
+		return "a question waits for you"
+	case away.HoldAwaitUser:
+		return "waiting for you"
+	case away.HoldEpisode:
+		return "held after repeated turns"
+	case away.HoldBrief:
+		return "a brief waits for review"
+	}
+	return kind
+}

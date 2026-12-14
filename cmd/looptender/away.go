@@ -1,0 +1,653 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/looptender/looptender/internal/away"
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/userdir"
+)
+
+const afkUsage = "usage: looptender afk [--for DURATION | --until TIME] [--scope project:NAME | --scope loop:NAME ...] [--level quiet] [--directory DIR] [--json]"
+
+const backUsage = "usage: looptender back [--directory DIR] [--json]"
+
+const awayUsage = "usage: looptender away status [--json]\n" +
+	"       looptender away summary [--id ID] [--directory DIR] [--json]\n" +
+	"       looptender away history [--json]"
+
+const awayNotPerson = "going away is a person's step: it is accepted only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker in this process or any process that started it; nothing changed. Ending or lowering away mode works from anywhere (`looptender back`)"
+
+var (
+	awayNow      = time.Now
+	awayByPerson = replyByPerson
+	awayDevice   = claimDevice
+	awayDir      = func() (string, error) { return userdir.State(away.DirName) }
+	awayWorkDir  = os.Getwd
+	awayPresence = func() presenceChecker { return localPresence }
+)
+
+type awayScopeFlag []string
+
+func (s *awayScopeFlag) String() string { return strings.Join(*s, ",") }
+
+func (s *awayScopeFlag) Set(v string) error {
+	if strings.TrimSpace(v) != "" {
+		*s = append(*s, v)
+	}
+	return nil
+}
+
+type awayLoopRef struct {
+	entry   registry.Entry
+	cfg     *config.Config
+	project string
+	repo    string
+	key     string
+}
+
+func afkCommand(e env, args []string) int {
+	fs := flag.NewFlagSet("afk", flag.ContinueOnError)
+	fs.SetOutput(e.stderr)
+	level := fs.String("level", away.Quiet, "how much is handed over; only quiet is available, and it changes nothing an agent may do")
+	forFlag := fs.Duration("for", 0, "how long you are away (at most 72h at quiet)")
+	untilFlag := fs.String("until", "", "when you are back: HH:MM (the next such time) or an RFC 3339 time")
+	var scopes awayScopeFlag
+	fs.Var(&scopes, "scope", "project:NAME or loop:NAME (repeatable; default: the project of the current directory)")
+	directory := fs.String("directory", "", "private registry directory (default: the registry in the user configuration directory)")
+	asJSON := fs.Bool("json", false, "print the away record as JSON")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
+		e.errf("%s", afkUsage)
+		return exitUsage
+	}
+	if fs.NArg() != 0 || (*forFlag != 0 && *untilFlag != "") {
+		e.errf("%s", afkUsage)
+		return exitUsage
+	}
+	if !awayByPerson() {
+		e.errf("afk refused: %s", awayNotPerson)
+		return exitFailed
+	}
+	now := awayNow().UTC()
+	var until time.Time
+	if *untilFlag != "" {
+		t, err := parseAwayUntil(*untilFlag, awayNow())
+		if err != nil {
+			e.errf("afk refused: %v; nothing changed", err)
+			return exitUsage
+		}
+		until = t.UTC()
+	}
+	loops, regErr := awayLoops(*directory)
+	if regErr != nil {
+		e.errf("afk refused: the loop registry could not be read (%v); nothing changed", regErr)
+		return exitFailed
+	}
+	var known []away.Project
+	if len(scopes) == 0 {
+		p, err := awayCurrentProject(loops)
+		if err != nil {
+			e.errf("afk refused: %v; nothing changed", err)
+			return exitUsage
+		}
+		known = append(known, p)
+		scopes = awayScopeFlag{away.ScopeProject + ":" + p.Name}
+	}
+	projects, err := awayCheckScopes(scopes, loops, known)
+	if err != nil {
+		e.errf("afk refused: %v; nothing changed", err)
+		return exitUsage
+	}
+	dir, err := awayDir()
+	if err != nil {
+		e.errf("afk refused: %v; nothing changed", err)
+		return exitFailed
+	}
+	id, err := away.NewID()
+	if err != nil {
+		e.errf("afk refused: %v; nothing changed", err)
+		return exitFailed
+	}
+	start := away.Start{Level: *level, Scope: scopes, Projects: projects, Until: until, For: *forFlag, By: away.By{Kind: away.ByPerson, Device: awayDevice(), Check: away.CheckSession}, ID: id}
+	trial, _, err := away.Begin(nil, start, now)
+	if err != nil {
+		e.errf("afk refused: %v; nothing changed", err)
+		return exitUsage
+	}
+	channels := awayChannels(loops, trial)
+	notice := away.NoticeAccepted
+	if len(channels) == 0 {
+		if err := confirmPresenceFor(e.ctx, awayPresence(), awayDigest(id), "looptender: go away at "+*level+" with no channel to tell you", awayNow); err != nil {
+			e.errf("afk refused: no BB push channel is set up for the loops in scope, so the start notice would reach nobody, and the Touch ID or password check did not confirm it (%v); nothing changed. Set up BB push for a loop in scope or run this at the device", cloudPresenceError(err))
+			return exitFailed
+		}
+		start.By.Check = away.CheckPresence
+		notice = away.NoticeNoChannel
+	}
+	extended := false
+	r, err := away.Update(dir, func(cur *away.Record, _ bool) (away.Change, error) {
+		next, ext, err := away.Begin(cur, start, now)
+		extended = ext
+		next.Notice = notice
+		return away.Change{Next: &next}, err
+	})
+	if err != nil {
+		e.errf("afk refused: %v; nothing changed", err)
+		return exitFailed
+	}
+	results, accepted := awayNotify(e, channels, awayNoticeFor(*r, extended, loops))
+	if len(channels) > 0 && !accepted {
+		fmt.Fprintln(e.stdout, "notice: no channel accepted the start notice, so nobody was told that away mode started")
+		for _, n := range results {
+			fmt.Fprintf(e.stdout, "notice: %s %s\n", n.Channel, n.Outcome)
+		}
+		check := away.CheckPresence
+		endedBy := ""
+		if err := confirmPresenceFor(e.ctx, awayPresence(), awayDigest(r.ID+"-unseen"), "looptender: stay away at "+r.Level+" with nobody told", awayNow); err != nil {
+			endedBy = away.EndUnseen
+		}
+		r, err = away.Update(dir, func(cur *away.Record, _ bool) (away.Change, error) {
+			if cur == nil || cur.ID != r.ID || !cur.Active() {
+				return away.Change{}, nil
+			}
+			next := *cur
+			if endedBy != "" {
+				done, ok := away.Finish(*cur, endedBy, awayNow().UTC())
+				if !ok {
+					return away.Change{}, nil
+				}
+				next = done
+			} else {
+				next.By.Check, next.ChangedAt, next.Generation = check, awayNow().UTC(), cur.Generation+1
+			}
+			next.Notice = away.NoticeNone
+			return away.Change{Next: &next}, nil
+		})
+		if err != nil {
+			e.errf("afk: the away state could not be updated after the notice failed: %v", err)
+			return exitFailed
+		}
+		if endedBy != "" {
+			e.errf("afk: away mode ended at once: nobody was told it started, and the Touch ID or password check did not confirm it. Set up BB push for a loop in scope or run this at the device")
+			return exitFailed
+		}
+	}
+	if *asJSON {
+		return awayPrintJSON(e, struct {
+			Away    away.Record   `json:"away"`
+			Changed bool          `json:"changed"`
+			Notices []awayNoticed `json:"notices"`
+		}{*r, extended, results})
+	}
+	verb := "away"
+	if extended {
+		verb = "still away"
+	}
+	fmt.Fprintf(e.stdout, "%s: %s at %s, %s, until %s. Nothing an agent may do has changed; the return summary is built from records only.\n", verb, r.ID, r.Level, strings.Join(r.Scope, ", "), awayEndText(*r))
+	if accepted {
+		for _, n := range results {
+			fmt.Fprintf(e.stdout, "notice: %s %s\n", n.Channel, n.Outcome)
+		}
+	}
+	if len(channels) == 0 {
+		fmt.Fprintln(e.stdout, "notice: no BB push channel is set up for the loops in scope; you confirmed at the device instead")
+	}
+	fmt.Fprintln(e.stdout, "end it with `looptender back`; see it with `looptender away status`")
+	return exitOK
+}
+
+func backCommand(e env, args []string) int {
+	fs := flag.NewFlagSet("back", flag.ContinueOnError)
+	fs.SetOutput(e.stderr)
+	directory := fs.String("directory", "", "private registry directory (default: the registry in the user configuration directory)")
+	asJSON := fs.Bool("json", false, "print the ended record and its summary as JSON")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
+		e.errf("%s", backUsage)
+		return exitUsage
+	}
+	if fs.NArg() != 0 {
+		e.errf("%s", backUsage)
+		return exitUsage
+	}
+	dir, err := awayDir()
+	if err != nil {
+		e.errf("back: %v", err)
+		return exitFailed
+	}
+	endedBy := away.EndAgent
+	if awayByPerson() {
+		endedBy = away.EndPerson
+	}
+	now := awayNow().UTC()
+	ended := false
+	r, err := away.Update(dir, func(cur *away.Record, unreadable bool) (away.Change, error) {
+		if unreadable || cur == nil || !cur.Active() {
+			return away.Change{}, nil
+		}
+		why, at := endedBy, now
+		if w, t, lapsed := cur.Lapse(now); lapsed {
+			why, at = w, t
+		}
+		next, ok := away.Finish(*cur, why, at)
+		if !ok {
+			return away.Change{}, nil
+		}
+		ended = true
+		return away.Change{Next: &next}, nil
+	})
+	if errors.Is(err, away.ErrUnreadable) || (err == nil && r == nil) {
+		fmt.Fprintln(e.stdout, "not away: there is no away state to end")
+		return exitOK
+	}
+	if err != nil {
+		e.errf("back: %v", err)
+		return exitFailed
+	}
+	if r.Active() {
+		e.errf("back: the away state could not be ended")
+		return exitFailed
+	}
+	s, built := awayBuildSummaryWithin(*r, *directory, now)
+	if *asJSON {
+		var sum *away.Summary
+		if built {
+			sum = &s
+		}
+		return awayPrintJSON(e, struct {
+			Away    away.Record   `json:"away"`
+			Ended   bool          `json:"ended"`
+			Summary *away.Summary `json:"summary"`
+		}{*r, ended, sum})
+	}
+	if !ended {
+		fmt.Fprintf(e.stdout, "not away: %s had already ended (%s); its summary follows\n", r.ID, awayEndedText(r.EndedBy))
+	} else {
+		fmt.Fprintf(e.stdout, "back: %s ended\n", r.ID)
+	}
+	if !built {
+		fmt.Fprintf(e.stdout, "the summary could not be read within %s; the away state has ended. Try `looptender away summary --id %s`\n", awaySummaryLimit, r.ID)
+		return exitOK
+	}
+	fmt.Fprint(e.stdout, awaySummaryText(s))
+	return exitOK
+}
+
+func awayCommand(e env, args []string) int {
+	if len(args) == 0 {
+		e.errf("%s", awayUsage)
+		return exitUsage
+	}
+	switch args[0] {
+	case "status":
+		return awayStatusCommand(e, args[1:])
+	case "summary":
+		return awaySummaryCommand(e, args[1:])
+	case "history":
+		return awayHistoryCommand(e, args[1:])
+	}
+	e.errf("%s", awayUsage)
+	return exitUsage
+}
+
+func awayStatusCommand(e env, args []string) int {
+	fs := flag.NewFlagSet("away status", flag.ContinueOnError)
+	fs.SetOutput(e.stderr)
+	asJSON := fs.Bool("json", false, "print the away record as JSON")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
+		e.errf("%s", awayUsage)
+		return exitUsage
+	}
+	r, unreadable, err := awayCurrent()
+	if err != nil {
+		e.errf("away status: %v", err)
+		return exitFailed
+	}
+	active := r != nil && r.Active()
+	if *asJSON {
+		return awayPrintJSON(e, struct {
+			Active     bool         `json:"active"`
+			Unreadable bool         `json:"unreadable,omitempty"`
+			Away       *away.Record `json:"away,omitempty"`
+		}{active, unreadable, r})
+	}
+	switch {
+	case unreadable:
+		fmt.Fprintln(e.stdout, "not away: the away record could not be read, so it counts as ended")
+	case !active && r != nil:
+		fmt.Fprintf(e.stdout, "not away: %s ended %s (%s)\n", r.ID, r.EndedAt.Local().Format("2006-01-02 15:04"), awayEndedText(r.EndedBy))
+	case !active:
+		fmt.Fprintln(e.stdout, "not away")
+	default:
+		fmt.Fprintf(e.stdout, "away: %s at %s, %s, since %s, until %s\n", r.ID, r.Level, strings.Join(r.Scope, ", "), r.Since.Local().Format("2006-01-02 15:04"), awayEndText(*r))
+	}
+	return exitOK
+}
+
+func awaySummaryCommand(e env, args []string) int {
+	fs := flag.NewFlagSet("away summary", flag.ContinueOnError)
+	fs.SetOutput(e.stderr)
+	id := fs.String("id", "", "an earlier absence, by id (default: the current or the latest)")
+	directory := fs.String("directory", "", "private registry directory (default: the registry in the user configuration directory)")
+	asJSON := fs.Bool("json", false, "print the summary as JSON")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
+		e.errf("%s", awayUsage)
+		return exitUsage
+	}
+	if *id != "" && !away.ValidID(*id) {
+		e.errf("away summary: %q is not an away id", *id)
+		return exitUsage
+	}
+	dir, err := awayDir()
+	if err != nil {
+		e.errf("away summary: %v", err)
+		return exitFailed
+	}
+	if _, _, err := awayCurrent(); err != nil {
+		e.errf("away summary: %v", err)
+		return exitFailed
+	}
+	var r *away.Record
+	if *id != "" {
+		r, err = away.Find(dir, *id)
+	} else if h, herr := away.History(dir, 1); herr == nil && len(h) > 0 {
+		r = &h[0]
+	} else {
+		err = herr
+	}
+	if err != nil {
+		e.errf("away summary: %v", err)
+		return exitFailed
+	}
+	if r == nil {
+		e.errf("away summary: no absence is recorded")
+		return exitFailed
+	}
+	s, built := awayBuildSummaryWithin(*r, *directory, awayNow().UTC())
+	if !built {
+		e.errf("away summary: the summary could not be read within %s", awaySummaryLimit)
+		return exitFailed
+	}
+	if *asJSON {
+		return awayPrintJSON(e, s)
+	}
+	fmt.Fprint(e.stdout, awaySummaryText(s))
+	return exitOK
+}
+
+func awayHistoryCommand(e env, args []string) int {
+	fs := flag.NewFlagSet("away history", flag.ContinueOnError)
+	fs.SetOutput(e.stderr)
+	asJSON := fs.Bool("json", false, "print the history as JSON")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
+		e.errf("%s", awayUsage)
+		return exitUsage
+	}
+	dir, err := awayDir()
+	if err != nil {
+		e.errf("away history: %v", err)
+		return exitFailed
+	}
+	if _, _, err := awayCurrent(); err != nil {
+		e.errf("away history: %v", err)
+		return exitFailed
+	}
+	h, err := away.History(dir, 20)
+	if err != nil {
+		e.errf("away history: %v", err)
+		return exitFailed
+	}
+	if *asJSON {
+		if h == nil {
+			h = []away.Record{}
+		}
+		return awayPrintJSON(e, struct {
+			History []away.Record `json:"history"`
+		}{h})
+	}
+	if len(h) == 0 {
+		fmt.Fprintln(e.stdout, "no absence is recorded")
+	}
+	for _, r := range h {
+		end := "ongoing"
+		if !r.Active() {
+			end = r.EndedAt.Local().Format("2006-01-02 15:04") + " (" + awayEndedText(r.EndedBy) + ")"
+		}
+		fmt.Fprintf(e.stdout, "%s  %s  %s  %s → %s\n", r.ID, r.Level, strings.Join(r.Scope, ", "), r.Since.Local().Format("2006-01-02 15:04"), end)
+	}
+	return exitOK
+}
+
+func awayCurrent() (*away.Record, bool, error) {
+	dir, err := awayDir()
+	if err != nil {
+		return nil, false, err
+	}
+	r, err := away.Current(dir, awayNow().UTC())
+	if errors.Is(err, away.ErrUnreadable) {
+		return nil, true, nil
+	}
+	return r, false, err
+}
+
+func awayPrintJSON(e env, v any) int {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		e.errf("%v", err)
+		return exitFailed
+	}
+	fmt.Fprintln(e.stdout, string(b))
+	return exitOK
+}
+
+func parseAwayUntil(s string, now time.Time) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+	hm, err := time.ParseInLocation("15:04", s, now.Location())
+	if err != nil {
+		return time.Time{}, fmt.Errorf("--until takes HH:MM or an RFC 3339 time, not %q", s)
+	}
+	t := time.Date(now.Year(), now.Month(), now.Day(), hm.Hour(), hm.Minute(), 0, 0, now.Location())
+	if !t.After(now) {
+		t = t.AddDate(0, 0, 1)
+	}
+	return t, nil
+}
+
+func awayEndText(r away.Record) string {
+	if r.Until.IsZero() {
+		return "you are back (at most " + r.Ceiling.Local().Format("2006-01-02 15:04") + ")"
+	}
+	return r.Until.Local().Format("2006-01-02 15:04")
+}
+
+func awayEndedText(by string) string {
+	switch by {
+	case away.EndPerson:
+		return "you came back"
+	case away.EndTime:
+		return "its end time passed"
+	case away.EndCeiling:
+		return "its ceiling passed"
+	case away.EndStop:
+		return "a stop"
+	case away.EndAgent:
+		return "lowered from an agent session"
+	case away.EndUnreadable:
+		return "its record could not be trusted"
+	case away.EndUnseen:
+		return "nobody was told it started"
+	}
+	return by
+}
+
+func awayLoops(directory string) ([]awayLoopRef, error) {
+	dir, err := registryDirectory(directory)
+	if err != nil {
+		return nil, err
+	}
+	f, err := registry.Load(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]awayLoopRef, 0, len(f.Entries))
+	for _, entry := range f.Entries {
+		if a, err := control.LoadArchive(entry.StateDir); err == nil && a != nil {
+			if ctl, cerr := control.Load(entry.StateDir); cerr == nil && control.Archived(a, ctl) {
+				continue
+			}
+		}
+		cfg, err := config.Load(entry.ConfigPath)
+		if err != nil {
+			out = append(out, awayLoopRef{entry: entry})
+			continue
+		}
+		ref := awayLoopRef{entry: entry, cfg: cfg}
+		ref.project, ref.repo, ref.key = awayProjectOf(cfg.Loop)
+		out = append(out, ref)
+	}
+	return out, nil
+}
+
+func awayProjectOf(l config.Loop) (name, repo, key string) {
+	if len(l.Progress.Repositories) == 0 {
+		return "", "", ""
+	}
+	canon, ok := canonicalizeRepoForCortexMatch(l.Progress.Repositories[0])
+	if !ok {
+		return "", "", ""
+	}
+	p := filepath.Base(canon)
+	if p == "." || p == string(filepath.Separator) {
+		return "", "", ""
+	}
+	return state.CleanLaneTitle(p), canon, awayRepoKey(canon)
+}
+
+func awayRepoKey(canon string) string {
+	sum := sha256.Sum256([]byte("away-project:" + canon))
+	return hex.EncodeToString(sum[:8])
+}
+
+func awayProjects(loops []awayLoopRef) []string {
+	var out []string
+	for _, l := range loops {
+		if l.project != "" && !slices.Contains(out, l.project) {
+			out = append(out, l.project)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func awayCurrentProject(loops []awayLoopRef) (away.Project, error) {
+	wd, err := awayWorkDir()
+	known := awayProjects(loops)
+	hint := "name one with --scope project:NAME"
+	if len(known) > 0 {
+		hint += " (" + strings.Join(known, ", ") + ")"
+	}
+	if err != nil {
+		return away.Project{}, fmt.Errorf("the current directory could not be read; %s", hint)
+	}
+	for d := filepath.Clean(wd); ; d = filepath.Dir(d) {
+		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+			canon, ok := canonicalizeRepoForCortexMatch(d)
+			if ok {
+				key := awayRepoKey(canon)
+				for _, l := range loops {
+					if l.key == key {
+						return away.Project{Name: l.project, Key: key}, nil
+					}
+				}
+			}
+			return away.Project{}, fmt.Errorf("no loop works in %s; %s", state.CleanLaneTitle(filepath.Base(d)), hint)
+		}
+		if filepath.Dir(d) == d {
+			break
+		}
+	}
+	return away.Project{}, fmt.Errorf("the current directory is not in a repository; %s", hint)
+}
+
+func awayCheckScopes(scopes []string, loops []awayLoopRef, known []away.Project) ([]away.Project, error) {
+	projects := append([]away.Project(nil), known...)
+	for _, s := range scopes {
+		kind, name, err := away.ParseScope(s)
+		if err != nil {
+			return nil, err
+		}
+		if kind == away.ScopeLoop {
+			found := false
+			for _, l := range loops {
+				if l.entry.Loop == name {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return nil, fmt.Errorf("no registered loop matches %s", s)
+			}
+			continue
+		}
+		if slices.ContainsFunc(projects, func(p away.Project) bool { return strings.EqualFold(p.Name, name) }) {
+			continue
+		}
+		keys := map[string]string{}
+		for _, l := range loops {
+			if l.key != "" && strings.EqualFold(l.project, name) {
+				keys[l.key] = l.project
+			}
+		}
+		switch len(keys) {
+		case 0:
+			return nil, fmt.Errorf("no registered loop matches %s", s)
+		case 1:
+			for key, n := range keys {
+				projects = append(projects, away.Project{Name: n, Key: key})
+			}
+		default:
+			return nil, fmt.Errorf("%d different repositories are named %s; run afk from inside the one you mean", len(keys), name)
+		}
+	}
+	return projects, nil
+}
+
+func awayInScope(r away.Record, loops []awayLoopRef) []awayLoopRef {
+	var out []awayLoopRef
+	for _, l := range loops {
+		if r.InScope(l.key, l.entry.Loop) {
+			out = append(out, l)
+		}
+	}
+	return out
+}

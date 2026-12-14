@@ -22,7 +22,7 @@ func (r Report) BBPushThread() string {
 }
 
 func (r Report) ValidateBBPush() error {
-	bad := errors.New("loop.report: bb-push requires exclusive format/scheme, absolute CLI, complete identity pins and only await_user, child_error or complete events")
+	bad := errors.New("loop.report: bb-push requires exclusive format/scheme, absolute CLI, complete identity pins and only await_user, child_error, complete or away events")
 	if r.Format != "bb-push" {
 		if r.BBPush != nil || r.Scheme == "bb-push" {
 			return bad
@@ -47,7 +47,7 @@ func (r Report) ValidateBBPush() error {
 		return bad
 	}
 	for _, e := range r.Events {
-		if e != "await_user" && e != "child_error" && e != "complete" {
+		if e != "await_user" && e != "child_error" && e != "complete" && e != "away" {
 			return bad
 		}
 	}
