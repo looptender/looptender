@@ -1,10 +1,33 @@
 # Route-order profiles and an Accounts page that says what it governs (design)
 
-Status: **design, needs a decision.** Nothing here is built. Owner direction,
-2026-12-13: different coordinators should be able to follow different orders,
-set in Studio, "becasue soemtimes we dont want them falling back. to claude code
-if theyre already on codex", and "like project level account profles". Line
-numbers below are for `origin/main` at 993355b1.
+Status: **decided 2026-12-14** ([below](#decided-2026-12-14)). Nothing here is
+built. Owner direction, 2026-12-13: different coordinators should be able to
+follow different orders, set in Studio, "becasue soemtimes we dont want them
+falling back. to claude code if theyre already on codex", and "like project
+level account profles". Line numbers below are for `origin/main` at 993355b1.
+
+## Decided (2026-12-14)
+
+The owner's answer, in reply to the coordinator's recommendation of yes to all
+eight [open questions](#open-questions-for-the-owner) as recommended: "#1142 sg!".
+
+The recommendation he answered, in the coordinator's words: "add and order
+routes in Studio; Accounts grouped by provider; profiles as named picks from
+the default order assigned per loop or per project; a loop never leaves its
+profile, it waits or holds; project identified by the Cortex memory pointer;
+every profile change person-only and reviewed; switch-back off by default;
+compatibility and rollback as written".
+
+So, in order of work:
+
+1. Slice 1a (the switch names its provider, followers count, "At a limit"
+   line) shipped before this decision (#1144, looptender-studio #64).
+2. Slice 1b (add and order routes in Studio, empty-state wording) and Accounts
+   grouped by provider come next.
+3. Profiles (slice 2) come after those.
+
+Question 8, switch-back on by default for loops with a profile, is answered
+as recommended: no, it stays off.
 
 ## The owner's question, answered first
 
