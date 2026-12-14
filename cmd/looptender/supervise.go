@@ -76,7 +76,11 @@ func validate(e env, cfg *config.Config, path string, takeOver ...bool) int {
 	if l.FollowsStandard() {
 		switch fb := cfg.FallbackSet; {
 		case cfg.RouteList.Unreadable:
-			e.errf("warning: %s (%s: %s)", config.StandardRoutesUnreadable, cfg.RouteList.Problem, routesProblemText(cfg.RouteList.Problem))
+			if cfg.RouteList.ProfileMissing() {
+				e.errf("warning: %s", cfg.RouteList.UnreadableText())
+			} else {
+				e.errf("warning: %s (%s: %s)", config.StandardRoutesUnreadable, cfg.RouteList.Problem, routesProblemText(cfg.RouteList.Problem))
+			}
 			if cfg.RouteList.Invalid != "" {
 				e.errf("  %s", strings.ReplaceAll(cfg.RouteList.Invalid, "\n", "\n  "))
 			}
@@ -1377,7 +1381,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if r := out.Routes; r != nil {
 		fmt.Fprintln(w, "routes:    follows the standard route list (looptender routes list)")
 		if r.Unreadable {
-			fmt.Fprintf(w, "  %s\n", config.StandardRoutesUnreadable)
+			fmt.Fprintf(w, "  %s\n", r.UnreadableText())
 		}
 		if r.CurrentNotInList {
 			fmt.Fprintln(w, "  the current route is no longer in the list; the loop stays on it until the ordinary rules move it")
@@ -1740,7 +1744,8 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.FirstRouteBilling = firstRouteBillingOf(cfg)
 	fb, outsideList := supervise.EffectiveRoutes(cfg, st)
 	if cfg.RouteList.Source == config.RoutesStandard {
-		out.Routes = &supervise.RouteNote{Source: cfg.RouteList.Source, Unreadable: cfg.RouteList.Unreadable, CurrentNotInList: outsideList}
+		out.Routes = supervise.NewRouteNote(cfg.RouteList)
+		out.Routes.CurrentNotInList = outsideList
 	}
 	var timingRegistry *health.Registry
 	if fb != nil {

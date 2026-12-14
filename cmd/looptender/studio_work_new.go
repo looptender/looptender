@@ -414,6 +414,18 @@ func studioWorkLoadStandardRoutes(accountsDir string) (*config.Routes, error) {
 	return std, nil
 }
 
+func studioWorkRoutesFor(cfg *config.Config, accountsDir string) (*config.Routes, error) {
+	std, err := studioWorkLoadStandardRoutes(accountsDir)
+	if err != nil || std == nil {
+		return std, err
+	}
+	narrowed, ok := std.ForProfile(cfg.Loop.RouteProfile)
+	if !ok {
+		return nil, errors.New(config.ProfileMissingText(cfg.Loop.RouteProfile))
+	}
+	return narrowed, nil
+}
+
 func (c *panelChanges) resolveStudioWorkRoute(cfg *config.Config, requested, repo string) (routeID, source string, agent config.Agent, err error) {
 	req := strings.TrimSpace(requested)
 	accountsDir := ""
@@ -421,7 +433,7 @@ func (c *panelChanges) resolveStudioWorkRoute(cfg *config.Config, requested, rep
 		accountsDir = c.reader.accountsDir
 	}
 	if req == "" || req == "default" || req == "standard" {
-		std, serr := studioWorkLoadStandardRoutes(accountsDir)
+		std, serr := studioWorkRoutesFor(cfg, accountsDir)
 		if serr == nil && std != nil {
 			for _, rt := range std.Routes {
 				if rt.Disabled || rt.Provider != "claude-code" || rt.Enter != config.EnterHeadless {
@@ -446,7 +458,7 @@ func (c *panelChanges) resolveStudioWorkRoute(cfg *config.Config, requested, rep
 		}
 		return req, "loop", a, nil
 	}
-	std, serr := studioWorkLoadStandardRoutes(accountsDir)
+	std, serr := studioWorkRoutesFor(cfg, accountsDir)
 	if serr == nil && std != nil {
 		if rt, ok := std.Find(req); ok {
 			a, aerr := studioWorkAgentFromStandardRoute(cfg, rt, repo)
@@ -455,6 +467,9 @@ func (c *panelChanges) resolveStudioWorkRoute(cfg *config.Config, requested, rep
 			}
 			return rt.ID, "standard", a, nil
 		}
+	}
+	if profile := cfg.Loop.RouteProfile; profile != "" {
+		return "", "", config.Agent{}, fmt.Errorf("route %q is not in route profile %s, which the parent loop keeps to, or an enabled route on this loop", req, profile)
 	}
 	return "", "", config.Agent{}, fmt.Errorf("route %q is not in the standard route list or an enabled route on this loop", req)
 }
@@ -475,13 +490,13 @@ func (c *panelChanges) resolveStudioWorkRouteFromSource(cfg *config.Config, sour
 		if c.reader != nil {
 			accountsDir = c.reader.accountsDir
 		}
-		std, err := studioWorkLoadStandardRoutes(accountsDir)
+		std, err := studioWorkRoutesFor(cfg, accountsDir)
 		if err != nil || std == nil {
 			return config.Agent{}, errors.New("standard route list unavailable")
 		}
 		rt, ok := std.Find(routeID)
 		if !ok {
-			return config.Agent{}, fmt.Errorf("route %q is no longer in the standard route list", routeID)
+			return config.Agent{}, fmt.Errorf("route %q is no longer in the routes this loop may use", routeID)
 		}
 		return studioWorkAgentFromStandardRoute(cfg, rt, repo)
 	default:

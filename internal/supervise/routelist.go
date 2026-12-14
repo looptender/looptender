@@ -18,8 +18,22 @@ import (
 type RouteNote struct {
 	Source           string `json:"source"`
 	Unreadable       bool   `json:"unreadable,omitempty"`
+	Problem          string `json:"problem,omitempty"`
+	Profile          string `json:"profile,omitempty"`
 	CurrentNotInList bool   `json:"currentNotInList,omitempty"`
 	ListChanged      bool   `json:"listChanged,omitempty"`
+}
+
+func NewRouteNote(list config.RouteStatus) *RouteNote {
+	note := &RouteNote{Source: list.Source, Unreadable: list.Unreadable}
+	if list.ProfileMissing() {
+		note.Problem, note.Profile = list.Problem, list.Profile
+	}
+	return note
+}
+
+func (n RouteNote) UnreadableText() string {
+	return config.RouteStatus{Problem: n.Problem, Profile: n.Profile}.UnreadableText()
 }
 
 const CurrentRouteName = "route-current.yaml"
@@ -156,10 +170,11 @@ func (t *tick) noteRouteList() {
 	}
 	t.incidentRouteListChanged = changed
 	if list.Unreadable || t.routeOutsideList || changed {
-		t.res.Routes = &RouteNote{Source: list.Source, Unreadable: list.Unreadable, CurrentNotInList: t.routeOutsideList, ListChanged: changed}
+		t.res.Routes = NewRouteNote(list)
+		t.res.Routes.CurrentNotInList, t.res.Routes.ListChanged = t.routeOutsideList, changed
 	}
 	if list.Unreadable {
-		t.warn("%s", config.StandardRoutesUnreadable)
+		t.warn("%s", list.UnreadableText())
 	}
 	if list.Unreadable == t.st.RoutesUnreadable || t.opts.DryRun {
 		return
@@ -173,9 +188,12 @@ func (t *tick) noteRouteList() {
 	}
 	t.st.RoutesUnreadable = list.Unreadable
 	data := map[string]any{"reason": "standard_route_list_unreadable", "target": t.res.Target}
+	if list.ProfileMissing() {
+		data["reason"], data["profile"] = config.RoutesProfileMissing, list.Profile
+	}
 	if list.Unreadable {
-		t.report("degraded", fmt.Sprintf("%s: %s; the loop stays on its current route and will not hand off", t.loop.Name, config.StandardRoutesUnreadable), data)
+		t.report("degraded", fmt.Sprintf("%s: %s; the loop stays on its current route and will not hand off", t.loop.Name, list.UnreadableText()), data)
 	} else {
-		t.report("recovered", fmt.Sprintf("%s: the standard route list is readable again", t.loop.Name), data)
+		t.report("recovered", fmt.Sprintf("%s: the standard route list can be used again", t.loop.Name), data)
 	}
 }

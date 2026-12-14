@@ -322,7 +322,7 @@ func planRouteSource(req routeChangeRequest, cfg *config.Config, file string) (*
 			return nil, refuseRoute("not_following", "Loop %s does not follow the standard list; add routes of its own with looptender fallbacks add.", l.Name)
 		}
 		if cfg.RouteList.Unreadable {
-			return nil, refuseRoute(cfg.RouteList.Problem, "The standard route list cannot be used (%s), so there is nothing to copy.", cfg.RouteList.Problem)
+			return nil, refuseRoute(cfg.RouteList.Problem, "The standard route list cannot be used (%s), so there is nothing to copy.", routeListCause(cfg.RouteList))
 		}
 		if cfg.FallbackSet == nil {
 			return nil, refuseRoute("no_route_applies", "No standard route applies to loop %s, so there is nothing to copy; add routes of its own with looptender fallbacks add once it has a list.", l.Name)
@@ -339,7 +339,7 @@ func planRouteSource(req routeChangeRequest, cfg *config.Config, file string) (*
 		if _, err := os.Lstat(p.fallbacksPath); !errors.Is(err, os.ErrNotExist) {
 			return nil, refuseRoute("file_exists", "%s already exists beside the configuration file; pass --file with a new name.", file)
 		}
-		after = cfg.FallbackSet
+		after, skipped = cfg.FallbackSet, cfg.RouteList.Skipped
 		body, err := yaml.Marshal(config.Fallbacks{Version: 1, Redundancy: after.Redundancy, Probe: after.Probe, Candidates: after.Candidates})
 		if err != nil {
 			return nil, refuseRoute("not_possible", "The routes cannot be written as a fallbacks file.")
@@ -359,6 +359,9 @@ func planRouteSource(req routeChangeRequest, cfg *config.Config, file string) (*
 			return nil, refuseRoute("not_possible", "The check that the loop would load with its own copy of the routes could not run, so nothing is written: %s.", msg)
 		case msg != "":
 			return nil, refuseRoute("not_possible", "The loop would not load with its own copy of the routes, so nothing is written: %s", msg)
+		}
+		if l.RouteProfile != "" {
+			o.Warnings = append(o.Warnings, fmt.Sprintf("loop.route_profile: %s is removed with loop.routes: standard; the copy holds only that profile's routes", l.RouteProfile))
 		}
 		o.Warnings = append(o.Warnings, "changes to the standard list no longer reach this loop; its routes are copied as they resolve now",
 			"the copy includes, for each route, what the loop resolves into it from its configuration file: environment values, executable, extra arguments and working directory, and the loop's own conversation for a same-conversation route; later changes to those in the configuration file no longer reach these routes")
@@ -534,6 +537,13 @@ func writeRouteSource(p *sourcePlan) error {
 	return nil
 }
 
+func routeListCause(list config.RouteStatus) string {
+	if list.ProfileMissing() {
+		return fmt.Sprintf("%s: it has no profile %s", list.Problem, list.Profile)
+	}
+	return list.Problem
+}
+
 func routeSourceDone(o routeChangeOut) string {
 	if o.Op == "own" {
 		return fmt.Sprintf("Loop %s now has its own list: %s.", o.Loop, idList(o.After))
@@ -565,6 +575,10 @@ func printRouteSource(e env, o routeChangeOut) {
 	for _, l := range o.Loops {
 		fmt.Fprintf(w, "  on %s; hands off to %s -> %s\n", l.Current, idList(l.Before), idList(l.After))
 		for _, s := range l.NewlySkipped {
+			if o.Op == "own" {
+				fmt.Fprintf(w, "    left out of the copy: %s (%s)\n", s.ID, s.Reason)
+				continue
+			}
 			fmt.Fprintf(w, "    not used here: %s (%s)\n", s.ID, s.Reason)
 		}
 		if l.NoRouteApplies {

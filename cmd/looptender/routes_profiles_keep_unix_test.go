@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/config"
 )
 
 func TestStandardListEditsKeepProfiles(t *testing.T) {
@@ -62,6 +64,76 @@ func TestRoutesOwnCopiesTheProfileAndDropsItsName(t *testing.T) {
 				t.Fatalf("loaded: %q %v", cfg.Loop.RouteProfile, candidateIDs(cfg.FallbackSet))
 			}
 		})
+	}
+}
+
+func (r *routesFixture) followProfile(profile string) {
+	r.t.Helper()
+	raw, err := os.ReadFile(r.follower)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	write(r.t, r.follower, strings.Replace(string(raw), "  routes: standard\n", "  routes: standard\n  route_profile: "+profile+"\n", 1), 0o600)
+}
+
+func (r *routesFixture) text(args ...string) string {
+	r.t.Helper()
+	var out, errb bytes.Buffer
+	if code := run(context.Background(), args, &out, &errb); code != 0 {
+		r.t.Fatalf("%v: %d %s %s", args, code, &out, &errb)
+	}
+	return out.String() + errb.String()
+}
+
+func TestRoutesOwnPreviewSaysWhatTheCopyLeavesOut(t *testing.T) {
+	r := newRoutesFixture(t)
+	write(t, r.list, routesStandardList+"profiles:\n  example-profile: [large-same, switched-off, gone-route]\n", 0o600)
+	r.followProfile("example-profile")
+	got := r.text("routes", "own", "--loop", "follower-loop", "--directory", r.registry, "--dry-run")
+	for _, want := range []string{
+		"loop.route_profile: example-profile is removed",
+		"left out of the copy: switched-off (switched off in the standard list)",
+		"left out of the copy: gone-route (named by the profile but not in the standard list)",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("preview lacks %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestRouteProfileMissingIsNamedEverywhere(t *testing.T) {
+	r := newRoutesFixture(t)
+	write(t, r.list, routesStandardList, 0o600)
+	r.followProfile("example-missing")
+	const want = "route_profile example-missing is not in the standard route list (profile_missing)"
+	for name, args := range map[string][]string{
+		"status":      {"status", "-c", r.follower},
+		"validate":    {"validate", "-c", r.follower},
+		"routes list": {"routes", "list", "--directory", r.registry},
+		"removal":     {"routes", "remove", "codex-headless", "--directory", r.registry, "--dry-run"},
+	} {
+		got := r.text(args...)
+		if !strings.Contains(got, want) || strings.Contains(got, config.StandardRoutesUnreadable) || strings.Contains(got, "no route is left") {
+			t.Errorf("%s does not name the cause:\n%s", name, got)
+		}
+	}
+	_, v, _, _ := r.list_("--json")
+	if f := loopView(t, v, "follower-loop"); f.ListProblem != "profile_missing" || f.RouteProfile != "example-missing" {
+		t.Errorf("routes list: %+v", f)
+	}
+	if code, out, errs := r.change("remove", "codex-headless", "--dry-run"); code != 0 || len(out.Loops) != 1 || out.Loops[0].ProfileMissing != "example-missing" {
+		t.Errorf("removal preview: %d %+v %s", code, out, errs)
+	}
+	cfg := loadFixture(t, r.follower)
+	facts := atLimitFactsOf(cfg, nil, &clientControls{Enabled: true}, time.Now())
+	if at := studioAtLimitOf(facts, nil, true); at == nil || !strings.Contains(at.Detail, "route profile example-missing") {
+		t.Errorf("at a limit: %+v", at)
+	}
+}
+
+func TestRouteProfileProblemTextNamesTheKey(t *testing.T) {
+	if got := routesProblemText(config.RoutesProfileMissing); !strings.Contains(got, "loop.route_profile") || !strings.Contains(got, "does not fall back") {
+		t.Fatalf("text = %q", got)
 	}
 }
 

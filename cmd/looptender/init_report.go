@@ -55,35 +55,36 @@ func readInitTask(ctx context.Context, input io.Reader) (string, error) {
 }
 
 type initReport struct {
-	Memory                 initMemoryReport       `json:"memory"`
-	SchemaVersion          int                    `json:"schemaVersion"`
-	Version                string                 `json:"version"`
-	Outcome                string                 `json:"outcome"`
-	StartJSON              bool                   `json:"startJson"`
-	Loop                   string                 `json:"loop"`
-	DisplayName            string                 `json:"displayName,omitempty"`
-	Project                string                 `json:"project"`
-	Repositories           []initRepository       `json:"repositories"`
-	RepositoriesNotCarried string                 `json:"repositoriesNotCarried,omitempty"`
-	ConfigPath             string                 `json:"configPath"`
-	StateDir               string                 `json:"stateDir"`
-	PromptPath             string                 `json:"promptPath"`
-	TaskPath               string                 `json:"taskPath,omitempty"`
-	Goal                   *initGoalReport        `json:"goal,omitempty"`
-	TaskSource             string                 `json:"taskSource"`
-	TaskBinding            string                 `json:"taskBinding"`
-	Primary                initTarget             `json:"primary"`
-	Routes                 string                 `json:"routes"`
-	Fallbacks              []initFallbackRef      `json:"fallbacks"`
-	Limits                 initLimits             `json:"limits"`
-	IdleSpacing            initIdleSpacing        `json:"idleSpacing"`
-	Probes                 *initProbePolicy       `json:"probes,omitempty"`
-	Next                   initNextCommands       `json:"next"`
-	Limitations            []string               `json:"limitations"`
-	NewThreadOffer         *newThreadOffer        `json:"newThreadOffer,omitempty"`
-	DecisionsRecord        *initDecisionsReport   `json:"decisionsRecord,omitempty"`
-	MemoryDir              *initMemoryDirReport   `json:"memoryDir,omitempty"`
-	ModelPolicy            *initModelPolicyReport `json:"modelPolicy,omitempty"`
+	Memory                 initMemoryReport        `json:"memory"`
+	SchemaVersion          int                     `json:"schemaVersion"`
+	Version                string                  `json:"version"`
+	Outcome                string                  `json:"outcome"`
+	StartJSON              bool                    `json:"startJson"`
+	Loop                   string                  `json:"loop"`
+	DisplayName            string                  `json:"displayName,omitempty"`
+	Project                string                  `json:"project"`
+	Repositories           []initRepository        `json:"repositories"`
+	RepositoriesNotCarried string                  `json:"repositoriesNotCarried,omitempty"`
+	ConfigPath             string                  `json:"configPath"`
+	StateDir               string                  `json:"stateDir"`
+	PromptPath             string                  `json:"promptPath"`
+	TaskPath               string                  `json:"taskPath,omitempty"`
+	Goal                   *initGoalReport         `json:"goal,omitempty"`
+	TaskSource             string                  `json:"taskSource"`
+	TaskBinding            string                  `json:"taskBinding"`
+	Primary                initTarget              `json:"primary"`
+	Routes                 string                  `json:"routes"`
+	Fallbacks              []initFallbackRef       `json:"fallbacks"`
+	Limits                 initLimits              `json:"limits"`
+	IdleSpacing            initIdleSpacing         `json:"idleSpacing"`
+	Probes                 *initProbePolicy        `json:"probes,omitempty"`
+	Next                   initNextCommands        `json:"next"`
+	Limitations            []string                `json:"limitations"`
+	NewThreadOffer         *newThreadOffer         `json:"newThreadOffer,omitempty"`
+	DecisionsRecord        *initDecisionsReport    `json:"decisionsRecord,omitempty"`
+	MemoryDir              *initMemoryDirReport    `json:"memoryDir,omitempty"`
+	ModelPolicy            *initModelPolicyReport  `json:"modelPolicy,omitempty"`
+	RouteProfile           *initRouteProfileReport `json:"routeProfile,omitempty"`
 }
 
 type initModelPolicyReport struct {
@@ -219,6 +220,9 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 		if o.modelPolicyFrom != "" {
 			r.ModelPolicy.Source, r.ModelPolicy.From = "inherited", o.modelPolicyFrom
 		}
+	}
+	if name := cfg.Loop.RouteProfile; name != "" {
+		r.RouteProfile = &initRouteProfileReport{Name: name, From: o.routeProfileFrom}
 	}
 	r.NewThreadOffer = o.offer
 	r.Routes = "none"

@@ -85,6 +85,19 @@ const MeteredNotAllowed = "metered_not_allowed: a metered route is used only by 
 
 const StandardRoutesUnreadable = "standard route list unreadable: no other routes available"
 
+func (s RouteStatus) ProfileMissing() bool { return s.Problem == RoutesProfileMissing }
+
+func (s RouteStatus) UnreadableText() string {
+	if s.ProfileMissing() {
+		return ProfileMissingText(s.Profile)
+	}
+	return StandardRoutesUnreadable
+}
+
+func ProfileMissingText(name string) string {
+	return fmt.Sprintf("route_profile %s is not in the standard route list (%s): no other routes available, and the loop does not fall back to the default order", name, RoutesProfileMissing)
+}
+
 func (l Loop) FollowsStandard() bool { return l.Routes == RoutesStandard }
 
 func (l Loop) HasRouteList() bool { return l.Fallbacks != "" || l.FollowsStandard() }
@@ -422,6 +435,19 @@ func (r *Routes) Profile(name string) ([]Route, []RouteSkip, bool) {
 		out = append(out, rt)
 	}
 	return out, skipped, true
+}
+
+func (r *Routes) ForProfile(name string) (*Routes, bool) {
+	if name == "" {
+		return r, true
+	}
+	picked, _, ok := r.Profile(name)
+	if !ok {
+		return nil, false
+	}
+	narrowed := *r
+	narrowed.Routes = picked
+	return &narrowed, true
 }
 
 func (r *Routes) Resolve(l Loop) (*Fallbacks, []RouteSkip) {

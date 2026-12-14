@@ -551,11 +551,23 @@ func Parse(raw []byte) (*Config, error) {
 	if err := dec.Decode(&cfg); err != nil {
 		return nil, err
 	}
+	if cfg.Loop.RouteProfile == "" && namesRouteProfile(raw) {
+		return nil, errors.New("loop.route_profile is present but empty: name a profile in the standard list, or remove the key to follow the default order")
+	}
 	cfg.applyDefaults()
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	return &cfg, nil
+}
+
+func namesRouteProfile(raw []byte) bool {
+	var keys struct {
+		Loop struct {
+			RouteProfile yaml.Node `yaml:"route_profile"`
+		} `yaml:"loop"`
+	}
+	return yaml.Unmarshal(raw, &keys) != nil || keys.Loop.RouteProfile.Kind != 0
 }
 
 func (c *Config) applyDefaults() {

@@ -331,7 +331,7 @@ func (c *panelChanges) prepareHandoffRequest(session, id, action string) panelCh
 			add("Display name: " + req.Continue.DisplayName + ".")
 		}
 		if req.Continue.FollowStandard {
-			add("Routes: follows the standard route list.")
+			add(handoffRoutesLine(predCfg))
 		} else {
 			add("Routes: own route configuration (not following standard routes).")
 		}
@@ -774,4 +774,11 @@ func (c *panelChanges) executeHandoffArchive(ctx context.Context, dir string, re
 		Outcome: "done",
 		Text:    fmt.Sprintf("Approved: archived loop %s. No files were deleted.", req.Predecessor.Loop),
 	}
+}
+
+func handoffRoutesLine(pred *config.Config) string {
+	if pred == nil || pred.Loop.RouteProfile == "" {
+		return "Routes: follows the standard route list."
+	}
+	return "Routes: follows the standard route list, keeping to the earlier loop's route profile " + pred.Loop.RouteProfile + "."
 }

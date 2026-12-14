@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -60,7 +61,7 @@ func TestRouteProfilesNarrowAndOrderTheStandardList(t *testing.T) {
 	}
 }
 
-func TestAMissingProfileNeverFallsBackToTheDefaultOrder(t *testing.T) {
+func TestRouteProfileMissingNeverFallsBackToTheDefaultOrder(t *testing.T) {
 	writeRoutes(t, profiledList)
 	cfg, err := Load(loopFile(t, claudeHeadlessLoop+"  route_profile: example-missing\n"))
 	if err != nil {
@@ -74,7 +75,7 @@ func TestAMissingProfileNeverFallsBackToTheDefaultOrder(t *testing.T) {
 	}
 }
 
-func TestAProfileInAnUnreadableListGivesNoRoutes(t *testing.T) {
+func TestRouteProfileInAnUnreadableListGivesNoRoutes(t *testing.T) {
 	p := writeRoutes(t, profiledList)
 	if err := os.WriteFile(p, []byte("version: 1\nroutes: [\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -120,6 +121,19 @@ func TestRouteProfilesInTheListAreValidated(t *testing.T) {
 			}
 		})
 	}
+	long := func(n int) string {
+		ids := make([]string, n)
+		for i := range ids {
+			ids[i] = fmt.Sprintf("route-%d", i)
+		}
+		return base + "profiles:\n  example: [" + strings.Join(ids, ", ") + "]\n"
+	}
+	if _, err := ParseRoutes([]byte(long(MaxStandardRoutes))); err != nil {
+		t.Fatalf("a profile of %d ids must load: %v", MaxStandardRoutes, err)
+	}
+	if _, err := ParseRoutes([]byte(long(MaxStandardRoutes + 1))); err == nil || !strings.Contains(err.Error(), "profiles.example: at most 64 routes") {
+		t.Fatalf("err = %v, want the limit on ids", err)
+	}
 	var many strings.Builder
 	many.WriteString(base + "profiles:\n")
 	for i := 0; i <= MaxRouteProfiles; i++ {
@@ -130,5 +144,29 @@ func TestRouteProfilesInTheListAreValidated(t *testing.T) {
 	}
 	if _, err := ParseRoutes([]byte(base + "profiles:\n  example: [gone-route]\n")); err != nil {
 		t.Fatalf("a profile naming a removed route must still load: %v", err)
+	}
+}
+
+func TestRouteProfileKeyPresentButEmptyIsRefused(t *testing.T) {
+	writeRoutes(t, profiledList)
+	for name, line := range map[string]string{
+		"no value":      "  route_profile:\n",
+		"null":          "  route_profile: null\n",
+		"tilde":         "  route_profile: ~\n",
+		"empty string":  "  route_profile: \"\"\n",
+		"blank string":  "  route_profile: \" \"\n",
+		"quoted key":    "  \"route_profile\": ~\n",
+		"escaped key":   "  \"route\\u005fprofile\": ~\n",
+		"only comments": "  route_profile: # codex-only\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := Load(loopFile(t, claudeHeadlessLoop+line))
+			if err == nil {
+				t.Fatalf("loaded with routes %q; an empty route_profile must be refused", ids(cfg.FallbackSet))
+			}
+			if !strings.Contains(err.Error(), "loop.route_profile") {
+				t.Fatalf("err = %v, want it to name loop.route_profile", err)
+			}
+		})
 	}
 }
