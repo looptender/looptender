@@ -31,12 +31,12 @@ func TestStudioGroupHoldReviewsSayTheirLimitsInTwoLines(t *testing.T) {
 	}{
 		{"all now", "stop", []panelGroupItem{{Fits: true, stop: stop(true)}, {Fits: true, stop: stop(true)}}, "Running turns are cut off when you confirm, or by a check already running." + unsure, ends},
 		{"next checks", "stop", []panelGroupItem{{Fits: true}, {Fits: true}}, "Each loop's next check cuts off a running turn where its agent allows that." + unsure, ends},
-		{"mixed", "stop", []panelGroupItem{{Fits: true, stop: stop(true)}, {Fits: true}, {why: "already"}, {why: "archived"}}, "Running turns are cut off where the agent allows: 1 loop when you confirm, the other 1 at its next check." + unsure, ends},
-		{"left out", "stop", []panelGroupItem{{Fits: true}, {why: "busy"}, {why: "unreadable"}, {why: "already"}}, "2 loops are left out and will not be stopped (1 mid-check and 1 unreadable). Each loop's next check cuts off a running turn where its agent allows that." + unsure, ends},
-		{"no supervisor", "stop", []panelGroupItem{{Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "none_recorded"}}, {Fits: true, stop: stop(true), loop: dockLoop{Supervisor: "not_answering"}}, {Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "answering"}}}, "Running turns are cut off where the agent allows: 1 loop when you confirm, the other 2 at their next check. No supervisor is answering for 1 of them, so its next check may not come." + unsure, ends},
-		{"queued messages", "stop", []panelGroupItem{{Fits: true, stop: &stopChoices{Immediately: true, Queued: count(3)}}, {Fits: true, stop: &stopChoices{Immediately: true, Queued: count(1)}}}, "Running turns are cut off when you confirm, or by a check already running." + unsure, "Nothing is sent to a stopped loop until you resume it. Lanes keep running, and 4 queued messages may still run."},
+		{"mixed", "stop", []panelGroupItem{{Fits: true, stop: stop(true)}, {Fits: true}, {why: "already"}, {why: "archived"}}, "Running turns are cut off where the agent allows: 1 loop on confirming, 1 at the next check." + unsure, ends},
+		{"left out", "stop", []panelGroupItem{{Fits: true}, {why: "busy"}, {why: "unreadable"}, {why: "already"}}, "2 loops are left out, not stopped (1 mid-check, 1 unreadable). Each loop's next check cuts off a running turn where its agent allows that." + unsure, ends},
+		{"no supervisor", "stop", []panelGroupItem{{Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "none_recorded"}}, {Fits: true, stop: stop(true), loop: dockLoop{Supervisor: "not_answering"}}, {Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "answering"}}}, "Running turns are cut off where the agent allows: 1 loop on confirming, 2 at the next check. No supervisor is answering for 1 of them, so the next check may not come." + unsure, ends},
+		{"queued messages", "stop", []panelGroupItem{{Fits: true, stop: &stopChoices{Immediately: true, Queued: count(3)}}, {Fits: true, stop: &stopChoices{Immediately: true, Queued: count(1)}}}, "Running turns are cut off when you confirm, or by a check already running." + unsure, "Nothing is sent to a stopped loop until you resume it. Lanes keep running, and 4 queued messages may run."},
 		{"pause", "pause", []panelGroupItem{{Fits: true}}, "Nothing is sent to a paused loop until you resume it.", "Sessions are not stopped: running turns, running checks and lanes keep going."},
-		{"pause with one left out", "pause", []panelGroupItem{{Fits: true}, {why: "busy"}}, "1 loop is left out and will not be paused (1 mid-check). Nothing is sent to a paused loop until you resume it.", "Sessions are not stopped: running turns, running checks and lanes keep going."},
+		{"pause with one left out", "pause", []panelGroupItem{{Fits: true}, {why: "busy"}}, "1 loop is left out, not paused (1 mid-check). Nothing is sent to a paused loop until you resume it.", "Sessions are not stopped: running turns, running checks and lanes keep going."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := panelPreview{Action: tc.action, Lines: append([]dockText{txt("The panel's own item line.")}, expiry...)}
@@ -105,7 +105,7 @@ func TestStudioGroupResultsNameEveryLoopThatWasNotStopped(t *testing.T) {
 		loops = append(loops, panelLoopTo{Key: it.Key, Name: it.Name, Outcome: "done", Text: it.Name + ": stop requested; its next check carries it out."})
 	}
 	got := studioGroupResult("stop", panelGroupTotal("stop", panelGroupResult{Loops: loops}), items)
-	if got.Outcome != "partial" || !strings.Contains(got.Text, "1 of them is only observed, so its session was not stopped.") || !strings.Contains(got.Text, "1 of them cannot be stopped mid-turn, so a running turn finishes.") || !strings.HasSuffix(got.Text, "2 loops were left out and not stopped (1 mid-check and 1 unreadable).") {
+	if got.Outcome != "partial" || !strings.Contains(got.Text, "1 of them is only observed, so its session was not stopped.") || !strings.Contains(got.Text, "1 of them cannot be stopped mid-turn, so a running turn finishes.") || !strings.HasSuffix(got.Text, "2 loops were left out and not stopped (1 mid-check, 1 unreadable).") {
 		t.Errorf("%s: %s", got.Outcome, got.Text)
 	}
 	want := []string{
@@ -156,7 +156,7 @@ func TestHoldingAllFromStudioNeverHidesALoopItLeftOut(t *testing.T) {
 				t.Fatalf("%+v", prep.Result)
 			}
 			done := panelDone[action]
-			if first := reviewTexts(prep.Preview.Lines)[0]; !strings.HasPrefix(first, "2 loops are left out and will not be "+done+" (1 mid-check and 1 unreadable).") {
+			if first := reviewTexts(prep.Preview.Lines)[0]; !strings.HasPrefix(first, "2 loops are left out, not "+done+" (1 mid-check, 1 unreadable).") {
 				t.Errorf("first line %q", first)
 			}
 			details := strings.Join(reviewTexts(prep.Preview.Details), "\n")

@@ -82,7 +82,7 @@ func studioQueued(n int, lead string) string {
 	if n == 0 {
 		return "."
 	}
-	return fmt.Sprintf("%s %d queued %s may still run.", lead, n, plural(n, "message", "messages"))
+	return fmt.Sprintf("%s %d queued %s may run.", lead, n, plural(n, "message", "messages"))
 }
 
 func studioStopLanes(c *stopChoices, native int) string {

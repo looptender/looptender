@@ -34,7 +34,7 @@ func TestStudioHoldReviewsSayTheirLimitsInTwoLines(t *testing.T) {
 		{"stop", "stop", "Stop", nil, []string{stopFirst, "Nothing is sent until you resume it. Its lanes, if it has any, keep running."}, ""},
 		{"stop with lanes", "stop", "Stop", func(_ *panelLoop, _ *control.File, p *panelPreview) {
 			p.Stop = &stopChoices{Immediately: true, Lanes: count(3), Queued: count(2)}
-		}, []string{stopFirst, "Nothing is sent until you resume it. 3 of its lanes will keep running, and 2 queued messages may still run."}, ""},
+		}, []string{stopFirst, "Nothing is sent until you resume it. 3 of its lanes will keep running, and 2 queued messages may run."}, ""},
 		{"stop with no lane running", "stop", "Stop", func(_ *panelLoop, _ *control.File, p *panelPreview) {
 			p.Stop = &stopChoices{Immediately: true, Lanes: count(0)}
 		}, []string{stopFirst, "Nothing is sent until you resume it. None of its lanes is running now."}, ""},
@@ -43,7 +43,7 @@ func TestStudioHoldReviewsSayTheirLimitsInTwoLines(t *testing.T) {
 		}, []string{stopFirst, "Nothing is sent until you resume it. At least 1 of its lanes will keep running."}, ""},
 		{"stop with only queued lanes", "stop", "Stop", func(_ *panelLoop, _ *control.File, p *panelPreview) {
 			p.Stop = &stopChoices{Immediately: true, Lanes: count(0), Queued: count(4)}
-		}, []string{stopFirst, "Nothing is sent until you resume it. None of its lanes is running now, but 4 queued messages may still run."}, ""},
+		}, []string{stopFirst, "Nothing is sent until you resume it. None of its lanes is running now, but 4 queued messages may run."}, ""},
 		{"stop counts Looptender lanes too", "stop", "Stop", func(l *panelLoop, _ *control.File, p *panelPreview) {
 			p.Stop = &stopChoices{Immediately: true, Lanes: count(0)}
 			l.nativeLanes = 2

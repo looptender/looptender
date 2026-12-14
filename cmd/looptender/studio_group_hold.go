@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/looptender/looptender/internal/supervise"
 )
@@ -30,7 +31,7 @@ func studioLeftOutWhy(items []panelGroupItem) string {
 	if n := len(items) - busy; n > 0 {
 		parts = append(parts, fmt.Sprintf("%d unreadable", n))
 	}
-	return panelJoin(parts)
+	return strings.Join(parts, ", ")
 }
 
 func studioGroupHoldReview(p panelPreview, items []panelGroupItem, summary string) panelPreview {
@@ -51,7 +52,7 @@ func studioGroupHoldReview(p panelPreview, items []panelGroupItem, summary strin
 	}
 	first := ""
 	if left := studioLeftOut(items); len(left) > 0 {
-		first = fmt.Sprintf("%d %s left out and will not be %s (%s). ", len(left), plural(len(left), "loop is", "loops are"), panelDone[p.Action], studioLeftOutWhy(left))
+		first = fmt.Sprintf("%d %s left out, not %s (%s). ", len(left), plural(len(left), "loop is", "loops are"), panelDone[p.Action], studioLeftOutWhy(left))
 	}
 	details := []dockText{txt(summary)}
 	for _, l := range studioGroupItemLines(items, p.Action) {
@@ -64,10 +65,10 @@ func studioGroupHoldReview(p panelPreview, items []panelGroupItem, summary strin
 		case now == 0:
 			when = "Each loop's next check cuts off a running turn where its agent allows that."
 		case now < fits:
-			when = fmt.Sprintf("Running turns are cut off where the agent allows: %d %s when you confirm, the other %d at %s next check.", now, plural(now, "loop", "loops"), fits-now, plural(fits-now, "its", "their"))
+			when = fmt.Sprintf("Running turns are cut off where the agent allows: %d %s on confirming, %d at the next check.", now, plural(now, "loop", "loops"), fits-now)
 		}
 		if alone > 0 {
-			when += fmt.Sprintf(" No supervisor is answering for %d of them, so %s next check may not come.", alone, plural(alone, "its", "their"))
+			when += fmt.Sprintf(" No supervisor is answering for %d of them, so the next check may not come.", alone)
 		}
 		p.Lines = []dockText{
 			txt(first + when + " This review cannot confirm that the sessions stopped."),
