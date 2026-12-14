@@ -7,6 +7,72 @@ on 2026-12-14 after an independent review; the changes are listed in
 conflict with it, and the wording each would need, is in
 [section 9](#9-agentsmd).
 
+**Amendment decided on 2026-12-15:** Unleashed becomes a list of tick boxes. The
+[next section](#amendment-unleashed-as-tick-boxes) is its one-screen summary and
+[section 11](#11-unleashed-as-tick-boxes) the detail. The owner decided
+[questions 20 to 24](#1111-questions-for-the-owner-20-to-25) as recommended and
+answered question 25 with "box 9 waits": a build merged while the person is away
+always waits. Where the text decided on 2026-12-14 and section 11 differ about
+Unleashed, section 11 applies; Quiet, Routine and Extended are unchanged.
+
+## Amendment: Unleashed as tick boxes
+
+Decided on 2026-12-15. Nothing here is built.
+
+Choosing Unleashed opens a list of boxes, one per kind of access. Nothing is
+ticked for you. Each box says the worst that can happen and has a limit. You
+confirm once with Touch ID or your password. Anything without a ticked box
+waits for you.
+
+| Who holds the limit | Can be put back, or is capped | Cannot be fully undone |
+| --- | --- | --- |
+| **Provider**: the outside service refuses | Paid test runs up to an amount | A larger amount |
+| **Signed helper, only if no other login or token here can do the same thing**: untested | Deploy a website with no data and no sign-in | Redeploy a service; run a database migration |
+| **Cooperative**: an agent running as you could get the same effect without Looptender | Resume a loop that held itself; turn lanes back on; renew a send allowance once; install the build from before you left; write to one folder | Publish a pre-release; write to more folders. |
+
+- **The main risk.** Agents can merge while you are away, so a deploy box puts
+  code no person has read on a public service. If it passes the health check it
+  stays live until you are back, and leaked or changed data cannot be undone.
+- **A box is not a fence.** It limits what Looptender does when asked, not what
+  an agent does with its own shell.
+- **The signed helper's limit needs your help.** It holds only if you give it a
+  scoped token that nothing else can read, and leave no broader login on the
+  device: no provider command-line tool or browser signed in, no other token,
+  and no CI that deploys or migrates on merge or on a run an agent can start.
+  Set-up asks you to confirm this. That is your statement; Looptender cannot
+  prove it.
+- **New authority.** Looptender would act on an outside service for the first
+  time, with a narrow token you made for that purpose, never with your login.
+- **Never a box:** installing a build merged while you are away, refused, blocked
+  or restricted work (it waits for you at every level), getting around a
+  provider's safeguards, new accounts or keys, signing in as you, and the limits
+  themselves.
+- **Not soon.** Every box waits for slice 5, which is blocked until the owner
+  has his own Apple developer account, and is macOS only. Routine and Extended
+  need neither, and should come first.
+
+**Decided:** [questions 20 to 25](#1111-questions-for-the-owner-20-to-25), on
+2026-12-15.
+
+### Pick a level
+
+"Told" means the agent is asked and could ignore it. The three words for who
+holds a limit are those in the table above.
+
+| Level | Agents may | Still waits for you | Worst case | Who holds the limits |
+| --- | --- | --- | --- | --- |
+| **Quiet** | Carry on as today and queue questions for your return | Everything that waits today | As today: work stops on a question, or an agent merges something wrong where your project rules let it merge | Told (from slice 3; today no agent is told). Adds no authority |
+| **Routine** (recommended for most days) | Also take the decisions your project rules already allow, without stopping to ask | Everything that waits today | A wrong decision or a bad merge you find on return. If your project deploys on merge, that merge may already be live | Told. Looptender does not check a decision against your rules; it lists the recorded ones |
+| **Extended** | Also the extras you tick: answer other coordinators in the scope, merge changes that deploy, publish drafts you have seen | Everything that waits today, and extras you did not tick | A bad change on a public site, or a stale draft published in your name, for hours | Told, extras included. The Touch ID check at the start proves a person only at that moment |
+| **Unleashed** (not recommended) | Also ask Looptender for the actions whose boxes you ticked | Every unticked box, and the [list that has no box](#116-what-has-no-box) | The worst case written on each box you ticked. The highest: hostile code live on your service until you are back, or, if the build you left ready was not read, running as you | Provider for spending; signed helper (untested) for deploys and migration, only if no other login or token on the device can do the same; cooperative for every other box, the pre-release included, and for who reviewed |
+
+At Quiet, Routine and Extended, Looptender clears no refusal, policy or
+restriction hold, continues no such work, changes no agent's permission or
+safety settings, and covers only the projects in the scope. Those stay true at
+Unleashed too, except that a ticked folder box adds exactly the folder you
+named. What an agent does with its own shell is limited by its provider's
+sandbox and your settings, not by the level.
+
 ## Decided (2026-12-14)
 
 The 19 [questions](#10-questions-for-the-owner) were put to the owner with
@@ -23,8 +89,9 @@ So every question takes its recommended answer:
 - [Slices](#8-slices) 1 (the state and the return summary) and 2 (digests and
   progress) may start now.
 - Unleashed is built last, as slice 6, only after the away state is sealed in
-  slice 5. It has the two steps in [Unleashed in detail](#unleashed-in-detail)
-  and nothing else.
+  slice 5. Its first boxes are the two steps in [Unleashed in
+  detail](#unleashed-in-detail). On 2026-12-15 it became the [box
+  list](#11-unleashed-as-tick-boxes), which adds more.
 - No AGENTS.md wording changes here. Sentence A and sentence B in
   [section 9](#9-agentsmd) go into the implementation pull request that needs
   each one, quoted in full for review before that pull request opens.
@@ -78,13 +145,15 @@ builds the summary from records instead of from an agent's account.
   **Quiet** (collect, decide nothing extra), **Routine** (coordinators decide
   what their project's rules already allow; recommended), **Extended**
   (Routine plus advisory extras the person ticks) and **Unleashed** (not
-  recommended: one Touch ID or password check pre-approves two person-only
-  steps, capped in count and time, and only once the away state is sealed).
-- **Ten things always wait for the person**, Unleashed included: a person's
+  recommended: one Touch ID or password check pre-approves the boxes the person
+  ticks, capped in count and time, and only once the away state is sealed).
+- **Ten things wait for the person at Quiet, Routine and Extended:** a person's
   stop or pause; holds after a refusal, policy block or restriction; spend
   and send ceilings; sign-ins and credentials; routes and accounts; rule
   wording; installs; handoff approvals and lane cleanup; grants, keys and
-  pairing; and away mode itself. The chooser lists them.
+  pairing; and away mode itself. The chooser lists them. At Unleashed a box can
+  cover a few of these, such as the build left ready; [section
+  11.6](#116-what-has-no-box) lists what still has no box.
 - **How agents learn of it:** one fixed line in the wake, built from enum
   values only, pointing at a small record by a fixed relative name.
   Looptender adds no free text and nothing about what an agent is willing to
@@ -199,8 +268,8 @@ Looptender itself starts judging what to do. What away mode can change is:
    This is advisory. An agent that ignores it is no different from today.
 2. **Where questions and notices go**: queued for the summary instead of
    holding a loop or pushing a notification for each event.
-3. **At Unleashed only, two person-only steps that Looptender itself
-   performs** when a coordinator asks, within a count and a time limit, and
+3. **At Unleashed only, the steps whose boxes the person ticked, which
+   Looptender itself performs** when a coordinator asks, within a count and a time limit, and
    only after the state is sealed. This is the only part that changes
    Looptender's guards.
 
@@ -216,9 +285,9 @@ Looptender itself starts judging what to do. What away mode can change is:
 | Handoff approval, **lane cleanup** | No | Nothing. It runs `git worktree remove` and deletes cache folders; that cannot be undone | Always waits for the person | — |
 | Handoff approval, **archive** | No | Nothing | Always waits for the person | — |
 | Enrollment grants (enroll, advance, re-enroll) | No | Nothing | Granting authority needs a person present at that moment | An agent granting itself authority |
-| Send cap reached; send allowance renewal; `max_sends` | No | The hold pushes at once and leads the summary | Ceilings the person set never rise | Work stops at the cap until the person is back |
+| Send cap reached; send allowance renewal; `max_sends` | No | The hold pushes at once and leads the summary | Ceilings the person set never rise, except that at Unleashed one send allowance can be renewed once under [its box](#113-the-boxes) | Work stops at the cap until the person is back |
 | Model step, effort ceiling, timing reserve, service budget reset | No | Nothing | These change spend | Overspend |
-| Installing any build on the device, Looptender's or a project's | No | Nothing. Installs stay on the person's word at every level ([why](#why-installs-always-wait)) | Always waits for the person | — |
+| Installing any build on the device, Looptender's or a project's | No | Unleashed, under its box: the one build left ready before the person went away ([box 4](#the-first-list-in-detail)). Nothing else ([why](#why-installs-wait)) | Any other install waits for the person, a build merged while away always | — |
 | Merging under the project's rules | Routine | Nothing new: the coordinator merges what the project's rules already let it merge, and records each merge decision with the away id | The merge rules themselves | As today |
 | Deploys a project already runs on merge | Extended (advisory) | The coordinator may merge a change that deploys | A deploy that needs the person's login or a consent page | A public change while nobody watches; it appears under **Shipped** with its run |
 | Publishing drafts the person has already seen | Extended (advisory) | The coordinator may publish a draft named in a decision record as seen | Anything new in the person's name | A stale draft goes out |
@@ -234,7 +303,11 @@ Looptender itself starts judging what to do. What away mode can change is:
 | Questions a coordinator asks the person | Yes | Quiet: queued. Routine: decided if the rules cover it, otherwise queued. Each queued item is shown with **Reply…** on return | | A decision the person would have taken differently; it is listed with its record |
 | Obligations due to the person | Yes | Routine: the coordinator may defer an obligation due to the person until the away state ends (`cortex obligation defer`) | Obligations due to the agent | Nothing is lost; the deferral is recorded |
 
-#### Why installs always wait
+#### Why installs wait
+
+(Decided. [Section 11.3](#113-the-boxes) has a box for the build left ready
+before the person went away. The reasons below are why a build merged while they
+are away always waits, decided again on 2026-12-15.)
 
 Under Routine a coordinator may merge to `main`. If away mode then let it
 install a build from `main`, a steered or mistaken coordinator could merge a
@@ -244,14 +317,15 @@ daemon moves to the build installed at its path between checks
 ([a running daemon moves to the installed build](../operations.md#a-running-daemon-moves-to-the-installed-build)),
 so this would take effect without anyone present. That is Looptender extending its own reach, which AGENTS.md rules
 out ("nothing else installs or starts looptender"). The same chain applies to
-a project's own builds that run with the person's rights. So installs leave
-every level. Studio's existing build replace does not build from `main` at
+a project's own builds that run with the person's rights. So no level
+installs a build merged while the person is away. The one exception to installs
+waiting is box 4, the build fixed before they left. Studio's existing build replace does not build from `main` at
 all: it copies the running panel's own executable over a loop's check build.
 It stays a person's action too.
 
 ### Levels
 
-The chooser shows four levels, with the ten things that always wait
+The chooser shows four levels, with the things that wait for the person
 underneath.
 
 | Level | One line | Adds | Check at start |
@@ -259,10 +333,10 @@ underneath.
 | **Quiet** | Collect. Agents queue questions for your return. | The wake line; questions queue instead of holding; notices batch into digests | A person's session (and presence if no push channel) |
 | **Routine** (recommended) | Coordinators decide what their project rules already allow. | Quiet, plus: the coordinator takes the decisions its own rules allow without stopping to ask, defers obligations due to the person, and records each decision with the away id | As Quiet |
 | **Extended** | Routine, plus the extras you tick. | Any of: answer other coordinators in the scope; deploys the project runs on merge; publish drafts you have seen. Each is told to the agent; none is enforced by Looptender | Touch ID or password, on the device |
-| **Unleashed** (not recommended) | Extended, plus two person-only steps, capped. Needs a sealed state. | Looptender itself performs, at the project coordinator's request: clear a hold a loop asked for itself; turn lanes back on with the folders shown at the start, off again at the end | Touch ID or password, once, on the device; a push channel that accepted a test notice |
+| **Unleashed** (not recommended) | Extended, plus the [boxes you tick](#113-the-boxes), capped. Needs a sealed state. | Looptender itself performs, at the project coordinator's request, what is ticked. The first two boxes: clear a hold a loop asked for itself; turn lanes back on with the folders shown at the start, off again at the end | Touch ID or password, once, on the device; a push channel that accepted a test notice |
 
-**Why "Unleashed" and not "Full".** No level can honestly be called full: ten
-things wait for the person at every level. "Unleashed" is the owner's own
+**Why "Unleashed" and not "Full".** No level can honestly be called full:
+some things wait for the person at every level. "Unleashed" is the owner's own
 word for the top level, says it is a step beyond the rest, and does not
 claim to be everything. The chooser lists what still waits, so nobody reads
 the name as a promise.
@@ -275,10 +349,14 @@ only stops asking about things its rules already let it do.
 
 ### Unleashed in detail
 
+This is the design decided on 2026-12-14. [Section
+11](#11-unleashed-as-tick-boxes), decided on 2026-12-15, widens
+it; where the two differ, section 11 applies.
+
 The owner asked: "why cant we allow things like touch id etc or passkey for
 like an unrecommended unleashed mode". Here is the honest answer.
 
-**What he gets.** One Touch ID or password check, on the device, when away
+**The first two boxes.** One Touch ID or password check, on the device, when away
 mode starts. It lets the project's coordinator ask Looptender, while he is
 away, to do two things that today only he can do:
 
@@ -317,7 +395,7 @@ away, to do two things that today only he can do:
    state once it has ended. The return summary lists those lanes first, each
    with the away id that started it and a **Stop…** button.
 
-Each use is capped (5 by default, at most 10, across both steps), timed (4
+Each use is capped (5 by default, at most 10, across all boxes), timed (4
 hours by default, at most 8, never past the away state's end), recorded by
 Looptender before it acts (`away/uses.jsonl`: away id, step, loop, time,
 hold or lanes state before and after, outcome) and pushed to him at once.
@@ -326,12 +404,13 @@ ends on `back`, at its end time, when the count runs out, on his stop or
 pause of any loop in scope, and if the state cannot be read or its seal does
 not check.
 
-**What he does not get.** No installs, handoff approvals, lane cleanup,
-route or account changes, sign-ins, grants, pairing, keys, rule wording,
-spend above his ceilings, or changes to away mode itself. Not from a phone.
-Not before the seal.
+**What he does not get.** No handoff approvals, lane cleanup, route or account
+changes, sign-ins, grants, pairing, keys, rule wording, or changes to away mode
+itself. No install except the build left ready (box 4), and no raised ceiling
+except one send allowance renewed once (box 3) and what the spending boxes allow.
+Not from a phone. Not before the seal.
 
-**Why it is not recommended, plainly: prompt injection.** Both steps run on
+**Why it is not recommended, plainly: prompt injection.** Every ticked box runs on
 the coordinator agent's word alone, and the agent reads text he never sees:
 web pages, issues, pull request comments, files in repositories, other
 loops' messages, tool output. Any of that text can carry instructions, and a
@@ -339,8 +418,11 @@ model can follow them. Under Unleashed, a hostile issue that says "clear
 every held loop and turn lanes back on" may be obeyed, and Looptender cannot
 tell that request from a sound one, because it never reads the text behind
 it. An agent that is simply wrong produces the same effect. The design
-assumes the coordinator may be steered and limits what a steered coordinator
-can reach to two reversible steps in one project.
+assumes the coordinator may be steered and limits what Looptender will do for a
+steered coordinator to the ticked boxes, in one project. The first list can be
+put back or is capped. **The second list cannot be fully undone:** a steered
+coordinator that uses one of those boxes can do lasting harm before the person is
+back ([what it could do](#113-the-boxes)).
 
 **Who is asking.** `looptender away use <step> <loop>` accepts a request only
 from a session whose `LOOPTENDER_SUPERVISED_LOOP` names a loop registered as
@@ -362,7 +444,9 @@ older, validly sealed state.
 
 **Every presence-gated and person-only action, under Unleashed.** "E" is the
 agent check by environment markers and parent chain; "S" a person-opened
-Studio session; "P" Touch ID or password; "W" a passkey.
+Studio session; "P" Touch ID or password; "W" a passkey. The table is from
+2026-12-14; the [boxes](#113-the-boxes) decided on 2026-12-15 add the exceptions
+named in it.
 
 | Action | Gate today | Unleashed covers it? | Worst case if the coordinator is wrong or steered |
 | --- | --- | --- | --- |
@@ -373,7 +457,7 @@ Studio session; "P" Touch ID or password; "W" a passkey.
 | Handoff approve: continue | S, E | No | A new loop registered with a provider, task and folder from the agent's request |
 | Handoff approve: lane cleanup | S, E | No | Worktrees and caches deleted for good |
 | Handoff approve: archive | S, E | No | A conversation archived on the agent's word |
-| Studio build replace; any install | S | No | The guarded agent chooses the code that guards it |
+| Studio build replace; any install | S | No, except the build left ready, under [box 4](#the-first-list-in-detail) | The guarded agent chooses the code that guards it |
 | Enrollment grants: enroll, advance, re-enroll | S, E, P | No | The agent grants itself standing authority that outlives away mode |
 | Cloud connect, widening masking | E, P | No | Private state sent off the device on hostile instruction |
 | Remote pairing approval | E, P | No | A stranger's device paired for remote control |
@@ -381,7 +465,7 @@ Studio session; "P" Touch ID or password; "W" a passkey.
 | Accounts connect, default-login mark, account edits, reserves | E, S | No | Accounts created, signed in or repointed |
 | Router on, switching, router service and build | E | No | Work moved between accounts without the person |
 | Routes, fallbacks arm, a person's move between routes | E, S | No | Work moved to a route the person did not choose |
-| Send allowance renewal, `max_sends`, model step, effort ceiling, timing reserve, service budget reset | E, S | No | Spend above what the person typed |
+| Send allowance renewal, `max_sends`, model step, effort ceiling, timing reserve, service budget reset | E, S | No, except one send allowance renewal under [box 3](#113-the-boxes) | Spend above what the person typed |
 | Owned schedule create or enable | E, S | No | The agent schedules unattended sessions for itself |
 | Loop-message direction allow | E | No | Hostile text given a standing path into another loop |
 | Lower the review level | E | No | Less review while nobody watches |
@@ -613,9 +697,10 @@ notification.
   over the tailnet when remote access is on. No titles, names or record text
   leave the device in a push.
 - **Notices batch.** While away, per-event notices in scope wait for the next
-  digest. Five kinds still push at once: away mode starting, rising or being
+  digest. Six kinds still push at once: away mode starting, rising or being
   extended; a hold after a refusal, policy block or restriction; a send-cap
-  hold; every loop in scope held; and each use of an Unleashed step, so a
+  hold; a hold over a metered route's spend (added 2026-12-14); every loop in
+  scope held; and each use of an Unleashed step, so a
   steered coordinator cannot act unseen.
 - **With no push channel,** a start at any level needs the presence prompt,
   and Unleashed cannot start at all: a push per use that reaches nobody
@@ -656,7 +741,7 @@ when the person did nothing, and no agent session opens one.
 | View | 1440 px | 390 px |
 | --- | --- | --- |
 | Start chooser, Routine (as from slice 3; in slices 1 and 2 the chooser offers only Quiet, which is then the default) | [light](away-mode/start-1440-light.png), [dark](away-mode/start-1440-dark.png) | [light](away-mode/start-390-light.png), [dark](away-mode/start-390-dark.png) |
-| Start chooser, Unleashed (two steps, ten things always wait) | [light](away-mode/start-unleashed-1440-light.png) | [dark](away-mode/start-unleashed-390-dark.png) |
+| Start chooser, Unleashed, as drawn on 2026-12-14 with two steps; the [box list](#11-unleashed-as-tick-boxes) replaces it | [light](away-mode/start-unleashed-1440-light.png) | [dark](away-mode/start-unleashed-390-dark.png) |
 | Away indicator and Overview line | [dark](away-mode/away-1440-dark.png) | [light](away-mode/away-390-light.png) |
 | Digest ("So far") | | [light](away-mode/digest-390-light.png) |
 | Return summary, something needs you (opens plainly, bar at its end value) | [light](away-mode/return-1440-light.png), [dark](away-mode/return-1440-dark.png) | [light](away-mode/return-390-light.png), [dark](away-mode/return-390-dark.png) |
@@ -770,7 +855,7 @@ Slices 1 and 2 are buildable now.
    fictional records; the built page against the mockups at 390 and 1440,
    light and dark, with keyboard-only and screen-reader passes.
 2. **Digests and progress (buildable now).** Cadence, caps, batching, the
-   five immediate pushes, counts-only pushes through BB push; the progress
+   six immediate pushes, counts-only pushes through BB push; the progress
    bar from merged pull requests, Looptender's `recordedBuild`, evidence
    entries with their writer, and a release's pinned item list once one
    exists; `--confetti` and `--demo`. Verify: fake-clock tests for cadence
@@ -811,6 +896,37 @@ Slices 1 and 2 are buildable now.
 7. **The online Studio state.** Three fields, only after the owner adds them
    to the field list.
 
+**Decided on 2026-12-15** (question 20). Slice 6 is split, each part in
+its own pull request with its own AGENTS.md sentence, all after slice 5:
+
+- **6a. The box list**, with the two decided steps as its first boxes: nothing
+  ticked, the summary, the acknowledgement, the per-box count, the return
+  summary order. Verify: a remembered choice never ticks a box; a box added,
+  widened or extended without a new presence check is refused.
+- **6b. Renew a send allowance once; paid test runs; write to one folder.**
+  Verify: a second renewal, a key whose remaining limit is above the amount or
+  that resets, a folder on the refused list and a link out of it are each
+  refused; every box is refused for a loop with a refusal, policy, restriction
+  or unknown-outcome hold.
+- **6c. Named outside actions: the website first, then one service.** Needs a
+  trial of the helper ([11.2](#112-named-outside-actions)) before any product
+  code. Verify against a stand-in provider: each gate refused on its own by the
+  helper while Looptender's program claims it passed; rollback on a failed
+  health check; a failed rollback; a stop before a deploy, which sends nothing;
+  a stop after a deploy, where a failed health check still puts the old version
+  back once and no new deploy starts; an unknown outcome held and never
+  retried; a box whose set-up confirmation is missing shown as cooperative; and
+  a token that never appears in a log, argument, record or agent's environment.
+- **6d. Install the build from before you left.** Verify: any other file digest,
+  or a higher state format, is refused; a new build that starts and then never
+  finishes a check is replaced by the old one.
+- **6e. The pre-release, migration, larger-spend and more-folders boxes**, one
+  at a time, each only after 6a to 6d have been used for real. No box
+  is built for a build merged while away: it always waits (question 25).
+
+The push for an action that cannot be undone, at every level, joins slice
+3, where agents are first told of away mode.
+
 ## 9. AGENTS.md
 
 AGENTS.md is not edited here. Each conflict below is named with proposed
@@ -823,10 +939,13 @@ AGENTS.md.
 | 3, 4 | A new line in every wake under away mode. AGENTS.md lists what rides a wake (a loop message's pointer line, a person's reply) and says Looptender "adds nothing to a prompt meant to change what an agent is willing to do" | **A.** "A person's away state reaches a loop's agent only as one fixed wake line of enum values, times and a fixed record name, naming the level and the advisory extras the person ticked. It is set and raised only by a person, ended or lowered by anyone, causes no wake or send, carries no authority over controls, routes or holds, and is never read to decide anything." |
 | 6 | Looptender clears a hold at an agent's request. Today only the owning thread may clear a hold it asked for itself, and a person clears the rest; a message from another loop "cannot change controls, routes or holds" | **B.** "While a person's sealed away state is at the Unleashed level, which they started with a presence check on the device, Looptender may, at the request of the scoped project's coordinator loop and within a count and time the person set, clear another loop's hold in that project whose origin is that loop's own request and that carries no question, error-budget hold or unconfirmed brief, and turn that loop's lanes back on, refusing any lane start whose folders differ from those shown at the start, and switching lanes off again when Unleashed ends; lanes already running keep running until they finish or a person stops them. Never a person's stop or pause, a hold after a refusal, policy block, restriction or unknown outcome, or any other person-only step." |
 | 6 | Lanes are "opt-in per loop by a person, who is shown the folders the lane may write" | Covered by B: the folders are shown to the person at the start of away mode, recorded (a new field) and compared at every lane start; re-enable only where lanes were switched off from an agent session (`disabledBy` is `agent`, a new field resting on the cooperative check); a switch-off the owner made from Studio or his own terminal, or no record, is refused. |
-| — | Dropped, and why: handoff **continue** would register a loop with a provider and task from the agent's request; **lane cleanup** deletes worktrees; **archive** conflicts with "never stops, archives, re-parents or messages the conversation it leaves". Build replace and installs conflict with "nothing else installs or starts looptender" | No wording: these stay the person's at every level. |
+| — | Dropped, and why: handoff **continue** would register a loop with a provider and task from the agent's request; **lane cleanup** deletes worktrees; **archive** conflicts with "never stops, archives, re-parents or messages the conversation it leaves". Build replace and installs conflict with "nothing else installs or starts looptender" | No wording: these stay the person's at every level, except the build left ready, whose box has its own wording in [section 11.9](#119-agentsmd-wording). |
 | 1, 2 | None. The state, the summary, digests through existing channels and the read-only GitHub query add no authority and create no conversation | — |
 
 ## 10. Questions for the owner
+
+Questions 1 to 19 are decided. Questions 20 to 25 belong to the amendment, are
+decided too, and are in [section 11.11](#1111-questions-for-the-owner-20-to-25).
 
 1. **Level names.** Recommended: Quiet, Routine, Extended, Unleashed, with
    the chooser listing the ten things that always wait. Alternative: call the
@@ -849,6 +968,8 @@ AGENTS.md.
    uses and 4 hours by default (at most 10 and 8); a
    push channel that accepted a test notice; local only. You get those two
    steps without being asked, each pushed to you.
+   (Changed on 2026-12-15: the [box list](#11-unleashed-as-tick-boxes) adds more
+   boxes, among them the build left ready and capped spend.)
    You do not get installs, handoffs, lane cleanup, routes, accounts,
    sign-ins, grants, keys, spend or rule changes at any level. Alternative:
    no Unleashed; Extended is the top level and person-only steps always
@@ -904,6 +1025,625 @@ AGENTS.md.
     the release plan allows. Alternative: wait until Studio S8 retires the
     panel.
 
+## 11. Unleashed as tick boxes
+
+Proposed on 2026-12-14 and decided by the owner on 2026-12-15: questions 20 to 24
+as recommended, and question 25 in the owner's own words, "box 9 waits". Nothing
+here is built.
+
+**Where it comes from.** Owner direction, 2026-12-14: a list of tick boxes with
+suitable warnings, including actions named in advance on outside services.
+
+This section reads that as: act alone on what can be put back or is capped;
+offer more to a person who chooses it knowingly; wait for everything else.
+
+### 11.1 The list
+
+The four level names stay. Choosing Unleashed opens the list.
+
+- **Nothing is ticked by default.** "Use these next time" may remember the
+  scope, end time, digests and the limits last typed. It never ticks a box and
+  never selects Unleashed.
+- **One box per kind of access.** Each shows a label, the worst case, who holds
+  its limit and, where one makes sense, a limit to type. A named outside action
+  shows up only after the person set it up, one box per action.
+- **A summary before starting** lists every ticked box with its limit and
+  target, then the [acknowledgement](#115-the-acknowledgement).
+- **One presence check** (Touch ID or password, on the device) covers exactly
+  what is ticked. Its prompt names the boxes. Adding a box, raising a limit or
+  moving the end later needs a new check; unticking never does.
+- **Limits.** Each box has its own count. The decided limits stay, over all
+  boxes together: 5 uses by default and 10 at most, 4 hours by default and 8 at
+  most. Whichever limit is reached first wins.
+- **Held work stays held.** Work that was refused, blocked or restricted waits
+  for the person at every level. While a loop has a refusal, policy,
+  restriction or unknown-outcome hold, Looptender refuses every box request
+  from or about it. Looptender never continues such work itself, and offers no
+  box for doing so. It cannot see everything an agent does, or recognise the
+  same work moved to another loop, so agents are told not to; that part is not
+  checked.
+- **On return, the summary says first which boxes were ticked and which were
+  used:** outside actions first, then lanes still running, then the rest. A
+  ticked box nobody used is shown as "not used".
+
+**Who holds a limit.** Each box says one of three things:
+
+- **Provider:** the outside service itself refuses to go past it. It holds
+  whatever happens on the device.
+- **Signed helper (untested):** Looptender's small signed program from slice 5
+  checks it and keeps the only copy of the token. This holds **only if no other
+  login or token on the device can do the same thing** ([what you must
+  do](#112-named-outside-actions)); otherwise the limit is cooperative. None of
+  this has been built or tried.
+- **Cooperative:** Looptender refuses, but an agent running as you could get
+  the same effect without Looptender.
+
+**What the sealed away state stops, and what it does not.** It stops an agent
+from quietly ticking a box, raising a count or erasing a use in the away
+record. It does not protect anything else. Looptender's own program is not
+hardened ([what a seal can
+do](paired-list-integrity.md#what-a-seal-can-and-cannot-achieve)), and a loop's
+control, lane and send records are plain files an agent running as you can
+write directly ([threat
+model](../presence-helper.md#threat-model-an-agent-on-the-same-mac-as-the-same-user)).
+So the limits on boxes 1 to 4 stay cooperative even after slice 5. So does box
+10: an agent using your GitHub login can publish without the helper.
+
+| The box list | 1440 px | 390 px |
+| --- | --- | --- |
+| As it opens, nothing ticked | [light](away-mode/boxes-1440-light.png), [dark](away-mode/boxes-1440-dark.png) | [light](away-mode/boxes-390-light.png), [dark](away-mode/boxes-390-dark.png) |
+| Two boxes ticked, with typed limits, the summary and the acknowledgement | [light](away-mode/boxes-ticked-1440-light.png) | [dark](away-mode/boxes-ticked-390-dark.png) |
+
+The images are drawn tall to show the whole list; on a real screen it scrolls
+and the footer stays in view. The 390 px images show a narrow window on the
+device itself: a phone still cannot start Unleashed. They show the twelve
+boxes; a build merged while away is listed under "No box for these".
+
+### 11.2 Named outside actions
+
+A named outside action is one thing, on one target, that the person set up
+before leaving. The first would be "deploy a website", then "redeploy a
+service".
+
+**What authority is new.** Today Looptender runs agents, provider tools and
+one command from a closed list (an audit that only proposes). It runs no
+project command and changes nothing outside the device beyond the notices and
+routes a person configured. Unleashed adds exactly three things:
+
+1. Holding a token for a service that is not an agent provider.
+2. Calling that service's interface to change what it runs: put one build
+   live, and put the previous one back.
+3. Doing so when an agent asks, inside a ticked box.
+
+It would still not run a project's commands. The project's own CI makes the
+build, without the token, and that finished build is sent. If Looptender ran
+the project's deploy script instead, code an agent had merged could read the
+token.
+
+**The token.** The person creates it at the provider, for this one purpose,
+with the fewest permissions and an expiry. It is never a login session, and
+Looptender never creates, widens or renews one. It is kept outside every
+repository.
+
+Where it is kept matters. A file or ordinary Keychain item that Looptender can
+read, an agent running as the person can read too, as [lane signing
+keys](../native-lanes.md#who-can-reach-the-key) already show. So the design
+is that the signed helper holds the token, makes the calls itself and never
+hands the token out. The person types or pastes it **into the helper's own
+window**, never into Studio or a terminal.
+
+**What the person must do for the helper's limit to hold.** The helper guards
+its own token, not the service. For boxes 7, 8 and 11 its limit holds only if
+nothing else on the device can deploy or migrate there:
+
+- the token is scoped to this purpose, and only the helper can read it: no copy
+  in a file, a password manager an agent can open, or CI;
+- no broader login is on the device: no provider command-line tool or browser
+  signed in, and no other token for that account;
+- no CI deploys or migrates on merge, or on a run an agent can start.
+
+Set-up lists these and asks the person to confirm them. The confirmation is
+their statement, not something Looptender can prove, and it can stop being true
+later. Without it, the box is shown as cooperative.
+
+**What the helper must check itself,** before it deploys, without taking
+Looptender's word for it. For a migration the fixed file's digest replaces the
+last five rows:
+
+| Gate | How the helper checks it | What that proves |
+| --- | --- | --- |
+| Box ticked, count, end time, target | Its own sealed record | Holds unless the helper itself is defeated |
+| Stop | Its own record of a stop, read just before the call | No new deploy after a stop that reached the helper. A stop written only to a loop's file can be rewritten by an agent |
+| Commit | Reads GitHub: on the default branch, and later than the one live | That it was merged. Not that a person merged it |
+| CI result | Reads GitHub: the named check runs passed on that exact commit, made by the CI app and the workflow file named at set-up | That those checks ran and passed. The tests and build scripts are code an agent could have merged |
+| Build digest | Compares the build it is about to send with the digest CI recorded for that commit | That this is what CI built. Not that it is safe |
+| Paths that need a person | Reads GitHub's list of files changed since the live commit | No change to migrations, service configuration or CI files |
+| Review | Reads the review from GitHub itself: in a fixed form, naming the exact reviewed commit, with nothing left open | That such a review is there. **Not who wrote it:** agents use the person's GitHub login, so who reviewed is cooperative |
+
+A rollback passes none of these gates and needs none: it can only put back,
+once, the version the helper recorded as live just before that deploy.
+
+A check run, not a commit status: GitHub lets only its Apps create check runs,
+while a commit status can be posted with the person's own login.
+
+These stay **cooperative**, because the helper cannot check them: who reviewed;
+which loop is asking; whether a loop is held after a refusal; and anything about
+what the code does.
+
+This is a much larger helper than today's, which asks for Touch ID, answers
+and exits. It would need network access, its own window and storage, and a
+read-only GitHub token for private repositories. If it cannot be built or
+fails its trial, the outside-action boxes are not offered.
+
+**Worked example: redeploy the cloud service.**
+
+1. **Set-up, before any absence, by a person with a presence check.** Name it
+   (`example-api`) and pick the provider, the repository (`example-app`), the
+   health address (`https://api.example.com/health`), the CI app, workflow file
+   and checks, and the paths that always need a person. Type the token into the
+   helper's window. The helper confirms that it can read the service's current
+   version, and shows what else the token can reach. Confirm that no other
+   login, token or CI can deploy it.
+2. **The box,** under "Cannot be fully undone": "Redeploy example-api, up to 2
+   times. Worst case: hostile code that passes the health check stays live until
+   you are back. It can read and change whatever the service can, and leaked or
+   changed data cannot be undone." Unticked.
+3. **The request.** The project's coordinator runs `looptender away use deploy
+   example-api --commit <sha>`. It supplies the commit and nothing else.
+4. **The gates.** Looptender refuses early if a loop is stopped, paused or
+   held. The helper then checks every gate in the table above. If one fails or
+   cannot be read, nothing is sent and the refusal is recorded.
+5. **The use is counted, then the push goes out, then the call is made:**
+   "Deploying · example-api · 1 of 2 · laptop". The push carries the name the
+   person gave the action, which set-up says will leave the device. If no
+   channel accepts the push, nothing is deployed.
+6. **The check after.** For 10 minutes the helper reads the health address:
+   status code and running commit only. Three failures in a row, or the wrong
+   commit, count as failed. This finds broken code. Hostile code can answer
+   "healthy".
+7. **Rollback.** On a failure it puts back the version that was live before,
+   checks it, pushes "Put back", and closes the box for this absence. Neither
+   the end time nor a stop prevents this. If the rollback fails, or the result
+   of any call is unknown, the box closes, the person is pushed at once, and
+   nothing is tried again.
+8. **A stop after the deploy.** No new deploy starts. The helper finishes the
+   10-minute check of the deploy already made, and a failure still triggers the
+   one rollback in step 7. So pressing stop cannot keep a broken version live.
+   If the check passes, the new version stays live, and a push says so with the
+   provider's link. An agent could still end the helper's process, and then
+   nothing is put back. This is [question
+   24](#1111-questions-for-the-owner-20-to-25).
+9. **The summary.** First item on return: "example-api deployed 15:12, put back
+   15:19, health check failed", with the commit, its checks, its review and a
+   link to the provider's page.
+
+**What a scoped token does not limit**, with one provider as the example. All
+from its own pages ([sources](#1112-sources)):
+
+- Cloudflare tokens can be limited to chosen accounts, by permission, by
+  network address and by expiry date. By default they do not expire.
+- The permission to change Workers applies to an account. The published list
+  shows no per-service choice, so a token for one service can probably
+  overwrite every Worker in that account. Set-up must say so. Keeping the
+  service in an account of its own is the way to narrow it.
+- Database access is a separate permission, so a deploy token need not have
+  it. The deployed code still has whatever database access the service has.
+
+**What an automatic rollback does not undo.**
+
+- Anything the bad version did while live: data written, changed or leaked,
+  messages sent, payments taken, and secrets the service could read.
+- Connected storage. Cloudflare says connected resources "will not be changed
+  during a rollback", and refuses some rollbacks, such as after a Durable
+  Object class change or when a connected store has been deleted.
+- What visitors already saw or downloaded.
+
+### 11.3 The boxes
+
+The rule: a box belongs on the first list when its effect can be put back or is
+capped, even if the agent asking is hostile. Otherwise it is on the second list,
+and waits for the person unless that box itself is ticked. Numbers are fixed
+names, not an order.
+
+**First list: can be put back, or is capped**
+
+| # | Box | Worst case | Limit you type | Why this side | Limit held by | Recommendation |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Resume a loop that held itself | It carries on with work you wanted to read first, up to its send cap | Times: 3, at most 10 | You can stop it, and its sends are capped. What it did meanwhile stays | Cooperative | Offer (already decided) |
+| 2 | Turn lanes back on | Lanes write in folders you were shown and spend usage. Lanes already running carry on after you are back, until they finish or you stop them | None; the loop's lane caps apply | No new lanes after the end. Never if you switched them off | Cooperative | Offer (already decided) |
+| 3 | Renew a send allowance once | One more full allowance is used for nothing, on one loop | Which loop; once | Capped at the number you set. Used sends do not come back | Cooperative | Offer |
+| 4 | Install the build from before you left | A bug in it stops supervision until you are back. If nobody read it, the [worst case of unread code](#why-box-9-waits) applies | The exact built file, by its digest, fixed when you leave; once | You can look at it before leaving, and the old build is kept | Cooperative | Offer, with the [checks below](#the-first-list-in-detail) |
+| 5 | Paid test runs, up to an amount | All of it is spent and shows nothing. A steered agent can send private project text to that provider as "test data" | US dollars: 10, at most 25 | The money is capped. Text that was sent is not recalled | Provider, only for a key that meets the [two conditions](#the-first-list-in-detail); otherwise not offered | Offer |
+| 6 | Write to one folder | Files there are changed or deleted, or one is planted that you open later. Running lanes keep access after you are back | One folder | A copy is made first, so contents can be put back, unless the copy is deleted too | Cooperative. Codex's sandbox holds a Codex lane to its folders, but not an agent without a sandbox | Offer, for sandboxed lanes only |
+| 8 | Deploy a website with no data and no sign-in | A hostile page stays up until you are back. It can mislead visitors, ask them for passwords or offer harmful downloads | One named site; times: 2, at most 3 | The old page can be put back, and there is no data behind it to lose | Signed helper (untested), only if [no other login or token here can deploy it](#112-named-outside-actions); the provider holds what the token can reach | Offer, once the helper is proved |
+
+#### The first list in detail
+
+**Box 4, the build from before you left.**
+
+- "Before you left" does not mean read. Agents may have merged it earlier the
+  same day. The box shows what changed since the installed build, and whether a
+  person marked it as read. That mark is cooperative. An unread build carries
+  [box 9's warning](#why-box-9-waits) in the same words.
+- What is fixed is the built file's SHA-256 digest, not only its commit. The
+  build exists before the person leaves. It is refused if it raises the saved
+  state format, because then going back is not safe.
+- **What switches back.** Today a daemon keeps its build if the new one cannot
+  be started, and a new build that fails its own start checks returns to the
+  old one
+  ([operations](../operations.md#a-running-daemon-moves-to-the-installed-build)).
+  Neither helps if the new build starts and then breaks. So, before
+  switching, the old build starts a small watcher, itself the old build, that
+  puts the old build back if no check has finished within 15 minutes. If the
+  watcher is gone too, supervision stays off until the person returns, and no
+  push can say so. None of this stops a hostile build.
+
+**Box 5, paid test runs.** A provider limit holds the typed amount only when
+both are true: what is left on the key is no more than the amount typed, and
+the limit does not reset. An OpenRouter key can be asked both:
+`limit_remaining` (null means no limit) and `limit_reset` (null means it never
+resets). Looptender would refuse the box otherwise. By default OpenRouter does
+not count cost charged to a provider key of your own that you linked there, so
+a key used that way is refused too. Anthropic offers limits that are monthly
+and per workspace, so they reset; such a key does not qualify. Nor should the
+default workspace be relied on: Anthropic says a limit there "might not count
+or stop some usage", including Claude Code when someone signs in with a Console
+account and uses that workspace. Other providers were not checked.
+
+**Box 6, one folder.**
+
+- The copy is kept in Looptender's own state folder, for 30 days. An agent
+  running as the person can delete it, so it protects against mistakes, not
+  malice. A folder above 1 GB is refused.
+- Refused: the home folder, Looptender's own folders, anything that runs by
+  itself, folders holding credentials, and any folder containing a link that
+  leads out of it. Links are looked for at the start and before each lane
+  starts; one made during a lane is not noticed until the next.
+- When away mode ends, new lanes no longer get the folder. Lanes already running
+  keep it until they finish.
+
+**Box 8, a website.** "No data and no sign-in" is the person's statement at
+set-up; nothing checks it. A site that shares its domain with a service where
+people sign in does not qualify, because a hostile page may reach that
+sign-in. Anything else counts as a service and uses box 7.
+
+**Second list: cannot be fully undone**
+
+Never ticked for you, shown apart under "Cannot be fully undone". There is
+no box 9: see [why it waits](#why-box-9-waits).
+
+| # | Box | Worst case | Limit you type | Why this side | Limit held by | Recommendation |
+| --- | --- | --- | --- | --- | --- | --- |
+| 7 | Redeploy the cloud service | Hostile code that passes the health check stays live until you are back. It can read and change whatever the service can. Leaked or changed data cannot be undone | One named service; times: 2, at most 3 | Rollback catches broken code only. Hostile code can answer "healthy" | Signed helper (untested), only if [no other login or token here can deploy it](#112-named-outside-actions); the provider holds what the token can reach. Who reviewed is cooperative | Offer, after box 8 has worked for real |
+| 10 | Publish a pre-release | A bad or hostile build, or a secret inside it, goes public, and copies cannot be recalled. Its `v*` tag can also start workflows, which may publish more | One version, with its commit and every file's digest fixed when you leave; once | npm, for one, never lets a version be used again, even after it is unpublished | Cooperative: an agent using your GitHub login can publish without the helper | Offer, under the conditions below |
+| 11 | Run a database migration | Data is lost or damaged, and the service is down until you are back | One service; one migration file, fixed by its digest before you leave; once | Restoring an earlier copy also drops everything written since | Signed helper (untested), only if [no other login or token here can migrate it](#112-named-outside-actions); the provider holds what its separate database token can reach. A deployed service can also change its own database | Offer only where the provider can restore to a point in time. Never part of a deploy, never restored automatically |
+| 12 | Spend more than 25 US dollars | The whole amount is spent for nothing, and private project text may be sent to the provider | US dollars; the key must meet box 5's two conditions | Too much to lose quietly; it does not come back | Provider; otherwise not offered | Offer |
+| 13 | Write to more folders | As box 6, across everything you list, including other projects' work | Each folder by name; box 6's refusals apply | Copies may be too large to make, so some changes may be final | Cooperative, as box 6 | Offer, for sandboxed lanes only |
+
+**Box 10, a pre-release.** The files already exist as a draft when the person
+leaves, and the helper compares every digest again just before publishing. That
+limits only what Looptender publishes: an agent using the person's GitHub login
+can publish any release without it. A GitHub token that can publish a release
+can also change the repository's files. Set-up lists the workflows the tag
+would start. In this repository, pushing any `v*` tag runs
+[`release.yml`](../../.github/workflows/release.yml), which builds, signs and
+publishes a full release, not a pre-release. So the box is refused where a tag
+starts a workflow that publishes, and this repository could not use it today.
+
+**What a steered agent could do with the second list.** A web page, issue or
+file can carry instructions, and an agent may follow them. Suppose it does:
+
+- **7, service:** merge a small, plausible change that copies customer data out
+  and still answers "healthy".
+- **10, pre-release:** through the box, nothing new in the files, which are
+  fixed; anything hidden in them before you left goes public. With your GitHub
+  login it can publish something else without the box.
+- **11, migration:** it cannot change the file you fixed. It can choose the
+  worst moment, or first deploy code that does not fit the result.
+- **12, spend:** send private project text to the paid provider, or just burn
+  the amount.
+- **13, folders:** plant a script or a settings file that another project runs
+  later.
+
+The gates slow this down and the push makes it visible. None of them detects
+it.
+
+#### Why box 9 waits
+
+Box 9 would have installed a build merged while you are away. The owner decided
+on 2026-12-15 that it always waits, so no box is built.
+
+Its worst case: code no person has read runs as you on this device. It can read
+your files and logins, send them away, and remove every limit on this page. The
+new build is also the code that would have to switch back, so nothing limits it
+once it runs. A steered agent could merge a small, plausible change and own your
+account from then on. [Question 25](#1111-questions-for-the-owner-20-to-25) has
+the arguments both ways, and [why installs
+wait](#why-installs-wait) the longer reasons.
+
+### 11.4 Stop and the push
+
+**A stop outside the agents' reach.** Stop and pause today are written to a
+file an agent running as the person can rewrite. For Unleashed the design
+adds two:
+
+1. **Stop closes the boxes in the signed helper.** Anyone may close them.
+   Opening them again needs a new presence check, so an agent cannot. No new
+   deploy or migration starts. One thing may still follow: if a deploy already
+   made fails its health check, the helper puts the old version back, once. This
+   binds boxes 7, 8 and 11, as far as no other login can do the same thing. For
+   box 10 it stops only Looptender's own publishing. It depends on slice 5.
+2. **Revoke the token at the provider.** It works from any phone or computer,
+   even when the device is off or taken over. Every outside-action push and
+   the summary carry the link. The token's expiry is the fallback. Revoking also
+   prevents a rollback, so look at the service first if you can.
+
+Neither ends an agent's turn already running, recalls what was sent, or helps
+once a hostile build is installed. For that, switch the device off and change
+your passwords.
+
+**What pushes at once, at every level:**
+
+- away mode starting, rising or being extended, and each use of a box;
+- a hold after a refusal, policy block or restriction;
+- a spent send limit;
+- every loop in scope being held;
+- a loop finishing;
+- a session waiting on a prompt when nothing else is running;
+- an action that cannot be undone.
+
+Everything else that waits, including a request with no ticked box, is in the
+next digest and the return summary. Digests and some of these pushes are being
+built separately; this page decides the list, not their state.
+
+For the last kind, Looptender can speak only for actions it takes itself. At
+Routine and Extended an agent acts with its own tools, so it would be told to
+record such a step with `cortex decision add --away <id> --cannot-undo` before
+taking it, and Looptender pushes when it sees the record. That part is
+cooperative. The push says "An action that cannot be undone", the count and the
+device; it carries no text an agent wrote.
+
+### 11.5 The acknowledgement
+
+Shown under the summary, above the Touch ID button, with one box to tick:
+
+> While you are away, agents can do what is ticked above without asking you.
+> Some of it cannot be undone. Choosing these boxes is up to you.
+> [Licence: No Liability](../../LICENSE#no-liability)
+
+It is practical, not legal. It points to the licence's "No Liability" clause
+and adds no promise, waiver or term of its own. Code that carries other terms
+keeps them: the bundled Apache-2.0 material has its own disclaimer
+([text](../../LICENSES/Apache-2.0.txt)).
+
+The away state records it under the seal: the time, the version of the wording
+shown, and a digest of the boxes and limits. Changing what is ticked needs a
+new one.
+
+### 11.6 What has no box
+
+The old list of ten things that always wait splits into three.
+
+**(a) Yours to risk: your machine, repositories, services and credit.** The
+design offers a box where the worst case and a limit can be stated.
+
+| Item | Worst case | Can a limit be stated? | Recommendation |
+| --- | --- | --- | --- |
+| The build you left behind, send renewal, spend, publishing | See boxes 3, 4, 5, 10 and 12 | Yes | Offer, as above |
+| A build merged while away | [Unread code runs as you](#why-box-9-waits) | Only "once" | Always wait (decided) |
+| Cleaning up finished lanes | Work left only in a lane's folder is lost | Yes: finished lanes with nothing uncommitted, moved aside for 7 days instead of deleted | Offer later, in that form |
+| Deleting other data | It is gone, with any backup that followed it | Not in general: "this folder" or "that table" says nothing about what it is worth | Wait |
+| Force-pushing | Other people's commits disappear from a branch | Yes: one named branch, never the default one, the old commit saved first | Wait. Agents already push their own branches under your project rules, so a box adds risk and little use |
+| Payments | Money leaves, often for good | Not yet: no payment method with a limit set by its issuer was checked | Wait. Metered use is covered by boxes 5 and 12 |
+| Account router (switching subscriptions) | Work runs on a subscription you did not mean to use, and uses it up | Yes: only between accounts you already set up, where the router is already installed, off again at the end | Offer later, in that form. Never to install it, add an account or change the order, and never for a loop with a refusal, policy, restriction or unknown-outcome hold |
+| Handoff continue, and archive | A new loop starts from an agent's request, or a conversation is filed away | Partly | Wait. Little is lost by waiting |
+
+**(b) Not only yours to risk.** Recommended: no box, at any level.
+
+| Item | Why it stays out | AGENTS.md sentence it would break |
+| --- | --- | --- |
+| Clearing a hold after a refusal, policy block or restriction, or Looptender continuing that work some other way | The provider has said no or restricted the account. A person must read why; clearing it unread can cost the account | "A refusal, a policy block or an account restriction is not a limit: it never causes a move to another route, model or account, and the loop holds for a person." |
+| Anything that gets round a provider's safeguards | It affects the provider and other people, and no limit makes it safe | "keepgoing is never a way around a provider's safeguards." |
+| Creating accounts, keys or identities | They outlive the absence, and can be used to dodge a provider's limits | "keepgoing does not create, rotate or disguise identities to avoid a provider's limits or enforcement" and "it never creates accounts, signs in by itself, copies credentials, or installs or starts itself anywhere" |
+| Signing in as you to a third party | A login can do everything you can, with no limit and no way to tell you from the agent. A scoped token does the job without it | The second sentence above, and "`accounts connect` starts the provider's own sign-in only when a person runs it, and the person completes it" |
+
+**(c) The limits themselves.** Recommended: no box. Lifting a person's stop or
+pause; away mode itself; rule wording; enrollment grants and device pairing;
+the review level; paths for messages between loops; schedules; signing keys;
+clearing a hold whose outcome is unknown. Each would let an agent remove the
+limits every other box relies on, or make its access outlive the absence.
+
+### 11.7 What remains
+
+Said plainly, with everything above built:
+
+- **Agents can merge while you are away.** A deploy box puts agent-merged code
+  on a public service with no person looking first. If it is hostile and looks
+  healthy, it stays there until you are back.
+- **The same can already happen without Unleashed.** If a project deploys when
+  something is merged, its own rules may let an agent's merge go live today,
+  with none of these gates. Extended only says so to the agent.
+- **A box is not a fence.** An agent with a shell can do what your account can,
+  whatever is ticked. Boxes limit Looptender, not the agent.
+- **One forgotten login undoes the helper's limit.** If a provider tool is still
+  signed in, or CI deploys on merge, an agent can deploy past every gate here.
+  Looptender cannot tell.
+- **Most limits on the first list are cooperative,** and stay so after slice 5.
+  The seal protects the away record, not the loops' own files or Looptender's
+  program.
+- **A push reaches you after the fact,** and only if your phone is on and you
+  look.
+- **macOS only,** and not before the owner has his own Apple developer account
+  ([why](paired-list-integrity.md#decided-2026-12-14)).
+
+### 11.8 What would make an absence more productive sooner
+
+None of the boxes can ship soon. Routine (slice 3) and Extended (slice 4) need
+no seal, and cover the most common reason work stops: an agent waiting for an
+answer its rules already give. Those are built first. A project
+that wants deploys sooner can let its own CI deploy on merge, knowing the
+second point in 11.7, and that the limits on its deploy boxes would then be
+cooperative.
+
+### 11.9 AGENTS.md wording
+
+Approved in principle on 2026-12-15 (question 20 e). AGENTS.md is not edited
+here. Each sentence goes into the pull request that needs it and is shown to the
+owner again there. The list is closed: the wording names every box, and a new box
+needs a new decision by the owner and a new sentence. Being on the list allows
+nothing: each slice adds its own boxes to the "Available now" sentence, so no box
+is allowed before it is built. Box 9 has no wording here, because it always
+waits.
+
+**Sentence A will need an exception, not yet approved.** As approved for Routine
+and Extended on 2026-12-15, it says the away state "carries no authority over
+controls, routes or holds" and is never read "to decide a loop's wake, send,
+control, route or hold". Unleashed uses the state to clear a hold, turn lanes on
+and renew a send allowance, so sentences B and C would contradict it. Slice 6a
+must add an exception to A, such as "except as the Unleashed sentences allow",
+and the owner approves its wording in that pull request.
+
+| Slice | AGENTS.md or sentence B today | Wording approved in principle |
+| --- | --- | --- |
+| 6a | Sentence B ends: "Never a person's stop or pause, a hold after a refusal, policy block, restriction or unknown outcome, or any other person-only step." | **B unchanged,** with neither exception |
+| 6a | Nothing covers boxes | **C.** "At the Unleashed level a person may tick boxes. Only these may ever be offered: resume a loop that held itself; turn lanes back on; renew one loop's send allowance once; install the build fixed when the person left; paid test runs up to an amount; write to one folder; deploy a named website with no data and no sign-in; redeploy a named service; publish one fixed pre-release; run one fixed database migration; spend a larger amount; write to more folders. Any other box needs a new decision by the owner and a new sentence here. A box on this list is allowed only once it is also named in the next sentence. Available now: resume a loop that held itself; turn lanes back on. No box is ticked by default or remembered as ticked. One presence check on the device covers exactly the boxes shown with it, and adding or widening one needs another. Boxes last 4 hours by default and at most 8, and allow 5 uses in all by default and at most 10. Looptender acts under a box only while the sealed away state holds and only when the scoped project's coordinator loop asks (a cooperative check), counts each use before it acts, pushes each use to the person, and never retries an unknown outcome. While a loop has a hold after a refusal, policy block, restriction or unknown outcome, no box acts for it. Looptender never continues refused, blocked or restricted work itself and offers no box for doing so; it cannot see everything an agent does, so agents are told not to continue that work another way. No box exists for clearing such a hold; lifting a person's stop or pause; getting around a provider's safeguards; creating accounts, keys or identities; signing in as the person; installing a build merged while the person is away; changing away mode, rule wording, enrollment grants, device pairing, the review level, message paths between loops, schedules or signing keys." |
+| 6b | Sentence B's ending, as above | **B, its last sentence replaced:** "Never a person's stop or pause, or a hold after a refusal, policy block, restriction or unknown outcome; and no other person-only step except renewing one loop's send allowance once, where the person ticked that box." |
+| 6b | C's "Available now" sentence | Add: "renew one loop's send allowance once; paid test runs up to an amount; write to one folder" |
+| 6c | C's "Available now" sentence | Add: "deploy a named website with no data and no sign-in". In a later pull request, once that has worked for real, add: "redeploy a named service" |
+| 6d | Sentence B's ending, as replaced in 6b | **B, its last sentence replaced again:** "Never a person's stop or pause, or a hold after a refusal, policy block, restriction or unknown outcome; and no other person-only step except renewing one loop's send allowance once, or installing the build fixed when the person left, each only where the person ticked that box." |
+| 6d | C's "Available now" sentence | Add: "install the build fixed when the person left" |
+| 6e | C's "Available now" sentence | Each box is added by name in the pull request that builds it, not before |
+| 6b | The plugin sentence says an agent using the add tool "never attaches an existing loop, touches another thread, resumes, renews sends, or changes routes or accounts". It binds that tool, used from a BB thread. It does not cover `away use`, but a reader could take it that way | Unchanged, followed by: "That binds the add tool; a renewal or resume under a ticked Unleashed box follows the box's own rules." |
+| 6b, 6e (folders) | "Looptender adds no writable folder to a lane beyond those shown when lanes were enabled, and adds only the loop's request folder to that loop's Codex sessions" | "Looptender adds no writable folder to a lane beyond those shown when lanes were enabled and, for lanes that run in their provider's sandbox only, a folder the person named in an Unleashed box; new lanes no longer get that folder once the away state ends, and lanes already running keep it until they finish. It adds only the loop's request folder to that loop's Codex sessions" |
+| 6b, 6e (folders) | Lane Git gives a Codex lane a profile that adds "only that lane's own Git directory and handoff folder" | "only that lane's own Git directory and handoff folder, and a folder the person named in an Unleashed box" |
+| 6c, 6e (outside actions) | "It uses only the routes, accounts and devices a person configured; it never creates accounts, signs in by itself, copies credentials, or installs or starts itself anywhere" | Unchanged, followed by **D.** "Looptender's signed helper may hold a narrowly scoped token that a person created for one named outside action and typed into the helper's own window after a presence check. Looptender never creates, widens, renews or reveals such a token, keeps it outside every repository, log, command argument and agent environment, and uses it only for that action, under a ticked box. Before each use the helper itself checks the box, count, time, target and stop; for a deploy it also checks the commit, the named CI results, the build's digest, that no path kept for a person changed, and that a review of that commit is recorded. It cannot check who reviewed: that is cooperative. These checks limit only the helper's own token. They hold only if no other login or token on the device, and no CI an agent can start or merge into, can do the same thing; the person is asked to confirm that at set-up, which is their statement and not proof, and without it the limit is called cooperative. It runs no project command. A failed health check after a deploy puts the previous version back, once." |
+| 6c | "Looptender never changes a project's code: it never edits, commits to or merges the repositories its agents work in." | Unchanged. A deploy changes what a service runs, not the repository |
+| 6c | "Stop and pause win over every other rule on the next check." | Unchanged, followed by: "One exception: after a stop, a failed health check may still put back, once, the version that was live before a deploy already made under an Unleashed box. No new deploy or other use of a box starts after a stop." Question 24 was decided as recommended |
+| 6d (install) | "nothing else installs or starts looptender" | "nothing else installs or starts looptender, except that under its Unleashed box Looptender may once install the one build whose file digest was fixed when the person left; it keeps the previous build, refuses a higher state format, and puts the previous build back if no check finishes. A build merged after the person left is never installed while they are away" |
+| 6e (pre-release) | "Looptender never changes a project's code", as above; publishing a draft can make GitHub create its tag | Add to that sentence's exceptions: "Under its Unleashed box, Looptender's helper may publish one draft pre-release whose version, commit and file digests were fixed when the person left, which creates that version's tag; never a stable release, and never where that tag starts a workflow that publishes. This limits only Looptender: an agent using the person's GitHub login can publish without it." |
+| 6e (migration) | Nothing covers it | Add to D: "A database migration has its own box and its own token, under the same condition about other logins, runs only the file whose digest the person fixed beforehand, and is never part of a deploy or undone automatically." |
+| — | The sentences quoted in [11.6 (b)](#116-what-has-no-box) | Unchanged |
+
+Two offers in 11.6 marked "later" (lane clean-up, the router) are not worded
+here. Each would need its own proposal and decision.
+
+### 11.10 Other choices made here
+
+- **Away mode on a phone** stays as decided: no boxes from a phone.
+- **Another device** is not covered: boxes apply to the device they were ticked
+  on.
+- **Set-up of an outside action** is refused in an agent's session, as routes
+  are, and does nothing until its box is ticked.
+
+### 11.11 Questions for the owner (20 to 25)
+
+**All six are decided (2026-12-15).** The owner answered questions 20 to 24 "as
+recommended", and question 25 in their own words: "box 9 waits". Each is kept
+below as it was asked.
+
+**20. The list.** *Decided 2026-12-15, as recommended.* Recommended: Unleashed becomes the box list. Why: you choose
+each access instead of one large yes. Alternative: keep the two decided steps
+only. Details, each answered the same way unless you say otherwise:
+
+- a. Nothing ticked, one presence check, the acknowledgement in 11.5.
+- b. The decided limits, now over all boxes: 5 uses by default, 10 at most; 4
+  hours by default, 8 at most.
+- c. Stop also closes the boxes in the helper (question 24 has the one
+  exception), and each outside push carries a link to revoke the token.
+- d. Pushes at once for the kinds in 11.4; the rest in digests.
+- e. Order: Routine and Extended, then slice 5, then 6a to 6e. The closed
+  wording in 11.9 is approved in principle and shown again in each pull request.
+- f. A lawyer is asked before any release offers the second list to other
+  people. The licence's "No Liability" clause is general, and this page gives
+  no legal opinion on whether it covers boxes like these.
+
+**21. The boxes.** *Decided 2026-12-15, as recommended.* Recommended: offer the twelve below, each unticked. Why: you
+decide each time, with the worst case in view. Alternative: name any that should
+always wait.
+
+- a. Boxes 1 to 6 and 8, the first list.
+- b. Box 7, redeploy the service: yes, after box 8 has worked for real. Hostile
+  code could stay live until you are back.
+- c. Box 10, a pre-release: yes, with version, commit and files fixed when you
+  leave. Its limit is cooperative. Not usable in this repository today.
+- d. Box 11, a database migration: yes, one fixed file, only with point-in-time
+  restore.
+- e. Box 12, larger spend: yes, only with a key the provider itself caps.
+- f. Box 13, more folders: yes, for sandboxed lanes only.
+
+**22. Outside actions and the token.** *Decided 2026-12-15, as recommended.* Recommended: the signed helper holds the
+token, makes the checks in 11.2 itself, and runs only actions built into
+Looptender. Why: anywhere else, an agent can read the token and skip the gates.
+This helps only if no other login on the device can do the same thing.
+Alternative: the project's own CI deploys, which is sooner, but none of
+Looptender's limits apply.
+
+- a. The token is typed into the helper's own window.
+- b. No project command is run. Alternative: one command you type at set-up,
+  which works with any provider but could leak the token.
+- c. The helper reads the review from GitHub, and who reviewed is labelled
+  cooperative. Alternative: require approval from a separate GitHub account,
+  which is stronger but one more account for you to set up.
+- d. For boxes 7, 8 and 11, set-up asks you to confirm that no other login,
+  token or CI can do the same thing. Without that, the box is shown as
+  cooperative. Alternative: refuse the box without it.
+
+**23. What never gets a box.** *Decided 2026-12-15, as recommended.* Recommended: the list in 11.6. Why: these either
+harm others or remove the limits the boxes rely on. Alternative: name any in
+(a) you want offered.
+
+- a. Yours to risk: lane clean-up and router switching later, in narrow forms;
+  deleting data, force-pushing, payments and handoffs wait.
+- b. Not only yours to risk: no box, ever, and Looptender never continues held
+  work another way.
+- c. The limits themselves: no box.
+
+**24. What may still happen after you press stop?** *Decided 2026-12-15, as recommended.* It is asked on its own
+because the first two choices are exceptions to "stop and pause win".
+
+- **Recommended: no new deploy starts, but a failed health check may still put
+  back the version before a deploy already made,** once. Why: otherwise an agent
+  could press stop to keep a bad version live.
+- Alternative: only a rollback that has already started may finish. A stop
+  pressed between a deploy and its rollback then leaves the new version live.
+- Alternative: stop ends everything at once, and you finish by hand. A rollback
+  cut halfway can leave the service broken.
+
+None of them catches hostile code that answers "healthy".
+
+**25. Box 9: install a build merged while you are away?** *Decided
+2026-12-15. The owner: "box 9 waits".* Recommended: it
+**always waits**, and no box is built. The independent reviewer recommends the
+same. The owner was asked to answer in their own words: "box 9 waits" or
+"offer box 9".
+
+- *For always waiting.* This is code no person has read, running as you. An
+  agent steered by one bad web page could own your account from then on, and
+  nothing on this page would still hold. Box 4 covers most of the need: you
+  leave a build ready and it can be installed while you are away.
+- *For offering it.* It is your own machine and your risk to take. It would be
+  unticked, carry the strongest warning, work once per absence and push to you.
+  An agent running as you could already install a build without Looptender, so
+  the box makes it easier and more likely rather than newly possible.
+
+### 11.12 Sources
+
+Each page was fetched on 2026-12-14. Nothing else about providers is claimed.
+
+| Claim | Source |
+| --- | --- |
+| Cloudflare tokens can be limited to chosen accounts, by permission, address and expiry | [Create API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) |
+| They do not expire by default | [Restrict tokens](https://developers.cloudflare.com/fundamentals/api/how-to/restrict-tokens/) |
+| Workers Scripts permissions are account permissions, scope `com.cloudflare.api.account`; D1 (database) is separate | [API token permissions](https://developers.cloudflare.com/fundamentals/api/reference/permissions/). That no per-service choice exists is inferred from this list, not tested |
+| A Workers rollback does not change connected resources, and some rollbacks are refused | [Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) |
+| Restoring a D1 database overwrites it in place | [Time Travel and backups](https://developers.cloudflare.com/d1/reference/time-travel/). That writes made since are lost follows from this |
+| An OpenRouter key can have its own credit limit, which leaves out linked provider keys by default; `GET /api/v1/key` returns `limit_remaining` (null if unlimited) and `limit_reset` (null if it never resets) | [Limits](https://openrouter.ai/docs/api_reference/limits), [management keys](https://openrouter.ai/docs/guides/overview/auth/management-api-keys) |
+| Anthropic spend limits are monthly, per organization or workspace; requests are refused at the limit; a limit on the default workspace "might not count or stop some usage" | [Rate limits](https://platform.claude.com/docs/en/api/rate-limits) |
+| An npm version can never be reused, even after unpublishing | [npm unpublish policy](https://docs.npmjs.com/policies/unpublish) (read from its source file) |
+| On GitHub, creating a release and changing repository files both use the "Contents: write" permission; posting a commit status is an ordinary write permission | [Permissions data](https://github.com/github/docs/blob/main/src/github-apps/data/fpt-2022-11-28/fine-grained-pat-permissions.json) |
+| Only GitHub Apps can create check runs | [Check runs](https://docs.github.com/en/rest/checks/runs) |
+| Pushing a tag starts workflows that listen for it | [Events that trigger workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#push). That publishing a draft counts as such a push was not tested |
+
 ## Not verified
 
 - No code exists. The record names, commands and flags are proposals.
@@ -925,6 +1665,12 @@ AGENTS.md.
 - Nothing here was checked against a live Studio, menu or phone.
 - Prompt-injection resistance of any agent was not tested. The design assumes
   none.
+- For the amendment: no token was created, no provider was called and
+  no deploy, rollback or migration was run. The provider facts come from the
+  pages in [section 11.12](#1112-sources) only. Whether a signed helper can
+  hold a provider token, read GitHub and make the calls itself is untested, as
+  is everything the paired-list spike covers. The box list was not checked at
+  200% zoom, with forced colours or with a screen reader.
 
 ## Revisions
 
@@ -956,3 +1702,37 @@ AGENTS.md.
 - Channels are BB push and the Grok bot; the wake line names the record by a
   fixed relative name; `--demo` has its own agent check; slice 1 offers Quiet
   only; counts and slices agree with the chooser and the roadmap.
+
+2026-12-14, amendment proposed:
+
+- Added the one-screen summary and **Pick a level** at the top, [section
+  11](#11-unleashed-as-tick-boxes), questions 20 to 25 and the
+  box-list mockups. Slices 6a to 6e are proposed under slice 6.
+- The decided sections are unchanged apart from pointers to the amendment.
+- After an independent review of the amendment: every box names who holds its
+  limit (provider, signed helper, cooperative); redeploying a service moved to
+  "Cannot be fully undone"; the helper, not Looptender's main program, makes
+  the checks before a token is used; no box acts for or continues refused,
+  blocked or restricted work; the proposed AGENTS.md list is closed and names
+  each box; a build merged while away is recommended to always wait and is
+  asked on its own; what may follow a stop is also asked on its own; the
+  decided default of 5 uses is kept, now over all boxes; questions grouped into
+  20 to 25.
+- After a second review: the pre-release box is cooperative; the signed
+  helper's limit on the website, service and migration boxes holds only if no
+  other login or token on the device can do the same thing, which set-up asks
+  the person to confirm; after a stop, a failed health check may still put back
+  a deploy already made (question 24); the AGENTS.md wording claims only what
+  Looptender can check about refused work, and allows each box only in the
+  slice that builds it.
+
+2026-12-15, amendment decided:
+
+- Questions 20 to 24 are decided as recommended, and question 25 as "box 9
+  waits". Box 9 left the offered list; its worst case and the reasons stay under
+  [Why box 9 waits](#why-box-9-waits).
+- Section 11 applies where it differs from the 2026-12-14 text about Unleashed.
+  The older lines that said Unleashed has only two steps, that both can be put
+  back, or that installs wait at every level are corrected. The build left ready
+  is the one install exception.
+- Section 11.9 says that sentence A needs an exception before slice 6a.
