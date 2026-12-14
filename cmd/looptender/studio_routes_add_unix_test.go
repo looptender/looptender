@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,13 +98,45 @@ func TestStudioRoutesAddToLoopRefusalsAreEachChecked(t *testing.T) {
 	}
 	handle := f.Handle(w.a.ID)
 	for name, tc := range map[string]struct{ body, want string }{
-		"effort":           {fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"m","effort":"high","limit":"pool-x","behavior":"headless"}`, w.key, handle), studioAddRefusalLoopEffort},
-		"new conversation": {fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"m","limit":"pool-x","behavior":"new_conversation","newConversation":true}`, w.key, handle), studioAddRefusalLoopHeadless},
+		"effort":                                 {fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"m","effort":"high","limit":"pool-x","behavior":"headless"}`, w.key, handle), studioAddRefusalLoopEffort},
+		"new conversation":                       {fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"m","limit":"pool-x","behavior":"new_conversation","newConversation":true}`, w.key, handle), studioAddRefusalLoopHeadless},
+		"headless with new conversation consent": {fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"m","limit":"pool-x","behavior":"headless","newConversation":true}`, w.key, handle), studioAddRefusalLoopHeadless},
 	} {
 		reply, _ := w.c.prepareStudioRoute("page", studioLoopAddRequest(t, w, tc.body, true))
 		if reply.Preview != nil || reply.Result == nil || reply.Result.Text != tc.want {
 			t.Fatalf("%s: %+v", name, reply.Result)
 		}
+	}
+}
+
+func TestStudioRoutesAddToLoopRefusesMeteredAndLocalAccounts(t *testing.T) {
+	for _, settings := range []string{"key", "missing"} {
+		t.Run(settings, func(t *testing.T) {
+			w := newPanelAddWorld(t, "claude-code", "explicit_directory", true)
+			dir := t.TempDir()
+			if settings == "key" {
+				writeAccountSettings(t, dir, keyedGatewaySettings)
+			}
+			var metered accounts.Entry
+			if err := accounts.Update(w.c.routeCatalog, func(f *accounts.File) error {
+				metered = accounts.NewEntry(*f, accounts.Entry{Label: "Example metered", Provider: "claude-code", Mode: "explicit_directory", Directory: dir, CLI: w.a.CLI, Workdir: w.a.Workdir}, "", time.Now().UTC(), os.Environ())
+				metered.Billing, metered.KeySource = "metered", accounts.KeySourceToolStore
+				f.Entries = append(f.Entries, metered)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			f, err := accounts.Load(w.c.routeCatalog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := w.f.files(t)
+			body := fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"example-added-model","limit":"pool-added","behavior":"headless"}`, w.key, f.Handle(metered.ID))
+			reply, _ := w.c.prepareStudioRoute("page", studioLoopAddRequest(t, w, body, true))
+			if reply.Preview != nil || reply.Result == nil || reply.Result.Text != studioAddRefusalBilling || w.f.files(t) != before {
+				t.Fatalf("metered account on a loop's own list: %+v", reply.Result)
+			}
+		})
 	}
 }
 
@@ -117,6 +150,9 @@ func TestStudioRoutesAddToLoopConfirmChecksTheAccount(t *testing.T) {
 	reply, _ := w.c.prepareStudioRoute("page", studioLoopAddRequest(t, w, body, true))
 	if reply.Preview == nil {
 		t.Fatalf("prepare: %+v", reply.Result)
+	}
+	if lines := studioAddLines(reply); len(lines) == 0 || !strings.HasPrefix(lines[0], "Adds Claude Code · example-added-model on "+w.a.Label+" at #") {
+		t.Fatalf("loop review does not name the account: %q", lines)
 	}
 	if err := accounts.Update(w.c.routeCatalog, func(all *accounts.File) error {
 		for i, e := range all.Entries {

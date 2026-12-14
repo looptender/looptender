@@ -70,8 +70,9 @@ func TestStudioRoutesAddReviewNamesTheRouteAndBothOrders(t *testing.T) {
 	lines := studioAddLines(prep)
 	want := []string{
 		"Adds Codex · example-codex-model on Codex Beta at #3 of 3.",
-		"Order before: 1. Claude Code · claude-sonnet-4-5 (medium), 2. Codex · gpt-5-codex.",
-		"Order after: 1. Claude Code · claude-sonnet-4-5 (medium), 2. Codex · gpt-5-codex, 3. Codex · example-codex-model.",
+		"Order before: 1. Claude Code · claude-sonnet-4-5 (medium) on Claude Alpha, 2. Codex · gpt-5-codex on Codex Beta.",
+		"Order after: 1. Claude Code · claude-sonnet-4-5 (medium) on Claude Alpha, 2. Codex · gpt-5-codex on Codex Beta, 3. Codex · example-codex-model on Codex Beta.",
+		"Limit label differs: routes already on Codex Beta use grp-codex-beta, not grp-codex-added. Different labels record separate limits; use the same label if these routes share one.",
 	}
 	for i, w := range want {
 		if i >= len(lines) || lines[i] != w {
@@ -87,6 +88,21 @@ func TestStudioRoutesAddReviewNamesTheRouteAndBothOrders(t *testing.T) {
 	}
 	if strings.Contains(raw, "std-claude-secret") || strings.Contains(raw, "route-") {
 		t.Fatalf("review carries route ids: %s", raw)
+	}
+}
+
+func TestStudioRoutesAddReviewWarnsOnlyWhenTheLimitLabelDiffers(t *testing.T) {
+	fx := setupStudioRoutesFixture(t, true, false, true)
+	form := studioRoutesInfoForm(t, fx)
+	for limit, warn := range map[string]bool{"grp-codex-beta": false, "grp-codex-added": true} {
+		body := fmt.Sprintf(`{"action":"add","account":%q,"model":"example-codex-model","limit":%q,"behavior":"headless"}`, studioRoutesHandle(t, fx, "codex"), limit)
+		code, prep, raw := studioRoutesPost(fx, "prepare", body, form)
+		if code != http.StatusOK || prep.Preview == nil {
+			t.Fatalf("prepare %s = %d %s", limit, code, raw)
+		}
+		if got := strings.Contains(strings.Join(studioAddLines(prep), "\n"), "Limit label differs"); got != warn {
+			t.Fatalf("limit %s: warning %v, want %v: %q", limit, got, warn, studioAddLines(prep))
+		}
 	}
 }
 
