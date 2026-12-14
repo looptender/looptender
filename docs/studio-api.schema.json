@@ -1496,6 +1496,14 @@
             "$ref": "#/$defs/line"
           }
         },
+        "caveats": {
+          "type": "array",
+          "description": "Positions in lines, from 0, of the lines that are a caveat or warning. Studio counts the ones a person has not scrolled to. Omitted when none is marked.",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
         "confirm": {
           "type": "string"
         },
@@ -5878,6 +5886,19 @@
         }
       }
     },
+    "awayExtras": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "enum": [
+          "answer-coordinators",
+          "deploy-on-merge",
+          "publish-seen-drafts"
+        ]
+      },
+      "description": "What the person handed over with Extended. Absent at every other level, or when the core does not report it."
+    },
     "awayState": {
       "type": "object",
       "required": [
@@ -5898,6 +5919,9 @@
             "extended",
             "unleashed"
           ]
+        },
+        "extras": {
+          "$ref": "#/$defs/awayExtras"
         },
         "scope": {
           "type": "array",
@@ -6043,6 +6067,9 @@
             "unleashed"
           ]
         },
+        "extras": {
+          "$ref": "#/$defs/awayExtras"
+        },
         "scope": {
           "type": "array",
           "items": {
@@ -6122,6 +6149,21 @@
             "lanes": {
               "type": "integer",
               "minimum": 0
+            },
+            "questions": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Questions agents queued for the person's return; also counted in needsYou."
+            },
+            "delegated": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Decisions in the window recorded with this absence's id; also counted in decided."
+            },
+            "afterReturn": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Decisions recorded with this absence's id after it ended; not counted in decided."
             }
           },
           "additionalProperties": false
@@ -6272,6 +6314,15 @@
               },
               "by": {
                 "type": "string"
+              },
+              "away": {
+                "type": "string",
+                "pattern": "^aw-[0-9a-f]{4,16}$",
+                "description": "The absence the decision was recorded under. Looptender does not judge whether it fitted the level."
+              },
+              "afterReturn": {
+                "type": "boolean",
+                "description": "Recorded after the absence ended."
               }
             },
             "additionalProperties": false
@@ -6314,10 +6365,104 @@
         },
         "truncated": {
           "type": "boolean"
+        },
+        "questions": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "maxProperties": 5,
+            "required": [
+              "question",
+              "loop",
+              "at",
+              "bytes"
+            ],
+            "properties": {
+              "question": {
+                "type": "string",
+                "pattern": "^q-[0-9a-f]{12}$"
+              },
+              "loop": {
+                "type": "string"
+              },
+              "at": {
+                "$ref": "#/$defs/time"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8192
+              },
+              "text": {
+                "type": "string",
+                "description": "Plain text an agent wrote, never markup. Served only to a person's local session that asked for identifiers."
+              },
+              "withheld": {
+                "enum": [
+                  "person_only",
+                  "identifiers_off",
+                  "unreadable"
+                ],
+                "description": "Why there is no text: the session is not a person's, it did not ask for identifiers, or the stored text could not be read."
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "Questions agents queued for the person's return, oldest first. Each has text or withheld, never both. They stay in the absence's summary after an answer."
+        },
+        "levelChanges": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": [
+              "at",
+              "from",
+              "to",
+              "by"
+            ],
+            "properties": {
+              "at": {
+                "$ref": "#/$defs/time"
+              },
+              "from": {
+                "enum": [
+                  "quiet",
+                  "routine",
+                  "extended",
+                  "unleashed"
+                ]
+              },
+              "to": {
+                "enum": [
+                  "quiet",
+                  "routine",
+                  "extended",
+                  "unleashed"
+                ]
+              },
+              "by": {
+                "enum": [
+                  "person",
+                  "agent"
+                ],
+                "description": "Whose session made the change, by a cooperative check."
+              },
+              "fromExtras": {
+                "$ref": "#/$defs/awayExtras"
+              },
+              "toExtras": {
+                "$ref": "#/$defs/awayExtras"
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "Each change of level or extras during the absence, oldest first, the latest 16. Absent when the level never changed or the core does not record it."
         }
       },
       "additionalProperties": false,
-      "description": "Built from records only: holds, approvals, the run log, lane records and Cortex decision entries in the window. No transcript, wake, reply, hold note or brief is read, and failures carry a reason code, never error text."
+      "description": "Built from records only: holds, approvals, the run log, lane records, queued questions and Cortex decision entries in the window. No transcript, wake, reply, hold note or brief is read, and failures carry a reason code, never error text."
     },
     "awayDoc": {
       "type": "object",
@@ -6427,8 +6572,10 @@
         },
         "level": {
           "enum": [
-            "quiet"
-          ]
+            "quiet",
+            "routine"
+          ],
+          "description": "The core refuses a level its levels list does not mark available. Extended and Unleashed cannot be started here."
         },
         "forMinutes": {
           "type": "integer",
