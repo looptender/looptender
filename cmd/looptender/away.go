@@ -39,6 +39,17 @@ var (
 	awayPresence = func() presenceChecker { return localPresence }
 )
 
+type awayScopeFlag []string
+
+func (s *awayScopeFlag) String() string { return strings.Join(*s, ",") }
+
+func (s *awayScopeFlag) Set(v string) error {
+	if strings.TrimSpace(v) != "" {
+		*s = append(*s, v)
+	}
+	return nil
+}
+
 type awayLoopRef struct {
 	entry   registry.Entry
 	cfg     *config.Config
@@ -51,7 +62,7 @@ func afkCommand(e env, args []string) int {
 	level := fs.String("level", away.Quiet, "how much is handed over; only quiet is available, and it changes nothing an agent may do")
 	forFlag := fs.Duration("for", 0, "how long you are away (at most 72h at quiet)")
 	untilFlag := fs.String("until", "", "when you are back: HH:MM (the next such time) or an RFC 3339 time")
-	var scopes stringListFlag
+	var scopes awayScopeFlag
 	fs.Var(&scopes, "scope", "project:NAME or loop:NAME (repeatable; default: the project of the current directory)")
 	directory := fs.String("directory", "", "private registry directory (default: the registry in the user configuration directory)")
 	asJSON := fs.Bool("json", false, "print the away record as JSON")
@@ -91,7 +102,7 @@ func afkCommand(e env, args []string) int {
 			e.errf("afk refused: %v; nothing changed", err)
 			return exitUsage
 		}
-		scopes = stringListFlag{away.ScopeProject + ":" + p}
+		scopes = awayScopeFlag{away.ScopeProject + ":" + p}
 	}
 	if err := awayCheckScopes(scopes, loops); err != nil {
 		e.errf("afk refused: %v; nothing changed", err)
