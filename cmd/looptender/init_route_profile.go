@@ -12,6 +12,15 @@ type initRouteProfileReport struct {
 	From string `json:"from"`
 }
 
+type routeProfileMissingError struct {
+	loop    string
+	profile string
+}
+
+func (e *routeProfileMissingError) Error() string {
+	return fmt.Sprintf("loop %s keeps to route profile %s, which is not in the standard route list (%s); put the profile back in routes.yaml, or remove loop.route_profile from that loop, then run this again", e.loop, e.profile, config.RoutesProfileMissing)
+}
+
 func predecessorRouteProfile(path string) (profile, loop string, err error) {
 	if path == "" {
 		return "", "", nil
@@ -39,7 +48,7 @@ func (o *initOptions) carryRouteProfile(standard *config.Routes) error {
 		return nil
 	}
 	if _, ok := standard.ForProfile(profile); !ok {
-		return fmt.Errorf("loop %s keeps to route profile %s, which is not in the standard route list (%s); put the profile back in routes.yaml, or remove loop.route_profile from that loop, then run this again", from, profile, config.RoutesProfileMissing)
+		return &routeProfileMissingError{loop: from, profile: profile}
 	}
 	o.routeProfile, o.routeProfileFrom = profile, from
 	return nil

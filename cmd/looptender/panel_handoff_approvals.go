@@ -55,6 +55,7 @@ type panelHandoffReview struct {
 	RequestDigest  string
 	ControlDigest  string
 	SuccessionHold string
+	RouteProfile   string
 }
 
 func findRegisteredHandoffEntry(entries []registry.Entry, pred handoffPredecessor) (registry.Entry, bool) {
@@ -416,6 +417,7 @@ func (c *panelChanges) prepareHandoffRequest(session, id, action string) panelCh
 			RequestDigest:  req.Digest,
 			ControlDigest:  req.Predecessor.ControlDigest,
 			SuccessionHold: req.Predecessor.SuccessionHold,
+			RouteProfile:   reviewedHandoffProfile(req, predCfg),
 		},
 	})
 	p.Form = value
@@ -542,6 +544,10 @@ func (c *panelChanges) confirmHandoffRequest(session, id, action, value string) 
 }
 
 func panelHandoffPlanInitRefusal(err error) string {
+	var missing *routeProfileMissingError
+	if errors.As(err, &missing) {
+		return "Could not prepare the successor setup: the earlier loop keeps to route profile " + missing.profile + ", which is not in the standard route list. Put the profile back in the list, or remove it from the earlier loop, then review again. Nothing was created."
+	}
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "setup directory must be new"):
@@ -574,6 +580,9 @@ func (c *panelChanges) executeHandoffContinue(ctx context.Context, dir string, r
 	o := initOptionsFromHandoffContinue(req)
 	silent := env{ctx: ctx, stdout: io.Discard, stderr: io.Discard}
 	files, cfg, err := planInit(ctx, &o, c.handoffLookPath())
+	if handoffProfileChanged(review.RouteProfile, cfg, err) {
+		return panelResult{Outcome: "review_again", Text: "The earlier loop's route profile changed after you reviewed this request. Nothing was created. Review it again.", Retry: true}
+	}
 	if err != nil {
 		return panelResult{Outcome: "refused", Text: panelHandoffPlanInitRefusal(err)}
 	}
@@ -781,4 +790,19 @@ func handoffRoutesLine(pred *config.Config) string {
 		return "Routes: follows the standard route list."
 	}
 	return "Routes: follows the standard route list, keeping to the earlier loop's route profile " + pred.Loop.RouteProfile + "."
+}
+
+func reviewedHandoffProfile(req handoffRequest, pred *config.Config) string {
+	if pred == nil || req.Continue == nil || !req.Continue.FollowStandard {
+		return ""
+	}
+	return pred.Loop.RouteProfile
+}
+
+func handoffProfileChanged(reviewed string, planned *config.Config, err error) bool {
+	var missing *routeProfileMissingError
+	if errors.As(err, &missing) {
+		return missing.profile != reviewed
+	}
+	return err == nil && planned.Loop.RouteProfile != reviewed
 }

@@ -115,3 +115,30 @@ func TestRouteProfileIsCarriedByAnApprovedHandoff(t *testing.T) {
 		t.Fatalf("the approval does not name the profile: %q", line)
 	}
 }
+
+func TestRouteProfileOfAnUnreadableEarlierLoopRefusesSetup(t *testing.T) {
+	f, _, predecessor := newRouteProfilePredecessor(t)
+	if err := os.WriteFile(predecessor, []byte("version: 1\nloop: [\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o := initOptionsFromHandoffContinue(handoffRequest{
+		Predecessor: handoffPredecessor{ConfigPath: predecessor},
+		Continue: &handoffContinueSpec{Name: "example-next", Project: f.project, Directory: filepath.Join(f.root, "example-next"),
+			ThreadID: "thr_example_next", Provider: "codex", Task: "Continue the fictional example task.", FollowStandard: true},
+	})
+	if _, _, err := planInit(context.Background(), &o, f.lookPath); err == nil || !strings.Contains(err.Error(), "whether it keeps to a route profile is unknown") {
+		t.Fatalf("an unreadable earlier configuration was not refused: %v", err)
+	}
+}
+
+func TestRouteProfileNarrowsTheSetupOffer(t *testing.T) {
+	f, _, predecessor := newRouteProfilePredecessor(t)
+	o := initOptions{name: "example-next", agent: "codex", project: f.project}
+	if _, total := initStandardOffer(&o, f.lookPath); total != 2 {
+		t.Fatalf("a new loop is offered %d switched-on routes, want 2", total)
+	}
+	o.succeeds = predecessor
+	if applies, total := initStandardOffer(&o, f.lookPath); applies != 1 || total != 1 {
+		t.Fatalf("a successor is offered %d of %d routes, want the profile's 1 of 1", applies, total)
+	}
+}

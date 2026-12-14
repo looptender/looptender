@@ -117,7 +117,7 @@ loop:
 - Profiles are part of the list's file, so a change to one applies at each following loop's next check and is covered by the loaded configuration check.
 - `routes add`, `move`, `on`, `off` and `remove` keep the `profiles:` block as written.
 - `routes own` copies the routes the loop's profile gives it and removes `route_profile` along with `routes: standard`.
-- `init --succeeds` with `--routes standard`, and a handoff request a person approves, carry the earlier loop's profile to the new loop and say so. If that profile is no longer in the list, or the earlier loop's configuration cannot be read, the setup is refused. A new loop that does not follow the standard list gets no profile, and `init` says that too.
+- `init --succeeds` with `--routes standard`, and a handoff request a person approves, carry the earlier loop's profile to the new loop and say so. An approval keeps to the profile the review showed: if it changed since, nothing is created and the request needs a new review. If that profile is no longer in the list, or the earlier loop's configuration cannot be read, the setup is refused. A new loop that does not follow the standard list gets no profile, and `init` says that too.
 - Work started from Studio uses the parent loop's first route or the routes in its profile. Any other route is refused.
 - `routes check` names each following loop whose profile is not in the list (`profile_missing`).
 - At most 32 profiles, each a non-empty list of up to 64 distinct ids.
