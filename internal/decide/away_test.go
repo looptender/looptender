@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 type promptKind struct {
@@ -139,6 +140,32 @@ func TestThePromptKindTableNamesEveryPromptInTheSource(t *testing.T) {
 	for k, seen := range want {
 		if !seen {
 			t.Errorf("the table names %q, which the source no longer has", k)
+		}
+	}
+}
+
+func TestOnlyALaterTurnThatEndedNormallySettlesADecline(t *testing.T) {
+	declined := time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)
+	before, after := declined.Add(-time.Minute), declined.Add(time.Minute)
+	for name, tc := range map[string]struct {
+		obs   Observation
+		since time.Time
+		want  bool
+	}{
+		"a later turn ended normally":                            {Observation{State: Idle, TurnCompletedAt: after}, before, true},
+		"an interrupted turn or an unknown end":                  {Observation{State: Idle}, after, false},
+		"a turn that ended before the decline":                   {Observation{State: Idle, TurnCompletedAt: before}, after, false},
+		"a session that is gone":                                 {Observation{State: Idle, Gone: true, TurnCompletedAt: after}, after, false},
+		"a turn still running":                                   {Observation{State: Active, TurnCompletedAt: after}, after, false},
+		"an error":                                               {Observation{State: Error, TurnCompletedAt: after}, after, false},
+		"no ending reported, away since before the decline":      {Observation{State: Idle, TurnEndUntold: true}, before, false},
+		"no ending reported, not away":                           {Observation{State: Idle, TurnEndUntold: true}, time.Time{}, false},
+		"no ending reported, away started after the decline":     {Observation{State: Idle, TurnEndUntold: true}, after, true},
+		"no ending reported, gone, away started after":           {Observation{State: Idle, Gone: true, TurnEndUntold: true}, after, false},
+		"no ending reported, still in error, away started after": {Observation{State: Error, TurnEndUntold: true}, after, false},
+	} {
+		if got := DeclineSettled(declined, tc.since, tc.obs); got != tc.want {
+			t.Errorf("%s: settled = %v, want %v", name, got, tc.want)
 		}
 	}
 }

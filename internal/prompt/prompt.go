@@ -51,7 +51,10 @@ func ComposeWakeOnChange(loop config.Loop, choose func(id string, revision uint6
 	return withCortexFirstPointer(loop, Message{GoalID: m.GoalID, GoalRevision: m.GoalRevision, GoalForm: GoalShort, Text: withAwayLine(loop, shortGoalText(text, m.GoalID, m.GoalRevision))}), nil
 }
 
-var AwayWakeLine = func(loop config.Loop) string { return "" }
+var (
+	AwayWakeLine = func(loop config.Loop) string { return "" }
+	AwaySince    = func(loop config.Loop) time.Time { return time.Time{} }
+)
 
 func withAwayLine(loop config.Loop, text string) string {
 	if line := AwayWakeLine(loop); line != "" {

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -117,4 +118,80 @@ func TestStudioShowsAnExtendedAbsenceWithinItsContract(t *testing.T) {
 		t.Fatalf("summary in %s", raw)
 	}
 	studioValidateServed(t, "awayDoc", raw)
+}
+
+type spokenPresence struct {
+	fakePresence
+	said   *[]string
+	during func()
+}
+
+func (p spokenPresence) Ask(ctx context.Context, req presenceRequest) (presenceReply, error) {
+	*p.said = append(*p.said, req.Reason)
+	if p.during != nil {
+		p.during()
+	}
+	return p.fakePresence.Ask(ctx, req)
+}
+
+func TestThePresencePromptNamesTheLevelExtrasEndAndScope(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	var said []string
+	awayPresence = func() presenceChecker {
+		return spokenPresence{fakePresence: fakePresence{available: true, ok: true}, said: &said}
+	}
+	f.afk(t, "--level", "extended", "--extra", "publish-seen-drafts", "--extra", "deploy-on-merge", "--for", "3h", "--scope", "loop:example-loop")
+	f.afk(t, "--scope", "loop:example-loop")
+	write(t, f.pushLog+".fail", "", 0o600)
+	f.afk(t, "--extra", "deploy-on-merge", "--for", "5h", "--scope", "loop:example-loop")
+	at := func(d time.Duration) string { return awayT0.Add(d).Local().Format("2006-01-02 15:04") }
+	want := []string{
+		"looptender: go away at extended with deploy-on-merge, publish-seen-drafts until " + at(3*time.Hour) + ", for loop “example-loop”",
+		"looptender: go away at extended with deploy-on-merge, publish-seen-drafts until you are back (at most " + at(24*time.Hour) + "), for loop “example-loop”",
+		"looptender: go away at extended with deploy-on-merge until " + at(5*time.Hour) + ", for loop “example-loop”",
+		"looptender: stay away at extended with deploy-on-merge until " + at(5*time.Hour) + ", with nobody told, for loop “example-loop”",
+	}
+	if !slices.Equal(said, want) {
+		t.Fatalf("the prompts said\n%s\nwant\n%s", strings.Join(said, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestThePresencePromptCountsTheScopesItCannotFit(t *testing.T) {
+	r := away.Record{Level: away.Extended, Extras: []string{away.ExtraDeploy}, Since: awayT0, Until: awayT0.Add(time.Hour)}
+	for i := range away.MaxScopes {
+		r.Scope = append(r.Scope, "project:"+strings.Repeat(string(rune('a'+i)), 128))
+	}
+	text := awayPresenceText("go away", r, "with no channel to tell you")
+	if len(text) > presenceReasonMax || strings.Count(text, "project “") != 2 || !strings.HasSuffix(text, " and 6 more") {
+		t.Fatalf("%d bytes: %s", len(text), text)
+	}
+	if !strings.Contains(text, "until "+awayEndText(r)+", with no channel to tell you, for project “aaa") {
+		t.Fatalf("the end time is missing or out of place: %s", text)
+	}
+	ch, err := newPresenceChallenge(awayDigest("aw-7f3c"), text, awayT0)
+	if err != nil || ch.req.Reason != text {
+		t.Fatalf("the check shows another text: %v", err)
+	}
+}
+
+func TestAPresenceCheckStartsOnlyWhatItNamed(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	var said []string
+	p := spokenPresence{fakePresence: fakePresence{available: true, ok: true}, said: &said}
+	awayPresence = func() presenceChecker { return p }
+	f.afk(t, "--level", "extended", "--extra", "deploy-on-merge", "--for", "3h")
+	p.during = func() {
+		later := f.record(t)
+		later.Since, later.Generation = later.Since.Add(-20*time.Hour), later.Generation+1
+		if _, err := away.Update(f.awayDir, func(*away.Record, bool) (away.Change, error) { return away.Change{Next: &later}, nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, _, errs := f.cmd("afk")
+	if code == exitOK || !strings.Contains(errs, "changed while the check was open") || len(said) != 2 {
+		t.Fatalf("started what the prompt did not name: %d %q %q", code, errs, said)
+	}
+	if r := f.record(t); !r.Until.Equal(awayT0.Add(3*time.Hour)) || r.Generation != 2 {
+		t.Fatalf("a refused start changed the record: %+v", r)
+	}
 }

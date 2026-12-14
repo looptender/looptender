@@ -55,7 +55,7 @@ func TestClaudeTurnLifecycle(t *testing.T) {
 	c := NewClaude(config.Claude{CLI: cli, Workdir: dir, Model: "sonnet"}, filepath.Join(dir, "target"))
 	ctx := context.Background()
 
-	if obs, _ := c.Observe(ctx); obs.State != decide.Idle {
+	if obs, _ := c.Observe(ctx); obs.State != decide.Idle || !obs.TurnCompletedAt.IsZero() {
 		t.Fatalf("never run should be idle: %+v", obs)
 	}
 	if err := c.Send(ctx, "first turn", adapter.ModeAuto); err != nil {
@@ -68,7 +68,7 @@ func TestClaudeTurnLifecycle(t *testing.T) {
 		t.Error("send while running should be unsupported")
 	}
 	waitPhase(t, c.dir, Finished)
-	if obs, _ := c.Observe(ctx); obs.State != decide.Idle {
+	if obs, _ := c.Observe(ctx); obs.State != decide.Idle || obs.TurnCompletedAt.IsZero() {
 		t.Fatalf("expected idle after success: %+v", obs)
 	}
 	if got, _ := os.ReadFile(filepath.Join(dir, "got-prompt")); string(got) != "first turn" {

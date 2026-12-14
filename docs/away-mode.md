@@ -63,8 +63,12 @@ end time and the record's fixed name
 ([the line](operations.md#when-the-person-is-away)). It never causes a wake.
 It is left out of every prompt that follows a refusal, policy block or
 restriction, the re-prompt after a person resumes a restricted loop included,
-until a turn has ended normally. No line is sent once the state has ended or if
-its record cannot be read.
+until a later turn is recorded as having ended normally. A turn that was
+interrupted or stopped, or whose ending is unknown, does not count, and neither
+does a session that is gone. The `process` adapter does not report how a turn
+ended, so there the line returns only once an away start made after the refusal
+or restriction covers the loop, and resuming the loop does not bring it back.
+No line is sent once the state has ended or if its record cannot be read.
 
 | Level | What you hand over |
 | --- | --- |
@@ -88,8 +92,10 @@ stop one that was not ticked, or check that a draft was seen. The worst case is
 a bad change on a public site, or a stale draft in your name, until you are
 back. So Extended always asks for Touch ID or your password on the device, each
 time you start it, change its extras or move its end, and is refused where the
-[presence helper](presence-helper.md) is missing. `--extra` replaces the
-current set; without it, running `afk` again keeps the set. An absence raised to
+[presence helper](presence-helper.md) is missing. The prompt names the level,
+the extras, the end time and the projects or loops, with a count of any that do
+not fit. If the away state changes while the prompt is open so that something
+else would start, nothing starts. `--extra` replaces the current set; without it, running `afk` again keeps the set. An absence raised to
 Extended ends at most 24 hours after it began, not after the raise.
 
 Raising the level is a person's step (`looptender afk --level routine`), with

@@ -1,5 +1,17 @@
 package decide
 
+import "time"
+
+func DeclineSettled(declinedAt, awaySince time.Time, o Observation) bool {
+	if o.State != Idle || o.Gone {
+		return false
+	}
+	if o.TurnEndUntold {
+		return awaySince.After(declinedAt)
+	}
+	return o.TurnCompletedAt.After(declinedAt)
+}
+
 func CarriesAwayLine(d Decision, in Input) bool {
 	if in.AfterDecline || in.DeclineAcknowledged || in.RefusalStreak > 0 || Declined(in.Obs.ErrorClass) {
 		return false
