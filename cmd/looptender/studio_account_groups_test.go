@@ -24,11 +24,18 @@ func TestStudioProviderSwitch(t *testing.T) {
 		"":            studioSwitchNone,
 	}
 	for provider, want := range cases {
-		if !routerSwitchingBuilt {
-			want = studioSwitchNone
+		if got := studioProviderSwitchOn(provider, true); got != want {
+			t.Errorf("studioProviderSwitchOn(%q, true) = %q, want %q", provider, got, want)
 		}
-		if got := studioProviderSwitch(provider); got != want {
-			t.Errorf("studioProviderSwitch(%q) = %q, want %q", provider, got, want)
+		if got := studioProviderSwitchOn(provider, false); got != studioSwitchNone {
+			t.Errorf("studioProviderSwitchOn(%q, false) = %q, want none", provider, got)
+		}
+		wantBuilt := want
+		if !routerSwitchingBuilt {
+			wantBuilt = studioSwitchNone
+		}
+		if got := studioProviderSwitch(provider); got != wantBuilt {
+			t.Errorf("studioProviderSwitch(%q) = %q, want %q", provider, got, wantBuilt)
 		}
 	}
 }
