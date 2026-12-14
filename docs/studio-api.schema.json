@@ -6187,7 +6187,7 @@
         "scope": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 8,
+          "maxItems": 1,
           "items": {
             "type": "string",
             "pattern": "^project:[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$"
