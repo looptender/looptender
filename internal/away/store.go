@@ -217,6 +217,7 @@ type DigestEntry struct {
 	Decided  int       `json:"decided"`
 	Failed   int       `json:"failed"`
 	Held     int       `json:"held"`
+	Accepted bool      `json:"accepted"`
 }
 
 func (d DigestEntry) valid() bool {

@@ -129,3 +129,22 @@ func TestRefusalAndRestrictionHoldsComeFirstAndAreNamed(t *testing.T) {
 		t.Fatalf("needs you order = %v", got)
 	}
 }
+
+func TestAnUnreadLoopIsNeverAllClear(t *testing.T) {
+	r := summaryRecord(t)
+	base := Loop{Key: "k-api", Name: "example-api", ProjectKey: keyOf("example-app"), EventsRead: true, SendsRead: true}
+	for name, set := range map[string]func(*Loop){
+		"control": func(l *Loop) { l.ControlUnread = true },
+		"state":   func(l *Loop) { l.StateUnread = true },
+		"lanes":   func(l *Loop) { l.LanesUnread = true },
+		"log":     func(l *Loop) { l.EventsRead = false },
+		"config":  func(l *Loop) { l.ConfigUnread, l.ProjectKey = true, "" },
+	} {
+		l := base
+		set(&l)
+		s := Build(r, []Loop{l, base}, 0, t0.Add(7*time.Hour))
+		if s.AllClear || s.UnreadLoops != 1 || len(s.Unread) != 1 {
+			t.Errorf("%s: all clear %v, %d loops unread, %q", name, s.AllClear, s.UnreadLoops, s.Unread)
+		}
+	}
+}

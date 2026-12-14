@@ -98,16 +98,16 @@ func (r Record) FlushDue(now time.Time) bool {
 func NoteFlush(r Record, now time.Time) Record {
 	next := r
 	d := *r.Digest
-	d.FlushAt, d.Held = now, 0
+	d.FlushAt = now
 	next.Digest = &d
 	next.ChangedAt, next.Generation = now, r.Generation+1
 	return next
 }
 
-func RestoreHeld(r Record, held int, now time.Time) Record {
+func NoteAccepted(r Record, held int, now time.Time) Record {
 	next := r
 	d := *r.Digest
-	d.Held += held
+	d.Held = max(0, d.Held-held)
 	next.Digest = &d
 	next.ChangedAt, next.Generation = now, r.Generation+1
 	return next
@@ -120,7 +120,7 @@ func NoteDigest(r Record, now time.Time) Record {
 		d = *r.Digest
 	}
 	d.Sent++
-	d.LastAt, d.Held = now, 0
+	d.LastAt = now
 	next.Digest = &d
 	next.ChangedAt, next.Generation = now, r.Generation+1
 	return next
@@ -140,7 +140,7 @@ func NoteHeld(r Record, now time.Time) Record {
 
 func Immediate(eventType, hold string, sendLimit, allHeld bool) bool {
 	switch {
-	case eventType == "away", eventType == "complete":
+	case eventType == "away", eventType == "complete", eventType == "refusal_streak":
 		return true
 	case hold == HoldRefused || hold == HoldRestricted:
 		return true

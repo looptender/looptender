@@ -55,6 +55,7 @@ type studioAwayDigestEntry struct {
 	Decided  int       `json:"decided"`
 	Failed   int       `json:"failed"`
 	Held     int       `json:"held"`
+	Accepted bool      `json:"accepted"`
 }
 
 type studioAwayLevel struct {
@@ -181,7 +182,7 @@ func studioAwayDigests(id string) []studioAwayDigestEntry {
 	}
 	var out []studioAwayDigestEntry
 	for _, d := range entries {
-		out = append(out, studioAwayDigestEntry{At: d.At, N: d.N, NeedsYou: d.NeedsYou, Decided: d.Decided, Failed: d.Failed, Held: d.Held})
+		out = append(out, studioAwayDigestEntry{At: d.At, N: d.N, NeedsYou: d.NeedsYou, Decided: d.Decided, Failed: d.Failed, Held: d.Held, Accepted: d.Accepted})
 	}
 	return out
 }
