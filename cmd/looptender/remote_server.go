@@ -506,6 +506,7 @@ func (s *remoteServer) prepare(w http.ResponseWriter, r *http.Request, peer remo
 		p := g.preview
 		if wantsStudioReview(r) {
 			p, f.reviewed = g.studio, g.items
+			f.group = studioGroupTargets(f.group, g.items)
 		}
 		p.Form = value
 		s.keep(value, f)

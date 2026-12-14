@@ -569,6 +569,7 @@ func (c *panelChanges) prepareGroup(ctx context.Context, session, action string,
 	p := g.preview
 	if studioReview {
 		p, form.reviewed = g.studio, g.items
+		form.group = studioGroupTargets(form.group, g.items)
 	}
 	c.keep(value, form)
 	p.Form = value

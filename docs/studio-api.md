@@ -467,6 +467,9 @@ check or the next one and `result.text` says so. `result.outcome` is
 turn was cut off. What a stop does to each agent is in
 [operations](operations.md#what-a-stop-does-to-a-running-turn).
 
+"Stop all" from `api/v2` follows the same rule for each loop, so it stops headless
+loops on confirming as well as BB loops.
+
 The earlier panel (`api/v1`), the menu and the CLI keep their own wording.
 
 A review of `all` says first, in the same two lines, how many loops are left

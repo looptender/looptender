@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -29,12 +30,12 @@ func TestStudioGroupHoldReviewsSayTheirLimitsInTwoLines(t *testing.T) {
 		items         []panelGroupItem
 		first, second string
 	}{
-		{"all now", "stop", []panelGroupItem{{Fits: true, stop: stop(true)}, {Fits: true, stop: stop(true)}}, "Running turns are cut off when you confirm, or by a check already running." + unsure, ends},
+		{"all now", "stop", []panelGroupItem{{Fits: true, cutsNow: true, stop: stop(true)}, {Fits: true, cutsNow: true, stop: stop(true)}}, "Running turns are cut off when you confirm, or by a check already running." + unsure, ends},
 		{"next checks", "stop", []panelGroupItem{{Fits: true}, {Fits: true}}, "Each loop's next check cuts off a running turn where its agent allows that." + unsure, ends},
-		{"mixed", "stop", []panelGroupItem{{Fits: true, stop: stop(true)}, {Fits: true}, {why: "already"}, {why: "archived"}}, "Running turns are cut off where the agent allows: 1 loop on confirming, 1 at the next check." + unsure, ends},
+		{"mixed", "stop", []panelGroupItem{{Fits: true, cutsNow: true, stop: stop(true)}, {Fits: true}, {why: "already"}, {why: "archived"}}, "Running turns are cut off where the agent allows: 1 loop on confirming, 1 at the next check." + unsure, ends},
 		{"left out", "stop", []panelGroupItem{{Fits: true}, {why: "busy"}, {why: "unreadable"}, {why: "already"}}, "2 loops are left out, not stopped (1 mid-check, 1 unreadable). Each loop's next check cuts off a running turn where its agent allows that." + unsure, ends},
-		{"no supervisor", "stop", []panelGroupItem{{Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "none_recorded"}}, {Fits: true, stop: stop(true), loop: dockLoop{Supervisor: "not_answering"}}, {Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "answering"}}}, "Running turns are cut off where the agent allows: 1 loop on confirming, 2 at the next check. No supervisor is answering for 1 of them, so the next check may not come." + unsure, ends},
-		{"queued messages", "stop", []panelGroupItem{{Fits: true, stop: &stopChoices{Immediately: true, Queued: count(3)}}, {Fits: true, stop: &stopChoices{Immediately: true, Queued: count(1)}}}, "Running turns are cut off when you confirm, or by a check already running." + unsure, "Nothing is sent to a stopped loop until you resume it. Lanes keep running, and 4 queued messages may run."},
+		{"no supervisor", "stop", []panelGroupItem{{Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "none_recorded"}}, {Fits: true, cutsNow: true, stop: stop(true), loop: dockLoop{Supervisor: "not_answering"}}, {Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "answering"}}}, "Running turns are cut off where the agent allows: 1 loop on confirming, 2 at the next check. No supervisor is answering for 1 of them, so the next check may not come." + unsure, ends},
+		{"queued messages", "stop", []panelGroupItem{{Fits: true, cutsNow: true, stop: &stopChoices{Immediately: true, Queued: count(3)}}, {Fits: true, cutsNow: true, stop: &stopChoices{Immediately: true, Queued: count(1)}}}, "Running turns are cut off when you confirm, or by a check already running." + unsure, "Nothing is sent to a stopped loop until you resume it. Lanes keep running, and 4 queued messages may run."},
 		{"pause", "pause", []panelGroupItem{{Fits: true}}, "Nothing is sent to a paused loop until you resume it.", "Sessions are not stopped: running turns, running checks and lanes keep going."},
 		{"pause with one left out", "pause", []panelGroupItem{{Fits: true}, {why: "busy"}}, "1 loop is left out, not paused (1 mid-check). Nothing is sent to a paused loop until you resume it.", "Sessions are not stopped: running turns, running checks and lanes keep going."},
 	} {
@@ -191,6 +192,19 @@ func TestARemoteStudioResultNamesTheLoopsItsReviewLeftOut(t *testing.T) {
 			t.Errorf("%s: %q", prefix, text)
 		}
 	}
+	for prefix, want := range map[string]bool{"/api/v2/loops/": true, "/api/loops/": false} {
+		h.rs.reviewGroup = func(_ context.Context, _ string, now time.Time) (panelGroupReviewed, *panelResult) {
+			p := panelPreview{ExpiresAt: now.Add(time.Minute)}
+			return panelGroupReviewed{preview: p, studio: p, items: []panelGroupItem{{Key: "a", Name: "example-a", Fits: true, cutsNow: true}}}, nil
+		}
+		h.rs.applyGroup = func(_ context.Context, _ string, targets []panelGroupTarget, _ map[string]string, _ bool) panelGroupResult {
+			if len(targets) != 1 || targets[0].Now != want {
+				t.Errorf("%s: %+v", prefix, targets)
+			}
+			return panelGroupResult{Outcome: "done", Text: "Stopped 1 loop now."}
+		}
+		remoteHoldAll(t, h, prefix)
+	}
 }
 
 func TestTheGroupReviewReadsEachLoopsStateAndReach(t *testing.T) {
@@ -230,4 +244,52 @@ func remoteHoldAll(t *testing.T, h *remoteHarness, prefix string) string {
 		t.Fatalf("%s: %d %s", prefix, rec.Code, rec.Body)
 	}
 	return reply.Result.Text
+}
+
+func TestStudioStopAllActsAtOnceWhereASingleStopDoes(t *testing.T) {
+	targets := []panelGroupTarget{{Key: "bb", Now: true}, {Key: "headless"}, {Key: "process"}}
+	items := []panelGroupItem{{Key: "bb", cutsNow: true}, {Key: "headless", cutsNow: true}, {Key: "process", reach: supervise.StopOnlyNextSend}}
+	got := studioGroupTargets(targets, items)
+	if !got[0].Now || !got[1].Now || got[2].Now || targets[1].Now {
+		t.Fatalf("%+v, %+v", got, targets)
+	}
+}
+
+func TestStopAllFromStudioStopsHeadlessLoopsOnConfirm(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "looptender.yaml")
+	body := "version: 1\nloop:\n  name: example-headless\n  state_dir: state\n  prompt: Continue the example task.\n  adapter: claude\n  claude:\n    workdir: " + dir + "\n"
+	write(t, cfg, body, 0o600)
+	var out, errs bytes.Buffer
+	if code := run(context.Background(), []string{"enable", "-c", cfg}, &out, &errs); code != exitOK {
+		t.Fatalf("%s%s", out.String(), errs.String())
+	}
+	reg := filepath.Join(t.TempDir(), "registry")
+	if code, out, errs := registryRun(t, reg, "add", "-c", cfg); code != exitOK {
+		t.Fatal(out, errs)
+	}
+	reader := &dockReader{ctx: context.Background(), directory: reg, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, query: inspectDaemon}
+	for _, fromStudio := range []bool{false, true} {
+		c, err := newPanelChanges(context.Background(), reg, reader, time.Now(), time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prep := c.prepareAs("example-session", panelGroupKey, "stop", fromStudio)
+		if prep.Preview == nil {
+			t.Fatalf("%+v", prep.Result)
+		}
+		group := c.forms[prep.Preview.Form].group
+		if len(group) != 1 || group[0].Now != fromStudio {
+			t.Fatalf("from Studio %v: %+v", fromStudio, group)
+		}
+		if !fromStudio {
+			continue
+		}
+		if first := reviewTexts(prep.Preview.Lines)[0]; !strings.HasPrefix(first, "Running turns are cut off when you confirm") {
+			t.Errorf("review %q", first)
+		}
+		if done := c.confirm("example-session", panelGroupKey, "stop", prep.Preview.Form, holdOptions{}); done.Result == nil || !strings.HasPrefix(done.Result.Text, "Stopped 1 loop now.") {
+			t.Errorf("result %+v", done.Result)
+		}
+	}
 }

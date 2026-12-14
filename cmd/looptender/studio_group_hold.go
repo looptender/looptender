@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/looptender/looptender/internal/supervise"
@@ -13,6 +14,18 @@ func studioLeftOut(items []panelGroupItem) []panelGroupItem {
 		if !it.Fits && it.why != "already" && it.why != "archived" {
 			out = append(out, it)
 		}
+	}
+	return out
+}
+
+func studioGroupTargets(targets []panelGroupTarget, items []panelGroupItem) []panelGroupTarget {
+	cuts := map[string]bool{}
+	for _, it := range items {
+		cuts[it.Key] = it.cutsNow
+	}
+	out := slices.Clone(targets)
+	for i := range out {
+		out[i].Now = cuts[out[i].Key]
 	}
 	return out
 }
@@ -41,7 +54,7 @@ func studioGroupHoldReview(p panelPreview, items []panelGroupItem, summary strin
 			continue
 		}
 		fits++
-		if it.now() {
+		if it.cutsNow {
 			now++
 		} else if studioNoSupervisor(it.loop.Supervisor) && it.reach != supervise.StopOnlyChecks && it.reach != supervise.StopOnlyNextSend {
 			alone++

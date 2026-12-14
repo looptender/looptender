@@ -33,6 +33,7 @@ type panelGroupItem struct {
 	stop          *stopChoices
 	loop          dockLoop
 	reach         supervise.StopReach
+	cutsNow       bool
 }
 
 func (it panelGroupItem) lanes() bool {
@@ -243,6 +244,7 @@ func panelGroupStopChoices(ctx context.Context, entries []registry.Entry, items 
 			defer func() { <-slots }()
 			it.stop, _ = stopChoicesFor(ctx, cfg, nil)
 			it.reach = supervise.CurrentStopReach(cfg)
+			it.cutsNow = studioStopsNow(cfg, it.reach)
 		}(&items[i])
 	}
 	wg.Wait()
