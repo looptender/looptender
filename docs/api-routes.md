@@ -62,6 +62,14 @@ Any other name ending in `_TOKEN`, `_KEY` or `_SECRET` is not refused, because
 such names are also used for things that are not credentials; `validate` and
 `doctor` warn about it by name.
 
+## In the accounts catalog
+
+An account directory used as an API route can be recorded in the
+[accounts catalog](accounts.md#select-an-existing-context) with its basis and
+key source (`--billing metered --key-source keychain_helper`, or
+`tool_store`). A route that names it with `account:` must declare the same
+`billing`. The catalog records where the key is, never the key.
+
 ## How the account directory is read
 
 Looptender reads the account directory's `settings.json` (a regular file, at
