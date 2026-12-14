@@ -990,15 +990,17 @@ func (t *tick) run() error {
 	in.RepliesPending = t.repliesDueAtStart
 	restricted := obs.State == decide.Error && obs.ErrorClass == decide.ErrRestricted
 	if !restricted || t.st.DeclineHeldTarget != target {
-		t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}
+		t.st.DeclineHeldTarget = ""
 	}
 	switch {
 	case obs.State == decide.Error && decide.Declined(obs.ErrorClass):
-		t.st.AfterDecline = true
+		if t.st.DeclineHeldAt.IsZero() {
+			t.st.DeclineHeldAt = t.now
+		}
 	case obs.State == decide.Idle && !obs.Gone:
-		t.st.AfterDecline = false
+		t.st.DeclineHeldAt = time.Time{}
 	}
-	in.AfterDecline = t.st.AfterDecline
+	in.AfterDecline = !t.st.DeclineHeldAt.IsZero()
 	in.DeclineAcknowledged = restricted && t.st.DeclineHeldTarget == target
 	if ctl.Question != nil && !t.opts.DryRun {
 		t.withdrawQuestion(ctl.Question.ID)
@@ -1083,7 +1085,7 @@ func (t *tick) run() error {
 		}
 	}
 	if in.DeclineAcknowledged && !t.opts.DryRun && !(d.Action == decide.Reprompt && d.Reason == decide.DeclineAcknowledgedReason) {
-		t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}
+		t.st.DeclineHeldTarget = ""
 	}
 	if personMoved && d.Action != decide.Handoff {
 		t.settleMove("refused", "gate_changed", "the move to "+t.move.Route+" was dropped: "+d.Reason)
@@ -2231,7 +2233,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		}
 		t.modelStepNoteSent(stepCarried, err)
 		if d.Reason == decide.DeclineAcknowledgedReason {
-			t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}
+			t.st.DeclineHeldTarget = ""
 		}
 		before := decide.Counters{Nudges: t.st.Nudges, Reprompts: t.st.Reprompts, LastSendAt: t.st.LastSendAttemptAt, LastRepromptAt: t.st.LastRepromptAt}
 		c := decide.Attempted(d.Action, before, t.now)
