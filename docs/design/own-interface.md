@@ -216,9 +216,11 @@ another device. It is the same wherever the request travels:
 4. **Record.** The control record notes the change with origin
    `studio-remote` and the passkey's device name.
 
-What this guarantees: an agent on the machine, a stolen cookie, a relay or a
-tunnel cannot approve, because none can produce a user-verified assertion from
-a registered device. What it does not: a page that renders a different review
+What this guarantees: an agent that goes through Looptender, a stolen cookie,
+a relay or a tunnel cannot approve, because none can produce a user-verified
+assertion from a registered device. A process running as the person that
+writes the registered-device list directly is not stopped; see the
+[slice 1 threat model](remote.md#threat-model). What it does not: a page that renders a different review
 from the one being signed could mislead the person, so remote control is offered
 where Studio's code reaches the device unaltered: over the private network
 (step 1 below) or from a pinned client (step 2). Through a third-party tunnel
