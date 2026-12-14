@@ -25,6 +25,8 @@ var presenceHelperCDHashes string
 
 const presenceHelperName = "looptender-presence"
 
+func remoteCanPair() bool { return len(parsePresencePins(presenceHelperCDHashes)) > 0 }
+
 func platformPresence() presenceChecker {
 	pins := parsePresencePins(presenceHelperCDHashes)
 	if len(pins) == 0 {

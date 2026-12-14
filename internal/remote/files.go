@@ -53,6 +53,24 @@ type Device struct {
 
 func (d Device) Active() bool { return d.RevokedAt == nil }
 
+var ErrListWithoutPairing = errors.New("remote: this build cannot pair a device, so it does not trust a paired-device list")
+
+func CheckPairable(d Devices, canPair bool) error {
+	if canPair {
+		return nil
+	}
+	n := 0
+	for _, x := range d.Devices {
+		if x.Active() {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %s lists %d active device(s), and this build could not have paired them", ErrListWithoutPairing, DevicesFile, n)
+}
+
 type Devices struct {
 	Version    int      `json:"version"`
 	UserHandle []byte   `json:"user_handle"`
