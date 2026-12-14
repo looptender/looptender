@@ -42,6 +42,14 @@ six-character code. Type it into the terminal, then confirm with Touch ID or
 your password. Pairing through Looptender needs that check; where it is not
 available, pairing is refused. Then sign in on the phone at `/sign-in`.
 
+A build that cannot pair (one built without the presence helper's pin, or
+any build off macOS) also refuses to `serve` while any device is listed as
+paired, because pairing could not have added it there. Revoke each listed
+device with `looptender studio remote revoke <id>`, or run
+`looptender studio remote forget`; a list whose devices are all revoked still
+loads. The check depends on how Looptender was built and where it runs, not
+on whether the helper file is present at the time.
+
 The check guards Looptender's pairing step, not the files it writes. The
 paired-device list, `remote.json` and the audit are ordinary private files,
 so a program running under your account can change them without the check:

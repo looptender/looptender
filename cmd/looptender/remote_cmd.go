@@ -563,6 +563,10 @@ func remoteServeCommand(e env, dir string, args []string) int {
 		e.errf("studio remote: remote access is off; turn it on with: looptender studio remote enable")
 		return exitFailed
 	}
+	if err := remoteListServable(dir, remoteCanPair()); err != nil {
+		e.errf("studio remote: %v", err)
+		return exitFailed
+	}
 	registryDir, err := registryDirectory(*registryFlag)
 	if err != nil {
 		return exitUsage
@@ -621,7 +625,7 @@ func remoteServeCommand(e env, dir string, args []string) int {
 		e.errf("studio remote: no tailnet login is allowed; enable again with --allow-login")
 		return exitFailed
 	}
-	svc, err := remote.New(remote.Options{Dir: dir, Settings: st})
+	svc, err := remote.New(remote.Options{Dir: dir, Settings: st, CanPair: remoteCanPair()})
 	if err != nil {
 		e.errf("studio remote: %v", err)
 		return exitFailed
@@ -670,4 +674,15 @@ func remoteOwnerLogin(ctx context.Context, t remoteTransport) string {
 		return detectTailscale(ctx, v.tsRun).Login
 	}
 	return ""
+}
+
+func remoteListServable(dir string, canPair bool) error {
+	d, err := remote.LoadDevices(dir)
+	if err != nil {
+		return err
+	}
+	if err := remote.CheckPairable(d, canPair); err != nil {
+		return fmt.Errorf("%w; revoke each with looptender studio remote revoke <id> (listed by looptender studio remote devices), or run looptender studio remote forget", err)
+	}
+	return nil
 }

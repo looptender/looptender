@@ -1,0 +1,1 @@
+- Remote Studio: a build that cannot pair a device (no pinned presence helper, or any build off macOS) now refuses `studio remote serve` while any device is listed as paired, since pairing could not have added it there. Revoke the listed devices or run `studio remote forget`; a list whose devices are all revoked still loads.

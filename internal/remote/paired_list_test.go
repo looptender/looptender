@@ -21,7 +21,7 @@ func limitHolds(t *testing.T, step string, err error) {
 
 func reopen(t *testing.T, dir string) *Service {
 	t.Helper()
-	s, err := New(Options{Dir: dir, Settings: Settings{Version: 1, Enabled: true, Transport: TransportNode, Host: testHost, AllowedLogins: []string{phone.Login}}})
+	s, err := New(Options{Dir: dir, Settings: Settings{Version: 1, Enabled: true, Transport: TransportNode, Host: testHost, AllowedLogins: []string{phone.Login}}, CanPair: true})
 	limitHolds(t, "reopen the edited list", err)
 	return s
 }

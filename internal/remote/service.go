@@ -65,6 +65,7 @@ type Options struct {
 	Settings Settings
 	Now      func() time.Time
 	Random   io.Reader
+	CanPair  bool
 }
 
 type Service struct {
@@ -149,6 +150,9 @@ func New(o Options) (*Service, error) {
 	}
 	devices, err := LoadDevices(o.Dir)
 	if err != nil {
+		return nil, err
+	}
+	if err := CheckPairable(devices, o.CanPair); err != nil {
 		return nil, err
 	}
 	return &Service{
