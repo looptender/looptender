@@ -46,6 +46,7 @@ func (it panelGroupItem) lanes() bool {
 func (it panelGroupItem) now() bool { return it.stop != nil && it.stop.Immediately }
 
 type panelGroupReviewed struct {
+	studio  panelPreview
 	preview panelPreview
 	items   []panelGroupItem
 }
@@ -152,7 +153,8 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 		Lost:    "looptender could not confirm which loops were " + panelDone[action] + ". Check each loop's state before doing anything else.",
 		Refused: "The panel refused this request before doing anything. Nothing was changed."}
 	add := func(a ...any) { p.Lines = append(p.Lines, txt(a...)) }
-	for _, l := range panelGroupItemLines(items, phrase, action) {
+	itemLines := panelGroupItemLines(items, phrase, action)
+	for _, l := range itemLines {
 		add(l)
 	}
 	add(summary)
@@ -167,7 +169,7 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 	}
 	add("If a loop's control record changes before you confirm, that loop is not changed and you are asked to review it again; the others are " + panelDone[action] + ".")
 	add("This review expires ", dockUntil(now, expires), ".")
-	return panelGroupReviewed{preview: p, items: items}, nil
+	return panelGroupReviewed{preview: p, studio: studioGroupHoldReview(p, items, len(itemLines)), items: items}, nil
 }
 
 func panelGroupItemLines(items []panelGroupItem, phrase map[string]string, action string) []string {

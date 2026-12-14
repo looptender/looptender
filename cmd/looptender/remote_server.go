@@ -403,6 +403,9 @@ func (s *remoteServer) post(w http.ResponseWriter, r *http.Request, peer remote.
 			remoteRefuse(w, http.StatusNotFound, "refused")
 			return
 		}
+		if strings.HasPrefix(path, "/api/v2/loops/") {
+			r = withStudioReview(r)
+		}
 		switch step {
 		case "prepare":
 			s.prepare(w, r, peer, sess, key, device)
@@ -499,6 +502,9 @@ func (s *remoteServer) prepare(w http.ResponseWriter, r *http.Request, peer remo
 			}
 		}
 		p := g.preview
+		if wantsStudioReview(r) {
+			p = g.studio
+		}
 		p.Form = value
 		s.keep(value, f)
 		remoteJSON(w, http.StatusOK, remotePrepareReply{Form: value, Preview: &p})
@@ -528,6 +534,9 @@ func (s *remoteServer) prepare(w http.ResponseWriter, r *http.Request, peer remo
 		}
 	}
 	p := rv.preview
+	if wantsStudioReview(r) {
+		p = rv.studio
+	}
 	p.Form = value
 	reply.Preview = &p
 	s.keep(value, f)

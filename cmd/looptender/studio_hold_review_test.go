@@ -1,0 +1,187 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/control"
+)
+
+func reviewTexts(lines []dockText) []string {
+	out := []string{}
+	for _, l := range lines {
+		out = append(out, l.render(time.Time{}))
+	}
+	return out
+}
+
+func TestStudioHoldReviewsSayTheirLimitsInTwoLines(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	count := func(n int) *int { return &n }
+	stopFirst := "The loop's next check carries out the stop. This review cannot confirm that the session stopped."
+	for _, tc := range []struct {
+		name, action, confirm string
+		change                func(*panelLoop, *control.File, *panelPreview)
+		lines                 []string
+		detail                string
+	}{
+		{"stop", "stop", "Stop", nil, []string{stopFirst, "Nothing is sent until you resume it. Its lanes, if it has any, keep running."}, ""},
+		{"stop with lanes", "stop", "Stop", func(_ *panelLoop, _ *control.File, p *panelPreview) {
+			p.Stop = &stopChoices{Immediately: true, Lanes: count(3), Queued: count(2)}
+		}, []string{stopFirst, "Nothing is sent until you resume it. 3 of its lanes are running now and will keep running."}, "2 messages are queued in lanes that have not started. BB may run them."},
+		{"stop with no lane running", "stop", "Stop", func(_ *panelLoop, _ *control.File, p *panelPreview) {
+			p.Stop = &stopChoices{Immediately: true, Lanes: count(0)}
+		}, []string{stopFirst, "Nothing is sent until you resume it. None of its lanes is running now."}, ""},
+		{"stop with lanes partly counted", "stop", "Stop", func(_ *panelLoop, _ *control.File, p *panelPreview) {
+			p.Stop = &stopChoices{Immediately: true, Lanes: count(1), LanesAtLeast: true}
+		}, []string{stopFirst, "Nothing is sent until you resume it. At least 1 of its lanes is running now and will keep running."}, ""},
+		{"stop of an owned loop", "stop", "Stop", func(_ *panelLoop, c *control.File, _ *panelPreview) {
+			c.Ownership = &control.Ownership{}
+		}, []string{stopFirst, "Nothing is sent until you resume it. Its lanes, if it has any, keep running."}, "it does not tell the conversation why"},
+		{"pause", "pause", "Pause", nil, []string{"Nothing is sent until you resume it.", "The session is not stopped: a running turn, a running check and its lanes keep going."}, "Its route, note, other holds and ownership do not change."},
+		{"pause checking", "pause", "Pause checking", func(l *panelLoop, _ *control.File, _ *panelPreview) { l.Observed = true }, []string{"looptender stops checking this session until you resume checking.", "The session is not stopped: a running turn, a running check and its lanes keep going."}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			loop, ctl := panelLoop{}, control.File{Enabled: true}
+			loop.Name, loop.Phrase, loop.LastCheck.Text = "Example · Coordinator", "Waiting for a turn to finish", "Checked; sent nothing"
+			p := panelPreviewOf(tc.action, loop, ctl, now.Add(2*time.Minute), now)
+			p.ExpiresAt = now.Add(2 * time.Minute)
+			if tc.change != nil {
+				tc.change(&loop, &ctl, &p)
+			}
+			title, before := p.Title, reviewTexts(p.Lines)
+			got := studioHoldReview(p, loop, ctl)
+			if !slices.Equal(reviewTexts(got.Lines), tc.lines) || got.Confirm != tc.confirm || got.Title != title || !strings.Contains(got.Title, loop.Name) {
+				t.Fatalf("lines %q, confirm %q, title %q", reviewTexts(got.Lines), got.Confirm, got.Title)
+			}
+			details := strings.Join(reviewTexts(got.Details), "\n")
+			for _, want := range []string{"Now: Waiting for a turn to finish.", "control record changes before you confirm", "This review expires", tc.detail} {
+				if !strings.Contains(details, want) {
+					t.Errorf("details lack %q: %s", want, details)
+				}
+			}
+			if caveatPositions(got.Lines) != nil || !slices.Equal(before, reviewTexts(p.Lines)) {
+				t.Fatalf("a caveat mark, or the other clients' review changed: %q", reviewTexts(p.Lines))
+			}
+		})
+	}
+}
+
+func TestStudioGroupHoldReviewsSayTheirLimitsInTwoLines(t *testing.T) {
+	stop := func(now bool) *stopChoices {
+		return &stopChoices{Immediately: now, Options: []stopOption{{Label: "Stop the Conversation"}}}
+	}
+	expiry := []dockText{txt("If a loop's control record changes."), txt("This review expires soon.")}
+	for _, tc := range []struct {
+		name, action string
+		items        []panelGroupItem
+		first        string
+	}{
+		{"all now", "stop", []panelGroupItem{{Fits: true, stop: stop(true)}, {Fits: true, stop: stop(true)}}, "Each stop is carried out when you confirm, or by a check already running. This review cannot confirm that the sessions stopped."},
+		{"next checks", "stop", []panelGroupItem{{Fits: true}, {Fits: true}}, "Each loop's next check carries out its stop. This review cannot confirm that the sessions stopped."},
+		{"mixed", "stop", []panelGroupItem{{Fits: true, stop: stop(true)}, {Fits: true}, {}}, "1 stops when you confirm, the other 1 at its next check. This review cannot confirm that the sessions stopped."},
+		{"pause", "pause", []panelGroupItem{{Fits: true}}, "Nothing is sent to a paused loop until you resume it."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := panelPreview{Action: tc.action, Lines: append([]dockText{txt("example-api will be held."), txt("Summary of the loops.")}, expiry...)}
+			got := studioGroupHoldReview(p, tc.items, 1)
+			lines := reviewTexts(got.Lines)
+			if len(lines) != 2 || lines[0] != tc.first || caveatPositions(got.Lines) != nil {
+				t.Fatalf("lines %q", lines)
+			}
+			details := strings.Join(reviewTexts(got.Details), "\n")
+			for _, want := range []string{"example-api will be held.", "Summary of the loops.", "control record changes", "expires"} {
+				if !strings.Contains(details, want) {
+					t.Errorf("details lack %q: %s", want, details)
+				}
+			}
+		})
+	}
+}
+
+func TestOnlyStudioGetsTheShortHoldReview(t *testing.T) {
+	w, _, _, _, _, _ := setupStudioAccountsFixture(t, true, true)
+	var info studioInfo
+	if rec := w.request(http.MethodGet, studioAPIPrefix, "", nil); json.Unmarshal(rec.Body.Bytes(), &info) != nil {
+		t.Fatalf("info: %s", rec.Body)
+	}
+	var snap studioSnapshot
+	if rec := w.request(http.MethodGet, studioSnapshotPath, "", nil); json.Unmarshal(rec.Body.Bytes(), &snap) != nil || len(snap.Loops) == 0 {
+		t.Fatalf("snapshot: %s", rec.Body)
+	}
+	for _, key := range []string{snap.Loops[0].Key, panelGroupKey} {
+		for _, action := range []string{"pause", "stop"} {
+			read := func(prefix string) *panelPreview {
+				rec := w.request(http.MethodPost, prefix+key+"/prepare", `{"action":"`+action+`"}`, func(r *http.Request) { r.Header.Set(panelFormHeader, info.Form) })
+				var reply panelChangeReply
+				if json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Preview == nil || reply.Preview.Form == "" {
+					t.Fatalf("%s %s%s: %d %s", action, prefix, key, rec.Code, rec.Body)
+				}
+				return reply.Preview
+			}
+			short, full := read(studioLoopsPrefix), read(panelChangesPrefix)
+			if len(short.Lines) != 2 || len(short.Details) < 3 {
+				t.Errorf("Studio's %s of %s: %q, %q", action, key, reviewTexts(short.Lines), reviewTexts(short.Details))
+			}
+			if len(full.Lines) < 4 || len(full.Details) != 0 {
+				t.Errorf("the panel's %s of %s changed: %q, %q", action, key, reviewTexts(full.Lines), reviewTexts(full.Details))
+			}
+			if short.Title != full.Title {
+				t.Errorf("titles differ: %q, %q", short.Title, full.Title)
+			}
+		}
+	}
+}
+
+func TestAStudioStopWaitsForTheNextCheckAsItsReviewSays(t *testing.T) {
+	w, _, _, _, _, _ := setupStudioAccountsFixture(t, true, true)
+	var info studioInfo
+	if rec := w.request(http.MethodGet, studioAPIPrefix, "", nil); json.Unmarshal(rec.Body.Bytes(), &info) != nil {
+		t.Fatalf("info: %s", rec.Body)
+	}
+	var snap studioSnapshot
+	if rec := w.request(http.MethodGet, studioSnapshotPath, "", nil); json.Unmarshal(rec.Body.Bytes(), &snap) != nil || len(snap.Loops) == 0 {
+		t.Fatalf("snapshot: %s", rec.Body)
+	}
+	ask := func(step, form string) panelChangeReply {
+		rec := w.request(http.MethodPost, studioLoopsPrefix+snap.Loops[0].Key+"/"+step, `{"action":"stop"}`, func(r *http.Request) { r.Header.Set(panelFormHeader, form) })
+		var reply panelChangeReply
+		if json.Unmarshal(rec.Body.Bytes(), &reply) != nil {
+			t.Fatalf("%s: %d %s", step, rec.Code, rec.Body)
+		}
+		return reply
+	}
+	prep := ask("prepare", info.Form)
+	if prep.Preview == nil || !strings.HasPrefix(reviewTexts(prep.Preview.Lines)[0], "The loop's next check carries out the stop.") {
+		t.Fatalf("review: %+v", prep)
+	}
+	done := ask("confirm", prep.Preview.Form)
+	if done.Result == nil || done.Result.Outcome != "done" || strings.Contains(done.Result.Text, "Stopped now") || !strings.Contains(done.Result.Text, "next check") {
+		t.Fatalf("result: %+v", done.Result)
+	}
+}
+
+func TestRemoteStudioGetsTheShortHoldReview(t *testing.T) {
+	h := newRemoteHarness(t)
+	h.pairAndSignIn()
+	h.rs.review = func(_ context.Context, key, action string, now time.Time) (panelReviewed, *panelResult) {
+		return panelReviewed{preview: panelPreview{Title: "full", ExpiresAt: now.Add(time.Minute)}, studio: panelPreview{Title: "short", ExpiresAt: now.Add(time.Minute)}, loop: "example-loop", digest: strings.Repeat("d", 64)}, nil
+	}
+	h.rs.reviewGroup = func(_ context.Context, action string, now time.Time) (panelGroupReviewed, *panelResult) {
+		return panelGroupReviewed{preview: panelPreview{Title: "full", ExpiresAt: now.Add(time.Minute)}, studio: panelPreview{Title: "short", ExpiresAt: now.Add(time.Minute)}}, nil
+	}
+	for prefix, want := range map[string]string{"/api/v2/loops/": "short", "/api/loops/": "full"} {
+		for _, key := range []string{"example-loop", panelGroupKey} {
+			rec := h.do(http.MethodPost, prefix+key+"/prepare", map[string]string{"action": "stop"}, nil)
+			var reply remotePrepareReply
+			if json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Preview == nil || reply.Preview.Title != want || reply.Preview.Form == "" {
+				t.Errorf("%s%s: %d %s", prefix, key, rec.Code, rec.Body)
+			}
+		}
+	}
+}

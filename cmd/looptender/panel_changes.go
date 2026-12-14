@@ -451,7 +451,7 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 			http.Error(w, "refused", http.StatusForbidden)
 			return
 		}
-		reply = c.prepare(session, key, action)
+		reply = c.prepareAs(session, key, action, wantsStudioReview(r))
 	} else {
 		reply = c.confirm(session, key, action, value, holdOptions{Lanes: req.Lanes, Now: req.Immediately, DropQueued: req.DropQueued})
 	}
@@ -478,10 +478,14 @@ func panelEntry(registryDir, key string) (registry.Entry, []registry.Entry, stri
 }
 
 func (c *panelChanges) prepare(session, key string, action string) panelChangeReply {
+	return c.prepareAs(session, key, action, false)
+}
+
+func (c *panelChanges) prepareAs(session, key, action string, studioReview bool) panelChangeReply {
 	ctx, cancel := context.WithTimeout(c.ctx, panelChangeTimeout)
 	defer cancel()
 	if key == panelGroupKey {
-		return c.prepareGroup(ctx, session, action)
+		return c.prepareGroup(ctx, session, action, studioReview)
 	}
 	if panelBuildActions[action] != "" {
 		return c.prepareBuild(ctx, session, key, action)
@@ -497,6 +501,9 @@ func (c *panelChanges) prepare(session, key string, action string) panelChangeRe
 	}
 	c.keep(value, form)
 	p := r.preview
+	if studioReview {
+		p = r.studio
+	}
 	p.Form = value
 	return panelChangeReply{Preview: &p}
 }
@@ -540,7 +547,7 @@ func (c *panelChanges) confirmBuild(f panelForm) panelChangeReply {
 	return panelChangeReply{Result: &res}
 }
 
-func (c *panelChanges) prepareGroup(ctx context.Context, session, action string) panelChangeReply {
+func (c *panelChanges) prepareGroup(ctx context.Context, session, action string, studioReview bool) panelChangeReply {
 	g, refused := panelGroupReview(ctx, c.registry, c.reader, action, c.now().UTC())
 	if refused != nil {
 		return panelChangeReply{Result: refused}
@@ -558,12 +565,16 @@ func (c *panelChanges) prepareGroup(ctx context.Context, session, action string)
 	}
 	c.keep(value, form)
 	p := g.preview
+	if studioReview {
+		p = g.studio
+	}
 	p.Form = value
 	return panelChangeReply{Preview: &p}
 }
 
 type panelReviewed struct {
 	preview panelPreview
+	studio  panelPreview
 	entry   registry.Entry
 	loop    string
 	digest  string
@@ -622,7 +633,7 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 			}
 		}
 	}
-	return panelReviewed{preview: p, entry: entry, loop: loop.Name, digest: controlDigest(ctl)}, nil
+	return panelReviewed{preview: p, studio: studioHoldReview(p, loop, ctl), entry: entry, loop: loop.Name, digest: controlDigest(ctl)}, nil
 }
 
 func (c *panelChanges) keep(value string, f panelForm) {
