@@ -393,6 +393,51 @@ health checks, BB thread routes or the device-wide budget.
 7. **Studio**: the billing basis, ceilings, the day's spend and the hold, with
    allowing and raising as reviewed, person-only steps.
 
+## Proposed: checking a Claude Code version on your own device
+
+Not decided and not built; questions 13 and 14 below are the owner's.
+
+Looptender subtracts a resumed session's earlier total only on Claude Code
+versions its release lists. After Claude Code updates itself, a metered loop
+therefore counts too much and holds early. A person could check the installed
+version instead of waiting for a release:
+
+```sh
+looptender metered check-version            # run the check, then ask to record it
+looptender metered check-version --list     # the release's versions and this device's
+looptender metered check-version --remove 2.1.350
+```
+
+- **What runs.** The loopback device check, built into the program: the
+  installed `claude`, an empty environment, a scratch home and account folder, a
+  fictional key and a fake endpoint on this device, in a sandbox that refuses
+  every other connection. It costs nothing and reaches no provider. Only the
+  cases that decide the rule run: the sandbox's own refusal, three turns in one
+  resumed session, the cap, and a model without a known price. The slow
+  failure cases stay in the repository's test.
+- **What it records.** Only after every case passes and the person confirms:
+  the version, the date, the program's SHA-256, the Looptender version and the
+  check's revision, in `claude-versions.json` in the user configuration
+  directory. Never a key, a path or any output.
+- **What counts as checked.** The release's list, or a record on this device
+  whose version and SHA-256 both match the program the turn will start. A record
+  from an older check revision no longer counts. An unreadable file adds
+  nothing. In every doubtful case the whole amount counts, as today.
+- **A failed check** records nothing and removes an earlier record for the same
+  version. It says which case failed.
+- **What an agent may not do.** An agent never marks a version as checked for
+  itself. Running the check, recording and removing are refused from a BB
+  thread, a supervised session or a terminal below one. No check, daemon or
+  lane starts it, and a hold's text may name the command but never run it. An
+  agent may read the list. This is a cooperative check, like `metered approve`:
+  an agent that can write your files could write the record. The provider's own
+  cap remains the real stop.
+- **Where it shows.** A turn counted by a device record says so in `metered
+  show`, apart from one counted by the release's list.
+- **Devices.** A record is never copied to another device. macOS first, because
+  the check depends on its sandbox; elsewhere the command refuses, and unlisted
+  versions keep counting in full.
+
 ## Questions for the owner
 
 Each has a recommendation and a one-word default that holds until answered.
@@ -434,3 +479,23 @@ Each has a recommendation and a one-word default that holds until answered.
 12. **Live trials:** authorize the metered and local trials above when slice 1
     is merged? Recommend yes, one at a time, each started by the owner.
     Default: **later**.
+13. **May a person's loopback check start Claude Code without counting as one
+    of the four cases in which Looptender creates a conversation?** It starts
+    real Claude Code sessions, only against a fake endpoint on the same device,
+    with a fictional key. Recommend yes, with this sentence in AGENTS.md after
+    the four cases:
+
+    > A version check that a person starts with `looptender metered
+    > check-version` is not one of these cases: it runs the installed Claude
+    > Code only against a fake endpoint on the same device, with a fictional
+    > key and a scratch home and account folder, in a sandbox that refuses
+    > every other connection; it is refused from a BB thread, a supervised
+    > session or a terminal below one (a cooperative check), no check, daemon
+    > or lane starts it, and its sessions are never used, resumed or supervised
+    > outside the check.
+
+    Default: **not built**.
+14. **May a device use its own record before a release lists that version?**
+    Recommend yes, shown apart from the release's list. Without it every Claude
+    Code update makes metered loops on resumed sessions hold early until the
+    next release. Default: **release list only**.
