@@ -10,6 +10,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
@@ -54,7 +55,9 @@ func LoadCurrentRoute(stateDir string) (config.Route, bool) {
 }
 
 func saveCurrentRoute(stateDir string, rt config.Route) error {
-	rt.Billing = ""
+	if billing.Of(rt.Billing) != billing.Metered {
+		rt.Billing = ""
+	}
 	raw, err := yaml.Marshal(currentRoute{Version: 1, Route: rt})
 	if err != nil || len(raw) > currentRouteLimit {
 		return errors.New("current route record could not be written")

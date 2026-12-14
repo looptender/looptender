@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
@@ -54,6 +55,7 @@ type Capabilities struct {
 	StructuredErrors  bool
 	StructuredWaiting bool
 	TurnUsage         bool
+	TurnSpend         bool
 }
 
 type Settings struct {
@@ -75,6 +77,7 @@ type Reading struct {
 	Class         decide.ErrorClass
 	Evidence      evidence.Detail
 	Usage         *adapter.TurnUsage
+	CostUSD       *float64
 }
 
 type Limits struct {
@@ -442,6 +445,48 @@ func (h *Headless) LatestTurnUsage() (adapter.TurnUsage, bool) {
 	return u, true
 }
 
+func (h *Headless) LatestTurnSpend() (adapter.TurnSpend, bool) {
+	if !h.spec.Capabilities.TurnSpend {
+		return adapter.TurnSpend{}, false
+	}
+	st, _, err := h.status()
+	if err != nil || st.Record.StartedAt.IsZero() || (st.Phase != Finished && st.Phase != Crashed) {
+		return adapter.TurnSpend{}, false
+	}
+	out := adapter.TurnSpend{ID: turnID(st.Record), EndedAt: st.Record.StartedAt}
+	if at, ok := h.dir.FinishedAt(); ok && st.Phase == Finished {
+		out.EndedAt = at
+	}
+	if st.Phase == Finished {
+		out.CostUSD = h.spec.Read(st).CostUSD
+	}
+	return out, true
+}
+
+func (h *Headless) TurnRunning() (bool, error) {
+	st, _, err := h.status()
+	return err == nil && st.Phase == Running, err
+}
+
+func (h *Headless) CapTurn(usd float64) {
+	if !h.spec.Capabilities.TurnSpend {
+		return
+	}
+	options := map[string]string{}
+	for k, v := range h.set.Options {
+		options[k] = v
+	}
+	if own, err := strconv.ParseFloat(options["max_budget_usd"], 64); err != nil || own > usd {
+		options["max_budget_usd"] = strconv.FormatFloat(usd, 'f', 2, 64)
+	}
+	h.set.Options = options
+}
+
+func turnID(rec Record) string {
+	sum := sha256.Sum256([]byte(waitKey(rec)))
+	return hex.EncodeToString(sum[:12])
+}
+
 func (h *Headless) LastTurn() (string, bool) {
 	rec, err := h.dir.record()
 	switch {
@@ -450,8 +495,7 @@ func (h *Headless) LastTurn() (string, bool) {
 	case err != nil || rec.StartedAt.IsZero():
 		return "", false
 	}
-	sum := sha256.Sum256([]byte(waitKey(rec)))
-	return hex.EncodeToString(sum[:12]), true
+	return turnID(rec), true
 }
 
 func (h *Headless) AdoptInteraction(ctx context.Context) error {

@@ -152,6 +152,8 @@ type Input struct {
 
 	MeteredTurn *SpendGate
 	MeteredMove *SpendGate
+
+	SpendAcknowledged bool
 }
 
 type PersonClaim string
@@ -748,6 +750,9 @@ func decideError(in Input) Decision {
 			return none(RefusalWaitReason)
 		}
 		return Decision{Action: Reprompt, Reason: RefusedContinueReason}
+	}
+	if o.ErrorClass == ErrSpend && in.SpendAcknowledged {
+		return Decision{Action: Reprompt, Reason: SpendAcknowledgedReason}
 	}
 	if o.ErrorClass == ErrSpend {
 		return Decision{Action: AwaitUser, Reason: SpendClassReason}

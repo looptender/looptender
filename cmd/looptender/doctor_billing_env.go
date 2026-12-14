@@ -113,6 +113,10 @@ func doctorAccountBilling(r *doctorReport, id string, a config.Agent) {
 
 func doctorBillingLeftOut(r *doctorReport, cfg *config.Config) {
 	for _, s := range billingLeftOut(cfg) {
+		if !strings.HasPrefix(s.Reason, config.BillingMismatch) {
+			r.add("routes."+s.ID+".billing", "warning", "Route "+s.ID+" is left out of this loop's order: "+s.Reason+".", "Allow the route with ceilings, or remove it (docs/api-routes.md#allow-a-metered-route).")
+			continue
+		}
 		r.add("routes."+s.ID+".billing", "warning", "Route "+s.ID+" is left out of this loop's order: "+strings.TrimPrefix(s.Reason, config.BillingMismatch+": ")+". Only names and the base URL's host were read.", "Declare the billing the account directory has (docs/api-routes.md), or fix its settings.json.")
 	}
 	for _, name := range credentialLikeEnv(cfg) {
