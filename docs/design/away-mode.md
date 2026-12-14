@@ -200,7 +200,7 @@ Looptender itself starts judging what to do. What away mode can change is:
 | Deploys a project already runs on merge | Extended (advisory) | The coordinator may merge a change that deploys | A deploy that needs the person's login or a consent page | A public change while nobody watches; it appears under **Shipped** with its run |
 | Publishing drafts the person has already seen | Extended (advisory) | The coordinator may publish a draft named in a decision record as seen | Anything new in the person's name | A stale draft goes out |
 | Answering another coordinator's question | Extended (advisory) | The coordinator may answer coordinators of projects in the away state's scope, each answer recorded. With the default one-project scope it reaches only that project's own coordinators | Never a project outside the scope; the other coordinator's own gates; nothing reaches another loop's controls | A wrong answer, recorded and reversible |
-| Turning lanes on for a loop (`lanes enable`) | Unleashed, re-enable only | Looptender turns lanes back on for a loop in scope whose lanes a person did not switch off, with the folders shown at the start of away mode, and switches them off again when Unleashed ends | New folders, higher caps, a loop a person switched off | Lanes write where the person had already allowed, until Unleashed ends |
+| Turning lanes on for a loop (`lanes enable`) | Unleashed, re-enable only | Looptender turns lanes back on for a loop in scope whose lanes were switched off from an agent session (never by the owner from Studio or his own terminal), with the folders shown at the start of away mode, and switches them off again when Unleashed ends | New folders, higher caps, a loop a person switched off | Lanes write where the person had already allowed, until Unleashed ends |
 | Routes, accounts, the account router, fallbacks, default login | No | Nothing | Routes are the person's | Moving work across accounts without the person |
 | `accounts connect`, sign-ins, credentials | No | Nothing | Looptender never signs in or copies a credential | Credential exposure |
 | Owned schedules: create or enable | No | Nothing | The person reviews the revision | An agent schedules sessions for itself |
@@ -265,8 +265,8 @@ away, to do two things that today only he can do:
    and `briefHold` are all empty. Never by reading note text. Never a
    person's pause or stop, a refusal, a restriction, the send cap, an
    unknown outcome or an error budget.
-2. **Turn a loop's lanes back on**, in scope, if a person did not switch them
-   off, with the folders recorded and shown when away mode started, and
+2. **Turn a loop's lanes back on**, in scope, if they were not switched off
+   by the owner from Studio or his own terminal, with the folders recorded and shown when away mode started, and
    switch them off again when Unleashed ends. Not new folders, not higher
    caps. Lanes today record neither of the two facts this needs, so both are
    new fields:
@@ -279,9 +279,13 @@ away, to do two things that today only he can do:
      configuration changed while the person is away cannot widen them.
    - **Who switched lanes off.** `nativelane.Disable` sets `enabled` to
      false with no record of the caller, and `lanes disable` accepts any
-     caller. The lane state gains `disabledBy` (`person` or `agent`). It rests
-     on the cooperative environment-marker check, so a person's switch-off
-     made from an agent's shell would read as `agent`.
+     caller. The lane state gains `disabledBy`: `person` or `agent`, from the
+     cooperative environment-marker check. A switch-off made from an agent
+     session's shell is recorded as an agent switch-off, even when a person
+     typed it there, so Unleashed may turn those lanes back on. A switch-off
+     the owner makes from Studio or his own terminal is his, recorded as
+     `person`, and always stays off; so does a loop with no record, whose
+     lanes were switched off before the field existed.
 
    **What outlives the absence.** Switching lanes off keeps lanes that are
    already running. Lanes started under the away id keep running after
@@ -774,7 +778,8 @@ Slices 1 and 2 are buildable now.
    summary with their away id; `uses.jsonl`; the test notice at start. Needs
    sentence B. Verify: a refusal test for every row marked "No" in the
    table; a test for every hold kind other than a bare `owner_request`; a
-   lane re-enable refused where `disabledBy` is `person`; a lane start
+   lane re-enable refused where `disabledBy` is `person` or missing, and
+   allowed where it is `agent`; a lane start
    refused after the loop's configuration is changed mid-absence to add a
    folder; no lane start after `back` or expiry, and lanes already running
    left running and listed; mutation tests on each bound; an adversarial fixture in which a
@@ -794,7 +799,7 @@ AGENTS.md.
 | --- | --- | --- |
 | 3, 4 | A new line in every wake under away mode. AGENTS.md lists what rides a wake (a loop message's pointer line, a person's reply) and says Looptender "adds nothing to a prompt meant to change what an agent is willing to do" | **A.** "A person's away state reaches a loop's agent only as one fixed wake line of enum values, times and a fixed record name, naming the level and the advisory extras the person ticked. It is set and raised only by a person, ended or lowered by anyone, causes no wake or send, carries no authority over controls, routes or holds, and is never read to decide anything." |
 | 6 | Looptender clears a hold at an agent's request. Today only the owning thread may clear a hold it asked for itself, and a person clears the rest; a message from another loop "cannot change controls, routes or holds" | **B.** "While a person's sealed away state is at the Unleashed level, which they started with a presence check on the device, Looptender may, at the request of the scoped project's coordinator loop and within a count and time the person set, clear another loop's hold in that project whose origin is that loop's own request and that carries no question, error-budget hold or unconfirmed brief, and turn that loop's lanes back on, refusing any lane start whose folders differ from those shown at the start, and switching lanes off again when Unleashed ends; lanes already running keep running until they finish or a person stops them. Never a person's stop or pause, a hold after a refusal, policy block, restriction or unknown outcome, or any other person-only step." |
-| 6 | Lanes are "opt-in per loop by a person, who is shown the folders the lane may write" | Covered by B: the folders are shown to the person at the start of away mode, recorded (a new field) and compared at every lane start; a loop whose lanes a person switched off (`disabledBy`, a new field resting on the cooperative check) is refused. |
+| 6 | Lanes are "opt-in per loop by a person, who is shown the folders the lane may write" | Covered by B: the folders are shown to the person at the start of away mode, recorded (a new field) and compared at every lane start; re-enable only where lanes were switched off from an agent session (`disabledBy` is `agent`, a new field resting on the cooperative check); a switch-off the owner made from Studio or his own terminal, or no record, is refused. |
 | — | Dropped, and why: handoff **continue** would register a loop with a provider and task from the agent's request; **lane cleanup** deletes worktrees; **archive** conflicts with "never stops, archives, re-parents or messages the conversation it leaves". Build replace and installs conflict with "nothing else installs or starts looptender" | No wording: these stay the person's at every level. |
 | 1, 2 | None. The state, the summary, digests through existing channels and the read-only GitHub query add no authority and create no conversation | — |
 
@@ -815,7 +820,10 @@ AGENTS.md.
    loop asked for itself, in the coordinator's own project, and re-enable
    lanes with the folders shown at the start and compared at every lane
    start, switched off at the end (running lanes keep running and are listed
-   first on return); 5 uses and 4 hours by default (at most 10 and 8); a
+   first on return). A lane switch-off made from an agent session's shell
+   counts as the agent's, so Unleashed may turn those lanes back on; one you
+   make from Studio or your own terminal is yours and always stays off. 5
+   uses and 4 hours by default (at most 10 and 8); a
    push channel that accepted a test notice; local only. You get those two
    steps without being asked, each pushed to you.
    You do not get installs, handoffs, lane cleanup, routes, accounts,
@@ -904,7 +912,8 @@ AGENTS.md.
   code does them and always wait.
 - Unleashed's hold step is limited to the `DecideSelfResume` test, never note
   text. Lane re-enable needs two new fields, the folders shown at the start
-  (compared at every lane start) and `disabledBy` (cooperative); lanes it
+  (compared at every lane start) and `disabledBy` (cooperative: an agent
+  session's switch-off may be reversed, the owner's own never); lanes it
   started keep running after the end and lead the return summary; no new
   lane starts after the end.
 - After the delta review: "answer other coordinators" is limited to the
