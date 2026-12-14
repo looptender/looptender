@@ -7,10 +7,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -21,14 +24,40 @@ import (
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/state"
-	"github.com/looptender/looptender/internal/telegram"
 )
 
 const awayTailBytes = 2 << 20
 
 type awayChannel struct {
 	Name string
-	Send func(ctx context.Context, text string) error
+	Send func(ctx context.Context, n awayNotice) error
+}
+
+type awayNotice struct {
+	Changed bool
+	Level   string
+	Until   time.Time
+	Loops   int
+}
+
+func (n awayNotice) Text() string {
+	verb := "started"
+	if n.Changed {
+		verb = "changed"
+	}
+	level := n.Level
+	if level != "" {
+		level = strings.ToUpper(level[:1]) + level[1:]
+	}
+	loops := "loops"
+	if n.Loops == 1 {
+		loops = "loop"
+	}
+	return fmt.Sprintf("Away mode %s (%s), until %s · %d %s", verb, level, n.Until.Local().Format("15:04"), n.Loops, loops)
+}
+
+func (n awayNotice) Data() map[string]any {
+	return map[string]any{"changed": n.Changed, "level": n.Level, "until": n.Until.Local().Format("15:04"), "loops": n.Loops}
 }
 
 type awayNoticed struct {
@@ -36,55 +65,29 @@ type awayNoticed struct {
 	Outcome string `json:"outcome"`
 }
 
-var awayTelegramChannel = func() *awayChannel {
-	dir, err := resolveTelegramDir("")
-	if err != nil {
-		return nil
-	}
-	rec, paired, err := telegram.LoadPairing(dir)
-	if err != nil || !paired {
-		return nil
-	}
-	return &awayChannel{Name: "Telegram", Send: func(ctx context.Context, text string) error {
-		token, err := telegram.LoadToken(dir)
-		if err != nil {
-			return err
-		}
-		client, err := telegram.NewClient(telegram.ClientConfig{Token: token, BaseURL: strings.TrimSpace(os.Getenv(telegram.APIURLEnv))})
-		if err != nil {
-			return err
-		}
-		_, err = client.SendMessage(ctx, telegram.SendMessageRequest{ChatID: rec.AllowedChatID, Text: telegram.FormatAlert(telegram.AlertSummary{Device: telegram.EffectiveDeviceLabel(rec), Loop: "away mode", Event: "away", Summary: text, At: time.Now().UTC()})})
-		return err
-	}}
-}
-
-func awayChannels(loops []awayLoopRef, scopes []string) []awayChannel {
-	probe := away.Record{Scope: scopes}
+func awayChannels(loops []awayLoopRef, r away.Record) []awayChannel {
 	seen := map[string]bool{}
 	var out []awayChannel
 	for _, l := range loops {
-		if l.cfg == nil || l.cfg.Loop.Report == nil || !probe.InScope(l.project, l.entry.Loop) {
+		if l.cfg == nil || l.cfg.Loop.Report == nil || l.cfg.Loop.Report.Format != "bb-push" || !r.InScope(l.key, l.entry.Loop) {
 			continue
 		}
 		rc := *l.cfg.Loop.Report
-		rc.Events = []string{"all"}
+		rc.Events = []string{"away"}
+		rc.Source = awayDevice()
 		key := awayReportKey(rc)
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		loopName, stateDir := l.entry.Loop, l.entry.StateDir
-		out = append(out, awayChannel{Name: studioReportPresetName(rc.Format, rc.Scheme) + " (" + loopName + ")", Send: func(ctx context.Context, text string) error {
+		stateDir := l.entry.StateDir
+		out = append(out, awayChannel{Name: "BB push", Send: func(ctx context.Context, n awayNotice) error {
 			w, err := report.NewRecorded(rc, stateDir)
 			if err != nil {
 				return err
 			}
-			return w.Report(ctx, report.Event{Type: "away", Loop: loopName, Text: text, At: time.Now().UTC(), Data: map[string]any{"away": true}})
+			return w.Report(ctx, report.Event{Type: "away", Loop: "away mode", Text: n.Text(), At: time.Now().UTC(), Data: n.Data()})
 		}})
-	}
-	if tg := awayTelegramChannel(); tg != nil {
-		out = append(out, *tg)
 	}
 	return out
 }
@@ -95,32 +98,46 @@ func awayReportKey(r config.Report) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func awayNotify(e env, channels []awayChannel, text string) []awayNoticed {
+func awayNotify(e env, channels []awayChannel, n awayNotice) ([]awayNoticed, bool) {
 	out := make([]awayNoticed, 0, len(channels))
+	accepted := false
 	for _, c := range channels {
 		ctx, cancel := context.WithTimeout(e.ctx, 20*time.Second)
-		err := c.Send(ctx, text)
+		err := c.Send(ctx, n)
 		cancel()
 		outcome := "accepted by the channel; receipt unverified"
 		if err != nil {
-			outcome = "not accepted: " + err.Error()
+			outcome = "not accepted"
+		} else {
+			accepted = true
 		}
 		out = append(out, awayNoticed{Channel: c.Name, Outcome: outcome})
 	}
-	return out
+	return out, accepted
 }
 
-func awayNoticeText(r away.Record, extended bool) string {
-	verb := "Away mode on"
-	if extended {
-		verb = "Away mode changed"
-	}
-	return fmt.Sprintf("%s · %s · until %s · %s · %s", verb, r.Level, awayEndText(r), strings.Join(r.Scope, ", "), r.ID)
+func awayNoticeFor(r away.Record, changed bool, loops []awayLoopRef) awayNotice {
+	return awayNotice{Changed: changed, Level: r.Level, Until: r.End(), Loops: len(awayInScope(r, loops))}
 }
 
 func awayDigest(id string) string {
 	sum := sha256.Sum256([]byte("away-start:" + id))
 	return hex.EncodeToString(sum[:])
+}
+
+var awaySummaryLimit = 20 * time.Second
+
+var awaySummaryBuild = awayBuildSummary
+
+func awayBuildSummaryWithin(r away.Record, directory string, now time.Time) (away.Summary, bool) {
+	done := make(chan away.Summary, 1)
+	go func() { done <- awaySummaryBuild(r, directory, now) }()
+	select {
+	case s := <-done:
+		return s, true
+	case <-time.After(awaySummaryLimit):
+		return away.Summary{}, false
+	}
 }
 
 func awayBuildSummary(r away.Record, directory string, now time.Time) away.Summary {
@@ -147,7 +164,7 @@ func awayApprovals(refs []awayLoopRef, r away.Record) int {
 }
 
 func awayReadLoop(l awayLoopRef, since time.Time, journals map[string]bool) away.Loop {
-	out := away.Loop{Key: dockKey(l.entry.ID), Name: l.entry.Loop, Project: l.project}
+	out := away.Loop{Key: dockKey(l.entry.ID), Name: l.entry.Loop, Project: l.project, ProjectKey: l.key}
 	if ctl, err := control.Load(l.entry.StateDir); err == nil {
 		out.Hold, out.HoldSince = away.HoldOf(ctl)
 	}
@@ -168,15 +185,24 @@ func awayReadLoop(l awayLoopRef, since time.Time, journals map[string]bool) away
 			out.Lanes = append(out.Lanes, row)
 		}
 	}
-	if ref, err := control.LoadMemoryDir(l.entry.StateDir); err == nil && ref != nil && ref.Path != "" && !journals[ref.Path] && l.cfg != nil && observeMemoryDir(ref.Path, memoryDirForbiddenRoots(l.cfg)).State == control.MemoryDirPresent {
-		journals[ref.Path] = true
-		out.Decisions = awayReadDecisions(ref.Path, since)
+	if l.repo != "" && !journals[l.key] {
+		journals[l.key] = true
+		var read bool
+		out.Decisions, read = awayReadDecisions(l.repo, since)
+		out.DecisionsUnread = !read
 	}
 	return out
 }
 
 func awayTail(path string) ([]byte, error) {
-	f, err := os.Open(path)
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", filepath.Base(path))
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|awayOpenFlags, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -185,14 +211,11 @@ func awayTail(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", filepath.Base(path))
+	if !info.Mode().IsRegular() || !os.SameFile(before, info) {
+		return nil, fmt.Errorf("%s changed while it was read", filepath.Base(path))
 	}
 	start := max(int64(0), info.Size()-awayTailBytes)
-	if _, err := f.Seek(start, io.SeekStart); err != nil {
-		return nil, err
-	}
-	data, err := io.ReadAll(io.LimitReader(f, awayTailBytes))
+	data, err := io.ReadAll(io.NewSectionReader(f, start, awayTailBytes))
 	if err != nil {
 		return nil, err
 	}
@@ -202,6 +225,31 @@ func awayTail(path string) ([]byte, error) {
 		}
 	}
 	return data, nil
+}
+
+func awayCortexJournal(repo string) (string, error) {
+	matched, base, _, err := lookupCortexForRepos([]string{repo})
+	if err != nil {
+		return "", err
+	}
+	if matched == nil || base == "" || !control.ValidCortexSlug(matched.Slug) {
+		return "", nil
+	}
+	dir := base
+	for _, part := range []string{matched.Slug, "memory", cortexjournal.Dir} {
+		dir = filepath.Join(dir, part)
+		info, err := os.Lstat(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
+			return "", fmt.Errorf("%s is not a plain directory", part)
+		}
+	}
+	return filepath.Join(dir, cortexjournal.Name), nil
 }
 
 func awayReadEvents(stateDir string, since time.Time) ([]away.Event, bool) {
@@ -229,17 +277,29 @@ func awayReadEvents(stateDir string, since time.Time) ([]away.Event, bool) {
 	return out, sc.Err() == nil
 }
 
+var awayCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
+
 func awayReasonCode(s string) string {
-	if len(s) > 64 || strings.ContainsAny(s, " /\\:\n") {
+	if !awayCodePattern.MatchString(s) {
 		return ""
 	}
 	return s
 }
 
-func awayReadDecisions(memoryDir string, since time.Time) []away.Decision {
-	data, err := awayTail(filepath.Join(memoryDir, cortexjournal.Path))
+func awayReadDecisions(repo string, since time.Time) ([]away.Decision, bool) {
+	path, err := awayCortexJournal(repo)
 	if err != nil {
-		return nil
+		return nil, false
+	}
+	if path == "" {
+		return nil, true
+	}
+	data, err := awayTail(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, true
+	}
+	if err != nil {
+		return nil, false
 	}
 	entries, _ := cortexjournal.Parse(data)
 	var out []away.Decision
@@ -248,7 +308,7 @@ func awayReadDecisions(memoryDir string, since time.Time) []away.Decision {
 			out = append(out, away.Decision{File: en.File, At: en.Time, By: en.By.Kind})
 		}
 	}
-	return out
+	return out, true
 }
 
 func awaySummaryText(s away.Summary) string {
@@ -355,6 +415,10 @@ func awayHoldText(kind string) string {
 		return "stopped"
 	case away.HoldPaused:
 		return "paused"
+	case away.HoldRefused:
+		return "held after a refusal"
+	case away.HoldRestricted:
+		return "held after an account restriction"
 	case away.HoldQuestion:
 		return "a question waits for you"
 	case away.HoldAwaitUser:

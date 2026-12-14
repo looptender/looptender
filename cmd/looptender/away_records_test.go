@@ -26,3 +26,22 @@ func TestAwaySummaryTextPutsPlainWordsBeforeTheRecordedCode(t *testing.T) {
 		}
 	}
 }
+
+func TestAwayReasonCodeKeepsOnlyCodes(t *testing.T) {
+	for in, want := range map[string]string{
+		"adapter_error":                  "adapter_error",
+		"rate.limited-elsewhere":         "rate.limited-elsewhere",
+		"":                               "",
+		"Adapter error at /private/path": "",
+		"token sk-example in a message":  "",
+		"error: refused":                 "",
+		"multi\nline":                    "",
+		strings.Repeat("a", 65):          "",
+		"ADAPTER_ERROR":                  "",
+		"adapter_error\u202e":            "",
+	} {
+		if got := awayReasonCode(in); got != want {
+			t.Errorf("awayReasonCode(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

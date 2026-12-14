@@ -31,6 +31,11 @@ const (
 	EndStop       = "stop"
 	EndAgent      = "agent_lowered"
 	EndUnreadable = "unreadable"
+	EndUnseen     = "unseen"
+
+	NoticeAccepted  = "accepted"
+	NoticeNone      = "none_accepted"
+	NoticeNoChannel = "no_channel"
 
 	ScopeProject = "project"
 	ScopeLoop    = "loop"
@@ -51,11 +56,19 @@ var (
 	ErrUntil     = errors.New("the end must be in the future")
 	ErrTooLong   = errors.New("the end is past the level's ceiling")
 	ErrNotPerson = errors.New("only a person may start or extend away mode")
+	ErrProject   = errors.New("a project scope needs the identity of its repository")
 )
 
 var scopeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$`)
 
 var idPattern = regexp.MustCompile(`^aw-[0-9a-f]{4,16}$`)
+
+var keyPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+type Project struct {
+	Name string `json:"name"`
+	Key  string `json:"key"`
+}
 
 type By struct {
 	Kind   string `json:"kind"`
@@ -67,6 +80,7 @@ type Record struct {
 	Version    int       `json:"version"`
 	ID         string    `json:"id"`
 	Scope      []string  `json:"scope"`
+	Projects   []Project `json:"projects,omitempty"`
 	Level      string    `json:"level"`
 	Since      time.Time `json:"since"`
 	Until      time.Time `json:"until,omitzero"`
@@ -75,6 +89,7 @@ type Record struct {
 	ChangedAt  time.Time `json:"changedAt"`
 	EndedAt    time.Time `json:"endedAt,omitzero"`
 	EndedBy    string    `json:"endedBy,omitempty"`
+	Notice     string    `json:"notice,omitempty"`
 	Generation int64     `json:"generation"`
 }
 
@@ -109,7 +124,7 @@ func ParseScope(s string) (kind, name string, err error) {
 }
 
 func validEnd(s string) bool {
-	return slices.Contains([]string{EndPerson, EndTime, EndCeiling, EndStop, EndAgent, EndUnreadable}, s)
+	return slices.Contains([]string{EndPerson, EndTime, EndCeiling, EndStop, EndAgent, EndUnreadable, EndUnseen}, s)
 }
 
 func (r Record) Valid() bool {
@@ -122,10 +137,24 @@ func (r Record) Valid() bool {
 	if len(r.Scope) == 0 || len(r.Scope) > MaxScopes {
 		return false
 	}
+	if r.Notice != "" && r.Notice != NoticeAccepted && r.Notice != NoticeNone && r.Notice != NoticeNoChannel {
+		return false
+	}
+	projects := 0
 	for _, s := range r.Scope {
-		if _, _, err := ParseScope(s); err != nil {
+		kind, name, err := ParseScope(s)
+		if err != nil {
 			return false
 		}
+		if kind == ScopeProject {
+			projects++
+			if p, ok := r.project(name); !ok || !keyPattern.MatchString(p.Key) {
+				return false
+			}
+		}
+	}
+	if len(r.Projects) != projects {
+		return false
 	}
 	if !r.Ceiling.After(r.Since) || r.Ceiling.Sub(r.Since) > MaxFor(r.Level)+Skew {
 		return false
@@ -161,26 +190,41 @@ func (r Record) End() time.Time {
 	return r.Ceiling
 }
 
-func (r Record) InScope(project, loop string) bool {
+func (r Record) project(name string) (Project, bool) {
+	for _, p := range r.Projects {
+		if strings.EqualFold(p.Name, name) {
+			return p, true
+		}
+	}
+	return Project{}, false
+}
+
+func (r Record) InScope(projectKey, loop string) bool {
 	for _, s := range r.Scope {
 		kind, name, err := ParseScope(s)
 		if err != nil {
 			continue
 		}
-		if (kind == ScopeProject && project != "" && strings.EqualFold(name, project)) || (kind == ScopeLoop && name == loop) {
+		if kind == ScopeLoop && name == loop {
 			return true
+		}
+		if kind == ScopeProject && projectKey != "" {
+			if p, ok := r.project(name); ok && p.Key == projectKey {
+				return true
+			}
 		}
 	}
 	return false
 }
 
 type Start struct {
-	Level string
-	Scope []string
-	Until time.Time
-	For   time.Duration
-	By    By
-	ID    string
+	Level    string
+	Scope    []string
+	Projects []Project
+	Until    time.Time
+	For      time.Duration
+	By       By
+	ID       string
 }
 
 func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
@@ -204,6 +248,18 @@ func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 		}
 	}
 	slices.Sort(scope)
+	var projects []Project
+	for _, v := range scope {
+		kind, name, _ := ParseScope(v)
+		if kind != ScopeProject {
+			continue
+		}
+		p, ok := Record{Projects: s.Projects}.project(name)
+		if !ok || !keyPattern.MatchString(p.Key) {
+			return Record{}, false, fmt.Errorf("%w: %s", ErrProject, name)
+		}
+		projects = append(projects, Project{Name: name, Key: p.Key})
+	}
 	limit := MaxFor(s.Level)
 	until := s.Until
 	if s.For > 0 {
@@ -217,7 +273,7 @@ func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 			return Record{}, false, fmt.Errorf("%w: at most %s at %s", ErrTooLong, limit, s.Level)
 		}
 	}
-	next := Record{Version: Version, ID: s.ID, Scope: scope, Level: s.Level, Since: now, Until: until, By: s.By, ChangedAt: now, Generation: 1}
+	next := Record{Version: Version, ID: s.ID, Scope: scope, Projects: projects, Level: s.Level, Since: now, Until: until, By: s.By, ChangedAt: now, Generation: 1}
 	extending := cur != nil && cur.Active()
 	if extending {
 		if _, _, lapsed := cur.Lapse(now); !lapsed {

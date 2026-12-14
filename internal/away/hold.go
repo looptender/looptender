@@ -14,6 +14,10 @@ func HoldOf(f control.File) (string, time.Time) {
 		return HoldStop, f.UpdatedAt
 	case f.Paused:
 		return HoldPaused, f.UpdatedAt
+	case f.Question != nil && f.Question.Kind == control.QuestionRefused:
+		return HoldRefused, f.UpdatedAt
+	case f.Question != nil && f.Question.Kind == control.QuestionRestricted:
+		return HoldRestricted, f.UpdatedAt
 	case f.Question != nil:
 		return HoldQuestion, f.UpdatedAt
 	case f.AwaitingUser:

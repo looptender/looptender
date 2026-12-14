@@ -3,7 +3,9 @@ package report
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -33,7 +35,44 @@ func bbPushContent(e Event, source string) (title, body string) {
 		}
 		return b.String()
 	}
+	if e.Type == "away" {
+		return "Looptender: away", awayPushBody(e.Data) + " · Device: " + label(source)
+	}
 	return "Looptender: " + eventName(e.Type), "Loop: " + label(e.Loop) + " · Device: " + label(source)
+}
+
+var awayPushLevels = map[string]string{"quiet": "Quiet", "routine": "Routine", "extended": "Extended", "unleashed": "Unleashed"}
+
+var awayPushTime = regexp.MustCompile(`^[0-2][0-9]:[0-5][0-9]$`)
+
+func awayPushBody(data map[string]any) string {
+	level, ok := awayPushLevels[fmt.Sprint(data["level"])]
+	if !ok {
+		level = "level unknown"
+	}
+	until, _ := data["until"].(string)
+	if !awayPushTime.MatchString(until) {
+		until = "time unknown"
+	}
+	verb := "started"
+	if changed, _ := data["changed"].(bool); changed {
+		verb = "changed"
+	}
+	loops := 0
+	switch n := data["loops"].(type) {
+	case int:
+		loops = n
+	case float64:
+		loops = int(n)
+	}
+	if loops < 0 || loops > 9999 {
+		loops = 0
+	}
+	noun := "loops"
+	if loops == 1 {
+		noun = "loop"
+	}
+	return fmt.Sprintf("Away mode %s (%s), until %s · %d %s", verb, level, until, loops, noun)
 }
 
 func validBBPushReply(body []byte) bool {

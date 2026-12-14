@@ -1,8 +1,11 @@
 package away
 
 import (
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/control"
 )
 
 func summaryRecord(t *testing.T) Record {
@@ -17,7 +20,7 @@ func summaryRecord(t *testing.T) Record {
 
 func TestBuildAllClear(t *testing.T) {
 	r := summaryRecord(t)
-	s := Build(r, []Loop{{Key: "k-api", Name: "example-api", Project: "example-app", EventsRead: true, SendsRead: true, SendsUsed: 4, SendsCap: 40,
+	s := Build(r, []Loop{{Key: "k-api", Name: "example-api", Project: "example-app", ProjectKey: keyOf("example-app"), EventsRead: true, SendsRead: true, SendsUsed: 4, SendsCap: 40,
 		Events: []Event{{At: t0.Add(time.Hour), Event: "tick", Action: "wake", Outcome: "succeeded"}, {At: t0.Add(2 * time.Hour), Event: "tick", Action: "none", Outcome: "succeeded"}}}}, 0, t0.Add(7*time.Hour))
 	if !s.AllClear || s.Counts.Checks != 2 || s.Counts.Sends != 1 || s.Counts.SendsCap != 40 || s.Loops != 1 || s.Ongoing {
 		t.Fatalf("summary = %+v", s)
@@ -27,7 +30,7 @@ func TestBuildAllClear(t *testing.T) {
 func TestBuild(t *testing.T) {
 	r := summaryRecord(t)
 	loops := []Loop{
-		{Key: "k-api", Name: "example-api", Project: "example-app", Hold: HoldQuestion, HoldSince: t0.Add(3 * time.Hour), EventsRead: true, SendsRead: true, SendsUsed: 9, SendsCap: 40,
+		{Key: "k-api", Name: "example-api", Project: "example-app", ProjectKey: keyOf("example-app"), Hold: HoldQuestion, HoldSince: t0.Add(3 * time.Hour), EventsRead: true, SendsRead: true, SendsUsed: 9, SendsCap: 40,
 			Events: []Event{
 				{At: t0.Add(-time.Hour), Event: "tick", Action: "wake", Outcome: "succeeded"},
 				{At: t0.Add(time.Hour), Event: "tick", Action: "wake", Outcome: "succeeded"},
@@ -44,9 +47,9 @@ func TestBuild(t *testing.T) {
 			},
 			Decisions: []Decision{{File: "decisions/merge-order.md", At: t0.Add(2 * time.Hour), By: "loop"}, {File: "decisions/old.md", At: t0.Add(-time.Hour), By: "loop"}},
 		},
-		{Key: "k-site", Name: "example-site", Project: "example-web", Hold: HoldPaused, EventsRead: true, SendsRead: true,
+		{Key: "k-site", Name: "example-site", Project: "example-web", ProjectKey: keyOf("example-web"), Hold: HoldPaused, EventsRead: true, SendsRead: true,
 			Events: []Event{{At: t0.Add(time.Hour), Event: "tick", Action: "wake", Outcome: "succeeded", Failed: true}}},
-		{Key: "k-docs", Name: "example-docs", Project: "example-app", EventsRead: false, SendsRead: false},
+		{Key: "k-docs", Name: "example-docs", Project: "example-app", ProjectKey: keyOf("example-app"), EventsRead: false, SendsRead: false},
 	}
 	s := Build(r, loops, 1, t0.Add(9*time.Hour))
 	if s.Loops != 2 {
@@ -91,12 +94,38 @@ func TestBuildOngoingUsesNow(t *testing.T) {
 
 func TestBuildClipsLongLists(t *testing.T) {
 	r := summaryRecord(t)
-	l := Loop{Name: "example-api", Project: "example-app", EventsRead: true, SendsRead: true}
+	l := Loop{Name: "example-api", Project: "example-app", ProjectKey: keyOf("example-app"), EventsRead: true, SendsRead: true}
 	for i := range 80 {
 		l.Events = append(l.Events, Event{At: t0.Add(time.Duration(i) * time.Minute), Event: "control", Action: "pause"})
 	}
 	s := Build(r, []Loop{l}, 0, t0.Add(7*time.Hour))
 	if len(s.Controls) != maxRows || !s.Truncated {
 		t.Fatalf("controls = %d truncated = %v", len(s.Controls), s.Truncated)
+	}
+}
+
+func TestRefusalAndRestrictionHoldsComeFirstAndAreNamed(t *testing.T) {
+	for kind, want := range map[string]string{control.QuestionRefused: HoldRefused, control.QuestionRestricted: HoldRestricted, "decision": HoldQuestion} {
+		if got, _ := HoldOf(control.File{Question: &control.Question{Kind: kind}}); got != want {
+			t.Errorf("HoldOf(%s) = %s, want %s", kind, got, want)
+		}
+	}
+	r, _, err := Begin(nil, start(Quiet, "project:example-app"), t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loops := []Loop{
+		{Name: "alpha-loop", ProjectKey: keyOf("example-app"), Hold: HoldPaused, EventsRead: true, SendsRead: true},
+		{Name: "beta-loop", ProjectKey: keyOf("example-app"), Hold: HoldQuestion, EventsRead: true, SendsRead: true},
+		{Name: "zeta-loop", ProjectKey: keyOf("example-app"), Hold: HoldRestricted, EventsRead: true, SendsRead: true},
+		{Name: "omega-loop", ProjectKey: keyOf("example-app"), Hold: HoldRefused, EventsRead: true, SendsRead: true},
+	}
+	s := Build(r, loops, 0, t0.Add(time.Hour))
+	var got []string
+	for _, n := range s.NeedsYou {
+		got = append(got, n.Kind)
+	}
+	if strings.Join(got, ",") != "refused,restricted,paused,question" {
+		t.Fatalf("needs you order = %v", got)
 	}
 }

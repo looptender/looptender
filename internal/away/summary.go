@@ -8,12 +8,14 @@ import (
 )
 
 const (
-	HoldStop      = "stop"
-	HoldPaused    = "paused"
-	HoldQuestion  = "question"
-	HoldAwaitUser = "await_user"
-	HoldEpisode   = "episode"
-	HoldBrief     = "brief"
+	HoldStop       = "stop"
+	HoldPaused     = "paused"
+	HoldQuestion   = "question"
+	HoldRefused    = "refused"
+	HoldRestricted = "restricted"
+	HoldAwaitUser  = "await_user"
+	HoldEpisode    = "episode"
+	HoldBrief      = "brief"
 
 	FailCheck = "check"
 	FailLane  = "lane"
@@ -50,18 +52,20 @@ type Decision struct {
 }
 
 type Loop struct {
-	Key        string
-	Name       string
-	Project    string
-	Hold       string
-	HoldSince  time.Time
-	Events     []Event
-	EventsRead bool
-	SendsUsed  int64
-	SendsCap   int64
-	SendsRead  bool
-	Lanes      []Lane
-	Decisions  []Decision
+	Key             string
+	Name            string
+	Project         string
+	ProjectKey      string
+	Hold            string
+	HoldSince       time.Time
+	Events          []Event
+	EventsRead      bool
+	SendsUsed       int64
+	SendsCap        int64
+	SendsRead       bool
+	Lanes           []Lane
+	Decisions       []Decision
+	DecisionsUnread bool
 }
 
 type Counts struct {
@@ -150,7 +154,7 @@ func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {
 	s := Summary{ID: r.ID, Level: r.Level, Scope: slices.Clone(r.Scope), Since: r.Since, Until: r.Until, EndedAt: r.EndedAt, EndedBy: r.EndedBy, Ongoing: r.Active(), BuiltAt: now, Approvals: approvals,
 		NeedsYou: []Need{}, Controls: []Control{}, Failures: []Failure{}, Lanes: []LaneRow{}, Decisions: []DecisionRow{}, Sends: []SendRow{}, Unread: []string{}}
 	for _, l := range loops {
-		if !r.InScope(l.Project, l.Name) {
+		if !r.InScope(l.ProjectKey, l.Name) {
 			continue
 		}
 		s.Loops++
@@ -159,6 +163,9 @@ func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {
 		}
 		if !l.EventsRead {
 			s.Unread = append(s.Unread, l.Name+": run log")
+		}
+		if l.DecisionsUnread {
+			s.Unread = append(s.Unread, l.Name+": decisions journal")
 		}
 		var sent int64
 		for _, e := range l.Events {
@@ -210,7 +217,12 @@ func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {
 			}
 		}
 	}
-	sort.SliceStable(s.NeedsYou, func(i, j int) bool { return s.NeedsYou[i].Loop < s.NeedsYou[j].Loop })
+	sort.SliceStable(s.NeedsYou, func(i, j int) bool {
+		if a, b := holdRank(s.NeedsYou[i].Kind), holdRank(s.NeedsYou[j].Kind); a != b {
+			return a < b
+		}
+		return s.NeedsYou[i].Loop < s.NeedsYou[j].Loop
+	})
 	byTime := func(a, b time.Time) bool { return a.After(b) }
 	sort.SliceStable(s.Controls, func(i, j int) bool { return byTime(s.Controls[i].At, s.Controls[j].At) })
 	sort.SliceStable(s.Failures, func(i, j int) bool { return byTime(s.Failures[i].At, s.Failures[j].At) })
@@ -243,4 +255,12 @@ func firstNonEmpty(v ...string) string {
 		}
 	}
 	return ""
+}
+
+func holdRank(kind string) int {
+	switch kind {
+	case HoldRefused, HoldRestricted:
+		return 0
+	}
+	return 1
 }

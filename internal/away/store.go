@@ -113,6 +113,18 @@ func acquire(dir string) (*lock.Lock, error) {
 }
 
 func Current(dir string, now time.Time) (*Record, error) {
+	cur, err := Load(dir)
+	if err != nil && !errors.Is(err, ErrUnreadable) {
+		return nil, err
+	}
+	if err == nil && cur == nil {
+		return nil, nil
+	}
+	if err == nil {
+		if _, _, lapsed := cur.Lapse(now); !lapsed {
+			return cur, nil
+		}
+	}
 	return Update(dir, func(cur *Record, unreadable bool) (Change, error) {
 		if unreadable {
 			return Change{}, ErrUnreadable

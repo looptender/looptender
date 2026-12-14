@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -54,6 +56,8 @@ type awayLoopRef struct {
 	entry   registry.Entry
 	cfg     *config.Config
 	project string
+	repo    string
+	key     string
 }
 
 func afkCommand(e env, args []string) int {
@@ -96,15 +100,18 @@ func afkCommand(e env, args []string) int {
 		e.errf("afk refused: the loop registry could not be read (%v); nothing changed", regErr)
 		return exitFailed
 	}
+	var known []away.Project
 	if len(scopes) == 0 {
 		p, err := awayCurrentProject(loops)
 		if err != nil {
 			e.errf("afk refused: %v; nothing changed", err)
 			return exitUsage
 		}
-		scopes = awayScopeFlag{away.ScopeProject + ":" + p}
+		known = append(known, p)
+		scopes = awayScopeFlag{away.ScopeProject + ":" + p.Name}
 	}
-	if err := awayCheckScopes(scopes, loops); err != nil {
+	projects, err := awayCheckScopes(scopes, loops, known)
+	if err != nil {
 		e.errf("afk refused: %v; nothing changed", err)
 		return exitUsage
 	}
@@ -118,30 +125,70 @@ func afkCommand(e env, args []string) int {
 		e.errf("afk refused: %v; nothing changed", err)
 		return exitFailed
 	}
-	start := away.Start{Level: *level, Scope: scopes, Until: until, For: *forFlag, By: away.By{Kind: away.ByPerson, Device: awayDevice(), Check: away.CheckSession}, ID: id}
-	if _, _, err := away.Begin(nil, start, now); err != nil {
+	start := away.Start{Level: *level, Scope: scopes, Projects: projects, Until: until, For: *forFlag, By: away.By{Kind: away.ByPerson, Device: awayDevice(), Check: away.CheckSession}, ID: id}
+	trial, _, err := away.Begin(nil, start, now)
+	if err != nil {
 		e.errf("afk refused: %v; nothing changed", err)
 		return exitUsage
 	}
-	channels := awayChannels(loops, scopes)
+	channels := awayChannels(loops, trial)
+	notice := away.NoticeAccepted
 	if len(channels) == 0 {
 		if err := confirmPresenceFor(e.ctx, awayPresence(), awayDigest(id), "looptender: go away at "+*level+" with no channel to tell you", awayNow); err != nil {
-			e.errf("afk refused: no notification channel is configured for the loops in scope, so the start notice would reach nobody, and the Touch ID or password check did not confirm it (%v); nothing changed. Configure a report channel (`looptender report test`) or run this at the device", cloudPresenceError(err))
+			e.errf("afk refused: no BB push channel is set up for the loops in scope, so the start notice would reach nobody, and the Touch ID or password check did not confirm it (%v); nothing changed. Set up BB push for a loop in scope or run this at the device", cloudPresenceError(err))
 			return exitFailed
 		}
 		start.By.Check = away.CheckPresence
+		notice = away.NoticeNoChannel
 	}
 	extended := false
 	r, err := away.Update(dir, func(cur *away.Record, _ bool) (away.Change, error) {
 		next, ext, err := away.Begin(cur, start, now)
 		extended = ext
+		next.Notice = notice
 		return away.Change{Next: &next}, err
 	})
 	if err != nil {
 		e.errf("afk refused: %v; nothing changed", err)
 		return exitFailed
 	}
-	results := awayNotify(e, channels, awayNoticeText(*r, extended))
+	results, accepted := awayNotify(e, channels, awayNoticeFor(*r, extended, loops))
+	if len(channels) > 0 && !accepted {
+		fmt.Fprintln(e.stdout, "notice: no channel accepted the start notice, so nobody was told that away mode started")
+		for _, n := range results {
+			fmt.Fprintf(e.stdout, "notice: %s %s\n", n.Channel, n.Outcome)
+		}
+		check := away.CheckPresence
+		endedBy := ""
+		if err := confirmPresenceFor(e.ctx, awayPresence(), awayDigest(r.ID+"-unseen"), "looptender: stay away at "+r.Level+" with nobody told", awayNow); err != nil {
+			endedBy = away.EndUnseen
+		}
+		r, err = away.Update(dir, func(cur *away.Record, _ bool) (away.Change, error) {
+			if cur == nil || cur.ID != r.ID || !cur.Active() {
+				return away.Change{}, nil
+			}
+			next := *cur
+			if endedBy != "" {
+				done, ok := away.Finish(*cur, endedBy, awayNow().UTC())
+				if !ok {
+					return away.Change{}, nil
+				}
+				next = done
+			} else {
+				next.By.Check, next.ChangedAt, next.Generation = check, awayNow().UTC(), cur.Generation+1
+			}
+			next.Notice = away.NoticeNone
+			return away.Change{Next: &next}, nil
+		})
+		if err != nil {
+			e.errf("afk: the away state could not be updated after the notice failed: %v", err)
+			return exitFailed
+		}
+		if endedBy != "" {
+			e.errf("afk: away mode ended at once: nobody was told it started, and the Touch ID or password check did not confirm it. Set up BB push for a loop in scope or run this at the device")
+			return exitFailed
+		}
+	}
 	if *asJSON {
 		return awayPrintJSON(e, struct {
 			Away    away.Record   `json:"away"`
@@ -154,8 +201,13 @@ func afkCommand(e env, args []string) int {
 		verb = "still away"
 	}
 	fmt.Fprintf(e.stdout, "%s: %s at %s, %s, until %s. Nothing an agent may do has changed; the return summary is built from records only.\n", verb, r.ID, r.Level, strings.Join(r.Scope, ", "), awayEndText(*r))
-	for _, n := range results {
-		fmt.Fprintf(e.stdout, "notice: %s %s\n", n.Channel, n.Outcome)
+	if accepted {
+		for _, n := range results {
+			fmt.Fprintf(e.stdout, "notice: %s %s\n", n.Channel, n.Outcome)
+		}
+	}
+	if len(channels) == 0 {
+		fmt.Fprintln(e.stdout, "notice: no BB push channel is set up for the loops in scope; you confirmed at the device instead")
 	}
 	fmt.Fprintln(e.stdout, "end it with `looptender back`; see it with `looptender away status`")
 	return exitOK
@@ -215,18 +267,26 @@ func backCommand(e env, args []string) int {
 		e.errf("back: the away state could not be ended")
 		return exitFailed
 	}
-	s := awayBuildSummary(*r, *directory, now)
+	s, built := awayBuildSummaryWithin(*r, *directory, now)
 	if *asJSON {
+		var sum *away.Summary
+		if built {
+			sum = &s
+		}
 		return awayPrintJSON(e, struct {
-			Away    away.Record  `json:"away"`
-			Ended   bool         `json:"ended"`
-			Summary away.Summary `json:"summary"`
-		}{*r, ended, s})
+			Away    away.Record   `json:"away"`
+			Ended   bool          `json:"ended"`
+			Summary *away.Summary `json:"summary"`
+		}{*r, ended, sum})
 	}
 	if !ended {
 		fmt.Fprintf(e.stdout, "not away: %s had already ended (%s); its summary follows\n", r.ID, awayEndedText(r.EndedBy))
 	} else {
 		fmt.Fprintf(e.stdout, "back: %s ended\n", r.ID)
+	}
+	if !built {
+		fmt.Fprintf(e.stdout, "the summary could not be read within %s; the away state has ended. Try `looptender away summary --id %s`\n", awaySummaryLimit, r.ID)
+		return exitOK
 	}
 	fmt.Fprint(e.stdout, awaySummaryText(s))
 	return exitOK
@@ -328,7 +388,11 @@ func awaySummaryCommand(e env, args []string) int {
 		e.errf("away summary: no absence is recorded")
 		return exitFailed
 	}
-	s := awayBuildSummary(*r, *directory, awayNow().UTC())
+	s, built := awayBuildSummaryWithin(*r, *directory, awayNow().UTC())
+	if !built {
+		e.errf("away summary: the summary could not be read within %s", awaySummaryLimit)
+		return exitFailed
+	}
 	if *asJSON {
 		return awayPrintJSON(e, s)
 	}
@@ -440,6 +504,8 @@ func awayEndedText(by string) string {
 		return "lowered from an agent session"
 	case away.EndUnreadable:
 		return "its record could not be trusted"
+	case away.EndUnseen:
+		return "nobody was told it started"
 	}
 	return by
 }
@@ -465,20 +531,31 @@ func awayLoops(directory string) ([]awayLoopRef, error) {
 			out = append(out, awayLoopRef{entry: entry})
 			continue
 		}
-		out = append(out, awayLoopRef{entry: entry, cfg: cfg, project: awayProjectOf(cfg.Loop)})
+		ref := awayLoopRef{entry: entry, cfg: cfg}
+		ref.project, ref.repo, ref.key = awayProjectOf(cfg.Loop)
+		out = append(out, ref)
 	}
 	return out, nil
 }
 
-func awayProjectOf(l config.Loop) string {
+func awayProjectOf(l config.Loop) (name, repo, key string) {
 	if len(l.Progress.Repositories) == 0 {
-		return ""
+		return "", "", ""
 	}
-	p := filepath.Base(filepath.Clean(l.Progress.Repositories[0]))
+	canon, ok := canonicalizeRepoForCortexMatch(l.Progress.Repositories[0])
+	if !ok {
+		return "", "", ""
+	}
+	p := filepath.Base(canon)
 	if p == "." || p == string(filepath.Separator) {
-		return ""
+		return "", "", ""
 	}
-	return state.CleanLaneTitle(p)
+	return state.CleanLaneTitle(p), canon, awayRepoKey(canon)
+}
+
+func awayRepoKey(canon string) string {
+	sum := sha256.Sum256([]byte("away-project:" + canon))
+	return hex.EncodeToString(sum[:8])
 }
 
 func awayProjects(loops []awayLoopRef) []string {
@@ -492,7 +569,7 @@ func awayProjects(loops []awayLoopRef) []string {
 	return out
 }
 
-func awayCurrentProject(loops []awayLoopRef) (string, error) {
+func awayCurrentProject(loops []awayLoopRef) (away.Project, error) {
 	wd, err := awayWorkDir()
 	known := awayProjects(loops)
 	hint := "name one with --scope project:NAME"
@@ -500,49 +577,75 @@ func awayCurrentProject(loops []awayLoopRef) (string, error) {
 		hint += " (" + strings.Join(known, ", ") + ")"
 	}
 	if err != nil {
-		return "", fmt.Errorf("the current directory could not be read; %s", hint)
+		return away.Project{}, fmt.Errorf("the current directory could not be read; %s", hint)
 	}
 	for d := filepath.Clean(wd); ; d = filepath.Dir(d) {
 		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
-			name := state.CleanLaneTitle(filepath.Base(d))
-			for _, p := range known {
-				if strings.EqualFold(p, name) {
-					return p, nil
+			canon, ok := canonicalizeRepoForCortexMatch(d)
+			if ok {
+				key := awayRepoKey(canon)
+				for _, l := range loops {
+					if l.key == key {
+						return away.Project{Name: l.project, Key: key}, nil
+					}
 				}
 			}
-			return "", fmt.Errorf("no loop works in %s; %s", name, hint)
+			return away.Project{}, fmt.Errorf("no loop works in %s; %s", state.CleanLaneTitle(filepath.Base(d)), hint)
 		}
 		if filepath.Dir(d) == d {
 			break
 		}
 	}
-	return "", fmt.Errorf("the current directory is not in a repository; %s", hint)
+	return away.Project{}, fmt.Errorf("the current directory is not in a repository; %s", hint)
 }
 
-func awayCheckScopes(scopes []string, loops []awayLoopRef) error {
+func awayCheckScopes(scopes []string, loops []awayLoopRef, known []away.Project) ([]away.Project, error) {
+	projects := append([]away.Project(nil), known...)
 	for _, s := range scopes {
 		kind, name, err := away.ParseScope(s)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		found := false
+		if kind == away.ScopeLoop {
+			found := false
+			for _, l := range loops {
+				if l.entry.Loop == name {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return nil, fmt.Errorf("no registered loop matches %s", s)
+			}
+			continue
+		}
+		if slices.ContainsFunc(projects, func(p away.Project) bool { return strings.EqualFold(p.Name, name) }) {
+			continue
+		}
+		keys := map[string]string{}
 		for _, l := range loops {
-			if (kind == away.ScopeProject && strings.EqualFold(l.project, name)) || (kind == away.ScopeLoop && l.entry.Loop == name) {
-				found = true
-				break
+			if l.key != "" && strings.EqualFold(l.project, name) {
+				keys[l.key] = l.project
 			}
 		}
-		if !found {
-			return fmt.Errorf("no registered loop matches %s", s)
+		switch len(keys) {
+		case 0:
+			return nil, fmt.Errorf("no registered loop matches %s", s)
+		case 1:
+			for key, n := range keys {
+				projects = append(projects, away.Project{Name: n, Key: key})
+			}
+		default:
+			return nil, fmt.Errorf("%d different repositories are named %s; run afk from inside the one you mean", len(keys), name)
 		}
 	}
-	return nil
+	return projects, nil
 }
 
 func awayInScope(r away.Record, loops []awayLoopRef) []awayLoopRef {
 	var out []awayLoopRef
 	for _, l := range loops {
-		if r.InScope(l.project, l.entry.Loop) {
+		if r.InScope(l.key, l.entry.Loop) {
 			out = append(out, l)
 		}
 	}

@@ -1,10 +1,13 @@
 package away
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,12 +18,23 @@ var t0 = time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC)
 
 var person = By{Kind: ByPerson, Device: "example-mac", Check: CheckSession}
 
+func keyOf(name string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(name)))
+	return hex.EncodeToString(sum[:8])
+}
+
 func start(level string, scope ...string) Start {
-	return Start{Level: level, Scope: scope, By: person, ID: "aw-7f3c"}
+	s := Start{Level: level, Scope: scope, By: person, ID: "aw-7f3c"}
+	for _, v := range scope {
+		if kind, name, err := ParseScope(v); err == nil && kind == ScopeProject {
+			s.Projects = append(s.Projects, Project{Name: name, Key: keyOf(name)})
+		}
+	}
+	return s
 }
 
 func TestBegin(t *testing.T) {
-	active := Record{Version: Version, ID: "aw-1111", Scope: []string{"project:example-app"}, Level: Quiet, Since: t0.Add(-time.Hour), Ceiling: t0.Add(23 * time.Hour), By: person, ChangedAt: t0.Add(-time.Hour), Generation: 3}
+	active := Record{Version: Version, ID: "aw-1111", Scope: []string{"project:example-app"}, Projects: []Project{{Name: "example-app", Key: keyOf("example-app")}}, Level: Quiet, Since: t0.Add(-time.Hour), Ceiling: t0.Add(23 * time.Hour), By: person, ChangedAt: t0.Add(-time.Hour), Generation: 3}
 	lapsed := active
 	lapsed.Until, lapsed.Ceiling = t0.Add(-time.Minute), t0.Add(-time.Minute)
 	ended, _ := Finish(active, EndPerson, t0.Add(-time.Minute))
@@ -134,6 +148,10 @@ func TestValidRefusesTampering(t *testing.T) {
 		"unknown end reason":   func(r *Record) { r.EndedAt, r.EndedBy = t0, "x" },
 		"bad id":               func(r *Record) { r.ID = "x" },
 		"bad scope":            func(r *Record) { r.Scope = []string{"all"} },
+		"project with no key":  func(r *Record) { r.Projects = nil },
+		"project with bad key": func(r *Record) { r.Projects = []Project{{Name: "example-app", Key: "x"}} },
+		"extra project":        func(r *Record) { r.Projects = append(r.Projects, Project{Name: "other", Key: keyOf("other")}) },
+		"unknown notice":       func(r *Record) { r.Notice = "sent" },
 		"no generation":        func(r *Record) { r.Generation = 0 },
 		"unleashed too long":   func(r *Record) { r.Level = Unleashed },
 	} {
@@ -147,14 +165,30 @@ func TestValidRefusesTampering(t *testing.T) {
 }
 
 func TestInScope(t *testing.T) {
-	r := Record{Scope: []string{"project:Example-App", "loop:example-docs"}}
+	r := Record{Scope: []string{"project:Example-App", "loop:example-docs"}, Projects: []Project{{Name: "Example-App", Key: keyOf("example-app")}}}
 	for _, c := range []struct {
-		project, loop string
-		want          bool
-	}{{"example-app", "x", true}, {"other", "example-docs", true}, {"other", "example-api", false}, {"", "", false}} {
-		if got := r.InScope(c.project, c.loop); got != c.want {
-			t.Errorf("InScope(%q,%q) = %v", c.project, c.loop, got)
+		key, loop string
+		want      bool
+	}{{keyOf("example-app"), "x", true}, {keyOf("other"), "example-docs", true}, {keyOf("other"), "example-api", false}, {"", "", false}} {
+		if got := r.InScope(c.key, c.loop); got != c.want {
+			t.Errorf("InScope(%q,%q) = %v", c.key, c.loop, got)
 		}
+	}
+}
+
+func TestBeginNeedsARepositoryIdentityForEachProject(t *testing.T) {
+	s := start(Quiet, "project:example-app")
+	s.Projects = nil
+	if _, _, err := Begin(nil, s, t0); !errors.Is(err, ErrProject) {
+		t.Fatalf("err = %v", err)
+	}
+	s = start(Quiet, "project:example-app")
+	r, _, err := Begin(nil, s, t0)
+	if err != nil || len(r.Projects) != 1 || r.Projects[0].Key != keyOf("example-app") || !r.Valid() {
+		t.Fatalf("r = %+v err = %v", r, err)
+	}
+	if r.InScope(keyOf("another-example-app"), "x") {
+		t.Fatal("a different repository with the same folder name matched")
 	}
 }
 
