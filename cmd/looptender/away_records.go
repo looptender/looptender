@@ -131,11 +131,12 @@ var awaySummaryBuild = awayBuildSummary
 
 func awayBuildSummaryWithin(r away.Record, directory string, now time.Time) (away.Summary, bool) {
 	done := make(chan away.Summary, 1)
-	go func() { done <- awaySummaryBuild(r, directory, now) }()
+	build, limit := awaySummaryBuild, awaySummaryLimit
+	go func() { done <- build(r, directory, now) }()
 	select {
 	case s := <-done:
 		return s, true
-	case <-time.After(awaySummaryLimit):
+	case <-time.After(limit):
 		return away.Summary{}, false
 	}
 }
