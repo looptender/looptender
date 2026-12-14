@@ -354,3 +354,44 @@ func TestResumeNeedsTheLaneFolderLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestALaneRepositoryCopiesNothingFromThePersonsGitConfig(t *testing.T) {
+	dir := canonicalTemp(t)
+	repo, _ := personRepo(t, dir, true)
+	for _, kv := range [][2]string{
+		{"url.https://example-token-insteadof@git.example.com/.insteadOf", "https://git.example.com/"},
+		{"http.extraheader", "Authorization: Bearer example-token-header"},
+		{"credential.helper", "store --file=/example/example-token-helper"},
+		{"remote.origin.pushurl", "https://example-token-pushurl@git.example.com/example/person.git"},
+	} {
+		runGitT(t, repo, "config", kv[0], kv[1])
+	}
+	state := filepath.Join(dir, "state")
+	if err := EnableWith(state, 3, 10, "codex", GitOptions{On: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Spawn(context.Background(), codexLaneRequest(t, state, repo, "docs", "main"), laneRepoDeps(&fakeSpawn{}, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(LaneDir(state, "docs"), worktreeName)
+	for _, key := range []string{"http.extraheader", "credential.helper", "remote.origin.pushurl"} {
+		cmd := exec.Command("git", "-C", wt, "config", "--local", "--get-all", key)
+		cmd.Env = testGitEnv()
+		if out, _ := cmd.Output(); len(out) != 0 {
+			t.Errorf("the lane's config has %s: %s", key, out)
+		}
+	}
+	cmd := exec.Command("git", "-C", wt, "config", "--local", "--get-regexp", `^url\.`)
+	cmd.Env = testGitEnv()
+	if out, _ := cmd.Output(); len(out) != 0 {
+		t.Errorf("the lane's config has a URL rewrite: %s", out)
+	}
+	filepath.Walk(LaneDir(state, "docs"), func(p string, fi os.FileInfo, err error) error {
+		if err == nil && fi.Mode().IsRegular() {
+			if b, _ := os.ReadFile(p); strings.Contains(string(b), "example-token") {
+				t.Errorf("%s holds a value from the person's Git config", p)
+			}
+		}
+		return nil
+	})
+}
