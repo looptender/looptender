@@ -80,8 +80,6 @@ func (k *SoftKey) cose() []byte {
 	return b
 }
 
-func (k *SoftKey) PublicKey() []byte { return k.cose() }
-
 func clientData(typ string, challenge, origin string) []byte {
 	b, _ := json.Marshal(map[string]any{"type": typ, "challenge": challenge, "origin": origin, "crossOrigin": false})
 	return b

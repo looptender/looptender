@@ -1,9 +1,11 @@
 # Paired-device list integrity
 
 Status: proposal for the owner's decision, 2026-12-14. Nothing here is built.
-It follows [Studio remote access, slice 1](remote.md), whose threat model now
-states the limit this page is about, and it shares a root problem with
-[#1138](https://github.com/looptender/looptender/issues/1138).
+It follows [Studio remote access, slice 1](remote.md), whose threat model
+states the limit this page is about. It shares a root problem with
+[#1138](https://github.com/looptender/looptender/issues/1138), and away mode's
+Unleashed level ([#1161](https://github.com/looptender/looptender/pull/1161))
+needs the same mechanism for its own state.
 
 ## The problem
 
@@ -17,16 +19,17 @@ A process running as the person can therefore, without any prompt:
 
 | Change | Effect today | Recorded in the remote audit | Would the person notice |
 | --- | --- | --- | --- |
-| Add a credential of its own, with user verification set | Signs in, pauses, stops, and confirms resumes, approvals and answers like a paired phone | Sign-in and each action, under the device name the process chose; no `pair-start` or `pair-approve` for that credential | Only by reading `studio remote devices`, where the entry is listed, or by noticing a short credential hash in the audit that no pairing produced |
+| Add a credential of its own, with user verification set | Signs in, views, pauses, stops, and confirms whatever a paired phone confirms with a passkey: a resume, and lane work approvals, replies, queued messages and checkpoints | Sign-in and each action, under the device name the process chose; no `pair-start` or `pair-approve` for that credential | Hardly: `studio remote devices` lists the entry, but it can copy a real name and any date, and the command shows no credential hash |
 | Replace a paired credential, keeping its name and ID | Same as above, under the person's own device | As the person's device, with a new credential hash | Yes, the next time the person's phone signs in, which fails |
-| Allow another tailnet login in `remote.json` | That login reaches the sign-in page; it still needs a listed credential | Its connections and sign-ins | Only in `studio remote status` |
+| Allow another tailnet login in `remote.json` | That login reaches the sign-in page; it still needs a listed credential, and the login must already be on the person's tailnet | Its connections and sign-ins | Only in `studio remote status` |
 | Change the relying party host in `remote.json` | `serve` refuses to start when it differs from the tailnet address | Nothing | `serve` fails with a message |
 | Delete or rewrite `remote-audit.jsonl` | Studio shows what the file now says | Not recorded | No |
 | Edit the list while `serve` runs | None until `serve` restarts: the core keeps the list in memory, and a sign-in or revoke before then overwrites the edit | Nothing | No |
 
-The edit takes effect after `serve` restarts, which ends every remote session.
-The reproduction is in `internal/remote/paired_list_test.go`, on scratch state
-with a test-only software authenticator.
+The restart that makes an edit count can be caused by the same process:
+`serve`'s person check is cooperative, and the person sees only that remote
+sessions ended. The tests in `internal/remote/paired_list_test.go` hold the
+documented limit on scratch state with a test-only software authenticator.
 
 What this does not change: such a process can already write a loop's
 `control.json` directly, as [the presence helper](../presence-helper.md#threat-model-an-agent-on-the-same-mac-as-the-same-user)
@@ -37,87 +40,140 @@ say. Remote access adds two things on top:
    device. Without a seal, that record shows only that some listed key signed.
 2. **Reach that outlives the process.** A planted credential is a key held
    somewhere else. It keeps working after the process that planted it has
-   ended or been removed, and the [relay](remote.md#later-design-only-an-end-to-end-encrypted-relay)
-   would remove the need for that key's holder to be on the person's tailnet.
+   ended or been removed, from any device that reaches the node as an allowed
+   tailnet login; the [relay](remote.md#later-design-only-an-end-to-end-encrypted-relay)
+   would remove that condition.
 
-The goal is to close both: a remote confirmation counts only for a credential
-that a person added at the desk with the presence check, and a revoked
-credential stays revoked.
+## What a seal can and cannot achieve
+
+The verifier is the core, which is not hardened and which the person's
+processes can replace or re-run. A seal therefore cannot stop a process that
+runs its own Looptender:
+
+- **Downgrade.** Write a list in today's format, stop `serve`, and start a
+  released older build, which trusts the file as written. The node state in
+  `remote-node-v1/` is readable by the same account, and the person check for
+  `serve` is cooperative.
+- **A modified build** of this public repository that skips verification.
+
+The scope is therefore: **a quiet, data-only plant becomes one that needs a
+substitute `serve` kept running**, which is visible as a different process
+and, on the relay path, is not enough (see below). That is weaker than "a
+same-user process cannot pair". Whether it meets relay decision 7 ("the
+paired-client list resists a same-user edit") is a question for the owner.
+
+On the relay path one mitigation does hold: remote resume and approvals over
+the relay exist only in builds that require the seal, so the downgrade route
+reaches the tailnet path at most, never the relay.
 
 ## What any seal must answer
 
 - **The anchor.** A signature over the list proves nothing if the verifier
   reads the public key from a file the same process can replace. The verifier
-  needs a key, or a key reference, that a process running as the person
-  cannot create, replace or use without the person.
+  needs a key that a process running as the person cannot create, replace or
+  use without the person.
+- **The signer's protocol.** A key only the helper can use is still reachable
+  by anyone who can run the helper. What the helper agrees to sign, and what
+  its prompt says, is the real anchor (see C1 under option C).
 - **Revocation without a prompt.** Removing authority never asks for presence
   ([enrollment grants](../presence-helper.md)). A revoke must not need the
   sealing key, yet deleting a revocation must not bring a credential back.
 - **Rollback.** An older, validly sealed list must not replace a newer one.
-- **Fields that change on every sign-in.** The signature counter and "last
-  used" change without a person present, so they cannot be under a
-  presence-gated seal.
+- **Fields that change without a person.** The signature counter, "last used"
+  and the passkey's synced flag (backup state) change at every sign-in, so
+  they cannot be under a presence-gated seal.
+- **More than one record.** Away mode's Unleashed level needs its own state
+  sealed the same way, so the helper's operations take a named record, not
+  only the paired list.
 
 ## Options
 
 ### A. State the limit only
 
-Done in the documentation now: [Studio from your phone](../studio-remote.md#pair-a-phone)
+Done in the documentation: [Studio from your phone](../studio-remote.md#pair-a-phone)
 and the slice 1 threat model say the list trusts any process running as the
 person. No code and no prompts. Both problems above stay.
 
-### B. A seal any honest build can check, keyed from the person's own secrets
+### B. Dropped: a seal keyed from the person's own secrets
 
-As `cloud.json` does in the [accounts design](accounts-and-online-studio.md):
-an HMAC over the list under a key kept in the login keychain (macOS) or a
-`0600` file (Linux, Windows), checked on load. An entry added by a program
-that edits JSON and does not compute the seal is refused. A process that
-reads the key and computes the seal is not stopped. No prompts, every
-platform, small. It catches careless and scripted edits, which is most of
-what an agent would do by accident, but it is not a guard and must not be
-described as one.
+An HMAC under a key in the login keychain or a `0600` file, as `cloud.json`
+does in the [accounts design](accounts-and-online-studio.md), catches only
+edits that do not recompute it. On Linux and Windows pairing is refused, so
+slice 1 below already refuses any list there and B has nothing to protect; on
+macOS C replaces it. Shipping B would invite a stronger reading than it
+supports, so it is not proposed.
 
 ### C. A presence-gated key that only Looptender's helper can reach (macOS)
 
 The presence helper already runs as a pinned, hardened, separately signed
-binary that a same-user process cannot alter while it runs. Give it a key:
+binary that a same-user process cannot alter while it runs. Give it a key and
+a small store:
 
 - **Sealing key.** A P-256 key created in the Secure Enclave, non-exportable,
-  with a user-presence access control, so each signature needs Touch ID or
-  the password. It lives in a keychain access group that only binaries signed
-  with Looptender's team identity can use, so another program running as the
-  person can neither use it, delete it nor create one under the same name.
-  That access group is the anchor; the core asks the helper for the public key
-  rather than reading it from a file.
-- **Pairing.** The helper's existing presence check becomes the signature: the
-  core sends the digest of the new list (credential IDs, public keys, names,
-  relying party host, allowed logins, a generation number), the helper
-  evaluates presence once and signs it. One prompt, as today.
-- **Revocation.** The core asks the helper to record a revoked credential in
-  a revocation set kept in the same access group. The helper accepts that
-  without presence, because it only removes authority; anyone can ask, and
-  the worst outcome is a revoked phone, which is recorded and which the
-  person reverses by pairing again. A process running as the person cannot
-  remove an entry from that set.
-- **Rollback.** The helper keeps the highest generation it has signed; a list
-  with a lower generation does not verify.
-- **Counters and last used** move to a separate unsealed state file. Rolling
-  them back helps only a cloned authenticator, which user verification
-  already makes hard; the single-use challenge still carries the weight, as
-  the slice 1 threat model says for synced passkeys.
-- **Load.** The core verifies the list through the helper when `serve` starts
-  and again before each passkey confirmation (one local helper run, no prompt).
+  with a user-presence access control (biometry or the account password) and
+  `ThisDeviceOnly` protection, never synchronizable. It lives in a
+  data protection keychain access group that only binaries signed with
+  Looptender's team identity can use; another program calling the keychain
+  for that group gets a missing-entitlement error. The core asks the helper
+  for the public key rather than reading it from a file.
+- **Helper store**, in the same access group, `ThisDeviceOnly`, never
+  synchronizable: for each named record, the highest generation the helper
+  has signed and the set of revoked entries.
+- **Load.** The core verifies a record through the helper each time it reads
+  the file from disk (at `serve` start, and when it reloads), and keeps the
+  verified copy in memory; a passkey confirmation checks the in-memory copy,
+  which only a verified load or a sealed change replaces.
 
-Costs and unknowns:
+**C1. The helper's protocol is the anchor.** Entitlements belong to the
+binary, not to whoever runs it: any process running as the person can start
+`looptender-presence` and ask it to seal. Today a helper reply is worthless
+without the core's one-time key; a seal would be valuable to anyone. So:
 
-- Keychain access groups and Secure Enclave keys need the data protection
-  keychain, which needs the helper signed with a Developer ID and an
-  entitlement that may require a provisioning profile, and possibly an app
-  bundle instead of a bare executable. Today the helper is ad hoc signed by
-  default. This must be confirmed in a spike before anything else (slice 2).
-- One prompt on upgrade to seal the existing list, or re-pairing.
-- macOS only. Linux and Windows have no presence helper, so pairing there is
-  already refused; see slice 1 for what to do with a list found there.
+- The helper exposes exactly three operations on a named record: **sign with
+  presence**, **verify**, and **revoke**. There is no delete, reset or
+  unsigned write.
+- **Sign** takes the previous sealed record and the new one. The helper
+  verifies the previous seal and its generation, computes the difference, and
+  refuses anything but a valid next generation. The first seal of a record
+  starts from an empty record.
+- The helper **composes the prompt itself from the difference** it is about
+  to sign: each added device's name and short credential hash, and any change
+  to allowed logins, host or transport. It never shows text supplied by the
+  caller.
+- **Revoke** adds an entry to the helper's revocation set for that record
+  without presence: it only removes authority. Anyone can ask, and the worst
+  outcome is a revoked phone, which the person reverses by pairing again.
+- **The limit that stays:** a person who approves a prompt they did not start
+  blesses the plant. The prompt names exactly what is added, which is the most
+  the helper can do; a plant timed to race a real pairing still shows a second
+  device and hash the person did not expect.
+
+**What is sealed.** Credential IDs, public keys, names, pairing times,
+the relying party host, the transport and the allowed logins. In the relay
+slice, also each client's static key, the pinned origin and every expiry date,
+so a plant cannot extend one. The counter, last used and synced flag move to
+an unsealed state file; rolling them back helps only a cloned authenticator,
+and the single-use challenge still carries the weight, as slice 1 says for
+synced passkeys. `revoked_at` in the list becomes advisory: the helper's
+revocation set is authoritative.
+
+**Costs and unknowns.** From Apple's documentation: data protection keychain
+access groups come from code-signing entitlements that a provisioning profile
+must authorize, which needs an app-like bundle to embed the profile; a bare
+command-line tool cannot carry one. The data protection keychain works only in
+a user login context, and Secure Enclave keys need a Mac with Touch ID or
+Apple silicon. So C needs the helper rebuilt as a small signed bundle with a
+Developer ID, a provisioning profile and the entitlement; today it is an ad
+hoc signed executable. Not established: whether one presence evaluation
+covers both the check and the signature, and whether a same-user process can
+roll back the keychain database. Slice 2 answers these.
+
+**Lost key.** A Secure Enclave key never leaves its Mac: it does not survive
+Migration Assistant to a new Mac, a reinstall of the system, or a Mac without
+a Secure Enclave. Every sealed record then becomes unverified, and the fix is
+pairing again. The helper creates a new key only inside sign with presence,
+never on its own, and the generation and revocation store is bound to that
+device the same way, so it cannot outlive or diverge from the key.
 
 ### D. A separate account or system service that owns the list
 
@@ -129,39 +185,36 @@ listed because it is the only route to a real guard on Linux.
 
 ## Recommendation
 
-A now (done in the documentation), then C on macOS, with B as a fallback
-where C is unavailable, in the slices below. B alone is not worth shipping as
-the end state: it would invite a stronger reading than it supports.
+A now (done), then C on macOS in the slices below. Linux and Windows keep
+the stated limit, with slice 1 refusing a list there.
 
 ## What happens to existing pairings
 
-- **Upgrade.** A list without a valid seal is **unverified**. Its entries may
-  sign in and use what a session alone allows (view, pause, stop, revoke, sign
-  out); passkey actions (resume, approvals, answers, work replies, queue and
-  checkpoint) are refused with a message naming the fix. Local Studio shows
-  the list as unverified, with each entry's name, pairing time and short
-  credential hash, and offers **Confirm these devices** (one presence check
-  for the whole list) or revoking any of them. The core never seals an
-  existing list silently, which would bless an entry planted before the
-  upgrade.
-- **Downgrade.** The sealed list is written with a new version number in the
-  same file, so an older build refuses to load it ("written by a newer
-  build") and `serve` does not start. Going back means `studio remote forget`
-  and pairing again on the older build, which then has today's limit. An older
-  build cannot be stopped from trusting a list it can read; a process running
-  as the person can always run an older build, which is a stated limit below.
+- **Upgrade.** A list without a valid seal is **unverified** (below). The
+  recommended fix is **pairing each device again**: the person cannot tell a
+  planted entry from a real one, since the name and date are chosen by
+  whoever wrote the file and the list shows no hash, so a blanket "confirm
+  these devices" would be exactly the prompt a planted entry wants approved.
+  Re-pairing a few phones takes minutes. The core never seals an existing
+  list silently.
+- **Downgrade.** The sealed list is written with a new version number, so an
+  older build refuses it ("written by a newer build") and `serve` does not
+  start. Going back means `studio remote forget` and pairing again on the
+  older build, which then has today's limit. An older build that is handed a
+  list in today's format trusts it; that is the downgrade limit above.
+- **Development and unsigned builds** cannot reach the helper's access group,
+  so a list sealed by a release build is unverified there.
 
-## An unverifiable list
+## An unverified list
 
 When the seal is missing, does not verify, has a lower generation than the
-helper's, or the helper is unavailable:
+helper's, or the helper or its key is unavailable:
 
-- Passkey actions are refused. Nothing that acts on a loop's behalf proceeds.
-- Sign-in, view, pause, stop, revoke and sign-out still work for listed
-  entries: they only restrict, like the stolen-cookie case in slice 1.
-- The audit records the verification failure once per `serve` start, and
-  local Studio shows it on the Devices page until the person confirms or
-  forgets.
+- Its entries may sign in only to **pause, stop, revoke a device and sign
+  out**. Viewing (Studio's pages, lane events, memory, accounts) and every
+  passkey action are refused.
+- The audit records the verification failure once per load, and local Studio
+  shows it on the Devices page with the fix (pair again, or forget).
 
 ## Prompts for the person
 
@@ -170,69 +223,79 @@ helper's, or the helper is unavailable:
 | Pair a device | 1 | 1 (the same check signs) |
 | Revoke | 0 | 0 |
 | Sign in, pause, stop, resume from a phone | 0 on the computer | 0 on the computer |
-| Change allowed tailnet logins | 0 | 1, because they are under the seal |
-| Upgrade with paired devices | 0 | 1, once, or re-pair |
+| Change allowed logins, host or transport | 0 | 1, because they are sealed |
+| Upgrade with paired devices | 0 | 1 per device re-paired |
+| New Mac, reinstall, lost key | 0 | 1 per device re-paired |
 
 ## Limits that stay
 
 - A process running as the person can still write `control.json` and act on
   loops directly. The seal protects what a remote confirmation means and stops
   a planted credential from outliving the process; it does not make the
-  person's account safe to share with untrusted code.
-- A process that replaces Looptender's own executable, runs a modified or
-  older build, or debugs Looptender (Developer Mode or root) decides what is
-  verified.
-- Administrator or root access defeats every option here.
-- A person who confirms a prompt without reading it approves it. The pairing
-  prompt names the device and the comparison code.
-- The audit stays an ordinary file. Making it tamper-evident (a hash chain
-  whose head the helper keeps) would show deletion and rewriting, not forged
-  appends; it is slice 5 and optional.
-- Linux and Windows, under B: only careless edits are caught.
+  person's account safe for untrusted code.
+- A process that replaces Looptender's executable, runs an older or modified
+  build, or debugs Looptender (Developer Mode or root) decides what is
+  verified on the tailnet path.
+- A person who approves a prompt they did not start blesses what it names.
+- `remote-node-v1/`, the tailnet node's identity, is outside every option. A
+  process that copies it might present this computer's tailnet address from
+  elsewhere; this is not verified.
+- Administrator or root access defeats every option.
+- The audit stays an ordinary file. A hash chain whose head the helper keeps
+  would show deletion and rewriting, not forged appends; it is optional (slice
+  5).
+- Linux and Windows: no seal; slice 1 refuses a list there.
 
-## Relation to #1138
+## Relation to #1138 and away mode
 
-Both need a key that an agent on the same account cannot use without the
-person. Here a person is present at every grant (pairing), so a
-presence-gated key fits. #1138's signed lane records are mostly written when no
-one is present, so the same key does not fit there; a helper-held key without
-presence would only show that the helper signed, and any same-user process can
-ask the helper to sign. What the two share is the groundwork in slice 2: a
-helper signed so that it can hold keys in an access group of its own. One
-spike should answer that for both, and #1138 stays parked.
+Both #1138 and this need a key that an agent on the same account cannot use
+without the person. Here a person is present at every grant (pairing), so a
+presence-gated key fits. #1138's signed lane records are mostly written when
+no one is present, so the same key does not fit there; a helper key without
+presence would only show that the helper signed, and anyone can ask the
+helper to sign. Away mode's Unleashed level ([#1161](https://github.com/looptender/looptender/pull/1161))
+is opened with a presence check and must not be widened by a file edit, so its
+state is a second named record under the same three operations. Slice 2's
+spike should answer all three; #1138 stays parked.
 
 ## Slices
 
-1. **No list where pairing is impossible.** On a build or platform without a
-   usable presence helper, `serve` refuses a non-empty paired list, since
-   pairing could not have produced it there, and says how to forget it. Small,
-   no prompts, inside existing rules.
-2. **Spike, no product code.** Confirm on a real Mac that a Developer
-   ID-signed helper can create and use a Secure Enclave key and a keychain
-   item in an access group of its own, whether it needs a provisioning profile
-   or an app bundle, and that one presence evaluation covers the signature.
-   Confirm that an unsigned program running as the same user is refused each
-   use, deletion and creation. Record the result here.
-3. **Sealed list.** The new list version, the helper's sign and verify
-   operations, unverified handling, upgrade confirmation and downgrade
-   refusal. Flip the two tests in `internal/remote/paired_list_test.go` to
-   expect refusal.
+1. **No list where pairing is impossible.** On a build without a pinned
+   helper, or on a platform other than macOS, `serve` refuses a list with any
+   active entry, since pairing could not have produced it, and says how to
+   forget it. The condition is the build and platform, not whether the helper
+   works at runtime, so a broken helper file cannot make `serve` refuse; a
+   list left by `forget`, with every entry revoked, still loads.
+2. **Spike, no product code.** On a real Mac: a Developer ID-signed helper
+   bundle with a provisioning profile creates and uses a Secure Enclave key
+   and a store item in its own access group; an unsigned program running as
+   the same user is refused each use, deletion and creation; one presence
+   evaluation covers the signature; and C1 holds: an unsigned caller running
+   the real helper cannot obtain a seal without a prompt the helper composed
+   from the difference. Record the result here.
+3. **Sealed list.** The new list version, the helper's three operations for
+   named records, unverified handling, and downgrade refusal. Flip the tests in
+   `internal/remote/paired_list_test.go` to expect refusal. Testing: the core
+   talks to the helper through an interface with a fake for unit tests, since
+   CI's macOS runners have no Secure Enclave and cannot build the team-signed
+   bundle; a person runs a manual acceptance on a real Mac and it is recorded.
 4. **Helper-held revocations and generation.**
 5. **Optional: audit chain.**
-6. **Relay.** The relay's paired-client list and pinned origin use the same
-   seal before the relay acts on anything.
+6. **Relay.** The relay's paired-client list, client static keys, pinned
+   origin and expiries are sealed. Relay resume and approvals wait for slices
+   3, 4 and 6.
 
 ## Questions for the owner
 
-1. Is option C's cost acceptable: a Developer ID-signed helper with a keychain
-   entitlement, possibly an app bundle and a provisioning profile, for macOS
-   only? If not, the docs keep the limit (A) and B is not worth adding.
-2. On upgrade, should existing pairings be limited to view, pause and stop
-   until the person confirms them once with the presence check (recommended),
-   or should the person simply pair again?
-3. Should the allowed tailnet logins go under the seal, so that changing them
-   asks for the presence check (recommended), or stay outside it as a stated
-   limit?
-4. Should slice 1 (refuse a non-empty list where pairing is impossible) go
-   ahead now as a small change?
-5. Does the relay wait for slice 3, as the review recommends?
+1. Is option C's cost acceptable: the helper rebuilt as a signed bundle with a
+   Developer ID, a provisioning profile and a keychain entitlement, macOS
+   only? If not, the docs keep the limit (A).
+2. On upgrade, re-pair every device (recommended) rather than confirm the
+   existing list?
+3. Seal the allowed logins, host and transport, so changing them asks for
+   the presence check (recommended)?
+4. Go ahead now with slice 1?
+5. Does the scope above meet relay decision 7: a seal turns a quiet,
+   data-only plant into one that needs a substitute `serve` kept running, an
+   older or modified build still bypasses it on the tailnet path, and relay
+   resume exists only in builds that require the seal?
