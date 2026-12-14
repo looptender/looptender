@@ -563,9 +563,28 @@ the person's repository is checked from outside the sandbox afterwards
 [Git for Codex lanes](design/codex-lane-git.md#1-what-a-codex-lane-can-do-today).
 
 `go test ./internal/nativelane -run CodexLaneProfile` covers the lane's
-generated permission profile as a pure function: only the lane's own
-folders, every read-only Git entry, network exactly as asked, and unsafe
-lane folders refused.
+generated permission profile as a pure function. It is built from the state
+folder and a valid lane ID, never from a folder it is handed. It names only
+that lane's own folders, every read-only Git entry and the worktree's `.git`
+link, with network exactly as asked. It refuses unsafe state folders, and it
+takes a fresh 32-character hex nonce for the profile's name.
+
+What the Codex sandbox check found about those rules (Codex 0.177.3,
+macOS, 2026-12-14):
+
+- A profile in the person's own `config.toml` with the same name is merged
+  into the generated one: its extra writable folder took effect, while the
+  keys the flags set (network, a read-only entry) did not change. Setting
+  the whole profile as one inline table merges the same way. So each spawn
+  gets its own profile name, `looptender-lane-<nonce>`, which no
+  configuration written before the spawn can name.
+- Codex reads `*`, `?`, `[` and `]` in a filesystem key as a pattern
+  (`contains_glob_chars_for_platform` in its source), so a state folder
+  holding them, or braces, is refused.
+- On a case-insensitive APFS volume, `git/CONFIG`, `git/Hooks`, `git/INFO`,
+  `git/Objects/Info` and `git/COMMONDIR` stayed read-only. A lane folder
+  holding a non-ASCII letter, written through its NFD spelling, did too.
+  The worktree's `.git` link could not be repointed.
 
 ## Adapter contract suite (T1)
 

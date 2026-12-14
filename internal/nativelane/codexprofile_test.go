@@ -42,6 +42,8 @@ func profileSettings(t *testing.T, args []string) map[string]any {
 	return out
 }
 
+const exampleNonce = "0123456789abcdef0123456789abcdef"
+
 func skipOnWindows(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -51,15 +53,17 @@ func skipOnWindows(t *testing.T) {
 
 func TestCodexLaneProfileGivesOnlyTheLanesOwnFolders(t *testing.T) {
 	skipOnWindows(t)
-	lane := "/example/state/native-lanes/docs"
+	state := "/example/state"
+	lane := state + "/native-lanes/docs"
 	for _, network := range []bool{false, true} {
-		args, err := CodexLaneProfileArgs(lane, network)
+		args, err := CodexLaneProfileArgs(state, "docs", exampleNonce, network)
 		if err != nil {
 			t.Fatal(err)
 		}
 		got := profileSettings(t, args)
-		p := "permissions." + CodexLaneProfileName
-		if got["default_permissions"] != CodexLaneProfileName {
+		name := CodexLaneProfilePrefix + exampleNonce
+		p := "permissions." + name
+		if got["default_permissions"] != name {
 			t.Fatalf("default_permissions = %v", got["default_permissions"])
 		}
 		if got[p+".extends"] != ":workspace" {
@@ -71,6 +75,7 @@ func TestCodexLaneProfileGivesOnlyTheLanesOwnFolders(t *testing.T) {
 		want := map[string]any{
 			lane + "/out":                 "write",
 			lane + "/git":                 "write",
+			lane + "/worktree/.git":       "read",
 			lane + "/git/config":          "read",
 			lane + "/git/hooks":           "read",
 			lane + "/git/info":            "read",
@@ -89,57 +94,113 @@ func TestCodexLaneProfileGivesOnlyTheLanesOwnFolders(t *testing.T) {
 	}
 }
 
-func TestCodexLaneProfileNamesNothingOutsideTheLaneFolder(t *testing.T) {
+func TestCodexLaneProfileGrantsOnlyInsideOneLanesFolder(t *testing.T) {
 	skipOnWindows(t)
-	lane := "/example/state/native-lanes/docs"
-	entries, err := CodexLaneProfileEntries(lane)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if !strings.HasPrefix(e.Path, lane+string(filepath.Separator)) {
-			t.Fatalf("entry %q is outside the lane folder", e.Path)
+	for _, state := range []string{"/example/state", "/example/repo", "/example/repo/.git", "/a"} {
+		entries, err := CodexLaneProfileEntries(state, "docs")
+		if err != nil {
+			t.Fatal(err)
 		}
-		for _, other := range []string{"worktree", "prompt.md", "turn", "requests"} {
-			if e.Path == filepath.Join(lane, other) || strings.HasPrefix(e.Path, filepath.Join(lane, other)+string(filepath.Separator)) {
-				t.Fatalf("entry %q gives the lane %s", e.Path, other)
+		lane := filepath.Join(state, "native-lanes", "docs")
+		for _, e := range entries {
+			if !strings.HasPrefix(e.Path, lane+string(filepath.Separator)) {
+				t.Fatalf("entry %q is outside the lane folder %s", e.Path, lane)
 			}
-		}
-		if e.Access == "write" && strings.HasPrefix(e.Path, filepath.Join(lane, LaneGitDirName)+string(filepath.Separator)) {
-			t.Fatalf("entry %q makes a path inside the lane's Git directory writable on its own", e.Path)
+			for _, other := range []string{"prompt.md", "turn"} {
+				if e.Path == filepath.Join(lane, other) || strings.HasPrefix(e.Path, filepath.Join(lane, other)+string(filepath.Separator)) {
+					t.Fatalf("entry %q gives the lane its %s", e.Path, other)
+				}
+			}
+			if e.Access == "write" && (e.Path == filepath.Join(lane, worktreeName) || strings.HasPrefix(e.Path, filepath.Join(lane, worktreeName)+string(filepath.Separator))) {
+				t.Fatalf("entry %q makes part of the worktree writable", e.Path)
+			}
+			if e.Access == "write" && strings.HasPrefix(e.Path, filepath.Join(lane, LaneGitDirName)+string(filepath.Separator)) {
+				t.Fatalf("entry %q makes a path inside the lane's Git directory writable on its own", e.Path)
+			}
 		}
 	}
 }
 
-func TestCodexLaneProfileRefusesUnsafeLaneFolders(t *testing.T) {
-	for _, c := range []struct{ name, lane string }{
-		{"relative", "state/native-lanes/docs"},
+func TestCodexLaneProfileRefusesAnythingButALaneID(t *testing.T) {
+	for _, id := range []string{"", "requests", "refused", "DOCS", "..", "../docs", "docs/x", "*", "do cs", strings.Repeat("a", 41)} {
+		if args, err := CodexLaneProfileArgs("/example/state", id, exampleNonce, false); err == nil {
+			t.Errorf("lane ID %q accepted: %q", id, args)
+		}
+	}
+}
+
+func TestCodexLaneProfileRefusesUnsafeStateFolders(t *testing.T) {
+	for _, c := range []struct{ name, state string }{
+		{"relative", "example/state"},
 		{"empty", ""},
 		{"root", "/"},
-		{"not clean", "/example/state/native-lanes/../docs"},
-		{"trailing slash", "/example/state/native-lanes/docs/"},
-		{"quote", `/example/state/native-lanes/do"cs`},
-		{"backslash", `/example/state/native-lanes/do\cs`},
-		{"newline", "/example/state/native-lanes/do\ncs"},
-		{"tab", "/example/state/native-lanes/do\tcs"},
-		{"invalid utf-8", "/example/state/native-lanes/do\xffcs"},
-		{"line separator", "/example/state/native-lanes/do cs"},
+		{"not clean", "/example/other/../state"},
+		{"trailing slash", "/example/state/"},
+		{"quote", `/example/st"ate`},
+		{"backslash", `/example/st\ate`},
+		{"newline", "/example/st\nate"},
+		{"tab", "/example/st\tate"},
+		{"invalid utf-8", "/example/st\xffate"},
+		{"line separator", "/example/st\u2028ate"},
+		{"star", "/example/*"},
+		{"question mark", "/example/st?te"},
+		{"bracket", "/example/st[a]te"},
+		{"brace", "/example/{state,repo}"},
 	} {
-		if args, err := CodexLaneProfileArgs(c.lane, false); err == nil {
-			t.Errorf("%s: %q accepted: %q", c.name, c.lane, args)
+		if args, err := CodexLaneProfileArgs(c.state, "docs", exampleNonce, false); err == nil {
+			t.Errorf("%s: %q accepted: %q", c.name, c.state, args)
 		}
 	}
 }
 
 func TestCodexLaneProfileKeepsSpacesAndUnicodeInPaths(t *testing.T) {
 	skipOnWindows(t)
-	lane := "/example/Application Support/états/native-lanes/docs"
-	args, err := CodexLaneProfileArgs(lane, false)
+	state := "/example/Application Support/états"
+	lane := state + "/native-lanes/docs"
+	args, err := CodexLaneProfileArgs(state, "docs", exampleNonce, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fs, _ := profileSettings(t, args)["permissions."+CodexLaneProfileName+".filesystem"].(map[string]any)
+	fs, _ := profileSettings(t, args)["permissions."+CodexLaneProfilePrefix+exampleNonce+".filesystem"].(map[string]any)
 	if fs[lane+"/git"] != "write" || fs[lane+"/git/config"] != "read" {
 		t.Fatalf("filesystem = %v", fs)
+	}
+}
+
+func TestCodexLaneProfileNameNeedsAFreshNonce(t *testing.T) {
+	for _, nonce := range []string{"", "lane", "0123456789abcdef", "0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef0123456789abcdeg", exampleNonce + "0", "0123456789abcdef.123456789abcdef"} {
+		if args, err := CodexLaneProfileArgs("/example/state", "docs", nonce, false); err == nil {
+			t.Errorf("nonce %q accepted: %q", nonce, args)
+		}
+	}
+	a, _ := CodexLaneProfileName(exampleNonce)
+	b, _ := CodexLaneProfileName("fedcba9876543210fedcba9876543210")
+	if a == b || !strings.HasPrefix(a, CodexLaneProfilePrefix) {
+		t.Fatalf("names %q and %q", a, b)
+	}
+}
+
+func TestCodexLaneProfileNeverCoversAnotherFolder(t *testing.T) {
+	skipOnWindows(t)
+	entries, err := CodexLaneProfileEntries("/example/state", "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{
+		"/example/repo", "/example/repo/.git", "/example/state", "/example/state/native-lanes",
+		"/example/state/native-lanes/requests", "/example/state/native-lanes/refused", "/a",
+		"/example/state/native-lanes/other", "/example/state/native-lanes/docs",
+		"/example/state/native-lanes/docs/prompt.md", "/example/state/native-lanes/docs/turn",
+	} {
+		for _, e := range entries {
+			if e.Access == "write" && (e.Path == target || strings.HasPrefix(target, e.Path+"/")) {
+				t.Errorf("entry %q makes %s writable", e.Path, target)
+			}
+		}
+	}
+	for _, id := range []string{RequestsDirName, RefusedDirName} {
+		if _, err := CodexLaneProfileEntries("/example/state", id); err == nil {
+			t.Errorf("reserved folder %q accepted as a lane", id)
+		}
 	}
 }
