@@ -536,6 +536,37 @@ Not exercised: a service-managed daemon restart, a host reboot, power loss (the 
 
 `go test ./internal/scenario -run TestScenarioHeadless` runs the offline scenario for headless Claude Code and Codex through the built binary with a stand-in CLI and a moved check clock; see the [scenario suite](#scenario-suite-t2). The stand-ins' failure output is an assumption about the real CLIs, not an observation.
 
+## Codex sandbox checks
+
+A check of what Codex's own sandbox allows a lane is run by a lane on macOS,
+not in CI, on scratch repositories only, with no model request and an empty
+fictional `CODEX_HOME`.
+
+Codex's sandbox cannot run inside the loopback-only `sandbox-exec` profile
+used for stand-in checks: macOS refuses it (`sandbox-exec: sandbox_apply:
+Operation not permitted`, Codex 0.177.3, 2026-12-14). So the check is split:
+
+- The scratch repositories, their remotes and the `git daemon` standing in
+  for a network remote are made and run inside the loopback-only profile.
+- `codex sandbox` runs outside it, with the lane's permission profile, and
+  its probes contact only `127.0.0.1`. `lsof` on the Codex process is
+  recorded for every run; any socket fails the check.
+- A run of the real `codex exec` needs a model, so it uses a local stand-in
+  model server and runs inside the loopback-only profile. A command the
+  stand-in asks it to run would need Codex's own sandbox, which is refused
+  there, so that run checks the arguments `exec` accepts and the events it
+  writes, not what the lane can touch.
+
+Every allowed action is paired with a refused control in the same run, and
+the person's repository is checked from outside the sandbox afterwards
+(branches, hooks, config, `git fsck`). The rows and the first results are in
+[Git for Codex lanes](design/codex-lane-git.md#1-what-a-codex-lane-can-do-today).
+
+`go test ./internal/nativelane -run CodexLaneProfile` covers the lane's
+generated permission profile as a pure function: only the lane's own
+folders, every read-only Git entry, network exactly as asked, and unsafe
+lane folders refused.
+
 ## Adapter contract suite (T1)
 
 The Cursor-only factory cases in `cursor_test.go` additionally cover exact resume
