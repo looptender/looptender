@@ -2,6 +2,7 @@ package away
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -26,21 +27,21 @@ func TestExtendedKeepsItsExtrasUntilTheyAreNamedAgainOrDropped(t *testing.T) {
 	if err != nil || !slices.Equal(named.Extras, []string{ExtraDeploy}) {
 		t.Fatalf("named again = %+v %v", named, err)
 	}
-	one, err := DropExtra(&r, ExtraAnswer, t0.Add(time.Hour))
+	one, err := DropExtra(&r, ExtraAnswer, ByAgent, t0.Add(time.Hour))
 	if err != nil || one.Level != Extended || !slices.Equal(one.Extras, []string{ExtraPublish}) || !one.Valid() || !slices.Equal(r.Extras, []string{ExtraAnswer, ExtraPublish}) {
 		t.Fatalf("drop one = %+v %v, from %+v", one, err, r)
 	}
-	none, err := DropExtra(&one, ExtraPublish, t0.Add(time.Hour))
+	none, err := DropExtra(&one, ExtraPublish, ByAgent, t0.Add(time.Hour))
 	if err != nil || none.Level != Routine || none.Extras != nil || !none.Valid() || none.ID != r.ID {
 		t.Fatalf("drop the last = %+v %v", none, err)
 	}
-	if _, err := DropExtra(&r, ExtraDeploy, t0.Add(time.Hour)); !errors.Is(err, ErrNotHeld) {
+	if _, err := DropExtra(&r, ExtraDeploy, ByAgent, t0.Add(time.Hour)); !errors.Is(err, ErrNotHeld) {
 		t.Fatalf("drop one not held = %v", err)
 	}
-	if _, err := DropExtra(&r, ExtraAnswer, t0.Add(25*time.Hour)); !errors.Is(err, ErrNotAway) {
+	if _, err := DropExtra(&r, ExtraAnswer, ByAgent, t0.Add(25*time.Hour)); !errors.Is(err, ErrNotAway) {
 		t.Fatalf("drop after the end = %v", err)
 	}
-	low, err := Lower(&r, Routine, t0.Add(time.Hour))
+	low, err := Lower(&r, Routine, ByAgent, t0.Add(time.Hour))
 	if err != nil || low.Extras != nil || !low.Valid() {
 		t.Fatalf("lower = %+v %v", low, err)
 	}
@@ -65,5 +66,31 @@ func TestARecordWithExtrasItMayNotHaveIsInvalid(t *testing.T) {
 		if r.Valid() || WakeLine(r, keyOf("example-app"), "example-loop", t0) != "" {
 			t.Errorf("%s: a valid record or a wake line: %+v", name, r)
 		}
+	}
+}
+
+func TestDroppingAnExtraIsRecorded(t *testing.T) {
+	s := start(Extended, "project:example-app")
+	s.Extras, s.By.Check = []string{ExtraDeploy, ExtraPublish}, CheckPresence
+	r := began(t, s)
+	one, err := DropExtra(&r, ExtraDeploy, ByAgent, t0.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	none, err := DropExtra(&one, ExtraPublish, ByPerson, t0.Add(2*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []LevelChange{
+		{At: t0.Add(time.Hour), From: Extended, To: Extended, By: ByAgent, FromExtras: []string{ExtraDeploy, ExtraPublish}, ToExtras: []string{ExtraPublish}},
+		{At: t0.Add(2 * time.Hour), From: Extended, To: Routine, By: ByPerson, FromExtras: []string{ExtraPublish}},
+	}
+	if !one.Valid() || !none.Valid() || !reflect.DeepEqual(none.Changes, want) {
+		t.Fatalf("changes = %+v", none.Changes)
+	}
+	bad := one
+	bad.Extras = []string{ExtraDeploy, ExtraPublish}
+	if bad.Valid() {
+		t.Fatal("a record whose extras do not match its last change is valid")
 	}
 }

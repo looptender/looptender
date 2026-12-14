@@ -3,6 +3,7 @@ package away
 import (
 	"errors"
 	"os"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -60,7 +61,7 @@ func TestLowerOnlyLowers(t *testing.T) {
 		{"lapsed", Quiet, &routine, t0.Add(25 * time.Hour), ErrNotAway},
 		{"none", Quiet, nil, t0, ErrNotAway},
 	} {
-		got, err := Lower(c.cur, c.level, c.at)
+		got, err := Lower(c.cur, c.level, ByAgent, c.at)
 		if !errors.Is(err, c.err) {
 			t.Errorf("%s: err = %v, want %v", c.name, err, c.err)
 		}
@@ -152,5 +153,56 @@ func TestMeaningsAreTheSameEverywhereAndSayNothingAboutWhatAnAgentMayRefuse(t *t
 	}
 	if Meaning(Unleashed) != "" || Meaning("full") != "" {
 		t.Error("a level that is not built has a meaning")
+	}
+}
+
+func TestLevelChangesSayWhoAndWhen(t *testing.T) {
+	r := began(t, start(Routine, "project:example-app"))
+	lowered, err := Lower(&r, Quiet, ByAgent, t0.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Changes) != 0 || len(lowered.Changes) != 1 || !reflect.DeepEqual(lowered.Changes[0], LevelChange{At: t0.Add(time.Hour), From: Routine, To: Quiet, By: ByAgent}) || !lowered.Valid() {
+		t.Fatalf("lowered = %+v", lowered.Changes)
+	}
+	same, _, err := Begin(&lowered, start("", "project:example-app"), t0.Add(2*time.Hour))
+	if err != nil || len(same.Changes) != 1 {
+		t.Fatalf("staying away without a level = %+v %v", same.Changes, err)
+	}
+	raised, _, err := Begin(&same, start(Routine, "project:example-app"), t0.Add(3*time.Hour))
+	if err != nil || len(raised.Changes) != 2 || !reflect.DeepEqual(raised.Changes[1], LevelChange{At: t0.Add(3 * time.Hour), From: Quiet, To: Routine, By: ByPerson}) || !raised.Valid() {
+		t.Fatalf("raised = %+v %v", raised.Changes, err)
+	}
+	if s := Build(raised, nil, 0, t0.Add(4*time.Hour)); len(s.LevelChanges) != 2 {
+		t.Fatalf("summary = %+v", s.LevelChanges)
+	}
+	ended, _ := Finish(raised, EndPerson, t0.Add(4*time.Hour))
+	if next, _, err := Begin(&ended, start(Quiet, "project:example-app"), t0.Add(5*time.Hour)); err != nil || len(next.Changes) != 0 {
+		t.Fatalf("a new absence keeps the old changes: %+v %v", next.Changes, err)
+	}
+	cur := raised
+	for i := range 3 * MaxChanges {
+		at := t0.Add(4*time.Hour + time.Duration(i)*time.Minute)
+		if cur.Level == Routine {
+			cur, err = Lower(&cur, Quiet, ByAgent, at)
+		} else {
+			cur, _, err = Begin(&cur, start(Routine, "project:example-app"), at)
+		}
+		if err != nil || !cur.Valid() || len(cur.Changes) > MaxChanges {
+			t.Fatalf("change %d: %d kept, %v", i, len(cur.Changes), err)
+		}
+	}
+	for name, bad := range map[string][]LevelChange{
+		"unknown level":         {{At: t0, From: "all", To: Quiet, By: ByAgent}},
+		"unknown actor":         {{At: t0, From: Routine, To: Quiet, By: "someone"}},
+		"no time":               {{From: Routine, To: Quiet, By: ByAgent}},
+		"not the current level": {{At: t0, From: Quiet, To: Routine, By: ByPerson}},
+		"a gap between changes": {{At: t0, From: Extended, To: Routine, By: ByPerson}, {At: t0, From: Unleashed, To: Quiet, By: ByPerson}},
+	} {
+		r := lowered
+		r.Changes = bad
+		if r.Valid() {
+			t.Errorf("%s: the record is valid", name)
+		}
 	}
 }

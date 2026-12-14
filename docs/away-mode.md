@@ -60,8 +60,11 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
 While the state stands, each ordinary wake of a loop in scope, on any adapter,
 and each handoff brief carries one fixed line with the away id, the level, the
 end time and the record's fixed name
-([the line](operations.md#when-the-person-is-away)). It never causes a wake,
-it is left out of a re-prompt after a refusal, and no line is sent once the state has ended or if its record cannot be read.
+([the line](operations.md#when-the-person-is-away)). It never causes a wake.
+It is left out of every prompt that follows a refusal, policy block or
+restriction, the re-prompt after a person resumes a restricted loop included,
+until a turn has ended normally. No line is sent once the state has ended or if
+its record cannot be read.
 
 | Level | What you hand over |
 | --- | --- |
@@ -91,7 +94,11 @@ Extended ends at most 24 hours after it began, not after the raise.
 
 Raising the level is a person's step (`looptender afk --level routine`), with
 the same check and start notice as going away. Lowering keeps the absence, its
-end and its digests, needs no check and sends no notice.
+end and its digests, needs no check and sends no notice. The record keeps each
+change of level or extras, with its time and whether a person or an agent made it (the
+latest 16), and `away status`, the summary and the history show them: "routine,
+lowered to quiet at 14:10 by an agent". Studio's summary shows the latest level
+only, until its contract has the changes.
 
 ## Questions for your return
 
@@ -259,7 +266,7 @@ Studio's Away page and its "I'm back" button use the same steps through the
 [Studio API](studio-api.md#away): going away is a person's step in their own
 local Studio session, reviewed before it starts, with the same start notice and
 presence rule; ending is open to any session. From Studio
-only Quiet can be started, until Studio's request contract allows more: start Routine with `looptender afk`. Starting from Studio
+only Quiet can be started for now: start Routine with `looptender afk`. Starting from Studio
 while you are away at Routine lowers the level to Quiet, and the review says so.
 A remote device cannot read or change away mode yet. The
 chooser sets the digest cadence, and Studio lists the digests of the latest

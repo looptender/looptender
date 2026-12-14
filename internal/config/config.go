@@ -1254,4 +1254,6 @@ func (r RefusalRules) AskAfterCount() int {
 	return *r.AskAfter
 }
 
+func ValidLoopName(name string) bool { return nameRE.MatchString(name) }
+
 func ValidRouteID(id string) bool { return nameRE.MatchString(id) }

@@ -85,6 +85,9 @@ func TestAnyoneMayTakeBackAnExtra(t *testing.T) {
 	if code, out, errs := f.cmd("away", "lower", "--drop-extra", "deploy-on-merge"); code != exitOK || !strings.Contains(out, "extended (answer-coordinators)") {
 		t.Fatalf("drop = %d %s %s", code, out, errs)
 	}
+	if _, out, _ := f.cmd("away", "history"); !strings.Contains(out, "extended (answer-coordinators, deploy-on-merge), changed to extended (answer-coordinators) at ") {
+		t.Fatalf("the history hides the dropped extra: %s", out)
+	}
 	if code, _, _ := f.cmd("away", "lower", "--drop-extra", "deploy-on-merge"); code != exitFailed {
 		t.Fatal("dropped one twice")
 	}

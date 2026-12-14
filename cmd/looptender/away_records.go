@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/config"
@@ -388,6 +389,15 @@ func awayReadDecisions(repo string, since time.Time) ([]away.Decision, bool) {
 	return out, true
 }
 
+func awayOneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return unicode.ReplacementChar
+		}
+		return r
+	}, s)
+}
+
 func awaySummaryText(s away.Summary) string {
 	var b strings.Builder
 	head := "All clear"
@@ -403,7 +413,7 @@ func awaySummaryText(s away.Summary) string {
 	if !s.Ongoing {
 		end = s.EndedAt.Local().Format("2006-01-02 15:04")
 	}
-	fmt.Fprintf(&b, "%s · %s at %s · %s · %s → %s\n", head, s.ID, awayLevelText(away.Record{Level: s.Level, Extras: s.Extras}), strings.Join(s.Scope, ", "), s.Since.Local().Format("2006-01-02 15:04"), end)
+	fmt.Fprintf(&b, "%s · %s at %s · %s · %s → %s\n", head, s.ID, awayLevelHistory(away.Record{Level: s.Level, Extras: s.Extras, Changes: s.LevelChanges, Since: s.Since}), strings.Join(s.Scope, ", "), s.Since.Local().Format("2006-01-02 15:04"), end)
 	sends := fmt.Sprintf("%d sent", s.Counts.Sends)
 	if s.Counts.SendsCap > 0 {
 		sends = fmt.Sprintf("%d sent (caps %d)", s.Counts.Sends, s.Counts.SendsCap)
@@ -429,7 +439,7 @@ func awaySummaryText(s away.Summary) string {
 			if d.AfterReturn {
 				note += ", after return"
 			}
-			fmt.Fprintf(&b, "  %s  %s  %s (%s%s)\n", d.At.Local().Format("15:04"), d.Loop, d.File, d.By, note)
+			fmt.Fprintf(&b, "  %s  %s  %s (%s%s)\n", d.At.Local().Format("15:04"), d.Loop, awayOneLine(d.File), awayOneLine(d.By), note)
 		}
 	}
 	if len(s.Failures) > 0 {

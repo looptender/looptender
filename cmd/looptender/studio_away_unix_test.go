@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -357,5 +358,24 @@ func TestStudioAwayReviewSaysQuietLowersRoutine(t *testing.T) {
 	_, prep, raw = s.post(t, "prepare", s.form, studioAwayStart)
 	if prep.Preview == nil || !strings.Contains(raw, "This lowers the current level, routine, to quiet.") {
 		t.Fatalf("the review hides the lower level: %s", raw)
+	}
+}
+
+func TestStudioAwayEndSaysTheRecordCouldNotBeRead(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	s.afk(t)
+	if err := os.WriteFile(filepath.Join(s.awayDir, away.StateName), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, raw := s.post(t, "prepare", s.form, `{"action":"end"}`); !strings.Contains(raw, "could not be read") || strings.Contains(raw, "You are not away") {
+		t.Fatalf("end over an unreadable record = %s", raw)
+	}
+}
+
+func TestStudioAwayKeepsLevelChangesOutOfItsContract(t *testing.T) {
+	sum := away.Summary{LevelChanges: []away.LevelChange{{From: away.Routine, To: away.Quiet}}}
+	studioAwayContract(&sum)
+	if b, err := json.Marshal(sum); err != nil || strings.Contains(string(b), "levelChanges") {
+		t.Fatalf("%s %v", b, err)
 	}
 }

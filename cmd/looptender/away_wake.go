@@ -44,10 +44,17 @@ func awayLowerCommand(e env, args []string) int {
 		return exitFailed
 	}
 	now := awayNow().UTC()
-	r, err := away.Update(dir, func(cur *away.Record, _ bool) (away.Change, error) {
-		next, err := away.DropExtra(cur, *drop, now)
+	by := away.ByAgent
+	if awayByPerson() {
+		by = away.ByPerson
+	}
+	r, err := away.Update(dir, func(cur *away.Record, unreadable bool) (away.Change, error) {
+		if unreadable {
+			return away.Change{}, away.ErrUnreadable
+		}
+		next, err := away.DropExtra(cur, *drop, by, now)
 		if *level != "" {
-			next, err = away.Lower(cur, *level, now)
+			next, err = away.Lower(cur, *level, by, now)
 		}
 		return away.Change{Next: &next}, err
 	})

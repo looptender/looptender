@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
@@ -51,7 +52,7 @@ type Question struct {
 }
 
 func (q Question) valid() bool {
-	return ValidID(q.ID) && questionPattern.MatchString(q.Question) && q.Loop != "" && keyPattern.MatchString(q.Key) && !q.At.IsZero() && q.Digest != "" && q.Bytes > 0 && q.Bytes <= MaxQuestionBytes
+	return ValidID(q.ID) && questionPattern.MatchString(q.Question) && config.ValidLoopName(q.Loop) && keyPattern.MatchString(q.Key) && !q.At.IsZero() && q.Digest != "" && q.Bytes > 0 && q.Bytes <= MaxQuestionBytes
 }
 
 func QuestionDigest(text []byte) string {

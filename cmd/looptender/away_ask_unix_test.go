@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/cortexjournal"
+	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/reply"
 )
 
@@ -320,5 +321,46 @@ func TestDecisionUnderAnAwayID(t *testing.T) {
 	}
 	if _, out, _ := f.cmd("away", "summary"); !strings.Contains(out, "under "+id+", after return)") || !strings.Contains(out, "2 decided") {
 		t.Fatalf("summary:\n%s", out)
+	}
+}
+
+func TestADecisionUnderAnUncheckableAbsenceIsNotCalledOutOfScope(t *testing.T) {
+	for name, pathOf := range map[string]func(f *awayFixture) string{
+		"the loop registry": func(*awayFixture) string {
+			dir, err := registryDirectory("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return filepath.Join(dir, registry.FileName)
+		},
+		"the loop's configuration": func(f *awayFixture) string { return f.cfg },
+		"the away records":         func(f *awayFixture) string { return filepath.Join(f.awayDir, away.HistoryName) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newAwayFixture(t, awayT0)
+			f.afk(t, "--for", "3h")
+			id := f.record(t).ID
+			mem, err := filepath.EvalSymlinks(f.cortexMemory(t, "example-app", f.repo))
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := pathOf(f)
+			if err := os.RemoveAll(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if code, errs := f.decide(t, time.Hour, "--memory", mem, "--loop", "example-loop", "--away", id, "--text", "x"); code == exitOK || !strings.Contains(errs, "away_unchecked") || strings.Contains(errs, "away_out_of_scope") {
+				t.Fatalf("decide = %d %s", code, errs)
+			}
+		})
+	}
+}
+
+func TestTheSummaryPrintsNoControlCharacters(t *testing.T) {
+	out := awaySummaryText(away.Summary{Level: away.Quiet, Ongoing: true, Decisions: []away.DecisionRow{{Loop: "example-loop", File: "a\x1b[2J\nb\u009bc.md", By: "agent\r"}}})
+	if strings.ContainsAny(out, "\x1b\r\u009b") || strings.Contains(out, "\nb") {
+		t.Fatalf("summary = %q", out)
 	}
 }

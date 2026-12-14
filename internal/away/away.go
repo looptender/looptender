@@ -44,6 +44,7 @@ const (
 	MinFor         = 5 * time.Minute
 	Skew           = 5 * time.Minute
 	MaxScopes      = 8
+	MaxChanges     = 16
 )
 
 var Levels = []string{Quiet, Routine, Extended, Unleashed}
@@ -97,6 +98,45 @@ type Record struct {
 	Notice     string    `json:"notice,omitempty"`
 	Digest     *Digest   `json:"digest,omitempty"`
 	Generation int64     `json:"generation"`
+
+	Changes []LevelChange `json:"changes,omitempty"`
+}
+
+type LevelChange struct {
+	At   time.Time `json:"at"`
+	From string    `json:"from"`
+	To   string    `json:"to"`
+	By   string    `json:"by"`
+
+	FromExtras []string `json:"fromExtras,omitempty"`
+	ToExtras   []string `json:"toExtras,omitempty"`
+}
+
+func (r Record) validChanges() bool {
+	if len(r.Changes) > MaxChanges {
+		return false
+	}
+	for i, c := range r.Changes {
+		if c.At.IsZero() || (c.From == c.To && slices.Equal(c.FromExtras, c.ToExtras)) || !validExtras(c.From, c.FromExtras) || !validExtras(c.To, c.ToExtras) || !slices.Contains(Levels, c.From) || !slices.Contains(Levels, c.To) || (c.By != ByPerson && c.By != ByAgent) {
+			return false
+		}
+		if i > 0 && (r.Changes[i-1].To != c.From || !slices.Equal(r.Changes[i-1].ToExtras, c.FromExtras)) {
+			return false
+		}
+	}
+	if len(r.Changes) == 0 {
+		return true
+	}
+	last := r.Changes[len(r.Changes)-1]
+	return last.To == r.Level && slices.Equal(last.ToExtras, r.Extras)
+}
+
+func changed(cur Record, level string, extras []string, by string, at time.Time) []LevelChange {
+	if cur.Level == level && slices.Equal(cur.Extras, extras) {
+		return cur.Changes
+	}
+	all := append(slices.Clone(cur.Changes), LevelChange{At: at, From: cur.Level, To: level, By: by, FromExtras: slices.Clone(cur.Extras), ToExtras: slices.Clone(extras)})
+	return all[max(0, len(all)-MaxChanges):]
 }
 
 func MaxFor(level string) time.Duration {
@@ -147,6 +187,9 @@ func (r Record) Valid() bool {
 		return false
 	}
 	if r.Notice != "" && r.Notice != NoticeAccepted && r.Notice != NoticeNone && r.Notice != NoticeNoChannel {
+		return false
+	}
+	if !r.validChanges() {
 		return false
 	}
 	if r.Digest != nil && !r.Digest.valid(r.Since) {
@@ -263,7 +306,7 @@ func StartLevel(cur *Record, level string, now time.Time) string {
 	return DefaultLevel
 }
 
-func Lower(cur *Record, level string, now time.Time) (Record, error) {
+func Lower(cur *Record, level, by string, now time.Time) (Record, error) {
 	if cur == nil || !cur.Standing(now) {
 		return Record{}, ErrNotAway
 	}
@@ -274,6 +317,7 @@ func Lower(cur *Record, level string, now time.Time) (Record, error) {
 		return Record{}, fmt.Errorf("%w: it is at %s", ErrNotLower, cur.Level)
 	}
 	next := *cur
+	next.Changes = changed(*cur, level, nil, by, now)
 	next.Level, next.Extras, next.ChangedAt, next.Generation = level, nil, now, cur.Generation+1
 	return next, nil
 }
@@ -348,6 +392,7 @@ func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 	if extending {
 		if _, _, lapsed := cur.Lapse(now); !lapsed {
 			next.ID, next.Since, next.Generation = cur.ID, cur.Since, cur.Generation+1
+			next.Changes = changed(*cur, next.Level, next.Extras, ByPerson, now)
 			if cur.Digest != nil {
 				next.Digest.Sent, next.Digest.LastAt, next.Digest.Held = cur.Digest.Sent, cur.Digest.LastAt, cur.Digest.Held
 				if s.Digest == "" {

@@ -60,7 +60,7 @@ func StartExtras(cur *Record, level string, extras []string, now time.Time) []st
 	return extras
 }
 
-func DropExtra(cur *Record, extra string, now time.Time) (Record, error) {
+func DropExtra(cur *Record, extra, by string, now time.Time) (Record, error) {
 	if cur == nil || !cur.Standing(now) {
 		return Record{}, ErrNotAway
 	}
@@ -73,6 +73,7 @@ func DropExtra(cur *Record, extra string, now time.Time) (Record, error) {
 	if len(next.Extras) == 0 {
 		next.Level, next.Extras = Routine, nil
 	}
+	next.Changes = changed(*cur, next.Level, next.Extras, by, now)
 	next.ChangedAt, next.Generation = now, cur.Generation+1
 	return next, nil
 }

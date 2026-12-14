@@ -9,6 +9,7 @@ import (
 	"io"
 	iofs "io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/looptender/looptender/internal/away"
@@ -178,27 +179,38 @@ func awayDecisionProblem(id, memory, loop string) string {
 	}
 	dir, err := awayDir()
 	if err != nil {
-		return "away_unknown"
+		return "away_unchecked"
 	}
 	r, err := away.Find(dir, id)
-	if err != nil || r == nil {
+	if err != nil {
+		return "away_unchecked"
+	}
+	if r == nil {
 		return "away_unknown"
 	}
 	loops, err := awayLoops("")
 	if err != nil {
-		return "away_out_of_scope"
+		return "away_unchecked"
 	}
+	unread := r.ScopesProject() && slices.ContainsFunc(loops, func(l awayLoopRef) bool { return l.cfg == nil && (loop == "" || l.entry.Loop == loop) })
 	for _, l := range awayInScope(*r, loops) {
 		if l.repo == "" || (loop != "" && l.entry.Loop != loop) {
 			continue
 		}
 		own, err := awayCortexMemory(l.repo)
-		if err != nil || own == "" {
+		if err != nil {
+			unread = true
+			continue
+		}
+		if own == "" {
 			continue
 		}
 		if resolved, err := filepath.EvalSymlinks(own); err == nil && resolved == memory {
 			return ""
 		}
+	}
+	if unread {
+		return "away_unchecked"
 	}
 	return "away_out_of_scope"
 }

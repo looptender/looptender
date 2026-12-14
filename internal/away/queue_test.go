@@ -1,6 +1,7 @@
 package away
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -191,5 +192,25 @@ func TestADamagedQueueLineIsReportedAndStopsNoQuestion(t *testing.T) {
 	}
 	if _, again, err := Ask(dir, from, "Which fictional shape?", t0.Add(time.Hour)); err != nil || again {
 		t.Fatalf("a damaged line stopped a question: %v %v", again, err)
+	}
+}
+
+func TestAQueueLineWithABadLoopNameIsDamage(t *testing.T) {
+	for _, name := range []string{"", "example\x1b[2Jloop", "example\nloop", "Example Loop", strings.Repeat("a", 65), "../example"} {
+		dir := queueDir(t, began(t, start(Routine, "project:example-app")))
+		q, _, err := Ask(dir, askerOf("example-loop", "example-app"), "Which fictional colour?", t0.Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		q.Loop, q.Question = name, "q-0123456789ab"
+		line, _ := json.Marshal(q)
+		path := filepath.Join(dir, QueueName)
+		b, _ := os.ReadFile(path)
+		if err := os.WriteFile(path, append(b, string(line)+"\n"...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := Questions(dir, "aw-7f3c"); !errors.Is(err, ErrQueueDamaged) || len(got) != 1 || got[0].Loop != "example-loop" {
+			t.Errorf("%q: %+v %v", name, got, err)
+		}
 	}
 }

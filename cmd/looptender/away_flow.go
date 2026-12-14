@@ -133,7 +133,10 @@ var errAwayNotAway = errors.New("there is no away state to end")
 func awayEndNow(dir, endedBy string, now time.Time) (*away.Record, bool, error) {
 	ended := false
 	r, err := away.Update(dir, func(cur *away.Record, unreadable bool) (away.Change, error) {
-		if unreadable || cur == nil || !cur.Active() {
+		if unreadable {
+			return away.Change{}, away.ErrUnreadable
+		}
+		if cur == nil || !cur.Active() {
 			return away.Change{}, nil
 		}
 		why, at := endedBy, now
@@ -147,7 +150,7 @@ func awayEndNow(dir, endedBy string, now time.Time) (*away.Record, bool, error) 
 		ended = true
 		return away.Change{Next: &next}, nil
 	})
-	if errors.Is(err, away.ErrUnreadable) || (err == nil && r == nil) {
+	if err == nil && r == nil {
 		return nil, false, errAwayNotAway
 	}
 	if err != nil {
