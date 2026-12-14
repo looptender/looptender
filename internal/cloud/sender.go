@@ -119,7 +119,7 @@ func (s Sender) PushOnce(ctx context.Context) (Outcome, error) {
 		return Outcome{}, err
 	}
 	snap.Build = s.Build
-	p, err := Build(snap, Device{ID: settings.DeviceID, Name: settings.DeviceName, OS: s.OS, LoopSecret: secrets.LoopSecret}, settings.Masking, now)
+	p, err := Build(snap, Device{ID: settings.DeviceID, Name: settings.DeviceName, OS: s.OS, LoopSecret: secrets.LoopSecret, Numbers: &st.LoopNumbers}, settings.Masking, now)
 	if err != nil {
 		return Outcome{}, err
 	}

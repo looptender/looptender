@@ -8,7 +8,10 @@ in each case.
 Goal: a person who runs Looptender on their own machine opens Studio on their
 phone, anywhere, sees their loops and answers what needs them, with the same
 guarantee as at the desk: an agent on the machine cannot approve in their
-place. Remote is off until the person turns it on, and it never reaches the
+place through Looptender. As at the desk, that holds for an agent that goes
+through Looptender's commands and screens, not for a process running as the
+person that writes Looptender's files directly (see the
+[threat model](#threat-model)). Remote is off until the person turns it on, and it never reaches the
 public internet.
 
 In glossary terms a phone or another computer that signs in is a
@@ -96,7 +99,9 @@ notice review.
 5. **Done.** The device is listed. It can now sign in.
 
 A device cannot pair itself from the remote side, and pairing cannot start on
-the remote listener.
+the remote listener. The presence check guards this pairing flow only:
+`remote-devices.json` is read as written, so an entry added to it any other
+way is trusted like a paired device (see the [threat model](#threat-model)).
 
 **List and revoke.** The Devices page lists each paired device with its name,
 when it was paired and last used, whether its passkey is synced across the
@@ -226,7 +231,8 @@ claim more for a phone. Allowing them is a later decision.
 
 | Threat | What stops it | What remains |
 | --- | --- | --- |
-| An agent on the machine | It cannot open a local person session, so it cannot pair. On the remote listener it has no passkey, so it can neither sign in nor confirm. | It can try sign-ins, which the rate limits slow and the audit records. |
+| An agent on the machine that goes through Looptender | It cannot open a local person session, so it cannot pair. On the remote listener it has no passkey, so it can neither sign in nor confirm. | It can try sign-ins, which the rate limits slow and the audit records. |
+| A process running as the person that writes Looptender's files | Nothing in slice 1. `remote-devices.json`, `remote.json` and `remote-audit.jsonl` are plain files at mode `0600` with no seal, loaded as written. | It can add a passkey of its own or replace a paired one, allow another tailnet login, and delete or rewrite the audit. A passkey added that way signs in and confirms whatever a paired phone confirms with a passkey: a resume, and on a lane approving a request, replying, queueing a message or a checkpoint, recorded under the device name it chose. An edit made while `serve` runs is overwritten at the next save and takes effect only after a restart, which signs every session out; such a process can cause that restart itself, because `serve`'s person check is cooperative, and the person sees only that remote sessions ended. Such a process can already write a loop's `control.json`; what remote adds is acting later, from elsewhere, as one of the person's devices. |
 | A stolen session cookie | `HttpOnly`, `Secure`, `__Host-`, short lifetime, bound to the tailnet login. With it alone a thief can view and pause or stop. | Viewing and restricting until the session ends or the device is revoked. No resume, approval or grant. |
 | A lost or stolen device | The passkey needs the device's own unlock (user verification). Revoke from local Studio, another paired device or the terminal. | A synced passkey also lives on the person's other devices with the same account; revoking it removes it from all of them for Looptender. |
 | Replay | Challenges are single use, expire in two minutes and are bound to the session; an approval challenge is also bound to the review's digest, loop and action. The signature counter must increase when the authenticator uses one. | Many synced passkeys always report a counter of 0; for those the counter adds nothing and the single-use challenge carries the weight. |
@@ -249,7 +255,8 @@ revoke and turning remote on or off. Page views are counted per session rather
 than recorded one by one. A change made remotely is also recorded in the
 control record with origin `studio-remote` and the device's name. Local Studio
 shows the recent audit on the Devices page. The audit never holds a challenge,
-cookie, code, key or request body.
+cookie, code, key or request body. It is a plain append-only file, not
+tamper-evident: a process running as the person can delete or rewrite it.
 
 ## Phone layout
 
@@ -287,6 +294,10 @@ or part of a paid plan is the owner's decision.
 - Passkey checks are unchanged: the core verifies them end to end, with the
   relay's host as the relying party, so approvals still need the person's
   device and its unlock.
+- The relay's paired-client list and pinned origin have the same limit as
+  `remote-devices.json` if they are stored the same way: a process running as
+  the person could add a client of its own, and the relay would make that
+  client reachable without a tailnet.
 
 ## Decisions
 

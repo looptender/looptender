@@ -271,3 +271,18 @@ func httptestServer(t *testing.T, h http.Handler) string {
 	t.Cleanup(srv.Close)
 	return srv.URL
 }
+
+func TestAPushKeepsTheLoopNumbersItSent(t *testing.T) {
+	srv, _ := hostile(t, jsonReply(200, `{"accepted":true}`))
+	r := newRig(t, srv.URL, true)
+	if out, err := r.sender(srv.URL).PushOnce(context.Background()); err != nil || out.Result != "accepted" {
+		t.Fatalf("%+v %v", out, err)
+	}
+	st, err := r.dir.LoadStatus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.LoopNumbers.ByRef[LoopRef(r.keys.LoopSecret, "loop-key-alpha")] != 1 || st.LoopNumbers.Next < 2 {
+		t.Fatalf("the numbers sent are kept for the next push: %+v", st.LoopNumbers)
+	}
+}

@@ -147,7 +147,7 @@ Studio has in source today; each open row is a roadmap item under
 | Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 | partial in source: sign in again, review selection, check sign-in, order and reserves; connecting a new account with a label and removing an account missing |
 | Account usage updates on and off (`api/v1/account-usage-updates`) | a switch on each Accounts row | 2 | missing |
 | Saved-accounts snapshot (`api/v1/accounts`) | the Accounts screen reads it through the Studio API | 2 | partial: usage only, not connection or selection state |
-| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 | shipped (#932): ranked standard routes with switch thresholds, reorder, off, on and remove, and each loop's follow-standard or own list; adding a route to a loop missing; not yet checked against the panel's forms |
+| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 | shipped (#932): ranked standard routes with switch thresholds, reorder, off, on and remove, and each loop's follow-standard or own list; adding a route: the Studio API `add` action is in source (unreleased), the screen is missing; not yet checked against the panel's forms |
 | Route plan preview (`api/v1/routes/plan`) | the Routes screen's "what if" view, from the same planner | 2 | shipped (#932), read-only |
 | Send allowance and timing (switch, reserve) | Routes screen, per loop | 2 | shipped (#932): each loop's send allowance and timing reserve, and the device's timing switch |
 | Handoff and local claim approvals (`api/v1/handoff-requests`, `api/v1/local-enrollment`) | Needs-you list, as approvals | 2 | shipped (#936) |
@@ -216,9 +216,11 @@ another device. It is the same wherever the request travels:
 4. **Record.** The control record notes the change with origin
    `studio-remote` and the passkey's device name.
 
-What this guarantees: an agent on the machine, a stolen cookie, a relay or a
-tunnel cannot approve, because none can produce a user-verified assertion from
-a registered device. What it does not: a page that renders a different review
+What this guarantees: an agent that goes through Looptender, a stolen cookie,
+a relay or a tunnel cannot approve, because none can produce a user-verified
+assertion from a registered device. A process running as the person that
+writes the registered-device list directly is not stopped; see the
+[slice 1 threat model](remote.md#threat-model). What it does not: a page that renders a different review
 from the one being signed could mislead the person, so remote control is offered
 where Studio's code reaches the device unaltered: over the private network
 (step 1 below) or from a pinned client (step 2). Through a third-party tunnel
