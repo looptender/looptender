@@ -411,8 +411,10 @@ looptender metered check-version --remove 2.1.350   # forget a pass recorded her
 - **What runs.** The loopback device check, built into the program: the
   installed `claude`, an empty environment, a scratch home and account folder,
   a fictional key and a fake endpoint on this device, in a sandbox that refuses
-  every other connection. It costs nothing and reaches no provider. The scratch
-  folders, with the sessions in them, are deleted when the check ends.
+  every other connection. The sandbox's own refusal is tested first; if that
+  fails, the check stops before starting Claude Code and records nothing. It
+  costs nothing and reaches no provider. The scratch folders, with the sessions
+  in them, are deleted when the check ends.
 - **Fewer cases than a release listing.** These run: the sandbox's own refusal,
   three turns in one resumed session, the cap, and the whole unpriced-model
   test, which includes an endpoint that reports no tokens, a 429 after answered
@@ -425,10 +427,12 @@ looptender metered check-version --remove 2.1.350   # forget a pass recorded her
   behind it. The version and SHA-256 are taken before the first case, that same
   file runs throughout, and both are taken again just before saving. If either
   differs, nothing is recorded.
-- **What it records.** Only after every case passes and the person confirms:
-  the version, the date, the SHA-256, the Looptender version and the check's
-  revision, in `claude-versions.json` in the user configuration directory.
-  Never a key, a path or any output.
+- **What it records.** The version, the date, the SHA-256, the Looptender
+  version, the check's revision, whether it passed and, if not, which case
+  failed, in `claude-versions.json` in the user configuration directory. Never
+  a key, a path or any output. A pass is recorded only after every case passes
+  and the person confirms; a failure is recorded without asking, because it can
+  only make more count.
 - **A failed check** says which case failed and records the failure for that
   version and SHA-256, replacing an earlier pass. That program then counts in
   full on this device, **even if the release lists its version**, until a later
@@ -438,8 +442,11 @@ looptender metered check-version --remove 2.1.350   # forget a pass recorded her
   the release's list, or a pass on this device whose version and SHA-256 both
   match the program the turn will start. A pass from any check revision but the
   current one does not count, so an older Looptender does not trust a newer
-  record. If the file cannot be read, a failure could be hidden in it, so every
-  version counts in full until it is repaired or removed.
+  record. No file is the normal case and adds nothing.
+- **An unreadable record file** could hide a failure, so every version counts
+  in full until the file is repaired or removed, and `metered show` and
+  `doctor` name the file as the cause. Removing it also removes any failure in
+  it, so run the check again afterwards; they say that too.
 - **What stays open.** As today, Claude Code can update itself between the
   question and the turn's start. That gap applies to the SHA-256 as well as the
   version.
@@ -524,11 +531,12 @@ Each has a recommendation and a one-word default that holds until answered.
 14. **May a device use its own record before a release lists that version?** On
     Linux and Windows neither answer changes anything yet.
 
-    **Yes** means that if the check wrongly passes a version, or an agent
-    writes the record, resumed turns can be counted too low and the loop can
-    spend past its ceiling, up to the provider's own cap. A device record also
-    rests on fewer cases than a release listing: the 401, 402, 403, 429, 529
-    and refusal cases are skipped. **No** means resumed metered sessions hold
-    early after every Claude Code update until the next release. Recommend yes,
-    shown apart from the release's list. Default:
-    **release list only**.
+    **Yes** means that if the check wrongly passes a version, or an agent writes
+    the record, resumed turns can be counted too low and the loop can spend
+    past its ceiling, up to the provider's own cap. A device record also rests
+    on fewer cases than a release listing: the 401, 402, 403, 429, 529 and
+    refusal cases are skipped. **No** means resumed metered sessions hold early
+    after every Claude Code update until the next release; the command still
+    runs and reports, a pass changes nothing, and a failure still makes that
+    program count in full here. Recommend yes, shown apart from the release's
+    list. Default: **release list only**.
