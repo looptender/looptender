@@ -140,14 +140,15 @@ type studioLoopRoutes struct {
 }
 
 type studioRoutes struct {
-	SchemaVersion int                     `json:"schemaVersion"`
-	ReadAt        time.Time               `json:"readAt"`
-	Identifiers   bool                    `json:"identifiers"`
-	TimingSwitch  studioTimingSwitch      `json:"timingSwitch"`
-	Standard      studioStandardRoutes    `json:"standard"`
-	AddAccounts   []studioRouteAddAccount `json:"addAccounts"`
-	Loops         []studioLoopRoutes      `json:"loops"`
-	Omitted       int                     `json:"omitted"`
+	SchemaVersion      int                     `json:"schemaVersion"`
+	ReadAt             time.Time               `json:"readAt"`
+	Identifiers        bool                    `json:"identifiers"`
+	TimingSwitch       studioTimingSwitch      `json:"timingSwitch"`
+	Standard           studioStandardRoutes    `json:"standard"`
+	AddAccounts        []studioRouteAddAccount `json:"addAccounts"`
+	AddAccountsOmitted int                     `json:"addAccountsOmitted,omitempty"`
+	Loops              []studioLoopRoutes      `json:"loops"`
+	Omitted            int                     `json:"omitted"`
 }
 
 type studioRoutesPreview struct {
@@ -377,10 +378,10 @@ func (s *studioAPI) buildRoutes(identifiers bool) (studioRoutes, error) {
 			Can:     swCan,
 			History: swHistory,
 		},
-		Standard:    stdOut,
-		AddAccounts: studioRouteAddAccounts(s.reader.accountsDir),
-		Loops:       []studioLoopRoutes{},
+		Standard: stdOut,
+		Loops:    []studioLoopRoutes{},
 	}
+	out.AddAccounts, out.AddAccountsOmitted = studioRouteAddAccounts(s.reader.accountsDir)
 
 	dir, err := registryDirectory(s.reader.directory)
 	if err != nil {

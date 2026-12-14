@@ -1454,12 +1454,17 @@ without side effects on `GET`.
   otherwise `addReason` says why not (`follows_standard`: give it its own list
   first; `conversation_loop`: a BB thread's account is BB's per project, so
   only the router moves it between subscriptions; `tool_unsupported`;
-  `configuration_unavailable`). Unreleased, `addAccounts` lists the Claude Code
-  and Codex accounts a route can name, in the Accounts order: `account` (the
-  same handle as the Accounts snapshot's `items[].id`), `label`, `provider`,
-  `providerName`, `selection`, and `enter` (`headless` for an inherited or
-  existing-directory selection; `same_conversation` and `new_conversation`
-  for an externally managed one).
+  `configuration_unavailable`; `ownership_or_transfer`: another device owns
+  the loop or it is being transferred). Unreleased, `addAccounts` lists the
+  subscription Claude Code and Codex accounts a route can name, in the
+  Accounts order: `account` (the same handle as the Accounts snapshot's
+  `items[].id`), `label`, `provider`, `providerName`, `selection`
+  (`inherited` or `explicit_directory`), `enter` (`headless`) and `limit`
+  (the limit label the default route order's routes on that account already
+  use, absent when none does; Studio pre-fills it).
+  `addAccountsOmitted` counts the accounts the catalog records as metered or
+  local, which Studio does not offer: those routes are added with
+  `looptender routes add --billing` for now.
 - `GET api/v2/routes/preview` evaluates the pure failover planner
   (`internal/routeplan`) with zero side effects. Accepts query parameters
   `scope` (`standard` or `loop`), `ladder` (`standard`), `loop` (`<key>`),
@@ -1501,11 +1506,16 @@ without side effects on `GET`.
   following loops gain the route. With `loop`, it adds a headless route to that
   loop's own list as the classic panel's **+ Add route** does (a loop that
   follows the standard list must take its own list first; a BB loop is
-  refused). The route ID is generated; `newConversation: true` is required for
-  `new_conversation`; a conversation route needs an externally managed
-  selection and a headless route an inherited or existing-directory one;
-  headless Codex routes take no effort, and a loop's headless add takes none
-  either. Nothing runs a model or probe, signs in, or reads a credential.
+  refused). The route ID is generated. Studio adds headless routes only, for
+  an inherited or existing-directory subscription account; a conversation
+  route, or a metered or local account, is refused in words that point to
+  `looptender routes add`, as is an account whose folder holds an API key.
+  The review names the route being added and its place, the order before and
+  the order after as two lines (provider, model and effort, no route IDs),
+  and the billing the route is saved with (subscription). Headless Codex
+  routes take no effort, and a loop's headless add takes none either. An agent
+  session is refused, also for a loop its thread owns. Nothing runs a model or
+  probe, signs in, or reads a credential.
   `confirm` refuses with `review_again` if the account, the registration, the
   list or the loop changed since `prepare`.
 - **Guards.** Both `prepare` and `confirm` return `403` with a plain-text

@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/control"
 )
 
 func studioLoopAddRequest(t *testing.T, w panelAddWorld, body string, prepare bool) studioRouteActionRequest {
@@ -63,22 +66,92 @@ func TestStudioRoutesAddToLoopRefusedForAgentCaller(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.c.caller = "thr_example_agent"
-	before, err := os.ReadFile(w.f.cfg)
-	if err != nil {
+	cfg := loadFixture(t, w.f.cfg)
+	if err := control.Save(cfg.Loop.StateDir, control.File{Enabled: true, Ownership: &control.Ownership{ThreadID: "thr_example_agent", Generation: 1}}); err != nil {
 		t.Fatal(err)
 	}
+	if ownListAuthority(cfg.Loop.StateDir, "thr_example_agent") != nil {
+		t.Fatal("the owning thread should pass the own-list check, so only Studio's person check can refuse it")
+	}
+	w.c.caller = "thr_example_agent"
+	before := w.f.files(t)
 	body := fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"example-added-model","limit":"pool-added","behavior":"headless"}`, w.key, f.Handle(w.a.ID))
 	reply, _ := w.c.prepareStudioRoute("page", studioLoopAddRequest(t, w, body, true))
-	if reply.Preview != nil || reply.Result == nil || reply.Result.Outcome != "refused" {
-		t.Fatalf("agent caller prepared an add: %+v", reply)
+	if reply.Preview != nil || reply.Result == nil || reply.Result.Text != studioAddRefusalAgent {
+		t.Fatalf("the owning agent thread prepared an add: %+v", reply.Result)
 	}
-	after, _ := os.ReadFile(w.f.cfg)
-	if string(after) != string(before) {
+	if w.f.files(t) != before {
 		t.Fatal("configuration changed")
 	}
 	standard := `{"action":"add","account":"` + f.Handle(w.a.ID) + `","model":"m","limit":"grp-x","behavior":"headless"}`
 	if reply, _ := w.c.prepareStudioRoute("page", studioLoopAddRequest(t, w, standard, true)); reply.Preview != nil || reply.Result == nil || reply.Result.Outcome != "refused" {
 		t.Fatalf("agent caller prepared a standard add: %+v", reply)
+	}
+}
+
+func TestStudioRoutesAddToLoopRefusalsAreEachChecked(t *testing.T) {
+	w := newPanelAddWorld(t, "codex", "explicit_directory", true)
+	f, err := accounts.Load(w.c.routeCatalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle := f.Handle(w.a.ID)
+	for name, tc := range map[string]struct{ body, want string }{
+		"effort":           {fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"m","effort":"high","limit":"pool-x","behavior":"headless"}`, w.key, handle), studioAddRefusalLoopEffort},
+		"new conversation": {fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"m","limit":"pool-x","behavior":"new_conversation","newConversation":true}`, w.key, handle), studioAddRefusalLoopHeadless},
+	} {
+		reply, _ := w.c.prepareStudioRoute("page", studioLoopAddRequest(t, w, tc.body, true))
+		if reply.Preview != nil || reply.Result == nil || reply.Result.Text != tc.want {
+			t.Fatalf("%s: %+v", name, reply.Result)
+		}
+	}
+}
+
+func TestStudioRoutesAddToLoopConfirmChecksTheAccount(t *testing.T) {
+	w := newPanelAddWorld(t, "claude-code", "explicit_directory", true)
+	f, err := accounts.Load(w.c.routeCatalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"example-added-model","limit":"pool-added","behavior":"headless"}`, w.key, f.Handle(w.a.ID))
+	reply, _ := w.c.prepareStudioRoute("page", studioLoopAddRequest(t, w, body, true))
+	if reply.Preview == nil {
+		t.Fatalf("prepare: %+v", reply.Result)
+	}
+	if err := accounts.Update(w.c.routeCatalog, func(all *accounts.File) error {
+		for i, e := range all.Entries {
+			if e.ID == w.a.ID {
+				revised := e
+				revised.Label = "Example selected context renamed"
+				all.Entries[i] = accounts.Revise(*all, e, revised, "", time.Now().UTC(), os.Environ())
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := w.f.files(t)
+	confirm := studioLoopAddRequest(t, w, fmt.Sprintf(`{"action":"add","loop":%q}`, w.key), false)
+	out, _ := w.c.confirmStudioRoute("page", confirm, reply.Preview.Form)
+	if out.Result == nil || out.Result.Outcome != "review_again" || w.f.files(t) != before {
+		t.Fatalf("confirm after the account changed: %+v", out.Result)
+	}
+}
+
+func TestStudioLoopAddReasonNamesAnOwnershipProblem(t *testing.T) {
+	w := newPanelAddWorld(t, "claude-code", "explicit_directory", true)
+	cfg := loadFixture(t, w.f.cfg)
+	if got := studioLoopAddReason(cfg); got != "" {
+		t.Fatalf("a headless loop with its own list: reason %q", got)
+	}
+	raw := []byte(`{"enabled":true,"ownership":{"threadId":"thr_example_owner","generation":0}}`)
+	if err := os.MkdirAll(cfg.Loop.StateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.Loop.StateDir, control.FileName), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := studioLoopAddReason(cfg); got != studioAddReasonOwnership {
+		t.Fatalf("invalid ownership: reason %q, want %q", got, studioAddReasonOwnership)
 	}
 }

@@ -20,6 +20,7 @@ type studioRouteAddAccount struct {
 	ProviderName string   `json:"providerName"`
 	Selection    string   `json:"selection"`
 	Enter        []string `json:"enter"`
+	Limit        string   `json:"limit,omitempty"`
 }
 
 const (
@@ -27,16 +28,50 @@ const (
 	studioAddReasonConversation    = "conversation_loop"
 	studioAddReasonTool            = "tool_unsupported"
 	studioAddReasonUnreadable      = "configuration_unavailable"
+	studioAddReasonOwnership       = "ownership_or_transfer"
 )
 
-func studioRouteAddAccounts(dir string) []studioRouteAddAccount {
+const (
+	studioAddRefusalLoopEffort      = "A loop's own list takes a headless route that uses the CLI's default effort. Leave effort empty. Nothing was changed."
+	studioAddRefusalLoopHeadless    = "A loop's own list takes only a headless route here. Nothing was changed."
+	studioAddRefusalUnreadable      = "This loop's configuration cannot be read. Nothing was changed."
+	studioAddRefusalFollows         = "This loop follows the default route order. Pin its own list first, or add the route to the default order. Nothing was changed."
+	studioAddRefusalOwner           = "This loop has no recorded owner, so only a person can change its own list. Nothing was changed."
+	studioAddRefusalOwnership       = "This loop is owned by another device or is being transferred, so its own list cannot change here now. Nothing was changed."
+	studioAddRefusalHeadlessAccount = "Choose a Claude Code or Codex account selected by an existing directory or the inherited login. Nothing was changed."
+	studioAddRefusalBilling         = "This account is recorded as metered or local. Metered and local routes are added with `looptender routes add --billing` for now. Nothing was changed."
+	studioAddRefusalAccountChanged  = "The selected account changed or its context cannot be checked. Review again; nothing was changed."
+	studioAddRefusalContext         = "The selected account's program or project folder is not this loop's. Choose an account set up for this loop's project. Nothing was changed."
+	studioAddRefusalBillingMismatch = "The account's folder holds an API key, so this would not be a subscription route. Metered routes are added with `looptender routes add --billing` for now. Nothing was changed."
+	studioAddRefusalConversation    = "Studio adds headless routes for a catalog account. A route that continues or starts a BB conversation is added with `looptender routes add` for now. Nothing was changed."
+	studioAddRefusalAgent           = "Only a person can add a route from Studio. Nothing was changed."
+	studioAddBillingLine            = "Billing: saved as subscription, as the account catalog records this account."
+)
+
+func routeAddEffortText(effort string) string {
+	if effort == "" {
+		return "the provider's default"
+	}
+	return effort
+}
+
+func studioRouteAddAccounts(dir string) ([]studioRouteAddAccount, int) {
 	out := []studioRouteAddAccount{}
+	omitted := 0
 	if dir == "" {
-		return out
+		return out, 0
 	}
 	f, err := accounts.Load(dir)
 	if err != nil {
-		return out
+		return out, 0
+	}
+	limits := map[string]string{}
+	if std, err := studioWorkLoadStandardRoutes(dir); err == nil && std != nil {
+		for _, rt := range std.Routes {
+			if rt.Account != "" && limits[rt.Account] == "" {
+				limits[rt.Account] = rt.Group
+			}
+		}
 	}
 	saved, _ := accounts.LoadOrder(dir)
 	byID := map[string]accounts.Entry{}
@@ -52,14 +87,14 @@ func studioRouteAddAccounts(dir string) []studioRouteAddAccount {
 		if handle == "" {
 			continue
 		}
-		enter := []string{config.EnterHeadless}
-		switch e.Mode {
-		case "externally_managed":
-			enter = []string{config.EnterSameConversation, config.EnterNewConversation}
-		case "inherited", "explicit_directory":
-		default:
+		if e.Billing != "" {
+			omitted++
 			continue
 		}
+		if e.Mode != "inherited" && e.Mode != "explicit_directory" {
+			continue
+		}
+		enter := []string{config.EnterHeadless}
 		out = append(out, studioRouteAddAccount{
 			Account:      handle,
 			Label:        studioAccountLabel(e.Label, e.Provider),
@@ -67,9 +102,10 @@ func studioRouteAddAccounts(dir string) []studioRouteAddAccount {
 			ProviderName: studioProviderName(e.Provider),
 			Selection:    e.Mode,
 			Enter:        enter,
+			Limit:        limits[e.ID],
 		})
 	}
-	return out
+	return out, omitted
 }
 
 func studioLoopAddReason(cfg *config.Config) string {
@@ -83,7 +119,48 @@ func studioLoopAddReason(cfg *config.Config) string {
 	default:
 		return studioAddReasonTool
 	}
+	if _, err := fallbackAddAllowed(cfg); err != nil {
+		return studioAddReasonOwnership
+	}
 	return ""
+}
+
+func studioRouteLabel(row standardRouteRow) string {
+	label := studioProviderName(row.Provider) + " · " + row.Model
+	if row.Effort != "" {
+		label += " (" + row.Effort + ")"
+	}
+	return label
+}
+
+func studioOrderLines(before, after []string, rows []standardRouteRow, added string, accountLabel string) []string {
+	byID := map[string]standardRouteRow{}
+	for _, r := range rows {
+		byID[r.ID] = r
+	}
+	name := func(id string) string {
+		if r, ok := byID[id]; ok {
+			return studioRouteLabel(r)
+		}
+		return "a route not in the new list"
+	}
+	order := func(ids []string) string {
+		if len(ids) == 0 {
+			return "no routes"
+		}
+		parts := make([]string, len(ids))
+		for i, id := range ids {
+			parts[i] = strconv.Itoa(i+1) + ". " + name(id)
+		}
+		return strings.Join(parts, ", ")
+	}
+	lines := []string{"Order before: " + order(before) + ".", "Order after: " + order(after) + "."}
+	for i, id := range after {
+		if id == added {
+			lines = append([]string{"Adds " + name(id) + " on " + accountLabel + " at #" + strconv.Itoa(i+1) + " of " + strconv.Itoa(len(after)) + "."}, lines...)
+		}
+	}
+	return lines
 }
 
 func (c *panelChanges) prepareStudioRouteAdd(session string, req studioRouteActionRequest, now time.Time) (panelChangeReply, int) {
@@ -97,27 +174,32 @@ func (c *panelChanges) prepareStudioRouteAdd(session string, req studioRouteActi
 			return panelChangeReply{}, http.StatusNotFound
 		}
 		review.loopKey, review.entry = req.Loop, &entry
-		if req.NewConversation {
-			return studioRouteRefused(loopRouteAddRefusal), http.StatusOK
+		if c.caller != "" {
+			return studioRouteRefused(studioAddRefusalAgent), http.StatusOK
 		}
-		planned, p, ok := c.planLoopRouteAdd(fields, review, true)
-		if !ok {
-			return studioRouteRefused(loopRouteAddRefusal), http.StatusOK
+		planned, p, failure := c.planLoopRouteAdd(fields, review, true)
+		if failure != "" {
+			return studioRouteRefused(failure), http.StatusOK
 		}
 		out := panelLoopAddOut(p)
-		lines = append(lines, "Order: "+strings.Join(out.Before, " → ")+" → "+strings.Join(out.After, " → ")+".")
+		lines = append(lines, studioOrderLines(out.Before, out.After, out.Routes, out.Route, review.account.Label)...)
 		lines = append(lines, planned...)
 		title, previewKey = "Add a route to "+entry.Loop+"?", req.Loop
 	} else {
 		base := routeChangeRequest{caller: c.caller, source: "studio", registry: c.registry, now: now}
 		changeReq, account, planned, failure := c.standardRouteAdd(fields, base, true)
 		if failure != "" {
-			return studioRouteRefused(failure + " Nothing was changed."), http.StatusOK
+			if !strings.HasSuffix(failure, "Nothing was changed.") {
+				failure += " Nothing was changed."
+			}
+			return studioRouteRefused(failure), http.StatusOK
 		}
 		out, _ := panelRouteChange(changeReq, false)
 		if out.Outcome != "preview" {
 			reason := "The route could not be prepared. Nothing was changed."
-			if out.Refusal != nil && out.Refusal.Code != "" {
+			if out.Refusal != nil && out.Refusal.Code == config.BillingMismatch {
+				reason = studioAddRefusalBillingMismatch
+			} else if out.Refusal != nil && out.Refusal.Code != "" {
 				reason = "The route was refused (" + out.Refusal.Code + "). Review the current list before trying again."
 			}
 			return studioRouteRefused(reason), http.StatusOK
@@ -125,7 +207,7 @@ func (c *panelChanges) prepareStudioRouteAdd(session string, req studioRouteActi
 		changeReq.expect = out.Expect
 		review.account = account
 		review.requests = []routeChangeRequest{changeReq}
-		lines = append(lines, "Order: "+studioOrderText(out.Before)+" → "+studioOrderText(out.After)+".")
+		lines = append(lines, studioOrderLines(out.Before, out.After, out.Routes, changeReq.id, account.Label)...)
 		loops := 0
 		for _, lp := range out.Loops {
 			if !slices.Equal(lp.Before, lp.After) {
@@ -224,11 +306,4 @@ func (c *panelChanges) confirmStudioRouteAdd(review *panelStudioRouteReview, now
 	default:
 		return studioRouteRefused(reply.Text), http.StatusOK
 	}
-}
-
-func studioOrderText(ids []string) string {
-	if len(ids) == 0 {
-		return "(empty)"
-	}
-	return strings.Join(ids, " → ")
 }
