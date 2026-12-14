@@ -872,6 +872,8 @@ func (c *Config) Validate() error {
 	for _, class := range l.Errors.FailoverOn {
 		if DeclinedClass(class) {
 			add("loop.errors.failover_on: %q is not allowed: a provider refusal or restriction is not a limit and never causes a handoff", class)
+		} else if class == "spend" {
+			add("loop.errors.failover_on: %q is not allowed: a metered route out of money holds the loop for a person and never causes a handoff", class)
 		} else if !ValidErrorClass(class) || class == "none" || class == "unknown" {
 			add("loop.errors.failover_on: %q is not allowed (use rate_limit, auth, overloaded, or network)", class)
 		}

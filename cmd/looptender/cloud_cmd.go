@@ -206,7 +206,11 @@ func (c cloudCtx) buildPreview(ctx context.Context, s cloud.Settings, m cloud.Ma
 		return nil, err
 	}
 	snap.Build = dockBuildLabel(version)
-	p, err := cloud.Build(snap, cloud.Device{ID: deviceID, Name: s.DeviceName, OS: runtime.GOOS, LoopSecret: secrets.LoopSecret}, m, time.Now())
+	st, err := c.dir.LoadStatus()
+	if err != nil {
+		return nil, err
+	}
+	p, err := cloud.Build(snap, cloud.Device{ID: deviceID, Name: s.DeviceName, OS: runtime.GOOS, LoopSecret: secrets.LoopSecret, Numbers: &st.LoopNumbers}, m, time.Now())
 	if err != nil {
 		return nil, err
 	}

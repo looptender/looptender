@@ -50,7 +50,7 @@ internal/userdir            the per-user directories and their name: looptender,
 internal/sessionopen        pure provider table for opening a headless loop's saved session in a provider's app or terminal, and the rule that every way waits for a held loop with no running turn; command and Studio only, never imported by internal/decide or internal/supervise
 internal/prompt             opt-in current-goal context for wake and handoff messages
 internal/displayname        pure shared display-label selection and identifier masking; no I/O or decision authority
-internal/decide             the pure decision engine
+internal/decide             the pure decision engine, including the metered-route spend rules (allowance, daily ceilings per route and per loop, unknown spend, the spend class), not yet called
 internal/wakecache          pure labels for an idle wake against the prompt cache (evidence, no decision)
 internal/loopcontext        the supervision context a session may read: built purely from configuration, control and state
 internal/servicebudget      pure opt-in service-entry decisions and bounded platform clock evidence; command layer owns journal IO/locks

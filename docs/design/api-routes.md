@@ -10,7 +10,8 @@ environment (question 4); until the allowance exists no metered route is used
 (a metered first route is refused at load, any other is left out with
 `metered_not_allowed`) and none is probed; and a route whose declaration is
 looser than its account directory is left out with `billing_mismatch` where
-routes are resolved, not only reported by `validate`. The owner added on 2026-12-14 that adding a new API
+routes are resolved, not only reported by `validate`. The spend rules of item 3 are in the decision engine with table tests and
+are not yet called by any check. The owner added on 2026-12-14 that adding a new API
 or gateway must need configuration only: there is no provider list in
 Looptender, and any host is classified by the rules in "The first slice".
 
