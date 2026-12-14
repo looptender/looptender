@@ -13,6 +13,7 @@ import (
 
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/schedule"
+	"github.com/looptender/looptender/internal/sessionopen"
 )
 
 func caveatTexts(t *testing.T, p *panelPreview) []string {
@@ -156,6 +157,19 @@ func TestStopAndPauseReviewsNeverCarryACaveat(t *testing.T) {
 			if strings.Contains(string(raw), "caveats") || (action == "stop" && !strings.Contains(string(raw), "cannot confirm that the session stopped")) {
 				t.Fatalf("%s review: %s", action, raw)
 			}
+		}
+	}
+}
+
+func TestOpeningASessionAnUntriedWayIsACaveat(t *testing.T) {
+	for _, tried := range []bool{false, true} {
+		w := openWay{Way: sessionopen.Way{Label: "Example App", Tried: tried, Evidence: "documented, not tried"}}
+		lines := studioOpenLines(w, openReport{Hold: "paused"}, "example-loop")
+		p := &panelPreview{Lines: lines, Caveats: caveatPositions(lines)}
+		if tried {
+			wantCaveats(t, p)
+		} else {
+			wantCaveats(t, p, "Unverified: documented, not tried")
 		}
 	}
 }

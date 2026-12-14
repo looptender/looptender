@@ -888,7 +888,7 @@
             "estimatedSpentUsd": {
               "type": "number",
               "minimum": 0,
-              "description": "An estimate in US dollars for the UTC day. Absent when the spend record could not be read (spendUnreadable): never treat absent as 0. A lower bound, not the total, when turnsUnknown, turnsRunning or turnsCleared is present."
+              "description": "An estimate in US dollars for the UTC day. Absent when the spend record could not be read (spendUnreadable): never treat absent as 0. It may be under the real spend when turnsUnknown, turnsRunning, turnsCleared, turnsPriceGuessed or turnsPriceNotReported is present, and over it when turnsVersionNotChecked or turnsTotalNotConfirmed is."
             },
             "turnsUnknown": {
               "type": "integer",
@@ -904,6 +904,26 @@
               "type": "integer",
               "minimum": 1,
               "description": "Turns of the UTC day a person cleared without a cost; they count as nothing in the amount. Absent when there are none or the record could not be read."
+            },
+            "turnsPriceGuessed": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Turns of the UTC day whose model the agent program has no price for, so it guessed one. Their cost is in the amount and may be under the real bill. Absent when there are none or the record could not be read."
+            },
+            "turnsPriceNotReported": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Turns of the UTC day for which the agent program did not say where its price came from. Their cost is in the amount and may be under the real bill. Absent when there are none or the record could not be read."
+            },
+            "turnsVersionNotChecked": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Turns of the UTC day in a resumed session, run by a version of the agent program whose running total has not been checked or could not be read. The whole reported amount is counted, which may include earlier turns, so the amount may be too high. Absent when there are none or the record could not be read."
+            },
+            "turnsTotalNotConfirmed": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Turns of the UTC day counted at the whole reported amount because it could not be confirmed as the session's running total, so the amount may be too high. Absent when there are none or the record could not be read."
             },
             "spendUnreadable": {
               "type": "boolean",
@@ -936,7 +956,7 @@
                   "estimatedSpentUsd": {
                     "type": "number",
                     "minimum": 0,
-                    "description": "An estimate in US dollars for the UTC day. Absent when the spend record could not be read (spendUnreadable): never treat absent as 0. A lower bound, not the total, when turnsUnknown, turnsRunning or turnsCleared is present."
+                    "description": "An estimate in US dollars for the UTC day. Absent when the spend record could not be read (spendUnreadable): never treat absent as 0. It may be under the real spend when turnsUnknown, turnsRunning, turnsCleared, turnsPriceGuessed or turnsPriceNotReported is present, and over it when turnsVersionNotChecked or turnsTotalNotConfirmed is."
                   },
                   "turnsUnknown": {
                     "type": "integer",
@@ -952,6 +972,26 @@
                     "type": "integer",
                     "minimum": 1,
                     "description": "Turns of the UTC day a person cleared without a cost; they count as nothing in the amount. Absent when there are none or the record could not be read."
+                  },
+                  "turnsPriceGuessed": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Turns of the UTC day whose model the agent program has no price for, so it guessed one. Their cost is in the amount and may be under the real bill. Absent when there are none or the record could not be read."
+                  },
+                  "turnsPriceNotReported": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Turns of the UTC day for which the agent program did not say where its price came from. Their cost is in the amount and may be under the real bill. Absent when there are none or the record could not be read."
+                  },
+                  "turnsVersionNotChecked": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Turns of the UTC day in a resumed session, run by a version of the agent program whose running total has not been checked or could not be read. The whole reported amount is counted, which may include earlier turns, so the amount may be too high. Absent when there are none or the record could not be read."
+                  },
+                  "turnsTotalNotConfirmed": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Turns of the UTC day counted at the whole reported amount because it could not be confirmed as the session's running total, so the amount may be too high. Absent when there are none or the record could not be read."
                   },
                   "holdCode": {
                     "type": "string",
@@ -996,7 +1036,16 @@
                   },
                   "estimatedCostUsd": {
                     "type": "number",
-                    "minimum": 0
+                    "minimum": 0,
+                    "description": "An estimate in US dollars. Show it with priceBasis and costCounted: it is a plain estimate only when priceBasis is list and costCounted is first_turn or difference."
+                  },
+                  "priceBasis": {
+                    "type": "string",
+                    "description": "Where the price behind estimatedCostUsd came from: list, guessed (may be under the real bill) or not_reported (may be under the real bill). Treat any other value as not_reported. Present with estimatedCostUsd."
+                  },
+                  "costCounted": {
+                    "type": "string",
+                    "description": "How estimatedCostUsd was taken: first_turn, difference (from the session's earlier total), full_version_not_checked (the whole reported amount, because the agent program's version is not checked) or full_total_not_confirmed (the whole reported amount, because it could not be confirmed as a running total). Treat any other value as full_total_not_confirmed. Present with estimatedCostUsd."
                   }
                 }
               }

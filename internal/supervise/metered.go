@@ -159,7 +159,7 @@ func (t *tick) settleTurn(a adapter.Adapter, route string) {
 	if !ok {
 		return
 	}
-	if err := t.changeSpend(func(f *spendlog.File) error { return f.Settle(route, s.ID, s.EndedAt, t.now, s.CostUSD) }); err != nil {
+	if err := t.changeSpend(func(f *spendlog.File) error { return f.Settle(route, s, t.now) }); err != nil {
 		t.warn("the spend of the last turn on %s was not recorded: %v", route, err)
 	}
 }

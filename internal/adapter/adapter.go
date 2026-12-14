@@ -116,6 +116,9 @@ type TurnSpend struct {
 	ID      string
 	EndedAt time.Time
 	CostUSD *float64
+	Basis   string
+	Counted string
+	NoUsage string
 }
 
 type TurnCapper interface {
