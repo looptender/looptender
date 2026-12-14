@@ -411,6 +411,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 		c.serveStudioApprovals(w, r, rest, session)
 		return
 	}
+	if strings.HasPrefix(rest, studioAwayPrefix) {
+		c.serveStudioAway(w, r, rest, session)
+		return
+	}
 	key, step, ok := strings.Cut(strings.TrimPrefix(rest, panelChangesPrefix), "/")
 	if !strings.HasPrefix(rest, panelChangesPrefix) || !ok || !(panelKeyPattern.MatchString(key) || key == panelGroupKey) || (step != "prepare" && step != "confirm") {
 		http.NotFound(w, r)

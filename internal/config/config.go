@@ -424,7 +424,7 @@ const (
 	DefaultTimingDownAt       = 0.95
 )
 
-var ReportEvents = []string{"wake", "nudge", "reprompt", "handoff", "degraded", "recovered", "await_user", "complete", "stop", "error", "probe_failed", "switch_back", "network_wait", "limit_wait", "child_error", "child_recovery", "check_gap", "hung_turn", "refusal_streak", "timing", "peer_overdue", "test"}
+var ReportEvents = []string{"wake", "nudge", "reprompt", "handoff", "degraded", "recovered", "await_user", "complete", "stop", "error", "probe_failed", "switch_back", "network_wait", "limit_wait", "child_error", "child_recovery", "check_gap", "hung_turn", "refusal_streak", "timing", "peer_overdue", "test", "away"}
 
 var DefaultReportEvents = []string{"handoff", "switch_back", "timing", "degraded", "recovered", "await_user", "limit_wait", "network_wait", "child_error", "child_recovery", "refusal_streak", "peer_overdue", "complete", "stop", "error"}
 

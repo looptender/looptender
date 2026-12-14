@@ -1,0 +1,5 @@
+{
+  "name": "looptender-relay-client",
+  "private": true,
+  "type": "module"
+}

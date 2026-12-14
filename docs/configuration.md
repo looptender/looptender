@@ -968,8 +968,11 @@ loop:
       host: host_example
 ```
 
-Only these three events are supported and defaulted; `all` and generic `error`
-are refused. The recipient must match the configured primary BB thread. A report
+Only these three events are supported and defaulted, plus `away`; `all` and
+generic `error` are refused. `looptender afk` sends its start notice through every
+BB push channel of the loops in scope whatever their `events` list says; the push
+carries the level, the end time and a count of loops, and no project or loop name
+([away mode](away-mode.md)). The recipient must match the configured primary BB thread. A report
 about a fallback still navigates to that explicitly selected recipient. Before
 each send, structured BB metadata must match its thread/project/environment/host
 pins, and the thread must be neither archived nor deleted. An identity or transfer

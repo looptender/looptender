@@ -252,14 +252,16 @@ type studioRouterView struct {
 }
 
 type studioAccounts struct {
-	State             string              `json:"state"`
-	Complete          bool                `json:"complete"`
-	DefaultRouteOrder bool                `json:"defaultRouteOrder,omitempty"`
-	RouteOrderLoops   *int                `json:"routeOrderLoops,omitempty"`
-	Switching         *studioSwitching    `json:"switching,omitempty"`
-	Providers         []studioProviderUse `json:"providers,omitempty"`
-	Items             []studioAccount     `json:"items"`
-	Omitted           int                 `json:"omitted,omitempty"`
+	State               string               `json:"state"`
+	Complete            bool                 `json:"complete"`
+	DefaultRouteOrder   bool                 `json:"defaultRouteOrder,omitempty"`
+	RouteOrderLoops     *int                 `json:"routeOrderLoops,omitempty"`
+	DefaultRoutes       []studioDefaultRoute `json:"defaultRoutes,omitempty"`
+	DefaultRoutesDiffer bool                 `json:"defaultRoutesDiffer,omitempty"`
+	Switching           *studioSwitching     `json:"switching,omitempty"`
+	Providers           []studioProviderUse  `json:"providers,omitempty"`
+	Items               []studioAccount      `json:"items"`
+	Omitted             int                  `json:"omitted,omitempty"`
 }
 
 type studioSnapshot struct {
@@ -273,6 +275,7 @@ type studioSnapshot struct {
 	Loops         []studioLoop      `json:"loops"`
 	Accounts      studioAccounts    `json:"accounts"`
 	Work          studioWork        `json:"work"`
+	Away          *studioAwayState  `json:"away,omitempty"`
 }
 
 type studioInfo struct {
@@ -536,6 +539,8 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		}
 	}
 	out.Accounts.RouteOrderLoops = studioRouteOrderLoops(r.Loops)
+	out.Accounts.DefaultRoutes = r.accountDefaultRoutes
+	out.Accounts.DefaultRoutesDiffer = r.accountDefaultRoutesDiffer
 	byProvider := map[string][]int{}
 	for i, a := range out.Accounts.Items {
 		if p := studioCanonicalProvider(a.Provider); p != "" {
@@ -895,6 +900,7 @@ func (s *studioAPI) snapshotFor(ctx context.Context, identifiers bool) ([]byte, 
 	var buf bytes.Buffer
 	snap := buildStudioSnapshot(report, dockBuildLabel(version))
 	snap.Work = buildStudioWork(report, readStudioNativeLanes(s.reader.directory))
+	snap.Away = studioAwaySnapshot(identifiers)
 	if err := json.NewEncoder(&buf).Encode(snap); err != nil {
 		return nil, err
 	}
@@ -978,6 +984,8 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 		s.serveSettingsGet(w, r, h, session)
 	case rest == studioApprovalsPath:
 		s.serveApprovalsGet(w, r, h, session)
+	case rest == studioAwayPath:
+		s.serveAway(w, r, h, session)
 	case rest == "studio":
 		http.Redirect(w, r, "studio/", http.StatusFound)
 	case strings.HasPrefix(rest, studioPagePrefix) && s.root == nil && s.pages != nil:

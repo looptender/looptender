@@ -460,7 +460,17 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
 - **Snapshot fields.** `accounts.defaultRouteOrder` reports whether the
   Accounts priority order is linked to `routes.yaml`, and
   `accounts.routeOrderLoops` how many live loops follow the default route
-  order (zero means the link orders nothing any loop uses); `accounts.items` appear
+  order (zero means the link orders nothing any loop uses);
+  `accounts.defaultRoutes` lists the default route order as loops use it,
+  which is `routes.yaml` as written, never a projection: `rank`, `account`
+  (the bound account's handle, absent when the route names none),
+  `provider`, `providerName`, `model`, `effort`, `enter` and `off`, and no
+  route ids. `accounts.defaultRoutesDiffer` is `true` when the link is on
+  and the linked account order would give a different order. That happens
+  after `looptender accounts order` (which saves only the account order),
+  after `routes move`, or when the link was turned on without the order being
+  written. Nothing is written until a person reviews and confirms a
+  `set_account_order`, which writes the projection; `accounts.items` appear
   in the saved order with optional `reservePercent` (0–50 in 5% steps) and
   `canReauth` (boolean computed with the same isolation, environment,
   executable, and provider eligibility checks that `reauth` prepare uses —
@@ -523,7 +533,10 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   (how many of that provider's accounts it switches between), `text` (what it covers and its order, what is missing to turn it
   on, or that turning it on also installs or repairs the router service) and `problems` (subscriptions the router cannot read,
   or a router that is not answering). `accounts.providers` has one entry per
-  provider: `inUse` (account ids, empty when unknown), `inUseBasis`
+  provider: `switch` (`studio` where Studio can turn subscription switching on,
+  Claude Code; `cli_only` where only `router on --codex-home` can, Codex;
+  `none` elsewhere, and `none` for every provider on a build where router
+  switching is not available, such as Windows), `inUse` (account ids, empty when unknown), `inUseBasis`
   (`router`, `loops`, `loops_and_router` or `unknown`), `servedByRouter` (the router's
   last answer, one of `inUse`), `next` and `nextState` (`account`, `none`
   or `unknown`), `nextBasis` (`router` for the router's own answer, `order` for the
@@ -1449,7 +1462,23 @@ without side effects on `GET`.
   `renewedAt` and `lifetime`; see
   [renewing the send allowance](design/send-allowance-renewal.md)),
   `timing` (`switch`, `own`, `active`, `reservePercent`, `reserve`, `preview`,
-  `changes`), and `can`.
+  `changes`), `can` and, unreleased, `addReason`. Unreleased: `can` lists
+  `add` for a headless Claude Code or Codex loop with its own list or none;
+  otherwise `addReason` says why not (`follows_standard`: give it its own list
+  first; `conversation_loop`: a BB thread's account is BB's per project, so
+  only the router moves it between subscriptions; `tool_unsupported`;
+  `configuration_unavailable`; `ownership_or_transfer`: another device owns
+  the loop or it is being transferred). Unreleased, `addAccounts` lists the
+  subscription Claude Code and Codex accounts a route can name, in the
+  Accounts order: `account` (the same handle as the Accounts snapshot's
+  `items[].id`), `label`, `provider`, `providerName`, `selection`
+  (`inherited` or `explicit_directory`), `enter` (`headless`) and `limit`
+  (the limit label the default route order's routes on that account already
+  use, absent when none does or without `identifiers=1`, like every limit
+  label; Studio pre-fills it).
+  `addAccountsOmitted` counts the accounts the catalog records as metered or
+  local, which Studio does not offer: those routes are added with
+  `looptender routes add --billing` for now.
 - `GET api/v2/routes/preview` evaluates the pure failover planner
   (`internal/routeplan`) with zero side effects. Accepts query parameters
   `scope` (`standard` or `loop`), `ladder` (`standard`), `loop` (`<key>`),
@@ -1469,6 +1498,7 @@ without side effects on `GET`.
   1. `POST api/v2/routes/prepare` with `X-Keepgoing-Form: <Info.form>` and JSON
      body for one of:
      - `{"action": "ladder", "loop": "<optional key>", "order": [...], "disabled": [...], "switchAt": {"<id>": 0..1}, "expectedRevision": "..."}`
+     - `{"action": "add", "loop": "<optional key>", "account": "<handle>", "model": "<model>", "limit": "<group label>", "behavior": "headless"|"same_conversation"|"new_conversation", "effort": "<optional>", "newConversation": true, "at": <optional 1-based position>}` (unreleased; see below)
      - `{"action": "move", "loop": "<optional key>", "id": "<route id>", "to": <1-based position>}`
      - `{"action": "off"|"on"|"remove", "loop": "<optional key>", "id": "<route id>"}`
      - `{"action": "follow_standard"|"own", "loop": "<key>"}`
@@ -1484,6 +1514,29 @@ without side effects on `GET`.
      mismatch, reuse, expiry, or underlying config drift since `prepare`
      returns `outcome: "review_again"` (or `409` `conflict` for stale
      `expectedRevision`) and changes nothing.
+- **Adding a route (unreleased).** Without `loop`, `add` adds a route to the
+  standard list exactly as `looptender routes add` does, creating the list
+  when it is missing; the review names the order before and after and how many
+  following loops gain the route. With `loop`, it adds a headless route to that
+  loop's own list as the classic panel's **+ Add route** does (a loop that
+  follows the standard list must take its own list first; a BB loop is
+  refused). The route ID is generated. Studio adds headless routes only, for
+  an inherited or existing-directory subscription account; a conversation
+  route, or a metered or local account, is refused in words that point to
+  `looptender routes add`, as is an account whose folder holds an API key.
+  The review names the route being added and its place, the order before and
+  the order after as two lines (provider, model, effort and the route's
+  account, no route IDs), and the billing the route is saved with
+  (subscription). An account whose label is the provider's name is not
+  repeated. When routes already on the same account use a different limit
+  label, the review's `summary` starts with "Warning:" and says so, before
+  the lines: different labels record separate limits.
+  Headless Codex
+  routes take no effort, and a loop's headless add takes none either. An agent
+  session is refused, also for a loop its thread owns. Nothing runs a model or
+  probe, signs in, or reads a credential.
+  `confirm` refuses with `review_again` if the account, the registration, the
+  list or the loop changed since `prepare`.
 - **Guards.** Both `prepare` and `confirm` return `403` with a plain-text
   refusal reason for a `--read-only` panel, a controls-only panel (requires
   `--allow-changes`), a BB thread or supervised loop caller, a non-person
@@ -1494,6 +1547,44 @@ without side effects on `GET`.
 
 In-process, the core also provides `Routes(ctx, identifiers bool)` returning
 the same JSON (with `identifiers` forced `false` remotely).
+
+## Away
+
+[Away mode](away-mode.md) is served at three paths. Nothing here works from a
+remote device yet: remote Studio returns `403` on all three.
+
+- **`GET api/v2/away`** returns `awayDoc`: `schemaVersion: 2`, `readAt`,
+  `state` (`awayState`: `active`, and for the current or latest absence its
+  `id`, `level`, `scope`, `since`, `until`, `ceiling`, `endedAt`, `endedBy`,
+  `notice`, or `unreadable: true` when the record could not be read or
+  checked), `canStart`, `levels` (each with `available` and `maxHours`),
+  `projects` with registered loops, and the absence's `summary` when there is
+  one. Scope and decision file names are withheld unless the request adds
+  `?identifiers=1`. The chooser's project names are shown without it to a
+  session that may start away mode, as the routes page shows a person what
+  they may edit; a non-person or controls-only session gets none. Loop names
+  appear in the summary as elsewhere in Studio. A summary that takes more than 20 seconds is
+  cancelled and left out. `POST` returns `405`.
+- **`POST api/v2/away/prepare` and `confirm`** take
+  `{"action": "start", "level": "quiet", "scope": ["project:<name>"], "forMinutes": 5-4320}`
+  (or `"until": "<RFC 3339>"` in place of `forMinutes`, or neither for "until
+  I'm back"; one scope per start in this slice) or exactly `{"action": "end"}`, with `X-Keepgoing-Form` as for
+  other changes. `prepare` returns a preview naming the scope, the end, and
+  the start notice that will be sent; `confirm` takes the preview's form, which
+  is single-use, expires after 2 minutes and is bound to the session and the
+  whole request: a changed request returns `review_again`.
+- **Start** is a person's step: it returns `refused` from a non-person session,
+  a BB thread or a supervised loop, and `403` on a controls-only panel. When no
+  loop in scope has BB push, `prepare` is refused unless the presence check is
+  available, and `confirm` asks for it. When BB push is set up but no channel
+  accepts the notice, `confirm` asks for the same check and the absence ends at
+  once as `unseen` if it is not confirmed.
+- **End** is open to any session, because it lowers authority; an end from a
+  session without person authority is recorded as `agent_lowered`. Ending when
+  not away returns `unchanged`.
+
+`Snapshot.away` carries the same `awayState`, with scope withheld on default
+reads.
 
 ## Approvals
 

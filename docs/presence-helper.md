@@ -29,6 +29,8 @@ The helper runs with only `PATH=/usr/bin:/bin` in its environment and accepts no
 
 A build that does not pin a helper, a non-macOS platform, a missing or linked helper file, a helper writable by other users or owned by another user, a sandbox that refuses process tracing, and a signature or code hash that does not match all refuse the grant. The refusal reads "Granting a local claim needs the operating system's Touch ID or password check, and its helper is not installed or not usable here (*reason*). Nothing was changed. Withdrawing and rejecting still work without it." The dock refuses at Review before showing an Approve button.
 
+Remote Studio follows the build rather than the helper file: a build that pins no helper, or any build off macOS, cannot pair a device, so `studio remote serve` refuses to start while any device is listed as paired ([Studio from your phone](studio-remote.md#pair-a-phone)). A pinned build whose helper file is missing or broken still serves, and only its pairing is refused.
+
 ## How the helper is verified
 
 The trust anchor is the helper's **code directory hash (CDHash)**, pinned in the looptender binary at build time (`-ldflags "-X main.presenceHelperCDHashes=<hash>[,<hash>]"`, one per architecture slice). Nothing at runtime (flag, environment, configuration) can add a pin. An empty or malformed pin list trusts nothing. Each time, looptender:
@@ -54,7 +56,7 @@ The helper is signed with the **hardened runtime** (`--options runtime,kill,hard
 | **Wedge** a grant: a binary the kernel refuses during exec can leave the start waiting | The start is bounded by the two-minute deadline and refuses. A wedge only blocks the grant; it never confirms. |
 
 **What this does not establish.**
-- **Direct file writes.** A same-user process can still write the loop's `control.json` directly. The [enrollment docs](operations.md#local-claim-enrollment-unreleased-macos-and-linux) already say so. The helper guards looptender's grant path, not the file system.
+- **Direct file writes.** A same-user process can still write the loop's `control.json` directly. The [enrollment docs](operations.md#local-claim-enrollment-unreleased-macos-and-linux) already say so. The same holds for [remote Studio](studio-remote.md#pair-a-phone): pairing a phone asks the helper, but the paired-device list it writes is not sealed, so a passkey added to that file directly is trusted. The helper guards looptender's grant and pairing paths, not the file system.
 - **Debugging looptender itself.** looptender is not built with the hardened runtime. A same-user process allowed to debug it (Developer Mode, or root) could alter it, and could equally write `control.json`.
 - **What the prompt says.** A person who confirms a prompt they did not read approves it.
 - **Trust in the pin.** The pin is only as trustworthy as the looptender binary that carries it.

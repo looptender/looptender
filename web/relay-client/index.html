@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src wss://relay.example.test; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Looptender relay client</title>
+</head>
+<body>
+<main>
+<h1>Looptender</h1>
+<p id="status">Starting.</p>
+<p id="code" aria-live="polite"></p>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

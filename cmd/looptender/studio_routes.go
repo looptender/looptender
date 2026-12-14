@@ -36,6 +36,7 @@ var (
 	errStudioRoutesUnread = errors.New("routes were not read")
 	studioRouteActions    = map[string]bool{
 		"ladder":             true,
+		"add":                true,
 		"move":               true,
 		"off":                true,
 		"on":                 true,
@@ -135,16 +136,19 @@ type studioLoopRoutes struct {
 	Timing                *dockTimingView      `json:"timing,omitempty"`
 	Can                   []string             `json:"can"`
 	CanReason             string               `json:"canReason,omitempty"`
+	AddReason             string               `json:"addReason,omitempty"`
 }
 
 type studioRoutes struct {
-	SchemaVersion int                  `json:"schemaVersion"`
-	ReadAt        time.Time            `json:"readAt"`
-	Identifiers   bool                 `json:"identifiers"`
-	TimingSwitch  studioTimingSwitch   `json:"timingSwitch"`
-	Standard      studioStandardRoutes `json:"standard"`
-	Loops         []studioLoopRoutes   `json:"loops"`
-	Omitted       int                  `json:"omitted"`
+	SchemaVersion      int                     `json:"schemaVersion"`
+	ReadAt             time.Time               `json:"readAt"`
+	Identifiers        bool                    `json:"identifiers"`
+	TimingSwitch       studioTimingSwitch      `json:"timingSwitch"`
+	Standard           studioStandardRoutes    `json:"standard"`
+	AddAccounts        []studioRouteAddAccount `json:"addAccounts"`
+	AddAccountsOmitted int                     `json:"addAccountsOmitted,omitempty"`
+	Loops              []studioLoopRoutes      `json:"loops"`
+	Omitted            int                     `json:"omitted"`
 }
 
 type studioRoutesPreview struct {
@@ -165,6 +169,13 @@ type studioRouteActionRequest struct {
 	ExpectedRevision string             `json:"expectedRevision,omitempty"`
 	Allowance        *int64             `json:"allowance,omitempty"`
 	Reserve          *int64             `json:"reserve,omitempty"`
+	Account          string             `json:"account,omitempty"`
+	Model            string             `json:"model,omitempty"`
+	Effort           string             `json:"effort,omitempty"`
+	Limit            string             `json:"limit,omitempty"`
+	Behavior         string             `json:"behavior,omitempty"`
+	NewConversation  bool               `json:"newConversation,omitempty"`
+	At               int                `json:"at,omitempty"`
 	supplied         map[string]bool
 }
 
@@ -370,6 +381,7 @@ func (s *studioAPI) buildRoutes(identifiers bool) (studioRoutes, error) {
 		Standard: stdOut,
 		Loops:    []studioLoopRoutes{},
 	}
+	out.AddAccounts, out.AddAccountsOmitted = studioRouteAddAccounts(s.reader.accountsDir, identifiers)
 
 	dir, err := registryDirectory(s.reader.directory)
 	if err != nil {
@@ -447,6 +459,11 @@ func (s *studioAPI) buildRoutes(identifiers bool) (studioRoutes, error) {
 			if mode == "own" && fb != nil && len(fb.Candidates) > 0 && !slices.Contains(loopOut.Can, "ladder") {
 				loopOut.Can = append(loopOut.Can, "ladder")
 			}
+			if loopOut.AddReason = studioLoopAddReason(cfg); loopOut.AddReason == "" {
+				loopOut.Can = append(loopOut.Can, "add")
+			}
+		} else {
+			loopOut.AddReason = studioAddReasonUnreadable
 		}
 
 		if lv.First != nil {
@@ -632,7 +649,7 @@ func decodeStudioRouteRequest(body io.Reader, prepare bool) (studioRouteActionRe
 	if err != nil || len(raw) == 0 {
 		return studioRouteActionRequest{}, false
 	}
-	allowed := []string{"action", "loop", "id", "to", "order", "disabled", "switchAt", "expectedRevision", "allowance", "reserve"}
+	allowed := []string{"action", "loop", "id", "to", "order", "disabled", "switchAt", "expectedRevision", "allowance", "reserve", "account", "model", "effort", "limit", "behavior", "newConversation", "at"}
 	if !strictJSONObjectKeys(raw, allowed, nil) {
 		return studioRouteActionRequest{}, false
 	}
@@ -690,6 +707,15 @@ func decodeStudioRouteRequest(body io.Reader, prepare bool) (studioRouteActionRe
 		}
 		for id, v := range req.SwitchAt {
 			if !validRoutePlanID(id) || math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
+				return studioRouteActionRequest{}, false
+			}
+		}
+	case "add":
+		if !seen["account"] || !seen["model"] || !seen["limit"] || !seen["behavior"] || req.At < 0 || len(req.Account) > 64 || len(req.Model) > 128 || len(req.Effort) > 64 || len(req.Limit) > 128 {
+			return studioRouteActionRequest{}, false
+		}
+		for k := range seen {
+			if !slices.Contains([]string{"action", "loop", "account", "model", "effort", "limit", "behavior", "newConversation", "at"}, k) {
 				return studioRouteActionRequest{}, false
 			}
 		}
@@ -955,6 +981,9 @@ func (c *panelChanges) prepareStudioRoute(session string, req studioRouteActionR
 			},
 		}}, http.StatusOK
 
+	case "add":
+		return c.prepareStudioRouteAdd(session, req, now)
+
 	default:
 		return c.prepareStudioRouteEdit(session, req, now)
 	}
@@ -1117,60 +1146,67 @@ func (c *panelChanges) confirmStudioRoute(session string, req studioRouteActionR
 		}
 		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: text}}, http.StatusOK
 
+	case "add":
+		return c.confirmStudioRouteAdd(review, now)
+
 	default:
-		if review.route == nil || len(review.route.requests) != 1 {
-			return studioRouteReviewAgain("This review is incomplete. Review again; nothing was changed."), http.StatusOK
-		}
-		rr := review.route
-		if rr.entry != nil {
-			dir, err := registryDirectory(c.registry)
-			if err != nil {
-				return studioRouteRefused("The registry is unavailable; nothing was changed."), http.StatusOK
-			}
-			held, err := lock.AcquireNamed(dir, registry.LockName)
-			if err != nil {
-				return studioRouteRefused("The registry is changing; nothing was changed. Review again."), http.StatusOK
-			}
-			defer held.Release()
-			current, exists := panelRouteEntry(c.registry, rr.loopKey)
-			if !exists || current != *rr.entry {
-				return studioRouteReviewAgain("The selected registration changed. Nothing was changed. Review again."), http.StatusOK
-			}
-		}
-		if review.action == "ladder" && review.expectedRevision != "" {
-			if curRev, revOK := c.currentRouteRevision(review.loopKey); !revOK || curRev != review.expectedRevision {
-				return panelChangeReply{Result: &panelResult{
-					Outcome: "conflict",
-					Text:    "Routes changed elsewhere. Reload and review again; nothing was changed.",
-					Retry:   true,
-				}}, http.StatusConflict
-			}
-		}
-		changeReq := rr.requests[0]
-		changeReq.now = now
-		previewOut, _ := panelRouteChange(changeReq, false)
-		if (previewOut.Outcome != "preview" && previewOut.Outcome != "unchanged") || previewOut.Expect != changeReq.expect {
-			if review.action == "ladder" && review.expectedRevision != "" {
-				return panelChangeReply{Result: &panelResult{
-					Outcome: "conflict",
-					Text:    "Routes changed elsewhere. Reload and review again; nothing was changed.",
-					Retry:   true,
-				}}, http.StatusConflict
-			}
-			return studioRouteReviewAgain("The route list or loop changed since this review. Nothing was changed; review again."), http.StatusOK
-		}
-		applied, _ := panelRouteChange(changeReq, true)
-		c.reader.forget()
-		if applied.Outcome != "changed" && applied.Outcome != "unchanged" {
-			if applied.Outcome == "review_again" {
-				return studioRouteReviewAgain("The route list or loop changed during save. Nothing was changed; review again."), http.StatusOK
-			}
-			reason := "The route change could not be saved. Nothing was changed."
-			if applied.Refusal != nil && applied.Refusal.Code != "" {
-				reason = "The route change was refused (" + applied.Refusal.Code + "). Review the current list before trying again."
-			}
-			return studioRouteRefused(reason), http.StatusOK
-		}
-		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Saved the reviewed route change. No model or probe was run."}}, http.StatusOK
+		return c.confirmStudioRouteEdit(review, now)
 	}
+}
+
+func (c *panelChanges) confirmStudioRouteEdit(review *panelStudioRouteReview, now time.Time) (panelChangeReply, int) {
+	if review.route == nil || len(review.route.requests) != 1 {
+		return studioRouteReviewAgain("This review is incomplete. Review again; nothing was changed."), http.StatusOK
+	}
+	rr := review.route
+	if rr.entry != nil {
+		dir, err := registryDirectory(c.registry)
+		if err != nil {
+			return studioRouteRefused("The registry is unavailable; nothing was changed."), http.StatusOK
+		}
+		held, err := lock.AcquireNamed(dir, registry.LockName)
+		if err != nil {
+			return studioRouteRefused("The registry is changing; nothing was changed. Review again."), http.StatusOK
+		}
+		defer held.Release()
+		current, exists := panelRouteEntry(c.registry, rr.loopKey)
+		if !exists || current != *rr.entry {
+			return studioRouteReviewAgain("The selected registration changed. Nothing was changed. Review again."), http.StatusOK
+		}
+	}
+	if review.action == "ladder" && review.expectedRevision != "" {
+		if curRev, revOK := c.currentRouteRevision(review.loopKey); !revOK || curRev != review.expectedRevision {
+			return panelChangeReply{Result: &panelResult{
+				Outcome: "conflict",
+				Text:    "Routes changed elsewhere. Reload and review again; nothing was changed.",
+				Retry:   true,
+			}}, http.StatusConflict
+		}
+	}
+	changeReq := rr.requests[0]
+	changeReq.now = now
+	previewOut, _ := panelRouteChange(changeReq, false)
+	if (previewOut.Outcome != "preview" && previewOut.Outcome != "unchanged") || previewOut.Expect != changeReq.expect {
+		if review.action == "ladder" && review.expectedRevision != "" {
+			return panelChangeReply{Result: &panelResult{
+				Outcome: "conflict",
+				Text:    "Routes changed elsewhere. Reload and review again; nothing was changed.",
+				Retry:   true,
+			}}, http.StatusConflict
+		}
+		return studioRouteReviewAgain("The route list or loop changed since this review. Nothing was changed; review again."), http.StatusOK
+	}
+	applied, _ := panelRouteChange(changeReq, true)
+	c.reader.forget()
+	if applied.Outcome != "changed" && applied.Outcome != "unchanged" {
+		if applied.Outcome == "review_again" {
+			return studioRouteReviewAgain("The route list or loop changed during save. Nothing was changed; review again."), http.StatusOK
+		}
+		reason := "The route change could not be saved. Nothing was changed."
+		if applied.Refusal != nil && applied.Refusal.Code != "" {
+			reason = "The route change was refused (" + applied.Refusal.Code + "). Review the current list before trying again."
+		}
+		return studioRouteRefused(reason), http.StatusOK
+	}
+	return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Saved the reviewed route change. No model or probe was run."}}, http.StatusOK
 }
