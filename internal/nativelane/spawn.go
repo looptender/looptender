@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -298,6 +299,11 @@ func createLaneRepository(ctx context.Context, d Deps, r Request, laneDir, workt
 	if partial != "" {
 		return errors.New("native lanes: lane Git needs a full clone; this repository is a partial clone")
 	}
+	if _, err := gitOut(ctx, r.Repo, "show-ref", "--verify", "--quiet", "refs/heads/"+r.Branch); err == nil {
+		return fmt.Errorf("native lanes: branch %q already exists in the repository", r.Branch)
+	} else if exit := (*exec.ExitError)(nil); !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		return fmt.Errorf("native lanes: reading the repository: %w", err)
+	}
 	base, err := gitOut(ctx, r.Repo, "rev-parse", "--verify", "--quiet", "--end-of-options", r.Base+"^{commit}")
 	if err != nil || !hexCommit.MatchString(base) {
 		return fmt.Errorf("native lanes: --base %q is not a commit in the repository", r.Base)
@@ -306,10 +312,11 @@ func createLaneRepository(ctx context.Context, d Deps, r Request, laneDir, workt
 	if err != nil || !filepath.IsAbs(common) {
 		return errors.New("native lanes: the repository's Git folder is unreadable")
 	}
-	url, code, err := origin(ctx, filepath.Join(common, "config"))
+	raw, code, err := origin(ctx, filepath.Join(common, "config"))
 	if err != nil && code != 1 {
 		return errors.New("native lanes: the repository's origin is unreadable")
 	}
+	url := laneOriginURL(raw)
 	gitDir := filepath.Join(laneDir, LaneGitDirName)
 	if err := d.Git(ctx, laneDir, "clone", "--quiet", "--shared", "--no-checkout", "--template=", "--separate-git-dir", gitDir, "--", r.Repo, worktree); err != nil {
 		return fmt.Errorf("native lanes: creating the lane's repository: %w", err)
@@ -326,4 +333,46 @@ func createLaneRepository(ctx context.Context, d Deps, r Request, laneDir, workt
 		return fmt.Errorf("native lanes: creating the lane's branch: %w", err)
 	}
 	return nil
+}
+
+func laneOriginURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	clean, _, reason := sanitizeRemote(raw)
+	switch reason {
+	case "":
+	case ReasonLocalPathRemote:
+		return clean
+	default:
+		return ""
+	}
+	if strings.Contains(raw, "://") {
+		u, err := neturl.Parse(raw)
+		if err == nil && u.User != nil && sshScheme(u.Scheme) {
+			if _, hasPassword := u.User.Password(); !hasPassword && u.User.Username() != "" {
+				u.User = neturl.User(u.User.Username())
+				u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", false, "", ""
+				return u.String()
+			}
+		}
+		return clean
+	}
+	host := raw
+	if i := strings.IndexByte(host, '/'); i >= 0 {
+		host = host[:i]
+	}
+	if at := strings.LastIndexByte(host, '@'); at > 0 && !strings.ContainsAny(host[:at], ":@") {
+		return host[:at+1] + clean
+	}
+	return clean
+}
+
+func sshScheme(scheme string) bool {
+	switch strings.ToLower(scheme) {
+	case "ssh", "git+ssh", "ssh+git":
+		return true
+	}
+	return false
 }

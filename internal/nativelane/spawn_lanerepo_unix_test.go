@@ -4,6 +4,7 @@ package nativelane
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"os/exec"
@@ -54,6 +55,13 @@ type gitTestError struct {
 func (e *gitTestError) Error() string { return e.err.Error() + ": " + e.out }
 
 func personRepo(t *testing.T, dir string, origin bool) (string, string) {
+	if origin {
+		return personRepoWithOrigin(t, dir, "https://git.example.com/example/person.git")
+	}
+	return personRepoWithOrigin(t, dir, "")
+}
+
+func personRepoWithOrigin(t *testing.T, dir, origin string) (string, string) {
 	t.Helper()
 	repo := filepath.Join(dir, "person")
 	os.MkdirAll(repo, 0o700)
@@ -61,8 +69,8 @@ func personRepo(t *testing.T, dir string, origin bool) (string, string) {
 	runGitT(t, repo, "commit", "-q", "--allow-empty", "-m", "fictional base")
 	base := runGitT(t, repo, "rev-parse", "HEAD")
 	runGitT(t, repo, "commit", "-q", "--allow-empty", "-m", "fictional later work")
-	if origin {
-		runGitT(t, repo, "remote", "add", "origin", "https://git.example.com/example/person.git")
+	if origin != "" {
+		runGitT(t, repo, "remote", "add", "origin", origin)
 	}
 	return repo, base
 }
@@ -242,13 +250,107 @@ func TestLaneGitCleansUpWhenTheBranchCannotBeMade(t *testing.T) {
 	if err := EnableWith(state, 3, 10, "codex", GitOptions{On: true}); err != nil {
 		t.Fatal(err)
 	}
-	r := codexLaneRequest(t, state, repo, "docs", "main")
-	r.Branch = "main"
 	f := &fakeSpawn{}
-	if _, err := Spawn(context.Background(), r, laneRepoDeps(f, time.Now())); err == nil || !strings.Contains(err.Error(), "the lane's branch") {
-		t.Fatalf("a branch the clone already has: %v", err)
+	d := laneRepoDeps(f, time.Now())
+	real := d.Git
+	d.Git = func(ctx context.Context, dir string, args ...string) error {
+		if len(args) > 0 && args[0] == "switch" {
+			return errors.New("example switch failure")
+		}
+		return real(ctx, dir, args...)
+	}
+	if _, err := Spawn(context.Background(), codexLaneRequest(t, state, repo, "docs", "main"), d); err == nil || !strings.Contains(err.Error(), "the lane's branch") {
+		t.Fatalf("a branch that cannot be made: %v", err)
+	}
+	if len(f.gitCalls) < 2 {
+		t.Fatalf("the clone did not run before the failure: %v", f.gitCalls)
 	}
 	if _, err := os.Lstat(LaneDir(state, "docs")); !os.IsNotExist(err) {
 		t.Fatalf("the lane folder was left: %v", err)
+	}
+}
+
+func TestALaneRepositoryNeverCopiesTheOriginsCredential(t *testing.T) {
+	dir := canonicalTemp(t)
+	repo, _ := personRepoWithOrigin(t, dir, "https://example-user:example-token@git.example.com/example/person.git?token=example-query")
+	state := filepath.Join(dir, "state")
+	if err := EnableWith(state, 3, 10, "codex", GitOptions{On: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Spawn(context.Background(), codexLaneRequest(t, state, repo, "docs", "main"), laneRepoDeps(&fakeSpawn{}, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(LaneDir(state, "docs"), worktreeName)
+	if got := runGitT(t, wt, "config", "--get", "remote.origin.url"); got != "https://git.example.com/example/person.git" {
+		t.Fatalf("lane origin %q", got)
+	}
+	filepath.Walk(LaneDir(state, "docs"), func(p string, fi os.FileInfo, err error) error {
+		if err == nil && fi.Mode().IsRegular() {
+			if b, _ := os.ReadFile(p); strings.Contains(string(b), "example-token") || strings.Contains(string(b), "example-query") {
+				t.Errorf("%s holds the origin's credential", p)
+			}
+		}
+		return nil
+	})
+}
+
+func TestLaneGitRefusesABranchThePersonAlreadyHas(t *testing.T) {
+	dir := canonicalTemp(t)
+	repo, base := personRepo(t, dir, true)
+	runGitT(t, repo, "branch", "lt/docs", base)
+	before := snapshotTree(t, filepath.Join(repo, ".git"))
+	state := filepath.Join(dir, "state")
+	if err := EnableWith(state, 3, 10, "codex", GitOptions{On: true}); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeSpawn{}
+	if _, err := Spawn(context.Background(), codexLaneRequest(t, state, repo, "docs", "main"), laneRepoDeps(f, time.Now())); err == nil || !strings.Contains(err.Error(), "already exists in the repository") {
+		t.Fatalf("an existing branch: %v", err)
+	}
+	if len(f.gitCalls) != 0 {
+		t.Fatalf("git ran after the refusal: %v", f.gitCalls)
+	}
+	if _, err := os.Lstat(LaneDir(state, "docs")); !os.IsNotExist(err) || !maps.Equal(before, snapshotTree(t, filepath.Join(repo, ".git"))) {
+		t.Fatalf("left a lane folder or changed the repository: %v", err)
+	}
+}
+
+func TestLaneGitRefusesABaseThatIsNotACommitID(t *testing.T) {
+	dir := canonicalTemp(t)
+	repo, _ := personRepo(t, dir, true)
+	state := filepath.Join(dir, "state")
+	if err := EnableWith(state, 3, 10, "codex", GitOptions{On: true}); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeSpawn{}
+	d := laneRepoDeps(f, time.Now())
+	real := d.GitOutput
+	d.GitOutput = func(ctx context.Context, dir string, args ...string) (string, error) {
+		if len(args) > 0 && args[0] == "rev-parse" && slices.Contains(args, "--verify") {
+			return "main", nil
+		}
+		return real(ctx, dir, args...)
+	}
+	if _, err := Spawn(context.Background(), codexLaneRequest(t, state, repo, "docs", "main"), d); err == nil || !strings.Contains(err.Error(), "not a commit") || len(f.gitCalls) != 0 {
+		t.Fatalf("a base read as something other than a commit ID: %v %v", err, f.gitCalls)
+	}
+}
+
+func TestResumeNeedsTheLaneFolderLayout(t *testing.T) {
+	dir := canonicalTemp(t)
+	l := Lane{ID: "docs", Adapter: "codex", State: Settled, SessionID: "00000000-0000-4000-8000-00000000000a", ProfileNonce: "0123456789abcdef0123456789abcdef"}
+	for _, c := range []struct {
+		worktree string
+		ok       bool
+	}{
+		{filepath.Join(dir, DirName, "docs", worktreeName), true},
+		{filepath.Join(dir, "other-lanes", "docs", worktreeName), false},
+		{filepath.Join(dir, DirName, "tests", worktreeName), false},
+		{filepath.Join(dir, DirName, "docs", "checkout"), false},
+	} {
+		l.Worktree = c.worktree
+		if _, ok := ResumeOf(l); ok != c.ok {
+			t.Errorf("%s: resume offered %v, want %v", c.worktree, ok, c.ok)
+		}
 	}
 }

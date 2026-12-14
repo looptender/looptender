@@ -100,13 +100,18 @@ The review then shows the exact rules in place of the sandbox lines:
   lets lanes reach any network address; it is off by default. Enabling again
   without `--lane-git` turns it off for new lanes. Lanes already spawned keep
   their repository and profile.
-- At spawn Looptender refuses a shallow or partial source repository and a
-  `--base` that is not a commit, then runs
+- At spawn Looptender refuses a shallow or partial source repository, a
+  `--branch` the repository already has and a `--base` that is not a
+  commit, then runs
   `git clone --shared --no-checkout --template= --separate-git-dir <lane>/git`
   from the repository into the lane's worktree folder. The lane's repository
   borrows the person's objects (Git's alternates) and has no hooks. Its
   `origin` is set to the person's `remote.origin.url`, read the same hardened
-  way as for records, or removed when there is none. The lane's branch is
+  way as for records, with any user name, password or token, query and
+  fragment removed (an `ssh` user name without a password is kept), or
+  removed when there is none or it cannot be read. Nothing else is copied
+  from the repository's configuration: not its `insteadOf` rewrites, extra
+  HTTP headers, credential helpers or push URLs. The lane's branch is
   made there, at the base commit. Nothing is written in the person's
   repository: no branch, worktree or configuration. A failure removes what
   the spawn made and records nothing.
@@ -115,11 +120,15 @@ The review then shows the exact rules in place of the sandbox lines:
   same name in the person's `config.toml` cannot widen it. It is passed as
   `-c` settings after the route's `extra_args`, in place of
   `-s workspace-write` and `--add-dir`. Its paths are the state folder's real
-  path, with links resolved. The resume command `lanes show` prints passes
-  the same profile.
+  path, with links resolved. The resume command `lanes show` prints,
+  `cd '<worktree>' && codex resume '-c' 'default_permissions="looptender-lane-<nonce>"' ... <session>`,
+  passes the same profile; it is offered only for a worktree in its lane
+  folder.
 - `--shared` depends on the person's repository keeping the base's objects;
   a `git gc --prune` there after the base becomes unreachable would break the
-  lane's repository. The person's own hooks do not run in the lane.
+  lane's repository. The repository's own hooks do not run in the lane;
+  hooks from a global `core.hooksPath` in the person's Git configuration
+  still do, as for any Git command the person runs.
 - Turning lane Git on, or spawning a lane with it, writes the lanes record as
   version 3. Builds before this one cannot read it: restore `lanes.json` from
   a backup before rolling back, as for version 2.
@@ -130,7 +139,7 @@ The review then shows the exact rules in place of the sandbox lines:
   person's repository, including its objects; pushing to the person's origin
   path is refused; with network off a push to a loopback listener is refused
   and with network on it works. Not shown: a real `codex exec` turn with the
-  profile, and whether `codex exec resume` keeps it.
+  profile, and whether a session resumed with `codex resume` keeps it.
 
 ## Spawn
 
