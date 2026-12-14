@@ -363,7 +363,7 @@ func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err err
 	guard = nil
 	waiting := h.waiting(r) && !h.dir.waitAdopted(st.Record)
 	if r.Completed {
-		return decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, DeferredInteraction: waiting, Evidence: r.Evidence}, nil
+		return decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, DeferredInteraction: waiting, Evidence: r.Evidence, TurnCompletedAt: h.dir.completedAt()}, nil
 	}
 	obs = decide.Observation{State: decide.Error, ErrorClass: r.Class, DeferredInteraction: waiting, Evidence: r.Evidence}
 	if l := h.spec.Limits; l != nil && obs.ErrorClass == decide.ErrUnknown && !sessionLost {

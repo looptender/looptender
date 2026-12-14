@@ -994,10 +994,8 @@ func (t *tick) run() error {
 	}
 	switch {
 	case obs.State == decide.Error && decide.Declined(obs.ErrorClass):
-		if t.st.DeclineHeldAt.IsZero() {
-			t.st.DeclineHeldAt = t.now
-		}
-	case obs.State == decide.Idle && !obs.Gone:
+		t.st.DeclineHeldAt = t.now
+	case !t.st.DeclineHeldAt.IsZero() && decide.DeclineSettled(t.st.DeclineHeldAt, prompt.AwaySince(loop), obs):
 		t.st.DeclineHeldAt = time.Time{}
 	}
 	in.AfterDecline = !t.st.DeclineHeldAt.IsZero()

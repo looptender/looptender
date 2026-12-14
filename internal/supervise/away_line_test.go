@@ -11,6 +11,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/prompt"
+	"github.com/looptender/looptender/internal/state"
 )
 
 const awayLineFixture = "[looptender:away id=aw-7f3c level=routine until=2030-03-04T12:40Z extras=- record=away/state.json]\n"
@@ -86,9 +87,7 @@ func TestAwayLineNeverRidesARepromptAfterARefusal(t *testing.T) {
 }
 
 func TestAwayLineNeverRidesAPromptThatFollowsARestriction(t *testing.T) {
-	old := prompt.AwayWakeLine
-	prompt.AwayWakeLine = func(config.Loop) string { return awayLineFixture }
-	defer func() { prompt.AwayWakeLine = old }()
+	fixedAway(t, t0.Add(-time.Hour))
 	for class, handsOff := range map[decide.ErrorClass]bool{decide.ErrUnknown: false, decide.ErrOverloaded: true} {
 		w, p := declinedWorld(t, decide.ErrRestricted)
 		runTick(t, w, t0)
@@ -119,14 +118,110 @@ func TestAwayLineNeverRidesAPromptThatFollowsARestriction(t *testing.T) {
 		if handsOff {
 			continue
 		}
+		for i, step := range []struct {
+			name      string
+			obs       decide.Observation
+			awaySince time.Duration
+			carries   bool
+		}{
+			{"an interrupted turn", decide.Observation{State: decide.Idle}, 5 * time.Hour, false},
+			{"a turn that ended before the restriction", decide.Observation{State: decide.Idle, TurnCompletedAt: t0.Add(-time.Hour)}, 5 * time.Hour, false},
+			{"no ending reported, away since before", decide.Observation{State: decide.Idle, TurnEndUntold: true}, -time.Hour, false},
+			{"a turn that ended normally", decide.Observation{State: decide.Idle, TurnCompletedAt: t0.Add(4 * time.Hour)}, -time.Hour, true},
+		} {
+			prompt.AwaySince = func(config.Loop) time.Time { return t0.Add(step.awaySince) }
+			before := len(p.sent)
+			resume(t, w)
+			p.obs = step.obs
+			for j := range 6 {
+				runTick(t, w, t0.Add(time.Duration(5+2*i)*time.Hour+time.Duration(j)*10*time.Minute))
+			}
+			if len(p.sent) == before {
+				t.Fatalf("%s: no wake followed", step.name)
+			}
+			for _, m := range p.sent[before:] {
+				if strings.Contains(m, awayLineFixture) != step.carries {
+					t.Fatalf("%s: the wake carries the line = %v: %q", step.name, !step.carries, m)
+				}
+			}
+		}
+	}
+}
+
+func TestAwayLineReturnsAtTheNextAwayStartWhereNoEndingIsReported(t *testing.T) {
+	for name, tc := range map[string]struct {
+		since   time.Duration
+		again   bool
+		carries bool
+	}{
+		"away since before the refusal":                  {since: -time.Hour},
+		"away started after it":                          {since: 4 * time.Hour, carries: true},
+		"away started between it and a repeated refusal": {since: 4 * time.Hour, again: true},
+	} {
+		fixedAway(t, t0.Add(tc.since))
+		w, p := declinedWorld(t, decide.ErrRefused)
+		runTick(t, w, t0)
+		if tc.again {
+			runTick(t, w, t0.Add(4*time.Hour+30*time.Minute))
+		}
+		p.obs = decide.Observation{State: decide.Idle, TurnEndUntold: true}
 		before := len(p.sent)
-		resume(t, w)
-		p.obs = decide.Observation{State: decide.Idle}
 		for i := range 6 {
 			runTick(t, w, t0.Add(5*time.Hour+time.Duration(i)*10*time.Minute))
 		}
-		if len(p.sent) == before || strings.Count(p.sent[before], awayLineFixture) != 1 {
-			t.Fatalf("the wake after a turn that ended normally lacks the line: %q", p.sent[before:])
+		if len(p.sent) == before {
+			t.Fatalf("%s: no wake followed", name)
+		}
+		for _, m := range p.sent[before:] {
+			if strings.Contains(m, awayLineFixture) != tc.carries {
+				t.Fatalf("%s: %q", name, m)
+			}
 		}
 	}
+}
+
+func TestAGoneSessionNeverSettlesADecline(t *testing.T) {
+	fixedAway(t, t0.Add(-time.Hour))
+	w, p := declinedWorld(t, decide.ErrRestricted)
+	runTick(t, w, t0)
+	resume(t, w)
+	p.obs = decide.Observation{State: decide.Idle, Gone: true, TurnCompletedAt: t0.Add(30 * time.Minute)}
+	runTick(t, w, t0.Add(time.Hour))
+	if st, err := state.Load(w.dir); err != nil || st.DeclineHeldAt.IsZero() {
+		t.Fatalf("a session that is gone cleared the mark: %v %v", st.DeclineHeldAt, err)
+	}
+}
+
+func TestASwitchBackBriefCarriesTheAwayLineOnlyWhenNoDeclineStands(t *testing.T) {
+	for name, declined := range map[string]bool{"no decline": false, "after a decline": true} {
+		fixedAway(t, t0.Add(-time.Hour))
+		w, p, _ := switchBackWorld(t)
+		if declined {
+			st, err := state.Load(w.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			st.DeclineHeldAt = t0
+			if err := state.Save(w.dir, st); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w.probeOK["primary"] = true
+		p.obs = decide.Observation{State: decide.Idle}
+		before := len(p.sent)
+		if res := runTick(t, w, t0.Add(3*time.Hour)); res.Action != "switch_back" || len(p.sent) != before+1 {
+			t.Fatalf("%s: no switch-back brief was sent: %+v", name, res)
+		}
+		if got := strings.Contains(p.sent[before], awayLineFixture); got == declined {
+			t.Fatalf("%s: the brief carries the line = %v: %q", name, got, p.sent[before])
+		}
+	}
+}
+
+func fixedAway(t *testing.T, since time.Time) {
+	t.Helper()
+	line, at := prompt.AwayWakeLine, prompt.AwaySince
+	t.Cleanup(func() { prompt.AwayWakeLine, prompt.AwaySince = line, at })
+	prompt.AwayWakeLine = func(config.Loop) string { return awayLineFixture }
+	prompt.AwaySince = func(config.Loop) time.Time { return since }
 }

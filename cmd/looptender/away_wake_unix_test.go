@@ -84,9 +84,15 @@ func TestAwayLineOnlyForLoopsInScope(t *testing.T) {
 	if got := f.wakeText(t, false); strings.Contains(got, "looptender:away") {
 		t.Fatalf("a loop out of scope is told:\n%s", got)
 	}
+	if at := awaySince(f.loadConfig(t, f.cfg).Loop); !at.IsZero() {
+		t.Fatalf("a loop out of scope is away since %v", at)
+	}
 	other := f.loadConfig(t, filepath.Join(f.dir, "example-other", "keepgoing.yaml")).Loop
 	if got := awayWakeLine(other); !awayLineOnly.MatchString(got) {
 		t.Fatalf("the loop in scope gets %q", got)
+	}
+	if at := awaySince(other); !at.Equal(f.record(t).Since) {
+		t.Fatalf("the loop in scope is away since %v, want %v", at, f.record(t).Since)
 	}
 }
 

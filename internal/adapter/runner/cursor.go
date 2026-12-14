@@ -269,7 +269,7 @@ func (c *Cursor) observeOwned(ctx context.Context) (decide.Observation, error) {
 		return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown, Evidence: detail}, err
 	}
 	if r.Completed {
-		return decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: r.Evidence}, nil
+		return decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: r.Evidence, TurnCompletedAt: c.dir.completedAt()}, nil
 	}
 	return decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, Evidence: r.Evidence}, nil
 }
