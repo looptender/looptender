@@ -61,6 +61,13 @@ Chosen per device in `cloud.json`, changed only locally:
 | `masked` (default) | yes, without `model` | `Device 1`, `Loop 3`, `Lane 2` |
 | `names` | yes, with `model` | the device name given at connect, loop display names, lane titles where the default snapshot carries them |
 
+A masked loop name keeps its number on that device: the client numbers each
+listed loop the first time it is listed and keeps that number in its local
+status file, so "Loop 3" stays the same loop when another loop is archived or
+stops being listed. A new loop takes the next unused number; a number is not
+reused after its loop is gone. `looptender cloud disconnect` forgets the
+numbers with the rest of the device's local state.
+
 The model ID is sent only at `names`, because a private deployment or
 fine-tune name can identify its owner. Sending more (`counts` to `masked`, or
 anything to `names`) is a person's step with the presence check, whether or

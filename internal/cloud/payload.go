@@ -102,6 +102,37 @@ type Device struct {
 	Build      string
 	OS         string
 	LoopSecret []byte
+	Numbers    *LoopNumbers
+}
+
+type LoopNumbers struct {
+	Next  int            `json:"next"`
+	ByRef map[string]int `json:"byRef,omitempty"`
+}
+
+func (n *LoopNumbers) number(ref string) int {
+	if v, ok := n.ByRef[ref]; ok && v > 0 {
+		return v
+	}
+	if n.ByRef == nil {
+		n.ByRef = map[string]int{}
+	}
+	for _, v := range n.ByRef {
+		n.Next = max(n.Next, v+1)
+	}
+	n.Next = max(n.Next, 1)
+	v := n.Next
+	n.ByRef[ref] = v
+	n.Next++
+	return v
+}
+
+func (n *LoopNumbers) keepOnly(refs map[string]bool) {
+	for ref := range n.ByRef {
+		if !refs[ref] {
+			delete(n.ByRef, ref)
+		}
+	}
 }
 
 type Payload struct {
@@ -192,6 +223,15 @@ func Build(s Snapshot, d Device, m Masking, pushedAt time.Time) (Payload, error)
 	if m == MaskCounts {
 		return p, nil
 	}
+	numbers := d.Numbers
+	if numbers == nil {
+		numbers = &LoopNumbers{}
+	}
+	present := map[string]bool{}
+	for _, l := range s.Loops {
+		present[LoopRef(d.LoopSecret, l.Key)] = true
+	}
+	numbers.keepOnly(present)
 	holds := map[string]SnapshotNeed{}
 	for _, n := range s.NeedsYou {
 		if _, seen := holds[n.Key]; !seen {
@@ -206,9 +246,10 @@ func Build(s Snapshot, d Device, m Masking, pushedAt time.Time) (Payload, error)
 		if !Listed(l) {
 			continue
 		}
+		ref := LoopRef(d.LoopSecret, l.Key)
 		row := PayloadLoop{
-			LoopRef:    LoopRef(d.LoopSecret, l.Key),
-			Name:       fmt.Sprintf("Loop %d", len(p.Loops)+1),
+			LoopRef:    ref,
+			Name:       fmt.Sprintf("Loop %d", numbers.number(ref)),
 			State:      pick(f.Enum("loops", "[]", "state"), l.State, "other"),
 			NeedsYou:   l.NeedsYou,
 			Supervisor: pick(f.Enum("loops", "[]", "supervisor"), l.Supervisor, "other"),
