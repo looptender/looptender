@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/supervise"
@@ -163,6 +164,34 @@ func TestAnImmediateStudioStopReviewWarnsAboutTheCut(t *testing.T) {
 	for _, reach := range []supervise.StopReach{supervise.StopOnlyNextSend, supervise.StopOnlyChecks, supervise.StopReachUnknown} {
 		if strings.Contains(studioStopEffect(reach, "answering", false), "Confirming") {
 			t.Errorf("%s promises a cut on confirm", reach)
+		}
+	}
+}
+
+func TestStudioStopsAtOnceOnlyWhereATurnCanBeCut(t *testing.T) {
+	for _, reach := range []supervise.StopReach{supervise.StopCutsTurn, supervise.StopOnlyNextSend, supervise.StopOnlyChecks, supervise.StopReachUnknown} {
+		cfg := &config.Config{Loop: config.Loop{Name: "example-loop", StateDir: t.TempDir(), Agent: config.Agent{Adapter: "claude"}}}
+		if got := studioStopsNow(cfg, reach); got != (reach == supervise.StopCutsTurn) {
+			t.Errorf("%s: at once %v", reach, got)
+		}
+	}
+}
+
+func TestARemoteStopIsCarriedOutWhenAsked(t *testing.T) {
+	for _, now := range []bool{false, true} {
+		f, c, key := studioStopWorld(t)
+		h := newRemoteHarness(t)
+		rs, err := newRemoteServer(context.Background(), h.svc, h.tr, c.registry, c.reader, dockDefaultRefresh, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rv, refused := rs.review(context.Background(), key, "stop", time.Now())
+		if refused != nil || !rv.stopNow {
+			t.Fatalf("review %+v", refused)
+		}
+		rep := rs.apply(context.Background(), rv.entry.ID, "stop", rv.digest, now)
+		if rep.ControlSave != "confirmed" || (rep.CarriedOut == "now") != now || (len(stopCalls(f)) == 1) != now {
+			t.Errorf("asked %v: %+v, %v", now, rep, stopCalls(f))
 		}
 	}
 }

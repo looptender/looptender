@@ -629,7 +629,7 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 	if action == "stop" {
 		if cfg, ok := clientConfig(entry); ok {
 			reach = supervise.CurrentStopReach(cfg)
-			stopNow = reach == supervise.StopCutsTurn && supervise.StopReachable(cfg)
+			stopNow = studioStopsNow(cfg, reach)
 			p.Stop, p.Lines = stopChoicesFor(ctx, cfg, p.Lines)
 		}
 	}

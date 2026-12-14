@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/supervise"
@@ -65,6 +66,10 @@ func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach super
 		txt("If the loop's control record changes before you confirm, nothing is changed and you are asked to review again."),
 		txt("This review expires at ", tm(p.ExpiresAt, "clock"), "."))
 	return p
+}
+
+func studioStopsNow(cfg *config.Config, reach supervise.StopReach) bool {
+	return reach == supervise.StopCutsTurn && supervise.StopReachable(cfg)
 }
 
 func studioNoSupervisor(supervisor string) bool {
