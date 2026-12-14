@@ -7,16 +7,16 @@ on 2026-12-14 after an independent review; the changes are listed in
 conflict with it, and the wording each would need, is in
 [section 9](#9-agentsmd).
 
-**Amendment decided on 2026-12-15, except question 25:** Unleashed becomes a
-list of tick boxes. The [next section](#amendment-unleashed-as-tick-boxes) is
-its one-screen summary and [section 11](#11-unleashed-as-tick-boxes) the
-detail. The owner decided questions 20 to 24 as recommended. [Question
-25](#1111-questions-for-the-owner-20-to-25), a build merged while the person is
-away, is still open, and until the owner answers it that build always waits.
+**Amendment decided on 2026-12-15:** Unleashed becomes a list of tick boxes. The
+[next section](#amendment-unleashed-as-tick-boxes) is its one-screen summary and
+[section 11](#11-unleashed-as-tick-boxes) the detail. The owner decided
+[questions 20 to 24](#1111-questions-for-the-owner-20-to-25) as recommended and
+answered question 25 with "box 9 waits": a build merged while the person is away
+always waits.
 
 ## Amendment: Unleashed as tick boxes
 
-Decided on 2026-12-15 except where it says question 25. Nothing here is built.
+Decided on 2026-12-15. Nothing here is built.
 
 Choosing Unleashed opens a list of boxes, one per kind of access. Nothing is
 ticked for you. Each box says the worst that can happen and has a limit. You
@@ -27,7 +27,7 @@ waits for you.
 | --- | --- | --- |
 | **Provider**: the outside service refuses | Paid test runs up to an amount | A larger amount |
 | **Signed helper, only if no other login or token here can do the same thing**: untested | Deploy a website with no data and no sign-in | Redeploy a service; run a database migration |
-| **Cooperative**: an agent running as you could get the same effect without Looptender | Resume a loop that held itself; turn lanes back on; renew a send allowance once; install the build from before you left; write to one folder | Publish a pre-release; write to more folders. *Asked separately, recommended to always wait:* install a build merged while you are away |
+| **Cooperative**: an agent running as you could get the same effect without Looptender | Resume a loop that held itself; turn lanes back on; renew a send allowance once; install the build from before you left; write to one folder | Publish a pre-release; write to more folders. |
 
 - **The main risk.** Agents can merge while you are away, so a deploy box puts
   code no person has read on a public service. If it passes the health check it
@@ -42,16 +42,16 @@ waits for you.
   prove it.
 - **New authority.** Looptender would act on an outside service for the first
   time, with a narrow token you made for that purpose, never with your login.
-- **Never a box:** refused, blocked or restricted work (it waits for you at
-  every level), getting around a provider's safeguards, new accounts or keys,
-  signing in as you, and the limits themselves.
+- **Never a box:** installing a build merged while you are away, refused, blocked
+  or restricted work (it waits for you at every level), getting around a
+  provider's safeguards, new accounts or keys, signing in as you, and the limits
+  themselves.
 - **Not soon.** Every box waits for slice 5, which is blocked until the owner
   has his own Apple developer account, and is macOS only. Routine and Extended
   need neither, and should come first.
 
-**Still to decide:** [question 25](#1111-questions-for-the-owner-20-to-25), the
-build merged while you are away. It needs the owner's own words. Questions 20 to
-24 are decided.
+**Decided:** [questions 20 to 25](#1111-questions-for-the-owner-20-to-25), on
+2026-12-15.
 
 ### Pick a level
 
@@ -301,9 +301,9 @@ Looptender itself starts judging what to do. What away mode can change is:
 
 #### Why installs always wait
 
-(Decided. [Section 11.3](#113-the-boxes) proposes a box for the build left ready
+(Decided. [Section 11.3](#113-the-boxes) has a box for the build left ready
 before the person went away. The reasons below are why a build merged while they
-are away is still recommended to wait.)
+are away always waits, decided again on 2026-12-15.)
 
 Under Routine a coordinator may merge to `main`. If away mode then let it
 install a build from `main`, a steered or mistaken coordinator could merge a
@@ -345,8 +345,8 @@ only stops asking about things its rules already let it do.
 ### Unleashed in detail
 
 This is the design decided on 2026-12-14. [Section
-11](#11-unleashed-as-tick-boxes), decided on 2026-12-15 except question 25,
-widens it; where the two differ, section 11 applies.
+11](#11-unleashed-as-tick-boxes), decided on 2026-12-15, widens
+it; where the two differ, section 11 applies.
 
 The owner asked: "why cant we allow things like touch id etc or passkey for
 like an unrecommended unleashed mode". Here is the honest answer.
@@ -909,9 +909,8 @@ its own pull request with its own AGENTS.md sentence, all after slice 5:
   or a higher state format, is refused; a new build that starts and then never
   finishes a check is replaced by the old one.
 - **6e. The pre-release, migration, larger-spend and more-folders boxes**, one
-  at a time, each only after 6a to 6d have been used for real. A box for a
-  build merged while away is in no slice; it exists only if the owner asks for
-  it in question 25.
+  at a time, each only after 6a to 6d have been used for real. No box
+  is built for a build merged while away: it always waits (question 25).
 
 The push for an action that cannot be undone, at every level, would join slice
 3, where agents are first told of away mode.
@@ -933,8 +932,8 @@ AGENTS.md.
 
 ## 10. Questions for the owner
 
-Questions 1 to 19 are decided. Questions 20 to 25 belong to the amendment: 20
-to 24 are decided and 25 is open. They are in [section 11.11](#1111-questions-for-the-owner-20-to-25).
+Questions 1 to 19 are decided. Questions 20 to 25 belong to the amendment, are
+decided too, and are in [section 11.11](#1111-questions-for-the-owner-20-to-25).
 
 1. **Level names.** Recommended: Quiet, Routine, Extended, Unleashed, with
    the chooser listing the ten things that always wait. Alternative: call the
@@ -1014,9 +1013,9 @@ to 24 are decided and 25 is open. They are in [section 11.11](#1111-questions-fo
 
 ## 11. Unleashed as tick boxes
 
-Proposed on 2026-12-14. The owner decided questions 20 to 24 as recommended on
-2026-12-15, which settles this section except box 9, the build merged while the
-person is away (question 25). Nothing here is built.
+Proposed on 2026-12-14 and decided by the owner on 2026-12-15: questions 20 to 24
+as recommended, and question 25 in the owner's own words, "box 9 waits". Nothing
+here is built.
 
 **Where it comes from.** Owner direction, 2026-12-14: a list of tick boxes with
 suitable warnings, including actions named in advance on outside services.
@@ -1084,7 +1083,7 @@ So the limits on boxes 1 to 4 stay cooperative even after slice 5. So does box
 The images are drawn tall to show the whole list; on a real screen it scrolls
 and the footer stays in view. The 390 px images show a narrow window on the
 device itself: a phone still cannot start Unleashed. They show the twelve
-recommended boxes; box 9 is listed under "No box for these", as recommended.
+boxes; a build merged while away is listed under "No box for these".
 
 ### 11.2 Named outside actions
 
@@ -1239,7 +1238,7 @@ names, not an order.
 | 1 | Resume a loop that held itself | It carries on with work you wanted to read first, up to its send cap | Times: 3, at most 10 | You can stop it, and its sends are capped. What it did meanwhile stays | Cooperative | Offer (already decided) |
 | 2 | Turn lanes back on | Lanes write in folders you were shown and spend usage. Lanes already running carry on after you are back, until they finish or you stop them | None; the loop's lane caps apply | No new lanes after the end. Never if you switched them off | Cooperative | Offer (already decided) |
 | 3 | Renew a send allowance once | One more full allowance is used for nothing, on one loop | Which loop; once | Capped at the number you set. Used sends do not come back | Cooperative | Offer |
-| 4 | Install the build from before you left | A bug in it stops supervision until you are back. If nobody read it, box 9's worst case applies | The exact built file, by its digest, fixed when you leave; once | You can look at it before leaving, and the old build is kept | Cooperative | Offer, with the [checks below](#the-first-list-in-detail) |
+| 4 | Install the build from before you left | A bug in it stops supervision until you are back. If nobody read it, the [worst case of unread code](#why-box-9-waits) applies | The exact built file, by its digest, fixed when you leave; once | You can look at it before leaving, and the old build is kept | Cooperative | Offer, with the [checks below](#the-first-list-in-detail) |
 | 5 | Paid test runs, up to an amount | All of it is spent and shows nothing. A steered agent can send private project text to that provider as "test data" | US dollars: 10, at most 25 | The money is capped. Text that was sent is not recalled | Provider, only for a key that meets the [two conditions](#the-first-list-in-detail); otherwise not offered | Offer |
 | 6 | Write to one folder | Files there are changed or deleted, or one is planted that you open later. Running lanes keep access after you are back | One folder | A copy is made first, so contents can be put back, unless the copy is deleted too | Cooperative. Codex's sandbox holds a Codex lane to its folders, but not an agent without a sandbox | Offer, for sandboxed lanes only |
 | 8 | Deploy a website with no data and no sign-in | A hostile page stays up until you are back. It can mislead visitors, ask them for passwords or offer harmful downloads | One named site; times: 2, at most 3 | The old page can be put back, and there is no data behind it to lose | Signed helper (untested), only if [no other login or token here can deploy it](#112-named-outside-actions); the provider holds what the token can reach | Offer, once the helper is proved |
@@ -1251,7 +1250,7 @@ names, not an order.
 - "Before you left" does not mean read. Agents may have merged it earlier the
   same day. The box shows what changed since the installed build, and whether a
   person marked it as read. That mark is cooperative. An unread build carries
-  box 9's warning in the same words.
+  [box 9's warning](#why-box-9-waits) in the same words.
 - What is fixed is the built file's SHA-256 digest, not only its commit. The
   build exists before the person leaves. It is refused if it raises the saved
   state format, because then going back is not safe.
@@ -1296,14 +1295,12 @@ sign-in. Anything else counts as a service and uses box 7.
 
 **Second list: cannot be fully undone**
 
-Never ticked for you, shown apart under "Cannot be fully undone". Box 9 is in
-this table for comparison only; whether it exists at all is [question
-25](#1111-questions-for-the-owner-20-to-25).
+Never ticked for you, shown apart under "Cannot be fully undone". There is
+no box 9: see [why it waits](#why-box-9-waits).
 
 | # | Box | Worst case | Limit you type | Why this side | Limit held by | Recommendation |
 | --- | --- | --- | --- | --- | --- | --- |
 | 7 | Redeploy the cloud service | Hostile code that passes the health check stays live until you are back. It can read and change whatever the service can. Leaked or changed data cannot be undone | One named service; times: 2, at most 3 | Rollback catches broken code only. Hostile code can answer "healthy" | Signed helper (untested), only if [no other login or token here can deploy it](#112-named-outside-actions); the provider holds what the token can reach. Who reviewed is cooperative | Offer, after box 8 has worked for real |
-| 9 | Install a build merged while you are away (**strongest warning**) | Code no person has read runs as you on this device. It can read your files and logins, send them away, and remove every limit on this page | Once | The new build is the code that would have to switch back | Cooperative, and nothing once it runs | **Always wait** (its own question) |
 | 10 | Publish a pre-release | A bad or hostile build, or a secret inside it, goes public, and copies cannot be recalled. Its `v*` tag can also start workflows, which may publish more | One version, with its commit and every file's digest fixed when you leave; once | npm, for one, never lets a version be used again, even after it is unpublished | Cooperative: an agent using your GitHub login can publish without the helper | Offer, under the conditions below |
 | 11 | Run a database migration | Data is lost or damaged, and the service is down until you are back | One service; one migration file, fixed by its digest before you leave; once | Restoring an earlier copy also drops everything written since | Signed helper (untested), only if [no other login or token here can migrate it](#112-named-outside-actions); the provider holds what its separate database token can reach. A deployed service can also change its own database | Offer only where the provider can restore to a point in time. Never part of a deploy, never restored automatically |
 | 12 | Spend more than 25 US dollars | The whole amount is spent for nothing, and private project text may be sent to the provider | US dollars; the key must meet box 5's two conditions | Too much to lose quietly; it does not come back | Provider; otherwise not offered | Offer |
@@ -1324,8 +1321,6 @@ file can carry instructions, and an agent may follow them. Suppose it does:
 
 - **7, service:** merge a small, plausible change that copies customer data out
   and still answers "healthy".
-- **9, merged build:** the same trick, on your own device, and own the account
-  from then on.
 - **10, pre-release:** through the box, nothing new in the files, which are
   fixed; anything hidden in them before you left goes public. With your GitHub
   login it can publish something else without the box.
@@ -1338,6 +1333,19 @@ file can carry instructions, and an agent may follow them. Suppose it does:
 
 The gates slow this down and the push makes it visible. None of them detects
 it.
+
+#### Why box 9 waits
+
+Box 9 would have installed a build merged while you are away. The owner decided
+on 2026-12-15 that it always waits, so no box is built.
+
+Its worst case: code no person has read runs as you on this device. It can read
+your files and logins, send them away, and remove every limit on this page. The
+new build is also the code that would have to switch back, so nothing limits it
+once it runs. A steered agent could merge a small, plausible change and own your
+account from then on. [Question 25](#1111-questions-for-the-owner-20-to-25) has
+the arguments both ways, and [why installs always
+wait](#why-installs-always-wait) the longer reasons.
 
 ### 11.4 Stop and the push
 
@@ -1408,7 +1416,7 @@ proposal is to offer a box where the worst case and a limit can be stated.
 | Item | Worst case | Can a limit be stated? | Recommendation |
 | --- | --- | --- | --- |
 | The build you left behind, send renewal, spend, publishing | See boxes 3, 4, 5, 10 and 12 | Yes | Offer, as above |
-| A build merged while away | See box 9 | Only "once" | Always wait |
+| A build merged while away | [Unread code runs as you](#why-box-9-waits) | Only "once" | Always wait (decided) |
 | Cleaning up finished lanes | Work left only in a lane's folder is lost | Yes: finished lanes with nothing uncommitted, moved aside for 7 days instead of deleted | Offer later, in that form |
 | Deleting other data | It is gone, with any backup that followed it | Not in general: "this folder" or "that table" says nothing about what it is worth | Wait |
 | Force-pushing | Other people's commits disappear from a branch | Yes: one named branch, never the default one, the old commit saved first | Wait. Agents already push their own branches under your project rules, so a box adds risk and little use |
@@ -1471,7 +1479,7 @@ names every box, and a new box needs a new decision by the owner and a new
 sentence. Being on the list allows nothing: each slice adds its own boxes to
 the "Available now" sentence, so no box is allowed before it is built. Sentence
 A in [section 9](#9-agentsmd) is unchanged. Box 9 has no wording here, because
-the recommendation is that it always waits.
+it always waits.
 
 | Slice | AGENTS.md or sentence B today | Proposed wording |
 | --- | --- | --- |
@@ -1507,9 +1515,9 @@ here. Each would need its own proposal and decision.
 
 ### 11.11 Questions for the owner (20 to 25)
 
-**Questions 20 to 24 are decided: the recommendation in each, on 2026-12-15.**
-The owner answered "as recommended". **Question 25 is open.** "As recommended"
-does not answer it; it needs the owner's own words either way.
+**All six are decided (2026-12-15).** The owner answered questions 20 to 24 "as
+recommended", and question 25 in their own words: "box 9 waits". Each is kept
+below as it was asked.
 
 **20. The list.** *Decided 2026-12-15, as recommended.* Recommended: Unleashed becomes the box list. Why: you choose
 each access instead of one large yes. Alternative: keep the two decided steps
@@ -1581,9 +1589,11 @@ because the first two choices are exceptions to "stop and pause win".
 
 None of them catches hostile code that answers "healthy".
 
-**25. Box 9: install a build merged while you are away?** *Open.* Recommended: it
+**25. Box 9: install a build merged while you are away?** *Decided
+2026-12-15. The owner: "box 9 waits".* Recommended: it
 **always waits**, and no box is built. The independent reviewer recommends the
-same. Please answer in your own words: "box 9 waits" or "offer box 9".
+same. The owner was asked to answer in their own words: "box 9 waits" or
+"offer box 9".
 
 - *For always waiting.* This is code no person has read, running as you. An
   agent steered by one bad web page could own your account from then on, and
@@ -1694,9 +1704,10 @@ Each page was fetched on 2026-12-14. Nothing else about providers is claimed.
   Looptender can check about refused work, and allows each box only in the
   slice that builds it.
 
-2026-12-15, amendment decided in part:
+2026-12-15, amendment decided:
 
-- Questions 20 to 24 are decided as recommended and marked so. Question 25, box
-  9, is open and waits for the owner's own words.
+- Questions 20 to 24 are decided as recommended, and question 25 as "box 9
+  waits". Box 9 left the offered list; its worst case and the reasons stay under
+  [Why box 9 waits](#why-box-9-waits).
 - Section 11 now applies where it differs from [Unleashed in
   detail](#unleashed-in-detail).
