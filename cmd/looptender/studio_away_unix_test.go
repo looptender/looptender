@@ -80,7 +80,7 @@ func TestStudioAwayStartAndEndFromAPersonsSession(t *testing.T) {
 		studioValidateServed(t, map[bool]string{true: "awayStartRequest", false: "awayEndRequest"}[strings.Contains(req, "start")], []byte(req))
 	}
 	doc, _ := s.doc(t, true)
-	if doc.State.Active || !doc.CanStart || len(doc.Levels) != 4 || !doc.Levels[0].Available || !doc.Levels[1].Available || doc.Levels[2].Available || doc.Levels[3].Available || len(doc.Projects) != 1 || doc.Projects[0] != "example-app" || doc.Summary != nil {
+	if doc.State.Active || !doc.CanStart || len(doc.Levels) != 4 || !doc.Levels[0].Available || doc.Levels[1].Available || doc.Levels[2].Available || doc.Levels[3].Available || len(doc.Projects) != 1 || doc.Projects[0] != "example-app" || doc.Summary != nil {
 		t.Fatalf("doc before = %+v", doc)
 	}
 	conf := s.run(t, studioAwayStart)

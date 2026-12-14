@@ -124,7 +124,7 @@ func studioAwaySnapshot(identifiers bool) *studioAwayState {
 func studioAwayLevels() []studioAwayLevel {
 	out := make([]studioAwayLevel, 0, len(away.Levels))
 	for _, l := range away.Levels {
-		out = append(out, studioAwayLevel{Level: l, Available: slices.Contains(away.Available, l), MaxHours: int(away.MaxFor(l) / time.Hour)})
+		out = append(out, studioAwayLevel{Level: l, Available: l == away.Quiet, MaxHours: int(away.MaxFor(l) / time.Hour)})
 	}
 	return out
 }

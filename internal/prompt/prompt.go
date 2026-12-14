@@ -60,6 +60,18 @@ func withAwayLine(loop config.Loop, text string) string {
 	return text
 }
 
+func WithoutAwayLine(m Message) Message {
+	lines := strings.SplitAfter(m.Text, "\n")
+	kept := lines[:0]
+	for _, l := range lines {
+		if !strings.HasPrefix(l, "[looptender:away id=") {
+			kept = append(kept, l)
+		}
+	}
+	m.Text = strings.Join(kept, "")
+	return m
+}
+
 func withCortexFirstPointer(loop config.Loop, m Message) Message {
 	if line := CortexFirstPointer(ObserveSharedPointers(loop).MemoryDir); line != "" {
 		m.Text = strings.TrimRight(m.Text, "\n") + "\n\n" + line + ObligationsDueLine

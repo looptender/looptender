@@ -2094,6 +2094,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if err != nil {
 			return err
 		}
+		if d.Reason == decide.RefusedContinueReason {
+			text = prompt.WithoutAwayLine(text)
+		}
 		mode := adapter.ModeAuto
 		if d.Action == decide.Nudge {
 			mode = adapter.ModeQueue

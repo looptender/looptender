@@ -59,7 +59,7 @@ While the state stands, each ordinary wake of a loop in scope, on any adapter,
 and each handoff brief carries one fixed line with the away id, the level, the
 end time and the record's fixed name
 ([the line](operations.md#when-the-person-is-away)). It never causes a wake,
-and no line is sent once the state has ended or if its record cannot be read.
+it is left out of a re-prompt after a refusal, and no line is sent once the state has ended or if its record cannot be read.
 
 | Level | What you hand over |
 | --- | --- |
@@ -193,9 +193,8 @@ than 20 seconds is cancelled and left out, not left running.
 Studio's Away page and its "I'm back" button use the same steps through the
 [Studio API](studio-api.md#away): going away is a person's step in their own
 local Studio session, reviewed before it starts, with the same start notice and
-presence rule; ending is open to any session. The core lists Quiet and
-Routine as available, but takes only Quiet from Studio until Studio's request
-contract allows more: start Routine with `looptender afk`. Starting from Studio
+presence rule; ending is open to any session. From Studio
+only Quiet can be started, until Studio's request contract allows more: start Routine with `looptender afk`. Starting from Studio
 while you are away at Routine lowers the level to Quiet, and the review says so.
 A remote device cannot read or change away mode yet. The
 chooser sets the digest cadence, and Studio lists the digests of the latest
