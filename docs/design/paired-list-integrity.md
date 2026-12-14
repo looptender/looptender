@@ -40,8 +40,8 @@ say. Remote access adds two things on top:
    device. Without a seal, that record shows only that some listed key signed.
 2. **Reach that outlives the process.** A planted credential is a key held
    somewhere else. It keeps working after the process that planted it has
-   ended or been removed, from any device that reaches the node as an allowed
-   tailnet login; the [relay](remote.md#later-design-only-an-end-to-end-encrypted-relay)
+   ended or been removed, from any device that reaches this computer as an
+   allowed tailnet login; the [relay](remote.md#later-design-only-an-end-to-end-encrypted-relay)
    would remove that condition.
 
 ## What a seal can and cannot achieve
@@ -51,8 +51,8 @@ processes can replace or re-run. A seal therefore cannot stop a process that
 runs its own Looptender:
 
 - **Downgrade.** Write a list in today's format, stop `serve`, and start a
-  released older build, which trusts the file as written. The node state in
-  `remote-node-v1/` is readable by the same account, and the person check for
+  released older build, which trusts the file as written. The tailnet identity
+  in `remote-node-v1/` is readable by the same account, and the person check for
   `serve` is cooperative.
 - **A modified build** of this public repository that skips verification.
 
@@ -253,7 +253,7 @@ helper's, or the helper or its key is unavailable:
   verified. On the relay path an older build is shut out; a modified one is
   not.
 - A person who approves a prompt they did not start blesses what it names.
-- `remote-node-v1/`, the tailnet node's identity, is outside every option. A
+- `remote-node-v1/`, this computer's own tailnet identity, is outside every option. A
   process that copies it might present this computer's tailnet address from
   elsewhere; this is not verified.
 - Administrator or root access defeats every option.
