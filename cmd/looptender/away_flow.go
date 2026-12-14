@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ type awayStartPlan struct {
 	loops    []awayLoopRef
 	now      time.Time
 	level    string
+	result   away.Record
 }
 
 type awayStartResult struct {
@@ -58,21 +60,42 @@ func awayPlanStart(cur *away.Record, level string, extras []string, digest strin
 	if err != nil {
 		return awayStartPlan{}, err
 	}
-	if _, _, err := away.Begin(cur, trying, now); err != nil {
+	result, _, err := away.Begin(cur, trying, now)
+	if err != nil {
 		return awayStartPlan{}, err
 	}
-	return awayStartPlan{start: start, channels: awayChannels(loops, trial), loops: loops, now: now, level: level}, nil
+	return awayStartPlan{start: start, channels: awayChannels(loops, trial), loops: loops, now: now, level: level, result: result}, nil
 }
 
-func awayPresenceText(plan awayStartPlan) string {
-	text := "looptender: go away at " + plan.level
-	if len(plan.start.Extras) > 0 {
-		text += " with " + strings.Join(plan.start.Extras, ", ")
+func awayPresenceText(action string, r away.Record, unnoticed string) string {
+	text := "looptender: " + action + " at " + r.Level
+	if len(r.Extras) > 0 {
+		text += " with " + strings.Join(r.Extras, ", ")
 	}
-	if len(plan.channels) == 0 {
-		text += " with no channel to tell you"
+	text += " until " + awayEndText(r)
+	if unnoticed != "" {
+		text += ", " + unnoticed
+	}
+	text += ", for "
+	for i, scope := range r.Scope {
+		kind, name, _ := strings.Cut(scope, ":")
+		item := fmt.Sprintf("%s “%s”", kind, name)
+		if i > 0 {
+			item = ", " + item
+		}
+		rest := fmt.Sprintf(" and %d more", len(r.Scope)-i)
+		if len(text)+len(item)+len(rest) > presenceReasonMax {
+			return text + rest
+		}
+		text += item
 	}
 	return text
+}
+
+var errAwayChangedMeanwhile = errors.New("the away state changed while the check was open, so what you confirmed is not what would start; nothing changed, run it again")
+
+func awayConfirmedSame(confirmed, next away.Record) bool {
+	return confirmed.Level == next.Level && slices.Equal(confirmed.Extras, next.Extras) && slices.Equal(confirmed.Scope, next.Scope) && confirmed.End().Equal(next.End())
 }
 
 func awayRunStart(ctx context.Context, plan awayStartPlan, dir string, presence presenceChecker) (awayStartResult, error) {
@@ -83,13 +106,20 @@ func awayRunStart(ctx context.Context, plan awayStartPlan, dir string, presence 
 		notice = away.NoticeNoChannel
 	}
 	if out.noChannel || plan.level == away.Extended {
-		if err := confirmPresenceFor(ctx, presence, awayDigest(start.ID), awayPresenceText(plan), awayNow); err != nil {
+		unnoticed := ""
+		if out.noChannel {
+			unnoticed = "with no channel to tell you"
+		}
+		if err := confirmPresenceFor(ctx, presence, awayDigest(start.ID), awayPresenceText("go away", plan.result, unnoticed), awayNow); err != nil {
 			return out, &awayPresenceRefused{cause: err, level: plan.level}
 		}
 		start.By.Check = away.CheckPresence
 	}
 	r, err := away.Update(dir, func(cur *away.Record, _ bool) (away.Change, error) {
 		next, ext, err := away.Begin(cur, start, plan.now)
+		if err == nil && start.By.Check == away.CheckPresence && !awayConfirmedSame(plan.result, next) {
+			return away.Change{}, errAwayChangedMeanwhile
+		}
 		out.extended = ext
 		next.Notice = notice
 		return away.Change{Next: &next}, err
@@ -102,7 +132,7 @@ func awayRunStart(ctx context.Context, plan awayStartPlan, dir string, presence 
 	if out.noChannel || out.accepted {
 		return out, nil
 	}
-	confirmed := confirmPresenceFor(ctx, presence, awayDigest(r.ID+"-unseen"), "looptender: stay away at "+r.Level+" with nobody told", awayNow) == nil
+	confirmed := confirmPresenceFor(ctx, presence, awayDigest(r.ID+"-unseen"), awayPresenceText("stay away", *r, "with nobody told"), awayNow) == nil
 	r, err = away.Update(dir, func(cur *away.Record, _ bool) (away.Change, error) {
 		if cur == nil || cur.ID != out.record.ID || !cur.Active() {
 			return away.Change{}, nil

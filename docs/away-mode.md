@@ -92,8 +92,10 @@ stop one that was not ticked, or check that a draft was seen. The worst case is
 a bad change on a public site, or a stale draft in your name, until you are
 back. So Extended always asks for Touch ID or your password on the device, each
 time you start it, change its extras or move its end, and is refused where the
-[presence helper](presence-helper.md) is missing. `--extra` replaces the
-current set; without it, running `afk` again keeps the set. An absence raised to
+[presence helper](presence-helper.md) is missing. The prompt names the level,
+the extras, the end time and the projects or loops, with a count of any that do
+not fit. If the away state changes while the prompt is open so that something
+else would start, nothing starts. `--extra` replaces the current set; without it, running `afk` again keeps the set. An absence raised to
 Extended ends at most 24 hours after it began, not after the raise.
 
 Raising the level is a person's step (`looptender afk --level routine`), with
