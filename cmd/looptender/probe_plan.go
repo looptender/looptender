@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/probe"
 )
@@ -21,6 +22,7 @@ type probePlan struct {
 	EstimatedCostUSD    *float64              `json:"estimatedCostUSD"`
 	CostStatus          string                `json:"costStatus"`
 	CostNote            string                `json:"costNote"`
+	MeteredNotChecked   []string              `json:"meteredNotChecked,omitempty"`
 	Candidates          []probePlanCandidate  `json:"candidates"`
 	Timing              *config.TimingSummary `json:"timing,omitempty"`
 }
@@ -36,6 +38,8 @@ type probePlanCandidate struct {
 	CostNote string `json:"costNote"`
 }
 
+const meteredCheckCost = "One paid turn on a metered route: it spends money, has no Looptender cap, and does not count against the loop's daily spend ceilings."
+
 func planProbes(fb *config.Fallbacks, only string, exact bool) (probePlan, []config.Candidate, error) {
 	p := probePlan{SchemaVersion: 1, Type: "probe_plan", Tier: probe.Manual, ScheduledDailyCap: fb.Probe.DailyCap, ScheduledDisabled: fb.Probe.Disabled, CostStatus: "unknown", CostNote: "Dollar cost and provider request count are unknown. Manual checks are outside the scheduled daily cap and have no keepgoing spending limit.", Candidates: []probePlanCandidate{}}
 	if exact {
@@ -46,12 +50,20 @@ func planProbes(fb *config.Fallbacks, only string, exact bool) (probePlan, []con
 		if (only != "" && c.ID != only) || (only == "" && c.Disabled) {
 			continue
 		}
+		spends := c.BillingBasis() == billing.Metered
+		if spends && only == "" {
+			p.MeteredNotChecked = append(p.MeteredNotChecked, c.ID)
+			continue
+		}
 		cost := "One CLI probe turn; may consume subscription quota or API credit. Billing, context overhead, and provider retries are not estimated."
 		if c.Probe.Kind == "command" {
 			cost = "Custom command; monetary cost, model requests, and side effects are unknown."
 		}
 		if c.Probe.Kind == config.CustomAdapter {
 			cost = "The probe command from the agent's definition, given the fixed probe prompt. keepgoing cannot tell what it does: it may be a full paid turn of the agent, with tools and side effects. Cost and model requests are unknown."
+		}
+		if spends {
+			cost = meteredCheckCost
 		}
 		p.Candidates = append(p.Candidates, probePlanCandidate{ID: c.ID, Kind: c.Probe.Kind, Provider: c.Provider, Group: c.Group, Model: c.ProbeModel(exact), Disabled: c.Disabled, Timeout: fb.Probe.Timeout.Duration.String(), CostNote: cost})
 		selected = append(selected, c)
@@ -90,6 +102,9 @@ func printProbePlan(w io.Writer, p probePlan, asJSON bool) error {
 			model = "provider default (unresolved)"
 		}
 		fmt.Fprintf(&b, "  %s: %s; provider %s; quota group %s; model %s; timeout %s; disabled %t\n    %s\n", c.ID, c.Kind, c.Provider, c.Group, model, c.Timeout, c.Disabled, c.CostNote)
+	}
+	if len(p.MeteredNotChecked) > 0 {
+		fmt.Fprintf(&b, "Not checked, because a check of a metered route spends money: %s. A person may check one with --id.\n", strings.Join(p.MeteredNotChecked, ", "))
 	}
 	if t := p.Timing; t != nil {
 		fmt.Fprintf(&b, "Not in this plan, scheduled by checks: %s\n", strings.TrimPrefix(t.Cost, "timing: "))

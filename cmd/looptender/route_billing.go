@@ -32,7 +32,7 @@ func routeBillingChecks(cfg *config.Config) []routeBillingResult {
 func billingLeftOut(cfg *config.Config) []config.RouteSkip {
 	var out []config.RouteSkip
 	for _, s := range cfg.RouteList.Skipped {
-		if strings.HasPrefix(s.Reason, config.BillingMismatch+":") {
+		if strings.HasPrefix(s.Reason, config.BillingMismatch+":") || s.Reason == config.MeteredOwnBudget || (s.Reason == config.MeteredNotAllowed && cfg.RouteList.Source != config.RoutesStandard) {
 			out = append(out, s)
 		}
 	}

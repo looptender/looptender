@@ -18,6 +18,8 @@ const (
 
 const SpendClassReason = SpendCeiling + ": the provider reported this metered route out of money (HTTP 402); not a limit, so no handoff; add credit or raise the provider's cap, then resume"
 
+const SpendAcknowledgedReason = "a person resumed after the provider reported this metered route out of money"
+
 type MeteredPolicy struct {
 	LoopDailyCeilingUSD float64
 	Routes              map[string]float64
@@ -147,7 +149,7 @@ func GateMeteredTurn(p MeteredPolicy, route string, day SpendDay) SpendGate {
 		return SpendGate{Hold: true, Reason: SpendClockBehind + ": this device's clock reads earlier than the latest spend record (UTC " + day.Latest.UTC().Format(time.RFC3339) + "), so no fresh day's ceiling is granted to metered route " + route + "; check the clock, then resume"}
 	}
 	if day.Unknown[route] {
-		return SpendGate{Hold: true, Reason: SpendUnknown + ": a turn on metered route " + route + " finished today (UTC " + day.Day + ") with no spend reading, so its spend is unknown; check the provider's usage, then resume"}
+		return SpendGate{Hold: true, Reason: SpendUnknown + ": a turn on metered route " + route + " finished today (UTC " + day.Day + ") with no spend reading, so its spend is unknown; check the provider's usage, then a person runs looptender metered show and metered clear --turn ID, and resumes"}
 	}
 	routeCeiling := p.Routes[route]
 	spent := day.Routes[route]

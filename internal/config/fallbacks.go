@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
-
-	"github.com/looptender/looptender/internal/billing"
 )
 
 type Fallbacks struct {
@@ -193,9 +191,6 @@ func (f *Fallbacks) Validate() error {
 		}
 		errs = append(errs, c.Agent.validate(where)...)
 		keyShapedEnv(c, where, add)
-		if c.BillingBasis() == billing.Metered {
-			add("%sbilling metered: %s", where, MeteredNotAllowed)
-		}
 		if c.Adapter == "cursor" && (c.Cursor == nil || !c.Cursor.ACP()) {
 			add("%sa Grok Build (formerly Cursor) fallback candidate needs cursor.transport: acp; print mode has no failure classes or model-free probe", where)
 		}

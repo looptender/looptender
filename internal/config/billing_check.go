@@ -102,7 +102,11 @@ func (c *Config) leaveOutBillingMismatches() {
 	}
 	kept := fb.Candidates[:0:0]
 	for _, cand := range fb.Candidates {
-		if why := billingSkip(cand.Agent); why != "" {
+		why := c.Loop.meteredSkip(cand.ID, cand.Agent)
+		if why == "" {
+			why = billingSkip(cand.Agent)
+		}
+		if why != "" {
 			c.RouteList.Skipped = append(c.RouteList.Skipped, RouteSkip{ID: cand.ID, Reason: why})
 			continue
 		}

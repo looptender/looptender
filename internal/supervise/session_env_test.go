@@ -8,6 +8,7 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/admission"
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/hostcheck"
@@ -32,6 +33,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	os.Setenv(session.DirEnv, filepath.Join(private, "sessions"))
+	config.MeteredApprovalsPath = func() (string, error) { return filepath.Join(private, config.MeteredApprovalsFileName), nil }
 	control.MoveGrantDir = func() (string, error) { return filepath.Join(private, "move-grants"), nil }
 	fixed, r := hostcheck.Fixed(), hostcheck.System
 	r.LoadAverage, r.Cores, r.MemoryFreePercent = fixed.LoadAverage, fixed.Cores, fixed.MemoryFreePercent

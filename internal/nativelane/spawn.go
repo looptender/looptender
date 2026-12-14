@@ -13,6 +13,7 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 )
 
@@ -36,6 +37,8 @@ type Request struct {
 	SpentUntil   time.Time
 	AllowedRepos []string
 }
+
+var ErrMetered = errors.New("native lanes: a lane does not run on a metered route; its spend would not count against the loop's ceilings")
 
 type Deps struct {
 	Now    func() time.Time
@@ -135,6 +138,9 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	}
 	if !filepath.IsAbs(r.Repo) {
 		return Lane{}, errors.New("native lanes: --repo must be an absolute path")
+	}
+	if r.Agent.BillingBasis() == billing.Metered {
+		return Lane{}, ErrMetered
 	}
 	prompt, err := resolvePrompt(r)
 	if err != nil {

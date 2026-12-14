@@ -397,3 +397,26 @@ func TestSpendClass(t *testing.T) {
 		})
 	}
 }
+
+func TestAPersonsResumeAfterOutOfMoneyTriesAgainOnlyForSpend(t *testing.T) {
+	for _, class := range []ErrorClass{ErrRefused, ErrRestricted, ErrUnknown} {
+		in := base()
+		in.Obs.State, in.Obs.ErrorClass = Error, class
+		want := Decide(in)
+		in.SpendAcknowledged = true
+		if d := Decide(in); d != want {
+			t.Fatalf("%s: %+v, want %+v", class, d, want)
+		}
+	}
+	in := base()
+	in.Obs.State, in.Obs.ErrorClass, in.SpendAcknowledged = Error, ErrSpend, true
+	if d := Decide(in); d.Action != Reprompt || d.Reason != SpendAcknowledgedReason {
+		t.Fatalf("%+v", d)
+	}
+	in = base()
+	in.Obs.State, in.Obs.ErrorClass, in.SpendAcknowledged = Error, ErrSpend, true
+	in.MeteredTurn = &SpendGate{Hold: true, Reason: "example hold"}
+	if d := Decide(in); d.Action == Reprompt {
+		t.Fatalf("sent past the ceiling: %+v", d)
+	}
+}

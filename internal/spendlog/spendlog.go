@@ -1,0 +1,245 @@
+package spendlog
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"math"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot"
+)
+
+const FileName = "spend.json"
+
+const lockName = "spend"
+
+const (
+	maxBytes = 8 << 20
+	keepFor  = 14 * 24 * time.Hour
+	lockWait = 3 * time.Second
+)
+
+var ErrUnreadable = errors.New("the loop's spend record (" + FileName + ") could not be read")
+
+var ErrNoUnknownTurn = errors.New("no metered turn with unknown spend has that ID")
+
+type Turn struct {
+	ID        string    `json:"id"`
+	Route     string    `json:"route"`
+	At        time.Time `json:"at"`
+	Turn      string    `json:"turn,omitempty"`
+	Open      bool      `json:"open,omitempty"`
+	CostUSD   *float64  `json:"estimatedCostUsd,omitempty"`
+	ClearedAt time.Time `json:"clearedAt,omitzero"`
+}
+
+type File struct {
+	Version  int    `json:"version"`
+	Turns    []Turn `json:"turns"`
+	HeldTurn string `json:"heldTurn,omitempty"`
+}
+
+func Load(stateDir string) (File, error) {
+	b, err := snapshot.ReadRecord(filepath.Join(stateDir, FileName))
+	if errors.Is(err, os.ErrNotExist) {
+		return File{Version: 1}, nil
+	}
+	if err != nil || len(b) > maxBytes {
+		return File{}, ErrUnreadable
+	}
+	var f File
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&f) != nil || f.Version != 1 {
+		return File{}, ErrUnreadable
+	}
+	seen := map[string]bool{}
+	for _, r := range f.Turns {
+		if r.ID == "" || r.Route == "" || r.At.IsZero() || seen[r.ID] || (r.CostUSD != nil && !validCost(*r.CostUSD)) {
+			return File{}, ErrUnreadable
+		}
+		seen[r.ID] = true
+	}
+	return f, nil
+}
+
+func validCost(v float64) bool { return v >= 0 && !math.IsInf(v, 0) }
+
+func Update(stateDir string, change func(*File) error) (File, error) {
+	var guard *lock.Lock
+	var err error
+	for until := time.Now().Add(lockWait); ; time.Sleep(20 * time.Millisecond) {
+		if guard, err = lock.AcquireNamed(stateDir, lockName); !errors.Is(err, lock.ErrHeld) || time.Now().After(until) {
+			break
+		}
+	}
+	if err != nil {
+		return File{}, err
+	}
+	defer guard.Release()
+	f, err := Load(stateDir)
+	if err != nil {
+		return File{}, err
+	}
+	before, err := json.Marshal(f)
+	if err != nil {
+		return File{}, err
+	}
+	if err := change(&f); err != nil {
+		return File{}, err
+	}
+	f.prune()
+	after, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return File{}, err
+	}
+	var compact bytes.Buffer
+	if json.Compact(&compact, after) == nil && bytes.Equal(compact.Bytes(), before) {
+		return f, nil
+	}
+	if err := snapshot.WriteFileAtomic(filepath.Join(stateDir, FileName), append(after, '\n'), 0o600, true); err != nil {
+		return File{}, errors.New("the loop's spend record (" + FileName + ") could not be written")
+	}
+	return f, nil
+}
+
+func (f *File) prune() {
+	var latest time.Time
+	for _, r := range f.Turns {
+		if r.At.After(latest) {
+			latest = r.At
+		}
+	}
+	kept := f.Turns[:0:0]
+	for _, r := range f.Turns {
+		if latest.Sub(r.At) <= keepFor {
+			kept = append(kept, r)
+		}
+	}
+	f.Turns = kept
+}
+
+func (f File) Records(running string) []decide.SpendRecord {
+	out := make([]decide.SpendRecord, 0, len(f.Turns))
+	for _, r := range f.Turns {
+		if r.Open && running != "" && r.Route == running {
+			continue
+		}
+		rec := decide.SpendRecord{ID: r.ID, Route: r.Route, At: r.At}
+		if r.CostUSD != nil && !r.Open {
+			rec.Known, rec.CostUSD = true, *r.CostUSD
+		}
+		out = append(out, rec)
+		if !r.ClearedAt.IsZero() {
+			out = append(out, decide.SpendRecord{Route: r.Route, At: r.At, Clears: r.ID})
+		}
+	}
+	return out
+}
+
+func (f *File) Begin(route string, at time.Time) (string, error) {
+	id, err := newID()
+	if err != nil {
+		return "", err
+	}
+	f.Turns = append(f.Turns, Turn{ID: id, Route: route, At: at.UTC(), Open: true})
+	return id, nil
+}
+
+func newID() (string, error) {
+	var b [6]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", errors.New("a spend record ID could not be made")
+	}
+	return "turn-" + hex.EncodeToString(b[:]), nil
+}
+
+func (f *File) Tag(id, turn string) {
+	for i := range f.Turns {
+		if f.Turns[i].ID == id {
+			f.Turns[i].Turn = turn
+		}
+	}
+}
+
+func (f *File) Drop(id string) {
+	kept := f.Turns[:0:0]
+	for _, r := range f.Turns {
+		if r.ID != id {
+			kept = append(kept, r)
+		}
+	}
+	f.Turns = kept
+}
+
+func (f *File) Settle(route, turn string, ended, now time.Time, cost *float64) error {
+	if cost != nil && !validCost(*cost) {
+		cost = nil
+	}
+	if ended.IsZero() {
+		ended = now
+	}
+	match := -1
+	for i, r := range f.Turns {
+		if r.Route != route {
+			continue
+		}
+		if r.Turn == turn {
+			if !r.Open {
+				return nil
+			}
+			match = i
+			break
+		}
+		if r.Open && r.Turn == "" && !ended.Before(r.At) {
+			match = i
+		}
+	}
+	if match < 0 {
+		if _, err := f.Begin(route, earlier(ended, now)); err != nil {
+			return err
+		}
+		match = len(f.Turns) - 1
+	}
+	r := &f.Turns[match]
+	r.Turn, r.Open, r.CostUSD = turn, false, cost
+	if at := earlier(ended, now); at.After(r.At) {
+		r.At = at.UTC()
+	}
+	return nil
+}
+
+func earlier(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+func (f *File) Clear(id string, at time.Time) (Turn, error) {
+	for i := range f.Turns {
+		r := &f.Turns[i]
+		if r.ID == id && (r.CostUSD == nil || r.Open) && r.ClearedAt.IsZero() {
+			r.ClearedAt = at.UTC()
+			return *r, nil
+		}
+	}
+	return Turn{}, ErrNoUnknownTurn
+}
+
+func (f File) Unknown(route, day string) []Turn {
+	var out []Turn
+	for _, r := range f.Turns {
+		if (route == "" || r.Route == route) && decide.UTCDay(r.At) == day && (r.CostUSD == nil || r.Open) && r.ClearedAt.IsZero() {
+			out = append(out, r)
+		}
+	}
+	return out
+}

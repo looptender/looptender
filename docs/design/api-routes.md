@@ -6,12 +6,14 @@ hygiene and the comparison with the account directory ([API
 routes](../api-routes.md)). Choices made while building it: the inherited key
 variables are removed from every Claude Code session Looptender starts, not
 only a subscription route's, because slice 1 takes no key from the
-environment (question 4); until the allowance exists no metered route is used
-(a metered first route is refused at load, any other is left out with
-`metered_not_allowed`) and none is probed; and a route whose declaration is
-looser than its account directory is left out with `billing_mismatch` where
-routes are resolved, not only reported by `validate`. The spend rules of item 3 are in the decision engine with table tests and
-are not yet called by any check. The owner added on 2026-12-14 that adding a new API
+environment (question 4); a metered route is used only by a loop whose
+configuration allows it with ceilings and that a person approved with
+`looptender metered approve`, because safeguard 4 keeps that step a person's;
+no metered route is probed, and switch-back never returns to one; a lane is
+refused on one; each turn is recorded before it starts, so a lost one reads as
+unknown spend; and a route whose declaration is looser than its account
+directory is left out with `billing_mismatch` where routes are resolved, not
+only reported by `validate`. The owner added on 2026-12-14 that adding a new API
 or gateway must need configuration only: there is no provider list in
 Looptender, and any host is classified by the rules in "The first slice".
 
