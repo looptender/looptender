@@ -121,6 +121,15 @@ not an operating-system sandbox. Codex's is. Which case holds for Codex 0.173
 is the first thing the [checks](#4-testing-without-provider-requests) and the
 live trial must settle; question 4 asks what to do if only case 2 works.
 
+Settled on 2026-12-14 with Codex 0.177.3's own sandbox
+([codex-lane-git](codex-lane-git.md#1-what-a-codex-lane-can-do-today)):
+neither case holds. Case 1 is false: the linked worktree's Git directory is
+not writable. Case 2 is false too: with the common directory as a writable
+root, Codex still refuses the worktree's admin folder inside it, so the
+commit fails, and the repository's hooks, config and alternates become
+writable. Decision 4 therefore cannot do what it was for; that design asks
+the owner to replace it.
+
 ## 2. The smallest first slice: Codex lanes for a Codex coordinator
 
 A loop whose primary route is `adapter: codex` gets lanes on Codex routes. A
