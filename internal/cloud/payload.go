@@ -70,6 +70,8 @@ type SnapshotLoop struct {
 	Model      string         `json:"model"`
 	CheckedAt  *time.Time     `json:"checkedAt"`
 	Sends      *SnapshotSends `json:"sends"`
+	Inactive   bool           `json:"inactive"`
+	Archived   bool           `json:"archived"`
 	Lanes      struct {
 		Items []SnapshotLane `json:"items"`
 	} `json:"lanes"`
@@ -197,13 +199,16 @@ func Build(s Snapshot, d Device, m Masking, pushedAt time.Time) (Payload, error)
 		}
 	}
 	p.Loops = []PayloadLoop{}
-	for i, l := range s.Loops {
-		if i >= maxLoops {
+	for _, l := range s.Loops {
+		if len(p.Loops) >= maxLoops {
 			break
+		}
+		if !Listed(l) {
+			continue
 		}
 		row := PayloadLoop{
 			LoopRef:    LoopRef(d.LoopSecret, l.Key),
-			Name:       fmt.Sprintf("Loop %d", i+1),
+			Name:       fmt.Sprintf("Loop %d", len(p.Loops)+1),
 			State:      pick(f.Enum("loops", "[]", "state"), l.State, "other"),
 			NeedsYou:   l.NeedsYou,
 			Supervisor: pick(f.Enum("loops", "[]", "supervisor"), l.Supervisor, "other"),
@@ -258,6 +263,13 @@ func Build(s Snapshot, d Device, m Masking, pushedAt time.Time) (Payload, error)
 		p.Loops = append(p.Loops, row)
 	}
 	return p, nil
+}
+
+func Listed(l SnapshotLoop) bool {
+	if l.Archived || l.State == "archived" {
+		return false
+	}
+	return !l.Inactive || l.NeedsYou
 }
 
 func Encode(p Payload) ([]byte, error) {
