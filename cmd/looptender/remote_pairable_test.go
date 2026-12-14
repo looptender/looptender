@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -43,16 +45,28 @@ func TestRemoteListServable(t *testing.T) {
 	}
 }
 
+func shortSocketDir(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("studio remote serve opens a Unix control socket")
+	}
+	dir, err := os.MkdirTemp("", "ltr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	if len(filepath.Join(dir, remoteSocketName)) > 100 {
+		t.Skipf("the temporary folder %s is too long for a Unix socket path", dir)
+	}
+	return dir
+}
+
 func serveWithStubs(t *testing.T, canPair bool, transport string) (int, string, int) {
 	t.Helper()
 	t.Setenv("BB_THREAD_ID", "")
 	t.Setenv(control.SupervisedLoopVar, "")
 	isolateTestUserDir(t, t.TempDir())
-	dir, err := os.MkdirTemp("/tmp", "ltr")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := shortSocketDir(t)
 	if err := remote.SaveSettings(dir, remote.Settings{Enabled: true, Transport: transport, ServePort: 47999}); err != nil {
 		t.Fatal(err)
 	}
