@@ -416,3 +416,10 @@ func TestDerivedRouteBilling(t *testing.T) {
 		}
 	}
 }
+
+func TestSpendIsNeverAFailoverClass(t *testing.T) {
+	_, err := Parse([]byte(valid + "  errors:\n    failover_on: [rate_limit, spend]\n"))
+	if err == nil || !strings.Contains(err.Error(), "out of money holds the loop for a person and never causes a handoff") {
+		t.Fatalf("failover_on spend: %v", err)
+	}
+}
