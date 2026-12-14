@@ -148,6 +148,8 @@ type Summary struct {
 	Unread    []string      `json:"unread"`
 	Truncated bool          `json:"truncated,omitempty"`
 
+	LevelChanges []LevelChange `json:"levelChanges,omitempty"`
+
 	UnreadLoops int `json:"-"`
 }
 
@@ -157,7 +159,7 @@ func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {
 		end = r.EndedAt
 	}
 	in := func(t time.Time) bool { return !t.Before(r.Since) && !t.After(end) }
-	s := Summary{ID: r.ID, Level: r.Level, Scope: slices.Clone(r.Scope), Since: r.Since, Until: r.Until, EndedAt: r.EndedAt, EndedBy: r.EndedBy, Ongoing: r.Active(), BuiltAt: now, Approvals: approvals,
+	s := Summary{ID: r.ID, Level: r.Level, Scope: slices.Clone(r.Scope), Since: r.Since, Until: r.Until, EndedAt: r.EndedAt, EndedBy: r.EndedBy, Ongoing: r.Active(), BuiltAt: now, Approvals: approvals, LevelChanges: slices.Clone(r.Changes),
 		NeedsYou: []Need{}, Controls: []Control{}, Failures: []Failure{}, Lanes: []LaneRow{}, Decisions: []DecisionRow{}, Sends: []SendRow{}, Unread: []string{}}
 	for _, l := range loops {
 		inScope := r.InScope(l.ProjectKey, l.Name)

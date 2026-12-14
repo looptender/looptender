@@ -378,7 +378,7 @@ func awaySummaryText(s away.Summary) string {
 	if !s.Ongoing {
 		end = s.EndedAt.Local().Format("2006-01-02 15:04")
 	}
-	fmt.Fprintf(&b, "%s · %s at %s · %s · %s → %s\n", head, s.ID, s.Level, strings.Join(s.Scope, ", "), s.Since.Local().Format("2006-01-02 15:04"), end)
+	fmt.Fprintf(&b, "%s · %s at %s · %s · %s → %s\n", head, s.ID, awayLevelText(s.Level, s.LevelChanges, s.Since), strings.Join(s.Scope, ", "), s.Since.Local().Format("2006-01-02 15:04"), end)
 	sends := fmt.Sprintf("%d sent", s.Counts.Sends)
 	if s.Counts.SendsCap > 0 {
 		sends = fmt.Sprintf("%d sent (caps %d)", s.Counts.Sends, s.Counts.SendsCap)

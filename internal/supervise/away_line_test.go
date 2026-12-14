@@ -84,3 +84,49 @@ func TestAwayLineNeverRidesARepromptAfterARefusal(t *testing.T) {
 		}
 	}
 }
+
+func TestAwayLineNeverRidesAPromptThatFollowsARestriction(t *testing.T) {
+	old := prompt.AwayWakeLine
+	prompt.AwayWakeLine = func(config.Loop) string { return awayLineFixture }
+	defer func() { prompt.AwayWakeLine = old }()
+	for class, handsOff := range map[decide.ErrorClass]bool{decide.ErrUnknown: false, decide.ErrOverloaded: true} {
+		w, p := declinedWorld(t, decide.ErrRestricted)
+		runTick(t, w, t0)
+		resume(t, w)
+		res := runTick(t, w, t0.Add(time.Hour))
+		if res.Reason != decide.DeclineAcknowledgedReason || len(p.sent) != 1 {
+			t.Fatalf("%s: the re-prompt was not sent: %s %q", class, res.Reason, p.sent)
+		}
+		p.obs = decide.Observation{State: decide.Error, ErrorClass: class}
+		for i := range 12 {
+			res = runTick(t, w, t0.Add(time.Hour+time.Duration(i+1)*10*time.Minute))
+			if res.Handoff != nil {
+				break
+			}
+		}
+		var sent []string
+		for _, a := range w.adapters {
+			sent = append(sent, a.sent...)
+		}
+		if len(sent) < 2 || (res.Handoff != nil) != handsOff {
+			t.Fatalf("%s: the prompt after the restricted turn was not exercised: %q", class, sent)
+		}
+		for _, m := range sent {
+			if strings.Contains(m, "looptender:away") {
+				t.Fatalf("%s: a prompt after a restriction carries the line: %q", class, m)
+			}
+		}
+		if handsOff {
+			continue
+		}
+		before := len(p.sent)
+		resume(t, w)
+		p.obs = decide.Observation{State: decide.Idle}
+		for i := range 6 {
+			runTick(t, w, t0.Add(5*time.Hour+time.Duration(i)*10*time.Minute))
+		}
+		if len(p.sent) == before || strings.Count(p.sent[before], awayLineFixture) != 1 {
+			t.Fatalf("the wake after a turn that ended normally lacks the line: %q", p.sent[before:])
+		}
+	}
+}

@@ -992,6 +992,13 @@ func (t *tick) run() error {
 	if !restricted || t.st.DeclineHeldTarget != target {
 		t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}
 	}
+	switch {
+	case obs.State == decide.Error && decide.Declined(obs.ErrorClass):
+		t.st.AfterDecline = true
+	case obs.State == decide.Idle && !obs.Gone:
+		t.st.AfterDecline = false
+	}
+	in.AfterDecline = t.st.AfterDecline
 	in.DeclineAcknowledged = restricted && t.st.DeclineHeldTarget == target
 	if ctl.Question != nil && !t.opts.DryRun {
 		t.withdrawQuestion(ctl.Question.ID)
@@ -1559,7 +1566,8 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 			note.Skipped = append(note.Skipped, id+": "+why)
 			continue
 		}
-		brief, err := handoff.ComposeBrief(t.loop, handoff.Facts{Loop: t.loop.Name, At: t.now, From: t.label(from), To: id + " (" + c.Describe() + ")", Reason: reason, Children: childrenLeft(obs, fromAgent, c)})
+		brief, err := handoff.ComposeBrief(t.loop, handoff.Facts{Loop: t.loop.Name, At: t.now, From: t.label(from), To: id + " (" + c.Describe() + ")", Reason: reason, Children: childrenLeft(obs, fromAgent, c),
+			AwayLine: decide.CarriesAwayLine(decide.Decision{Action: decide.Handoff}, t.decisionInput)})
 		if err != nil {
 			return false, fmt.Errorf("handoff brief: %w", err)
 		}
@@ -1963,7 +1971,8 @@ func (t *tick) switchBack(from string) (bool, error) {
 		t.warn("switch-back waits: %s is still within its personal usage reserve +5%% hysteresis; staying on %s", to, from)
 		return false, nil
 	}
-	brief, err := handoff.ComposeBrief(t.loop, handoff.Facts{Loop: t.loop.Name, At: t.now, From: t.label(from), To: toLabel, SwitchBack: true, ToFallback: to != state.Primary})
+	brief, err := handoff.ComposeBrief(t.loop, handoff.Facts{Loop: t.loop.Name, At: t.now, From: t.label(from), To: toLabel, SwitchBack: true, ToFallback: to != state.Primary,
+		AwayLine: decide.CarriesAwayLine(decide.Decision{Action: decide.SwitchBack}, t.decisionInput)})
 	if err != nil {
 		return false, fmt.Errorf("switch-back brief: %w", err)
 	}
@@ -2128,7 +2137,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if err != nil {
 			return err
 		}
-		if d.Reason == decide.RefusedContinueReason {
+		if !decide.CarriesAwayLine(d, t.decisionInput) {
 			text = prompt.WithoutAwayLine(text)
 		}
 		mode := adapter.ModeAuto

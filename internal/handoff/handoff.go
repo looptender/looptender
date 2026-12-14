@@ -23,6 +23,7 @@ type Facts struct {
 	Repositories []string
 	Pointers     []string
 	Children     ChildrenLeft
+	AwayLine     bool
 }
 
 type ChildrenLeft struct {
@@ -79,6 +80,14 @@ func Brief(loop config.Loop, f Facts) (string, error) {
 }
 
 func ComposeBrief(loop config.Loop, f Facts) (prompt.Message, error) {
+	m, err := composeBrief(loop, f)
+	if !f.AwayLine {
+		m = prompt.WithoutAwayLine(m)
+	}
+	return m, err
+}
+
+func composeBrief(loop config.Loop, f Facts) (prompt.Message, error) {
 	if text, err := loop.HandoffText(); err != nil {
 		return prompt.Message{}, err
 	} else if text != "" {

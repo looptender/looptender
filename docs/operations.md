@@ -1279,9 +1279,10 @@ At both levels: Holds after a refusal, policy block or restriction, and every pe
 
 The line goes to every adapter with the same text, because it is part of the
 composed wake. It causes no wake or send, changes no spacing and no hold, and
-Looptender never reads it back to decide anything. It is not sent with a
-re-prompt after a refusal, so nothing about being away rides a continue the
-provider declined, nor with a notice-only message about lanes, usage or host load. When the state ends, or its
+Looptender never reads it back to decide anything. It is not sent with any
+prompt that follows a refusal, policy block or restriction until a turn has
+ended normally: not the re-prompt after a refusal, not the one after a person
+resumes a restricted loop, and not a later re-prompt or handoff brief. Nor does it go with a notice-only message about lanes, usage or host load. When the state ends, or its
 record cannot be read, the next wake has no line; a wake already sent is not
 recalled. Whether an agent follows the line is up to the agent: it tells, it
 does not enforce.

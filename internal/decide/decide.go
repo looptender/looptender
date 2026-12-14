@@ -113,6 +113,7 @@ type Input struct {
 
 	SwitchBackReady     bool
 	DeclineAcknowledged bool
+	AfterDecline        bool
 	RefusalStreak       int
 	SinceRefusal        time.Duration
 	RefusalAskAfter     int
@@ -586,7 +587,7 @@ func decideRules(in Input) Decision {
 			if in.SinceWake < in.MinWakeInterval {
 				return none("assignment wake spacing")
 			}
-			return Decision{Action: Wake, Reason: "independent assignments need coordinator", IdleWake: true, AssignmentWake: true}
+			return Decision{Action: Wake, Reason: AssignmentWakeReason, IdleWake: true, AssignmentWake: true}
 		}
 		if in.SendsNearCap && in.IdleUnchanged && !childErrorNoticeDue(in) {
 			return Decision{Action: None, Reason: SendReserveReason, SendReserveWithheld: true}
@@ -886,6 +887,8 @@ func replyWaiting(in Input) bool {
 	o := in.Obs
 	return in.RepliesPending > 0 && !in.ObservedOnly && o.State == Idle && !o.ChildrenUnverified
 }
+
+const AssignmentWakeReason = "independent assignments need coordinator"
 
 const HostOverloadWakeReason = "host overloaded"
 
