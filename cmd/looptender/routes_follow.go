@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -349,7 +350,7 @@ func planRouteSource(req routeChangeRequest, cfg *config.Config, file string) (*
 			return nil, refuseRoute("not_possible", "The routes cannot be copied exactly into a fallbacks file.")
 		}
 		edited, ok := setLoopRoutes(raw, false, file)
-		if !ok || !sameLoopAfterEdit(raw, edited, func(x *config.Loop) { x.Fallbacks, x.Routes, x.RoutesAllow = file, "", nil }) {
+		if !ok || !sameLoopAfterEdit(raw, edited, func(x *config.Loop) { x.Fallbacks, x.Routes, x.RoutesAllow, x.RouteProfile = file, "", nil, "" }) {
 			return nil, refuseRoute("edit_by_hand", "The configuration file's loop section cannot be changed line by line; set loop.fallbacks by hand.")
 		}
 		p.configYAML = edited
@@ -487,8 +488,16 @@ func setLoopRoutes(raw []byte, toStandard bool, file string) ([]byte, bool) {
 	if k == nil || !replace(k, v, "fallbacks: "+file) {
 		return nil, false
 	}
-	if at, k, _ := key("routes_allow"); k != nil {
-		lines = append(lines[:k.Line-1], lines[end(at, k):]...)
+	type lineSpan struct{ from, to int }
+	var drop []lineSpan
+	for _, name := range []string{"routes_allow", "route_profile"} {
+		if at, k, _ := key(name); k != nil {
+			drop = append(drop, lineSpan{k.Line - 1, end(at, k)})
+		}
+	}
+	slices.SortFunc(drop, func(a, b lineSpan) int { return b.from - a.from })
+	for _, d := range drop {
+		lines = append(lines[:d.from], lines[d.to:]...)
 	}
 	return []byte(strings.Join(lines, "")), true
 }

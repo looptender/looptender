@@ -116,6 +116,8 @@ loop:
 - **A loop never leaves its profile.** When no route in it can take the loop, the loop waits for its reset or holds for a person, as a loop with no other routes does. If the profile is not in the list, the loop has no other routes and says `standard route list unreadable` with the problem `profile_missing`: it never falls back to the default order.
 - Profiles are part of the list's file, so a change to one applies at each following loop's next check and is covered by the loaded configuration check.
 - `routes add`, `move`, `on`, `off` and `remove` keep the `profiles:` block as written.
+- `routes own` copies the routes the loop's profile gives it and removes `route_profile` along with `routes: standard`.
+- `routes check` names each following loop whose profile is not in the list (`profile_missing`).
 - At most 32 profiles, each a non-empty list of up to 64 distinct ids.
 
 This release reads profiles; it has no command or Studio control that writes them yet, and assigning a profile to a project is not built. **Upgrade first:** an older build reads a `routes.yaml` with `profiles:` as invalid, so every loop that follows it would have no other routes, and it refuses a loop configuration with `route_profile`. Every supervisor, the panel, the BB plugin's CLI and the menu's CLI must run a build that knows profiles before you add one. To roll back, remove `route_profile` from each loop, then the `profiles:` block, then downgrade. The design is [route-order profiles](design/route-order-profiles.md#slice-2-named-profiles).
