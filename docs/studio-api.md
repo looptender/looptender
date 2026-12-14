@@ -1566,7 +1566,10 @@ remote device yet: remote Studio returns `403` on all three.
   session that may start away mode, as the routes page shows a person what
   they may edit; a non-person or controls-only session gets none. Loop names
   appear in the summary as elsewhere in Studio. A summary that takes more than 20 seconds is
-  cancelled and left out. `POST` returns `405`.
+  cancelled and left out. Questions agents queued for the person's return are
+  not served: they count in `counts.needsYou` and keep `allClear` false, and
+  `looptender back` prints them. Nor are the away id on a decision, or a decision recorded after the
+  return, until the contract has fields for them. `POST` returns `405`.
 - **`POST api/v2/away/prepare` and `confirm`** take
   `{"action": "start", "level": "quiet", "scope": ["project:<name>"], "forMinutes": 5-4320}`
   (or `"until": "<RFC 3339>"` in place of `forMinutes`, or neither for "until

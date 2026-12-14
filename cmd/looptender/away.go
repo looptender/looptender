@@ -27,6 +27,7 @@ const afkUsage = "usage: looptender afk [--for DURATION | --until TIME] [--scope
 const backUsage = "usage: looptender back [--directory DIR] [--json]"
 
 const awayUsage = "usage: looptender away status [--json]\n" +
+	"       looptender away ask --question-file FILE [-c looptender.yaml] [--json]\n" +
 	"       looptender away lower --level quiet [--json]\n" +
 	"       looptender away summary [--id ID] [--directory DIR] [--json]\n" +
 	"       looptender away history [--json]"
@@ -209,6 +210,7 @@ func backCommand(e env, args []string) int {
 		return exitFailed
 	}
 	s, built := awayBuildSummaryWithin(e.ctx, *r, *directory, now)
+	s = awayShowQuestions(dir, r.ID, s)
 	if *asJSON {
 		var sum *away.Summary
 		if built {
@@ -244,6 +246,8 @@ func awayCommand(e env, args []string) int {
 	switch args[0] {
 	case "status":
 		return awayStatusCommand(e, args[1:])
+	case "ask":
+		return awayAskCommand(e, args[1:])
 	case "lower":
 		return awayLowerCommand(e, args[1:])
 	case "summary":
@@ -349,6 +353,7 @@ func awaySummaryCommand(e env, args []string) int {
 		e.errf("away summary: the summary could not be read within %s", awaySummaryLimit)
 		return exitFailed
 	}
+	s = awayShowQuestions(dir, r.ID, s)
 	if *asJSON {
 		return awayPrintJSON(e, s)
 	}

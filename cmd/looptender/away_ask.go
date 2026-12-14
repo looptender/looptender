@@ -1,0 +1,204 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	iofs "io/fs"
+	"path/filepath"
+	"strings"
+
+	"github.com/looptender/looptender/internal/away"
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/loopcontext"
+	"github.com/looptender/looptender/internal/reply"
+	"github.com/looptender/looptender/internal/session"
+)
+
+const (
+	awayTextUnread  = "unreadable"
+	awayTextPersons = "shown to the person only"
+)
+
+func awayAskCommand(e env, args []string) int {
+	fs := flag.NewFlagSet("away ask", flag.ContinueOnError)
+	fs.SetOutput(e.stderr)
+	file := fs.String("question-file", "", "a plain text file holding the question")
+	cfgPath := fs.String("c", "", configFlagHelp("the asking loop's configuration file"))
+	asJSON := fs.Bool("json", false, "machine-readable result")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *file == "" {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
+		e.errf("%s", awayUsage)
+		return exitUsage
+	}
+	if !configDefault(e, "away ask", fs, cfgPath) {
+		return exitUsage
+	}
+	refuse := func(err error) int {
+		e.errf("away ask refused: %v; nothing was queued and the loop is not held", err)
+		return exitFailed
+	}
+	cfg, err := config.Load(*cfgPath)
+	if err != nil {
+		return refuse(errors.New("the loop's configuration could not be read"))
+	}
+	if err := messagesCallerProblem(cfg); err != nil {
+		return refuse(errors.New("only the loop's own session may ask for it"))
+	}
+	text, err := awayQuestionText(*file)
+	if err != nil {
+		return refuse(err)
+	}
+	dir, err := awayDir()
+	if err != nil {
+		return refuse(err)
+	}
+	_, _, project := awayProjectOf(cfg.Loop)
+	q, again, err := away.Ask(dir, away.Asker{Loop: cfg.Loop.Name, Key: awayLoopKey(cfg.Loop), ProjectKey: project}, text, awayNow().UTC())
+	switch {
+	case errors.Is(err, away.ErrNotCovered):
+		return refuse(fmt.Errorf("%w, so ask the person as you usually do", err))
+	case errors.Is(err, iofs.ErrPermission):
+		return refuse(errors.New("this session may not write Looptender's away folder, as in a sandbox that allows writes only inside the workspace; keep the question in your own notes"))
+	case err != nil:
+		return refuse(err)
+	}
+	if *asJSON {
+		return awayPrintJSON(e, struct {
+			Question away.Question `json:"question"`
+			Already  bool          `json:"already"`
+		}{q, again})
+	}
+	verb := "queued"
+	if again {
+		verb = "already queued"
+	}
+	fmt.Fprintf(e.stdout, "%s: %s for the person's return (%s). Nothing is held, woken or pushed; carry on with the work that does not need the answer.\n", verb, q.Question, q.ID)
+	return exitOK
+}
+
+func awayLoopKey(l config.Loop) string {
+	path := session.CleanPath(l.StateDir)
+	if path == "" {
+		path = filepath.Clean(l.StateDir)
+	}
+	sum := sha256.Sum256([]byte("away-loop:" + path))
+	return hex.EncodeToString(sum[:8])
+}
+
+func awayReadText(path string) (string, error) {
+	f, info, err := awayOpenRegular(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	if info.Size() > away.MaxQuestionBytes+2 {
+		return "", away.ErrQuestionSize
+	}
+	b, err := io.ReadAll(io.LimitReader(f, away.MaxQuestionBytes+3))
+	return string(b), err
+}
+
+func awayQuestionText(path string) (string, error) {
+	raw, err := awayReadText(path)
+	if errors.Is(err, away.ErrQuestionSize) {
+		return "", err
+	}
+	if err != nil {
+		return "", errors.New("the question file must be a plain file this session can read, not a link or a special file")
+	}
+	text := reply.Clean(strings.TrimSuffix(strings.TrimSuffix(raw, "\n"), "\r"))
+	if err := reply.Validate(text); err != nil {
+		if errors.Is(err, reply.ErrTooLong) || errors.Is(err, reply.ErrEmpty) {
+			return "", away.ErrQuestionSize
+		}
+		return "", errors.New(strings.Replace(err.Error(), "the reply", "the question", 1))
+	}
+	return text, nil
+}
+
+func awayQueued(id string) ([]away.Question, bool) {
+	dir, err := awayDir()
+	if err != nil {
+		return nil, false
+	}
+	queued, err := away.Questions(dir, id)
+	return queued, err == nil
+}
+
+func awayShowQuestions(dir, id string, s away.Summary) away.Summary {
+	if len(s.Questions) == 0 {
+		return s
+	}
+	person := awayByPerson()
+	queued, _ := away.Questions(dir, id)
+	byID := map[string]away.Question{}
+	for _, q := range queued {
+		byID[q.Question] = q
+	}
+	for i := range s.Questions {
+		row := &s.Questions[i]
+		if !person {
+			row.Withheld = awayTextPersons
+			continue
+		}
+		q := byID[row.Question]
+		text, err := awayReadText(away.QuestionPath(dir, q))
+		if err != nil || away.QuestionDigest([]byte(text)) != q.Digest || reply.Validate(text) != nil {
+			row.Withheld = awayTextUnread
+			continue
+		}
+		row.Text = text
+	}
+	return s
+}
+
+func awayQuestionsText(b *strings.Builder, rows []away.QuestionRow) {
+	for _, q := range rows {
+		fmt.Fprintf(b, "  %s asks (%s, %s):\n", q.Loop, q.At.Local().Format("15:04"), q.Question)
+		if q.Withheld != "" {
+			fmt.Fprintf(b, "    (text %s)\n", q.Withheld)
+		} else {
+			for _, line := range strings.Split(q.Text, "\n") {
+				fmt.Fprintf(b, "    | %s\n", line)
+			}
+		}
+		fmt.Fprintf(b, "    answer it: looptender reply --loop %s\n", loopcontext.Quote(q.Loop))
+	}
+}
+
+func awayDecisionProblem(id, memory, loop string) string {
+	if !away.ValidID(id) {
+		return "away_unknown"
+	}
+	dir, err := awayDir()
+	if err != nil {
+		return "away_unknown"
+	}
+	r, err := away.Find(dir, id)
+	if err != nil || r == nil {
+		return "away_unknown"
+	}
+	loops, err := awayLoops("")
+	if err != nil {
+		return "away_out_of_scope"
+	}
+	for _, l := range awayInScope(*r, loops) {
+		if l.repo == "" || (loop != "" && l.entry.Loop != loop) {
+			continue
+		}
+		own, err := awayCortexMemory(l.repo)
+		if err != nil || own == "" {
+			continue
+		}
+		if resolved, err := filepath.EvalSymlinks(own); err == nil && resolved == memory {
+			return ""
+		}
+	}
+	return "away_out_of_scope"
+}

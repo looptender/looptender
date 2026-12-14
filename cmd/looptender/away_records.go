@@ -182,7 +182,8 @@ func awayBuildSummary(ctx context.Context, r away.Record, directory string, now 
 		}
 		loops = append(loops, awayReadLoop(l, r.Since, journals))
 	}
-	s := away.Build(r, loops, awayApprovals(refs, r), now)
+	queued, readable := awayQueued(r.ID)
+	s := away.Build(r, loops, awayApprovals(refs, r), now).WithQuestions(queued, readable)
 	if err != nil {
 		s.Unread = append(s.Unread, "the loop registry")
 		s.AllClear = false
@@ -231,27 +232,36 @@ func awayReadLoop(l awayLoopRef, since time.Time, journals map[string]bool) away
 
 var awayTailChecked = func(string) {}
 
-func awayTail(path string) ([]byte, error) {
+func awayOpenRegular(path string) (*os.File, os.FileInfo, error) {
 	before, err := os.Lstat(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !before.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", filepath.Base(path))
+		return nil, nil, fmt.Errorf("%s is not a regular file", filepath.Base(path))
 	}
 	awayTailChecked(path)
 	f, err := os.OpenFile(path, os.O_RDONLY|awayOpenFlags, 0)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	defer f.Close()
 	info, err := f.Stat()
+	if err == nil && (!info.Mode().IsRegular() || !os.SameFile(before, info)) {
+		err = fmt.Errorf("%s changed while it was read", filepath.Base(path))
+	}
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return f, info, nil
+}
+
+func awayTail(path string) ([]byte, error) {
+	f, info, err := awayOpenRegular(path)
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || !os.SameFile(before, info) {
-		return nil, fmt.Errorf("%s changed while it was read", filepath.Base(path))
-	}
+	defer f.Close()
 	start := max(int64(0), info.Size()-awayTailBytes)
 	data, err := io.ReadAll(io.NewSectionReader(f, start, awayTailBytes))
 	if err != nil {
@@ -265,7 +275,7 @@ func awayTail(path string) ([]byte, error) {
 	return data, nil
 }
 
-func awayCortexJournal(repo string) (string, error) {
+func awayCortexMemory(repo string) (string, error) {
 	matched, base, _, err := lookupCortexForRepos([]string{repo})
 	if err != nil {
 		return "", err
@@ -273,8 +283,23 @@ func awayCortexJournal(repo string) (string, error) {
 	if matched == nil || base == "" || !control.ValidCortexSlug(matched.Slug) {
 		return "", nil
 	}
-	dir := base
-	for _, part := range []string{matched.Slug, "memory", cortexjournal.Dir} {
+	return awayPlainFolder(base, matched.Slug, "memory")
+}
+
+func awayCortexJournal(repo string) (string, error) {
+	memory, err := awayCortexMemory(repo)
+	if err != nil || memory == "" {
+		return "", err
+	}
+	dir, err := awayPlainFolder(memory, cortexjournal.Dir)
+	if err != nil || dir == "" {
+		return "", err
+	}
+	return filepath.Join(dir, cortexjournal.Name), nil
+}
+
+func awayPlainFolder(dir string, parts ...string) (string, error) {
+	for _, part := range parts {
 		dir = filepath.Join(dir, part)
 		info, err := os.Lstat(dir)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -287,7 +312,7 @@ func awayCortexJournal(repo string) (string, error) {
 			return "", fmt.Errorf("%s is not a plain directory", part)
 		}
 	}
-	return filepath.Join(dir, cortexjournal.Name), nil
+	return dir, nil
 }
 
 func awayReadEvents(stateDir string, since time.Time) ([]away.Event, bool) {
@@ -343,7 +368,7 @@ func awayReadDecisions(repo string, since time.Time) ([]away.Decision, bool) {
 	var out []away.Decision
 	for _, en := range entries {
 		if en.Op == cortexjournal.OpDecision && !en.Time.Before(since) {
-			out = append(out, away.Decision{File: en.File, At: en.Time, By: en.By.Kind})
+			out = append(out, away.Decision{File: en.File, At: en.Time, By: en.By.Kind, Away: en.Away})
 		}
 	}
 	return out, true
@@ -365,7 +390,7 @@ func awaySummaryText(s away.Summary) string {
 		sends = fmt.Sprintf("%d sent (caps %d)", s.Counts.Sends, s.Counts.SendsCap)
 	}
 	fmt.Fprintf(&b, "%d loops · %d checks · %s · %d decided · %d lanes · %d failed\n", s.Loops, s.Counts.Checks, sends, s.Counts.Decided, s.Counts.Lanes, s.Counts.Failed)
-	if len(s.NeedsYou) > 0 || s.Approvals > 0 {
+	if len(s.NeedsYou) > 0 || s.Approvals > 0 || len(s.Questions) > 0 {
 		b.WriteString("\nNeeds you\n")
 		for _, n := range s.NeedsYou {
 			fmt.Fprintf(&b, "  %s: %s\n", n.Loop, awayHoldText(n.Kind))
@@ -373,11 +398,19 @@ func awaySummaryText(s away.Summary) string {
 		if s.Approvals > 0 {
 			fmt.Fprintf(&b, "  %d approvals waiting in Studio\n", s.Approvals)
 		}
+		awayQuestionsText(&b, s.Questions)
 	}
 	if len(s.Decisions) > 0 {
 		b.WriteString("\nDecided while you were away\n")
 		for _, d := range s.Decisions {
-			fmt.Fprintf(&b, "  %s  %s  %s (%s)\n", d.At.Local().Format("15:04"), d.Loop, d.File, d.By)
+			note := ""
+			if d.Away != "" {
+				note = ", under " + d.Away
+			}
+			if d.AfterReturn {
+				note += ", after return"
+			}
+			fmt.Fprintf(&b, "  %s  %s  %s (%s%s)\n", d.At.Local().Format("15:04"), d.Loop, d.File, d.By, note)
 		}
 	}
 	if len(s.Failures) > 0 {

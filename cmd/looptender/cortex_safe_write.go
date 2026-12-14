@@ -26,7 +26,7 @@ import (
 const (
 	cortexNoteUsage      = "usage: looptender cortex note append (--memory DIR | -c looptender.yaml) --file RELATIVE.md [--stamp=true|false] [--text TEXT] [--loop NAME] [--lane NAME | --automation] [--json] < text"
 	cortexIndexLineUsage = "usage: looptender cortex index line add|replace|digest (--memory DIR | -c looptender.yaml) [--line TEXT] [--expect DIGEST --old TEXT --new TEXT] [--loop NAME] [--lane NAME | --automation] [--json]"
-	cortexDecisionUsage  = "usage: looptender cortex decision add (--memory DIR | -c looptender.yaml) (--note NAME [--description TEXT] | --one-off) [--record RELATIVE.md] [--text TEXT] [--loop NAME] [--lane NAME | --automation] [--json] < text"
+	cortexDecisionUsage  = "usage: looptender cortex decision add (--memory DIR | -c looptender.yaml) (--note NAME [--description TEXT] | --one-off) [--away ID] [--record RELATIVE.md] [--text TEXT] [--loop NAME] [--lane NAME | --automation] [--json] < text"
 	cortexCheckUsage     = "usage: looptender cortex check (--memory DIR | -c looptender.yaml) [--record RELATIVE.md ...] [--private] [--json]"
 
 	cortexDefaultDecisionRecord = "coordinator/DECISIONS.md"
@@ -49,6 +49,7 @@ type cortexWriteOp struct {
 	archive string
 	create  bool
 	journal string
+	away    string
 	update  func(op *cortexWriteOp) ([]byte, error)
 	before  []byte
 	existed bool
@@ -85,7 +86,7 @@ func cortexJournalOp(ops []*cortexWriteOp, by cortexjournal.By, now time.Time, w
 			if o.journal == "" {
 				continue
 			}
-			e := cortexjournal.Entry{Op: o.journal, File: o.rel, After: cortexjournal.Digest(o.after), Size: int64(len(o.after)), Time: now, By: by}
+			e := cortexjournal.Entry{Op: o.journal, File: o.rel, After: cortexjournal.Digest(o.after), Size: int64(len(o.after)), Time: now, By: by, Away: o.away}
 			if o.existed {
 				e.Before = cortexjournal.Digest(o.before)
 			}
@@ -317,6 +318,10 @@ func cortexSafeMessage(code string) string {
 		return "a new or unindexed note needs --description for its index line"
 	case "note_exists":
 		return "a note at that path already exists"
+	case "away_unknown":
+		return "no absence with that id is recorded; the wake and `looptender away status` name the current one"
+	case "away_out_of_scope":
+		return "that absence does not cover this loop and this project memory; record the decision without --away"
 	case "invalid_arguments":
 		return "see --help"
 	}
@@ -602,6 +607,7 @@ func cortexDecisionCommand(e env, args []string, nowFn func() time.Time) int {
 	oneOff := fl.Bool("one-off", false, "the decision covered a single action and needs no note")
 	record := fl.String("record", cortexDefaultDecisionRecord, "decision record inside the project memory")
 	text := fl.String("text", "", "decision text instead of standard input")
+	awayID := fl.String("away", "", "the away state this decision was taken under, as the wake names it (aw-…)")
 	if err := fl.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprintln(e.stdout, cortexDecisionUsage)
@@ -634,6 +640,11 @@ func cortexDecisionCommand(e env, args []string, nowFn func() time.Time) int {
 	by, code := f.by(cfgLoop)
 	if code != "" {
 		return cortexSafeFail(e, name, *f.asJSON, code)
+	}
+	if visited["away"] {
+		if code := awayDecisionProblem(*awayID, root, by.Loop); code != "" {
+			return cortexSafeFail(e, name, *f.asJSON, code)
+		}
 	}
 	body, code := cortexReadText(*text, visited["text"])
 	if code != "" {
@@ -688,7 +699,7 @@ func cortexDecisionCommand(e env, args []string, nowFn func() time.Time) int {
 		}}
 		ops = append(ops, noteOp, indexOp)
 	}
-	recOp := &cortexWriteOp{rel: recRel, create: true, journal: cortexjournal.OpDecision, update: func(op *cortexWriteOp) ([]byte, error) {
+	recOp := &cortexWriteOp{rel: recRel, create: true, journal: cortexjournal.OpDecision, away: *awayID, update: func(op *cortexWriteOp) ([]byte, error) {
 		before := op.before
 		if !op.existed {
 			before = []byte("# Decisions\n")

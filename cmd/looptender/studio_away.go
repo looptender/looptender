@@ -128,6 +128,15 @@ func studioAwayLevels() []studioAwayLevel {
 	return out
 }
 
+func studioAwayContract(s *away.Summary) {
+	s.Questions = nil
+	s.Counts.Questions, s.Counts.Delegated, s.Counts.AfterReturn = 0, 0, 0
+	s.Decisions = slices.DeleteFunc(s.Decisions, func(d away.DecisionRow) bool { return d.AfterReturn })
+	for i := range s.Decisions {
+		s.Decisions[i].Away = ""
+	}
+}
+
 func studioAwayMask(s *away.Summary) {
 	s.Scope = []string{}
 	for i := range s.Decisions {
@@ -160,6 +169,7 @@ func (s *studioAPI) serveAway(w http.ResponseWriter, r *http.Request, h *panelHa
 	if rec != nil {
 		doc.Digests = studioAwayDigests(rec.ID)
 		if sum, ok := awayBuildSummaryWithin(r.Context(), *rec, s.reader.directory, awayNow().UTC()); ok {
+			studioAwayContract(&sum)
 			if !identifiers {
 				studioAwayMask(&sum)
 			}

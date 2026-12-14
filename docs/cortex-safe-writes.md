@@ -66,7 +66,8 @@ take `--json`.
   and a new folder `0700`.
 - **Is journaled without text.** One line per changed file goes into
   `.journal/writes.jsonl` (`0600`, in a `0700` folder): sequence number,
-  operation, file, SHA-256 before and after, size, time and `by`. Never the
+  operation, file, SHA-256 before and after, size, time, `by` and, for a
+  decision taken under one, the away id. Never the
   text. When the journal would pass 4 MiB it is rotated: the old file is kept
   as `writes-<last sequence>.jsonl` beside it, and the new one starts with the
   latest entry for each file, so sequence numbers continue and every journaled
@@ -162,6 +163,23 @@ and note, the command refuses with `decision_exists` and writes nothing; the
 same decision recorded on a later day is a new row. An existing note that is
 empty (a 0-byte file left by an older build or another tool) is written as a
 new note, with front matter.
+
+### Decisions taken while a person is away
+
+`--away ID` records that the decision was taken under a person's
+[away state](away-mode.md#decisions-taken-for-you):
+
+```sh
+looptender cortex decision add --memory /private/example/memory --one-off --loop example-coordinator --away aw-7f3c --text "Merge the fictional banner change; its checks passed."
+```
+
+The id is checked against the away records and goes into the `decision`
+journal line as `away`; the note and the record row are unchanged. An id no
+record has is refused with `away_unknown`, and one whose scope does not cover
+the loop, or a project with this memory, with `away_out_of_scope`; nothing is
+written. An absence that has ended is accepted, and the summary marks the
+decision "after return". Without the option the line has no `away` field, and
+an older build ignores the field.
 
 ## `cortex check`
 
