@@ -37,7 +37,11 @@ func bbPushContent(e Event, source string) (title, body string) {
 	}
 	if e.Type == "away" {
 		if digest, _ := e.Data["digest"].(bool); digest {
-			return "Looptender: so far", awayDigestBody(e.Data) + " · Device: " + label(source)
+			title := "Looptender: so far"
+			if _, ended := awayDigestEnded(e.Data); ended {
+				title = "Looptender: away mode ended"
+			}
+			return title, awayDigestBody(e.Data) + " · Device: " + label(source)
 		}
 		return "Looptender: away", awayPushBody(e.Data) + " · Device: " + label(source)
 	}
@@ -92,20 +96,44 @@ func awayPushCount(v any) (int, bool) {
 	return n, true
 }
 
+var awayPushEnds = map[string]string{"end_time": " at its end time", "ceiling": " at its time limit", "agent_lowered": " by an agent", "stop": "", "unreadable": ""}
+
+func awayDigestEnded(data map[string]any) (string, bool) {
+	by, _ := data["ended"].(string)
+	how, ok := awayPushEnds[by]
+	return how, ok
+}
+
 func awayDigestBody(data map[string]any) string {
 	level, ok := awayPushLevels[fmt.Sprint(data["level"])]
 	if !ok {
 		level = "level unknown"
 	}
-	var counts [4]int
-	for i, key := range []string{"needsYou", "decided", "failed", "held"} {
+	head := "So far (" + level + "): "
+	if how, ended := awayDigestEnded(data); ended {
+		head = "Away mode ended" + how + " (" + level + "): "
+	}
+	held := ""
+	if n, ok := awayPushCount(data["held"]); ok {
+		held = fmt.Sprintf(" · %d held", n)
+	}
+	var counts [3]int
+	for i, key := range []string{"needsYou", "decided", "failed"} {
 		n, ok := awayPushCount(data[key])
 		if !ok {
-			return "So far (" + level + "): counts unknown"
+			return head + "counts unknown" + held
 		}
 		counts[i] = n
 	}
-	return fmt.Sprintf("So far (%s): %d need you · %d decided · %d failed · %d held", level, counts[0], counts[1], counts[2], counts[3])
+	body := fmt.Sprintf("%s%d need you · %d decided · %d failed%s", head, counts[0], counts[1], counts[2], held)
+	if n, ok := awayPushCount(data["unread"]); ok && n > 0 {
+		noun := "loops"
+		if n == 1 {
+			noun = "loop"
+		}
+		body += fmt.Sprintf(" · %d %s could not be read, so more may need you", n, noun)
+	}
+	return body
 }
 
 func validBBPushReply(body []byte) bool {

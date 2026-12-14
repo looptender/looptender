@@ -142,7 +142,7 @@ func TestNoteDigestAndHeld(t *testing.T) {
 	}
 	at := t0.Add(2 * time.Hour)
 	next := NoteDigest(held, at)
-	if next.Digest.Sent != 1 || !next.Digest.LastAt.Equal(at) || next.Digest.Held != 0 || next.Generation != held.Generation+1 || !next.ChangedAt.Equal(at) || !next.Valid() {
+	if next.Digest.Sent != 1 || !next.Digest.LastAt.Equal(at) || next.Digest.Held != 2 || next.Generation != held.Generation+1 || !next.ChangedAt.Equal(at) || !next.Valid() {
 		t.Fatalf("digest = %+v gen %d", next.Digest, next.Generation)
 	}
 	if held.Digest.Sent != 0 || held.Digest.Held != 2 {
@@ -223,5 +223,16 @@ func TestDigestsLog(t *testing.T) {
 	info, err := os.Stat(filepath.Join(dir, DigestsName))
 	if err != nil || (info.Mode().Perm()&0o077 != 0 && openToOthers(info)) {
 		t.Fatalf("digests file mode %v %v", info.Mode(), err)
+	}
+}
+
+func TestNoteAcceptedTakesOffOnlyWhatWasPushed(t *testing.T) {
+	r := NoteHeld(NoteHeld(awayFor("2h"), t0.Add(time.Minute)), t0.Add(2*time.Minute))
+	r = NoteHeld(r, t0.Add(3*time.Minute))
+	if got := NoteAccepted(r, 2, t0.Add(4*time.Minute)); got.Digest.Held != 1 || r.Digest.Held != 3 || !got.Valid() {
+		t.Fatalf("held = %d", got.Digest.Held)
+	}
+	if got := NoteAccepted(r, 9, t0.Add(4*time.Minute)); got.Digest.Held != 0 {
+		t.Fatalf("held = %d", got.Digest.Held)
 	}
 }

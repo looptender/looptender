@@ -16,6 +16,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/report"
+	"github.com/looptender/looptender/internal/state"
 )
 
 func (f *awayFixture) loadConfig(t *testing.T, path string) *config.Config {
@@ -38,7 +39,7 @@ func (f *awayFixture) digestAt(t *testing.T, at time.Duration) string {
 func (f *awayFixture) digests() []string {
 	var out []string
 	for _, p := range f.pushes() {
-		if strings.HasPrefix(p, "Looptender: so far|") {
+		if strings.HasPrefix(p, "Looptender: so far|") || strings.HasPrefix(p, "Looptender: away mode ended|") {
 			out = append(out, p)
 		}
 	}
@@ -336,6 +337,12 @@ func TestBatchingPushesTheImmediateKindsAtOnce(t *testing.T) {
 			event: report.Event{Type: "await_user", Data: map[string]any{"hold": "send_limit"}}, other: true},
 		{name: "completion", setup: func(c *control.File) { c.Completed = true },
 			event: report.Event{Type: "complete"}, other: true},
+		{name: "refusal whose question was not recorded", setup: func(c *control.File) { c.AwaitingUser = true },
+			event: report.Event{Type: "await_user", Data: map[string]any{"hold": "refused"}}, other: true},
+		{name: "restriction whose question was not recorded", setup: func(c *control.File) { c.AwaitingUser = true },
+			event: report.Event{Type: "await_user", Data: map[string]any{"hold": "restricted"}}, other: true},
+		{name: "the only loop waits on a prompt", setup: func(c *control.File) {},
+			event: report.Event{Type: "await_user", Data: map[string]any{"pendingInteraction": true}}},
 		{name: "every loop in scope held", setup: func(c *control.File) { c.Paused = true },
 			event: report.Event{Type: "child_error"}},
 	}
@@ -474,8 +481,12 @@ func TestHeldNoticesGoOutAfterAnEndNobodyMade(t *testing.T) {
 			c.end(f)
 			f.digestAt(t, c.at)
 			f.digestAt(t, c.at+2*time.Hour)
-			if got := f.digests(); len(got) != c.want {
+			got := f.digests()
+			if len(got) != c.want {
 				t.Fatalf("pushes after the end = %q, want %d", got, c.want)
+			}
+			if c.want > 0 && !strings.HasPrefix(got[0], "Looptender: away mode ended|Away mode ended ") {
+				t.Fatalf("the last push does not say it ended: %q", got[0])
 			}
 			if f.record(t).Active() {
 				t.Fatal("still away")
@@ -506,5 +517,127 @@ func TestBackSaysHowManyNoticesWereHeld(t *testing.T) {
 	f.childErrorAt(t, time.Hour)
 	if code, out, _ := f.cmd("back"); code != exitOK || !strings.Contains(out, "notices held and not yet in an accepted digest: 1") {
 		t.Fatalf("back = %s", out)
+	}
+}
+
+func TestDigestAndBackSayWhatTheyCouldNotRead(t *testing.T) {
+	for _, file := range []string{"control", "config"} {
+		t.Run(file, func(t *testing.T) {
+			f := newBatchFixture(t)
+			other, _ := f.addLoop(t, "example-other")
+			f.afk(t)
+			if file == "control" {
+				write(t, filepath.Join(f.stateDir, control.FileName), "{broken", 0o600)
+			} else {
+				write(t, other, "version: [", 0o600)
+			}
+			f.digestAt(t, 2*time.Hour)
+			if got := f.digests(); len(got) != 1 || !strings.Contains(got[0], "1 loop could not be read, so more may need you") || strings.Contains(got[0], "example-other") {
+				t.Fatalf("digest = %q", got)
+			}
+			_, out, _ := f.cmd("back")
+			if strings.Contains(out, "All clear") || !strings.Contains(out, "1 loop could not be fully read") || !strings.Contains(out, "Could not read: example-") {
+				t.Fatalf("back = %s", out)
+			}
+		})
+	}
+}
+
+func TestALoopWaitingOnAPromptNeedsYou(t *testing.T) {
+	f := newBatchFixture(t)
+	f.addLoop(t, "example-other")
+	f.afk(t)
+	if err := state.Save(f.stateDir, state.File{AwaitingReported: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.digestAt(t, 2*time.Hour)
+	if got := f.digests(); len(got) != 1 || !strings.Contains(got[0], "1 need you") {
+		t.Fatalf("digest = %q", got)
+	}
+	if _, out, _ := f.cmd("back"); strings.Contains(out, "All clear") || !strings.Contains(out, "example-loop: waiting for you") {
+		t.Fatalf("back = %s", out)
+	}
+}
+
+func TestANewAbsenceKeepsTheLastOnesHeldNotices(t *testing.T) {
+	f := newBatchFixture(t)
+	f.afk(t, "--for", "3h")
+	f.childErrorAt(t, time.Hour)
+	first := f.record(t).ID
+	awayNow = func() time.Time { return awayT0.Add(5 * time.Hour) }
+	code, out, errs := f.cmd("afk", "--for", "3h")
+	if code != exitOK || !strings.Contains(out, "held from your last absence, which ended without you: 1;") {
+		t.Fatalf("afk = %s %s", out, errs)
+	}
+	if f.record(t).ID == first {
+		t.Fatal("the old absence was extended")
+	}
+	f.digestAt(t, 7*time.Hour)
+	if got := f.digests(); len(got) != 1 || !strings.Contains(got[0], "1 held") {
+		t.Fatalf("digest = %q", got)
+	}
+}
+
+func TestHeldNoticesSurviveAPushThatNeverReturns(t *testing.T) {
+	f := newBatchFixture(t)
+	f.afk(t)
+	f.childErrorAt(t, time.Hour)
+	old := awaySummaryBuild
+	t.Cleanup(func() { awaySummaryBuild = old })
+	held := -1
+	awaySummaryBuild = func(ctx context.Context, r away.Record, dir string, now time.Time) away.Summary {
+		held = f.record(t).Digest.Held
+		return old(ctx, r, dir, now)
+	}
+	f.digestAt(t, 2*time.Hour)
+	if held != 1 {
+		t.Fatalf("the count on disk while the digest is being made = %d", held)
+	}
+	if r := f.record(t); r.Digest.Held != 0 {
+		t.Fatalf("an accepted digest left %d held", r.Digest.Held)
+	}
+}
+
+func TestTheLastPushGoesOutWithoutASummary(t *testing.T) {
+	f := newBatchFixture(t)
+	f.afk(t, "--for", "3h")
+	f.childErrorAt(t, time.Hour)
+	old := awaySummaryBuild
+	awaySummaryLimit = 20 * time.Millisecond
+	t.Cleanup(func() { awaySummaryBuild = old })
+	awaySummaryBuild = func(ctx context.Context, _ away.Record, _ string, _ time.Time) away.Summary {
+		<-ctx.Done()
+		return away.Summary{}
+	}
+	f.digestAt(t, 4*time.Hour)
+	if got := f.digests(); len(got) != 1 || !strings.Contains(got[0], "Away mode ended at its end time (Quiet): counts unknown · 1 held") {
+		t.Fatalf("last push = %q", got)
+	}
+}
+
+func TestTheDigestLogMarksADigestNoChannelAccepted(t *testing.T) {
+	f := newBatchFixture(t)
+	f.afk(t)
+	write(t, f.pushLog+".fail", "", 0o600)
+	f.digestAt(t, 2*time.Hour)
+	os.Remove(f.pushLog + ".fail")
+	f.digestAt(t, 4*time.Hour)
+	log, err := away.Digests(f.awayDir, f.record(t).ID)
+	if err != nil || len(log) != 2 || log[0].Accepted || !log[1].Accepted {
+		t.Fatalf("log = %+v %v", log, err)
+	}
+}
+
+func TestDigestGivesNoCountsWhenTheQuestionQueueIsUnreadable(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	f.afk(t)
+	write(t, filepath.Join(f.awayDir, away.QueueName), `{"id":"`+f.record(t).ID+`","question":`+"\n", 0o600)
+	f.digestAt(t, 2*time.Hour)
+	if got := f.digests(); len(got) != 1 || !strings.Contains(got[0], "counts unknown") || strings.Contains(got[0], "need you") {
+		t.Fatalf("digest = %q", got)
+	}
+	var out, errb bytes.Buffer
+	if code := backCommand(env{ctx: context.Background(), stdout: &out, stderr: &errb}, nil); code != exitOK || !strings.Contains(out.String(), "the queued questions") || strings.Contains(out.String(), "All clear") {
+		t.Fatalf("back = %d %q %q", code, out.String(), errb.String())
 	}
 }

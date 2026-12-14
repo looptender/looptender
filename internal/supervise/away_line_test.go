@@ -60,3 +60,27 @@ func TestAwayLineReachesEveryAdapterAndChangesNoDecision(t *testing.T) {
 		})
 	}
 }
+
+func TestAwayLineNeverRidesARepromptAfterARefusal(t *testing.T) {
+	old := prompt.AwayWakeLine
+	prompt.AwayWakeLine = func(config.Loop) string { return awayLineFixture }
+	defer func() { prompt.AwayWakeLine = old }()
+	for class, want := range map[string]int{"refused": 0, "error": 1} {
+		errClass := decide.ErrRefused
+		if class == "error" {
+			errClass = decide.ErrUnknown
+		}
+		w, p := declinedWorld(t, errClass)
+		for i := range 12 {
+			runTick(t, w, t0.Add(time.Duration(i)*5*time.Minute))
+		}
+		if len(p.sent) == 0 {
+			t.Fatalf("%s: nothing was sent, so the case was not exercised", class)
+		}
+		for _, m := range p.sent {
+			if got := strings.Count(m, "[looptender:away"); got != want {
+				t.Fatalf("%s: %d away lines, want %d: %q", class, got, want, m)
+			}
+		}
+	}
+}

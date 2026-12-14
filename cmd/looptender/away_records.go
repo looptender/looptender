@@ -176,7 +176,10 @@ func awayBuildSummary(ctx context.Context, r away.Record, directory string, now 
 	refs, err := awayLoops(directory)
 	loops := []away.Loop{}
 	journals := map[string]bool{}
-	for _, l := range awayInScope(r, refs) {
+	for _, l := range refs {
+		if l.cfg != nil && !r.InScope(l.key, l.entry.Loop) {
+			continue
+		}
 		if ctx.Err() != nil {
 			return away.Summary{}
 		}
@@ -186,6 +189,7 @@ func awayBuildSummary(ctx context.Context, r away.Record, directory string, now 
 	s := away.Build(r, loops, awayApprovals(refs, r), now).WithQuestions(queued, readable)
 	if err != nil {
 		s.Unread = append(s.Unread, "the loop registry")
+		s.UnreadLoops = -1
 		s.AllClear = false
 	}
 	return s
@@ -201,8 +205,16 @@ func awayApprovals(refs []awayLoopRef, r away.Record) int {
 
 func awayReadLoop(l awayLoopRef, since time.Time, journals map[string]bool) away.Loop {
 	out := away.Loop{Key: dockKey(l.entry.ID), Name: l.entry.Loop, Project: l.project, ProjectKey: l.key}
-	if ctl, err := control.Load(l.entry.StateDir); err == nil {
+	out.ConfigUnread = l.cfg == nil
+	ctl, err := control.Load(l.entry.StateDir)
+	out.ControlUnread = err != nil
+	if err == nil {
 		out.Hold, out.HoldSince = away.HoldOf(ctl)
+	}
+	st, err := state.Load(l.entry.StateDir)
+	out.StateUnread = err != nil
+	if err == nil && st.AwaitingReported && out.Hold == "" && !ctl.Completed {
+		out.Hold = away.HoldAwaitUser
 	}
 	out.Events, out.EventsRead = awayReadEvents(l.entry.StateDir, since)
 	if used, err := state.LoadSends(l.entry.StateDir); err == nil {
@@ -211,7 +223,9 @@ func awayReadLoop(l awayLoopRef, since time.Time, journals map[string]bool) away
 			out.SendsCap = l.cfg.Loop.Limits.MaxSends
 		}
 	}
-	if f, _, err := nativelane.Load(l.entry.StateDir); err == nil {
+	f, _, err := nativelane.Load(l.entry.StateDir)
+	out.LanesUnread = err != nil
+	if err == nil {
 		for _, ln := range f.Lanes {
 			row := away.Lane{ID: ln.ID, State: ln.State, Outcome: ln.Outcome, Error: ln.ErrorClass, Finished: ln.Finished(), SpawnedAt: ln.SpawnedAt,
 				Failed: ln.State == nativelane.Errored || ln.State == nativelane.NoHandoff || ln.State == nativelane.Unknown}
@@ -380,6 +394,11 @@ func awaySummaryText(s away.Summary) string {
 	if !s.AllClear {
 		head = fmt.Sprintf("%d need you", s.Counts.NeedsYou)
 	}
+	if s.UnreadLoops > 0 {
+		head += fmt.Sprintf(" · %s could not be fully read, so more may need you", awayLoopCount(s.UnreadLoops))
+	} else if len(s.Unread) > 0 {
+		head += " · some records could not be read, so more may need you"
+	}
 	end := "now (still away)"
 	if !s.Ongoing {
 		end = s.EndedAt.Local().Format("2006-01-02 15:04")
@@ -478,6 +497,13 @@ func awayCodeText(code string) string {
 		words = strings.ReplaceAll(code, "_", " ")
 	}
 	return words + " (" + code + ")"
+}
+
+func awayLoopCount(n int) string {
+	if n == 1 {
+		return "1 loop"
+	}
+	return fmt.Sprintf("%d loops", n)
 }
 
 func awayHoldText(kind string) string {

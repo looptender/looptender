@@ -28,6 +28,7 @@ const (
 var (
 	ErrNotCovered   = errors.New("no away state covers this loop")
 	ErrQuestionCap  = fmt.Errorf("this absence already has %d questions queued", MaxQuestions)
+	ErrQueueDamaged = errors.New("part of the question queue cannot be read")
 	ErrQuestionSize = fmt.Errorf("a question is 1 to %d bytes", MaxQuestionBytes)
 )
 
@@ -91,7 +92,7 @@ func Ask(dir string, from Asker, text string, now time.Time) (Question, bool, er
 		return Question{}, false, errors.New("refusing to record an invalid question")
 	}
 	queued, err := Questions(dir, cur.ID)
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrQueueDamaged) {
 		return Question{}, false, err
 	}
 	for _, old := range queued {
@@ -131,12 +132,16 @@ func Questions(dir, id string) ([]Question, error) {
 		return nil, err
 	}
 	var out []Question
-	seen := map[string]bool{}
+	seen, damaged := map[string]bool{}, false
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 4096), maxBytes)
 	for sc.Scan() {
 		var q Question
-		if json.Unmarshal(sc.Bytes(), &q) != nil || !q.valid() || q.ID != id || seen[q.Question] {
+		if json.Unmarshal(sc.Bytes(), &q) != nil || !q.valid() {
+			damaged = damaged || bytes.Contains(sc.Bytes(), []byte(id))
+			continue
+		}
+		if q.ID != id || seen[q.Question] {
 			continue
 		}
 		seen[q.Question] = true
@@ -145,7 +150,13 @@ func Questions(dir, id string) ([]Question, error) {
 	if len(out) > MaxQuestions {
 		out = out[:MaxQuestions]
 	}
-	return out, sc.Err()
+	if err := sc.Err(); err != nil {
+		return out, err
+	}
+	if damaged {
+		return out, ErrQueueDamaged
+	}
+	return out, nil
 }
 
 func pruneQuestions(dir, current string, now time.Time) {

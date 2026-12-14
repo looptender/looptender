@@ -2094,6 +2094,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if err != nil {
 			return err
 		}
+		if d.Reason == decide.RefusedContinueReason {
+			text = prompt.WithoutAwayLine(text)
+		}
 		mode := adapter.ModeAuto
 		if d.Action == decide.Nudge {
 			mode = adapter.ModeQueue
@@ -2256,6 +2259,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		data := map[string]any{"target": t.res.Target}
 		if d.Reason == decide.SendLimitReason {
 			data["hold"] = "send_limit"
+		}
+		if kind != "" {
+			data["hold"] = kind
 		}
 		if len(t.awaitingChildren) > 0 {
 			data["children"] = t.awaitingChildren

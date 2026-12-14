@@ -55,6 +55,7 @@ type studioAwayDigestEntry struct {
 	Decided  int       `json:"decided"`
 	Failed   int       `json:"failed"`
 	Held     int       `json:"held"`
+	Accepted bool      `json:"accepted"`
 }
 
 type studioAwayLevel struct {
@@ -123,7 +124,7 @@ func studioAwaySnapshot(identifiers bool) *studioAwayState {
 func studioAwayLevels() []studioAwayLevel {
 	out := make([]studioAwayLevel, 0, len(away.Levels))
 	for _, l := range away.Levels {
-		out = append(out, studioAwayLevel{Level: l, Available: slices.Contains(away.Available, l), MaxHours: int(away.MaxFor(l) / time.Hour)})
+		out = append(out, studioAwayLevel{Level: l, Available: l == away.Quiet, MaxHours: int(away.MaxFor(l) / time.Hour)})
 	}
 	return out
 }
@@ -191,7 +192,7 @@ func studioAwayDigests(id string) []studioAwayDigestEntry {
 	}
 	var out []studioAwayDigestEntry
 	for _, d := range entries {
-		out = append(out, studioAwayDigestEntry{At: d.At, N: d.N, NeedsYou: d.NeedsYou, Decided: d.Decided, Failed: d.Failed, Held: d.Held})
+		out = append(out, studioAwayDigestEntry{At: d.At, N: d.N, NeedsYou: d.NeedsYou, Decided: d.Decided, Failed: d.Failed, Held: d.Held, Accepted: d.Accepted})
 	}
 	return out
 }

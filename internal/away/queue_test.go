@@ -167,3 +167,29 @@ func TestSummaryWithQuestions(t *testing.T) {
 		t.Fatalf("one question = %+v", s)
 	}
 }
+
+func TestADamagedQueueLineIsReportedAndStopsNoQuestion(t *testing.T) {
+	dir := queueDir(t, began(t, start(Routine, "project:example-app")))
+	from := askerOf("example-loop", "example-app")
+	if _, _, err := Ask(dir, from, "Which fictional colour?", t0.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, QueueName)
+	damage := func(line string) {
+		b, _ := os.ReadFile(path)
+		if err := os.WriteFile(path, append(b, line+"\n"...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	damage(`{"id":"aw-0000","question":`)
+	if got, err := Questions(dir, "aw-7f3c"); err != nil || len(got) != 1 {
+		t.Fatalf("another absence's damaged line = %+v %v", got, err)
+	}
+	damage(`{"id":"aw-7f3c","question":`)
+	if got, err := Questions(dir, "aw-7f3c"); !errors.Is(err, ErrQueueDamaged) || len(got) != 1 {
+		t.Fatalf("this absence's damaged line = %+v %v", got, err)
+	}
+	if _, again, err := Ask(dir, from, "Which fictional shape?", t0.Add(time.Hour)); err != nil || again {
+		t.Fatalf("a damaged line stopped a question: %v %v", again, err)
+	}
+}

@@ -67,6 +67,10 @@ type Loop struct {
 	Lanes           []Lane
 	Decisions       []Decision
 	DecisionsUnread bool
+	ControlUnread   bool
+	StateUnread     bool
+	LanesUnread     bool
+	ConfigUnread    bool
 }
 
 type Counts struct {
@@ -162,6 +166,8 @@ type Summary struct {
 	Truncated bool          `json:"truncated,omitempty"`
 
 	Questions []QuestionRow `json:"questions,omitempty"`
+
+	UnreadLoops int `json:"-"`
 }
 
 func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {
@@ -173,12 +179,31 @@ func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {
 	s := Summary{ID: r.ID, Level: r.Level, Scope: slices.Clone(r.Scope), Since: r.Since, Until: r.Until, EndedAt: r.EndedAt, EndedBy: r.EndedBy, Ongoing: r.Active(), BuiltAt: now, Approvals: approvals,
 		NeedsYou: []Need{}, Controls: []Control{}, Failures: []Failure{}, Lanes: []LaneRow{}, Decisions: []DecisionRow{}, Sends: []SendRow{}, Unread: []string{}}
 	for _, l := range loops {
-		if !r.InScope(l.ProjectKey, l.Name) {
+		inScope := r.InScope(l.ProjectKey, l.Name)
+		if l.ConfigUnread && !inScope {
+			s.Unread = append(s.Unread, l.Name+": configuration, so its project is unknown")
+			s.UnreadLoops++
 			continue
 		}
+		if !inScope {
+			continue
+		}
+		unread := len(s.Unread)
 		s.Loops++
 		if l.Hold != "" {
 			s.NeedsYou = append(s.NeedsYou, Need{Loop: l.Name, Key: l.Key, Kind: l.Hold, Since: l.HoldSince})
+		}
+		if l.ConfigUnread {
+			s.Unread = append(s.Unread, l.Name+": configuration")
+		}
+		if l.ControlUnread {
+			s.Unread = append(s.Unread, l.Name+": controls and holds")
+		}
+		if l.StateUnread {
+			s.Unread = append(s.Unread, l.Name+": state")
+		}
+		if l.LanesUnread {
+			s.Unread = append(s.Unread, l.Name+": lanes")
 		}
 		if !l.EventsRead {
 			s.Unread = append(s.Unread, l.Name+": run log")
@@ -249,6 +274,9 @@ func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {
 			}
 			s.Decisions = append(s.Decisions, row)
 		}
+		if len(s.Unread) > unread {
+			s.UnreadLoops++
+		}
 	}
 	sort.SliceStable(s.NeedsYou, func(i, j int) bool {
 		if a, b := holdRank(s.NeedsYou[i].Kind), holdRank(s.NeedsYou[j].Kind); a != b {
@@ -277,6 +305,7 @@ func (s Summary) WithQuestions(queued []Question, read bool) Summary {
 	if !read {
 		s.Unread = append(s.Unread, "the queued questions")
 		s.AllClear = false
+		s.UnreadLoops = -1
 	}
 	for _, q := range queued {
 		s.Questions = append(s.Questions, QuestionRow{Question: q.Question, Loop: q.Loop, At: q.At, Bytes: q.Bytes})

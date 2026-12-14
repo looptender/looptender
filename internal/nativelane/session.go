@@ -1,6 +1,7 @@
 package nativelane
 
 import (
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -74,7 +75,17 @@ func ResumeOf(l Lane) (Resume, bool) {
 	case "claude":
 		run = "claude --resume " + l.SessionID
 	case "codex":
-		run = "codex resume " + l.SessionID
+		run = "codex resume "
+		if l.LaneRepository() {
+			args, ok := resumeProfileArgs(l)
+			if !ok {
+				return Resume{}, false
+			}
+			for _, a := range args {
+				run += shellQuote(a) + " "
+			}
+		}
+		run += l.SessionID
 	default:
 		return Resume{}, false
 	}
@@ -89,6 +100,16 @@ func ResumeOf(l Lane) (Resume, bool) {
 		r.Note = "This lane was spawned before Looptender recorded where its session is saved. If the route sets " + name + ", run this with it set."
 	}
 	return r, true
+}
+
+func resumeProfileArgs(l Lane) ([]string, bool) {
+	laneDir := filepath.Dir(l.Worktree)
+	lanes := filepath.Dir(laneDir)
+	if filepath.Base(l.Worktree) != worktreeName || filepath.Base(laneDir) != l.ID || filepath.Base(lanes) != DirName {
+		return nil, false
+	}
+	args, err := LaneProfileArgs(filepath.Dir(lanes), l)
+	return args, err == nil
 }
 
 func shellQuote(s string) string {

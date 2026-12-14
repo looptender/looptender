@@ -1561,7 +1561,7 @@ remote device yet: remote Studio returns `403` on all three.
   `projects` with registered loops, and the absence's `summary` when there is
   one. `state.digest` gives the cadence (`every`), digests `sent` (at most
   12), `lastAt` and notices `held` since the last, and `digests` lists each
-  digest's time, number and counts. Scope and decision file names are withheld unless the request adds
+  digest's time, number, counts and whether a channel `accepted` it. Scope and decision file names are withheld unless the request adds
   `?identifiers=1`. The chooser's project names are shown without it to a
   session that may start away mode, as the routes page shows a person what
   they may edit; a non-person or controls-only session gets none. Loop names
@@ -1574,8 +1574,8 @@ remote device yet: remote Studio returns `403` on all three.
   `{"action": "start", "level": "quiet", "scope": ["project:<name>"], "forMinutes": 5-4320}`
   (or `"until": "<RFC 3339>"` in place of `forMinutes`, or neither for "until
   I'm back"; one scope per start in this slice; `level` must be
-  `"quiet"`: any other level returns `400`, although `levels` lists Routine as
-  available at the command line; optional
+  `"quiet"`: any other level returns `400`, and `levels` marks only Quiet as
+  available, although Routine starts at the command line; optional
   `"digestEvery": "off"|"1h"|"2h"|"4h"|"8h"`, where leaving it out means 2 hours,
   or the current cadence when already away) or exactly `{"action": "end"}`, with `X-Keepgoing-Form` as for
   other changes. `prepare` returns a preview naming the scope, the end, and
