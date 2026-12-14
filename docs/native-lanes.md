@@ -107,6 +107,14 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
 - A Codex lane's first turn adds exactly one writable folder, its handoff
   folder, with `--add-dir`. A resumed session keeps the folders it started
   with.
+- A Codex lane cannot commit, fetch or push. Its worktree's Git files are in
+  the repository's `.git/worktrees/<name>`, outside its writable folders, so
+  `git add` and `git commit` are refused; with network off, so are fetch and
+  push. It can edit files, write its handoff and run the handoff check.
+  Its work stays as uncommitted files in its worktree, and its record's head
+  is its base. Shown with Codex 0.177.3's own sandbox on a fictional
+  repository ([how](design/codex-lane-git.md#1-what-a-codex-lane-can-do-today));
+  the proposed change is in that design.
 - Grok Build, Antigravity and other ACP routes are refused as not supported
   yet.
 - `--branch` must be ASCII letters, digits, `-`, `_`, `.` and `/`, at most
@@ -551,13 +559,14 @@ either store.
 
 ## Not yet
 
-Not verified for Codex, because Codex's own sandbox cannot run inside the
-loopback-only test sandbox: whether a lane can commit in its linked worktree
-(its Git directory is outside the worktree; if not, the repository's Git
-common directory may be added as a writable root, shown at enable), whether
-its handoff write is allowed, what a real usage limit looks like in `exec
---json`, whether two sessions in one `CODEX_HOME` interfere, and pushing from
-a lane. These wait for the owner's live trial.
+Shown for Codex with `codex sandbox` 0.177.3 on a fictional repository
+([details](design/codex-lane-git.md#1-what-a-codex-lane-can-do-today)): a
+lane's handoff write is allowed, and it cannot commit in its linked
+worktree. Adding the repository's Git common directory as a writable root
+does not fix that (the commit is still refused) and makes the repository's
+hooks and config writable, so it is not done. Not verified, because they
+need a real turn: what a real usage limit looks like in `exec --json`,
+whether two sessions in one `CODEX_HOME` interfere, and pushing from a lane.
 
 ACP routes, `lanes stop`, follow-up turns, native lanes in `lanes
 inventory` and `lanes cleanup`, moving lanes with a loop, opening a lane in a
