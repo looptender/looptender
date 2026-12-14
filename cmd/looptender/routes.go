@@ -93,7 +93,7 @@ type routeCheck struct {
 }
 
 type skippedRoute struct {
-	ID     string `json:"id"`
+	ID     string `json:"id,omitempty"`
 	Reason string `json:"reason"`
 }
 

@@ -129,7 +129,7 @@ func (t *tick) settleSpend(a adapter.Adapter, target string, obs decide.Observat
 	}
 	if agent, ok := t.routeAgent(target); ok && metered(agent) {
 		if obs.State == decide.Active {
-			t.metered.running = target
+			t.metered.running = t.metered.spend.RunningTurn(target, lastTurn(a))
 		} else {
 			t.settleTurn(a, target)
 		}
