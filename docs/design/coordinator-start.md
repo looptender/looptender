@@ -292,8 +292,8 @@ Options with the limits.
 Two checks protect the title. It is changed only if it is still the title the
 review showed; if BB or the person renamed the thread in between, the plugin
 leaves it and says so. If the rename fails, the loop is still created, and the
-result says the title was not changed and offers **Try again**. BB's own title
-service does not overwrite a title that is already set.
+result says the title was not changed and offers **Try again**. From its
+source, BB's own title service does not overwrite a title that is already set.
 
 An edited name that does not fit:
 
@@ -501,6 +501,8 @@ Question 1 does not hold up slice 1.
 - BB's sidebar behaviour was read from its source and CLI help, not tried with
   test threads. How a sidebar with many sections behaves on a phone was not
   looked at.
+- That BB's title service leaves an existing title alone was also only read in
+  source. Slice 1's live check should set a title while BB is still making one.
 - The owner's exact sequence on 2026-12-15 was not reconstructed. A thread
   reaches the "Looptender" section through the plugin's create step, or by being
   created from that section's own "+".
