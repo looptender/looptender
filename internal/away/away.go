@@ -90,6 +90,7 @@ type Record struct {
 	EndedAt    time.Time `json:"endedAt,omitzero"`
 	EndedBy    string    `json:"endedBy,omitempty"`
 	Notice     string    `json:"notice,omitempty"`
+	Digest     *Digest   `json:"digest,omitempty"`
 	Generation int64     `json:"generation"`
 }
 
@@ -138,6 +139,9 @@ func (r Record) Valid() bool {
 		return false
 	}
 	if r.Notice != "" && r.Notice != NoticeAccepted && r.Notice != NoticeNone && r.Notice != NoticeNoChannel {
+		return false
+	}
+	if r.Digest != nil && !r.Digest.valid(r.Since) {
 		return false
 	}
 	projects := 0
@@ -225,6 +229,7 @@ type Start struct {
 	For      time.Duration
 	By       By
 	ID       string
+	Digest   string
 }
 
 func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
@@ -236,6 +241,13 @@ func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 	}
 	if len(s.Scope) == 0 || len(s.Scope) > MaxScopes {
 		return Record{}, false, ErrScope
+	}
+	every := s.Digest
+	if every == "" {
+		every = DefaultDigest
+	}
+	if !slices.Contains(DigestCadences, every) {
+		return Record{}, false, ErrDigest
 	}
 	scope := make([]string, 0, len(s.Scope))
 	for _, raw := range s.Scope {
@@ -273,14 +285,23 @@ func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 			return Record{}, false, fmt.Errorf("%w: at most %s at %s", ErrTooLong, limit, s.Level)
 		}
 	}
-	next := Record{Version: Version, ID: s.ID, Scope: scope, Projects: projects, Level: s.Level, Since: now, Until: until, By: s.By, ChangedAt: now, Generation: 1}
+	next := Record{Version: Version, ID: s.ID, Scope: scope, Projects: projects, Level: s.Level, Since: now, Until: until, By: s.By, ChangedAt: now, Digest: &Digest{Every: every}, Generation: 1}
 	extending := cur != nil && cur.Active()
 	if extending {
 		if _, _, lapsed := cur.Lapse(now); !lapsed {
 			next.ID, next.Since, next.Generation = cur.ID, cur.Since, cur.Generation+1
+			if cur.Digest != nil {
+				next.Digest.Sent, next.Digest.LastAt, next.Digest.Held = cur.Digest.Sent, cur.Digest.LastAt, cur.Digest.Held
+				if s.Digest == "" {
+					next.Digest.Every = cur.Digest.Every
+				}
+			}
 		} else {
 			extending = false
 		}
+	}
+	if !extending && cur != nil && cur.Digest != nil && cur.EndedBy != EndPerson {
+		next.Digest.Held = cur.Digest.Held
 	}
 	if !extending && !ValidID(next.ID) {
 		return Record{}, false, errors.New("a new away state needs an id")
