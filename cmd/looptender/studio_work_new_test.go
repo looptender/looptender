@@ -881,3 +881,57 @@ loop:
 		}
 	})
 }
+
+func TestRouteProfileLimitsStudioNewWork(t *testing.T) {
+	env := newStudioWorkTestEnv(t, "claude-opus-5-5", "high", 2, 6)
+	raw, err := os.ReadFile(env.entry.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	follow := strings.Replace(string(raw), "  name: example-coord\n", "  name: example-coord\n  routes: standard\n  route_profile: example-profile\n", 1)
+	if err := os.WriteFile(env.entry.ConfigPath, []byte(follow), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	routes, err := os.ReadFile(env.routesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	useList := func(profiles string) {
+		t.Helper()
+		if err := os.WriteFile(env.routesPath, []byte(string(routes)+profiles), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prepare := func(route string) (studioWorkNewReply, string) {
+		t.Helper()
+		w := env.post(studioWorkNewPrepare, studioWorkNewPrepareRequest{
+			Parent: env.parentKey, ID: "profile-lane", Repo: env.repo, Branch: "cb/profile-lane", Route: route, Brief: "Fictional brief.",
+		}, env.formToken(), env.session)
+		var reply studioWorkNewReply
+		if err := json.Unmarshal(w.Body.Bytes(), &reply); err != nil {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+		return reply, w.Body.String()
+	}
+
+	useList("profiles:\n  example-profile: [claude-haiku-c]\n")
+	if reply, body := prepare(""); reply.Preview == nil || reply.Preview.Route != "claude-haiku-c" {
+		t.Fatalf("the default must come from the profile: %s", body)
+	}
+	if reply, body := prepare("claude-sonnet-a"); reply.Result == nil || reply.Result.Outcome != "refused" || !strings.Contains(reply.Result.Text, "example-profile") {
+		t.Fatalf("a route outside the profile must be refused by name: %s", body)
+	}
+	useList("")
+	if reply, body := prepare("claude-sonnet-a"); reply.Result == nil || reply.Result.Outcome != "refused" {
+		t.Fatalf("a missing profile must not open the whole list: %s", body)
+	}
+	if reply, body := prepare(""); reply.Preview == nil || reply.Preview.Route != "primary" {
+		t.Fatalf("with its profile missing only the loop's first route is left: %s", body)
+	}
+
+	c := &panelChanges{}
+	useList("profiles:\n  example-profile: [claude-haiku-c]\n")
+	if _, err := c.resolveStudioWorkRouteFromSource(loadRouteProfileConfig(t, env.entry.ConfigPath), "standard", "claude-sonnet-a", env.repo); err == nil {
+		t.Fatal("a reviewed route that left the profile must not start")
+	}
+}

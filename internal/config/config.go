@@ -73,6 +73,7 @@ type Loop struct {
 	Fallbacks            string       `yaml:"fallbacks,omitempty"`
 	Routes               string       `yaml:"routes,omitempty"`
 	RoutesAllow          []string     `yaml:"routes_allow,omitempty"`
+	RouteProfile         string       `yaml:"route_profile,omitempty"`
 	Metered              *Metered     `yaml:"metered,omitempty"`
 	Report               *Report      `yaml:"report,omitempty"`
 	Yield                *Yield       `yaml:"yield,omitempty"`
@@ -550,11 +551,23 @@ func Parse(raw []byte) (*Config, error) {
 	if err := dec.Decode(&cfg); err != nil {
 		return nil, err
 	}
+	if cfg.Loop.RouteProfile == "" && namesRouteProfile(raw) {
+		return nil, errors.New("loop.route_profile is present but empty: name a profile in the standard list, or remove the key to follow the default order")
+	}
 	cfg.applyDefaults()
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	return &cfg, nil
+}
+
+func namesRouteProfile(raw []byte) bool {
+	var keys struct {
+		Loop struct {
+			RouteProfile yaml.Node `yaml:"route_profile"`
+		} `yaml:"loop"`
+	}
+	return yaml.Unmarshal(raw, &keys) != nil || keys.Loop.RouteProfile.Kind != 0
 }
 
 func (c *Config) applyDefaults() {
@@ -979,6 +992,9 @@ func (c *Config) Validate() error {
 		if kind != EnterNewConversation {
 			add("loop.routes_allow: the only value is %s", EnterNewConversation)
 		}
+	}
+	if l.RouteProfile != "" && (!l.FollowsStandard() || !nameRE.MatchString(l.RouteProfile)) {
+		add("loop.route_profile names a profile in the standard list (lowercase letters, digits, and hyphens) and applies only with loop.routes: %s", RoutesStandard)
 	}
 	if len(l.RoutesAllow) > 0 && !l.FollowsStandard() {
 		add("loop.routes_allow applies only with loop.routes: %s", RoutesStandard)
