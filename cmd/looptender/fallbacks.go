@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
 
+	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/incident"
@@ -64,6 +67,12 @@ func fallbacksCheck(e env, cfg *config.Config, now time.Time, only string, exact
 	}
 	if dryRun {
 		return exitOK
+	}
+	if slices.ContainsFunc(selected, func(c config.Candidate) bool { return c.BillingBasis() == billing.Metered }) {
+		if _, person := timingCaller(os.LookupEnv); !person || ceilingChainAgent() {
+			e.errf("fallbacks check: refused, nothing was run: a check of a metered route spends money outside the loop's ceilings, so only a person from an ordinary terminal outside BB may run one")
+			return exitUsage
+		}
 	}
 	l, err := lock.Acquire(cfg.Loop.StateDir)
 	if errors.Is(err, lock.ErrHeld) {
@@ -138,7 +147,7 @@ func summarize(cfg *config.Config, reg *health.Registry, now time.Time) fallback
 	}
 	out := fallbacksOut{Redundancy: health.Evaluate(fb, reg, now, st.Target(), group)}
 	for _, c := range fb.Candidates {
-		row := candidateRow{ID: c.ID, Provider: c.Provider, Group: c.Group, Target: c.Describe(), Disabled: c.Disabled, Healthy: reg.Healthy(c.ID, now, fb.Probe.TTL.Duration)}
+		row := candidateRow{ID: c.ID, Provider: c.Provider, Group: c.Group, Target: c.Describe(), Disabled: c.Disabled, Healthy: reg.Available(c, now, fb.Probe.TTL.Duration)}
 		if en, ok := reg.Candidates[c.ID]; ok {
 			row.Last = en.Last
 		}
@@ -188,7 +197,7 @@ func printFallbacks(e env, out fallbacksOut, asJSON bool, cfgPath string) {
 	fmt.Fprintf(e.stdout, "\n%d healthy of %d eligible, %d distinct by %s, need %d: %s\n", len(s.Healthy), len(s.Eligible), s.Distinct, s.Span, s.Min, verdict)
 	var unprobed []string
 	for _, r := range out.Candidates {
-		if r.Last == nil && !r.Disabled {
+		if r.Last == nil && !r.Disabled && !r.Healthy {
 			unprobed = append(unprobed, r.ID)
 		}
 	}

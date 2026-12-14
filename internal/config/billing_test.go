@@ -202,8 +202,20 @@ candidates:
       env: {CLAUDE_CONFIG_DIR: /private/example/accounts/example-gateway}
 `
 	}
-	if _, err := ParseFallbacks([]byte(src("metered"))); err == nil || !strings.Contains(err.Error(), "metered_not_allowed") {
-		t.Fatalf("err %v", err)
+	fb, err := ParseFallbacks([]byte(src("metered")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &Config{FallbackSet: fb, RouteList: RouteStatus{Source: "own"}}
+	cfg.leaveOutBillingMismatches()
+	if len(cfg.FallbackSet.Candidates) != 0 || len(cfg.RouteList.Skipped) != 1 || cfg.RouteList.Skipped[0].Reason != MeteredNotAllowed {
+		t.Fatalf("%+v", cfg.RouteList)
+	}
+	cfg = &Config{FallbackSet: fb, RouteList: RouteStatus{Source: "own"}}
+	cfg.Loop.Metered = &Metered{DailyCeilingUSD: 10, Allow: []MeteredAllow{{Route: "example-gateway", DailyCeilingUSD: 5}}}
+	cfg.leaveOutBillingMismatches()
+	if len(cfg.FallbackSet.Candidates) != 1 || len(cfg.RouteList.Skipped) != 0 {
+		t.Fatalf("allowed: %+v", cfg.RouteList)
 	}
 	if _, err := ParseFallbacks([]byte(src("local"))); err != nil {
 		t.Fatal(err)

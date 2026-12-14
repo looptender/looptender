@@ -21,7 +21,7 @@ var claudeSpec = &Spec{
 	SettingNames: []string{"cli", "workdir", "model", "effort", "permission_mode", "max_budget_usd", "extra_args", "env"},
 	Prompt:       PromptStdin,
 	MaxOutput:    8 << 20,
-	Capabilities: Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true},
+	Capabilities: Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnSpend: true},
 	Argv:         func(set Settings, session, _ string) []string { return claudeArgv(set, session) },
 	Read: func(turn Status) Reading {
 		r, ok := ParseClaudeResult(turn.Stdout)
@@ -29,7 +29,7 @@ var claudeSpec = &Spec{
 			return Reading{Class: decide.ErrUnknown}
 		}
 		class := r.Class()
-		return Reading{Session: r.SessionID, Completed: !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0, Class: class, Evidence: r.evidence(turn)}
+		return Reading{Session: r.SessionID, Completed: !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0, Class: class, Evidence: r.evidence(turn), CostUSD: r.cost()}
 	},
 	Probe: ProbeSpec{
 		Command: func(p ProbeRequest) ([]string, string) {
@@ -61,6 +61,16 @@ type ClaudeResult struct {
 	APIError       string `json:"api_error"`
 	TerminalReason string `json:"terminal_reason"`
 	StopReason     string `json:"stop_reason"`
+
+	TotalCostUSD json.RawMessage `json:"total_cost_usd"`
+}
+
+func (r ClaudeResult) cost() *float64 {
+	var v *float64
+	if json.Unmarshal(r.TotalCostUSD, &v) != nil || v == nil || *v < 0 {
+		return nil
+	}
+	return v
 }
 
 func (r ClaudeResult) Refused() bool { return r.StopReason == "refusal" }

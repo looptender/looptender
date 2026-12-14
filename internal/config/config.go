@@ -14,7 +14,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/wakecache"
@@ -74,6 +73,7 @@ type Loop struct {
 	Fallbacks            string       `yaml:"fallbacks,omitempty"`
 	Routes               string       `yaml:"routes,omitempty"`
 	RoutesAllow          []string     `yaml:"routes_allow,omitempty"`
+	Metered              *Metered     `yaml:"metered,omitempty"`
 	Report               *Report      `yaml:"report,omitempty"`
 	Yield                *Yield       `yaml:"yield,omitempty"`
 	Daemon               Daemon       `yaml:"daemon"`
@@ -740,8 +740,11 @@ func (c *Config) Validate() error {
 		add("%s", err)
 	}
 	keyShapedEnv(l, "loop.", add)
-	if l.BillingBasis() == billing.Metered {
-		add("loop.billing metered: %s", MeteredNotAllowed)
+	for _, p := range l.meteredProblems() {
+		add("loop.metered: %s", p)
+	}
+	if why := l.meteredSkip("primary", l.Agent); why != "" {
+		add("loop.billing metered: %s", why)
 	}
 	if !nameRE.MatchString(l.Name) {
 		add("loop.name must be lowercase letters, digits, and hyphens")
