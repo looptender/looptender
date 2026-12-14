@@ -89,8 +89,9 @@ So every question takes its recommended answer:
 - [Slices](#8-slices) 1 (the state and the return summary) and 2 (digests and
   progress) may start now.
 - Unleashed is built last, as slice 6, only after the away state is sealed in
-  slice 5. It has the two steps in [Unleashed in detail](#unleashed-in-detail)
-  and nothing else.
+  slice 5. Its first boxes are the two steps in [Unleashed in
+  detail](#unleashed-in-detail). On 2026-12-15 it became the [box
+  list](#11-unleashed-as-tick-boxes), which adds more.
 - No AGENTS.md wording changes here. Sentence A and sentence B in
   [section 9](#9-agentsmd) go into the implementation pull request that needs
   each one, quoted in full for review before that pull request opens.
@@ -144,13 +145,15 @@ builds the summary from records instead of from an agent's account.
   **Quiet** (collect, decide nothing extra), **Routine** (coordinators decide
   what their project's rules already allow; recommended), **Extended**
   (Routine plus advisory extras the person ticks) and **Unleashed** (not
-  recommended: one Touch ID or password check pre-approves two person-only
-  steps, capped in count and time, and only once the away state is sealed).
-- **Ten things always wait for the person**, Unleashed included: a person's
+  recommended: one Touch ID or password check pre-approves the boxes the person
+  ticks, capped in count and time, and only once the away state is sealed).
+- **Ten things wait for the person at Quiet, Routine and Extended:** a person's
   stop or pause; holds after a refusal, policy block or restriction; spend
   and send ceilings; sign-ins and credentials; routes and accounts; rule
   wording; installs; handoff approvals and lane cleanup; grants, keys and
-  pairing; and away mode itself. The chooser lists them.
+  pairing; and away mode itself. The chooser lists them. At Unleashed a box can
+  cover a few of these, such as the build left ready; [section
+  11.6](#116-what-has-no-box) lists what still has no box.
 - **How agents learn of it:** one fixed line in the wake, built from enum
   values only, pointing at a small record by a fixed relative name.
   Looptender adds no free text and nothing about what an agent is willing to
@@ -282,9 +285,9 @@ Looptender itself starts judging what to do. What away mode can change is:
 | Handoff approval, **lane cleanup** | No | Nothing. It runs `git worktree remove` and deletes cache folders; that cannot be undone | Always waits for the person | — |
 | Handoff approval, **archive** | No | Nothing | Always waits for the person | — |
 | Enrollment grants (enroll, advance, re-enroll) | No | Nothing | Granting authority needs a person present at that moment | An agent granting itself authority |
-| Send cap reached; send allowance renewal; `max_sends` | No | The hold pushes at once and leads the summary | Ceilings the person set never rise | Work stops at the cap until the person is back |
+| Send cap reached; send allowance renewal; `max_sends` | No | The hold pushes at once and leads the summary | Ceilings the person set never rise, except that at Unleashed one send allowance can be renewed once under [its box](#113-the-boxes) | Work stops at the cap until the person is back |
 | Model step, effort ceiling, timing reserve, service budget reset | No | Nothing | These change spend | Overspend |
-| Installing any build on the device, Looptender's or a project's | No | Nothing. Installs stay on the person's word at every level ([why](#why-installs-always-wait)) | Always waits for the person | — |
+| Installing any build on the device, Looptender's or a project's | No | Unleashed, under its box: the one build left ready before the person went away ([box 4](#the-first-list-in-detail)). Nothing else ([why](#why-installs-wait)) | Any other install waits for the person, a build merged while away always | — |
 | Merging under the project's rules | Routine | Nothing new: the coordinator merges what the project's rules already let it merge, and records each merge decision with the away id | The merge rules themselves | As today |
 | Deploys a project already runs on merge | Extended (advisory) | The coordinator may merge a change that deploys | A deploy that needs the person's login or a consent page | A public change while nobody watches; it appears under **Shipped** with its run |
 | Publishing drafts the person has already seen | Extended (advisory) | The coordinator may publish a draft named in a decision record as seen | Anything new in the person's name | A stale draft goes out |
@@ -300,7 +303,7 @@ Looptender itself starts judging what to do. What away mode can change is:
 | Questions a coordinator asks the person | Yes | Quiet: queued. Routine: decided if the rules cover it, otherwise queued. Each queued item is shown with **Reply…** on return | | A decision the person would have taken differently; it is listed with its record |
 | Obligations due to the person | Yes | Routine: the coordinator may defer an obligation due to the person until the away state ends (`cortex obligation defer`) | Obligations due to the agent | Nothing is lost; the deferral is recorded |
 
-#### Why installs always wait
+#### Why installs wait
 
 (Decided. [Section 11.3](#113-the-boxes) has a box for the build left ready
 before the person went away. The reasons below are why a build merged while they
@@ -314,14 +317,15 @@ daemon moves to the build installed at its path between checks
 ([a running daemon moves to the installed build](../operations.md#a-running-daemon-moves-to-the-installed-build)),
 so this would take effect without anyone present. That is Looptender extending its own reach, which AGENTS.md rules
 out ("nothing else installs or starts looptender"). The same chain applies to
-a project's own builds that run with the person's rights. So installs leave
-every level. Studio's existing build replace does not build from `main` at
+a project's own builds that run with the person's rights. So no level
+installs a build merged while the person is away. The one exception to installs
+waiting is box 4, the build fixed before they left. Studio's existing build replace does not build from `main` at
 all: it copies the running panel's own executable over a loop's check build.
 It stays a person's action too.
 
 ### Levels
 
-The chooser shows four levels, with the ten things that always wait
+The chooser shows four levels, with the things that wait for the person
 underneath.
 
 | Level | One line | Adds | Check at start |
@@ -329,10 +333,10 @@ underneath.
 | **Quiet** | Collect. Agents queue questions for your return. | The wake line; questions queue instead of holding; notices batch into digests | A person's session (and presence if no push channel) |
 | **Routine** (recommended) | Coordinators decide what their project rules already allow. | Quiet, plus: the coordinator takes the decisions its own rules allow without stopping to ask, defers obligations due to the person, and records each decision with the away id | As Quiet |
 | **Extended** | Routine, plus the extras you tick. | Any of: answer other coordinators in the scope; deploys the project runs on merge; publish drafts you have seen. Each is told to the agent; none is enforced by Looptender | Touch ID or password, on the device |
-| **Unleashed** (not recommended) | Extended, plus two person-only steps, capped. Needs a sealed state. | Looptender itself performs, at the project coordinator's request: clear a hold a loop asked for itself; turn lanes back on with the folders shown at the start, off again at the end | Touch ID or password, once, on the device; a push channel that accepted a test notice |
+| **Unleashed** (not recommended) | Extended, plus the [boxes you tick](#113-the-boxes), capped. Needs a sealed state. | Looptender itself performs, at the project coordinator's request, what is ticked. The first two boxes: clear a hold a loop asked for itself; turn lanes back on with the folders shown at the start, off again at the end | Touch ID or password, once, on the device; a push channel that accepted a test notice |
 
-**Why "Unleashed" and not "Full".** No level can honestly be called full: ten
-things wait for the person at every level. "Unleashed" is the owner's own
+**Why "Unleashed" and not "Full".** No level can honestly be called full:
+some things wait for the person at every level. "Unleashed" is the owner's own
 word for the top level, says it is a step beyond the rest, and does not
 claim to be everything. The chooser lists what still waits, so nobody reads
 the name as a promise.
@@ -352,7 +356,7 @@ it; where the two differ, section 11 applies.
 The owner asked: "why cant we allow things like touch id etc or passkey for
 like an unrecommended unleashed mode". Here is the honest answer.
 
-**What he gets.** One Touch ID or password check, on the device, when away
+**The first two boxes.** One Touch ID or password check, on the device, when away
 mode starts. It lets the project's coordinator ask Looptender, while he is
 away, to do two things that today only he can do:
 
@@ -436,7 +440,9 @@ older, validly sealed state.
 
 **Every presence-gated and person-only action, under Unleashed.** "E" is the
 agent check by environment markers and parent chain; "S" a person-opened
-Studio session; "P" Touch ID or password; "W" a passkey.
+Studio session; "P" Touch ID or password; "W" a passkey. The table is from
+2026-12-14; the [boxes](#113-the-boxes) decided on 2026-12-15 add the exceptions
+named in it.
 
 | Action | Gate today | Unleashed covers it? | Worst case if the coordinator is wrong or steered |
 | --- | --- | --- | --- |
@@ -447,7 +453,7 @@ Studio session; "P" Touch ID or password; "W" a passkey.
 | Handoff approve: continue | S, E | No | A new loop registered with a provider, task and folder from the agent's request |
 | Handoff approve: lane cleanup | S, E | No | Worktrees and caches deleted for good |
 | Handoff approve: archive | S, E | No | A conversation archived on the agent's word |
-| Studio build replace; any install | S | No | The guarded agent chooses the code that guards it |
+| Studio build replace; any install | S | No, except the build left ready, under [box 4](#the-first-list-in-detail) | The guarded agent chooses the code that guards it |
 | Enrollment grants: enroll, advance, re-enroll | S, E, P | No | The agent grants itself standing authority that outlives away mode |
 | Cloud connect, widening masking | E, P | No | Private state sent off the device on hostile instruction |
 | Remote pairing approval | E, P | No | A stranger's device paired for remote control |
@@ -455,7 +461,7 @@ Studio session; "P" Touch ID or password; "W" a passkey.
 | Accounts connect, default-login mark, account edits, reserves | E, S | No | Accounts created, signed in or repointed |
 | Router on, switching, router service and build | E | No | Work moved between accounts without the person |
 | Routes, fallbacks arm, a person's move between routes | E, S | No | Work moved to a route the person did not choose |
-| Send allowance renewal, `max_sends`, model step, effort ceiling, timing reserve, service budget reset | E, S | No | Spend above what the person typed |
+| Send allowance renewal, `max_sends`, model step, effort ceiling, timing reserve, service budget reset | E, S | No, except one send allowance renewal under [box 3](#113-the-boxes) | Spend above what the person typed |
 | Owned schedule create or enable | E, S | No | The agent schedules unattended sessions for itself |
 | Loop-message direction allow | E | No | Hostile text given a standing path into another loop |
 | Lower the review level | E | No | Less review while nobody watches |
@@ -730,7 +736,7 @@ when the person did nothing, and no agent session opens one.
 | View | 1440 px | 390 px |
 | --- | --- | --- |
 | Start chooser, Routine (as from slice 3; in slices 1 and 2 the chooser offers only Quiet, which is then the default) | [light](away-mode/start-1440-light.png), [dark](away-mode/start-1440-dark.png) | [light](away-mode/start-390-light.png), [dark](away-mode/start-390-dark.png) |
-| Start chooser, Unleashed (two steps, ten things always wait) | [light](away-mode/start-unleashed-1440-light.png) | [dark](away-mode/start-unleashed-390-dark.png) |
+| Start chooser, Unleashed, as drawn on 2026-12-14 with two steps; the [box list](#11-unleashed-as-tick-boxes) replaces it | [light](away-mode/start-unleashed-1440-light.png) | [dark](away-mode/start-unleashed-390-dark.png) |
 | Away indicator and Overview line | [dark](away-mode/away-1440-dark.png) | [light](away-mode/away-390-light.png) |
 | Digest ("So far") | | [light](away-mode/digest-390-light.png) |
 | Return summary, something needs you (opens plainly, bar at its end value) | [light](away-mode/return-1440-light.png), [dark](away-mode/return-1440-dark.png) | [light](away-mode/return-390-light.png), [dark](away-mode/return-390-dark.png) |
@@ -928,7 +934,7 @@ AGENTS.md.
 | 3, 4 | A new line in every wake under away mode. AGENTS.md lists what rides a wake (a loop message's pointer line, a person's reply) and says Looptender "adds nothing to a prompt meant to change what an agent is willing to do" | **A.** "A person's away state reaches a loop's agent only as one fixed wake line of enum values, times and a fixed record name, naming the level and the advisory extras the person ticked. It is set and raised only by a person, ended or lowered by anyone, causes no wake or send, carries no authority over controls, routes or holds, and is never read to decide anything." |
 | 6 | Looptender clears a hold at an agent's request. Today only the owning thread may clear a hold it asked for itself, and a person clears the rest; a message from another loop "cannot change controls, routes or holds" | **B.** "While a person's sealed away state is at the Unleashed level, which they started with a presence check on the device, Looptender may, at the request of the scoped project's coordinator loop and within a count and time the person set, clear another loop's hold in that project whose origin is that loop's own request and that carries no question, error-budget hold or unconfirmed brief, and turn that loop's lanes back on, refusing any lane start whose folders differ from those shown at the start, and switching lanes off again when Unleashed ends; lanes already running keep running until they finish or a person stops them. Never a person's stop or pause, a hold after a refusal, policy block, restriction or unknown outcome, or any other person-only step." |
 | 6 | Lanes are "opt-in per loop by a person, who is shown the folders the lane may write" | Covered by B: the folders are shown to the person at the start of away mode, recorded (a new field) and compared at every lane start; re-enable only where lanes were switched off from an agent session (`disabledBy` is `agent`, a new field resting on the cooperative check); a switch-off the owner made from Studio or his own terminal, or no record, is refused. |
-| — | Dropped, and why: handoff **continue** would register a loop with a provider and task from the agent's request; **lane cleanup** deletes worktrees; **archive** conflicts with "never stops, archives, re-parents or messages the conversation it leaves". Build replace and installs conflict with "nothing else installs or starts looptender" | No wording: these stay the person's at every level. |
+| — | Dropped, and why: handoff **continue** would register a loop with a provider and task from the agent's request; **lane cleanup** deletes worktrees; **archive** conflicts with "never stops, archives, re-parents or messages the conversation it leaves". Build replace and installs conflict with "nothing else installs or starts looptender" | No wording: these stay the person's at every level, except the build left ready, whose box has its own wording in [section 11.9](#119-agentsmd-wording). |
 | 1, 2 | None. The state, the summary, digests through existing channels and the read-only GitHub query add no authority and create no conversation | — |
 
 ## 10. Questions for the owner
@@ -957,6 +963,8 @@ decided too, and are in [section 11.11](#1111-questions-for-the-owner-20-to-25).
    uses and 4 hours by default (at most 10 and 8); a
    push channel that accepted a test notice; local only. You get those two
    steps without being asked, each pushed to you.
+   (Changed on 2026-12-15: the [box list](#11-unleashed-as-tick-boxes) adds more
+   boxes, among them the build left ready and capped spend.)
    You do not get installs, handoffs, lane cleanup, routes, accounts,
    sign-ins, grants, keys, spend or rule changes at any level. Alternative:
    no Unleashed; Extended is the top level and person-only steps always
@@ -1345,8 +1353,8 @@ your files and logins, send them away, and remove every limit on this page. The
 new build is also the code that would have to switch back, so nothing limits it
 once it runs. A steered agent could merge a small, plausible change and own your
 account from then on. [Question 25](#1111-questions-for-the-owner-20-to-25) has
-the arguments both ways, and [why installs always
-wait](#why-installs-always-wait) the longer reasons.
+the arguments both ways, and [why installs
+wait](#why-installs-wait) the longer reasons.
 
 ### 11.4 Stop and the push
 
@@ -1710,5 +1718,6 @@ Each page was fetched on 2026-12-14. Nothing else about providers is claimed.
 - Questions 20 to 24 are decided as recommended, and question 25 as "box 9
   waits". Box 9 left the offered list; its worst case and the reasons stay under
   [Why box 9 waits](#why-box-9-waits).
-- Section 11 now applies where it differs from [Unleashed in
-  detail](#unleashed-in-detail).
+- Section 11 applies where it differs from the 2026-12-14 text about Unleashed.
+  The older lines that said Unleashed has only two steps, and that installs wait
+  at every level, are corrected: the build left ready is the one exception.
