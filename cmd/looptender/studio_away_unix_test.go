@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -392,10 +393,41 @@ func TestStudioAwayEndSaysTheRecordCouldNotBeRead(t *testing.T) {
 	}
 }
 
-func TestStudioAwayKeepsLevelChangesOutOfItsContract(t *testing.T) {
-	sum := away.Summary{LevelChanges: []away.LevelChange{{From: away.Routine, To: away.Quiet}}}
-	studioAwayContract(&sum)
-	if b, err := json.Marshal(sum); err != nil || strings.Contains(string(b), "levelChanges") {
-		t.Fatalf("%s %v", b, err)
+func TestStudioAwayServesExtrasAndLevelChanges(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	s.afk(t)
+	if d, raw := s.doc(t, false); len(d.State.Extras) != 0 || d.Summary == nil || len(d.Summary.LevelChanges) != 0 || strings.Contains(string(raw), `"extras"`) || strings.Contains(string(raw), `"levelChanges"`) {
+		t.Fatalf("a Routine absence that never changed = %s", raw)
+	}
+	extras := []string{away.Extras[0], away.Extras[1]}
+	if _, err := away.Update(s.awayDir, func(cur *away.Record, _ bool) (away.Change, error) {
+		next := *cur
+		next.Level, next.Extras = away.Extended, extras
+		next.By.Check, next.Generation = away.CheckPresence, cur.Generation+1
+		next.Changes = []away.LevelChange{{At: awayNow().UTC(), From: away.Routine, To: away.Extended, By: away.ByPerson, ToExtras: extras}}
+		return away.Change{Next: &next}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, identifiers := range []bool{false, true} {
+		d, raw := s.doc(t, identifiers)
+		if d.State.Level != away.Extended || !slices.Equal(d.State.Extras, extras) || d.Summary == nil || !slices.Equal(d.Summary.Extras, extras) || len(d.Summary.LevelChanges) != 1 {
+			t.Fatalf("an Extended absence = %s", raw)
+		}
+		if c := d.Summary.LevelChanges[0]; c.From != away.Routine || c.To != away.Extended || c.By != away.ByPerson || !slices.Equal(c.ToExtras, extras) {
+			t.Fatalf("level change = %+v", c)
+		}
+	}
+	if st := studioAwaySnapshot(false); !slices.Equal(st.Extras, extras) {
+		t.Fatalf("the snapshot leaves the extras out: %+v", st)
+	}
+	if _, err := away.Update(s.awayDir, func(cur *away.Record, _ bool) (away.Change, error) {
+		next, err := away.Lower(cur, away.Quiet, away.ByAgent, awayNow().UTC())
+		return away.Change{Next: &next}, err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if d, raw := s.doc(t, false); len(d.State.Extras) != 0 || d.Summary == nil || len(d.Summary.Extras) != 0 || len(d.Summary.LevelChanges) != 2 || d.Summary.LevelChanges[1].By != away.ByAgent {
+		t.Fatalf("after an agent lowered it = %s", raw)
 	}
 }

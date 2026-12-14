@@ -1565,7 +1565,7 @@ remote device yet: remote Studio returns `403` on all three.
 
 - **`GET api/v2/away`** returns `awayDoc`: `schemaVersion: 2`, `readAt`,
   `state` (`awayState`: `active`, and for the current or latest absence its
-  `id`, `level`, `scope`, `since`, `until`, `ceiling`, `endedAt`, `endedBy`,
+  `id`, `level`, `extras` (only at Extended), `scope`, `since`, `until`, `ceiling`, `endedAt`, `endedBy`,
   `notice`, or `unreadable: true` when the record could not be read or
   checked), `canStart`, `levels` (each with `available` and `maxHours`),
   `projects` with registered loops, and the absence's `summary` when there is
@@ -1583,8 +1583,11 @@ remote device yet: remote Studio returns `403` on all three.
   file is missing or changed. They count in `counts.questions` and
   `counts.needsYou`, and keep `allClear` false. A decision taken under the
   absence carries its id in `away` and counts in `counts.delegated`; one
-  recorded after the return has `afterReturn` and counts only there. The extras
-  of an Extended absence are not served yet. `POST` returns `405`.
+  recorded after the return has `afterReturn` and counts only there.
+  `summary.extras` names what an Extended absence hands over, and
+  `summary.levelChanges` lists the latest 16 changes of level or extras, oldest
+  first, each with its time, `from`, `to`, both sets of extras and whether a
+  `person` or an `agent` made it. Each is left out when there is none. `POST` returns `405`.
 - **`POST api/v2/away/prepare` and `confirm`** take
   `{"action": "start", "level": "quiet"|"routine", "scope": ["project:<name>"], "forMinutes": 5-4320}`
   (or `"until": "<RFC 3339>"` in place of `forMinutes`, or neither for "until

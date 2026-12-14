@@ -5878,6 +5878,19 @@
         }
       }
     },
+    "awayExtras": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "enum": [
+          "answer-coordinators",
+          "deploy-on-merge",
+          "publish-seen-drafts"
+        ]
+      },
+      "description": "What the person handed over with Extended. Absent at every other level, or when the core does not report it."
+    },
     "awayState": {
       "type": "object",
       "required": [
@@ -5898,6 +5911,9 @@
             "extended",
             "unleashed"
           ]
+        },
+        "extras": {
+          "$ref": "#/$defs/awayExtras"
         },
         "scope": {
           "type": "array",
@@ -6042,6 +6058,9 @@
             "extended",
             "unleashed"
           ]
+        },
+        "extras": {
+          "$ref": "#/$defs/awayExtras"
         },
         "scope": {
           "type": "array",
@@ -6383,6 +6402,55 @@
             "additionalProperties": false
           },
           "description": "Questions agents queued for the person's return, oldest first. Each has text or withheld, never both. They stay in the absence's summary after an answer."
+        },
+        "levelChanges": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": [
+              "at",
+              "from",
+              "to",
+              "by"
+            ],
+            "properties": {
+              "at": {
+                "$ref": "#/$defs/time"
+              },
+              "from": {
+                "enum": [
+                  "quiet",
+                  "routine",
+                  "extended",
+                  "unleashed"
+                ]
+              },
+              "to": {
+                "enum": [
+                  "quiet",
+                  "routine",
+                  "extended",
+                  "unleashed"
+                ]
+              },
+              "by": {
+                "enum": [
+                  "person",
+                  "agent"
+                ],
+                "description": "Whose session made the change, by a cooperative check."
+              },
+              "fromExtras": {
+                "$ref": "#/$defs/awayExtras"
+              },
+              "toExtras": {
+                "$ref": "#/$defs/awayExtras"
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "Each change of level or extras during the absence, oldest first, the latest 16. Absent when the level never changed or the core does not record it."
         }
       },
       "additionalProperties": false,

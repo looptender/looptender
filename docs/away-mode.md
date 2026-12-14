@@ -115,8 +115,8 @@ the same check and start notice as going away. Lowering keeps the absence, its
 end and its digests, needs no check and sends no notice. The record keeps each
 change of level or extras, with its time and whether a person or an agent made it (the
 latest 16), and `away status`, the summary and the history show them: "routine,
-lowered to quiet at 14:10 by an agent". Studio's summary shows the latest level
-only, until its contract has the changes.
+lowered to quiet at 14:10 by an agent". Studio shows them too, with the extras
+wherever it shows Extended.
 
 ## Questions for your return
 

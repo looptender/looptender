@@ -29,6 +29,7 @@ type studioAwayState struct {
 	Active     bool      `json:"active"`
 	ID         string    `json:"id,omitempty"`
 	Level      string    `json:"level,omitempty"`
+	Extras     []string  `json:"extras,omitempty"`
 	Scope      []string  `json:"scope,omitempty"`
 	Since      time.Time `json:"since,omitzero"`
 	Until      time.Time `json:"until,omitzero"`
@@ -105,7 +106,7 @@ func studioAwayStateOf(r *away.Record, unreadable, identifiers bool) studioAwayS
 	if r == nil {
 		return studioAwayState{}
 	}
-	out := studioAwayState{Active: r.Active(), ID: r.ID, Level: r.Level, Since: r.Since, Until: r.Until, Ceiling: r.Ceiling, EndedAt: r.EndedAt, EndedBy: r.EndedBy, Notice: r.Notice}
+	out := studioAwayState{Active: r.Active(), ID: r.ID, Level: r.Level, Extras: slices.Clone(r.Extras), Since: r.Since, Until: r.Until, Ceiling: r.Ceiling, EndedAt: r.EndedAt, EndedBy: r.EndedBy, Notice: r.Notice}
 	if d := r.Digest; d != nil {
 		out.Digest = &studioAwayDigest{Every: d.Every, Sent: d.Sent, LastAt: d.LastAt, Held: d.Held}
 	}
@@ -132,10 +133,6 @@ func studioAwayLevels() []studioAwayLevel {
 }
 
 const studioAwayUnreadable = "The away record could not be read, so it counts as ended. Nothing was changed."
-
-func studioAwayContract(s *away.Summary) {
-	s.LevelChanges, s.Extras = nil, nil
-}
 
 func studioAwayQuestionGuard(person, identifiers bool) string {
 	switch {
@@ -188,7 +185,6 @@ func (s *studioAPI) serveAway(w http.ResponseWriter, r *http.Request, h *panelHa
 	if rec != nil {
 		doc.Digests = studioAwayDigests(rec.ID)
 		if sum, ok := awayBuildSummaryWithin(r.Context(), *rec, s.reader.directory, awayNow().UTC()); ok {
-			studioAwayContract(&sum)
 			sum = studioAwayQuestions(rec.ID, sum, studioAwayQuestionGuard(doc.CanStart, identifiers))
 			if !identifiers {
 				studioAwayMask(&sum)
