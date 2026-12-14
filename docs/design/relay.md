@@ -11,6 +11,50 @@ role, rules 1 to 9). Revised after an independent review of the first draft;
 [what the review changed](#what-the-independent-review-changed) lists each
 finding and where it is answered.
 
+## The decisions, as the owner will read them
+
+Nothing is approved. Each line: what it is, then the recommendation.
+"Reviewer differed" marks where the independent review answered the first
+draft differently, and says where the design landed. The full text is in
+[section 11](#11-decisions).
+
+1. Build the relay, and when.
+   Yes: design now, a fixture spike next, pause and stop after v0.6.0's journey is verified, deployed only after the security review.
+2. Which page may act. *Reviewer differed; landed on the reviewer's position.*
+   A static client from the public repository on a dedicated, single-purpose site the hosted service cannot publish to.
+3. Accept that "separate-origin" client in place of the "pinned client" asked for earlier.
+   Yes, with its limit written into AGENTS.md; a real pin means a native app, which costs a yearly fee.
+4. Pause and stop only through that client.
+   Yes: the online Studio page stays read-only.
+5. How the relay runs on free plans.
+   Cloudflare Durable Objects with hibernation, status sent only on change, connections capped.
+6. The free budget the relay shares with the online Studio.
+   Accept it for now, with a relay cap and an off switch; a separate account only after reading Cloudflare's terms.
+7. Resume and approvals over the relay. *Reviewer differed; landed on the reviewer's position.*
+   Only after the paired-device lists resist a same-user edit, on the tailnet path too; until then pause and stop only.
+8. The AGENTS.md and README wording. *Reviewer differed; landed on the reviewer's position.*
+   Settle the quoted wording before work starts, including that whoever publishes the client can mislead.
+9. Pairing expiry.
+   90 days; after that the phone can do nothing, pause included, until re-confirmed at the machine.
+10. Installing the client on iPhone.
+    Add it to the home screen before pairing, because Safari deletes the key after a quiet week.
+11. Free or paid.
+    Free for your own devices while it fits free plans; the tier decided at the public preview.
+12. GitHub Pages for a paid feature. *Raised by the reviewer.*
+    Read GitHub's Pages terms before the relay joins a paid tier; move hosts if they do not fit.
+13. Team sharing default.
+    Each member shares per project, new loops included; the Team owner cannot share for them.
+14. Team memory. *Reviewer differed; landed on the reviewer's position.*
+    Shared per project, every write signed, and nothing another member wrote reaches your agents until you accept it.
+15. Is the relay one open protocol.
+    Yes: one protocol for a hosted relay or your own; the protocol, device side and client public, the hosted relay closed.
+16. Seal Team state from the operator. *Reviewer differed; landed on the reviewer's position.*
+    Only once Team devices are on a list signed by owner and member, with the owner's fingerprint checked in person or by call.
+17. Actions on another member's machine.
+    None, not even pause.
+18. Answering and chat over the relay.
+    Held; each lifted by name when approvals over the relay are live.
+
 ## Where this comes from
 
 The owner, 2026-12-13, about the online Studio: "seems like we need encrypted
@@ -116,8 +160,13 @@ authenticates nothing against whoever serves the client page, which is why
    cooperative), and refused on any remote path.
 2. The device shows a QR code and a link to the client origin with a
    fragment: protocol version, relay address, device routing ID, the device's
-   static public key, and a 128-bit single-use secret valid for five minutes.
-   The fragment is never sent over the network.
+   static public key, a 128-bit single-use secret valid for five minutes, and
+   a separate single-use **pairing connect token**, generated independently
+   of the secret. The device registers the token's hash with its relay object
+   before it shows the QR, so the relay admits the pairing client's socket;
+   the relay sees the token, never the secret. The token expires with the
+   secret and is deleted at the first use. The fragment is never sent over
+   the network.
 3. The client creates its static key pair and runs
    `Noise_IKpsk2_25519_AESGCM_SHA256` with the single-use secret as the
    pre-shared key, through the relay. AES-GCM, not ChaCha20-Poly1305, because
@@ -132,14 +181,19 @@ authenticates nothing against whoever serves the client page, which is why
 5. The client shows a six-character code derived from the handshake hash.
    The person **types it** into the device, as tailnet pairing does today,
    and confirms with the local presence check. Only then does the device
-   record the client, with a pairing date and an expiry.
+   record the client, with a pairing date and an expiry, and register the
+   client's own connect token with its relay object in place of the pairing
+   token.
 
 A client cannot pair itself from the remote side, the relay cannot pair
 anything, and a Looptender account grants no pairing.
 
-**Pairings expire.** Proposed: 90 days, then the client keeps pause and stop
-but loses person-only actions until the person re-confirms it at the device
-with the presence check ([decision 9](#11-decisions)). There is no other
+**Pairings expire.** Proposed: 90 days, after which the client can do
+nothing, pause and stop included, until the person re-confirms it at the
+device with the presence check ([decision 9](#11-decisions)). So a client
+key kept by a compromised host loses every power at expiry even if nobody
+revokes it. The cost: a phone not re-confirmed in time cannot pause a loop
+from away; local Studio shows each client's expiry ahead of time. There is no other
 re-key path: a lost phone, a reinstalled device or a lost client key means
 pairing again in person. Rotating the device's relay key re-pairs every
 client.
@@ -229,9 +283,12 @@ sealed channel:
    the pairing has not expired; that the challenge is open and bound to this
    session; and that the review is unchanged. It applies the change once and
    discards the challenge whatever the outcome.
-4. The device shows a local notification for every action that arrived by
-   the relay, naming the client, so a client the person did not pair shows
-   itself the first time it acts.
+4. The device records every action that arrived by the relay, naming the
+   client, in the audit and as a local notification, and sends the same
+   notice through the person's notifier channel (BB push or the Grok bot)
+   where one is set up. The person is away from the machine by definition,
+   so without a notifier the notice is seen only on return; with one, a
+   client the person did not pair shows itself the first time it acts.
 
 Binding the challenge to the session's handshake hash means an assertion is
 worthless in any other session, including one a compromised relay or an
@@ -297,8 +354,14 @@ passkey assertions that pass the device's origin check. So:
 - **No service worker.** A worker installed during a compromise of the host
   may keep serving after the host is fixed (a reading of the Service Workers
   update algorithm, not tested), and GitHub Pages offers no documented way to
-  clear site data. The client registers none and refuses to run if one is
-  registered at its origin.
+  clear site data. The client registers none. Its check for a registered
+  worker catches only a stale, harmless one: a malicious worker serves its
+  own bundle and skips the check. On iOS the home-screen install recommended
+  below exempts the origin from WebKit's seven-day deletion, and that
+  exemption covers worker registrations too, so a worker planted during a
+  compromise lasts longer there. Once a worker controls the page, the only
+  remedy is the incident runbook: revoke every pairing made or used in the
+  affected window and re-pair at the device.
 - **No framing.** The client refuses to run inside a frame, and the device
   refuses `crossOrigin` and `topOrigin` assertions ([section 2](#passkey-checks-end-to-end)).
   A meta tag cannot set `frame-ancestors`, and whether Pages can set response
@@ -316,7 +379,8 @@ software key pair in place of a real passkey with the user-verified flag
 forged; attestation `none` gives the device no way to tell. That leaves a
 client able to pause, stop, resume and approve until it expires or is
 revoked, after the host is fixed, with nothing to alert the person except the
-local notification each relay action raises ([section 2](#passkey-checks-end-to-end)).
+notice each relay action raises, which reaches them away from the machine
+only through a notifier channel ([section 2](#passkey-checks-end-to-end)).
 What bounds it: pairing needs the person at the device with the presence
 check, so only pairings made during the compromise are affected; pairings
 expire; local Studio lists each client with its pairing date, last connection
@@ -488,7 +552,11 @@ HTTP requests, not WebSocket messages. So the relay:
 
 - checks a client's connect token against the device's registered clients
   **before** accepting the socket, so a stranger with a routing ID gets one
-  refused request, never a socket;
+  refused request, never a socket. That is protection for the device, not
+  for the budget: each refused upgrade still spends a Workers request and,
+  since the token hashes live in the object, a Durable Object request, so a
+  flood of refused upgrades can still exhaust both, as the accounts design
+  already accepts for the push API;
 - caps messages per socket per minute and per object per day, and closes a
   socket on its first oversize or malformed frame (the relay cannot check
   the cryptography, only size, rate and shape);
@@ -627,6 +695,20 @@ the accounts design gives lane signing keys:
 - **Adding a device** needs the member's presence check on that device and a
   Team owner's approval with the presence check on theirs. A device enrolled
   at the service is not in the list until both.
+- **Each entry is signed twice:** by the Team owner, and by the member, with
+  the new device's own key for the member's first device or with an existing
+  listed device of that member after that. A Team owner alone cannot list a
+  device of their own under another member's name and then write as that
+  member.
+- **The root of trust is checked out of band.** Members verify the list
+  against the Team owner's key, and that key never comes from the service on
+  trust: when someone joins, the joining member and the Team owner compare
+  the owner key's fingerprint by a channel the service does not carry (in
+  person, a call, or a message they already trust), and the same comparison
+  of the member device's fingerprint is made when a member device is added.
+  Without it the service could substitute the owner's key and sign a list of
+  its own, which is the same attack one level up. The accounts design's Team
+  key list for lane records has the same gap and takes the same fix.
 - **Members verify the list** on their own devices before sealing anything to
   it; a device not on the signed list is never sealed to, whatever the
   service says.
@@ -649,7 +731,7 @@ the accounts design gives lane signing keys:
 | Project memory key | Sealed to every listed device of every member the project is shared with; rotated by the Team owner's device on removal | Team memory |
 | Team state key (if state is sealed) | Sealed to every listed device and to members' separate clients; rotated as above | Reading teammates' loops without the operator |
 | Lane record signing key | Each device; the Team key list holds public keys only | As decided in the accounts design |
-| Team device list and key list signatures | The Team owner's device that changed them, with the presence check | Who vouches for every key above |
+| Team device list and key list signatures | The Team owner's device that changed them, with the presence check, and for each entry also the member's own device; the owner key's fingerprint compared out of band at joining | Who vouches for every key above |
 | The service | TLS, session-signing and its own secrets only | No private key of any member, device or Team |
 
 ### Shared rules are an action channel
@@ -660,10 +742,16 @@ member's devices. That is a way for one member to affect another member's
 machine without the relay. Recommended: a shared rule or other instruction
 file written by another member is staged on each receiving device, like
 [`cortex import`](onboarding-context-import.md), and reaches that member's
-agents only after that member accepts it in Studio or the CLI. Plain shared
-memory (decisions, records) syncs without acceptance but is shown with its
-signed author. "Nothing in the Team view acts on another member's device" is
-true of the relay; for memory it holds only with this acceptance step.
+agents only after that member accepts it in Studio or the CLI. That is not
+limited to files named as rules: agents also read decisions, records and
+anything else Cortex points them to, so any shared text an agent loads
+automatically is an instruction channel. Recommended: everything another
+member writes is staged as shared and unaccepted, shown with its signed
+author, readable by the person, and kept out of every automatic load (wakes,
+`cortex recall`, obligations, briefs) until the receiving member accepts it,
+file by file or by trusting that author for that project. "Nothing in the
+Team view acts on another member's device" is true of the relay; for memory
+it holds only with this acceptance step.
 
 ### Per-loop opt-in against "everyone's projects"
 
@@ -798,9 +886,11 @@ transport decision.
    settle it before R1 starts, so lanes build to it, with the client-host
    limit stated. **Recommended: the review's position**; the wording in
    section 4 now names that limit. Alternative: apply it when R1 merges.
-9. **Pairing expiry?** Recommended: 90 days, then person-only actions need a
-   re-confirmation at the device; pause and stop continue. Alternative: no
-   expiry, revocation only.
+9. **Pairing expiry?** Recommended: 90 days, after which the client can do
+   nothing, pause and stop included, until re-confirmed at the device, so a
+   kept client key loses every power at expiry. Alternative: pause and stop
+   continue after expiry until revoked, which leaves a kept key that
+   restriction-only power for good; or no expiry, revocation only.
 10. **iOS install flow?** Recommended: home-screen install first, pairing from
     inside it, decided by R0's phone check. Alternative: Safari tabs, with a
     re-pair at the device after a quiet week.
@@ -820,9 +910,11 @@ transport decision.
     project, personal rules stay personal. The independent review: as
     recommended, plus signed writes and local acceptance of shared rules.
     **Recommended: the review's position**: per project, by whoever controls
-    that project's Cortex, every write signed by the writing device, shared
-    rules accepted locally before agents read them. Alternative: all of a
-    member's memory shared, rules applied on arrival.
+    that project's Cortex, every write signed by the writing device, and
+    nothing another member wrote reaches any automatic agent load (rules,
+    decisions, records, recall, wakes, briefs) until the receiving member
+    accepts it. The review's follow-up made that memory scope a precondition.
+    Alternative: all of a member's memory shared, applied on arrival.
 15. **Is the relay program itself open, and one protocol with H8?**
     Recommended: one protocol; the protocol, the device side and the client
     are public; the hosted relay stays closed as decided, and a minimal
@@ -832,7 +924,9 @@ transport decision.
     until member device sealing keys are attested; until then sealing
     protects only against a leaked database and puts a Team key at the client
     origin. **Recommended: the review's position**: not until the signed Team
-    device list exists, then yes. Alternative: the masked, service-readable
+    device list exists, with each entry signed by the owner and the member and
+    the owner key's fingerprint compared out of band (a precondition the
+    review's follow-up added), then yes. Alternative: the masked, service-readable
     push, as for one person.
 17. **Actions on another member's device?** Recommended: none, not even
     pause. Alternative: the loop's owner allows named teammates to pause that
@@ -858,8 +952,22 @@ written. Each finding and where it is answered:
 | M3: duration binds before requests; abuse | [Section 6](#long-lived-connections-recommended); decisions 5 and 6 |
 | M4: one user handle overwrites credentials across devices | Pairing step 4 |
 | M5: prologue, empty first message, per-client isolation, no ChaCha in WebCrypto | [Sessions](#sessions); AES-GCM |
-| M6: caps, revocation and deletion reaching the objects | Section 6, "What reaches the object" |
+| M6: caps, revocation and deletion reaching the objects | Section 6, "Caps, revocation and deletion without the database on the relay path" |
 | M7: a build digest is not evidence | Section 3, information only |
 | M8: "pinned" substitution, AGENTS wording, rule 6 conflict, H8 and AC6 one protocol, R4 marker wording | Decisions 3, 7, 8 and 15; R4 row |
 | M9: GitHub Pages terms for a paid tier | Decision 12 |
 | L1 to L6: addresses, lock-out by a stolen phone, no re-key, `serve` only while run, typed code, R1's status scope | Section 2 and the threat model |
+
+The reviewer confirmed that revision and raised eight smaller items, answered
+as follows:
+
+| Item | Answer |
+| --- | --- |
+| 1: the pairing client has no connect token | Pairing step 2: a separate single-use pairing connect token in the fragment, registered with the relay object before the QR shows |
+| 2: the service-worker check protects nothing against a malicious worker; the iOS exemption lengthens a planted one | Section 3: stated; the incident runbook is the only remedy |
+| 3: the device notification is unseen by a person who is away | Section 2: also sent through the person's notifier channel |
+| 4: the Team root of trust, and an owner listing a device under a member's name | Section 8: out-of-band fingerprint comparison; each entry also signed by the member |
+| 5: any shared text an agent loads is an instruction channel | Section 8: nothing another member wrote reaches an automatic load until accepted |
+| 6: pause and stop outlive expiry | Pairing expiry now ends everything until re-confirmed |
+| 7: refused upgrades still spend budget | Section 6: stated |
+| 8: the M6 row named the wrong heading | Fixed |
