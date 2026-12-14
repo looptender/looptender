@@ -211,9 +211,9 @@ func studioChildLane(ln dockLane, identifiers bool) studioWorkLane {
 	if title == "" && identifiers {
 		title = ln.Loop
 	}
-	name := "#" + strconv.Itoa(ln.Number)
-	if title != "" {
-		name += " " + title
+	name := title
+	if name == "" {
+		name = "Lane " + strconv.Itoa(ln.Number)
 	}
 	return studioWorkLane{ID: "bb-" + strconv.Itoa(ln.Number), Kind: "bb", Name: name, Harness: "bb", State: ln.State, Phrase: ln.Phrase}
 }

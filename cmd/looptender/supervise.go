@@ -133,6 +133,9 @@ func validate(e env, cfg *config.Config, path string, takeOver ...bool) int {
 	if !validateRouteAccounts(e, cfg, "") {
 		return exitFailed
 	}
+	if !validateRouteBilling(e, cfg) {
+		return exitFailed
+	}
 	return exitOK
 }
 
@@ -660,6 +663,8 @@ type statusOut struct {
 	TimingWould              *timingWould               `json:"timingWould,omitempty"`
 	TimingChanges            []timingChangeView         `json:"timingChanges,omitempty"`
 	Routes                   *supervise.RouteNote       `json:"routes,omitempty"`
+	BillingLeftOut           []skippedRoute             `json:"billingLeftOut,omitempty"`
+	FirstRouteBilling        *firstRouteBilling         `json:"firstRouteBilling,omitempty"`
 	StateDir                 string                     `json:"stateDir"`
 	Version                  string                     `json:"version"`
 	PrimaryAgent             agentRef                   `json:"primaryAgent"`
@@ -1006,10 +1011,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	fmt.Fprintf(w, "primary:   %s\n", out.Primary)
 	fmt.Fprintf(w, "target:    %s", out.Target)
-	if st.Handoffs > 0 {
-		fmt.Fprintf(w, " (%d handoffs, last %s)", st.Handoffs, when(st.LastHandoffAt))
-	}
-	fmt.Fprintln(w)
+	fmt.Fprintln(w, targetMoves(st))
 	if out.TargetAgent.Observed {
 		fmt.Fprintln(w, "observed:  "+observedNotice(out.TargetAgent.Wakes))
 	}
@@ -1086,6 +1088,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if h := ctl.AwaitingOrigin; h != nil && ctl.AwaitingUser && ctl.Ownership != nil && h.Thread == ctl.Ownership.ThreadID && h.Generation == ctl.Ownership.Generation {
 		fmt.Fprintf(w, "hold origin: %s by %s at owner generation %d; the owning thread may clear it with looptender resume\n", strings.ReplaceAll(h.Kind, "_", " "), h.Thread, h.Generation)
+	}
+	if line := awaitHoldLine(ctl, out.Wait != nil, out.Archived != nil, cfg.Path()); line != "" {
+		fmt.Fprintln(w, line)
 	}
 	if a := out.Archived; a != nil {
 		fmt.Fprintf(w, "archived:  %s; listed apart, needs nobody, and checked by no daemon. Resume and enable are refused until `looptender unarchive -c %s`, which resumes nothing\n", archiveSince(a), shellQuote(cfg.Path()))
@@ -1377,6 +1382,16 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		if r.CurrentNotInList {
 			fmt.Fprintln(w, "  the current route is no longer in the list; the loop stays on it until the ordinary rules move it")
 		}
+	}
+	for _, s := range out.BillingLeftOut {
+		fmt.Fprintf(w, "left out: %s, %s\n", s.ID, s.Reason)
+	}
+	if b := out.FirstRouteBilling; b != nil {
+		fmt.Fprintf(w, "first route billing: %s; it stays the first route", b.Reason)
+		if !b.Probed {
+			fmt.Fprint(w, ", it is not probed and work does not switch back to it")
+		}
+		fmt.Fprintln(w, "; run looptender validate")
 	}
 	if r := out.Redundancy; r != nil {
 		verdict := "handoffs allowed"
@@ -1719,6 +1734,10 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	if out.Timing != nil {
 		out.TimingChanges = recentTimingChanges(l.StateDir)
 	}
+	for _, s := range billingLeftOut(cfg) {
+		out.BillingLeftOut = append(out.BillingLeftOut, skippedRoute{ID: s.ID, Reason: s.Reason})
+	}
+	out.FirstRouteBilling = firstRouteBillingOf(cfg)
 	fb, outsideList := supervise.EffectiveRoutes(cfg, st)
 	if cfg.RouteList.Source == config.RoutesStandard {
 		out.Routes = &supervise.RouteNote{Source: cfg.RouteList.Source, Unreadable: cfg.RouteList.Unreadable, CurrentNotInList: outsideList}
@@ -1772,6 +1791,20 @@ func unreadableFile(out statusOut) string {
 		names = append(names, state.FileName)
 	}
 	return strings.Join(names, " and ")
+}
+
+func targetMoves(st state.File) string {
+	if st.Handoffs == 0 {
+		return ""
+	}
+	kind := "handoff or switch-back"
+	switch st.TargetSetBy {
+	case state.SetByHandoff, state.SetByNewThread:
+		kind = "handoff"
+	case state.SetBySwitchBack:
+		kind = "switch-back"
+	}
+	return fmt.Sprintf(" (handoffs: %d; last %s: %s)", st.Handoffs, kind, when(st.LastHandoffAt))
 }
 
 func when(t time.Time) string {

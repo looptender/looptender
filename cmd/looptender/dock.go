@@ -696,6 +696,7 @@ func (d *dockReader) readLoop(ctx context.Context, dir string, entry registry.En
 				in.Chain.PrimaryUse = &use
 			}
 		}
+		in.AtLimit = atLimitFactsOf(cfg, in.Chain.Health, in.Client.Snapshot.Controls, now)
 		reuse := func(context.Context, string, string, bool) daemonStatus { return daemon }
 		if out, err := readStatusWithOptions(ctx, cfg, now, d.staleAfter, reuse, statusReadOptions{skipDelivery: true, deliveryReader: d.deliveryReader}); err == nil {
 			in.Status = &out

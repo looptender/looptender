@@ -17,6 +17,7 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/adapter/factory"
+	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
@@ -1412,7 +1413,7 @@ func (t *tick) scheduledProbes(active, activeGroup string) (ran int) {
 		return 0
 	}
 	for _, c := range t.fb.Candidates {
-		if c.ID == active || (activeGroup != "" && c.Group == activeGroup) {
+		if c.ID == active || (activeGroup != "" && c.Group == activeGroup) || probeSpends(c) {
 			continue
 		}
 		due, _ := t.reg.Due(c, t.fb.Probe, t.now)
@@ -1450,6 +1451,9 @@ func (t *tick) timingProbe() bool {
 		return false
 	}
 	c := t.loop.PrimaryCandidate()
+	if probeSpends(c) {
+		return false
+	}
 	due, _, near := t.reg.TimingProbe(c, *t.loop.Timing, t.fb.Probe, probe.UsageIdentity(c), t.now)
 	if !due {
 		return false
@@ -1876,6 +1880,10 @@ func (t *tick) switchBack(from string) (bool, error) {
 			return false, nil
 		}
 		c, toAgent, toLabel = fc, fc.Agent, to+" ("+fc.Describe()+")"
+	}
+	if probeSpends(c) {
+		t.skipProbe(to, probe.Exact, MeteredNoProbe)
+		return false, nil
 	}
 	configured := config.DefaultProbeTimeout
 	if t.fb != nil {
@@ -2999,6 +3007,16 @@ func (t *tick) probeBudget(configured time.Duration) (time.Duration, bool) {
 
 func (t *tick) deferralCap() int {
 	return max(t.loop.Errors.MaxReprompts, 1)
+}
+
+const MeteredNoProbe = "metered_no_probe"
+
+func probeSpends(c config.Candidate) bool {
+	if c.BillingBasis() == billing.Metered {
+		return true
+	}
+	b, ok := config.CheckAccountBilling(c.Agent)
+	return ok && !b.Unreadable && b.Check.Derived.Basis == billing.Metered
 }
 
 func (t *tick) skipProbe(id string, tier probe.Tier, why string) {

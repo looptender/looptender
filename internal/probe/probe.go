@@ -113,7 +113,11 @@ func Run(ctx context.Context, c config.Candidate, tier Tier, timeout time.Durati
 	if known {
 		limit = spec.MaxOutput
 	}
-	stdout, code, err := run(ctx, argv, workdir, env, stdin, limit)
+	var unset []string
+	if (known && spec.Name == "claude") || c.Provider == "claude-code" {
+		unset = runner.ClaudeInheritedBilling()
+	}
+	stdout, code, err := run(ctx, argv, workdir, env, unset, stdin, limit)
 	res.Raw = capture(c.Probe.Kind, stdout)
 	res.LatencyMs = time.Since(start).Milliseconds()
 	res.ExitCode = code
@@ -192,6 +196,23 @@ func judgeCommand(res *Result, stdout []byte, code int, codes map[int]string) {
 	}
 }
 
+func withoutNames(environ, names []string) []string {
+	if len(names) == 0 {
+		return environ
+	}
+	drop := map[string]bool{}
+	for _, n := range names {
+		drop[strings.ToUpper(n)] = true
+	}
+	out := make([]string, 0, len(environ))
+	for _, kv := range environ {
+		if name, _, _ := strings.Cut(kv, "="); !drop[strings.ToUpper(name)] {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
 type limitedBuffer struct {
 	buf   bytes.Buffer
 	limit int64
@@ -207,10 +228,10 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func run(ctx context.Context, argv []string, dir string, env []string, stdin string, limit int64) ([]byte, int, error) {
+func run(ctx context.Context, argv []string, dir string, env, unset []string, stdin string, limit int64) ([]byte, int, error) {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
-	cmd.Env = append(envvar.WithoutSupervisorSession(os.Environ()), env...)
+	cmd.Env = append(withoutNames(envvar.WithoutSupervisorSession(os.Environ()), unset), env...)
 	cmd.Stdin = strings.NewReader(stdin)
 	out := &limitedBuffer{limit: limit}
 	stdout := &out.buf

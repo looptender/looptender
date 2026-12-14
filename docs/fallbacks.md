@@ -648,6 +648,8 @@ Defaults: `min_after` 1h, `retry_every` 30m, `retry_max` 4h (never below `retry_
 
 `loop.probe` takes the same fields as a candidate's `probe`. Its kind defaults from `loop.provider`. Switch-back needs `loop.fallbacks`, and it needs a way to probe the primary.
 
+**In `status`.** Once a loop has handed off, its `target:` line gives the number of handoffs and the last move with its kind and time: `target: primary (handoffs: 1; last switch-back: 2026-12-01T18:00:00Z)`, or `last handoff:` after a handoff. A switch-back is not counted as a handoff. When a person's `retarget`, usage-aware timing or a configuration change set the target after that move, the line says `last handoff or switch-back:`, because the time is still that of the last automatic move.
+
 ## Proactive quota switch (`switch_at`)
 
 Optional per-target `switch_at` (a fraction in `(0, 1]`, `0` by default) on `loop` in `looptender.yaml`, a candidate in `fallbacks.yaml`, or a route in `routes.yaml` switches to the next confirmed fallback at turn end (`idle`) when the active route's recorded usage reading meets or exceeds `switch_at` on any non-reset window. When a route states `account:` and probe-recorded usage is absent, unusable, or older than the saved account quota cache, ticks also read fresh non-stale local account quota evidence read-only without spawning provider CLIs. Missing, stale (older than `probe.ttl` or after reset), or identity-mismatched readings never switch; stop, pause, holds, refusals, and restrictions keep precedence, and keepgoing never reads credentials to obtain a reading.

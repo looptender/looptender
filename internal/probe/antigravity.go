@@ -76,7 +76,7 @@ func runAntigravity(ctx context.Context, c config.Candidate, res Result) Result 
 	start := time.Now()
 	defer func() { res.LatencyMs = time.Since(start).Milliseconds() }()
 	timedOut := func() bool { return errors.Is(ctx.Err(), context.DeadlineExceeded) }
-	_, code, err := run(ctx, []string{cli, "login", "--status"}, workdir, env, "", 4096)
+	_, code, err := run(ctx, []string{cli, "login", "--status"}, workdir, env, nil, "", 4096)
 	res.ExitCode = code
 	switch {
 	case timedOut():
@@ -89,7 +89,7 @@ func runAntigravity(ctx context.Context, c config.Candidate, res Result) Result 
 	case code != 0:
 		return fail(decide.ErrUnknown, "agy login --status: unexpected exit")
 	}
-	listed, code, _ := run(ctx, []string{cli, "models"}, workdir, env, "", 64<<10)
+	listed, code, _ := run(ctx, []string{cli, "models"}, workdir, env, nil, "", 64<<10)
 	res.ExitCode = code
 	switch {
 	case timedOut():

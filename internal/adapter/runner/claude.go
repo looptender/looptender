@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
+	"github.com/looptender/looptender/internal/billingenv"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/evidence"
@@ -107,7 +108,7 @@ func claudeSettings(a config.Agent) (Settings, bool) {
 	if c == nil {
 		return Settings{}, false
 	}
-	set := Settings{CLI: c.CLI, Workdir: c.Workdir, Model: c.Model, Env: c.Env, ExtraArgs: c.ExtraArgs, Options: map[string]string{}}
+	set := Settings{CLI: c.CLI, Workdir: c.Workdir, Model: c.Model, Env: c.Env, ExtraArgs: c.ExtraArgs, Options: map[string]string{}, Unset: ClaudeInheritedBilling()}
 	if c.Effort != "" {
 		set.Options["effort"] = c.Effort
 	}
@@ -118,6 +119,16 @@ func claudeSettings(a config.Agent) (Settings, bool) {
 		set.Options["max_budget_usd"] = strconv.FormatFloat(c.MaxBudgetUSD, 'f', -1, 64)
 	}
 	return set, true
+}
+
+func ClaudeInheritedBilling() []string {
+	var names []string
+	for _, v := range billingenv.Claude {
+		if !v.Routing {
+			names = append(names, v.Name)
+		}
+	}
+	return names
 }
 
 func claudeArgv(set Settings, session string) []string {

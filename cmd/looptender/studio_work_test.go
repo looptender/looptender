@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -87,7 +88,7 @@ func TestStudioWorkListsLanesAndReadsReportsOnRequest(t *testing.T) {
 	if e := lanes[1]; e.State != "error" || e.Phrase != "Error" || e.ErrorClass != "auth" || e.SettledAt != nil {
 		t.Errorf("errored lane: %+v", e)
 	}
-	if c := lanes[2]; c.Kind != "bb" || c.ID != "bb-3" || c.Name != "#3 usage reading" || c.Harness != "bb" {
+	if c := lanes[2]; c.Kind != "bb" || c.ID != "bb-3" || c.Name != "usage reading" || c.Harness != "bb" {
 		t.Errorf("BB child: %+v", c)
 	}
 	body, _ := json.Marshal(work)
@@ -177,11 +178,11 @@ func TestStudioWorkLocalIdentifiersAndRedaction(t *testing.T) {
 	if got := localWork.Items[0].Lanes[0].Route; got != "claude-b" {
 		t.Errorf("local native route=%q, want claude-b", got)
 	}
-	if got := localWork.Items[0].Lanes[1].Name; got != "#1 Fix quota bucket" {
-		t.Errorf("local child 1 name=%q, want #1 Fix quota bucket", got)
+	if got := localWork.Items[0].Lanes[1].Name; got != "Fix quota bucket" {
+		t.Errorf("local child 1 name=%q, want Fix quota bucket", got)
 	}
-	if got := localWork.Items[0].Lanes[2].Name; got != "#2 example-child-loop" {
-		t.Errorf("local child 2 name=%q, want #2 example-child-loop", got)
+	if got := localWork.Items[0].Lanes[2].Name; got != "example-child-loop" {
+		t.Errorf("local child 2 name=%q, want example-child-loop", got)
 	}
 
 	redactedLanes := []dockLane{
@@ -195,11 +196,11 @@ func TestStudioWorkLocalIdentifiersAndRedaction(t *testing.T) {
 	if got := redactedWork.Items[0].Lanes[0].Route; got != "" {
 		t.Errorf("redacted native route=%q, want empty", got)
 	}
-	if got := redactedWork.Items[0].Lanes[1].Name; got != "#1" {
-		t.Errorf("redacted child 1 name=%q, want #1", got)
+	if got := redactedWork.Items[0].Lanes[1].Name; got != "Lane 1" {
+		t.Errorf("redacted child 1 name=%q, want Lane 1", got)
 	}
-	if got := redactedWork.Items[0].Lanes[2].Name; got != "#2" {
-		t.Errorf("redacted child 2 name=%q, want #2", got)
+	if got := redactedWork.Items[0].Lanes[2].Name; got != "Lane 2" {
+		t.Errorf("redacted child 2 name=%q, want Lane 2", got)
 	}
 	body, _ := json.Marshal(redactedWork)
 	for _, bad := range []string{"claude-b", "example-child-loop"} {
@@ -268,5 +269,31 @@ func TestStudioWorkOrdersByRecencyAndMarksQuietAndStaleLanes(t *testing.T) {
 	current := work.Items[2].Lanes[1]
 	if current.Stale || current.Quiet || current.LastBasis != "listed" || current.Reason != "" {
 		t.Errorf("current lane: %+v", current)
+	}
+}
+
+func TestStudioChildLaneIsNamedByItsTitle(t *testing.T) {
+	cases := []struct {
+		name        string
+		lane        dockLane
+		identifiers bool
+		want        string
+	}{
+		{"title", dockLane{Number: 1, Title: "Fix quota bucket"}, true, "Fix quota bucket"},
+		{"a title the caller passes is used as given; redaction happens before this", dockLane{Number: 1, Title: "Fix quota bucket"}, false, "Fix quota bucket"},
+		{"loop name without a title", dockLane{Number: 2, Loop: "example-child-loop"}, true, "example-child-loop"},
+		{"redacted without a title", dockLane{Number: 3, Loop: "example-child-loop"}, false, "Lane 3"},
+		{"nothing to name it by", dockLane{Number: 4}, true, "Lane 4"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := studioChildLane(tc.lane, tc.identifiers)
+			if got.Name != tc.want {
+				t.Errorf("name = %q, want %q", got.Name, tc.want)
+			}
+			if got.ID != "bb-"+strconv.Itoa(tc.lane.Number) {
+				t.Errorf("id = %q, want the lane number", got.ID)
+			}
+		})
 	}
 }
