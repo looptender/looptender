@@ -177,7 +177,7 @@ func awayBuildSummary(ctx context.Context, r away.Record, directory string, now 
 	loops := []away.Loop{}
 	journals := map[string]bool{}
 	for _, l := range refs {
-		if l.cfg != nil && !r.InScope(l.key, l.entry.Loop) {
+		if !r.InScope(l.key, l.entry.Loop) && (l.cfg != nil || !r.ScopesProject()) {
 			continue
 		}
 		if ctx.Err() != nil {

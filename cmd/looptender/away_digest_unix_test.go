@@ -14,6 +14,7 @@ import (
 	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/state"
@@ -521,14 +522,20 @@ func TestBackSaysHowManyNoticesWereHeld(t *testing.T) {
 }
 
 func TestDigestAndBackSayWhatTheyCouldNotRead(t *testing.T) {
-	for _, file := range []string{"control", "config"} {
+	for _, file := range []string{"control", "lanes", "config"} {
 		t.Run(file, func(t *testing.T) {
 			f := newBatchFixture(t)
 			other, _ := f.addLoop(t, "example-other")
 			f.afk(t)
-			if file == "control" {
+			switch file {
+			case "control":
 				write(t, filepath.Join(f.stateDir, control.FileName), "{broken", 0o600)
-			} else {
+			case "lanes":
+				if err := os.MkdirAll(nativelane.Dir(f.stateDir), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				write(t, filepath.Join(nativelane.Dir(f.stateDir), "lanes.json"), "{broken", 0o600)
+			case "config":
 				write(t, other, "version: [", 0o600)
 			}
 			f.digestAt(t, 2*time.Hour)
@@ -639,5 +646,63 @@ func TestDigestGivesNoCountsWhenTheQuestionQueueIsUnreadable(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := backCommand(env{ctx: context.Background(), stdout: &out, stderr: &errb}, nil); code != exitOK || !strings.Contains(out.String(), "the queued questions") || strings.Contains(out.String(), "All clear") {
 		t.Fatalf("back = %d %q %q", code, out.String(), errb.String())
+	}
+}
+
+func TestALoopScopeIgnoresAnotherLoopsBrokenConfiguration(t *testing.T) {
+	f := newBatchFixture(t)
+	other, _ := f.addLoop(t, "example-other")
+	f.afk(t, "--scope", "loop:example-loop")
+	write(t, other, "version: [", 0o600)
+	f.digestAt(t, 2*time.Hour)
+	if got := f.digests(); len(got) != 1 || strings.Contains(got[0], "could not be read") || strings.Contains(got[0], "unknown") {
+		t.Fatalf("digest = %q", got)
+	}
+	if _, out, _ := f.cmd("back"); strings.Contains(out, "example-other") || strings.Contains(out, "could not be fully read") {
+		t.Fatalf("back = %s", out)
+	}
+}
+
+func TestALoopScopeStillSaysItsOwnConfigurationIsBroken(t *testing.T) {
+	f := newBatchFixture(t)
+	other, _ := f.addLoop(t, "example-other")
+	f.afk(t, "--scope", "loop:example-other")
+	write(t, other, "version: [", 0o600)
+	if _, out, _ := f.cmd("back"); !strings.Contains(out, "1 loop could not be fully read") || !strings.Contains(out, "Could not read: example-other") {
+		t.Fatalf("back = %s", out)
+	}
+}
+
+func TestBackAfterTheEndSettlesTheHeldNoticesForAPersonOnly(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		person bool
+		args   []string
+		pushes int
+	}{
+		{"a person", true, []string{"back"}, 0},
+		{"a person as JSON", true, []string{"back", "--json"}, 0},
+		{"an agent", false, []string{"back"}, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newBatchFixture(t)
+			f.afk(t, "--for", "3h")
+			f.childErrorAt(t, 30*time.Minute)
+			awayNow = func() time.Time { return awayT0.Add(4 * time.Hour) }
+			awayByPerson = func() bool { return c.person }
+			code, out, errs := f.cmd(c.args...)
+			if code != exitOK || errs != "" || (len(c.args) == 1 && !strings.Contains(out, "not yet in an accepted digest: 1")) {
+				t.Fatalf("back = %d %s %s", code, out, errs)
+			}
+			awayByPerson = func() bool { return true }
+			f.digestAt(t, 5*time.Hour)
+			if got := f.digests(); len(got) != c.pushes {
+				t.Fatalf("pushes after back = %q, want %d", got, c.pushes)
+			}
+			_, out, _ = f.cmd("afk", "--for", "3h")
+			if strings.Contains(out, "held from your last absence") {
+				t.Fatalf("afk carried a settled count: %s", out)
+			}
+		})
 	}
 }

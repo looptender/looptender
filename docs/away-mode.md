@@ -166,7 +166,8 @@ A digest is a short "So far" push of counts while you are away.
   says how it ended. If you go away again first, the count carries over and
   `afk` says so. If no channel accepts that push it is tried again at most
   once an hour, for up to 24 hours after the end. When you come back
-  yourself, `back` prints the count. No check means no push: if no loop in
+  yourself, `back` prints the count; run after the absence ended without you, it
+  also settles the count, so it is not pushed or carried over again. No check means no push: if no loop in
   scope is being checked, the count waits for `back` or `away status`.
 - **Records.** Each digest is appended to `away/digests.jsonl` (the away id,
   the time, its number, the four counts and whether a channel accepted it), private like the rest of the
@@ -214,7 +215,15 @@ failures carry their structured reason code only.
 
 "All clear" means nothing needs you, nothing failed and every record was
 read. A loop whose controls, state, lanes, log or configuration cannot be read
-is named under "Could not read", and the heading says how many loops that is. Lists are cut to their newest 50 rows.
+is named under "Could not read", and the heading says how many loops that is.
+Lists are cut to their newest 50 rows.
+
+A registered loop whose configuration cannot be read has no known project, so
+with a project scope it counts as unread even when it belongs elsewhere, and
+"All clear" does not show. Repair its configuration, or, if the loop is gone,
+find its id with `looptender registry list` and drop it with `looptender
+registry remove --id ID`. With loop scopes only, the name decides and other
+loops are ignored.
 
 Decisions come from the Cortex memory folder that Cortex itself registers for
 the project's repository, never from a folder a loop's memory setting names.
