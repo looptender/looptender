@@ -33,7 +33,7 @@ type sessionCost struct {
 }
 
 func (c sessionCost) turnCost(r Reading, checked []string) (cost *float64, basis, counted string) {
-	if r.CostUSD == nil || r.NoUsage {
+	if r.CostUSD == nil || r.NoUsage != "" {
 		return nil, "", ""
 	}
 	full := func(counted string) (*float64, string, string) {
@@ -116,7 +116,7 @@ func (h *Headless) sessionCostForNext(ctx context.Context, st Status, session, k
 	}
 	next := h.dir.sessionCostBefore(st)
 	if st.Phase == Finished {
-		if r := h.spec.Read(st); r.CostUSD != nil && !r.NoUsage {
+		if r := h.spec.Read(st); r.CostUSD != nil && r.NoUsage == "" {
 			models := map[string]ModelCost{}
 			for name, m := range r.Models {
 				m.Basis = rememberedBasis(m.Basis, next.Models[name].Basis)

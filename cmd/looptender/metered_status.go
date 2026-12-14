@@ -54,7 +54,7 @@ type meteredTurnRow struct {
 	CostUSD *float64  `json:"estimatedCostUsd,omitempty"`
 	Basis   string    `json:"priceBasis,omitempty"`
 	Counted string    `json:"costCounted,omitempty"`
-	NoUsage bool      `json:"-"`
+	NoUsage string    `json:"-"`
 }
 
 type routeBasis struct {
@@ -258,7 +258,9 @@ func meteredStatusOf(loaded *config.Config, now time.Time) *meteredStatus {
 			row.Basis, row.Counted = decide.SpendMarkNames(u.Basis, u.Counted)
 		} else {
 			row.Unknown = !row.Running && u.Unknown()
-			row.NoUsage = row.Unknown && u.NoUsage
+			if row.Unknown {
+				row.NoUsage = u.NoUsage
+			}
 		}
 		out.Turns = append(out.Turns, row)
 	}
@@ -351,8 +353,8 @@ func printMeteredRoutes(w io.Writer, out *meteredStatus) {
 		case u.CostUSD != nil:
 			what = fmt.Sprintf("an estimated $%.2f", *u.CostUSD) + decide.MarkSpend(*u.CostUSD, u.Basis, u.Counted).TurnText()
 		}
-		if u.NoUsage {
-			what += ": " + decide.NoUsageReported
+		if why := decide.NoUsageText(u.NoUsage); why != "" {
+			what += ": " + why
 		}
 		if u.Ahead {
 			what += ", dated ahead of this device's clock"

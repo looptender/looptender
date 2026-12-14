@@ -24,7 +24,7 @@ type meteredFake struct {
 	turns int
 	cost  *float64
 	basis string
-	blank bool
+	blank string
 	caps  []float64
 	ended time.Time
 }
@@ -183,14 +183,14 @@ func TestAGuessedPriceIsRecordedAsOneAndDoesNotHold(t *testing.T) {
 
 func TestATurnWithoutReportedUsageHoldsAndSaysWhy(t *testing.T) {
 	w, f := newMeteredFirst(t)
-	f.blank, f.ended = true, t0.Add(time.Minute)
+	f.blank, f.ended = decide.NoUsage, t0.Add(time.Minute)
 	w.check(t, t0)
 	res := w.check(t, t0.Add(2*time.Hour))
 	if res.Action != "await_user" || !strings.HasPrefix(res.Reason, decide.SpendUnknown+":") || !strings.Contains(res.Reason, "(the endpoint reported no usage for this turn)") || len(f.sent) != 1 {
 		t.Fatalf("%+v", res)
 	}
 	s := w.spend(t)
-	if !s.Turns[0].NoUsage {
+	if s.Turns[0].NoUsage != decide.NoUsage {
 		t.Fatalf("%+v", s)
 	}
 	if _, err := spendlog.Update(w.dir, func(s *spendlog.File) error { _, err := s.Clear(s.Turns[0].ID, t0.Add(2*time.Hour)); return err }); err != nil {
@@ -577,6 +577,67 @@ func TestAPlainSendErrorThatStartedNoTurnLeavesNoRecord(t *testing.T) {
 	if s := w.spend(t); len(f.caps) != 1 || len(s.Turns) != 0 {
 		t.Fatalf("caps %v %+v", f.caps, s)
 	}
+}
+
+func TestEverySpendHoldSaysSoInItsReport(t *testing.T) {
+	last := func(t *testing.T, w *meteredWorld, res Result) {
+		t.Helper()
+		if len(w.reports) == 0 {
+			t.Fatal("nothing was reported")
+		}
+		if e := w.reports[len(w.reports)-1]; res.Action != "await_user" || e.Type != "await_user" || e.Data["hold"] != "spend" {
+			t.Fatalf("%+v reported %+v", res, e)
+		}
+	}
+	t.Run("the provider says the route is out of money", func(t *testing.T) {
+		w, f := newMeteredFirst(t)
+		w.check(t, t0)
+		f.cost, f.ended = dollars(0), t0.Add(time.Minute)
+		f.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, Evidence: evidence.Detail{Source: "claude_result", HTTPStatus: evidence.Number(402)}}
+		last(t, w, w.check(t, t0.Add(2*time.Minute)))
+	})
+	t.Run("the current route is at its ceiling", func(t *testing.T) {
+		w, _ := newMeteredFirst(t)
+		spent(t, w, "primary", t0.Add(-time.Hour), dollars(5))
+		last(t, w, w.check(t, t0))
+	})
+	t.Run("the current route's spend is unknown", func(t *testing.T) {
+		w, _ := newMeteredFirst(t)
+		spent(t, w, "primary", t0.Add(-time.Hour), nil)
+		last(t, w, w.check(t, t0))
+	})
+	for code, why := range map[string]string{
+		decide.NoUsage:           "(the endpoint reported no usage for this turn)",
+		decide.NoUsageAfterError: "(the turn ended in an error after doing work, and the endpoint reported no usage for it)",
+	} {
+		t.Run("the endpoint reported no usage: "+code, func(t *testing.T) {
+			w, f := newMeteredFirst(t)
+			w.check(t, t0)
+			f.blank, f.ended = code, t0.Add(time.Minute)
+			at := t0.Add(2 * time.Hour)
+			if code == decide.NoUsageAfterError {
+				f.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit, Evidence: evidence.Detail{Source: "claude_result", HTTPStatus: evidence.Number(429)}}
+				at = t0.Add(2 * time.Minute)
+			}
+			res := w.check(t, at)
+			last(t, w, res)
+			if !strings.Contains(res.Reason, why) || len(f.sent) != 1 {
+				t.Fatalf("%+v", res)
+			}
+		})
+	}
+	t.Run("a move onto a metered route is held", func(t *testing.T) {
+		w, _ := newMeteredFallback(t, 4)
+		spent(t, w, "example-gateway", t0.Add(-time.Hour), dollars(4))
+		last(t, w, w.check(t, t0))
+	})
+	t.Run("another hold does not", func(t *testing.T) {
+		w, p := declinedWorld(t, decide.ErrRestricted)
+		runTick(t, w, t0)
+		if e := w.reports[len(w.reports)-1]; e.Data["hold"] != "restricted" || len(p.sent) != 0 {
+			t.Fatalf("%+v", e)
+		}
+	})
 }
 
 func spentTurn(id string, ended time.Time, cost *float64) adapter.TurnSpend {

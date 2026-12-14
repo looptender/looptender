@@ -34,7 +34,7 @@ var claudeSpec = &Spec{
 		class := r.Class()
 		turnTokens, sessionTokens := r.tokens()
 		completed := !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0
-		return Reading{Session: r.SessionID, Completed: completed, Class: class, Evidence: r.evidence(turn), CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: (completed || r.Refused() || r.answered()) && r.noUsage()}
+		return Reading{Session: r.SessionID, Completed: completed, Class: class, Evidence: r.evidence(turn), CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed)}
 	},
 	Probe: ProbeSpec{
 		Command: func(p ProbeRequest) ([]string, string) {
@@ -81,9 +81,17 @@ type claudeTurnTokens struct {
 
 func (u claudeTurnTokens) sum() float64 { return u.Input + u.Output + u.CacheRead + u.CacheCreation }
 
-func (r ClaudeResult) noUsage() bool {
+func (r ClaudeResult) noUsage(completed bool) string {
 	var u claudeTurnTokens
-	return json.Unmarshal(r.Usage, &u) != nil || u.sum() <= 0
+	switch {
+	case json.Unmarshal(r.Usage, &u) == nil && u.sum() > 0:
+		return ""
+	case completed || r.Refused():
+		return decide.NoUsage
+	case r.answered():
+		return decide.NoUsageAfterError
+	}
+	return ""
 }
 
 func (r ClaudeResult) answered() bool {

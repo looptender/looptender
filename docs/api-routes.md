@@ -270,10 +270,13 @@ looptender metered show                # today's estimated spend and any hold
   no usage for this turn". **Looptender cannot cap a gateway that never reports
   usage**, so a loop there holds after every turn. A setting per route for a
   person who accepts such a gateway with only the provider's own cap is a
-  possible later addition. The same goes for a turn that ends in an error, for
-  example a 429, after the endpoint answered earlier requests without reporting
-  tokens. A turn in which the provider rejected the request and answered none,
-  for example with a 402, counts as $0.00 and does not hold for this reason.
+  possible later addition. **An error does not change that**: when a turn
+  did work, reported no tokens and then ended in an error, such as a 429 or its
+  turn limit, money was spent and the amount is unknown. The reason then says
+  "the turn ended in an error after doing work, and the endpoint reported no
+  usage for it". So a rate limit on a metered route can hold its metered routes
+  for a person, not only until the limit resets. A request the provider
+  rejected before any work, for example with a 402, counts as $0.00.
 - **Unknown spend.** A turn with no spend reading holds the loop with
   `spend_unknown`: no turn starts on any of its metered routes, not only the
   one that turn ran on, and the hold does not end with the day. Check what the

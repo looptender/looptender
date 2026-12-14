@@ -15,7 +15,20 @@ const (
 	CountedTotalNotConfirmed = "full_total_not_confirmed"
 )
 
-const NoUsageReported = "the endpoint reported no usage for this turn"
+const (
+	NoUsage           = "no_usage"
+	NoUsageAfterError = "no_usage_after_error"
+)
+
+func NoUsageText(code string) string {
+	switch code {
+	case "":
+		return ""
+	case NoUsageAfterError:
+		return "the turn ended in an error after doing work, and the endpoint reported no usage for it"
+	}
+	return "the endpoint reported no usage for this turn"
+}
 
 type SpendMarks struct {
 	PriceGuessed      int

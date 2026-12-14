@@ -135,31 +135,31 @@ func TestAResumedTurnCountsOnlyItsOwnCost(t *testing.T) {
 func TestATurnTheEndpointReportsNoUsageForHasAnUnknownCost(t *testing.T) {
 	for _, v := range []struct {
 		name, fields string
-		noUsage      bool
+		noUsage      string
 	}{
-		{"no tokens, guessed price", `"subtype":"success","total_cost_usd":0,"usage":{"input_tokens":0,"output_tokens":0},"modelUsage":{"example-model":{"costUSD":0,"costBasis":"unknown"}}`, true},
-		{"no tokens, listed price", `"subtype":"success","total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{"example-model":{"costUSD":0,"costBasis":"list"}}`, true},
-		{"no usage block", `"subtype":"success","total_cost_usd":0`, true},
-		{"a refusal without tokens", `"subtype":"success","stop_reason":"refusal","total_cost_usd":0,"usage":{"input_tokens":0}`, true},
-		{"tokens at a guessed zero", `"subtype":"success","total_cost_usd":0,"usage":{"input_tokens":1},"modelUsage":{"example-model":{"inputTokens":1,"costUSD":0,"costBasis":"unknown"}}`, false},
-		{"only output tokens", `"subtype":"success","total_cost_usd":0,"usage":{"output_tokens":1}`, false},
-		{"only cached tokens", `"subtype":"success","total_cost_usd":0,"usage":{"cache_read_input_tokens":1}`, false},
-		{"429 after answered requests", `"subtype":"success","is_error":true,"api_error_status":429,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{"example-model":{"costUSD":0,"costBasis":"list"}}`, true},
-		{"its last allowed step, unpriced", `"subtype":"error_max_turns","is_error":true,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{"example-model":{"costUSD":0,"costBasis":"unknown"}}`, true},
-		{"429 after requests with tokens", `"subtype":"success","is_error":true,"api_error_status":429,"total_cost_usd":0.1,"usage":{"input_tokens":100},"modelUsage":{"example-model":{"inputTokens":100,"costUSD":0.1,"costBasis":"list"}}`, false},
-		{"402 listing an earlier model", `"subtype":"success","is_error":true,"api_error_status":402,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{"example-model":{"costUSD":0.2}}`, false},
-		{"402", `"subtype":"success","is_error":true,"api_error_status":402,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{}`, false},
-		{"429", `"subtype":"success","is_error":true,"api_error_status":429,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{}`, false},
+		{"no tokens, guessed price", `"subtype":"success","total_cost_usd":0,"usage":{"input_tokens":0,"output_tokens":0},"modelUsage":{"example-model":{"costUSD":0,"costBasis":"unknown"}}`, decide.NoUsage},
+		{"no tokens, listed price", `"subtype":"success","total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{"example-model":{"costUSD":0,"costBasis":"list"}}`, decide.NoUsage},
+		{"no usage block", `"subtype":"success","total_cost_usd":0`, decide.NoUsage},
+		{"a refusal without tokens", `"subtype":"success","stop_reason":"refusal","total_cost_usd":0,"usage":{"input_tokens":0}`, decide.NoUsage},
+		{"tokens at a guessed zero", `"subtype":"success","total_cost_usd":0,"usage":{"input_tokens":1},"modelUsage":{"example-model":{"inputTokens":1,"costUSD":0,"costBasis":"unknown"}}`, ""},
+		{"only output tokens", `"subtype":"success","total_cost_usd":0,"usage":{"output_tokens":1}`, ""},
+		{"only cached tokens", `"subtype":"success","total_cost_usd":0,"usage":{"cache_read_input_tokens":1}`, ""},
+		{"429 after answered requests", `"subtype":"success","is_error":true,"api_error_status":429,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{"example-model":{"costUSD":0,"costBasis":"list"}}`, decide.NoUsageAfterError},
+		{"turn limit after answered requests", `"subtype":"error_max_turns","is_error":true,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{"example-model":{"costUSD":0,"costBasis":"unknown"}}`, decide.NoUsageAfterError},
+		{"429 after requests with tokens", `"subtype":"success","is_error":true,"api_error_status":429,"total_cost_usd":0.1,"usage":{"input_tokens":100},"modelUsage":{"example-model":{"inputTokens":100,"costUSD":0.1,"costBasis":"list"}}`, ""},
+		{"402 listing an earlier model", `"subtype":"success","is_error":true,"api_error_status":402,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{"example-model":{"costUSD":0.2}}`, ""},
+		{"402", `"subtype":"success","is_error":true,"api_error_status":402,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{}`, ""},
+		{"429", `"subtype":"success","is_error":true,"api_error_status":429,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{}`, ""},
 	} {
 		s := newStandInClaude(t).turn(t, `{"type":"result","session_id":"`+sessionA+`",`+v.fields+`}`, 0)
-		if s.NoUsage != v.noUsage || (s.CostUSD == nil) != v.noUsage {
+		if s.NoUsage != v.noUsage || (s.CostUSD == nil) != (v.noUsage != "") {
 			t.Errorf("%s: %+v", v.name, s)
 		}
 	}
 	wantSpend(t, "tokens at zero without models", newStandInClaude(t).turn(t, `{"type":"result","subtype":"success","session_id":"`+sessionA+`","total_cost_usd":0,"usage":{"input_tokens":1},"modelUsage":null}`, 0), 0, decide.PriceNotReported, decide.CountedFirstTurn)
 	c := newStandInClaude(t)
 	c.turn(t, standInResult(sessionA, 0.2, 100, listed(100, 0.2)), 0)
-	if s := c.turn(t, standInResult(sessionA, 0.2, 0, listed(100, 0.2)), 0); !s.NoUsage || s.CostUSD != nil {
+	if s := c.turn(t, standInResult(sessionA, 0.2, 0, listed(100, 0.2)), 0); s.NoUsage != decide.NoUsage || s.CostUSD != nil {
 		t.Errorf("a resumed turn without tokens: %+v", s)
 	}
 	wantSpend(t, "the turn after it", c.turn(t, standInResult(sessionA, 0.5, 100, listed(200, 0.5)), 0), 0.3, decide.PriceListed, decide.CountedDifference)
@@ -169,7 +169,7 @@ func TestAStoppedTurnsCostIsNotLostWhenTheNextTurnReportsNoUsage(t *testing.T) {
 	c := newStandInClaude(t)
 	c.turn(t, standInResult(sessionA, 0.2, 100, listed(100, 0.2)), 0)
 	c.turn(t, "", 143)
-	if s := c.turn(t, standInResult(sessionA, 0.5, 0, listed(200, 0.5)), 0); !s.NoUsage {
+	if s := c.turn(t, standInResult(sessionA, 0.5, 0, listed(200, 0.5)), 0); s.NoUsage != decide.NoUsage {
 		t.Fatalf("%+v", s)
 	}
 	wantSpend(t, "the turn after both", c.turn(t, standInResult(sessionA, 0.6, 100, listed(300, 0.6)), 0), 0.4, decide.PriceListed, decide.CountedDifference)

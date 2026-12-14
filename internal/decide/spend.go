@@ -65,7 +65,7 @@ type SpendRecord struct {
 	At      time.Time
 	CostUSD float64
 	Known   bool
-	NoUsage bool
+	NoUsage string
 	Marks   SpendMarks
 	Clears  string
 }
@@ -76,7 +76,7 @@ type SpendDay struct {
 	Marks       map[string]SpendMarks
 	Loop        float64
 	Unknown     map[string]bool
-	NoUsage     map[string]bool
+	NoUsage     map[string]string
 	ClockBehind bool
 	Latest      time.Time
 }
@@ -101,7 +101,7 @@ func SumSpend(records []SpendRecord, now time.Time) SpendDay {
 	if behind {
 		ref = latest
 	}
-	day := SpendDay{Day: UTCDay(ref), Routes: map[string]float64{}, Marks: map[string]SpendMarks{}, Unknown: map[string]bool{}, NoUsage: map[string]bool{}, ClockBehind: behind, Latest: latest}
+	day := SpendDay{Day: UTCDay(ref), Routes: map[string]float64{}, Marks: map[string]SpendMarks{}, Unknown: map[string]bool{}, NoUsage: map[string]string{}, ClockBehind: behind, Latest: latest}
 	sorted := make([]SpendRecord, 0, len(records))
 	for _, r := range records {
 		switch {
@@ -109,7 +109,9 @@ func SumSpend(records []SpendRecord, now time.Time) SpendDay {
 		case !r.Known || !validSpend(r.CostUSD):
 			if !cleared[spendKey{r.Route, r.ID}] {
 				day.Unknown[r.Route] = true
-				day.NoUsage[r.Route] = day.NoUsage[r.Route] || r.NoUsage
+				if r.NoUsage != "" {
+					day.NoUsage[r.Route] = r.NoUsage
+				}
 			}
 		case UTCDay(r.At) == day.Day:
 			sorted = append(sorted, r)
@@ -165,8 +167,8 @@ func GateMeteredTurn(p MeteredPolicy, route string, day SpendDay) SpendGate {
 	}
 	if unknown := sortedRoutes(day.Unknown); len(unknown) > 0 {
 		for i, id := range unknown {
-			if day.NoUsage[id] {
-				unknown[i] += " (" + NoUsageReported + ")"
+			if why := NoUsageText(day.NoUsage[id]); why != "" {
+				unknown[i] += " (" + why + ")"
 			}
 		}
 		return SpendGate{Hold: true, Reason: SpendUnknown + ": a turn on metered route " + strings.Join(unknown, ", ") + " has no spend reading, so this loop's spend is unknown and no turn starts on metered route " + route + "; check the provider's usage, then a person runs looptender metered show and metered clear --turn ID, and resumes"}
@@ -221,12 +223,12 @@ const SwitchBackHeldSuffix = "; the loop stays on its current route"
 
 func gateSpend(in Input, d Decision) Decision {
 	if g := in.MeteredTurn; g != nil && g.Hold && spends(d.Action) {
-		return Decision{Action: AwaitUser, Reason: g.Reason}
+		return Decision{Action: AwaitUser, Reason: g.Reason, SpendHold: true}
 	}
 	if g := in.MeteredMove; g != nil && g.Hold {
 		switch d.Action {
 		case Handoff:
-			return Decision{Action: AwaitUser, Reason: g.Reason + MoveHeldSuffix}
+			return Decision{Action: AwaitUser, Reason: g.Reason + MoveHeldSuffix, SpendHold: true}
 		case SwitchBack:
 			return none(g.Reason + SwitchBackHeldSuffix)
 		}
