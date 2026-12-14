@@ -39,8 +39,21 @@ looptender studio remote pair --name "Example phone"
 Open the link it prints on the phone, within five minutes, and create the
 passkey (Face ID, a fingerprint or the phone's code). The phone shows a
 six-character code. Type it into the terminal, then confirm with Touch ID or
-your password. Pairing needs that check; where it is not available, pairing is
-refused. Then sign in on the phone at `/sign-in`.
+your password. Pairing through Looptender needs that check; where it is not
+available, pairing is refused. Then sign in on the phone at `/sign-in`.
+
+The check guards Looptender's pairing step, not the files it writes. The
+paired-device list, `remote.json` and the audit are ordinary private files,
+so a program running under your account can change them without the check:
+add a passkey of its own, change which tailnet logins are allowed, or rewrite
+the audit. A passkey added that way can sign in and confirm a resume or an
+approval like a paired phone, and the audit names whatever device name the
+program chose. Such a program could equally change a loop's control record
+directly, as the [presence helper](presence-helper.md#threat-model-an-agent-on-the-same-mac-as-the-same-user)
+notes, so remote access does not widen what it can do on this computer; what
+it adds is a way to act later, from elsewhere, recorded as one of your
+devices. Check `looptender studio remote devices` for devices you did not
+pair, and run remote only on an account where you trust what runs.
 
 ## What a phone can do
 
@@ -73,8 +86,10 @@ console at any time too.
 Every remote action is recorded, one JSON line each, in `remote-audit.jsonl`
 in Looptender's private `remote` directory: the time, the device, the tailnet
 login, the action and loop, and the outcome. No code, cookie, challenge or key
-is written there. A pause, stop or resume made from a phone shows in the loop's
-history as `studio_remote_pause`, `studio_remote_stop` or `studio_remote_resume`.
+is written there. The audit is not protected against a program running under
+your account, which can delete or rewrite it. A pause, stop or resume made
+from a phone shows in the loop's history as `studio_remote_pause`,
+`studio_remote_stop` or `studio_remote_resume`.
 
 ## Using `tailscale serve` instead
 
@@ -93,5 +108,7 @@ request while Funnel is on for that address.
 
 Handoff requests and needs-you answers are not yet available from a phone;
 neither are Studio's local Devices screen or the phone layout with bottom tabs.
+The paired-device list, the settings and the audit are not sealed, so they
+trust whatever program runs under your account (see [Pair a phone](#pair-a-phone)).
 Not verified yet: a real tailnet, a real certificate and a real phone. The
 tests use a software passkey and an in-process test tailnet.
