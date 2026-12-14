@@ -14,6 +14,7 @@ const (
 	HoldRefused    = "refused"
 	HoldRestricted = "restricted"
 	HoldAwaitUser  = "await_user"
+	HoldSpend      = "spend"
 	HoldEpisode    = "episode"
 	HoldBrief      = "brief"
 

@@ -614,9 +614,10 @@ notification.
   over the tailnet when remote access is on. No titles, names or record text
   leave the device in a push.
 - **Notices batch.** While away, per-event notices in scope wait for the next
-  digest. Five kinds still push at once: away mode starting, rising or being
+  digest. Six kinds still push at once: away mode starting, rising or being
   extended; a hold after a refusal, policy block or restriction; a send-cap
-  hold; every loop in scope held; and each use of an Unleashed step, so a
+  hold; a hold over a metered route's spend (added 2026-12-14); every loop in
+  scope held; and each use of an Unleashed step, so a
   steered coordinator cannot act unseen.
 - **With no push channel,** a start at any level needs the presence prompt,
   and Unleashed cannot start at all: a push per use that reaches nobody
@@ -771,7 +772,7 @@ Slices 1 and 2 are buildable now.
    fictional records; the built page against the mockups at 390 and 1440,
    light and dark, with keyboard-only and screen-reader passes.
 2. **Digests and progress (buildable now).** Cadence, caps, batching, the
-   five immediate pushes, counts-only pushes through BB push; the progress
+   six immediate pushes, counts-only pushes through BB push; the progress
    bar from merged pull requests, Looptender's `recordedBuild`, evidence
    entries with their writer, and a release's pinned item list once one
    exists; `--confetti` and `--demo`. Verify: fake-clock tests for cadence

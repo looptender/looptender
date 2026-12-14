@@ -336,6 +336,8 @@ func TestBatchingPushesTheImmediateKindsAtOnce(t *testing.T) {
 		}, event: report.Event{Type: "await_user"}, other: true},
 		{name: "send cap", setup: func(c *control.File) { c.AwaitingUser = true },
 			event: report.Event{Type: "await_user", Data: map[string]any{"hold": "send_limit"}}, other: true},
+		{name: "metered spend", setup: func(c *control.File) { c.AwaitingUser = true },
+			event: report.Event{Type: "await_user", Data: map[string]any{"hold": "spend"}}, other: true},
 		{name: "completion", setup: func(c *control.File) { c.Completed = true },
 			event: report.Event{Type: "complete"}, other: true},
 		{name: "refusal whose question was not recorded", setup: func(c *control.File) { c.AwaitingUser = true },
