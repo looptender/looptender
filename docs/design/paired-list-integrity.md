@@ -1,6 +1,8 @@
 # Paired-device list integrity
 
-Status: proposal for the owner's decision, 2026-12-14. Nothing here is built.
+Status: decided on 2026-12-14 (see [Decided](#decided-2026-12-14)): questions 2
+to 5 as recommended; question 1 is open until its condition is established.
+Nothing here is built.
 It follows [Studio remote access, slice 1](remote.md), whose threat model
 states the limit this page is about. It shares a root problem with
 [#1138](https://github.com/looptender/looptender/issues/1138), and away mode's
@@ -317,3 +319,69 @@ spike should answer all three; #1138 stays parked.
    on the tailnet path; on the relay path an older build cannot, because relay
    resume exists only in builds that require the seal, but a modified build
    can?
+
+## Decided (2026-12-14)
+
+The coordinator put the five questions above to the owner, recommending yes
+to all five, with question 1 conditional: "it needs the Touch ID helper
+rebuilt as a signed bundle, and I haven't checked whether that costs anything
+beyond the Apple developer membership you already sign with. If it does, the
+answer is no". The owner answered: "As recommended".
+
+- **Question 2:** yes. On upgrade every device is paired again.
+- **Question 3:** yes. The allowed logins, host and transport are sealed.
+- **Question 4:** yes. Slice 1 goes ahead as its own pull request.
+- **Question 5:** yes. The scope stated above meets relay decision 7.
+- **Question 1:** yes only if C costs nothing beyond an Apple Developer
+  Program membership the owner already holds and signs with. That is **not
+  established**, so question 1 stays open and slices 2 to 6 do not start.
+
+Evidence for question 1, gathered read-only on 2026-12-14 (no keychain,
+signing identity or Apple account was read):
+
+- **Nothing Looptender ships is Developer ID signed today.**
+  - The release workflow (`.github/workflows/release.yml`) builds every
+    archive on Ubuntu with `scripts/build-release.sh`, which pins no helper
+    and signs nothing. The v0.5.0 assets are the six archives and
+    `checksums.txt`, with no `looptender-presence`. The README says the
+    archives are not code-signed or notarized.
+  - `integrations/macos/scripts/build-presence-helper.sh` signs ad hoc unless
+    `PRESENCE_SIGN_IDENTITY` names an identity.
+  - On the owner's machine, `codesign -dv` on the installed build's
+    `looptender-presence` reports `Signature=adhoc` and `TeamIdentifier=not
+    set`, and so does the `looptender` beside it.
+  - So the premise "the membership you already sign with" is not shown by
+    anything in this repository or its releases. Whether the owner holds a
+    membership is his to say.
+- **Apple's documentation** (read 2026-12-14):
+  - [Apple Developer Program](https://developer.apple.com/programs/whats-included/):
+    "The Apple Developer Program is 99 USD per membership year". Membership
+    includes "Certificates, Identifiers & Profiles: Generate the certificates
+    and profiles required to sign your apps and enable features like push
+    notifications, keychain access, and more."
+  - [Developer ID](https://developer.apple.com/support/developer-id/): a
+    Developer ID certificate needs the Account Holder role, and "you must be
+    an Apple Developer Program member to get new Developer ID certificates".
+    It also says "If your application utilizes a Developer ID provisioning
+    profile to support advanced capabilities, then that profile is also
+    evaluated, both at app installation time and at every app launch."
+  - [TN3137 On Mac keychain APIs and implementations](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains):
+    the access groups "must be authorized by a provisioning profile. Your
+    program needs an app-like bundle structure in which to embed that
+    profile."
+  - [Signing a daemon with a restricted entitlement](https://developer.apple.com/documentation/xcode/signing-a-daemon-with-a-restricted-entitlement):
+    wrap the executable "in an app-like structure" to embed the profile.
+  - None of these pages names a fee for a Developer ID certificate, a Developer
+    ID provisioning profile, a keychain access group or notarization beyond
+    the membership. None says they are free either; the only stated price is
+    the membership.
+- **Reading.** With a membership already held, Apple's pages show no further
+  fee. Without one, C costs the 99 USD yearly membership, and by the owner's
+  condition the answer to question 1 is no. Not counted as money: building and
+  signing the helper needs a macOS release job and the Account Holder's
+  signing identity available to it.
+
+To close question 1, the owner says whether he holds an Apple Developer
+Program membership with a Developer ID certificate. Any sentence this design
+needs in AGENTS.md goes into the implementation pull request that needs it.
+
