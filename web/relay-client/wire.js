@@ -2,6 +2,8 @@ import { concat, sha256 } from "./noise.js";
 
 export const BUCKETS = [1024, 4096, 16384];
 export const TAG_LEN = 16;
+export const RELAY_HOST = "relay.example.test";
+const MESSAGE_FIELDS = new Set(["id", "kind", "loop", "action", "issuedAt", "expiresAt", "digest", "challenge", "token", "body", "outcome", "reason"]);
 export const RESTRICT_LIFETIME_MS = 10 * 60 * 1000;
 export const PERSON_ONLY_LIFETIME_MS = 2 * 60 * 1000;
 const PROLOGUE_LABEL = "looptender-relay/1";
@@ -54,7 +56,14 @@ export function unpad(plain) {
   const n = new DataView(plain.buffer, plain.byteOffset, plain.byteLength).getUint16(0);
   if (n > plain.length - 2) throw new FrameError("relay: a frame is malformed");
   if (plain.subarray(2 + n).some((c) => c !== 0)) throw new FrameError("relay: a frame is malformed");
-  const m = JSON.parse(decoder.decode(plain.subarray(2, 2 + n)));
+  let m;
+  try {
+    m = JSON.parse(decoder.decode(plain.subarray(2, 2 + n)));
+  } catch {
+    throw new FrameError("relay: a frame is malformed");
+  }
+  if (typeof m !== "object" || m === null || Array.isArray(m)) throw new FrameError("relay: a frame is malformed");
+  if (Object.keys(m).some((k) => !MESSAGE_FIELDS.has(k))) throw new FrameError("relay: a frame has an unknown field");
   if (!m.id || !m.kind) throw new FrameError("relay: a frame is malformed");
   return m;
 }
@@ -66,7 +75,7 @@ export function parseFragment(hash) {
     if (!"vrdkpt".includes(k) || k.length !== 1 || seen.has(k)) throw new FrameError("relay: the pairing link is malformed");
     seen.add(k);
   }
-  if (params.get("v") !== "1" || !params.get("r") || !params.get("d")) throw new FrameError("relay: the pairing link is malformed");
+  if (params.get("v") !== "1" || params.get("r") !== RELAY_HOST || !params.get("d")) throw new FrameError("relay: the pairing link is malformed");
   const bytes = (k, n) => {
     const b = fromB64url(params.get(k) ?? "");
     if (b.length !== n) throw new FrameError("relay: the pairing link is malformed");

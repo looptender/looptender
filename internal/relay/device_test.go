@@ -156,7 +156,7 @@ func TestHostileClientHost(t *testing.T) {
 	t.Run("a kept key after revocation", func(t *testing.T) {
 		f := newFixture(t, "device-a")
 		c := pair(f, newAuthenticator(), "Example phone")
-		f.dev.Revoke("Example phone")
+		f.dev.Revoke(c.key())
 		c.ch = f.channel(ChannelSession)
 		if _, err := f.dev.Receive(c.ch, c.first(nil, nil)); !errors.Is(err, ErrNotPaired) {
 			t.Fatalf("revoked key: %v", err)
@@ -256,11 +256,12 @@ func createOptionsFor(c *softCred) protocol.PublicKeyCredentialCreationOptions {
 
 func TestFraming(t *testing.T) {
 	cases := map[string]func(*clientData){
-		"cross-origin":                   func(d *clientData) { d.CrossOrigin = true },
-		"cross-origin with a top origin": func(d *clientData) { d.CrossOrigin = true; d.TopOrigin = "https://app.example.test" },
-		"a top origin alone":             func(d *clientData) { d.TopOrigin = "https://app.example.test" },
-		"another origin":                 func(d *clientData) { d.Origin = "https://app.example.test" },
-		"a related subdomain":            func(d *clientData) { d.Origin = "https://sub.client.example.test" },
+		"cross-origin":                                func(d *clientData) { d.CrossOrigin = true },
+		"cross-origin with a top origin":              func(d *clientData) { d.CrossOrigin = true; d.TopOrigin = "https://app.example.test" },
+		"a top origin alone":                          func(d *clientData) { d.TopOrigin = "https://app.example.test" },
+		"a top origin naming the client's own origin": func(d *clientData) { d.TopOrigin = testOrigin },
+		"another origin":                              func(d *clientData) { d.Origin = "https://app.example.test" },
+		"a related subdomain":                         func(d *clientData) { d.Origin = "https://sub.client.example.test" },
 	}
 	for name, edit := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -485,7 +486,7 @@ func TestPairingRules(t *testing.T) {
 		f := newFixture(t, "device-a")
 		c := pair(f, newAuthenticator(), "Example phone")
 		f.clock.advance(PairingLifetime + time.Hour)
-		if err := f.dev.Reconfirm("Example phone", func() error { return nil }); err != nil {
+		if err := f.dev.Reconfirm(c.key(), func() error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 		c.connect()

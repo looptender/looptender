@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { Initiator, Responder, importPrivate } from "../noise.js";
+import { CipherState, Initiator, MAX_NONCE, Responder, importPrivate } from "../noise.js";
 
 const hex = (s) => Uint8Array.from(Buffer.from(s, "hex"));
 const vectors = JSON.parse(readFileSync(new URL("../../../internal/relay/testdata/noise-vectors.json", import.meta.url))).vectors;
@@ -23,7 +23,7 @@ for (const v of vectors) {
       const [w, r] = i % 2 === 0 ? [ini.send, res.recv] : [res.send, ini.recv];
       const ct = await w.encrypt(new Uint8Array(0), hex(m.payload));
       assert.equal(Buffer.from(ct).toString("hex"), m.ciphertext);
-      await r.decrypt(new Uint8Array(0), ct);
+      assert.equal(Buffer.from(await r.decrypt(new Uint8Array(0), ct)).toString("hex"), m.payload);
     }
   });
 }
@@ -39,4 +39,24 @@ test("a tampered frame does not decrypt and does not advance the nonce", async (
   bad[0] ^= 1;
   await assert.rejects(res.recv.decrypt(new Uint8Array(0), bad), { name: "DecryptError" });
   assert.deepEqual([...(await res.recv.decrypt(new Uint8Array(0), ct))], [1, 2, 3]);
+});
+
+test("a cipher state refuses to reuse the last nonce", async () => {
+  for (const op of ["encrypt", "decrypt"]) {
+    const cs = new CipherState(new Uint8Array(32).fill(1));
+    cs.n = MAX_NONCE;
+    await assert.rejects(cs[op](new Uint8Array(0), new Uint8Array(32)), { name: "NonceExhaustedError" }, op);
+  }
+});
+
+test("low-order keys are refused", async () => {
+  const v = vectors[0];
+  const zero = new Uint8Array(32);
+  const ini = await Initiator.create({ staticKey: await importPrivate(hex(v.init_static)), remoteStatic: zero, prologue: hex(v.init_prologue) });
+  await assert.rejects(ini.writeMessage(new Uint8Array(0)));
+  const good = await Initiator.create({ staticKey: await importPrivate(hex(v.init_static)), remoteStatic: hex(v.init_remote_static), prologue: hex(v.init_prologue) });
+  const m1 = await good.writeMessage(new Uint8Array(0));
+  m1.set(zero, 0);
+  const res = await Responder.create({ staticKey: await importPrivate(hex(v.resp_static)), prologue: hex(v.resp_prologue) });
+  await assert.rejects(res.readMessage(m1));
 });

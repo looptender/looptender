@@ -92,10 +92,15 @@ type softCred struct {
 	origin     string
 	userHandle []byte
 	noUV       bool
+	frozen     bool
 }
 
 type authenticator struct {
-	creds map[string]*softCred
+	creds      map[string]*softCred
+	frozen     bool
+	noUV       bool
+	createEdit func(*clientData)
+	reuseID    []byte
 }
 
 func newAuthenticator() *authenticator { return &authenticator{creds: map[string]*softCred{}} }
@@ -105,7 +110,7 @@ var errInvalidState = errors.New("an excluded credential is on this authenticato
 func (a *authenticator) create(opts protocol.PublicKeyCredentialCreationOptions, origin string) ([]byte, *softCred, error) {
 	for _, ex := range opts.CredentialExcludeList {
 		for _, c := range a.creds {
-			if string(c.id) == string(ex.CredentialID) {
+			if a.reuseID == nil && string(c.id) == string(ex.CredentialID) {
 				return nil, nil, errInvalidState
 			}
 		}
@@ -116,9 +121,12 @@ func (a *authenticator) create(opts protocol.PublicKeyCredentialCreationOptions,
 	}
 	id := make([]byte, 16)
 	rand.Read(id)
-	c := &softCred{id: id, key: k, rpID: opts.RelyingParty.ID, origin: origin, userHandle: userID(opts.User.ID)}
+	if a.reuseID != nil {
+		id = append([]byte(nil), a.reuseID...)
+	}
+	c := &softCred{id: id, key: k, rpID: opts.RelyingParty.ID, origin: origin, userHandle: userID(opts.User.ID), noUV: a.noUV, frozen: a.frozen}
 	a.creds[c.rpID+"|"+string(c.userHandle)] = c
-	return c.createResponse(opts.Challenge), c, nil
+	return c.createResponse(opts.Challenge, a.createEdit), c, nil
 }
 
 func userID(v any) []byte {
@@ -170,7 +178,7 @@ type clientData struct {
 	TopOrigin   string `json:"topOrigin,omitempty"`
 }
 
-func (c *softCred) createResponse(challenge []byte) []byte {
+func (c *softCred) createResponse(challenge []byte, edit func(*clientData)) []byte {
 	attested := make([]byte, 16)
 	l := make([]byte, 2)
 	binary.BigEndian.PutUint16(l, uint16(len(c.id)))
@@ -178,7 +186,11 @@ func (c *softCred) createResponse(challenge []byte) []byte {
 	attested = append(attested, c.id...)
 	attested = append(attested, c.cose()...)
 	att, _ := cbor.Marshal(map[string]any{"fmt": "none", "attStmt": map[string]any{}, "authData": c.authData(0x40, attested)})
-	cd, _ := json.Marshal(clientData{Type: "webauthn.create", Challenge: b64.EncodeToString(challenge), Origin: c.origin})
+	data := clientData{Type: "webauthn.create", Challenge: b64.EncodeToString(challenge), Origin: c.origin}
+	if edit != nil {
+		edit(&data)
+	}
+	cd, _ := json.Marshal(data)
 	body, _ := json.Marshal(map[string]any{
 		"id": b64.EncodeToString(c.id), "rawId": b64.EncodeToString(c.id), "type": "public-key",
 		"response": map[string]any{"clientDataJSON": b64.EncodeToString(cd), "attestationObject": b64.EncodeToString(att)},
@@ -187,7 +199,9 @@ func (c *softCred) createResponse(challenge []byte) []byte {
 }
 
 func (c *softCred) assert(challenge []byte, edit func(*clientData)) []byte {
-	c.count++
+	if !c.frozen {
+		c.count++
+	}
 	ad := c.authData(0, nil)
 	data := clientData{Type: "webauthn.get", Challenge: b64.EncodeToString(challenge), Origin: c.origin}
 	if edit != nil {
@@ -219,6 +233,8 @@ type testClient struct {
 	ch       uint32
 	seq      int
 }
+
+func (c *testClient) key() []byte { return c.static.PublicKey().Bytes() }
 
 func newTestClient(f *fixture, auth *authenticator, name string) *testClient {
 	f.t.Helper()
@@ -326,37 +342,8 @@ func (c *testClient) pair() error {
 
 func pairWithStart(c *testClient, start PairingStart) error {
 	c.t.Helper()
-	frag, err := ParseFragment(start.Fragment.Encode())
+	cred, err := pairUpToCode(c, start)
 	if err != nil {
-		return err
-	}
-	if TokenHash(frag.PairingToken) != start.TokenHash {
-		return errors.New("the pairing token in the link is not the one registered")
-	}
-	c.ch = c.f.channel(ChannelPairing)
-	reply, err := c.f.dev.Receive(c.ch, c.first(frag.PSK, nil))
-	if err != nil {
-		return err
-	}
-	c.second(reply)
-	opts, err := c.roundTrip(c.msg(KindPairBegin))
-	if err != nil {
-		return err
-	}
-	var co protocol.PublicKeyCredentialCreationOptions
-	if err := json.Unmarshal(opts.Body, &co); err != nil {
-		return err
-	}
-	body, cred, err := c.auth.create(co, testOrigin)
-	if err != nil {
-		return err
-	}
-	finish := c.msg(KindPairFinish)
-	token := make([]byte, tokenLen)
-	rand.Read(token)
-	finish.Token = b64.EncodeToString(token)
-	finish.Body = body
-	if _, err := c.roundTrip(finish); err != nil {
 		return err
 	}
 	if _, err := c.f.dev.ConfirmPairing(ComparisonCode(c.hs.HandshakeHash()), func() error { return nil }); err != nil {
@@ -365,6 +352,44 @@ func pairWithStart(c *testClient, start PairingStart) error {
 	c.cred = cred
 	c.f.dev.Close(c.ch)
 	return nil
+}
+
+func pairUpToCode(c *testClient, start PairingStart) (*softCred, error) {
+	c.t.Helper()
+	frag, err := ParseFragment(start.Fragment.Encode())
+	if err != nil {
+		return nil, err
+	}
+	if TokenHash(frag.PairingToken) != start.TokenHash {
+		return nil, errors.New("the pairing token in the link is not the one registered")
+	}
+	c.ch = c.f.channel(ChannelPairing)
+	reply, err := c.f.dev.Receive(c.ch, c.first(frag.PSK, nil))
+	if err != nil {
+		return nil, err
+	}
+	c.second(reply)
+	opts, err := c.roundTrip(c.msg(KindPairBegin))
+	if err != nil {
+		return nil, err
+	}
+	var co protocol.PublicKeyCredentialCreationOptions
+	if err := json.Unmarshal(opts.Body, &co); err != nil {
+		return nil, err
+	}
+	body, cred, err := c.auth.create(co, testOrigin)
+	if err != nil {
+		return nil, err
+	}
+	finish := c.msg(KindPairFinish)
+	token := make([]byte, tokenLen)
+	rand.Read(token)
+	finish.Token = b64.EncodeToString(token)
+	finish.Body = body
+	if _, err := c.roundTrip(finish); err != nil {
+		return nil, err
+	}
+	return cred, nil
 }
 
 func (c *testClient) prepare(action string) (Message, error) {

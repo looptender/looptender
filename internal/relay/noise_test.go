@@ -119,8 +119,12 @@ func TestNoiseMatchesPublishedVectors(t *testing.T) {
 				if !bytes.Equal(ct, unhex(t, m.Ciphertext)) {
 					t.Fatalf("transport message %d differs from the vector", i)
 				}
-				if _, err := r.Decrypt(nil, ct); err != nil {
+				pt, err := r.Decrypt(nil, ct)
+				if err != nil {
 					t.Fatal(err)
+				}
+				if !bytes.Equal(pt, unhex(t, m.Payload)) {
+					t.Fatalf("transport message %d: payload differs", i)
 				}
 			}
 		})

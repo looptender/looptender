@@ -281,6 +281,9 @@ func (d *Device) receive(c *channel, frame []byte) ([]byte, error) {
 		c.hh = c.hs.HandshakeHash()
 		return reply, nil
 	}
+	if !isBucket(len(frame)) {
+		return nil, ErrBadFrame
+	}
 	plain, err := c.recv.Decrypt(nil, frame)
 	if err != nil {
 		return nil, err
@@ -327,16 +330,17 @@ func checkLifetime(m Message, now time.Time, max time.Duration) error {
 	return nil
 }
 
-func (d *Device) dedupe(m Message, now time.Time) bool {
-	for id, exp := range d.seen {
+func (d *Device) dedupe(client []byte, m Message, now time.Time) bool {
+	for key, exp := range d.seen {
 		if !now.Before(exp) {
-			delete(d.seen, id)
+			delete(d.seen, key)
 		}
 	}
-	if _, ok := d.seen[m.ID]; ok {
+	key := b64.EncodeToString(client) + "\x00" + m.ID
+	if _, ok := d.seen[key]; ok {
 		return true
 	}
-	d.seen[m.ID] = m.ExpiresAt
+	d.seen[key] = m.ExpiresAt
 	return false
 }
 
@@ -354,7 +358,7 @@ func (d *Device) handle(c *channel, m Message, now time.Time) (Message, error) {
 		if m.Loop == "" {
 			return Message{}, ErrBadFrame
 		}
-		if d.dedupe(m, now) {
+		if d.dedupe(c.client, m, now) {
 			return ack(m, OutcomeDuplicate), nil
 		}
 		cl := d.clients[d.clientIndex(c.client)]
@@ -440,7 +444,7 @@ func (d *Device) confirm(c *channel, m Message, now time.Time) (Message, error) 
 	if (cl.SignCount != 0 || got != 0) && got <= cl.SignCount {
 		return Message{}, ErrCounter
 	}
-	if d.dedupe(m, now) {
+	if d.dedupe(c.client, m, now) {
 		return ack(m, OutcomeDuplicate), nil
 	}
 	d.clients[i].SignCount = got
@@ -551,12 +555,12 @@ func (d *Device) ConfirmPairing(typed string, presence func() error) (Client, er
 	return cl, nil
 }
 
-func (d *Device) Revoke(name string) bool {
+func (d *Device) Revoke(static []byte) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	found := false
 	for i := range d.clients {
-		if d.clients[i].Name == name && !d.clients[i].Revoked {
+		if bytes.Equal(d.clients[i].Static, static) && !d.clients[i].Revoked {
 			d.clients[i].Revoked = true
 			found = true
 			for id, c := range d.channels {
@@ -569,7 +573,7 @@ func (d *Device) Revoke(name string) bool {
 	return found
 }
 
-func (d *Device) Reconfirm(name string, presence func() error) error {
+func (d *Device) Reconfirm(static []byte, presence func() error) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if presence == nil || presence() != nil {
@@ -577,7 +581,7 @@ func (d *Device) Reconfirm(name string, presence func() error) error {
 	}
 	now := d.cfg.Now()
 	for i := range d.clients {
-		if d.clients[i].Name == name && !d.clients[i].Revoked {
+		if bytes.Equal(d.clients[i].Static, static) && !d.clients[i].Revoked {
 			d.clients[i].Expires = now.Add(PairingLifetime)
 			return nil
 		}

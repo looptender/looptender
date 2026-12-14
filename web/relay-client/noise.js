@@ -7,6 +7,15 @@ const encoder = new TextEncoder();
 export const PROTOCOL_IK = "Noise_IK_25519_AESGCM_SHA256";
 export const PROTOCOL_IKPSK2 = "Noise_IKpsk2_25519_AESGCM_SHA256";
 
+export const MAX_NONCE = 0xffffffffffffffffn;
+
+export class NonceExhaustedError extends Error {
+  constructor() {
+    super("relay: the session ran out of nonces");
+    this.name = "NonceExhaustedError";
+  }
+}
+
 export class DecryptError extends Error {
   constructor() {
     super("relay: a frame did not decrypt");
@@ -79,6 +88,7 @@ export class CipherState {
   }
   async encrypt(ad, plaintext) {
     if (!this.key) return Uint8Array.from(plaintext);
+    if (this.n >= MAX_NONCE) throw new NonceExhaustedError();
     const k = await subtle.importKey("raw", this.key, "AES-GCM", false, ["encrypt"]);
     const out = new Uint8Array(await subtle.encrypt({ name: "AES-GCM", iv: nonce(this.n), additionalData: ad, tagLength: 128 }, k, plaintext));
     this.n += 1n;
@@ -86,6 +96,7 @@ export class CipherState {
   }
   async decrypt(ad, ciphertext) {
     if (!this.key) return Uint8Array.from(ciphertext);
+    if (this.n >= MAX_NONCE) throw new NonceExhaustedError();
     const k = await subtle.importKey("raw", this.key, "AES-GCM", false, ["decrypt"]);
     let out;
     try {

@@ -74,6 +74,15 @@ func Pad(m Message) ([]byte, error) {
 	return nil, ErrFrameTooLarge
 }
 
+func isBucket(n int) bool {
+	for _, size := range buckets {
+		if n == size {
+			return true
+		}
+	}
+	return false
+}
+
 func Unpad(p []byte) (Message, error) {
 	var m Message
 	ok := false
