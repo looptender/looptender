@@ -16,6 +16,7 @@ import (
 	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/cortexjournal"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -329,5 +330,54 @@ func TestAwayNotifyReportsARefusedChannel(t *testing.T) {
 	results := awayNotify(env{ctx: context.Background()}, []awayChannel{{Name: "Example", Send: func(context.Context, string) error { return errors.New("refused") }}}, "Away mode on")
 	if len(results) != 1 || !strings.HasPrefix(results[0].Outcome, "not accepted") {
 		t.Fatalf("results = %+v", results)
+	}
+}
+
+func TestBackListsDecisionsFromTheNamedMemoryFolderOnly(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	if code, _, errs := f.cmd("afk"); code != exitOK {
+		t.Fatal(errs)
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mem := filepath.Join(root, "example-memory")
+	if err := os.MkdirAll(filepath.Join(mem, cortexjournal.Dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	journal, _, err := cortexjournal.Append(nil,
+		cortexjournal.Entry{Op: cortexjournal.OpDecision, File: "decisions/before.md", After: "a", Time: awayT0.Add(-time.Hour), By: cortexjournal.By{Kind: cortexjournal.ByLoop, Loop: "example-loop"}},
+		cortexjournal.Entry{Op: cortexjournal.OpDecision, File: "decisions/retry-budget.md", After: "b", Time: awayT0.Add(time.Hour), By: cortexjournal.By{Kind: cortexjournal.ByLoop, Loop: "example-loop"}},
+		cortexjournal.Entry{Op: cortexjournal.OpAppend, File: "notes.md", After: "c", Time: awayT0.Add(time.Hour), By: cortexjournal.By{Kind: cortexjournal.ByLoop, Loop: "example-loop"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(mem, cortexjournal.Path), string(journal), 0o600)
+	if err := control.SaveMemoryDir(f.stateDir, control.MemoryDir{Path: mem, By: "person", NamedAt: awayT0, Baseline: control.MemoryDirStamp{ModTime: awayT0}}); err != nil {
+		t.Fatal(err)
+	}
+	awayNow = func() time.Time { return awayT0.Add(2 * time.Hour) }
+	code, out, errs := f.cmd("away", "summary", "--json")
+	var s away.Summary
+	if code != exitOK || json.Unmarshal([]byte(out), &s) != nil {
+		t.Fatalf("summary = %d %s %s", code, out, errs)
+	}
+	if len(s.Decisions) != 1 || s.Decisions[0].File != "decisions/retry-budget.md" || s.Counts.Decided != 1 {
+		t.Fatalf("decisions = %+v", s.Decisions)
+	}
+	inState := filepath.Join(f.stateDir, "example-memory")
+	if err := os.MkdirAll(filepath.Join(inState, cortexjournal.Dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(inState, cortexjournal.Path), string(journal), 0o600)
+	resolved, _ := filepath.EvalSymlinks(inState)
+	if err := control.SaveMemoryDir(f.stateDir, control.MemoryDir{Path: resolved, By: "person", NamedAt: awayT0, Baseline: control.MemoryDirStamp{ModTime: awayT0}}); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ = f.cmd("away", "summary", "--json")
+	s = away.Summary{}
+	if code != exitOK || json.Unmarshal([]byte(out), &s) != nil || len(s.Decisions) != 0 {
+		t.Fatalf("a memory folder inside the state folder was read: %s", out)
 	}
 }

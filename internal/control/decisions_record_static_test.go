@@ -253,7 +253,8 @@ func TestMemoryDirLoadedOnlyInCheckedFiles(t *testing.T) {
 		filepath.Join("..", "..", "cmd", "looptender", "cortex_import.go"),
 		filepath.Join("..", "..", "cmd", "looptender", "init_context_import.go"),
 		filepath.Join("..", "..", "cmd", "looptender", "studio_memory_imports.go"),
-		filepath.Join("..", "..", "cmd", "looptender", "studio_memory.go"))
+		filepath.Join("..", "..", "cmd", "looptender", "studio_memory.go"),
+		filepath.Join("..", "..", "cmd", "looptender", "away_records.go"))
 }
 
 func TestCortexObligationsReaderIsOnlyTheCommand(t *testing.T) {

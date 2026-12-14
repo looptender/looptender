@@ -168,7 +168,7 @@ func awayReadLoop(l awayLoopRef, since time.Time, journals map[string]bool) away
 			out.Lanes = append(out.Lanes, row)
 		}
 	}
-	if ref, err := control.LoadMemoryDir(l.entry.StateDir); err == nil && ref != nil && ref.Path != "" && !journals[ref.Path] {
+	if ref, err := control.LoadMemoryDir(l.entry.StateDir); err == nil && ref != nil && ref.Path != "" && !journals[ref.Path] && l.cfg != nil && observeMemoryDir(ref.Path, memoryDirForbiddenRoots(l.cfg)).State == control.MemoryDirPresent {
 		journals[ref.Path] = true
 		out.Decisions = awayReadDecisions(ref.Path, since)
 	}
