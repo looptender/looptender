@@ -35,6 +35,7 @@ type remoteForm struct {
 	stop                                              *stopChoices
 	group                                             []panelGroupTarget
 	names                                             map[string]string
+	reviewed                                          []panelGroupItem
 }
 
 type remoteServer struct {
@@ -503,7 +504,7 @@ func (s *remoteServer) prepare(w http.ResponseWriter, r *http.Request, peer remo
 		}
 		p := g.preview
 		if wantsStudioReview(r) {
-			p = g.studio
+			p, f.reviewed = g.studio, g.items
 		}
 		p.Form = value
 		s.keep(value, f)
@@ -600,7 +601,7 @@ func (s *remoteServer) confirm(w http.ResponseWriter, r *http.Request, peer remo
 	if key == panelGroupKey {
 		ctx, cancel := context.WithTimeout(s.ctx, panelChangeTimeout)
 		defer cancel()
-		g := s.applyGroup(ctx, q.Action, f.group, f.names, q.Lanes)
+		g := studioGroupResult(q.Action, s.applyGroup(ctx, q.Action, f.group, f.names, q.Lanes), f.reviewed)
 		s.reader.forget()
 		res := panelResult{Outcome: g.Outcome, Text: g.Text, Retry: g.Retry, Lines: g.Lines}
 		audit.Outcome = res.Outcome

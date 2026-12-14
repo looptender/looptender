@@ -96,7 +96,7 @@ func TestDockCountsLooptenderLanesAndNoticesOneThatFailed(t *testing.T) {
 
 	r := buildDockReport([]dockInput{in, quiet}, dockNow, 15*time.Second, 30*time.Minute, false, true, 0, true)
 	l := dockLoopNamed(t, r, "example-coordinator")
-	if l.LanesRunning != 3 || l.LanesFailed != "1 lane failed" {
+	if l.LanesRunning != 3 || l.nativeLanes != 2 || l.LanesFailed != "1 lane failed" {
 		t.Fatalf("running %d, failed %q", l.LanesRunning, l.LanesFailed)
 	}
 	if q := dockLoopNamed(t, r, "example-loop"); q.LanesRunning != 0 || q.LanesFailed != "" {

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/state"
 )
 
 func TestStopReachFollowsEachAdapter(t *testing.T) {
@@ -28,5 +29,27 @@ func TestStopReachFollowsEachAdapter(t *testing.T) {
 		if got := StopReachOf(tc.agent); got != tc.want {
 			t.Errorf("%s: %s, want %s", name, got, tc.want)
 		}
+	}
+}
+
+func TestStopReachReadsTheRouteTheLoopIsOnNow(t *testing.T) {
+	dir := t.TempDir()
+	cfg := &config.Config{
+		Loop:        config.Loop{Name: "example-loop", StateDir: dir, Agent: config.Agent{Adapter: "claude"}},
+		FallbackSet: &config.Fallbacks{Candidates: []config.Candidate{{ID: "backup", Agent: config.Agent{Adapter: "process", Process: &config.Process{}}}}},
+	}
+	if got := CurrentStopReach(cfg); got != StopCutsTurn {
+		t.Fatalf("on the first route: %s", got)
+	}
+	st, err := state.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.ActiveTarget = "backup"
+	if err := state.Save(dir, st); err != nil {
+		t.Fatal(err)
+	}
+	if got := CurrentStopReach(cfg); got != StopOnlyNextSend {
+		t.Fatalf("on the fallback: %s", got)
 	}
 }

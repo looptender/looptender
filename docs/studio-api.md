@@ -460,6 +460,16 @@ from Studio is always carried out by the loop's next check, because Studio does
 not ask for an immediate one. The earlier panel (`api/v1`), the menu and the
 CLI keep their own wording.
 
+A review of `all` says first, in the same two lines, how many loops are left
+out and why: "mid-check" when looptender was checking the loop, "unreadable"
+when its control record could not be read. They are named first in `details`
+and again in `result.lines`, `result.text` repeats the count, and
+`result.outcome` is then `partial`, never `done`. Loops already held or
+archived are not counted as left out. An observed loop is described as no
+longer checked, never as stopped. Queued lane messages that BB may still run
+are in the second line, and the first says when no supervisor is answering,
+because the next check may then not come.
+
 Who may do what:
 
 | Action | Any session | A person's session on a panel a person started |

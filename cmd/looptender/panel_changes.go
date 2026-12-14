@@ -79,6 +79,7 @@ type panelForm struct {
 	stop                           *stopChoices
 	group                          []panelGroupTarget
 	names                          map[string]string
+	reviewed                       []panelGroupItem
 	route                          *panelRouteReview
 	quota                          *accountQuotaSelection
 	connect                        *panelAccountConnectReview
@@ -564,11 +565,11 @@ func (c *panelChanges) prepareGroup(ctx context.Context, session, action string,
 	if err != nil {
 		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "A review could not be prepared. Nothing was changed."}}
 	}
-	c.keep(value, form)
 	p := g.preview
 	if studioReview {
-		p = g.studio
+		p, form.reviewed = g.studio, g.items
 	}
+	c.keep(value, form)
 	p.Form = value
 	return panelChangeReply{Preview: &p}
 }
@@ -692,6 +693,7 @@ func (c *panelChanges) confirm(session, key, action, value string, opts holdOpti
 	if key == panelGroupKey {
 		g := panelGroupApply(ctx, c.registry, action, panelChangeOrigin, c.caller, f.group, f.names, opts.Lanes)
 		c.reader.forget()
+		g = studioGroupResult(action, g, f.reviewed)
 		return panelChangeReply{Result: &panelResult{Outcome: g.Outcome, Text: g.Text, Retry: g.Retry, Lines: g.Lines}}
 	}
 	r := panelApply(ctx, c.registry, f.id, action, panelChangeOrigin, c.caller, f.digest, opts)

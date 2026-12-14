@@ -204,6 +204,7 @@ type dockLoop struct {
 	RouteBilling      []routeBasis           `json:"routeBilling,omitempty"`
 	Metered           *meteredStatus         `json:"metered,omitempty"`
 	repositories      []string
+	nativeLanes       int
 	atLimit           *atLimitFacts
 	move              *studioLoopMove
 	repoSlug          string
@@ -1352,6 +1353,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	}
 	for _, ln := range in.NativeLanes {
 		if ln.State == nativelane.Running {
+			l.nativeLanes++
 			l.LanesRunning++
 		}
 	}
