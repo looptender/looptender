@@ -610,7 +610,7 @@ func TestTheLastPushGoesOutWithoutASummary(t *testing.T) {
 		return away.Summary{}
 	}
 	f.digestAt(t, 4*time.Hour)
-	if got := f.digests(); len(got) != 1 || !strings.Contains(got[0], "Away mode ended at its end time (Quiet): counts unknown · 1 held") {
+	if got := f.digests(); len(got) != 1 || !strings.Contains(got[0], "Away mode ended at its end time (Routine): counts unknown · 1 held") {
 		t.Fatalf("last push = %q", got)
 	}
 }
