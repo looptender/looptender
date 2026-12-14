@@ -21,6 +21,8 @@ import (
 	"github.com/looptender/looptender/internal/registry"
 )
 
+const routerPlanTermsLine = "Using several subscriptions through one router, and moving one conversation between them, may be governed by your plan's terms. Check them for each subscription you add. A provider may treat requests whose login changes mid-conversation as unusual and restrict an account."
+
 const (
 	studioActionDefaultRouteOrder   = "set_default_route_order"
 	studioActionAccountOrder        = "set_account_order"
@@ -575,6 +577,10 @@ func (c *panelChanges) prepareStudioAccount(session string, req studioAccountAct
 			title, confirm = "Turn off subscription switching?", "Turn off"
 		}
 		for _, l := range plan {
+			if l == routerPlanTermsLine {
+				lines = append(lines, caveat(l))
+				continue
+			}
 			lines = append(lines, txt(l))
 		}
 	case studioActionAddDefaultLogin, studioActionAddToRouterSet:
@@ -598,9 +604,7 @@ func (c *panelChanges) prepareStudioAccount(session string, req studioAccountAct
 		default:
 			title, confirm = "Add this account to the router's set?", "Add to the set"
 		}
-		for _, l := range plan {
-			lines = append(lines, txt(l))
-		}
+		lines = append(lines, plan...)
 	case studioActionSetDefaultLogin, studioActionClearDefaultLogin:
 		if !person {
 			return c.studioNonPersonRefused(session, "Only a person can change which account is the default login. Nothing was changed.")
@@ -616,9 +620,7 @@ func (c *panelChanges) prepareStudioAccount(session string, req studioAccountAct
 		} else {
 			title, confirm = "Use this account for the default login?", "Use it"
 		}
-		for _, l := range plan {
-			lines = append(lines, txt(l))
-		}
+		lines = append(lines, plan...)
 	case studioActionDefaultRouteOrder:
 		if !person {
 			return c.studioNonPersonRefused(session, "Only a person can change whether Accounts order drives the default route order. Nothing was changed.")

@@ -427,7 +427,14 @@ Two steps, the same review and rules as the panel's existing changes.
 `Preview` has `action`, `key`, `title`, `lines` (each line a list of parts:
 `{ "t": "text" }`, or a time `{ "at": "…", "f": "clock" }` that the page formats),
 `confirm` (the button's words), `form` (single use) and `expiresAt` (two
-minutes). `Result` has `outcome` (`done`, `refused`, `review_again`,
+minutes). `caveats`, when present, lists the positions in `lines` (from 0)
+of the lines that are a caveat: a risk the person takes on, or something
+Looptender could not check. Core marks such a line where it writes it, and
+Studio says how many are still below on a short screen. Lines in `details` are
+never counted. Today these are the plan-terms line when turning on subscription
+switching, the two limits of marking a default login, a standard-list or loop
+route change's warnings, a held occurrence when enabling a schedule, and a way
+to open a session that nobody has tried. `Result` has `outcome` (`done`, `refused`, `review_again`,
 `succeeded`, `failed`, `unavailable`, `uncertain`), `text`, and `retry` when a
 fresh review may succeed.
 

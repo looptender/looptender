@@ -267,7 +267,7 @@ func (c *panelChanges) prepareStudioLoopOpen(session, key string, req studioOpen
 		lines = append(lines, txt("Default login only: the app reads the default config folder, which is where this session was saved."))
 	}
 	if !w.Tried {
-		lines = append(lines, txt("Unverified: "+w.Evidence))
+		lines = append(lines, caveat("Unverified: "+w.Evidence))
 	}
 	if w.Setup != "" {
 		lines = append(lines, txt(w.Setup))

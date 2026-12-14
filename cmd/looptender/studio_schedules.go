@@ -573,7 +573,7 @@ func (c *panelChanges) prepareStudioSchedule(session string, req studioScheduleA
 		}
 		lines = append(lines, txt("Fires from now on under the 15-minute spacing and 96-per-day bounds; earlier slots are not run."))
 		if _, held := f.Hold(s.ID); held {
-			lines = append(lines, txt("Note: this schedule currently has a held or unknown occurrence and will skip slots until reconciled locally."))
+			lines = append(lines, caveat("Note: this schedule currently has a held or unknown occurrence and will skip slots until reconciled locally."))
 		}
 	case studioScheduleActionDisable:
 		if !s.Enabled() {
