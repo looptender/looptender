@@ -36,6 +36,8 @@ type deviceAnswer struct {
 	tool   bool
 	input  int
 	output int
+
+	limitAfter int
 }
 
 type deviceRequest struct {
@@ -81,6 +83,9 @@ func (e *deviceEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 	e.mu.Lock()
 	e.requests = append(e.requests, deviceRequest{r.URL.Path, in.Model, key})
 	a, n := e.answer, len(e.requests)
+	if a.limitAfter > 0 && n > a.limitAfter {
+		a = deviceError(429, "rate_limit_error")
+	}
 	e.mu.Unlock()
 	if r.URL.Path != "/v1/messages" {
 		http.NotFound(w, r)
@@ -332,6 +337,15 @@ func TestDeviceAModelWithoutAKnownPriceStillReportsAnAmount(t *testing.T) {
 	if s, ok := unmeasured.LatestTurnSpend(); !ok || !s.NoUsage || s.CostUSD != nil {
 		st, _, _ := unmeasured.status()
 		t.Errorf("an endpoint that reports no tokens: %+v %s", s, st.Stdout)
+	}
+	for _, model := range []string{"example-gateway/example-model", "claude-sonnet-5-5"} {
+		c := newDeviceClaude(t, e, fmt.Sprintf(`{"env":{"ANTHROPIC_BASE_URL":%q,"ANTHROPIC_AUTH_TOKEN":"example-local"}}`, e.URL))
+		e.set(deviceAnswer{stop: "tool_use", tool: true, limitAfter: 3})
+		h := c.turn(t, model, 0)
+		st, _, _ := h.status()
+		if s, ok := h.LatestTurnSpend(); !ok || !s.NoUsage || s.CostUSD != nil || !strings.Contains(string(st.Stdout), `"api_error_status":429`) {
+			t.Errorf("%s, a 429 after requests without tokens: %+v %s", model, s, st.Stdout)
+		}
 	}
 	e.set(deviceAnswer{stop: "end_turn", input: 100000, output: 1000})
 	h := d.turn(t, "claude-sonnet-5-5", 0.30)

@@ -144,6 +144,10 @@ func TestATurnTheEndpointReportsNoUsageForHasAnUnknownCost(t *testing.T) {
 		{"tokens at a guessed zero", `"subtype":"success","total_cost_usd":0,"usage":{"input_tokens":1},"modelUsage":{"example-model":{"inputTokens":1,"costUSD":0,"costBasis":"unknown"}}`, false},
 		{"only output tokens", `"subtype":"success","total_cost_usd":0,"usage":{"output_tokens":1}`, false},
 		{"only cached tokens", `"subtype":"success","total_cost_usd":0,"usage":{"cache_read_input_tokens":1}`, false},
+		{"429 after answered requests", `"subtype":"success","is_error":true,"api_error_status":429,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{"example-model":{"costUSD":0,"costBasis":"list"}}`, true},
+		{"its last allowed step, unpriced", `"subtype":"error_max_turns","is_error":true,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{"example-model":{"costUSD":0,"costBasis":"unknown"}}`, true},
+		{"429 after requests with tokens", `"subtype":"success","is_error":true,"api_error_status":429,"total_cost_usd":0.1,"usage":{"input_tokens":100},"modelUsage":{"example-model":{"inputTokens":100,"costUSD":0.1,"costBasis":"list"}}`, false},
+		{"402 listing an earlier model", `"subtype":"success","is_error":true,"api_error_status":402,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{"example-model":{"costUSD":0.2}}`, false},
 		{"402", `"subtype":"success","is_error":true,"api_error_status":402,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{}`, false},
 		{"429", `"subtype":"success","is_error":true,"api_error_status":429,"total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{}`, false},
 	} {
@@ -159,6 +163,16 @@ func TestATurnTheEndpointReportsNoUsageForHasAnUnknownCost(t *testing.T) {
 		t.Errorf("a resumed turn without tokens: %+v", s)
 	}
 	wantSpend(t, "the turn after it", c.turn(t, standInResult(sessionA, 0.5, 100, listed(200, 0.5)), 0), 0.3, decide.PriceListed, decide.CountedDifference)
+}
+
+func TestAStoppedTurnsCostIsNotLostWhenTheNextTurnReportsNoUsage(t *testing.T) {
+	c := newStandInClaude(t)
+	c.turn(t, standInResult(sessionA, 0.2, 100, listed(100, 0.2)), 0)
+	c.turn(t, "", 143)
+	if s := c.turn(t, standInResult(sessionA, 0.5, 0, listed(200, 0.5)), 0); !s.NoUsage {
+		t.Fatalf("%+v", s)
+	}
+	wantSpend(t, "the turn after both", c.turn(t, standInResult(sessionA, 0.6, 100, listed(300, 0.6)), 0), 0.4, decide.PriceListed, decide.CountedDifference)
 }
 
 func TestAVersionTheDeviceCheckHasNotCoveredIsCountedInFull(t *testing.T) {

@@ -116,7 +116,7 @@ func (h *Headless) sessionCostForNext(ctx context.Context, st Status, session, k
 	}
 	next := h.dir.sessionCostBefore(st)
 	if st.Phase == Finished {
-		if r := h.spec.Read(st); r.CostUSD != nil {
+		if r := h.spec.Read(st); r.CostUSD != nil && !r.NoUsage {
 			models := map[string]ModelCost{}
 			for name, m := range r.Models {
 				m.Basis = rememberedBasis(m.Basis, next.Models[name].Basis)

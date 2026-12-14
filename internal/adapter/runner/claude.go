@@ -34,7 +34,7 @@ var claudeSpec = &Spec{
 		class := r.Class()
 		turnTokens, sessionTokens := r.tokens()
 		completed := !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0
-		return Reading{Session: r.SessionID, Completed: completed, Class: class, Evidence: r.evidence(turn), CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: (completed || r.Refused()) && r.noUsage()}
+		return Reading{Session: r.SessionID, Completed: completed, Class: class, Evidence: r.evidence(turn), CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: (completed || r.Refused() || r.answered()) && r.noUsage()}
 	},
 	Probe: ProbeSpec{
 		Command: func(p ProbeRequest) ([]string, string) {
@@ -84,6 +84,21 @@ func (u claudeTurnTokens) sum() float64 { return u.Input + u.Output + u.CacheRea
 func (r ClaudeResult) noUsage() bool {
 	var u claudeTurnTokens
 	return json.Unmarshal(r.Usage, &u) != nil || u.sum() <= 0
+}
+
+func (r ClaudeResult) answered() bool {
+	var models map[string]struct {
+		Basis string `json:"costBasis"`
+	}
+	if json.Unmarshal(r.ModelUsage, &models) != nil {
+		return false
+	}
+	for _, m := range models {
+		if m.Basis != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (r ClaudeResult) tokens() (turn, session float64) {

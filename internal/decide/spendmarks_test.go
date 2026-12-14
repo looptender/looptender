@@ -28,3 +28,12 @@ func TestACeilingHoldSaysWhichCostsAreMarked(t *testing.T) {
 		}
 	}
 }
+
+func TestAHoldNamesOnlyTheRouteThatReportedNoUsage(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	day := SumSpend([]SpendRecord{{ID: "a", Route: "example-gateway", At: now, NoUsage: true}, {ID: "b", Route: "primary", At: now}}, now)
+	g := GateMeteredTurn(MeteredPolicy{LoopDailyCeilingUSD: 10, Routes: map[string]float64{"primary": 5}}, "primary", day)
+	if !g.Hold || !strings.Contains(g.Reason, "a turn on metered route example-gateway (the endpoint reported no usage for this turn), primary has no spend reading") {
+		t.Fatalf("%+v", g)
+	}
+}
