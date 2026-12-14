@@ -1042,7 +1042,7 @@
             "cli_only",
             "none"
           ],
-          "description": "Where subscription switching at a limit can be turned on for this provider: studio (Claude Code), cli_only (Codex, router on --codex-home), none."
+          "description": "Where subscription switching at a limit can be turned on for this provider: studio (Claude Code), cli_only (Codex, router on --codex-home), none (other providers, and every provider on a build without router switching)."
         },
         "skipped": {
           "type": "array",
@@ -1211,7 +1211,11 @@
               "items": {
                 "$ref": "#/$defs/defaultRoute"
               },
-              "description": "The default route order as loops use it (as projected while the account order is linked), without route ids."
+              "description": "The default route order as loops use it: routes.yaml as written, never a projection, without route ids."
+            },
+            "defaultRoutesDiffer": {
+              "type": "boolean",
+              "description": "The account order is linked and would give a different default route order than routes.yaml holds. Nothing is written until a person confirms an account order change."
             },
             "switching": {
               "type": "object",
