@@ -2291,6 +2291,12 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			t.st.DeclineHeldTarget, t.st.DeclineHeldAt = t.res.Target, t.now
 		}
 		data := map[string]any{"target": t.res.Target}
+		if d.Reason == decide.SendLimitReason {
+			data["hold"] = "send_limit"
+		}
+		if kind != "" {
+			data["hold"] = kind
+		}
 		if len(t.awaitingChildren) > 0 {
 			data["children"] = t.awaitingChildren
 			data["pendingInteraction"] = true

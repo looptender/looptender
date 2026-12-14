@@ -403,7 +403,7 @@ func TestAwayStatusTreatsATamperedRecordAsEnded(t *testing.T) {
 }
 
 func TestAwayNotifyReportsARefusedChannel(t *testing.T) {
-	results, accepted := awayNotify(context.Background(), []awayChannel{{Name: "Example", Send: func(context.Context, awayNotice) error { return errors.New("refused at /private/example") }}}, awayNotice{Level: away.Quiet})
+	results, accepted := awayNotify(context.Background(), []awayChannel{{Name: "Example", Send: func(context.Context, awayPush) error { return errors.New("refused at /private/example") }}}, awayNotice{Level: away.Quiet})
 	if accepted || len(results) != 1 || results[0].Outcome != "not accepted" {
 		t.Fatalf("results = %+v", results)
 	}

@@ -94,6 +94,15 @@ func TestRepeatedWorkAcrossCompletedTurns(t *testing.T) {
 			if !ctl.AwaitingUser || !strings.Contains(ctl.Note, tc.wantHold) || holds != 1 {
 				t.Fatalf("hold=%t note=%q await_user reports=%d", ctl.AwaitingUser, ctl.Note, holds)
 			}
+			for _, e := range w.reports {
+				if e.Type != "await_user" {
+					continue
+				}
+				capHold := strings.Contains(ctl.Note, "max_sends")
+				if got, _ := e.Data["hold"].(string); (got == "send_limit") != capHold || (got != "" && got != "send_limit") {
+					t.Fatalf("await_user hold field = %q for note %q", got, ctl.Note)
+				}
+			}
 			runRounds(rounds, rounds+3)
 			if len(p.sent) != tc.wantSends || strings.Count(w.reportTypes(), "await_user") != 1 {
 				t.Fatalf("after hold: sends=%d reports=%s", len(p.sent), w.reportTypes())

@@ -239,6 +239,9 @@ func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, l
 	}
 	res, err := supervise.Tick(e.ctx, cfg, opts)
 	collectUsageAfterTick(e.ctx, cfg, res, dryRun)
+	if !dryRun {
+		awayDigestTick(e, cfg)
+	}
 	if res.Recorded && !dryRun {
 		clearStartRefused(cfg.Loop.StateDir)
 		completeSuccession(e, cfg, time.Now())

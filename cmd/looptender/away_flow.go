@@ -31,7 +31,7 @@ func (e *awayPresenceRefused) Error() string {
 	return fmt.Sprintf("no BB push channel is set up for the loops in scope, so the start notice would reach nobody, and the Touch ID or password check did not confirm it (%v); nothing changed", cloudPresenceError(e.cause))
 }
 
-func awayPlanStart(level string, scopes []string, known []away.Project, loops []awayLoopRef, until time.Time, length time.Duration, now time.Time) (awayStartPlan, error) {
+func awayPlanStart(level, digest string, scopes []string, known []away.Project, loops []awayLoopRef, until time.Time, length time.Duration, now time.Time) (awayStartPlan, error) {
 	projects, err := awayCheckScopes(scopes, loops, known)
 	if err != nil {
 		return awayStartPlan{}, err
@@ -40,7 +40,7 @@ func awayPlanStart(level string, scopes []string, known []away.Project, loops []
 	if err != nil {
 		return awayStartPlan{}, err
 	}
-	start := away.Start{Level: level, Scope: scopes, Projects: projects, Until: until, For: length, By: away.By{Kind: away.ByPerson, Device: awayDevice(), Check: away.CheckSession}, ID: id}
+	start := away.Start{Level: level, Scope: scopes, Projects: projects, Until: until, For: length, By: away.By{Kind: away.ByPerson, Device: awayDevice(), Check: away.CheckSession}, ID: id, Digest: digest}
 	trial, _, err := away.Begin(nil, start, now)
 	if err != nil {
 		return awayStartPlan{}, err

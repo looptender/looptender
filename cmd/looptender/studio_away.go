@@ -37,6 +37,25 @@ type studioAwayState struct {
 	EndedBy    string    `json:"endedBy,omitempty"`
 	Notice     string    `json:"notice,omitempty"`
 	Unreadable bool      `json:"unreadable,omitempty"`
+
+	Digest *studioAwayDigest `json:"digest,omitempty"`
+}
+
+type studioAwayDigest struct {
+	Every  string    `json:"every"`
+	Sent   int       `json:"sent"`
+	LastAt time.Time `json:"lastAt,omitzero"`
+	Held   int       `json:"held"`
+}
+
+type studioAwayDigestEntry struct {
+	At       time.Time `json:"at"`
+	N        int       `json:"n"`
+	NeedsYou int       `json:"needsYou"`
+	Decided  int       `json:"decided"`
+	Failed   int       `json:"failed"`
+	Held     int       `json:"held"`
+	Accepted bool      `json:"accepted"`
 }
 
 type studioAwayLevel struct {
@@ -53,6 +72,8 @@ type studioAwayDoc struct {
 	Levels        []studioAwayLevel `json:"levels"`
 	Projects      []string          `json:"projects"`
 	Summary       *away.Summary     `json:"summary,omitempty"`
+
+	Digests []studioAwayDigestEntry `json:"digests,omitempty"`
 }
 
 type studioAwayRequest struct {
@@ -61,6 +82,8 @@ type studioAwayRequest struct {
 	ForMinutes int        `json:"forMinutes,omitempty"`
 	Until      *time.Time `json:"until,omitempty"`
 	Scope      []string   `json:"scope,omitempty"`
+
+	DigestEvery string `json:"digestEvery,omitempty"`
 }
 
 func studioAwayRecord() (*away.Record, bool) {
@@ -83,6 +106,9 @@ func studioAwayStateOf(r *away.Record, unreadable, identifiers bool) studioAwayS
 		return studioAwayState{}
 	}
 	out := studioAwayState{Active: r.Active(), ID: r.ID, Level: r.Level, Since: r.Since, Until: r.Until, Ceiling: r.Ceiling, EndedAt: r.EndedAt, EndedBy: r.EndedBy, Notice: r.Notice}
+	if d := r.Digest; d != nil {
+		out.Digest = &studioAwayDigest{Every: d.Every, Sent: d.Sent, LastAt: d.LastAt, Held: d.Held}
+	}
 	if identifiers {
 		out.Scope = slices.Clone(r.Scope)
 	}
@@ -133,6 +159,7 @@ func (s *studioAPI) serveAway(w http.ResponseWriter, r *http.Request, h *panelHa
 		doc.Projects = awayProjects(loops)
 	}
 	if rec != nil {
+		doc.Digests = studioAwayDigests(rec.ID)
 		if sum, ok := awayBuildSummaryWithin(r.Context(), *rec, s.reader.directory, awayNow().UTC()); ok {
 			if !identifiers {
 				studioAwayMask(&sum)
@@ -142,6 +169,22 @@ func (s *studioAPI) serveAway(w http.ResponseWriter, r *http.Request, h *panelHa
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(doc)
+}
+
+func studioAwayDigests(id string) []studioAwayDigestEntry {
+	dir, err := awayDir()
+	if err != nil {
+		return nil
+	}
+	entries, err := away.Digests(dir, id)
+	if err != nil {
+		return nil
+	}
+	var out []studioAwayDigestEntry
+	for _, d := range entries {
+		out = append(out, studioAwayDigestEntry{At: d.At, N: d.N, NeedsYou: d.NeedsYou, Decided: d.Decided, Failed: d.Failed, Held: d.Held, Accepted: d.Accepted})
+	}
+	return out
 }
 
 func decodeStudioAwayRequest(body io.Reader) (studioAwayRequest, string, bool) {
@@ -170,6 +213,9 @@ func decodeStudioAwayRequest(body io.Reader) (studioAwayRequest, string, bool) {
 		if req.Level == "" || len(req.Scope) != 1 || (hasFor && hasUntil) || (hasFor && (req.ForMinutes < 5 || req.ForMinutes > 72*60)) || (hasUntil && req.Until == nil) {
 			return studioAwayRequest{}, "", false
 		}
+		if _, has := fields["digestEvery"]; has && !slices.Contains(away.DigestCadences, req.DigestEvery) {
+			return studioAwayRequest{}, "", false
+		}
 		for _, sc := range req.Scope {
 			if kind, _, err := away.ParseScope(sc); err != nil || kind != away.ScopeProject {
 				return studioAwayRequest{}, "", false
@@ -196,7 +242,7 @@ func (c *panelChanges) studioAwayPlan(req studioAwayRequest, now time.Time) (awa
 	if req.Until != nil {
 		until = req.Until.UTC()
 	}
-	return awayPlanStart(req.Level, req.Scope, nil, loops, until, time.Duration(req.ForMinutes)*time.Minute, now)
+	return awayPlanStart(req.Level, req.DigestEvery, req.Scope, nil, loops, until, time.Duration(req.ForMinutes)*time.Minute, now)
 }
 
 func studioAwayScopeText(scope []string) string {
@@ -239,6 +285,7 @@ func (c *panelChanges) prepareStudioAway(session string, req studioAwayRequest, 
 		}
 		add("Away from " + studioAwayScopeText(trial.Scope) + " " + end + ".")
 		add("Quiet: no agent is told, and nothing an agent may do changes.")
+		add("Digests: " + awayDigestText(trial) + ".")
 		if len(plan.channels) > 0 {
 			add("A notice goes to BB push: “" + awayNoticeFor(trial, cur != nil && cur.Active(), plan.loops, now).Text() + "”. It names no project or loop.")
 			add("If no channel accepts it, the system asks for your password or Touch ID, and without it away mode ends at once.")

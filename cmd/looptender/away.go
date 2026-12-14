@@ -22,7 +22,7 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-const afkUsage = "usage: looptender afk [--for DURATION | --until TIME] [--scope project:NAME | --scope loop:NAME ...] [--level quiet] [--directory DIR] [--json]"
+const afkUsage = "usage: looptender afk [--for DURATION | --until TIME] [--scope project:NAME | --scope loop:NAME ...] [--level quiet] [--digest 1h|2h|4h|8h|off] [--directory DIR] [--json]"
 
 const backUsage = "usage: looptender back [--directory DIR] [--json]"
 
@@ -66,6 +66,7 @@ func afkCommand(e env, args []string) int {
 	level := fs.String("level", away.Quiet, "how much is handed over; only quiet is available, and it changes nothing an agent may do")
 	forFlag := fs.Duration("for", 0, "how long you are away (at most 72h at quiet)")
 	untilFlag := fs.String("until", "", "when you are back: HH:MM (the next such time) or an RFC 3339 time")
+	digest := fs.String("digest", "", "how often a digest of counts is pushed while away: 1h, 2h, 4h, 8h or off (default 2h; running afk again keeps the current cadence)")
 	var scopes awayScopeFlag
 	fs.Var(&scopes, "scope", "project:NAME or loop:NAME (repeatable; default: the project of the current directory)")
 	directory := fs.String("directory", "", "private registry directory (default: the registry in the user configuration directory)")
@@ -110,7 +111,7 @@ func afkCommand(e env, args []string) int {
 		known = append(known, p)
 		scopes = awayScopeFlag{away.ScopeProject + ":" + p.Name}
 	}
-	plan, err := awayPlanStart(*level, scopes, known, loops, until, *forFlag, now)
+	plan, err := awayPlanStart(*level, *digest, scopes, known, loops, until, *forFlag, now)
 	if err != nil {
 		e.errf("afk refused: %v; nothing changed", err)
 		return exitUsage
@@ -156,6 +157,10 @@ func afkCommand(e env, args []string) int {
 		verb = "still away"
 	}
 	fmt.Fprintf(e.stdout, "%s: %s at %s, %s, until %s. Nothing an agent may do has changed; the return summary is built from records only.\n", verb, r.ID, r.Level, strings.Join(r.Scope, ", "), awayEndText(*r))
+	fmt.Fprintf(e.stdout, "digests: %s\n", awayDigestText(*r))
+	if !extended && r.Digest != nil && r.Digest.Held > 0 {
+		fmt.Fprintf(e.stdout, "held from your last absence, which ended without you: %d; the count goes into the next digest. `looptender away history` lists that absence, and `looptender away summary --id` shows what it needed\n", r.Digest.Held)
+	}
 	if accepted {
 		for _, n := range results {
 			fmt.Fprintf(e.stdout, "notice: %s %s\n", n.Channel, n.Outcome)
@@ -220,6 +225,9 @@ func backCommand(e env, args []string) int {
 	} else {
 		fmt.Fprintf(e.stdout, "back: %s ended\n", r.ID)
 	}
+	if r.Digest != nil && r.Digest.Held > 0 {
+		fmt.Fprintf(e.stdout, "notices held and not yet in an accepted digest: %d; what still needs you is listed below\n", r.Digest.Held)
+	}
 	if !built {
 		fmt.Fprintf(e.stdout, "the summary could not be read within %s; the away state has ended. Try `looptender away summary --id %s`\n", awaySummaryLimit, r.ID)
 		return exitOK
@@ -278,6 +286,10 @@ func awayStatusCommand(e env, args []string) int {
 		fmt.Fprintln(e.stdout, "not away")
 	default:
 		fmt.Fprintf(e.stdout, "away: %s at %s, %s, since %s, until %s\n", r.ID, r.Level, strings.Join(r.Scope, ", "), r.Since.Local().Format("2006-01-02 15:04"), awayEndText(*r))
+		fmt.Fprintf(e.stdout, "digests: %s\n", awayDigestText(*r))
+		if r.Digest != nil && r.DigestEvery() != away.DigestOff {
+			fmt.Fprintf(e.stdout, "digests sent: %d of %d; notices held since the last: %d\n", r.Digest.Sent, away.MaxDigests, r.Digest.Held)
+		}
 	}
 	return exitOK
 }

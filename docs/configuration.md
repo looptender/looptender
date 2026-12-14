@@ -447,7 +447,7 @@ A person's [reply](operations.md#answering-a-waiting-loop) is not an automatic s
 
 A [message from another loop](operations.md#messages-between-loops-unreleased) is never a send: it rides a wake the loop sends anyway, so it reserves nothing against `max_sends`, never renews the allowance, and is withheld with that wake when the allowance withholds it.
 
-A reached limit persists an awaiting-user hold; it does not cancel a running or queued turn. Stop, pause and the other control holds take precedence over all three. When several are reached at once the hold names the first of `deadline`, `max_sends`, `no_progress_timeout`.
+A reached limit persists an awaiting-user hold; it does not cancel a running or queued turn. Stop, pause and the other control holds take precedence over all three. When several are reached at once the hold names the first of `deadline`, `max_sends`, `no_progress_timeout`. The `await_user` report for a `max_sends` hold carries `"hold": "send_limit"` in its data (unreleased), so a receiver, and [away mode](away-mode.md#digests-while-away), can tell it apart without reading text.
 
 Optional `loop.limits.deadline` is an absolute RFC3339 timestamp including a timezone, for example:
 
