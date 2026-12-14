@@ -81,6 +81,7 @@ type dockReport struct {
 	accountUnknown           []accountuse.LoopUse
 	accountLoopsRead         bool
 	accountDefaultRouteOrder bool
+	accountDefaultRoutes     []studioDefaultRoute
 	accountReserves          map[string]int
 	accountCanReauth         map[string]bool
 	accountUpdating          map[string]dockAccountUpdating

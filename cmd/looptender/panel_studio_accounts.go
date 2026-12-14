@@ -698,7 +698,7 @@ func (c *panelChanges) prepareStudioAccount(session string, req studioAccountAct
 		}
 		title, confirm = "Save new account priority order?", "Save order"
 		if routing.DefaultRouteOrder {
-			lines = []dockText{txt("Saves the new account order and projects it onto the standard route list (routes.yaml).")}
+			lines = []dockText{txt("Saves the new account order and projects it onto the standard route list (routes.yaml), within each provider.")}
 			rreq, rlines, affected, refused := c.planProjectedStandardRoutes(full)
 			if refused != nil {
 				return panelChangeReply{Result: refused}
