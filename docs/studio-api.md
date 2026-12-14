@@ -1548,6 +1548,44 @@ without side effects on `GET`.
 In-process, the core also provides `Routes(ctx, identifiers bool)` returning
 the same JSON (with `identifiers` forced `false` remotely).
 
+## Away
+
+[Away mode](away-mode.md) is served at three paths. Nothing here works from a
+remote device yet: remote Studio returns `403` on all three.
+
+- **`GET api/v2/away`** returns `awayDoc`: `schemaVersion: 2`, `readAt`,
+  `state` (`awayState`: `active`, and for the current or latest absence its
+  `id`, `level`, `scope`, `since`, `until`, `ceiling`, `endedAt`, `endedBy`,
+  `notice`, or `unreadable: true` when the record could not be read or
+  checked), `canStart`, `levels` (each with `available` and `maxHours`),
+  `projects` with registered loops, and the absence's `summary` when there is
+  one. Scope and decision file names are withheld unless the request adds
+  `?identifiers=1`. The chooser's project names are shown without it to a
+  session that may start away mode, as the routes page shows a person what
+  they may edit; a non-person or controls-only session gets none. Loop names
+  appear in the summary as elsewhere in Studio. A summary that takes more than 20 seconds is
+  cancelled and left out. `POST` returns `405`.
+- **`POST api/v2/away/prepare` and `confirm`** take
+  `{"action": "start", "level": "quiet", "scope": ["project:<name>"], "forMinutes": 5-4320}`
+  (or `"until": "<RFC 3339>"` in place of `forMinutes`, or neither for "until
+  I'm back"; one scope per start in this slice) or exactly `{"action": "end"}`, with `X-Keepgoing-Form` as for
+  other changes. `prepare` returns a preview naming the scope, the end, and
+  the start notice that will be sent; `confirm` takes the preview's form, which
+  is single-use, expires after 2 minutes and is bound to the session and the
+  whole request: a changed request returns `review_again`.
+- **Start** is a person's step: it returns `refused` from a non-person session,
+  a BB thread or a supervised loop, and `403` on a controls-only panel. When no
+  loop in scope has BB push, `prepare` is refused unless the presence check is
+  available, and `confirm` asks for it. When BB push is set up but no channel
+  accepts the notice, `confirm` asks for the same check and the absence ends at
+  once as `unseen` if it is not confirmed.
+- **End** is open to any session, because it lowers authority; an end from a
+  session without person authority is recorded as `agent_lowered`. Ending when
+  not away returns `unchanged`.
+
+`Snapshot.away` carries the same `awayState`, with scope withheld on default
+reads.
+
 ## Approvals
 
 Handoff approvals (`continue`, `archive`, `lane_cleanup`), local-claim

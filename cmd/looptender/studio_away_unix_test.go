@@ -1,0 +1,312 @@
+//go:build unix
+
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/away"
+)
+
+type studioAwayWorld struct {
+	*awayFixture
+	w    studioWorld
+	form string
+}
+
+func newStudioAwayWorld(t *testing.T, allowChanges, person bool, presence PresenceVerifier) studioAwayWorld {
+	t.Helper()
+	f := newAwayFixture(t, awayT0)
+	w, d, form := newStudioApprovalsWorld(t, allowChanges, person, presence)
+	d.directory = filepath.Join(f.dir, "registry")
+	w.h.changes.reader = d
+	return studioAwayWorld{awayFixture: f, w: w, form: form}
+}
+
+func (s studioAwayWorld) post(t *testing.T, step, form, body string) (int, panelChangeReply, string) {
+	t.Helper()
+	rec := s.w.request(http.MethodPost, studioAwayPrefix+step, body, func(r *http.Request) {
+		if form != "" {
+			r.Header.Set(panelFormHeader, form)
+		}
+	})
+	var reply panelChangeReply
+	_ = json.Unmarshal(rec.Body.Bytes(), &reply)
+	return rec.Code, reply, rec.Body.String()
+}
+
+func (s studioAwayWorld) run(t *testing.T, body string) panelChangeReply {
+	t.Helper()
+	code, prep, raw := s.post(t, "prepare", s.form, body)
+	if code != http.StatusOK || prep.Preview == nil || prep.Preview.Form == "" {
+		t.Fatalf("prepare %s = %d %s", body, code, raw)
+	}
+	code, conf, raw := s.post(t, "confirm", prep.Preview.Form, body)
+	if code != http.StatusOK || conf.Result == nil {
+		t.Fatalf("confirm %s = %d %s", body, code, raw)
+	}
+	return conf
+}
+
+func (s studioAwayWorld) doc(t *testing.T, identifiers bool) (studioAwayDoc, []byte) {
+	t.Helper()
+	path := studioAwayPath
+	if identifiers {
+		path += "?identifiers=1"
+	}
+	rec := s.w.request(http.MethodGet, path, "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET away = %d %s", rec.Code, rec.Body.String())
+	}
+	var doc studioAwayDoc
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	studioValidateServed(t, "awayDoc", rec.Body.Bytes())
+	return doc, rec.Body.Bytes()
+}
+
+const studioAwayStart = `{"action":"start","level":"quiet","forMinutes":120,"scope":["project:example-app"]}`
+
+func TestStudioAwayStartAndEndFromAPersonsSession(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	for _, req := range []string{studioAwayStart, `{"action":"end"}`} {
+		studioValidateServed(t, map[bool]string{true: "awayStartRequest", false: "awayEndRequest"}[strings.Contains(req, "start")], []byte(req))
+	}
+	doc, _ := s.doc(t, true)
+	if doc.State.Active || !doc.CanStart || len(doc.Levels) != 4 || !doc.Levels[0].Available || doc.Levels[1].Available || len(doc.Projects) != 1 || doc.Projects[0] != "example-app" || doc.Summary != nil {
+		t.Fatalf("doc before = %+v", doc)
+	}
+	conf := s.run(t, studioAwayStart)
+	if conf.Result.Outcome != "done" || !strings.Contains(conf.Result.Text, "BB push accepted the notice") {
+		t.Fatalf("start = %+v", conf.Result)
+	}
+	r, err := away.Load(s.awayDir)
+	if err != nil || r == nil || !r.Active() || r.Level != away.Quiet || !r.Until.Equal(awayT0.Add(2*time.Hour)) || r.By.Kind != away.ByPerson || r.Notice != away.NoticeAccepted {
+		t.Fatalf("record = %+v %v", r, err)
+	}
+	if p := s.pushes(); len(p) != 1 || strings.Contains(p[0], "example-app") || strings.Contains(p[0], "example-loop") {
+		t.Fatalf("pushes = %q", p)
+	}
+	doc, _ = s.doc(t, true)
+	if !doc.State.Active || doc.State.ID != r.ID || len(doc.State.Scope) != 1 || doc.Summary == nil || !doc.Summary.Ongoing {
+		t.Fatalf("doc while away = %+v", doc)
+	}
+	masked, raw := s.doc(t, false)
+	if len(masked.State.Scope) != 0 || len(masked.Summary.Scope) != 0 || strings.Contains(string(raw), "project:example-app") {
+		t.Fatalf("scope leaked without ?identifiers=1: %s", raw)
+	}
+	snap := s.w.request(http.MethodGet, studioSnapshotPath, "", nil)
+	studioValidateServed(t, "snapshot", snap.Body.Bytes())
+	if !strings.Contains(snap.Body.String(), `"away":{"active":true`) {
+		t.Fatalf("snapshot has no away state: %s", snap.Body.String())
+	}
+
+	awayNow = func() time.Time { return awayT0.Add(time.Hour) }
+	conf = s.run(t, `{"action":"end"}`)
+	if conf.Result.Outcome != "done" {
+		t.Fatalf("end = %+v", conf.Result)
+	}
+	r, _ = away.Load(s.awayDir)
+	if r.Active() || r.EndedBy != away.EndPerson || !r.EndedAt.Equal(awayT0.Add(time.Hour)) {
+		t.Fatalf("ended record = %+v", r)
+	}
+	doc, _ = s.doc(t, true)
+	if doc.State.Active || doc.State.EndedBy != away.EndPerson || doc.Summary == nil || doc.Summary.Ongoing {
+		t.Fatalf("doc after = %+v", doc)
+	}
+	code, again, _ := s.post(t, "prepare", s.form, `{"action":"end"}`)
+	if code != http.StatusOK || again.Result == nil || again.Result.Outcome != "unchanged" {
+		t.Fatalf("second end = %d %+v", code, again)
+	}
+}
+
+func TestStudioAwayStartIsAPersonsStep(t *testing.T) {
+	s := newStudioAwayWorld(t, true, false, studioFakePresence{})
+	if doc, _ := s.doc(t, true); doc.CanStart {
+		t.Fatal("an agent session may start away mode")
+	}
+	code, prep, raw := s.post(t, "prepare", s.form, studioAwayStart)
+	if code != http.StatusOK || prep.Preview != nil || prep.Result == nil || prep.Result.Outcome != "refused" {
+		t.Fatalf("agent start = %d %s", code, raw)
+	}
+	if r, _ := away.Load(s.awayDir); r != nil {
+		t.Fatalf("record written: %+v", r)
+	}
+
+	c := newStudioAwayWorld(t, false, true, studioFakePresence{})
+	if code, _, raw := c.post(t, "prepare", c.form, studioAwayStart); code != http.StatusForbidden || !strings.Contains(raw, "only allows loop controls") {
+		t.Fatalf("controls-only start = %d %s", code, raw)
+	}
+}
+
+func TestStudioAwayEndFromAnAgentSessionIsRecordedAsLowered(t *testing.T) {
+	s := newStudioAwayWorld(t, true, false, studioFakePresence{})
+	if code, out, errs := s.cmd("afk", "--for", "2h"); code != exitOK {
+		t.Fatalf("afk = %d %s %s", code, out, errs)
+	}
+	if conf := s.run(t, `{"action":"end"}`); conf.Result.Outcome != "done" {
+		t.Fatalf("end = %+v", conf.Result)
+	}
+	r, _ := away.Load(s.awayDir)
+	if r.Active() || r.EndedBy != away.EndAgent {
+		t.Fatalf("record = %+v", r)
+	}
+}
+
+func TestStudioAwayRefusesBadRequestsAndASwappedConfirm(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	for _, body := range []string{
+		`{"action":"end","level":"quiet"}`,
+		`{"action":"start","level":"quiet","scope":["loop:example-loop"]}`,
+		`{"action":"start","level":"quiet","scope":[]}`,
+		`{"action":"start","level":"quiet","scope":["project:example-app","project:example-api"]}`,
+		`{"action":"start","level":"quiet","forMinutes":4,"scope":["project:example-app"]}`,
+		`{"action":"start","level":"quiet","forMinutes":60,"until":"2030-03-04T12:00:00Z","scope":["project:example-app"]}`,
+		`{"action":"start","level":"quiet","scope":["project:example-app"],"extra":1}`,
+		`{"action":"leave"}`,
+		`{"action":"end"} {}`,
+	} {
+		if code, _, raw := s.post(t, "prepare", s.form, body); code != http.StatusBadRequest {
+			t.Errorf("%s = %d %s", body, code, raw)
+		}
+	}
+	if code, _, _ := s.post(t, "prepare", "", studioAwayStart); code != http.StatusForbidden {
+		t.Fatalf("prepare without the form = %d", code)
+	}
+	_, prep, _ := s.post(t, "prepare", s.form, studioAwayStart)
+	if prep.Preview == nil {
+		t.Fatal("no preview")
+	}
+	_, conf, _ := s.post(t, "confirm", prep.Preview.Form, strings.Replace(studioAwayStart, "120", "240", 1))
+	if conf.Result == nil || conf.Result.Outcome != "review_again" {
+		t.Fatalf("a changed request confirmed: %+v", conf)
+	}
+	if r, _ := away.Load(s.awayDir); r != nil {
+		t.Fatalf("record written: %+v", r)
+	}
+	_, conf, _ = s.post(t, "confirm", prep.Preview.Form, studioAwayStart)
+	if conf.Result == nil || conf.Result.Outcome != "review_again" {
+		t.Fatalf("a used review confirmed: %+v", conf)
+	}
+}
+
+func TestStudioAwayWithNoChannelAsksForPresence(t *testing.T) {
+	var asked atomic.Int32
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{available: true, ok: false, asked: &asked})
+	s.useConfig(t, "  report: {events: [handoff, degraded, recovered, stop, await_user]}\n")
+	conf := s.run(t, studioAwayStart)
+	if conf.Result.Outcome != "refused" || asked.Load() != 1 {
+		t.Fatalf("declined = %+v asked %d", conf.Result, asked.Load())
+	}
+	if r, _ := away.Load(s.awayDir); r != nil {
+		t.Fatalf("record written without presence: %+v", r)
+	}
+	s.w.h.changes.presence = studioFakePresence{available: true, ok: true, asked: &asked}
+	conf = s.run(t, studioAwayStart)
+	if conf.Result.Outcome != "done" || !strings.Contains(conf.Result.Text, "No BB push channel") {
+		t.Fatalf("confirmed = %+v", conf.Result)
+	}
+	r, _ := away.Load(s.awayDir)
+	if r == nil || r.By.Check != away.CheckPresence || r.Notice != away.NoticeNoChannel {
+		t.Fatalf("record = %+v", r)
+	}
+	s.w.h.changes.presence = studioFakePresence{}
+	if code, prep, raw := s.post(t, "prepare", s.form, studioAwayStart); code != http.StatusOK || prep.Result == nil || prep.Result.Outcome != "refused" {
+		t.Fatalf("no presence check available = %d %s", code, raw)
+	}
+}
+
+func TestStudioAwayWhenNoChannelAcceptsTheNotice(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{available: true, ok: false})
+	write(t, s.pushLog+".fail", "", 0o600)
+	conf := s.run(t, studioAwayStart)
+	if conf.Result.Outcome != "refused" || !strings.Contains(conf.Result.Text, "ended at once") {
+		t.Fatalf("unseen = %+v", conf.Result)
+	}
+	r, _ := away.Load(s.awayDir)
+	if r == nil || r.Active() || r.EndedBy != away.EndUnseen {
+		t.Fatalf("record = %+v", r)
+	}
+	doc, _ := s.doc(t, true)
+	if doc.State.EndedBy != away.EndUnseen || doc.State.Notice != away.NoticeNone {
+		t.Fatalf("doc = %+v", doc.State)
+	}
+}
+
+func TestStudioAwayIsRefusedFromARemoteDevice(t *testing.T) {
+	h := newRemoteHarness(t)
+	h.pairAndSignIn()
+	if w := h.do(http.MethodGet, "/"+studioAwayPath, nil, nil); w.Code != http.StatusForbidden {
+		t.Fatalf("remote GET = %d %s", w.Code, w.Body.String())
+	}
+	for _, path := range []string{"/" + studioAwayPrefix + "prepare", "/" + studioAwayPrefix + "confirm"} {
+		if w := h.do(http.MethodPost, path, map[string]string{"action": "end"}, nil); w.Code != http.StatusForbidden {
+			t.Fatalf("remote POST %s = %d %s", path, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestStudioAwayListIsReadOnly(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	rec := s.w.request(http.MethodPost, studioAwayPath, `{"action":"end"}`, func(r *http.Request) { r.Header.Set(panelFormHeader, s.form) })
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST away = %d", rec.Code)
+	}
+}
+
+func TestStudioAwayOffersProjectsToAPersonWithoutIdentifiers(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	doc, _ := s.doc(t, false)
+	if !doc.CanStart || len(doc.Projects) != 1 || doc.Projects[0] != "example-app" {
+		t.Fatalf("doc = %+v", doc)
+	}
+	body := `{"action":"start","level":"quiet","forMinutes":60,"scope":["project:` + doc.Projects[0] + `"]}`
+	if conf := s.run(t, body); conf.Result.Outcome != "done" {
+		t.Fatalf("start = %+v", conf.Result)
+	}
+
+	a := newStudioAwayWorld(t, true, false, studioFakePresence{})
+	if doc, raw := a.doc(t, false); doc.CanStart || len(doc.Projects) != 0 || strings.Contains(string(raw), "example-app") {
+		t.Fatalf("an agent session got project names: %s", raw)
+	}
+}
+
+func TestStudioAwayWithholdsDecisionFilesWithoutIdentifiers(t *testing.T) {
+	s := newStudioAwayWorld(t, true, false, studioFakePresence{})
+	if code, out, errs := s.cmd("afk"); code != exitOK {
+		t.Fatalf("afk = %d %s %s", code, out, errs)
+	}
+	awayNow = func() time.Time { return awayT0.Add(2 * time.Hour) }
+	awayJournal(t, s.cortexMemory(t, "example-app", s.repo), "decisions/retry-budget.md")
+	full, _ := s.doc(t, true)
+	if full.Summary == nil || len(full.Summary.Decisions) != 1 || full.Summary.Decisions[0].File != "decisions/retry-budget.md" {
+		t.Fatalf("full summary = %+v", full.Summary)
+	}
+	masked, raw := s.doc(t, false)
+	if masked.Summary == nil || len(masked.Summary.Decisions) != 1 || masked.Summary.Decisions[0].File != studioWithheld || strings.Contains(string(raw), "retry-budget") {
+		t.Fatalf("decision file leaked: %s", raw)
+	}
+}
+
+func TestStudioAwayStartChecksThePersonAgainAtConfirm(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	code, prep, raw := s.post(t, "prepare", s.form, studioAwayStart)
+	if code != http.StatusOK || prep.Preview == nil {
+		t.Fatalf("prepare = %d %s", code, raw)
+	}
+	t.Setenv("BB_THREAD_ID", "thr_example")
+	_, conf, raw := s.post(t, "confirm", prep.Preview.Form, studioAwayStart)
+	if conf.Result == nil || conf.Result.Outcome != "refused" {
+		t.Fatalf("confirm from a session that lost person authority = %s", raw)
+	}
+	if r, _ := away.Load(s.awayDir); r != nil {
+		t.Fatalf("record written: %+v", r)
+	}
+}

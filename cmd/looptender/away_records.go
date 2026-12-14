@@ -37,7 +37,17 @@ type awayNotice struct {
 	Changed bool
 	Level   string
 	Until   time.Time
+	Open    bool
 	Loops   int
+	Now     time.Time
+}
+
+func (n awayNotice) untilText() string {
+	end, now := n.Until.Local(), n.Now.Local()
+	if end.Year() == now.Year() && end.YearDay() == now.YearDay() {
+		return end.Format("15:04")
+	}
+	return end.Format("Mon 2 Jan 15:04")
 }
 
 func (n awayNotice) Text() string {
@@ -53,11 +63,15 @@ func (n awayNotice) Text() string {
 	if n.Loops == 1 {
 		loops = "loop"
 	}
-	return fmt.Sprintf("Away mode %s (%s), until %s · %d %s", verb, level, n.Until.Local().Format("15:04"), n.Loops, loops)
+	end := "until " + n.untilText()
+	if n.Open {
+		end = "until you're back, at most until " + n.untilText()
+	}
+	return fmt.Sprintf("Away mode %s (%s), %s · %d %s", verb, level, end, n.Loops, loops)
 }
 
 func (n awayNotice) Data() map[string]any {
-	return map[string]any{"changed": n.Changed, "level": n.Level, "until": n.Until.Local().Format("15:04"), "loops": n.Loops}
+	return map[string]any{"changed": n.Changed, "level": n.Level, "until": n.untilText(), "open": n.Open, "loops": n.Loops}
 }
 
 type awayNoticed struct {
@@ -98,11 +112,11 @@ func awayReportKey(r config.Report) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func awayNotify(e env, channels []awayChannel, n awayNotice) ([]awayNoticed, bool) {
+func awayNotify(parent context.Context, channels []awayChannel, n awayNotice) ([]awayNoticed, bool) {
 	out := make([]awayNoticed, 0, len(channels))
 	accepted := false
 	for _, c := range channels {
-		ctx, cancel := context.WithTimeout(e.ctx, 20*time.Second)
+		ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 		err := c.Send(ctx, n)
 		cancel()
 		outcome := "accepted by the channel; receipt unverified"
@@ -116,8 +130,8 @@ func awayNotify(e env, channels []awayChannel, n awayNotice) ([]awayNoticed, boo
 	return out, accepted
 }
 
-func awayNoticeFor(r away.Record, changed bool, loops []awayLoopRef) awayNotice {
-	return awayNotice{Changed: changed, Level: r.Level, Until: r.End(), Loops: len(awayInScope(r, loops))}
+func awayNoticeFor(r away.Record, changed bool, loops []awayLoopRef, now time.Time) awayNotice {
+	return awayNotice{Changed: changed, Level: r.Level, Until: r.End(), Open: r.Until.IsZero(), Loops: len(awayInScope(r, loops)), Now: now}
 }
 
 func awayDigest(id string) string {
@@ -129,23 +143,38 @@ var awaySummaryLimit = 20 * time.Second
 
 var awaySummaryBuild = awayBuildSummary
 
-func awayBuildSummaryWithin(r away.Record, directory string, now time.Time) (away.Summary, bool) {
+var awaySummaryGrace = 2 * time.Second
+
+func awayBuildSummaryWithin(parent context.Context, r away.Record, directory string, now time.Time) (away.Summary, bool) {
+	build, limit, grace := awaySummaryBuild, awaySummaryLimit, awaySummaryGrace
+	ctx, cancel := context.WithTimeout(parent, limit)
+	defer cancel()
 	done := make(chan away.Summary, 1)
-	build, limit := awaySummaryBuild, awaySummaryLimit
-	go func() { done <- build(r, directory, now) }()
+	go func() { done <- build(ctx, r, directory, now) }()
 	select {
 	case s := <-done:
+		if ctx.Err() != nil {
+			return away.Summary{}, false
+		}
 		return s, true
-	case <-time.After(limit):
-		return away.Summary{}, false
+	case <-ctx.Done():
 	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(grace):
+	}
+	return away.Summary{}, false
 }
 
-func awayBuildSummary(r away.Record, directory string, now time.Time) away.Summary {
+func awayBuildSummary(ctx context.Context, r away.Record, directory string, now time.Time) away.Summary {
 	refs, err := awayLoops(directory)
 	loops := []away.Loop{}
 	journals := map[string]bool{}
 	for _, l := range awayInScope(r, refs) {
+		if ctx.Err() != nil {
+			return away.Summary{}
+		}
 		loops = append(loops, awayReadLoop(l, r.Since, journals))
 	}
 	s := away.Build(r, loops, awayApprovals(refs, r), now)
@@ -195,6 +224,8 @@ func awayReadLoop(l awayLoopRef, since time.Time, journals map[string]bool) away
 	return out
 }
 
+var awayTailChecked = func(string) {}
+
 func awayTail(path string) ([]byte, error) {
 	before, err := os.Lstat(path)
 	if err != nil {
@@ -203,6 +234,7 @@ func awayTail(path string) ([]byte, error) {
 	if !before.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is not a regular file", filepath.Base(path))
 	}
+	awayTailChecked(path)
 	f, err := os.OpenFile(path, os.O_RDONLY|awayOpenFlags, 0)
 	if err != nil {
 		return nil, err

@@ -403,7 +403,7 @@ func TestAwayStatusTreatsATamperedRecordAsEnded(t *testing.T) {
 }
 
 func TestAwayNotifyReportsARefusedChannel(t *testing.T) {
-	results, accepted := awayNotify(env{ctx: context.Background()}, []awayChannel{{Name: "Example", Send: func(context.Context, awayNotice) error { return errors.New("refused at /private/example") }}}, awayNotice{Level: away.Quiet})
+	results, accepted := awayNotify(context.Background(), []awayChannel{{Name: "Example", Send: func(context.Context, awayNotice) error { return errors.New("refused at /private/example") }}}, awayNotice{Level: away.Quiet})
 	if accepted || len(results) != 1 || results[0].Outcome != "not accepted" {
 		t.Fatalf("results = %+v", results)
 	}
@@ -557,11 +557,11 @@ func TestBackEndsTheStateWhenTheSummaryCannotBeBuilt(t *testing.T) {
 	if code, _, errs := f.cmd("afk"); code != exitOK {
 		t.Fatal(errs)
 	}
-	release := make(chan struct{})
-	defer close(release)
+	stopped := make(chan struct{})
 	old := awaySummaryBuild
-	awaySummaryBuild = func(away.Record, string, time.Time) away.Summary {
-		<-release
+	awaySummaryBuild = func(ctx context.Context, _ away.Record, _ string, _ time.Time) away.Summary {
+		<-ctx.Done()
+		close(stopped)
 		return away.Summary{}
 	}
 	t.Cleanup(func() { awaySummaryBuild = old })
@@ -569,6 +569,11 @@ func TestBackEndsTheStateWhenTheSummaryCannotBeBuilt(t *testing.T) {
 	code, out, errs := f.cmd("back")
 	if code != exitOK || !strings.Contains(out, "back: aw-") || !strings.Contains(out, "the summary could not be read") {
 		t.Fatalf("back = %d %s %s", code, out, errs)
+	}
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("back returned with the summary build still running")
 	}
 	if r, _ := away.Load(f.awayDir); r == nil || r.Active() {
 		t.Fatalf("still away: %+v", r)
@@ -617,5 +622,41 @@ func TestAwayScopeIsKeyedOnTheRepositoryNotItsFolderName(t *testing.T) {
 	}
 	if p := f.pushes(); len(p) != 1 || !strings.Contains(p[0], "· 1 loop ·") {
 		t.Fatalf("pushes = %q", p)
+	}
+}
+
+func TestAwayTailRefusesAFileSwappedAfterItsCheck(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "writes.jsonl")
+	write(t, path, "checked\n", 0o600)
+	write(t, filepath.Join(dir, "other"), "swapped in\n", 0o600)
+	old := awayTailChecked
+	t.Cleanup(func() { awayTailChecked = old })
+	awayTailChecked = func(p string) {
+		if err := os.Rename(filepath.Join(dir, "other"), p); err != nil {
+			t.Error(err)
+		}
+	}
+	if data, err := awayTail(path); err == nil {
+		t.Fatalf("read a file swapped in after its check: %q", data)
+	}
+	awayTailChecked = func(string) {}
+	if data, err := awayTail(path); err != nil || string(data) != "swapped in\n" {
+		t.Fatalf("plain read = %q %v", data, err)
+	}
+}
+
+func TestAwayNoticeNamesTheDayWhenTheEndIsNotToday(t *testing.T) {
+	now := time.Date(2030, 3, 4, 20, 0, 0, 0, time.Local)
+	today := awayNotice{Level: away.Quiet, Until: now.Add(2 * time.Hour).Add(-time.Minute), Loops: 1, Now: now}
+	if got := today.Text(); got != "Away mode started (Quiet), until 21:59 · 1 loop" {
+		t.Fatalf("today = %q", got)
+	}
+	tomorrow := awayNotice{Level: away.Quiet, Until: now.Add(24 * time.Hour), Open: true, Loops: 2, Now: now}
+	if got := tomorrow.Text(); got != "Away mode started (Quiet), until you're back, at most until Tue 5 Mar 20:00 · 2 loops" {
+		t.Fatalf("tomorrow = %q", got)
+	}
+	if got := tomorrow.Data()["until"]; got != "Tue 5 Mar 20:00" {
+		t.Fatalf("push data until = %v", got)
 	}
 }

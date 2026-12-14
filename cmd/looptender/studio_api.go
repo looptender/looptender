@@ -275,6 +275,7 @@ type studioSnapshot struct {
 	Loops         []studioLoop      `json:"loops"`
 	Accounts      studioAccounts    `json:"accounts"`
 	Work          studioWork        `json:"work"`
+	Away          *studioAwayState  `json:"away,omitempty"`
 }
 
 type studioInfo struct {
@@ -899,6 +900,7 @@ func (s *studioAPI) snapshotFor(ctx context.Context, identifiers bool) ([]byte, 
 	var buf bytes.Buffer
 	snap := buildStudioSnapshot(report, dockBuildLabel(version))
 	snap.Work = buildStudioWork(report, readStudioNativeLanes(s.reader.directory))
+	snap.Away = studioAwaySnapshot(identifiers)
 	if err := json.NewEncoder(&buf).Encode(snap); err != nil {
 		return nil, err
 	}
@@ -982,6 +984,8 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 		s.serveSettingsGet(w, r, h, session)
 	case rest == studioApprovalsPath:
 		s.serveApprovalsGet(w, r, h, session)
+	case rest == studioAwayPath:
+		s.serveAway(w, r, h, session)
 	case rest == "studio":
 		http.Redirect(w, r, "studio/", http.StatusFound)
 	case strings.HasPrefix(rest, studioPagePrefix) && s.root == nil && s.pages != nil:
