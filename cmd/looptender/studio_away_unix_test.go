@@ -166,6 +166,7 @@ func TestStudioAwayRefusesBadRequestsAndASwappedConfirm(t *testing.T) {
 		`{"action":"end","level":"quiet"}`,
 		`{"action":"start","level":"quiet","scope":["loop:example-loop"]}`,
 		`{"action":"start","level":"quiet","scope":[]}`,
+		`{"action":"start","level":"quiet","scope":["project:example-app","project:example-api"]}`,
 		`{"action":"start","level":"quiet","forMinutes":4,"scope":["project:example-app"]}`,
 		`{"action":"start","level":"quiet","forMinutes":60,"until":"2030-03-04T12:00:00Z","scope":["project:example-app"]}`,
 		`{"action":"start","level":"quiet","scope":["project:example-app"],"extra":1}`,

@@ -168,7 +168,7 @@ func decodeStudioAwayRequest(body io.Reader) (studioAwayRequest, string, bool) {
 	case "start":
 		_, hasFor := fields["forMinutes"]
 		_, hasUntil := fields["until"]
-		if req.Level == "" || len(req.Scope) == 0 || len(req.Scope) > away.MaxScopes || (hasFor && hasUntil) || (hasFor && (req.ForMinutes < 5 || req.ForMinutes > 72*60)) || (hasUntil && req.Until == nil) {
+		if req.Level == "" || len(req.Scope) != 1 || (hasFor && hasUntil) || (hasFor && (req.ForMinutes < 5 || req.ForMinutes > 72*60)) || (hasUntil && req.Until == nil) {
 			return studioAwayRequest{}, "", false
 		}
 		for _, sc := range req.Scope {
