@@ -10,10 +10,11 @@ In short:
   thread's provider. The person confirms or edits it, and the thread's title is
   set to match in the same step. This is slice 1.
 - **One rule makes all three names:** thread title, loop name and loop ID.
-- **Where a coordinator lands is still open.** The recommendation is one
-  sidebar section per project.
+- **Where a coordinator lands is still open.** The recommendation, a close one,
+  is a sidebar section per project. It would replace the owner's own choice of
+  2026-11-30.
 - **Starting one takes two choices**, the project and the provider, in BB or in
-  Studio.
+  Studio. Studio keeps its decided **Review** before **Start**.
 
 The owner, 2026-12-15: "looptender is kinda in a weird place in bb for adding a
 new coordinator - and they dont follow naming conventions", then "yea in add to
@@ -22,8 +23,9 @@ looptender we have to make it choose right now", "name*".
 This page builds on two decided designs and does not reopen them:
 [start a coordinator from Studio](studio-new-coordinator.md), which covers the
 headless launch, its caps and its permissions, and the
-[working agreement](working-agreement.md). It changes one earlier decision, the
-single "Looptender" section, and only if the owner picks that in question 1.
+[working agreement](working-agreement.md). One earlier decision is in question:
+on 2026-11-30 the owner chose a single "Looptender" section holding the live
+coordinators of every project. Question 1 asks whether to replace it.
 
 Every project, loop and thread below is fictional.
 
@@ -94,20 +96,50 @@ reads as that project's name.
 
 | Part | Source, in order |
 | --- | --- |
-| Project | The project part of a live coordinator loop in the same project whose name already fits; else BB's project name; else the folder's name. Studio uses its known project's name in place of BB's |
+| Project | The spelling a person already confirmed for this BB project; else BB's project name; else the folder's name. Studio uses its known project's name in place of BB's |
 | Role | The person's choice on the form |
 | Provider | The thread's `providerId`, shown as Claude Code, Codex, Antigravity or Grok Build; any other provider by BB's own name for it. For a headless loop, its first route's provider |
 | Number | Loops already known in the same project, below |
 
-**Numbers.** There are two cases:
+**Project names.** BB often names a project after its folder, such as
+`example-notes`. A name with no spaces and no capitals is split at `-` and `_`
+and capitalised: "Example Notes". Any other name is used as it is.
 
-- **A second coordinator at the same time** gets the lowest free number in its
-  name: `Example Notes · Coordinator 2 (Codex)`, ID
-  `example-notes-coordinator-2`. The one-line slice the person writes for a
-  second coordinator, already decided, goes in its task.
-- **A successor** keeps the name, because it is the same line of work. Only
-  its ID takes the next unused number, since an ID is also a directory and is
-  never reused. The two numbers can differ.
+- **The spelling can be corrected.** The project part is compared ignoring case,
+  spaces, hyphens and underscores, so "Example notes" or "ExampleNotes" fits.
+  The plugin remembers the confirmed spelling for that BB project's ID and
+  proposes it next time.
+- **A different name needs a choice.** "Field Notes" for `example-notes` is
+  flagged. **Use for this project** remembers it; **Keep my name** accepts it
+  for this loop only and remembers nothing, so a typo does not spread.
+- **If BB's project is renamed**, the next proposal comes from the new name.
+- **Studio and BB share it from slice 3**, when Looptender stores the spelling.
+  Until then only the plugin has it.
+- **A name with no ASCII letters or digits** is kept in the title and loop name.
+  The ID uses the folder's name, or `project-` and four characters if that has
+  none either.
+- **Too long:** the project part is shortened, in the name at 80 characters and
+  in the ID at 64. The role, number and provider are always kept.
+- **Two projects with the same name:** the form says so and asks for a name that
+  tells them apart. If the person keeps it, the ID gets four extra characters,
+  and under option A both projects share a section.
+
+**Numbers.** There are two cases, and they look different:
+
+| Case | Name | ID |
+| --- | --- | --- |
+| A second coordinator at the same time | The lowest free number: `Example Notes · Coordinator 2 (Codex)` | `example-notes-coordinator-2` |
+| A successor of the first | Same project and number: `Example Notes · Coordinator (Codex)` | `example-notes-coordinator-r2`, then `-r3` |
+| A successor of Coordinator 2 | `Example Notes · Coordinator 2 (Codex)` | `example-notes-coordinator-2-r2` |
+
+A successor continues the same line of work, so the loop it replaces does not
+count as having taken the name. Its ID must be new, because an ID is also a
+directory. The `r` keeps "second run of this coordinator" apart from
+"Coordinator 2". The one-line slice the person writes for a second coordinator,
+already decided, goes in its task.
+
+Two loops in a succession can therefore share a name. Wherever a person picks a
+loop, the ID is shown beside the name.
 
 If the plugin cannot read the project's other loops, it says so and does not
 claim there are none. `init` still refuses a taken ID.
@@ -126,21 +158,23 @@ stored name can be out of date after a move, as it can today.
 loop is named `Project · <thread title>`, for example
 `Harbor Docs · Link checker`, matching the [glossary](../glossary.md#names).
 The thread's title is left alone, and the ID is the project plus four
-characters, so no text from a title reaches a path. Lanes keep their own titles.
+characters. Under this rule no text from a title reaches a path; today it does,
+because the ID is made from the title. Lanes keep their own titles.
 
 ### If the person edits the name
 
 The name stays editable. It is compared with the rule as it is typed, and each
 difference is named with its fact:
 
-- the project is not the one BB shows;
+- the project is a different name, beyond spelling, from the one BB shows;
 - the separator is `-` or `—`, not `·`;
 - the role is missing or misspelled;
 - the provider is missing, or is not this thread's;
 - the number is already taken by a live coordinator.
 
-One button puts the proposed name back. **Keep my name** accepts the edit. The
-existing limits (printable, 80 characters, a valid ID) still refuse. The ID
+One button puts the proposed name back. **Keep my name** accepts the edit, and
+**Use for this project** appears when the project part differs. The existing
+limits (printable, 80 characters, a valid ID) still refuse. The ID
 never follows a name that does not fit: it stays the one the rule gives, so a
 typo cannot become permanent. Options still lets the person set another ID.
 
@@ -154,7 +188,11 @@ what to change.
 | --- | --- | --- |
 | Loop name | Yes | It is one file; `looptender display-name` already changes it and nothing else |
 | Thread title | Yes, as its own tick | It is the person's thread in BB |
-| Loop ID | **No** | The ID is the loop's directory, its `loop.name`, and a reference in succession records and saved commands. Changing it is a migration with a stopped supervisor, to correct text that is rarely shown |
+| Loop ID | **No** | The ID is the loop's directory, its `loop.name`, and a reference in succession records and saved commands. Changing it is a migration with a stopped supervisor, and those saved commands would stop working |
+
+The ID is not hidden: it is what `--loop NAME` takes for replies, claims,
+fallbacks and routes, and alerts carry it. That makes a wrong one worth
+preventing, which slice 1 does, and costly to change afterwards.
 
 A misspelled ID therefore stays until that line of work gets its next loop,
 which takes the rule's ID. No role is stored today, so the list can only find
@@ -179,31 +217,49 @@ Checked against the BB 0.51.0 CLI, the plugin SDK version the plugin pins
   and **By machine** ignore them.
 - Section order, sort and folding belong to the person's own Thread list
   preferences. Looptender should not write those.
+- **Each coordinator's lanes fold**, with the arrow on its row, in any section.
+  BB remembers it per thread.
 - An empty section stays until someone deletes it.
 
 ### Options, with five projects and forty lanes
 
-![The sidebar today and two options, light](coordinator-start/sidebar-1180-light.png)
+![The sidebar as a coordinator landed, and two options, light](coordinator-start/sidebar-1180-light.png)
 
-![The sidebar today and two options, dark](coordinator-start/sidebar-1180-dark.png)
+![The sidebar as a coordinator landed, and two options, dark](coordinator-start/sidebar-1180-dark.png)
 
 | | What the owner sees | Can BB do it | Cost |
 | --- | --- | --- | --- |
-| **A. One section per project** (recommended) | Five headings, each with its coordinator and lanes. Fully open: 50 rows. With one 20-lane project open and four folded: 26 | Yes | Small: the placer takes a section name, and the on/off setting becomes a choice |
-| **B. One "Coordinators" section** | One heading over five coordinators and forty lanes, 46 rows, in order of activity. Reads correctly once titles follow the rule | Yes | Smallest: one new name, plus renaming or replacing today's section |
-| **C. One section, coordinators apart from lanes** | Five coordinators, then forty lanes | **No.** A section has no groups inside it | Needs a change in BB |
+| **A. One section per project** (recommended, narrowly) | Five headings, each with its coordinator and lanes | Yes | Small: the placer takes a section name, and the on/off setting becomes a choice |
+| **B. One section for every project** | One heading over five coordinators, each with its lanes, in order of activity. This is today's "Looptender" section, or the same one renamed "Coordinators" | Yes | None to keep it; one rename otherwise |
+| **C. One section, coordinators apart from lanes** | Five coordinators, then forty lanes | **No.** A section has no groups inside it. Folding the lanes in B gives most of it | Needs a change in BB |
 | **D. Coordinators in the section, lanes under their project** | Five coordinators; lanes elsewhere | **Not without removing each lane's parent** | Breaks lane wakes and lane counts |
 
-**Recommendation: A.** The heading then says whose lanes these are, a new
-project cannot read as part of another, and a finished project folds away as
-one thing. Its price is that no single heading lists every coordinator; Studio's
-Work page does that. For a person whose own project is called Looptender, the
-existing section simply becomes that project's section.
+Folding works the same in both, so neither is shorter in a way that matters:
+
+| Rows shown | A | B |
+| --- | --- | --- |
+| Everything open | 50 | 46 |
+| One 20-lane project open, the other lanes folded | 30, or 26 with the other sections folded | 26 |
+| All lanes folded | 10, or 5 with the sections folded | 6 |
+
+**Recommendation: A, and it is close.** The reason is the heading, not the row
+count. It names the project whose lanes these are, so a new coordinator cannot
+read as part of another project, and a project folds as one thing.
+
+**What the owner would lose.** The single section was the owner's choice, and it
+does one thing A cannot: one BB list of every live coordinator. Under A that list
+is only in Studio's Work page. If that list matters more than the headings, keep
+B: the naming rule already puts the project first on every row, and folding
+keeps it short.
+
+For a person whose own project is called Looptender, A turns the existing
+section into that project's section.
 
 Under A:
 
-- The section is named with the rule's project part. An existing section with
-  that name is used.
+- The section is named with the rule's project part. An existing section is used
+  if its name matches exactly, else if it matches ignoring case, spaces and
+  hyphens; of several, the oldest. Otherwise one is created.
 - The rules that hold today stay: only the thread being set up moves, a lane
   never moves, and a thread a person already put in a section stays there.
 - Existing coordinators move only from the same tick list as names, one line
@@ -257,18 +313,26 @@ On a phone:
 
 1. The person opens **New thread** and picks the project and provider in BB's
    own pickers.
-2. They set the Looptender switch to **coordinator**. If the message box is
-   empty, the plugin fills in the standard first message. Text the person
-   already typed stays.
+2. They set the Looptender switch to **coordinator**. The plugin puts the
+   standard lines at the top of the message box: confirm the loop, and start no
+   lanes and no project work until it exists. Text the person already typed
+   stays below them. All of it is visible and can be edited.
 3. They press **Start coordinator**. BB creates the thread because the person
    sent the message, as it does today with **Send and start supervising**. The
    plugin sets the title and section, creates the loop and starts it.
+
+This follows the plugin's existing setting **Add to Looptender from the New
+thread screen**. On automatic, the default, the loop starts. On review first,
+the button reads **Create coordinator**, the loop is created switched off, and
+the person starts it from the thread's card.
 
 **The loop comes seconds after the thread, not before it.** The plugin waits
 for BB to deliver the first message before it creates a loop. The rule that a
 coordinator has a loop before it gets work is kept by the message itself: its
 first instruction is to confirm the loop and to start no lanes and no project
-work until there is one. That is an instruction, not a lock. If setup fails,
+work until there is one. **That is an instruction, not a lock.** A person who
+deletes those lines can have an agent working before its loop exists; the card
+then says the lines are missing and offers to put them back. If setup fails,
 the thread's card says it is not supervised and offers the existing next step.
 
 ### In Studio: a headless coordinator (with the decided launch)
@@ -279,18 +343,25 @@ the thread's card says it is not supervised and offers the existing next step.
 
 ![New coordinator in Studio at 390px, light](coordinator-start/studio-390-light.png)
 
-1. **Work → New coordinator.** The person picks the project and the provider.
-2. The same page shows everything the launch writes and starts, with the name
-   and ID from the rule. **Change…** opens the other settings.
-3. **Start** is the confirmation. If anything shown has changed since it was
-   read, Studio shows the review again in place of starting.
+The picture shows both steps side by side. Studio shows one at a time.
 
-This is the launch from [the decided design](studio-new-coordinator.md) with its
-four sections reduced to two choices; its permissions, caps and presence check
-are unchanged, and **Change…** shows the full list of commands and folders. A
-headless coordinator has no BB thread, so there is nothing to title or place: it
-appears in Studio under its project. A BB thread from Studio stays "later", as
-decided, so the page points to BB's New thread screen instead.
+1. **Choose.** In **Work → New coordinator** the person picks the project and the
+   provider. Everything else is filled in; **Change…** opens the other settings.
+   Then they press **Review**.
+2. **Review.** Studio shows everything the launch creates, starts and allows: the
+   name and ID from the rule, the account and its usage, the commands and
+   writable folders, what it cannot do, lanes, caps, the agreement, and **Talks
+   to**, ticked. **Start** is the one confirmation. If anything shown has
+   changed since it was read, Studio shows the review again in place of
+   starting.
+
+This is the launch from [the decided design](studio-new-coordinator.md), with
+its **Review** then **Start**, permissions, caps and presence check unchanged.
+Only the first step is shorter: its four sections become two choices. Nothing
+the session gets is left out of the review. A headless coordinator has no BB
+thread, so there is nothing to title or place: it appears in Studio under its
+project. A BB thread from Studio stays "later", as decided, so the page points to
+BB's New thread screen instead.
 
 ### Who does what
 
@@ -300,7 +371,8 @@ decided, so the page points to BB's New thread screen instead.
 | Propose the name, title, ID and section | | Yes, in BB | Yes, in Studio |
 | Confirm or edit them | Yes | | |
 | Create the BB thread | Sends the message | | Never in this flow |
-| Title and place that one thread | | Yes, once | |
+| Title that one thread | Confirms it | Yes; again only on **Try again** | |
+| Place that one thread, creating its section if missing | Confirms it, except through the agent's add tool | Yes | |
 | Write the loop and its name | | Asks for it | Yes |
 | Start supervision | Presses start | Asks for it | Yes |
 | Rename or move anything older | Ticks each line | Yes | Loop names only |
@@ -315,17 +387,22 @@ Quoted from AGENTS.md, with what each means here.
   [quoted wording](studio-new-coordinator.md#the-proposal) is unchanged here and
   still shown to the owner before it is applied.
 - "It never creates a conversation otherwise, and never stops, archives,
-  re-parents or messages the conversation it leaves." Nothing here touches a
-  conversation a loop leaves. AGENTS.md does not mention titles or sections; the
-  plugin's README does, and says a thread is not renamed or moved when its loop
-  ends. That stays true.
+  re-parents or messages the conversation it leaves." Looptender
+  itself still does none of these. In the plugin, a person can already tick
+  **Continue existing**'s steps that rename the earlier thread "(retired)" or
+  archive it; that stays, and the list of existing names adds another tick.
+  AGENTS.md does not mention titles or sections; the plugin's README does, and
+  says a thread is not renamed or moved when its loop ends. That stays true.
 - "keepgoing never extends its own reach. It uses only the routes, accounts and
   devices a person configured". The flow uses the provider the person picked and
   adds no route.
 - "It never attaches an existing loop, touches another thread, resumes, renews
   sends, or changes routes or accounts." This is about the tool an agent may
-  call. That tool keeps naming loops as it does now and **does not set titles**.
-  Titles are set only from the person's form.
+  call. That tool keeps naming loops as it does now and **does not set titles**;
+  titles are set only from the person's form. **It does place its own thread
+  today, with no person confirming**, because placement follows every successful
+  create (`server.ts:828`). This design keeps that and says so in the sentence
+  below.
 - "It never reads transcript text to make a decision." The name comes from the
   project, role, provider and loop records. A BB title is shown to the person
   and used as text in a **One task** name; it decides nothing.
@@ -335,13 +412,22 @@ marker that says "this came from the form" is cooperative, not proof of a
 person.
 
 **No AGENTS.md sentence has to change for the BB slices.** The existing text
-does not cover the plugin writing a title or a section, so one added sentence
-would make the limit explicit. Proposed wording, not applied:
+does not cover the plugin writing a title or a section, so added wording would
+make the limit explicit. It describes what ships today as well as what is
+proposed. Proposed wording, not applied:
 
-> The BB plugin may set the title and sidebar section of the thread a person is
-> putting under supervision, once, in the step that person confirms, and of
-> other threads only when a person confirms a list naming each one; it never
-> retitles or moves a thread otherwise.
+> The BB plugin may set the title of the thread being put under supervision,
+> only in a step the person confirms, and again only when the person asks it to
+> try again. It may put that thread in a sidebar section, creating the section
+> if it is missing, unless the person turned placement off; this includes a
+> thread set up through the agent's add tool, where no person confirms it, and
+> a thread whose handoff a person approved. It retitles, moves or archives any
+> other thread only when a person ticks that action for that thread, as in
+> Continue existing's steps for the earlier thread or the list of existing
+> names, and never otherwise.
+
+If question 8 is answered yes, the pull request for slice 6 also proposes the
+words for the title and section of a thread a handoff creates.
 
 ## 6. Slices
 
@@ -351,11 +437,11 @@ Smallest first. Each is one pull request unless it says otherwise.
 | --- | --- | --- | --- |
 | **1. Add to Looptender picks the name** | The rule as one tested function in the plugin; the role choice; the proposed name; the check on edits; the title set on create; the same rule in **Continue existing** | Questions 2 to 4 | In a real BB: one new thread named and titled; one edited name; one title changed during the review; one failed rename |
 | **2. Placement** | The section setting, with the chosen option; placement also after an approved handoff | Question 1 | One coordinator in a new section and one in an existing one; a lane stays under its parent |
-| **3. The rule in Looptender itself** | `init --role coordinator` proposes and checks the same names; the name is stored without the provider and shown with the current one; a role is recorded | Slice 1 | A loop moved to another provider shows the new provider |
+| **3. The rule in Looptender itself** | `init --role coordinator` proposes and checks the same names; the name is stored without the provider and shown with the current one; a role and the project's confirmed spelling are recorded | Slice 1 | A loop moved to another provider shows the new provider |
 | **4. Coordinator on the New thread screen** | The switch's coordinator choice and the standard first message | Slices 1 and 2, question 6 | One real start from an empty project to a supervised first turn. This path has never been run in a real BB |
 | **5. Tidy existing names and places** | The tick list, in the plugin for titles and sections, in Studio for loop names | Slices 2 and 3, question 5 | The owner reviews the list and confirms it |
 | **6. Threads a handoff creates** | The rule's title plus the recovery token, and the old thread's section, passed when the thread is created | Slice 3, question 8 | One real handoff that creates a thread |
-| **7. Studio's New coordinator page** | The two-choice page over the decided launch | That design's slice 1 | The owner starts Studio and runs one launch |
+| **7. Studio's New coordinator page** | Two choices, then the decided review and Start | That design's slice 1 | The owner starts Studio and runs one launch |
 
 **What needs the owner.** Nobody may start the menu or Studio from a thread, so
 slices 5 (loop names) and 7 need the owner to open Studio. Installing a new
@@ -366,19 +452,28 @@ Two copies of the rule, TypeScript in slice 1 and Go in slice 3, must agree.
 Both run the same table of examples from one shared fixture file.
 
 When slice 1 ships, the plugin README's setup section and the glossary's names
-gain the rule. When slice 2 ships, the README's section paragraph changes.
+gain the rule; the glossary's `project · goal` becomes the form for loops that
+are not coordinators. When slice 2 ships, the README's section paragraph changes, and so
+does "Retired coordinators and the Looptender section" in
+[coordinating lanes](../coordinating-lanes.md), which tells people to create the
+single section by hand.
 
 ## 7. Questions for the owner
 
-"As recommended" answers all of them.
+Please answer 1 and 7 separately: 1 replaces a choice you made, and 7 adds to
+AGENTS.md. "As recommended" covers 2 to 6 and 8.
 
-1. **Where does a coordinator land?** Recommended: one sidebar section per
-   project, replacing the single "Looptender" section. Alternative: one section
-   called "Coordinators" for every project.
+1. **Where does a coordinator land?** On 2026-11-30 you chose one "Looptender"
+   section for the live coordinators of every project. Recommended, narrowly:
+   replace it with one section per project. You gain a heading that names each
+   project; you lose the one BB list of every coordinator. Alternative: keep one
+   section, as "Looptender" or renamed "Coordinators", and let the new names do
+   the work.
 2. **Is this the rule?** Recommended: `Project · Coordinator (Provider)` for the
    title and loop, and an ID without the provider, such as
-   `example-notes-coordinator`. Alternative: the provider in the ID too, which
-   goes out of date when a loop moves.
+   `example-notes-coordinator`, with `-2` for a second coordinator and `-r2` for
+   a successor. Alternative: the provider in the ID too, which goes out of date
+   when a loop moves.
 3. **What if you type a name that does not fit?** Recommended: say exactly what
    differs, offer the fix in one click, and still allow yours. Alternative:
    refuse it.
@@ -387,10 +482,12 @@ gain the rule. When slice 2 ships, the README's section paragraph changes.
 5. **Existing loops and threads?** Recommended: one list where you tick what to
    rename or move; loop IDs are never changed. Alternative: leave them all as
    they are.
-6. **Starting a coordinator from New thread?** Recommended: one button sends a
-   standard first message and starts supervision. Alternative: it creates the
-   loop switched off and you start it.
-7. **Add the AGENTS.md sentence quoted in section 5?** Recommended: yes, with
+6. **Starting a coordinator from New thread?** Recommended: one button sends the
+   message and follows your existing setting, which starts supervision unless you
+   chose review first. The loop arrives seconds after the thread, and the
+   standard lines asking the agent to wait are an instruction, not a lock.
+   Alternative: always create the loop switched off, and you start it.
+7. **Add the AGENTS.md wording quoted in section 5?** Recommended: yes, with
    slice 1. Alternative: no change; the plugin README carries the rule.
 8. **Threads a handoff creates?** Recommended: give them the same name, plus the
    short token Looptender needs to find them again, and the old thread's
@@ -408,6 +505,6 @@ Question 1 does not hold up slice 1.
   reaches the "Looptender" section through the plugin's create step, or by being
   created from that section's own "+".
 - The mockups are HTML drawings. The form uses the plugin's stylesheet and the
-  Studio page uses Studio's, but BB's own window is approximate. The Agreement
-  row in Studio depends on the working agreement, which is decided and not
+  Studio page uses Studio's, but BB's own window is approximate. The agreement
+  in Studio's review depends on the working agreement, which is decided and not
   built.
