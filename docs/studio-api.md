@@ -1559,7 +1559,9 @@ remote device yet: remote Studio returns `403` on all three.
   `notice`, or `unreadable: true` when the record could not be read or
   checked), `canStart`, `levels` (each with `available` and `maxHours`),
   `projects` with registered loops, and the absence's `summary` when there is
-  one. Scope and decision file names are withheld unless the request adds
+  one. `state.digest` gives the cadence (`every`), digests `sent` (at most
+  12), `lastAt` and notices `held` since the last, and `digests` lists each
+  digest's time, number and counts. Scope and decision file names are withheld unless the request adds
   `?identifiers=1`. The chooser's project names are shown without it to a
   session that may start away mode, as the routes page shows a person what
   they may edit; a non-person or controls-only session gets none. Loop names
@@ -1568,7 +1570,9 @@ remote device yet: remote Studio returns `403` on all three.
 - **`POST api/v2/away/prepare` and `confirm`** take
   `{"action": "start", "level": "quiet", "scope": ["project:<name>"], "forMinutes": 5-4320}`
   (or `"until": "<RFC 3339>"` in place of `forMinutes`, or neither for "until
-  I'm back"; one scope per start in this slice) or exactly `{"action": "end"}`, with `X-Keepgoing-Form` as for
+  I'm back"; one scope per start in this slice; optional
+  `"digestEvery": "off"|"1h"|"2h"|"4h"|"8h"`, where leaving it out means 2 hours,
+  or the current cadence when already away) or exactly `{"action": "end"}`, with `X-Keepgoing-Form` as for
   other changes. `prepare` returns a preview naming the scope, the end, and
   the start notice that will be sent; `confirm` takes the preview's form, which
   is single-use, expires after 2 minutes and is bound to the session and the

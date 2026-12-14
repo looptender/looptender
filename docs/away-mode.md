@@ -92,8 +92,7 @@ A digest is a short "So far" push of counts while you are away.
   scope is being checked, the count waits for `back` or `away status`.
 - **Records.** Each digest is appended to `away/digests.jsonl` (the away id,
   the time, its number and the four counts), private like the rest of the
-  away folder. Studio will show the digests of an absence once its side lands;
-  the Studio API does not serve them yet.
+  away folder. The Studio API serves the digests of the latest absence.
 
 ## Coming back
 
@@ -157,9 +156,9 @@ Studio's Away page and its "I'm back" button use the same steps through the
 local Studio session, reviewed before it starts, with the same start notice and
 presence rule; ending is open to any session. Studio draws only the levels the
 core lists and does not enforce Quiet itself: the core refuses any other level.
-A remote device cannot read or change away mode yet. Studio does not offer a
-digest cadence yet: going away from Studio uses the 2-hour default, and
-staying away from Studio keeps the cadence already chosen.
+A remote device cannot read or change away mode yet. The
+chooser sets the digest cadence, and Studio lists the digests of the latest
+absence.
 
 ## Records
 

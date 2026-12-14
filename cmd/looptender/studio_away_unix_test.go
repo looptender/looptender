@@ -171,6 +171,10 @@ func TestStudioAwayRefusesBadRequestsAndASwappedConfirm(t *testing.T) {
 		`{"action":"start","level":"quiet","forMinutes":60,"until":"2030-03-04T12:00:00Z","scope":["project:example-app"]}`,
 		`{"action":"start","level":"quiet","scope":["project:example-app"],"extra":1}`,
 		`{"action":"leave"}`,
+		`{"action":"start","level":"quiet","scope":["project:example-app"],"digestEvery":""}`,
+		`{"action":"start","level":"quiet","scope":["project:example-app"],"digestEvery":"3h"}`,
+		`{"action":"start","level":"quiet","scope":["project:example-app"],"digestEvery":null}`,
+		`{"action":"end","digestEvery":"2h"}`,
 		`{"action":"end"} {}`,
 	} {
 		if code, _, raw := s.post(t, "prepare", s.form, body); code != http.StatusBadRequest {
@@ -308,5 +312,30 @@ func TestStudioAwayStartChecksThePersonAgainAtConfirm(t *testing.T) {
 	}
 	if r, _ := away.Load(s.awayDir); r != nil {
 		t.Fatalf("record written: %+v", r)
+	}
+}
+
+func TestStudioAwayTakesADigestCadenceAndServesTheDigests(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	body := `{"action":"start","level":"quiet","scope":["project:example-app"],"digestEvery":"4h"}`
+	studioValidateServed(t, "awayStartRequest", []byte(body))
+	_, prep, raw := s.post(t, "prepare", s.form, body)
+	if prep.Preview == nil || !strings.Contains(raw, "a digest every 4h") {
+		t.Fatalf("the review does not state the cadence: %s", raw)
+	}
+	_, conf, _ := s.post(t, "confirm", prep.Preview.Form, strings.Replace(body, "4h", "1h", 1))
+	if conf.Result == nil || conf.Result.Outcome != "review_again" {
+		t.Fatalf("a changed cadence confirmed: %+v", conf)
+	}
+	if conf := s.run(t, body); conf.Result.Outcome != "done" {
+		t.Fatalf("start = %+v", conf.Result)
+	}
+	s.digestAt(t, 4*time.Hour)
+	doc, raw2 := s.doc(t, false)
+	if d := doc.State.Digest; d == nil || d.Every != "4h" || d.Sent != 1 || d.Held != 0 || !d.LastAt.Equal(awayT0.Add(4*time.Hour)) {
+		t.Fatalf("state digest = %+v", d)
+	}
+	if len(doc.Digests) != 1 || doc.Digests[0].N != 1 || !doc.Digests[0].At.Equal(awayT0.Add(4*time.Hour)) || strings.Contains(string(raw2), "flushAt") {
+		t.Fatalf("digests = %s", raw2)
 	}
 }
