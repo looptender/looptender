@@ -1,0 +1,1 @@
+- While you are away, a hold over a metered route's spend (a ceiling reached, spend unknown, the route not approved, or the provider out of money) pushes at once instead of waiting for the next digest. Its `await_user` report carries `"hold": "spend"`. See [Away mode](docs/away-mode.md#digests-while-away).
