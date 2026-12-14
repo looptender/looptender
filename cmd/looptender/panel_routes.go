@@ -354,53 +354,12 @@ func (c *panelChanges) prepareRoutes(session string, in panelRouteInput) panelRo
 		if review.entry != nil {
 			return c.prepareLoopRouteAdd(session, in, review)
 		}
-		if c.caller != "" {
-			return panelRouteFailure(agentIdentityRefusal().Text)
+		req, account, lines, failure := c.standardRouteAdd(routeAddFields{Account: in.Account, Model: in.Model, Effort: in.Effort, Limit: in.Limit, Behavior: in.Behavior, NewConversation: in.NewConversation}, base, false)
+		if failure != "" {
+			return panelRouteFailure(failure)
 		}
-		all, err := c.routeAccounts()
-		if err != nil {
-			return panelRouteFailure("The selected account catalog cannot be read. Nothing was changed.")
-		}
-		for _, a := range all {
-			if a.ID == in.Account {
-				copy := a
-				review.account = &copy
-				break
-			}
-		}
-		a := review.account
-		if a == nil || (a.Provider != "claude-code" && a.Provider != "codex") {
-			return panelRouteFailure("Choose an existing Claude Code or Codex account selection.")
-		}
-		if in.Model == "" || len(in.Model) > 128 || fallbackAddModelName("model", in.Model) != nil || (in.Effort != "" && fallbackAddModelName("effort", in.Effort) != nil) {
-			return panelRouteFailure("Enter a plain model name and, if used, a plain effort name.")
-		}
-		if in.Limit == "" || len(in.Limit) > 128 || fallbackAddGroup(&config.Config{}, in.Limit) != nil {
-			return panelRouteFailure("Choose a limit relationship and a label using letters, digits, dots, underscores or hyphens.")
-		}
-		if !slices.Contains([]string{config.EnterSameConversation, config.EnterNewConversation, config.EnterHeadless}, in.Behavior) || (in.Behavior == config.EnterNewConversation && !in.NewConversation) {
-			return panelRouteFailure("Choose how the route runs. Starting a conversation requires explicit permission.")
-		}
-		if in.Behavior == config.EnterHeadless && a.Provider == "codex" && in.Effort != "" {
-			return panelRouteFailure("Codex CLI routes have no effort override. Leave effort empty.")
-		}
-		if in.Behavior != config.EnterHeadless && a.Mode != "externally_managed" {
-			return panelRouteFailure("Conversation routes require an externally managed account selection. A catalog selection does not change the account used by a BB thread.")
-		}
-		if in.Behavior == config.EnterHeadless && a.Mode == "externally_managed" {
-			return panelRouteFailure("Choose an inherited or existing-directory account selection for a headless route.")
-		}
-		id, err := panelRandom(12)
-		if err != nil {
-			return panelRouteFailure("A route could not be prepared. Nothing was changed.")
-		}
-		base.id = "route-" + strings.ToLower(id)
-		base.route = config.Route{ID: base.id, Provider: a.Provider, Model: in.Model, Effort: in.Effort, Group: in.Limit, Account: a.ID, Enter: in.Behavior}
-		if in.Behavior == config.EnterHeadless && a.Mode == "explicit_directory" {
-			base.route.AccountDir = a.Directory
-		}
-		review.lines = []string{"Account selection you state: " + a.Label + " (" + a.Provider + "). This does not verify a live thread's login.", "Model: " + in.Model + ". Effort: " + in.Effort + " (empty uses provider default).", "Recorded limit label: " + in.Limit + ". Sharing or independence is your configuration statement, not verified quota.", "Conversation behavior: " + map[string]string{config.EnterSameConversation: "continue the loop's existing BB conversation", config.EnterNewConversation: "may create a BB conversation at handoff, only for loops already opted in", config.EnterHeadless: "run the loop's CLI with inherited login or the selected existing directory"}[in.Behavior] + "."}
-		review.requests = []routeChangeRequest{base}
+		review.account, review.lines = account, lines
+		review.requests = []routeChangeRequest{req}
 	case "own":
 		if review.entry == nil || in.ID != "" || in.To != 0 {
 			return panelRouteFailure("Choose a registered loop to give it its own route list.")
@@ -505,6 +464,99 @@ func (c *panelChanges) prepareRoutes(session string, in panelRouteInput) panelRo
 	}
 	return reply
 }
+
+type routeAddFields struct {
+	Account         string
+	Model           string
+	Effort          string
+	Limit           string
+	Behavior        string
+	NewConversation bool
+	At              int
+}
+
+func (c *panelChanges) standardRouteAdd(f routeAddFields, base routeChangeRequest, byHandle bool) (routeChangeRequest, *accounts.Entry, []string, string) {
+	if c.caller != "" {
+		return base, nil, nil, agentIdentityRefusal().Text
+	}
+	dir, err := c.routeAccountDirectory()
+	if err != nil {
+		return base, nil, nil, "The selected account catalog cannot be read. Nothing was changed."
+	}
+	catalog, err := accounts.Load(dir)
+	if err != nil {
+		return base, nil, nil, "The selected account catalog cannot be read. Nothing was changed."
+	}
+	want := f.Account
+	if byHandle {
+		id, ok := catalog.ByHandle(f.Account)
+		if !ok {
+			return base, nil, nil, "Choose an existing Claude Code or Codex account selection."
+		}
+		want = id
+	}
+	var a *accounts.Entry
+	for _, e := range catalog.Entries {
+		if e.ID == want {
+			copy := e
+			a = &copy
+			break
+		}
+	}
+	if a == nil || (a.Provider != "claude-code" && a.Provider != "codex") {
+		return base, nil, nil, "Choose an existing Claude Code or Codex account selection."
+	}
+	if a.Billing != "" {
+		return base, nil, nil, studioAddRefusalBilling
+	}
+	if f.Model == "" || len(f.Model) > 128 || fallbackAddModelName("model", f.Model) != nil || (f.Effort != "" && fallbackAddModelName("effort", f.Effort) != nil) {
+		return base, nil, nil, "Enter a plain model name and, if used, a plain effort name."
+	}
+	if f.Limit == "" || len(f.Limit) > 128 || fallbackAddGroup(&config.Config{}, f.Limit) != nil {
+		return base, nil, nil, "Choose a limit relationship and a label using letters, digits, dots, underscores or hyphens."
+	}
+	if f.Behavior != config.EnterHeadless {
+		return base, nil, nil, studioAddRefusalConversation
+	}
+	if a.Provider == "codex" && f.Effort != "" {
+		return base, nil, nil, "Codex CLI routes have no effort override. Leave effort empty."
+	}
+	id, err := panelRandom(12)
+	if err != nil {
+		return base, nil, nil, "A route could not be prepared. Nothing was changed."
+	}
+	base.op = "add"
+	base.at = f.At
+	base.id = "route-" + strings.ToLower(id)
+	base.route = config.Route{ID: base.id, Provider: a.Provider, Model: f.Model, Effort: f.Effort, Group: f.Limit, Account: a.ID, Enter: f.Behavior}
+	if a.Mode == "explicit_directory" {
+		base.route.AccountDir = a.Directory
+	}
+	lines := []string{"Account selection you state: " + a.Label + " (" + a.Provider + "). This does not verify a live thread's login.", "Model: " + f.Model + ". Effort: " + routeAddEffortText(f.Effort) + ".", studioAddBillingLine, "Recorded limit label: " + f.Limit + ". Sharing or independence is your configuration statement, not verified quota.", "Runs headless: the loop's CLI with the inherited login or the selected existing directory."}
+	return base, a, lines, ""
+}
+
+func (c *panelChanges) routeAccountReviewed(a *accounts.Entry) (bool, func(), string) {
+	dir, err := c.routeAccountDirectory()
+	if err != nil {
+		return false, nil, "The catalog is unavailable; nothing was changed."
+	}
+	held, err := lock.AcquireNamed(dir, "accounts")
+	if err != nil {
+		return false, nil, "The catalog is changing; review again. Nothing was changed."
+	}
+	all, err := c.routeAccounts()
+	if err == nil {
+		for _, current := range all {
+			if current.ID == a.ID && current.Revision == a.Revision && current.Context == a.Context {
+				return true, func() { _ = held.Release() }, ""
+			}
+		}
+	}
+	_ = held.Release()
+	return false, nil, ""
+}
+
 func panelRouteChange(req routeChangeRequest, apply bool) (routeChangeOut, int) {
 	if req.op == "own" {
 		return routeSourceChange(req, "", "fallbacks.yaml", apply)
@@ -543,53 +595,17 @@ func (c *panelChanges) confirmRoutes(session, value, op, loopKey string) panelRo
 		}
 	}
 	if a := review.account; a != nil {
-		dir, err := c.routeAccountDirectory()
-		if err != nil {
-			return panelRouteFailure("The catalog is unavailable; nothing was changed.")
+		ok, release, failure := c.routeAccountReviewed(a)
+		if failure != "" {
+			return panelRouteFailure(failure)
 		}
-		held, err := lock.AcquireNamed(dir, "accounts")
-		if err != nil {
-			return panelRouteFailure("The catalog is changing; review again. Nothing was changed.")
-		}
-		defer held.Release()
-		all, err := c.routeAccounts()
-		found := false
-		if err == nil {
-			for _, current := range all {
-				if current.ID == a.ID && current.Revision == a.Revision && current.Context == a.Context {
-					found = true
-				}
-			}
-		}
-		if !found {
+		if !ok {
 			return panelRouteReply{Outcome: "review_again", Text: "The selected account changed since review. Nothing was changed. Review again."}
 		}
+		defer release()
 	}
 	if review.add != nil {
-		if !c.loopRouteAccountCurrent(review.account) {
-			return panelRouteReply{Outcome: "review_again", Text: "The selected account context changed. Review again; nothing was changed."}
-		}
-		p, result := writeReviewedFallbackAdd(*review.add, c.caller, exec.LookPath, func(p *fallbackAddPlan) bool {
-			return c.loopRouteAccountCurrent(review.account) && panelLoopAddContext(p, *review.account)
-		})
-		reply := panelRouteReply{Outcome: result.Outcome, Stage: result.Stage, Text: "The reviewed add could not be saved. Inspect the current list before reviewing again."}
-		if result.Outcome == "partial" {
-			reply.Text = "A fallback file may remain without the configuration update; no rollback is claimed. Inspect both files before reviewing again. Nothing is retried automatically."
-		}
-
-		if p != nil && p.written {
-			change := panelLoopAddOut(p)
-			change.Outcome = result.Outcome
-			reply.Changes = []routeChangeOut{change}
-			if result.Outcome == "changed" {
-				reply.Text = "Saved the reviewed route. No model or probe was run."
-				if p.historyFailed {
-					reply.Text += " History could not be recorded; diagnostic evidence is incomplete."
-				}
-			}
-		}
-		c.reader.forget()
-		return reply
+		return c.applyLoopRouteAdd(review)
 	}
 	if op == "ladder" && review.expectedRevision != "" {
 		if curRev, revOK := c.currentRouteRevision(loopKey); !revOK || curRev != review.expectedRevision {
@@ -716,33 +732,68 @@ func panelLoopAddOut(p *fallbackAddPlan) routeChangeOut {
 }
 
 func (c *panelChanges) prepareLoopRouteAdd(session string, in panelRouteInput, review *panelRouteReview) panelRouteReply {
-	refuse := func() panelRouteReply {
-		return panelRouteFailure("Choose a supported headless account context, model, limit and position. This context is unavailable or needs review; nothing was changed.")
-	}
+	refuse := panelRouteFailure(loopRouteAddRefusal)
 	for field := range in.supplied {
 		if !slices.Contains([]string{"op", "loop", "account", "model", "limit", "behavior", "at", "effort"}, field) {
-			return refuse()
+			return refuse
 		}
 	}
-	if in.ID != "" || in.To != 0 || in.Effort != "" || in.Provider != "" || in.NewConversation || len(in.Loops) != 0 || in.Behavior != config.EnterHeadless || in.At < 0 || in.Model == "" || len(in.Model) > 128 || fallbackAddModelName("model", in.Model) != nil || in.Limit == "" || len(in.Limit) > 128 || fallbackAddGroup(&config.Config{}, in.Limit) != nil {
-		return refuse()
+	if in.ID != "" || in.To != 0 || in.Provider != "" || in.NewConversation || len(in.Loops) != 0 {
+		return refuse
+	}
+	lines, p, failure := c.planLoopRouteAdd(routeAddFields{Account: in.Account, Model: in.Model, Effort: in.Effort, Limit: in.Limit, Behavior: in.Behavior, At: in.At}, review, false)
+	if failure != "" {
+		return refuse
+	}
+	value, err := panelRandom(32)
+	if err != nil {
+		return refuse
+	}
+	c.keep(value, panelForm{session: session, key: "routes", action: "add", expires: c.now().Add(panelHoldFormTTL), route: review})
+	return panelRouteReply{Outcome: "preview", Form: value, Lines: lines, Changes: []routeChangeOut{panelLoopAddOut(p)}}
+}
+
+const loopRouteAddRefusal = "Choose a supported headless account context, model, limit and position. This context is unavailable or needs review; nothing was changed."
+
+func (c *panelChanges) planLoopRouteAdd(f routeAddFields, review *panelRouteReview, byHandle bool) ([]string, *fallbackAddPlan, string) {
+	if f.Effort != "" {
+		return nil, nil, studioAddRefusalLoopEffort
+	}
+	if f.Behavior != config.EnterHeadless || f.NewConversation {
+		return nil, nil, studioAddRefusalLoopHeadless
+	}
+	if f.At < 0 || f.Model == "" || len(f.Model) > 128 || fallbackAddModelName("model", f.Model) != nil || f.Limit == "" || len(f.Limit) > 128 || fallbackAddGroup(&config.Config{}, f.Limit) != nil {
+		return nil, nil, loopRouteAddRefusal
 	}
 	cfg, ok := clientConfig(*review.entry)
-	if !ok || cfg.Loop.FollowsStandard() {
-		return refuse()
+	if !ok {
+		return nil, nil, studioAddRefusalUnreadable
+	}
+	if cfg.Loop.FollowsStandard() {
+		return nil, nil, studioAddRefusalFollows
 	}
 	if ownListAuthority(cfg.Loop.StateDir, c.caller) != nil {
-		return refuse()
+		return nil, nil, studioAddRefusalOwner
 	}
 	if _, err := fallbackAddAllowed(cfg); err != nil {
-		return refuse()
+		return nil, nil, studioAddRefusalOwnership
 	}
-	all, err := c.routeAccounts()
+	dir, err := c.routeAccountDirectory()
 	if err != nil {
-		return refuse()
+		return nil, nil, loopRouteAddRefusal
 	}
-	for _, a := range all {
-		if a.ID == in.Account {
+	catalog, err := accounts.Load(dir)
+	if err != nil {
+		return nil, nil, loopRouteAddRefusal
+	}
+	want := f.Account
+	if byHandle {
+		if want, ok = catalog.ByHandle(f.Account); !ok {
+			return nil, nil, loopRouteAddRefusal
+		}
+	}
+	for _, a := range catalog.Entries {
+		if a.ID == want {
 			copy := a
 			copy.Last = nil
 			copy.Attempt = nil
@@ -751,38 +802,39 @@ func (c *panelChanges) prepareLoopRouteAdd(session string, in panelRouteInput, r
 		}
 	}
 	a := review.account
-	if a == nil || !slices.Contains([]string{"claude-code", "codex"}, a.Provider) || !slices.Contains([]string{"inherited", "explicit_directory"}, a.Mode) || !c.loopRouteAccountCurrent(a) {
-		return refuse()
+	if a == nil || !slices.Contains([]string{"claude-code", "codex"}, a.Provider) || !slices.Contains([]string{"inherited", "explicit_directory"}, a.Mode) {
+		return nil, nil, studioAddRefusalHeadlessAccount
+	}
+	if a.Billing != "" {
+		return nil, nil, studioAddRefusalBilling
+	}
+	if !c.loopRouteAccountCurrent(a) {
+		return nil, nil, studioAddRefusalAccountChanged
 	}
 	id, err := panelRandom(12)
 	if err != nil {
-		return refuse()
+		return nil, nil, loopRouteAddRefusal
 	}
 	kind := "codex"
 	if a.Provider == "claude-code" {
 		kind = "claude"
 	}
-	o := fallbackAddOptions{cfgPath: cfg.Path(), agent: kind, accountID: a.ID, accountEntry: a, model: in.Model, group: in.Limit, id: "route-" + strings.ToLower(id), position: in.At, probeCap: 2, set: map[string]bool{}, panelReviewed: true, panelScheduledDisabled: true}
+	o := fallbackAddOptions{cfgPath: cfg.Path(), agent: kind, accountID: a.ID, accountEntry: a, model: f.Model, group: f.Limit, id: "route-" + strings.ToLower(id), position: f.At, probeCap: 2, set: map[string]bool{}, panelReviewed: true, panelScheduledDisabled: true}
 	p, digest, err := planReviewedFallbackAdd(cfg, o, exec.LookPath)
 	if err != nil || !panelLoopAddContext(p, *a) {
-		return refuse()
+		return nil, nil, studioAddRefusalContext
 	}
 	o.position = p.position
 	p, digest, err = planReviewedFallbackAdd(cfg, o, exec.LookPath)
 	if err != nil || !panelLoopAddContext(p, *a) || !c.loopRouteAccountCurrent(a) {
-		return refuse()
+		return nil, nil, loopRouteAddRefusal
 	}
 	stateDir, err := canonicalFuturePath(cfg.Loop.StateDir)
 	if err != nil {
-		return refuse()
+		return nil, nil, loopRouteAddRefusal
 	}
 	review.add = &fallbackAddReview{options: o, configPath: cfg.Path(), stateDir: stateDir, name: cfg.Loop.Name, expect: digest}
-	value, err := panelRandom(32)
-	if err != nil {
-		return refuse()
-	}
-	c.keep(value, panelForm{session: session, key: "routes", action: "add", expires: c.now().Add(panelHoldFormTTL), route: review})
-	lines := []string{"Account selection: " + a.Label + " (" + a.Provider + "). Model: " + in.Model + ". Recorded limit label: " + in.Limit + ".", "Headless route uses the selected account context as configured; login, model access and quota are not verified. Effort uses the CLI default.", "Saving runs no model or probe and does not enable handoff or clear holds and allowances."}
+	lines := []string{"Account selection: " + a.Label + " (" + a.Provider + "). Model: " + f.Model + ". Recorded limit label: " + f.Limit + ".", studioAddBillingLine, "Headless route uses the selected account context as configured; login, model access and quota are not verified. Effort uses the CLI default.", "Saving runs no model or probe and does not enable handoff or clear holds and allowances."}
 	if len(p.warnings) > 0 {
 		lines = append(lines, "This context may share limits with an existing route. A different model does not establish an independent account-wide allowance.")
 	}
@@ -791,5 +843,31 @@ func (c *panelChanges) prepareLoopRouteAdd(session string, in panelRouteInput, r
 	} else {
 		lines = append(lines, "Existing scheduled-check policy and handoff settings are unchanged; later ordinary checks may test or select this route.")
 	}
-	return panelRouteReply{Outcome: "preview", Form: value, Lines: lines, Changes: []routeChangeOut{panelLoopAddOut(p)}}
+	return lines, p, ""
+}
+
+func (c *panelChanges) applyLoopRouteAdd(review *panelRouteReview) panelRouteReply {
+	if !c.loopRouteAccountCurrent(review.account) {
+		return panelRouteReply{Outcome: "review_again", Text: "The selected account context changed. Review again; nothing was changed."}
+	}
+	p, result := writeReviewedFallbackAdd(*review.add, c.caller, exec.LookPath, func(p *fallbackAddPlan) bool {
+		return c.loopRouteAccountCurrent(review.account) && panelLoopAddContext(p, *review.account)
+	})
+	reply := panelRouteReply{Outcome: result.Outcome, Stage: result.Stage, Text: "The reviewed add could not be saved. Inspect the current list before reviewing again."}
+	if result.Outcome == "partial" {
+		reply.Text = "A fallback file may remain without the configuration update; no rollback is claimed. Inspect both files before reviewing again. Nothing is retried automatically."
+	}
+	if p != nil && p.written {
+		change := panelLoopAddOut(p)
+		change.Outcome = result.Outcome
+		reply.Changes = []routeChangeOut{change}
+		if result.Outcome == "changed" {
+			reply.Text = "Saved the reviewed route. No model or probe was run."
+			if p.historyFailed {
+				reply.Text += " History could not be recorded; diagnostic evidence is incomplete."
+			}
+		}
+	}
+	c.reader.forget()
+	return reply
 }
