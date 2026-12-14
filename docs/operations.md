@@ -1280,9 +1280,18 @@ At both levels: Holds after a refusal, policy block or restriction, and every pe
 The line goes to every adapter with the same text, because it is part of the
 composed wake. It causes no wake or send, changes no spacing and no hold, and
 Looptender never reads it back to decide anything. It is not sent with any
-prompt that follows a refusal, policy block or restriction until a turn has
-ended normally: not the re-prompt after a refusal, not the one after a person
-resumes a restricted loop, and not a later re-prompt or handoff brief. Nor does it go with a notice-only message about lanes, usage or host load. When the state ends, or its
+prompt that follows a refusal, policy block or restriction until a later turn
+has ended normally: not the re-prompt after a refusal, not the one after a
+person resumes a restricted loop, and not a later re-prompt, wake or handoff
+brief. How a turn ended is read only from structured records: BB's
+`turn/completed` event with status `completed`, a sessionpipe `turn.ended` with
+reason `stop`, or a headless turn that reported completion and exited with
+code 0. An interrupted, stopped or failed turn, a missing or undated ending, an
+ending from before the refusal, and a session that is gone all keep the line
+off. The `process` adapter's status says nothing about how a turn ended, so
+there the line stays off until an away start made after the refusal or
+restriction; a resume does not bring it back, because its record does not say
+how the turn ended. Nor does it go with a notice-only message about lanes, usage or host load. When the state ends, or its
 record cannot be read, the next wake has no line; a wake already sent is not
 recalled. Whether an agent follows the line is up to the agent: it tells, it
 does not enforce.

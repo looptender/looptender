@@ -4,25 +4,40 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"time"
 
 	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/prompt"
 )
 
-func init() { prompt.AwayWakeLine = awayWakeLine }
+func init() { prompt.AwayWakeLine, prompt.AwaySince = awayWakeLine, awaySince }
 
 func awayWakeLine(loop config.Loop) string {
+	line, _ := awayLineOf(loop)
+	return line
+}
+
+func awaySince(loop config.Loop) time.Time {
+	_, since := awayLineOf(loop)
+	return since
+}
+
+func awayLineOf(loop config.Loop) (string, time.Time) {
 	dir, err := awayDir()
 	if err != nil {
-		return ""
+		return "", time.Time{}
 	}
 	r, err := away.Load(dir)
 	if err != nil || r == nil {
-		return ""
+		return "", time.Time{}
 	}
 	_, _, key := awayProjectOf(loop)
-	return away.WakeLine(*r, key, loop.Name, awayNow().UTC())
+	line := away.WakeLine(*r, key, loop.Name, awayNow().UTC())
+	if line == "" {
+		return "", time.Time{}
+	}
+	return line, r.Since
 }
 
 func awayLowerCommand(e env, args []string) int {

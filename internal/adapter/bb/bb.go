@@ -144,7 +144,7 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	sig := a.signals(ctx)
 	a.turnEndedAt = time.Time{}
 	if sig.ok {
-		a.turnEndedAt = sig.turnEndedAt
+		a.turnEndedAt, obs.TurnCompletedAt = sig.turnEndedAt, sig.turnCompletedAt
 		obs.ModelFallback = sig.fallbackSeq
 		obs.ChildOutcome = sig.childOutcome
 		obs.Turns = &decide.TurnCounts{Requests: sig.turnRequests, Starts: sig.turnStarts, CompletedNotices: sig.completedNotices}
@@ -230,6 +230,7 @@ func (a *Adapter) LastTurnEndedAt() (time.Time, bool) {
 
 type signals struct {
 	turnEndedAt      time.Time
+	turnCompletedAt  time.Time
 	retryAt          time.Time
 	lastEventAt      time.Time
 	evidence         evidence.Detail
@@ -257,7 +258,7 @@ type signals struct {
 
 func (a *Adapter) signals(ctx context.Context) signals {
 	c, ok := a.scan(ctx)
-	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
+	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnCompletedAt: c.TurnCompletedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
 		turnStartSeq: c.TurnStartSeq, turnOutput: c.TurnStartSeq > 0 && c.OutputTurnSeq == c.TurnStartSeq, toolsRunning: c.ToolsUncertain || len(c.OpenTools) > 0, fallbackSeq: c.FallbackSeq, childOutcome: c.ChildOutcomeSeq,
 		turnRequests: c.TurnRequests, turnStarts: c.TurnStarts, completedNotices: c.CompletedNotices}
 	if c.CompletedNotices > 0 {
