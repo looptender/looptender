@@ -69,6 +69,10 @@ type TurnRecorder interface {
 	LastTurn() (id string, ok bool)
 }
 
+type TurnEndTeller interface {
+	TellsTurnEnd() bool
+}
+
 type TurnEndReader interface {
 	LastTurnEndedAt() (at time.Time, ok bool)
 }

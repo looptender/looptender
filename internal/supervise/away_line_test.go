@@ -10,6 +10,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -126,7 +127,6 @@ func TestAwayLineNeverRidesAPromptThatFollowsARestriction(t *testing.T) {
 		}{
 			{"an interrupted turn", decide.Observation{State: decide.Idle}, 5 * time.Hour, false},
 			{"a turn that ended before the restriction", decide.Observation{State: decide.Idle, TurnCompletedAt: t0.Add(-time.Hour)}, 5 * time.Hour, false},
-			{"no ending reported, away since before", decide.Observation{State: decide.Idle, TurnEndUntold: true}, -time.Hour, false},
 			{"a turn that ended normally", decide.Observation{State: decide.Idle, TurnCompletedAt: t0.Add(4 * time.Hour)}, -time.Hour, true},
 		} {
 			prompt.AwaySince = func(config.Loop) time.Time { return t0.Add(step.awaySince) }
@@ -148,33 +148,58 @@ func TestAwayLineNeverRidesAPromptThatFollowsARestriction(t *testing.T) {
 	}
 }
 
-func TestAwayLineReturnsAtTheNextAwayStartWhereNoEndingIsReported(t *testing.T) {
+func personResumes(t *testing.T, w *world, at time.Time) {
+	t.Helper()
+	resume(t, w)
+	if err := incident.Append(w.dir, incident.Record{Kind: "control", CheckStartedAt: at, ControlBefore: &incident.Controls{Enabled: true, AwaitingUser: true}, ControlAfter: &incident.Controls{Enabled: true}, ControlChange: &incident.ControlChange{Operation: "resume", SaveObservedAt: at, Caller: "terminal"}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWhereATurnsEndCannotBeToldTheLineWaitsForAPerson(t *testing.T) {
 	for name, tc := range map[string]struct {
+		class   decide.ErrorClass
 		since   time.Duration
-		again   bool
+		resumed time.Duration
+		again   time.Duration
 		carries bool
 	}{
-		"away since before the refusal":                  {since: -time.Hour},
-		"away started after it":                          {since: 4 * time.Hour, carries: true},
-		"away started between it and a repeated refusal": {since: 4 * time.Hour, again: true},
+		"refused, nobody stepped in":                       {class: decide.ErrRefused, since: -time.Hour},
+		"refused, a new absence":                           {class: decide.ErrRefused, since: 4 * time.Hour, carries: true},
+		"refused, a new absence, refused again":            {class: decide.ErrRefused, since: 4 * time.Hour, again: 4*time.Hour + 30*time.Minute},
+		"refused, resumed":                                 {class: decide.ErrRefused, since: -time.Hour, resumed: 4 * time.Hour, carries: true},
+		"refused, resumed, refused again after the prompt": {class: decide.ErrRefused, since: -time.Hour, resumed: 3 * time.Hour, again: 4 * time.Hour},
+		"restricted, resumed":                              {class: decide.ErrRestricted, since: -time.Hour, resumed: 3 * time.Hour, carries: true},
+		"restricted, resumed, restricted again":            {class: decide.ErrRestricted, since: -time.Hour, resumed: 2 * time.Hour, again: 4 * time.Hour},
 	} {
 		fixedAway(t, t0.Add(tc.since))
-		w, p := declinedWorld(t, decide.ErrRefused)
+		w, p := declinedWorld(t, tc.class)
+		p.cannotTell = true
 		runTick(t, w, t0)
-		if tc.again {
-			runTick(t, w, t0.Add(4*time.Hour+30*time.Minute))
+		if tc.resumed > 0 {
+			personResumes(t, w, t0.Add(tc.resumed))
+			runTick(t, w, t0.Add(tc.resumed+time.Minute))
 		}
-		p.obs = decide.Observation{State: decide.Idle, TurnEndUntold: true}
+		if tc.again > 0 {
+			runTick(t, w, t0.Add(tc.again))
+			resume(t, w)
+		}
+		for _, m := range p.sent {
+			if strings.Contains(m, awayLineFixture) {
+				t.Fatalf("%s: a prompt after the refusal carries the line: %q", name, m)
+			}
+		}
+		p.obs = decide.Observation{State: decide.Idle, TurnCompletedAt: t0.Add(5 * time.Hour)}
 		before := len(p.sent)
 		for i := range 6 {
-			runTick(t, w, t0.Add(5*time.Hour+time.Duration(i)*10*time.Minute))
+			runTick(t, w, t0.Add(6*time.Hour+time.Duration(i)*10*time.Minute))
 		}
 		if len(p.sent) == before {
 			t.Fatalf("%s: no wake followed", name)
 		}
 		for _, m := range p.sent[before:] {
 			if strings.Contains(m, awayLineFixture) != tc.carries {
-				t.Fatalf("%s: %q", name, m)
+				t.Fatalf("%s: the wake carries the line = %v: %q", name, !tc.carries, m)
 			}
 		}
 	}

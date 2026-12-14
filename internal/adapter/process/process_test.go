@@ -34,7 +34,7 @@ func script(t *testing.T, sh, bat string) string {
 func TestObserveJSON(t *testing.T) {
 	a := New(config.Process{StatusCommand: []string{script(t, `echo '{"state":"active","background":2}'`, `echo {"state":"active","background":2}`)}})
 	obs, err := a.Observe(context.Background())
-	if err != nil || obs.State != decide.Active || obs.Background != 2 || !obs.TurnEndUntold {
+	if err != nil || obs.State != decide.Active || obs.Background != 2 {
 		t.Errorf("%+v %v", obs, err)
 	}
 }

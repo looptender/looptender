@@ -21,7 +21,7 @@ var claudeSpec = &Spec{
 	SettingNames: []string{"cli", "workdir", "model", "effort", "permission_mode", "max_budget_usd", "extra_args", "env"},
 	Prompt:       PromptStdin,
 	MaxOutput:    8 << 20,
-	Capabilities: Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnSpend: true},
+	Capabilities: Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnSpend: true, TellsTurnEnd: true},
 	Argv:         func(set Settings, session, _ string) []string { return claudeArgv(set, session) },
 	Read: func(turn Status) Reading {
 		r, ok := ParseClaudeResult(turn.Stdout)
@@ -29,7 +29,7 @@ var claudeSpec = &Spec{
 			return Reading{Class: decide.ErrUnknown}
 		}
 		class := r.Class()
-		return Reading{Session: r.SessionID, Completed: !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0, Class: class, Evidence: r.evidence(turn), CostUSD: r.cost()}
+		return Reading{Session: r.SessionID, Completed: !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0, EndedNormally: r.endedNormally(), Class: class, Evidence: r.evidence(turn), CostUSD: r.cost()}
 	},
 	Probe: ProbeSpec{
 		Command: func(p ProbeRequest) ([]string, string) {
@@ -71,6 +71,11 @@ func (r ClaudeResult) cost() *float64 {
 		return nil
 	}
 	return v
+}
+
+func (r ClaudeResult) endedNormally() bool {
+	return r.Subtype == "success" && !r.IsError && r.APIErrorStatus == nil && r.APIError == "" &&
+		(r.TerminalReason == "" || r.TerminalReason == "completed") && r.StopReason == "end_turn"
 }
 
 func (r ClaudeResult) Refused() bool { return r.StopReason == "refusal" }

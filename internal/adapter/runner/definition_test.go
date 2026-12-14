@@ -81,10 +81,10 @@ func TestDefinitionBecomesASpecification(t *testing.T) {
 		!reflect.DeepEqual(spec.SettingNames, []string{"model"}) || set.CLI != "example-agent" || set.Workdir != "/example/project" || set.Model != "example-model" || set.Env["EXAMPLE_HOME"] != "/fictional/account-a" {
 		t.Fatalf("%+v %+v", spec, set)
 	}
-	if want := (Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, StructuredWaiting: true}); spec.Capabilities != want {
+	if want := (Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, StructuredWaiting: true, TellsTurnEnd: true}); spec.Capabilities != want {
 		t.Fatalf("%+v", spec.Capabilities)
 	}
-	if got := strings.Join(spec.ObservationInputs(), ","); got != "DeferredInteraction,ErrorClass,Evidence,ResetsAt,SessionLost,State" {
+	if got := strings.Join(spec.ObservationInputs(), ","); got != "DeferredInteraction,ErrorClass,Evidence,ResetsAt,SessionLost,State,TurnCompletedAt" {
 		t.Fatalf("inputs %s", got)
 	}
 	if spec.Limits == nil || spec.Probe.Command == nil || spec.Probe.Judge == nil {
@@ -228,7 +228,7 @@ func TestDefinitionReadings(t *testing.T) {
 	if r := bare.Read(turn(exampleResult("needs_input", ""), 2)); r.Waiting || r.Completed {
 		t.Errorf("undeclared waiting was read: %+v", r)
 	}
-	if got := strings.Join(bare.ObservationInputs(), ","); got != "ErrorClass,Evidence,ResetsAt,State" {
+	if got := strings.Join(bare.ObservationInputs(), ","); got != "ErrorClass,Evidence,ResetsAt,State,TurnCompletedAt" {
 		t.Errorf("inputs %s", got)
 	}
 
@@ -358,7 +358,7 @@ func TestAbilitiesFollowTheDefinition(t *testing.T) {
 		d.Capabilities = config.CustomCapabilities{}
 	})
 	can, cannot = bare.Abilities()
-	if len(can) != 2 || len(cannot) != 8 || !strings.Contains(strings.Join(cannot, "; "), "every failure is unknown") || !strings.Contains(strings.Join(cannot, "; "), "stop a running turn") {
+	if len(can) != 3 || len(cannot) != 8 || !strings.Contains(strings.Join(cannot, "; "), "every failure is unknown") || !strings.Contains(strings.Join(cannot, "; "), "stop a running turn") {
 		t.Fatalf("can %q\ncannot %q", can, cannot)
 	}
 }

@@ -1280,21 +1280,45 @@ At both levels: Holds after a refusal, policy block or restriction, and every pe
 The line goes to every adapter with the same text, because it is part of the
 composed wake. It causes no wake or send, changes no spacing and no hold, and
 Looptender never reads it back to decide anything. It is not sent with any
-prompt that follows a refusal, policy block or restriction until a later turn
-has ended normally: not the re-prompt after a refusal, not the one after a
-person resumes a restricted loop, and not a later re-prompt, wake or handoff
-brief. How a turn ended is read only from structured records: BB's
-`turn/completed` event with status `completed`, a sessionpipe `turn.ended` with
-reason `stop`, or a headless turn that reported completion and exited with
-code 0. An interrupted, stopped or failed turn, a missing or undated ending, an
-ending from before the refusal, and a session that is gone all keep the line
-off. The `process` adapter's status says nothing about how a turn ended, so
-there the line stays off until an away start made after the refusal or
-restriction; a resume does not bring it back, because its record does not say
-how the turn ended. Nor does it go with a notice-only message about lanes, usage or host load. When the state ends, or its
-record cannot be read, the next wake has no line; a wake already sent is not
-recalled. Whether an agent follows the line is up to the agent: it tells, it
-does not enforce.
+prompt that follows a refusal, policy block or restriction: not the re-prompt
+after a refusal, not the one after a person resumes a restricted loop, and not a
+later re-prompt, wake or handoff brief, until one of two things happens. Each
+adapter declares whether it can tell how a turn ended; one that declares
+nothing cannot.
+
+- **An adapter that can tell:** a later turn is recorded as having ended
+  normally. Only the endings listed here are normal; anything else, including a
+  value Looptender does not know, is not.
+  - Headless Claude Code: exit code 0 and a result whose `subtype` is `success`,
+    `is_error` false, no API error, `stop_reason` `end_turn`, and
+    `terminal_reason` `completed` or absent. An error during execution, an
+    aborted stream or tool, a turn, budget or token limit and a refusal are not
+    normal, even when `is_error` is false and the exit code is 0.
+  - Headless Codex: `turn.completed` with no failure or refusal code, and exit
+    code 0.
+  - Antigravity and Grok Build over ACP: the stop reason `end_turn`, and exit
+    code 0.
+  - A BB thread on Codex: `turn/completed` with status `completed`.
+  - A custom agent: the person's own `finished` rule decides, and Looptender
+    cannot check that it separates a refused or interrupted turn from a finished
+    one. It counts only when the rule reads a `field` of the result. A rule on
+    exit codes alone cannot tell.
+- **An adapter that cannot tell** (a BB thread on any other provider, the Cursor
+  CLI, `process` and Sessionpipe): after the refusal or restriction, a person
+  resumes the loop or a new away start covers it, and the loop is idle. While
+  the refusal is still the loop's latest reading, only the resume answers it.
+  A resume counts from a terminal with no agent marker, Studio or Telegram; that
+  is a cooperative check, not proof of a person. One from an agent's session,
+  or from the menu or another local client, whose record does not say who
+  asked, does not count. When the loop is refused again after its next prompt,
+  the wait starts again.
+
+An ending from before the refusal and a session that is gone never count.
+
+The line does not go with a notice-only message about lanes, usage or host load
+either. When the state ends, or its record cannot be read, the next wake has no
+line; a wake already sent is not recalled. Whether an agent follows the line is
+up to the agent: it tells, it does not enforce.
 
 ## Situations that need a person
 

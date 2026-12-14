@@ -144,28 +144,41 @@ func TestThePromptKindTableNamesEveryPromptInTheSource(t *testing.T) {
 	}
 }
 
-func TestOnlyALaterTurnThatEndedNormallySettlesADecline(t *testing.T) {
+func TestWhatSettlesADecline(t *testing.T) {
 	declined := time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)
 	before, after := declined.Add(-time.Minute), declined.Add(time.Minute)
 	for name, tc := range map[string]struct {
-		obs   Observation
-		since time.Time
-		want  bool
+		obs    Observation
+		tells  bool
+		person time.Time
+		want   bool
 	}{
-		"a later turn ended normally":                            {Observation{State: Idle, TurnCompletedAt: after}, before, true},
-		"an interrupted turn or an unknown end":                  {Observation{State: Idle}, after, false},
-		"a turn that ended before the decline":                   {Observation{State: Idle, TurnCompletedAt: before}, after, false},
-		"a session that is gone":                                 {Observation{State: Idle, Gone: true, TurnCompletedAt: after}, after, false},
-		"a turn still running":                                   {Observation{State: Active, TurnCompletedAt: after}, after, false},
-		"an error":                                               {Observation{State: Error, TurnCompletedAt: after}, after, false},
-		"no ending reported, away since before the decline":      {Observation{State: Idle, TurnEndUntold: true}, before, false},
-		"no ending reported, not away":                           {Observation{State: Idle, TurnEndUntold: true}, time.Time{}, false},
-		"no ending reported, away started after the decline":     {Observation{State: Idle, TurnEndUntold: true}, after, true},
-		"no ending reported, gone, away started after":           {Observation{State: Idle, Gone: true, TurnEndUntold: true}, after, false},
-		"no ending reported, still in error, away started after": {Observation{State: Error, TurnEndUntold: true}, after, false},
+		"tells: a later turn ended normally":      {Observation{State: Idle, TurnCompletedAt: after}, true, time.Time{}, true},
+		"tells: an interrupted turn":              {Observation{State: Idle}, true, after, false},
+		"tells: a turn that ended before":         {Observation{State: Idle, TurnCompletedAt: before}, true, after, false},
+		"tells: a session that is gone":           {Observation{State: Idle, Gone: true, TurnCompletedAt: after}, true, after, false},
+		"tells: a turn still running":             {Observation{State: Active, TurnCompletedAt: after}, true, after, false},
+		"cannot tell: nobody stepped in":          {Observation{State: Idle, TurnCompletedAt: after}, false, time.Time{}, false},
+		"cannot tell: a person stepped in before": {Observation{State: Idle}, false, before, false},
+		"cannot tell: a person stepped in after":  {Observation{State: Idle}, false, after, true},
+		"cannot tell: still in error":             {Observation{State: Error}, false, after, false},
+		"cannot tell: gone, a person stepped in":  {Observation{State: Idle, Gone: true}, false, after, false},
 	} {
-		if got := DeclineSettled(declined, tc.since, tc.obs); got != tc.want {
+		if got := DeclineSettled(declined, tc.obs, tc.tells, tc.person); got != tc.want {
 			t.Errorf("%s: settled = %v, want %v", name, got, tc.want)
+		}
+	}
+	for name, tc := range map[string]struct {
+		declined, person, sent time.Time
+		want                   bool
+	}{
+		"resumed, nothing sent since": {declined, after, before, true},
+		"resumed, then a prompt":      {declined, after, after.Add(time.Minute), false},
+		"not resumed":                 {declined, before, before, false},
+		"no decline recorded":         {time.Time{}, after, before, false},
+	} {
+		if got := SameDecline(tc.declined, tc.person, tc.sent); got != tc.want {
+			t.Errorf("%s: same decline = %v, want %v", name, got, tc.want)
 		}
 	}
 }

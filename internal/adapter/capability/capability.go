@@ -60,20 +60,20 @@ var Adapters = []Adapter{
 	{ID: "bb", Title: "BB thread", Registered: true, Activator: true, WakePoller: true, TurnRetrier: true, LaneRecoverer: true, LaneStopper: true, SessionEvidence: true, ContextReader: true,
 		Files: []string{"internal/adapter/bb/bb.go", "internal/adapter/bb/children.go", "internal/adapter/bb/assignment.go", "internal/adapter/bb/cursor.go", "internal/adapter/bb/lanes.go", "internal/adapter/bb/wake.go"},
 		Inputs: []string{"ActiveChildIDs", "ActiveChildren", "AwaitingChildren", "AwaitingInput", "Background", "ChildOutcome", "ChildTitles", "ChildrenUnverified", "DirectChildren", "ErrorClass", "ErroredChildren", "Evidence",
-			"ErrorTurn", "ErrorTurnOutput", "Gone", "HealthyChildren", "LimitWindow", "ModelFallback", "Queued", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "State", "Title", "Turn", "TurnModel", "TurnUnknown", "Turns"}},
+			"ErrorTurn", "ErrorTurnOutput", "Gone", "HealthyChildren", "LimitWindow", "ModelFallback", "Queued", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns"}},
 	{ID: "claude", Title: "Claude Code headless", Registered: true, SessionEvidence: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/claude.go", "internal/adapter/runner/spec.go"},
-		Inputs: []string{"ErrorClass", "Evidence", "SessionLost", "State"}},
+		Inputs: []string{"ErrorClass", "Evidence", "SessionLost", "State", "TurnCompletedAt"}},
 	{ID: "codex", Title: "Codex headless", Registered: true, SessionEvidence: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/codex.go", "internal/adapter/runner/spec.go"},
-		Inputs: []string{"ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State"}},
+		Inputs: []string{"ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt"}},
 	{ID: "cursor", Title: "Grok Build (formerly Cursor) headless or ACP", Registered: true, SessionEvidence: true,
 		Files:  []string{"internal/adapter/runner/cursor.go", "internal/adapter/runner/grok_acp.go"},
 		Inputs: []string{"ErrorClass", "Evidence", "ResetUnknown", "ResetsAt", "State"}},
 	{ID: "antigravity", Title: "Antigravity ACP", Registered: true,
 		Files: []string{"internal/adapter/runner/antigravity_protocol.go", "internal/adapter/runner/antigravity_acp_protocol.go", "internal/adapter/runner/antigravity_acp_exchange.go", "internal/adapter/runner/antigravity_acp_hold.go",
 			"internal/adapter/runner/antigravity_runner.go", "internal/adapter/runner/antigravity_worker.go", "internal/adapter/runner/antigravity_limits.go", "internal/adapter/runner/antigravity_usage_limit.go"},
-		Inputs: []string{"AwaitingInput", "Background", "DeferredInteraction", "ErrorClass", "Evidence", "IdleUsageLimit", "LimitWindow", "ResetUnknown", "ResetsAt", "SessionLost", "State", "Turn"}},
+		Inputs: []string{"AwaitingInput", "Background", "DeferredInteraction", "ErrorClass", "Evidence", "IdleUsageLimit", "LimitWindow", "ResetUnknown", "ResetsAt", "SessionLost", "State", "Turn", "TurnCompletedAt"}},
 	{ID: "process", Title: "Generic process", Registered: true,
 		Files:  []string{"internal/adapter/process/process.go"},
 		Inputs: []string{"AwaitingInput", "Background", "ErrorClass", "Evidence", "Gone", "Queued", "State"}},
@@ -82,11 +82,11 @@ var Adapters = []Adapter{
 		Inputs: []string{"AwaitingInput", "Background", "ErrorClass", "ErrorTurn", "Evidence", "Gone", "State"}},
 	{ID: "custom", Title: "Agent defined in configuration", Registered: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/definition.go", "internal/adapter/runner/spec.go"},
-		Inputs: []string{"DeferredInteraction", "ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State"}},
+		Inputs: []string{"DeferredInteraction", "ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt"}},
 }
 
 var ObservationFields = []string{"ActiveChildIDs", "ActiveChildren", "AwaitingChildren", "AwaitingInput", "Background", "ChildOutcome", "ChildTitles", "ChildrenUnverified", "DeferredInteraction", "DirectChildren", "ErrorClass",
-	"ErrorTurn", "ErrorTurnOutput", "ErroredChildren", "Evidence", "Gone", "HealthyChildren", "IdleUsageLimit", "LimitWindow", "ModelFallback", "Queued", "ResetUnknown", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "SessionLost", "State", "Title", "Turn", "TurnModel", "TurnUnknown", "Turns"}
+	"ErrorTurn", "ErrorTurnOutput", "ErroredChildren", "Evidence", "Gone", "HealthyChildren", "IdleUsageLimit", "LimitWindow", "ModelFallback", "Queued", "ResetUnknown", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "SessionLost", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns"}
 
 type ProviderEvidence struct {
 	ClaudeCode, Codex Evidence
@@ -253,6 +253,15 @@ var Matrix = []Behaviour{
 			"antigravity": {Partial, Fixture, noTurnFact + " Each wake resumes the saved ACP session.", []Ref{t("internal/decide/idle_spacing_test.go", "TestHeadlessIdleSpacingKeepsTheMustWakeCases"), t(idleSuperTest, "TestIdleSpacingFactsWithoutATurnFactAreIncomplete"), d(idleDoc)}},
 			"process":     {Partial, Fixture, noTurnFact + " The resume command owns the session.", []Ref{t("internal/decide/idle_spacing_test.go", "TestHeadlessIdleSpacingKeepsTheMustWakeCases"), t(idleSuperTest, "TestIdleSpacingFactsWithoutATurnFactAreIncomplete"), d(idleDoc)}},
 		}},
+	{ID: "turn_end", Title: "Telling a normal turn end", What: "Say from a structured record that a turn ended normally, and not by a refusal, an interruption or a limit. Only this brings the [away line](away-mode.md#what-agents-are-told) back after a refusal, policy block or restriction. Where an adapter cannot tell, the line waits until a person resumes the loop or a new away state starts. An adapter that declares nothing cannot tell.",
+		Cells: merge(map[string]Cell{
+			"bb":          {Partial, Fixture, "Only on a Codex thread: `turn/completed` with status `completed`. In recorded threads a turn a person stopped read as `interrupted` and a policy block as `failed`. A Claude Code thread also records a person's stop as `interrupted`, but how it records a refusal was not seen, and some turns that carried a provider error read as completed, so it cannot tell. A thread on an ACP provider records a refusal as completed, so it cannot tell either.", []Ref{t("internal/adapter/bb/turnend_test.go", "TestOnlyACodexTurnReportedCompletedCountsAsANormalEnd")}},
+			"claude":      {Yes, Fixture, "The result's `subtype` is `success`, `is_error` is false, no API error is set, `stop_reason` is `end_turn`, `terminal_reason` is `completed` or absent, and the exit code is 0. Any other value is not a normal end.", []Ref{t("internal/adapter/runner/turn_end_test.go", "TestOnlyAPlainClaudeSuccessIsANormalEnd")}},
+			"codex":       {Yes, Fixture, "`turn.completed` with no `turn.failed` after it, no refusal or restriction code, and exit code 0.", []Ref{t("internal/adapter/runner/turn_end_test.go", "TestOnlyACompletedCodexTurnIsANormalEnd")}},
+			"cursor":      {Missing, None, "The CLI's success event does not say whether the turn was refused. Grok Build over ACP uses the Antigravity runner and does tell.", nil},
+			"antigravity": {Yes, Fixture, "The ACP stop reason is `end_turn`, nothing waits for a person, and the exit code is 0.", []Ref{t("internal/adapter/runner/antigravity_runner_test.go", "TestAntigravityRunnerTwoTurnsResumeExactlyOnThisPlatform")}},
+			"process":     {Missing, None, "The status JSON does not say how a turn ended.", nil},
+		})},
 	{ID: "child_awareness", Title: "Child-work awareness", What: "Normally hold a parent that is not in error while conversations it started are still working, and say which. A parent in error is recovered regardless.",
 		Cells: merge(map[string]Cell{
 			"bb": {Yes, Live, "Direct child threads are listed and verified on each check.", []Ref{d(waitingLive), t("internal/adapter/bb/children_test.go", "TestObserveActiveChildSuppressesParentUntilFinished")}},
@@ -389,6 +398,7 @@ var customCells = map[string]Cell{
 	"reprompt":              {Yes, Fixture, "Run end to end with a stand-in agent.", []Ref{t(definedScenario, "TestDefinedAgentJourney")}},
 	"session_resume":        {Partial, Fixture, "With exact_resume: the resume command with the saved session identifier, read from a declared field or file. An unusable saved identifier, or (since v0.3.0) a finished/crashed attempt with no identifier, holds the loop for a person; no new conversation is started in its place until someone runs looptender session reset. Without exact_resume every turn starts a new session.", []Ref{t(definedTest, "TestDefinedAgentTurnLifecycle"), t(definedTest, "TestDefinedAgentLostSessionHoldsInsteadOfStartingAnother"), t(definedReadTest, "TestDefinitionSessionFile")}},
 	"turn_retry":            {Missing, None, "A re-prompt is always a new turn.", nil},
+	"turn_end":              {Partial, Fixture, "The person's own `finished` rule decides. When it reads a field of the result, a turn that matches it ended normally; a rule on exit codes alone cannot tell.", []Ref{t("internal/adapter/runner/turn_end_test.go", "TestACustomAgentTellsOnlyWhenItsFinishedRuleReadsAField")}},
 	"network":               {Yes, Fixture, "As for the built-in headless agents. The turn that ran into the outage is spent; nothing else is sent and no hold is raised until the network returns. Run end to end with a stand-in agent.", []Ref{t(definedScenario, "TestDefinedAgentOutage"), d(networkDoc)}},
 	"child_awareness":       {NA, None, "A definition cannot declare work that outlives a turn, so none is assumed.", nil},
 	"child_notice":          {NA, None, "No child conversations.", nil},
@@ -422,6 +432,7 @@ var (
 	spNoRoutes       = Cell{NA, None, spObserved + " Configuration refuses fallbacks, routes, switch-back and timing for it.", []Ref{t(spConfig, "TestSessionpipeTargetIsStandaloneAndPromptless")}}
 	sessionpipeCells = map[string]Cell{
 		"observe":          {Yes, Fixture, "A tier-0 sessionpipe file sink the person adds: the session's turn, heartbeat, attention and session events, from an allowlist of types and protocol words. A line above tier 0 makes the file unreadable until it is replaced. Silence past stale_after is unknown, never idle. Titles, folders and every other field are never kept.", []Ref{t(spTest, "TestObserveTierZeroLifecycle"), t(spTest, "TestObserveSilenceIsUnknown"), t(spTest, "TestObserveRefusesAboveTierZero"), t(spTest, "TestObserveKeepsNoText")}},
+		"turn_end":         {Missing, None, "Tier 0 gives no reason beyond stop, interrupt and error, so a refused turn can read as stopped.", nil},
 		"error_classes":    {Missing, Fixture, "Tier 0 says that a turn ended in error, not why, so every error is unknown. sessionpipe sends the class only at tier 1.", []Ref{t(spTest, "TestErrorTurnHasNoClass")}},
 		"restricted":       {Missing, None, "Tier 0 carries no error class.", nil},
 		"reprompt":         {NA, None, spObserved + " An errored session is recorded and never re-prompted.", []Ref{t(spDecide, "TestObservedTargetIsNeverWoken")}},

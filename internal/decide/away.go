@@ -2,14 +2,18 @@ package decide
 
 import "time"
 
-func DeclineSettled(declinedAt, awaySince time.Time, o Observation) bool {
+func DeclineSettled(declinedAt time.Time, o Observation, tellsTurnEnd bool, personAt time.Time) bool {
 	if o.State != Idle || o.Gone {
 		return false
 	}
-	if o.TurnEndUntold {
-		return awaySince.After(declinedAt)
+	if tellsTurnEnd {
+		return o.TurnCompletedAt.After(declinedAt)
 	}
-	return o.TurnCompletedAt.After(declinedAt)
+	return personAt.After(declinedAt)
+}
+
+func SameDecline(declinedAt, resumedAt, lastSendAt time.Time) bool {
+	return !declinedAt.IsZero() && resumedAt.After(declinedAt) && !lastSendAt.After(resumedAt)
 }
 
 func CarriesAwayLine(d Decision, in Input) bool {
