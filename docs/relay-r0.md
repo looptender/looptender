@@ -76,8 +76,9 @@ JavaScript tests too):
   not required at confirm; data allowed in the first message; revoked or
   expired keys allowed at the handshake; expiry not checked during a
   session; a bad frame closing every channel; the prologue ignored; the
-  challenge not bound to the session; lifetimes not checked; challenge expiry
-  not checked; message IDs not remembered; the review digest not rechecked at
+  challenge not bound to the session; message lifetimes not checked
+  (all of them at once); confirm lifetime and challenge expiry not checked
+  (both together); message IDs not remembered; the review digest not rechecked at
   confirm; a challenge kept after use; the signature counter not checked;
   revoke leaving open sessions; duplicates counted across clients;
   re-confirm by name; revoke by name; transport frames not size-capped.
