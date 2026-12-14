@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -46,6 +47,21 @@ type cloudRig struct {
 	url      string
 	env      map[string]string
 	presence cloudFakePresence
+	mu       sync.Mutex
+	paths    []string
+	answer   string
+}
+
+func (r *cloudRig) calls(path string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, p := range r.paths {
+		if p == path {
+			n++
+		}
+	}
+	return n
 }
 
 func newCloudRig(t *testing.T) *cloudRig {
@@ -54,9 +70,16 @@ func newCloudRig(t *testing.T) *cloudRig {
 	r.presence = cloudFakePresence{available: true, ok: true, asked: r.asked}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.hits.Add(1)
+		r.mu.Lock()
+		r.paths = append(r.paths, req.URL.Path)
+		answer := r.answer
+		r.mu.Unlock()
 		_, _ = io.Copy(io.Discard, req.Body)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"accepted":true}`)
+		if answer == "" {
+			answer = `{"accepted":true}`
+		}
+		_, _ = io.WriteString(w, answer)
 	}))
 	t.Cleanup(srv.Close)
 	r.url = srv.URL
@@ -195,8 +218,8 @@ func TestCloudTurningOnNeedsPresenceAndOffNeverAsks(t *testing.T) {
 	if _, err := (cloud.FileStore{Path: filepath.Join(r.dir, "device-secret")}).Load(); err == nil {
 		t.Fatal("disconnect must delete the local secrets")
 	}
-	if r.hits.Load() != 1 {
-		t.Fatalf("disconnect tells the service once: %d", r.hits.Load())
+	if r.calls("/v1/device/disconnect") != 1 || r.calls("/v1/device/off") != 2 || r.hits.Load() != 3 {
+		t.Fatalf("each off tells the service once and disconnect once: %v", r.paths)
 	}
 }
 
@@ -514,6 +537,45 @@ func TestCloudPushResultsAreSentences(t *testing.T) {
 			if strings.Contains(got, code) {
 				t.Errorf("%+v: %q still carries the code %q", c.out, got, code)
 			}
+		}
+	}
+}
+
+func TestCloudOffTurnsOffFirstAndTellsTheServiceOnce(t *testing.T) {
+	r := newCloudRig(t)
+	r.connected(t, true, cloud.MaskOrdinal)
+	r.mu.Lock()
+	r.answer = `{"accepted":false}`
+	r.mu.Unlock()
+	code, out, _ := r.run(t, "off")
+	if code != exitOK || r.settings(t).Enabled || r.calls("/v1/device/off") != 1 {
+		t.Fatalf("off succeeds and is off even when the service refuses the note: %d %q %v", code, out, r.paths)
+	}
+	if !strings.Contains(out, "could not be told") || !strings.Contains(out, "run `looptender cloud off` again") {
+		t.Fatalf("a note that did not land says so: %q", out)
+	}
+	r.mu.Lock()
+	r.answer = ""
+	r.mu.Unlock()
+	if code, out, _ := r.run(t, "off"); code != exitOK || !strings.Contains(out, "the online Studio was told") || r.calls("/v1/device/off") != 2 {
+		t.Fatalf("control: running off again tells the service: %q", out)
+	}
+}
+
+func TestCloudOffSentences(t *testing.T) {
+	cases := []struct {
+		told cloud.OffTold
+		err  error
+		want string
+	}{
+		{cloud.OffAccepted, nil, "the online Studio was told"},
+		{cloud.OffRevoked, nil, "secrets were deleted here"},
+		{cloud.OffUnreachable, errors.New("could not reach the service: fictional"), "could not be told (could not reach the service: fictional)"},
+		{cloud.OffNotConnected, nil, "Sending is off. Nothing more leaves this device."},
+	}
+	for _, c := range cases {
+		if got := cloudOffSentence(c.told, c.err); !strings.Contains(got, c.want) || !strings.HasPrefix(got, "Sending is off.") {
+			t.Errorf("%s: %q", c.told, got)
 		}
 	}
 }

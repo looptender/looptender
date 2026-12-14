@@ -153,6 +153,29 @@ HTTP 503 or 402 means the host has paused the service; the client waits at
 least until the next midnight UTC and says "Online Studio paused by its host
 until …" in `looptender cloud status`.
 
+### Off note
+
+`looptender cloud off` first turns sending off and saves that, then sends one
+note so the online Studio stops showing the device's last state.
+`POST /v1/device/off` carries the same three headers as a push, signed under
+its own context, `looptender-cloud-off-v1\n<deviceId>\n<n>\n<hex SHA-256 of
+the body>`, with a sequence above the device's last. The body is exactly
+`{"schemaVersion":1,"offAt":"<UTC time>"}`: nothing about loops, lanes or the
+device beyond the off state.
+
+The service refuses the same things as for a push (an unknown token, no bound
+key, a bad signature, a sequence not above the last, an `offAt` more than 5
+minutes from its clock) and any other body. It is not held to the 5-minute
+push floor. On an accepted note it deletes the device's stored state and marks
+the device off; the page shows it as Off with the time. The next accepted push
+clears the mark.
+
+The note is sent only from a device whose `cloud.json` is sealed and which
+still has its secrets. It waits at most 5 seconds and is never retried: if it
+does not land, sending is still off, the command says the online Studio could
+not be told, and running `looptender cloud off` again sends another note. An
+answer of `revoked` deletes the local secrets, as after a push.
+
 ### Disconnect
 
 `POST /v1/device/disconnect` with the bearer token deletes that device and its
@@ -264,7 +287,7 @@ daemon or check runs them.
 | `connect --url URL --github LOGIN [--name] [--masking] [--show-payload]` | a person (refused with `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP` set, a cooperative check) | yes, macOS only |
 | `on [--url URL] [--show-payload]` | a person; `--url` is needed only after `cloud.json` was changed outside the commands | yes |
 | `masking` towards sending more | a person | yes, whether or not sending is on |
-| `masking` towards sending less, `off`, `disconnect` | anyone; over a `cloud.json` changed outside the commands they leave sending off and the file unsealed | never |
+| `masking` towards sending less, `off`, `disconnect` | anyone; over a `cloud.json` changed outside the commands they leave sending off and the file unsealed; `off` on a connected device also sends one [off note](#off-note) | never |
 | `push`, `run` | a person; sends only what a person turned on, and only with a sealed `cloud.json` | no |
 
 Connect is never offered at install or `init`: a device connects only when a

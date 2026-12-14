@@ -477,8 +477,27 @@ func (c cloudCtx) off(args []string) int {
 	if cs.note {
 		fmt.Fprintln(c.stdout, settingsChangedNote)
 	}
-	fmt.Fprintln(c.stdout, "Sending is off. Nothing more leaves this device.")
+	told, err := cloud.TellOff(c.ctx, c.dir, c.secrets, func(base string) cloud.OffDoer { return c.client(base) }, time.Now())
+	fmt.Fprintln(c.stdout, cloudOffSentence(told, err))
 	return exitOK
+}
+
+func cloudOffSentence(told cloud.OffTold, err error) string {
+	const off = "Sending is off. Nothing more leaves this device"
+	why := ""
+	if err != nil {
+		why = " (" + err.Error() + ")"
+	}
+	switch told {
+	case cloud.OffAccepted:
+		return off + "; the online Studio was told, and it no longer keeps this device's loops."
+	case cloud.OffRevoked:
+		return off + ". The service no longer knew this device, so its online Studio secrets were deleted here."
+	case cloud.OffNotAccepted, cloud.OffUnreachable:
+		return off + ". The online Studio could not be told" + why + ", so it shows the last state it received until that goes stale; run `looptender cloud off` again to tell it."
+	default:
+		return off + "."
+	}
 }
 
 func (c cloudCtx) masking(args []string) int {

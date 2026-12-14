@@ -283,6 +283,37 @@ func (c Client) Push(ctx context.Context, s DeviceSecrets, deviceID string, seq 
 	return r, nil
 }
 
+type OffResult struct {
+	Accepted   bool
+	Revoked    bool
+	HTTPStatus int
+}
+
+func OffNote(at time.Time) []byte {
+	b, _ := json.Marshal(struct {
+		SchemaVersion int    `json:"schemaVersion"`
+		OffAt         string `json:"offAt"`
+	}{PayloadVersion, stamp(at)})
+	return b
+}
+
+func (c Client) Off(ctx context.Context, s DeviceSecrets, deviceID string, seq uint64, body []byte) (OffResult, error) {
+	n := strconv.FormatUint(seq, 10)
+	h := map[string]string{
+		"Authorization":        "Bearer " + s.Token,
+		"Looptender-Seq":       n,
+		"Looptender-Signature": signed(s.SigningKey, "looptender-cloud-off-v1", deviceID, n, digest(body)),
+	}
+	a, err := c.call(ctx, "/v1/device/off", body, h, "accepted", "revoked")
+	r := OffResult{HTTPStatus: a.status}
+	if err != nil {
+		return r, err
+	}
+	r.Revoked = a.boolean("revoked")
+	r.Accepted = !r.Revoked && a.status == http.StatusOK && a.boolean("accepted")
+	return r, nil
+}
+
 func (c Client) Disconnect(ctx context.Context, s DeviceSecrets) error {
 	a, err := c.call(ctx, "/v1/device/disconnect", []byte("{}"), map[string]string{"Authorization": "Bearer " + s.Token}, "accepted")
 	if err != nil {
