@@ -23,10 +23,11 @@ const cloudUsage = `usage: looptender cloud <command>
   status                 Show whether sending is on, the masking level and the last push
   preview [--masking L]  Print the exact JSON the next push would send; sends nothing
   last-payload           Print the exact bytes of the last push
-  connect --url URL --github LOGIN [--name NAME] [--masking L]
+  connect --url URL --github LOGIN [--name NAME] [--masking L] [--show-payload]
                          Connect this device to an online Studio service for the GitHub
                          account LOGIN (a person only, with the Touch ID or password check)
-  on [--url URL]         Turn sending back on for a connected device (a person only, with the check); after cloud.json was changed outside these commands, starts from masking counts and needs the service address typed again
+  on [--url URL] [--show-payload]
+                         Turn sending back on for a connected device (a person only, with the check); after cloud.json was changed outside these commands, starts from masking counts and needs the service address typed again
   off                    Turn sending off; never asks for anything
   masking counts|masked|names
                          Change what loop rows carry; sending more needs a person and the check
@@ -263,8 +264,31 @@ func (c cloudCtx) presenceFor(action string) (cloud.Confirm, error) {
 		if account != "" {
 			reason += " for GitHub account " + account
 		}
-		return confirmPresenceFor(ctx, p, digest, reason+" (payload "+digest[:16]+")", time.Now)
+		fmt.Fprintf(c.stdout, "\nConfirm with Touch ID or your password in the window that opens now, within %s. Nothing is sent until you do.\n", cloudPresenceWait())
+		return cloudPresenceError(confirmPresenceFor(ctx, p, digest, reason+" (payload "+digest[:16]+")", time.Now))
 	}, nil
+}
+
+func cloudPresenceWait() string {
+	return fmt.Sprintf("%d minutes", int(presenceTTL/time.Minute))
+}
+
+func cloudPresenceError(err error) error {
+	var declined presenceDeclined
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &declined) && declined.outcome == "cancelled":
+		return errors.New("you cancelled the Touch ID or password window, so nothing was changed")
+	case errors.As(err, &declined) && declined.outcome == "unavailable":
+		return errors.New("Touch ID and the password check are not available on this Mac right now, so nothing was changed")
+	case errors.As(err, &declined):
+		return errors.New("the Touch ID or password check did not succeed, so nothing was changed")
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, errPresenceExpired):
+		return fmt.Errorf("the Touch ID or password window was not answered within %s, so nothing was changed; run the command again and answer the window", cloudPresenceWait())
+	default:
+		return err
+	}
 }
 
 func (c cloudCtx) connect(args []string) int {
@@ -273,8 +297,9 @@ func (c cloudCtx) connect(args []string) int {
 	name := fs.String("name", "", "")
 	login := fs.String("github", "", "")
 	level := fs.String("masking", string(cloud.MaskOrdinal), "")
+	show := fs.Bool("show-payload", false, "")
 	if !c.parse(fs, args) || *base == "" || !cloud.LoginPattern.MatchString(*login) {
-		c.errf("usage: looptender cloud connect --url URL --github LOGIN [--name NAME] [--masking counts|masked|names]")
+		c.errf("usage: looptender cloud connect --url URL --github LOGIN [--name NAME] [--masking counts|masked|names] [--show-payload]")
 		return exitUsage
 	}
 	if why := cloudPersonRefusal(); why != "" {
@@ -292,7 +317,7 @@ func (c cloudCtx) connect(args []string) int {
 		return exitFailed
 	}
 	conn := cloud.Connector{Dir: c.dir, Secrets: c.secrets, Client: c.client(url), Snapshot: cloudSnapshotOf, Now: time.Now,
-		Sleep: sleepCtx, Out: c.stdout, OS: runtime.GOOS, Build: dockBuildLabel(version), Confirm: confirm}
+		Sleep: sleepCtx, Out: c.stdout, OS: runtime.GOOS, Build: dockBuildLabel(version), Confirm: confirm, ShowPayload: *show}
 	if err := conn.Connect(c.ctx, *name, cloud.Masking(*level), *login); err != nil {
 		c.errf("cloud connect: %v", err)
 		return exitFailed
@@ -315,6 +340,7 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 func (c cloudCtx) on(args []string) int {
 	fs := c.flags("on")
 	typed := fs.String("url", "", "")
+	show := fs.Bool("show-payload", false, "")
 	if !c.parse(fs, args) {
 		return exitUsage
 	}
@@ -354,7 +380,7 @@ func (c cloudCtx) on(args []string) int {
 		checked.BaseURL = url
 		s = checked
 	}
-	if err := c.confirmPreview(s, s.Masking, "turn on sending this device's loop state to "+s.BaseURL); err != nil {
+	if err := c.confirmPreview(s, s.Masking, "turn on sending this device's loop state to "+s.BaseURL, *show); err != nil {
 		c.errf("cloud on: %v", err)
 		return exitFailed
 	}
@@ -367,7 +393,7 @@ func (c cloudCtx) on(args []string) int {
 	return exitOK
 }
 
-func (c cloudCtx) confirmPreview(s cloud.Settings, m cloud.Masking, action string) error {
+func (c cloudCtx) confirmPreview(s cloud.Settings, m cloud.Masking, action string, show bool) error {
 	confirm, err := c.presenceFor(action)
 	if err != nil {
 		return err
@@ -376,7 +402,16 @@ func (c cloudCtx) confirmPreview(s cloud.Settings, m cloud.Masking, action strin
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(c.stdout, "This is what the next push would send (masking: %s):\n%s\n", m, body)
+	summary, err := cloud.Describe(body, m)
+	if err != nil {
+		return err
+	}
+	fmt.Fprint(c.stdout, summary)
+	if show {
+		fmt.Fprintf(c.stdout, "The full payload:\n%s\n", body)
+	} else {
+		fmt.Fprintf(c.stdout, "  The full payload: looptender cloud preview --masking %s\n", m)
+	}
 	sum := sha256.Sum256(body)
 	return confirm(c.ctx, hex.EncodeToString(sum[:]), body, s.Login)
 }
@@ -466,7 +501,7 @@ func (c cloudCtx) masking(args []string) int {
 		if s.BaseURL != "" {
 			to = s.BaseURL
 		}
-		if err := c.confirmPreview(s, m, "send more about loops ("+string(m)+") to "+to); err != nil {
+		if err := c.confirmPreview(s, m, "send more about loops ("+string(m)+") to "+to, false); err != nil {
 			c.errf("cloud masking: %v", err)
 			return exitFailed
 		}
@@ -504,9 +539,9 @@ func (c cloudCtx) push(args []string, repeat bool) int {
 				return exitFailed
 			}
 		}
-		line := string(out.Due) + " " + out.Result + " " + out.Note
+		line := cloudOutcomeSentence(out)
 		if !repeat || line != last {
-			fmt.Fprintf(c.stdout, "%s: %s %s\n", out.Due, out.Result, out.Note)
+			fmt.Fprintln(c.stdout, line)
 			last = line
 		}
 		if !repeat || out.Due == cloud.DueOff {
@@ -519,6 +554,43 @@ func (c cloudCtx) push(args []string, repeat bool) int {
 			c.errf("cloud push: %v", err)
 			return exitFailed
 		}
+	}
+}
+
+func cloudOutcomeSentence(out cloud.Outcome) string {
+	note := ""
+	if out.Note != "" {
+		note = " " + out.Note
+	}
+	retry := ""
+	if !out.RetryAt.IsZero() {
+		retry = " Next try after " + out.RetryAt.Local().Format("15:04") + "."
+	}
+	switch out.Due {
+	case cloud.DueOff:
+		return "Sending is off, so nothing was sent. `looptender cloud on` turns it back on." + note
+	case cloud.DueWaiting:
+		return "Nothing sent: waiting after the service's last answer." + retry + note
+	case cloud.DueTooSoon:
+		return "Nothing sent: the last attempt was under 5 minutes ago."
+	case cloud.DueUnchanged:
+		return "Nothing sent: nothing changed since the last push, and the hourly heartbeat is not due yet."
+	}
+	what := "this device's loop state"
+	if out.Due == cloud.DueHeartbeat {
+		what = "the hourly heartbeat"
+	}
+	switch out.Result {
+	case "accepted":
+		return "Sent " + what + "; the service accepted it."
+	case "revoked", "paused", "refused":
+		return "Not sent:" + note
+	case "refused_locally":
+		return "Not sent: this client refused to send it." + note
+	case "failed":
+		return "Not sent:" + note + retry
+	default:
+		return "Push result " + out.Result + "." + note
 	}
 }
 

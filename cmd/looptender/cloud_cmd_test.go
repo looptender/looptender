@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -111,7 +112,7 @@ func TestCloudIsOffByDefaultAndSendsNothing(t *testing.T) {
 		t.Fatalf("%d %q", code, out)
 	}
 	for _, cmd := range []string{"push", "run"} {
-		if code, out, errs := r.run(t, cmd); code != exitOK || !strings.HasPrefix(out, "off:") {
+		if code, out, errs := r.run(t, cmd); code != exitOK || !strings.HasPrefix(out, "Sending is off, so nothing was sent.") {
 			t.Fatalf("%s: %d %q %q", cmd, code, out, errs)
 		}
 	}
@@ -164,12 +165,23 @@ func TestCloudTurningOnNeedsPresenceAndOffNeverAsks(t *testing.T) {
 		t.Fatalf("no helper: %d %q", code, errs)
 	}
 	r.presence = cloudFakePresence{available: true, ok: false, asked: r.asked}
-	if code, _, _ := r.run(t, "on"); code != exitFailed || r.settings(t).Enabled || r.asked.Load() != 1 {
-		t.Fatal("a declined check must leave sending off")
+	if code, _, errs := r.run(t, "on"); code != exitFailed || r.settings(t).Enabled || r.asked.Load() != 1 || !strings.Contains(errs, "you cancelled the Touch ID or password window") {
+		t.Fatalf("a declined check must leave sending off and say it was cancelled: %q", errs)
 	}
 	r.presence = cloudFakePresence{available: true, ok: true, asked: r.asked}
-	if code, out, _ := r.run(t, "on"); code != exitOK || !r.settings(t).Enabled || !strings.Contains(out, `"schemaVersion":1`) {
-		t.Fatalf("control: a confirmed check turns sending on and shows the payload first: %q", out)
+	code, out, _ := r.run(t, "on")
+	if code != exitOK || !r.settings(t).Enabled || !strings.Contains(out, "The next push would send (masking: masked") || strings.Contains(out, `"schemaVersion"`) {
+		t.Fatalf("control: a confirmed check turns sending on and shows a summary, not the JSON: %q", out)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) < 2 || !strings.HasPrefix(lines[len(lines)-2], "Confirm with Touch ID or your password in the window that opens now, within 2 minutes.") {
+		t.Fatalf("the request to confirm is the last line before the result: %q", out)
+	}
+	if code, _, _ := r.run(t, "off"); code != exitOK {
+		t.Fatal("off")
+	}
+	if code, out, _ := r.run(t, "on", "--show-payload"); code != exitOK || !strings.Contains(out, `"schemaVersion":1`) {
+		t.Fatalf("--show-payload prints the full JSON as well: %q", out)
 	}
 	r.env["BB_THREAD_ID"] = "thr_fictional0001"
 	r.presence = cloudFakePresence{available: false, asked: r.asked}
@@ -248,7 +260,7 @@ func TestCloudSendingMoreAlwaysAsksAndSendingLessNever(t *testing.T) {
 		}
 		r.presence = cloudFakePresence{available: true, ok: true, asked: r.asked}
 		before := r.asked.Load()
-		if code, out, _ := r.run(t, "masking", "names"); code != exitOK || r.settings(t).Masking != cloud.MaskNames || r.asked.Load() != before+1 || !strings.Contains(out, `"schemaVersion":1`) {
+		if code, out, _ := r.run(t, "masking", "names"); code != exitOK || r.settings(t).Masking != cloud.MaskNames || r.asked.Load() != before+1 || !strings.Contains(out, "The next push would send (masking: names") || strings.Contains(out, `"schemaVersion"`) {
 			t.Fatalf("enabled=%v: masking names asks for Touch ID over a preview: %q", enabled, out)
 		}
 		before = r.asked.Load()
@@ -449,5 +461,59 @@ func TestCloudOnAfterAnEditRefusesAnUnsafeTypedAddress(t *testing.T) {
 	r.edit(t, func(m map[string]any) { m["masking"] = "names" })
 	if code, _, _ := r.run(t, "on", "--url", r.url); code != exitOK || r.asked.Load() != 1 {
 		t.Fatalf("control: a loopback http address for a local service is accepted: %d", code)
+	}
+}
+
+func TestCloudPresenceErrorsSayWhatHappened(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{presenceDeclined{outcome: "cancelled"}, "you cancelled the Touch ID or password window"},
+		{presenceDeclined{outcome: "unavailable"}, "not available on this Mac right now"},
+		{presenceDeclined{outcome: "failed"}, "did not succeed"},
+		{context.DeadlineExceeded, "was not answered within 2 minutes"},
+		{errPresenceExpired, "was not answered within 2 minutes"},
+	}
+	for _, c := range cases {
+		if got := cloudPresenceError(c.err); got == nil || !strings.Contains(got.Error(), c.want) || !strings.Contains(got.Error(), "nothing was changed") {
+			t.Errorf("%v: got %v, want %q", c.err, got, c.want)
+		}
+	}
+	if !errors.Is(presenceDeclined{outcome: "cancelled"}, errPresenceDeclined) {
+		t.Error("a declined outcome is still errPresenceDeclined for other callers")
+	}
+	if cloudPresenceError(nil) != nil {
+		t.Error("a confirmed check is not an error")
+	}
+	other := errors.New("could not reach the service: fictional")
+	if cloudPresenceError(other) != other {
+		t.Error("an error from elsewhere passes through unchanged")
+	}
+}
+
+func TestCloudPushResultsAreSentences(t *testing.T) {
+	cases := []struct {
+		out  cloud.Outcome
+		want string
+	}{
+		{cloud.Outcome{Due: cloud.DueOff, Result: "off"}, "Sending is off, so nothing was sent."},
+		{cloud.Outcome{Due: cloud.DueChanged, Result: "accepted"}, "Sent this device's loop state; the service accepted it."},
+		{cloud.Outcome{Due: cloud.DueHeartbeat, Result: "accepted"}, "Sent the hourly heartbeat; the service accepted it."},
+		{cloud.Outcome{Due: cloud.DueUnchanged, Result: "accepted"}, "Nothing sent: nothing changed since the last push"},
+		{cloud.Outcome{Due: cloud.DueTooSoon, Result: "accepted"}, "Nothing sent: the last attempt was under 5 minutes ago."},
+		{cloud.Outcome{Due: cloud.DueChanged, Result: "revoked", Note: "The service no longer accepts this device."}, "Not sent: The service no longer accepts this device."},
+		{cloud.Outcome{Due: cloud.DueChanged, Result: "failed", Note: "could not reach the service", RetryAt: time.Date(2026, 12, 14, 3, 0, 0, 0, time.UTC)}, "Not sent: could not reach the service Next try after"},
+	}
+	for _, c := range cases {
+		got := cloudOutcomeSentence(c.out)
+		if !strings.HasPrefix(got, c.want) {
+			t.Errorf("%+v: got %q, want it to start %q", c.out, got, c.want)
+		}
+		for _, code := range []string{"changed:", "off:", "heartbeat:", "too_soon", "unchanged:"} {
+			if strings.Contains(got, code) {
+				t.Errorf("%+v: %q still carries the code %q", c.out, got, code)
+			}
+		}
 	}
 }

@@ -114,7 +114,7 @@ func (c *presenceChallenge) verify(r presenceReply, now time.Time) error {
 	case !hmac.Equal([]byte(r.MAC), []byte(presenceMAC(c.key, r.Digest, r.Nonce, r.Outcome))):
 		return errPresenceMismatch
 	case r.Outcome != presenceConfirmed:
-		return errPresenceDeclined
+		return presenceDeclined{outcome: r.Outcome}
 	}
 	return nil
 }
@@ -128,6 +128,11 @@ func decodePresenceReply(b []byte) (presenceReply, error) {
 	}
 	return r, nil
 }
+
+type presenceDeclined struct{ outcome string }
+
+func (e presenceDeclined) Error() string        { return errPresenceDeclined.Error() }
+func (e presenceDeclined) Is(target error) bool { return target == errPresenceDeclined }
 
 type presenceUnavailable struct{ why string }
 
