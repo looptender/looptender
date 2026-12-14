@@ -466,6 +466,8 @@ func routesProblemText(code string) string {
 		return "no list has been written"
 	case config.RoutesInvalid:
 		return "its contents are not a valid route list; looptender validate shows why"
+	case config.RoutesProfileMissing:
+		return "it has no profile with the name in loop.route_profile; the loop does not fall back to the default route order"
 	}
 	return "it could not be read"
 }

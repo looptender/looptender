@@ -57,6 +57,27 @@
       "items": {
         "$ref": "#/$defs/route"
       }
+    },
+    "profiles": {
+      "type": "object",
+      "description": "named, ordered picks of route ids from routes; a loop chooses one with loop.route_profile and never leaves it",
+      "maxProperties": 32,
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+      },
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 64,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+          "not": {
+            "const": "primary"
+          }
+        }
+      }
     }
   },
   "$defs": {

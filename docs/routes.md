@@ -96,6 +96,30 @@ On a following loop, `fallbacks add`, `move` and `remove` refuse and point to th
 
 The list is resolved each time the loop's configuration is loaded and is part of the [loaded configuration check](operations.md#loaded-configuration-checks). A change therefore applies at the loop's next check and never in the middle of a turn. The resolved routes are ordinary fallbacks from then on: scheduled and exact probes, recorded health, `min_healthy`, `failover_on`, the caps on rejected handoff messages and on new conversations all apply unchanged. Nothing is created or signed in, and a refusal still never causes a move.
 
+### Profiles (unreleased)
+
+A profile is a named, ordered pick of route ids from the list. A loop that follows the list can name one, and then resolves only those routes, in the profile's order:
+
+```yaml
+# routes.yaml
+profiles:
+  codex-only: [codex-headless, codex-new]
+
+# keepgoing.yaml
+loop:
+  routes: standard
+  route_profile: codex-only
+```
+
+- Routes are still defined once, under `routes:`. A profile only names them. A loop without `route_profile` follows the whole list as before. `route_profile` is valid only with `routes: standard`.
+- Each route in the profile is resolved exactly as the list resolves it, with the same reasons for leaving one out. An id that is no longer in the list is left out with `named by the profile but not in the standard list`, so removing a route never makes the list invalid.
+- **A loop never leaves its profile.** When no route in it can take the loop, the loop waits for its reset or holds for a person, as a loop with no other routes does. If the profile is not in the list, the loop has no other routes and says `standard route list unreadable` with the problem `profile_missing`: it never falls back to the default order.
+- Profiles are part of the list's file, so a change to one applies at each following loop's next check and is covered by the loaded configuration check.
+- `routes add`, `move`, `on`, `off` and `remove` keep the `profiles:` block as written.
+- At most 32 profiles, each a non-empty list of up to 64 distinct ids.
+
+This release reads profiles; it has no command or Studio control that writes them yet, and assigning a profile to a project is not built. **Upgrade first:** an older build reads a `routes.yaml` with `profiles:` as invalid, so every loop that follows it would have no other routes, and it refuses a loop configuration with `route_profile`. Every supervisor, the panel, the BB plugin's CLI and the menu's CLI must run a build that knows profiles before you add one. To roll back, remove `route_profile` from each loop, then the `profiles:` block, then downgrade. The design is [route-order profiles](design/route-order-profiles.md#slice-2-named-profiles).
+
 ## When the list changes or cannot be read
 
 - **The list is missing, unreadable or invalid.** The loop keeps being supervised on the route it is on, with no other routes. Each check that observes the loop says `standard route list unreadable: no other routes available`, as do `status` and `validate`, and none of them fails. A held, stopped or unobserved check does not look at the list and does not say it. One `degraded` report is sent when this begins and one `recovered` report when it ends, each with `reason: standard_route_list_unreadable`. The loop never hands off in this state. Validation belongs to writing the list, not to running a loop: a loop that failed to load would make a scheduled check exit non-zero, and repeated failures make a scheduler disable itself.
