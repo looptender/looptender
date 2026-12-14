@@ -260,6 +260,37 @@ looptender metered show                # today's estimated spend and any hold
 - **Lanes.** A lane is refused on a metered route, because its spend would not
   count against the loop's ceilings.
 
+### Where the spend is shown
+
+- **`status`** has a `billing:` line with each route's basis when any route is
+  metered or local, and a `metered:` line with the UTC day's estimated spend
+  against the loop's ceiling. Under it, one line per metered route has its own
+  spend and ceiling, why no turn starts if one is held, and the turns a person
+  has to answer. `looptender metered show` has the same lines.
+- **`status --json` and each loop in the [Studio API](studio-api.md)** have the
+  same as `routeBilling` (every route, subscription ones included) and
+  `metered`.
+- **What is not known is never shown as an amount.** If the spend record cannot
+  be read, the text says so, and the JSON sets `spendUnreadable` and has no
+  `estimatedSpentUsd` at all. While a turn's cost is unknown, still running or
+  cleared without its cost, the amount reads "at least", with the number of
+  such turns beside it (`turnsUnknown`, `turnsRunning`, `turnsCleared`).
+- **Every turn ID shown is one `metered clear` takes.** A running turn has none
+  yet, and neither has an ended turn that the next check has still to record. A
+  turn lost earlier on the same route keeps its ID and its hold while another
+  turn runs, and can be cleared meanwhile.
+- **Names in Studio.** Studio leaves out route names, hosts and the full reason
+  unless identifiers are on; each entry then has its place in the order
+  (`position`, 0 for the first route) and the reason's code (`holdCode`, or the code alone in
+  `billingLeftOut` and `firstRouteBilling`). A loop held over spend or a missing
+  approval says so in Studio, with what to do.
+- **`doctor`** reports each metered route, warns when one is held, and repeats
+  that the provider's own cap is the real stop. A route is never `ok` while a
+  turn's cost is unknown.
+
+All of them only read. A turn that has ended is counted from its own output,
+even before the next check records it. The amounts are estimates.
+
 The ceilings are per loop. Two loops allowed the same key can each spend their
 own ceiling; there is no device-wide budget yet. An older Looptender refuses a
 configuration that has `loop.metered`, so remove it, and move the loop off a
@@ -350,11 +381,11 @@ The rules every check applies to a metered route are in the decision engine
 
 ## What is not built yet
 
-The day's spend in `status`, `doctor` and Studio (`looptender metered show` has
-it today), a device-wide budget, and the on-device check under the loopback
-network sandbox. Not yet verified with the real Claude Code program: that
+A device-wide budget, and the on-device check under the loopback network
+sandbox. Not yet verified with the real Claude Code program: that
 `total_cost_usd` covers one turn and not the whole resumed session, what it
 reports for a gateway or a model without a known price, what a real 402 looks
-like, and that `--max-budget-usd` stops a running turn. Studio shows the
-`billingLeftOut` and `firstRouteBilling` fields of `status --json` in a later
-Studio change.
+like, and that `--max-budget-usd` stops a running turn. The Studio API
+sends `routeBilling` and `metered`; Studio's pages show them in a later Studio
+change. `billingLeftOut` and `firstRouteBilling` are in `status --json` and the
+panel's own report, not in the Studio API yet.
