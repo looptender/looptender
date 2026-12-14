@@ -1,7 +1,9 @@
 # An end-to-end encrypted relay (design)
 
-Status: **proposed, for the owner's decision.** Nothing here is built and
-nothing here changes a rule. It turns the five-bullet sketch in
+Status: **decided by the owner on 2026-12-14**, all 18 decisions as
+recommended ([decided](#decided-2026-12-14)). Nothing here is built, and
+nothing here changes a rule: any AGENTS.md or README sentence it proposes
+goes into the implementation pull request that needs it. It turns the five-bullet sketch in
 [remote access, slice 1](remote.md#later-design-only-an-end-to-end-encrypted-relay)
 into a design that can be decided slice by slice. It builds on
 [accounts and an online Studio](accounts-and-online-studio.md) (decided
@@ -11,9 +13,22 @@ role, rules 1 to 9). Revised after an independent review of the first draft;
 [what the review changed](#what-the-independent-review-changed) lists each
 finding and where it is answered.
 
-## The decisions, as the owner will read them
+## Decided (2026-12-14)
 
-Nothing is approved. Each line: what it is, then the recommendation.
+The coordinator put the 18 decisions below to the owner on 2026-12-14,
+recommending all of them as recommended, and noting that Team sharing is
+each member's choice per project and that the client is separate-origin,
+which is weaker than pinned. The owner answered: "As recommended".
+
+Each decision below is therefore taken as recommended. The AGENTS.md and
+README wording in [section 4](#what-happens-to-the-service-can-never-cause-an-action-on-a-device)
+stays a proposal: it is not added in this pull request, and goes, quoted in
+full to the coordinator first, into the implementation pull request that
+needs it. The fixture-only spike (R0) starts on its own brief.
+
+## The decisions, as the owner read them
+
+Each line: what it is, then the recommendation, which was taken.
 "Reviewer differed" marks where the independent review answered the first
 draft differently, and says where the design landed. The full text is in
 [section 11](#11-decisions).
@@ -833,8 +848,9 @@ request, marked proposed; nothing checked):
 ## 11. Decisions
 
 Most consequential first. Each gives the recommendation and the
-alternative. Nothing here is approved: the owner said "sounds good" to the
-first draft, and the independent review found it not ready as written.
+alternative. The owner took every recommendation on 2026-12-14 ("As
+recommended", [decided](#decided-2026-12-14)), after the independent review
+had found the first draft not ready as written and confirmed the revision.
 Where the review answered the first draft differently (its decisions 2, 6,
 7, 10 and 12, now 2, 7, 8, 14 and 16), both positions are shown; it took no
 position on free or paid (first draft 8, now 11) and flagged the Pages terms
