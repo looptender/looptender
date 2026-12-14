@@ -23,6 +23,7 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	runner.SetCursorAdmissionBudgetForTest(time.Hour)
 	runner.MaybeRunTurn()
 	if part := os.Getenv(envPart); part != "" {
 		os.Exit(standIn(part, os.Getenv(envDir), os.Args[1:]))

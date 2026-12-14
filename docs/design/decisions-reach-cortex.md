@@ -26,6 +26,13 @@ The owner accepted every recommended answer in the
 Next: command jobs for owned schedules, then the daily sweep as one
 (slice 3); the Codex Stop hook (slice 1) follows its captured payload.
 
+Slice 3 is in unreleased source: an owned schedule can be a
+[command job](owned-schedules.md#command-jobs), and the sweep is
+`schedule add --command cortex-audit-turns --slug PROJECT`
+([command schedules](../schedules.md#command-schedules)). Nothing is
+installed or enabled by it. The side-by-side week with the BB automation and
+its retirement (slice 5) wait for a person to enable a sweep schedule.
+
 On 2026-12-12 the owner asked whether the supervisor should make sure that
 decisions, commitments and corrections end up in Cortex, or whether BB does
 that. The answer was that only one Claude Code checkout has a stop hook and
@@ -200,7 +207,7 @@ None of these become defaults on a claim. Before any check is on by default:
 2. **Structural signal** in `status` and Studio. The wake line comes after
    question 1 and is measured as above.
 3. **Command jobs for owned schedules**, then the sweep as one. Depends on
-   question 4.
+   question 4. In unreleased source; see [command jobs](owned-schedules.md#command-jobs).
 4. **The audit reads Codex rollouts.** Depends on question 5.
 5. **Retire the BB sweep automations** after the side-by-side week.
 

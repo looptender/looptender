@@ -77,6 +77,107 @@ looptender schedule reconcile sch_0123456789ab --occurrence OCC --outcome failed
 Success means the provider's structured result reported a completed turn and
 the process exited 0. It is not a judgement that the work was useful.
 
+Studio's **Schedules** page shows the same list: each schedule's state,
+cadence, next and last run, caps and any hold. From a person's local Studio
+session it enables or disables an agent schedule after a review; a command
+schedule is enabled from the terminal. The classic panel has no schedules card.
+
+## Command schedules
+
+A command schedule runs one fixed Looptender command directly. It starts no
+agent session and creates no conversation. The command comes from a closed
+list that Looptender defines; this version has one, `cortex-audit-turns`, the
+daily [Cortex turn audit](cortex-audit-turns.md) for one registered Cortex
+project.
+
+```sh
+looptender schedule add --name "Example sweep" --command cortex-audit-turns \
+  --slug example-project --cron "30 21 * * *" --timezone Europe/Berlin
+looptender schedule show sch_0123456789ab
+looptender schedule enable sch_0123456789ab --revision r0123456789abcdef
+```
+
+Each run starts, with no shell:
+
+```text
+looptender cortex audit turns --since 24h --slug example-project --max-cost-usd 0.5 --json
+```
+
+- **A person's step.** `add`, `enable`, `run-now` and `reconcile` of a command
+  schedule are refused in a session that carries `BB_THREAD_ID`,
+  `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP`: BB threads and
+  supervised sessions. `disable`, `list`, `show` and `history` always work.
+  Studio lists a command schedule and can disable it; in this version it does
+  not offer to enable one.
+- **Run only by a person's executor.** A `schedule tick` or `schedule daemon`
+  running in a session with one of those markers does not run a command
+  schedule. It leaves a requested run requested and records nothing for a due
+  slot, so nothing counts against the caps, and it prints that the schedule
+  waits for an executor a person started. That executor runs the request at
+  its next pass. A slot that came due meanwhile follows the missed-run policy
+  when it gets there: with `coalesce` the latest due slot still runs, late;
+  with `skip` a slot more than 10 minutes late is recorded `missed`. Agent
+  schedules run under any executor, as before. A `schedule daemon` started in
+  such a session still holds the executor lock while it runs, so a person's
+  executor finds it busy: the command schedule is delayed until that daemon
+  stops, but the daemon cannot run it.
+- **Once a day, one per project.** The trigger is `--every 24h` or a cron
+  with one minute and one hour (`30 21 * * *`). A project has at most one
+  sweep schedule. The owned-schedule limits apply as for any schedule: one run
+  at a time on the device, at least 15 minutes apart, at most 96 a day. A
+  person's `run-now` is an extra run under the same spacing.
+- **Timeout.** 30 minutes by default and at most.
+- **Cost cap.** `--max-cost-usd` is 0.50 by default and at most 5.00. It is
+  passed to the audit, which enforces it in code. A run that stops at the cap
+  is recorded `succeeded` with the reason `stopped_at_cost_cap`: a partial day.
+- **Outcome.** Read from the exit code and the audit's JSON summary only: exit
+  0 with a summary is `succeeded`; anything else is `failed`. An executor that
+  died or was stopped mid-run leaves it `unknown`, which holds the schedule
+  until a person reconciles it. Nothing is retried.
+- **What it writes.** Proposals only, under `.proposals/turn-audit/` in the
+  project's memory directory, and its `runs.jsonl`. It never writes a note,
+  `MEMORY.md`, the decisions record or a ledger; that limit is the audit's
+  code, not a prompt.
+- **What it reads, and on which login.** The environment of the executor
+  that runs it, minus BB, Claude Code and supervisor session variables:
+  Claude Code transcripts under `$CLAUDE_CONFIG_DIR/projects` and
+  `~/.claude/projects`, and the model call on that login. Transcripts in
+  other account directories are not read, because the fixed command passes no
+  `--transcripts`. Run the executor with the login whose sessions you want
+  swept.
+- **What the revision covers.** The name, the command and its exact
+  arguments, the slug, the project's memory directory as it resolves now
+  (symbolic links followed), the cost cap, the trigger, the missed-run policy
+  and the timeout. If the project is registered again elsewhere or its memory
+  directory moves, the schedule stops (`revision_changed`) until you enable
+  its new revision.
+
+Disabling any schedule also cancels a run that was requested and has not
+started: it is recorded `skipped` (`disabled`). Other schedules' requests are
+untouched, and a run already going is not stopped. Studio offers disable only
+for an enabled schedule, so a run requested on a disabled schedule is
+cancelled from the command line with `looptender schedule disable`.
+
+### What other programs on your account can still change
+
+The refusal above reads environment markers. It is a cooperative check, not a
+guard against a program running as you:
+
+- a session that removes those markers is treated as a person;
+- anything running as your user can edit `schedules.json` directly, including
+  writing an enabled schedule with a matching revision;
+- it can replace the `looptender` binary the executor starts, or put another
+  `claude` earlier on the executor's `PATH`;
+- it can start an executor without the markers. The login, the transcripts
+  read and the `claude` that runs all come from the environment of whichever
+  executor runs the schedule; the revision does not cover them;
+- it can link more repositories to the project in the Cortex registry, which
+  changes which sessions are read but not the revision;
+- it writes the transcripts the audit reads.
+
+What the code enforces is the closed command list, the fixed arguments, the
+cost cap and the audit's proposals-only writes.
+
 ## Files
 
 State is `schedules/schedules.json` (version 1) in the user state directory,
@@ -84,7 +185,17 @@ or in `LOOPTENDER_SCHEDULES_DIR` when set to an absolute path. It is separate
 from every loop's `state.json`. History keeps the last 200 occurrences per
 schedule: IDs, times, exit codes and reasons, never prompt text or output.
 
+A command schedule adds four optional fields to its entry (`job_kind`,
+`command`, `slug`, `max_cost_usd`) and the reason codes `stopped_at_cost_cap`
+and `disabled`. The file stays version 1. v0.5.0 reads it (checked, with the
+build at `584a19f1`) but cannot resolve a command schedule, because it has
+no working directory:
+they run nothing for it, record its due slots `skipped`
+(`revision_changed`) and refuse `run-now`. When such a build saves the file it
+drops those four fields, so the schedule stays inert after you return to this
+build too; disable it and add the sweep again.
+
 ## Not yet
 
-No service registration for `schedule daemon`, no panel card or `status` line,
+No service registration for `schedule daemon`, no `status` line,
 no retries or bounded catch-up, no import or adoption of external schedules.

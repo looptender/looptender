@@ -53,10 +53,14 @@ const (
 type Schedule struct {
 	ID               string    `json:"id"`
 	Name             string    `json:"name"`
+	JobKind          string    `json:"job_kind,omitempty"`
 	Route            string    `json:"route"`
 	PromptFile       string    `json:"prompt_file"`
 	PromptSHA256     string    `json:"prompt_sha256"`
 	Workdir          string    `json:"workdir"`
+	Command          string    `json:"command,omitempty"`
+	Slug             string    `json:"slug,omitempty"`
+	MaxCostUSD       float64   `json:"max_cost_usd,omitempty"`
 	Trigger          Trigger   `json:"trigger"`
 	Missed           string    `json:"missed"`
 	Timeout          string    `json:"timeout"`

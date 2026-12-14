@@ -7,6 +7,7 @@ import (
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/ask"
+	"github.com/looptender/looptender/internal/billingenv"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -62,6 +63,9 @@ func studioAskSearchPath(program string, env []string) string {
 
 func studioAskAccount(e accounts.Entry, environ []string) ask.Account {
 	env := accounts.ExecutionEnvironment(e, environ)
+	if e.Provider == "claude-code" {
+		env = billingenv.WithoutBilling(billingenv.Claude, env)
+	}
 	acct := ask.Account{ID: e.ID, Label: e.Label, Provider: e.Provider, Env: env}
 	program, ok := studioAskProgram(e, env)
 	if !ok {

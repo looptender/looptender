@@ -21,6 +21,7 @@ const (
 	envTurnArgv  = "KEEPGOING_RUN_TURN_ARGV"
 	envTurnKey   = "KEEPGOING_RUN_TURN_KEY"
 	envTurnStdin = "KEEPGOING_RUN_TURN_STDIN"
+	envTurnUnset = "KEEPGOING_RUN_TURN_UNSET"
 )
 
 func MaybeRunTurn() {
@@ -117,11 +118,18 @@ func runTurn(dir string, argv []string) int {
 	return code
 }
 
+func withUnset(env, names []string) []string {
+	if len(names) == 0 {
+		return env
+	}
+	return append(env, envTurnUnset+"="+strings.Join(names, ","))
+}
+
 func turnChildEnv() []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
-		if !strings.EqualFold(name, envTurnDir) && !strings.EqualFold(name, envTurnArgv) && !strings.EqualFold(name, envTurnKey) && !strings.EqualFold(name, envTurnACP) && !strings.EqualFold(name, envTurnProbe) && !strings.EqualFold(name, envTurnStdin) {
+		if !strings.EqualFold(name, envTurnDir) && !strings.EqualFold(name, envTurnArgv) && !strings.EqualFold(name, envTurnKey) && !strings.EqualFold(name, envTurnACP) && !strings.EqualFold(name, envTurnProbe) && !strings.EqualFold(name, envTurnStdin) && !strings.EqualFold(name, envTurnUnset) {
 			env = append(env, kv)
 		}
 	}
@@ -140,7 +148,27 @@ func wrapperCommand(argv []string, workdir, dir string, env []string, acp string
 	cmd := exec.Command(self)
 	configureWrapper(cmd)
 	cmd.Dir = workdir
-	for _, kv := range append(envvar.WithoutSupervisorSession(os.Environ()), env...) {
+	unset := map[string]bool{}
+	var configured []string
+	for _, kv := range env {
+		name, value, _ := strings.Cut(kv, "=")
+		if !strings.EqualFold(name, envTurnUnset) {
+			configured = append(configured, kv)
+			continue
+		}
+		for _, n := range strings.Split(value, ",") {
+			if n != "" {
+				unset[strings.ToUpper(n)] = true
+			}
+		}
+	}
+	var inherited []string
+	for _, kv := range envvar.WithoutSupervisorSession(os.Environ()) {
+		if name, _, _ := strings.Cut(kv, "="); !unset[strings.ToUpper(name)] && !strings.EqualFold(name, envTurnUnset) {
+			inherited = append(inherited, kv)
+		}
+	}
+	for _, kv := range append(inherited, configured...) {
 		if name, _, _ := strings.Cut(kv, "="); !strings.EqualFold(name, envTurnACP) {
 			cmd.Env = append(cmd.Env, kv)
 		}

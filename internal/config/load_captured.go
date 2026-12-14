@@ -141,6 +141,7 @@ func loadCaptured(path string, o CaptureOptions, read captureRead) (CapturedConf
 			cfg.acceptStandardRoutes(routes, standardCaptureError(err))
 		}
 	}
+	cfg.leaveOutBillingMismatches()
 	if err := cfg.checkTimingSteps(); err != nil {
 		if !cfg.Loop.FollowsStandard() {
 			return out, ErrCapturedInvalid

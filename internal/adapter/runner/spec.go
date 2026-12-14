@@ -64,6 +64,7 @@ type Settings struct {
 	Options   map[string]string
 	ExtraArgs []string
 	AddDirs   []string
+	Unset     []string
 }
 
 type Reading struct {
@@ -419,7 +420,7 @@ func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) e
 	if h.spec.AccountEnv != "" {
 		h.dir.recordSessionHome(h.spec.AccountEnv, h.set.Env)
 	}
-	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, envList(h.set.Env), "", h.spec.Prompt == PromptFile, guard, "")
+	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, "")
 	return err
 }
 

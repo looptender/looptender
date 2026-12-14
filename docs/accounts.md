@@ -1915,18 +1915,20 @@ paused" across routine CLI updates (unless paused for that account or turned off
 the device). A matching person grant stays untouched at its 5-minute cadence.
 
 **How often.** An idle account is read about every 15 minutes, plus up to 3 minutes of
-jitter so accounts do not start together. An account in use is read about every
-5 minutes, plus up to a minute of jitter: in use means a running loop uses it (a
+jitter so accounts do not start together. An account in use is read again 5 to
+6 minutes after its last read started (never sooner than 5 minutes; the jitter of up
+to a minute comes from the account and the read's start, so accounts in use seldom
+read at the same instant). In use means a running loop uses it (a
 registered loop that is enabled and not paused, stopped, held, completed or archived,
 whose route names that account or was last observed on it, including other entries
 signed in to the same login), or the [account router](design/router.md) answered a
 request on it in the last 10 minutes. Which accounts are in use is worked out again at most
-once a minute by the process that reads. An account that becomes in use is read within
-5 minutes of its last read; one that stops being in use has one more read at the
-5-minute spacing and then returns to 15. A failed read keeps the backoff below whether
+once a minute by the process that reads. An account that becomes in use is read 5 to 6
+minutes after its last read started, or sooner if its idle schedule is sooner; one that stops being in use has one more read at the
+in-use spacing and then returns to 15. A failed read keeps the backoff below whether
 or not the account is in use. A grant a person made keeps its 5 minutes. Each read is
 one short provider process under a person's login, so an account in use costs about
-twelve an hour and an idle one about four. The reading's retrieval time is always shown; for Claude the provider gives no
+eleven an hour and an idle one about four. The reading's retrieval time is always shown; for Claude the provider gives no
 time of its own and the card keeps saying so.
 
 **When a read fails.** The earlier reading keeps its own time and the card shows the

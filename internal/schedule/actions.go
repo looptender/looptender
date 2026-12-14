@@ -17,6 +17,11 @@ func (st Store) Add(s Schedule) error {
 		if _, ok := f.Find(s.ID); ok {
 			return fmt.Errorf("schedule %s already exists", s.ID)
 		}
+		for _, other := range f.Schedules {
+			if s.IsCommand() && other.IsCommand() && other.Command == s.Command && other.Slug == s.Slug {
+				return fmt.Errorf("schedule %s already runs %s for %s; a project has one", other.ID, s.Command, s.Slug)
+			}
+		}
 		f.Schedules = append(f.Schedules, s)
 		return nil
 	})
@@ -50,6 +55,11 @@ func (st Store) Disable(id string) error {
 			return fmt.Errorf("no schedule %s", id)
 		}
 		s.EnabledRevision, s.EnabledAt = "", time.Time{}
+		for i := range f.Occurrences {
+			if o := &f.Occurrences[i]; o.Schedule == id && o.State == StateRequested {
+				o.State, o.Reason = StateSkipped, ReasonDisabled
+			}
+		}
 		return nil
 	})
 }

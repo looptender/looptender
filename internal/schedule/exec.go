@@ -7,18 +7,26 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/billingenv"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/envvar"
 )
 
-const maxOutputBytes = 8 << 20
+const (
+	maxOutputBytes          = 8 << 20
+	legacySupervisedLoopVar = "KEEPGOING_SUPERVISED_LOOP"
+)
 
 type ProcessExecutor struct {
-	Dir string
-	cli map[string]string
+	Dir  string
+	cli  map[string]string
+	self string
 }
 
 type command struct {
@@ -41,6 +49,9 @@ func (p ProcessExecutor) buildCommand(job Job, promptFile string, base []string)
 		set.Options["effort"] = job.Route.Effort
 	}
 	c := command{argv: spec.Argv(set, "", promptFile), env: envvar.WithoutSupervisorSession(base), spec: spec}
+	if job.Route.Provider == "claude-code" {
+		c.env = billingenv.WithoutBilling(billingenv.Claude, c.env)
+	}
 	if spec.AccountEnv != "" && job.Route.AccountDir != "" {
 		c.env = append(c.env, spec.AccountEnv+"="+job.Route.AccountDir)
 	}
@@ -67,6 +78,9 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 }
 
 func (p ProcessExecutor) Run(ctx context.Context, job Job, started func(pid int) error) Result {
+	if job.Command != nil {
+		return p.runCommand(ctx, job, started)
+	}
 	var promptFile string
 	if spec, ok := runner.SpecForProvider(job.Route.Provider); ok && spec.Prompt == runner.PromptFile {
 		if err := os.MkdirAll(p.Dir, 0o700); err != nil {
@@ -87,49 +101,11 @@ func (p ProcessExecutor) Run(ctx context.Context, job Job, started func(pid int)
 	if err != nil {
 		return Result{}
 	}
-	runCtx, cancel := context.WithTimeout(ctx, job.Timeout)
-	defer cancel()
-	cmd := exec.CommandContext(runCtx, c.argv[0], c.argv[1:]...)
-	cmd.Dir = filepath.Clean(job.Workdir)
-	cmd.Env = c.env
-	if c.stdin != nil {
-		cmd.Stdin = bytes.NewReader(c.stdin)
-	}
-	var out boundedBuffer
-	cmd.Stdout = &out
-	cmd.Stderr = nil
-	ownProcessGroup(cmd)
-	cmd.WaitDelay = 10 * time.Second
-	if err := cmd.Start(); err != nil {
-		return Result{}
-	}
-	res := Result{Started: true}
-	if err := started(cmd.Process.Pid); err != nil {
-		cancel()
-		_ = cmd.Wait()
-		res.Stopped = true
+	res, out := runProcess(ctx, job.Timeout, c.argv, job.Workdir, c.env, c.stdin, started)
+	if res.ExitCode == nil || out.over {
 		return res
 	}
-	waitErr := cmd.Wait()
-	switch {
-	case errors.Is(runCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil:
-		res.TimedOut = true
-		return res
-	case ctx.Err() != nil:
-		res.Stopped = true
-		return res
-	}
-	code := 0
-	var exitErr *exec.ExitError
-	if errors.As(waitErr, &exitErr) {
-		code = exitErr.ExitCode()
-	} else if waitErr != nil {
-		return res
-	}
-	res.ExitCode = &code
-	if out.over {
-		return res
-	}
+	code := *res.ExitCode
 	reading := c.spec.Read(runner.Status{ExitCodeKnown: true, Phase: runner.Finished, ExitCode: code, Stdout: out.buf.Bytes()})
 	res.Completed = reading.Completed && code == 0
 	if !res.Completed && reading.Class != decide.ErrNone && reading.Class != "" {
@@ -137,4 +113,73 @@ func (p ProcessExecutor) Run(ctx context.Context, job Job, started func(pid int)
 	}
 	res.Declined = decide.Declined(reading.Class)
 	return res
+}
+
+func (p ProcessExecutor) runCommand(ctx context.Context, job Job, started func(pid int) error) Result {
+	self := p.self
+	if self == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return Result{}
+		}
+		self = exe
+	}
+	if err := os.MkdirAll(p.Dir, 0o700); err != nil {
+		return Result{}
+	}
+	argv := append([]string{self}, job.Command...)
+	env := slices.DeleteFunc(envvar.WithoutSupervisorSession(os.Environ()), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return name == control.SupervisedLoopVar || name == legacySupervisedLoopVar
+	})
+	res, out := runProcess(ctx, job.Timeout, argv, p.Dir, env, nil, started)
+	if res.ExitCode == nil || out.over {
+		return res
+	}
+	res.Completed, res.Partial = readCommandResult(*res.ExitCode, out.buf.Bytes())
+	return res
+}
+
+func runProcess(ctx context.Context, timeout time.Duration, argv []string, dir string, env []string, stdin []byte, started func(pid int) error) (Result, *boundedBuffer) {
+	out := &boundedBuffer{}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
+	cmd.Dir = filepath.Clean(dir)
+	cmd.Env = env
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	cmd.Stdout = out
+	cmd.Stderr = nil
+	ownProcessGroup(cmd)
+	cmd.WaitDelay = 10 * time.Second
+	if err := cmd.Start(); err != nil {
+		return Result{}, out
+	}
+	res := Result{Started: true}
+	if err := started(cmd.Process.Pid); err != nil {
+		cancel()
+		_ = cmd.Wait()
+		res.Stopped = true
+		return res, out
+	}
+	waitErr := cmd.Wait()
+	switch {
+	case errors.Is(runCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil:
+		res.TimedOut = true
+		return res, out
+	case ctx.Err() != nil:
+		res.Stopped = true
+		return res, out
+	}
+	code := 0
+	var exitErr *exec.ExitError
+	if errors.As(waitErr, &exitErr) {
+		code = exitErr.ExitCode()
+	} else if waitErr != nil {
+		return res, out
+	}
+	res.ExitCode = &code
+	return res, out
 }

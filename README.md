@@ -154,7 +154,7 @@ looptender stop -c /private/example-loop/looptender.yaml
 looptender panel
 ```
 
-`stop` ends the supervised conversation at the next check, `resume` clears a hold, `reply` answers the loop with its next wake, and `panel` opens Looptender Studio, the local pages for every loop. On macOS the printed path contains a space, so keep the quotes setup prints around it.
+`stop` ends the supervised conversation at the next check, `resume` clears a hold (`resume --await-user-only --since TIME`, as `status` prints it, clears only the waiting-for-you hold it names and keeps a pause or stop), `reply` answers the loop with its next wake, and `panel` opens Looptender Studio, the local pages for every loop. On macOS the printed path contains a space, so keep the quotes setup prints around it.
 
 The agent finishes the loop itself: when the whole task is done and verified, it runs the `complete` command its prompt names, and the loop holds and sends nothing more. A person can run `complete` too. To be done with the loop, run `stop`, then `looptender archive -c …`: the loop is listed apart, later setups in the same project stop warning about it, and a background daemon exits at its next check. `stop` alone leaves a background daemon running; `looptender daemon-shutdown -c …` ends it without archiving, and Ctrl-C ends a `--foreground` one. [Uninstalling](docs/install.md#uninstall) lists everything looptender keeps on your machine.
 
@@ -164,7 +164,7 @@ The [setup guide](docs/setup.md) covers scripted setup, accounts, limits and Win
 
 - [A tour of looptender](docs/overview.md): routes, the prompt, the panel, alerts and limits in more depth.
 - [Setup](docs/setup.md), [configuration](docs/configuration.md), [operations](docs/operations.md), [diagnostics](docs/diagnostics.md), [services](docs/services.md) and [owned schedules](docs/schedules.md).
-- [Routes](docs/fallbacks.md), [accounts](docs/accounts.md), [the panel](docs/dock.md), [Ask](docs/ask.md), [opening a loop's session](docs/open-session.md) and [project memory](docs/project-work.md).
+- [Routes](docs/fallbacks.md), [API routes](docs/api-routes.md), [accounts](docs/accounts.md), [the panel](docs/dock.md), [Ask](docs/ask.md), [opening a loop's session](docs/open-session.md) and [project memory](docs/project-work.md).
 - [Coordinating lanes](docs/coordinating-lanes.md), [goals](docs/goals.md) and the [shared agent engineering workflow](integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md).
 - [Architecture](docs/architecture.md), [glossary](docs/glossary.md) and [testing](docs/testing.md).
 

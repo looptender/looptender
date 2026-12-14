@@ -75,6 +75,16 @@ func TestFileStoreKeepsTheSecretPrivate(t *testing.T) {
 	if r := s.Retired(); len(r) != 1 || r[0].KeySha256 != p.KeySha256 {
 		t.Fatalf("retired keys: %+v", r)
 	}
+	b, err := os.ReadFile(filepath.Join(s.Dir, "retired-"+p.Fingerprint()+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.Dir, "retired-00000000000000000000000000000000.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.Retired(); len(r) != 1 {
+		t.Fatalf("a retired-key file named for another key was listed: %+v", r)
+	}
 }
 
 func TestAKeyFolderOthersCanReadIsRefused(t *testing.T) {

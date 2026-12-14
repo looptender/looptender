@@ -171,3 +171,19 @@ func TestSigningIsTurnedOnOnlyByAPersonAndAnUnstampedBuildDoesNotSign(t *testing
 		t.Fatalf("off: %d %s", code, out)
 	}
 }
+
+func TestTheRecordHeaderNamesWhoseKeySigned(t *testing.T) {
+	for origin, want := range map[string]string{
+		nativelane.KeyThisDevice:    "signed by this device's key",
+		nativelane.KeyRetiredDevice: "signed by a key this device retired",
+		nativelane.KeyOther:         "signed by a key that is not this device's",
+		nativelane.KeyNoDevice:      "signed; this device has no key to compare",
+	} {
+		if got := recordSignedHeader(nativelane.SignState{Signed: true, KeyOrigin: origin}); got != want {
+			t.Errorf("%s: %q, want %q", origin, got, want)
+		}
+	}
+	if got := recordSignedHeader(nativelane.SignState{KeyOrigin: nativelane.KeyThisDevice}); got != "unsigned" {
+		t.Errorf("an unsigned record: %q", got)
+	}
+}

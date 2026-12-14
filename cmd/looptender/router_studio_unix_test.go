@@ -277,6 +277,9 @@ func TestStudioSubscriptionSwitching(t *testing.T) {
 	if sw == nil || !sw.On || !sw.Available || !strings.Contains(sw.Text, "Order: main, spare.") || len(sw.Problems) != 0 {
 		t.Fatalf("summary on: %+v", sw)
 	}
+	if sw.Provider != "claude-code" || sw.ProviderName != "Claude Code" || sw.Accounts == nil || *sw.Accounts != 2 || len(sw.pointed) != 1 || sw.pointed[0] != canonicalDir(main.dir) {
+		t.Fatalf("summary scope: provider %q %q accounts %v pointed %v", sw.Provider, sw.ProviderName, sw.Accounts, sw.pointed)
+	}
 	snap := buildStudioSnapshot(dockReport{routerSwitching: sw}, "test")
 	raw, _ := json.Marshal(snap.Accounts)
 	if !strings.Contains(string(raw), `"switching":{"on":true,"available":true`) {

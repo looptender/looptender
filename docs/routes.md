@@ -36,6 +36,13 @@ routes:
     enter: headless
     account_dir: /private/example/second-account   # an existing login
     account: 0123456789abcdef0123456789abcdef       # optional: the accounts catalog entry you say this is
+  - id: example-local
+    provider: claude-code
+    model: example-open-model
+    group: example-local
+    enter: headless
+    billing: local                                 # subscription (default), metered or local
+    account_dir: /private/example/accounts/example-local
 ```
 
 A route never names a conversation, a project, a working directory or an executable. `enter` says how a loop takes it up:
@@ -47,6 +54,8 @@ A route never names a conversation, a project, a working directory or an executa
 | `headless` | Not used. | That agent in the loop's working directory, with `account_dir` as its account. See below for which of the loop's settings it keeps. |
 
 For a headless route on the loop's own tool, the loop's execution settings carry over: executable, permission mode or sandbox, `extra_args`, `env` and `max_budget_usd`. On the other tool only what means the same thing to both carries over: the working directory and `env`. The loop's `extra_args` are specific to its tool and never carry over. A Codex route is left out for a Claude Code loop that sets `max_budget_usd`, because Codex has no such setting and the budget would be lost, and a headless Codex route that sets `effort` is left out, because a headless Codex agent has no effort setting here.
+
+`billing` says who pays for the route's turns: `subscription` (the default), `metered` or `local`. `metered` and `local` need a headless `claude-code` route with `account_dir`. Looptender compares the declaration with that directory's `settings.json` whenever it resolves the list: a route whose declaration is looser than the directory (a key with a remote host declared or defaulted to `subscription`, for example) is left out with the reason `billing_mismatch`, and `routes add` refuses it. A metered route is left out of every loop's order with the reason `metered_not_allowed` until a loop can allow one with spend ceilings, which this version cannot yet. See [API routes](api-routes.md). An older build reads a list with `billing` as invalid, so upgrade every following loop's supervisor first, as for `account` below.
 
 A route is also left out for a loop when it is switched off (`disabled: true`), when its `group` is the group of the loop's first route (it would draw on the same limit), or when it is the agent, model and account the loop already uses. Every route that is left out is listed with the reason; nothing is guessed.
 

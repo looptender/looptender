@@ -116,25 +116,25 @@ for the phrase list.
 
 ## Running it daily
 
-Nothing schedules the audit, and looptender never starts a model call on its
-own. To run it every day, use any scheduler you already have, or an
-[owned schedule](schedules.md). An owned schedule runs an
-agent with a prompt file rather than a bare command, so its prompt asks the
-agent to run the audit and report the summary line:
+Supervision never schedules the audit. To run it every day, add a
+[command schedule](schedules.md#command-schedules), which runs the audit
+directly and starts no agent session:
 
 ```sh
-printf '%s\n' 'Run: looptender cortex audit turns --since 24h --project /private/example-service' \
-  'Report its summary line and nothing else. Do not edit memory or the proposals.' > /private/example/turn-audit.md
-looptender schedule add --name "Turn audit" --route example-small \
-  --prompt-file /private/example/turn-audit.md --workdir /private/example-service \
-  --cron "30 21 * * *" --timezone UTC
+looptender schedule add --name "Turn audit" --command cortex-audit-turns \
+  --slug example-service --cron "30 21 * * *" --timezone UTC
 ```
 
-The schedule is saved disabled and runs only once you enable it at the
-revision you reviewed, and only while `looptender schedule daemon` or a
+It runs `cortex audit turns --since 24h --slug example-service
+--max-cost-usd 0.5 --json` once a day, under the owned-schedule limits, with
+`--max-cost-usd` from the schedule (0.50 by default, at most 5.00). A run
+that stops at the cap is recorded as partial (`stopped_at_cost_cap`). The
+schedule is saved disabled and runs only once a person enables it at the
+revision they reviewed, and only while `looptender schedule daemon` or a
 scheduler running `looptender schedule tick` is running ([run the
-executor](schedules.md#run-the-executor)). The agent session it starts costs more than the audit
-itself; a plain scheduler that runs the command directly does not.
+executor](schedules.md#run-the-executor)). It reads the transcripts of the
+executor's own login; pass `--transcripts` by running the command yourself,
+or from another scheduler, when you use several account directories.
 
 ## Boundaries
 

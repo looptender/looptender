@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testexec"
 )
 
 func fakeCLI(t *testing.T, body string) (cli, record string) {
@@ -94,5 +96,91 @@ func TestProcessExecutorEndsTheRunWhenItCannotRecordIt(t *testing.T) {
 	res := p.Run(context.Background(), claudeJob(t), func(int) error { return os.ErrPermission })
 	if !res.Stopped || time.Since(start) > 8*time.Second {
 		t.Fatalf("result %+v after %s", res, time.Since(start))
+	}
+}
+
+func commandStandIn(t *testing.T, body string) (self, record string) {
+	t.Helper()
+	dir := t.TempDir()
+	record = filepath.Join(dir, "record")
+	self = filepath.Join(dir, "example-looptender")
+	testexec.Script(t, self, "#!/bin/sh\n"+
+		"{ echo \"argv=$*\"; echo \"pwd=$(pwd -P)\"; echo \"account=$CLAUDE_CONFIG_DIR\"; echo \"thread=$BB_THREAD_ID\"; echo \"loop=$LOOPTENDER_SUPERVISED_LOOP$KEEPGOING_SUPERVISED_LOOP\"; echo \"stdin=$(cat)\"; } > '"+record+"'\n"+body+"\n")
+	return self, record
+}
+
+func commandJob() Job {
+	return Job{Occurrence: "sch_00000000000b@20261208T0630Z", Timeout: time.Minute,
+		Command: []string{"cortex", "audit", "turns", "--since", "24h", "--slug", "example-project", "--max-cost-usd", "0.5", "--json"}}
+}
+
+func TestProcessExecutorRunsTheCommandDirectly(t *testing.T) {
+	self, record := commandStandIn(t, `echo '{"summary":{"stoppedAtCap":true},"findings":[]}'`)
+	t.Setenv("BB_THREAD_ID", "thr_example")
+	t.Setenv("LOOPTENDER_SUPERVISED_LOOP", "example-loop")
+	t.Setenv("KEEPGOING_SUPERVISED_LOOP", "example-loop")
+	t.Setenv("CLAUDE_CONFIG_DIR", "/private/example/login")
+	dir := t.TempDir()
+	p := ProcessExecutor{Dir: dir, self: self, cli: map[string]string{"claude-code": "/nonexistent/example-agent"}}
+	res := p.Run(context.Background(), commandJob(), func(int) error { return nil })
+	if !res.Started || !res.Completed || !res.Partial {
+		t.Fatalf("result %+v", res)
+	}
+	raw, _ := os.ReadFile(record)
+	got := string(raw)
+	real, _ := filepath.EvalSymlinks(dir)
+	for _, want := range []string{"argv=cortex audit turns --since 24h --slug example-project --max-cost-usd 0.5 --json\n", "pwd=" + real + "\n", "account=/private/example/login\n", "stdin=\n", "thread=\n", "loop=\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("record lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "thr_example") {
+		t.Error("the command inherited the BB thread marker")
+	}
+}
+
+func TestProcessExecutorReadsTheCommandResultOnly(t *testing.T) {
+	cases := []struct {
+		name, body string
+		timeout    time.Duration
+		check      func(Result) bool
+	}{
+		{"complete", `echo '{"summary":{"stoppedAtCap":false}}'`, time.Minute, func(r Result) bool { return r.Completed && !r.Partial }},
+		{"prose is not completion", `echo 'turn audit: all good'`, time.Minute, func(r Result) bool { return !r.Completed && r.ExitCode != nil && *r.ExitCode == 0 }},
+		{"exit code wins", `echo '{"summary":{"stoppedAtCap":false}}'; exit 1`, time.Minute, func(r Result) bool { return !r.Completed && *r.ExitCode == 1 }},
+		{"timeout", `sleep 30 & wait`, 2 * time.Second, func(r Result) bool { return r.TimedOut && !r.Completed }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			self, _ := commandStandIn(t, tc.body)
+			job := commandJob()
+			job.Timeout = tc.timeout
+			p := ProcessExecutor{Dir: t.TempDir(), self: self}
+			if res := p.Run(context.Background(), job, func(int) error { return nil }); !tc.check(res) {
+				t.Fatalf("result %+v", res)
+			}
+		})
+	}
+}
+
+func TestProcessExecutorDropsInheritedBillingForClaudeCode(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "example-anthropic-key-value-0000")
+	t.Setenv("CLAUDE_CODE_USE_BEDROCK", "1")
+	t.Setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:47100")
+	cli, record := fakeCLI(t, `env > "$(dirname "$0")/env"; echo '{"type":"result","subtype":"success","is_error":false,"session_id":"example-session"}'`)
+	p := ProcessExecutor{Dir: t.TempDir(), cli: map[string]string{"claude-code": cli}}
+	if res := p.Run(context.Background(), claudeJob(t), func(int) error { return nil }); !res.Completed {
+		t.Fatalf("result %+v", res)
+	}
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(record), "env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := string(raw)
+	if strings.Contains(env, "ANTHROPIC_API_KEY=") || strings.Contains(env, "CLAUDE_CODE_USE_BEDROCK=") {
+		t.Fatalf("a scheduled Claude Code session inherited a billing variable")
+	}
+	if !strings.Contains(env, "ANTHROPIC_BASE_URL=http://127.0.0.1:47100") {
+		t.Fatal("the routing variable was dropped")
 	}
 }

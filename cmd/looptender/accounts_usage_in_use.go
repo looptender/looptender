@@ -97,7 +97,7 @@ func accountUsageLoopAccounts(dir string, now time.Time) map[string]bool {
 
 func accountUsageDueAt(p accounts.UsagePoll, inUse bool) time.Time {
 	if inUse && p.Failures == 0 && p.AttemptAt != nil {
-		if soon := p.AttemptAt.Add(accountUsageInUseCadence); soon.Before(p.NextAt) {
+		if soon := p.AttemptAt.Add(usageInUseDelay(p.ID, *p.AttemptAt)); soon.Before(p.NextAt) {
 			return soon
 		}
 	}
