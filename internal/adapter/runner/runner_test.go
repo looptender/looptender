@@ -40,7 +40,7 @@ func waitPhase(t *testing.T, d Dir, want Phase) Status {
 	return Status{}
 }
 
-const claudeOK = `{"type":"result","subtype":"success","is_error":false,"session_id":"00000000-0000-4000-8000-000000000001","api_error_status":null,"terminal_reason":"completed","result":"done"}`
+const claudeOK = `{"type":"result","subtype":"success","is_error":false,"session_id":"00000000-0000-4000-8000-000000000001","api_error_status":null,"stop_reason":"end_turn","terminal_reason":"completed","result":"done"}`
 const claudeLimited = `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"00000000-0000-4000-8000-000000000001","api_error_status":429,"result":"You have hit your usage limit"}`
 const claudeForbidden = `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"00000000-0000-4000-8000-000000000001","api_error_status":403,"result":"example"}`
 const claudeRefused = `{"type":"result","subtype":"success","is_error":true,"session_id":"00000000-0000-4000-8000-000000000001","api_error_status":null,"stop_reason":"refusal","result":"example"}`

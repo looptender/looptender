@@ -48,7 +48,6 @@ type Observation struct {
 	Turn                *TurnActivity
 	TurnUnknown         bool
 	TurnCompletedAt     time.Time
-	TurnEndUntold       bool
 	Queued              int
 	Background          int
 	Gone                bool

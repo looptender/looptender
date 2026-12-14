@@ -63,11 +63,23 @@ end time and the record's fixed name
 ([the line](operations.md#when-the-person-is-away)). It never causes a wake.
 It is left out of every prompt that follows a refusal, policy block or
 restriction, the re-prompt after a person resumes a restricted loop included,
-until a later turn is recorded as having ended normally. A turn that was
-interrupted or stopped, or whose ending is unknown, does not count, and neither
-does a session that is gone. The `process` adapter does not report how a turn
-ended, so there the line returns only once an away start made after the refusal
-or restriction covers the loop, and resuming the loop does not bring it back.
+until the loop has shown it can work again. Which evidence counts depends on
+whether the adapter can tell how a turn ended:
+
+- **It can tell** (headless Claude Code and Codex, Antigravity and Grok Build
+  over ACP, a Codex thread in BB, and a custom agent whose `finished` rule reads
+  a field): the line returns after a later turn is recorded as having ended
+  normally. A turn that was refused, interrupted, stopped or cut off by a limit
+  does not count, and resuming the loop does not stand in for it.
+- **It cannot tell** (every other adapter, and any other BB thread): the line
+  returns only once a person resumes the loop, or a new away start covers it,
+  after the refusal or restriction, and the loop is idle. A resume an agent
+  makes does not count, nor one from the menu, whose record does not say who
+  asked; resume in Studio, in Telegram or from a terminal.
+
+A session that is gone never brings it back. The
+[adapter table](adapters.md) lists each adapter's answer, and
+[operations](operations.md#when-the-person-is-away) the exact rule.
 No line is sent once the state has ended or if its record cannot be read.
 
 | Level | What you hand over |
