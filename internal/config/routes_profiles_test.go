@@ -3,13 +3,14 @@ package config
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 const claudeHeadlessLoop = "  adapter: claude\n  provider: claude-code\n  group: claude-main\n  claude: {workdir: ./project, model: example-medium}\n  routes: standard\n"
 
-const profiledList = standardList + `  - id: claude-third
+var profiledList = nativePaths(standardList + `  - id: claude-third
     provider: claude-code
     model: example-large
     group: claude-third
@@ -20,7 +21,14 @@ profiles:
   claude-then-codex: [claude-third, codex-headless, claude-headless]
   with-gone: [gone-route, off, claude-headless]
   conversation-only: [large-same, codex-new]
-`
+`)
+
+func nativePaths(list string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ReplaceAll(list, " /fictional/", " C:/fictional/")
+	}
+	return list
+}
 
 func TestRouteProfilesNarrowAndOrderTheStandardList(t *testing.T) {
 	for _, tc := range []struct {
@@ -106,7 +114,7 @@ func TestRouteProfileKeysAreValidated(t *testing.T) {
 }
 
 func TestRouteProfilesInTheListAreValidated(t *testing.T) {
-	base := standardList
+	base := nativePaths(standardList)
 	for name, tc := range map[string]struct{ profiles, want string }{
 		"bad name":  {"  Bad_Name: [off]\n", "profiles: name"},
 		"empty":     {"  example: []\n", "name at least one route"},
