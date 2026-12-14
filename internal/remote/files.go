@@ -68,7 +68,7 @@ func CheckPairable(d Devices, canPair bool) error {
 	if n == 0 {
 		return nil
 	}
-	return fmt.Errorf("%w: %s lists %d active device(s) that pairing could not have added here", ErrListWithoutPairing, DevicesFile, n)
+	return fmt.Errorf("%w: %s lists %d active device(s), and this build could not have paired them", ErrListWithoutPairing, DevicesFile, n)
 }
 
 type Devices struct {

@@ -42,11 +42,15 @@ six-character code. Type it into the terminal, then confirm with Touch ID or
 your password. Pairing through Looptender needs that check; where it is not
 available, pairing is refused. Then sign in on the phone at `/sign-in`.
 
-A build that cannot pair (one built without the presence helper's pin, or
-any build off macOS) also refuses to `serve` while any device is listed as
-paired, because pairing could not have added it there. Revoke each listed
-device with `looptender studio remote revoke <id>`, or run
-`looptender studio remote forget`; a list whose devices are all revoked still
+Only a macOS build that carries the presence helper's hash can pair: one you
+build locally as described in [Build and packaging](presence-helper.md#build-and-packaging).
+Release archives, Homebrew and `go install` builds carry no hash today, and
+no build off macOS can pair, so remote Studio with paired devices needs that
+local build. A build that cannot pair also refuses to `serve` while any
+device is listed as paired, and `studio remote status` says so. Running the
+build that paired them again keeps them; otherwise revoke each listed device
+with `looptender studio remote revoke <id>`, or run
+`looptender studio remote forget`. A list whose devices are all revoked still
 loads. The check depends on how Looptender was built and where it runs, not
 on whether the helper file is present at the time.
 
