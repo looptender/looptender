@@ -291,6 +291,16 @@ Rules:
   the usage watch on, carries `usageBurn`. `lanes.usage` is `not_reported`
   while no harness reports a lane's own use in a structured form; a later
   schema adds per-lane figures where one does, never estimated ones.
+- **Billing and metered spend.** `routeBilling` lists each route's basis
+  (`subscription`, `metered` or `local`) by `position`, 0 for the first route.
+  `metered`, present for a loop with metered routes, a turn to answer or a spend
+  record that cannot be read, has the UTC day's estimated spend for the loop and
+  for each route, with the `holdCode` when no turn starts. `estimatedSpentUsd`
+  is absent when the record could not be read (`spendUnreadable`): a surface
+  says so and never draws 0. With `turnsUnknown`, `turnsRunning` or
+  `turnsCleared` the amount is a lower bound and is shown as "at least". Route
+  ids and the full `hold` need identifiers on. See
+  [API routes](api-routes.md#where-the-spend-is-shown).
 - **Names.** `provider` is the identifier (`claude-code`, `codex`,
   `antigravity`, `cursor`); `providerName` is what a surface shows ("Claude
   Code", "Codex", "Antigravity", "Grok Build"). Every saved account is listed,

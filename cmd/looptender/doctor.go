@@ -372,6 +372,7 @@ func doctor(e env, args []string, run doctorRun) int {
 	doctorRouteAccounts(&r, cfg, "")
 	if r.Archived == nil {
 		doctorBillingLeftOut(&r, cfg)
+		doctorMetered(&r, cfg, time.Now())
 	}
 	if home, err := os.UserHomeDir(); err == nil {
 		doctorAccountDefaultDirectories(&r, doctorAccountsCatalog, home)
