@@ -149,6 +149,9 @@ type Input struct {
 	RepliesPending int
 
 	PersonClaim PersonClaim
+
+	MeteredTurn *SpendGate
+	MeteredMove *SpendGate
 }
 
 type PersonClaim string
@@ -406,6 +409,10 @@ const NetworkDownReason = "network down; waiting for connectivity"
 const HandoffDeferredReason = "handoff deferred: no fallback could be confirmed in this check; the next check retries"
 
 func Decide(in Input) Decision {
+	return gateSpend(in, decideUngated(in))
+}
+
+func decideUngated(in Input) Decision {
 	if in.ObservedOnly && in.ObservedWake {
 		return observedWake(in)
 	}
@@ -741,6 +748,9 @@ func decideError(in Input) Decision {
 			return none(RefusalWaitReason)
 		}
 		return Decision{Action: Reprompt, Reason: RefusedContinueReason}
+	}
+	if o.ErrorClass == ErrSpend {
+		return Decision{Action: AwaitUser, Reason: SpendClassReason}
 	}
 	if o.ErrorClass == ErrRestricted {
 		if in.DeclineAcknowledged {

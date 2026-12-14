@@ -45,6 +45,12 @@ The default snapshot has no lane `outcome`, `startedAt`, `settledAt` or
 `harness`, so the prototype client never sends them; they are listed so a later
 client can, without a schema change.
 
+Archived and inactive loops (stopped, finished or off) are counted in
+`summary.inactive` and `summary.archived` but get no loop row, so no
+`loopRef`, state or lanes leave the machine for them. The one exception is an
+inactive loop that needs the person, which is listed so the page can show it.
+An archived loop is never listed.
+
 ### Masking
 
 Chosen per device in `cloud.json`, changed only locally:
@@ -54,6 +60,13 @@ Chosen per device in `cloud.json`, changed only locally:
 | `counts` | none | device shown as `Device 1` |
 | `masked` (default) | yes, without `model` | `Device 1`, `Loop 3`, `Lane 2` |
 | `names` | yes, with `model` | the device name given at connect, loop display names, lane titles where the default snapshot carries them |
+
+A masked loop name keeps its number on that device: the client numbers each
+listed loop the first time it is listed and keeps that number in its local
+status file, so "Loop 3" stays the same loop when another loop is archived or
+stops being listed. A new loop takes the next unused number; a number is not
+reused after its loop is gone. `looptender cloud disconnect` forgets the
+numbers with the rest of the device's local state.
 
 The model ID is sent only at `names`, because a private deployment or
 fine-tune name can identify its owner. Sending more (`counts` to `masked`, or
@@ -91,9 +104,13 @@ the GitHub account they expect to approve it.
    `interval` (5 to 60 seconds).
 4. If `login` is not the account the person named (compared without case),
    the client sends `POST /v1/device/disconnect` with the token, stores nothing
-   and says which account approved it. Otherwise it shows that account and the
-   exact payload the next push would send, and asks for the Touch ID or
-   password check over its SHA-256 digest, with the account in the prompt. If
+   and says which account approved it. Otherwise it shows that account and a
+   short summary of what the next push would send (the counts, how many loops
+   and lanes are listed, the field groups and what is masked; the full JSON with
+   `--show-payload`), and asks for the Touch ID or password check over the
+   payload's SHA-256 digest, with the account in the prompt. The request to
+   answer the window, and how long it stays open (2 minutes), is the last line
+   printed before the window opens. If
    the check does not pass, the client disconnects the same way and stores
    nothing.
 5. `POST /v1/device/key` with `Authorization: Bearer <token>` and
@@ -244,11 +261,21 @@ daemon or check runs them.
 | Command | Who | Asks for the check |
 | --- | --- | --- |
 | `status`, `preview`, `last-payload` | anyone | no |
-| `connect --url URL --github LOGIN [--name] [--masking]` | a person (refused with `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP` set, a cooperative check) | yes, macOS only |
-| `on [--url URL]` | a person; `--url` is needed only after `cloud.json` was changed outside the commands | yes |
+| `connect --url URL --github LOGIN [--name] [--masking] [--show-payload]` | a person (refused with `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP` set, a cooperative check) | yes, macOS only |
+| `on [--url URL] [--show-payload]` | a person; `--url` is needed only after `cloud.json` was changed outside the commands | yes |
 | `masking` towards sending more | a person | yes, whether or not sending is on |
 | `masking` towards sending less, `off`, `disconnect` | anyone; over a `cloud.json` changed outside the commands they leave sending off and the file unsealed | never |
 | `push`, `run` | a person; sends only what a person turned on, and only with a sealed `cloud.json` | no |
 
 Connect is never offered at install or `init`: a device connects only when a
 person runs `looptender cloud connect`.
+
+`connect`, `on` and `masking` towards sending more show the summary described
+under connect, then ask. When the check does not pass they say why: the
+window was cancelled, the check did not succeed, Touch ID and the password
+are not available, or the window was not answered within 2 minutes. A service
+that cannot be reached is reported as such. `push` and `run` report each
+result as a sentence: sent and accepted, nothing sent and why (sending off,
+nothing changed, the last attempt under 5 minutes ago, waiting after the
+service's last answer), or not sent with the service's reason and the next
+try.

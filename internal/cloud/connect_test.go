@@ -119,8 +119,16 @@ func TestConnectNeedsTheConfirmation(t *testing.T) {
 	if s.keyCalls != 0 || s.disconnects != 1 {
 		t.Fatalf("key calls %d, disconnects %d", s.keyCalls, s.disconnects)
 	}
-	if len(seenDigest) != 64 || !strings.Contains(out.String(), `"schemaVersion":1`) || !strings.Contains(out.String(), "WXYZ-2345") || !strings.Contains(out.String(), "481-207") || !strings.Contains(out.String(), "fictional-owner") {
+	if len(seenDigest) != 64 || !strings.Contains(out.String(), "The next push would send (masking: masked") || strings.Contains(out.String(), `"schemaVersion"`) || !strings.Contains(out.String(), "WXYZ-2345") || !strings.Contains(out.String(), "481-207") || !strings.Contains(out.String(), "fictional-owner") {
 		t.Fatalf("the preview and code must be shown before asking:\n%s", out)
+	}
+
+	shown := &standIn{pollStatus: "approved"}
+	srv3 := shown.server(t)
+	c3, _, _, out3 := connector(t, srv3.URL, func(context.Context, string, []byte, string) error { return nil })
+	c3.ShowPayload = true
+	if err := c3.Connect(context.Background(), "Fictional Laptop", MaskOrdinal, "fictional-owner"); err != nil || !strings.Contains(out3.String(), `"schemaVersion":1`) {
+		t.Fatalf("--show-payload adds the full JSON: %v\n%s", err, out3)
 	}
 
 	ok := &standIn{pollStatus: "approved"}

@@ -119,7 +119,7 @@ func (s Sender) PushOnce(ctx context.Context) (Outcome, error) {
 		return Outcome{}, err
 	}
 	snap.Build = s.Build
-	p, err := Build(snap, Device{ID: settings.DeviceID, Name: settings.DeviceName, OS: s.OS, LoopSecret: secrets.LoopSecret}, settings.Masking, now)
+	p, err := Build(snap, Device{ID: settings.DeviceID, Name: settings.DeviceName, OS: s.OS, LoopSecret: secrets.LoopSecret, Numbers: &st.LoopNumbers}, settings.Masking, now)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -195,6 +195,8 @@ type Connector struct {
 	OS       string
 	Build    string
 	Confirm  Confirm
+
+	ShowPayload bool
 }
 
 var ErrAlreadyConnected = errors.New("this device is already connected; disconnect it first")
@@ -272,7 +274,16 @@ func (c Connector) Connect(ctx context.Context, name string, m Masking, expectLo
 	if err != nil {
 		return abandon(err)
 	}
-	fmt.Fprintf(c.Out, "Approved by GitHub account %s.\nThis is what the next push would send to that account (masking: %s):\n%s\n", poll.Login, m, preview)
+	summary, err := Describe(preview, m)
+	if err != nil {
+		return abandon(err)
+	}
+	fmt.Fprintf(c.Out, "Approved by GitHub account %s.\n%s", poll.Login, summary)
+	if c.ShowPayload {
+		fmt.Fprintf(c.Out, "The full payload:\n%s\n", preview)
+	} else {
+		fmt.Fprintln(c.Out, "  The full payload: add --show-payload to this command.")
+	}
 	sum := sha256.Sum256(preview)
 	if err := c.Confirm(ctx, hex.EncodeToString(sum[:]), preview, poll.Login); err != nil {
 		return abandon(fmt.Errorf("not confirmed, nothing was stored: %w", err))

@@ -295,8 +295,8 @@ repository, and changes only by a reviewed change to that schema.
 | Device | `deviceName` | Masked by default as "Device 1"; the person-typed name only with names on |
 | Device | `build`, `os` (`darwin`, `linux`, `windows`) | |
 | Summary | `loops`, `working`, `needsYou`, `atLimit`, `lanes`, `inactive`, `archived` | Counts |
-| Loop | `loopRef` | HMAC of the local loop key under a per-device secret that never leaves; stable for that device, unlinkable to anything local |
-| Loop | `name` | Masked by default as "Loop 3"; the display name only with names on |
+| Loop | `loopRef` | HMAC of the local loop key under a per-device secret that never leaves; stable for that device, unlinkable to anything local. Only loops that are neither archived nor inactive get a row, plus an inactive loop that needs the person; the rest are only counted |
+| Loop | `name` | Masked by default as "Loop 3", a number that stays with that loop on the device; the display name only with names on |
 | Loop | `state` (enum), `needsYou` (bool), `supervisor` (enum) | |
 | Loop | hold `kind`, `waiting`, `by` (codes), `since` | Codes only; the online Studio words them. No reason text |
 | Loop | `checkedAt` | |
