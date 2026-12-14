@@ -81,7 +81,11 @@ func ReadAccountSettings(dir string) (billing.ClaudeSettings, error) {
 	if opened, err := f.Stat(); err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
 		return billing.ClaudeSettings{}, errors.New("not a regular file")
 	}
-	return billing.ReadClaudeSettings(f)
+	s, err := billing.ReadClaudeSettings(f)
+	if err == nil && s.MayBeRouterFront() {
+		s.Router = routerFrontFor(info, s.BaseURL)
+	}
+	return s, err
 }
 
 func billingSkip(a Agent) string {

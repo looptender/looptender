@@ -94,3 +94,61 @@ func TestCurrentRouteRecordKeepsItsFormatAndDerivesBilling(t *testing.T) {
 		t.Fatalf("billing not derived on load: %+v %t", got, ok)
 	}
 }
+
+func TestAFirstRouteWhoseAccountDirectoryIsMeteredIsNotProbed(t *testing.T) {
+	account := filepath.Join(t.TempDir(), "accounts", "example-gateway")
+	if err := os.MkdirAll(account, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(account, "settings.json"), []byte(`{"apiKeyHelper":"/private/example/print-key","env":{"ANTHROPIC_BASE_URL":"https://never-seen-gateway.example.net"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := config.Candidate{ID: "primary", Agent: config.Agent{Adapter: "claude", Claude: &config.Claude{Workdir: "/private/example/app", Env: map[string]string{"CLAUDE_CONFIG_DIR": account}}}}
+	if !probeSpends(c) {
+		t.Fatal("an undeclared first route on a metered account directory would be probed")
+	}
+	if err := os.WriteFile(filepath.Join(account, "settings.json"), []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if probeSpends(c) {
+		t.Fatal("a plain login was treated as spending")
+	}
+}
+
+func TestSwitchBackNeverReturnsToAFirstRouteReadAsMetered(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		settings string
+		back     bool
+	}{
+		{"keyed gateway, billing left out", `{"apiKeyHelper":"/private/example/print-key","env":{"ANTHROPIC_BASE_URL":"https://never-seen-gateway.example.net"}}`, false},
+		{"plain login", `{}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, p, _ := switchBackWorld(t)
+			account := filepath.Join(t.TempDir(), "accounts", "example")
+			if err := os.MkdirAll(account, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(account, "settings.json"), []byte(tc.settings), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			w.cfg.Loop.Agent.Claude = &config.Claude{Workdir: "/private/example/app", Env: map[string]string{"CLAUDE_CONFIG_DIR": account}}
+			setup := len(w.probes)
+			w.probeOK["primary"] = true
+			p.obs = decide.Observation{State: decide.Idle}
+			res := runTick(t, w, t0.Add(2*time.Hour+time.Minute))
+			back := res.Action == "switch_back" && res.Target == "primary"
+			if back != tc.back {
+				t.Fatalf("switch back %t, want %t: %+v", back, tc.back, res)
+			}
+			probed := false
+			for _, pr := range w.probes[setup:] {
+				probed = probed || strings.HasPrefix(pr, "primary:")
+			}
+			if probed != tc.back {
+				t.Fatalf("primary probed %t: %v", probed, w.probes[setup:])
+			}
+		})
+	}
+}

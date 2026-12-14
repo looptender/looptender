@@ -7,6 +7,6 @@ import (
 	"syscall"
 )
 
-func openSettingsFile(path string) (*os.File, error) {
+func openSettingsFileNonblocking(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 }

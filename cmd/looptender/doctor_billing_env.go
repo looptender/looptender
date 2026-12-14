@@ -106,6 +106,8 @@ func doctorAccountBilling(r *doctorReport, id string, a config.Agent) {
 		r.add(check, "warning", "The account directory's settings.json could not be read, so this route's billing ("+string(b.Declared)+") was not compared with it; the route is used as declared.", "Make settings.json in the account directory readable by you, or remove it.")
 	case b.Refused():
 		r.add(check, "warning", "This route's billing does not match its account directory: "+b.Check.Problem+". Only names and the base URL's host were read.", "Declare the billing the account directory has (docs/api-routes.md), or fix its settings.json.")
+	case b.Check.Derived.RouterStateUnread:
+		r.add(check, "warning", "The account router's state could not be read, so this account directory's loopback base URL marked first-party, with no key or helper, is taken to be the router's front and read as subscription.", "Check the router with `looptender router status`; its directory must be private to you.")
 	default:
 		r.add(check, "ok", "Billing "+string(b.Declared)+", matching the account directory ("+string(b.Check.Derived.Basis)+billingHostText(b.Check.Derived.Host)+").", "")
 	}

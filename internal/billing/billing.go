@@ -92,11 +92,28 @@ const HelperName = "apiKeyHelper"
 
 const FirstPartyName = "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL"
 
+type RouterFront int
+
+const (
+	NotRouterFront RouterFront = iota
+	IsRouterFront
+	RouterStateUnread
+)
+
 type ClaudeSettings struct {
 	Helper     bool
 	KeyNames   []string
 	BaseURL    string
 	FirstParty bool
+	Router     RouterFront
+}
+
+func (s ClaudeSettings) MayBeRouterFront() bool {
+	if s.Helper || len(s.KeyNames) > 0 || s.BaseURL == "" {
+		return false
+	}
+	u, err := url.Parse(s.BaseURL)
+	return err == nil && Loopback(strings.TrimSuffix(strings.ToLower(u.Hostname()), "."))
 }
 
 var ErrSettings = errors.New("settings.json is not a JSON object")
@@ -133,7 +150,7 @@ func ReadClaudeSettings(r io.Reader) (ClaudeSettings, error) {
 		}
 		switch {
 		case name == FirstPartyName:
-			s.FirstParty = true
+			s.FirstParty = trueLike(v)
 		case name == BaseURLName:
 			var u string
 			if json.Unmarshal(v, &u) != nil {
@@ -146,6 +163,26 @@ func ReadClaudeSettings(r io.Reader) (ClaudeSettings, error) {
 	}
 	sort.Strings(s.KeyNames)
 	return s, nil
+}
+
+func trueLike(v json.RawMessage) bool {
+	var b bool
+	if json.Unmarshal(v, &b) == nil {
+		return b
+	}
+	var n float64
+	if json.Unmarshal(v, &n) == nil {
+		return n == 1
+	}
+	var str string
+	if json.Unmarshal(v, &str) != nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(str)) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
 }
 
 func claudeKeyName(name string) bool {
@@ -163,9 +200,10 @@ func emptyJSON(v json.RawMessage) bool {
 }
 
 type Derived struct {
-	Basis  Basis
-	Host   string
-	Reason string
+	Basis             Basis
+	Host              string
+	Reason            string
+	RouterStateUnread bool
 }
 
 var ErrBaseURL = errors.New("ANTHROPIC_BASE_URL is not an http or https URL with a host")
@@ -183,8 +221,10 @@ func Derive(s ClaudeSettings) (Derived, error) {
 	}
 	keyed := s.Helper || len(s.KeyNames) > 0
 	switch {
-	case loopback && s.FirstParty && !keyed:
-		return Derived{Basis: Subscription, Host: host, Reason: "its base URL is a loopback address marked first-party (" + FirstPartyName + "), such as the account router's front, and it sets no key or helper, so the signed-in subscription is used"}, nil
+	case loopback && !keyed && s.Router == IsRouterFront:
+		return Derived{Basis: Subscription, Host: host, Reason: "its base URL is the front the account router recorded for this account directory, and it sets no key or helper, so the signed-in subscription is used"}, nil
+	case loopback && !keyed && s.Router == RouterStateUnread && s.FirstParty:
+		return Derived{Basis: Subscription, Host: host, RouterStateUnread: true, Reason: "the account router's state could not be read, so its loopback base URL marked first-party (" + FirstPartyName + ") with no key or helper is taken to be the router's front"}, nil
 	case loopback:
 		return Derived{Basis: Local, Host: host, Reason: "its base URL is a loopback address"}, nil
 	case keyed && host != "":

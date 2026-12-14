@@ -3011,7 +3011,13 @@ func (t *tick) deferralCap() int {
 
 const MeteredNoProbe = "metered_no_probe"
 
-func probeSpends(c config.Candidate) bool { return c.BillingBasis() == billing.Metered }
+func probeSpends(c config.Candidate) bool {
+	if c.BillingBasis() == billing.Metered {
+		return true
+	}
+	b, ok := config.CheckAccountBilling(c.Agent)
+	return ok && !b.Unreadable && b.Check.Derived.Basis == billing.Metered
+}
 
 func (t *tick) skipProbe(id string, tier probe.Tier, why string) {
 	t.res.Probes = append(t.res.Probes, ProbeNote{ID: id, Tier: tier, Skipped: why})

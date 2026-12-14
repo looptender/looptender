@@ -4,6 +4,6 @@ package config
 
 import "os"
 
-func openSettingsFile(path string) (*os.File, error) {
+func openSettingsFileNonblocking(path string) (*os.File, error) {
 	return os.Open(path)
 }

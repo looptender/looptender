@@ -326,7 +326,6 @@ func accountDirWith(t *testing.T, settings string) string {
 func TestResolveLeavesOutARouteWhoseAccountDirectoryDisagrees(t *testing.T) {
 	keyed := accountDirWith(t, `{"apiKeyHelper":"/private/example/print-key","env":{"ANTHROPIC_BASE_URL":"https://never-seen-gateway.example.net"}}`)
 	local := accountDirWith(t, `{"env":{"ANTHROPIC_BASE_URL":"http://localhost:11434","ANTHROPIC_AUTH_TOKEN":"example-local"}}`)
-	router := accountDirWith(t, `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:43123","_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL":"1"}}`)
 	plain := accountDirWith(t, "")
 	unreadable := accountDirWith(t, `{`)
 	missing := filepath.Join(t.TempDir(), "absent")
@@ -337,7 +336,6 @@ func TestResolveLeavesOutARouteWhoseAccountDirectoryDisagrees(t *testing.T) {
 		route("keyed-undeclared", "subscription", keyed) +
 		route("local-undeclared", "subscription", local) +
 		route("local-declared", "local", local) +
-		route("router-front", "subscription", router) +
 		route("plain", "subscription", plain) +
 		route("unreadable", "subscription", unreadable) +
 		route("missing", "local", missing)))
@@ -362,7 +360,7 @@ func TestResolveLeavesOutARouteWhoseAccountDirectoryDisagrees(t *testing.T) {
 	for _, c := range fb.Candidates {
 		kept = append(kept, c.ID)
 	}
-	if strings.Join(kept, ",") != "local-declared,router-front,plain,unreadable,missing" {
+	if strings.Join(kept, ",") != "local-declared,plain,unreadable,missing" {
 		t.Fatalf("kept %v, left %v", kept, left)
 	}
 }
@@ -399,6 +397,13 @@ candidates:
 	}
 	if len(cfg.RouteList.Skipped) != 1 || cfg.RouteList.Skipped[0].ID != "keyed" || !strings.Contains(cfg.RouteList.Skipped[0].Reason, "account directory is metered") || strings.Contains(cfg.RouteList.Skipped[0].Reason, plantedKey) {
 		t.Fatalf("skipped %+v", cfg.RouteList.Skipped)
+	}
+	captured, err := LoadCaptured(filepath.Join(dir, "looptender.yaml"), CaptureOptions{})
+	if err != nil || !captured.Complete {
+		t.Fatal(err)
+	}
+	if c := captured.Config; len(c.FallbackSet.Candidates) != 1 || c.FallbackSet.Candidates[0].ID != "plain" || len(c.RouteList.Skipped) != 1 || c.RouteList.Skipped[0].ID != "keyed" {
+		t.Fatalf("captured load kept a mismatched fallback: %+v %+v", c.FallbackSet.Candidates, c.RouteList.Skipped)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 )
 
@@ -81,4 +82,17 @@ func billingHostText(host string) string {
 		return ""
 	}
 	return " via " + host
+}
+
+type firstRouteBilling struct {
+	Reason string `json:"reason"`
+	Probed bool   `json:"probed"`
+}
+
+func firstRouteBillingOf(cfg *config.Config) *firstRouteBilling {
+	b, ok := config.CheckAccountBilling(cfg.Loop.Agent)
+	if !ok || !b.Refused() {
+		return nil
+	}
+	return &firstRouteBilling{Reason: config.BillingMismatch + ": " + b.Check.Problem, Probed: b.Check.Derived.Basis != billing.Metered}
 }

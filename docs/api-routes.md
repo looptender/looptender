@@ -67,14 +67,20 @@ such names are also used for things that are not credentials; `validate` and
 Looptender reads the account directory's `settings.json` (a regular file, at
 most 1 MiB) by names only: whether `apiKeyHelper` is set, which billing key
 variables its `env` block sets (never their values), whether it sets
-`_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL`, and `ANTHROPIC_BASE_URL`, of which
-only the host is used (lower case, a trailing dot removed). The route's own
+`_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL` to a true-like value (`1`, `true`,
+`yes`, `on`, any case, or JSON `true`; `0`, `false` and anything else do not
+count), and `ANTHROPIC_BASE_URL`, of which only the host is used (lower case, a
+trailing dot removed). For a loopback base URL with no key or helper it also
+reads the account router's own state (the record `router status` reads) to
+see whether that address is the front the router wrote into this
+`settings.json`. The route's own
 `env` may set `ANTHROPIC_BASE_URL` instead; set in both places to different
 values, it is refused.
 
 | The account directory sets | It reads as |
 | --- | --- |
-| A loopback base URL marked first-party, with no key or helper (the [account router](design/router.md)'s front) | `subscription` |
+| The loopback base URL the [account router](design/router.md) recorded as its front for this `settings.json`, with no key or helper | `subscription` |
+| The router's state cannot be read, and a loopback base URL marked first-party, with no key or helper | `subscription`, and `doctor` warns that it took the address to be the router's front |
 | Any other base URL whose host is a loopback address (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) | `local` |
 | A key or helper, and a base URL on any other host | `metered` |
 | A key or helper, and no base URL (the provider's own API) | `metered` |
@@ -97,7 +103,12 @@ of the loop's order with the reason `billing_mismatch` when the daemon or a
 check loads the configuration, and `status` (`billingLeftOut` in JSON),
 `doctor` and `validate` name it; `routes add` (from the command line or
 Studio) and `fallbacks add` refuse it. A loop's own first route that
-disagrees is not changed at load: `validate` fails and `doctor` warns.
+disagrees is not changed at load, so a loop that runs today keeps running:
+`validate` fails, `doctor` warns, and `status` shows a `first route billing:`
+line, with the same reason as `firstRouteBilling` in `status --json` and in
+Studio's loop view. If the first route's directory reads as `metered`,
+Looptender never probes it and work never switches back to it, whatever it
+declares.
 
 What it cannot see: a Console login stored by Claude Code itself (in the
 macOS Keychain or `.credentials.json`), settings in a project folder

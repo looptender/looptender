@@ -51,6 +51,7 @@ func TestMain(m *testing.M) {
 	refusalFallbackDir = func() (string, error) { return filepath.Join(private, "refused-service-starts"), nil }
 	os.Setenv(session.DirEnv, filepath.Join(private, "sessions"))
 	control.MoveGrantDir = func() (string, error) { return filepath.Join(private, "move-grants"), nil }
+	config.RouterStateDir = func() (string, error) { return filepath.Join(private, "router"), nil }
 	os.Setenv(config.RoutesFileEnv, filepath.Join(private, config.RoutesFileName))
 	doctorAccountsCatalog = filepath.Join(private, "accounts")
 	setupAccountsDir = filepath.Join(private, "accounts")

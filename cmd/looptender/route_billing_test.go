@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const plantedAPIKey = "example-anthropic-key-value-0000"
@@ -57,7 +59,7 @@ func TestValidateComparesBillingWithTheAccountDirectory(t *testing.T) {
 	}{
 		{"subscription login, no settings", "", "", nil, true, ""},
 		{"subscription login, plain settings", "subscription", `{"model":"example-model"}`, nil, true, ""},
-		{"router front on loopback marked first-party", "", `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:47100","_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL":"1"}}`, nil, true, ""},
+		{"first-party marker the router did not record", "", `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:47100","_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL":"1"}}`, nil, false, "declared billing subscription, but the account directory is local"},
 		{"documented gateway declared metered waits for an allowance", "metered", helper, nil, false, "metered_not_allowed"},
 		{"never-seen gateway found by configuration alone", "", `{"apiKeyHelper":"/private/example/print-key never-seen","env":{"ANTHROPIC_BASE_URL":"https://never-seen-gateway.example.net/anthropic"}}`, nil, false, "billing via never-seen-gateway.example.net: declared billing subscription, but the account directory is metered"},
 		{"provider's own API through a helper", "", `{"apiKeyHelper":"/private/example/print-key example-anthropic-key"}`, nil, false, "the account directory is metered: it sets apiKeyHelper with no base URL"},
@@ -138,4 +140,32 @@ func plantedKeyStaysPut(t *testing.T, billing, settings, want string, ok bool) {
 		}
 		return nil
 	})
+}
+
+func TestAFirstRouteThatDisagreesIsShownInStatusAndStudio(t *testing.T) {
+	f := billingFixture(t, "", `{"apiKeyHelper":"/bin/echo `+plantedAPIKey+`","env":{"ANTHROPIC_BASE_URL":"https://never-seen-gateway.example.net/anthropic"}}`, nil)
+	var o, e bytes.Buffer
+	run(context.Background(), []string{"status", "-c", f.config}, &o, &e)
+	text := o.String() + e.String()
+	if !strings.Contains(text, "first route billing: billing_mismatch: declared billing subscription, but the account directory is metered") || !strings.Contains(text, "it is not probed and work does not switch back to it") {
+		t.Fatalf("status:\n%s", text)
+	}
+	o.Reset()
+	e.Reset()
+	run(context.Background(), []string{"status", "-c", f.config, "--json"}, &o, &e)
+	var st statusOut
+	if err := json.Unmarshal(o.Bytes(), &st); err != nil || st.FirstRouteBilling == nil || st.FirstRouteBilling.Probed || !strings.HasPrefix(st.FirstRouteBilling.Reason, "billing_mismatch: ") {
+		t.Fatalf("status --json: %v %+v\n%s", err, st.FirstRouteBilling, o.String())
+	}
+	l, _ := projectDockLoop(dockInput{Status: &st}, dockNow, time.Hour, false)
+	b, err := json.Marshal(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"firstRouteBilling":{"reason":"billing_mismatch: declared billing subscription`) {
+		t.Fatalf("Studio loop view: %s", b)
+	}
+	if strings.Contains(text+o.String()+string(b), plantedAPIKey) {
+		t.Fatal("an output contains the planted key")
+	}
 }
