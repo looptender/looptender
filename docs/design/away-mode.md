@@ -1,10 +1,33 @@
 # Away mode and the executive summary (design)
 
-Status: proposed, for the owner's decision. Nothing here is built. Revised on
-2026-12-14 after an independent review; the changes are listed in
+Status: decided on 2026-12-14, every question as recommended; see
+[Decided (2026-12-14)](#decided-2026-12-14). Nothing here is built. Revised
+on 2026-12-14 after an independent review; the changes are listed in
 [revisions](#revisions). No AGENTS.md wording is changed by this page; every
 conflict with it, and the wording each would need, is in
 [section 9](#9-agentsmd).
+
+## Decided (2026-12-14)
+
+The 19 [questions](#10-questions-for-the-owner) were put to the owner with
+"I recommend all as recommended", noting that Unleashed shrinks to two
+pre-approved steps built last, after its state is sealed, and that a yes lets
+slices 1 and 2 start. The owner answered:
+
+> As recommended
+
+So every question takes its recommended answer:
+
+- The levels are Quiet, Routine, Extended and Unleashed. The default is
+  Quiet until slice 3 lands, and Routine after that.
+- [Slices](#8-slices) 1 (the state and the return summary) and 2 (digests and
+  progress) may start now.
+- Unleashed is built last, as slice 6, only after the away state is sealed in
+  slice 5. It has the two steps in [Unleashed in detail](#unleashed-in-detail)
+  and nothing else.
+- No AGENTS.md wording changes here. Sentence A and sentence B in
+  [section 9](#9-agentsmd) go into the implementation pull request that needs
+  each one, quoted in full for review before that pull request opens.
 
 ## Where this comes from
 
@@ -84,8 +107,8 @@ builds the summary from records instead of from an agent's account.
   Grok bot with a link to Studio, on a cadence they pick, capped per absence.
 - **Slices:** (1) the state and the return summary, and (2) digests and
   progress, are buildable now; (3) agents told at Quiet and Routine;
-  (4) Extended; (5) the sealed away state; (6) Unleashed, behind slice 5 and
-  the owner's decision; (7) the state in the online Studio.
+  (4) Extended; (5) the sealed away state; (6) Unleashed, built last, behind
+  slice 5; (7) the state in the online Studio.
 
 ## 1. What away mode is
 
@@ -770,7 +793,7 @@ Slices 1 and 2 are buildable now.
    ([#1162](https://github.com/looptender/looptender/pull/1162)), including
    rollback refusal. Verify: tamper, rollback and deletion fixtures, each
    refused.
-6. **Unleashed (owner decision; after slice 5).** `away use` for the two
+6. **Unleashed (decided 2026-12-14; after slice 5).** `away use` for the two
    steps; the coordinator binding; counts, times, scope; the folder set
    recorded at the start and compared at every lane start; `disabledBy` on
    the lane state; revocation on stop, pause, `back` and expiry, with lanes
