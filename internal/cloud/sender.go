@@ -330,33 +330,41 @@ type OffTold string
 
 const (
 	OffNotConnected OffTold = "not_connected"
+	OffUnsealed     OffTold = "unsealed"
+	OffNotSent      OffTold = "not_sent"
 	OffAccepted     OffTold = "accepted"
 	OffRevoked      OffTold = "revoked"
 	OffNotAccepted  OffTold = "not_accepted"
 	OffUnreachable  OffTold = "unreachable"
 )
 
-const OffNoteWait = 5 * time.Second
+var OffNoteWait = 5 * time.Second
 
 func TellOff(ctx context.Context, d Dir, store SecretStore, client func(baseURL string) OffDoer, now time.Time) (OffTold, error) {
 	settings, err := d.LoadSettings()
 	if err != nil {
+		return OffNotSent, fmt.Errorf("reading %s: %w", settingsFile, err)
+	}
+	if settings.DeviceID == "" {
 		return OffNotConnected, nil
 	}
 	secrets, err := store.Load()
-	if err != nil || settings.DeviceID == "" || settings.BaseURL == "" || len(secrets.SigningKey) == 0 {
+	switch {
+	case errors.Is(err, ErrNoSecrets):
 		return OffNotConnected, nil
+	case err != nil:
+		return OffNotSent, fmt.Errorf("reading this device's secrets: %w", err)
 	}
-	if _, sealed := settings.Checked(secrets.LoopSecret); !sealed {
-		return OffNotConnected, nil
+	if _, sealed := settings.Checked(secrets.LoopSecret); !sealed || settings.BaseURL == "" || len(secrets.SigningKey) == 0 {
+		return OffUnsealed, nil
 	}
 	st, err := d.LoadStatus()
 	if err != nil {
-		return OffNotConnected, err
+		return OffNotSent, fmt.Errorf("reading %s: %w", statusFile, err)
 	}
 	st.Seq = NextSeq(st.Seq, now)
 	if err := d.SaveStatus(st); err != nil {
-		return OffNotConnected, err
+		return OffNotSent, fmt.Errorf("writing %s: %w", statusFile, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, OffNoteWait)
 	defer cancel()

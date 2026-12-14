@@ -572,6 +572,8 @@ func TestCloudOffSentences(t *testing.T) {
 		{cloud.OffRevoked, nil, "secrets were deleted here"},
 		{cloud.OffUnreachable, errors.New("could not reach the service: fictional"), "could not be told (could not reach the service: fictional)"},
 		{cloud.OffNotConnected, nil, "Sending is off. Nothing more leaves this device."},
+		{cloud.OffUnsealed, nil, "so the online Studio was not told and shows the last state it received"},
+		{cloud.OffNotSent, errors.New("reading cloud-status.json: fictional"), "could not be told (reading cloud-status.json: fictional)"},
 	}
 	for _, c := range cases {
 		if got := cloudOffSentence(c.told, c.err); !strings.Contains(got, c.want) || !strings.HasPrefix(got, "Sending is off.") {

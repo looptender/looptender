@@ -493,8 +493,10 @@ func cloudOffSentence(told cloud.OffTold, err error) string {
 		return off + "; the online Studio was told, and it no longer keeps this device's loops."
 	case cloud.OffRevoked:
 		return off + ". The service no longer knew this device, so its online Studio secrets were deleted here."
-	case cloud.OffNotAccepted, cloud.OffUnreachable:
+	case cloud.OffNotAccepted, cloud.OffUnreachable, cloud.OffNotSent:
 		return off + ". The online Studio could not be told" + why + ", so it shows the last state it received until that goes stale; run `looptender cloud off` again to tell it."
+	case cloud.OffUnsealed:
+		return off + ". cloud.json was changed outside the looptender cloud commands, so the online Studio was not told and shows the last state it received until that goes stale; reconnect with `looptender cloud on --url URL` to be able to tell it."
 	default:
 		return off + "."
 	}
