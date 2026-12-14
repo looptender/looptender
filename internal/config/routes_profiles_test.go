@@ -178,3 +178,23 @@ func TestRouteProfileKeyPresentButEmptyIsRefused(t *testing.T) {
 		})
 	}
 }
+
+func TestRouteProfileDoesNotAllowAMeteredRoute(t *testing.T) {
+	writeRoutes(t, nativePaths(standardList+`  - id: claude-metered
+    provider: claude-code
+    model: example-large
+    group: claude-metered
+    enter: headless
+    billing: metered
+    account_dir: /fictional/accounts/metered
+profiles:
+  example-profile: [claude-metered, codex-headless]
+`))
+	cfg, err := Load(loopFile(t, claudeHeadlessLoop+"  route_profile: example-profile\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(cfg.FallbackSet); got != "codex-headless" || skips(cfg.RouteList.Skipped)["claude-metered"] != MeteredNotAllowed {
+		t.Fatalf("resolved %q, skipped %+v", got, cfg.RouteList.Skipped)
+	}
+}

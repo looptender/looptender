@@ -307,7 +307,7 @@ func loopRoutes(ref routeLoopRef, now time.Time) loopRoutesView {
 			view.Warnings = append(view.Warnings, fmt.Sprintf("the loop is on route %q, which is no longer in its list; it stays there until the ordinary rules move it", c.ID))
 		}
 		if reg != nil {
-			row.Healthy = reg.Healthy(c.ID, now, fb.Probe.TTL.Duration)
+			row.Healthy = reg.Available(c, now, fb.Probe.TTL.Duration)
 			if en, ok := reg.Candidates[c.ID]; ok && en.Last != nil {
 				row.LastCheck = &routeCheck{At: en.Last.At, OK: en.Last.OK, ErrorClass: en.Last.ErrorClass}
 			}

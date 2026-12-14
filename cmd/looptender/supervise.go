@@ -137,6 +137,7 @@ func validate(e env, cfg *config.Config, path string, takeOver ...bool) int {
 	if !validateRouteAccounts(e, cfg, "") {
 		return exitFailed
 	}
+	validateMetered(e, cfg)
 	if !validateRouteBilling(e, cfg) {
 		return exitFailed
 	}

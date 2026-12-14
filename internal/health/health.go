@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/allowance"
+	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/probe"
 	"github.com/looptender/looptender/internal/snapshot"
@@ -135,6 +136,14 @@ func (r *Registry) Healthy(id string, now time.Time, ttl time.Duration) bool {
 	return ok && e.Last != nil && e.Last.OK && now.Sub(e.Last.At) <= ttl
 }
 
+func (r *Registry) Available(c config.Candidate, now time.Time, ttl time.Duration) bool {
+	if c.BillingBasis() != billing.Metered {
+		return r.Healthy(c.ID, now, ttl)
+	}
+	e := r.Candidates[c.ID]
+	return e == nil || e.Last == nil || e.Last.OK || now.Sub(e.Last.At) > ttl
+}
+
 func (r *Registry) Due(c config.Candidate, p config.ProbePolicy, now time.Time) (bool, string) {
 	if c.Disabled {
 		return false, "disabled"
@@ -172,7 +181,7 @@ func Evaluate(fb *config.Fallbacks, r *Registry, now time.Time, activeID, active
 			continue
 		}
 		s.Eligible = append(s.Eligible, c.ID)
-		if !r.Healthy(c.ID, now, fb.Probe.TTL.Duration) {
+		if !r.Available(c, now, fb.Probe.TTL.Duration) {
 			continue
 		}
 		s.Healthy = append(s.Healthy, c.ID)

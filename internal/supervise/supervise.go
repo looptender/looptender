@@ -166,6 +166,7 @@ func (e progressError) Error() string { return e.text }
 func (e progressError) Unwrap() error { return e.cause }
 
 type tick struct {
+	metered           *meteredState
 	nativeLanes       nativelane.Summary
 	carried           []reply.Reply
 	repliesDueAtStart int
@@ -632,6 +633,7 @@ func (t *tick) run() error {
 		t.st.StopRequestedSent = false
 	}
 	t.keepCurrentRoute()
+	t.loadMetered()
 	target, agent := t.resolveActive()
 	res.Target = target
 	t.incidentTarget = target
@@ -796,6 +798,8 @@ func (t *tick) run() error {
 		t.failure = &failureReport{text: fmt.Sprintf("%s: could not observe %s: %v", loop.Name, target, err), data: map[string]any{"target": target}}
 		return t.record(err)
 	}
+	obs = t.spendClass(target, obs)
+	t.settleSpend(a, target, obs)
 	res.State = string(obs.State)
 	t.refreshBBConcurrency(a)
 	t.reapplyRoute(target, obs)
@@ -865,8 +869,9 @@ func (t *tick) run() error {
 			res.Reason = "could not read fallback health; no action taken"
 			return t.record(err)
 		}
-		handoffFirst = obs.State == decide.Error && contains(loop.Errors.FailoverOn, string(obs.ErrorClass)) &&
-			health.Evaluate(t.fb, t.reg, t.now, target, agent.Group).Meets
+		if ready := health.Evaluate(t.fb, t.reg, t.now, target, agent.Group); ready.Meets && t.meteredMove(ready) == nil {
+			handoffFirst = obs.State == decide.Error && contains(loop.Errors.FailoverOn, string(obs.ErrorClass))
+		}
 		if inWindow && !t.opts.DryRun && !handoffFirst {
 			t.scheduledProbes(target, agent.Group)
 		}
@@ -974,6 +979,8 @@ func (t *tick) run() error {
 		ObservedOnly:    t.observedOnly(),
 		ObservedWake:    t.observedWake(),
 	}
+	in.MeteredTurn, in.MeteredMove = t.meteredGate(target), t.meteredMove(summary)
+	in.SpendAcknowledged = t.spendAcknowledged(a, obs)
 	in.AssignmentReady = t.assignmentObservation(a, obs)
 	in.UsageWarning = t.usageWatchObservation()
 	in.HostOverload = t.hostOverloadObservation(obs)
@@ -1141,6 +1148,7 @@ func (t *tick) run() error {
 			if left == state.Primary {
 				t.st.PrimaryResetsAt = resets
 			}
+			t.noteMeteredFailure(target, obs, t.now)
 			t.dropReturnsFrom(t.st.Target())
 			t.st.NoteLeftRoute(left, t.now, resets)
 			if personMoved {
@@ -1500,6 +1508,10 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 				continue
 			}
 			c, _ := t.fb.Find(id)
+			if g := t.meteredGate(id); g != nil && g.Hold {
+				note.Skipped = append(note.Skipped, id+": "+g.Reason)
+				continue
+			}
 			if reason == "personal_reserve" {
 				if why := t.reserveTargetSkip(from, c, nil, false); why != "" {
 					note.Skipped = append(note.Skipped, id+": "+why)
@@ -1533,8 +1545,12 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 			continue
 		}
 		c, _ := t.fb.Find(id)
+		if g := t.meteredGate(id); g != nil && g.Hold {
+			note.Skipped = append(note.Skipped, id+": "+g.Reason)
+			continue
+		}
 		if reason == "personal_reserve" {
-			if why := t.reserveTargetSkip(from, c, nil, false); why != "" {
+			if why := t.reserveTargetSkip(from, c, nil, metered(c.Agent)); why != "" {
 				note.Skipped = append(note.Skipped, id+": "+why)
 				continue
 			}
@@ -1547,38 +1563,13 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 		if err != nil {
 			return false, fmt.Errorf("handoff brief: %w", err)
 		}
-		timeout, ok := t.probeBudget(t.fb.Probe.Timeout.Duration)
-		if !ok {
-			t.skipProbe(id, probe.Exact, "tick_timeout")
-			t.probesDeferred = true
+		if metered(c.Agent) {
+			t.skipProbe(id, probe.Exact, MeteredNoProbe)
+			note.Tried = append(note.Tried, id)
+		} else if next, stop := t.confirmTarget(id, from, reason, c, note); stop {
 			break
-		}
-		r := t.opts.Probe(t.ctx, c, probe.Exact, timeout)
-		if r.TimedOut && timeout < t.fb.Probe.Timeout.Duration && t.st.ExactCut[id]+1 < t.deferralCap() {
-			if t.st.ExactCut == nil {
-				t.st.ExactCut = map[string]int{}
-			}
-			t.st.ExactCut[id]++
-			t.skipProbe(id, probe.Exact, "cut_short")
-			t.probesDeferred = true
+		} else if next {
 			continue
-		}
-		delete(t.st.ExactCut, id)
-		r.At, r.Tier = t.now, probe.Exact
-		t.reg.Record(id, r)
-		t.probeSucceeded = t.probeSucceeded || r.OK
-		t.keepFailure(id, r)
-		t.res.Probes = append(t.res.Probes, ProbeNote{ID: id, Tier: r.Tier, OK: r.OK, ErrorClass: r.ErrorClass, Detail: r.Detail})
-		t.incidentProbes.Add(id, string(r.Tier), r.OK, r.ErrorClass)
-		note.Tried = append(note.Tried, id)
-		if !r.OK {
-			continue
-		}
-		if reason == "personal_reserve" {
-			if why := t.reserveTargetSkip(from, c, r.Usage, true); why != "" {
-				note.Skipped = append(note.Skipped, id+": "+why)
-				continue
-			}
 		}
 		if isNewThread(c) {
 			thread, err := t.createThread(from, fromAgent, c, brief, reason)
@@ -1667,6 +1658,43 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 		return true, nil
 	}
 	return false, nil
+}
+
+func (t *tick) confirmTarget(id, from, reason string, c config.Candidate, note *HandoffNote) (next, stop bool) {
+	timeout, ok := t.probeBudget(t.fb.Probe.Timeout.Duration)
+	if !ok {
+		t.skipProbe(id, probe.Exact, "tick_timeout")
+		t.probesDeferred = true
+		return false, true
+	}
+	r := t.opts.Probe(t.ctx, c, probe.Exact, timeout)
+	if r.TimedOut && timeout < t.fb.Probe.Timeout.Duration && t.st.ExactCut[id]+1 < t.deferralCap() {
+		if t.st.ExactCut == nil {
+			t.st.ExactCut = map[string]int{}
+		}
+		t.st.ExactCut[id]++
+		t.skipProbe(id, probe.Exact, "cut_short")
+		t.probesDeferred = true
+		return true, false
+	}
+	delete(t.st.ExactCut, id)
+	r.At, r.Tier = t.now, probe.Exact
+	t.reg.Record(id, r)
+	t.probeSucceeded = t.probeSucceeded || r.OK
+	t.keepFailure(id, r)
+	t.res.Probes = append(t.res.Probes, ProbeNote{ID: id, Tier: r.Tier, OK: r.OK, ErrorClass: r.ErrorClass, Detail: r.Detail})
+	t.incidentProbes.Add(id, string(r.Tier), r.OK, r.ErrorClass)
+	note.Tried = append(note.Tried, id)
+	if !r.OK {
+		return true, false
+	}
+	if reason == "personal_reserve" {
+		if why := t.reserveTargetSkip(from, c, r.Usage, true); why != "" {
+			note.Skipped = append(note.Skipped, id+": "+why)
+			return true, false
+		}
+	}
+	return false, false
 }
 
 func (t *tick) handoffBriefs(id string) decide.BriefAttempts {
@@ -1821,7 +1849,11 @@ func (t *tick) switchBackReady(target string) bool {
 }
 
 func (t *tick) routesAbove(target string) []decide.ReturnRoute {
-	routes := []decide.ReturnRoute{t.returnRoute(state.Primary)}
+	first := t.returnRoute(state.Primary)
+	if probeSpends(t.loop.PrimaryCandidate()) {
+		first.Skip = MeteredNoProbe
+	}
+	routes := []decide.ReturnRoute{first}
 	if t.fb == nil {
 		return routes
 	}
@@ -1840,6 +1872,8 @@ func (t *tick) routesAbove(target string) []decide.ReturnRoute {
 			r.Skip = "disabled"
 		case isNewThread(c):
 			r.Skip = "starts a new conversation"
+		case probeSpends(c):
+			r.Skip = MeteredNoProbe
 		case decide.BriefGate(t.handoffBriefs(c.ID), t.now, t.loop.Errors.MaxReprompts, t.loop.Errors.Backoff.Duration) != decide.BriefAllowed:
 			r.Skip = "its briefs were rejected"
 		case t.st.Returns[c.ID].Declined:
@@ -2250,6 +2284,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if raised != "" {
 			t.questionRecord("question_raised", raised)
 		}
+		if d.Reason == decide.SpendClassReason {
+			t.noteSpendHold(a)
+		}
 		if d.Reason == decide.RestrictedReason {
 			t.st.DeclineHeldTarget, t.st.DeclineHeldAt = t.res.Target, t.now
 		}
@@ -2327,7 +2364,11 @@ func (t *tick) send(a adapter.Adapter, message prompt.Message, mode adapter.Mode
 	}
 	attempt := t.graphBegin(target, action, string(mode), message)
 	conversation, _ := conversationKey(a)
-	err := a.Send(t.ctx, message.Text, mode)
+	finishSpend, err := t.beginSpend(a, target)
+	if err == nil {
+		err = a.Send(t.ctx, message.Text, mode)
+		finishSpend(err)
+	}
 	outcome := "adapter_returned"
 	var refused adapter.ErrNotStarted
 	switch {

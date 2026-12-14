@@ -5,14 +5,14 @@ provider's own API, or a gateway) or a local model server, instead of a plan
 login. The [design](design/api-routes.md) has the reasons and the owner's
 decisions; this page says what is built and how to add one.
 
-Status: the first part of slice 1, unreleased. A route can declare its billing
+Status: slice 1 in progress, unreleased. A route can declare its billing
 basis, Looptender checks the declaration against the route's account
 directory wherever routes are resolved, and keys are kept out of Looptender's
-files and out of the environment a Claude Code session inherits. A loop
-cannot yet allow a metered route or set spend ceilings, so no metered route is
-used at all: a loop whose own first route is metered is refused at load, and
-a metered fallback or standard route is left out of every order. Nothing here
-has been verified with a real provider.
+files and out of the environment a Claude Code session inherits. A loop can
+allow a metered route with daily spend ceilings, and uses it once a person has
+approved it ([below](#allow-a-metered-route)). All of it is tested with
+stand-ins only: nothing here has been verified with a real provider or a real
+charge.
 
 ## Billing basis
 
@@ -22,7 +22,7 @@ or on a route in the [standard list](routes.md):
 | `billing` | Meaning | Where it applies |
 | --- | --- | --- |
 | `subscription` (default) | A plan login with usage windows. Every existing route is this. | Every route. |
-| `metered` | A provider's API or a gateway, billed per token or from prepaid credit. | A headless Claude Code route with its own account directory. Refused as a loop's first route and left out of every order (`metered_not_allowed`) until a loop can allow it with ceilings. Never checked by a scheduled, timing or switch-back probe. |
+| `metered` | A provider's API or a gateway, billed per token or from prepaid credit. | A headless Claude Code route with its own account directory. Used only by a loop that [allows it with ceilings](#allow-a-metered-route) and that a person approved; otherwise refused as a loop's first route and left out of every order (`metered_not_allowed`). Never checked by a scheduled, timing or switch-back probe. |
 | `local` | A model server on this machine, reached at a loopback address. | A headless Claude Code route with its own account directory. |
 
 The default Claude Code login is never an API route: `metered` and `local` need
@@ -162,18 +162,108 @@ as before, with a warning in `validate` and `doctor`; a declared `metered` or
    or `looptender routes add --id example-gateway --provider claude-code
    --model example-model --group example-gateway --enter headless
    --billing metered --account-dir /private/example/accounts/example-gateway`.
-5. **Run `looptender validate`.** In this version a metered route is left out
-   with `metered_not_allowed`, so the route is recorded but not yet used; a
-   route that left `billing` out is left out with `billing_mismatch` and the
-   host it reads, for example `billing via gateway.example.com: declared
-   billing subscription, but the account directory is metered`.
+5. **Run `looptender validate`.** A route that left `billing` out is left out
+   with `billing_mismatch` and the host it reads, for example `billing via
+   gateway.example.com: declared billing subscription, but the account
+   directory is metered`. A metered route no loop allows is left out with
+   `metered_not_allowed`.
 6. **Set a cap with the provider** (a per-key limit or a workspace limit). It is
-   the real stop; Looptender's own ceilings come in a later part of this slice.
+   the real stop; Looptender's own ceilings are estimates.
+7. **Allow it in the loop**, as below.
 
 A local model server is the same with `billing: local` and a loopback
 `ANTHROPIC_BASE_URL`, and is used today; `validate` prints
 `billing (example-local): local via localhost, matching its account
 directory`.
+
+## Allow a metered route
+
+A loop uses a metered route only when its own configuration allows it and a
+person has approved that:
+
+```yaml
+loop:
+  metered:
+    daily_ceiling_usd: 10        # across all of this loop's metered routes
+    allow:
+      - route: example-gateway   # a route ID, or primary for the first route
+        daily_ceiling_usd: 5
+```
+
+Both ceilings are required; there is no default. Then, from an ordinary
+terminal:
+
+```sh
+looptender metered approve --dry-run   # what it would approve
+looptender metered approve
+looptender metered show                # today's estimated spend and any hold
+```
+
+- **Approval.** `metered approve` records the routes, their ceilings and their
+  account directories for this loop in `metered-approvals.json` in your user
+  configuration directory. Until then the loop's checks leave a metered
+  fallback out, and a loop already on a metered route holds with
+  `metered_not_approved`. Adding a route, raising a ceiling or changing the
+  account directory needs a new approval; lowering a ceiling or removing a
+  route does not, because the lower of the configured and approved amounts
+  applies. `looptender metered withdraw` takes it back, from any session, and
+  an approval that was being made at that moment is refused.
+- **What the approval does not cover.** It names the route ID, the ceilings and
+  the account directory's path. It does not cover the route's model, or the
+  endpoint and key helper in that directory's `settings.json`: changing those
+  needs no new approval, so a dearer model or another provider spends under the
+  same one. The ceilings still apply.
+- **Who may approve.** `approve` and `clear` are refused from a BB thread, a
+  supervised session, or a terminal below one. That is a cooperative check: an
+  agent that can write your files could write the approval or the spend record
+  itself. The provider's own cap is the stop an agent cannot change.
+- **The cap on each turn.** Every turn on a metered route starts with
+  `--max-budget-usd` set to what is left under the two ceilings, or to the
+  loop's own `claude.max_budget_usd` if that is lower. A metered route whose
+  `extra_args` carries `--max-budget-usd` is refused (`metered_own_budget`),
+  because it would replace that cap. Claude Code documents that a turn can end
+  slightly above the cap.
+- **The record.** Looptender writes the turn to `spend.json` in the loop's
+  state directory before it starts, and its estimated cost (`total_cost_usd`)
+  after it ends. A turn that was started and cannot be read afterwards, for
+  example after a crash, counts as unknown spend. The latest 5,000
+  records are kept, and older ones for 14 days; one with unknown spend stays
+  until it is cleared. A file that cannot be read holds the loop. Deleting the
+  file makes the day's spend read as zero.
+- **Unknown spend.** A turn with no spend reading holds the loop with
+  `spend_unknown`: no turn starts on any of its metered routes, not only the
+  one that turn ran on, and the hold does not end with the day. Check what the
+  turn cost with the provider, then run `looptender metered show` for the
+  turn's ID, `looptender metered clear --turn ID`, and resume the loop. A
+  cleared turn counts as $0.00, so lower the ceiling first if it was
+  expensive. `clear` refuses a turn that is still running; for one that has
+  ended in the meantime it reads the cost first.
+- **`spend_clock_behind`.** A spend record is dated ahead of the device's
+  clock. There is no tolerance, so a correction of a few seconds can cause it.
+  Check the clock first. If it was wrong and is now right, `metered show`
+  lists the turns dated ahead, and `metered clear --turn ID` moves one to now:
+  its cost then counts today, and earlier records are kept. Do not do that
+  while the clock is behind, because the cost would count on the wrong day.
+- **Out of money.** An HTTP 402 holds the loop and never moves it. After a
+  person adds credit and resumes, the loop tries again once, and holds again if
+  the provider still reports 402.
+- **A held move.** When the only available routes are metered and held, the
+  loop waits for a person instead of moving, even if the limit it met resets
+  first.
+- **No probes, no return.** A metered route is never probed, not even just
+  before a move to it: it counts as available until a turn on it fails, and
+  then is passed over for the probe `ttl`. Switch-back never moves a loop to a
+  metered route; a person moves it there.
+- **A manual check.** `looptender fallbacks check` leaves metered routes out.
+  With `--id` a person may check one; that turn spends money, has no cap from
+  Looptender and is not counted against the ceilings.
+- **Lanes.** A lane is refused on a metered route, because its spend would not
+  count against the loop's ceilings.
+
+The ceilings are per loop. Two loops allowed the same key can each spend their
+own ceiling; there is no device-wide budget yet. An older Looptender refuses a
+configuration that has `loop.metered`, so remove it, and move the loop off a
+metered route, before going back to one.
 
 ## Endpoints providers document for Claude Code
 
@@ -216,9 +306,8 @@ Notes from the same pages, not checked by Looptender:
 
 ## Spend rules in the decision engine
 
-The rules a metered route will follow are in the decision engine
-(`internal/decide`, `spend.go`) with table tests. Nothing calls them yet: no
-configuration sets an allowance, so every metered route is still left out.
+The rules every check applies to a metered route are in the decision engine
+(`internal/decide`, `spend.go`) with table tests.
 
 - **Allowance.** A loop allows metered routes by id, each with a daily ceiling
   in US dollars, and has its own daily ceiling across all of them. A route not
@@ -229,19 +318,21 @@ configuration sets an allowance, so every metered route is still left out.
   estimate at list price). The day is the later of the device clock and the
   latest spend record, and records dated in the future are kept, so turning the
   clock back never grants a fresh day. A turn that ends with no reading, or
-  with a negative, infinite or invalid one, leaves that route's spend unknown,
-  and so does a sum too large to read.
+  with a negative, infinite or invalid one, leaves that route's spend unknown
+  until a person clears it, whatever the day, and a sum too large to read does
+  so for that day.
 - **Clearing unknown spend.** A person's clearing names the one turn it
   answers, by that turn's record, on the same route. It clears that turn only:
   it never clears a later turn, wherever it falls in time, and the result does
   not depend on the order the records are read in.
 - **Before a turn on a metered route.** A device clock that reads earlier than
-  the latest spend record holds with `spend_clock_behind`. Unknown spend on the
-  route holds with `spend_unknown`. A route or a loop with less than $0.01 left
+  the latest spend record holds with `spend_clock_behind`. Unknown spend on
+  any metered route of the loop holds with `spend_unknown`, because the loop's
+  ceiling covers them all. A route or a loop with less than $0.01 left
   under its ceiling holds with `spend_ceiling`, naming the route, the estimated
   amount (rounded up to the cent), the ceiling and the UTC day. Otherwise the
   smaller of the two remainders, rounded down to the cent, is what a turn may
-  spend (used for `--max-budget-usd` in the next part). The hold applies to
+  spend (`--max-budget-usd`). The hold applies to
   every wake, observed-session wakes included, every nudge and every
   re-prompt; stop and pause still win, and a move away from the route is not a
   turn on it.
@@ -249,8 +340,7 @@ configuration sets an allowance, so every metered route is still left out.
   handoff, a quota switch or a switch-back, whether or not the move creates a
   new BB thread: no move onto a metered route the loop does not allow, that is
   at its ceiling, or whose spend is unknown. A held handoff waits for a person;
-  a held switch-back leaves the loop on its current route. A person's move from
-  Studio uses the same destination check when it is wired in.
+  a held switch-back leaves the loop on its current route.
 - **`spend` class.** A `402` on a metered or local route is `spend`: the loop
   holds for a person and never hands off. `spend` cannot be listed in
   `errors.failover_on`. A `402` on a subscription route keeps its class as read
@@ -260,10 +350,11 @@ configuration sets an allowance, so every metered route is still left out.
 
 ## What is not built yet
 
-The configuration for `metered.allow` and the ceilings, wiring the rules
-above into each check, reading `total_cost_usd` from a Claude Code turn, the
-per-turn `--max-budget-usd` from the remaining ceiling, the spend shown in
-`status`, `doctor` and Studio, and the on-device check under the loopback
-network sandbox. Until then no metered route is used, and none is probed.
-Studio shows the `billingLeftOut` and `firstRouteBilling` fields of
-`status --json` in a later Studio change.
+The day's spend in `status`, `doctor` and Studio (`looptender metered show` has
+it today), a device-wide budget, and the on-device check under the loopback
+network sandbox. Not yet verified with the real Claude Code program: that
+`total_cost_usd` covers one turn and not the whole resumed session, what it
+reports for a gateway or a model without a known price, what a real 402 looks
+like, and that `--max-budget-usd` stops a running turn. Studio shows the
+`billingLeftOut` and `firstRouteBilling` fields of `status --json` in a later
+Studio change.

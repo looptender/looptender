@@ -107,6 +107,21 @@ type TurnUsage struct {
 	ReasoningOutput *int64
 }
 
+type TurnSpendReader interface {
+	TurnRecorder
+	LatestTurnSpend() (s TurnSpend, ok bool)
+}
+
+type TurnSpend struct {
+	ID      string
+	EndedAt time.Time
+	CostUSD *float64
+}
+
+type TurnCapper interface {
+	CapTurn(usd float64)
+}
+
 type CLIPather interface {
 	CLIPath() string
 }
