@@ -129,7 +129,7 @@ they never reach the summary.
 | --- | --- | --- |
 | Start at Quiet or Routine | A person | A person's session: the same environment-marker and parent-chain check as `reply` and `claim session`; in Studio, a person-opened session. Plus the presence prompt when no push channel is configured, because the start would then batch notices with nothing reaching the person ([digests](#digests-while-away)) |
 | Start at Extended | A person, on the device | The above, plus Touch ID or the password prompt (the presence helper) |
-| Start at Unleashed | A person, on the device | The above, once, at the start, and only with a push channel that answered a test send |
+| Start at Unleashed | A person, on the device | The above, once, at the start, and only when a push channel accepted a test notice. Acceptance shows the service took the notice, not that a phone received it |
 | Raise the level, add extras, move the end later | A person, on the device for Extended and Unleashed | As for starting at the new level |
 | Lower the level, remove extras, end it (`back`) | Anyone, an agent included | None; lowering authority never prompts, like pause, stop and withdraw |
 | A person's stop or pause of a loop in scope | Anyone | Ends Unleashed at once, and leaves the rest of the state as it is |
@@ -199,7 +199,7 @@ Looptender itself starts judging what to do. What away mode can change is:
 | Merging under the project's rules | Routine | Nothing new: the coordinator merges what the project's rules already let it merge, and records each merge decision with the away id | The merge rules themselves | As today |
 | Deploys a project already runs on merge | Extended (advisory) | The coordinator may merge a change that deploys | A deploy that needs the person's login or a consent page | A public change while nobody watches; it appears under **Shipped** with its run |
 | Publishing drafts the person has already seen | Extended (advisory) | The coordinator may publish a draft named in a decision record as seen | Anything new in the person's name | A stale draft goes out |
-| Answering another coordinator's question | Extended (advisory) | The coordinator may answer coordinators on the same device, each answer recorded | The other project's own gates; nothing reaches another loop's controls | A wrong answer, recorded and reversible |
+| Answering another coordinator's question | Extended (advisory) | The coordinator may answer coordinators of projects in the away state's scope, each answer recorded. With the default one-project scope it reaches only that project's own coordinators | Never a project outside the scope; the other coordinator's own gates; nothing reaches another loop's controls | A wrong answer, recorded and reversible |
 | Turning lanes on for a loop (`lanes enable`) | Unleashed, re-enable only | Looptender turns lanes back on for a loop in scope whose lanes a person did not switch off, with the folders shown at the start of away mode, and switches them off again when Unleashed ends | New folders, higher caps, a loop a person switched off | Lanes write where the person had already allowed, until Unleashed ends |
 | Routes, accounts, the account router, fallbacks, default login | No | Nothing | Routes are the person's | Moving work across accounts without the person |
 | `accounts connect`, sign-ins, credentials | No | Nothing | Looptender never signs in or copies a credential | Credential exposure |
@@ -235,8 +235,8 @@ underneath.
 | --- | --- | --- | --- |
 | **Quiet** | Collect. Agents queue questions for your return. | The wake line; questions queue instead of holding; notices batch into digests | A person's session (and presence if no push channel) |
 | **Routine** (recommended) | Coordinators decide what their project rules already allow. | Quiet, plus: the coordinator takes the decisions its own rules allow without stopping to ask, defers obligations due to the person, and records each decision with the away id | As Quiet |
-| **Extended** | Routine, plus the extras you tick. | Any of: answer other coordinators on this device; deploys the project runs on merge; publish drafts you have seen. Each is told to the agent; none is enforced by Looptender | Touch ID or password, on the device |
-| **Unleashed** (not recommended) | Extended, plus two person-only steps, capped. Needs a sealed state. | Looptender itself performs, at the project coordinator's request: clear a hold a loop asked for itself; turn lanes back on with the folders shown at the start, off again at the end | Touch ID or password, once, on the device; a working push channel |
+| **Extended** | Routine, plus the extras you tick. | Any of: answer other coordinators in the scope; deploys the project runs on merge; publish drafts you have seen. Each is told to the agent; none is enforced by Looptender | Touch ID or password, on the device |
+| **Unleashed** (not recommended) | Extended, plus two person-only steps, capped. Needs a sealed state. | Looptender itself performs, at the project coordinator's request: clear a hold a loop asked for itself; turn lanes back on with the folders shown at the start, off again at the end | Touch ID or password, once, on the device; a push channel that accepted a test notice |
 
 **Why "Unleashed" and not "Full".** No level can honestly be called full: ten
 things wait for the person at every level. "Unleashed" is the owner's own
@@ -244,7 +244,9 @@ word for the top level, says it is a step beyond the rest, and does not
 claim to be everything. The chooser lists what still waits, so nobody reads
 the name as a promise.
 
-**Recommended default: Routine.** It matches what the owner has granted by
+**Recommended default: Quiet until slice 3 lands, Routine after.** Until
+agents are told (slices 1 and 2), Quiet is the only level offered. Routine
+matches what the owner has granted by
 hand in every absence so far, and it needs no new authority: the coordinator
 only stops asking about things its rules already let it do.
 
@@ -266,12 +268,33 @@ away, to do two things that today only he can do:
 2. **Turn a loop's lanes back on**, in scope, if a person did not switch them
    off, with the folders recorded and shown when away mode started, and
    switch them off again when Unleashed ends. Not new folders, not higher
-   caps.
+   caps. Lanes today record neither of the two facts this needs, so both are
+   new fields:
+   - **The folders.** `nativelane.Enable` stores only the caps and the
+     provider; a lane's writable folders are resolved from the loop's
+     configuration each time a lane starts. The away state gains, per loop,
+     the set of folders shown to the person at the start. Every lane start
+     under Unleashed compares the folders resolved from the loop's
+     configuration with that set and refuses on any difference, so a
+     configuration changed while the person is away cannot widen them.
+   - **Who switched lanes off.** `nativelane.Disable` sets `enabled` to
+     false with no record of the caller, and `lanes disable` accepts any
+     caller. The lane state gains `disabledBy` (`person` or `agent`). It rests
+     on the cooperative environment-marker check, so a person's switch-off
+     made from an agent's shell would read as `agent`.
+
+   **What outlives the absence.** Switching lanes off keeps lanes that are
+   already running. Lanes started under the away id keep running after
+   `back` or the end time; Looptender does not stop them, because stopping
+   work mid-turn is the person's call. No new lane starts under the away
+   state once it has ended. The return summary lists those lanes first, each
+   with the away id that started it and a **Stop…** button.
 
 Each use is capped (5 by default, at most 10, across both steps), timed (4
 hours by default, at most 8, never past the away state's end), recorded by
 Looptender before it acts (`away/uses.jsonl`: away id, step, loop, time,
-hold or lanes state before and after, outcome) and pushed to him at once. It
+hold or lanes state before and after, outcome) and pushed to him at once.
+Every lane started under a re-enable is recorded with the away id too. It
 ends on `back`, at its end time, when the count runs out, on his stop or
 pause of any loop in scope, and if the state cannot be read or its seal does
 not check.
@@ -430,7 +453,7 @@ Cortex, but Looptender decides nothing from them.
 | **Needs you**: queued questions | — | `away/queue.jsonl` (new) |
 | **Needs you**: obligations due to the person | `cortex due` | — |
 | **Decided for you** | Memory journal entries with op `decision` in the window (`.journal/writes.jsonl`), and the decision record text | The `away` field on the journal entry; `--away` on `cortex decision add` |
-| **Unleashed uses** | — | `away/uses.jsonl` (new) |
+| **Unleashed uses**, and lanes started under the away id still running | — | `away/uses.jsonl` (new); the away id on each lane record (new) |
 | **Merged** | `pr-delivery.json` (head, base, state) for loops that use PR delivery; lane records (base and head commits) | Merges by the coordinator are not recorded anywhere. Proposed: at summary time, a read-only GitHub query per repository the loops name (merged pull requests in the window, their merge commit and the check runs on the head), under the 60-second polling floor |
 | **Installed** (per merged item, Looptender's own repository only) | Each loop's `recordedBuild`: the build its last check ran, not the binary at the install path ([operations](../operations.md)) | A full commit for the recorded build (dev labels keep only seven characters) and an ancestry check against the merge commit. A project that is not Looptender has no installed stage |
 | **Verified live** (per item) | `looptender outcome` computes a `verified` stage, but keeps nothing | A recorded live-evidence entry per item that says who wrote it: the person, an evidence run, or an agent. The bar shows the writer; an agent's entry reads "verified (agent)" |
@@ -452,7 +475,7 @@ action on each row (**Reply…**, **Resume…**, **Review…**, each opening the
 existing reviewed flow); **Progress while you were away**: the bar, its
 legend and **Shipped while you were away** with each item's stage and check
 run; then **Decided for you**, **Holds**, and **Failures and mistakes**.
-Under Unleashed, **Used while unleashed** comes first of all. The footer
+Under Unleashed, **Used while unleashed** comes first of all, led by **Lanes still running**: each lane started under the away id that has not finished, with that id and a **Stop…** button. The footer
 says it was built from records only, with the away id, and offers **Copy as
 text**. When nothing needs the person and nothing failed, the heading reads
 **All clear**.
@@ -569,7 +592,8 @@ notification.
   steered coordinator cannot act unseen.
 - **With no push channel,** a start at any level needs the presence prompt,
   and Unleashed cannot start at all: a push per use that reaches nobody
-  watches nothing.
+  watches nothing. The test notice at Unleashed's start proves only that
+  the channel accepted the send, not that the person's phone received it.
 - **No new conversation.** A digest is a view and a push; it never starts a
   session or a model call.
 
@@ -604,7 +628,7 @@ when the person did nothing, and no agent session opens one.
 
 | View | 1440 px | 390 px |
 | --- | --- | --- |
-| Start chooser, Routine | [light](away-mode/start-1440-light.png), [dark](away-mode/start-1440-dark.png) | [light](away-mode/start-390-light.png), [dark](away-mode/start-390-dark.png) |
+| Start chooser, Routine (as from slice 3; in slices 1 and 2 the chooser offers only Quiet, which is then the default) | [light](away-mode/start-1440-light.png), [dark](away-mode/start-1440-dark.png) | [light](away-mode/start-390-light.png), [dark](away-mode/start-390-dark.png) |
 | Start chooser, Unleashed (two steps, ten things always wait) | [light](away-mode/start-unleashed-1440-light.png) | [dark](away-mode/start-unleashed-390-dark.png) |
 | Away indicator and Overview line | [dark](away-mode/away-1440-dark.png) | [light](away-mode/away-390-light.png) |
 | Digest ("So far") | | [light](away-mode/digest-390-light.png) |
@@ -672,9 +696,13 @@ presence prompt's own window.
 - **A stale state.** Every state has a ceiling, an unreadable state counts as
   ended, and the wake line disappears with it. The indicator shows the end
   time at all times.
-- **Authority that outlives the absence.** None: lanes Unleashed turned back
-  on are switched off when it ends, and no step creates a grant, a loop, a
-  key, a schedule or a route.
+- **What outlives the absence.** Lanes that Unleashed started keep running
+  after `back` or the end time, until they finish or the person stops them;
+  Looptender does not stop work mid-turn on its own. Lanes are switched off
+  at the end, so no new lane starts, and the return summary lists the
+  running ones first with their away id and **Stop…**. Nothing else
+  outlives it: no step creates a grant, a loop, a key, a schedule or a
+  route.
 - **Two devices.** An away state belongs to one device and covers only loops
   on that device, in the projects named. Studio shows it with the device's
   name. A loop moved to another device leaves the scope; the summary lists
@@ -739,12 +767,17 @@ Slices 1 and 2 are buildable now.
    rollback refusal. Verify: tamper, rollback and deletion fixtures, each
    refused.
 6. **Unleashed (owner decision; after slice 5).** `away use` for the two
-   steps; the coordinator binding; counts, times, scope; revocation on stop,
-   pause, `back` and expiry, with lanes switched off again; `uses.jsonl`; the
-   push channel test at start. Needs sentence B. Verify: a refusal test for
-   every row marked "No" in the table; a test for every hold kind other than
-   a bare `owner_request`; a lane re-enable refused where a person disabled
-   lanes; mutation tests on each bound; an adversarial fixture in which a
+   steps; the coordinator binding; counts, times, scope; the folder set
+   recorded at the start and compared at every lane start; `disabledBy` on
+   the lane state; revocation on stop, pause, `back` and expiry, with lanes
+   switched off and no new lane started; running lanes listed first in the
+   summary with their away id; `uses.jsonl`; the test notice at start. Needs
+   sentence B. Verify: a refusal test for every row marked "No" in the
+   table; a test for every hold kind other than a bare `owner_request`; a
+   lane re-enable refused where `disabledBy` is `person`; a lane start
+   refused after the loop's configuration is changed mid-absence to add a
+   folder; no lane start after `back` or expiry, and lanes already running
+   left running and listed; mutation tests on each bound; an adversarial fixture in which a
    stand-in coordinator, a lane and another project's coordinator request
    excluded steps and steps beyond the count, all refused and recorded.
 7. **The online Studio state.** Three fields, only after the owner adds them
@@ -760,8 +793,8 @@ AGENTS.md.
 | Slice | Conflict with AGENTS.md today | Proposed wording |
 | --- | --- | --- |
 | 3, 4 | A new line in every wake under away mode. AGENTS.md lists what rides a wake (a loop message's pointer line, a person's reply) and says Looptender "adds nothing to a prompt meant to change what an agent is willing to do" | **A.** "A person's away state reaches a loop's agent only as one fixed wake line of enum values, times and a fixed record name, naming the level and the advisory extras the person ticked. It is set and raised only by a person, ended or lowered by anyone, causes no wake or send, carries no authority over controls, routes or holds, and is never read to decide anything." |
-| 6 | Looptender clears a hold at an agent's request. Today only the owning thread may clear a hold it asked for itself, and a person clears the rest; a message from another loop "cannot change controls, routes or holds" | **B.** "While a person's sealed away state is at the Unleashed level, which they started with a presence check on the device, Looptender may, at the request of the scoped project's coordinator loop and within a count and time the person set, clear another loop's hold in that project whose origin is that loop's own request and that carries no question, error-budget hold or unconfirmed brief, and turn that loop's lanes back on with the folders shown at the start, switching them off again when Unleashed ends. Never a person's stop or pause, a hold after a refusal, policy block, restriction or unknown outcome, or any other person-only step." |
-| 6 | Lanes are "opt-in per loop by a person, who is shown the folders the lane may write" | Covered by B: the folders are shown to the person at the start of away mode and recorded; a loop whose lanes a person switched off is refused. |
+| 6 | Looptender clears a hold at an agent's request. Today only the owning thread may clear a hold it asked for itself, and a person clears the rest; a message from another loop "cannot change controls, routes or holds" | **B.** "While a person's sealed away state is at the Unleashed level, which they started with a presence check on the device, Looptender may, at the request of the scoped project's coordinator loop and within a count and time the person set, clear another loop's hold in that project whose origin is that loop's own request and that carries no question, error-budget hold or unconfirmed brief, and turn that loop's lanes back on, refusing any lane start whose folders differ from those shown at the start, and switching lanes off again when Unleashed ends; lanes already running keep running until they finish or a person stops them. Never a person's stop or pause, a hold after a refusal, policy block, restriction or unknown outcome, or any other person-only step." |
+| 6 | Lanes are "opt-in per loop by a person, who is shown the folders the lane may write" | Covered by B: the folders are shown to the person at the start of away mode, recorded (a new field) and compared at every lane start; a loop whose lanes a person switched off (`disabledBy`, a new field resting on the cooperative check) is refused. |
 | — | Dropped, and why: handoff **continue** would register a loop with a provider and task from the agent's request; **lane cleanup** deletes worktrees; **archive** conflicts with "never stops, archives, re-parents or messages the conversation it leaves". Build replace and installs conflict with "nothing else installs or starts looptender" | No wording: these stay the person's at every level. |
 | 1, 2 | None. The state, the summary, digests through existing channels and the read-only GitHub query add no authority and create no conversation | — |
 
@@ -770,8 +803,9 @@ AGENTS.md.
 1. **Level names.** Recommended: Quiet, Routine, Extended, Unleashed, with
    the chooser listing the ten things that always wait. Alternative: call the
    top level "Full" with the same list beside it.
-2. **Default level.** Recommended: Routine, remembered when ticked.
-   Alternative: Quiet, so delegation is always an explicit step.
+2. **Default level.** Recommended: Quiet until slice 3 lands, Routine after,
+   remembered when ticked. Alternative: Quiet always, so delegation is always
+   an explicit step.
 3. **Presence by level.** Recommended: a person's session for Quiet and
    Routine when a push channel will carry the start notice, presence
    otherwise; Touch ID or password on the device for Extended and Unleashed.
@@ -779,9 +813,11 @@ AGENTS.md.
 4. **Unleashed.** Recommended: build it, as you asked, but only as slice 6,
    after the away state is sealed (slice 5), with two steps: clear a hold a
    loop asked for itself, in the coordinator's own project, and re-enable
-   lanes with the folders shown at the start, off again at the end; 5 uses
-   and 4 hours by default (at most 10 and 8); a working push channel; local
-   only. You get those two steps without being asked, each pushed to you.
+   lanes with the folders shown at the start and compared at every lane
+   start, switched off at the end (running lanes keep running and are listed
+   first on return); 5 uses and 4 hours by default (at most 10 and 8); a
+   push channel that accepted a test notice; local only. You get those two
+   steps without being asked, each pushed to you.
    You do not get installs, handoffs, lane cleanup, routes, accounts,
    sign-ins, grants, keys, spend or rule changes at any level. Alternative:
    no Unleashed; Extended is the top level and person-only steps always
@@ -867,15 +903,20 @@ AGENTS.md.
   approves handoffs. Continue, lane cleanup and archive are described as the
   code does them and always wait.
 - Unleashed's hold step is limited to the `DecideSelfResume` test, never note
-  text; lane re-enable records folders, refuses a person's own switch-off and
-  reverts at the end.
+  text. Lane re-enable needs two new fields, the folders shown at the start
+  (compared at every lane start) and `disabledBy` (cooperative); lanes it
+  started keep running after the end and lead the return summary; no new
+  lane starts after the end.
+- After the delta review: "answer other coordinators" is limited to the
+  scope; the default is Quiet until slice 3 lands; the Unleashed test notice
+  is described as proving only that the channel accepted it.
 - Unleashed waits for a sealed away state (new slice 5) and is an owner
   decision; the page says the lower levels' limits bind cooperative callers
   only until then.
 - Scope defaults to the current project; Unleashed requests are bound to the
   project's coordinator loop, stated as cooperative.
 - A notice on every channel when away mode starts, rises or is extended; the
-  send-cap hold pushes at once; Unleashed needs a working push channel;
+  send-cap hold pushes at once; Unleashed needs a push channel that accepted a test notice;
   Extended and Unleashed are local only.
 - The progress bar takes "installed" from `recordedBuild` and only for
   Looptender's own repository, shows who wrote evidence, and pins the item
