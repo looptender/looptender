@@ -200,6 +200,7 @@ type dockLoop struct {
 	BillingLeftOut    []skippedRoute         `json:"billingLeftOut,omitempty"`
 	FirstRouteBilling *firstRouteBilling     `json:"firstRouteBilling,omitempty"`
 	repositories      []string
+	atLimit           *atLimitFacts
 	move              *studioLoopMove
 	repoSlug          string
 	contextLimit      *studioLoopLimit
@@ -863,6 +864,7 @@ type dockInput struct {
 	RepoSlug     string
 	Move         *studioLoopMove
 	NativeLanes  []nativelane.Lane
+	AtLimit      *atLimitFacts
 }
 
 type dockHold struct {
@@ -1562,6 +1564,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	l.Waiting = dockWaitingOf(l, need, st, in.Timeline)
 	use := dockUse(l, st)
 	l.Lanes = dockLaneList(in.Runs, in.RunsKnown, identifiers, use.Target != "", in.LaneTitles, now)
+	l.atLimit = in.AtLimit
 	l.Chain = dockHandoffChain(in.Chain, use, dockTestingOf(dockNoteState(l), st, in.Chain), l.Fallbacks, now, identifiers)
 	l.RouteAccount = dockCurrentRouteAccount(l.Chain.Entries)
 	l.Away = dockAwayOf(st, in.Chain, l.Chain.Entries, in.Timeline, now)
@@ -1818,7 +1821,7 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	case hold != nil && hold.Marked:
 		switch n.By = dockBy(hold.Caller); n.By {
 		case "owner_thread":
-			n.Waiting, n.Reason = "asked", "Its own thread asked for a person; its note says what for."
+			n.Waiting, n.Reason = "asked", "Its own thread asked for a person; its note says what for. An answer in the conversation does not lift the hold: a person resumes it."
 		case "terminal":
 			n.Waiting, n.Reason = "held", "It was marked as waiting from a terminal."
 		case "client":

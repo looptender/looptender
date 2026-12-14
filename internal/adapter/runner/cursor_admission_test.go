@@ -369,6 +369,7 @@ func TestCursorAdmissionCancellationBudgetAndTypedContention(t *testing.T) {
 				}
 			}
 			if kind == "elapsed" {
+				io.budget = cursorAdmissionBudget
 				expired := false
 				io.now = func() time.Time {
 					if expired {
@@ -412,9 +413,29 @@ func TestCursorAdmissionCancellationBudgetAndTypedContention(t *testing.T) {
 		})
 	}
 }
+func precreateCursorLocks(t *testing.T, c *Cursor) {
+	t.Helper()
+	a, e := admission.Acquire(context.Background(), string(c.dir))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e := a.Release().Err(); e != nil {
+		t.Fatal(e)
+	}
+	o, e := c.operation()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e := o.Release(); e != nil {
+		t.Fatal(e)
+	}
+}
+
 func TestCursorAdmissionOriginalContextAfterAdmission(t *testing.T) {
 	c, _, deliveries := operationFixture(t, cursorSuccess, "0", false)
+	precreateCursorLocks(t, c)
 	io := c.coordinationIO()
+	io.budget = cursorAdmissionBudget
 	original := io.acquire
 	var child context.Context
 	io.acquire = func(ctx context.Context, dir string) (*admission.Guard, error) {

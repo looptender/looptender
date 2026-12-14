@@ -21,6 +21,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	runner.SetCursorAdmissionBudgetForTest(time.Hour)
 	runner.MaybeRunTurn()
 	adapterCheckHelper()
 	contextHereAgentHelper()
