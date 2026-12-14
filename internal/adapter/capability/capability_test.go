@@ -234,6 +234,11 @@ func TestOptionalInterfacesMatchTheAdapters(t *testing.T) {
 		if listed := byID("idle_spacing").Cells[a.ID].Status == Yes; records != a.TurnRecorder || listed != (records || counts) {
 			t.Errorf("%s: TurnRecorder=%v and turn counts %v; the capability table says %v and the idle_spacing row says %v", a.ID, records, counts, a.TurnRecorder, listed)
 		}
+		teller, _ := impl.(adapter.TurnEndTeller)
+		tells := teller != nil && teller.TellsTurnEnd()
+		if listed := byID("turn_end").Cells[a.ID].Status == Yes; tells != listed {
+			t.Errorf("%s: TellsTurnEnd=%v by default; the turn_end row says %v", a.ID, tells, listed)
+		}
 		_, stops := impl.(adapter.LaneStopper)
 		if listed := byID("stop_lanes").Cells[a.ID].Status == Yes; stops != a.LaneStopper || stops != listed {
 			t.Errorf("%s: LaneStopper=%v; the capability table says %v and the stop_lanes row says %v", a.ID, stops, a.LaneStopper, listed)
@@ -378,7 +383,7 @@ func TestSharedRunnerInputsAreAllDeclarable(t *testing.T) {
 		}
 		return true
 	})
-	if got, want := sorted(used), []string{"DeferredInteraction", "ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State"}; !reflect.DeepEqual(got, want) {
+	if got, want := sorted(used), []string{"DeferredInteraction", "ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("the shared runner refers to Observation fields %v, want %v", got, want)
 	}
 }
@@ -388,7 +393,7 @@ var turns = map[string][]struct {
 	exit string
 }{
 	"claude": {
-		{`{"type":"result","subtype":"success","is_error":false,"session_id":"00000000-0000-4000-8000-0000000000aa"}`, "0"},
+		{`{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","session_id":"00000000-0000-4000-8000-0000000000aa"}`, "0"},
 		{`{"type":"result","subtype":"error_during_execution","is_error":true,"api_error_status":429,"terminal_reason":"rate_limit"}`, "1"},
 		{`{"type":"result","subtype":"error_during_execution","is_error":true}`, "1"},
 		{`fictional text`, "1"},
@@ -570,7 +575,7 @@ func TestDefinedAgentsSetOnlyWhatTheyDeclare(t *testing.T) {
 		}
 		return sorted(set)
 	}
-	if got, want := observed(definedFull), []string{"DeferredInteraction", "ErrorClass", "Evidence", "SessionLost", "State"}; !reflect.DeepEqual(got, want) {
+	if got, want := observed(definedFull), []string{"DeferredInteraction", "ErrorClass", "Evidence", "SessionLost", "State", "TurnCompletedAt"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("a full definition's runner set %v, want %v", got, want)
 	}
 	if got, want := observed(""), []string{"ErrorClass", "Evidence", "State"}; !reflect.DeepEqual(got, want) {

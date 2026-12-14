@@ -45,6 +45,7 @@ func specFromDefinition(c config.Custom) (*Spec, Settings) {
 		Capabilities: Capabilities{
 			ExactResume: d.Capabilities.ExactResume, Stoppable: d.Capabilities.CanBeStopped,
 			StructuredErrors: d.Capabilities.StructuredErrors, StructuredWaiting: d.Capabilities.StructuredWaiting,
+			TellsTurnEnd: d.Finished.Field != "",
 		},
 		Argv: func(set Settings, session, promptFile string) []string {
 			argv := d.Start
@@ -245,7 +246,7 @@ func readDefined(d config.Definition, workdir string, stdout []byte, code int, c
 	}
 	class, detail, classified := definedErrorClass(d, result, code, codeKnown)
 	if matches(d.Finished, result, code, codeKnown) && !(classified && config.DeclinedClass(string(class))) {
-		r.Completed = true
+		r.Completed, r.EndedNormally = true, true
 		return r
 	}
 	if !classified {

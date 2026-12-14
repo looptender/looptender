@@ -144,7 +144,10 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	sig := a.signals(ctx)
 	a.turnEndedAt = time.Time{}
 	if sig.ok {
-		a.turnEndedAt, obs.TurnCompletedAt = sig.turnEndedAt, sig.turnCompletedAt
+		a.turnEndedAt = sig.turnEndedAt
+		if a.TellsTurnEnd() {
+			obs.TurnCompletedAt = sig.turnCompletedAt
+		}
 		obs.ModelFallback = sig.fallbackSeq
 		obs.ChildOutcome = sig.childOutcome
 		obs.Turns = &decide.TurnCounts{Requests: sig.turnRequests, Starts: sig.turnStarts, CompletedNotices: sig.completedNotices}
@@ -223,6 +226,8 @@ func (a *Adapter) retryExpired(state decide.State, sig signals) bool {
 }
 
 func (a *Adapter) CheckAt(t time.Time) { a.now = func() time.Time { return t } }
+
+func (a *Adapter) TellsTurnEnd() bool { return a.providerID == "codex" }
 
 func (a *Adapter) LastTurnEndedAt() (time.Time, bool) {
 	return a.turnEndedAt, !a.turnEndedAt.IsZero()

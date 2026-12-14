@@ -56,7 +56,6 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 		Background:    st.Background,
 		Gone:          st.Gone,
 		AwaitingInput: st.AwaitingInput,
-		TurnEndUntold: true,
 	}
 	if obs.State == decide.Error {
 		obs.ErrorClass = decide.ErrUnknown

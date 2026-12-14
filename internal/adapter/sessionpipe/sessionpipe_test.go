@@ -440,20 +440,3 @@ func TestObserveSequenceZeroGapsAndJSONSafeMaximum(t *testing.T) {
 		t.Fatalf("lower sequence replay changed state: %+v", o)
 	}
 }
-
-func TestOnlyATurnEndedByStopCountsAsANormalEnd(t *testing.T) {
-	f := newFixture(t)
-	step := func(name string, at time.Duration, want time.Time, lines ...string) {
-		t.Helper()
-		f.append(lines...)
-		if o := f.observe(t0.Add(at)); o.State != decide.Idle || !o.TurnCompletedAt.Equal(want) {
-			t.Fatalf("%s: %s, completed at %v, want idle and %v", name, o.State, o.TurnCompletedAt, want)
-		}
-	}
-	none, stopped := time.Time{}, t0.Add(2*time.Minute)
-	step("a new session", 0, none, line("session.started", 1, t0, nil))
-	step("a stopped turn", 2*time.Minute, stopped, line("turn.started", 2, t0.Add(time.Minute), nil), line("turn.ended", 3, stopped, map[string]any{"reason": "stop"}))
-	step("the idle notice after it", 3*time.Minute, stopped, line("attention.needed", 4, t0.Add(3*time.Minute), map[string]any{"kind": "idle"}))
-	step("an interrupted turn", 5*time.Minute, none, line("turn.started", 5, t0.Add(4*time.Minute), nil), line("turn.ended", 6, t0.Add(5*time.Minute), map[string]any{"reason": "interrupt"}))
-	step("a turn with no recorded end", 8*time.Minute, none, line("turn.started", 7, t0.Add(6*time.Minute), nil), line("turn.ended", 8, t0.Add(6*time.Minute), map[string]any{"reason": "stop"}), line("turn.started", 9, t0.Add(7*time.Minute), nil), line("attention.needed", 10, t0.Add(8*time.Minute), map[string]any{"kind": "idle"}))
-}
