@@ -429,12 +429,15 @@ Two steps, the same review and rules as the panel's existing changes.
 `confirm` (the button's words), `form` (single use) and `expiresAt` (two
 minutes). `caveats`, when present, lists the positions in `lines` (from 0)
 of the lines that are a caveat: a risk the person takes on, or something
-Looptender could not check. Core marks such a line where it writes it, and
+Looptender could not check. Stop and pause reviews never carry caveat marks:
+those controls must stay frictionless, and their limits are stated in their
+first lines, always in view. Core marks a caveat where it writes the line, and
 Studio says how many are still below on a short screen. Lines in `details` are
-never counted. Today these are the plan-terms line when turning on subscription
-switching, the two limits of marking a default login, a standard-list or loop
-route change's warnings, a held occurrence when enabling a schedule, and a way
-to open a session that nobody has tried. `Result` has `outcome` (`done`, `refused`, `review_again`,
+never counted. Today the caveats are the plan-terms line when turning on
+subscription switching, "Not checked: it is your statement" and "Older
+looptender builds refuse the accounts file" when marking a default login, the
+warnings of a route change, a held occurrence when enabling a schedule, and a
+way to open a session that nobody has tried. `Result` has `outcome` (`done`, `refused`, `review_again`,
 `succeeded`, `failed`, `unavailable`, `uncertain`), `text`, and `retry` when a
 fresh review may succeed.
 

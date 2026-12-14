@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/schedule"
 )
 
@@ -139,4 +140,22 @@ func TestStudioRouteReviewsMarkTheirWarningsAsCaveats(t *testing.T) {
 	}
 	fx.w.h.changes.registry = broken
 	wantCaveats(t, ladder(t), "the loop registry could not be read")
+}
+
+func TestStopAndPauseReviewsNeverCarryACaveat(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	loop := panelLoop{}
+	loop.Name, loop.Phrase = "Example · Coordinator", "Waiting for a turn to finish"
+	loop.LastCheck.Text = "Checked; sent nothing"
+	for _, action := range []string{"stop", "pause"} {
+		for _, ctl := range []control.File{{Enabled: true}, {Enabled: true, Ownership: &control.Ownership{}}} {
+			raw, err := json.Marshal(panelPreviewOf(action, loop, ctl, now.Add(time.Minute), now))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(raw), "caveats") || (action == "stop" && !strings.Contains(string(raw), "cannot confirm that the session stopped")) {
+				t.Fatalf("%s review: %s", action, raw)
+			}
+		}
+	}
 }
