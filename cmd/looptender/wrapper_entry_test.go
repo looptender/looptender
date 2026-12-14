@@ -53,6 +53,7 @@ func TestMain(m *testing.M) {
 	os.Setenv(session.DirEnv, filepath.Join(private, "sessions"))
 	control.MoveGrantDir = func() (string, error) { return filepath.Join(private, "move-grants"), nil }
 	config.RouterStateDir = func() (string, error) { return filepath.Join(private, "router"), nil }
+	routerServiceProgram = func() string { return "" }
 	os.Setenv(config.RoutesFileEnv, filepath.Join(private, config.RoutesFileName))
 	doctorAccountsCatalog = filepath.Join(private, "accounts")
 	setupAccountsDir = filepath.Join(private, "accounts")
