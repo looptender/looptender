@@ -202,12 +202,12 @@ const SwitchBackHeldSuffix = "; the loop stays on its current route"
 
 func gateSpend(in Input, d Decision) Decision {
 	if g := in.MeteredTurn; g != nil && g.Hold && spends(d.Action) {
-		return Decision{Action: AwaitUser, Reason: g.Reason}
+		return Decision{Action: AwaitUser, Reason: g.Reason, SpendHold: true}
 	}
 	if g := in.MeteredMove; g != nil && g.Hold {
 		switch d.Action {
 		case Handoff:
-			return Decision{Action: AwaitUser, Reason: g.Reason + MoveHeldSuffix}
+			return Decision{Action: AwaitUser, Reason: g.Reason + MoveHeldSuffix, SpendHold: true}
 		case SwitchBack:
 			return none(g.Reason + SwitchBackHeldSuffix)
 		}

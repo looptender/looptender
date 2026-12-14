@@ -186,11 +186,13 @@ A digest is a short "So far" push of counts while you are away.
   the device. It goes through the same BB push channels as the start notice.
 - **Notices wait for the digest.** While a digest cadence is set, a BB push
   notice from a loop in scope (`await_user`, `child_error`, `complete`) is not
-  sent; it is counted and the count goes out with the next digest. Five kinds
+  sent; it is counted and the count goes out with the next digest. Six kinds
   still push at once, decided only from structured fields: the away notice
   itself; a loop's completion; a hold after a refusal or an account restriction,
   even when its question could not be recorded; a `max_sends` hold
-  (the report's `"hold": "send_limit"` field); and any notice while every loop
+  (the report's `"hold": "send_limit"` field); a hold over a metered route's
+  spend (`"hold": "spend"`: at a ceiling, spend unknown, not approved, or the
+  provider reports it out of money); and any notice while every loop
   in scope is held. With `--digest off`, notices push as they happen. Other
   report channels are not batched. If the away record cannot be read, the
   notice is sent as usual.
