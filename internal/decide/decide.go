@@ -149,6 +149,8 @@ type Input struct {
 	RepliesPending int
 
 	PersonClaim PersonClaim
+
+	MeteredTurn *SpendGate
 }
 
 type PersonClaim string
@@ -409,7 +411,7 @@ func Decide(in Input) Decision {
 	if in.ObservedOnly && in.ObservedWake {
 		return observedWake(in)
 	}
-	return decideRules(in)
+	return gateSpend(in, decideRules(in))
 }
 
 const ObservedWakeSuffix = "; observed with wake only: looptender wakes this session when it is idle and never nudges, re-prompts, stops or moves it"
@@ -741,6 +743,9 @@ func decideError(in Input) Decision {
 			return none(RefusalWaitReason)
 		}
 		return Decision{Action: Reprompt, Reason: RefusedContinueReason}
+	}
+	if o.ErrorClass == ErrSpend {
+		return Decision{Action: AwaitUser, Reason: SpendClassReason}
 	}
 	if o.ErrorClass == ErrRestricted {
 		if in.DeclineAcknowledged {
