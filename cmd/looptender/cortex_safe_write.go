@@ -320,6 +320,8 @@ func cortexSafeMessage(code string) string {
 		return "a note at that path already exists"
 	case "away_unknown":
 		return "no absence with that id is recorded; the wake and `looptender away status` name the current one"
+	case "away_unchecked":
+		return "what that absence covers could not be checked, because the away records, the loop registry or a configuration could not be read; record the decision without --away, or try again"
 	case "away_out_of_scope":
 		return "that absence does not cover this loop and this project memory; record the decision without --away"
 	case "invalid_arguments":

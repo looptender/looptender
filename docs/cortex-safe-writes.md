@@ -176,7 +176,9 @@ looptender cortex decision add --memory /private/example/memory --one-off --loop
 The id is checked against the away records and goes into the `decision`
 journal line as `away`; the note and the record row are unchanged. An id no
 record has is refused with `away_unknown`, and one whose scope does not cover
-the loop, or a project with this memory, with `away_out_of_scope`; nothing is
+the loop, or a project with this memory, with `away_out_of_scope`. When the away
+records, the loop registry or a loop's configuration cannot be read, so the
+scope cannot be checked, the code is `away_unchecked`. In each case nothing is
 written. An absence that has ended is accepted, and the summary marks the
 decision "after return". Without the option the line has no `away` field, and
 an older build ignores the field.

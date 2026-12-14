@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/config"
@@ -388,6 +389,15 @@ func awayReadDecisions(repo string, since time.Time) ([]away.Decision, bool) {
 	return out, true
 }
 
+func awayOneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return unicode.ReplacementChar
+		}
+		return r
+	}, s)
+}
+
 func awaySummaryText(s away.Summary) string {
 	var b strings.Builder
 	head := "All clear"
@@ -429,7 +439,7 @@ func awaySummaryText(s away.Summary) string {
 			if d.AfterReturn {
 				note += ", after return"
 			}
-			fmt.Fprintf(&b, "  %s  %s  %s (%s%s)\n", d.At.Local().Format("15:04"), d.Loop, d.File, d.By, note)
+			fmt.Fprintf(&b, "  %s  %s  %s (%s%s)\n", d.At.Local().Format("15:04"), d.Loop, awayOneLine(d.File), awayOneLine(d.By), note)
 		}
 	}
 	if len(s.Failures) > 0 {
