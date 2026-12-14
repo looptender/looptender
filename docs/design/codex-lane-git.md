@@ -1,9 +1,34 @@
 # Git for Codex lanes and Codex coordinators
 
-Status: proposal, needs the owner's decision. Nothing here is implemented.
-The facts in section 1 were shown on 2026-12-14 with Codex 0.177.3's own
-sandbox on a fictional repository; no model request was made and no real
-repository or loop was touched.
+Status: decided by the owner on 2026-12-14; not implemented yet. The facts
+in section 1 were shown on 2026-12-14 with Codex 0.177.3's own sandbox on a
+fictional repository; no model request was made and no real repository or
+loop was touched.
+
+## Decided 2026-12-14
+
+The owner accepted every recommended answer in
+[section 6](#6-questions-for-the-owner): "1133. Ok to all 7".
+
+1. **Decision 4 of 2026-12-13 is withdrawn.** The repository's Git directory
+   is never added as a writable root for a lane.
+2. **Per-lane repository** for Codex lanes with Git, instead of a linked
+   worktree. The AGENTS.md sentence on `lanes spawn` changes in the
+   implementation pull request that needs it, and the owner sees its exact
+   wording before that pull request merges.
+3. **Looptender generates each lane's profile**, only after a person's opt-in
+   at `lanes enable`, which shows the exact rules. Any AGENTS.md wording
+   follows the same rule as in 2.
+4. **Lane network is off by default**; a person may turn it on per loop, all
+   or nothing.
+5. **Lane-only routes**, never failover candidates, and when present the only
+   routes lanes may use.
+6. **A coordinator's await-user by request file** in the loop's request
+   folder, adding only that hold.
+7. **The coordinator's Git profile stays person-written**; Looptender only
+   prints a recommendation and shows at enable whether one is present.
+
+Next: the implementation, in small pull requests that are each safe alone.
 
 ## Summary
 
