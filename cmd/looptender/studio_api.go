@@ -252,14 +252,16 @@ type studioRouterView struct {
 }
 
 type studioAccounts struct {
-	State             string              `json:"state"`
-	Complete          bool                `json:"complete"`
-	DefaultRouteOrder bool                `json:"defaultRouteOrder,omitempty"`
-	RouteOrderLoops   *int                `json:"routeOrderLoops,omitempty"`
-	Switching         *studioSwitching    `json:"switching,omitempty"`
-	Providers         []studioProviderUse `json:"providers,omitempty"`
-	Items             []studioAccount     `json:"items"`
-	Omitted           int                 `json:"omitted,omitempty"`
+	State               string               `json:"state"`
+	Complete            bool                 `json:"complete"`
+	DefaultRouteOrder   bool                 `json:"defaultRouteOrder,omitempty"`
+	RouteOrderLoops     *int                 `json:"routeOrderLoops,omitempty"`
+	DefaultRoutes       []studioDefaultRoute `json:"defaultRoutes,omitempty"`
+	DefaultRoutesDiffer bool                 `json:"defaultRoutesDiffer,omitempty"`
+	Switching           *studioSwitching     `json:"switching,omitempty"`
+	Providers           []studioProviderUse  `json:"providers,omitempty"`
+	Items               []studioAccount      `json:"items"`
+	Omitted             int                  `json:"omitted,omitempty"`
 }
 
 type studioSnapshot struct {
@@ -536,6 +538,8 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		}
 	}
 	out.Accounts.RouteOrderLoops = studioRouteOrderLoops(r.Loops)
+	out.Accounts.DefaultRoutes = r.accountDefaultRoutes
+	out.Accounts.DefaultRoutesDiffer = r.accountDefaultRoutesDiffer
 	byProvider := map[string][]int{}
 	for i, a := range out.Accounts.Items {
 		if p := studioCanonicalProvider(a.Provider); p != "" {

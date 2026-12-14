@@ -265,25 +265,26 @@ func ProjectRouteOrder(accountOrder []string, routes []config.Route) []string {
 	type boundItem struct {
 		id   string
 		rank int
-		pos  int
 	}
-	var bound []boundItem
+	bound := map[string][]boundItem{}
 	isBound := make([]bool, len(routes))
 	for i, rt := range routes {
 		if r, ok := rank[rt.Account]; ok {
 			isBound[i] = true
-			bound = append(bound, boundItem{id: rt.ID, rank: r, pos: i})
+			bound[rt.Provider] = append(bound[rt.Provider], boundItem{id: rt.ID, rank: r})
 		}
 	}
-	sort.SliceStable(bound, func(i, j int) bool {
-		return bound[i].rank < bound[j].rank
-	})
+	for _, items := range bound {
+		sort.SliceStable(items, func(i, j int) bool {
+			return items[i].rank < items[j].rank
+		})
+	}
 	out := make([]string, len(routes))
-	bi := 0
+	next := map[string]int{}
 	for i, rt := range routes {
 		if isBound[i] {
-			out[i] = bound[bi].id
-			bi++
+			out[i] = bound[rt.Provider][next[rt.Provider]].id
+			next[rt.Provider]++
 		} else {
 			out[i] = rt.ID
 		}

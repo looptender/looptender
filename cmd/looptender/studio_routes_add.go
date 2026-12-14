@@ -126,23 +126,51 @@ func studioLoopAddReason(cfg *config.Config) string {
 }
 
 func studioRouteLabel(row standardRouteRow) string {
-	label := studioProviderName(row.Provider) + " · " + row.Model
+	model := row.Model
+	if model == "" {
+		model = "the CLI's default model"
+	}
+	label := studioProviderName(row.Provider) + " · " + model
 	if row.Effort != "" {
 		label += " (" + row.Effort + ")"
 	}
 	return label
 }
 
-func studioOrderLines(before, after []string, rows []standardRouteRow, added string, accountLabel string) []string {
+func (c *panelChanges) studioRouteAccountLabels(routeAccount map[string]string) map[string]string {
+	out := map[string]string{}
+	dir, err := c.routeAccountDirectory()
+	if err != nil {
+		return out
+	}
+	catalog, err := accounts.Load(dir)
+	if err != nil {
+		return out
+	}
+	for route, id := range routeAccount {
+		for _, e := range catalog.Entries {
+			if e.ID == id && id != "" {
+				out[route] = e.Label
+			}
+		}
+	}
+	return out
+}
+
+func studioOrderLines(before, after []string, rows []standardRouteRow, added string, routeAccount, labels map[string]string, limit string) ([]string, string) {
 	byID := map[string]standardRouteRow{}
 	for _, r := range rows {
 		byID[r.ID] = r
 	}
 	name := func(id string) string {
-		if r, ok := byID[id]; ok {
-			return studioRouteLabel(r)
+		r, ok := byID[id]
+		if !ok {
+			return "a route not in the new list"
 		}
-		return "a route not in the new list"
+		if label := labels[id]; label != "" && label != studioProviderName(r.Provider) {
+			return studioRouteLabel(r) + " on " + label
+		}
+		return studioRouteLabel(r)
 	}
 	order := func(ids []string) string {
 		if len(ids) == 0 {
@@ -157,17 +185,30 @@ func studioOrderLines(before, after []string, rows []standardRouteRow, added str
 	lines := []string{"Order before: " + order(before) + ".", "Order after: " + order(after) + "."}
 	for i, id := range after {
 		if id == added {
-			lines = append([]string{"Adds " + name(id) + " on " + accountLabel + " at #" + strconv.Itoa(i+1) + " of " + strconv.Itoa(len(after)) + "."}, lines...)
+			lines = append([]string{"Adds " + name(id) + " at #" + strconv.Itoa(i+1) + " of " + strconv.Itoa(len(after)) + "."}, lines...)
 		}
 	}
-	return lines
+	var used []string
+	if account := routeAccount[added]; account != "" {
+		for _, id := range after {
+			r := byID[id]
+			if id != added && routeAccount[id] == account && r.Group != "" && r.Group != limit && !slices.Contains(used, r.Group) {
+				used = append(used, r.Group)
+			}
+		}
+	}
+	warning := ""
+	if len(used) > 0 {
+		warning = "Warning: routes already on " + labels[added] + " use the limit label " + strings.Join(used, ", ") + ", not " + limit + ". Different labels record separate limits; use the same label if these routes share one."
+	}
+	return lines, warning
 }
 
 func (c *panelChanges) prepareStudioRouteAdd(session string, req studioRouteActionRequest, now time.Time) (panelChangeReply, int) {
 	fields := routeAddFields{Account: req.Account, Model: req.Model, Effort: req.Effort, Limit: req.Limit, Behavior: req.Behavior, NewConversation: req.NewConversation, At: req.At}
 	review := &panelRouteReview{}
 	var lines []string
-	var title, previewKey string
+	var title, previewKey, warning string
 	if req.Loop != "" {
 		entry, ok := panelRouteEntry(c.registry, req.Loop)
 		if !ok {
@@ -182,7 +223,13 @@ func (c *panelChanges) prepareStudioRouteAdd(session string, req studioRouteActi
 			return studioRouteRefused(failure), http.StatusOK
 		}
 		out := panelLoopAddOut(p)
-		lines = append(lines, studioOrderLines(out.Before, out.After, out.Routes, out.Route, review.account.Label)...)
+		routeAccount := map[string]string{}
+		for _, candidate := range p.order {
+			routeAccount[candidate.ID] = candidate.Agent.Account
+		}
+		routeAccount[out.Route] = review.account.ID
+		order, warn := studioOrderLines(out.Before, out.After, out.Routes, out.Route, routeAccount, c.studioRouteAccountLabels(routeAccount), fields.Limit)
+		lines, warning = append(lines, order...), warn
 		lines = append(lines, planned...)
 		title, previewKey = "Add a route to "+entry.Loop+"?", req.Loop
 	} else {
@@ -207,7 +254,17 @@ func (c *panelChanges) prepareStudioRouteAdd(session string, req studioRouteActi
 		changeReq.expect = out.Expect
 		review.account = account
 		review.requests = []routeChangeRequest{changeReq}
-		lines = append(lines, studioOrderLines(out.Before, out.After, out.Routes, changeReq.id, account.Label)...)
+		routeAccount := map[string]string{}
+		if dir, err := c.routeAccountDirectory(); err == nil {
+			if std, err := studioWorkLoadStandardRoutes(dir); err == nil && std != nil {
+				for _, rt := range std.Routes {
+					routeAccount[rt.ID] = rt.Account
+				}
+			}
+		}
+		routeAccount[changeReq.id] = account.ID
+		order, warn := studioOrderLines(out.Before, out.After, out.Routes, changeReq.id, routeAccount, c.studioRouteAccountLabels(routeAccount), fields.Limit)
+		lines, warning = append(lines, order...), warn
 		loops := 0
 		for _, lp := range out.Loops {
 			if !slices.Equal(lp.Before, lp.After) {
@@ -245,6 +302,7 @@ func (c *panelChanges) prepareStudioRouteAdd(session string, req studioRouteActi
 		Action:    "add",
 		Key:       previewKey,
 		Title:     title,
+		Summary:   warning,
 		Confirm:   "Add route",
 		Form:      value,
 		ExpiresAt: expires,

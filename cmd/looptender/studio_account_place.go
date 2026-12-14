@@ -23,6 +23,7 @@ type studioProviderUse struct {
 	Router       string              `json:"servedByRouter,omitempty"`
 	Next         string              `json:"next,omitempty"`
 	NextState    string              `json:"nextState"`
+	Switch       string              `json:"switch"`
 	NextBasis    string              `json:"nextBasis,omitempty"`
 	Skipped      []string            `json:"skipped,omitempty"`
 	Unknown      []studioUnknownLoop `json:"unknown,omitempty"`
@@ -174,7 +175,7 @@ func studioPlaceAccounts(out *studioAccounts, uses []accountuse.AccountUse, loop
 	}
 	for _, p := range providers {
 		rows := byProvider[p]
-		pu := studioProviderUse{Provider: p, ProviderName: studioProviderName(p), InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", Unknown: unknownBy[p], seen: map[string]time.Time{}, now: now}
+		pu := studioProviderUse{Provider: p, ProviderName: studioProviderName(p), InUse: []string{}, InUseBasis: "unknown", NextState: "unknown", Switch: studioProviderSwitch(p), Unknown: unknownBy[p], seen: map[string]time.Time{}, now: now}
 		using := inUse[p]
 		for _, i := range rows {
 			if studioContainsInt(using, i) {

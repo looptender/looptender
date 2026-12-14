@@ -52,7 +52,7 @@ type remoteHarness struct {
 func newRemoteHarness(t *testing.T) *remoteHarness {
 	t.Helper()
 	dir := t.TempDir()
-	svc, err := remote.New(remote.Options{Dir: dir, Settings: remote.Settings{Version: 1, Enabled: true, Transport: remote.TransportNode, Host: remoteTestHost, AllowedLogins: []string{"person@example.com"}}})
+	svc, err := remote.New(remote.Options{Dir: dir, Settings: remote.Settings{Version: 1, Enabled: true, Transport: remote.TransportNode, Host: remoteTestHost, AllowedLogins: []string{"person@example.com"}}, CanPair: true})
 	if err != nil {
 		t.Fatal(err)
 	}

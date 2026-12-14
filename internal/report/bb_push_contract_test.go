@@ -11,6 +11,9 @@ import (
 
 func TestBBPushContentPreservesEventAtDisplayLimits(t *testing.T) {
 	for _, event := range config.ReportEvents {
+		if event == "away" {
+			continue
+		}
 		title, body := bbPushContent(Event{Type: event, Loop: strings.Repeat("🙂", 200), Text: "private task", Data: map[string]any{"detail": "private data"}}, strings.Repeat("🚀", 200))
 		if len(utf16.Encode([]rune(title))) > 80 || len(utf16.Encode([]rune(body))) > 180 || !utf8.ValidString(body) {
 			t.Fatal("content exceeds host display budget")
@@ -50,5 +53,16 @@ func TestBBPushAcknowledgementContract(t *testing.T) {
 		if validBBPushReply([]byte(reply)) {
 			t.Fatalf("accepted ambiguous acknowledgement %s", reply)
 		}
+	}
+}
+
+func TestBBPushAwayBodyCarriesOnlyStructuredFields(t *testing.T) {
+	title, body := bbPushContent(Event{Type: "away", Loop: "example-secret-loop", Text: "private task", Data: map[string]any{"level": "quiet", "until": "18:40", "loops": 2, "changed": false, "scope": "project:example-secret"}}, "example-device")
+	if title != "Looptender: away" || body != "Away mode started (Quiet), until 18:40 · 2 loops · Device: example-device" {
+		t.Fatalf("away push %q %q", title, body)
+	}
+	_, body = bbPushContent(Event{Type: "away", Data: map[string]any{"level": "private level", "until": "private time", "loops": float64(1), "changed": true}}, "example-device")
+	if body != "Away mode changed (level unknown), until time unknown · 1 loop · Device: example-device" {
+		t.Fatalf("away push with unexpected fields %q", body)
 	}
 }

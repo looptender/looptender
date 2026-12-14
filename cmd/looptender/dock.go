@@ -488,6 +488,7 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 				if routing, err := accounts.LoadRouting(dir); err == nil {
 					result.accountDefaultRouteOrder = routing.DefaultRouteOrder
 				}
+				result.accountDefaultRoutes, result.accountDefaultRoutesDiffer = studioDefaultRoutesOf(f, d.accountsDir)
 				if reserves, err := accounts.LoadReserves(dir); err == nil {
 					byHandle := make(map[string]int, len(reserves.Reserves))
 					for id, pct := range reserves.Reserves {

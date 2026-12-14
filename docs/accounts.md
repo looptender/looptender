@@ -386,7 +386,8 @@ only and is hidden from assistive technology); while the order is display-only
 the page saves the whole order as soon as a row moves, with no Save button, and
 shows Saving…, Saved or why it failed under the moved row's buttons. When the
 order is linked to the default route order, moving opens a review that lists the
-loops it changes. Moving is offered on the unfiltered list only. The personal
+loops it changes; only routes of the same provider trade places
+([default routing](accounts-default-routing.md#default-account-priority-order)). Moving is offered on the unfiltered list only. The personal
 usage reserve slider in the same table saves when you let go of it, the same way.
 
 ## Explicit status check
