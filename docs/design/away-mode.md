@@ -12,7 +12,8 @@ conflict with it, and the wording each would need, is in
 [section 11](#11-unleashed-as-tick-boxes) the detail. The owner decided
 [questions 20 to 24](#1111-questions-for-the-owner-20-to-25) as recommended and
 answered question 25 with "box 9 waits": a build merged while the person is away
-always waits.
+always waits. Where the text decided on 2026-12-14 and section 11 differ about
+Unleashed, section 11 applies; Quiet, Routine and Extended are unchanged.
 
 ## Amendment: Unleashed as tick boxes
 
@@ -912,7 +913,7 @@ its own pull request with its own AGENTS.md sentence, all after slice 5:
   at a time, each only after 6a to 6d have been used for real. No box
   is built for a build merged while away: it always waits (question 25).
 
-The push for an action that cannot be undone, at every level, would join slice
+The push for an action that cannot be undone, at every level, joins slice
 3, where agents are first told of away mode.
 
 ## 9. AGENTS.md
@@ -1094,7 +1095,7 @@ service".
 **What authority is new.** Today Looptender runs agents, provider tools and
 one command from a closed list (an audit that only proposes). It runs no
 project command and changes nothing outside the device beyond the notices and
-routes a person configured. This proposal adds exactly three things:
+routes a person configured. Unleashed adds exactly three things:
 
 1. Holding a token for a service that is not an agent provider.
 2. Calling that service's interface to change what it runs: put one build
@@ -1113,7 +1114,7 @@ repository.
 
 Where it is kept matters. A file or ordinary Keychain item that Looptender can
 read, an agent running as the person can read too, as [lane signing
-keys](../native-lanes.md#who-can-reach-the-key) already show. So the proposal
+keys](../native-lanes.md#who-can-reach-the-key) already show. So the design
 is that the signed helper holds the token, makes the calls itself and never
 hands the token out. The person types or pastes it **into the helper's own
 window**, never into Studio or a terminal.
@@ -1258,7 +1259,7 @@ names, not an order.
   be started, and a new build that fails its own start checks returns to the
   old one
   ([operations](../operations.md#a-running-daemon-moves-to-the-installed-build)).
-  Neither helps if the new build starts and then breaks. Proposed: before
+  Neither helps if the new build starts and then breaks. So, before
   switching, the old build starts a small watcher, itself the old build, that
   puts the old build back if no check has finished within 15 minutes. If the
   watcher is gone too, supervision stays off until the person returns, and no
@@ -1350,7 +1351,7 @@ wait](#why-installs-always-wait) the longer reasons.
 ### 11.4 Stop and the push
 
 **A stop outside the agents' reach.** Stop and pause today are written to a
-file an agent running as the person can rewrite. For Unleashed the proposal
+file an agent running as the person can rewrite. For Unleashed the design
 adds two:
 
 1. **Stop closes the boxes in the signed helper.** Anyone may close them.
@@ -1380,7 +1381,7 @@ your passwords.
 
 Everything else that waits, including a request with no ticked box, is in the
 next digest and the return summary. Digests and some of these pushes are being
-built separately; this page proposes the list, not their state.
+built separately; this page decides the list, not their state.
 
 For the last kind, Looptender can speak only for actions it takes itself. At
 Routine and Extended an agent acts with its own tools, so it would be told to
@@ -1411,7 +1412,7 @@ new one.
 The old list of ten things that always wait splits into three.
 
 **(a) Yours to risk: your machine, repositories, services and credit.** The
-proposal is to offer a box where the worst case and a limit can be stated.
+design offers a box where the worst case and a limit can be stated.
 
 | Item | Worst case | Can a limit be stated? | Recommendation |
 | --- | --- | --- | --- |
@@ -1466,7 +1467,7 @@ Said plainly, with everything above built:
 
 None of the boxes can ship soon. Routine (slice 3) and Extended (slice 4) need
 no seal, and cover the most common reason work stops: an agent waiting for an
-answer its rules already give. The proposal is to build those first. A project
+answer its rules already give. Those are built first. A project
 that wants deploys sooner can let its own CI deploy on merge, knowing the
 second point in 11.7, and that the limits on its deploy boxes would then be
 cooperative.
@@ -1481,7 +1482,7 @@ the "Available now" sentence, so no box is allowed before it is built. Sentence
 A in [section 9](#9-agentsmd) is unchanged. Box 9 has no wording here, because
 it always waits.
 
-| Slice | AGENTS.md or sentence B today | Proposed wording |
+| Slice | AGENTS.md or sentence B today | Wording approved in principle |
 | --- | --- | --- |
 | 6a | Sentence B ends: "Never a person's stop or pause, a hold after a refusal, policy block, restriction or unknown outcome, or any other person-only step." | **B unchanged,** with neither exception |
 | 6a | Nothing covers boxes | **C.** "At the Unleashed level a person may tick boxes. Only these may ever be offered: resume a loop that held itself; turn lanes back on; renew one loop's send allowance once; install the build fixed when the person left; paid test runs up to an amount; write to one folder; deploy a named website with no data and no sign-in; redeploy a named service; publish one fixed pre-release; run one fixed database migration; spend a larger amount; write to more folders. Any other box needs a new decision by the owner and a new sentence here. A box on this list is allowed only once it is also named in the next sentence. Available now: resume a loop that held itself; turn lanes back on. No box is ticked by default or remembered as ticked. One presence check on the device covers exactly the boxes shown with it, and adding or widening one needs another. Boxes last 4 hours by default and at most 8, and allow 5 uses in all by default and at most 10. Looptender acts under a box only while the sealed away state holds and only when the scoped project's coordinator loop asks (a cooperative check), counts each use before it acts, pushes each use to the person, and never retries an unknown outcome. While a loop has a hold after a refusal, policy block, restriction or unknown outcome, no box acts for it. Looptender never continues refused, blocked or restricted work itself and offers no box for doing so; it cannot see everything an agent does, so agents are told not to continue that work another way. No box exists for clearing such a hold; lifting a person's stop or pause; getting around a provider's safeguards; creating accounts, keys or identities; signing in as the person; installing a build merged while the person is away; changing away mode, rule wording, enrollment grants, device pairing, the review level, message paths between loops, schedules or signing keys." |
