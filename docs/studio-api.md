@@ -461,10 +461,16 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   Accounts priority order is linked to `routes.yaml`, and
   `accounts.routeOrderLoops` how many live loops follow the default route
   order (zero means the link orders nothing any loop uses);
-  `accounts.defaultRoutes` lists the default route order as loops use it (with
-  the link on, as projected): `rank`, `account` (the bound account's handle,
-  absent when the route names none), `provider`, `providerName`, `model`,
-  `effort`, `enter` and `off`, and no route ids; `accounts.items` appear
+  `accounts.defaultRoutes` lists the default route order as loops use it,
+  which is `routes.yaml` as written, never a projection: `rank`, `account`
+  (the bound account's handle, absent when the route names none),
+  `provider`, `providerName`, `model`, `effort`, `enter` and `off`, and no
+  route ids. `accounts.defaultRoutesDiffer` is `true` when the link is on
+  and the linked account order would give a different order. That happens
+  after `looptender accounts order` (which saves only the account order),
+  after `routes move`, or when the link was turned on without the order being
+  written. Nothing is written until a person reviews and confirms a
+  `set_account_order`, which writes the projection; `accounts.items` appear
   in the saved order with optional `reservePercent` (0–50 in 5% steps) and
   `canReauth` (boolean computed with the same isolation, environment,
   executable, and provider eligibility checks that `reauth` prepare uses —
@@ -529,7 +535,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   or a router that is not answering). `accounts.providers` has one entry per
   provider: `switch` (`studio` where Studio can turn subscription switching on,
   Claude Code; `cli_only` where only `router on --codex-home` can, Codex;
-  `none` elsewhere), `inUse` (account ids, empty when unknown), `inUseBasis`
+  `none` elsewhere, and `none` for every provider on a build where router
+  switching is not available, such as Windows), `inUse` (account ids, empty when unknown), `inUseBasis`
   (`router`, `loops`, `loops_and_router` or `unknown`), `servedByRouter` (the router's
   last answer, one of `inUse`), `next` and `nextState` (`account`, `none`
   or `unknown`), `nextBasis` (`router` for the router's own answer, `order` for the

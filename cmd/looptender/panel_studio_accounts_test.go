@@ -241,7 +241,7 @@ func TestStudioAccountsDefaultOrderAndReorder(t *testing.T) {
 	if prep.Code != 200 || json.Unmarshal(prep.Body.Bytes(), &reply) != nil || reply.Preview == nil {
 		t.Fatalf("cross-provider reorder prepare: %d %s", prep.Code, prep.Body)
 	}
-	if previewText := fmt.Sprintf("%+v", reply.Preview.Lines); !strings.Contains(previewText, "already matches this account order") {
+	if previewText := fmt.Sprintf("%+v", reply.Preview.Lines); !strings.Contains(previewText, "Moving an account across providers changes no route.") {
 		t.Fatalf("moving a Codex account above a Claude Code account should move no route: %s", previewText)
 	}
 

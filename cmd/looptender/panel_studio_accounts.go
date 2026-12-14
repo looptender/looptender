@@ -511,7 +511,7 @@ func (c *panelChanges) planProjectedStandardRoutes(order []string) (*routeChange
 		}
 	}
 	if slices.Equal(currentOrder, projected) {
-		return nil, []dockText{txt("The standard route list already matches this account order.")}, 0, nil
+		return nil, []dockText{txt("No route moves: routes only trade places within a provider, and the standard route list already has each provider's routes in this account order. Moving an account across providers changes no route.")}, 0, nil
 	}
 	req := routeChangeRequest{
 		op:       "ladder",

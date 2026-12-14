@@ -1,7 +1,10 @@
 package main
 
 import (
+	"slices"
+
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/config"
 )
 
 const (
@@ -22,6 +25,9 @@ type studioDefaultRoute struct {
 }
 
 func studioProviderSwitch(provider string) string {
+	if !routerSwitchingBuilt {
+		return studioSwitchNone
+	}
 	switch studioCanonicalProvider(provider) {
 	case "claude-code":
 		return studioSwitchStudio
@@ -31,10 +37,14 @@ func studioProviderSwitch(provider string) string {
 	return studioSwitchNone
 }
 
-func studioDefaultRoutesOf(f accounts.File, accountsDir string) []studioDefaultRoute {
-	std, err := studioWorkLoadStandardRoutes(accountsDir)
+func studioDefaultRoutesOf(f accounts.File, accountsDir string) ([]studioDefaultRoute, bool) {
+	path, err := config.StandardRoutesPath()
+	if err != nil {
+		return nil, false
+	}
+	std, err := config.LoadRoutes(path)
 	if err != nil || std == nil {
-		return nil
+		return nil, false
 	}
 	out := make([]studioDefaultRoute, 0, len(std.Routes))
 	for i, rt := range std.Routes {
@@ -52,5 +62,29 @@ func studioDefaultRoutesOf(f accounts.File, accountsDir string) []studioDefaultR
 		}
 		out = append(out, entry)
 	}
-	return out
+	return out, studioDefaultRoutesDiffer(std.Routes, accountsDir)
+}
+
+func studioDefaultRoutesDiffer(routes []config.Route, accountsDir string) bool {
+	if len(routes) == 0 {
+		return false
+	}
+	dir, err := accountsDirectory(accountsDir)
+	if err != nil {
+		return false
+	}
+	routing, err := accounts.LoadRouting(dir)
+	if err != nil || !routing.DefaultRouteOrder {
+		return false
+	}
+	cat, err := accounts.Load(dir)
+	if err != nil {
+		return false
+	}
+	saved, _ := accounts.LoadOrder(dir)
+	written := make([]string, len(routes))
+	for i, rt := range routes {
+		written[i] = rt.ID
+	}
+	return !slices.Equal(written, accounts.ProjectRouteOrder(accounts.Ordered(cat, saved), routes))
 }

@@ -4,6 +4,8 @@ package main
 
 import "context"
 
+const routerSwitchingBuilt = false
+
 func routerCommand(e env, _ []string) int {
 	e.errf("router: not supported on this system yet")
 	return exitFailed

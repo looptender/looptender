@@ -15,6 +15,8 @@ import (
 	"github.com/looptender/looptender/internal/router/login"
 )
 
+const routerSwitchingBuilt = true
+
 func routerSwitchingInputs(routerDir, accountsDir string) (string, routerOnInputs, routerStateFile, *pointerStateFile, string) {
 	dir, err := resolveRouterDir(routerDir)
 	if err != nil {
