@@ -170,7 +170,7 @@ func TestStudioRoutesAddProviderFilterAndCallerGuard(t *testing.T) {
 	fx := setupStudioRoutesFixture(t, true, false, true)
 	claude := studioAddSiblingEntry(t, fx, "claude-code")
 	studioAddCatalogEntry(t, fx, accounts.Entry{Label: "Example other tool", Provider: "antigravity", Mode: "inherited", CLI: claude.CLI, Workdir: claude.Workdir})
-	got, _ := studioRouteAddAccounts(fx.acctDir)
+	got, _ := studioRouteAddAccounts(fx.acctDir, false)
 	if len(got) != 2 {
 		t.Fatalf("add accounts = %+v", got)
 	}
@@ -245,8 +245,14 @@ func TestStudioRoutesAddAccountsCarryTheLimitAlreadyUsed(t *testing.T) {
 	fx := setupStudioRoutesFixture(t, true, false, true)
 	claude := studioAddSiblingEntry(t, fx, "claude-code")
 	fresh := studioAddCatalogEntry(t, fx, accounts.Entry{Label: "Example unused", Provider: "claude-code", Mode: "explicit_directory", Directory: t.TempDir(), CLI: claude.CLI, Workdir: claude.Workdir})
-	got := map[string]string{}
 	for _, a := range studioRoutesDoc(t, fx).AddAccounts {
+		if a.Limit != "" {
+			t.Fatalf("a limit label without identifiers: %+v", a)
+		}
+	}
+	list, _ := studioRouteAddAccounts(fx.acctDir, true)
+	got := map[string]string{}
+	for _, a := range list {
 		got[a.Account] = a.Limit
 	}
 	if got[studioRoutesHandle(t, fx, "claude-code")] != "grp-claude-alpha" || got[studioRoutesHandle(t, fx, "codex")] != "grp-codex-beta" {

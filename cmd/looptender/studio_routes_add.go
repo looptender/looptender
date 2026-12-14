@@ -55,7 +55,7 @@ func routeAddEffortText(effort string) string {
 	return effort
 }
 
-func studioRouteAddAccounts(dir string) ([]studioRouteAddAccount, int) {
+func studioRouteAddAccounts(dir string, identifiers bool) ([]studioRouteAddAccount, int) {
 	out := []studioRouteAddAccount{}
 	omitted := 0
 	if dir == "" {
@@ -66,7 +66,7 @@ func studioRouteAddAccounts(dir string) ([]studioRouteAddAccount, int) {
 		return out, 0
 	}
 	limits := map[string]string{}
-	if std, err := studioWorkLoadStandardRoutes(dir); err == nil && std != nil {
+	if std, err := studioWorkLoadStandardRoutes(dir); identifiers && err == nil && std != nil {
 		for _, rt := range std.Routes {
 			if rt.Account != "" && limits[rt.Account] == "" {
 				limits[rt.Account] = rt.Group

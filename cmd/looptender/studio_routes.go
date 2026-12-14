@@ -381,7 +381,7 @@ func (s *studioAPI) buildRoutes(identifiers bool) (studioRoutes, error) {
 		Standard: stdOut,
 		Loops:    []studioLoopRoutes{},
 	}
-	out.AddAccounts, out.AddAccountsOmitted = studioRouteAddAccounts(s.reader.accountsDir)
+	out.AddAccounts, out.AddAccountsOmitted = studioRouteAddAccounts(s.reader.accountsDir, identifiers)
 
 	dir, err := registryDirectory(s.reader.directory)
 	if err != nil {

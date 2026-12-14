@@ -1461,7 +1461,8 @@ without side effects on `GET`.
   `items[].id`), `label`, `provider`, `providerName`, `selection`
   (`inherited` or `explicit_directory`), `enter` (`headless`) and `limit`
   (the limit label the default route order's routes on that account already
-  use, absent when none does; Studio pre-fills it).
+  use, absent when none does or without `identifiers=1`, like every limit
+  label; Studio pre-fills it).
   `addAccountsOmitted` counts the accounts the catalog records as metered or
   local, which Studio does not offer: those routes are added with
   `looptender routes add --billing` for now.
