@@ -24,6 +24,9 @@ const (
 
 	CheckSession  = "session"
 	CheckPresence = "presence"
+	CheckTelegram = "telegram"
+
+	TelegramMax = 12 * time.Hour
 
 	EndPerson     = "person"
 	EndTime       = "end_time"
@@ -178,7 +181,10 @@ func (r Record) Valid() bool {
 	if r.Version != Version || !ValidID(r.ID) || !slices.Contains(Levels, r.Level) || r.Since.IsZero() || r.Ceiling.IsZero() || r.ChangedAt.IsZero() || r.Generation <= 0 {
 		return false
 	}
-	if r.By.Kind != ByPerson || (r.By.Check != CheckSession && r.By.Check != CheckPresence) {
+	if r.By.Kind != ByPerson || (r.By.Check != CheckSession && r.By.Check != CheckPresence && r.By.Check != CheckTelegram) {
+		return false
+	}
+	if r.By.Check == CheckTelegram && (!slices.Contains([]string{Quiet, Routine}, r.Level) || r.Ceiling.Sub(r.Since) > TelegramMax+Skew) {
 		return false
 	}
 	if !validExtras(r.Level, r.Extras) || (r.Level == Extended && r.By.Check != CheckPresence) {
@@ -379,6 +385,15 @@ func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 		projects = append(projects, Project{Name: name, Key: p.Key})
 	}
 	limit := MaxFor(s.Level)
+	span := limit
+	fromTelegram := s.By.Check == CheckTelegram
+	if fromTelegram {
+		if !slices.Contains([]string{Quiet, Routine}, s.Level) {
+			return Record{}, false, ErrPresence
+		}
+		limit = min(limit, TelegramMax)
+		span = limit
+	}
 	until := s.Until
 	if s.For > 0 {
 		until = now.Add(s.For)
@@ -396,6 +411,12 @@ func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 	if extending {
 		if _, _, lapsed := cur.Lapse(now); !lapsed {
 			next.ID, next.Since, next.Generation = cur.ID, cur.Since, cur.Generation+1
+			if fromTelegram {
+				next.By = cur.By
+				if cur.By.Check != CheckTelegram {
+					span = MaxFor(s.Level)
+				}
+			}
 			next.Changes = changed(*cur, next.Level, next.Extras, ByPerson, now)
 			if cur.Forwards != nil {
 				f := *cur.Forwards
@@ -421,14 +442,17 @@ func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 	if !next.Until.IsZero() {
 		next.Ceiling = next.Until
 	}
-	if next.Ceiling.Sub(next.Since) > limit {
-		next.Ceiling = next.Since.Add(limit)
+	if next.Ceiling.Sub(next.Since) > span {
+		next.Ceiling = next.Since.Add(span)
 		if !next.Until.IsZero() && next.Until.After(next.Ceiling) {
-			return Record{}, false, fmt.Errorf("%w: this absence began at %s, and %s is the most at %s", ErrTooLong, next.Since.Local().Format("15:04"), limit, s.Level)
+			return Record{}, false, fmt.Errorf("%w: this absence began at %s, and %s is the most at %s", ErrTooLong, next.Since.Local().Format("15:04"), span, s.Level)
 		}
 	}
 	if !next.Ceiling.After(now) {
-		return Record{}, false, fmt.Errorf("%w: this absence began at %s, and %s is the most at %s; run looptender back first", ErrTooLong, next.Since.Local().Format("2006-01-02 15:04"), limit, s.Level)
+		return Record{}, false, fmt.Errorf("%w: this absence began at %s, and %s is the most at %s; run looptender back first", ErrTooLong, next.Since.Local().Format("2006-01-02 15:04"), span, s.Level)
+	}
+	if fromTelegram && extending && next.End().Before(cur.End()) {
+		next.Until, next.Ceiling = cur.Until, cur.Ceiling
 	}
 	return next, extending, nil
 }

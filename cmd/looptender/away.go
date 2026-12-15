@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -238,19 +239,7 @@ func backCommand(e env, args []string) int {
 	s, built := awayBuildSummaryWithin(e.ctx, *r, *directory, now)
 	s = awayShowQuestions(dir, r.ID, s, awayQuestionGuard())
 	if ended && r.EndedBy == away.EndPerson && built {
-		if loops, err := awayLoops(*directory); err == nil {
-			held := 0
-			if r.Digest != nil {
-				held = r.Digest.Held
-			}
-			var outside []awayChannel
-			for _, c := range awayChannels(loops, *r) {
-				if c.Name != "BB push" {
-					outside = append(outside, c)
-				}
-			}
-			awayNotify(e.ctx, outside, awayDigestNotice{Level: r.Level, NeedsYou: s.Counts.NeedsYou, Decided: s.Counts.Decided, Failed: s.Counts.Failed, Held: held, Unread: s.UnreadLoops, Unknown: s.UnreadLoops < 0, Ended: away.EndPerson})
-		}
+		awayTellReturn(e.ctx, *r, s, *directory)
 	}
 	settle := func() int {
 		if !built || endedBy != away.EndPerson || r.EndedBy == away.EndPerson {
@@ -289,6 +278,48 @@ func backCommand(e env, args []string) int {
 	}
 	fmt.Fprint(e.stdout, awaySummaryText(s))
 	return settle()
+}
+
+const (
+	awayPollerRunning = "running"
+	awayPollerStopped = "not_running"
+	awayPollerUnknown = "unknown"
+)
+
+func awayTelegramPoller() string {
+	if _, paired := awayTelegramChannel(); !paired {
+		return ""
+	}
+	dir, err := awayTelegramDir()
+	if err != nil {
+		return awayPollerUnknown
+	}
+	running, err := telegramPollerRunning(dir)
+	switch {
+	case err != nil:
+		return awayPollerUnknown
+	case running:
+		return awayPollerRunning
+	}
+	return awayPollerStopped
+}
+
+func awayTellReturn(ctx context.Context, r away.Record, s away.Summary, directory string) {
+	loops, err := awayLoops(directory)
+	if err != nil {
+		return
+	}
+	held := 0
+	if r.Digest != nil {
+		held = r.Digest.Held
+	}
+	var outside []awayChannel
+	for _, c := range awayChannels(loops, r) {
+		if c.Name != "BB push" {
+			outside = append(outside, c)
+		}
+	}
+	awayNotify(ctx, outside, awayDigestNotice{Level: r.Level, NeedsYou: s.Counts.NeedsYou, Decided: s.Counts.Decided, Failed: s.Counts.Failed, Held: held, Unread: s.UnreadLoops, Unknown: s.UnreadLoops < 0, Ended: away.EndPerson})
 }
 
 func awaySettleHeld(dir string, r away.Record, now time.Time) error {
@@ -360,6 +391,7 @@ func awayStatusCommand(e env, args []string) int {
 	if dir, err := awayDir(); err == nil {
 		phone, phoneErr = away.LoadPhoneScope(dir)
 	}
+	poller := awayTelegramPoller()
 	if *asJSON {
 		return awayPrintJSON(e, struct {
 			Active     bool              `json:"active"`
@@ -369,9 +401,19 @@ func awayStatusCommand(e env, args []string) int {
 			Channels   []awayChannelView `json:"channels,omitempty"`
 			PhoneScope *away.PhoneScope  `json:"phoneScope,omitempty"`
 			PhoneBad   bool              `json:"phoneScopeUnreadable,omitempty"`
-		}{active, unreadable, meaning, r, channels, phone, phoneErr != nil})
+			Poller     string            `json:"telegramPoller,omitempty"`
+		}{active, unreadable, meaning, r, channels, phone, phoneErr != nil, poller})
 	}
 	defer func() {
+		switch {
+		case active:
+		case poller == awayPollerRunning:
+			fmt.Fprintln(e.stdout, "telegram poller: running, so /afk and /back from Telegram are answered")
+		case poller == awayPollerStopped:
+			fmt.Fprintln(e.stdout, "telegram poller: not running, so /afk and /back from Telegram get no answer; start it with `looptender telegram service install` or `looptender telegram poll`")
+		case poller == awayPollerUnknown:
+			fmt.Fprintln(e.stdout, "telegram poller: could not be checked, so /afk and /back from Telegram may get no answer")
+		}
 		if phoneErr != nil {
 			fmt.Fprintf(e.stdout, "phone scope: %v, so /afk from Telegram is refused\n", phoneErr)
 			return
@@ -387,6 +429,9 @@ func awayStatusCommand(e env, args []string) int {
 		fmt.Fprintln(e.stdout, "not away")
 	default:
 		fmt.Fprintf(e.stdout, "away: %s at %s, %s, since %s, until %s\n", r.ID, awayLevelText(*r), strings.Join(r.Scope, ", "), r.Since.Local().Format("2006-01-02 15:04"), awayEndText(*r))
+		if r.By.Check == away.CheckTelegram {
+			fmt.Fprintln(e.stdout, "started from Telegram: it ends at most 12 hours after it started, unless you extend it at the device")
+		}
 		if len(r.Changes) > 0 {
 			fmt.Fprintf(e.stdout, "level: %s\n", awayLevelHistory(*r))
 		}
