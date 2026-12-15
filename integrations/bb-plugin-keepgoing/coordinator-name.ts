@@ -35,11 +35,17 @@ export function projectFromName(raw: string | undefined): string {
   if (/\s/.test(name) || /\p{Lu}/u.test(name)) return name;
   const words = name.split(/[-_]+/).filter(Boolean);
   if (!words.length) return name;
-  return words.map(w => w.charAt(0).toLocaleUpperCase() + w.slice(1)).join(" ");
+  return words.map(capitalized).join(" ");
+}
+
+function capitalized(word: string): string {
+  const [first = "", ...rest] = [...word];
+  const upper = first.toUpperCase();
+  return ([...upper].length === 1 ? upper : first) + rest.join("");
 }
 
 export function looseKey(raw: string): string {
-  return cleanDisplayName(raw).toLocaleLowerCase().replace(/[\s_-]+/g, "");
+  return cleanDisplayName(raw).toLowerCase().replace(/[\s_-]+/g, "");
 }
 
 export function slugOf(raw: string): string {
@@ -201,9 +207,8 @@ const RULE_FROM_END = /^(.+) · Coordinator(?: (\d{1,3}))? \(([^()]+)\)$/;
 
 function sameProject(found: string, expected: string, whole: string): boolean {
   if (looseKey(found) === looseKey(expected)) return true;
-  if (!found.endsWith("…") || [...whole].length !== DISPLAY_NAME_MAX_CHARS) return false;
-  const kept = looseKey(found.slice(0, -1));
-  return kept.length > 0 && looseKey(expected).startsWith(kept);
+  if (!found.endsWith("…") || !whole.startsWith(found)) return false;
+  return fit(expected, whole.slice(found.length), DISPLAY_NAME_MAX_CHARS) === whole;
 }
 
 function sameProvider(found: string, expected: string): boolean {

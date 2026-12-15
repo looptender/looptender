@@ -6,7 +6,9 @@
     { "facts": { "bbProject": "tideTables", "lane": false }, "project": "tideTables", "source": "bb" },
     { "facts": { "bbProject": "example-notes", "remembered": "Example notes", "lane": false }, "project": "Example notes", "source": "remembered" },
     { "facts": { "folder": "/work/lantern-api", "lane": false }, "project": "Lantern Api", "source": "folder" },
-    { "facts": { "lane": false }, "project": "Project", "source": "none" }
+    { "facts": { "lane": false }, "project": "Project", "source": "none" },
+    { "facts": { "bbProject": "ßeta", "lane": false }, "project": "ßeta", "source": "bb" },
+    { "facts": { "bbProject": "ßeta-notes", "lane": false }, "project": "ßeta Notes", "source": "bb" }
   ],
   "coordinators": [
     { "facts": { "bbProject": "example-notes", "lane": false }, "provider": "codex", "loops": [], "name": "Example Notes · Coordinator (Codex)", "id": "example-notes-coordinator" },
@@ -20,7 +22,10 @@
     { "facts": { "bbProject": "日本語", "folder": "/work/nihongo", "lane": false }, "provider": "codex", "loops": [], "name": "日本語 · Coordinator (Codex)", "id": "nihongo-coordinator" },
     { "facts": { "bbProject": "日本語", "lane": false }, "provider": "codex", "loops": [], "name": "日本語 · Coordinator (Codex)", "id": "project-ab12-coordinator" },
     { "facts": { "bbProject": "example-notes", "lane": false }, "provider": "acp-example-agent-with-a-remarkably-long-provider-identifier", "loops": [], "name": "Example Notes · Coordinator (acp-example-agent-with-…)", "id": "example-notes-coordinator" },
-    { "facts": { "bbProject": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "lane": false }, "provider": "codex", "loops": [{ "loop": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-coordinator", "displayName": "Xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… · Coordinator (Codex)", "sameProject": true, "live": true }], "name": "Xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… · Coordinator 2 (Codex)", "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-coordinator-2" }
+    { "facts": { "bbProject": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "lane": false }, "provider": "codex", "loops": [{ "loop": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-coordinator", "displayName": "Xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… · Coordinator (Codex)", "sameProject": true, "live": true }], "name": "Xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… · Coordinator 2 (Codex)", "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-coordinator-2" },
+    { "facts": { "bbProject": "ßeta", "lane": false }, "provider": "codex", "loops": [], "name": "ßeta · Coordinator (Codex)", "id": "eta-coordinator" },
+    { "facts": { "bbProject": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA BBBBBBBBBB", "lane": false }, "provider": "codex", "loops": [], "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA… · Coordinator (Codex)", "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-coordinator" },
+    { "facts": { "bbProject": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA BBBBBBBBBB", "lane": false }, "provider": "codex", "loops": [{ "loop": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-coordinator", "displayName": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA… · Coordinator (Codex)", "sameProject": true, "live": true }], "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA… · Coordinator 2 (Codex)", "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-coordinator-2" }
   ],
   "successors": [
     { "predecessor": { "loop": "example-notes-coordinator", "displayName": "Example Notes · Coordinator (Codex)" }, "provider": "Claude Code", "loops": [], "name": "Example Notes · Coordinator (Claude Code)", "id": "example-notes-coordinator-r2" },
@@ -48,6 +53,8 @@
     { "bbProject": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "typed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA… · Coordinator (Codex)", "kinds": [] },
     { "typed": "Exam… · Coordinator (Codex)", "kinds": ["project"] },
     { "provider": "Example Agent With A Remarkably Long Provider Label", "typed": "Example Notes · Coordinator (Example Agent With A Re…)", "kinds": [] },
-    { "provider": "Example Agent With A Remarkably Long Provider Label", "typed": "Example Notes · Coordinator (Example Agent…)", "kinds": ["provider"] }
+    { "provider": "Example Agent With A Remarkably Long Provider Label", "typed": "Example Notes · Coordinator (Example Agent…)", "kinds": ["provider"] },
+    { "bbProject": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA BBBBBBBBBB", "typed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA… · Coordinator (Codex)", "kinds": [] },
+    { "bbProject": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA BBBBBBBBBB", "typed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA… · Coordinator (Codex)", "kinds": ["project"] }
   ]
 }
