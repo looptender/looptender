@@ -209,7 +209,7 @@ func telegramBack(ctx context.Context, registryDir string) string {
 		return "Back: away mode ended. The summary could not be read in time; run `looptender away summary` at the device."
 	}
 	for _, n := range awayTellReturn(ctx, *r, s, registryDir) {
-		if n.Channel == "Telegram" && n.Outcome != "not accepted" {
+		if n.Channel == "Telegram" && n.Reached {
 			return ""
 		}
 	}

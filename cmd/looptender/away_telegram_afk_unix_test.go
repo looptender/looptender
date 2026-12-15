@@ -337,6 +337,32 @@ func TestTelegramAfkRefusesWhenAwayModeChangedAfterItWasChecked(t *testing.T) {
 			t.Fatalf("record = %+v", r)
 		}
 	})
+	t.Run("rescoped at the device", func(t *testing.T) {
+		f := newAwayFixture(t, awayT0)
+		pairAwayTelegram(t, f)
+		f.savePhoneScope(t, "project:example-app")
+		if code, out, errs := f.cmd("afk", "--level", "routine", "--for", "3h"); code != exitOK {
+			t.Fatalf("afk = %d %s %s", code, out, errs)
+		}
+		s, reply := telegramAfkPlan(registry(f), "")
+		if reply != "" {
+			t.Fatal(reply)
+		}
+		checked := f.record(t)
+		if code, out, errs := f.cmd("afk", "--level", "routine", "--for", "3h", "--scope", "loop:example-loop"); code != exitOK {
+			t.Fatalf("afk --scope = %d %s %s", code, out, errs)
+		}
+		rescoped := f.record(t)
+		if rescoped.ID != checked.ID || rescoped.Level != checked.Level {
+			t.Fatalf("the device extend started a new absence: %+v", rescoped)
+		}
+		if got := telegramAfkRun(context.Background(), s); !strings.Contains(got, "away mode changed while this was being checked") {
+			t.Fatalf("/afk = %q", got)
+		}
+		if r := f.record(t); strings.Join(r.Scope, ",") != "loop:example-loop" || r.Generation != rescoped.Generation {
+			t.Fatalf("record = %+v", r)
+		}
+	})
 	t.Run("raised to extended", func(t *testing.T) {
 		f := newAwayFixture(t, awayT0)
 		pairAwayTelegram(t, f)

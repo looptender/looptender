@@ -84,6 +84,7 @@ func (n awayNotice) Data() map[string]any {
 type awayNoticed struct {
 	Channel string `json:"channel"`
 	Outcome string `json:"outcome"`
+	Reached bool   `json:"-"`
 }
 
 var awayTelegramDir = func() (string, error) { return resolveTelegramDir("") }
@@ -248,7 +249,7 @@ func awayNotify(parent context.Context, channels []awayChannel, n awayPush) ([]a
 		} else {
 			accepted = true
 		}
-		out = append(out, awayNoticed{Channel: c.Name, Outcome: outcome})
+		out = append(out, awayNoticed{Channel: c.Name, Outcome: outcome, Reached: err == nil})
 	}
 	return out, accepted
 }
