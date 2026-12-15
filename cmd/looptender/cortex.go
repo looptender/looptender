@@ -174,13 +174,14 @@ type cortexLoopView struct {
 }
 
 type cortexInitReport struct {
-	SchemaVersion int                 `json:"schemaVersion"`
-	Operation     string              `json:"operation"`
-	Outcome       string              `json:"outcome"`
-	Slug          string              `json:"slug"`
-	Canonical     cortexCanonicalView `json:"canonical"`
-	RepoPath      string              `json:"repoPath,omitempty"`
-	RegistryPath  string              `json:"registryPath,omitempty"`
+	SchemaVersion int                     `json:"schemaVersion"`
+	Operation     string                  `json:"operation"`
+	Outcome       string                  `json:"outcome"`
+	Slug          string                  `json:"slug"`
+	Canonical     cortexCanonicalView     `json:"canonical"`
+	RepoPath      string                  `json:"repoPath,omitempty"`
+	RegistryPath  string                  `json:"registryPath,omitempty"`
+	Files         []cortexCoordinatorFile `json:"files,omitempty"`
 }
 
 type cortexStatusReport struct {
@@ -1172,17 +1173,18 @@ func cortexInitCommand(e env, args []string, nowFn func() time.Time) int {
 	slug := fl.String("slug", "", "explicit project slug ([a-z0-9][a-z0-9-]{0,47})")
 	private := fl.Bool("private", false, "include private filesystem paths in output")
 	asJSON := fl.Bool("json", false, "machine-readable JSON report")
+	coordinatorFiles := fl.Bool("coordinator-files", false, "also create MEMORY.md, PROJECT.md, coordinator-takeover.md, coordinator/WORK.md, coordinator/DECISIONS.md and shared-owner-rules-record.md with headings only, leaving any that exist unchanged")
 	if err := fl.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fl.SetOutput(e.stdout)
 			fl.PrintDefaults()
 			return exitOK
 		}
-		e.errf("usage: looptender cortex init [--project DIR] [--slug NAME] [--private] [--json]")
+		e.errf("usage: looptender cortex init [--project DIR] [--slug NAME] [--coordinator-files] [--private] [--json]")
 		return exitUsage
 	}
 	if fl.NArg() != 0 {
-		e.errf("usage: looptender cortex init [--project DIR] [--slug NAME] [--private] [--json]")
+		e.errf("usage: looptender cortex init [--project DIR] [--slug NAME] [--coordinator-files] [--private] [--json]")
 		return exitUsage
 	}
 	visited := map[string]bool{}
@@ -1219,6 +1221,14 @@ func cortexInitCommand(e env, args []string, nowFn func() time.Time) int {
 		rep.RepoPath = proj.RepoPath
 		rep.RegistryPath = proj.RegistryPath
 	}
+	if *coordinatorFiles {
+		files, err := writeCortexCoordinatorFiles(memDir, proj.Slug)
+		rep.Files = files
+		if err != nil {
+			e.errf("cortex init: %s", formatCortexErr(err, *private, "could not create the coordinator files"))
+			return exitFailed
+		}
+	}
 	if *asJSON {
 		if json.NewEncoder(e.stdout).Encode(rep) != nil {
 			return exitFailed
@@ -1230,6 +1240,7 @@ func cortexInitCommand(e env, args []string, nowFn func() time.Time) int {
 	} else {
 		fmt.Fprintf(e.stdout, "Cortex memory for project %s is already initialized (%s).\n", rep.Slug, rep.Canonical.State)
 	}
+	fmt.Fprint(e.stdout, cortexCoordinatorFilesText(rep.Files))
 	if *private {
 		fmt.Fprintf(e.stdout, "  project: %s\n", control.MemoryDirPathText(rep.RepoPath))
 		fmt.Fprintf(e.stdout, "  memory: %s\n", control.MemoryDirPathText(rep.Canonical.Path))

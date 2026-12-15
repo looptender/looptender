@@ -73,7 +73,7 @@ session discovered or read its contents.
   working directory), `--slug NAME` (`[a-z0-9][a-z0-9-]{0,47}`), `--private`
   (paths are redacted in text and JSON output unless `--private` is passed), and
   `--json`:
-  - `looptender cortex init [--project DIR] [--slug NAME] [--private] [--json]`
+  - `looptender cortex init [--project DIR] [--slug NAME] [--coordinator-files] [--private] [--json]`
     creates `<Cortex root>/<slug>/memory` (`0700`) and
     registers the project in `projects/registry.json` (idempotent for the same
     project; refuses hijacking an existing slug bound to another project or
@@ -81,7 +81,16 @@ session discovered or read its contents.
     `looptender init` runs whose tracked repositories match that registered
     project automatically bind its canonical memory directory (`source: "cortex"`)
     unless overridden with `--memory-dir DIR`, inherited via `--succeeds`, or
-    declined with `--no-memory-dir`.
+    declined with `--no-memory-dir`. With `--coordinator-files` it also
+    creates the files a coordinator's first turn fills in (shared rule 13):
+    `MEMORY.md`, `PROJECT.md`, `coordinator-takeover.md` with a `## Current`
+    block, `coordinator/WORK.md` and `coordinator/DECISIONS.md`, plus
+    `shared-owner-rules-record.md` for read receipts. Each holds headings only
+    (mode `0600`); `MEMORY.md` links to the others and, when the shared rules
+    file is there beside the Cortex projects folder, to it. A file that is
+    already there, or a symbolic link in its place, is left unchanged and
+    reported as `kept`; nothing is ever overwritten. JSON adds
+    `files: [{name, outcome}]` with `created` or `kept`.
   - `looptender cortex status [--project DIR] [--slug NAME] [--private] [--json]`
     performs a stat-only check of the canonical directory (`present`, `missing`,
     `unsupported`), discovers Claude Code memory targets for the project (default
