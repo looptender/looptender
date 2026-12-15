@@ -1655,9 +1655,9 @@ Each page was fetched on 2026-12-14. Nothing else about providers is claimed.
 ## 12. Additions after the first night of use
 
 **Direction agreed on 2026-12-15** (owner direction): the owner agreed every
-item below. He later made Telegram the primary channel, so that away mode does
+item below. They later made Telegram the primary channel, so that away mode does
 not depend on BB and works on a headless device. Nothing here is built. Still
-waiting for his answer:
+waiting for their answer:
 
 - **AGENTS.md wording.** Any changed sentence; the exact proposals are in
   [12.9](#129-agentsmd-sentences).
@@ -1677,7 +1677,7 @@ of it:
   and no BB push channel, none of its notices reach a phone.
 
 **Order.** Telegram ([12.1](#121-telegram-is-the-away-channel)) is built first
-after his answer: without it, away mode cannot reach a person whose only phone
+after their answer: without it, away mode cannot reach a person whose only phone
 channel is Telegram. The rest follow in
 the order of the subsections.
 
@@ -1841,7 +1841,10 @@ it:
 - anything at the Unleashed level, or any Unleashed box;
 - a route, account, credential or spend ceiling, or approving a metered route;
 - a release, tag or publication beyond what an Extended extra already names;
-- deleting or archiving anything, and force-pushing.
+- deleting or archiving anything, and force-pushing;
+- a payment, which 11.6 (a) says waits;
+- continuing a handoff or starting a new loop from an agent's request, which
+  11.6 (a) also says waits.
 
 **Honest limit.** Like Extended, this is a cooperative check: Looptender cannot
 see the step itself, only the agent's record of it. A count that an agent ignores
@@ -1928,7 +1931,10 @@ The BB-thread slash command is dropped.
   Studio (Quiet and Routine already built).
 - **In the bot:**
   - `/afk` may start Quiet or Routine when nothing is active, and extend an
-    absence at Quiet or Routine within their caps;
+    absence at Quiet or Routine. An absence started from Telegram ends at most
+    12 hours after its start, however often Telegram extends it. An absence
+    started at the device keeps its own ceiling; an extend from Telegram can
+    move its end to at most 12 hours after the extend, within that ceiling;
   - `/back` ends;
   - `/afk quiet` lowers.
 
@@ -1952,7 +1958,8 @@ hours from anywhere. Three things limit that:
 
 - lowering and ending are open to anyone, from any channel;
 - the start notice goes to every configured channel;
-- a shorter ceiling for a start from Telegram, 12 hours, is proposed in
+- a shorter ceiling for an absence started from Telegram, 12 hours from its
+  start, which extends from Telegram cannot stretch, is proposed in
   [question 34](#1210-questions-for-the-owner-26-to-34).
 
 Pairing is the same proof that Telegram Resume relies on, and it carries the
@@ -2049,7 +2056,7 @@ Alternative: send names by default, as ordinary alerts already do.
 **27. Does an accepted Telegram message count as "somebody told"?**
 Recommended: yes, as an accepted BB push does today.
 
-- Telegram reports acceptance, not that he read it. The same is true of BB push.
+- Telegram reports acceptance, not that they read it. The same is true of BB push.
 - Without this, a headless device always needs the presence check, and a
   headless Linux device can never start.
 
@@ -2065,7 +2072,7 @@ get the same minimal start notice, immediate pushes and digests. They are
 outgoing only and never accept a command.
 
 **30. Question text on Telegram.** Recommended: off by default. With it off,
-Telegram shows counts and sends him to Studio to answer. Turning it on lets him
+Telegram shows counts and sends them to Studio to answer. Turning it on lets them
 answer in one tap from the phone, and Telegram's servers see the question and
 recommendation.
 
@@ -2084,7 +2091,10 @@ timers, which Looptender reads itself.
 **34. Telegram `/afk`.** Recommended:
 
 - it may start Quiet or Routine, and extend an absence at those levels;
-- a start from Telegram ends after at most 12 hours instead of 72;
+- an absence started from Telegram ends at most 12 hours after its start
+  instead of 72, and extends from Telegram never move it past that;
+- an extend from Telegram of an absence started at the device moves its end to
+  at most 12 hours after the extend, within that absence's own ceiling;
 - raising, and starting or extending Extended, need the device.
 
 Alternative: Telegram may only end and lower.
@@ -2184,4 +2194,4 @@ Alternative: Telegram may only end and lower.
 
 2026-12-15, section 12: seven additions after the first night of use, agreed in
 direction by the owner. Telegram becomes the primary away channel and BB push an
-optional one; questions 26 to 34 and the pre-approvals rule wait for his answer.
+optional one; questions 26 to 34 and the pre-approvals rule wait for their answer.
