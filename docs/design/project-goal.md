@@ -87,17 +87,20 @@ existing size and count bounds per history segment. Seal a full segment
 privately before rotating, preserve revision numbers and refuse the write
 on archival failure. Never silently drop a revision to make room for a revert.
 
-Each bound loop reads the same project revision. A separate loop goal, when
-present, still defines that loop's task and acceptance. A narrower task stays
-narrow. The coordinator reconciles conflicts with the person and continues
+Each bound loop starts from the same shared revision. Only the writing loop
+can also see its own pending changes in a wake, as described below.
+
+A separate loop goal still defines that loop's task and acceptance. A
+narrower task stays narrow. The coordinator reconciles conflicts with the person and continues
 only independent authorized work. The roadmap remains the ordered plan.
 Next items can point to it. Cortex keeps reasons and decisions. Neither a
 message nor a roadmap edit updates the goal automatically.
 
 **One source during adoption.** Until a project history exists, display a
 confirmed agreement answer as the current goal with its source and date.
-On the first reviewed project write, preserve that answer as the first
-snapshot before applying any edit. Check the agreement digest again under
+On the first project write, preserve that confirmed answer as the first
+shared snapshot before applying any edit. Without one, use the default
+as the base of a first proposal. Check the agreement digest again under
 the write lock. A changed or unreadable source needs review. Never substitute
 a default for damage. Keep an adoption marker in private project state so a missing history
 after adoption reads as unavailable. Once adopted, agreement views resolve the goal from
@@ -126,54 +129,107 @@ or `done`. Distinguish an unstarted list from an explicitly empty one.
 Keep the author and UTC time of each goal, test and item, plus who last
 changed each state or order and when. Unchanged fields keep their provenance.
 
-With no stated outcome, show **Using default · Set a goal** and these exact
-words in the private view and review. Keep the input empty.
+With no stated outcome, show **Using default · Set a goal** wherever the
+goal is shown. Keep the input empty. Ship this fixed text with Looptender
+and send it exactly as previewed on ordinary wakes only to loops with
+project goal sharing on.
 
-> Follow the project's roadmap in order within your assigned work and
-> existing permissions. Take one reviewed pull request at a time. If the
-> next step needs a person, ask and continue any independent authorized
-> work. If there is no plan or nothing left you can do, ask what comes next.
+> Follow your loop's task and the project's working agreement. Within those
+> limits, take the next available item on the project's roadmap in order.
+> Ask the person when the next item needs them or nothing is left to do.
+> Continue any independent work already authorized.
 
-The default grants nothing. A bounded task takes precedence. No record is
-written on skip. A loop without a registered project can preview the same
-default locally. Saving a shared answer needs an explicit project binding.
+The default grants nothing and never overrides the loop's prompt or the
+agreement's push and merge answers. Skip writes no answer. A loop without
+a registered project can preview the default locally. Saving a shared
+answer needs an explicit project binding.
 
 ## Who can change it?
 
-A person can set, clear, reorder, correct or revert anything in the project
-goal. The designated coordinator can append already authorized steps and
-mark them done or waiting after checking the work. A tick on a list is no
-completion declaration. Only on a person's explicit request may the
-coordinator revise the outcome or done test. It may never change the
-agreement, grant permission, silently replace the plan or treat another
-loop's message as that request.
+A person can set, clear, reorder, correct or revert anything. Any loop
+explicitly bound to the registered project may propose changes. A coordinator
+is one such loop for this purpose. Its role gives it no extra rights. Check
+the loop's configuration, registered project binding and current session
+identity at write time and again before including its proposal in a wake.
+Reject missing, ambiguous or stale bindings and lane callers. A new session
+does not inherit another session's pending text.
+
+A coordinator may propose an outcome or done test only when a person asks.
+It may append already authorized steps and mark them done or waiting after
+checking the work. These are proposals too. Checking off an item never
+declares completion. An agent cannot change the working agreement, grant
+permission or treat a message from another loop as a person's request.
 
 Every mutation creates a revision. Record the writer role, UTC time, source
 surface, requesting person when applicable, and the requesting and writing
 sessions by private opaque ID. For example, “Coordinator at your request
-via session oak-4” is a claim. Require the bound coordinator session and a
-request attribution for delegated goal changes. Refuse missing or stale
-bindings, other loops and lanes. Looptender cannot tell whether the person
-really asked. Session markers are cooperative and a local writer could
-bypass them. Never inspect a transcript to check the claim.
+via session oak-4” is a claim. Require request attribution for delegated
+goal changes. Looptender cannot tell whether the person really asked.
+Session markers are cooperative and a local writer could bypass them.
+Never inspect a transcript to check the claim.
+
+**One history, two views.** Record each agent revision as pending against
+the shared revision and its own previous proposal, if any. Build its snapshot
+only from those sources. It applies immediately to the writing loop's own
+view, ready for its next permitted shared-goal wake. All other loops keep
+the shared snapshot, including its default if unset. Even list counts and
+exhaustion notices shared across loops use only the shared snapshot.
+
+Only a person's direct edit or explicit acknowledgement changes the shared
+revision. Review the entire proposed snapshot, its difference from the shared
+one and affected loops in local Studio or with `goal show --project DIR
+--private` and `goal accept --project DIR --revision N`. Require a person's
+session as for agreement edits. Bind confirmation to the project, exact
+proposal digest and shared revision under lock. Record acceptance as a new
+shared revision with the person's identity and time. Keep original authors
+on every field. A changed base invalidates pending copies and requires fresh review.
+Rejecting or superseding a proposal removes it from future wakes and keeps
+its history. Never fold pending fields silently into an edit or revert.
+
+The alternative, immediate labelled delivery to every loop, would let an
+agent put free text into another loop's prompt. Labels alone cannot meet
+the [fixed pointer rule](../../AGENTS.md#engineering) for loop messages.
+Acknowledging the exact text makes it a person's deliberate project edit.
+No loop message permission or delivery mechanism changes.
 
 Show **every revision** in Studio and `goal show --project DIR`, with
-Previous and Revert in the private view. The next away digest lists each
-new revision and writer with a local history reference, including changes
-since reverted. Page long histories without skipping revisions. For every
-edit the person did not type, including list changes, record a durable Studio
-notice and notify through configured Telegram. Group delivery if needed,
-retaining every revision number. Reconcile missing notices from history by
-project ID and revision after restart. A person reverting copies the selected
-snapshot into a new revision against the current head, preserving the
-intervening history. Reverting to no stated goal restores the default.
+Previous and Revert in the private view. The next local away digest lists
+each new revision, writer and review state with a local history reference,
+including changes since reverted. Page long histories without skipping any.
+For every delegated change, including a list edit, record a durable Studio
+notice. Reconcile missing notices by project ID and revision after restart.
+A person reverting copies the selected reviewed snapshot into a new shared
+revision against the current head, preserving intervening history. Reverting
+to no stated goal restores the default.
+
+## Telegram and phone access
+
+Use the [away notice privacy rules](../telegram.md) for all goal notices
+and outbound digests. Configured Telegram receives only fixed text and
+counts, for example “2 goal revisions await review. Open Studio.” or
+“1 project needs a next step. Open Studio.” Group revision notices without
+losing any local entries. Send no project, loop or device name, identifier,
+session, history link or goal text. Reviewing, acknowledging or reverting a
+delegated change requires Studio or the CLI for now.
+
+Asking about or changing a goal from Telegram would require opt-in chat
+steering (TG5). It is unbuilt and the [Studio remote access design](own-interface.md#remote-access)
+supersedes it. Revisit that decision explicitly before building phone edits.
+As with `/afk`, the paired user in the paired chat would count as the
+person within a locally approved scope. The bot channel lacks end-to-end
+encryption. Text typed on the phone could become prompt content for every
+opted-in loop. Today's notice rules prevent showing the proposed text or
+the previous version for confirmation or revert. Keep those actions local
+until a separately approved chat design can show exactly what would change.
 
 ## Commands, Studio and prompt delivery
 
 - Keep `goal show -c CONFIG` and all existing loop operations intact. Add
   `looptender goal show --project DIR` for source, revision history and
   counts. Add `--private` for text, `--previous` for the preceding snapshot
-  and `--preview` for the exact block to be sent. Accept `--slug` too.
+  and `--preview -c CONFIG` for a particular loop's block. Accept `--slug`
+  too. Reserve private history and cross-loop previews for a person.
+  Agent callers cannot request another session's pending text.
 - Use `goal set --project DIR` for guided input or private stdin,
   `goal next --project DIR` with `add|done|wait|ready|move|remove`, and
   `goal revert --project DIR --to N`. Preview edits against the current
@@ -186,7 +242,7 @@ intervening history. Reverting to no stated goal restores the default.
   individually. Show **Share project goal on ordinary wakes** in setup.
 - Add a separate project summary to `status` and JSON with source
   (default, agreement, recorded or unavailable), revision, counts, sharing
-  state and last included revision. Keep text and session IDs out of status,
+  state, pending review and last included revision. Keep text and session IDs out of status,
   logs, run history, notices and outbound digests. A local history link lets
   the person compare text privately. Inclusion never proves a read.
 
@@ -194,20 +250,33 @@ Reuse the wake renderer after an ordinary headless wake has been chosen.
 A reviewed project sharing flag works even without a loop goal. Keep
 `prompt_goal` and its missing-record behaviour intact. Append the previewed
 block to the normal task and loop context, even on a short loop-goal wake.
-Quote each field as data, label the source and revision, include the goal,
-test and first three unfinished items in order with states and a remaining
-count. Bound the whole encoded block to 2,048 UTF-8 bytes. Omit whole items
-to fit and count them. If the core cannot fit or the record is unavailable,
-omit the block and show why locally. Preview and delivery use one renderer.
-No prompt file rewrite, separate message, nudge, re-prompt, handoff or
-notice-only delivery. A new revision waits for the next permitted wake.
+Label every delivered field with its writer role, including each item and
+state, and distinguish a pending proposal from a shared answer. Quote text
+as data. Include source, revision, goal, test and first three unfinished
+items in order with states and remaining count. Bound the encoded block to
+2,048 UTF-8 bytes. Omit whole items to fit and count them. If the core cannot
+fit or the record is unavailable, omit the block and show why locally.
+Preview and delivery use one renderer. No prompt file rewrite, separate
+message, nudge, re-prompt, handoff or notice-only delivery.
+
+Budget up to 2 KiB extra on **every ordinary wake** by default. Offer a
+separate on-change option like `prompt_goal_on_change`. After a full copy
+to the same target and conversation, send only “Project goal unchanged”
+with its source and revision while the exact rendered block matches.
+Refresh in full on a changed default, approval, proposal, target or session,
+or uncertain delivery. Preview both forms. Never reuse the loop goal's
+copy record for this comparison.
+
+A project edit never brings a wake forward. It stays out of idle facts.
+[Setup spacing](../../cmd/looptender/init_idle_spacing.go) can mean a wait
+of 50 minutes, longer under other gates and indefinitely while held.
 
 ## When to ask what comes next
 
 Use a reporting step after the check. Inspect only list states and existing
 structured idle evidence. Never infer completion from prose or elapsed time.
 
-| Evidence | What to tell the person |
+| Evidence | Local Studio question |
 | --- | --- |
 | An explicitly maintained list has no unfinished items | “Orchard has no next item. What should come next?” |
 | Every unfinished item is waiting on a person | “Orchard is waiting on you. Review the next items.” |
@@ -220,7 +289,9 @@ never checks spent waiting. Reuse the [idle facts](../configuration.md)
 including tracked Git progress and the expected headless turn. With spacing
 off use the same comparison behind idle-repeat reporting, adding verified
 streak tracking for notices only. Missing facts, an error or a change break
-the streak. Do not treat an active lane, a hold or an unavailable record as
+the streak. A loop without tracked repositories or with unknown turn facts
+never qualifies for the idle question. Its empty-list and all-waiting
+notices still apply. Do not treat an active lane, a hold or an unavailable record as
 evidence of exhaustion. Keep existing no-progress diagnostics separate.
 
 Show one outstanding Studio question per project on the device. Send at
@@ -228,20 +299,25 @@ most one Telegram question per project per rolling 24 hours when configured,
 once per episode across loops and restarts. Persist the episode and reserve
 delivery before sending. An unknown outcome consumes that attempt. Clear
 the list reason when ready work appears and the idle reason on observed
-change. Acknowledge to silence the current episode. Include unresolved
-questions in the away digest. This cap never hides revision notices.
+change. A person can silence this episode with **Dismiss question** in
+local Studio or `goal dismiss --project DIR` in the CLI. Dismissal accepts
+no revision. Include unresolved questions in the local away digest. This
+cap never hides revision notices.
 
 In Orchard's case, without a list, the third verified repeat would raise
 the question. The thirteenth would not repeat it. Idle spacing, any configured
 idle hold, no-progress timeout and send caps still apply exactly as before.
 No new conversation, dispatch, failover, resume or automatic completion.
 
-## Proposed AGENTS.md sentence
+## Proposed AGENTS.md wording
 
-Add this when implementing delivery, to distinguish project context from
-the existing loop revision used in idle spacing.
+Add with slice 3.
 
-> Looptender shares a project goal with an agent only as bounded, previewable prompt text, never treats it as permission, never reads transcript text and never uses the goal, its revision or its next items to decide a wake, send, control, route or hold.
+> Looptender shares a project goal with an opted-in loop only as bounded, previewable text in an ordinary wake. It never treats it as permission, reads transcript text or uses the project goal, its revision or its next items to decide a wake, send, control, route or hold. Notices based on next-item states and unchanged idle wakes are reporting only.
+
+Append with slice 5.
+
+> An agent's proposed project goal or next items may appear only in its own loop's wakes until a person reviews and acknowledges the exact revision for sharing. Every delivered field keeps its writer label. This grants no permission to send messages between loops.
 
 ## Small slices in order
 
@@ -253,10 +329,12 @@ the existing loop revision used in idle spacing.
    bytes with preview and prove identical decisions and spacing with missing,
    corrupt, revised and oversized records.
 4. Add Studio history, revision notices and digests. Test restart and paging.
-5. Enable coordinator edits and list updates. Test attribution and revert.
+5. Enable coordinator edits and list updates. Test attribution, revert,
+   stale reviews and isolation of two loops before and after acceptance.
 6. Add the Studio editor and setup review. Test stale reviews and privacy.
 7. Add exhaustion notices. Replay the 13 wakes, a waiting list, an untouched
    list, concurrent loops, missing evidence and a genuine progress reset.
+   Check that Telegram receives only fixed text and counts.
 
 Out of scope are roadmap parsing, transcript search, automatic planning,
 permission changes, cross-device synchronization, changes to loop completion
@@ -266,16 +344,24 @@ or assignment rules, and creating or moving conversations.
 
 - **G1. Where should the goal live?** Reuse goal history at project scope
   beside the agreement. Adopt the confirmed answer once and keep loop tasks.
-- **G2. What should skipping mean?** Show the roadmap default above and
-  leave the person's answer blank.
-- **G3. Can I ask my coordinator to change it?** Yes. Allow requested edits
-  with session attribution, visible history, a notice for every delegated
-  change and one-step access to the previous text for revert. Allow routine
-  list additions and state updates within authorized work.
-- **G4. What should agents receive?** Offer reviewed sharing per loop, with
-  up to 2 KiB on ordinary wakes only.
+- **G2. What should skipping mean?** Show the fixed roadmap default and
+  send it as previewed only to loops sharing goals. It defers to the task
+  and agreement and asks when a person is needed or work runs out.
+- **G3. Can I ask my coordinator to update the goal?** Yes. Any project loop
+  can propose a revision. Its own wakes can use it immediately. Keep writer
+  labels, session attribution, notices, history and revert. Only your edit
+  or acknowledgement shares it with other loops.
+- **G4. What does sharing cost?** Opt in per loop. Allow up to 2 KiB per
+  ordinary wake, with an optional short form for unchanged copies. Other
+  loops keep the last approved answer until you accept a proposal. Editing
+  never speeds up a wake, even during a 50-minute wait or a hold.
 - **G5. When should I hear about a gap?** Ask on an exhausted or waiting
-  list, or after three verified unchanged idle wakes. Cap Telegram questions
-  at one per project per day and once per episode.
+  list, or after three verified unchanged idle wakes. Without tracked
+  repositories or known turn facts only the list signals apply. Cap Telegram
+  questions at one per project per rolling day and once per episode.
+- **G6. Can I ask about or change a goal over Telegram?** Keep count-only
+  notices for now. Review and revert in Studio or the CLI. Reconsider TG5
+  first if the paired user's phone text should reach every opted-in loop
+  through a channel without end-to-end encryption.
 
-Reply **as recommended** to choose all five.
+Reply **as recommended** to choose all six.
