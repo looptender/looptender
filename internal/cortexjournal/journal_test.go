@@ -78,3 +78,37 @@ func TestUnattributedComparesLatestDigest(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestAwayFieldIsOptionalAndOnlyOnDecisions(t *testing.T) {
+	by := By{Kind: ByLoop, Loop: "example-coordinator"}
+	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, c := range []struct {
+		op, away string
+		ok       bool
+	}{
+		{OpDecision, "", true},
+		{OpDecision, "aw-7f3c", true},
+		{OpAppend, "aw-7f3c", false},
+		{OpDecision, "aw-7F3C", false},
+		{OpDecision, "aw-7f3c level=unleashed", false},
+	} {
+		j, _, err := Append(nil, Entry{Op: c.op, File: "a.md", After: Digest(nil), Time: at, By: by, Away: c.away})
+		if (err == nil) != c.ok {
+			t.Fatalf("%s %q: %v", c.op, c.away, err)
+		}
+		if !c.ok {
+			continue
+		}
+		entries, bad := Parse(j)
+		if bad != 0 || len(entries) != 1 || entries[0].Away != c.away || strings.Contains(string(j), "away") != (c.away != "") {
+			t.Fatalf("%q round trip = %+v from %s", c.away, entries, j)
+		}
+		if kept, _ := Parse(Compact(entries)); len(kept) != 1 || kept[0].Away != c.away {
+			t.Fatalf("compaction changed %q: %+v", c.away, kept)
+		}
+	}
+	tampered := `{"version":1,"seq":1,"op":"decision","file":"a.md","after":"sha256:x","size":1,"time":"2030-01-02T03:04:05Z","by":{"kind":"loop","loop":"example"},"away":"aw-7f3c\nextra"}`
+	if entries, bad := Parse([]byte(tampered)); bad != 0 || len(entries) != 1 || entries[0].Away != "" {
+		t.Fatalf("a malformed away id = %+v %d", entries, bad)
+	}
+}

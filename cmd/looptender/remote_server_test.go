@@ -69,7 +69,7 @@ func newRemoteHarness(t *testing.T) *remoteHarness {
 		}
 		return panelReviewed{preview: panelPreview{Action: action, Key: key, Title: action + " example-loop", ExpiresAt: now.Add(time.Minute)}, loop: "example-loop", digest: strings.Repeat("d", 64)}, nil
 	}
-	rs.apply = func(_ context.Context, _, action, expect string) clientHoldReport {
+	rs.apply = func(_ context.Context, _, action, expect string, _ bool) clientHoldReport {
 		h.applied = append(h.applied, action+":"+expect[:4])
 		return clientHoldReport{ControlSave: "confirmed"}
 	}

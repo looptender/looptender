@@ -248,6 +248,7 @@ func TestStudioSubscriptionSwitching(t *testing.T) {
 	if text := preview(r); !strings.Contains(text, routerPlanTermsLine) || !strings.Contains(text, routerSpreadLine) || !strings.Contains(text, "First installs the router service") {
 		t.Fatalf("prepare on: %s", text)
 	}
+	wantCaveats(t, r.Preview, routerPlanTermsLine)
 	if c := confirm(r.Preview.Form); c.Result.Outcome != "done" || !strings.Contains(c.Result.Text, "router service is set up") {
 		t.Fatalf("confirm on: %+v", c.Result)
 	}

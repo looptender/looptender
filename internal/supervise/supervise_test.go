@@ -24,6 +24,7 @@ type fakeAdapter struct {
 	name        string
 	obs         decide.Observation
 	obsErr      error
+	cannotTell  bool
 	sendErr     error
 	sent        []string
 	modes       []adapter.Mode
@@ -71,6 +72,7 @@ func (f *fakeAdapter) ReadLaneModel(ctx context.Context, id string) (adapter.Lan
 }
 
 func (f *fakeAdapter) LastTurnEndedAt() (time.Time, bool) { return f.turnEnded, !f.turnEnded.IsZero() }
+func (f *fakeAdapter) TellsTurnEnd() bool                 { return !f.cannotTell }
 func (f *fakeAdapter) Name() string                       { return "fake" }
 func (f *fakeAdapter) ConversationKey() (string, bool)    { return f.convKey, f.convKnown }
 func (f *fakeAdapter) Observe(context.Context) (decide.Observation, error) {

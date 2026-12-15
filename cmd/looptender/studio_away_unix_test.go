@@ -5,7 +5,9 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -80,7 +82,7 @@ func TestStudioAwayStartAndEndFromAPersonsSession(t *testing.T) {
 		studioValidateServed(t, map[bool]string{true: "awayStartRequest", false: "awayEndRequest"}[strings.Contains(req, "start")], []byte(req))
 	}
 	doc, _ := s.doc(t, true)
-	if doc.State.Active || !doc.CanStart || len(doc.Levels) != 4 || !doc.Levels[0].Available || doc.Levels[1].Available || len(doc.Projects) != 1 || doc.Projects[0] != "example-app" || doc.Summary != nil {
+	if doc.State.Active || !doc.CanStart || len(doc.Levels) != 4 || !doc.Levels[0].Available || !doc.Levels[1].Available || doc.Levels[2].Available || doc.Levels[3].Available || len(doc.Projects) != 1 || doc.Projects[0] != "example-app" || doc.Summary != nil {
 		t.Fatalf("doc before = %+v", doc)
 	}
 	conf := s.run(t, studioAwayStart)
@@ -170,6 +172,11 @@ func TestStudioAwayRefusesBadRequestsAndASwappedConfirm(t *testing.T) {
 		`{"action":"start","level":"quiet","forMinutes":4,"scope":["project:example-app"]}`,
 		`{"action":"start","level":"quiet","forMinutes":60,"until":"2030-03-04T12:00:00Z","scope":["project:example-app"]}`,
 		`{"action":"start","level":"quiet","scope":["project:example-app"],"extra":1}`,
+		`{"action":"start","level":"unleashed","scope":["project:example-app"]}`,
+		`{"action":"start","level":"extended","scope":["project:example-app"],"extras":["deploy-on-merge"]}`,
+		`{"action":"start","level":"extended","scope":["project:example-app"]}`,
+		`{"action":"start","level":"","scope":["project:example-app"]}`,
+		`{"action":"start","scope":["project:example-app"]}`,
 		`{"action":"leave"}`,
 		`{"action":"start","level":"quiet","scope":["project:example-app"],"digestEvery":""}`,
 		`{"action":"start","level":"quiet","scope":["project:example-app"],"digestEvery":"3h"}`,
@@ -337,5 +344,90 @@ func TestStudioAwayTakesADigestCadenceAndServesTheDigests(t *testing.T) {
 	}
 	if len(doc.Digests) != 1 || doc.Digests[0].N != 1 || !doc.Digests[0].At.Equal(awayT0.Add(4*time.Hour)) || strings.Contains(string(raw2), "flushAt") {
 		t.Fatalf("digests = %s", raw2)
+	}
+}
+
+func TestStudioAwayReviewSaysQuietLowersRoutine(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	_, prep, raw := s.post(t, "prepare", s.form, studioAwayStart)
+	if prep.Preview == nil || !strings.Contains(raw, "agents in scope are told you are away with their next wake") || strings.Contains(raw, "This lowers the current level") {
+		t.Fatalf("a first start = %s", raw)
+	}
+	s.afk(t)
+	if r := s.record(t); r.Level != away.Routine {
+		t.Fatalf("afk started at %s", r.Level)
+	}
+	_, prep, raw = s.post(t, "prepare", s.form, studioAwayStart)
+	if prep.Preview == nil || !strings.Contains(raw, "This lowers the current level, routine, to quiet.") {
+		t.Fatalf("the review hides the lower level: %s", raw)
+	}
+}
+
+func TestStudioAwayStartsRoutineAndSaysWhatItHandsOver(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	s.afk(t, "--level", "quiet")
+	body := strings.Replace(studioAwayStart, "quiet", "routine", 1)
+	studioValidateServed(t, "awayStartRequest", []byte(body))
+	_, _, raw := s.post(t, "prepare", s.form, body)
+	for _, want := range []string{"Stay away · Routine", "recording each one", "This raises the current level, quiet, to routine.", "No permission, route, control or hold changes."} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("the review does not say %q: %s", want, raw)
+		}
+	}
+	if conf := s.run(t, body); conf.Result.Outcome != "done" || !strings.Contains(conf.Result.Text, "Away mode is on at Routine.") {
+		t.Fatalf("start = %+v", conf.Result)
+	}
+	if r := s.record(t); r.Level != away.Routine || r.By.Kind != away.ByPerson {
+		t.Fatalf("record = %+v", r)
+	}
+}
+
+func TestStudioAwayEndSaysTheRecordCouldNotBeRead(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	s.afk(t)
+	if err := os.WriteFile(filepath.Join(s.awayDir, away.StateName), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, raw := s.post(t, "prepare", s.form, `{"action":"end"}`); !strings.Contains(raw, "could not be read") || strings.Contains(raw, "You are not away") {
+		t.Fatalf("end over an unreadable record = %s", raw)
+	}
+}
+
+func TestStudioAwayServesExtrasAndLevelChanges(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	s.afk(t)
+	if d, raw := s.doc(t, false); len(d.State.Extras) != 0 || d.Summary == nil || len(d.Summary.LevelChanges) != 0 || strings.Contains(string(raw), `"extras"`) || strings.Contains(string(raw), `"levelChanges"`) {
+		t.Fatalf("a Routine absence that never changed = %s", raw)
+	}
+	extras := []string{away.Extras[0], away.Extras[1]}
+	if _, err := away.Update(s.awayDir, func(cur *away.Record, _ bool) (away.Change, error) {
+		next := *cur
+		next.Level, next.Extras = away.Extended, extras
+		next.By.Check, next.Generation = away.CheckPresence, cur.Generation+1
+		next.Changes = []away.LevelChange{{At: awayNow().UTC(), From: away.Routine, To: away.Extended, By: away.ByPerson, ToExtras: extras}}
+		return away.Change{Next: &next}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, identifiers := range []bool{false, true} {
+		d, raw := s.doc(t, identifiers)
+		if d.State.Level != away.Extended || !slices.Equal(d.State.Extras, extras) || d.Summary == nil || !slices.Equal(d.Summary.Extras, extras) || len(d.Summary.LevelChanges) != 1 {
+			t.Fatalf("an Extended absence = %s", raw)
+		}
+		if c := d.Summary.LevelChanges[0]; c.From != away.Routine || c.To != away.Extended || c.By != away.ByPerson || !slices.Equal(c.ToExtras, extras) {
+			t.Fatalf("level change = %+v", c)
+		}
+	}
+	if st := studioAwaySnapshot(false); !slices.Equal(st.Extras, extras) {
+		t.Fatalf("the snapshot leaves the extras out: %+v", st)
+	}
+	if _, err := away.Update(s.awayDir, func(cur *away.Record, _ bool) (away.Change, error) {
+		next, err := away.Lower(cur, away.Quiet, away.ByAgent, awayNow().UTC())
+		return away.Change{Next: &next}, err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if d, raw := s.doc(t, false); len(d.State.Extras) != 0 || d.Summary == nil || len(d.Summary.Extras) != 0 || len(d.Summary.LevelChanges) != 2 || d.Summary.LevelChanges[1].By != away.ByAgent {
+		t.Fatalf("after an agent lowered it = %s", raw)
 	}
 }

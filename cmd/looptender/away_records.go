@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/config"
@@ -177,7 +178,7 @@ func awayBuildSummary(ctx context.Context, r away.Record, directory string, now 
 	loops := []away.Loop{}
 	journals := map[string]bool{}
 	for _, l := range refs {
-		if l.cfg != nil && !r.InScope(l.key, l.entry.Loop) {
+		if !r.InScope(l.key, l.entry.Loop) && (l.cfg != nil || !r.ScopesProject()) {
 			continue
 		}
 		if ctx.Err() != nil {
@@ -185,7 +186,8 @@ func awayBuildSummary(ctx context.Context, r away.Record, directory string, now 
 		}
 		loops = append(loops, awayReadLoop(l, r.Since, journals))
 	}
-	s := away.Build(r, loops, awayApprovals(refs, r), now)
+	queued, readable := awayQueued(r.ID)
+	s := away.Build(r, loops, awayApprovals(refs, r), now).WithQuestions(queued, readable)
 	if err != nil {
 		s.Unread = append(s.Unread, "the loop registry")
 		s.UnreadLoops = -1
@@ -245,27 +247,36 @@ func awayReadLoop(l awayLoopRef, since time.Time, journals map[string]bool) away
 
 var awayTailChecked = func(string) {}
 
-func awayTail(path string) ([]byte, error) {
+func awayOpenRegular(path string) (*os.File, os.FileInfo, error) {
 	before, err := os.Lstat(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !before.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", filepath.Base(path))
+		return nil, nil, fmt.Errorf("%s is not a regular file", filepath.Base(path))
 	}
 	awayTailChecked(path)
 	f, err := os.OpenFile(path, os.O_RDONLY|awayOpenFlags, 0)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	defer f.Close()
 	info, err := f.Stat()
+	if err == nil && (!info.Mode().IsRegular() || !os.SameFile(before, info)) {
+		err = fmt.Errorf("%s changed while it was read", filepath.Base(path))
+	}
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return f, info, nil
+}
+
+func awayTail(path string) ([]byte, error) {
+	f, info, err := awayOpenRegular(path)
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || !os.SameFile(before, info) {
-		return nil, fmt.Errorf("%s changed while it was read", filepath.Base(path))
-	}
+	defer f.Close()
 	start := max(int64(0), info.Size()-awayTailBytes)
 	data, err := io.ReadAll(io.NewSectionReader(f, start, awayTailBytes))
 	if err != nil {
@@ -279,7 +290,7 @@ func awayTail(path string) ([]byte, error) {
 	return data, nil
 }
 
-func awayCortexJournal(repo string) (string, error) {
+func awayCortexMemory(repo string) (string, error) {
 	matched, base, _, err := lookupCortexForRepos([]string{repo})
 	if err != nil {
 		return "", err
@@ -287,8 +298,23 @@ func awayCortexJournal(repo string) (string, error) {
 	if matched == nil || base == "" || !control.ValidCortexSlug(matched.Slug) {
 		return "", nil
 	}
-	dir := base
-	for _, part := range []string{matched.Slug, "memory", cortexjournal.Dir} {
+	return awayPlainFolder(base, matched.Slug, "memory")
+}
+
+func awayCortexJournal(repo string) (string, error) {
+	memory, err := awayCortexMemory(repo)
+	if err != nil || memory == "" {
+		return "", err
+	}
+	dir, err := awayPlainFolder(memory, cortexjournal.Dir)
+	if err != nil || dir == "" {
+		return "", err
+	}
+	return filepath.Join(dir, cortexjournal.Name), nil
+}
+
+func awayPlainFolder(dir string, parts ...string) (string, error) {
+	for _, part := range parts {
 		dir = filepath.Join(dir, part)
 		info, err := os.Lstat(dir)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -301,7 +327,7 @@ func awayCortexJournal(repo string) (string, error) {
 			return "", fmt.Errorf("%s is not a plain directory", part)
 		}
 	}
-	return filepath.Join(dir, cortexjournal.Name), nil
+	return dir, nil
 }
 
 func awayReadEvents(stateDir string, since time.Time) ([]away.Event, bool) {
@@ -357,10 +383,19 @@ func awayReadDecisions(repo string, since time.Time) ([]away.Decision, bool) {
 	var out []away.Decision
 	for _, en := range entries {
 		if en.Op == cortexjournal.OpDecision && !en.Time.Before(since) {
-			out = append(out, away.Decision{File: en.File, At: en.Time, By: en.By.Kind})
+			out = append(out, away.Decision{File: en.File, At: en.Time, By: en.By.Kind, Away: en.Away})
 		}
 	}
 	return out, true
+}
+
+func awayOneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return unicode.ReplacementChar
+		}
+		return r
+	}, s)
 }
 
 func awaySummaryText(s away.Summary) string {
@@ -378,13 +413,13 @@ func awaySummaryText(s away.Summary) string {
 	if !s.Ongoing {
 		end = s.EndedAt.Local().Format("2006-01-02 15:04")
 	}
-	fmt.Fprintf(&b, "%s · %s at %s · %s · %s → %s\n", head, s.ID, s.Level, strings.Join(s.Scope, ", "), s.Since.Local().Format("2006-01-02 15:04"), end)
+	fmt.Fprintf(&b, "%s · %s at %s · %s · %s → %s\n", head, s.ID, awayLevelHistory(away.Record{Level: s.Level, Extras: s.Extras, Changes: s.LevelChanges, Since: s.Since}), strings.Join(s.Scope, ", "), s.Since.Local().Format("2006-01-02 15:04"), end)
 	sends := fmt.Sprintf("%d sent", s.Counts.Sends)
 	if s.Counts.SendsCap > 0 {
 		sends = fmt.Sprintf("%d sent (caps %d)", s.Counts.Sends, s.Counts.SendsCap)
 	}
 	fmt.Fprintf(&b, "%d loops · %d checks · %s · %d decided · %d lanes · %d failed\n", s.Loops, s.Counts.Checks, sends, s.Counts.Decided, s.Counts.Lanes, s.Counts.Failed)
-	if len(s.NeedsYou) > 0 || s.Approvals > 0 {
+	if len(s.NeedsYou) > 0 || s.Approvals > 0 || len(s.Questions) > 0 {
 		b.WriteString("\nNeeds you\n")
 		for _, n := range s.NeedsYou {
 			fmt.Fprintf(&b, "  %s: %s\n", n.Loop, awayHoldText(n.Kind))
@@ -392,11 +427,19 @@ func awaySummaryText(s away.Summary) string {
 		if s.Approvals > 0 {
 			fmt.Fprintf(&b, "  %d approvals waiting in Studio\n", s.Approvals)
 		}
+		awayQuestionsText(&b, s.Questions)
 	}
 	if len(s.Decisions) > 0 {
 		b.WriteString("\nDecided while you were away\n")
 		for _, d := range s.Decisions {
-			fmt.Fprintf(&b, "  %s  %s  %s (%s)\n", d.At.Local().Format("15:04"), d.Loop, d.File, d.By)
+			note := ""
+			if d.Away != "" {
+				note = ", under " + d.Away
+			}
+			if d.AfterReturn {
+				note += ", after return"
+			}
+			fmt.Fprintf(&b, "  %s  %s  %s (%s%s)\n", d.At.Local().Format("15:04"), d.Loop, awayOneLine(d.File), awayOneLine(d.By), note)
 		}
 	}
 	if len(s.Failures) > 0 {

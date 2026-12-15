@@ -33,6 +33,8 @@ const (
 	maxName = 64
 )
 
+var awayPattern = regexp.MustCompile(`^aw-[0-9a-f]{4,16}$`)
+
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._ -]*$`)
 
 type By struct {
@@ -53,6 +55,7 @@ type Entry struct {
 	Size    int64     `json:"size"`
 	Time    time.Time `json:"time"`
 	By      By        `json:"by"`
+	Away    string    `json:"away,omitempty"`
 }
 
 type Observed struct {
@@ -147,9 +150,16 @@ func Parse(data []byte) ([]Entry, int) {
 			bad++
 			continue
 		}
+		if !validAway(e) {
+			e.Away = ""
+		}
 		out = append(out, e)
 	}
 	return out, bad
+}
+
+func validAway(e Entry) bool {
+	return e.Away == "" || (e.Op == OpDecision && awayPattern.MatchString(e.Away))
 }
 
 func LastSeq(entries []Entry) int64 {
@@ -173,6 +183,9 @@ func Append(journal []byte, add ...Entry) ([]byte, []Entry, error) {
 	for _, e := range add {
 		if err := e.By.Validate(); err != nil {
 			return nil, nil, err
+		}
+		if !validAway(e) {
+			return nil, nil, errors.New("away_invalid")
 		}
 		seq++
 		e.Version, e.Seq = Version, seq

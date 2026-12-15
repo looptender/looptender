@@ -1,21 +1,27 @@
 # Away mode
 
-Status: unreleased. Quiet is the only level so far; it records that you are
-away, sends a digest of counts on a cadence you choose, and builds a summary
-for when you come back. It changes nothing an agent may do, and no agent is
-told. The levels that hand work over are in the
-[design](design/away-mode.md) and come in later slices.
+Status: unreleased. Looptender records that you are away, tells the agents in
+scope with their next wake, sends a digest of counts on a cadence you choose,
+and builds a summary for when you come back. There are three levels,
+Quiet, Routine and Extended. None changes an agent's permissions, a route, a
+control or a hold. A fourth is in the [design](design/away-mode.md) and comes
+later.
 
 ## Going away
 
 ```sh
 looptender afk                      # until you are back (at most 24 hours)
 looptender afk --for 3h
+looptender afk --level quiet        # quiet, routine (the default) or extended
+looptender afk --level extended --extra deploy-on-merge   # asks Touch ID or your password
 looptender afk --until 18:30        # the next 18:30, or an RFC 3339 time
 looptender afk --scope loop:example-api --scope project:example-site
 looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
 ```
 
+- **Level.** A new absence starts at Routine unless you name a level; running
+  `afk` again keeps the level you are at unless you name one. See
+  [what agents are told](#what-agents-are-told).
 - **Scope.** By default the away state covers the project of the current
   directory: the repository you are in, matched against the first progress
   repository of each registered loop. Name others with `--scope
@@ -24,15 +30,15 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   folder name: two repositories both called `example-app` are two projects.
   When a name matches more than one, `--scope project:NAME` is refused; run
   `afk` from inside the one you mean.
-- **Ends.** `--for` and `--until` set the end; at Quiet it may be at most 72
-  hours after you went away. With neither, the state ends when you come back,
+- **Ends.** `--for` and `--until` set the end; it may be at most 72
+  hours after you went away, or 24 at Extended. With neither, the state ends when you come back,
   or after 24 hours, whichever is first.
 - **A person's step.** `afk` is refused from an agent's session, a BB thread or
   a supervised loop (the same cooperative check as `looptender reply` and
   `claim session`), and on Windows. Running it again while away extends the
   same absence and keeps its id.
 - **A start notice through BB push.** Starting or extending sends one push
-  ("Away mode started (Quiet), until 18:30 · 2 loops") through each
+  ("Away mode started (Routine), until 18:30 · 2 loops") through each
   [BB push](configuration.md#bb-push-reporter-unreleased-source) channel of
   the loops in scope, whatever events the channel subscribes to. The push
   carries the level, the end time (with the day, as in "Tue 15 Dec 09:00",
@@ -48,6 +54,110 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   refused where the helper is missing. When BB push is set up but no channel
   accepts the notice, `afk` says so, records it, and asks for the same check;
   if it is not confirmed, the absence ends at once as `unseen`.
+
+## What agents are told
+
+While the state stands, each ordinary wake of a loop in scope, on any adapter,
+and each handoff brief carries one fixed line with the away id, the level, the
+end time and the record's fixed name
+([the line](operations.md#when-the-person-is-away)). It never causes a wake.
+It is left out of every prompt that follows a refusal, policy block or
+restriction, the re-prompt after a person resumes a restricted loop included,
+until the loop has shown it can work again. Which evidence counts depends on
+whether the adapter can tell how a turn ended:
+
+- **It can tell** (headless Claude Code and Codex, Antigravity and Grok Build
+  over ACP, a Codex thread in BB, and a custom agent whose `finished` rule reads
+  a field): the line returns after a later turn is recorded as having ended
+  normally. A turn that was refused, interrupted, stopped or cut off by a limit
+  does not count, and resuming the loop does not stand in for it.
+- **It cannot tell** (every other adapter, and any other BB thread): the line
+  returns only once a person resumes the loop, or a new away start covers it,
+  after the refusal or restriction, and the loop is idle. A resume an agent
+  makes does not count; resume in Studio, in Telegram, from the menu or from
+  a terminal.
+
+A session that is gone never brings it back. The
+[adapter table](adapters.md) lists each adapter's answer, and
+[operations](operations.md#when-the-person-is-away) the exact rule.
+No line is sent once the state has ended or if its record cannot be read.
+
+| Level | What you hand over |
+| --- | --- |
+| **Quiet** | Nothing. Agents know you are away, queue questions that can wait for your return, and carry on with other work. |
+| **Routine** | The decisions the project's own rules already let the coordinator take. It takes them without stopping to ask, records each one with the absence's id, and queues the rest for your return. |
+| **Extended** | Routine, plus the extras you name, at least one: `answer-coordinators` (answer another coordinator of a project in the scope), `deploy-on-merge` (merge a change the project deploys on merge), `publish-seen-drafts` (publish a draft a decision record names as seen by you). |
+
+At every level a hold after a refusal, policy block or restriction, and every
+step that is yours alone (resuming a stop or pause, sign-ins, routes and
+accounts, spend ceilings, installs, grants), still waits for you. Looptender
+does not check whether an agent follows the line or whether a decision fitted
+the level; the summary shows you what was recorded.
+
+```sh
+looptender away lower --level quiet    # down a level; anyone may
+looptender away lower --drop-extra deploy-on-merge   # dropping the last leaves Routine
+```
+
+**Extended is not enforced.** Each extra is told to agents; Looptender does not
+stop one that was not ticked, or check that a draft was seen. The worst case is
+a bad change on a public site, or a stale draft in your name, until you are
+back. So Extended always asks for Touch ID or your password on the device, each
+time you start it, change its extras or move its end, and is refused where the
+[presence helper](presence-helper.md) is missing. The prompt names the level,
+the extras, the end time and the projects or loops, with a count of any that do
+not fit. If the away state changes while the prompt is open so that something
+else would start, nothing starts. `--extra` replaces the current set; without it, running `afk` again keeps the set. An absence raised to
+Extended ends at most 24 hours after it began, not after the raise.
+
+Raising the level is a person's step (`looptender afk --level routine`), with
+the same check and start notice as going away. Lowering keeps the absence, its
+end and its digests, needs no check and sends no notice. The record keeps each
+change of level or extras, with its time and whether a person or an agent made it (the
+latest 16), and `away status`, the summary and the history show them: "routine,
+lowered to quiet at 14:10 by an agent". Studio shows them too, with the extras
+wherever it shows Extended.
+
+## Questions for your return
+
+An agent in a loop in scope queues a question instead of stopping for it:
+
+```sh
+looptender away ask --question-file question.txt -c looptender.yaml
+```
+
+- **It changes nothing else.** The loop is not held, nothing is woken or
+  pushed, and a hold the loop already has stays.
+- **Refused** when no away state covers the loop, from another loop's session
+  or BB thread, when the file is a link or a special file, is empty or over
+  8 KiB, or holds control or invisible characters, and after 50 questions in
+  one absence. The same text twice from one loop is one question. A sandbox
+  that lets an agent write only inside its workspace also stops the command;
+  the agent is told to keep the question in its own notes.
+- **You read it** in `looptender back` and `looptender away summary`, under
+  Needs you, with the command that answers it. The text is shown only to a
+  person's session: an agent that runs either command sees the loop, the time
+  and an id. Digests and pushes carry only a count. Studio lists the
+  questions with the same command; it shows the text only in your own session
+  on this device, with identifiers on.
+- **You answer** with `looptender reply --loop NAME`, the same
+  [reply](operations.md#answering-a-waiting-loop) as at any other time. It goes once,
+  with the loop's next wake, whether or not the loop was waiting for it. A
+  reply clears no hold: if the loop is held, the reply waits with it.
+
+When part of the question queue cannot be read, the summary says so, is not "All
+clear", and a digest gives no counts.
+
+A question stays in its absence's summary after you answer; Looptender does not
+match answers to questions.
+
+## Decisions taken for you
+
+`looptender cortex decision add --away aw-7f3c` records a decision with the
+absence it was taken under ([the option](cortex-safe-writes.md#decisions-taken-while-a-person-is-away)).
+The summary marks each one with that id. One recorded after the absence ended
+is listed as "after return" and is not in the decided count. Looptender does
+not judge whether a decision fitted the level: read them.
 
 ## Digests while away
 
@@ -69,7 +179,7 @@ A digest is a short "So far" push of counts while you are away.
   unknown" and still carries the held count. No digest goes out while no loop in
   scope is being checked. It never starts a session or a model call.
 - **What a push carries.** The title "Looptender: so far" and a body such as
-  "So far (Quiet): 2 need you · 5 decided · 1 failed · 3 held · Device:
+  "So far (Routine): 2 need you · 5 decided · 1 failed · 3 held · Device:
   example-device", built only from the level and four counts: what needs you
   now, decisions recorded, failures in the window, and notices held since the
   last digest. When some loops could not be read it adds how many, "so more may
@@ -97,7 +207,8 @@ A digest is a short "So far" push of counts while you are away.
   says how it ended. If you go away again first, the count carries over and
   `afk` says so. If no channel accepts that push it is tried again at most
   once an hour, for up to 24 hours after the end. When you come back
-  yourself, `back` prints the count. No check means no push: if no loop in
+  yourself, `back` prints the count; run after the absence ended without you, it
+  also settles the count, so it is not pushed or carried over again. No check means no push: if no loop in
   scope is being checked, the count waits for `back` or `away status`.
 - **Records.** Each digest is appended to `away/digests.jsonl` (the away id,
   the time, its number, the four counts and whether a channel accepted it), private like the rest of the
@@ -119,6 +230,9 @@ the next time any `afk`, `back` or `away` command reads it, recorded as
 `end_time` or `ceiling` at the moment it passed. A record that cannot be read
 or checked counts as ended.
 
+Questions queued while you were away are printed in full, each with the
+`looptender reply` command that answers it.
+
 ## The summary
 
 ```sh
@@ -134,15 +248,23 @@ failures carry their structured reason code only.
 
 | Part | Source |
 | --- | --- |
-| Needs you | each loop's current hold in `control.json` (held after a refusal or an account restriction, listed first; stop, paused, question, waiting for you, an episode or brief hold), a session waiting on a prompt in its own window (from the loop's `state.json`), and local enrollment requests waiting |
+| Needs you | each loop's current hold in `control.json` (held after a refusal or an account restriction, listed first; stop, paused, question, waiting for you, an episode or brief hold), a session waiting on a prompt in its own window (from the loop's `state.json`), and local enrollment requests waiting; and the [questions](#questions-for-your-return) agents queued |
 | Checks, sends and failures | `runs.jsonl`: checks run, wakes and other sends that succeeded, and checks that failed, with their reason code; `max_sends` as the cap |
 | Holds and controls | `runs.jsonl` control events, and checks that set a hold |
 | Lanes | lane records started or settled in the window, with their state and outcome |
-| Decided | Cortex journal entries with op `decision` in the window, by file and writer kind, from the Cortex memory of the scope's own project only |
+| Decided | Cortex journal entries with op `decision` in the window, by file and writer kind, from the Cortex memory of the scope's own project only, with the absence's id where the decision was recorded under it |
 
 "All clear" means nothing needs you, nothing failed and every record was
 read. A loop whose controls, state, lanes, log or configuration cannot be read
-is named under "Could not read", and the heading says how many loops that is. Lists are cut to their newest 50 rows.
+is named under "Could not read", and the heading says how many loops that is.
+Lists are cut to their newest 50 rows.
+
+A registered loop whose configuration cannot be read has no known project, so
+with a project scope it counts as unread even when it belongs elsewhere, and
+"All clear" does not show. Repair its configuration, or, if the loop is gone,
+find its id with `looptender registry list` and drop it with `looptender
+registry remove --id ID`. With loop scopes only, the name decides and other
+loops are ignored.
 
 Decisions come from the Cortex memory folder that Cortex itself registers for
 the project's repository, never from a folder a loop's memory setting names.
@@ -164,8 +286,9 @@ than 20 seconds is cancelled and left out, not left running.
 Studio's Away page and its "I'm back" button use the same steps through the
 [Studio API](studio-api.md#away): going away is a person's step in their own
 local Studio session, reviewed before it starts, with the same start notice and
-presence rule; ending is open to any session. Studio draws only the levels the
-core lists and does not enforce Quiet itself: the core refuses any other level.
+presence rule; ending is open to any session. From Studio,
+Quiet and Routine can be started; Extended starts at the command line only. The
+review says when a start raises or lowers the level you are at.
 A remote device cannot read or change away mode yet. The
 chooser sets the digest cadence, and Studio lists the digests of the latest
 absence.
@@ -174,8 +297,11 @@ absence.
 
 The away state lives in Looptender's user state folder under `away/`, in a
 private directory: `state.json` holds the current or latest absence,
-`history.jsonl` keeps every version of every absence, and `digests.jsonl`
-keeps the digests sent. Both are plain files
+`history.jsonl` keeps every version of every absence, `digests.jsonl` keeps
+the digests sent, and `queue.jsonl` keeps one line per queued question (the
+away id, the loop, the time, the size and the digest of its text). The text is a
+file of its own under `questions/`, private like the rest, removed by a later
+question once its absence has been over for 30 days. All are plain files
 owned by your account, so every limit here binds cooperative callers only,
-as with claims; the design explains why that is enough for Quiet and not
-for the levels that hand work over.
+as with claims; the design explains why that is enough for Quiet and Routine,
+which add no authority that Looptender enforces, and not for Unleashed.

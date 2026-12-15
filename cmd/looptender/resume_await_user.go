@@ -74,7 +74,7 @@ func awaitOnlyResume(e env, cfg *config.Config, note, since string) int {
 		cleared, newEpisode = c, c.NewEpisode
 		return nil
 	}, func(f control.File, c *incident.ControlChange) {
-		c.Caller, c.NewEpisode = controlCaller(f), newEpisode
+		c.Caller, c.NewEpisode = recordedCaller(f), newEpisode
 	}, suppliedRoutine(e.ctx))
 	historyFailed := errors.Is(err, errControlHistory)
 	if historyFailed {

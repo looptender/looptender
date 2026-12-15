@@ -127,11 +127,11 @@ var awayT0 = time.Date(2030, 3, 4, 9, 0, 0, 0, time.UTC)
 
 func TestAfkStartsQuietAndTellsBBPushWithoutNames(t *testing.T) {
 	f := newAwayFixture(t, awayT0)
-	code, out, errs := f.cmd("afk", "--for", "2h")
+	code, out, errs := f.cmd("afk", "--level", "quiet", "--for", "2h")
 	if code != exitOK {
 		t.Fatalf("afk = %d %s %s", code, out, errs)
 	}
-	if !strings.HasPrefix(out, "away: aw-") || !strings.Contains(out, "quiet") || !strings.Contains(out, "project:example-app") || !strings.Contains(out, "Nothing an agent may do has changed") {
+	if !strings.HasPrefix(out, "away: aw-") || !strings.Contains(out, "quiet") || !strings.Contains(out, "project:example-app") || !strings.Contains(out, "No permission, route, control or hold changed") || !strings.Contains(out, "agents in scope are told with their next wake: "+away.Meaning(away.Quiet)) {
 		t.Fatalf("output = %s", out)
 	}
 	r, err := away.Load(f.awayDir)
@@ -188,7 +188,7 @@ func TestAfkPersonGuardHonoursEveryMarker(t *testing.T) {
 
 func TestAfkRefusesLevelsNotYetBuilt(t *testing.T) {
 	f := newAwayFixture(t, awayT0)
-	for _, level := range []string{"routine", "extended", "unleashed", "full"} {
+	for _, level := range []string{"unleashed", "full"} {
 		code, _, errs := f.cmd("afk", "--level", level)
 		if code != exitUsage || !strings.Contains(errs, "not available") {
 			t.Fatalf("%s: afk = %d %s", level, code, errs)
@@ -300,7 +300,7 @@ func TestAfkAgainExtendsTheSameAbsence(t *testing.T) {
 	if r.ID != first.ID || !r.Since.Equal(awayT0) || !r.Until.Equal(awayT0.Add(210*time.Minute)) || r.Generation != 2 {
 		t.Fatalf("record = %+v", r)
 	}
-	if p := f.pushes(); len(p) != 2 || !strings.Contains(p[1], "Away mode changed (Quiet)") {
+	if p := f.pushes(); len(p) != 2 || !strings.Contains(p[1], "Away mode changed (Routine)") {
 		t.Fatalf("an extension must send a notice too: %q", p)
 	}
 }

@@ -27,6 +27,8 @@ type Spec struct {
 	Prompt       PromptVia
 	Capabilities Capabilities
 
+	SessionTotalVersions []string
+
 	MaxOutput      int64
 	ValidSession   func(session string) bool
 	Argv           func(set Settings, session, promptFile string) []string
@@ -56,6 +58,7 @@ type Capabilities struct {
 	StructuredWaiting bool
 	TurnUsage         bool
 	TurnSpend         bool
+	TellsTurnEnd      bool
 }
 
 type Settings struct {
@@ -73,11 +76,16 @@ type Reading struct {
 	Session       string
 	UnsafeSession bool
 	Completed     bool
+	EndedNormally bool
 	Waiting       bool
 	Class         decide.ErrorClass
 	Evidence      evidence.Detail
 	Usage         *adapter.TurnUsage
 	CostUSD       *float64
+	Models        map[string]ModelCost
+	TurnTokens    float64
+	SessionTokens float64
+	NoUsage       string
 }
 
 type Limits struct {
@@ -140,6 +148,9 @@ func (s *Spec) ObservationInputs() []string {
 	if s.ValidSession != nil || s.Capabilities.ExactResume {
 		in = append(in, "SessionLost")
 	}
+	if s.Capabilities.TellsTurnEnd {
+		in = append(in, "TurnCompletedAt")
+	}
 	sort.Strings(in)
 	return in
 }
@@ -156,6 +167,7 @@ func (s *Spec) Abilities() (can, cannot []string) {
 	add(s.Capabilities.ExactResume, "continue the same session on later turns", "continue a session: every turn starts a new one")
 	add(s.Capabilities.Stoppable, "stop a running turn", "stop a running turn")
 	add(s.Capabilities.StructuredErrors, "classify a failed turn from its declared codes", "classify a failed turn: every failure is unknown")
+	add(s.Capabilities.TellsTurnEnd, "tell a turn that finished from one that only stopped", "tell a turn that finished from one that only stopped")
 	add(s.Capabilities.StructuredWaiting, "hold for a person when a turn ends waiting on one", "tell that a turn is waiting on a person")
 	add(s.Probe.Command != nil, "check the account and model with a probe, so it can be a fallback", "check the account and model: it cannot be a fallback without a command probe")
 	add(s.Limits != nil, "ask whether an unclassified failure is a usage limit", "tell a usage limit from another failure unless a declared code says so")
@@ -196,6 +208,8 @@ type Headless struct {
 	spec *Spec
 	set  Settings
 	dir  Dir
+
+	capped bool
 }
 
 func New(a config.Agent, dir string) (h *Headless, ok bool) {
@@ -363,7 +377,11 @@ func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err err
 	guard = nil
 	waiting := h.waiting(r) && !h.dir.waitAdopted(st.Record)
 	if r.Completed {
-		return decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, DeferredInteraction: waiting, Evidence: r.Evidence}, nil
+		obs := decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, DeferredInteraction: waiting, Evidence: r.Evidence}
+		if h.spec.Capabilities.TellsTurnEnd && r.EndedNormally {
+			obs.TurnCompletedAt = h.dir.completedAt()
+		}
+		return obs, nil
 	}
 	obs = decide.Observation{State: decide.Error, ErrorClass: r.Class, DeferredInteraction: waiting, Evidence: r.Evidence}
 	if l := h.spec.Limits; l != nil && obs.ErrorClass == decide.ErrUnknown && !sessionLost {
@@ -423,7 +441,14 @@ func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) e
 	if h.spec.AccountEnv != "" {
 		h.dir.recordSessionHome(h.spec.AccountEnv, h.set.Env)
 	}
-	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, "")
+	key := ""
+	if h.spec.Capabilities.TurnSpend {
+		if key, err = randomStopID(); err != nil {
+			return err
+		}
+		h.dir.keepSessionCost(st, h.sessionCostForNext(ctx, st, session, key))
+	}
+	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, key)
 	return err
 }
 
@@ -458,7 +483,11 @@ func (h *Headless) LatestTurnSpend() (adapter.TurnSpend, bool) {
 		out.EndedAt = at
 	}
 	if st.Phase == Finished {
-		out.CostUSD = h.spec.Read(st).CostUSD
+		r := h.spec.Read(st)
+		if r.CostUSD != nil {
+			out.NoUsage = r.NoUsage
+		}
+		out.CostUSD, out.Basis, out.Counted = h.dir.sessionCostBefore(st).turnCost(r, h.spec.SessionTotalVersions)
 	}
 	return out, true
 }
@@ -472,6 +501,7 @@ func (h *Headless) CapTurn(usd float64) {
 	if !h.spec.Capabilities.TurnSpend {
 		return
 	}
+	h.capped = true
 	options := map[string]string{}
 	for k, v := range h.set.Options {
 		options[k] = v
@@ -486,6 +516,8 @@ func turnID(rec Record) string {
 	sum := sha256.Sum256([]byte(waitKey(rec)))
 	return hex.EncodeToString(sum[:12])
 }
+
+func (h *Headless) TellsTurnEnd() bool { return h.spec.Capabilities.TellsTurnEnd }
 
 func (h *Headless) LastTurn() (string, bool) {
 	rec, err := h.dir.record()

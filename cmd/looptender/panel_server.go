@@ -468,7 +468,7 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "refused", http.StatusBadRequest)
 				return
 			}
-			rest = mapped
+			rest, r = mapped, withStudioReview(r)
 		}
 		if rest == notifyPath {
 			h.state.touch()

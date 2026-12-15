@@ -51,6 +51,7 @@ type Cursor struct {
 	Pending          map[string]string  `json:"pending,omitempty"`
 	LastEventAt      time.Time          `json:"lastEventAt,omitempty"`
 	TurnEndedAt      time.Time          `json:"turnEndedAt,omitempty"`
+	TurnCompletedAt  time.Time          `json:"turnCompletedAt,omitzero"`
 	ScannedAt        time.Time          `json:"scannedAt,omitempty"`
 	AnsweringRequest bool               `json:"answeringRequest,omitempty"`
 	TurnStartSeq     int64              `json:"turnStartSeq,omitempty"`
@@ -203,7 +204,7 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 		c.TurnSeq, c.Error = e.Seq, nil
 		c.TurnStarts++
 		c.TurnStartSeq, c.OpenTools, c.ToolsUncertain = e.Seq, nil, false
-		c.TurnStartedMs, c.TurnEndedAt = 0, time.Time{}
+		c.TurnStartedMs, c.TurnEndedAt, c.TurnCompletedAt = 0, time.Time{}, time.Time{}
 		if at := e.time(); !at.IsZero() {
 			c.TurnStartedMs = at.UnixMilli()
 		}
@@ -249,6 +250,12 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 		}
 		if json.Unmarshal(e.Data, &d) != nil || c.ProviderThread == "" || c.ref(d.ProviderThread) != c.ProviderThread {
 			return
+		}
+		if e.Type == "turn/completed" {
+			c.TurnCompletedAt = time.Time{}
+			if d.Status == "completed" {
+				c.TurnCompletedAt = c.TurnEndedAt
+			}
 		}
 		if c.TurnStartSeq > 0 && (e.Type == "item/agentMessage/delta" && d.ItemID != "" ||
 			e.Type == "item/started" && d.Item.ID != "" && d.Item.Type != "" && d.Item.Type != "userMessage") {
