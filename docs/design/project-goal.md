@@ -395,10 +395,15 @@ Reply **as recommended** to choose all six.
 
 ## Follow-up, not part of G1 to G6
 
-**G7. Should one product be able to span repositories and link separate
-projects?** Yes. Default to one project when the work has one owner, one
-agreement and one audience for memory. Use a group when ownership, rules
-or privacy differ. Make this a separate slice after the goal slices.
+**G7a. Should one project cover several repositories?** Yes. Make this
+the default choice for one person on one device with one agreement and
+one audience for memory. Build it in a separate slice after the goal slices.
+
+**G7b. Should separate projects be able to form a group?** Yes in principle,
+as a separate decision. Defer groups until online Studio supports teams,
+multiple people and devices. The [online Studio design](accounts-and-online-studio.md)
+leaves teams out of its first scope. The Parcel example below depends on
+that future work. Choosing G7a alone approves no group sharing.
 
 ### Why siblings look unrelated today
 
@@ -417,41 +422,78 @@ there today. G1 would bind the shared goal history to the same project.
 
 | | One project with several repositories | A group of separate projects |
 | --- | --- | --- |
-| Example | **Orchard** has an app, interface, private export service and website. One team wants readers to export a notebook from the app and follow the instructions on the site. All four loops may read the same project notes. | **Parcel** links six service projects. The Orders team owns checkout, pricing and billing. The Delivery team owns dispatch, tracking and returns. Both need one parcel ID across the six services. Billing notes must stay with billing, and the teams have different release rules. |
+| Example | **Orchard** has an app, interface, private export service and website. One person wants readers to export a notebook from the app and follow the instructions on the site. All four loops may read the same project notes. | **Parcel** links six service projects. The Orders team owns checkout, pricing and billing. The Delivery team owns dispatch, tracking and returns. Both need one parcel ID across the six services. Billing notes must stay with billing, and the teams have different release rules. |
 | Setup | A person chooses Orchard as the display name and lists four canonical repository paths on one Cortex project record. Review the loops gaining access, one memory folder, goal and agreement before confirming. | A person creates Parcel and invites six registered projects by stable ID. Each project's owner confirms membership, the shared audience and the text its loops may receive. Each keeps its own memory, goal and working agreement. |
-| Ordinary wake | The website loop keeps its documentation task. Its memory pointer names Orchard's folder. With sharing on, it receives Orchard's reviewed export goal. It gets no extra access to the private service checkout. | The tracking loop keeps its task, tracking memory pointer and opted-in tracking goal. Each member’s opted-in loops also receive the group goal and shared decisions, such as “Preserve the parcel ID on returns”, to read alongside local instructions. No billing notes, other member goals or sibling memory pointers travel with them. |
+| Ordinary wake | The website loop keeps its documentation task. Its memory pointer names Orchard's folder. With sharing on, it receives Orchard's reviewed export goal. It gets no extra access to the private service checkout. | The tracking loop keeps its task, tracking memory pointer and opted-in tracking goal. After its owner accepts the revision, each member’s opted-in loops also receive the group goal and shared decisions, such as “Preserve the parcel ID on returns”, to read alongside local instructions. No billing notes, other member goals or sibling memory pointers travel with them. |
 | Who writes | A person edits Orchard's shared goal or accepts a bound loop's proposal under G3. Ordinary memory notes stay outside the wake text. | The person responsible for Parcel writes or accepts the exact group goal and decisions. Member loops can propose changes. Only the writing session can see its pending text in a wake. A group decision cannot change a member's agreement. |
-| Away and Studio | A new Orchard away scope covers all four repositories. Studio shows one project, with its loops grouped by repository. | A tracking away scope stays local. An explicit Parcel scope previews all six members before selection. Studio shows the shared goal, decisions and permitted status counts across members. Opening private details requires access to that member. |
+| Away and Studio | A new Orchard away scope covers all four repositories. Studio shows one project, with its loops grouped by repository. | A tracking away scope stays local. A Parcel view lists all six members, with away scope limited to the projects each person controls. Studio shows the shared goal, decisions and permitted status counts across members. Opening private details requires access to that member. |
 
 Orchard benefits from one record because a change to the export format
 affects all four repositories and everyone can read the same notes. Parcel
 needs agreement on the identifier alone. Combining its records would expose
 billing notes and leave two teams trying to use one release agreement.
 
-### Resolution and boundaries
+### G7a conversion on one device
 
-Resolve each tracked path through the registry. Paths in the same project
+Allow each repository in only one project. Resolve each tracked path
+through the registry. Paths in the same project
 resolve once, regardless of order. Keep existing folder-derived names as
 aliases for that project and retain the old fallback for unregistered
 repositories. If an alias is ambiguous, ask for the registered slug. If
 paths cross projects or conflict with an existing binding, require a person
 to resolve the binding before sharing. Preserve existing opt-outs. Preview
 which repositories an old alias covers when setting a new away scope.
-Never combine existing memory folders or widen an active away scope
-during conversion.
+Never merge memory folders automatically.
 
-Allow at most one project per repository and at most one group per project.
+**Saved scope keeps its original meaning.** Save the exact repositories
+or loops each scope resolves to. Keep every recorded absence, active or
+past, bound to that set. Preserve the same boundary for a saved phone
+scope and any project named in an Unleashed box. Never reinterpret a saved
+alias as permission for more repositories. If the original set cannot be
+verified, refuse reuse until the person reviews and saves it at the device.
+For example, a phone scope saved for `project:orchard-app` covers only the
+app. If that name now resolves to all four repositories, refuse Telegram
+`/afk` with “save the phone scope again at the device”. Compare the full
+set on every use, including removals and substitutions.
+
+**Registry format decision.** Version 1 checks each entry's single
+`repoPath` against its key and requires unique slugs. Use registry schema
+version 2 with one stable project ID and a list of canonical paths per
+project. Save a private version 1 backup before atomic conversion. An older
+build refuses the unsupported registry version. Before downgrading, stop
+registry writes and restore the matching backup only if nothing changed
+since conversion. Otherwise reconcile later edits and explicitly map each
+project back to one repository first. Never silently discard paths or
+reassign memory on rollback.
+
+Test before and after conversion for each affected loop. Check Cortex
+memory binding, project goal and sharing, working agreement lookup,
+`registry current` including ambiguous matches, Cortex claims, Studio and
+status grouping, away `loop:` and `project:` matching, recorded absences,
+saved phone scopes and Unleashed boxes. Preserve G5's per-project question
+cap across combined histories using the latest attempt. Verify that
+conversion alone leaves idle spacing unchanged.
+
+### G7b sharing after teams are available
+
+Allow at most one group per project.
 Refuse a second membership, even through an alias. A shared decision that
 conflicts with a member decision goes back to the people responsible.
 The agent follows the member's restrictions and continues independent
 authorized work. Looptender never compares the meaning of the texts.
 
-Keep group content in its own record. Share only what a person wrote or
-acknowledged for that audience. Recheck membership and revision before
-delivery and review the shared content again before adding a member.
+Keep group content in its own record. The group owner writes or accepts
+each revision for its intended audience. At joining and after **every**
+change to the group goal or a shared decision, each member project's owner
+must accept the exact revision for that member's loops. Bind acceptance to
+the content digest, project and membership list. Adding a member requires
+fresh review by all members before sharing with the expanded audience.
+Recheck those bindings before delivery. Withhold unaccepted group content
+without delaying the member's wake. Removal ends future group delivery.
 Use the same preview and 2 KiB total project context limit, with the
 member and group sections labelled separately. Require both sections
-to fit at review without dropping a shared decision or member restriction. Delivery cannot prove that an agent read it.
+to fit at review without dropping a shared decision or member restriction.
+Delivery cannot prove that an agent read it.
 If Orchard's website loop must not read service notes, choose separate
 projects with isolated memory access before linking them. Group membership
 cannot isolate files already readable by the same local account. Carrying
