@@ -21,7 +21,19 @@ func agreementFolderErr(err error) error {
 	return err
 }
 
-func openAgreementFolder(path string, create, refuseCheckout bool) (agreementFolder, error) {
+func agreementNoCheckoutAt(fd int) error {
+	var st unix.Stat_t
+	err := unix.Fstatat(fd, ".git", &st, unix.AT_SYMLINK_NOFOLLOW)
+	if err == nil {
+		return errAgreementCheckout
+	}
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+	return err
+}
+
+func openAgreementFolder(path string, create bool) (agreementFolder, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return nil, errors.New("the folder is not a clean absolute path")
 	}
@@ -32,6 +44,10 @@ func openAgreementFolder(path string, create, refuseCheckout bool) (agreementFol
 	for _, part := range strings.Split(strings.TrimPrefix(path, "/"), "/") {
 		if part == "" {
 			continue
+		}
+		if err := agreementNoCheckoutAt(fd); err != nil {
+			unix.Close(fd)
+			return nil, err
 		}
 		next, err := unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 		if errors.Is(err, unix.ENOENT) && create {
@@ -47,17 +63,9 @@ func openAgreementFolder(path string, create, refuseCheckout bool) (agreementFol
 		}
 		fd = next
 	}
-	if refuseCheckout {
-		var st unix.Stat_t
-		err := unix.Fstatat(fd, ".git", &st, unix.AT_SYMLINK_NOFOLLOW)
-		if err == nil {
-			unix.Close(fd)
-			return nil, errAgreementCheckout
-		}
-		if !errors.Is(err, unix.ENOENT) {
-			unix.Close(fd)
-			return nil, err
-		}
+	if err := agreementNoCheckoutAt(fd); err != nil {
+		unix.Close(fd)
+		return nil, err
 	}
 	return &agreementPinnedFolder{fd: fd}, nil
 }
@@ -170,6 +178,11 @@ func (f *agreementPinnedFolder) lock(name string) (func(), error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
+		unix.Close(fd)
+		return nil, errors.Join(errAgreementNotRegular, err)
 	}
 	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		unix.Close(fd)

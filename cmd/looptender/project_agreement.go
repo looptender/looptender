@@ -54,6 +54,7 @@ var (
 	errAgreementNotRegular   = errors.New("the file is a link or not a regular file")
 	errAgreementTooLarge     = errors.New("the file is larger than 64 KiB")
 	errAgreementBusy         = errors.New("another command is changing this working agreement; try again")
+	errAgreementUnconfirmed  = errors.New("agreement.json was written, but the record of the person's confirmation was not")
 )
 
 type agreementFolder interface {
@@ -255,11 +256,11 @@ func agreementDigestFolder(create bool) (agreementFolder, error) {
 	if err != nil {
 		return nil, err
 	}
-	return openAgreementFolder(dir, create, false)
+	return openAgreementFolder(dir, create)
 }
 
 func agreementProjectFolder(projectDir string) (agreementFolder, error) {
-	return openAgreementFolder(projectDir, false, true)
+	return openAgreementFolder(projectDir, false)
 }
 
 func writeAgreement(projectDir string, rec agreementRecord, exclusive bool) (bool, error) {
@@ -310,7 +311,7 @@ func writeAgreement(projectDir string, rec agreementRecord, exclusive bool) (boo
 		return false, fmt.Errorf("agreement.json: %s; nothing written", agreementReason(err))
 	}
 	if err := dig.replace(rec.Project+".json", append(digest, '\n')); err != nil {
-		return false, fmt.Errorf("agreement.json was written, but the record of the person's confirmation was not (%s), so show reports it as changed outside a person's review; run set again", agreementReason(err))
+		return false, fmt.Errorf("%w (%s), so show reports it as changed outside a person's review; run set again", errAgreementUnconfirmed, agreementReason(err))
 	}
 	return true, nil
 }

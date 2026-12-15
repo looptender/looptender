@@ -23,6 +23,17 @@ func agreementPlainFolder(info os.FileInfo) bool {
 	return info.IsDir() && info.Mode()&fs.ModeSymlink == 0 && info.Mode()&fs.ModeIrregular == 0
 }
 
+func agreementNoCheckoutIn(dir string) error {
+	_, err := os.Lstat(filepath.Join(dir, ".git"))
+	if err == nil {
+		return errAgreementCheckout
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 func agreementWalk(path string, create bool) (os.FileInfo, error) {
 	volume := filepath.VolumeName(path)
 	dir := volume + string(filepath.Separator)
@@ -33,6 +44,9 @@ func agreementWalk(path string, create bool) (os.FileInfo, error) {
 	for _, part := range strings.Split(strings.TrimPrefix(path[len(volume):], string(filepath.Separator)), string(filepath.Separator)) {
 		if part == "" {
 			continue
+		}
+		if err := agreementNoCheckoutIn(dir); err != nil {
+			return nil, err
 		}
 		dir = filepath.Join(dir, part)
 		info, err = os.Lstat(dir)
@@ -49,23 +63,19 @@ func agreementWalk(path string, create bool) (os.FileInfo, error) {
 			return nil, errAgreementLinkedFolder
 		}
 	}
+	if err := agreementNoCheckoutIn(dir); err != nil {
+		return nil, err
+	}
 	return info, nil
 }
 
-func openAgreementFolder(path string, create, refuseCheckout bool) (agreementFolder, error) {
+func openAgreementFolder(path string, create bool) (agreementFolder, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return nil, errors.New("the folder is not a clean absolute path")
 	}
 	info, err := agreementWalk(path, create)
 	if err != nil {
 		return nil, err
-	}
-	if refuseCheckout {
-		if _, err := os.Lstat(filepath.Join(path, ".git")); err == nil {
-			return nil, errAgreementCheckout
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
 	}
 	return &agreementPathFolder{path: path, info: info}, nil
 }
@@ -187,6 +197,9 @@ func (f *agreementPathFolder) publish(name string, data []byte) (bool, error) {
 
 func (f *agreementPathFolder) lock(name string) (func(), error) {
 	if err := f.same(); err != nil {
+		return nil, err
+	}
+	if _, err := f.regular(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 	l, err := lock.AcquireNamed(f.path, strings.TrimSuffix(name, ".lock"))

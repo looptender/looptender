@@ -206,7 +206,7 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	r.Limits.LaneProgress = o.laneProgress
 	if a := o.agreement; a != nil {
 		r.WorkingAgreement, r.WorkingAgreementReason = a.State, a.Reason
-		if a.State == initAgreementSet || a.State == initAgreementPlanned {
+		if a.State == initAgreementSet || a.State == initAgreementPlanned || a.State == initAgreementUnconfirmed {
 			r.WorkingAgreementPreset = a.Answers.Preset
 		}
 	}

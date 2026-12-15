@@ -459,7 +459,7 @@ func TestInitAgreementReportsAFailedWrite(t *testing.T) {
 	if rep.WorkingAgreement != initAgreementFailed || !strings.Contains(rep.WorkingAgreementReason, "example state folder failure") {
 		t.Fatalf("workingAgreement = %q %q", rep.WorkingAgreement, rep.WorkingAgreementReason)
 	}
-	if !strings.Contains(errOut, "not written") {
+	if !strings.Contains(errOut, "the working agreement was not written") || strings.Contains(errOut, "but not confirmed") {
 		t.Fatalf("stderr does not say it was not written: %s", errOut)
 	}
 	if _, err := os.Stat(f.agreementPath()); !os.IsNotExist(err) {

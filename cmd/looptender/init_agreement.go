@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"path/filepath"
 )
 
@@ -15,6 +14,7 @@ const (
 	initAgreementExisting    = "existing"
 	initAgreementFailed      = "failed"
 	initAgreementUnavailable = "unavailable"
+	initAgreementUnconfirmed = "unconfirmed"
 )
 
 type initAgreementPlan struct {
@@ -52,7 +52,7 @@ func planInitAgreement(o *initOptions, visited map[string]bool) error {
 		return nil
 	}
 	plan := &initAgreementPlan{Slug: m.From, ProjectDir: filepath.Dir(m.Path), State: initAgreementUnset}
-	if state, reason := initAgreementOnDisk(plan.ProjectDir); state != initAgreementUnset {
+	if state, reason := initAgreementOnDisk(plan.ProjectDir, plan.Slug); state != initAgreementUnset {
 		if given && state == initAgreementExisting {
 			return fmt.Errorf("Cortex project %s already has a working agreement; a person changes it with looptender project agreement set", plan.Slug)
 		}
@@ -80,18 +80,13 @@ func planInitAgreement(o *initOptions, visited map[string]bool) error {
 	return nil
 }
 
-func initAgreementOnDisk(projectDir string) (string, string) {
-	proj, err := agreementProjectFolder(projectDir)
-	if err != nil {
-		return initAgreementUnavailable, "the Cortex project folder: " + agreementReason(err)
-	}
-	defer proj.close()
-	_, err = proj.read(agreementFileName)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
+func initAgreementOnDisk(projectDir, slug string) (string, string) {
+	rep := agreementShow(projectDir, slug)
+	switch rep.Status {
+	case agreementStatusUnset:
 		return initAgreementUnset, ""
-	case err != nil:
-		return initAgreementUnavailable, "agreement.json: " + agreementReason(err)
+	case agreementStatusUnavail:
+		return initAgreementUnavailable, rep.Reason
 	}
 	return initAgreementExisting, ""
 }
@@ -129,6 +124,10 @@ func initRecordAgreement(e env, o initOptions, tell io.Writer) {
 	}
 	written, err := writeAgreement(a.ProjectDir, buildAgreement(a.Slug, a.Answers, agreementNow()), true)
 	switch {
+	case errors.Is(err, errAgreementUnconfirmed):
+		a.State, a.Reason = initAgreementUnconfirmed, err.Error()
+		e.errf("init: warning: %s; a person confirms it with looptender project agreement set --slug %s", err, a.Slug)
+		fmt.Fprintf(tell, "Working agreement for %s: agreement.json written, but not confirmed (%s).\n", a.Slug, err)
 	case err != nil:
 		fail(err.Error())
 	case !written:
