@@ -492,6 +492,8 @@ fresh, user-verified passkey check, over the tailnet path or the relay"
 
 ## 5. Slices
 
+See the [R1 security review](relay-r1-review.md) for the checks before wiring pause and stop.
+
 Each slice is a separate pull request in this repository (device and client)
 and in `looptender-cloud` (relay), and each starts only on the owner's word.
 
