@@ -32,7 +32,10 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   `--scope all`. A project is the repository itself (its resolved path), not its
   folder name: two repositories both called `example-app` are two projects.
   When a name matches more than one, `--scope project:NAME` is refused; run
-  `afk` from inside the one you mean.
+  `afk` from inside the one you mean. A project's name is its repository
+  folder's base name. When a name matches nothing, `afk` and `away
+  phone-scope` are refused, and the refusal lists the projects that have a
+  registered loop. A refusal sent to Telegram names none.
 - **`--scope all`.** Every loop on this device that is current: registered,
   not archived, superseded, completed, stopped or disabled. That includes
   loops that are running and loops that are paused or waiting for you; away

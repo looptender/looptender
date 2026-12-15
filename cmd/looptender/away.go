@@ -709,6 +709,14 @@ func awayProjects(loops []awayLoopRef) []string {
 	return out
 }
 
+func awayKnownProjectsText(loops []awayLoopRef) string {
+	known := awayProjects(loops)
+	if len(known) == 0 {
+		return "no registered loop names a repository, so there is no project to name"
+	}
+	return "the projects with a registered loop are " + strings.Join(known, ", ") + " (a project is named after its repository's folder)"
+}
+
 func awayCurrentProject(loops []awayLoopRef) (away.Project, error) {
 	wd, err := awayWorkDir()
 	known := awayProjects(loops)
@@ -805,7 +813,7 @@ func awayCheckScopes(scopes []string, loops []awayLoopRef, known []away.Project)
 		}
 		switch len(keys) {
 		case 0:
-			return nil, fmt.Errorf("%w %s", errAwayNoLoopMatches, s)
+			return nil, fmt.Errorf("%w %s; %s", errAwayNoLoopMatches, s, awayKnownProjectsText(loops))
 		case 1:
 			for key, n := range keys {
 				projects = append(projects, away.Project{Name: n, Key: key})
