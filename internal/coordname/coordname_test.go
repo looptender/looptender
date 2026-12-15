@@ -1,0 +1,138 @@
+package coordname
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+type fixture struct {
+	Projects []struct {
+		Facts   Facts  `json:"facts"`
+		Project string `json:"project"`
+		Source  string `json:"source"`
+	} `json:"projects"`
+	Coordinators []struct {
+		Facts    Facts       `json:"facts"`
+		Provider string      `json:"provider"`
+		Loops    []KnownLoop `json:"loops"`
+		Name     string      `json:"name"`
+		ID       string      `json:"id"`
+	} `json:"coordinators"`
+	Successors []struct {
+		Predecessor struct {
+			Loop        string `json:"loop"`
+			DisplayName string `json:"displayName"`
+		} `json:"predecessor"`
+		Provider string                  `json:"provider"`
+		Loops    []struct{ Loop string } `json:"loops"`
+		Name     *string                 `json:"name"`
+		ID       *string                 `json:"id"`
+	} `json:"successors"`
+	Issues []struct {
+		Typed string   `json:"typed"`
+		Kinds []string `json:"kinds"`
+		Taken []int    `json:"taken"`
+	} `json:"issues"`
+}
+
+func loadFixture(t *testing.T) fixture {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "integrations", "bb-plugin-keepgoing", "coordinator-names.fixture.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f fixture
+	if err := json.Unmarshal(b, &f); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Projects) == 0 || len(f.Coordinators) == 0 || len(f.Successors) == 0 || len(f.Issues) == 0 {
+		t.Fatal("shared fixture is missing a table")
+	}
+	return f
+}
+
+func TestProjectMatchesSharedFixture(t *testing.T) {
+	for _, row := range loadFixture(t).Projects {
+		got := ProposedProject(row.Facts)
+		if got.Project != row.Project || string(got.Source) != row.Source {
+			t.Errorf("%+v: got %q %q, want %q %q", row.Facts, got.Project, got.Source, row.Project, row.Source)
+		}
+	}
+}
+
+func TestCoordinatorMatchesSharedFixture(t *testing.T) {
+	for _, row := range loadFixture(t).Coordinators {
+		got := Propose(row.Facts, ProviderName(row.Provider, ""), row.Loops, "ab12", "")
+		if got.Name != row.Name || got.ID != row.ID {
+			t.Errorf("%+v %s: got %q %q, want %q %q", row.Facts, row.Provider, got.Name, got.ID, row.Name, row.ID)
+		}
+	}
+}
+
+func TestSuccessorMatchesSharedFixture(t *testing.T) {
+	for _, row := range loadFixture(t).Successors {
+		var loops []string
+		for _, l := range row.Loops {
+			loops = append(loops, l.Loop)
+		}
+		name, id, ok := Successor(row.Predecessor.Loop, row.Predecessor.DisplayName, row.Provider, loops)
+		if row.Name == nil {
+			if ok {
+				t.Errorf("%s: want no successor, got %q %q", row.Predecessor.Loop, name, id)
+			}
+			continue
+		}
+		if !ok || name != *row.Name || id != *row.ID {
+			t.Errorf("%s: got %q %q %v, want %q %q", row.Predecessor.Loop, name, id, ok, *row.Name, *row.ID)
+		}
+	}
+}
+
+func TestIssuesMatchSharedFixture(t *testing.T) {
+	project := ProposedProject(Facts{BBProject: "example-notes"})
+	for _, row := range loadFixture(t).Issues {
+		taken := map[int]bool{}
+		for _, n := range row.Taken {
+			taken[n] = true
+		}
+		var kinds []string
+		for _, i := range Issues(row.Typed, project, "Codex", taken) {
+			kinds = append(kinds, string(i.Kind))
+		}
+		sort.Strings(kinds)
+		want := append([]string(nil), row.Kinds...)
+		sort.Strings(want)
+		if strings.Join(kinds, ",") != strings.Join(want, ",") {
+			t.Errorf("%q: got %v, want %v", row.Typed, kinds, want)
+		}
+	}
+}
+
+func TestLongNamesKeepRoleAndProvider(t *testing.T) {
+	name := Name(strings.Repeat("A", 120), "Claude Code", 2)
+	if utf8.RuneCountInString(name) > MaxNameChars || !strings.HasSuffix(name, " · Coordinator 2 (Claude Code)") {
+		t.Fatalf("long name: %q", name)
+	}
+	got := Propose(Facts{BBProject: strings.Repeat("x", 90)}, "Codex", nil, "ab12", "")
+	if len(got.ID) > MaxIDChars || !strings.HasSuffix(got.ID, "-coordinator") {
+		t.Fatalf("long id: %q", got.ID)
+	}
+	if p, ok := Parse(got.Name); !ok || p.Provider != "Codex" {
+		t.Fatalf("parse long name: %+v %v", p, ok)
+	}
+}
+
+func TestCleanAndRandom(t *testing.T) {
+	if got := Clean("  Example‮ Notes\n\t· Coordinator "); got != "Example Notes · Coordinator" {
+		t.Fatalf("clean: %q", got)
+	}
+	r := Random4()
+	if len(r) != 4 || strings.Trim(r, "abcdefghijklmnopqrstuvwxyz0123456789") != "" {
+		t.Fatalf("random4: %q", r)
+	}
+}
