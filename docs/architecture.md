@@ -717,7 +717,11 @@ coordinator lists show the same current name, while which loops count as
 coordinators still comes from the recorded name; the label a successor
 inherits (`livePredecessorLabel`, `inheritedName`) stays the recorded name.
 `display-name.json` keeps its format, so an earlier build reads the same loop
-unchanged.
+unchanged. `internal/projectnames` keeps how this device spells each
+project folder's name in `project-names.json`, keyed by the folder's resolved
+path, read and written through `internal/pinneddir` under a named lock. Only
+`project name` and Studio's coordinator proposal read it (a source test holds
+that), and it is never put in public output.
 
 ## Manual memory source bridge
 

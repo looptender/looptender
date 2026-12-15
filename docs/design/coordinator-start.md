@@ -115,8 +115,10 @@ and capitalised: "Example Notes". Any other name is used as it is.
   flagged. **Use for this project** remembers it; **Keep my name** accepts it
   for this loop only and remembers nothing, so a typo does not spread.
 - **If BB's project is renamed**, the next proposal comes from the new name.
-- **Studio and BB share it from slice 3**, when Looptender stores the spelling.
-  Until then only the plugin has it.
+- **Looptender keeps a spelling per folder** from slice 3:
+  `looptender project name set` stores it by the folder's resolved path, and
+  Studio proposes it. The plugin still keeps its own per BB project until it
+  reads Looptender's.
 - **A name with no ASCII letters or digits** is kept in the title and loop name.
   The ID uses the folder's name, or `project-` and four characters if that has
   none either.

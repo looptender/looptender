@@ -1,0 +1,1 @@
+- Core: `looptender project name show|set|forget` keeps how this device spells a project folder's name, keyed by the folder's resolved path, and Studio proposes that spelling when it names a new coordinator for the folder. A moved or renamed folder is asked again. The spelling stays private on the device.
