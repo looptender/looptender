@@ -230,7 +230,12 @@ func TestAgreementCheckoutListingSeesEveryChange(t *testing.T) {
 			return os.WriteFile(filepath.Join(dir, "README.md"), []byte("changed\n"), 0o644)
 		}},
 		{"mode change", func(dir string) error {
-			return os.Chmod(filepath.Join(dir, ".git", "HEAD"), 0o600)
+			head := filepath.Join(dir, ".git", "HEAD")
+			info, err := os.Stat(head)
+			if err != nil {
+				return err
+			}
+			return os.Chmod(head, info.Mode().Perm()^0o100)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
