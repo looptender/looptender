@@ -48,13 +48,22 @@ func TestAParentSwappedForALinkWhileOpeningIsNeverFollowed(t *testing.T) {
 				if werr := d.WriteFile("record.json", []byte(`{}`)); werr != nil {
 					t.Fatal(werr)
 				}
+				f, lerr := d.OpenLock("record.lock")
+				if lerr != nil {
+					t.Fatal(lerr)
+				}
+				f.Close()
 				d.Close()
-				if _, serr := os.Lstat(filepath.Join(base, "example-old", "state", "record.json")); serr != nil {
-					t.Fatalf("the write did not land in the folder that was pinned: %v", serr)
+				for _, name := range []string{"record.json", "record.lock"} {
+					if _, serr := os.Lstat(filepath.Join(base, "example-old", "state", name)); serr != nil {
+						t.Fatalf("%s did not land in the folder that was pinned: %v", name, serr)
+					}
 				}
 			}
-			if _, serr := os.Lstat(filepath.Join(outside, "state", "record.json")); !errors.Is(serr, os.ErrNotExist) {
-				t.Fatalf("the write followed the swapped link: %v", serr)
+			for _, name := range []string{"record.json", "record.lock"} {
+				if _, serr := os.Lstat(filepath.Join(outside, "state", name)); !errors.Is(serr, os.ErrNotExist) {
+					t.Fatalf("%s followed the swapped link: %v", name, serr)
+				}
 			}
 			if at == "example" && err == nil {
 				t.Fatal("a link put in place before its component was opened was followed")

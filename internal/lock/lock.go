@@ -138,3 +138,10 @@ func acquireNamedCreated(stateDir, name string, g snapshot.CreationGuard, try fu
 	}
 	return &Lock{f: f}, nil
 }
+
+func HoldOpen(f *os.File) (*Lock, error) {
+	if err := lockFile(f); err != nil {
+		return nil, err
+	}
+	return &Lock{f: f}, nil
+}

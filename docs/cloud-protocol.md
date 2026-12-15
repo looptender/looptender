@@ -25,7 +25,13 @@ single source of what a device sends. It is embedded in the client, which:
   send anything that does not pass;
 - refuses to load a schema that uses a keyword it does not enforce, leaves an
   object open, or leaves a string or array unbounded;
-- refuses a payload over 32 KiB.
+- refuses a payload over 32 KiB;
+- at masking `names`, the only level that sends loop names, sends every
+  coordinator under its loop ID, such as `example-app-coordinator`, never its
+  display name, so a project's spelling kept on the device does not reach the
+  service. Any display name containing ` · Coordinator`, whatever comes before
+  or after it and in any case or spacing, counts as a coordinator's; a name
+  that only looks like one is sent as its ID too.
 
 The service validates every push against the same schema and refuses unknown
 fields. The list changes only by a reviewed change to that file.
@@ -59,7 +65,7 @@ Chosen per device in `cloud.json`, changed only locally:
 | --- | --- | --- |
 | `counts` | none | device shown as `Device 1` |
 | `masked` (default) | yes, without `model` | `Device 1`, `Loop 3`, `Lane 2` |
-| `names` | yes, with `model` | the device name given at connect, loop display names, lane titles where the default snapshot carries them |
+| `names` | yes, with `model` | the device name given at connect, loop display names, except that every coordinator (any name containing ` · Coordinator`) is sent under its loop ID, lane titles where the default snapshot carries them |
 
 A masked loop name keeps its number on that device: the client numbers each
 listed loop the first time it is listed and keeps that number in its local

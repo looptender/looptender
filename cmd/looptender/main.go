@@ -71,6 +71,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   cortex audit turns --since 24h        Review the day's unsaved commitments and corrections with a capped model call; writes proposals only
   cortex init|status|link|unlink|manifest  Manage canonical project memory, opt-in Claude Code links, and metadata-only sync manifests (operator-only)
   project agreement show|set  Show or set a registered project's working agreement (Standard or Local only); set is a person's
+  project name show|set|forget  Show, set or forget how this device spells a project folder's name; kept privately on this device
   doctor                   Diagnose setup and recent checks without model calls
   runs                     Show recorded runs, sends and chat/session references offline; follow one with --id (text or --json)
   adapter check            Check one process status observation; no resume/stop or loop-state writes by this command
