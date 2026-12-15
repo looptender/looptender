@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -162,7 +163,7 @@ func TestThePresencePromptCountsTheScopesItCannotFit(t *testing.T) {
 		r.Scope = append(r.Scope, "project:"+strings.Repeat(string(rune('a'+i)), 128))
 	}
 	text := awayPresenceText("go away", r, "with no channel to tell you")
-	if len(text) > presenceReasonMax || strings.Count(text, "project “") != 2 || !strings.HasSuffix(text, " and 6 more") {
+	if len(text) > presenceReasonMax || strings.Count(text, "project “") != 2 || !strings.HasSuffix(text, fmt.Sprintf(" and %d more", away.MaxScopes-2)) {
 		t.Fatalf("%d bytes: %s", len(text), text)
 	}
 	if !strings.Contains(text, "until "+awayEndText(r)+", with no channel to tell you, for project “aaa") {

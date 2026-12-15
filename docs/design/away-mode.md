@@ -1966,8 +1966,8 @@ settles it. The recommended answer:
 - **A saved phone scope.** It is set once at the device, in the CLI or Studio,
   for example `looptender away phone-scope --scope project:example-site --scope
   loop:example-api`. It is a fixed list of named projects and loops as at the
-  moment it is saved. "Every project with a live coordinator on this device" is
-  offered only as a way to fill that list, which is then shown and saved as
+  moment it is saved. "Every current loop on this device" (`--scope all`, as
+  built) is offered only as a way to fill that list, which is then shown and saved as
   names, so a new coordinator never joins it without a step at the device.
 - **Setting it is the person's step.** Setting or changing the phone scope is
   done only at the device, and is refused from an agent's session, a BB thread
