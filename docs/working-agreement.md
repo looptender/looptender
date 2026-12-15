@@ -1,0 +1,76 @@
+# A project's working agreement (unreleased)
+
+A registered Cortex project can hold a **working agreement**: the person's answer to how agents work on it. It says how often work is pushed, who merges, what may leave the project, and which provider lanes use, with an optional goal. This is the first slice of the [design](design/working-agreement.md): the record, two presets and the two setup questions. The record is not yet delivered to the coordinator or its lanes; see [Not built yet](#not-built-yet).
+
+## The presets
+
+| | **Standard** (recommended, Enter takes it) | **Local only** |
+| --- | --- | --- |
+| Pushing | `batched`: at most once every 4 hours | `on_request`: only when a person asks |
+| Merging | `person` | `person` |
+| Paid calls | `none` | `none` |
+| Production | `none` | `none` |
+| Credentials and secrets | `none` | `none` |
+| Publishing or copying to another project | `none` | `none` |
+| Network | `default_set`: the model provider, the project's Git remote, and package registries for installs and tests | `provider_only`: the model provider only |
+| Lanes | `follow_coordinator` | `follow_coordinator` |
+
+The design's third preset, Hands-off, is not built: it is not offered, and naming it is refused with nothing written. Changing a single item is not built either.
+
+The **goal** is optional, at most 300 bytes: what should be true when the work is done. **Done when** is optional too, at most 200 bytes: how we will know, including the command that proves it. A skipped goal does not stop work; the agent takes it from the project's plan or asks.
+
+## Commands
+
+```sh
+looptender project agreement show --slug example-app
+looptender project agreement show --project /work/example-app --json
+looptender project agreement set --slug example-app
+looptender project agreement set --slug example-app --preset local --goal "Example app's sign-in page ships" --done-when "make test passes"
+```
+
+The project is found as `cortex status` finds it: `--project DIR` (default: the working directory) or `--slug NAME`. A project that is not registered is refused; run `looptender cortex init` first.
+
+- **`show`** is read-only and runs from anywhere, lanes included. It reports one status:
+  - `unset`: the project has no agreement yet. Agents follow the shared defaults, which match Standard.
+  - `confirmed`: the file is exactly as a person last wrote it.
+  - `changed outside a person's review`: the file differs from what a person last wrote, or a person never wrote it. A person runs `set` to confirm or replace it.
+- **`set`** is a person's action. It is refused, with nothing written, from a BB thread, a supervised session or a process a supervisor started, the same check as `lanes enable`. With no flags it asks the two questions below; Enter at both gives Standard with no goal. With flags it asks nothing; `--preset` is then required. A piped answer it cannot use stops it with nothing written. `set` replaces an existing agreement.
+
+The questions:
+
+```text
+Working agreement for example-app
+
+  1. Standard (recommended)
+     Agents work on their own branch and push in batches, at most once
+     every 4 hours. You merge. ...
+  2. Local only: the same, but nothing is pushed until you ask, and
+     the network is your model provider only.
+
+Choose 1-2 [1]:
+
+Goal: what should be true when this is done, and the command that
+proves it? (Enter to decide later; the agent will ask.)
+Goal [decide later]:
+```
+
+## In `looptender init`
+
+When a new loop is bound to a registered Cortex project ([new-loop memory bindings](project-work.md#new-loop-memory-bindings)) and that project has no agreement:
+
+- **On a terminal or with piped answers**, setup asks the same two questions after its others. The record is written only when the loop is written, never on `--dry-run`. From an agent session the questions are not asked and the agreement stays unset.
+- **With `--non-interactive`**, setup takes `--agreement-preset standard|local`, `--goal` and `--done-when`. With none of them it sets nothing, and `--json` reports `"workingAgreement": "unset"`. With them, `--json` reports `"workingAgreement": "set"` and `"workingAgreementPreset"`. These flags are refused, with nothing created, from an agent session, for a loop not bound to a registered Cortex project, for a project that already has an agreement (change it with `project agreement set`), and with `--agent sessionpipe`.
+- A project that already has an agreement is reported as `"workingAgreement": "existing"`, and nothing is asked.
+
+## Where it is kept
+
+- **`<Cortex root>/<slug>/agreement.json`**, beside the project's `memory/` folder and not inside it, with mode `0600`, written atomically. It holds the schema version, the preset, the goal and done-when when given, each item with its value and source (`preset` for every item in this slice), and who answered, when (UTC) and from where (`terminal`). It is looptender's own file: these commands read it, and nothing reads a memory file to use it.
+- **The confirmation digest** is the SHA-256 of `agreement.json` as a person last wrote it, with who and when, in `agreements/<slug>.json` under looptender's [per-user state directory](configuration.md#per-user-directories). Edits by anyone else are detected, not prevented: an agent on the same account can write any file the person can.
+
+## Not built yet
+
+- The Hands-off preset, and changing, loosening or tightening one item.
+- Delivery: the agreement does not reach the coordinator's or a lane's wake, and a changed record does not yet put `workingAgreementUnusable` in a wake.
+- The Working agreement section in `PROJECT.md`, rendered between markers.
+- Studio: the new-loop form's questions, the Project page and its Needs you entry.
+- Per-item flags for `init --non-interactive`, and the BB plugin's form.

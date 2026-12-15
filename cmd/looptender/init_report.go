@@ -85,6 +85,8 @@ type initReport struct {
 	MemoryDir              *initMemoryDirReport    `json:"memoryDir,omitempty"`
 	ModelPolicy            *initModelPolicyReport  `json:"modelPolicy,omitempty"`
 	RouteProfile           *initRouteProfileReport `json:"routeProfile,omitempty"`
+	WorkingAgreement       string                  `json:"workingAgreement,omitempty"`
+	WorkingAgreementPreset string                  `json:"workingAgreementPreset,omitempty"`
 }
 
 type initModelPolicyReport struct {
@@ -201,6 +203,12 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 		r.Limits.NoProgressTimeout = o.noProgressTimeout.String()
 	}
 	r.Limits.LaneProgress = o.laneProgress
+	if a := o.agreement; a != nil {
+		r.WorkingAgreement = a.State
+		if a.State == initAgreementSet {
+			r.WorkingAgreementPreset = a.Answers.Preset
+		}
+	}
 	if o.dryRun {
 		r.Outcome = "preview"
 	}
