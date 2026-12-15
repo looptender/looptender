@@ -34,9 +34,11 @@ type fixture struct {
 		ID       *string                 `json:"id"`
 	} `json:"successors"`
 	Issues []struct {
-		Typed string   `json:"typed"`
-		Kinds []string `json:"kinds"`
-		Taken []int    `json:"taken"`
+		Typed     string   `json:"typed"`
+		Kinds     []string `json:"kinds"`
+		Taken     []int    `json:"taken"`
+		BBProject string   `json:"bbProject"`
+		Provider  string   `json:"provider"`
 	} `json:"issues"`
 }
 
@@ -94,14 +96,21 @@ func TestSuccessorMatchesSharedFixture(t *testing.T) {
 }
 
 func TestIssuesMatchSharedFixture(t *testing.T) {
-	project := ProposedProject(Facts{BBProject: "example-notes"})
 	for _, row := range loadFixture(t).Issues {
+		bbProject, provider := row.BBProject, row.Provider
+		if bbProject == "" {
+			bbProject = "example-notes"
+		}
+		if provider == "" {
+			provider = "Codex"
+		}
+		project := ProposedProject(Facts{BBProject: bbProject})
 		taken := map[int]bool{}
 		for _, n := range row.Taken {
 			taken[n] = true
 		}
 		var kinds []string
-		for _, i := range Issues(row.Typed, project, "Codex", taken) {
+		for _, i := range Issues(row.Typed, project, provider, taken) {
 			kinds = append(kinds, string(i.Kind))
 		}
 		sort.Strings(kinds)
@@ -124,6 +133,28 @@ func TestLongNamesKeepRoleAndProvider(t *testing.T) {
 	}
 	if p, ok := Parse(got.Name); !ok || p.Provider != "Codex" {
 		t.Fatalf("parse long name: %+v %v", p, ok)
+	}
+	wide := Name(strings.Repeat("A", 120), strings.Repeat("P", 80), 999)
+	if p, ok := Parse(wide); utf8.RuneCountInString(wide) > MaxNameChars || !ok || p.Number != 999 {
+		t.Fatalf("long provider: %q", wide)
+	}
+}
+
+func TestProposalAlwaysFits(t *testing.T) {
+	for _, bbProject := range []string{"Harbor - Docs", "A | B", "Example · Notes", strings.Repeat("A", 120), "tideTables"} {
+		for _, provider := range []string{"Codex", "Example Agent With A Remarkably Long Provider Label"} {
+			project := ProposedProject(Facts{BBProject: bbProject})
+			name := Name(project.Project, provider, 1)
+			if got := Issues(name, project, provider, nil); len(got) != 0 {
+				t.Errorf("%q: %v", name, got)
+			}
+			if !strings.Contains(name, "…") && ProjectPart(name) != project.Project {
+				t.Errorf("project part of %q: %q", name, ProjectPart(name))
+			}
+		}
+	}
+	if got := ProjectPart("Example Nots - Coordinator"); got != "Example Nots" {
+		t.Errorf("project part: %q", got)
 	}
 }
 

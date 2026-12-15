@@ -13,6 +13,7 @@ import (
 const (
 	MaxNameChars = 80
 	MaxIDChars   = 64
+	MaxProvider  = 24
 	Role         = "Coordinator"
 	Separator    = " · "
 )
@@ -179,13 +180,21 @@ func fit(project, rest string, max int) string {
 	return strings.TrimRightFunc(string(chars[:keep]), unicode.IsSpace) + "…" + rest
 }
 
+func ClipProvider(provider string) string {
+	chars := []rune(provider)
+	if len(chars) <= MaxProvider {
+		return provider
+	}
+	return strings.TrimRightFunc(string(chars[:MaxProvider-1]), unicode.IsSpace) + "…"
+}
+
 func Name(project, provider string, number int) string {
 	rest := Separator + Role
 	if number > 1 {
 		rest += " " + strconv.Itoa(number)
 	}
-	if provider != "" {
-		rest += " (" + provider + ")"
+	if shown := ClipProvider(provider); shown != "" {
+		rest += " (" + shown + ")"
 	}
 	return fit(project, rest, MaxNameChars)
 }
@@ -366,12 +375,63 @@ func distance(a, b []rune) int {
 var (
 	otherSeparator = regexp.MustCompile(`\s+([-—–|:])\s+`)
 	trailingParen  = regexp.MustCompile(`\s*\(([^()]*)\)\s*$`)
+	ruleFromEnd    = regexp.MustCompile(`^(.+) · Coordinator(?: (\d{1,3}))? \(([^()]+)\)$`)
 	roleNumber     = regexp.MustCompile(`^(\S+)(?:\s+(\d{1,3}))?$`)
 )
+
+func sameProject(found, expected, whole string) bool {
+	if LooseKey(found) == LooseKey(expected) {
+		return true
+	}
+	if !strings.HasSuffix(found, "…") || utf8.RuneCountInString(whole) != MaxNameChars {
+		return false
+	}
+	kept := LooseKey(strings.TrimSuffix(found, "…"))
+	return kept != "" && strings.HasPrefix(LooseKey(expected), kept)
+}
+
+func sameProvider(found, expected string) bool {
+	return LooseKey(found) == LooseKey(expected) || strings.TrimSpace(found) == ClipProvider(expected)
+}
+
+func numberIssue(raw string, taken map[int]bool) (Issue, bool) {
+	n := 1
+	if raw != "" {
+		n, _ = strconv.Atoi(raw)
+	}
+	if n < 1 || taken[n] {
+		return Issue{Kind: IssueNumber, Number: n}, true
+	}
+	return Issue{}, false
+}
+
+func ProjectPart(typed string) string {
+	name := Clean(typed)
+	if m := ruleFromEnd.FindStringSubmatch(name); m != nil {
+		return strings.TrimSpace(m[1])
+	}
+	at := strings.Index(name, Separator)
+	if other := otherSeparator.FindStringIndex(name); other != nil && (at < 0 || other[0] < at) {
+		at = other[0]
+	}
+	if at >= 0 {
+		name = name[:at]
+	}
+	return strings.TrimSpace(name)
+}
 
 func Issues(typed string, expected ProjectChoice, provider string, taken map[int]bool) []Issue {
 	name := Clean(typed)
 	var issues []Issue
+	if m := ruleFromEnd.FindStringSubmatch(name); m != nil && sameProject(strings.TrimSpace(m[1]), expected.Project, name) {
+		if issue, ok := numberIssue(m[2], taken); ok {
+			issues = append(issues, issue)
+		}
+		if !sameProvider(m[3], provider) {
+			issues = append(issues, Issue{Kind: IssueProvider, Found: strings.TrimSpace(m[3]), Expected: provider})
+		}
+		return issues
+	}
 	dot := strings.Index(name, Separator)
 	other := otherSeparator.FindStringSubmatchIndex(name)
 	head, rest := name, ""
@@ -381,7 +441,7 @@ func Issues(typed string, expected ProjectChoice, provider string, taken map[int
 		issues = append(issues, Issue{Kind: IssueSeparator, Found: name[other[2]:other[3]]})
 		head, rest = name[:other[0]], name[other[1]:]
 	}
-	if LooseKey(head) != LooseKey(expected.Project) {
+	if !sameProject(strings.TrimSpace(head), expected.Project, name) {
 		issues = append(issues, Issue{Kind: IssueProject, Found: strings.TrimSpace(head), Expected: expected.Project})
 	}
 	paren := trailingParen.FindStringSubmatchIndex(rest)
@@ -400,18 +460,15 @@ func Issues(typed string, expected ProjectChoice, provider string, taken map[int
 			found = role[1]
 		}
 		issues = append(issues, Issue{Kind: IssueRole, Found: found})
-	case role[2] != "":
-		n, _ := strconv.Atoi(role[2])
-		if n < 1 || taken[n] {
-			issues = append(issues, Issue{Kind: IssueNumber, Number: n})
+	default:
+		if issue, ok := numberIssue(role[2], taken); ok {
+			issues = append(issues, issue)
 		}
-	case taken[1]:
-		issues = append(issues, Issue{Kind: IssueNumber, Number: 1})
 	}
 	switch {
 	case paren == nil || strings.TrimSpace(rest[paren[2]:paren[3]]) == "":
 		issues = append(issues, Issue{Kind: IssueProvider, Expected: provider})
-	case LooseKey(rest[paren[2]:paren[3]]) != LooseKey(provider):
+	case !sameProvider(rest[paren[2]:paren[3]], provider):
 		issues = append(issues, Issue{Kind: IssueProvider, Found: strings.TrimSpace(rest[paren[2]:paren[3]]), Expected: provider})
 	}
 	return issues
