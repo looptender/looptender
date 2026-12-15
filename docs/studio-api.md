@@ -41,6 +41,9 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/work/new/options?parent=<key>` | `GET`: the coordinator's own repositories with their local branches, for the New lane pickers ([below](#starting-a-lane-from-work)) |
 | `/s/<segment>/api/v2/work/new/prepare` | `POST`: prepare a bounded native lane launch, returns a review ([below](#starting-a-lane-from-work)) |
 | `/s/<segment>/api/v2/work/new/confirm` | `POST`: carry out a reviewed lane launch, once |
+| `/s/<segment>/api/v2/work/new/coordinator/options` | `GET`: projects, routes, peers, report default and today's launches, for starting a coordinator ([below](#starting-a-coordinator-from-work)) |
+| `/s/<segment>/api/v2/work/new/coordinator/prepare` | `POST`: prepare a coordinator launch, returns a review with its first message |
+| `/s/<segment>/api/v2/work/new/coordinator/confirm` | `POST`: carry out a reviewed coordinator launch, once |
 | `/s/<segment>/api/v2/skills` | read-only installed skills inventory ([below](#skills-read-only)) |
 | `/s/<segment>/api/v2/schedules` | owned schedules with computed next runs, last run, caps and hold status ([below](#schedules)) |
 | `/s/<segment>/api/v2/schedules/prepare` | `POST`: prepare enabling or disabling an existing owned schedule, returns a review ([below](#schedules)) |
@@ -1272,8 +1275,97 @@ Rules:
   stays `unknown`, holds its slot, is never retried, and `confirm` returns
   `outcome: "uncertain"`. Each confirmed attempt writes one entry to
   `native-lanes/work-launches.json` (version 1) without raw session tokens or
-  brief prose. Starting a new top-level coordinator from Studio is not wired in
-  this build and returns `outcome: "refused"`.
+  brief prose. `kind: "coordinator"` on these lane endpoints returns
+  `outcome: "refused"`; a coordinator starts through the endpoints below.
+
+### Starting a coordinator from Work
+
+The fifth case in AGENTS.md: the first session of a new loop whose first route
+is a headless Claude Code route, started only when a person confirms a review
+in their own local Studio session (unreleased; the Studio page comes in a later
+change).
+
+0. `GET api/v2/work/new/coordinator/options` returns `{"schemaVersion",
+   "projects", "routes", "peers", "telegram", "report", "presets", "launches",
+   "hold"}`. `projects` are the repositories registered in Cortex, each with
+   `path`, `slug`, `agreement` (the working agreement's status), `preset` and
+   the names of its live `coordinators`. `routes` are the enabled headless
+   Claude Code routes. `peers` are the live coordinators the new one may be
+   allowed to message. `report` is `telegram` when a Telegram chat is paired
+   on this device and its token is available, otherwise `off`. `presets` are
+   `standard` and `local`; Hands-off is not offered until the OS presence check
+   exists. `launches` is `{"today", "maxPerDay"}` and `hold` says why none can
+   start now (another launch running, the day's cap reached, or a launch record
+   that cannot be read).
+1. `POST api/v2/work/new/coordinator/prepare` with `X-Keepgoing-Form:
+   <Info.form>` and `{"project", "route", "agreement", "goal", "lanes",
+   "talksTo", "report", "toolchains", "slice"}` (unknown fields return `400`).
+   Returns `{"schemaVersion", "preview"}` or `{"schemaVersion", "result"}`; a
+   refusal names its input in `result.field` (`project`, `route`,
+   `agreement`, `toolchains`, `talksTo`, `report` or `slice`).
+2. `POST api/v2/work/new/coordinator/confirm` with `X-Keepgoing-Form:
+   <Preview.form>` and `{"action": "launch_coordinator"}`. Returns
+   `{"schemaVersion", "result"}` with `outcome` (`done`, `refused`,
+   `review_again`, `failed`, `uncertain`) and the new `loop`.
+
+What the review shows, and what the launch is limited to:
+
+- **Project and base.** The project must be a clean git repository with a
+  commit. The base is the repository's default base as for lanes, read from
+  the local ref as it stands, with no fetch; the review shows its commit and
+  time. The coordinator works in a detached worktree of that commit at
+  `~/.config/looptender/coordinators/<loop>/worktree`, beside the loop's
+  setup folder `…/<loop>/setup`. These sit under `~/.config` (or
+  `XDG_CONFIG_HOME`) because a Claude Code permission rule cannot name a path
+  with a space, such as macOS `Application Support`; a project or memory
+  folder whose path a rule cannot name is refused at `project`.
+- **Name.** The loop is named by the coordinator naming rule
+  (`Project · Coordinator (Claude Code)`); when the project already has a live
+  coordinator the new one is `Coordinator 2` and needs a one-line `slice`
+  (at most 200 bytes) naming its share of the work.
+- **Working agreement.** A project new to Cortex gets the chosen preset
+  (`standard` by default, or `local`) and goal, recorded as answered from
+  Studio. A project with a confirmed agreement keeps it; asking for another
+  preset or goal is refused, and an unconfirmed one is refused until a person
+  confirms it with `looptender project agreement set`.
+- **Permissions.** The session runs in permission mode accept edits. It may
+  run git, gh when present, looptender, and the commands of the toolchains
+  found in the project's root files, each by the path the review shows; a
+  toolchain not found there is refused, since adding one would loosen the
+  standard preset. It may write its worktree, the project's Cortex memory
+  folder, its own briefs folder, and its lanes' handoff and report files.
+  `confirm` checks the profile `init` wrote against the review and starts
+  nothing if they differ.
+- **Lanes, messages and reports.** With `lanes`, lanes are turned on for the
+  new loop with 2 running and 6 a day. `talksTo` lists live coordinators the
+  new one may message, and that may message it, both directions recorded as
+  allowed by a person. `report` is `telegram` only where Telegram is set up;
+  otherwise reports are off.
+- **Caps and the record.** Launches are one at a time per device and at most
+  6 in 24 hours; every launch counts, whatever its outcome. Each is written to
+  `coordinator-launches/launches.json` in Looptender's state folder (version
+  1, mode `0600`, at most 200 entries), with its steps and outcome and no
+  first message or session token. The loop gets 120 sends and a 7 day
+  deadline.
+- **First message.** `preview.firstMessage` is the whole first message, from
+  a fixed template: read the project's Cortex memory and working agreement,
+  run `looptender status` and start no lanes or project work until it is
+  supervised, work in the detached worktree and never commit to or push the
+  default branch, the lanes and messages allowed, the slice, and the working
+  agreement's items.
+- **Confirm.** The review is single-use and lasts two minutes. `confirm`
+  counts the day's launches again and plans again; anything that changed (the
+  base commit, a peer that stopped, the agreement, the folders, the commands)
+  returns `review_again`. It then registers the project in Cortex if needed,
+  creates the worktree, sets up the loop as `init --role coordinator` does,
+  adds it to Studio's registry, turns on lanes and messages, and hands the
+  first session to the service manager as `start` from a BB thread does. A
+  failed step returns `failed`, starts nothing and keeps the steps done. A
+  start whose outcome is unknown holds the loop for a person
+  (`uncertain`) and is never retried.
+- **Person-only.** All three endpoints return `403` for a read-only panel, a
+  panel started by a BB thread or supervised loop, a session not opened by a
+  person and every remote Studio request; `prepare` also needs the form token.
 
 In-process, the core also implements Studio's optional `WorkBackend`
 interface (`WorkLane(loop, lane)`, `WorkReport(loop, lane)`), each returning
