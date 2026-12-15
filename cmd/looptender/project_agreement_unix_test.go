@@ -248,6 +248,40 @@ func TestInitAgreementReadsTheSameStateAsShow(t *testing.T) {
 	}
 }
 
+func readOnlyAgreementDigests(t *testing.T, f agreementFixture) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("a read-only folder does not stop root")
+	}
+	digests := filepath.Join(f.root, "agreement-digests")
+	if err := os.MkdirAll(digests, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(digests, "example-app.lock"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(digests, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(digests, 0o700) })
+}
+
+func TestInitAgreementJSONSaysUnconfirmedWhenOnlyTheConfirmationFailed(t *testing.T) {
+	f := setupAgreementTest(t)
+	readOnlyAgreementDigests(t, f)
+	code, out, errOut := runCLIForCortexInitTest(agreementInitArgs(f, "loop-unconfirmed-first", "--agreement-preset", "local")...)
+	var rep initReport
+	if err := json.Unmarshal([]byte(out), &rep); code != exitOK || err != nil {
+		t.Fatalf("init (%d): %v %s %s", code, err, out, errOut)
+	}
+	if rep.WorkingAgreement != initAgreementUnconfirmed {
+		t.Fatalf("workingAgreement = %q, want %q", rep.WorkingAgreement, initAgreementUnconfirmed)
+	}
+	if rec := f.record(t); rec.Preset != agreementPresetLocal {
+		t.Fatalf("record = %+v", rec)
+	}
+}
+
 func TestInitAgreementSaysWhenOnlyTheConfirmationFailed(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("a read-only folder does not stop root")
