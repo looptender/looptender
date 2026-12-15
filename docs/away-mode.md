@@ -233,8 +233,8 @@ A digest is a short "So far" push of counts while you are away.
   Each notice claims its place on the away record before it is sent. If the
   record cannot be written, the notice is sent anyway, because losing a
   refusal notice is worse than the limit not holding for a while; `away
-  status` then says how many notices went out that way ("1 Telegram notice
-  was sent although the away record could not be written …").
+  status` then says at least how many notices went out that way ("at least 1 Telegram
+  notice was sent although the away record could not be written …").
 - **Nothing waits without a digest to come.** A notice is held only while
   another digest is due before the absence ends. After the 12th digest (12
   hours at `1h`), or when the end comes before the next digest, notices push

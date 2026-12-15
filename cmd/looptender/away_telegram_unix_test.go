@@ -425,7 +425,7 @@ func TestANoticeStillGoesWhenTheAwayRecordCannotBeWritten(t *testing.T) {
 	if sent := tg.texts(); len(sent) != 2 || !strings.Contains(sent[1], "held after a refusal") {
 		t.Fatalf("Telegram got %q", sent)
 	}
-	want := "1 Telegram notice was sent although the away record could not be written"
+	want := "at least 1 Telegram notice was sent although the away record could not be written"
 	if code, out, _ := f.cmd("away", "status"); code != exitOK || !strings.Contains(out, want) {
 		t.Fatalf("away status = %s", out)
 	}

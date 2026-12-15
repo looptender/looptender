@@ -682,5 +682,5 @@ func awayUnrecordedText(n int, at time.Time) string {
 	if n != 1 {
 		notices = "notices were"
 	}
-	return fmt.Sprintf("%d Telegram %s sent although the away record could not be written (last at %s), so the limit on immediate notices may not have held", n, notices, at.Local().Format("2006-01-02 15:04"))
+	return fmt.Sprintf("at least %d Telegram %s sent although the away record could not be written (last at %s), so the limit on immediate notices may not have held", n, notices, at.Local().Format("2006-01-02 15:04"))
 }
