@@ -143,10 +143,10 @@ test("the section is created once when missing, an existing one is reused, and f
 
 const REQUEST_ID = "hreq_0123456789abcdef0123456789abcdef";
 
-async function createThrough(opts: { thread?: Partial<ReturnType<typeof makeThreadResponse>>; setting?: boolean; placement?: "project" | "single"; preview?: boolean; approval?: "approved" | "pending"; request?: { kind?: string; targetThread?: string; id?: string }; sections?: { id: string; name: string; createdAt: number; updatedAt: number }[] } = {}) {
+async function createThrough(opts: { thread?: Partial<ReturnType<typeof makeThreadResponse>>; setting?: boolean; placement?: "project" | "single"; preview?: boolean; approval?: "approved" | "pending"; request?: { kind?: string; targetThread?: string; id?: string }; nameless?: boolean; sections?: { id: string; name: string; createdAt: number; updatedAt: number }[] } = {}) {
   const thread = makeThreadResponse({ id: "thr_example", environmentId: "env_example", projectId: "proj_example", providerId: "codex", ...opts.thread });
   const host = makeHostResponse({ id: "host_example", status: "connected" });
-  const environment = { id: "env_example", projectId: "proj_example", hostId: host.id, path: "/projects/example", isGitRepo: true, status: "ready", hostLifecycle: "active", lifecycle: { phase: "active" } };
+  const environment = { id: "env_example", projectId: "proj_example", hostId: host.id, path: opts.nameless ? "/" : "/projects/example", isGitRepo: true, status: "ready", hostLifecycle: "active", lifecycle: { phase: "active" } };
   const agent = { adapter: "bb", provider: "codex", bbThread: thread.id };
   const state = { loop: "example-loop", target: "primary", controlState: "disabled", control: {}, window: "open", state: {}, primaryAgent: agent, targetAgent: agent, daemon: { state: "not_recorded" } };
   const { bb, harness } = createFakePluginHost({
@@ -154,7 +154,7 @@ async function createThrough(opts: { thread?: Partial<ReturnType<typeof makeThre
     sdk: {
       threads: { get: async () => thread, update: async (args: { threadId: string }) => ({ ...thread, ...args }) },
       environments: { get: async () => environment }, hosts: { get: async () => host },
-      projects: { list: async () => [{ id: "proj_example", name: "example-notes" }] },
+      projects: { list: async () => { if (opts.nameless) throw new Error("projects unavailable"); return [{ id: "proj_example", name: "example-notes" }]; } },
       threadSections: { list: async () => opts.sections ?? [], create: async ({ name }: { name: string }) => ({ id: "sec_made_example", name, createdAt: 1, updatedAt: 1 }) },
     },
     experimental_callHostRpc: async ({ method, input }) => {
@@ -226,6 +226,7 @@ test("a handoff the person approved puts its thread in its project's section; a 
     ["an approved request for another thread", { approval: "approved", request: { targetThread: "thr_other_example" } }],
     ["an approved request naming no thread", { approval: "approved", request: { targetThread: undefined } }],
     ["an approved archive request", { approval: "approved", request: { kind: "archive" } }],
+    ["an approved request in a project with no name to use", { approval: "approved", nameless: true }],
     ["an approved request of no kind", { approval: "approved", request: { kind: undefined } }],
     ["an approved status for another request id", { approval: "approved", request: { id: "hreq_ffffffffffffffffffffffffffffffff" } }],
   ] as const) {
