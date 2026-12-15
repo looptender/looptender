@@ -1282,8 +1282,8 @@ Rules:
 
 The fifth case in AGENTS.md: the first session of a new loop whose first route
 is a headless Claude Code route, started only when a person confirms a review
-in their own local Studio session (unreleased; the Studio page comes in a later
-change).
+in their own local Studio session (unreleased; Studio's page for it is New
+coordinator on Work).
 
 0. `GET api/v2/work/new/coordinator/options` returns `{"schemaVersion",
    "projects", "routes", "peers", "telegram", "report", "presets", "launches",
