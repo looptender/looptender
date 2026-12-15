@@ -358,7 +358,7 @@ func TestDoctorCursorWithEnvironmentCredentialQueriesOnlyVersion(t *testing.T) {
 }
 
 func TestDoctorCursorLoginVersionAndUnavailableCapabilities(t *testing.T) {
-	const identity = `"userInfo":{"email":"person@example.com","userId":424242,"firstName":"Example","lastName":"Person","createdAt":"2030-01-02T03:04:05.000Z"}`
+	const identity = `"userInfo":{"email":"doctor-mail-qzx@example.com","userId":4718293056172,"firstName":"Qzxfirstname","lastName":"Qzxlastname","createdAt":"2031-07-19T17:23:41.000Z"}`
 	failed := errors.New("exit status 1")
 	for _, tc := range []struct {
 		name, status string
@@ -366,7 +366,7 @@ func TestDoctorCursorLoginVersionAndUnavailableCapabilities(t *testing.T) {
 		want, text   string
 	}{
 		{"signed_in", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,` + identity + `}`, nil, "ok", "signed-in account"},
-		{"signed_in_user_id_only", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"userInfo":{"userId":424242}}`, nil, "ok", "signed-in account"},
+		{"signed_in_user_id_only", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"userInfo":{"userId":4718293056172}}`, nil, "ok", "signed-in account"},
 		{"tokens_without_identity", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"message":"` + doctorPrivate + `"}`, nil, "unavailable", "not confirmed"},
 		{"empty_identity", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"userInfo":{"email":"","userId":null}}`, nil, "unavailable", "not confirmed"},
 		{"signed_in_but_command_failed", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,` + identity + `}`, failed, "unavailable", "could not be established"},
@@ -376,14 +376,14 @@ func TestDoctorCursorLoginVersionAndUnavailableCapabilities(t *testing.T) {
 		{"identity_object", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"userInfo":{"email":{},"userId":{}}}`, nil, "unavailable", "not confirmed"},
 		{"identity_false", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"userInfo":{"email":false,"userId":false}}`, nil, "unavailable", "not confirmed"},
 		{"identity_zero_email", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"userInfo":{"email":0}}`, nil, "unavailable", "not confirmed"},
-		{"identity_string_user_id", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"userInfo":{"userId":"424242"}}`, nil, "unavailable", "not confirmed"},
+		{"identity_string_user_id", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"userInfo":{"userId":"4718293056172"}}`, nil, "unavailable", "not confirmed"},
 		{"identity_array", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"userInfo":[]}`, nil, "unavailable", "could not be established"},
 		{"status_contradicts_flag", `{"status":"authenticated","isAuthenticated":false,"hasAccessToken":true,"hasRefreshToken":true,` + identity + `}`, nil, "unavailable", "could not be established"},
 		{"flag_contradicts_status", `{"status":"unauthenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true}`, nil, "unavailable", "could not be established"},
 		{"missing_token_flag", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,` + identity + `}`, nil, "unavailable", "could not be established"},
 		{"unknown_status", `{"status":"` + doctorPrivate + `","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,` + identity + `}`, nil, "unavailable", "could not be established"},
 		{"error_object", `{"status":"error","message":"` + doctorPrivate + `"}`, failed, "unavailable", "could not be established"},
-		{"text_form", "✓ Logged in as person@example.com\n", nil, "unavailable", "could not be established"},
+		{"text_form", "✓ Logged in as doctor-mail-qzx@example.com\n", nil, "unavailable", "could not be established"},
 		{"not_an_object", `["authenticated"]`, nil, "unavailable", "could not be established"},
 		{"empty", ``, failed, "unavailable", "could not be established"},
 	} {
@@ -407,7 +407,7 @@ func TestDoctorCursorLoginVersionAndUnavailableCapabilities(t *testing.T) {
 			if login.Status != tc.want || !strings.Contains(login.Message, tc.text) {
 				t.Fatalf("login %+v", login)
 			}
-			for _, private := range []string{"person@example.com", "424242", "Example", "2030-01-02T03"} {
+			for _, private := range []string{"doctor-mail-qzx", "4718293056172", "Qzxfirstname", "Qzxlastname", "2031-07-19T17:23"} {
 				if strings.Contains(raw, private) {
 					t.Fatalf("report contains account detail %q", private)
 				}

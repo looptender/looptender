@@ -48,5 +48,5 @@
   "accounts": {"state": "ok", "complete": true, "items": [{"id": "SECRET-ACCOUNT-ID", "label": "SECRET-ACCOUNT-LABEL", "provider": "claude", "providerName": "Claude Code", "state": "ok", "loops": ["alpha"], "canReauth": false, "updates": {}, "windows": [],
      "login": {"state": "same_as", "text": "SECRET-LOGIN-TEXT", "sameAs": ["SECRET-OTHER-ACCOUNT-LABEL"], "checkedAt": "2026-12-13T09:58:00Z", "changedFrom": "2026-12-11T09:58:00Z"},
      "signInCheck": {"outcome": "uncertain", "text": "SECRET-SIGN-IN-CHECK-TEXT", "at": "2026-12-13T09:57:00Z"}}]},
-  "work": {"lanes": [{"worktree": "/Users/fictional-person/SECRET-WORKTREE", "branch": "SECRET-BRANCH", "sessionId": "SECRET-SESSION-ID", "pr": 4242}]}
+  "work": {"lanes": [{"worktree": "/Users/fictional-person/SECRET-WORKTREE", "branch": "SECRET-BRANCH", "sessionId": "SECRET-SESSION-ID", "pr": 6402917358146}]}
 }
