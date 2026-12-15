@@ -163,3 +163,58 @@ func TestTheAutomaticTitleNameIsWrittenOnlyWhenNoneExistsUnderTheLock(t *testing
 		t.Fatalf("the automatic title replaced the rename: %+v %v", got, err)
 	}
 }
+
+func TestAnUnchangedObservationTakesNoLockAndTheAutomaticNameNeverWritesIntoACheckout(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	seeded := filepath.Join(base, "seeded")
+	if err := os.MkdirAll(seeded, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := NoteThreadTitle(seeded, "thr_example1", "Example title", nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(seeded, DisplayNameLockName)); err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(base, "empty")
+	for _, d := range []string{filepath.Join(seeded, ".git"), filepath.Join(empty, ".git")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, target := range []string{seeded, empty} {
+		link := target + "-link"
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		if err := NoteThreadTitle(link, "thr_example1", "Example title", nil, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(filepath.Join(target, DisplayNameLockName)); !os.IsNotExist(err) {
+			t.Fatalf("an observation created the name lock inside a checkout at %s: %v", target, err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(empty, DisplayNameName)); !os.IsNotExist(err) {
+		t.Fatalf("the automatic name was written inside a checkout: %v", err)
+	}
+	plain := filepath.Join(base, "plain")
+	if err := SaveDisplayName(plain, "Example · Coordinator (Codex)", DisplayNameSet, now); err != nil {
+		t.Fatal(err)
+	}
+	recs, err := OpenNameRecords(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer recs.Close()
+	start := time.Now()
+	if err := NoteThreadTitle(plain, "thr_example1", "Example title", nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if waited := time.Since(start); waited > time.Second {
+		t.Fatalf("an observation with a name already recorded waited %v for the lock", waited)
+	}
+}

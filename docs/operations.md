@@ -664,11 +664,12 @@ or "coordinator" in its name or ID. A separate "Can't propose a name" list shows
 the coordinators for which no rename is offered, with the reason:
 - no confirmed project: no role is recorded and the current name does not give the
   project (a spelling taken from the folder or loop ID is never offered as the
-  person's);
+  person's; a name taken from the thread's title is judged by the title shown now);
 - a role recorded without a project and number, and a name that does not give them;
 - an unknown provider;
 - the coordinator's number already shown for another live loop of the same project,
-  whatever its provider: numbers are unique within a project;
+  whatever its provider: numbers are unique within a project, and a project name
+  clipped to fit is treated as the same project as any longer spelling it starts;
 - a proposed name already shown for another loop, archived ones included;
 - two listed loops that would get the same number in the same project;
 - a state folder inside a Git checkout or reached through a link.
@@ -694,8 +695,10 @@ record it replaced in `display-name-previous.json` and holds `display-name.lock`
 while it checks and writes. Every writer of `display-name.json` (`display-name`,
 `init`, succession, an approved handoff and the automatic title name) takes the
 same lock, waiting up to five seconds, so a name set by hand is never lost to an
-undo running at the same moment; the automatic title name is written only when no
-name exists, checked under the lock. The folder is opened one component at a time
+undo running at the same moment. The automatic title name is written only when no
+name exists: an observation that finds a name takes no lock, and the absence is
+checked again under the lock. It is never written, and no lock is created, in a
+folder inside a Git checkout. The folder is opened one component at a time
 without following links. Looptender then checks from the opened folder itself,
 walking its real parents, that it is not inside a Git checkout, and checks again
 after taking the lock; it writes only through that opened folder. Where the

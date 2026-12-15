@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -483,5 +484,62 @@ func TestABlockedRowStillShowsItsUndo(t *testing.T) {
 	code, out, errs = f.cmd("names", "--json")
 	if code != exitOK || !strings.Contains(out, `"undo":`+strconvQuote(oldName)) || !strings.Contains(out, renamed.RenameID) {
 		t.Fatalf("names --json = %d %s %s", code, out, errs)
+	}
+}
+
+func TestAClippedNumberIsReservedWhicheverSpellingIsShorter(t *testing.T) {
+	full := strings.Repeat("X", 80)
+	for _, codexFirst := range []bool{true, false} {
+		t.Run(fmt.Sprintf("codex first %v", codexFirst), func(t *testing.T) {
+			f := newNamesFixture(t)
+			namesProvider(t, f)
+			add := map[bool]func() string{
+				true: func() string {
+					d := f.addNamedLoopIn(t, "held", "example-held", "example-wide")
+					namesSetProvider(t, f, "held", "codex")
+					if err := state.SaveDisplayName(d, coordname.Name(full, "Codex", 1), state.DisplayNameSet, awayT0); err != nil {
+						t.Fatal(err)
+					}
+					return d
+				},
+				false: func() string {
+					d := f.addNamedLoopIn(t, "wide", "example-wide-coordinator", "example-wide")
+					if err := state.SaveDisplayName(d, coordname.Name(full, "Antigravity", 1), state.DisplayNameSet, awayT0); err != nil {
+						t.Fatal(err)
+					}
+					return d
+				},
+			}
+			got := map[bool]string{}
+			got[codexFirst] = add[codexFirst]()
+			got[!codexFirst] = add[!codexFirst]()
+			wide := got[false]
+			if r, ok := namesRowByDir(t, false, wide); !ok || r.Proposed != "" || !strings.Contains(r.Blocked, "already shown for loop example-held") {
+				t.Fatalf("a number held under a longer clipped spelling was offered again: %+v %v", r, ok)
+			}
+		})
+	}
+}
+
+func TestAnAutomaticNameIsJudgedByTheTitleShownNow(t *testing.T) {
+	f := newNamesFixture(t)
+	namesProvider(t, f)
+	dir := f.addNamedLoopIn(t, "auto", "example-auto", "example-app")
+	if err := state.NoteThreadTitle(dir, "thr_primary", "Example Old · Coordinator (Codex)", nil, awayT0); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.NoteThreadTitle(dir, "thr_primary", "Example New · Coordinator (Codex)", nil, awayT0.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	r, ok := namesRowByDir(t, false, dir)
+	if !ok || r.Current != "Example New · Coordinator (Codex)" || r.Proposed != "Example New · Coordinator (Claude Code)" {
+		t.Fatalf("the automatic name's first title decided the proposal: %+v %v", r, ok)
+	}
+	if err := state.NoteThreadTitle(dir, "thr_primary", "Example plain title", nil, awayT0.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	r, ok = namesRowByDir(t, false, dir)
+	if !ok || r.Proposed != "" || r.Blocked != nameTidyBlockedProject {
+		t.Fatalf("a title that no longer gives the project still got a proposal: %+v %v", r, ok)
 	}
 }

@@ -1452,10 +1452,12 @@ the one `looptender names` prints
    either of:
    - `proposed`: the rule's name, offered for a rename;
    - `blocked`: why no name is offered. No project is confirmed: no role is
-     recorded and the current name does not give one. The role was recorded
+     recorded and the current name (for a name taken from the thread's
+     title, the title shown now) does not give one. The role was recorded
      without a project and number, and the name does not give them. The
      provider is unknown. The coordinator's number is already shown for
-     another live loop of the same project, whatever its provider. The
+     another live loop of the same project, whatever its provider (a clipped
+     project name counts as any longer spelling it starts). The
      proposed name is already shown for another loop, archived ones
      included. Another listed loop would get the same number in the same
      project. Or the state folder is inside a Git checkout or reached through

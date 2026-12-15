@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/pinneddir"
 )
@@ -81,10 +82,10 @@ func OpenNameRecords(dir string) (*NameRecords, error) {
 	if err != nil {
 		return nil, ErrNameRecords
 	}
-	return lockNameRecords(d, true)
+	return lockNameRecords(d, outsideCheckout)
 }
 
-func openNameRecordsFollowing(dir string) (*NameRecords, error) {
+func openNameRecordsFollowing(dir string, checkout bool) (*NameRecords, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, ErrNameRecords
 	}
@@ -96,7 +97,16 @@ func openNameRecordsFollowing(dir string) (*NameRecords, error) {
 	if err != nil {
 		return nil, ErrNameRecords
 	}
-	return lockNameRecords(d, false)
+	if !checkout {
+		return lockNameRecords(d, nil)
+	}
+	return lockNameRecords(d, func(d *pinneddir.Dir) bool {
+		in, err := d.InsideCheckout()
+		if errors.Is(err, pinneddir.ErrUnavailable) {
+			return !config.InsideCheckout(filepath.Join(real, DisplayNameName))
+		}
+		return err == nil && !in
+	})
 }
 
 func outsideCheckout(d *pinneddir.Dir) bool {
@@ -104,8 +114,8 @@ func outsideCheckout(d *pinneddir.Dir) bool {
 	return err == nil && !in
 }
 
-func lockNameRecords(d *pinneddir.Dir, strict bool) (*NameRecords, error) {
-	if strict && !outsideCheckout(d) {
+func lockNameRecords(d *pinneddir.Dir, outside func(*pinneddir.Dir) bool) (*NameRecords, error) {
+	if outside != nil && !outside(d) {
 		d.Close()
 		return nil, ErrNameRecords
 	}
@@ -125,7 +135,7 @@ func lockNameRecords(d *pinneddir.Dir, strict bool) (*NameRecords, error) {
 		return nil, ErrNameRecords
 	}
 	n := &NameRecords{d: d, held: held}
-	if strict && !outsideCheckout(d) {
+	if outside != nil && !outside(d) {
 		n.Close()
 		return nil, ErrNameRecords
 	}
@@ -213,7 +223,7 @@ func SaveDisplayName(dir, name, source string, now time.Time) error {
 	if CleanDisplayName(name) == "" || !validDisplayNameSource(source) {
 		return ErrThreadTitle
 	}
-	n, err := openNameRecordsFollowing(dir)
+	n, err := openNameRecordsFollowing(dir, false)
 	if err != nil {
 		return err
 	}
@@ -225,7 +235,12 @@ func saveDisplayNameIfAbsent(dir, name, source string, now time.Time) error {
 	if CleanDisplayName(name) == "" || !validDisplayNameSource(source) {
 		return ErrThreadTitle
 	}
-	n, err := openNameRecordsFollowing(dir)
+	if _, err := os.Lstat(filepath.Join(dir, DisplayNameName)); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return ErrNameRecords
+	}
+	n, err := openNameRecordsFollowing(dir, true)
 	if err != nil {
 		return err
 	}

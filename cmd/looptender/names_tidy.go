@@ -154,6 +154,9 @@ func nameTidyCandidateOf(e registry.Entry, cfg *config.Config, naming loopNaming
 	if !roleCoordinator && !storedOK && !shownOK && !mentions {
 		return c, false
 	}
+	if dn != nil && state.AutoDisplayNameSource(dn.Source) {
+		storedOK = false
+	}
 	switch {
 	case !folderOK:
 		c.row.Blocked = nameTidyBlockedFolder
@@ -198,12 +201,25 @@ func nameTidyName(project, provider string, number int) string {
 	return name
 }
 
+func nameTidySameProject(a, b string) bool {
+	if coordname.LooseKey(a) == coordname.LooseKey(b) {
+		return true
+	}
+	ka, aClipped := strings.CutSuffix(strings.TrimSpace(a), "…")
+	kb, bClipped := strings.CutSuffix(strings.TrimSpace(b), "…")
+	ka, kb = coordname.LooseKey(ka), coordname.LooseKey(kb)
+	if ka == "" || kb == "" {
+		return false
+	}
+	return (aClipped && strings.HasPrefix(kb, ka)) || (bClipped && strings.HasPrefix(ka, kb))
+}
+
 func nameTidyNumberHolder(shown []nameTidyShown, project string, number int, self string) (nameTidyShown, bool) {
 	for _, h := range shown {
 		if h.key == self || !h.live {
 			continue
 		}
-		if coordname.TakenNumbers(project, []coordname.KnownLoop{{Loop: h.loop, DisplayName: h.name, SameProject: true, Live: true}})[number] {
+		if p, ok := coordname.Parse(h.name); ok && p.Number == number && nameTidySameProject(p.Project, project) {
 			return h, true
 		}
 	}
