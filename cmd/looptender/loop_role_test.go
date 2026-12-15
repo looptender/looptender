@@ -86,6 +86,36 @@ func TestInitRecordsARoleWithoutANameAndNoneForATask(t *testing.T) {
 	}
 }
 
+func TestInitRecordsACoordinatorsRoleWhenTheStateFolderIsNew(t *testing.T) {
+	for name, extra := range map[string][]string{
+		"no display name":     nil,
+		"custom display name": {"--display-name", "Field notes lead"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newSetupFixture(t)
+			writeProjectFile(t, f, "go.mod")
+			code, _, errOut := f.run(t, coordinatorArgs(f, "claude", extra...), "")
+			if code != 0 {
+				t.Fatalf("%d: %s", code, errOut)
+			}
+			if strings.Contains(errOut, "role could not be recorded") {
+				t.Fatalf("the role was not recorded: %s", errOut)
+			}
+			cfg, err := config.Load(filepath.Join(f.destination, config.FileName))
+			if err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Lstat(cfg.Loop.StateDir)
+			if err != nil || !info.IsDir() {
+				t.Fatalf("state folder: %v", err)
+			}
+			if role, err := state.LoadLoopRole(cfg.Loop.StateDir); err != nil || role == nil || role.Role != state.RoleCoordinator {
+				t.Fatalf("role %+v %v", role, err)
+			}
+		})
+	}
+}
+
 func TestOnlyNamingAndInitReadOrWriteTheLoopRole(t *testing.T) {
 	allowed := map[string]bool{
 		"internal/state/looprole.go":    true,

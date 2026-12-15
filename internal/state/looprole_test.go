@@ -105,4 +105,13 @@ func TestLoopRoleIsOnlyReadAndWrittenInsideTheStateFolder(t *testing.T) {
 	if r, err := LoadLoopRole(filepath.Join(base, "missing")); r != nil || err != nil {
 		t.Fatalf("a missing state folder is role unknown without an error: %+v %v", r, err)
 	}
+	if _, err := os.Lstat(filepath.Join(base, "missing")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("reading created the state folder: %v", err)
+	}
+	if err := SaveLoopRole(filepath.Join(base, "missing"), LoopRole{Role: RoleTask}, now); err != nil {
+		t.Fatalf("saving into a new state folder: %v", err)
+	}
+	if r, err := LoadLoopRole(filepath.Join(base, "missing")); err != nil || r == nil || r.Role != RoleTask {
+		t.Fatalf("the new state folder: %+v %v", r, err)
+	}
 }
