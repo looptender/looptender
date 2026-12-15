@@ -434,3 +434,23 @@ func TestAGroupReviewCountsArchivedAndHeldLoopsBeforeTheirConfiguration(t *testi
 		t.Fatalf("%+v", refused)
 	}
 }
+
+func TestARemoteStudioStopAllActsAtOnceOnlyFromStudio(t *testing.T) {
+	for prefix, want := range map[string]bool{"/api/v2/loops/": true, "/api/loops/": false} {
+		h := newRemoteHarness(t)
+		h.pairAndSignIn()
+		h.rs.reviewGroup = func(_ context.Context, _ string, now time.Time) (panelGroupReviewed, *panelResult) {
+			p := panelPreview{ExpiresAt: now.Add(time.Minute)}
+			return panelGroupReviewed{preview: p, studio: p, items: []panelGroupItem{{Key: "a", Name: "example-a", Fits: true, cutsNow: true}}}, nil
+		}
+		var got []panelGroupTarget
+		h.rs.applyGroup = func(_ context.Context, _ string, targets []panelGroupTarget, _ map[string]string, _ bool) panelGroupResult {
+			got = targets
+			return panelGroupResult{Outcome: "done", Text: "Stopped 1 loop now."}
+		}
+		remoteHoldAll(t, h, prefix)
+		if len(got) != 1 || got[0].Now != want {
+			t.Errorf("%s: targets %+v", prefix, got)
+		}
+	}
+}

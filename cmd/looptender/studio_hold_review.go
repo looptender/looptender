@@ -160,6 +160,13 @@ func studioHoldOutcome(action string, r clientHoldReport, stopNow bool) panelRes
 	default:
 		res.Text = "Stopped now: no running turn was seen, so none was cut off."
 	}
+	if r.Lanes != nil && r.Lanes.Result != nil {
+		lanes := describeLaneStop(*r.Lanes.Result)
+		res.Text += " " + strings.ToUpper(lanes[:1]) + lanes[1:] + "."
+		if res.Outcome == "done" && laneStopShort(*r.Lanes.Result) {
+			res.Outcome = "partial"
+		}
+	}
 	if slices.Contains(r.Issues, "incident_history_unavailable") || slices.Contains(r.Issues, "run_history_unavailable") {
 		res.Text += " Its history could not record this change."
 	}

@@ -2057,7 +2057,7 @@ Loop ownership follows the rules of `keepgoing stop`: anyone who may ask for a s
 
 The command exits 0 when the stop was carried out and recorded, even if the check could not observe the target, and when it was left to a running check or to another loop's live check on the session; it exits 1 when the stop was saved but could neither be carried out nor left to a check (the configuration changed on disk, the lock could not be taken, or the check could not be recorded). `keepgoing stop` and `keepgoing client stop` agree on this. The stop check's warnings are printed.
 
-Studio's Stop and "Stop all" do the same on confirming, without the lanes, for an agent that can be stopped mid-turn. Its review says so before you confirm, and its result says whether the turn was cut off, no turn was seen running, or the stop was left to a check.
+Studio's Stop and "Stop all" do the same on confirming, for an agent that can be stopped mid-turn. The lanes are stopped too only when you choose them in the review; otherwise they keep running. Its review says so before you confirm, and its result says whether the turn was cut off, no turn was seen running, or the stop was left to a check. When lanes were chosen, the result also counts them as `stop --lanes --immediately` does: stopped, already idle, left to another loop, failed and not checked. If any lane failed or was not checked, the outcome is `partial`, never `done`. "Stop all" names each loop it could not stop at once. A loop whose stop failed is `uncertain`, and one the 20 seconds did not reach is "not stopped yet", left to its next check. Either makes the group's outcome `partial` or `uncertain`.
 
 #### What a stop does to a running turn
 

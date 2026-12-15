@@ -993,14 +993,17 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 	has := func(code string) bool { return slices.Contains(r.Issues, code) }
 	switch {
 	case r.ControlSave == "confirmed" && action == "stop" && r.CarriedOut == "now":
-		text := "Stopped now, as a check would stop it."
+		text, outcome := "Stopped now, as a check would stop it.", "done"
 		if r.Lanes != nil && r.Lanes.Result != nil {
 			text += " " + strings.ToUpper(describeLaneStop(*r.Lanes.Result)[:1]) + describeLaneStop(*r.Lanes.Result)[1:] + "."
+			if laneStopShort(*r.Lanes.Result) {
+				outcome = "partial"
+			}
 		}
 		if has("incident_history_unavailable") || has("run_history_unavailable") {
 			text += " Its history could not record this change."
 		}
-		return panelResult{Outcome: "done", Text: text}
+		return panelResult{Outcome: outcome, Text: text}
 	case r.ControlSave == "confirmed" && action == "stop" && r.LeftBecause != "":
 		text := "Stop requested: " + map[string]string{
 			"check_running":   "a check of this loop was running, so that check or the next one carries it out.",

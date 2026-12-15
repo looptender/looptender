@@ -457,7 +457,7 @@ the loop.
 
 Confirming a stop of one loop carries it out at once where the current route's
 agent can be stopped mid-turn and can be reached: the running turn is cut off,
-an edit in progress may be left half done, and the loop's lanes keep running.
+an edit in progress may be left half done, and the loop's lanes keep running unless you chose them.
 `confirm` takes no extra field for this; the review decides it, and its first
 line says "Confirming cuts off a running turn". Where it cannot act at once,
 the first line names the next check instead, or says that the turn is not cut

@@ -237,3 +237,101 @@ func TestStopAllFromStudioStopsHeadlessLoopsOnConfirm(t *testing.T) {
 		}
 	}
 }
+
+func failingStopBB(t *testing.T, f *fixture, thread string) {
+	t.Helper()
+	script := strings.Replace(fakeBB, `"thread show")`, `"thread stop") if [ "$3" = "`+thread+`" ]; then echo 'fictional stop failure' >&2; exit 1; fi; echo '{"ok":true}' ;;
+"thread show")`, 1)
+	write(t, filepath.Join(f.dir, "bin", "bb"), script, 0o700)
+}
+
+func TestAStudioStopWithLanesReportsWhatHappenedToEachOfThem(t *testing.T) {
+	for _, tc := range []struct {
+		name, fail, outcome, lanes string
+	}{
+		{"all stopped", "", "done", "Lanes: 2 stopped, 1 already idle, 0 left to another loop, 0 failed, 0 not checked."},
+		{"one failed", "thr_child_a", "partial", "Lanes: 1 stopped, 1 already idle, 0 left to another loop, 1 failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, c, key := studioStopWorld(t)
+			if tc.fail != "" {
+				failingStopBB(t, f, tc.fail)
+			}
+			prep := c.prepareAs("example-session", key, "stop", true)
+			if prep.Preview == nil {
+				t.Fatalf("%+v", prep.Result)
+			}
+			done := c.confirm("example-session", key, "stop", prep.Preview.Form, holdOptions{Lanes: true})
+			if done.Result == nil || done.Result.Outcome != tc.outcome || !strings.HasPrefix(done.Result.Text, "Stopped now: the running turn was cut off. "+tc.lanes) {
+				t.Fatalf("%+v", done.Result)
+			}
+		})
+	}
+}
+
+func TestStopAllNeverSaysStoppedNowForABBLoopWhoseStopFailed(t *testing.T) {
+	for _, fromStudio := range []bool{false, true} {
+		f, c, _ := studioStopWorld(t)
+		failingStopBB(t, f, "thr_primary")
+		prep := c.prepareAs("example-session", panelGroupKey, "stop", fromStudio)
+		if prep.Preview == nil {
+			t.Fatalf("%+v", prep.Result)
+		}
+		done := c.confirm("example-session", panelGroupKey, "stop", prep.Preview.Form, holdOptions{})
+		lines := strings.Join(done.Result.Lines, "\n")
+		if done.Result.Outcome == "done" || strings.Contains(done.Result.Text, "Stopped 1 loop now") || strings.Contains(lines, "stopped now") || !strings.Contains(lines, "example-loop: stop saved, so nothing more is sent, but looptender could not confirm that a running turn was cut off") {
+			t.Errorf("from Studio %v: %+v", fromStudio, done.Result)
+		}
+	}
+}
+
+func TestStopAllNamesEveryHeadlessLoopItCouldNotStopAtOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		result  stopNowResult
+		err     error
+		outcome string
+		line    string
+	}{
+		{"stop failed", stopNowResult{CarriedOut: "now"}, errors.New("fictional stop failure"), "uncertain", "example-headless: stop saved, so nothing more is sent, but looptender could not confirm that a running turn was cut off"},
+		{"out of time", stopNowResult{Why: "cancelled"}, nil, "partial", "example-headless: not stopped yet; the time to stop it here ran out."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			previous := panelGroupStopNow
+			t.Cleanup(func() { panelGroupStopNow = previous })
+			panelGroupStopNow = func(context.Context, *config.Config, time.Duration, string) (stopNowResult, error) {
+				return tc.result, tc.err
+			}
+			c := headlessStopAllWorld(t)
+			prep := c.prepareAs("example-session", panelGroupKey, "stop", true)
+			if prep.Preview == nil {
+				t.Fatalf("%+v", prep.Result)
+			}
+			done := c.confirm("example-session", panelGroupKey, "stop", prep.Preview.Form, holdOptions{})
+			if done.Result == nil || done.Result.Outcome != tc.outcome || !strings.HasPrefix(strings.Join(done.Result.Lines, "\n"), tc.line) || strings.Contains(done.Result.Text, "Stopped 1 loop now") {
+				t.Fatalf("%+v", done.Result)
+			}
+		})
+	}
+}
+
+func headlessStopAllWorld(t *testing.T) *panelChanges {
+	t.Helper()
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "looptender.yaml")
+	write(t, cfg, "version: 1\nloop:\n  name: example-headless\n  state_dir: state\n  prompt: Continue the example task.\n  adapter: claude\n  claude:\n    workdir: "+dir+"\n", 0o600)
+	var out, errs bytes.Buffer
+	if code := run(context.Background(), []string{"enable", "-c", cfg}, &out, &errs); code != exitOK {
+		t.Fatalf("%s%s", out.String(), errs.String())
+	}
+	reg := filepath.Join(t.TempDir(), "registry")
+	if code, out, errs := registryRun(t, reg, "add", "-c", cfg); code != exitOK {
+		t.Fatal(out, errs)
+	}
+	reader := &dockReader{ctx: context.Background(), directory: reg, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, query: inspectDaemon}
+	c, err := newPanelChanges(context.Background(), reg, reader, time.Now(), time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
