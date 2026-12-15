@@ -48,7 +48,31 @@ func ComposeWakeOnChange(loop config.Loop, choose func(id string, revision uint6
 	if !loop.PromptGoalOnChange || choose == nil || !choose(m.GoalID, m.GoalRevision) {
 		return m, nil
 	}
-	return withCortexFirstPointer(loop, Message{GoalID: m.GoalID, GoalRevision: m.GoalRevision, GoalForm: GoalShort, Text: shortGoalText(text, m.GoalID, m.GoalRevision)}), nil
+	return withCortexFirstPointer(loop, Message{GoalID: m.GoalID, GoalRevision: m.GoalRevision, GoalForm: GoalShort, Text: withAwayLine(loop, shortGoalText(text, m.GoalID, m.GoalRevision))}), nil
+}
+
+var (
+	AwayWakeLine = func(loop config.Loop) string { return "" }
+	AwaySince    = func(loop config.Loop) time.Time { return time.Time{} }
+)
+
+func withAwayLine(loop config.Loop, text string) string {
+	if line := AwayWakeLine(loop); line != "" {
+		return strings.TrimRight(text, "\n") + "\n\n" + line
+	}
+	return text
+}
+
+func WithoutAwayLine(m Message) Message {
+	lines := strings.SplitAfter(m.Text, "\n")
+	kept := lines[:0]
+	for _, l := range lines {
+		if !strings.HasPrefix(l, "[looptender:away id=") {
+			kept = append(kept, l)
+		}
+	}
+	m.Text = strings.Join(kept, "")
+	return m
 }
 
 func withCortexFirstPointer(loop config.Loop, m Message) Message {
@@ -371,7 +395,7 @@ func PointerLines(loop config.Loop) []string {
 
 func ComposeGoal(loop config.Loop, text string) (Message, error) {
 	if !loop.PromptGoal {
-		if line := reviewLevelWakeLine(loop.StateDir); line != "" {
+		if line := reviewLevelWakeLine(loop.StateDir) + AwayWakeLine(loop); line != "" {
 			return Message{Text: strings.TrimRight(text, "\n") + "\n\n" + line}, nil
 		}
 		return Message{Text: text}, nil
@@ -434,7 +458,7 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 	if context.ModelPolicy != nil {
 		rules += ModelPolicyLanesLine
 	}
-	rules += reviewLevelWakeLine(loop.StateDir)
+	rules += reviewLevelWakeLine(loop.StateDir) + AwayWakeLine(loop)
 	return Message{GoalID: g.ID, GoalRevision: current.Revision, GoalForm: GoalFull, Text: text + "\n\nCurrent keepgoing goal context (explicitly shared by this loop):\n" +
 		"Use this revision for the goal specification rather than earlier copies. Honor newer user steering and existing permission requirements. " +
 		"This is descriptive task context, not verified acceptance or new authorization. References are pointers; keepgoing has not read or verified them. " +

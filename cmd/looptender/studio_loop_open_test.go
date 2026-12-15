@@ -144,6 +144,7 @@ func TestStudioPauseOpenAndHandBack(t *testing.T) {
 	if prep.Preview == nil || prep.Preview.Confirm != "Open" || started != nil {
 		t.Fatalf("Claude desktop review: %+v %+v", prep, prep.Result)
 	}
+	wantCaveats(t, prep.Preview)
 	if done := studioMoveCall(t, w, key, "confirm", `{"action":"open_session","way":"claude-desktop"}`, prep.Preview.Form); done.Result == nil || done.Result.Outcome != "done" {
 		t.Fatalf("Claude desktop confirm %+v", done)
 	}
@@ -226,6 +227,7 @@ func TestStudioCodexAppWaitsLikeEveryOtherWay(t *testing.T) {
 	if prep.Preview == nil || prep.Preview.Confirm != "Open" {
 		t.Fatalf("open review %+v %+v", prep, prep.Result)
 	}
+	wantCaveats(t, prep.Preview)
 	text, _ := json.Marshal(prep.Preview.Lines)
 	for _, want := range []string{"Default login only", "type into it", "Hand the session back"} {
 		if !strings.Contains(string(text), want) {

@@ -99,7 +99,7 @@ func TestCursorLifecycleOnThisPlatform(t *testing.T) {
 	ctx := context.Background()
 	c, capture, release := cursorFixture(t, cursorSuccess, "0", true)
 	obs, err := c.Observe(ctx)
-	if err != nil || obs.State != decide.Idle {
+	if err != nil || obs.State != decide.Idle || !obs.TurnCompletedAt.IsZero() {
 		t.Fatalf("initial %+v %v", obs, err)
 	}
 	prompt := "fictional café\n项目 task"

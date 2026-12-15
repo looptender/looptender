@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"github.com/looptender/looptender/internal/adapter"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -67,7 +70,7 @@ func TestMeteredSpendIsShownInStatusDoctorAndStudio(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	cost := 1.25
-	f, err := spendlog.Update(cfg.Loop.StateDir, func(f *spendlog.File) error { return f.Settle("primary", "a", now, now, &cost) })
+	f, err := spendlog.Update(cfg.Loop.StateDir, func(f *spendlog.File) error { return f.Settle("primary", spentTurn("a", now, &cost), now) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +87,7 @@ func TestMeteredSpendIsShownInStatusDoctorAndStudio(t *testing.T) {
 	if !strings.Contains(doctor, "an estimated $1.25 of $5.00; this loop's metered routes: an estimated $1.25 of $10.00") || !strings.Contains(doctor, "Set a spend cap with the provider too") {
 		t.Fatalf("doctor:\n%s", doctor)
 	}
-	if _, err := spendlog.Update(cfg.Loop.StateDir, func(f *spendlog.File) error { return f.Settle("primary", "b", now, now, nil) }); err != nil {
+	if _, err := spendlog.Update(cfg.Loop.StateDir, func(f *spendlog.File) error { return f.Settle("primary", spentTurn("b", now, nil), now) }); err != nil {
 		t.Fatal(err)
 	}
 	text, st, _, doctor = statusViews(t, path)
@@ -148,7 +151,7 @@ func TestACurrentMeteredRouteTheLoopNoLongerAllowsIsShownHeld(t *testing.T) {
 	cfg.FallbackSet = &config.Fallbacks{Candidates: []config.Candidate{gateway}}
 	out := meteredStatusOf(cfg, time.Now())
 	now := time.Now()
-	if _, err := spendlog.Update(cfg.Loop.StateDir, func(f *spendlog.File) error { return f.Settle("example-gateway", "a", now, now, nil) }); err != nil {
+	if _, err := spendlog.Update(cfg.Loop.StateDir, func(f *spendlog.File) error { return f.Settle("example-gateway", spentTurn("a", now, nil), now) }); err != nil {
 		t.Fatal(err)
 	}
 	if out := meteredStatusOf(cfg, now); out.TurnsUnknown != 1 || out.Routes[0].TurnsUnknown != 0 || out.Routes[1].TurnsUnknown != 1 {
@@ -221,7 +224,9 @@ func TestDoctorWarnsOfEarlierTurnsAndAnUnreadableRecordOnALoopWithNoMeteredRoute
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := spendlog.Update(cfg.Loop.StateDir, func(f *spendlog.File) error { return f.Settle("example-gateway", "a", time.Now(), time.Now(), nil) }); err != nil {
+	if _, err := spendlog.Update(cfg.Loop.StateDir, func(f *spendlog.File) error {
+		return f.Settle("example-gateway", spentTurn("a", time.Now(), nil), time.Now())
+	}); err != nil {
 		t.Fatal(err)
 	}
 	text, _, _, doctor := statusViews(t, f.config)
@@ -248,7 +253,7 @@ func TestATurnClearedWithoutItsCostIsNotABareZero(t *testing.T) {
 	}
 	now := time.Now()
 	if _, err := spendlog.Update(cfg.Loop.StateDir, func(f *spendlog.File) error {
-		if err := f.Settle("primary", "a", now, now, nil); err != nil {
+		if err := f.Settle("primary", spentTurn("a", now, nil), now); err != nil {
 			return err
 		}
 		_, err := f.Clear(f.Turns[0].ID, now)
@@ -275,7 +280,9 @@ func TestTheStudioSnapshotServesBillingAndSpendAsTheSchemaSaysThem(t *testing.T)
 	if l, raw := serve(true); l.RouteBilling[0].ID != "primary" {
 		t.Fatalf("with identifiers: %s", raw)
 	}
-	if _, err := spendlog.Update(stateDir, func(f *spendlog.File) error { return f.Settle("example-gateway", "a", time.Now(), time.Now(), nil) }); err != nil {
+	if _, err := spendlog.Update(stateDir, func(f *spendlog.File) error {
+		return f.Settle("example-gateway", spentTurn("a", time.Now(), nil), time.Now())
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if l, raw := serve(false); l.Metered == nil || l.Metered.TurnsUnknown != 1 || len(l.Metered.Turns) != 1 || l.Metered.Turns[0].ID == "" || strings.Contains(raw, "example-gateway") {
@@ -287,4 +294,104 @@ func TestTheStudioSnapshotServesBillingAndSpendAsTheSchemaSaysThem(t *testing.T)
 	if l, raw := serve(false); l.Metered == nil || !l.Metered.SpendUnreadable || strings.Contains(raw, "estimatedSpentUsd") {
 		t.Fatalf("an unreadable record: %s", raw)
 	}
+}
+
+func TestAMarkedCostIsNeverAPlainEstimate(t *testing.T) {
+	const guess, noBasis, noVersion, noTotal = "priced by guess (may be under the real bill)", "with no price basis reported (may be under the real bill)", "counted in full, version not checked", "counted in full, running total not confirmed"
+	for _, c := range []struct {
+		name, basis, counted string
+		least                string
+		marks                string
+		fields               []string
+	}{
+		{"guessed", decide.PriceGuessed, decide.CountedDifference, "at least ", guess, []string{"turnsPriceGuessed"}},
+		{"no basis", "", decide.CountedFirstTurn, "at least ", noBasis, []string{"turnsPriceNotReported"}},
+		{"version", decide.PriceListed, decide.CountedVersionNotChecked, "", noVersion, []string{"turnsVersionNotChecked"}},
+		{"total", decide.PriceListed, "", "", noTotal, []string{"turnsTotalNotConfirmed"}},
+		{"guessed and counted in full", decide.PriceGuessed, decide.CountedVersionNotChecked, "", guess + "|" + noVersion, []string{"turnsPriceGuessed", "turnsVersionNotChecked"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cfg, path := meteredFixture(t)
+			if code, out := runMetered(t, nil, "approve", "-c", path); code != exitOK {
+				t.Fatal(out)
+			}
+			now, cost, zero := time.Now(), 0.42, 0.0
+			settle := func(id string, at time.Time, cost *float64, basis, counted string) {
+				t.Helper()
+				if _, err := spendlog.Update(cfg.Loop.StateDir, func(f *spendlog.File) error {
+					return f.Settle("primary", adapter.TurnSpend{ID: id, EndedAt: at, CostUSD: cost, Basis: basis, Counted: counted}, at)
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			settle("a", now, &cost, c.basis, c.counted)
+			settle("b", now, &cost, c.basis, c.counted)
+			settle("c", now, &cost, decide.PriceListed, decide.CountedFirstTurn)
+			settle("d", now.AddDate(0, 0, -3), &cost, c.basis, c.counted)
+			settle("e", now, &zero, c.basis, c.counted)
+			views := func() (map[string]string, statusOut, string) {
+				text, st, loop, doctor := statusViews(t, path)
+				_, show := runMetered(t, nil, "show", "-c", path)
+				return map[string]string{"status": text, "metered show": show, "doctor": doctor}, st, loop
+			}
+			notes, turnNotes := "", ""
+			count := map[string]int{guess: 3, noBasis: 3, noVersion: 2, noTotal: 2, "turnsPriceGuessed": 3, "turnsPriceNotReported": 3, "turnsVersionNotChecked": 2, "turnsTotalNotConfirmed": 2}
+			for _, m := range strings.Split(c.marks, "|") {
+				notes, turnNotes = notes+fmt.Sprintf(", %d turns %s", count[m], m), turnNotes+", "+m
+			}
+			shown, st, loop := views()
+			for name, s := range shown {
+				if strings.Count(s, c.least+"an estimated $1.26 of $") != 2 || strings.Contains(s, "at least") != (c.least != "") || strings.Count(s, notes) != 2 {
+					t.Errorf("%s:\n%s", name, s)
+				}
+			}
+			for _, f := range c.fields {
+				if strings.Count(loop, fmt.Sprintf(`"%s":%d`, f, count[f])) != 2 {
+					t.Errorf("%s: %s", f, loop)
+				}
+			}
+			for _, f := range []string{"turnsPriceGuessed", "turnsPriceNotReported", "turnsVersionNotChecked", "turnsTotalNotConfirmed"} {
+				if strings.Contains(loop, f) != slices.Contains(c.fields, f) {
+					t.Errorf("%s: %s", f, loop)
+				}
+			}
+			validateMeteredLoop(t, st)
+
+			big := 4.0
+			settle("f", now, &big, decide.PriceListed, decide.CountedFirstTurn)
+			if shown, st, _ = views(); !strings.Contains(st.Metered.Routes[0].Hold, decide.SpendCeiling) || !strings.Contains(st.Metered.Routes[0].Hold, notes) {
+				t.Errorf("the ceiling's hold: %+v", st.Metered.Routes[0])
+			}
+
+			settle("g", now.AddDate(0, 0, 400), &cost, c.basis, c.counted)
+			shown, st, loop = views()
+			for _, name := range []string{"status", "metered show"} {
+				if !strings.Contains(shown[name], ": an estimated $0.42"+turnNotes+", dated ahead of this device's clock") {
+					t.Errorf("the turn's row in %s:\n%s", name, shown[name])
+				}
+			}
+			basis, counted := decide.SpendMarkNames(c.basis, c.counted)
+			if !strings.Contains(loop, `"estimatedCostUsd":0.42,"priceBasis":"`+basis+`","costCounted":"`+counted+`"`) {
+				t.Errorf("the turn's JSON row: %s", loop)
+			}
+			validateMeteredLoop(t, st)
+			if code, out := runMetered(t, nil, "clear", "-c", path, "--turn", st.Metered.Turns[0].ID); code != exitOK || !strings.Contains(out, "its estimated $0.42"+turnNotes+" now counts on UTC day") {
+				t.Errorf("clear: %d %s", code, out)
+			}
+		})
+	}
+}
+
+func validateMeteredLoop(t *testing.T, st statusOut) {
+	t.Helper()
+	l, _ := projectDockLoop(dockInput{Status: &st}, dockNow, time.Hour, false)
+	row, err := json.Marshal(studioLoop{Key: "0123456789abcdef", Name: "example-loop", State: "supervising", Supervisor: "daemon", Can: []string{}, Lanes: studioLanes{Availability: "none", Usage: "not_reported", Items: []studioLane{}}, RouteBilling: l.RouteBilling, Metered: l.Metered})
+	if err != nil {
+		t.Fatal(err)
+	}
+	studioValidateServed(t, "loop", row)
+}
+
+func spentTurn(id string, ended time.Time, cost *float64) adapter.TurnSpend {
+	return adapter.TurnSpend{ID: id, EndedAt: ended, CostUSD: cost, Basis: decide.PriceListed, Counted: decide.CountedFirstTurn}
 }

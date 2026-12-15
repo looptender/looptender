@@ -990,8 +990,17 @@ func (t *tick) run() error {
 	in.RepliesPending = t.repliesDueAtStart
 	restricted := obs.State == decide.Error && obs.ErrorClass == decide.ErrRestricted
 	if !restricted || t.st.DeclineHeldTarget != target {
-		t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}
+		t.st.DeclineHeldTarget = ""
 	}
+	switch {
+	case obs.State == decide.Error && decide.Declined(obs.ErrorClass):
+		if !decide.SameDecline(t.st.DeclineHeldAt, t.personResumed(), t.st.LastSendAttemptAt) {
+			t.st.DeclineHeldAt = t.now
+		}
+	case !t.st.DeclineHeldAt.IsZero() && decide.DeclineSettled(t.st.DeclineHeldAt, obs, tellsTurnEnd(a), t.personSteppedIn()):
+		t.st.DeclineHeldAt = time.Time{}
+	}
+	in.AfterDecline = !t.st.DeclineHeldAt.IsZero()
 	in.DeclineAcknowledged = restricted && t.st.DeclineHeldTarget == target
 	if ctl.Question != nil && !t.opts.DryRun {
 		t.withdrawQuestion(ctl.Question.ID)
@@ -1076,7 +1085,7 @@ func (t *tick) run() error {
 		}
 	}
 	if in.DeclineAcknowledged && !t.opts.DryRun && !(d.Action == decide.Reprompt && d.Reason == decide.DeclineAcknowledgedReason) {
-		t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}
+		t.st.DeclineHeldTarget = ""
 	}
 	if personMoved && d.Action != decide.Handoff {
 		t.settleMove("refused", "gate_changed", "the move to "+t.move.Route+" was dropped: "+d.Reason)
@@ -1559,7 +1568,8 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 			note.Skipped = append(note.Skipped, id+": "+why)
 			continue
 		}
-		brief, err := handoff.ComposeBrief(t.loop, handoff.Facts{Loop: t.loop.Name, At: t.now, From: t.label(from), To: id + " (" + c.Describe() + ")", Reason: reason, Children: childrenLeft(obs, fromAgent, c)})
+		brief, err := handoff.ComposeBrief(t.loop, handoff.Facts{Loop: t.loop.Name, At: t.now, From: t.label(from), To: id + " (" + c.Describe() + ")", Reason: reason, Children: childrenLeft(obs, fromAgent, c),
+			AwayLine: decide.CarriesAwayLine(decide.Decision{Action: decide.Handoff}, t.decisionInput)})
 		if err != nil {
 			return false, fmt.Errorf("handoff brief: %w", err)
 		}
@@ -1963,7 +1973,8 @@ func (t *tick) switchBack(from string) (bool, error) {
 		t.warn("switch-back waits: %s is still within its personal usage reserve +5%% hysteresis; staying on %s", to, from)
 		return false, nil
 	}
-	brief, err := handoff.ComposeBrief(t.loop, handoff.Facts{Loop: t.loop.Name, At: t.now, From: t.label(from), To: toLabel, SwitchBack: true, ToFallback: to != state.Primary})
+	brief, err := handoff.ComposeBrief(t.loop, handoff.Facts{Loop: t.loop.Name, At: t.now, From: t.label(from), To: toLabel, SwitchBack: true, ToFallback: to != state.Primary,
+		AwayLine: decide.CarriesAwayLine(decide.Decision{Action: decide.SwitchBack}, t.decisionInput)})
 	if err != nil {
 		return false, fmt.Errorf("switch-back brief: %w", err)
 	}
@@ -2128,6 +2139,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if err != nil {
 			return err
 		}
+		if !decide.CarriesAwayLine(d, t.decisionInput) {
+			text = prompt.WithoutAwayLine(text)
+		}
 		mode := adapter.ModeAuto
 		if d.Action == decide.Nudge {
 			mode = adapter.ModeQueue
@@ -2219,7 +2233,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		}
 		t.modelStepNoteSent(stepCarried, err)
 		if d.Reason == decide.DeclineAcknowledgedReason {
-			t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}
+			t.st.DeclineHeldTarget = ""
 		}
 		before := decide.Counters{Nudges: t.st.Nudges, Reprompts: t.st.Reprompts, LastSendAt: t.st.LastSendAttemptAt, LastRepromptAt: t.st.LastRepromptAt}
 		c := decide.Attempted(d.Action, before, t.now)

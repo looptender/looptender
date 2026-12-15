@@ -69,6 +69,10 @@ type TurnRecorder interface {
 	LastTurn() (id string, ok bool)
 }
 
+type TurnEndTeller interface {
+	TellsTurnEnd() bool
+}
+
 type TurnEndReader interface {
 	LastTurnEndedAt() (at time.Time, ok bool)
 }
@@ -116,6 +120,9 @@ type TurnSpend struct {
 	ID      string
 	EndedAt time.Time
 	CostUSD *float64
+	Basis   string
+	Counted string
+	NoUsage string
 }
 
 type TurnCapper interface {

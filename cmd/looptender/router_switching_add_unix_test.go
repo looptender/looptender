@@ -447,6 +447,7 @@ func TestStudioSwitchingTakesAListedAccountAsTheDefaultLogin(t *testing.T) {
 			t.Fatalf("review lacks %q: %s", want, text)
 		}
 	}
+	wantCaveats(t, r.Preview, "Not checked: it is your statement.", "Older looptender builds refuse")
 	if res := s.confirm("add_default_login", r.Preview.Form); res.Outcome != "done" {
 		t.Fatalf("confirm: %+v", res)
 	}
@@ -555,6 +556,7 @@ func TestStudioChangesAndClearsTheDefaultLoginMark(t *testing.T) {
 			t.Fatalf("review lacks %q: %s", want, text)
 		}
 	}
+	wantCaveats(t, r.Preview, "Not checked: it is your statement.", "Older looptender builds refuse")
 	if res := s.confirm("set_default_login", r.Preview.Form); res.Outcome != "done" {
 		t.Fatalf("confirm: %+v", res)
 	}
