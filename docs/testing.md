@@ -1225,6 +1225,8 @@ injection checks unchanged original versus published/unconfirmed outcomes. Child
 process exit immediately before/after rename checks no permissive crash
 intermediate; this is not power-loss/filesystem hardware testing.
 
+`TestPreviousReleaseRefusesFrozenControlAndPausesItSafely` checks the rollback a person can really make: going back to the previous published release. The Checks job `Rollback to the previous release` downloads that release's Linux amd64 archive, checks it against the SHA-256 pinned in `.github/rollback-release.env`, and caches the checked archive by that hash. A download that fails three times fails with a message naming the download; a checksum mismatch fails at once and is not retried. The test then runs the release with no network (its own network namespace with only loopback), an empty environment, a temporary home with no accounts and stand-in agents. The current build freezes a damaged control file with `pause`. The release must refuse `tick`, `daemon`, `stop`, `enable`, `resume` and `validate`. It may run `pause`, because pausing a frozen loop is safe: the test requires the frozen file to stay byte-identical and no stand-in agent to run, for every command. The release must also accept the healthy control file before the freeze and again once its original bytes are restored, which shows that its refusals come from the freeze. Bump the pinned release after each release (see [release verification](release-verification.md#publish-a-matching-release)).
+
 `TestFrozen*` additionally requires `FROZEN_CONTROL_READER` naming a separately
 built old executable. Replay also requires a canonical durable
 `FROZEN_CONTROL_EVIDENCE_ROOT`, its dedicated `FROZEN_CONTROL_LOG_DIR`,
