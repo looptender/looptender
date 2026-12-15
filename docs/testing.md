@@ -1227,37 +1227,7 @@ intermediate; this is not power-loss/filesystem hardware testing.
 
 `TestPreviousReleaseRefusesFrozenControlAndPausesItSafely` checks the rollback a person can really make: going back to the previous published release. The Checks job `Rollback to the previous release` downloads that release's Linux amd64 archive, checks it against the SHA-256 pinned in `.github/rollback-release.env`, and caches the checked archive by that hash. A download that fails three times fails with a message naming the download; a checksum mismatch fails at once and is not retried. The test then runs the release with no network (its own network namespace with only loopback), an empty environment, a temporary home with no accounts and stand-in agents. The current build freezes a damaged control file with `pause`. The release must refuse `tick`, `daemon`, `stop`, `enable`, `resume` and `validate`. It may run `pause`, because pausing a frozen loop is safe: the test requires the frozen file to stay byte-identical and no stand-in agent to run, for every command. The release must also accept the healthy control file before the freeze and again once its original bytes are restored, which shows that its refusals come from the freeze. Bump the pinned release after each release (see [release verification](release-verification.md#publish-a-matching-release)).
 
-`TestFrozen*` additionally requires `FROZEN_CONTROL_READER` naming a separately
-built old executable. Replay also requires a canonical durable
-`FROZEN_CONTROL_EVIDENCE_ROOT`, its dedicated `FROZEN_CONTROL_LOG_DIR`,
-`FROZEN_CONTROL_SHA256`, `FROZEN_CONTROL_SANDBOX_POLICY` and
-`FROZEN_CONTROL_POLICY_SHA256`. Binary and policy must be regular read-only
-artifacts in read-only directories disjoint from every writable fixture/log
-root. Canonical paths and native identities are rechecked before command
-construction; this does not atomically bind execution against an external owner
-replacing artifacts afterward. Logs must be outside temporary cleanup storage;
-sync/close failures fail the fixture. The Darwin harness launches each frozen
-child and descendants through the separately reviewed default-deny policy,
-with writes confined to fixture/log roots and network denied. Other native
-platform replay requires its own reviewed containment and currently refuses.
-First replay requires independent policy/probe review and explicit release of
-the execution hold; providing environment variables is not that approval. Every child uses an explicit environment allowlist with both
-legacy/current storage names and fictional platform homes, temp directories and
-stand-in PATH; provider credentials and caller environment are not inherited.
-Bounded logs persist for review even on success. Exit zero with a warning or
-missing expected session metadata is not publication success. The fixtures exercise
-the actual new Pause envelope, old reader
-refusal, transferred/retired raw evidence, and valid external restore/removal
-bypass. Set `FROZEN_LEGACY_BINDINGS=1` for v0.2.0, which predates retirement metadata.
-The deliberately undrained old daemon fixture demonstrates a send after publication;
-it proves drain is necessary, not that publication cancels work. Without an old
-executable these tests skip explicitly. The candidate readers are v0.2.0 (`d6bcd054`) and f35a0a94. Earlier inherited-
-environment runs are withdrawn as isolated compatibility evidence; replay awaits
-independent harness-isolation review. No installed old-version acceptance follows.
-A shell-only negative isolation sentinel checks poisoned parent credentials,
-legacy/current bindings and confined writes without executing an old reader.
-The stale-loaded fixture releases its bounded stand-in gate on every exit,
-cancels/waits only its owned child and preserves early-exit output.
+This test replaced the old-reader fixtures (`TestFrozen*`, run with `FROZEN_CONTROL_READER` against v0.2.0 and source f35a0a94). Those builds predate the freeze, a rollback can no longer reach them, and the fixtures never had a valid isolated run, so they and their harness were removed.
 
 Built CLI malformed-Pause journeys additionally require status and offline
 doctor to preserve unavailable control and give no unsupported restore remedy.
