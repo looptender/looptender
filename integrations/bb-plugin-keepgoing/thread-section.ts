@@ -4,7 +4,7 @@ export const SECTION_NAME = "Looptender";
 
 export type SectionMode = "project" | "single";
 
-export type Placement = "off" | "child" | "leave" | "assign";
+export type Placement = "off" | "child" | "leave" | "unnamed" | "assign";
 
 export function decidePlacement(input: { enabled: boolean; parentThreadId: string | null; sectionId: string | null; archived: boolean }): Placement {
   if (!input.enabled) return "off";
@@ -13,10 +13,10 @@ export function decidePlacement(input: { enabled: boolean; parentThreadId: strin
   return "assign";
 }
 
-export function sectionName(mode: SectionMode, facts: NamingFacts | undefined): string {
+export function sectionName(mode: SectionMode, facts: NamingFacts | undefined): string | undefined {
   if (mode === "single") return SECTION_NAME;
   const choice = proposedProject(facts);
-  return choice.source === "none" ? SECTION_NAME : choice.project;
+  return choice.source === "none" ? undefined : choice.project;
 }
 
 export function sectionKey(name: string): string {
@@ -42,25 +42,35 @@ export interface SectionDeps {
 
 export function createThreadPlacer(d: SectionDeps) {
   let reported = false;
-  const pending = new Map<string, Promise<string>>();
-  const sectionId = (name: string): Promise<string> => {
+  const creating = new Map<string, Promise<string>>();
+  const sectionId = async (name: string): Promise<string> => {
+    const existing = matchSection(await d.sections(), name);
+    if (existing) return existing;
     const key = sectionKey(name);
-    let found = pending.get(key);
-    if (!found) {
-      found = (async () => matchSection(await d.sections(), name) ?? (await d.createSection(name)).id)().finally(() => { pending.delete(key); });
-      pending.set(key, found);
+    let made = creating.get(key);
+    if (!made) {
+      made = (async () => matchSection(await d.sections(), name) ?? (await d.createSection(name)).id)().finally(() => { creating.delete(key); });
+      creating.set(key, made);
     }
-    return found;
+    return made;
+  };
+  const eligible = async (threadId: string): Promise<{ mode: SectionMode | "off"; decision: Placement }> => {
+    const mode = await d.mode();
+    const t = await d.thread(threadId);
+    return { mode, decision: decidePlacement({ enabled: mode !== "off", ...t }) };
   };
   return {
     place: async (threadId: string): Promise<Placement | "failed"> => {
       try {
-        const mode = await d.mode();
-        const t = await d.thread(threadId);
-        const decision = decidePlacement({ enabled: mode !== "off", ...t });
-        if (decision !== "assign" || mode === "off") return decision;
-        const name = sectionName(mode, mode === "project" ? await d.facts(threadId) : undefined);
-        await d.assign(threadId, await sectionId(name));
+        const before = await eligible(threadId);
+        if (before.decision !== "assign" || before.mode === "off") return before.decision;
+        const name = sectionName(before.mode, before.mode === "project" ? await d.facts(threadId) : undefined);
+        if (!name) return "unnamed";
+        const id = await sectionId(name);
+        const now = await eligible(threadId);
+        if (now.decision !== "assign") return now.decision;
+        if (now.mode !== before.mode) return "leave";
+        await d.assign(threadId, id);
         return "assign";
       } catch (error) {
         if (!reported) {

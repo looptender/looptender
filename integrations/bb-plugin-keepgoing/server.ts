@@ -873,7 +873,8 @@ export default async function plugin(bb: BbPluginApi) {
     if (input.action === "start" && (await intents()).some(i => i.record.threadId === input.threadId || i.destination.threadId === input.threadId)) return { ok: false, canStart: false, message: "A saved move requires inspection before starting supervision." };
     const result = await setup.call(input, bounds);
     if (input.action === "create" && result.ok && result.record) void placer.place(result.record.threadId);
-    if (input.action === "approvalStatus" && result.ok && result.approvalRequest?.status === "approved") void placer.place(input.threadId);
+    const approved = result.approvalRequest;
+    if (input.action === "approvalStatus" && result.ok && approved?.status === "approved" && approved.kind === "continue" && approved.id === input.requestId && approved.targetThread === input.threadId) void placer.place(input.threadId);
     return result;
   });
   let hookAvailable = false;

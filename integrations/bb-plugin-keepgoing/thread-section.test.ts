@@ -24,10 +24,12 @@ test("a section per project is named as the coordinator name's project part; one
     ["a name the person confirmed for the project wins", { lane: false, bbProject: "example-notes", remembered: "ExampleNotes" }, "ExampleNotes"],
     ["a BB name with spaces or capitals is kept", { lane: false, bbProject: "Harbor Docs", folder: "harbor-docs" }, "Harbor Docs"],
     ["no BB project: the folder", { lane: false, folder: "field_notes" }, "Field Notes"],
-    ["nothing to name it from: the one Looptender section", { lane: false }, SECTION_NAME],
   ];
   for (const [name, facts, want] of cases) assert.equal(sectionName("project", facts), want, name);
+  assert.equal(sectionName("project", { lane: false }), undefined, "nothing to name it from: no section");
+  assert.equal(sectionName("project", undefined), undefined, "no facts: no section");
   assert.equal(sectionName("single", { lane: false, bbProject: "example-notes" }), SECTION_NAME);
+  assert.equal(sectionName("single", undefined), SECTION_NAME, "one section needs no facts");
 });
 
 test("an existing section is matched exactly first, then ignoring case, spaces and hyphens, oldest first", () => {
@@ -97,6 +99,40 @@ test("the section is created once when missing, an existing one is reused, and f
   assert.equal(await createThreadPlacer(unreadable.deps).place("thr_a_example"), "failed");
   assert.deepEqual(unreadable.calls.filter(c => !c.startsWith("facts")), [], "an unreadable project moves the thread nowhere, not into the Looptender section");
 
+  for (const facts of [undefined, { lane: false }]) {
+    const nameless = fakeDeps({ mode: async () => "project", facts: async () => facts });
+    assert.equal(await createThreadPlacer(nameless.deps).place("thr_a_example"), "unnamed");
+    assert.deepEqual(nameless.calls, [], "no project name: no section is read, made or assigned");
+  }
+  const singleNoFacts = fakeDeps({ facts: async () => { throw new Error("projects unavailable"); } });
+  assert.equal(await createThreadPlacer(singleNoFacts.deps).place("thr_a_example"), "assign", "one section does not read the project");
+
+  const spellings = fakeDeps({
+    mode: async () => "project",
+    facts: async threadId => ({ lane: false, remembered: threadId === "thr_a_example" ? "Example Notes" : "ExampleNotes" }),
+    sections: async () => [{ id: "sec_spaced", name: "Example Notes", createdAt: 1 }, { id: "sec_joined", name: "ExampleNotes", createdAt: 2 }],
+  });
+  const both = createThreadPlacer(spellings.deps);
+  await Promise.all([both.place("thr_a_example"), both.place("thr_b_example")]);
+  assert.deepEqual(spellings.calls.filter(c => c.startsWith("assign")).sort(), ["assign thr_a_example sec_spaced", "assign thr_b_example sec_joined"], "each exact name keeps its own section when placed at once");
+
+  for (const [what, later] of [
+    ["a section the person chose meanwhile", { parentThreadId: null, sectionId: "sec_person_example", archived: false }],
+    ["archived meanwhile", { parentThreadId: null, sectionId: null, archived: true }],
+    ["made a lane meanwhile", { parentThreadId: "thr_parent_example", sectionId: null, archived: false }],
+  ] as const) {
+    let reads = 0;
+    const changed = fakeDeps({ thread: async () => (reads++ === 0 ? { parentThreadId: null, sectionId: null, archived: false } : later) });
+    assert.notEqual(await createThreadPlacer(changed.deps).place("thr_a_example"), "assign", what);
+    assert.deepEqual(changed.calls.filter(c => c.startsWith("assign")), [], `${what}: not moved`);
+  }
+  for (const [what, later] of [["placement turned off meanwhile", "off"], ["the choice changed meanwhile", "project"]] as const) {
+    let reads = 0;
+    const turned = fakeDeps({ mode: async () => (reads++ === 0 ? "single" : later) });
+    assert.notEqual(await createThreadPlacer(turned.deps).place("thr_a_example"), "assign", what);
+    assert.deepEqual(turned.calls.filter(c => c.startsWith("assign")), [], `${what}: not moved`);
+  }
+
   const broken = fakeDeps({ assign: async () => { throw new TypeError("refused"); } });
   const failing = createThreadPlacer(broken.deps);
   assert.equal(await failing.place("thr_a_example"), "failed");
@@ -107,7 +143,7 @@ test("the section is created once when missing, an existing one is reused, and f
 
 const REQUEST_ID = "hreq_0123456789abcdef0123456789abcdef";
 
-async function createThrough(opts: { thread?: Partial<ReturnType<typeof makeThreadResponse>>; setting?: boolean; placement?: "project" | "single"; preview?: boolean; approval?: "approved" | "pending"; sections?: { id: string; name: string; createdAt: number; updatedAt: number }[] } = {}) {
+async function createThrough(opts: { thread?: Partial<ReturnType<typeof makeThreadResponse>>; setting?: boolean; placement?: "project" | "single"; preview?: boolean; approval?: "approved" | "pending"; request?: { kind?: string; targetThread?: string; id?: string }; sections?: { id: string; name: string; createdAt: number; updatedAt: number }[] } = {}) {
   const thread = makeThreadResponse({ id: "thr_example", environmentId: "env_example", projectId: "proj_example", providerId: "codex", ...opts.thread });
   const host = makeHostResponse({ id: "host_example", status: "connected" });
   const environment = { id: "env_example", projectId: "proj_example", hostId: host.id, path: "/projects/example", isGitRepo: true, status: "ready", hostLifecycle: "active", lifecycle: { phase: "active" } };
@@ -127,7 +163,10 @@ async function createThrough(opts: { thread?: Partial<ReturnType<typeof makeThre
         const p = hostContract.init.input.parse(input);
         return { plan: { loop: p.name, project: p.target.project, configPath: "/private/example-loop/keepgoing.yaml", stateDir: "/private/example-loop/state", threadId: p.target.threadId, provider: p.target.provider, limits: { interval: "5m", wakeEvery: "1h", stallAfter: "30m", backoff: "10m", maxNudges: 3, maxReprompts: 3 } } };
       }
-      if (method === "handoffRequest") return { request: { id: REQUEST_ID, status: opts.approval ?? "pending", createdLoop: "example-notes-coordinator-r2" } };
+      if (method === "handoffRequest") {
+        const r = { kind: "continue", targetThread: "thr_example", id: REQUEST_ID, ...opts.request };
+        return { request: { status: opts.approval ?? "pending", createdLoop: "example-notes-coordinator-r2", ...Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined)) } };
+      }
       const p = hostContract.command.input.parse(input);
       return { code: 0, data: p.operation === "doctor" ? { schemaVersion: 1, targetAgent: agent, checks: [{ id: "agent.primary.target", status: "ok", message: "Fixture verified" }] } : p.operation === "status" ? state : null };
     },
@@ -184,6 +223,11 @@ test("a handoff the person approved puts its thread in its project's section; a 
     ["a pending request", { approval: "pending" }],
     ["an approved request with placement off", { approval: "approved", setting: false }],
     ["an approved request for a child lane", { approval: "approved", thread: { parentThreadId: "thr_parent_example" } }],
+    ["an approved request for another thread", { approval: "approved", request: { targetThread: "thr_other_example" } }],
+    ["an approved request naming no thread", { approval: "approved", request: { targetThread: undefined } }],
+    ["an approved archive request", { approval: "approved", request: { kind: "archive" } }],
+    ["an approved request of no kind", { approval: "approved", request: { kind: undefined } }],
+    ["an approved status for another request id", { approval: "approved", request: { id: "hreq_ffffffffffffffffffffffffffffffff" } }],
   ] as const) {
     const r = await createThrough(opts);
     assert.deepEqual(r.updates, [], `${name}: no thread is moved`); assert.deepEqual(r.creates, [], `${name}: no section is made`);
