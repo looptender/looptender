@@ -88,6 +88,10 @@ A daemon keeps writing long after it starts: its state directory on every check,
 
 For a daemon already running in such a sandbox, `doctor` reports `supervisor.session_claims` as an error when the daemon answers and its last recorded check failed on the session claim. When doctor itself can write the claim directory, it says the daemon most likely runs in an inherited sandbox and should be ended and started again from a person's terminal. Fixtures use a read-only temporary directory and a writable control; no live sandboxed start was run.
 
+### A headless loop's first session is a person's start
+
+`start` refuses, changing nothing, when it would begin the first session of a headless Claude Code, Codex or Grok Build loop (no saved session for its primary route yet) from a session carrying `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP`, or from a process started by an agent. That start creates a new conversation, so it is a person's step: run `looptender start -c PATH` from an ordinary terminal. With `--json` the reason is `first_session_needs_person`. Starting a loop whose session already exists, a BB loop, a process loop and a sessionpipe loop are unchanged. Antigravity and custom agent definitions keep no session record, so they are not covered yet. The check is cooperative: it reads the environment and the process's parents, and an agent in a plain terminal is not seen.
+
 ### How a wake reads in a BB thread
 
 Every message looptender sends to an existing BB thread with `bb thread tell` starts with one fixed line:

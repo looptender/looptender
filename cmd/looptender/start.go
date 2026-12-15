@@ -128,6 +128,13 @@ func startResolved(e env, path string, background, allowShare bool, ready startR
 	if code, ok := refuseStartForSuccession(e, cfg, "start", asJSON); !ok {
 		return code
 	}
+	if problem := startFirstSessionProblem(cfg, abs); problem != "" {
+		e.errf("%s", problem)
+		if asJSON {
+			_ = json.NewEncoder(e.stdout).Encode(startJSON{SchemaVersion: 1, Outcome: "failed", ExitCode: exitFailed, Reason: "first_session_needs_person"})
+		}
+		return exitFailed
+	}
 	if background {
 		if err := checkDaemonWritable(cfg); err != nil {
 			e.errf("start refused, nothing changed: %v.", err)

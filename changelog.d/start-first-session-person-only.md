@@ -1,0 +1,1 @@
+- Core: `start` refuses to begin a headless Claude Code, Codex or Grok Build loop's first session from an agent's session (BB thread or supervisor marker, or an agent parent process), so only a person starts a new headless conversation. Loops that already have a session are unchanged.
