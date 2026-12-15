@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/envvar"
-	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/nativelane"
 )
 
@@ -52,17 +51,10 @@ type studioWorkNewOptions struct {
 type studioGitRunner func(ctx context.Context, repo string, args ...string) (string, error)
 
 func studioRunGit(ctx context.Context, repo string, args ...string) (string, error) {
-	return studioRunGitWith(ctx, gitexec.Command, repo, args...)
-}
-
-func studioRunIsolatedGit(ctx context.Context, repo string, args ...string) (string, error) {
-	return studioRunGitWith(ctx, gitexec.Isolated, repo, args...)
-}
-
-func studioRunGitWith(ctx context.Context, command func(context.Context, []string, ...string) *exec.Cmd, repo string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, studioWorkNewGitTimeout)
 	defer cancel()
-	cmd := command(ctx, envvar.WithoutSupervisorSession(os.Environ()), append([]string{"-C", repo, "-c", "core.fsmonitor=false"}, args...)...)
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", repo}, args...)...)
+	cmd.Env = append(envvar.WithoutSupervisorSession(os.Environ()), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0")
 	cmd.WaitDelay = time.Second
 	var out bytes.Buffer
 	cmd.Stdout = &out

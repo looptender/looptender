@@ -1314,23 +1314,29 @@ What the review shows, and what the launch is limited to:
   with a commit and no uncommitted changes to tracked files. The base is the
   repository's default base as for lanes, read from the local ref as it
   stands; the review shows its commit and time.
-- **No fetch, no driver.** Every Git call Looptender makes from this package
-  and from its progress checks goes through one helper (`internal/gitexec`)
-  that drops every `GIT_*` variable it inherits and sets
-  `GIT_ALLOW_PROTOCOL` to a name no transport has, `GIT_NO_LAZY_FETCH=1` and
-  `protocol.allow=never`, so no call can reach another repository; a test
-  fails if a Git call in these packages bypasses it. Every Git call of a
-  coordinator launch, including the setup's own checks of the new worktree,
-  also ignores the person's global and system Git settings. The launch reads
-  the repository's own settings by name only, never their values, and is
-  refused, with the reason, when they define any filter driver, a hooks
+- **No fetch, no driver.** Every Git call a coordinator launch makes,
+  including the setup's own progress fingerprint of the new worktree, goes
+  through one helper (`internal/gitexec`) that drops every `GIT_*` variable it
+  inherits, sets `GIT_ALLOW_PROTOCOL` to a name no transport has,
+  `GIT_NO_LAZY_FETCH=1`, `GIT_NO_REPLACE_OBJECTS=1` and `protocol.allow=never`,
+  and ignores the person's global and system Git settings, so no call can
+  reach another repository; a test fails if the launch code starts a program
+  any other way. Ordinary loops' progress checks are unchanged by this. The
+  launch reads the repository's own settings by name only, never their values,
+  and is refused, with the reason, when they define any filter driver, a hooks
   folder, a file-system monitor, an external diff, text-conversion or merge
-  driver, an include of another settings file, or mark the repository as a
-  partial clone. Names are compared as Git compares them: section and key in
-  any case. The worktree is checked out with hooks pointed at a folder that
-  does not exist and submodule recursion off, so no filter, hook or external
-  driver can run; a file a filter such as Git LFS would have expanded is left
-  as its pointer. The coordinator works in a detached worktree of that commit at
+  driver, an include of another settings file, a separate work tree, a trace
+  target, any submodule setting, separate settings for each worktree
+  (`extensions.worktreeConfig`, since a sibling worktree's own settings are
+  not checked), or mark the repository as a partial clone. It is also refused
+  when the repository has submodules, borrows objects from another
+  repository (alternates) or has grafts. Names are compared as Git compares
+  them: section and key in any case. Every Git call runs with hooks pointed at
+  a folder that does not exist, the file-system monitor, submodule recursion,
+  signature display, automatic maintenance and the pager off, so no filter,
+  hook or external driver can run; a file a filter such as Git LFS would have
+  expanded is left as its pointer. The coordinator works in a detached
+  worktree of that commit at
   `~/.config/looptender/coordinators/<loop>/worktree`, beside the loop's
   setup folder `…/<loop>/setup`. These sit under `~/.config` (or
   `XDG_CONFIG_HOME`) because a Claude Code permission rule cannot name a path

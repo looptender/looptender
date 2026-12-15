@@ -22,7 +22,7 @@ func TestEnvDropsEveryGitVariableAndAddsTheNoNetworkControls(t *testing.T) {
 		t.Fatalf("dropped HOME: %v", env)
 	}
 	iso := IsolatedEnv(base)
-	if !slices.Contains(iso, "GIT_CONFIG_GLOBAL="+os.DevNull) || !slices.Contains(iso, "GIT_CONFIG_NOSYSTEM=1") {
+	if !slices.Contains(iso, "GIT_CONFIG_GLOBAL="+os.DevNull) || !slices.Contains(iso, "GIT_CONFIG_NOSYSTEM=1") || !slices.Contains(iso, "GIT_NO_REPLACE_OBJECTS=1") {
 		t.Fatalf("isolated env %v", iso)
 	}
 }
@@ -68,5 +68,14 @@ func TestCommandIsIsolatedInsideAnIsolatedContext(t *testing.T) {
 	}
 	if plain := Command(context.Background(), nil, "status"); slices.Contains(plain.Env, "GIT_CONFIG_NOSYSTEM=1") {
 		t.Fatalf("plain env %v", plain.Env)
+	}
+}
+
+func TestIsolatedCommandTurnsOffDriversOverEveryConfigFile(t *testing.T) {
+	cmd := Isolated(context.Background(), nil, "status")
+	for _, want := range []string{"protocol.allow=never", "core.fsmonitor=false", "core.hooksPath=" + os.DevNull, "submodule.recurse=false", "diff.ignoreSubmodules=all", "log.showSignature=false", "gc.auto=0", "maintenance.auto=false"} {
+		if !slices.Contains(cmd.Args, want) {
+			t.Fatalf("args %v lack %s", cmd.Args, want)
+		}
 	}
 }

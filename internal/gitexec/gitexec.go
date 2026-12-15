@@ -31,7 +31,7 @@ func Env(base []string) []string {
 }
 
 func IsolatedEnv(base []string) []string {
-	return append(Env(base), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+	return append(Env(base), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_PAGER=cat", "GIT_EDITOR=:")
 }
 
 func Args(args ...string) []string {
@@ -47,8 +47,21 @@ func Command(ctx context.Context, base []string, args ...string) *exec.Cmd {
 	return cmd
 }
 
+func IsolatedArgs(args ...string) []string {
+	return Args(append([]string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull, "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all", "-c", "status.submoduleSummary=false", "-c", "log.showSignature=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.pager=cat"}, args...)...)
+}
+
 func Isolated(ctx context.Context, base []string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "git", Args(args...)...)
+	cmd := exec.CommandContext(ctx, "git", IsolatedArgs(args...)...)
 	cmd.Env = IsolatedEnv(base)
+	return cmd
+}
+
+func Progress(ctx context.Context, base []string, args ...string) *exec.Cmd {
+	if Isolating(ctx) {
+		return Isolated(ctx, base, args...)
+	}
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Env = append(append([]string(nil), base...), "GIT_OPTIONAL_LOCKS=0")
 	return cmd
 }

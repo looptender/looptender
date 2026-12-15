@@ -25,6 +25,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/coordname"
+	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/loopmsg"
 	"github.com/looptender/looptender/internal/nativelane"
@@ -208,6 +209,19 @@ var (
 	studioCoordinatorStart    = runStudioCoordinatorStart
 	studioCoordinatorLookPath = exec.LookPath
 )
+
+func studioRunIsolatedGit(ctx context.Context, repo string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, studioWorkNewGitTimeout)
+	defer cancel()
+	cmd := gitexec.Isolated(ctx, envvar.WithoutSupervisorSession(os.Environ()), append([]string{"-C", repo}, args...)...)
+	cmd.WaitDelay = time.Second
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out.String()), nil
+}
 
 func studioTelegramReady() bool {
 	dir, err := resolveTelegramDir("")
@@ -457,6 +471,23 @@ func studioCoordinatorRepo(ctx context.Context, raw string) (string, error) {
 			return "", coordinatorProblem("project", "The project's own Git settings %s. A coordinator launch runs no filter, hook or external driver and never fetches, so it does not start from this repository; start it from a terminal instead.", why)
 		}
 	}
+	common, err := studioCoordinatorGit(ctx, resolved, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", coordinatorProblem("project", "The project's Git folder cannot be found.")
+	}
+	common = strings.TrimSpace(common)
+	if _, err := os.Lstat(filepath.Join(common, "modules")); !errors.Is(err, os.ErrNotExist) {
+		return "", coordinatorProblem("project", "The project has submodules. A coordinator launch runs no Git in another repository, so it does not start from this one; start it from a terminal instead.")
+	}
+	for _, f := range []struct{ path, why string }{
+		{filepath.Join("objects", "info", "alternates"), "borrows objects from another repository"},
+		{filepath.Join("objects", "info", "http-alternates"), "borrows objects from another repository"},
+		{filepath.Join("info", "grafts"), "rewrites its history with grafts"},
+	} {
+		if _, err := os.Lstat(filepath.Join(common, f.path)); !errors.Is(err, os.ErrNotExist) {
+			return "", coordinatorProblem("project", "The project %s, so what a launch checks out could differ from what the review shows; start the coordinator from a terminal instead.", f.why)
+		}
+	}
 	status, err := studioCoordinatorGit(ctx, resolved, "status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=none")
 	if err != nil {
 		return "", coordinatorProblem("project", "The project's Git status cannot be read.")
@@ -504,6 +535,14 @@ func studioCoordinatorRefusedSetting(name string) string {
 		return "define an external diff or text-conversion driver"
 	case section == "merge" && hasSub && key == "driver":
 		return "define an external merge driver"
+	case section == "extensions" && key == "worktreeconfig":
+		return "keep separate settings for each worktree, which this launch cannot check"
+	case section == "submodule" && hasSub:
+		return "configure a submodule"
+	case section == "trace2":
+		return "write Git traces to a file"
+	case section == "core" && key == "worktree":
+		return "move the checkout's work tree elsewhere"
 	case section == "extensions" && key == "partialclone", section == "remote" && hasSub && (key == "promisor" || key == "partialclonefilter"):
 		return "mark it as a partial clone, so checking out its base could need a fetch"
 	}

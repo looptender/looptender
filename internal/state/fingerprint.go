@@ -737,7 +737,7 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	cmd := gitexec.Command(ctx, envvar.WithoutSupervisorSession(os.Environ()), args...)
+	cmd := gitexec.Progress(ctx, envvar.WithoutSupervisorSession(os.Environ()), args...)
 	cmd.Dir = dir
 	cmd.WaitDelay = gitWaitDelay
 	gitProcessGroup(cmd)

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -211,7 +212,7 @@ func TestStudioCoordinatorPartialCloneFetchesNothing(t *testing.T) {
 		t.Fatal("the fixture clone has no missing object")
 	}
 	blob := x.git(t, "rev-parse", "HEAD:package.json")
-	if _, err := studioRunGit(context.Background(), partial, "cat-file", "-p", blob); err == nil {
+	if _, err := studioCoordinatorGit(context.Background(), partial, "cat-file", "-p", blob); err == nil {
 		t.Fatal("a missing blob was read")
 	}
 	if after := missingObjects(t, partial); after != before {
@@ -594,15 +595,22 @@ func TestStudioCoordinatorLaunchRecordNeverGoesThroughALink(t *testing.T) {
 }
 
 func TestEveryGitCallGoesThroughTheSharedHelper(t *testing.T) {
-	call := regexp.MustCompile(`exec\.Command(Context)?\([^)]*"git"`)
-	for _, dir := range []string{".", filepath.Join("..", "..", "internal", "state")} {
-		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	call := regexp.MustCompile(`exec\.Command(Context)?\(`)
+	var files []string
+	for _, pattern := range []string{"studio_coordinator_*.go", "coordinator_launches*.go", "coordinator_task*.go"} {
+		found, err := filepath.Glob(pattern)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(files) == 0 {
-			t.Fatalf("no Go files in %s", dir)
-		}
+		files = append(files, found...)
+	}
+	if len(files) < 3 {
+		t.Fatalf("launch files %v", files)
+	}
+	if reflect.ValueOf(studioCoordinatorGit).Pointer() != reflect.ValueOf(studioRunIsolatedGit).Pointer() {
+		t.Fatal("a coordinator launch does not run Git through the isolated helper")
+	}
+	{
 		for _, f := range files {
 			if strings.HasSuffix(f, "_test.go") {
 				continue
@@ -612,7 +620,7 @@ func TestEveryGitCallGoesThroughTheSharedHelper(t *testing.T) {
 				t.Fatal(err)
 			}
 			if loc := call.FindIndex(b); loc != nil {
-				t.Errorf("%s runs git without internal/gitexec: %s", f, b[loc[0]:loc[1]])
+				t.Errorf("%s starts a program without internal/gitexec: %s", f, b[loc[0]:loc[1]])
 			}
 		}
 	}
@@ -634,6 +642,12 @@ func TestStudioCoordinatorRefusedSettingFollowsGitCaseRules(t *testing.T) {
 		"Extensions.PartialClone":          true,
 		"Remote.Origin.Promisor":           true,
 		"remote.origin.PartialCloneFilter": true,
+		"Trace2.EventTarget":               true,
+		"trace2.perfTarget":                true,
+		"Core.Worktree":                    true,
+		"Extensions.WorktreeConfig":        true,
+		"Submodule.Example.Update":         true,
+		"submodule.recurse":                false,
 		"core.HooksPathExtra":              false,
 		"diff.Example.wordRegex":           false,
 		"merge.Example.name":               false,
@@ -646,4 +660,86 @@ func TestStudioCoordinatorRefusedSettingFollowsGitCaseRules(t *testing.T) {
 			t.Errorf("%s: refused %v, want %v", name, got, refused)
 		}
 	}
+}
+
+func TestStudioCoordinatorSiblingWorktreesAndSubmodulesRunNothing(t *testing.T) {
+	t.Run("per-worktree settings in a sibling", func(t *testing.T) {
+		x := newCoordinatorLaunchTest(t)
+		mark := filepath.Join(x.root, "monitor-ran")
+		monitor := filepath.Join(x.root, "example-monitor")
+		if err := os.WriteFile(monitor, []byte("#!/bin/sh\ntouch '"+mark+"'\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		sibling := filepath.Join(x.root, "example-sibling")
+		x.git(t, "config", "extensions.worktreeConfig", "true")
+		x.git(t, "worktree", "add", "-q", "--detach", sibling, "HEAD")
+		cmd := exec.Command("git", "-C", sibling, "config", "--worktree", "core.fsmonitor", monitor)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+		rep := x.prepare(t, x.request())
+		if rep.Result == nil || rep.Result.Field != "project" || !strings.Contains(rep.Result.Text, "each worktree") {
+			t.Fatalf("got %+v", rep.Result)
+		}
+		if _, err := os.Stat(mark); err == nil {
+			t.Fatal("the sibling's monitor ran")
+		}
+	})
+	t.Run("a sibling worktree sharing the checked settings", func(t *testing.T) {
+		x := newCoordinatorLaunchTest(t)
+		x.git(t, "worktree", "add", "-q", "--detach", filepath.Join(x.root, "example-sibling"), "HEAD")
+		rep := x.prepare(t, x.request())
+		if rep.Preview == nil {
+			t.Fatalf("prepare: %+v", rep.Result)
+		}
+		if res := x.confirm(t, rep.Preview.Form); res.Result == nil || res.Result.Outcome != "done" {
+			t.Fatalf("confirm: %+v", res.Result)
+		}
+	})
+	t.Run("submodule", func(t *testing.T) {
+		x := newCoordinatorLaunchTest(t)
+		if err := os.MkdirAll(filepath.Join(x.project, ".git", "modules", "example-lib"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		rep := x.prepare(t, x.request())
+		if rep.Result == nil || rep.Result.Field != "project" || !strings.Contains(rep.Result.Text, "submodules") {
+			t.Fatalf("got %+v", rep.Result)
+		}
+	})
+	for name, path := range map[string]string{
+		"alternates":      filepath.Join("objects", "info", "alternates"),
+		"http alternates": filepath.Join("objects", "info", "http-alternates"),
+		"grafts":          filepath.Join("info", "grafts"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := newCoordinatorLaunchTest(t)
+			if err := os.WriteFile(filepath.Join(x.project, ".git", path), []byte("\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			rep := x.prepare(t, x.request())
+			if rep.Result == nil || rep.Result.Field != "project" || !strings.Contains(rep.Result.Text, "could differ") {
+				t.Fatalf("got %+v", rep.Result)
+			}
+		})
+	}
+	t.Run("trace target", func(t *testing.T) {
+		x := newCoordinatorLaunchTest(t)
+		x.git(t, "config", "trace2.eventTarget", filepath.Join(x.root, "example-trace"))
+		rep := x.prepare(t, x.request())
+		if rep.Result == nil || rep.Result.Field != "project" || !strings.Contains(rep.Result.Text, "traces") {
+			t.Fatalf("got %+v", rep.Result)
+		}
+		if _, err := os.Stat(filepath.Join(x.root, "example-trace")); err == nil {
+			t.Fatal("Git wrote a trace")
+		}
+	})
+	t.Run("submodule setting", func(t *testing.T) {
+		x := newCoordinatorLaunchTest(t)
+		x.git(t, "config", "submodule.Example.url", "https://example.com/lib.git")
+		rep := x.prepare(t, x.request())
+		if rep.Result == nil || rep.Result.Field != "project" || !strings.Contains(rep.Result.Text, "submodule") {
+			t.Fatalf("got %+v", rep.Result)
+		}
+	})
 }
