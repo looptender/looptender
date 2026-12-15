@@ -38,6 +38,7 @@ func decisionsRecordFiles() []decisionsSource {
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "ObserveSharedPointers"},
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "PointerLines"},
 		{path: filepath.Join("..", "handoff", "handoff.go"), only: "ComposeBrief"},
+		{path: filepath.Join("..", "handoff", "handoff.go"), only: "composeBrief"},
 	}
 }
 
@@ -71,6 +72,10 @@ var decisionsScopedRefs = map[string]map[string]bool{
 	"feedbackRecordsCommand": {"strings.Replace": true},
 	"":                       {"path/filepath.EvalSymlinks": true, "os.Stat": true, "os.SameFile": true},
 	"ComposeBrief": {
+		"github.com/looptender/looptender/internal/prompt.Message":         true,
+		"github.com/looptender/looptender/internal/prompt.WithoutAwayLine": true,
+	},
+	"composeBrief": {
 		"bytes.Buffer": true, "strings.TrimRight": true, "strings.TrimSpace": true, "strings.Join": true,
 		"github.com/looptender/looptender/internal/prompt.Message":      true,
 		"github.com/looptender/looptender/internal/prompt.PointerLines": true,
@@ -101,9 +106,9 @@ var decisionsSamePackage = map[string][]string{
 		"lookupCortexForRepos", "formatCortexErr",
 		"pathWithin",
 	},
-	"prompt.go": {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "FeedbackRecordsObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "feedbackRecordsUnusable", "memoryDirUnusable", "memoryWorkUnusable", "reviewLevelWakeLine",
+	"prompt.go": {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "FeedbackRecordsObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "feedbackRecordsUnusable", "memoryDirUnusable", "memoryWorkUnusable", "reviewLevelWakeLine", "AwayWakeLine",
 		"lanesPolicy"},
-	"handoff.go": {},
+	"handoff.go": {"composeBrief"},
 }
 
 var decisionsControlOthers = map[string]bool{

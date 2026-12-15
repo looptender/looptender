@@ -85,6 +85,8 @@ type dockReport struct {
 	accountDefaultRoutesDiffer bool
 	accountReserves            map[string]int
 	accountCanReauth           map[string]bool
+	accountLogins              map[string]*accounts.LoginView
+	accountSignInChecks        map[string]*studioSignInCheck
 	accountUpdating            map[string]dockAccountUpdating
 	routerSwitching            *studioSwitching
 	claudeLauncher             dockClaudeLauncher
@@ -204,6 +206,8 @@ type dockLoop struct {
 	RouteBilling      []routeBasis           `json:"routeBilling,omitempty"`
 	Metered           *meteredStatus         `json:"metered,omitempty"`
 	repositories      []string
+	nativeLanes       int
+	nativeUnsure      bool
 	atLimit           *atLimitFacts
 	move              *studioLoopMove
 	repoSlug          string
@@ -847,28 +851,29 @@ type dockChainInput struct {
 }
 
 type dockInput struct {
-	Entry        registry.Entry
-	Client       clientStatusReport
-	Status       *statusOut
-	Runs         runsLoop
-	RunsKnown    bool
-	Chain        *dockChainInput
-	Hold         *dockHold
-	Timeline     *timelineReport
-	Hostname     string
-	Daemon       daemonStatus
-	ServiceFile  string
-	AdoptRecord  *adoptRecord
-	FreshService *freshService
-	BuildChange  *dockBuildChange
-	LaneTitles   *state.LaneTitles
-	Cortex       *dockCortexView
-	Timing       *dockTimingView
-	Repositories []string
-	RepoSlug     string
-	Move         *studioLoopMove
-	NativeLanes  []nativelane.Lane
-	AtLimit      *atLimitFacts
+	Entry             registry.Entry
+	Client            clientStatusReport
+	Status            *statusOut
+	Runs              runsLoop
+	RunsKnown         bool
+	Chain             *dockChainInput
+	Hold              *dockHold
+	Timeline          *timelineReport
+	Hostname          string
+	Daemon            daemonStatus
+	ServiceFile       string
+	AdoptRecord       *adoptRecord
+	FreshService      *freshService
+	BuildChange       *dockBuildChange
+	LaneTitles        *state.LaneTitles
+	Cortex            *dockCortexView
+	Timing            *dockTimingView
+	Repositories      []string
+	RepoSlug          string
+	Move              *studioLoopMove
+	NativeLanes       []nativelane.Lane
+	NativeLanesUnread bool
+	AtLimit           *atLimitFacts
 }
 
 type dockHold struct {
@@ -1350,8 +1355,13 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	if failed > 0 {
 		l.LanesFailed = dockPlural(failed, "lane failed", "lanes failed")
 	}
+	l.nativeUnsure = in.NativeLanesUnread
 	for _, ln := range in.NativeLanes {
+		if ln.State == nativelane.Unknown {
+			l.nativeUnsure = true
+		}
 		if ln.State == nativelane.Running {
+			l.nativeLanes++
 			l.LanesRunning++
 		}
 	}
@@ -1657,8 +1667,8 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			l.Detail = "It " + wt.Text + "."
 			since := wt.Since
 			by := "unknown"
-			if in.Hold != nil && in.Hold.Caller != "" {
-				by = in.Hold.Caller
+			if in.Hold != nil {
+				by = dockBy(in.Hold.Caller)
 			}
 			l.Waiting = &dockWaiting{Kind: "condition", By: by, Reason: "It waits for " + waitPhrase[wt.Until] + " and carries on by itself.", Since: &since}
 			l.Wait, l.AlsoWaiting = wt, ""

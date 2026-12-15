@@ -155,6 +155,14 @@ func leftBecause(cfg *config.Config, why string) string {
 	return "the next check carries it out"
 }
 
+func laneStopShort(l state.LaneStop) bool {
+	failed := 0
+	for _, n := range l.Failed {
+		failed += n
+	}
+	return failed > 0 || l.NotChecked > 0 || l.NotCheckedAtLeast
+}
+
 func describeLaneStop(l state.LaneStop) string {
 	switch l.Outcome {
 	case "not_applicable":

@@ -456,7 +456,7 @@ func TestClientResumeStartsANewErrorEpisode(t *testing.T) {
 			t.Fatalf("episode hold %t: %+v %v", episodeHold, st, err)
 		}
 		j, err := incident.Load(f.entry.StateDir)
-		if c := j.Records[len(j.Records)-1].ControlChange; err != nil || c.Caller != "client" || c.NewEpisode != episodeHold {
+		if c := j.Records[len(j.Records)-1].ControlChange; err != nil || c.Caller != "owner_thread" || c.NewEpisode != episodeHold {
 			t.Fatalf("episode hold %t: %+v %v", episodeHold, c, err)
 		}
 		if ctl, _ := control.Load(f.entry.StateDir); ctl.EpisodeHold {
@@ -486,5 +486,40 @@ func TestClientResumeFailsWithHoldsIntactWhenTheEpisodeCannotBeSaved(t *testing.
 	}
 	if st, _ := state.Load(f.entry.StateDir); st.Reprompts != 3 || st.ResumeEpisodes != 0 {
 		t.Fatalf("%+v", st)
+	}
+}
+
+func TestTheMenusResumeSaysWhoAsked(t *testing.T) {
+	for _, tc := range []struct {
+		thread, marker, want string
+		person               bool
+	}{
+		{"", "", "terminal", true},
+		{"", "LOOPTENDER_SUPERVISED_LOOP", "unavailable", false},
+		{"", "KEEPGOING_SUPERVISED_LOOP", "unavailable", false},
+		{"thr_example_owner", "", "owner_thread", false},
+	} {
+		f := newResumeFixture(t)
+		for _, name := range completionMarkers {
+			t.Setenv(name, "")
+		}
+		t.Setenv("BB_THREAD_ID", tc.thread)
+		if tc.marker != "" {
+			t.Setenv(tc.marker, "example")
+		}
+		p := f.prepare(t)
+		if r, c := f.call("resume", p.Ticket, false, nil); c != 0 || r.ControlSave != "confirmed" {
+			t.Fatal(tc, c, r)
+		}
+		j, err := incident.Load(f.entry.StateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c := j.Records[len(j.Records)-1].ControlChange; c == nil || c.Operation != "resume" || c.Caller != tc.want {
+			t.Fatalf("%+v: recorded %+v, want caller %q", tc, c, tc.want)
+		}
+		if got := !j.LastPersonResume().IsZero(); got != tc.person {
+			t.Errorf("%+v: counted as a person's resume %t, want %t", tc, got, tc.person)
+		}
 	}
 }

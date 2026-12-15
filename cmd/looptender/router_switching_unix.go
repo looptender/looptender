@@ -461,7 +461,7 @@ func routerDefaultLoginSettingRefusal(in routerOnInputs) string {
 	return ""
 }
 
-func routerSwitchingAddPrepare(ctx context.Context, routerDir, accountsDir, kind, label, account string) ([]string, string, string, string) {
+func routerSwitchingAddPrepare(ctx context.Context, routerDir, accountsDir, kind, label, account string) ([]dockText, string, string, string) {
 	if supervisedCaller() {
 		return nil, "refused", "Only a person can add an account for subscription switching, from Studio opened outside BB. Nothing was changed.", ""
 	}
@@ -469,18 +469,18 @@ func routerSwitchingAddPrepare(ctx context.Context, routerDir, accountsDir, kind
 	if refusal != "" {
 		return nil, outcome, refusal, ""
 	}
-	var lines []string
+	var lines []dockText
 	if a.mark {
 		home, _ := os.UserHomeDir()
 		lines = append(lines,
-			"Marks "+a.label+" as this computer's default Claude Code login ("+filepath.Join(home, ".claude")+"). Adds no account.",
-			"Switching treats the two as one subscription: a session on the default login is on "+a.label+", and is never moved to "+a.label+".",
-			"Not checked: it is your statement. If it is wrong, sessions on the default login only miss switching; they are never charged to "+a.label+".",
-			"Reads no credential and signs nothing in. Change or clear it later from "+a.label+" in Accounts.",
-			"Older looptender builds refuse the accounts file until the mark is cleared.",
+			txt("Marks "+a.label+" as this computer's default Claude Code login ("+filepath.Join(home, ".claude")+"). Adds no account."),
+			txt("Switching treats the two as one subscription: a session on the default login is on "+a.label+", and is never moved to "+a.label+"."),
+			caveat("Not checked: it is your statement. If it is wrong, sessions on the default login only miss switching; they are never charged to "+a.label+"."),
+			txt("Reads no credential and signs nothing in. Change or clear it later from "+a.label+" in Accounts."),
+			caveat("Older looptender builds refuse the accounts file until the mark is cleared."),
 		)
 		if a.joinSet {
-			lines = append(lines, "Adds "+a.label+" to the router's set if it is not in it.")
+			lines = append(lines, txt("Adds "+a.label+" to the router's set if it is not in it."))
 		}
 	} else if kind == routerNeedDefaultLogin {
 		home, _ := os.UserHomeDir()
@@ -489,17 +489,17 @@ func routerSwitchingAddPrepare(ctx context.Context, routerDir, accountsDir, kind
 			from = "taken from " + a.template
 		}
 		lines = append(lines,
-			"Adds a Claude Code account named "+a.label+" for this computer's default login, "+filepath.Join(home, ".claude")+", with CLAUDE_CONFIG_DIR unset (selection inherited), to the accounts catalog in "+a.catalog+".",
-			"Runs Claude Code from "+a.entry.CLI+" in "+a.entry.Workdir+", "+from+".",
-			"Reads no credential and signs nothing in. Its sign-in and usage are checked later, like any other account's.",
+			txt("Adds a Claude Code account named "+a.label+" for this computer's default login, "+filepath.Join(home, ".claude")+", with CLAUDE_CONFIG_DIR unset (selection inherited), to the accounts catalog in "+a.catalog+"."),
+			txt("Runs Claude Code from "+a.entry.CLI+" in "+a.entry.Workdir+", "+from+"."),
+			txt("Reads no credential and signs nothing in. Its sign-in and usage are checked later, like any other account's."),
 		)
 		if a.joinSet {
-			lines = append(lines, "Adds it to the router's set, so switching can bring this login's sessions back to it.")
+			lines = append(lines, txt("Adds it to the router's set, so switching can bring this login's sessions back to it."))
 		}
 	} else {
-		lines = append(lines, "Adds "+a.label+" to the router's set, so switching can bring this computer's default Claude Code sessions back to it.")
+		lines = append(lines, txt("Adds "+a.label+" to the router's set, so switching can bring this computer's default Claude Code sessions back to it."))
 	}
-	lines = append(lines, "Switching stays off. Next, the review for turning it on opens.")
+	lines = append(lines, txt("Switching stays off. Next, the review for turning it on opens."))
 	return lines, "", "", a.key
 }
 

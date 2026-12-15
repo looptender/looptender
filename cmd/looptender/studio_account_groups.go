@@ -25,7 +25,11 @@ type studioDefaultRoute struct {
 }
 
 func studioProviderSwitch(provider string) string {
-	if !routerSwitchingBuilt {
+	return studioProviderSwitchOn(provider, routerSwitchingBuilt)
+}
+
+func studioProviderSwitchOn(provider string, built bool) string {
+	if !built {
 		return studioSwitchNone
 	}
 	switch studioCanonicalProvider(provider) {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/away"
@@ -14,6 +16,8 @@ type awayStartPlan struct {
 	channels []awayChannel
 	loops    []awayLoopRef
 	now      time.Time
+	level    string
+	result   away.Record
 }
 
 type awayStartResult struct {
@@ -25,13 +29,19 @@ type awayStartResult struct {
 	unseen    bool
 }
 
-type awayPresenceRefused struct{ cause error }
+type awayPresenceRefused struct {
+	cause error
+	level string
+}
 
 func (e *awayPresenceRefused) Error() string {
+	if e.level == away.Extended {
+		return fmt.Sprintf("Extended needs the Touch ID or password check at the device, and it did not confirm (%v); nothing changed", cloudPresenceError(e.cause))
+	}
 	return fmt.Sprintf("no BB push channel is set up for the loops in scope, so the start notice would reach nobody, and the Touch ID or password check did not confirm it (%v); nothing changed", cloudPresenceError(e.cause))
 }
 
-func awayPlanStart(level, digest string, scopes []string, known []away.Project, loops []awayLoopRef, until time.Time, length time.Duration, now time.Time) (awayStartPlan, error) {
+func awayPlanStart(cur *away.Record, level string, extras []string, digest string, scopes []string, known []away.Project, loops []awayLoopRef, until time.Time, length time.Duration, now time.Time) (awayStartPlan, error) {
 	projects, err := awayCheckScopes(scopes, loops, known)
 	if err != nil {
 		return awayStartPlan{}, err
@@ -40,12 +50,52 @@ func awayPlanStart(level, digest string, scopes []string, known []away.Project, 
 	if err != nil {
 		return awayStartPlan{}, err
 	}
-	start := away.Start{Level: level, Scope: scopes, Projects: projects, Until: until, For: length, By: away.By{Kind: away.ByPerson, Device: awayDevice(), Check: away.CheckSession}, ID: id, Digest: digest}
-	trial, _, err := away.Begin(nil, start, now)
+	level = away.StartLevel(cur, level, now)
+	start := away.Start{Level: level, Extras: away.StartExtras(cur, level, extras, now), Scope: scopes, Projects: projects, Until: until, For: length, By: away.By{Kind: away.ByPerson, Device: awayDevice(), Check: away.CheckSession}, ID: id, Digest: digest}
+	trying := start
+	if level == away.Extended {
+		trying.By.Check = away.CheckPresence
+	}
+	trial, _, err := away.Begin(nil, trying, now)
 	if err != nil {
 		return awayStartPlan{}, err
 	}
-	return awayStartPlan{start: start, channels: awayChannels(loops, trial), loops: loops, now: now}, nil
+	result, _, err := away.Begin(cur, trying, now)
+	if err != nil {
+		return awayStartPlan{}, err
+	}
+	return awayStartPlan{start: start, channels: awayChannels(loops, trial), loops: loops, now: now, level: level, result: result}, nil
+}
+
+func awayPresenceText(action string, r away.Record, unnoticed string) string {
+	text := "looptender: " + action + " at " + r.Level
+	if len(r.Extras) > 0 {
+		text += " with " + strings.Join(r.Extras, ", ")
+	}
+	text += " until " + awayEndText(r)
+	if unnoticed != "" {
+		text += ", " + unnoticed
+	}
+	text += ", for "
+	for i, scope := range r.Scope {
+		kind, name, _ := strings.Cut(scope, ":")
+		item := fmt.Sprintf("%s “%s”", kind, name)
+		if i > 0 {
+			item = ", " + item
+		}
+		rest := fmt.Sprintf(" and %d more", len(r.Scope)-i)
+		if len(text)+len(item)+len(rest) > presenceReasonMax {
+			return text + rest
+		}
+		text += item
+	}
+	return text
+}
+
+var errAwayChangedMeanwhile = errors.New("the away state changed while the check was open, so what you confirmed is not what would start; nothing changed, run it again")
+
+func awayConfirmedSame(confirmed, next away.Record) bool {
+	return confirmed.Level == next.Level && slices.Equal(confirmed.Extras, next.Extras) && slices.Equal(confirmed.Scope, next.Scope) && confirmed.End().Equal(next.End())
 }
 
 func awayRunStart(ctx context.Context, plan awayStartPlan, dir string, presence presenceChecker) (awayStartResult, error) {
@@ -53,14 +103,23 @@ func awayRunStart(ctx context.Context, plan awayStartPlan, dir string, presence 
 	notice := away.NoticeAccepted
 	out := awayStartResult{noChannel: len(plan.channels) == 0}
 	if out.noChannel {
-		if err := confirmPresenceFor(ctx, presence, awayDigest(start.ID), "looptender: go away at "+start.Level+" with no channel to tell you", awayNow); err != nil {
-			return out, &awayPresenceRefused{cause: err}
+		notice = away.NoticeNoChannel
+	}
+	if out.noChannel || plan.level == away.Extended {
+		unnoticed := ""
+		if out.noChannel {
+			unnoticed = "with no channel to tell you"
+		}
+		if err := confirmPresenceFor(ctx, presence, awayDigest(start.ID), awayPresenceText("go away", plan.result, unnoticed), awayNow); err != nil {
+			return out, &awayPresenceRefused{cause: err, level: plan.level}
 		}
 		start.By.Check = away.CheckPresence
-		notice = away.NoticeNoChannel
 	}
 	r, err := away.Update(dir, func(cur *away.Record, _ bool) (away.Change, error) {
 		next, ext, err := away.Begin(cur, start, plan.now)
+		if err == nil && start.By.Check == away.CheckPresence && !awayConfirmedSame(plan.result, next) {
+			return away.Change{}, errAwayChangedMeanwhile
+		}
 		out.extended = ext
 		next.Notice = notice
 		return away.Change{Next: &next}, err
@@ -73,7 +132,7 @@ func awayRunStart(ctx context.Context, plan awayStartPlan, dir string, presence 
 	if out.noChannel || out.accepted {
 		return out, nil
 	}
-	confirmed := confirmPresenceFor(ctx, presence, awayDigest(r.ID+"-unseen"), "looptender: stay away at "+r.Level+" with nobody told", awayNow) == nil
+	confirmed := confirmPresenceFor(ctx, presence, awayDigest(r.ID+"-unseen"), awayPresenceText("stay away", *r, "with nobody told"), awayNow) == nil
 	r, err = away.Update(dir, func(cur *away.Record, _ bool) (away.Change, error) {
 		if cur == nil || cur.ID != out.record.ID || !cur.Active() {
 			return away.Change{}, nil
@@ -104,7 +163,10 @@ var errAwayNotAway = errors.New("there is no away state to end")
 func awayEndNow(dir, endedBy string, now time.Time) (*away.Record, bool, error) {
 	ended := false
 	r, err := away.Update(dir, func(cur *away.Record, unreadable bool) (away.Change, error) {
-		if unreadable || cur == nil || !cur.Active() {
+		if unreadable {
+			return away.Change{}, away.ErrUnreadable
+		}
+		if cur == nil || !cur.Active() {
 			return away.Change{}, nil
 		}
 		why, at := endedBy, now
@@ -118,7 +180,7 @@ func awayEndNow(dir, endedBy string, now time.Time) (*away.Record, bool, error) 
 		ended = true
 		return away.Change{Next: &next}, nil
 	})
-	if errors.Is(err, away.ErrUnreadable) || (err == nil && r == nil) {
+	if err == nil && r == nil {
 		return nil, false, errAwayNotAway
 	}
 	if err != nil {

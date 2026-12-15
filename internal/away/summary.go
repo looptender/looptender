@@ -50,6 +50,7 @@ type Decision struct {
 	File string
 	At   time.Time
 	By   string
+	Away string
 }
 
 type Loop struct {
@@ -81,6 +82,10 @@ type Counts struct {
 	SendsCap int64 `json:"sendsCap"`
 	Checks   int   `json:"checks"`
 	Lanes    int   `json:"lanes"`
+
+	Questions   int `json:"questions,omitempty"`
+	Delegated   int `json:"delegated,omitempty"`
+	AfterReturn int `json:"afterReturn,omitempty"`
 }
 
 type Need struct {
@@ -117,6 +122,18 @@ type DecisionRow struct {
 	File string    `json:"file"`
 	At   time.Time `json:"at"`
 	By   string    `json:"by"`
+
+	Away        string `json:"away,omitempty"`
+	AfterReturn bool   `json:"afterReturn,omitempty"`
+}
+
+type QuestionRow struct {
+	Question string    `json:"question"`
+	Loop     string    `json:"loop"`
+	At       time.Time `json:"at"`
+	Bytes    int       `json:"bytes"`
+	Text     string    `json:"text,omitempty"`
+	Withheld string    `json:"withheld,omitempty"`
 }
 
 type SendRow struct {
@@ -129,6 +146,7 @@ type SendRow struct {
 type Summary struct {
 	ID        string        `json:"id"`
 	Level     string        `json:"level"`
+	Extras    []string      `json:"extras,omitempty"`
 	Scope     []string      `json:"scope"`
 	Since     time.Time     `json:"since"`
 	Until     time.Time     `json:"until,omitzero"`
@@ -149,6 +167,10 @@ type Summary struct {
 	Unread    []string      `json:"unread"`
 	Truncated bool          `json:"truncated,omitempty"`
 
+	Questions []QuestionRow `json:"questions,omitempty"`
+
+	LevelChanges []LevelChange `json:"levelChanges,omitempty"`
+
 	UnreadLoops int `json:"-"`
 }
 
@@ -158,7 +180,7 @@ func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {
 		end = r.EndedAt
 	}
 	in := func(t time.Time) bool { return !t.Before(r.Since) && !t.After(end) }
-	s := Summary{ID: r.ID, Level: r.Level, Scope: slices.Clone(r.Scope), Since: r.Since, Until: r.Until, EndedAt: r.EndedAt, EndedBy: r.EndedBy, Ongoing: r.Active(), BuiltAt: now, Approvals: approvals,
+	s := Summary{ID: r.ID, Level: r.Level, Extras: slices.Clone(r.Extras), Scope: slices.Clone(r.Scope), Since: r.Since, Until: r.Until, EndedAt: r.EndedAt, EndedBy: r.EndedBy, Ongoing: r.Active(), BuiltAt: now, Approvals: approvals, LevelChanges: slices.Clone(r.Changes),
 		NeedsYou: []Need{}, Controls: []Control{}, Failures: []Failure{}, Lanes: []LaneRow{}, Decisions: []DecisionRow{}, Sends: []SendRow{}, Unread: []string{}}
 	for _, l := range loops {
 		inScope := r.InScope(l.ProjectKey, l.Name)
@@ -238,9 +260,23 @@ func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {
 			}
 		}
 		for _, d := range l.Decisions {
-			if in(d.At) {
-				s.Decisions = append(s.Decisions, DecisionRow{Loop: l.Name, File: d.File, At: d.At, By: d.By})
+			row := DecisionRow{Loop: l.Name, File: d.File, At: d.At, By: d.By}
+			if d.Away == r.ID {
+				row.Away = d.Away
 			}
+			switch {
+			case in(d.At):
+				s.Counts.Decided++
+				if row.Away != "" {
+					s.Counts.Delegated++
+				}
+			case row.Away != "" && !r.Active() && d.At.After(end):
+				row.AfterReturn = true
+				s.Counts.AfterReturn++
+			default:
+				continue
+			}
+			s.Decisions = append(s.Decisions, row)
 		}
 		if len(s.Unread) > unread {
 			s.UnreadLoops++
@@ -259,7 +295,6 @@ func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {
 	sort.SliceStable(s.Decisions, func(i, j int) bool { return byTime(s.Decisions[i].At, s.Decisions[j].At) })
 	sort.SliceStable(s.Sends, func(i, j int) bool { return s.Sends[i].Loop < s.Sends[j].Loop })
 	s.Counts.NeedsYou = len(s.NeedsYou) + approvals
-	s.Counts.Decided = len(s.Decisions)
 	s.Counts.Failed = len(s.Failures)
 	s.Counts.Lanes = len(s.Lanes)
 	s.AllClear = s.Counts.NeedsYou == 0 && s.Counts.Failed == 0 && len(s.Unread) == 0
@@ -267,6 +302,21 @@ func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {
 	s.Failures, s.Truncated = clip(s.Failures, s.Truncated)
 	s.Lanes, s.Truncated = clip(s.Lanes, s.Truncated)
 	s.Decisions, s.Truncated = clip(s.Decisions, s.Truncated)
+	return s
+}
+
+func (s Summary) WithQuestions(queued []Question, read bool) Summary {
+	if !read {
+		s.Unread = append(s.Unread, "the queued questions")
+		s.AllClear = false
+		s.UnreadLoops = -1
+	}
+	for _, q := range queued {
+		s.Questions = append(s.Questions, QuestionRow{Question: q.Question, Loop: q.Loop, At: q.At, Bytes: q.Bytes})
+	}
+	s.Counts.Questions = len(s.Questions)
+	s.Counts.NeedsYou += len(s.Questions)
+	s.AllClear = s.AllClear && len(s.Questions) == 0
 	return s
 }
 

@@ -25,6 +25,7 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/accounts/prepare` | `POST`: prepare an Accounts routing, personal reserve, quota refresh, or re-authentication action, returns a review |
 | `/s/<segment>/api/v2/accounts/confirm` | `POST`: carry out a reviewed Accounts action, once |
 | `/s/<segment>/api/v2/accounts/refresh` | `POST`: one-click read-only quota refresh for one account (strictly local person-only) |
+| `/s/<segment>/api/v2/accounts/check` | `POST`: one-click sign-in check for one account: runs the provider's own status command and records which login answered (strictly local person-only) |
 | `/s/<segment>/api/v2/accounts/reauth/status` | `POST`: inspect an owned local re-authentication attempt started by `reauth` |
 | `/s/<segment>/api/v2/accounts/reauth/cancel` | `POST`: cancel an owned local re-authentication attempt started by `reauth` |
 | `/s/<segment>/api/v2/memory/…` | read-only memory documents ([below](#memory-read-only)) |
@@ -298,7 +299,12 @@ Rules:
   for each route, with the `holdCode` when no turn starts. `estimatedSpentUsd`
   is absent when the record could not be read (`spendUnreadable`): a surface
   says so and never draws 0. With `turnsUnknown`, `turnsRunning` or
-  `turnsCleared` the amount is a lower bound and is shown as "at least". Route
+  `turnsCleared` the amount is a lower bound and is shown as "at least". With
+  `turnsPriceGuessed` or `turnsPriceNotReported` it may be under the real bill;
+  with `turnsVersionNotChecked` or `turnsTotalNotConfirmed` it may be too high,
+  so "at least" is wrong. A turn in `turnsToAnswer` with an `estimatedCostUsd`
+  says the same with `priceBasis` and `costCounted`; it is a plain estimate only
+  with `list` and `first_turn` or `difference`. Route
   ids and the full `hold` need identifiers on. See
   [API routes](api-routes.md#where-the-spend-is-shown).
 - **Names.** `provider` is the identifier (`claude-code`, `codex`,
@@ -427,9 +433,63 @@ Two steps, the same review and rules as the panel's existing changes.
 `Preview` has `action`, `key`, `title`, `lines` (each line a list of parts:
 `{ "t": "text" }`, or a time `{ "at": "…", "f": "clock" }` that the page formats),
 `confirm` (the button's words), `form` (single use) and `expiresAt` (two
-minutes). `Result` has `outcome` (`done`, `refused`, `review_again`,
+minutes). `caveats`, when present, lists the positions in `lines` (from 0)
+of the lines that are a caveat: a risk the person takes on, or something
+Looptender could not check. Stop and pause reviews never carry caveat marks:
+those controls must stay frictionless, and their limits are stated in their
+first lines, always in view. Core marks a caveat where it writes the line, and
+Studio says how many are still below on a short screen. Lines in `details` are
+never counted. Today the caveats are the plan-terms line when turning on
+subscription switching, "Not checked: it is your statement" and "Older
+looptender builds refuse the accounts file" when marking a default login, the
+warnings of a route change, a held occurrence when enabling a schedule, a way
+to open a session that nobody has tried, and "Account identity is not verified"
+when reviewing an account selection. `Result` has `outcome` (`done`, `refused`, `review_again`,
 `succeeded`, `failed`, `unavailable`, `uncertain`), `text`, and `retry` when a
 fresh review may succeed.
+
+Stop and pause reviews from `api/v2` have exactly two `lines`, so that they are
+in view on a short phone screen: what a stop does to a running turn and that
+the review cannot confirm it, or what a pause withholds; then that nothing is
+sent until a person resumes, and what happens to running turns and lanes. The
+loop's current state, the changed-record note, the expiry and, for `all`, the
+list of loops are in `details`. `confirm` is "Stop" or "Pause"; `title` names
+the loop.
+
+Confirming a stop of one loop carries it out at once where the current route's
+agent can be stopped mid-turn and can be reached: the running turn is cut off,
+an edit in progress may be left half done, and the loop's lanes keep running unless you chose them.
+`confirm` takes no extra field for this; the review decides it, and its first
+line says "Confirming cuts off a running turn". Where it cannot act at once,
+the first line names the next check instead, or says that the turn is not cut
+off. If a check is running when a person confirms, the stop is left to that
+check or the next one and `result.text` says so. `result.outcome` is
+`uncertain` when the stop was saved but looptender could not confirm that the
+turn was cut off. What a stop does to each agent is in
+[operations](operations.md#what-a-stop-does-to-a-running-turn).
+
+"Stop all" from `api/v2` follows the same rule for each loop, so it stops headless
+loops on confirming as well as BB loops.
+
+The earlier panel (`api/v1`), the menu and the CLI keep their own wording.
+
+A review of `all` says first, in the same two lines, how many loops are left
+out and why: "mid-check" when looptender was checking the loop, "unreadable"
+when its control record could not be read, "with no readable configuration",
+and "under local control" when a local control record holds it, which only its
+own coordinator changes. They are named first in `details` and again in
+`result.lines`, `result.text` repeats the count, and `result.outcome` is then
+`partial`, never `done`. Loops already held or archived are not counted as left
+out. An observed loop is described as no longer checked, never as stopped.
+Queued lane messages that BB may still run are in the second line, and the
+first says when no supervisor is answering, because the next check may then not
+come. A loop checked by ticks from a scheduler outside looptender does not get
+that warning; its review says when that scheduler last checked it. When a
+Looptender lane's state is unknown or its record cannot be read, the review
+says the lanes could not all be read, never that none is running. Every refusal
+that confirming can return is either foreseen by the review of `all`, which
+leaves that loop out, or comes from a change after the review; a test reads the
+refusals from the code and fails on one that is neither.
 
 Who may do what:
 
@@ -490,7 +550,17 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   default Claude Code login; their statement, not checked), with
   `defaultLoginHeldAt` when the provider refused a session on the default
   login (held until a person lifts it; the marked account is not restricted by
-  it) and `defaultLoginHeldUnsaved` while that hold is not saved yet; each loop carries optional `routeMode` (`standard`, `own`, `none`)
+  it) and `defaultLoginHeldUnsaved` while that hold is not saved yet, and
+  optional `login`, what the last account check recorded about the entry's
+  login (`state` `checked`, `same_as` or `changed`, `text`, `sameAs` labels,
+  `checkedAt`, `changedFrom`; absent until a check records a login, which only
+  Claude Code checks do; a sign-in made after `checkedAt` shows only after the
+  next check; no email or organisation is sent), and optional `signInCheck`
+  (`outcome` `failed` or `uncertain`, `text`, `at`), the entry's most recent
+  account check, for ten minutes after it ran, when it recorded no login: the
+  provider reported none, or did not say whether or which account; it is
+  derived from the saved check, so a reload or a second window shows it
+  too; each loop carries optional `routeMode` (`standard`, `own`, `none`)
   and `routeCan` (`follow_standard`, `own`), optional `atLimit` (what the loop
   does at a usage limit: `kind` `next`, `waits`, `holds` (holds for a person:
   `why` `new_thread_cap` or `new_thread_pending`), `held` (paused or awaiting
@@ -652,6 +722,18 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     quota refresh in one click without a `prepare` / `confirm` modal. Strictly
     local person-only with `--allow-changes`, subject to the same `403` / `404`
     / `400` guards as `refresh_quota` below.
+  - **`POST api/v2/accounts/check`:** accepts `{"account": "<handle>"}` with
+    `X-Keepgoing-Form: <Info.form>` and runs the same check as
+    `check_sign_in` in one click, without a `prepare` / `confirm` review: the
+    provider's own status command, once, in this Studio's environment. It
+    signs nothing in or out, reads no credential and refreshes no quota; for
+    Claude Code it records a fingerprint of the login that answered. The
+    result is `done` only when the provider reported a login and, for Claude
+    Code, that login was recorded; `failed` when the provider reports no
+    login; `uncertain` when it did not say whether, or which account; nothing
+    is recorded in either case. Strictly local person-only with
+    `--allow-changes`, with the same `403` / `404` / `400` guards as
+    `accounts/refresh`.
   - `{"action": "review_selection", "account": "<handle>"}` — strictly local
     person-only; `prepare` returns the same review the panel shows (the
     selection is rebound, unchanged, to this Studio's startup environment; no
@@ -1565,7 +1647,7 @@ remote device yet: remote Studio returns `403` on all three.
 
 - **`GET api/v2/away`** returns `awayDoc`: `schemaVersion: 2`, `readAt`,
   `state` (`awayState`: `active`, and for the current or latest absence its
-  `id`, `level`, `scope`, `since`, `until`, `ceiling`, `endedAt`, `endedBy`,
+  `id`, `level`, `extras` (only at Extended), `scope`, `since`, `until`, `ceiling`, `endedAt`, `endedBy`,
   `notice`, or `unreadable: true` when the record could not be read or
   checked), `canStart`, `levels` (each with `available` and `maxHours`),
   `projects` with registered loops, and the absence's `summary` when there is
@@ -1576,11 +1658,24 @@ remote device yet: remote Studio returns `403` on all three.
   session that may start away mode, as the routes page shows a person what
   they may edit; a non-person or controls-only session gets none. Loop names
   appear in the summary as elsewhere in Studio. A summary that takes more than 20 seconds is
-  cancelled and left out. `POST` returns `405`.
+  cancelled and left out. `summary.questions` lists the
+  questions agents queued for the person's return, each with exactly one of
+  `text` or `withheld`: `person_only` outside a session that may start away
+  mode, `identifiers_off` without `?identifiers=1`, or `unreadable` when the
+  file is missing or changed. They count in `counts.questions` and
+  `counts.needsYou`, and keep `allClear` false. A decision taken under the
+  absence carries its id in `away` and counts in `counts.delegated`; one
+  recorded after the return has `afterReturn` and counts only there.
+  `summary.extras` names what an Extended absence hands over, and
+  `summary.levelChanges` lists the latest 16 changes of level or extras, oldest
+  first, each with its time, `from`, `to`, both sets of extras and whether a
+  `person` or an `agent` made it. Each is left out when there is none. `POST` returns `405`.
 - **`POST api/v2/away/prepare` and `confirm`** take
-  `{"action": "start", "level": "quiet", "scope": ["project:<name>"], "forMinutes": 5-4320}`
+  `{"action": "start", "level": "quiet"|"routine", "scope": ["project:<name>"], "forMinutes": 5-4320}`
   (or `"until": "<RFC 3339>"` in place of `forMinutes`, or neither for "until
-  I'm back"; one scope per start in this slice; optional
+  I'm back"; one scope per start in this slice; any other
+  `level` returns `400`, and `levels` marks Extended as not available, although
+  it starts at the command line; optional
   `"digestEvery": "off"|"1h"|"2h"|"4h"|"8h"`, where leaving it out means 2 hours,
   or the current cadence when already away) or exactly `{"action": "end"}`, with `X-Keepgoing-Form` as for
   other changes. `prepare` returns a preview naming the scope, the end, and

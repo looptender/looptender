@@ -472,14 +472,14 @@ func TestStopAllSavesEveryLoopBeforeCarryingAnyOut(t *testing.T) {
 		t.Errorf("took %v", time.Since(start))
 	}
 	n := len(targets)
-	if g.Outcome != "done" || g.Retry || g.Text != fmt.Sprintf("Stop requested for %d loops; each loop's next check carries it out.", n) {
+	if g.Outcome != "partial" || g.Retry || g.Text != fmt.Sprintf("Stop requested for %d loops; each loop's next check carries it out. %d were not stopped in time here; their next check stops them.", n, n) {
 		t.Fatalf("%+v", g)
 	}
 	for _, l := range g.Lines {
 		if strings.HasPrefix(l, "And ") {
 			continue
 		}
-		if !strings.Contains(l, ": stop requested, with its lanes; ") || strings.Contains(l, "refused") || strings.Contains(l, "cut off") {
+		if !strings.Contains(l, ": not stopped yet; the time to stop it here ran out. The stop is saved") || strings.Contains(l, "refused") || strings.Contains(l, "cut off") {
 			t.Errorf("%q", l)
 		}
 	}
@@ -517,7 +517,7 @@ func TestStopAllCarriesOutTheCallersOwnLoopLast(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	g := panelGroupApply(ctx, d.directory, "stop", "", caller, targets, names, false)
-	if !strings.HasPrefix(g.Lines[0], ownName+" (the loop of this conversation, stopped last): stop requested") {
+	if !strings.HasPrefix(g.Lines[0], ownName+" (the loop of this conversation, stopped last): not stopped yet") {
 		t.Errorf("%q", g.Lines)
 	}
 }

@@ -172,6 +172,7 @@ func TestStudioAccountsReviewSelectionFlow(t *testing.T) {
 	if prepRec.Code != http.StatusOK || json.Unmarshal(prepRec.Body.Bytes(), &prep) != nil || prep.Preview == nil {
 		t.Fatalf("prepare review_selection: %d %s", prepRec.Code, prepRec.Body)
 	}
+	wantCaveats(t, prep.Preview, "Account identity is not verified:")
 	if prep.Preview.Action != studioActionAccountReview || prep.Preview.Key != hCodex || !strings.Contains(prep.Preview.Summary, "Review the selection") {
 		t.Fatalf("preview = %+v", prep.Preview)
 	}
@@ -361,6 +362,7 @@ func TestStudioAccountsCLIActionsNonPerson403(t *testing.T) {
 				{studioAccountsPrefix + "prepare", fmt.Sprintf(`{"action":"refresh_quota","account":%q}`, hCodex)},
 				{studioAccountsPrefix + "confirm", `{"action":"refresh_quota"}`},
 				{studioAccountsPrefix + "refresh", fmt.Sprintf(`{"account":%q}`, hCodex)},
+				{studioAccountsPrefix + "check", fmt.Sprintf(`{"account":%q}`, hCodex)},
 				{studioAccountsPrefix + "prepare", fmt.Sprintf(`{"action":"reauth","account":%q}`, hCodex)},
 				{studioAccountsPrefix + "confirm", `{"action":"reauth"}`},
 				{studioAccountsPrefix + "prepare", fmt.Sprintf(`{"action":"review_selection","account":%q}`, hCodex)},
@@ -400,6 +402,7 @@ func TestStudioAccountsRemoteServerReturns403(t *testing.T) {
 		{"/api/v2/accounts/prepare", map[string]string{"action": "refresh_quota", "account": "codex-b"}},
 		{"/api/v2/accounts/confirm", map[string]string{"action": "refresh_quota"}},
 		{"/api/v2/accounts/refresh", map[string]string{"account": "codex-b"}},
+		{"/api/v2/accounts/check", map[string]string{"account": "codex-b"}},
 		{"/api/v2/accounts/prepare", map[string]string{"action": "reauth", "account": "codex-b"}},
 		{"/api/v2/accounts/confirm", map[string]string{"action": "reauth"}},
 		{"/api/v2/accounts/reauth/status", map[string]string{"account": "codex-b", "attemptId": "0123456789abcdef0123456789abcdef"}},

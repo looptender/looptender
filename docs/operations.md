@@ -1256,6 +1256,82 @@ looptender reply (-c FILE | --loop NAME) --withdraw ID
 - **Who may reply.** A person only. Every mode (sending, `--list`, `--withdraw`, `--resume`) is refused when `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP` is present, even empty, in its environment or in any process that started it. This check is cooperative, not proof of a person: it tells a person's ordinary terminal from an agent that runs where looptender put it. It does not stop an agent running as the same user that removes the markers, detaches from its process tree or writes `replies.json` itself; nor a command started through a parent owned by another user (`sudo -u`, `ssh localhost`), because the ancestor walk stops at a different user; nor one typed into a person's existing `tmux` or `screen` session, or started through `osascript`, `launchctl`, `at` or `cron`, whose parents carry no marker. On Windows the process tree cannot be read, so the command is refused there. The frame names the surface, so the loop knows which check the reply passed. The word is not the loop-message kind `reply` (`looptender message --kind reply`), which one loop sends another. A reply is a person's instruction, not an approval record: an approval to merge, install or change a hold is still recorded verbatim with its source ("a reply at <time>, id <id>"), and the kept metadata is what it is checked against. Presence (Touch ID or a password) is not asked: a reply grants no authority.
 - **Limits.** A zero-width joiner or non-joiner between two letters of one Arabic or Indic script is allowed because it is ordinary spelling, but where the letters already join (or where no conjunct forms), it changes nothing on screen: such joiners can carry a slow hidden signal of about one bit per letter pair, which a model does not read as text. Soft hyphens are removed before the reply is stored, so its size and digest (SHA-256) are of the cleaned text and differ from the exact bytes typed when they contained soft hyphens.
 
+## When the person is away
+
+Unreleased. While a person's [away state](away-mode.md) covers a loop, each of
+the loop's messages that carries the standing wake prompt (wakes, stall nudges
+and error re-prompts), and each handoff brief, also carries one fixed line:
+
+```text
+[looptender:away id=aw-7f3c level=routine until=2030-03-04T12:40Z extras=- record=away/state.json]
+```
+
+It holds the away id, the level, the end time (or the ceiling when the person
+set none) in UTC, the extras the person ticked at Extended (names from a fixed list, or `-`) and the fixed name of the record
+in Looptender's state folder; never a project or loop name or a path.
+`looptender away status` prints the level's meaning and `--json` the record.
+Each level means one sentence:
+
+- Quiet: the person is away until the time shown and has handed over no decisions, so do not stop for a question that can wait: queue it for their return with `looptender away ask` and carry on with the work that does not need it.
+- Routine: the person is away until the time shown and has handed over the decisions the project's own rules already let the coordinator take, so take those without stopping to ask, record each one with `looptender cortex decision add --away` and the id shown, queue any other question with `looptender away ask` and carry on with the work that does not need it.
+- Extended: as Routine, and the person has also handed over the extras named in the line and nothing else; record each use with `looptender cortex decision add --away` and the id shown.
+  - answer-coordinators: the coordinator may also answer a question from another coordinator of a project in this absence's scope, and records each answer; never for a project outside it, and the other coordinator's own gates stay.
+  - deploy-on-merge: the coordinator may also merge a change that the project itself deploys on merge, where the project's rules let it merge; a deploy that needs the person's sign-in or a consent page waits.
+  - publish-seen-drafts: the coordinator may also publish a draft that a decision record names as already seen by the person, unchanged since; anything new in the person's name waits.
+
+At every level: Holds after a refusal, policy block or restriction, and every person-only step, still wait for the person.
+
+The line goes to every adapter with the same text, because it is part of the
+composed wake. It causes no wake or send, changes no spacing and no hold, and
+Looptender never reads it back to decide anything. It is not sent with any
+prompt that follows a refusal, policy block or restriction: not the re-prompt
+after a refusal, not the one after a person resumes a restricted loop, and not a
+later re-prompt, wake or handoff brief, until one of two things happens. Each
+adapter declares whether it can tell how a turn ended; one that declares
+nothing cannot.
+
+- **An adapter that can tell:** a later turn is recorded as having ended
+  normally. Only the endings listed here are normal; anything else, including a
+  value Looptender does not know, is not.
+  - Headless Claude Code: exit code 0 and a result whose `subtype` is `success`,
+    `is_error` false, no API error, `stop_reason` `end_turn`, and
+    `terminal_reason` `completed` or absent. An error during execution, an
+    aborted stream or tool, a turn, budget or token limit and a refusal are not
+    normal, even when `is_error` is false and the exit code is 0.
+  - Headless Codex: `turn.completed` with no failure or refusal code, and exit
+    code 0.
+  - Antigravity and Grok Build over ACP: the stop reason `end_turn`, and exit
+    code 0.
+  - A BB thread on Codex: `turn/completed` with status `completed`.
+  - A custom agent: the person's own `finished` rule decides, and Looptender
+    cannot check that it separates a refused or interrupted turn from a finished
+    one. It counts only when the rule reads a `field` of the result. A rule on
+    exit codes alone cannot tell.
+- **An adapter that cannot tell** (a BB thread on any other provider, the Cursor
+  CLI, `process` and Sessionpipe): after the refusal or restriction, a person
+  resumes the loop or a new away start covers it, and the loop is idle. While
+  the refusal is still the loop's latest reading, only the resume answers it.
+  A resume counts from a terminal or the menu with no agent marker, Studio or
+  Telegram; that is a cooperative check, not proof of a person. One from an
+  agent's session does not count. When the loop is refused again after its next prompt,
+  the wait starts again.
+
+An ending from before the refusal and a session that is gone never count.
+
+The line does not go with a notice-only message about lanes, usage or host load
+either. When the state ends, or its record cannot be read, the next wake has no
+line; a wake already sent is not recalled. Whether an agent follows the line is
+up to the agent: it tells, it does not enforce.
+
+An agent in scope queues a question with `looptender away ask --question-file
+FILE -c looptender.yaml`. It sets no hold, starts no check and pushes nothing, so
+the loop's wakes continue, unlike `await-user`, which holds the loop. The person
+sees the text in `looptender back` and answers with
+[`looptender reply`](#answering-a-waiting-loop), which takes a reply for a loop that is
+not waiting and sends it with that loop's next wake. Queuing or answering
+clears no hold. See [questions for your
+return](away-mode.md#questions-for-your-return).
+
 ## Situations that need a person
 
 - **The agent is waiting on a person.** A pending interaction is reported once as `await_user`, and nothing is sent until it is answered. `keepgoing await-user --note` reports at once and holds the loop until `keepgoing resume`.
@@ -1992,6 +2068,24 @@ If another check holds the lock, the command waits at most five seconds for it. 
 Loop ownership follows the rules of `keepgoing stop`: anyone who may ask for a stop may have it carried out, and a different BB thread does not need to take the loop over. The check does only what the next check would do for the saved stop; if a resume has lifted the stop, it records a check that did nothing and leaves the counts of failed checks as they were. The panel and the menu act as no BB thread. Their stops are offered as options and carried out at once ([stop options](local-clients.md#reviewed-pause-stop-and-resume-client-review-client-apply)); a change there is given 20 seconds, which the stop check takes as its hard limit, so what it cannot reach in that time the next check finishes.
 
 The command exits 0 when the stop was carried out and recorded, even if the check could not observe the target, and when it was left to a running check or to another loop's live check on the session; it exits 1 when the stop was saved but could neither be carried out nor left to a check (the configuration changed on disk, the lock could not be taken, or the check could not be recorded). `keepgoing stop` and `keepgoing client stop` agree on this. The stop check's warnings are printed.
+
+Studio's Stop and "Stop all" do the same on confirming, for an agent that can be stopped mid-turn. The lanes are stopped too only when you choose them in the review; otherwise they keep running. Its review says so before you confirm, and its result says whether the turn was cut off, no turn was seen running, or the stop was left to a check. When lanes were chosen, the result also counts them as `stop --lanes --immediately` does: stopped, already idle, left to another loop, failed and not checked. If any lane failed or was not checked, the outcome is `partial`, never `done`. "Stop all" names each loop it could not stop at once. A loop whose stop failed is `uncertain`, and one the 20 seconds did not reach is "not stopped yet", left to its next check. Either makes the group's outcome `partial` or `uncertain`.
+
+#### What a stop does to a running turn
+
+It is the same whether a check or a command carries the stop out.
+
+| Agent | What happens to a running turn |
+| --- | --- |
+| BB thread | `bb thread stop` ends the turn. BB decides what happens to commands the turn had started; looptender does not check them. |
+| Claude Code, Codex and Grok Build headless | The turn's own wrapper ends its process group, so the agent and the commands it started in that group end. looptender waits up to 3 seconds for the wrapper to confirm; otherwise the stop is unconfirmed and the next check tries again. |
+| Antigravity | The owned worker ends its process group, with the same wait. |
+| Process with a stop command | The configured command runs; what it ends is up to that command. |
+| Process without a stop command | Nothing. The turn finishes, and only the next send is prevented. |
+| Agent defined in configuration | With `can_be_stopped`, as for the headless agents. Without it, nothing: the turn finishes. |
+| Observed session | Nothing. looptender stops checking it. |
+
+**What a cut turn loses.** Files the turn had already written stay as they are; nothing is undone. A change spread over several files may be half done, a command cut off part-way may leave its own temporary or lock files, and the answer the agent was writing is lost. Look at the working tree before you resume.
 
 **Finding bb.** The panel and the menu run with the system's PATH (`/usr/bin:/bin:/usr/sbin:/sbin` on macOS), and a loop whose configuration names a bare `bb` finds it only with the PATH its checks run with. So every check records, in `state.json` (`bbPath`), the absolute path of the `bb` executable it actually started: a fact about this machine, nothing read from bb's output. When a stop is carried out from a command, or a review counts the lanes, and the configured command is a bare name not on that command's PATH, the recorded path is used, if it is still an executable regular file, owned by this user or root and not writable by everyone (its link followed). If no such path is recorded, the command says so plainly: "bb could not be found from here", and the stop is saved and left to the next check, which stops the lanes. The page's and the menu's review then offer the options without `immediately`. A configuration that names a path is used as it is.
 

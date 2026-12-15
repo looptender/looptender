@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -24,11 +25,18 @@ func TestStudioProviderSwitch(t *testing.T) {
 		"":            studioSwitchNone,
 	}
 	for provider, want := range cases {
-		if !routerSwitchingBuilt {
-			want = studioSwitchNone
+		if got := studioProviderSwitchOn(provider, true); got != want {
+			t.Errorf("studioProviderSwitchOn(%q, true) = %q, want %q", provider, got, want)
 		}
-		if got := studioProviderSwitch(provider); got != want {
-			t.Errorf("studioProviderSwitch(%q) = %q, want %q", provider, got, want)
+		if got := studioProviderSwitchOn(provider, false); got != studioSwitchNone {
+			t.Errorf("studioProviderSwitchOn(%q, false) = %q, want none", provider, got)
+		}
+		wantBuilt := want
+		if !routerSwitchingBuilt {
+			wantBuilt = studioSwitchNone
+		}
+		if got := studioProviderSwitch(provider); got != wantBuilt {
+			t.Errorf("studioProviderSwitch(%q) = %q, want %q", provider, got, wantBuilt)
 		}
 	}
 }
@@ -168,5 +176,12 @@ routes:
 	}
 	if models, differ := served(t); !differ || models[0] != "claude-sonnet-5-5" {
 		t.Fatalf("after a routes move within a provider: %v differ=%v", models, differ)
+	}
+}
+
+func TestStudioProviderSwitchIsOfferedOnlyWhereRoutingIsBuilt(t *testing.T) {
+	offered := studioProviderSwitch("claude-code") == studioSwitchStudio
+	if want := runtime.GOOS != "windows"; offered != want {
+		t.Fatalf("on %s subscription switching is offered: %v, want %v", runtime.GOOS, offered, want)
 	}
 }
