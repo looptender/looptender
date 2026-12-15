@@ -397,6 +397,10 @@ func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 		if _, _, lapsed := cur.Lapse(now); !lapsed {
 			next.ID, next.Since, next.Generation = cur.ID, cur.Since, cur.Generation+1
 			next.Changes = changed(*cur, next.Level, next.Extras, ByPerson, now)
+			if cur.Forwards != nil {
+				f := *cur.Forwards
+				next.Forwards = &f
+			}
 			if cur.Digest != nil {
 				next.Digest.Sent, next.Digest.LastAt, next.Digest.Held = cur.Digest.Sent, cur.Digest.LastAt, cur.Digest.Held
 				if s.Digest == "" {

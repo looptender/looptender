@@ -31,3 +31,20 @@ func TestForwardsAreCountedAndChecked(t *testing.T) {
 		t.Errorf("%+v is not valid", *r.Forwards)
 	}
 }
+
+func TestForwardsSurviveAnExtend(t *testing.T) {
+	r := began(t, start(Routine, "project:example-app"))
+	print := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	r = NoteAllHeld(NoteForwardFailed(r, t0.Add(time.Minute)), print, t0.Add(time.Minute))
+	got, extending, err := Begin(&r, start(Routine, "project:example-app"), t0.Add(time.Hour))
+	if err != nil || !extending || !got.Valid() {
+		t.Fatalf("extend = %+v %t %v", got, extending, err)
+	}
+	if n, at := got.ForwardsFailed(); n != 1 || !at.Equal(t0.Add(time.Minute)) || !got.AllHeldSent(print) {
+		t.Fatalf("forwards after an extend = %+v", got.Forwards)
+	}
+	got.Forwards.Failed = 5
+	if r.Forwards.Failed != 1 {
+		t.Fatal("the extend shares its forwards with the record it replaced")
+	}
+}
