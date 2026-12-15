@@ -153,7 +153,12 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   fallbacks file, on the loop's lane provider (`adapter: claude` or
   `adapter: codex`). The route's account, model, effort, permission mode,
   budget and environment are used as configured. Only its working directory
-  becomes the lane's worktree.
+  becomes the lane's worktree. Unreleased: a Claude Code lane drops every
+  `--add-dir` in the route's `extra_args` (both `--add-dir DIR` and
+  `--add-dir=DIR`) and keeps the rest, including `--allowedTools`; a Codex
+  lane drops the route's `writable_roots` and `network_access`. A lane on a
+  [coordinator profile](setup.md#scripted-setup) so keeps its lane-handoff
+  allow rules but never gets the coordinator's memory directory or `briefs/`.
 - A Codex lane route needs `sandbox: workspace-write`. Any other value, or
   none (Codex's own default is read-only), is refused. The route's
   `extra_args` are refused, in every spelling (`--flag value`,

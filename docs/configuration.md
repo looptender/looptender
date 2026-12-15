@@ -165,7 +165,7 @@ looptender runs `claude -p --output-format json` itself, one turn per send. Each
 | `cli` | `claude` | Path to the executable. |
 | `model`, `effort`, `permission_mode` | none | Passed through as flags. |
 | `max_budget_usd` | none | Passed as `--max-budget-usd`. |
-| `extra_args` | none | Appended as is. |
+| `extra_args` | none | Appended as is. Unreleased: a native lane on this route drops every `--add-dir` here and keeps the rest. |
 | `env` | none | Environment overrides for fresh and resumed turns, inherited by probes. For separate accounts, set `CLAUDE_CONFIG_DIR` (Claude) or `CODEX_HOME` (Codex). Values are literal; use absolute paths. A key-shaped name is refused (see below). |
 
 A Claude Code session Looptender starts (a loop's or lane's turn, a check of any Claude Code route, an owned schedule's session, a Studio Ask turn) does not inherit the variables that bill it away from the account directory's own login or key: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_PROFILE`, the Workload Identity Federation pair and the `CLAUDE_CODE_USE_*` provider switches. Looptender removes them from the environment it passes on, whatever the route's billing; `ANTHROPIC_BASE_URL` is passed on, and a provider switch the route's own `env` sets is kept. `doctor` names what was removed. A metered or local route takes its key from its account directory ([API routes](api-routes.md)).

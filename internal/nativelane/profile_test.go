@@ -130,6 +130,22 @@ func TestCodexLaneAgentDropsTheCoordinatorsWritableRootsAndNetwork(t *testing.T)
 	}
 }
 
+func TestClaudeLaneAgentDropsTheCoordinatorsAddDirsAndKeepsTheHandoffRules(t *testing.T) {
+	rules := "Bash(git:*),Edit(//example/state/native-lanes/*/out/handoff.json),Edit(//example/state/native-lanes/*/out/report.md)"
+	extra := []string{"--allowedTools", rules, "--add-dir", "/example/notes", "--add-dir=/example/loop/briefs", "--add-dir", "/example/loop/briefs"}
+	route := config.Agent{Adapter: "claude", Provider: "claude-code", Claude: &config.Claude{CLI: "/example/bin/claude", PermissionMode: "acceptEdits", ExtraArgs: extra}}
+	a, err := LaneAgent(route, "/example/state/native-lanes/docs/worktree", "/example/state/native-lanes/docs/out/handoff.json", "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Claude.ExtraArgs; len(got) != 2 || got[0] != "--allowedTools" || got[1] != rules {
+		t.Fatalf("lane extra args %v", got)
+	}
+	if len(route.Claude.ExtraArgs) != len(extra) {
+		t.Fatal("the configured route was changed")
+	}
+}
+
 func TestLaneProviderRecordVersions(t *testing.T) {
 	for name, c := range map[string]struct {
 		body string

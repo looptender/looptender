@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/nativelane"
 )
 
 var permissionSkipping = []string{"bypassPermissions", "dangerously", "danger-full-access", "--yolo", "--full-auto", "--approve-for-me", "dontAsk"}
@@ -99,6 +100,16 @@ func TestInitCoordinatorProfileClaude(t *testing.T) {
 	path := filepath.SplitList(c.Env["PATH"])
 	if !slices.Contains(path, bin) || !slices.Contains(path, filepath.Dir(looptender)) {
 		t.Fatalf("PATH %v", path)
+	}
+	lane, err := nativelane.LaneAgent(cfg.Loop.Agent, filepath.Join(cfg.Loop.StateDir, "native-lanes", "docs", "worktree"), filepath.Join(cfg.Loop.StateDir, "native-lanes", "docs", "out", "handoff.json"), "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(lane.Claude.ExtraArgs, "--add-dir") || slices.Contains(lane.Claude.ExtraArgs, notes) || slices.Contains(lane.Claude.ExtraArgs, briefs) {
+		t.Fatalf("the lane inherited the coordinator's folders: %v", lane.Claude.ExtraArgs)
+	}
+	if got := extraArgValue(lane.Claude.ExtraArgs, "--allowedTools"); len(got) != 1 || !strings.Contains(got[0], "Edit("+lanes+"/*/out/handoff.json)") || !strings.Contains(got[0], "Edit("+lanes+"/*/out/report.md)") {
+		t.Fatalf("lane allowed tools %v", got)
 	}
 	if info, err := os.Stat(briefs); err != nil || !info.IsDir() {
 		t.Fatalf("briefs folder: %v", err)
