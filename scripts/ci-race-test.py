@@ -106,6 +106,7 @@ class PartitionTests(unittest.TestCase):
             text = race.describe(log, 0, 3, 600, 601, '2026-11-22T10:10:01Z', 'internal/scenario')
         self.assertTrue(text.startswith('internal/scenario partition 1 of 3: 601s of its 600s budget'))
         self.assertIn('still running: TestScenarioStuck (601s so far)', text)
+        self.assertLessEqual(race.BUDGET + race.SPLIT_BUDGET, 15 * 60)
 
     def test_the_early_guard_tests_are_not_all_in_one_partition(self):
         guards = ['TestDockHiddenTabReadsNothingG1', 'TestDockReadsTimeOutG2', 'TestDockQuotaOnlyReadsAfterExplicitReview']

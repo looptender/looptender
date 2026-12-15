@@ -17,6 +17,7 @@ COMMAND = MODULE + 'cmd/looptender'
 SPLIT = (MODULE + 'internal/scenario',)
 PARTITIONS = 3
 BUDGET = 600
+SPLIT_BUDGET = 300
 WEIGHTS_FILE = Path(__file__).with_name('ci-race-weights.json')
 
 
@@ -358,14 +359,14 @@ def run_split_partition(root, output, index, package, build):
     mine = groups[index]
     log = output / f'{tag}-{index}.jsonl'
     started = time.monotonic()
-    deadline = started + BUDGET
+    deadline = started + SPLIT_BUDGET
     argv = ['go', 'tool', 'test2json', '-t', '-p', package, binary,
-            '-test.v=test2json', '-test.count=1', f'-test.timeout={BUDGET + 30}s',
+            '-test.v=test2json', '-test.count=1', f'-test.timeout={SPLIT_BUDGET + 30}s',
             '-test.run=' + expression(mine)]
     jobs = [Job(argv, root / relative, log, mine)]
 
     def report(now=None):
-        return describe(log, index, PARTITIONS, BUDGET, time.monotonic() - started, now, relative)
+        return describe(log, index, PARTITIONS, SPLIT_BUDGET, time.monotonic() - started, now, relative)
 
     try:
         run_guarded(jobs, lambda: wait_jobs(jobs, deadline, lambda: report(utc_now())))
