@@ -11,6 +11,10 @@ import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { hostContract } from "./host-contract.ts";
 import { SetupProjectRequiredError, targetOf, statusFollowsStandard, recordSchema, setupInput, setupResult, targetSchema } from "./setup-contract.ts";
+import { folderName, looseKey } from "./coordinator-name.ts";
+
+const PROJECT_NAMES_KEY = "projectNames.v1";
+const projectNamesSchema = z.record(z.string().max(200), z.string().min(1).max(120));
 import { createTransferController } from "./transfer-controller.ts";
 import { transferInput, transferResult, moveIntentSchema } from "./transfer-contract.ts";
 import { walkLineage } from "./lineage.ts";
@@ -745,6 +749,35 @@ export default async function plugin(bb: BbPluginApi) {
         ...(modelLabel ? { modelLabel } : {}),
         ...(reasoningLevel ? { reasoningLevel } : {}),
       };
+    },
+    naming: async (threadId, target) => {
+      const signal = AbortSignal.timeout(10_000);
+      const t = await bb.sdk.threads.get({ threadId, signal });
+      let bbProject: string | undefined;
+      let sameNameProjects: number | undefined;
+      try {
+        const projects = await bb.sdk.projects.list({ signal });
+        const own = projects.find(p => p.id === target.projectId);
+        if (own?.name) {
+          bbProject = own.name.slice(0, 200);
+          const key = looseKey(own.name);
+          sameNameProjects = projects.filter(p => p.id !== own.id && looseKey(p.name) === key).length;
+        }
+      } catch { }
+      const remembered = projectNamesSchema.catch({}).parse(await bb.storage.kv.get(PROJECT_NAMES_KEY) ?? {})[target.projectId];
+      return {
+        lane: (t.parentThreadId ?? null) !== null,
+        folder: folderName(target.project).slice(0, 200),
+        ...(bbProject ? { bbProject } : {}),
+        ...(remembered ? { remembered } : {}),
+        ...(sameNameProjects ? { sameNameProjects } : {}),
+      };
+    },
+    renameThread: async (threadId, title) => { await bb.sdk.threads.update({ threadId, title }); },
+    rememberProject: async (projectId, name) => {
+      const current = projectNamesSchema.catch({}).parse(await bb.storage.kv.get(PROJECT_NAMES_KEY) ?? {});
+      const next = Object.fromEntries([...Object.entries(current).filter(([k]) => k !== projectId), [projectId, name.slice(0, 120)]].slice(-200));
+      await bb.storage.kv.set(PROJECT_NAMES_KEY, next);
     },
     predecessorScan: async (bin, target) => {
       const extraPaths = continuationPaths((await records()).filter(r => r.hostId === target.hostId), (await configured()).paths);

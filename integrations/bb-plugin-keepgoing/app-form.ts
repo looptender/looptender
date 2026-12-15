@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const appFormSchema = z.object({
-  form: z.enum(["continue", "move", "recover"]),
+  form: z.enum(["add", "continue", "move", "recover"]),
   ticket: z.string().min(1).max(200).optional(),
 }).strict();
 export type AppForm = z.infer<typeof appFormSchema>;

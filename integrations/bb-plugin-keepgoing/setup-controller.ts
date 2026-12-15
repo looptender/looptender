@@ -4,7 +4,7 @@ import { publicationMessage, type Publication } from "./registry-contract.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { goalDetails } from "./status-details.ts";
-import { SetupProjectRequiredError, cleanDisplayName, conversationTask, checkSchema, failureMessage, refusalMessage, refusedReportSchema, setupInput, targetOf, statusFollowsStandard, type ContinuationCandidate, type HandoffRequestSummary, type Refusal, type SetupFailure, type SetupTarget, type SetupPlan, type SetupRecord, type SetupResult, type ThreadSetupMeta, type DecisionsChoice } from "./setup-contract.ts";
+import { SetupProjectRequiredError, cleanDisplayName, conversationTask, checkSchema, failureMessage, refusalMessage, refusedReportSchema, setupInput, targetOf, statusFollowsStandard, type ContinuationCandidate, type HandoffRequestSummary, type Refusal, type SetupFailure, type SetupTarget, type SetupPlan, type SetupRecord, type SetupResult, type ThreadSetupMeta, type DecisionsChoice, type NamingFacts, type TitleChange, type TitleOutcome } from "./setup-contract.ts";
 import { planBounds, sameBounds, type Bounds } from "./new-thread-contract.ts";
 import type { TakeoverChoice } from "./setup-host.ts";
 import { lineageOf, pickPredecessor, type Predecessor, type ThreadLinks } from "./predecessor.ts";
@@ -40,6 +40,9 @@ export interface SetupDependencies {
   predecessorScan?(bin: string, target: SetupTarget): Promise<{ candidates: ContinuationCandidate[]; movedThreads: string[] }>;
   handoffRequestCreate?(bin: string, target: SetupTarget, name: string, task: string, succeeds: string, options?: { displayName?: string; withGoal?: boolean; followStandard?: boolean; noIdleSpacing?: boolean; decisionsRecord?: DecisionsChoice; repositories?: string[]; takeover?: { provider: string; model: string } }): Promise<{ request: HandoffRequestSummary } | { failed: SetupFailure }>;
   handoffRequestStatus?(bin: string, target: SetupTarget, requestId: string): Promise<{ request: HandoffRequestSummary } | { failed: SetupFailure }>;
+  naming?(threadId: string, target: SetupTarget): Promise<NamingFacts>;
+  renameThread?(threadId: string, title: string): Promise<void>;
+  rememberProject?(projectId: string, name: string): Promise<void>;
   onHandoffLatched?(session: { threadId: string; predecessorConfigPath: string; predecessorThreadId?: string }): string | undefined;
   changed(): void;
 }
@@ -113,6 +116,15 @@ export function createSetupController(d: SetupDependencies) {
     const archived = `${name} is left as it is and is archived after this loop's first completed check.`;
     return { ...started, ok: started.started === true || !!started.record, ...extra, continued: { loop: meta.loop, started: started.started === true }, message: started.started === true ? `${started.message} ${archived}` : `This loop was created but not started: ${started.message} Start it here once that is resolved. ${archived}` };
   };
+  const retitle = async (threadId: string, change: TitleChange): Promise<{ outcome: TitleOutcome; to: string }> => {
+    const to = cleanDisplayName(change.to);
+    if (!d.renameThread || !d.threadTitle) return { outcome: "unavailable", to };
+    let current: string;
+    try { current = (await d.threadTitle(threadId)) ?? ""; } catch { return { outcome: "failed", to }; }
+    if (current === to) return { outcome: "set", to };
+    if (current !== change.from) return { outcome: "changed", to };
+    try { await d.renameThread(threadId, to); return { outcome: "set", to }; } catch { return { outcome: "failed", to }; }
+  };
   const handle = async (raw: z.infer<typeof setupInput>, bounds?: Bounds): Promise<SetupResult> => {
     if (typeof raw.task === "string") {
       const problem = taskTextProblem(raw.task);
@@ -122,6 +134,12 @@ export function createSetupController(d: SetupDependencies) {
     const bin = await d.binary();
     const records = await d.records();
     const existing = records.find(r => r.threadId === input.threadId);
+    if (input.action === "retitle") {
+      if (!existing) throw new SetupPolicyError("No loop is set up for this thread yet, so its title is not changed here.");
+      if (!input.title || !fromAppForm(input.appForm, "add")) throw new SetupPolicyError("The thread's title is set only from the Add to Looptender form.");
+      const title = await retitle(input.threadId, input.title);
+      return { ok: title.outcome === "set", record: existing, title, message: titleMessage(title).trim() };
+    }
     if (input.action === "inspect" || input.action === "start") {
       if (!existing) return { ok: true, message: "No loop is set up for this thread yet." };
       let result: SetupResult;
@@ -197,6 +215,7 @@ export function createSetupController(d: SetupDependencies) {
     }
     if (existing) throw new SetupPolicyError("This thread already has a saved setup. Use its diagnostics and controls.");
     if (input.succeeds && !fromAppForm(input.appForm, "continue", input.action === "create" ? input.ticket ?? "" : undefined)) return { ok: false, message: continueByPerson(input.succeeds) };
+    if ((input.title || input.projectSpelling) && (input.succeeds || !fromAppForm(input.appForm, "add"))) throw new SetupPolicyError("The thread's title and the project's name are set only from the Add to Looptender form, for a new loop. Nothing was created.");
     await d.guard(input.threadId);
     const target = await d.target(input.threadId);
     const builtIn = input.mode === "conversation";
@@ -327,6 +346,7 @@ export function createSetupController(d: SetupDependencies) {
     const preview = previews.get(input.ticket ?? "");
     previews.delete(input.ticket ?? "");
     if (!preview || preview.expires < Date.now() || preview.bin !== bin || (input.name !== undefined && preview.name !== input.name) || preview.displayName !== displayName || preview.withGoal !== withGoal || preview.followStandard !== followStandard || preview.takeover !== takeover || preview.noIdleSpacing !== noIdleSpacing || preview.succeeds !== input.succeeds || !equal(preview.repositories, repositories) || !equal(preview.decisionsRecord, input.decisionsRecord) || !equal(preview.bounds, bounds) || preview.taskHash !== digest(task) || !equal(preview.target, target)) throw new SetupPolicyError("The preview expired or its task, name, goal choice, route choice, target, or binary changed. Preview again.");
+    if (input.title && cleanDisplayName(input.title.to) !== (preview.displayName ?? preview.name)) throw new SetupPolicyError("The title to set must be the loop's name as previewed. Preview again.");
     if (records.length >= MAX_SETUPS) throw new SetupPolicyError(`The plugin already has ${MAX_SETUPS} saved setups; manage existing loops before adding another.`);
     const continuation = continuationOf(preview.succeeds, preview.repositories);
     const previewDisplay = preview.displayName ? { displayName: preview.displayName } : {};
@@ -356,8 +376,12 @@ export function createSetupController(d: SetupDependencies) {
       const cont = await continueAfterCreate(bin, target, record, preview.succeeds, preview.succeedsMeta, created.warnings, created.registration);
       return { ...cont, ...(handoffTicket ? { handoffTicket } : {}) };
     }
-    try { const result = await inspect(bin, record); return { ...result, ...(created.warnings?.length ? { warnings: created.warnings } : {}), message: result.message + publicationMessage(created.registration) }; }
-    catch { return { ok: true, record, canStart: false, ...(created.warnings?.length ? { warnings: created.warnings } : {}), message: "Setup was saved, but target diagnostics are unavailable. Retry diagnostics before starting." + publicationMessage(created.registration) }; }
+    if (input.projectSpelling && d.rememberProject) { try { await d.rememberProject(target.projectId, cleanDisplayName(input.projectSpelling)); } catch { } }
+    const title = input.title ? await retitle(input.threadId, input.title) : undefined;
+    const titled = title ? { title } : {};
+    const titleText = title ? titleMessage(title) : "";
+    try { const result = await inspect(bin, record); return { ...result, ...titled, ...(created.warnings?.length ? { warnings: created.warnings } : {}), message: result.message + titleText + publicationMessage(created.registration) }; }
+    catch { return { ok: true, record, canStart: false, ...titled, ...(created.warnings?.length ? { warnings: created.warnings } : {}), message: "Setup was saved, but target diagnostics are unavailable. Retry diagnostics before starting." + titleText + publicationMessage(created.registration) }; }
   };
   const scans = new Map<string, { at: number; scan: Promise<{ candidates: ContinuationCandidate[]; movedThreads: string[] }> }>();
   const findPredecessor = async (threadId: string, fresh: boolean, knownBin?: string, knownTarget?: SetupTarget): Promise<Predecessor | undefined> => {
@@ -400,6 +424,8 @@ export function createSetupController(d: SetupDependencies) {
         try { threadTitle = await d.threadTitle?.(input.threadId); } catch { }
         let threadMeta: ThreadSetupMeta | undefined;
         try { threadMeta = (await d.threadMeta?.(input.threadId)) ?? (resolvedTarget ? { provider: resolvedTarget.provider } : undefined); } catch { threadMeta = resolvedTarget ? { provider: resolvedTarget.provider } : undefined; }
+        let naming: NamingFacts | undefined;
+        try { if (resolvedTarget && d.naming) naming = await d.naming(input.threadId, resolvedTarget); } catch { }
         let continuationCandidates: ContinuationCandidate[] | undefined;
         try {
           if (resolvedBin && resolvedTarget && d.continuationCandidates) {
@@ -420,6 +446,7 @@ export function createSetupController(d: SetupDependencies) {
           ...(threadTitle ? { threadTitle } : {}),
           ...(threadMeta ? { threadMeta } : {}),
           ...(continuationCandidates ? { continuationCandidates } : {}),
+          ...(naming ? { naming } : {}),
         };
       }
       return result;
@@ -433,6 +460,15 @@ export function createSetupController(d: SetupDependencies) {
 }
 
 export class SetupPolicyError extends Error {}
+
+export function titleMessage(t: { outcome: TitleOutcome; to: string }): string {
+  switch (t.outcome) {
+    case "set": return ` The thread's title is “${t.to}”.`;
+    case "changed": return " The thread's title was left as it is, because it changed after the review. Use Try again to set it.";
+    case "failed": return " The thread's title could not be changed; the loop was created. Use Try again to set it.";
+    case "unavailable": return " This BB does not let the plugin set a thread's title, so it was left as it is.";
+  }
+}
 
 function continuingSentence(meta: { loop: string; displayName?: string; held?: boolean }): string {
   const name = meta.displayName ?? meta.loop;
