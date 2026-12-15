@@ -270,13 +270,12 @@ func Parse(raw string) (Parsed, bool) {
 }
 
 func TakenNumbers(project string, loops []KnownLoop) map[int]bool {
-	key := LooseKey(project)
 	out := map[int]bool{}
 	for _, l := range loops {
 		if !l.Live || !l.SameProject {
 			continue
 		}
-		if p, ok := Parse(l.DisplayName); ok && LooseKey(p.Project) == key {
+		if p, ok := Parse(l.DisplayName); ok && sameProject(p.Project, project, Clean(l.DisplayName)) {
 			out[p.Number] = true
 		}
 	}
@@ -325,8 +324,12 @@ func Successor(predecessorLoop, predecessorName, provider string, loops []string
 		provider = p.Provider
 	}
 	stem := runSuffix.ReplaceAllString(predecessorLoop, "")
+	base, kept := stem, ""
+	if m := roleSuffix.FindStringSubmatch(stem); m != nil {
+		base, kept = m[1], m[2]
+	}
 	for run := 2; run < 1000; run++ {
-		candidate := joinID(stem, fmt.Sprintf("-r%d", run))
+		candidate := joinID(base, fmt.Sprintf("%s-r%d", kept, run))
 		if !taken[candidate] {
 			return Name(p.Project, provider, p.Number), candidate, true
 		}
@@ -375,6 +378,7 @@ func distance(a, b []rune) int {
 var (
 	otherSeparator = regexp.MustCompile(`\s+([-—–|:])\s+`)
 	trailingParen  = regexp.MustCompile(`\s*\(([^()]*)\)\s*$`)
+	roleSuffix     = regexp.MustCompile(`^(.*?)(-coordinator(?:-\d+)?)$`)
 	ruleFromEnd    = regexp.MustCompile(`^(.+) · Coordinator(?: (\d{1,3}))? \(([^()]+)\)$`)
 	roleNumber     = regexp.MustCompile(`^(\S+)(?:\s+(\d{1,3}))?$`)
 )
