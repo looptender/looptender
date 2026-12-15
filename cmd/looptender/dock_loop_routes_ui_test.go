@@ -865,12 +865,14 @@ async function assertUnreadableReadKeepsSave(s, kind) {
   let readMode = "normal";
   let confirmCalls = 0;
   let readCalls = 0;
+  let slowStatusMs = 0;
   s.window.fetch = async (url, init = {}) => {
     if (String(url).includes("api/v1/routes/confirm")) {
       confirmCalls++;
       await origFetch(url, init);
       throw new Error("simulated dropped confirm reply");
     }
+    if (slowStatusMs && String(url).includes("api/v1/dock")) await new Promise(r => setTimeout(r, slowStatusMs));
     if (String(url).includes("api/v1/routes/read")) {
       readCalls++;
       if (readMode === "network_fail") {
@@ -922,10 +924,11 @@ async function assertUnreadableReadKeepsSave(s, kind) {
   assert.equal(confirmCalls, 1, "confirm must not replay after refused read");
 
   readMode = "normal";
+  slowStatusMs = 400;
   await assertUnreadableReadKeepsSave(s, "unknown");
   assert(!s.doc.querySelector(".loop-route-result.is-unknown"), "authoritative read clears unknown state");
   assert(s.doc.querySelector(".loop-route-result.is-reconciled").textContent.includes("Current list loaded"));
-  assert(s.doc.body.textContent.includes("gpt-5.1-codex"), "authoritative read refreshes route list");
+  await s.settle(() => s.doc.body.textContent.includes("gpt-5.1-codex"));
   assert.equal(confirmCalls, 1, "confirm must never have replayed");
   s.destroy();
 }
