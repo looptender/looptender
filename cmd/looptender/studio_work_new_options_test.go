@@ -144,6 +144,7 @@ func TestStudioWorkNewOptionsEndpoint(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
+	studioValidateServed(t, "workNewOptions", w.Body.Bytes())
 	if got.Parent != env.parentKey || len(got.Repositories) != 1 || got.Repositories[0].Path != env.repo || got.Repositories[0].Name != "example-repo" {
 		t.Fatalf("repositories: %+v", got)
 	}
@@ -210,6 +211,7 @@ func TestStudioWorkNewRefusalsNameTheField(t *testing.T) {
 			if err := json.Unmarshal(w.Body.Bytes(), &rep); err != nil || rep.Result == nil || rep.Result.Outcome != "refused" {
 				t.Fatalf("expected refusal, got %d %s", w.Code, w.Body.String())
 			}
+			studioValidateServed(t, "workNewReply", w.Body.Bytes())
 			if rep.Result.Field != tc.field {
 				t.Fatalf("field = %q, want %q (%s)", rep.Result.Field, tc.field, rep.Result.Text)
 			}
