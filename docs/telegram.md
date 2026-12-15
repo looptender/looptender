@@ -158,6 +158,17 @@ Resume, Pause, Stop and `/status` from the phone need `looptender telegram poll`
 
 While the computer sleeps nothing polls. A `/status` that arrives more than 10 minutes after it was sent gets "That message was too old to act on … Send /status again."; a button on a message older than that answers "Expired".
 
+## Away mode
+
+[Away mode](away-mode.md) uses the pairing as its first channel, whether or not
+any loop reports to Telegram: the start notice, the digests, the return notice
+on `back`, and the notices that push at once. Each carries only the level, the
+end, counts and the pairing's device label, never a project, loop name, away id
+or anything of a refusal's content. A notice Telegram accepts counts as told,
+so a device with no BB push can start away mode without the Touch ID or
+password check. Away mode sends only; without a poller, `afk` and `away status`
+say that Telegram is outgoing only.
+
 ## The token
 
 `telegram setup` never reads a token typed at a terminal, where it would be shown: with standard input on a terminal it refuses and prints a command that reads the token silently and pipes it in. The token file (`token.env`, 0600) is checked at every read: one that group or others can read or write, or that this user does not own, is not used until fixed. `telegram status` and `doctor --telegram` say when `LOOPTENDER_TELEGRAM_BOT_TOKEN` is set and overrides the file.

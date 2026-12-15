@@ -37,23 +37,30 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   a supervised loop (the same cooperative check as `looptender reply` and
   `claim session`), and on Windows. Running it again while away extends the
   same absence and keeps its id.
-- **A start notice through BB push.** Starting or extending sends one push
-  ("Away mode started (Routine), until 18:30 · 2 loops") through each
-  [BB push](configuration.md#bb-push-reporter-unreleased-source) channel of
-  the loops in scope, whatever events the channel subscribes to. The push
-  carries the level, the end time (with the day, as in "Tue 15 Dec 09:00",
-  when the end falls on another day, and "until you're back, at most until"
-  the ceiling when no end was set), a count of loops and the device name; no
-  project or loop name and no away id leave the device. Other report channels
-  (Slack, Discord, ntfy, Pushover, webhooks, Sessionpipe) and Telegram get
-  nothing and do not count as a channel. The Grok bot joins once it has an
-  integration. A push is reported as accepted by the channel, which does not
-  prove it reached you.
-- **Nobody told.** When no loop in scope has BB push, the start needs the
+- **A start notice to your channels.** Starting or extending sends one notice
+  ("Away mode started (Routine), until 18:30 · 2 loops") to each channel, first
+  to the device's [Telegram](telegram.md) pairing, then to each report channel
+  of the loops in scope whose format is
+  [BB push](configuration.md#bb-push-reporter-unreleased-source), Telegram,
+  Slack, Discord, ntfy or Pushover, whatever events it subscribes to. A loop's
+  own Telegram channel is skipped when the device is paired, so Telegram gets
+  one copy. Nothing in away mode needs BB. The notice carries the level, the
+  end time (with the day, as in "Tue 15 Dec 09:00", when the end falls on
+  another day, and "until you're back, at most until" the ceiling when no end
+  was set), a count of loops and the device label (on Telegram, the pairing's
+  label, "this computer" unless you set one); no project or loop name and no
+  away id leave the device. Generic webhooks and Sessionpipe get nothing and do
+  not count as a channel. A notice is reported as accepted by the channel,
+  which does not prove it reached you. `afk` and `away status` list the
+  channels, and say when Telegram is outgoing only because no
+  [poller](telegram.md#keeping-the-poller-running) runs: then its alerts
+  arrive, but nothing answers buttons or replies.
+- **Nobody told.** When there is no channel at all, the start needs the
   Touch ID or password check ([presence helper](presence-helper.md)) and is
-  refused where the helper is missing. When BB push is set up but no channel
-  accepts the notice, `afk` says so, records it, and asks for the same check;
-  if it is not confirmed, the absence ends at once as `unseen`.
+  refused where the helper is missing, as on Linux and Windows. When channels
+  are set up but none accepts the notice, `afk` says so, records it, and asks
+  for the same check; if it is not confirmed, the absence ends at once as
+  `unseen`.
 
 ## What agents are told
 
@@ -184,19 +191,28 @@ A digest is a short "So far" push of counts while you are away.
   now, decisions recorded, failures in the window, and notices held since the
   last digest. When some loops could not be read it adds how many, "so more may
   need you". No project, loop or away id, no title and no record text leave
-  the device. It goes through the same BB push channels as the start notice.
-- **Notices wait for the digest.** While a digest cadence is set, a BB push
-  notice from a loop in scope (`await_user`, `child_error`, `complete`) is not
-  sent; it is counted and the count goes out with the next digest. Six kinds
+  the device. It goes to the same channels as the start notice; on channels
+  other than BB push the body is the text alone.
+- **Notices wait for the digest.** While a digest cadence is set, a BB push or
+  Telegram notice from a loop in scope (`await_user`, `child_error`, `complete`)
+  is not sent; it is counted and the count goes out with the next digest. Six kinds
   still push at once, decided only from structured fields: the away notice
   itself; a loop's completion; a hold after a refusal or an account restriction,
   even when its question could not be recorded; a `max_sends` hold
   (the report's `"hold": "send_limit"` field); a hold over a metered route's
   spend (`"hold": "spend"`: at a ceiling, spend unknown, not approved, or the
   provider reports it out of money); and any notice while every loop
-  in scope is held. With `--digest off`, notices push as they happen. Other
-  report channels are not batched. If the away record cannot be read, the
-  notice is sent as usual.
+  in scope is held. With `--digest off`, notices push as they happen. Slack,
+  Discord, ntfy and Pushover notices are not batched. If the away record cannot
+  be read, the notice is sent as usual.
+- **Telegram hears the ones that push at once.** When the device is paired,
+  the kinds that push at once (except the away notice itself) also go to the
+  pairing, from any loop in scope that does not report to Telegram itself,
+  with or without a report channel: "Away mode (Routine): a loop is held after
+  a refusal or an account restriction", "… a loop is held over metered spend",
+  "… a loop reached its send limit", "… a loop finished" or "… every loop in
+  scope is held". The text comes from a fixed list: no loop name, no reason
+  and nothing of a refusal's content leave the device.
 - **Nothing waits without a digest to come.** A notice is held only while
   another digest is due before the absence ends. After the 12th digest (12
   hours at `1h`), or when the end comes before the next digest, notices push
@@ -207,7 +223,9 @@ A digest is a short "So far" push of counts while you are away.
   says how it ended. If you go away again first, the count carries over and
   `afk` says so. If no channel accepts that push it is tried again at most
   once an hour, for up to 24 hours after the end. When you come back
-  yourself, `back` prints the count; run after the absence ended without you, it
+  yourself, `back` sends a short return notice of the same counts ("Away mode
+  ended (Routine): 2 need you · 5 decided · 1 failed · 3 held") to the same
+  channels except BB push, and prints the count; run after the absence ended without you, it
   also settles the count, so it is not pushed or carried over again. No check means no push: if no loop in
   scope is being checked, the count waits for `back` or `away status`.
 - **Records.** Each digest is appended to `away/digests.jsonl` (the away id,

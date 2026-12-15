@@ -25,6 +25,7 @@ import (
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/telegram"
 )
 
 const awayTailBytes = 2 << 20
@@ -85,11 +86,48 @@ type awayNoticed struct {
 	Outcome string `json:"outcome"`
 }
 
+var awayTelegramDir = func() (string, error) { return resolveTelegramDir("") }
+
+var awayChannelNames = map[string]string{"bb-push": "BB push", "telegram": "Telegram", "slack": "Slack", "discord": "Discord", "ntfy": "ntfy", "pushover": "Pushover"}
+
+func awayTelegramChannel() (awayChannel, bool) {
+	dir, err := awayTelegramDir()
+	if err != nil {
+		return awayChannel{}, false
+	}
+	rec, ok, err := telegram.LoadPairing(dir)
+	if err != nil || !ok || rec.AllowedChatID == 0 {
+		return awayChannel{}, false
+	}
+	return awayChannel{Name: "Telegram", Send: func(ctx context.Context, n awayPush) error {
+		token, err := telegram.LoadToken(dir)
+		if err != nil {
+			return err
+		}
+		client, err := telegram.NewClient(telegram.ClientConfig{Token: token, BaseURL: strings.TrimSpace(os.Getenv(telegram.APIURLEnv))})
+		if err != nil {
+			return err
+		}
+		text := telegram.FormatAlert(telegram.AlertSummary{Device: telegram.EffectiveDeviceLabel(rec), Loop: "away mode", Event: "away", Summary: report.AwayText(n.Data()), At: awayNow().UTC()})
+		_, err = client.SendMessage(ctx, telegram.SendMessageRequest{ChatID: rec.AllowedChatID, Text: text, LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: true}})
+		return err
+	}}, true
+}
+
 func awayChannels(loops []awayLoopRef, r away.Record) []awayChannel {
 	seen := map[string]bool{}
 	var out []awayChannel
+	tg, paired := awayTelegramChannel()
+	if paired {
+		out = append(out, tg)
+	}
 	for _, l := range loops {
-		if l.cfg == nil || l.cfg.Loop.Report == nil || l.cfg.Loop.Report.Format != "bb-push" || !r.InScope(l.key, l.entry.Loop) {
+		if l.cfg == nil || l.cfg.Loop.Report == nil || !r.InScope(l.key, l.entry.Loop) {
+			continue
+		}
+		format := l.cfg.Loop.Report.Format
+		name, ok := awayChannelNames[format]
+		if !ok || (format == "telegram" && paired) {
 			continue
 		}
 		rc := *l.cfg.Loop.Report
@@ -101,15 +139,90 @@ func awayChannels(loops []awayLoopRef, r away.Record) []awayChannel {
 		}
 		seen[key] = true
 		stateDir := l.entry.StateDir
-		out = append(out, awayChannel{Name: "BB push", Send: func(ctx context.Context, n awayPush) error {
+		out = append(out, awayChannel{Name: name, Send: func(ctx context.Context, n awayPush) error {
 			w, err := report.NewRecorded(rc, stateDir)
 			if err != nil {
 				return err
 			}
-			return w.Report(ctx, report.Event{Type: "away", Loop: "away mode", Text: n.Text(), At: time.Now().UTC(), Data: n.Data()})
+			e := report.Event{Type: "away", Loop: "away mode", Text: report.AwayText(n.Data()), At: time.Now().UTC()}
+			if format == "bb-push" {
+				e.Text, e.Data = n.Text(), n.Data()
+			}
+			return w.Report(ctx, e)
 		}})
 	}
 	return out
+}
+
+type awayChannelView struct {
+	Name   string `json:"name"`
+	Poller string `json:"poller,omitempty"`
+}
+
+func awayChannelViews(channels []awayChannel) []awayChannelView {
+	out := make([]awayChannelView, 0, len(channels))
+	for _, c := range channels {
+		v := awayChannelView{Name: c.Name}
+		if c.Name == "Telegram" {
+			v.Poller = "unknown"
+			if dir, err := awayTelegramDir(); err == nil {
+				if running, err := telegramPollerRunning(dir); err == nil {
+					v.Poller = map[bool]string{true: "running", false: "not_running"}[running]
+				}
+			}
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+func awayChannelsText(views []awayChannelView) string {
+	if len(views) == 0 {
+		return "none; a start needed the Touch ID or password check"
+	}
+	parts := make([]string, 0, len(views))
+	for _, v := range views {
+		switch v.Poller {
+		case "not_running":
+			parts = append(parts, v.Name+" (outgoing only: no poller is running, so buttons and replies get no answer)")
+		case "unknown":
+			parts = append(parts, v.Name+" (whether a poller runs is unknown)")
+		default:
+			parts = append(parts, v.Name)
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+func awayChannelList(channels []awayChannel) string {
+	names := make([]string, 0, len(channels))
+	for _, c := range channels {
+		names = append(names, c.Name)
+	}
+	return awayJoinNames(names)
+}
+
+func awayAcceptedBy(results []awayNoticed) string {
+	var names []string
+	for _, n := range results {
+		if n.Outcome != "not accepted" {
+			names = append(names, n.Channel)
+		}
+	}
+	if len(names) == 0 {
+		return "No channel"
+	}
+	return awayJoinNames(names)
+}
+
+func awayJoinNames(names []string) string {
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
 func awayReportKey(r config.Report) string {

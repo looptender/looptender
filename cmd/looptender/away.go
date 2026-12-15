@@ -133,7 +133,7 @@ func afkCommand(e env, args []string) int {
 		if refusedPresence.level == away.Extended {
 			e.errf("afk refused: %v. Run this at the device, or go away at routine", err)
 		} else {
-			e.errf("afk refused: %v. Set up BB push for a loop in scope or run this at the device", err)
+			e.errf("afk refused: %v. Pair Telegram with `looptender telegram setup`, or set up a report channel for a loop in scope, or run this at the device", err)
 		}
 		return exitFailed
 	case err != nil && res.record == nil:
@@ -150,7 +150,7 @@ func afkCommand(e env, args []string) int {
 			fmt.Fprintf(e.stdout, "notice: %s %s\n", n.Channel, n.Outcome)
 		}
 		if res.unseen {
-			e.errf("afk: away mode ended at once: nobody was told it started, and the Touch ID or password check did not confirm it. Set up BB push for a loop in scope or run this at the device")
+			e.errf("afk: away mode ended at once: nobody was told it started, and the Touch ID or password check did not confirm it. Pair Telegram with `looptender telegram setup`, or set up a report channel for a loop in scope, or run this at the device")
 			return exitFailed
 		}
 	}
@@ -177,7 +177,9 @@ func afkCommand(e env, args []string) int {
 		}
 	}
 	if res.noChannel {
-		fmt.Fprintln(e.stdout, "notice: no BB push channel is set up for the loops in scope; you confirmed at the device instead")
+		fmt.Fprintln(e.stdout, "notice: no channel is set up to tell you (a Telegram pairing, or a report channel on a loop in scope); you confirmed at the device instead")
+	} else {
+		fmt.Fprintf(e.stdout, "channels: %s\n", awayChannelsText(awayChannelViews(plan.channels)))
 	}
 	fmt.Fprintln(e.stdout, "end it with `looptender back`; see it with `looptender away status`")
 	return exitOK
@@ -224,6 +226,21 @@ func backCommand(e env, args []string) int {
 	}
 	s, built := awayBuildSummaryWithin(e.ctx, *r, *directory, now)
 	s = awayShowQuestions(dir, r.ID, s, awayQuestionGuard())
+	if ended && r.EndedBy == away.EndPerson && built {
+		if loops, err := awayLoops(*directory); err == nil {
+			held := 0
+			if r.Digest != nil {
+				held = r.Digest.Held
+			}
+			var outside []awayChannel
+			for _, c := range awayChannels(loops, *r) {
+				if c.Name != "BB push" {
+					outside = append(outside, c)
+				}
+			}
+			awayNotify(e.ctx, outside, awayDigestNotice{Level: r.Level, NeedsYou: s.Counts.NeedsYou, Decided: s.Counts.Decided, Failed: s.Counts.Failed, Held: held, Unread: s.UnreadLoops, Unknown: s.UnreadLoops < 0, Ended: away.EndPerson})
+		}
+	}
 	settle := func() int {
 		if !built || endedBy != away.EndPerson || r.EndedBy == away.EndPerson {
 			return exitOK
@@ -319,13 +336,20 @@ func awayStatusCommand(e env, args []string) int {
 	if active {
 		meaning = away.Meaning(r.Level, r.Extras...)
 	}
+	var channels []awayChannelView
+	if active {
+		if loops, err := awayLoops(""); err == nil {
+			channels = awayChannelViews(awayChannels(loops, *r))
+		}
+	}
 	if *asJSON {
 		return awayPrintJSON(e, struct {
-			Active     bool         `json:"active"`
-			Unreadable bool         `json:"unreadable,omitempty"`
-			Meaning    string       `json:"meaning,omitempty"`
-			Away       *away.Record `json:"away,omitempty"`
-		}{active, unreadable, meaning, r})
+			Active     bool              `json:"active"`
+			Unreadable bool              `json:"unreadable,omitempty"`
+			Meaning    string            `json:"meaning,omitempty"`
+			Away       *away.Record      `json:"away,omitempty"`
+			Channels   []awayChannelView `json:"channels,omitempty"`
+		}{active, unreadable, meaning, r, channels})
 	}
 	switch {
 	case unreadable:
@@ -344,6 +368,7 @@ func awayStatusCommand(e env, args []string) int {
 		if r.Digest != nil && r.DigestEvery() != away.DigestOff {
 			fmt.Fprintf(e.stdout, "digests sent: %d of %d; notices held since the last: %d\n", r.Digest.Sent, away.MaxDigests, r.Digest.Held)
 		}
+		fmt.Fprintf(e.stdout, "channels: %s\n", awayChannelsText(channels))
 	}
 	return exitOK
 }

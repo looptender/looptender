@@ -801,7 +801,7 @@ func splitPositional(args []string) ([]string, []string) {
 
 func reporter(e env, cfg *config.Config) report.Reporter {
 	if cfg.Loop.Report == nil {
-		return report.Nop{}
+		return awayBatched(report.Nop{}, cfg)
 	}
 	w, err := report.NewRecorded(*cfg.Loop.Report, cfg.Loop.StateDir)
 	if err != nil {

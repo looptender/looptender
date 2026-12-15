@@ -51,6 +51,7 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv(registryDirEnv, filepath.Join(private, "registry"))
 	awayDir = func() (string, error) { return filepath.Join(private, "away"), nil }
+	awayTelegramDir = func() (string, error) { return filepath.Join(private, "telegram"), nil }
 	refusalFallbackDir = func() (string, error) { return filepath.Join(private, "refused-service-starts"), nil }
 	os.Setenv(session.DirEnv, filepath.Join(private, "sessions"))
 	control.MoveGrantDir = func() (string, error) { return filepath.Join(private, "move-grants"), nil }
