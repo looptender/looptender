@@ -392,3 +392,67 @@ or assignment rules, and creating or moving conversations.
   through a channel without end-to-end encryption.
 
 Reply **as recommended** to choose all six.
+
+## Follow-up, not part of G1 to G6
+
+**G7. Should one product be able to span repositories and link separate
+projects?** Yes. Default to one project when the work has one owner, one
+agreement and one audience for memory. Use a group when ownership, rules
+or privacy differ. Make this a separate slice after the goal slices.
+
+### Why siblings look unrelated today
+
+[awayProjectOf](../../cmd/looptender/away.go) takes the first progress
+repository, cleans its folder name for display and hashes the canonical
+path for scope. Two sibling repositories get different keys. Without a
+usable first path there is no derived project. The [Cortex registry](../../cmd/looptender/cortex.go)
+maps one canonical repository path to a unique slug and memory directory.
+[Setup](../../cmd/looptender/init_memory_dir.go) can match across all tracked
+repositories but cannot choose between distinct matching slugs. The
+[working agreement](../../cmd/looptender/project_agreement.go) resolves a
+registered path or slug to that project's folder. Its optional goal lives
+there today. G1 would bind the shared goal history to the same project.
+
+### Two ways to organize the work
+
+| | One project with several repositories | A group of separate projects |
+| --- | --- | --- |
+| Example | **Orchard** has an app, interface, private export service and website. One team wants readers to export a notebook from the app and follow the instructions on the site. All four loops may read the same project notes. | **Parcel** links six service projects. The Orders team owns checkout, pricing and billing. The Delivery team owns dispatch, tracking and returns. Both need one parcel ID across the six services. Billing notes must stay with billing, and the teams have different release rules. |
+| Setup | A person chooses Orchard as the display name and lists four canonical repository paths on one Cortex project record. Review the loops gaining access, one memory folder, goal and agreement before confirming. | A person creates Parcel and invites six registered projects by stable ID. Each project's owner confirms membership, the shared audience and the text its loops may receive. Each keeps its own memory, goal and working agreement. |
+| Ordinary wake | The website loop keeps its documentation task. Its memory pointer names Orchard's folder. With sharing on, it receives Orchard's reviewed export goal. It gets no extra access to the private service checkout. | The tracking loop keeps its task, tracking memory pointer and opted-in tracking goal. Each member’s opted-in loops also receive the group goal and shared decisions, such as “Preserve the parcel ID on returns”, to read alongside local instructions. No billing notes, other member goals or sibling memory pointers travel with them. |
+| Who writes | A person edits Orchard's shared goal or accepts a bound loop's proposal under G3. Ordinary memory notes stay outside the wake text. | The person responsible for Parcel writes or accepts the exact group goal and decisions. Member loops can propose changes. Only the writing session can see its pending text in a wake. A group decision cannot change a member's agreement. |
+| Away and Studio | A new Orchard away scope covers all four repositories. Studio shows one project, with its loops grouped by repository. | A tracking away scope stays local. An explicit Parcel scope previews all six members before selection. Studio shows the shared goal, decisions and permitted status counts across members. Opening private details requires access to that member. |
+
+Orchard benefits from one record because a change to the export format
+affects all four repositories and everyone can read the same notes. Parcel
+needs agreement on the identifier alone. Combining its records would expose
+billing notes and leave two teams trying to use one release agreement.
+
+### Resolution and boundaries
+
+Resolve each tracked path through the registry. Paths in the same project
+resolve once, regardless of order. Keep existing folder-derived names as
+aliases for that project and retain the old fallback for unregistered
+repositories. If an alias is ambiguous, ask for the registered slug. If
+paths cross projects or conflict with an existing binding, require a person
+to resolve the binding before sharing. Preserve existing opt-outs. Preview
+which repositories an old alias covers when setting a new away scope.
+Never combine existing memory folders or widen an active away scope
+during conversion.
+
+Allow at most one project per repository and at most one group per project.
+Refuse a second membership, even through an alias. A shared decision that
+conflicts with a member decision goes back to the people responsible.
+The agent follows the member's restrictions and continues independent
+authorized work. Looptender never compares the meaning of the texts.
+
+Keep group content in its own record. Share only what a person wrote or
+acknowledged for that audience. Recheck membership and revision before
+delivery and review the shared content again before adding a member.
+Use the same preview and 2 KiB total project context limit, with the
+member and group sections labelled separately. Require both sections
+to fit at review without dropping a shared decision or member restriction. Delivery cannot prove that an agent read it.
+If Orchard's website loop must not read service notes, choose separate
+projects with isolated memory access before linking them. Group membership
+cannot isolate files already readable by the same local account. Carrying
+private memory between separate projects is later work.
