@@ -443,3 +443,15 @@ func TestWithdrawNeedsTheHistoryToShowTheThreadsQuestion(t *testing.T) {
 		t.Fatal("the hold was lifted")
 	}
 }
+
+func TestAWaitNamesOnlyAKnownCaller(t *testing.T) {
+	for caller, want := range map[string]string{"owner_thread": "owner_thread", "terminal": "terminal", "unavailable": "unknown", "thr_example": "unknown", "": "unknown"} {
+		in := dockEvidence{controls: &clientControls{Enabled: true, AwaitingUser: true}}.input()
+		in.Client.Snapshot.Wait = &waitView{Until: "host-session", Since: dockNow.Add(-time.Hour), Text: "waiting for the login session"}
+		in.Hold = &dockHold{Caller: caller}
+		r := buildDockReport([]dockInput{in}, dockNow, 15*time.Second, 30*time.Minute, false, true, 0, true)
+		if w := r.Loops[0].Waiting; w == nil || w.Kind != "condition" || w.By != want {
+			t.Errorf("%q: %+v, want by %q", caller, w, want)
+		}
+	}
+}
