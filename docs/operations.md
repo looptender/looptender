@@ -1272,8 +1272,8 @@ in Looptender's state folder; never a project or loop name or a path.
 `looptender away status` prints the level's meaning and `--json` the record.
 Each level means one sentence:
 
-- Quiet: the person is away until the time shown and has handed over no decisions, so do not stop for a question that can wait: note it for their return and carry on with the work that does not need it.
-- Routine: the person is away until the time shown and has handed over the decisions the project's own rules already let the coordinator take, so take those without stopping to ask, record each one, note any other question for their return and carry on with the work that does not need it.
+- Quiet: the person is away until the time shown and has handed over no decisions, so do not stop for a question that can wait: queue it for their return with `looptender away ask` and carry on with the work that does not need it.
+- Routine: the person is away until the time shown and has handed over the decisions the project's own rules already let the coordinator take, so take those without stopping to ask, record each one with `looptender cortex decision add --away` and the id shown, queue any other question with `looptender away ask` and carry on with the work that does not need it.
 
 At both levels: Holds after a refusal, policy block or restriction, and every person-only step, still wait for the person.
 
@@ -1319,6 +1319,15 @@ The line does not go with a notice-only message about lanes, usage or host load
 either. When the state ends, or its record cannot be read, the next wake has no
 line; a wake already sent is not recalled. Whether an agent follows the line is
 up to the agent: it tells, it does not enforce.
+
+An agent in scope queues a question with `looptender away ask --question-file
+FILE -c looptender.yaml`. It sets no hold, starts no check and pushes nothing, so
+the loop's wakes continue, unlike `await-user`, which holds the loop. The person
+sees the text in `looptender back` and answers with
+[`looptender reply`](#answering-a-waiting-loop), which takes a reply for a loop that is
+not waiting and sends it with that loop's next wake. Queuing or answering
+clears no hold. See [questions for your
+return](away-mode.md#questions-for-your-return).
 
 ## Situations that need a person
 

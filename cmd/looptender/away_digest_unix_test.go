@@ -637,6 +637,20 @@ func TestTheDigestLogMarksADigestNoChannelAccepted(t *testing.T) {
 	}
 }
 
+func TestDigestGivesNoCountsWhenTheQuestionQueueIsUnreadable(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	f.afk(t)
+	write(t, filepath.Join(f.awayDir, away.QueueName), `{"id":"`+f.record(t).ID+`","question":`+"\n", 0o600)
+	f.digestAt(t, 2*time.Hour)
+	if got := f.digests(); len(got) != 1 || !strings.Contains(got[0], "counts unknown") || strings.Contains(got[0], "need you") {
+		t.Fatalf("digest = %q", got)
+	}
+	var out, errb bytes.Buffer
+	if code := backCommand(env{ctx: context.Background(), stdout: &out, stderr: &errb}, nil); code != exitOK || !strings.Contains(out.String(), "the queued questions") || strings.Contains(out.String(), "All clear") {
+		t.Fatalf("back = %d %q %q", code, out.String(), errb.String())
+	}
+}
+
 func TestALoopScopeIgnoresAnotherLoopsBrokenConfiguration(t *testing.T) {
 	f := newBatchFixture(t)
 	other, _ := f.addLoop(t, "example-other")

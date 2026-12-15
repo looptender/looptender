@@ -82,8 +82,8 @@ No line is sent once the state has ended or if its record cannot be read.
 
 | Level | What you hand over |
 | --- | --- |
-| **Quiet** | Nothing. Agents know you are away, keep questions that can wait for your return, and carry on with other work. |
-| **Routine** | The decisions the project's own rules already let the coordinator take. It takes them without stopping to ask, records each one, and keeps the rest for your return. |
+| **Quiet** | Nothing. Agents know you are away, queue questions that can wait for your return, and carry on with other work. |
+| **Routine** | The decisions the project's own rules already let the coordinator take. It takes them without stopping to ask, records each one with the absence's id, and queues the rest for your return. |
 
 At both levels a hold after a refusal, policy block or restriction, and every
 step that is yours alone (resuming a stop or pause, sign-ins, routes and
@@ -102,6 +102,46 @@ change of level, with its time and whether a person or an agent made it (the
 latest 16), and `away status`, the summary and the history show them: "routine,
 lowered to quiet at 14:10 by an agent". Studio's summary shows the latest level
 only, until its contract has the changes.
+
+## Questions for your return
+
+An agent in a loop in scope queues a question instead of stopping for it:
+
+```sh
+looptender away ask --question-file question.txt -c looptender.yaml
+```
+
+- **It changes nothing else.** The loop is not held, nothing is woken or
+  pushed, and a hold the loop already has stays.
+- **Refused** when no away state covers the loop, from another loop's session
+  or BB thread, when the file is a link or a special file, is empty or over
+  8 KiB, or holds control or invisible characters, and after 50 questions in
+  one absence. The same text twice from one loop is one question. A sandbox
+  that lets an agent write only inside its workspace also stops the command;
+  the agent is told to keep the question in its own notes.
+- **You read it** in `looptender back` and `looptender away summary`, under
+  Needs you, with the command that answers it. The text is shown only to a
+  person's session: an agent that runs either command sees the loop, the time
+  and an id. Digests and pushes carry only a count. Studio does not list the
+  questions yet; its "needs you" count includes them.
+- **You answer** with `looptender reply --loop NAME`, the same
+  [reply](operations.md#answering-a-waiting-loop) as at any other time. It goes once,
+  with the loop's next wake, whether or not the loop was waiting for it. A
+  reply clears no hold: if the loop is held, the reply waits with it.
+
+When part of the question queue cannot be read, the summary says so, is not "All
+clear", and a digest gives no counts.
+
+A question stays in its absence's summary after you answer; Looptender does not
+match answers to questions.
+
+## Decisions taken for you
+
+`looptender cortex decision add --away aw-7f3c` records a decision with the
+absence it was taken under ([the option](cortex-safe-writes.md#decisions-taken-while-a-person-is-away)).
+The summary marks each one with that id. One recorded after the absence ended
+is listed as "after return" and is not in the decided count. Looptender does
+not judge whether a decision fitted the level: read them.
 
 ## Digests while away
 
@@ -174,6 +214,9 @@ the next time any `afk`, `back` or `away` command reads it, recorded as
 `end_time` or `ceiling` at the moment it passed. A record that cannot be read
 or checked counts as ended.
 
+Questions queued while you were away are printed in full, each with the
+`looptender reply` command that answers it.
+
 ## The summary
 
 ```sh
@@ -189,11 +232,11 @@ failures carry their structured reason code only.
 
 | Part | Source |
 | --- | --- |
-| Needs you | each loop's current hold in `control.json` (held after a refusal or an account restriction, listed first; stop, paused, question, waiting for you, an episode or brief hold), a session waiting on a prompt in its own window (from the loop's `state.json`), and local enrollment requests waiting |
+| Needs you | each loop's current hold in `control.json` (held after a refusal or an account restriction, listed first; stop, paused, question, waiting for you, an episode or brief hold), a session waiting on a prompt in its own window (from the loop's `state.json`), and local enrollment requests waiting; and the [questions](#questions-for-your-return) agents queued |
 | Checks, sends and failures | `runs.jsonl`: checks run, wakes and other sends that succeeded, and checks that failed, with their reason code; `max_sends` as the cap |
 | Holds and controls | `runs.jsonl` control events, and checks that set a hold |
 | Lanes | lane records started or settled in the window, with their state and outcome |
-| Decided | Cortex journal entries with op `decision` in the window, by file and writer kind, from the Cortex memory of the scope's own project only |
+| Decided | Cortex journal entries with op `decision` in the window, by file and writer kind, from the Cortex memory of the scope's own project only, with the absence's id where the decision was recorded under it |
 
 "All clear" means nothing needs you, nothing failed and every record was
 read. A loop whose controls, state, lanes, log or configuration cannot be read
@@ -238,8 +281,11 @@ absence.
 
 The away state lives in Looptender's user state folder under `away/`, in a
 private directory: `state.json` holds the current or latest absence,
-`history.jsonl` keeps every version of every absence, and `digests.jsonl`
-keeps the digests sent. Both are plain files
+`history.jsonl` keeps every version of every absence, `digests.jsonl` keeps
+the digests sent, and `queue.jsonl` keeps one line per queued question (the
+away id, the loop, the time, the size and the digest of its text). The text is a
+file of its own under `questions/`, private like the rest, removed by a later
+question once its absence has been over for 30 days. All are plain files
 owned by your account, so every limit here binds cooperative callers only,
 as with claims; the design explains why that is enough for Quiet and Routine,
 which add no authority that Looptender enforces, and not for Unleashed.
