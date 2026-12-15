@@ -49,7 +49,8 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   another day, and "until you're back, at most until" the ceiling when no end
   was set), a count of loops and the device label (on Telegram, the pairing's
   label, "this computer" unless you set one); no project or loop name and no
-  away id leave the device. Generic webhooks and Sessionpipe get nothing and do
+  away id leave the device. Slack, Discord, ntfy and Pushover get the same
+  text as a `Summary:` line under their usual loop, device and event lines. Generic webhooks and Sessionpipe get nothing and do
   not count as a channel. A notice is reported as accepted by the channel,
   which does not prove it reached you. `afk` and `away status` list the
   channels, and say when Telegram is outgoing only because no
@@ -218,7 +219,22 @@ A digest is a short "So far" push of counts while you are away.
   notice Telegram does not accept, or that runs out of time, is not sent
   again; it is counted on the away record and shown by `away status` and
   `away summary` ("Telegram did not accept 1 notice while you were away").
-  Studio does not show the count yet.
+  Studio does not show the count yet. Telegram gets at most 3 of these
+  immediate notices a minute and 24 an absence, so a loop that keeps flapping
+  cannot flood the phone. The last 6 of the 24 are kept for the notices you
+  most need, a hold after a refusal, a policy block or an account
+  restriction, and a metered-spend hold, which are never held back by the
+  per-minute limit; completions and the rest cannot use them up. Past all
+  24, even those still go at once when no digest is due within the hour or
+  digests are off. Any other notice over the limit is not sent but counted
+  in the next digest (in the return summary when digests are off), and
+  `away status` and `away summary` say how many ("2 Telegram notices went
+  over the limit … and were counted in the next digest instead").
+  Each notice claims its place on the away record before it is sent. If the
+  record cannot be written, the notice is sent anyway, because losing a
+  refusal notice is worse than the limit not holding for a while; `away
+  status` then says at least how many notices went out that way ("at least 1 Telegram
+  notice was sent although the away record could not be written …").
 - **Nothing waits without a digest to come.** A notice is held only while
   another digest is due before the absence ends. After the 12th digest (12
   hours at `1h`), or when the end comes before the next digest, notices push
