@@ -1,0 +1,1 @@
+- `looptender goal show --project DIR` or `--slug NAME` reads a registered project’s goal history, confirmed agreement answer or default guidance. Use `--private` for the text and `--previous` for the preceding revision. Loop tasks and wakes are unchanged.

@@ -49,6 +49,7 @@ type cloudRig struct {
 	presence cloudFakePresence
 	mu       sync.Mutex
 	paths    []string
+	bodies   []string
 	answer   string
 }
 
@@ -71,10 +72,11 @@ func newCloudRig(t *testing.T) *cloudRig {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.hits.Add(1)
 		r.mu.Lock()
+		body, _ := io.ReadAll(req.Body)
 		r.paths = append(r.paths, req.URL.Path)
+		r.bodies = append(r.bodies, string(body))
 		answer := r.answer
 		r.mu.Unlock()
-		_, _ = io.Copy(io.Discard, req.Body)
 		w.Header().Set("Content-Type", "application/json")
 		if answer == "" {
 			answer = `{"accepted":true}`
