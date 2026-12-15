@@ -25,7 +25,7 @@ far Looptender may answer them on the person's behalf. It builds on
 
 ## Still needs the owner's answer
 
-Questions P1 to P10 in [section 9](#9-questions-for-the-owner-p1-to-p10). The
+Questions P1 to P11 in [section 9](#9-questions-for-the-owner-p1-to-p11). The
 main ones:
 
 - what the phone may show of a prompt, given that commands can carry
@@ -33,7 +33,9 @@ main ones:
 - the box, which is outside the closed list in Unleashed sentence C and needs
   the change to C quoted in [section 8](#8-agentsmd) (P4, P5);
 - the new AGENTS.md sentence (P7);
-- whether options 2 and 3 are offered at all (P9, P10).
+- whether options 2 and 3 are offered at all (P9, P10);
+- whether matching the harness's structured request against a fixed list is
+  reading transcript text (P11).
 
 ## 1. What happens today
 
@@ -137,7 +139,7 @@ Kind: shell command · git status --short
 - **What Telegram shows, and when Allow is offered.** Commands and paths often
   carry tokens, keys or URLs with credentials, and a masking rule can miss one.
   So a command or path goes to Telegram **only** when all of it fits a fixed
-  safe shape ([P3](#9-questions-for-the-owner-p1-to-p10)):
+  safe shape ([P3](#9-questions-for-the-owner-p1-to-p11)):
   - a program from a fixed list, then words of letters, digits and `._/-`
     only;
   - no `=`, `:`, `@`, quotes or absolute path, and at most 120 characters in
@@ -145,7 +147,23 @@ Kind: shell command · git status --short
   - no word longer than 32 characters, and no word over 16 characters that
     mixes letters and digits;
   - no word that starts with a known secret prefix (`ghp_`, `gho_`, `ghs_`,
-    `ghu_`, `github_pat_`, `glpat-`, `sk-`, `xox`, `AKIA`, `ASIA`, `AIza`). Then the
+    `ghu_`, `github_pat_`, `glpat-`, `sk-`, `xox`, `AKIA`, `ASIA`, `AIza`).
+
+  When in doubt, no command is shown, and only Deny and Leave it waiting are
+  offered. Examples, with fictional values, which the first code slice turns
+  into table tests:
+
+  | Command | Shown? | Why not |
+  | --- | --- | --- |
+  | `git status --short` | Yes | |
+  | `npm test` | Yes | |
+  | `gh auth login --with-token ghp_EXAMPLE0example0EXAMPLE0` | No | `ghp_` prefix, and a long word mixing letters and digits |
+  | `tool --key sk-example-0000` | No | `sk-` prefix |
+  | `aws configure set aws_access_key_id AKIAEXAMPLE000000000` | No | `AKIA` prefix |
+  | `curl https://user:pass@api.example.com/` | No | `:` and `@` |
+  | `deploy --token=abc123` | No | `=` |
+  | `cat /home/example/notes.txt` | No | absolute path |
+  | `run a1b2c3d4e5f6a7b8c9d0` | No | a word over 16 characters mixing letters and digits | Then the
   message shows it in full and offers **Allow**. Otherwise it shows only the
   kind ("shell command, not shown: it may carry a credential") and offers
   **Deny** and **Leave it waiting**. Nobody approves a step they cannot see.
@@ -174,7 +192,7 @@ Kind: shell command · git status --short
 
 This is a new box, outside the list Unleashed sentence C closes. It needs the
 owner's decision and the change to C in [section 8](#8-agentsmd)
-([P4](#9-questions-for-the-owner-p1-to-p10)).
+([P4](#9-questions-for-the-owner-p1-to-p11)).
 
 > **Let these threads go ahead without asking until I am back:** [thread A],
 > [thread B]. Up to [5] steps in all. Only steps their own settings would
@@ -294,7 +312,7 @@ afterwards what was allowed, the details are kept beside it in the device's
 private away folder, readable only by the person's own account, shown only in
 Studio on the device, never sent anywhere and deleted with the absence's other
 records. Agents run as that same account, so an agent can read them too: that
-boundary is cooperative, as it is for queued questions ([P8](#9-questions-for-the-owner-p1-to-p10)).
+boundary is cooperative, as it is for queued questions ([P8](#9-questions-for-the-owner-p1-to-p11)).
 
 ## 8. AGENTS.md
 
@@ -360,14 +378,14 @@ because the harness itself put that choice to the person.
 ### Transcript text
 
 "It never reads transcript text to make a decision." No change, on this
-reading, which the owner should confirm (P6): a box decides from the
+reading, which the owner should confirm (P11): a box decides from the
 harness's structured request, meaning its kind, its origin, the thread id
 and the tool's own input (the program name and the files it would change).
 That request is what the harness hands the person to answer, not the
 conversation. The safe-shape check in 4.1 reads the same request, only to
 decide what is shown.
 
-## 9. Questions for the owner (P1 to P10)
+## 9. Questions for the owner (P1 to P11)
 
 | # | Question | Recommendation |
 | --- | --- | --- |
@@ -376,11 +394,12 @@ decide what is shown.
 | P3 | A command or path reaches Telegram only when it fits the fixed safe shape in 4.1 (including the 32-character word limit, no long mixed letters-and-digits words, and the secret prefixes), and Allow is offered only then? | Yes. Otherwise the phone offers Deny and Leave it waiting, and Allow waits for Studio on the device. |
 | P4 | Offer the 4.2 box at Unleashed, with the text and limits above (3 threads, 4 to 8 hours, 5 to 10 answers in all), knowing that its exclusions of `looptender`, `keepgoing` and `bb` commands and of rule-file edits are best effort: an allowed command can reach them indirectly? | Yes, after the sealed state. |
 | P5 | The changes to sentence C in [section 8](#8-agentsmd), word for word, including that C's "no box exists for…" list holds for this box only as far as the agent cooperates? | Yes, in the box's first code slice. |
-| P6 | The box answers per prompt instead of changing the thread's permission mode, and reading the harness's structured request (tool name and input) is not reading transcript text? | Yes to both: nothing to restore, a stopped Looptender leaves prompts waiting, and the request is what the harness puts to the person. |
+| P6 | The box answers per prompt instead of changing the thread's permission mode? | Yes: nothing to restore, and a stopped Looptender leaves prompts waiting. |
 | P7 | The new AGENTS.md sentence in [section 8](#8-agentsmd), word for word, with the first code slice? | Yes. |
 | P8 | Keep each answered step's details on the device, for the person only, deleted with the absence's records? | Yes. |
 | P9 | Option 2, the accessibility rule? | Not built until a harness you use has no structured way. Then Unleashed, unticked. |
 | P10 | Option 3, the screen-reading agent? | Listed last and unticked, not built in this plan. |
+| P11 | Does matching the harness's structured permission request (tool name, command, path) against a fixed list count as "reading transcript text to make a decision"? | No, as recommended by the coordinator: it is a structured field the harness hands the person, matched against a fixed list, never the conversation's text. The alternative is no content-based exclusion; then the box cannot keep off `looptender`, `keepgoing` and `bb` commands or rule-file edits, and should not be offered. |
 
 ## 10. Slices
 
