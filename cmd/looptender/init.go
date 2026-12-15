@@ -79,6 +79,7 @@ type initOptions struct {
 	idleSpacing                                          initIdleSpacing
 
 	role            string
+	report          string
 	toolchains      []string
 	toolchainsGiven bool
 	effort          string
@@ -183,6 +184,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		return nil
 	})
 	fs.StringVar(&o.effort, "effort", "", "with --role coordinator: the route's effort (Claude Code effort, or Codex model_reasoning_effort)")
+	fs.StringVar(&o.report, "report", "", "telegram: send this loop's reports to the Telegram chat paired on this device; off (the default): no reports")
 	fs.BoolVar(&asJSON, "json", false, "print a versioned setup result; requires --non-interactive")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -196,6 +198,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	}
 	if o.advanced && o.nonInteractive {
 		e.errf("init: --advanced applies to the questions; --non-interactive asks none")
+		return exitUsage
+	}
+	if o.report != "" && o.report != initReportTelegram && o.report != initReportOff {
+		e.errf("init: --report is telegram or off")
 		return exitUsage
 	}
 	o.terminal = !o.nonInteractive && initInputIsTerminal(input)
@@ -426,6 +432,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	printInitModelPolicy(e.stdout, cfg, o)
 	printInitRouteProfile(e.stdout, cfg, o)
 	printInitCoordinatorProfile(e.stdout, o)
+	printInitReport(e.stdout, o)
 	if o.short {
 		printShortInitDefaults(e.stdout, o)
 	}
@@ -955,6 +962,9 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 		"errors":   map[string]any{"max_reprompts": o.reprompts, "backoff": o.backoff.String(), "failover_on": []string{}}, "daemon": config.Daemon{Interval: config.Duration{Duration: o.interval}}}
 	if primary.Account != "" {
 		loop["account"] = primary.Account
+	}
+	if o.report == initReportTelegram {
+		loop["report"] = map[string]any{"format": "telegram"}
 	}
 	if o.deadline != "" || o.maxSends != 0 || o.noProgressTimeout != 0 {
 		loop["limits"] = config.Limits{Deadline: o.deadline, MaxSends: o.maxSends, NoProgressTimeout: config.Duration{Duration: o.noProgressTimeout}}
