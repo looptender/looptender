@@ -117,7 +117,11 @@ func listNameLine(name string, n *loopNaming) string {
 }
 
 func namingForConfig(cfg *config.Config) loopNaming {
-	thread, provider := "", ""
+	thread, provider := currentThreadAndProvider(cfg)
+	return namingOf(cfg.Loop, thread, provider)
+}
+
+func currentThreadAndProvider(cfg *config.Config) (thread, provider string) {
 	if st, err := state.Load(cfg.Loop.StateDir); err == nil {
 		if a, known := currentAgent(cfg, st); known {
 			provider = a.Provider
@@ -126,7 +130,15 @@ func namingForConfig(cfg *config.Config) loopNaming {
 			}
 		}
 	}
-	return namingOf(cfg.Loop, thread, provider)
+	return thread, provider
+}
+
+func recordedCoordinatorRole(stateDir string) (project string, number int, ok bool) {
+	role, err := state.LoadLoopRole(stateDir)
+	if err != nil || role == nil || role.Role != state.RoleCoordinator || role.Project == "" || role.Number < 1 {
+		return "", 0, false
+	}
+	return role.Project, role.Number, true
 }
 
 func currentAgent(cfg *config.Config, st state.File) (config.Agent, bool) {

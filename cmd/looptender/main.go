@@ -107,6 +107,8 @@ Local client discovery:
                            (--project DIR | --loop NAME), following succession and successor records
   inbox [list]             Read deduplicated cross-loop notices (--all includes cleared; --json)
   messages                 Short reports between loops a person paired: send, read, list, pairs, allow, withdraw
+  names                    Coordinators whose shown name would change to the naming rule, side by side;
+                           a person renames one (names rename) or undoes it (names undo); only the shown name changes
   migrate                  Say what moving the per-user directories from keepgoing/ to looptender/ would do;
                            --apply moves them and leaves a link, --undo --apply moves them back
   dock                     Windows only: serve the read-only old panel page on 127.0.0.1; elsewhere use panel
@@ -319,6 +321,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cloudCommand(e, rest)
 	case "messages":
 		return messagesCommand(e, rest)
+	case "names":
+		return namesCommand(e, rest, time.Now())
 	case "migrate":
 		return migrateCommand(e, rest)
 	case "accounts":

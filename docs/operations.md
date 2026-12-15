@@ -655,6 +655,26 @@ as automatic: the current matching title cache repairs the view without rewritin
 the stored display-name record. Recurring observations update only the title cache,
 so an automatic refresh cannot overwrite a later custom-name write.
 
+`looptender names` lists the coordinators whose shown name would change under the
+coordinator naming rule (`Project · Coordinator[ N] (Provider)`), with the name shown
+now and the proposed one side by side, and where the current name came from: set at
+setup or by hand, taken from the BB thread's title, or the loop's ID. A coordinator is
+one with a recorded role, a name that already follows the rule, or "coordinator" in
+its name or ID. Nothing is chosen in advance and archived loops are left out unless
+`--archived` is given. A person renames one at a time with
+`looptender names rename LOOP --from CURRENT --to PROPOSED`, which is refused when
+either name differs from what the list shows now, and from a session carrying
+`BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP`, or with an
+agent among its parent processes (a cooperative check). A rename writes only
+`display-name.json`, with the previous record kept in `display-name-previous.json`,
+and `looptender names undo LOOP --from CURRENT` puts it back. The loop's name, ID,
+configuration, control and state records, BB thread and its title are unchanged, so
+away scopes (`loop:NAME`), the saved phone scope, message pairs, Cortex and reports
+keep matching; a running loop is not woken, paused or sent anything. Studio offers
+the same list and actions to a person's local session only
+(`api/v2/work/new/coordinator/names`, `…/names/rename`, `…/names/undo`); a remote
+device, a BB thread's Studio and a supervised session's Studio are refused.
+
 New succession records distinguish automatic inheritance (`inherited_title`) from
 explicit or ambiguous legacy inheritance (`inherited`). An auto-inherited task name
 is shown until the successor's title is observed; trailing route/model qualifiers

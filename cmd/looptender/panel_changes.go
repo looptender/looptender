@@ -412,6 +412,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 		c.serveStudioRoutes(w, r, rest, session)
 		return
 	}
+	if isStudioNamesChangePath(rest) {
+		c.serveStudioNamesChange(w, r, rest, session)
+		return
+	}
 	if isStudioCoordinatorPath(rest) {
 		c.serveStudioCoordinator(w, r, rest, session)
 		return

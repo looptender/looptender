@@ -148,7 +148,7 @@ type studioRouteSpec struct {
 }
 
 func isStudioWorkNewPath(rest string) bool {
-	return rest == studioWorkNewPrepare || rest == studioWorkNewConfirm || isStudioCoordinatorPath(rest)
+	return rest == studioWorkNewPrepare || rest == studioWorkNewConfirm || isStudioCoordinatorPath(rest) || isStudioNamesChangePath(rest)
 }
 
 func isStudioWorkNewRequestPath(urlPath string) bool {
