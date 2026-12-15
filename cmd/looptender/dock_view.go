@@ -85,6 +85,7 @@ type dockReport struct {
 	accountDefaultRoutesDiffer bool
 	accountReserves            map[string]int
 	accountCanReauth           map[string]bool
+	accountLogins              map[string]*accounts.LoginView
 	accountUpdating            map[string]dockAccountUpdating
 	routerSwitching            *studioSwitching
 	claudeLauncher             dockClaudeLauncher

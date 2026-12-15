@@ -520,6 +520,13 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 					}
 				}
 				result.accountUpdating = updating
+				logins := make(map[string]*accounts.LoginView, len(view.Cards))
+				for _, card := range view.Cards {
+					if h := f.Handle(card.ID); h != "" && card.Login != nil {
+						logins[h] = card.Login
+					}
+				}
+				result.accountLogins = logins
 				launcherCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				result.claudeLauncher = studioClaudeLauncherOffer(launcherCtx, env)
 				cancel()
