@@ -133,7 +133,7 @@ Control:
   claim                    claim session (-c FILE | --loop NAME) [--for 2h]: a person is in the loop's session, so
                            its wakes are withheld until --release or expiry (at most 12h); claim list [--json]
   afk | back | away        afk [--for 2h | --until 18:30] [--scope project:NAME]: a person records that they are
-                           away, and agents in scope are told with their next wake (--level quiet|routine);
+                           away, and agents in scope are told with their next wake (--level quiet|routine|extended);
                            back ends it and prints a summary built from records;
                            away status|ask|lower|summary|history [--json]
   stop                     Stop the running session on the next pass, then send nothing

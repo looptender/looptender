@@ -132,7 +132,7 @@ func studioAwayLevels() []studioAwayLevel {
 const studioAwayUnreadable = "The away record could not be read, so it counts as ended. Nothing was changed."
 
 func studioAwayContract(s *away.Summary) {
-	s.LevelChanges, s.Questions = nil, nil
+	s.LevelChanges, s.Questions, s.Extras = nil, nil, nil
 	s.Counts.Questions, s.Counts.Delegated, s.Counts.AfterReturn = 0, 0, 0
 	s.Decisions = slices.DeleteFunc(s.Decisions, func(d away.DecisionRow) bool { return d.AfterReturn })
 	for i := range s.Decisions {
@@ -254,7 +254,7 @@ func (c *panelChanges) studioAwayPlan(req studioAwayRequest, now time.Time) (awa
 	if req.Until != nil {
 		until = req.Until.UTC()
 	}
-	return awayPlanStart(nil, req.Level, req.DigestEvery, req.Scope, nil, loops, until, time.Duration(req.ForMinutes)*time.Minute, now)
+	return awayPlanStart(nil, req.Level, nil, req.DigestEvery, req.Scope, nil, loops, until, time.Duration(req.ForMinutes)*time.Minute, now)
 }
 
 func studioAwayScopeText(scope []string) string {

@@ -43,9 +43,10 @@ func awayLineOf(loop config.Loop) (string, time.Time) {
 func awayLowerCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("away lower", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
-	level := fs.String("level", "", "the lower level: quiet")
+	level := fs.String("level", "", "the lower level: quiet or routine")
+	drop := fs.String("drop-extra", "", "take back one extra; taking back the last leaves routine")
 	asJSON := fs.Bool("json", false, "print the away record as JSON")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *level == "" {
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || (*level == "") == (*drop == "") {
 		if errors.Is(err, flag.ErrHelp) {
 			return exitOK
 		}
@@ -66,7 +67,10 @@ func awayLowerCommand(e env, args []string) int {
 		if unreadable {
 			return away.Change{}, away.ErrUnreadable
 		}
-		next, err := away.Lower(cur, *level, by, now)
+		next, err := away.DropExtra(cur, *drop, by, now)
+		if *level != "" {
+			next, err = away.Lower(cur, *level, by, now)
+		}
 		return away.Change{Next: &next}, err
 	})
 	if err != nil {
@@ -78,7 +82,7 @@ func awayLowerCommand(e env, args []string) int {
 			Away away.Record `json:"away"`
 		}{*r})
 	}
-	fmt.Fprintf(e.stdout, "still away: %s is now at %s until %s\n", r.ID, r.Level, awayEndText(*r))
-	fmt.Fprintln(e.stdout, away.Meaning(r.Level))
+	fmt.Fprintf(e.stdout, "still away: %s is now at %s until %s\n", r.ID, awayLevelText(*r), awayEndText(*r))
+	fmt.Fprintln(e.stdout, away.Meaning(r.Level, r.Extras...))
 	return exitOK
 }

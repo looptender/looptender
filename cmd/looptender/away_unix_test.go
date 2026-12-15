@@ -188,7 +188,7 @@ func TestAfkPersonGuardHonoursEveryMarker(t *testing.T) {
 
 func TestAfkRefusesLevelsNotYetBuilt(t *testing.T) {
 	f := newAwayFixture(t, awayT0)
-	for _, level := range []string{"extended", "unleashed", "full"} {
+	for _, level := range []string{"unleashed", "full"} {
 		code, _, errs := f.cmd("afk", "--level", level)
 		if code != exitUsage || !strings.Contains(errs, "not available") {
 			t.Fatalf("%s: afk = %d %s", level, code, errs)

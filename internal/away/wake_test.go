@@ -3,6 +3,7 @@ package away
 import (
 	"errors"
 	"os"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -54,7 +55,7 @@ func TestLowerOnlyLowers(t *testing.T) {
 		{"routine to quiet", Quiet, &routine, t0.Add(time.Hour), nil},
 		{"quiet to routine", Routine, &quiet, t0.Add(time.Hour), ErrNotLower},
 		{"quiet to quiet", Quiet, &quiet, t0.Add(time.Hour), ErrNotLower},
-		{"to an unbuilt level", Extended, &routine, t0.Add(time.Hour), ErrLevel},
+		{"to an unbuilt level", Unleashed, &routine, t0.Add(time.Hour), ErrLevel},
 		{"unknown level", "none", &routine, t0.Add(time.Hour), ErrLevel},
 		{"ended", Quiet, &ended, t0.Add(time.Hour), ErrNotAway},
 		{"lapsed", Quiet, &routine, t0.Add(25 * time.Hour), ErrNotAway},
@@ -75,7 +76,7 @@ func TestLowerOnlyLowers(t *testing.T) {
 	}
 }
 
-var wakeLinePattern = regexp.MustCompile(`^\[looptender:away id=aw-[0-9a-f]{4,16} level=(quiet|routine) until=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z extras=- record=away/state\.json\]\n$`)
+var wakeLinePattern = regexp.MustCompile(`^\[looptender:away id=aw-[0-9a-f]{4,16} level=(quiet|routine|extended) until=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z extras=(-|[a-z-]+(,[a-z-]+)*) record=away/state\.json\]\n$`)
 
 func TestWakeLine(t *testing.T) {
 	key := keyOf("example-app")
@@ -87,7 +88,7 @@ func TestWakeLine(t *testing.T) {
 	routine := began(t, timed(Routine))
 	ended, _ := Finish(routine, EndPerson, t0.Add(time.Hour))
 	unbuilt, invalid := routine, routine
-	unbuilt.Level = Extended
+	unbuilt.Level = Unleashed
 	invalid.ID = "aw-1 extras=all"
 	for _, c := range []struct {
 		name      string
@@ -98,6 +99,7 @@ func TestWakeLine(t *testing.T) {
 	}{
 		{"routine", routine, key, "example-loop", t0, "[looptender:away id=aw-7f3c level=routine until=2030-03-04T12:40Z extras=- record=away/state.json]\n"},
 		{"quiet", began(t, timed(Quiet)), key, "example-loop", t0, "[looptender:away id=aw-7f3c level=quiet until=2030-03-04T12:40Z extras=- record=away/state.json]\n"},
+		{"extended", began(t, extended(ExtraPublish, ExtraAnswer)), key, "example-loop", t0, "[looptender:away id=aw-7f3c level=extended until=2030-03-05T09:00Z extras=answer-coordinators,publish-seen-drafts record=away/state.json]\n"},
 		{"until back shows the ceiling", began(t, start(Routine, "project:example-app")), key, "example-loop", t0, "[looptender:away id=aw-7f3c level=routine until=2030-03-05T09:00Z extras=- record=away/state.json]\n"},
 		{"loop scope", began(t, start(Routine, "loop:example-loop")), "", "example-loop", t0, "[looptender:away id=aw-7f3c level=routine until=2030-03-05T09:00Z extras=- record=away/state.json]\n"},
 		{"another loop", began(t, start(Routine, "loop:example-loop")), key, "example-other", t0, ""},
@@ -132,19 +134,24 @@ func TestMeaningsAreTheSameEverywhereAndSayNothingAboutWhatAnAgentMayRefuse(t *t
 				t.Errorf("%s does not carry the %s sentence once: %q", path, l, meanings[l])
 			}
 		}
+		for _, x := range Extras {
+			if strings.Count(text, extraMeanings[x]) != 1 {
+				t.Errorf("%s does not carry the %s sentence once", path, x)
+			}
+		}
 		if !strings.Contains(text, StillWaits) {
 			t.Errorf("%s does not say what still waits", path)
 		}
 	}
 	for _, l := range Levels {
-		m := strings.ToLower(Meaning(l))
+		m := strings.ToLower(Meaning(l, Extras...))
 		for _, word := range []string{"safe", "permission", "sandbox", "approv", "allowed to", "may refuse", "must not refuse", "ignore"} {
 			if strings.Contains(m, word) {
 				t.Errorf("%s speaks of %q: %s", l, word, m)
 			}
 		}
 	}
-	if Meaning(Extended) != "" || Meaning("full") != "" {
+	if Meaning(Unleashed) != "" || Meaning("full") != "" {
 		t.Error("a level that is not built has a meaning")
 	}
 }
@@ -155,7 +162,7 @@ func TestLevelChangesSayWhoAndWhen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Changes) != 0 || len(lowered.Changes) != 1 || lowered.Changes[0] != (LevelChange{At: t0.Add(time.Hour), From: Routine, To: Quiet, By: ByAgent}) || !lowered.Valid() {
+	if len(r.Changes) != 0 || len(lowered.Changes) != 1 || !reflect.DeepEqual(lowered.Changes[0], LevelChange{At: t0.Add(time.Hour), From: Routine, To: Quiet, By: ByAgent}) || !lowered.Valid() {
 		t.Fatalf("lowered = %+v", lowered.Changes)
 	}
 	same, _, err := Begin(&lowered, start("", "project:example-app"), t0.Add(2*time.Hour))
@@ -163,7 +170,7 @@ func TestLevelChangesSayWhoAndWhen(t *testing.T) {
 		t.Fatalf("staying away without a level = %+v %v", same.Changes, err)
 	}
 	raised, _, err := Begin(&same, start(Routine, "project:example-app"), t0.Add(3*time.Hour))
-	if err != nil || len(raised.Changes) != 2 || raised.Changes[1] != (LevelChange{At: t0.Add(3 * time.Hour), From: Quiet, To: Routine, By: ByPerson}) || !raised.Valid() {
+	if err != nil || len(raised.Changes) != 2 || !reflect.DeepEqual(raised.Changes[1], LevelChange{At: t0.Add(3 * time.Hour), From: Quiet, To: Routine, By: ByPerson}) || !raised.Valid() {
 		t.Fatalf("raised = %+v %v", raised.Changes, err)
 	}
 	if s := Build(raised, nil, 0, t0.Add(4*time.Hour)); len(s.LevelChanges) != 2 {

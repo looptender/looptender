@@ -49,7 +49,7 @@ const (
 
 var Levels = []string{Quiet, Routine, Extended, Unleashed}
 
-var Available = []string{Quiet, Routine}
+var Available = []string{Quiet, Routine, Extended}
 
 const DefaultLevel = Routine
 
@@ -87,6 +87,7 @@ type Record struct {
 	Scope      []string  `json:"scope"`
 	Projects   []Project `json:"projects,omitempty"`
 	Level      string    `json:"level"`
+	Extras     []string  `json:"extras,omitempty"`
 	Since      time.Time `json:"since"`
 	Until      time.Time `json:"until,omitzero"`
 	Ceiling    time.Time `json:"ceiling"`
@@ -106,6 +107,9 @@ type LevelChange struct {
 	From string    `json:"from"`
 	To   string    `json:"to"`
 	By   string    `json:"by"`
+
+	FromExtras []string `json:"fromExtras,omitempty"`
+	ToExtras   []string `json:"toExtras,omitempty"`
 }
 
 func (r Record) validChanges() bool {
@@ -113,21 +117,25 @@ func (r Record) validChanges() bool {
 		return false
 	}
 	for i, c := range r.Changes {
-		if c.At.IsZero() || c.From == c.To || !slices.Contains(Levels, c.From) || !slices.Contains(Levels, c.To) || (c.By != ByPerson && c.By != ByAgent) {
+		if c.At.IsZero() || (c.From == c.To && slices.Equal(c.FromExtras, c.ToExtras)) || !validExtras(c.From, c.FromExtras) || !validExtras(c.To, c.ToExtras) || !slices.Contains(Levels, c.From) || !slices.Contains(Levels, c.To) || (c.By != ByPerson && c.By != ByAgent) {
 			return false
 		}
-		if i > 0 && r.Changes[i-1].To != c.From {
+		if i > 0 && (r.Changes[i-1].To != c.From || !slices.Equal(r.Changes[i-1].ToExtras, c.FromExtras)) {
 			return false
 		}
 	}
-	return len(r.Changes) == 0 || r.Changes[len(r.Changes)-1].To == r.Level
+	if len(r.Changes) == 0 {
+		return true
+	}
+	last := r.Changes[len(r.Changes)-1]
+	return last.To == r.Level && slices.Equal(last.ToExtras, r.Extras)
 }
 
-func changed(cur Record, level, by string, at time.Time) []LevelChange {
-	if cur.Level == level {
+func changed(cur Record, level string, extras []string, by string, at time.Time) []LevelChange {
+	if cur.Level == level && slices.Equal(cur.Extras, extras) {
 		return cur.Changes
 	}
-	all := append(slices.Clone(cur.Changes), LevelChange{At: at, From: cur.Level, To: level, By: by})
+	all := append(slices.Clone(cur.Changes), LevelChange{At: at, From: cur.Level, To: level, By: by, FromExtras: slices.Clone(cur.Extras), ToExtras: slices.Clone(extras)})
 	return all[max(0, len(all)-MaxChanges):]
 }
 
@@ -170,6 +178,9 @@ func (r Record) Valid() bool {
 		return false
 	}
 	if r.By.Kind != ByPerson || (r.By.Check != CheckSession && r.By.Check != CheckPresence) {
+		return false
+	}
+	if !validExtras(r.Level, r.Extras) || (r.Level == Extended && r.By.Check != CheckPresence) {
 		return false
 	}
 	if len(r.Scope) == 0 || len(r.Scope) > MaxScopes {
@@ -270,6 +281,7 @@ func (r Record) InScope(projectKey, loop string) bool {
 
 type Start struct {
 	Level    string
+	Extras   []string
 	Scope    []string
 	Projects []Project
 	Until    time.Time
@@ -305,8 +317,8 @@ func Lower(cur *Record, level, by string, now time.Time) (Record, error) {
 		return Record{}, fmt.Errorf("%w: it is at %s", ErrNotLower, cur.Level)
 	}
 	next := *cur
-	next.Changes = changed(*cur, level, by, now)
-	next.Level, next.ChangedAt, next.Generation = level, now, cur.Generation+1
+	next.Changes = changed(*cur, level, nil, by, now)
+	next.Level, next.Extras, next.ChangedAt, next.Generation = level, nil, now, cur.Generation+1
 	return next, nil
 }
 
@@ -317,6 +329,17 @@ func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 	s.Level = StartLevel(cur, s.Level, now)
 	if !slices.Contains(Available, s.Level) {
 		return Record{}, false, fmt.Errorf("%w: %q (available now: %s)", ErrLevel, s.Level, strings.Join(Available, ", "))
+	}
+	extras, err := ParseExtras(StartExtras(cur, s.Level, s.Extras, now))
+	switch {
+	case err != nil:
+		return Record{}, false, err
+	case s.Level != Extended && len(extras) > 0:
+		return Record{}, false, ErrExtraLevel
+	case s.Level == Extended && len(extras) == 0:
+		return Record{}, false, ErrNoExtra
+	case s.Level == Extended && s.By.Check != CheckPresence:
+		return Record{}, false, ErrPresence
 	}
 	if len(s.Scope) == 0 || len(s.Scope) > MaxScopes {
 		return Record{}, false, ErrScope
@@ -364,12 +387,12 @@ func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 			return Record{}, false, fmt.Errorf("%w: at most %s at %s", ErrTooLong, limit, s.Level)
 		}
 	}
-	next := Record{Version: Version, ID: s.ID, Scope: scope, Projects: projects, Level: s.Level, Since: now, Until: until, By: s.By, ChangedAt: now, Digest: &Digest{Every: every}, Generation: 1}
+	next := Record{Version: Version, ID: s.ID, Scope: scope, Projects: projects, Level: s.Level, Extras: extras, Since: now, Until: until, By: s.By, ChangedAt: now, Digest: &Digest{Every: every}, Generation: 1}
 	extending := cur != nil && cur.Active()
 	if extending {
 		if _, _, lapsed := cur.Lapse(now); !lapsed {
 			next.ID, next.Since, next.Generation = cur.ID, cur.Since, cur.Generation+1
-			next.Changes = changed(*cur, next.Level, ByPerson, now)
+			next.Changes = changed(*cur, next.Level, next.Extras, ByPerson, now)
 			if cur.Digest != nil {
 				next.Digest.Sent, next.Digest.LastAt, next.Digest.Held = cur.Digest.Sent, cur.Digest.LastAt, cur.Digest.Held
 				if s.Digest == "" {
@@ -395,6 +418,9 @@ func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 		if !next.Until.IsZero() && next.Until.After(next.Ceiling) {
 			return Record{}, false, fmt.Errorf("%w: this absence began at %s, and %s is the most at %s", ErrTooLong, next.Since.Local().Format("15:04"), limit, s.Level)
 		}
+	}
+	if !next.Ceiling.After(now) {
+		return Record{}, false, fmt.Errorf("%w: this absence began at %s, and %s is the most at %s; run looptender back first", ErrTooLong, next.Since.Local().Format("2006-01-02 15:04"), limit, s.Level)
 	}
 	return next, extending, nil
 }

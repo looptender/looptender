@@ -184,7 +184,7 @@ func TestAwayPresencePromptNamesTheLevelThatWillApply(t *testing.T) {
 		level string
 		want  string
 	}{{nil, "", away.Routine}, {nil, away.Quiet, away.Quiet}, {&away.Record{Level: away.Quiet, Since: awayT0, ChangedAt: awayT0, Ceiling: awayT0.Add(time.Hour)}, "", away.Quiet}} {
-		plan, err := awayPlanStart(c.cur, c.level, "", []string{"loop:example-loop"}, nil, mustLoops(t), time.Time{}, time.Hour, awayT0)
+		plan, err := awayPlanStart(c.cur, c.level, nil, "", []string{"loop:example-loop"}, nil, mustLoops(t), time.Time{}, time.Hour, awayT0)
 		if err != nil || plan.level != c.want {
 			t.Fatalf("level %q over %+v: %q %v, want %q", c.level, c.cur, plan.level, err, c.want)
 		}

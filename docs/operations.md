@@ -1267,15 +1267,19 @@ and error re-prompts), and each handoff brief, also carries one fixed line:
 ```
 
 It holds the away id, the level, the end time (or the ceiling when the person
-set none) in UTC, the extras (none exist yet) and the fixed name of the record
+set none) in UTC, the extras the person ticked at Extended (names from a fixed list, or `-`) and the fixed name of the record
 in Looptender's state folder; never a project or loop name or a path.
 `looptender away status` prints the level's meaning and `--json` the record.
 Each level means one sentence:
 
 - Quiet: the person is away until the time shown and has handed over no decisions, so do not stop for a question that can wait: queue it for their return with `looptender away ask` and carry on with the work that does not need it.
 - Routine: the person is away until the time shown and has handed over the decisions the project's own rules already let the coordinator take, so take those without stopping to ask, record each one with `looptender cortex decision add --away` and the id shown, queue any other question with `looptender away ask` and carry on with the work that does not need it.
+- Extended: as Routine, and the person has also handed over the extras named in the line and nothing else; record each use with `looptender cortex decision add --away` and the id shown.
+  - answer-coordinators: the coordinator may also answer a question from another coordinator of a project in this absence's scope, and records each answer; never for a project outside it, and the other coordinator's own gates stay.
+  - deploy-on-merge: the coordinator may also merge a change that the project itself deploys on merge, where the project's rules let it merge; a deploy that needs the person's sign-in or a consent page waits.
+  - publish-seen-drafts: the coordinator may also publish a draft that a decision record names as already seen by the person, unchanged since; anything new in the person's name waits.
 
-At both levels: Holds after a refusal, policy block or restriction, and every person-only step, still wait for the person.
+At every level: Holds after a refusal, policy block or restriction, and every person-only step, still wait for the person.
 
 The line goes to every adapter with the same text, because it is part of the
 composed wake. It causes no wake or send, changes no spacing and no hold, and
