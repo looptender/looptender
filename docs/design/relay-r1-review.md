@@ -77,14 +77,11 @@ to place the checks.
 
 ### Owner decision on masking
 
-Masking limits what the hosted service sees in a push. Relay status is
-sealed to the paired phone, so applying the same limit to the phone's view
-and controls is a separate decision. Until decided, apply the same masking
-to the phone. At counts only, show counts, offer no loop controls and
-reject previously visible references on the device. Device-wide **Pause
-all** and **Stop all** could work without references, but would affect
-loops the person cannot inspect. Leave both unavailable unless explicitly
-approved. Test the transition to counts with an already connected phone.
+[Decided 2026-12-15](relay.md#paired-phone-masking-decided-2026-12-15).
+Test a change from `masked` to `counts` while a phone stays connected.
+Verify the phone clears loop rows and loop controls. The device must reject
+requests using old loop references as well as device-wide **Pause all** and
+**Stop all**. Check that no loop changed.
 
 ## Threats at the device and phone
 
