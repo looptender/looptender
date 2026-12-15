@@ -97,6 +97,7 @@ type panelForm struct {
 	studioLoopMoveTo               *panelStudioLoopMoveToReview
 	studioPersonMovesRenew         *studioPersonMoves
 	studioWorkNew                  *panelStudioWorkNewReview
+	studioCoordinator              *panelStudioCoordinatorReview
 	studioSettings                 *panelStudioSettingsReview
 	studioSchedule                 *panelStudioScheduleReview
 	studioRoutes                   *panelStudioRouteReview
@@ -409,6 +410,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 	}
 	if strings.HasPrefix(rest, studioRoutesPrefix) {
 		c.serveStudioRoutes(w, r, rest, session)
+		return
+	}
+	if isStudioCoordinatorPath(rest) {
+		c.serveStudioCoordinator(w, r, rest, session)
 		return
 	}
 	if isStudioWorkNewPath(rest) {

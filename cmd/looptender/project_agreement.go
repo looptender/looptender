@@ -40,6 +40,7 @@ const (
 
 	agreementSourcePreset = "preset"
 	agreementFromTerminal = "terminal"
+	agreementFromStudio   = "studio"
 )
 
 const projectAgreementUsage = "usage: looptender project agreement show [--project DIR] [--slug NAME] [--json]\n       looptender project agreement set [--project DIR] [--slug NAME] [--preset standard|local] [--goal TEXT] [--done-when TEXT] [--json]"
@@ -192,7 +193,7 @@ func validAgreementAnswers(a agreementAnswers) (agreementAnswers, error) {
 	return out, nil
 }
 
-func buildAgreement(slug string, a agreementAnswers, now time.Time) agreementRecord {
+func buildAgreement(slug string, a agreementAnswers, now time.Time, from string) agreementRecord {
 	preset := func(v string) agreementItem { return agreementItem{Value: v, Source: agreementSourcePreset} }
 	items := agreementItems{
 		Pushing: agreementItem{Value: "batched", EveryHours: 4, Source: agreementSourcePreset},
@@ -219,7 +220,7 @@ func buildAgreement(slug string, a agreementAnswers, now time.Time) agreementRec
 		Items:         items,
 		AnsweredBy:    "person",
 		AnsweredAt:    now.UTC().Format(time.RFC3339),
-		AnsweredFrom:  agreementFromTerminal,
+		AnsweredFrom:  from,
 	}
 }
 
@@ -602,7 +603,7 @@ func projectAgreementSet(e env, args []string) int {
 		e.errf("project agreement set: %v; nothing written", err)
 		return exitUsage
 	}
-	rec := buildAgreement(name, answers, agreementNow())
+	rec := buildAgreement(name, answers, agreementNow(), agreementFromTerminal)
 	if _, err := writeAgreement(dir, rec, false); err != nil {
 		e.errf("project agreement set: %v", err)
 		return exitFailed

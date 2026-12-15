@@ -99,9 +99,34 @@ func launchLabel(goos, stateDir string) string {
 	return "dev.looptender.loop." + hex.EncodeToString(sum[:6]) + "." + hex.EncodeToString(r[:])
 }
 
+type studioCoordinatorLaunchKey struct{}
+
+func withStudioCoordinatorLaunch(ctx context.Context) context.Context {
+	return context.WithValue(ctx, studioCoordinatorLaunchKey{}, true)
+}
+
+func studioCoordinatorLaunchRun(ctx context.Context) bool {
+	asked, _ := ctx.Value(studioCoordinatorLaunchKey{}).(bool)
+	return asked
+}
+
+func agreementFromOf(ctx context.Context) string {
+	if studioCoordinatorLaunchRun(ctx) {
+		return agreementFromStudio
+	}
+	return agreementFromTerminal
+}
+
+func startHandsOffToService(ctx context.Context, getenv func(string) string) bool {
+	if getenv(backgroundLaunchEnv) == "child" {
+		return false
+	}
+	return studioCoordinatorLaunchRun(ctx) || getenv("BB_THREAD_ID") != ""
+}
+
 func startLaunched(e env, executable, path string, cfg *config.Config, allowShare bool) (code int, ok bool) {
 	stateDir := cfg.Loop.StateDir
-	if os.Getenv("BB_THREAD_ID") == "" || os.Getenv(backgroundLaunchEnv) == "child" {
+	if !startHandsOffToService(e.ctx, os.Getenv) {
 		return 0, false
 	}
 	dir, err := os.MkdirTemp(stateDir, ".launch-")
