@@ -91,18 +91,20 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 		it.loop = seen[it.Key]
 		ctl, why := panelReadControl(e.StateDir)
 		switch {
-		case !panelGroupConfigured(e, action):
-			it.why = "config"
-		case panelGroupLocal(e, action):
-			it.why = "local"
 		case why != "" && strings.HasPrefix(why, "looptender is in the middle"):
 			it.why = "busy"
+		case why != "" && panelGroupLocal(e, action):
+			it.why = "local"
 		case why != "":
 			it.why = "unreadable"
 		case panelGroupArchived(e.StateDir, ctl):
 			it.why = "archived"
 		case action == "pause" && ctl.Paused, action == "stop" && ctl.Stop:
 			it.why = "already"
+		case panelGroupLocal(e, action):
+			it.why = "local"
+		case !panelGroupConfigured(e, action):
+			it.why = "config"
 		default:
 			it.Fits, it.digest = true, controlDigest(ctl)
 		}
@@ -125,7 +127,7 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 	if action == "stop" {
 		panelGroupStopChoices(ctx, f.Entries, items)
 	}
-	fits, already, cannot, archived := 0, 0, 0, 0
+	fits, already, cannot, fixed, archived := 0, 0, 0, 0, 0
 	for _, it := range items {
 		switch {
 		case it.Fits:
@@ -134,6 +136,8 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 			archived++
 		case it.why == "already":
 			already++
+		case it.why == "config", it.why == "local":
+			fixed++
 		default:
 			cannot++
 		}
@@ -145,11 +149,14 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 	if cannot > 0 {
 		rest = append(rest, fmt.Sprintf("%d cannot be reviewed now", cannot))
 	}
+	if fixed > 0 {
+		rest = append(rest, fmt.Sprintf("%d cannot be %s from here until %s configuration is readable and no local control record holds %s", fixed, panelDone[action], plural(fixed, "its", "their"), plural(fixed, "it", "them")))
+	}
 	if archived > 0 {
 		rest = append(rest, fmt.Sprintf("%d %s archived and left as %s", archived, plural(archived, "is", "are"), plural(archived, "it is", "they are")))
 	}
 	if fits == 0 {
-		return panelGroupReviewed{}, &panelResult{Outcome: "refused", Text: "No loop can be " + panelDone[action] + " now: " + panelJoin(rest) + ". Nothing was changed.", Retry: cannot > 0}
+		return panelGroupReviewed{}, &panelResult{Outcome: "refused", Text: "No loop can be " + panelDone[action] + " now: " + panelJoin(rest) + ". Nothing was changed." + panelGroupRetryNote(cannot, fixed), Retry: cannot > 0}
 	}
 	summary := fmt.Sprintf("%ss %d of %d %s", panelActions[action], fits, len(items), plural(len(items), "loop", "loops"))
 	if len(rest) > 0 {
@@ -560,6 +567,13 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 		out.Lines = append(out.Lines, l.Text)
 	}
 	return out
+}
+
+func panelGroupRetryNote(cannot, fixed int) string {
+	if cannot > 0 && fixed > 0 {
+		return " Retry cannot fix a configuration or lift a local control record."
+	}
+	return ""
 }
 
 func panelGroupConfigured(e registry.Entry, _ string) bool {

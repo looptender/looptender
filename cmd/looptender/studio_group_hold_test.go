@@ -340,3 +340,75 @@ func TestEveryRefusalOfAHoldIsForeseenByTheGroupReview(t *testing.T) {
 		}
 	}
 }
+
+func TestAGroupReviewCountsArchivedAndHeldLoopsBeforeTheirConfiguration(t *testing.T) {
+	d, byName := clientReviewWorld(t)
+	var entries []registry.Entry
+	for _, e := range byName {
+		if ctl, why := panelReadControl(e.StateDir); why == "" && !ctl.Stop && !ctl.Paused {
+			entries = append(entries, e)
+		}
+	}
+	slices.SortFunc(entries, func(a, b registry.Entry) int { return strings.Compare(a.ID, b.ID) })
+	if len(entries) < 3 {
+		t.Fatalf("%d open loops", len(entries))
+	}
+	archived, held := entries[0], entries[1]
+	if r, code := applyClientHold(context.Background(), d.directory, archived.ID, "pause"); code != 0 || r.ControlSave != "confirmed" {
+		t.Fatalf("%+v", r)
+	}
+	if _, _, err := control.ArchiveLoop(archived.StateDir, "fictional note", time.Now(), nil); err != nil {
+		t.Fatal(err)
+	}
+	ctl, err := control.Load(held.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctl.Stop = true
+	if err := control.Save(held.StateDir, ctl); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []registry.Entry{archived, held} {
+		if err := os.WriteFile(e.ConfigPath, []byte("not: [valid"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g, refused := panelGroupReview(context.Background(), d.directory, d, "stop", dockNow)
+	if refused != nil {
+		t.Fatalf("%+v", refused)
+	}
+	want := map[string]string{archived.ID: "archived", held.ID: "already"}
+	for _, it := range g.items {
+		if w, ok := want[it.ID]; ok && it.why != w {
+			t.Errorf("%s is counted as %q, want %q", it.Name, it.why, w)
+		}
+	}
+	if first := reviewTexts(g.studio.Lines)[0]; strings.Contains(first, "left out") {
+		t.Errorf("an archived or already stopped loop is listed as left out: %q", first)
+	}
+
+	var rest []registry.Entry
+	for _, e := range byName {
+		if ctl, why := panelReadControl(e.StateDir); why == "" && !ctl.Stop && e.ID != archived.ID {
+			rest = append(rest, e)
+		}
+	}
+	for _, e := range rest {
+		if err := os.WriteFile(e.ConfigPath, []byte("not: [valid"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, refused = panelGroupReview(context.Background(), d.directory, d, "stop", dockNow)
+	if refused == nil || refused.Retry || strings.Contains(refused.Text, "cannot be reviewed now") || !strings.Contains(refused.Text, "cannot be stopped from here until their configuration is readable and no local control record holds them") {
+		t.Fatalf("a refusal Retry cannot fix offers it: %+v", refused)
+	}
+	busy, err := lock.AcquireNamed(rest[0].StateDir, lock.Control)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Release()
+	_, refused = panelGroupReview(context.Background(), d.directory, d, "stop", dockNow)
+	if refused == nil || !refused.Retry || !strings.HasSuffix(refused.Text, "Retry cannot fix a configuration or lift a local control record.") {
+		t.Fatalf("%+v", refused)
+	}
+}
