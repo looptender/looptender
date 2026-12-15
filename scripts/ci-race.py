@@ -361,7 +361,7 @@ def run_split_partition(root, output, index, package, build):
     deadline = started + BUDGET
     argv = ['go', 'tool', 'test2json', '-t', '-p', package, binary,
             '-test.v=test2json', '-test.count=1', f'-test.timeout={BUDGET + 30}s',
-            '-test.run=' + expression(mine)]
+            '-test.run=' + expression(mine[1:])]
     jobs = [Job(argv, root / relative, log, mine)]
 
     def report(now=None):
