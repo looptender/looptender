@@ -30,7 +30,7 @@ Telegram Bot API traffic is encrypted in transit to Telegram (TLS), **not end-to
 
 | Mode | Default | What crosses Telegram | What can it do on the device? |
 | --- | --- | --- | --- |
-| **`alerts`** | Yes | Redacted event summaries only (loop name, event type, recorded cause, route label, time, device label defaulting to `"this computer"`, hold/limit counts, and the event's report sentence, which can include a hold's note or reason and the text of a local error). Local filesystem paths in that sentence, the route label and the hold reason are masked before sending: the home directory, thread storage, configuration and other absolute, home, Windows, UNC and file-URL paths become `[path]`, keeping a file's base name when it sits at least two directories deep and ends in a short extension of letters or digits (`[path]/looptender.yaml`). Masking reads only the shape of the text, so an unusual path written in a note may still pass. Never prompts, transcripts, diffs, unmasked file paths, hostnames (unless explicitly set with `--device-label`), or credentials. | Receive alerts; `/status` read-only view; `Pause` and `Stop` holds; `Resume` only through a short-lived single-use ticket bound to the exact hold (`client prepare-resume` / `client resume`). |
+| **`alerts`** | Yes | Redacted event summaries only (loop name, event type, recorded cause, route label, time, device label defaulting to `"this computer"`, hold/limit counts, and the event's report sentence, which can include a hold's note or reason and the text of a local error). A `/status` card also sends a project's name (the repository folder's name, redacted like loop names) when live loops in different projects share a loop name, and the first characters of a loop's registration id when live loops in one project share a name; every button already carries that id. Local filesystem paths in that sentence, the route label and the hold reason are masked before sending: the home directory, thread storage, configuration and other absolute, home, Windows, UNC and file-URL paths become `[path]`, keeping a file's base name when it sits at least two directories deep and ends in a short extension of letters or digits (`[path]/looptender.yaml`). Masking reads only the shape of the text, so an unusual path written in a note may still pass. Never prompts, transcripts, diffs, unmasked file paths, hostnames (unless explicitly set with `--device-label`), or credentials. | Receive alerts; `/status` read-only view; `Pause` and `Stop` holds; `Resume` only through a short-lived single-use ticket bound to the exact hold (`client prepare-resume` / `client resume`). |
 | **`chat`** | No (explicit opt-in) | Everything in `alerts`, plus human steering messages sent in a loop's topic and bounded, opt-in summaries of the agent's latest completed turn. Setup states plainly that Telegram servers see this text. | Everything in `alerts`, plus forwarding a human reply in a topic as the next prompt to a held (`await-user`) or idle loop, and starting a new bounded loop for an explicitly allowlisted repository. |
 
 Rules that hold in **both** modes:
@@ -110,9 +110,12 @@ The card keeps its buttons few and short, so it does not fill the screen:
   the same Pause, Stop and Resume… controls as before, with the same digest,
   ticket and age checks. A pick is refused unless it comes from a status card
   this bot sent in the main paired chat for this pairing; in a loop's topic the
-  card already shows one loop. When loops in different projects share a name,
-  their rows and their picked cards add the project, as away mode names it,
-  so the person can tell them apart. A pick names one registration, never a
+  card already shows one loop. When live loops in different projects share a
+  name, their rows and their picked cards add the project, as away mode names
+  it; when live loops in one project share a name, they add the first
+  characters of each loop's registration id, enough to tell them apart (the
+  buttons already carry the full id). Archived loops and names held by one
+  live loop add nothing. A pick names one registration, never a
   name, and a registration the registry lists twice is refused.
 - **One live card.** When `/status` (or `/loops`) sends a new card, the poller
   removes the buttons from the card it sent before in that chat or topic and

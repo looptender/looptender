@@ -206,22 +206,68 @@ func TestAPickChecksTheCardsChatItself(t *testing.T) {
 	}
 }
 
-func TestLoopsSharingANameShowTheirProject(t *testing.T) {
+func TestLoopsSharingANameAreToldApartOnlyWhenTheyClash(t *testing.T) {
+	type loop struct {
+		name, project string
+		live          bool
+	}
+	for _, tc := range []struct {
+		name  string
+		loops []loop
+		ids   []string
+		want  []string
+		not   []string
+	}{
+		{"different projects", []loop{{"example-000", "example-api", true}, {"example-000", "example-web", true}, {"example-002", "example-docs", true}}, nil,
+			[]string{"\n1. example-000 (example-api): ", "\n2. example-000 (example-web): ", "\n3. example-002: "}, []string{"#", "example-docs"}},
+		{"one project", []loop{{"example-000", "example-api", true}, {"example-000", "example-api", true}, {"example-002", "example-docs", true}},
+			[]string{"loop_a1b2c3000000000000000000000000aa", "loop_d4e5f6000000000000000000000000bb", "loop_0f0f0f000000000000000000000000cc"},
+			[]string{"\n1. example-000 (#a1b2c3): ", "\n2. example-000 (#d4e5f6): ", "\n3. example-002: "}, []string{"example-api", "example-docs"}},
+		{"one project, ids alike at first", []loop{{"example-000", "example-api", true}, {"example-000", "example-api", true}},
+			[]string{"loop_a1b2c3d4000000000000000000000001", "loop_a1b2c3d5000000000000000000000002"},
+			[]string{"\n1. example-000 (#a1b2c3d4): ", "\n2. example-000 (#a1b2c3d5): "}, nil},
+		{"an archived namesake", []loop{{"example-000", "example-api", true}, {"example-000", "example-web", false}, {"example-002", "example-docs", true}}, nil,
+			[]string{"\n1. example-000: ", "\n2. example-000: ", "\n3. example-002: "}, []string{"(", "#"}},
+		{"both", []loop{{"example-000", "example-api", true}, {"example-000", "example-api", true}, {"example-000", "example-web", true}},
+			[]string{"loop_a1b2c3000000000000000000000000aa", "loop_d4e5f6000000000000000000000000bb", "loop_0f0f0f000000000000000000000000cc"},
+			[]string{"\n1. example-000 (example-web): ", "\n2. example-000 (example-api #a1b2c3): ", "\n3. example-000 (example-api #d4e5f6): "}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRefreshFixture(t, len(tc.loops))
+			described := map[string]loop{}
+			for i, l := range tc.loops {
+				if tc.ids != nil {
+					f.file.Entries[i].ID = tc.ids[i]
+				}
+				f.file.Entries[i].Loop = l.name
+				described[f.file.Entries[i].ID] = l
+			}
+			f.cfg.Refresh.Describe = func(e registry.Entry) (string, bool) {
+				l := described[e.ID]
+				return l.project, l.live
+			}
+			f.say(t, 30, "/status")
+			text := f.sent[0].Text
+			body := text[strings.Index(text, "\n1. "):strings.Index(text, "\nCoverage:")]
+			for _, want := range tc.want {
+				if !strings.Contains(text, want) {
+					t.Fatalf("missing %q in:\n%s", want, text)
+				}
+			}
+			for _, not := range tc.not {
+				if strings.Contains(body, not) {
+					t.Fatalf("%q shown in:\n%s", not, body)
+				}
+			}
+		})
+	}
 	f := newRefreshFixture(t, 3)
-	f.file.Entries[1].Loop = f.file.Entries[0].Loop
-	read := f.cfg.Refresh.Read
-	f.cfg.Refresh.Read = func(ctx context.Context, cfg telegramPollConfig, e registry.Entry, now time.Time) telegram.LoopStatusItem {
-		item := read(ctx, cfg, e, now)
-		item.Project = map[string]string{f.file.Entries[0].ID: "example-api", f.file.Entries[1].ID: "example-web", f.file.Entries[2].ID: "example-docs"}[e.ID]
-		return item
+	for i := range f.file.Entries {
+		f.file.Entries[i].Loop = "example-000"
 	}
+	projects := map[string]string{f.file.Entries[0].ID: "example-api", f.file.Entries[1].ID: "example-web", f.file.Entries[2].ID: "example-docs"}
+	f.cfg.Refresh.Describe = func(e registry.Entry) (string, bool) { return projects[e.ID], true }
 	f.say(t, 30, "/status")
-	text := f.sent[0].Text
-	for _, want := range []string{"\n1. example-000 (example-api): ", "\n2. example-000 (example-web): ", "\n3. example-002: "} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("missing %q in:\n%s", want, text)
-		}
-	}
 	list := f.sent[0].ReplyMarkup
 	f.tapCard(t, "example-pick", list, buttonData(t, list, "2 example-000"))
 	if !strings.Contains(f.editTexts[0], "example-000 (example-web): ") || strings.Contains(f.editTexts[0], "example-api") {

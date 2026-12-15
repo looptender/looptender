@@ -3,22 +3,27 @@
 package main
 
 import (
-	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/registry"
 )
 
-func TestTheStatusReaderNamesTheLoopsProject(t *testing.T) {
+func TestALoopIsDescribedByItsProjectUntilItIsArchived(t *testing.T) {
 	f := newAwayFixture(t, awayT0)
-	dir := filepath.Join(f.dir, "registry")
-	file, err := registry.Load(dir)
+	file, err := registry.Load(filepath.Join(f.dir, "registry"))
 	if err != nil || len(file.Entries) != 1 {
 		t.Fatalf("registry = %+v %v", file, err)
 	}
-	item := readTelegramStatusItem(context.Background(), telegramPollConfig{RegistryDir: dir, DaemonQuery: inspectDaemon}, file.Entries[0], awayT0)
-	if item.Project != "example-app" {
-		t.Fatalf("project = %q", item.Project)
+	if project, live := describeTelegramLoop(file.Entries[0]); project != "example-app" || !live {
+		t.Fatalf("describe = %q %t", project, live)
+	}
+	if err := os.WriteFile(filepath.Join(f.stateDir, control.ArchiveFileName), []byte(`{"version":1,"at":"2026-12-15T00:00:00Z","hold":"stop"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, live := describeTelegramLoop(file.Entries[0]); live {
+		t.Fatal("an archived loop reads as live")
 	}
 }

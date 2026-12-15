@@ -10,6 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/telegram"
 )
@@ -29,6 +31,7 @@ type telegramRefreshRuntime struct {
 	Registry func(string) (registry.File, error)
 	Binding  func(registry.Entry) bool
 	Read     func(context.Context, telegramPollConfig, registry.Entry, time.Time) telegram.LoopStatusItem
+	Describe func(registry.Entry) (project string, live bool)
 	next     time.Time
 	seen     []telegramRefreshSeen
 	cards    map[telegramCardPlace]int64
@@ -43,7 +46,76 @@ type telegramRefreshSeen struct {
 }
 
 func newTelegramRefreshRuntime() *telegramRefreshRuntime {
-	return &telegramRefreshRuntime{Clock: time.Now, Pairing: telegram.LoadPairing, Registry: registry.Load, Read: readTelegramStatusItem, Binding: func(e registry.Entry) bool { _, ok := clientConfig(e); return ok }}
+	return &telegramRefreshRuntime{Clock: time.Now, Pairing: telegram.LoadPairing, Registry: registry.Load, Read: readTelegramStatusItem, Describe: describeTelegramLoop, Binding: func(e registry.Entry) bool { _, ok := clientConfig(e); return ok }}
+}
+
+func describeTelegramLoop(entry registry.Entry) (string, bool) {
+	if a, err := control.LoadArchive(entry.StateDir); err == nil && a != nil {
+		if ctl, cerr := control.Load(entry.StateDir); cerr == nil && control.Archived(a, ctl) {
+			return "", false
+		}
+	}
+	cfg, err := config.Load(entry.ConfigPath)
+	if err != nil {
+		return "", true
+	}
+	project, _, _ := awayProjectOf(cfg.Loop)
+	return project, true
+}
+
+func telegramNameTags(entries []registry.Entry, describe func(registry.Entry) (string, bool)) map[string]string {
+	count := map[string]int{}
+	for _, e := range entries {
+		count[e.Loop]++
+	}
+	type live struct {
+		entry   registry.Entry
+		project string
+	}
+	byName := map[string][]live{}
+	for _, e := range entries {
+		if count[e.Loop] < 2 || describe == nil {
+			continue
+		}
+		if project, ok := describe(e); ok {
+			byName[e.Loop] = append(byName[e.Loop], live{e, project})
+		}
+	}
+	tags := map[string]string{}
+	for _, group := range byName {
+		projects := map[string]int{}
+		for _, l := range group {
+			projects[l.project]++
+		}
+		short := map[string]int{}
+		for _, l := range group {
+			for _, o := range group {
+				if o.entry.ID == l.entry.ID || o.project != l.project {
+					continue
+				}
+				a, b := strings.TrimPrefix(l.entry.ID, "loop_"), strings.TrimPrefix(o.entry.ID, "loop_")
+				n := 6
+				for n < len(a) && n < len(b) && a[:n] == b[:n] {
+					n++
+				}
+				short[l.project] = max(short[l.project], n)
+			}
+		}
+		for _, l := range group {
+			var parts []string
+			if len(projects) > 1 && l.project != "" {
+				parts = append(parts, telegram.RedactLoopName(l.project))
+			}
+			if n := short[l.project]; projects[l.project] > 1 && n > 0 {
+				id := strings.TrimPrefix(l.entry.ID, "loop_")
+				parts = append(parts, "#"+id[:min(n, len(id))])
+			}
+			if len(parts) > 0 {
+				tags[l.entry.ID] = strings.Join(parts, " ")
+			}
+		}
+	}
+	return tags
 }
 func (r *telegramRefreshRuntime) admit(id string, now time.Time) bool {
 	if len(id) == 0 || len(id) > 256 {
@@ -223,27 +295,21 @@ func collectTelegramStatus(ctx context.Context, cfg telegramPollConfig, r *teleg
 		return telegramStatusCard{}, false
 	}
 	controlsExpired := cfg.StaleAfter > 0 && now.Sub(time.Unix(m.Date, 0)) > cfg.StaleAfter
-	shared := map[string]bool{}
+	var tags map[string]string
 	if currentErr == nil {
-		seen := map[string]bool{}
-		for _, e := range currentFile.Entries {
-			shared[e.Loop] = seen[e.Loop]
-			seen[e.Loop] = true
-		}
-		for name := range shared {
-			if !shared[name] {
-				delete(shared, name)
-			}
-		}
+		tags = telegramNameTags(currentFile.Entries, r.Describe)
 	}
-	card := formatTelegramStatusCard(pollerDeviceLabel(cfg, latest), selection, items, reason, latest, now, controlsExpired, shared)
+	if expired() {
+		return telegramStatusCard{}, false
+	}
+	card := formatTelegramStatusCard(pollerDeviceLabel(cfg, latest), selection, items, reason, latest, now, controlsExpired, tags)
 	if expired() {
 		return telegramStatusCard{}, false
 	}
 	return card, true
 }
 
-func formatTelegramStatusCard(device string, selection telegramStatusSelection, items []telegram.LoopStatusItem, reason string, rec telegram.PairingRecord, now time.Time, expired bool, shared map[string]bool) telegramStatusCard {
+func formatTelegramStatusCard(device string, selection telegramStatusSelection, items []telegram.LoopStatusItem, reason string, rec telegram.PairingRecord, now time.Time, expired bool, tags map[string]string) telegramStatusCard {
 	header, _ := telegram.FormatStatusMessage(device, nil, time.Time{})
 	header = strings.SplitN(header, "\n", 2)[0]
 	header = strings.SplitN(header, " — ", 2)[0] + "\nSaved local status; daemon connectivity unverified\nUpdated: " + now.UTC().Format(time.RFC3339)
@@ -288,8 +354,8 @@ func formatTelegramStatusCard(device string, selection telegramStatusSelection, 
 			name = "loop"
 		}
 		shown := item
-		if shared[item.Loop] && item.Project != "" {
-			shown.Loop = name + " (" + telegram.RedactLoopName(item.Project) + ")"
+		if tag := tags[item.RegistrationID]; tag != "" {
+			shown.Loop = name + " (" + tag + ")"
 		}
 		text, markup := telegram.FormatStatusMessage("", []telegram.LoopStatusItem{shown}, time.Time{})
 		parts := strings.SplitN(text, "\n", 2)

@@ -246,7 +246,6 @@ type LoopStatusItem struct {
 	CanPause       bool
 	CanStop        bool
 	CanResume      bool
-	Project        string
 }
 
 func FormatStatusMessage(device string, items []LoopStatusItem, now time.Time) (string, *InlineKeyboardMarkup) {
