@@ -117,8 +117,10 @@ and capitalised: "Example Notes". Any other name is used as it is.
 - **If BB's project is renamed**, the next proposal comes from the new name.
 - **Looptender keeps a spelling per folder** from slice 3:
   `looptender project name set` stores it by the folder's resolved path, and
-  Studio proposes it. The plugin still keeps its own per BB project until it
-  reads Looptender's.
+  Studio proposes it. It appears in the display name, thread title, Studio and
+  the coordinator's first message; the loop ID and every report or alert that
+  leaves the device keep the folder-based name. The plugin still keeps its own
+  per BB project until it reads Looptender's.
 - **A name with no ASCII letters or digits** is kept in the title and loop name.
   The ID uses the folder's name, or `project-` and four characters if that has
   none either.

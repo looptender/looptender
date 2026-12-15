@@ -229,11 +229,19 @@ How this device spells a project folder's name, such as "Example Notes" for
 folder by default), with `--json` for `show`. Studio proposes the kept spelling
 when it names a new coordinator for that folder. The spelling is keyed by the
 folder's resolved path, so a moved or renamed folder has no spelling and is
-asked again; nothing is guessed from a similar path. It is private device
-state in `project-names.json` under Looptender's state folder (mode 0600, at
-most 500 folders, the oldest dropped first) and never appears in public output
-or in a report that leaves the device. `forget` also works for a folder that no
-longer exists.
+asked again; nothing is guessed from a similar path. `forget` also works for
+a folder that no longer exists.
+
+A kept spelling appears in the coordinator's display name, its thread title,
+Studio, and the coordinator's own first message. It is never used in the loop
+ID, and never in anything that leaves the device as a report or alert
+(Telegram, webhooks, the other report channels, the online service): those
+name the loop by its folder-based loop ID, as before.
+
+The spellings are kept in `project-names.json` under Looptender's state folder
+(mode 0600). The record is refused inside a Git checkout, holds at most 500
+folders (the oldest is dropped first), and a change that would make it larger
+than its 512 KiB read limit is refused, leaving the record as it was.
 
 ## Optional Cortex memory records (unreleased)
 

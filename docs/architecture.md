@@ -719,9 +719,12 @@ inherits (`livePredecessorLabel`, `inheritedName`) stays the recorded name.
 `display-name.json` keeps its format, so an earlier build reads the same loop
 unchanged. `internal/projectnames` keeps how this device spells each
 project folder's name in `project-names.json`, keyed by the folder's resolved
-path, read and written through `internal/pinneddir` under a named lock. Only
-`project name` and Studio's coordinator proposal read it (a source test holds
-that), and it is never put in public output.
+path. The record and its lock file are opened through `internal/pinneddir`,
+never inside a Git checkout, and a write past the reader's size limit is
+refused. Only `project name` and Studio's coordinator proposal read it (a
+source test holds that). Studio uses the spelling for the coordinator's display
+name and first message only; the loop ID is made from the folder's name, and
+reports and alerts name a loop by that ID.
 
 ## Manual memory source bridge
 

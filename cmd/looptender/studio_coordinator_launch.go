@@ -802,7 +802,8 @@ func (c *panelChanges) planStudioCoordinator(ctx context.Context, req studioCoor
 	}
 	p.Slice = slice
 	proposal := coordname.Propose(coordname.Facts{Folder: repo, Remembered: rememberedProjectName(repo)}, studioCoordinatorProvider, known, random4, "")
-	p.Loop, p.Name, p.Project = proposal.ID, proposal.Name, proposal.Project.Project
+	byFolder := coordname.Propose(coordname.Facts{Folder: repo}, studioCoordinatorProvider, known, random4, "")
+	p.Loop, p.Name, p.Project = byFolder.ID, proposal.Name, proposal.Project.Project
 	if initNameProblem(p.Loop) != nil {
 		return p, coordinatorProblem("project", "No loop name can be made from this folder's name.")
 	}

@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/coordname"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/pinneddir"
@@ -30,6 +31,8 @@ var (
 	ErrBusy        = errors.New("another change to the project names record is in progress")
 	ErrName        = errors.New("a project name needs printable text of at most 80 characters")
 	ErrProject     = errors.New("the project must be an existing folder")
+	ErrCheckout    = errors.New("the project names record cannot be kept inside a Git checkout")
+	ErrFull        = errors.New("the project names record would be too large; forget a folder's name first")
 )
 
 type Entry struct {
@@ -105,6 +108,9 @@ func Get(dir, project string) (Entry, bool, error) {
 	if err != nil {
 		return Entry{}, false, err
 	}
+	if err := storeProblem(dir); err != nil {
+		return Entry{}, false, err
+	}
 	d, err := pinneddir.Open(dir, false)
 	if errors.Is(err, pinneddir.ErrNotExist) {
 		return Entry{}, false, nil
@@ -121,7 +127,20 @@ func Get(dir, project string) (Entry, bool, error) {
 	return e, ok, nil
 }
 
+func storeProblem(dir string) error {
+	if !filepath.IsAbs(dir) {
+		return ErrUnavailable
+	}
+	if config.InsideCheckout(filepath.Join(filepath.Clean(dir), FileName)) {
+		return ErrCheckout
+	}
+	return nil
+}
+
 func change(dir string, apply func(record) (record, bool)) (bool, error) {
+	if err := storeProblem(dir); err != nil {
+		return false, err
+	}
 	parent, err := pinneddir.Open(filepath.Dir(filepath.Clean(dir)), true)
 	if err != nil {
 		return false, ErrUnavailable
@@ -132,17 +151,22 @@ func change(dir string, apply func(record) (record, bool)) (bool, error) {
 		return false, ErrUnavailable
 	}
 	defer d.Close()
+	f, err := d.OpenLock(lockName + ".lock")
+	if err != nil {
+		return false, ErrUnavailable
+	}
 	var l *lock.Lock
 	for i := 0; i < 40; i++ {
-		if l, err = lock.AcquireNamed(dir, lockName); err == nil || !errors.Is(err, lock.ErrHeld) {
+		if l, err = lock.HoldOpen(f); err == nil || !errors.Is(err, lock.ErrHeld) {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if errors.Is(err, lock.ErrHeld) {
-		return false, ErrBusy
-	}
 	if err != nil {
+		f.Close()
+		if errors.Is(err, lock.ErrHeld) {
+			return false, ErrBusy
+		}
 		return false, ErrUnavailable
 	}
 	defer l.Release()
@@ -157,6 +181,9 @@ func change(dir string, apply func(record) (record, bool)) (bool, error) {
 	b, err := json.Marshal(next)
 	if err != nil {
 		return false, ErrUnavailable
+	}
+	if len(b) > maxBytes {
+		return false, ErrFull
 	}
 	if err := d.WriteFile(FileName, b); err != nil {
 		return false, ErrUnavailable

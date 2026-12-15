@@ -51,6 +51,10 @@ func projectNameProblem(err error) string {
 		return "the project must be an existing folder; nothing written"
 	case errors.Is(err, projectnames.ErrName):
 		return "a project name needs printable text of at most 80 characters; nothing written"
+	case errors.Is(err, projectnames.ErrCheckout):
+		return "Looptender's state folder is inside a Git checkout, and project names are kept only outside one; nothing written"
+	case errors.Is(err, projectnames.ErrFull):
+		return "the project names record is full; forget a folder's name first; nothing written"
 	case errors.Is(err, projectnames.ErrBusy):
 		return "another change to project names is in progress; try again; nothing written"
 	default:

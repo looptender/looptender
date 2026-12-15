@@ -26,7 +26,7 @@ func Open(path string, create bool) (*Dir, error) {
 		walk = filepath.Join(walk, c)
 		info, err := os.Lstat(walk)
 		if errors.Is(err, os.ErrNotExist) && create && i == len(parts)-1 {
-			if err := os.Mkdir(walk, 0o700); err != nil {
+			if err := os.Mkdir(walk, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 				return nil, ErrUnavailable
 			}
 			info, err = os.Lstat(walk)
@@ -118,4 +118,30 @@ func (d *Dir) WriteFile(name string, data []byte) error {
 		return ErrUnavailable
 	}
 	return nil
+}
+
+func (d *Dir) OpenLock(name string) (*os.File, error) {
+	if !validName(name) {
+		return nil, ErrUnavailable
+	}
+	before, err := d.root.Lstat(name)
+	if err == nil && !before.Mode().IsRegular() {
+		return nil, ErrUnavailable
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, ErrUnavailable
+	}
+	f, err := d.root.OpenFile(name, os.O_RDWR|os.O_CREATE, 0o600)
+	for tries := 0; errors.Is(err, os.ErrNotExist) && tries < 20; tries++ {
+		f, err = d.root.OpenFile(name, os.O_RDWR|os.O_CREATE, 0o600)
+	}
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || (before != nil && !os.SameFile(before, info)) {
+		f.Close()
+		return nil, ErrUnavailable
+	}
+	return f, nil
 }
