@@ -393,7 +393,7 @@ health checks, BB thread routes or the device-wide budget.
 7. **Studio**: the billing basis, ceilings, the day's spend and the hold, with
    allowing and raising as reviewed, person-only steps.
 
-## Proposed: checking a Claude Code version on your own device
+## Checking a Claude Code version on your own device
 
 Decided 2026-12-15 (questions 13 and 14 below); not built yet.
 
