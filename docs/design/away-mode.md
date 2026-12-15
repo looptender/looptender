@@ -2159,6 +2159,127 @@ and it would hand Routine decisions to projects the person did not think about.
 Alternative B: the bot lists projects as buttons to pick from. That needs names
 on Telegram, so it works only with the names opt-in.
 
+### 12.11 Friendlier project names
+
+A note for later, not a decision. Today a project's name is its repository
+folder's base name, such as `example-app`, which is not always the name a
+person uses for it. When `afk` or `away phone-scope` is given a project name
+that matches nothing, the refusal lists the names that exist.
+
+The smallest form that would let a person choose a friendlier name:
+
+- **Set only by a person, at the device.** One command or Studio field per
+  project, refused from an agent's session like `afk`. It lives in
+  Looptender's own per-device configuration, keyed by the project's
+  repository key, never in the repository.
+- **A label, not an identity.** Away records and the phone scope keep the
+  repository key, so renaming a project never changes what an absence or the
+  phone scope covers. `--scope project:NAME` would accept the label or the
+  folder name.
+- **Unique on the device.** A label that matches another project's label or
+  folder name is refused, so no name can point at two projects.
+- **Never on Telegram by default.** A label is a project name, and project
+  and loop names stay behind the names opt-in (question 26).
+- **Shown with the folder name.** Studio and the CLI show the label, with the
+  folder name beside it or on hover, so the label never hides which
+  repository is meant.
+
+Not decided: whether labels follow a loop when it moves to another device,
+and whether Cortex and Studio's other pages use them too.
+
+### 12.12 An agent's note to the phone
+
+Proposed, not decided (owner direction, 2026-12-15: an agent should be able
+to send the person a short Telegram note when something is worth knowing
+now). This is the smallest form that keeps the rules above. Questions 36 to
+40 follow.
+
+**The form: an urgent question.** No new channel or record. An agent marks a
+question as urgent:
+
+```sh
+looptender away ask --urgent --question-file note.txt -c looptender.yaml
+```
+
+The note is queued like any other question (local, private, shown in full only
+to a person's session), so it is in `back` and the summary as well. The flag
+adds only one Telegram line, chosen from a fixed list:
+
+> Away mode (Routine): a loop has an urgent question · 1 waiting · Device:
+> example-device
+
+- **Who may send.** Only what may run `away ask` today: an agent in a loop
+  covered by the current away state, from that loop's own session (a
+  cooperative check, as for `ask`). No loop outside the scope, no lane in its
+  own right (a lane asks its coordinator, which decides whether to send),
+  nothing when not away, and never from Studio or a schedule. A person
+  present needs no note: the ordinary notices already reach them.
+- **What leaves the device.** By default only the fixed line: the level, a
+  count, the device name. No loop or project name, no text, no away id
+  (question 26). The note text goes only with a new per-absence opt-in,
+  **Note text on Telegram**, ticked by the person at `afk` or in Studio, and
+  then only after these steps, in this order:
+  1. It must be one line of at most 200 characters after spaces are joined.
+     Longer, multi-line text is refused for Telegram but still queued, and the
+     phone gets the fixed line.
+  2. It is refused, not redacted, when the secret patterns Looptender already
+     uses for the work log (`worklog.Redact`) would change it. The phone gets
+     the fixed line with "text withheld"; the note stays local.
+  3. Local paths are masked (`displayname.MaskLocalPaths`) and control and
+     invisible characters refused, as `ask` refuses them today.
+  4. It goes as plain text, never parsed as Markdown or HTML, with no links
+     previewed and no buttons beyond the ones the bot already has.
+- **What it is never used for.** A note carries no authority. It cannot
+  resume, answer, approve or change a hold, route or control; a tap on it
+  opens nothing but the bot's existing `/status` card. Nothing reads it to
+  decide anything. A loop held after a refusal, a policy block or an account
+  restriction already sends its own fixed notice, and the note must never
+  carry refusal content: notes from a loop in that state are queued and not
+  sent.
+- **What stops it becoming a spam channel.**
+  - At most **1 urgent note per loop per hour** and **4 per loop per
+    absence**; over that, the note is queued as an ordinary question and
+    counted in the next digest.
+  - Notes share the 24-a-absence and 3-a-minute Telegram limits for immediate
+    notices, and **may not use the last 6** kept for refusal, restriction and
+    spend holds. A loop's notes can never crowd those out.
+  - The same text twice from one loop is one note, as for questions today.
+  - Every note sent is counted in `away status`, the digest and the summary
+    ("3 urgent notes from 2 loops"), so a noisy loop is visible.
+  - **A new `/quiet` command** in the bot (and a Studio switch) turns urgent notes back
+    into ordinary questions for the rest of the absence. Lowering is open to
+    anyone, like the other lowering commands; turning notes back on is the
+    person's, at the device.
+  - The coordinating-lanes guidance says what earns a note: something that
+    needs the person before the return and that they can act on. Progress,
+    completions and "FYI" go in the digest.
+- **Failure.** A note Telegram does not accept is not sent again; it stays
+  queued and is counted like other unaccepted notices. With no Telegram
+  pairing, `--urgent` queues the question and says no note was sent.
+
+**Questions for the owner (36 to 40).**
+
+36. **Is an urgent question the right form?** Recommended: yes, so a note is
+    never lost and is in the summary. Alternative: a separate
+    `looptender notify` command with its own record, which is more to build
+    and review.
+37. **Text by default?** Recommended: no; the fixed line by default, and text
+    behind a per-absence opt-in with the checks above. Alternative: text by
+    default with the same checks, against question 26.
+38. **The caps.** Recommended: 1 per loop per hour, 4 per loop per absence,
+    within the 24 and outside the reserved 6. Alternative: one shared cap of
+    4 per absence for all loops.
+39. **Outside away mode?** Recommended: not now. Alternative: the same
+    command while present, to a person's own Telegram pairing, under the same
+    caps.
+40. **Lanes.** Recommended: lanes ask their coordinator, which decides.
+    Alternative: lanes may send, counted against their coordinator loop's
+    cap.
+
+Not verified: none of this is built. The secret patterns were written for the
+work log and were not checked against short free text; the Telegram limits
+above are the ones in [away mode](../away-mode.md#digests-while-away) today.
+
 ## Not verified
 
 - No code exists. The record names, commands and flags are proposals.
@@ -2258,3 +2379,8 @@ optional one. Questions 26 to 34 decided as recommended on 2026-12-15;
 question 35 (what `/afk` from Telegram covers) added and decided the same day,
 "as recommended by you". The saved phone scope is a fixed list of names, set
 only at the device; a Telegram extend never shortens an absence.
+
+2026-12-16, proposed:
+
+- Section 12.11, a note on friendlier project names (not a decision), and
+  section 12.12, an agent's note to the phone, with questions 36 to 40.
