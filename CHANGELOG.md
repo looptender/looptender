@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-- BB plugin: **Add to Looptender** proposes a coordinator's name from the project, the role and the thread's provider, `Project · Coordinator (Provider)`, with an ID such as `example-notes-coordinator`, names each way an edited name differs from that rule with a one-click fix, and sets the thread's title to match in the same step when it is still the title the review showed. A confirmed project spelling is remembered per BB project. AGENTS.md now states when the plugin may title and place a thread. See [starting a coordinator](docs/design/coordinator-start.md).
-
 ## 0.5.0 (2026-12-13)
 
 - Fix: `looptender accounts add --provider cursor` (and `bb` or `other`) no longer fails with only "catalog or selected operation unavailable". These providers can only be stored as `externally_managed`, which `add` and `update` now choose when `--selection` is not given. A wrong selection, a missing or unusable label or provider, and a full catalog are each refused with a message that names what to change, before anything is written.
