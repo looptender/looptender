@@ -339,6 +339,10 @@ func projectDuplicateGoals(captures []duplicateGoalCapture, ids []string, privat
 }
 
 func duplicateGoalStrictJSON(raw []byte, t reflect.Type) bool {
+	return goalRecordJSON(raw, t, false)
+}
+
+func goalRecordJSON(raw []byte, t reflect.Type, requireAllFields bool) bool {
 	if !utf8.Valid(raw) || !duplicateGoalUnicode(raw) {
 		return false
 	}
@@ -393,7 +397,7 @@ func duplicateGoalStrictJSON(raw []byte, t reflect.Type) bool {
 				}
 			}
 			end, e := d.Token()
-			return e == nil && end == json.Delim('}')
+			return e == nil && end == json.Delim('}') && (!requireAllFields || len(seen) == len(fields))
 		case reflect.Slice:
 			if tok == nil {
 				return true
