@@ -38,7 +38,7 @@ func (e *awayPresenceRefused) Error() string {
 	if e.level == away.Extended {
 		return fmt.Sprintf("Extended needs the Touch ID or password check at the device, and it did not confirm (%v); nothing changed", cloudPresenceError(e.cause))
 	}
-	return fmt.Sprintf("no BB push channel is set up for the loops in scope, so the start notice would reach nobody, and the Touch ID or password check did not confirm it (%v); nothing changed", cloudPresenceError(e.cause))
+	return fmt.Sprintf("no channel is set up to tell you (a Telegram pairing, or a report channel on a loop in scope), so the start notice would reach nobody, and the Touch ID or password check did not confirm it (%v); nothing changed", cloudPresenceError(e.cause))
 }
 
 func awayPlanStart(cur *away.Record, level string, extras []string, digest string, scopes []string, known []away.Project, loops []awayLoopRef, until time.Time, length time.Duration, now time.Time) (awayStartPlan, error) {

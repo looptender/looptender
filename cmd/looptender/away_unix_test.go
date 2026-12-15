@@ -230,7 +230,7 @@ func TestAfkWithNoBBPushChannelNeedsPresence(t *testing.T) {
 	f.useConfig(t, "  report: {events: [handoff, degraded, recovered, stop, await_user]}\n")
 	asked := 0
 	awayPresence = func() presenceChecker { return fakePresence{available: false, asked: &asked} }
-	if code, _, errs := f.cmd("afk"); code != exitFailed || !strings.Contains(errs, "no BB push channel") {
+	if code, _, errs := f.cmd("afk"); code != exitFailed || !strings.Contains(errs, "no channel is set up") {
 		t.Fatalf("a webhook counted as a channel: %d %s", code, errs)
 	}
 	if r, _ := away.Load(f.awayDir); r != nil {
@@ -249,7 +249,7 @@ func TestAfkWithNoBBPushChannelNeedsPresence(t *testing.T) {
 	}
 	awayPresence = func() presenceChecker { return fakePresence{available: true, ok: true, asked: &asked} }
 	code, out, errs := f.cmd("afk")
-	if code != exitOK || !strings.Contains(out, "no BB push channel is set up") {
+	if code != exitOK || !strings.Contains(out, "no channel is set up") {
 		t.Fatalf("confirmed presence: %d %s %s", code, out, errs)
 	}
 	r, _ := away.Load(f.awayDir)

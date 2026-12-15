@@ -97,6 +97,7 @@ type Record struct {
 	EndedBy    string    `json:"endedBy,omitempty"`
 	Notice     string    `json:"notice,omitempty"`
 	Digest     *Digest   `json:"digest,omitempty"`
+	Forwards   *Forwards `json:"forwards,omitempty"`
 	Generation int64     `json:"generation"`
 
 	Changes []LevelChange `json:"changes,omitempty"`
@@ -193,6 +194,9 @@ func (r Record) Valid() bool {
 		return false
 	}
 	if r.Digest != nil && !r.Digest.valid(r.Since) {
+		return false
+	}
+	if r.Forwards != nil && !r.Forwards.valid(r.Since) {
 		return false
 	}
 	projects := 0
@@ -393,6 +397,10 @@ func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 		if _, _, lapsed := cur.Lapse(now); !lapsed {
 			next.ID, next.Since, next.Generation = cur.ID, cur.Since, cur.Generation+1
 			next.Changes = changed(*cur, next.Level, next.Extras, ByPerson, now)
+			if cur.Forwards != nil {
+				f := *cur.Forwards
+				next.Forwards = &f
+			}
 			if cur.Digest != nil {
 				next.Digest.Sent, next.Digest.LastAt, next.Digest.Held = cur.Digest.Sent, cur.Digest.LastAt, cur.Digest.Held
 				if s.Digest == "" {

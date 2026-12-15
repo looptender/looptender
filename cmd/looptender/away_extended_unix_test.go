@@ -20,7 +20,7 @@ func TestExtendedAlwaysAsksForPresenceAndFailsClosed(t *testing.T) {
 	for _, p := range []fakePresence{{available: false, asked: &asked}, {available: true, ok: false, asked: &asked}} {
 		awayPresence = func() presenceChecker { return p }
 		code, _, errs := f.cmd("afk", "--level", "extended", "--extra", "deploy-on-merge")
-		if r, _ := away.Load(f.awayDir); code != exitFailed || !strings.Contains(errs, "Extended needs the Touch ID or password check") || strings.Contains(errs, "no BB push channel") || r != nil {
+		if r, _ := away.Load(f.awayDir); code != exitFailed || !strings.Contains(errs, "Extended needs the Touch ID or password check") || strings.Contains(errs, "no channel is set up") || r != nil {
 			t.Fatalf("presence %+v: %d %s %+v", p, code, errs, r)
 		}
 	}

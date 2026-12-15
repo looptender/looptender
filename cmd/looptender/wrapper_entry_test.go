@@ -55,6 +55,7 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv(registryDirEnv, filepath.Join(private, "registry"))
 	awayDir = func() (string, error) { return filepath.Join(private, "away"), nil }
+	awayTelegramDir = func() (string, error) { return filepath.Join(private, "telegram"), nil }
 	agreementDigestDir = func() (string, error) { return filepath.Join(private, "agreements"), nil }
 	productionAgreementByPerson = agreementByPerson
 	agreementByPerson = func() bool { return true }
