@@ -57,13 +57,14 @@ type Loop struct {
 	StateDir               string                  `yaml:"state_dir"`
 	Agent                  `yaml:",inline"`
 
-	Prompt             string     `yaml:"prompt,omitempty"`
-	PromptFile         string     `yaml:"prompt_file,omitempty"`
-	PromptGoal         bool       `yaml:"prompt_goal,omitempty"`
-	PromptGoalOnChange bool       `yaml:"prompt_goal_on_change,omitempty"`
-	PRBacklog          *PRBacklog `yaml:"pr_backlog,omitempty"`
-	PromptContext      bool       `yaml:"prompt_context,omitempty"`
-	HandoffFile        string     `yaml:"handoff_file,omitempty"`
+	Prompt              string     `yaml:"prompt,omitempty"`
+	PromptFile          string     `yaml:"prompt_file,omitempty"`
+	PromptGoal          bool       `yaml:"prompt_goal,omitempty"`
+	PromptGoalOnChange  bool       `yaml:"prompt_goal_on_change,omitempty"`
+	LanesOwnFoldersOnly bool       `yaml:"lanes_own_folders_only,omitempty"`
+	PRBacklog           *PRBacklog `yaml:"pr_backlog,omitempty"`
+	PromptContext       bool       `yaml:"prompt_context,omitempty"`
+	HandoffFile         string     `yaml:"handoff_file,omitempty"`
 
 	UsageCollection      bool         `yaml:"usage_collection,omitempty"`
 	Progress             Progress     `yaml:"progress"`

@@ -125,6 +125,10 @@
         "prompt_file": {
           "type": "string"
         },
+        "lanes_own_folders_only": {
+          "type": "boolean",
+          "description": "Native lanes do not inherit the route's writable folders: a Claude Code lane drops every --add-dir in the route's extra_args. init --role coordinator writes true."
+        },
         "prompt_goal": {
           "type": "boolean",
           "description": "Explicitly include the latest private goal revision in automatic prompts and handoff briefs. Missing or invalid goals prevent sending."
@@ -1065,6 +1069,17 @@
           "type": "string"
         },
         "skip_git_repo_check": {
+          "type": "boolean"
+        },
+        "writable_roots": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "network_access": {
           "type": "boolean"
         },
         "extra_args": {

@@ -649,6 +649,7 @@ func (s *studioAPI) confirmWorkCheckpoint(ctx context.Context, loopKey, laneID s
 		Base:       base,
 		Branch:     f.successorBranch,
 		PromptText: f.packet.SummaryText,
+		OwnFolders: cfg.Loop.LanesOwnFoldersOnly,
 	}, deps)
 	if serr != nil {
 		if lane.ID != "" && lane.State == nativelane.Unknown {

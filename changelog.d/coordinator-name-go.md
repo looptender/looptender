@@ -1,0 +1,1 @@
+- Core: the coordinator naming rule (`Project · Coordinator (Provider)`, IDs `<project>-coordinator[-N]` and successors `-rN`) now has a Go copy in `internal/coordname`, tested against the same table as the BB plugin, for Studio's coordinator start.

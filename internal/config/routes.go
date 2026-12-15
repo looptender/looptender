@@ -549,6 +549,7 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 			c.Codex = &Codex{Workdir: workdir, Model: rt.Model, Env: env}
 			if l.Codex != nil {
 				c.Codex.CLI, c.Codex.Sandbox, c.Codex.SkipGitRepoCheck = l.Codex.CLI, l.Codex.Sandbox, l.Codex.SkipGitRepoCheck
+				c.Codex.WritableRoots, c.Codex.NetworkAccess = append([]string(nil), l.Codex.WritableRoots...), l.Codex.NetworkAccess
 				c.Codex.ExtraArgs = append([]string(nil), l.Codex.ExtraArgs...)
 				if rt.AccountDir == "" && strings.EqualFold(rt.Model, l.Codex.Model) {
 					return Candidate{}, "the agent, model and account this loop already uses"

@@ -35,6 +35,7 @@ func (t *tick) startRequestedLanes(ctx context.Context) {
 		Admitted:     func() bool { return LaneStartAdmitted() && t.controlAdmitsLanes() && t.claimAdmitsLanes() },
 		SpentUntil:   spent,
 		AllowedRepos: nativelane.LoopRepos(t.cfg),
+		OwnFolders:   t.cfg.Loop.LanesOwnFoldersOnly,
 	})
 	if err != nil {
 		t.warn("the loop's lane requests could not be read; none was started: %v", err)

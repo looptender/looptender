@@ -29,7 +29,7 @@ func TestDoctorTelegramLocalEvidence(t *testing.T) {
 					}
 				} else {
 					now := time.Now().UTC()
-					if err := telegram.SavePairing(dir, telegram.PairingRecord{SchemaVersion: 1, Mode: telegram.ModeAlerts, BotID: 100001, BotUsername: "example_private_bot", AllowedUserID: 7001, AllowedChatID: 7001, PairedAt: now, UpdatedAt: now}); err != nil {
+					if err := telegram.SavePairing(dir, telegram.PairingRecord{SchemaVersion: 1, Mode: telegram.ModeAlerts, BotID: 100001, BotUsername: "example_private_bot", AllowedUserID: 7316284059173, AllowedChatID: 8427395160284, PairedAt: now, UpdatedAt: now}); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -70,7 +70,7 @@ func TestDoctorTelegramLocalEvidence(t *testing.T) {
 				t.Fatal("diagnostic changed private state")
 			}
 			b, _ := json.Marshal(r)
-			for _, secret := range []string{dir, "example_private_bot", "7001", "private-secret", "private malformed"} {
+			for _, secret := range []string{dir, "example_private_bot", "7316284059173", "8427395160284", "private-secret", "private malformed"} {
 				if strings.Contains(string(b), secret) {
 					t.Fatalf("private value leaked: %q", secret)
 				}

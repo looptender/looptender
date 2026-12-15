@@ -76,9 +76,23 @@ export function conversationTask(note: string | undefined): string {
   return n ? `${KEEP_GOING_TASK}\n\nNote from the person: ${n}` : KEEP_GOING_TASK;
 }
 export const conversationSchema = z.enum(["none", "unknown"]);
+export const namingFactsSchema = z.object({
+  bbProject: z.string().max(200).optional(),
+  remembered: z.string().max(200).optional(),
+  folder: z.string().max(200).optional(),
+  lane: z.boolean(),
+  sameNameProjects: z.number().int().min(0).max(1000).optional(),
+});
+export type NamingFacts = z.infer<typeof namingFactsSchema>;
+export const titleChangeSchema = z.object({ from: z.string().max(200), to: z.string().min(1).max(240) });
+export type TitleChange = z.infer<typeof titleChangeSchema>;
+export const titleOutcomeSchema = z.enum(["set", "changed", "failed", "unavailable"]);
+export type TitleOutcome = z.infer<typeof titleOutcomeSchema>;
 export const setupInput = z.object({
   mode: z.enum(["conversation", "own"]).optional(), note: noteSchema.optional(),
-  action: z.enum(["preview", "create", "inspect", "start", "requestApproval", "approvalStatus"]), threadId: text,
+  action: z.enum(["preview", "create", "inspect", "start", "requestApproval", "approvalStatus", "retitle"]), threadId: text,
+  title: titleChangeSchema.optional(),
+  projectSpelling: z.string().min(1).max(120).optional(),
   requestId: z.string().regex(/^hreq_[0-9a-f]{32}$/).optional(),
   withGoal: z.boolean().optional(),
   name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).optional(),
@@ -211,6 +225,8 @@ export const setupResult = z.object({
   canRequestPanelApproval: z.boolean().optional(),
   approvalRequest: handoffRequestSummarySchema.optional(),
   handoffTicket: z.string().min(1).max(200).optional(),
+  naming: namingFactsSchema.optional(),
+  title: z.object({ outcome: titleOutcomeSchema, to: z.string().max(240) }).optional(),
 });
 export type SetupResult = z.infer<typeof setupResult>;
 

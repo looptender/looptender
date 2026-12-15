@@ -247,7 +247,7 @@ func RequestSpawn(r Request, now time.Time) (SpawnRequest, error) {
 	if err != nil {
 		return SpawnRequest{}, err
 	}
-	if _, err := LaneAgent(r.Agent, filepath.Join(LaneDir(r.StateDir, r.ID), worktreeName), HandoffPath(r.StateDir, r.ID), r.ID); err != nil {
+	if _, err := LaneAgentWith(r.Agent, filepath.Join(LaneDir(r.StateDir, r.ID), worktreeName), HandoffPath(r.StateDir, r.ID), r.ID, r.OwnFolders); err != nil {
 		return SpawnRequest{}, err
 	}
 	if r.SpentUntil.After(now) {
@@ -310,6 +310,7 @@ type StartDeps struct {
 	Admitted     func() bool
 	SpentUntil   func(route string) time.Time
 	AllowedRepos []string
+	OwnFolders   bool
 }
 
 type seenRecord struct {
@@ -400,7 +401,7 @@ func StartRequested(ctx context.Context, stateDir, loop string, resolve Resolver
 			return start(ctx, a, turnDir, prompt)
 		}
 		lane, err := Spawn(ctx, Request{StateDir: stateDir, Loop: loop, ID: req.ID, Route: req.Route, Agent: agent,
-			Repo: req.Repo, Base: req.Base, Branch: req.Branch, PromptText: req.Prompt, SpentUntil: d.SpentUntil(req.Route)}, deps)
+			Repo: req.Repo, Base: req.Base, Branch: req.Branch, PromptText: req.Prompt, SpentUntil: d.SpentUntil(req.Route), OwnFolders: d.OwnFolders}, deps)
 		switch {
 		case lane.ID != "":
 			_ = os.Remove(path)

@@ -1,8 +1,8 @@
 # A project's working agreement, asked by looptender
 
-Status: **decided, not built.** On 2026-12-13 the Looptender coordinator decided the five questions in section 7 as recommended, acting under the owner's away authority of 2026-12-12. The owner can reverse any of them on return. Shared rule 13 and rule 1 are not edited: the wording this document proposes for them stays a proposal for the owner.
+Status: **decided; first slice built** ([how it works](../working-agreement.md): `agreement.json` with the Standard and Local only presets, and the two setup questions). On 2026-12-13 the Looptender coordinator decided the five questions in section 7 as recommended, acting under the owner's away authority of 2026-12-12. The owner can reverse any of them on return. Shared rule 13 and rule 1 are not edited: the wording this document proposes for them stays a proposal for the owner.
 
-Nothing here is built. No configuration key, command, Studio page, memory file template or wake line in this document exists yet. Target: v0.6.0, with the onboarding work.
+The first slice is built, unreleased: `agreement.json`, its confirmation digest, `looptender project agreement show` and `set`, and the two questions in `looptender init`, with the Standard and Local only presets. Hands-off, `loosen` and `tighten`, per-item answers, Studio, wake delivery and the `PROJECT.md` rendering are not built. Target: v0.6.0, with the onboarding work.
 
 ## Why
 
