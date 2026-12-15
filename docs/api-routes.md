@@ -277,6 +277,10 @@ looptender metered show                # today's estimated spend and any hold
   usage for it". So a rate limit on a metered route can hold its metered routes
   for a person, not only until the limit resets. A request the provider
   rejected before any work, for example with a 402, counts as $0.00.
+- **Usage reported for only part of a turn.** If an endpoint reports usage for
+  some of a turn's requests and not for others, only the reported part counts,
+  and nothing marks it: Looptender sees the turn's sum, not its requests. **The
+  provider's own cap is the stop there.**
 - **Unknown spend.** A turn with no spend reading holds the loop with
   `spend_unknown`: no turn starts on any of its metered routes, not only the
   one that turn ran on, and the hold does not end with the day. Check what the
