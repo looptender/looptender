@@ -99,6 +99,28 @@ class PartitionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 race.weights([str(other)])
 
+    def test_a_split_share_stops_at_the_budget_its_message_names(self):
+        seen = {}
+
+        def wait(jobs, deadline, overrun):
+            seen['deadline'] = deadline
+            seen['argv'] = race.Job.call_args.args[0]
+            race.Job.call_args.args[2].write_text('')
+            seen['message'] = overrun()
+
+        names = ['TestScenarioA', 'TestScenarioB', 'TestScenarioC']
+        with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.object(race.subprocess, 'run'), \
+                mock.patch.object(race.subprocess, 'check_output', return_value='\n'.join(names)), \
+                mock.patch.object(race, 'Job'), mock.patch.object(race, 'summary'), \
+                mock.patch.object(race, 'run_guarded', side_effect=lambda jobs, w: w()), \
+                mock.patch.object(race, 'wait_jobs', side_effect=wait), \
+                mock.patch.object(race.time, 'monotonic', return_value=1000.0):
+            race.run_split_partition(Path(temp), Path(temp), 0, race.SPLIT[0], temp)
+        self.assertEqual(seen['deadline'], 1000.0 + race.SPLIT_BUDGET)
+        self.assertIn(f'of its {race.SPLIT_BUDGET}s budget', seen['message'])
+        self.assertIn(f'-test.timeout={race.SPLIT_BUDGET + 30}s', seen['argv'])
+
     def test_a_split_overrun_names_the_package(self):
         with tempfile.TemporaryDirectory() as temp:
             log = Path(temp) / 'internal-scenario-0.jsonl'

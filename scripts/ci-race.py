@@ -358,15 +358,16 @@ def run_split_partition(root, output, index, package, build):
     (output / f'inventory-{tag}-{index}.json').write_text(json.dumps(groups, indent=2) + '\n')
     mine = groups[index]
     log = output / f'{tag}-{index}.jsonl'
+    budget = SPLIT_BUDGET
     started = time.monotonic()
-    deadline = started + SPLIT_BUDGET
+    deadline = started + budget
     argv = ['go', 'tool', 'test2json', '-t', '-p', package, binary,
-            '-test.v=test2json', '-test.count=1', f'-test.timeout={SPLIT_BUDGET + 30}s',
+            '-test.v=test2json', '-test.count=1', f'-test.timeout={budget + 30}s',
             '-test.run=' + expression(mine)]
     jobs = [Job(argv, root / relative, log, mine)]
 
     def report(now=None):
-        return describe(log, index, PARTITIONS, SPLIT_BUDGET, time.monotonic() - started, now, relative)
+        return describe(log, index, PARTITIONS, budget, time.monotonic() - started, now, relative)
 
     try:
         run_guarded(jobs, lambda: wait_jobs(jobs, deadline, lambda: report(utc_now())))
