@@ -387,11 +387,10 @@ func sameProject(found, expected, whole string) bool {
 	if LooseKey(found) == LooseKey(expected) {
 		return true
 	}
-	if !strings.HasSuffix(found, "…") || utf8.RuneCountInString(whole) != MaxNameChars {
+	if !strings.HasSuffix(found, "…") || !strings.HasPrefix(whole, found) {
 		return false
 	}
-	kept := LooseKey(strings.TrimSuffix(found, "…"))
-	return kept != "" && strings.HasPrefix(LooseKey(expected), kept)
+	return fit(expected, whole[len(found):], MaxNameChars) == whole
 }
 
 func sameProvider(found, expected string) bool {
