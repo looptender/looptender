@@ -49,7 +49,8 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   another day, and "until you're back, at most until" the ceiling when no end
   was set), a count of loops and the device label (on Telegram, the pairing's
   label, "this computer" unless you set one); no project or loop name and no
-  away id leave the device. Generic webhooks and Sessionpipe get nothing and do
+  away id leave the device. Slack, Discord, ntfy and Pushover get the same
+  text as a `Summary:` line under their usual loop, device and event lines. Generic webhooks and Sessionpipe get nothing and do
   not count as a channel. A notice is reported as accepted by the channel,
   which does not prove it reached you. `afk` and `away status` list the
   channels, and say when Telegram is outgoing only because no
@@ -218,7 +219,11 @@ A digest is a short "So far" push of counts while you are away.
   notice Telegram does not accept, or that runs out of time, is not sent
   again; it is counted on the away record and shown by `away status` and
   `away summary` ("Telegram did not accept 1 notice while you were away").
-  Studio does not show the count yet.
+  Studio does not show the count yet. Telegram gets at most 3 of these
+  immediate notices a minute and 24 an absence; any more are not sent but
+  counted into the next digest, and `away status` and `away summary` say how
+  many ("2 Telegram notices went over the limit … and were counted into the
+  next digest instead"), so a loop that keeps flapping cannot flood the phone.
 - **Nothing waits without a digest to come.** A notice is held only while
   another digest is due before the absence ends. After the 12th digest (12
   hours at `1h`), or when the end comes before the next digest, notices push

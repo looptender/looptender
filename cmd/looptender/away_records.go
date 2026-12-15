@@ -539,6 +539,9 @@ func awaySummaryText(s away.Summary) string {
 	if s.ForwardsFailed > 0 {
 		b.WriteString(awayForwardsFailedText(s.ForwardsFailed, s.ForwardFailedAt) + "\n")
 	}
+	if s.ForwardsFolded > 0 {
+		b.WriteString(awayForwardsFoldedText(s.ForwardsFolded) + "\n")
+	}
 	if len(s.NeedsYou) > 0 || s.Approvals > 0 || len(s.Questions) > 0 {
 		b.WriteString("\nNeeds you\n")
 		for _, n := range s.NeedsYou {
@@ -664,4 +667,8 @@ func awayForwardsFailedText(n int, at time.Time) string {
 		notices = "notices"
 	}
 	return fmt.Sprintf("Telegram did not accept %d %s while you were away (last at %s); they are not sent again", n, notices, at.Local().Format("2006-01-02 15:04"))
+}
+
+func awayForwardsFoldedText(n int) string {
+	return fmt.Sprintf("%d Telegram notices went over the limit (%d an absence, %d a minute) and were counted into the next digest instead", n, away.MaxForwards, away.ForwardsPerMinute)
 }

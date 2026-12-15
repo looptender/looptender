@@ -372,6 +372,9 @@ func awayStatusCommand(e env, args []string) int {
 		if n, at := r.ForwardsFailed(); n > 0 {
 			fmt.Fprintln(e.stdout, awayForwardsFailedText(n, at))
 		}
+		if n := r.ForwardsFolded(); n > 0 {
+			fmt.Fprintln(e.stdout, awayForwardsFoldedText(n))
+		}
 	}
 	return exitOK
 }

@@ -48,3 +48,38 @@ func TestForwardsSurviveAnExtend(t *testing.T) {
 		t.Fatal("the extend shares its forwards with the record it replaced")
 	}
 }
+
+func TestForwardsAreCappedAndTheRestFoldIntoTheDigest(t *testing.T) {
+	r := began(t, start(Routine, "project:example-app"))
+	at := t0.Add(10 * time.Second)
+	for i := range ForwardsPerMinute {
+		var ok bool
+		if r, ok = ClaimForward(r, at); !ok {
+			t.Fatalf("forward %d in a minute refused", i+1)
+		}
+	}
+	held := 0
+	if r.Digest != nil {
+		held = r.Digest.Held
+	}
+	r, ok := ClaimForward(r, at.Add(30*time.Second))
+	if ok || r.ForwardsFolded() != 1 || r.Digest.Held != held+1 || !r.Valid() {
+		t.Fatalf("over the minute = %t %+v %+v", ok, r.Forwards, r.Digest)
+	}
+	if r, ok = ClaimForward(r, at.Add(time.Minute)); !ok || !r.Valid() {
+		t.Fatalf("the next minute = %t %+v", ok, r.Forwards)
+	}
+	for i := 0; r.Forwards.Sent < MaxForwards; i++ {
+		if r, ok = ClaimForward(r, at.Add(time.Duration(2+i)*time.Minute)); !ok {
+			t.Fatalf("forward %d refused", r.Forwards.Sent+1)
+		}
+	}
+	if r, ok = ClaimForward(r, at.Add(time.Hour)); ok || r.ForwardsFolded() != 2 || !r.Valid() {
+		t.Fatalf("over the absence = %t %+v", ok, r.Forwards)
+	}
+	for _, f := range []Forwards{{Sent: MaxForwards + 1}, {MinuteN: ForwardsPerMinute + 1, MinuteAt: t0}, {MinuteN: 1}, {Folded: -1}} {
+		if f.valid(t0) {
+			t.Errorf("%+v is valid", f)
+		}
+	}
+}

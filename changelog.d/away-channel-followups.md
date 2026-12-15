@@ -1,0 +1,1 @@
+- Slack, Discord, ntfy and Pushover now get the away mode text (level, end and counts, never a project, loop name or away id) as a `Summary:` line, where before they showed only "Event: away". Telegram gets at most 3 immediate away notices a minute and 24 an absence; the rest are counted into the next digest and shown by `away status` and `away summary`.
