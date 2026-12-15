@@ -217,6 +217,12 @@ computer, and moves no file:
 
 To keep the platform root instead, do nothing, or set the variable to it.
 
+A registered project can also hold a [working agreement](working-agreement.md)
+(unreleased) in `agreement.json`, beside its `memory` folder:
+`looptender project agreement show` reads it, and a person sets it with
+`looptender project agreement set` or while setting up the project's first
+loop.
+
 ## Optional Cortex memory records (unreleased)
 
 The separate [`looptender cortex records --file FILE`](cortex-records.md) command

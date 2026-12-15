@@ -47,6 +47,8 @@ type initOptions struct {
 	memoryDirPath                                        string
 	noMemoryDir                                          bool
 	memoryDir                                            *initMemoryDirPlan
+	agreementPreset, agreementGoal, agreementDoneWhen    string
+	agreement                                            *initAgreementPlan
 	feedbackRecords                                      *initFeedbackRecordsPlan
 	succeedsVia                                          string
 	acceptPredecessorHold                                bool
@@ -117,6 +119,9 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.BoolVar(&o.noMemory, "no-memory", false, "with --succeeds, do not carry over the earlier loop's memory binding")
 	fs.StringVar(&o.task, "task", "", "task text (use --task-file to keep it out of shell history)")
 	fs.StringVar(&o.contextImport, "context-import", "", "bb: current asks the thread's next full wake to write proposed project memory for the person to review; none does not ask (a person's choice, refused from an agent session)")
+	fs.StringVar(&o.agreementPreset, "agreement-preset", "", "the registered Cortex project's working agreement when it has none: standard or local (a person's choice, refused from an agent session)")
+	fs.StringVar(&o.agreementGoal, "goal", "", "with --agreement-preset: the project's goal, at most 300 bytes")
+	fs.StringVar(&o.agreementDoneWhen, "done-when", "", "with --agreement-preset: how we will know the goal is met, at most 200 bytes")
 	fs.BoolVar(&o.withGoal, "with-goal", false, "record a goal referencing the private task snapshot and share its current revision in future prompts")
 	fs.StringVar(&o.taskFile, "task-file", "", "import task text once; - reads up to 1 MiB from stdin with --non-interactive")
 	fs.DurationVar(&o.noProgressTimeout, "no-progress-timeout", 0, "hold after this time without verified Git changes; zero disables")
@@ -213,6 +218,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: --context-import current: %v; nothing was created", contextimport.ErrNoConversation)
 		return exitUsage
 	}
+	if o.agent == config.SessionpipeAdapter && initAgreementFlagsGiven(visited) {
+		e.errf("init: --agreement-preset, --goal and --done-when do not apply to --agent sessionpipe; nothing was created")
+		return exitUsage
+	}
 	if o.agent == config.SessionpipeAdapter {
 		return setupSessionpipe(e, o, spSession, spEventsFile, input, visited, asJSON)
 	}
@@ -257,6 +266,13 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: %v", err)
 		return exitUsage
 	}
+	if err := planInitAgreement(&o, visited); err != nil {
+		e.errf("init: %v; nothing was created", err)
+		if errors.Is(err, errAgreementNotPerson) {
+			return exitFailed
+		}
+		return exitUsage
+	}
 	planInitFeedbackRecords(e, &o, cfg)
 	others := findOtherLoops(cfg)
 	if msg := refuseSecondLoop(cfg, others, "init"); msg != "" && !o.allowShare {
@@ -299,6 +315,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stderr)
 			initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stderr)
 			initRecordContextImport(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
+			initRecordAgreement(e, o, e.stderr)
 		}
 		return printInitJSON(e, o, cfg, goal)
 	}
@@ -374,6 +391,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	printInitDecisions(e.stdout, o)
 	printReviewLevelCarry(e.stdout, o.reviewCarry)
 	printInitMemoryDir(e.stdout, o)
+	printInitAgreement(e.stdout, o)
 	printInitModelPolicy(e.stdout, cfg, o)
 	printInitRouteProfile(e.stdout, cfg, o)
 	if o.short {
@@ -410,6 +428,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stdout)
 	initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stdout)
 	initRecordContextImport(e, o, cfgPath, e.stdout)
+	initRecordAgreement(e, o, e.stdout)
 	if goal != nil {
 		printGoal(e, goal.Summary(), false)
 	}
