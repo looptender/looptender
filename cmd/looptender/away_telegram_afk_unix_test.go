@@ -266,10 +266,10 @@ func TestAwayStatusSaysWhetherTheTelegramPollerRuns(t *testing.T) {
 	}
 	defer held.Release()
 	stubPollerBuild(t, "installed-digest")
-	if _, out, _ := f.cmd("away", "status"); !strings.Contains(out, "telegram poller: a poller from an older or unknown build is running") || strings.Contains(out, "are answered") {
+	if _, out, _ := f.cmd("away", "status"); !strings.Contains(out, "telegram poller: a poller from a different or unknown build is running") || strings.Contains(out, "are answered") {
 		t.Fatalf("status with a poller that recorded no build = %s", out)
 	}
-	if _, out, _ := f.cmd("away", "status", "--json"); !strings.Contains(out, `"telegramPoller": "older_or_unknown"`) {
+	if _, out, _ := f.cmd("away", "status", "--json"); !strings.Contains(out, `"telegramPoller": "different_or_unknown"`) {
 		t.Fatalf("status --json with a poller that recorded no build = %s", out)
 	}
 	writePollerBuild(t, filepath.Join(f.dir, "telegram-pairing"), telegramPollerBuild{PID: os.Getpid(), Version: "main-0123456789ab", Digest: "installed-digest", StartedAt: awayT0})
@@ -277,7 +277,7 @@ func TestAwayStatusSaysWhetherTheTelegramPollerRuns(t *testing.T) {
 		t.Fatalf("status with a current poller = %s", out)
 	}
 	writePollerBuild(t, filepath.Join(f.dir, "telegram-pairing"), telegramPollerBuild{PID: os.Getpid(), Version: "main-fedcba987654", Digest: "older-digest", StartedAt: awayT0})
-	if _, out, _ := f.cmd("away", "status"); !strings.Contains(out, "telegram poller: a poller from an older build (main-fedcba987654) is running") || strings.Contains(out, "are answered") {
+	if _, out, _ := f.cmd("away", "status"); !strings.Contains(out, "telegram poller: a poller from a different build from the installed one (main-fedcba987654) is running") || strings.Contains(out, "are answered") {
 		t.Fatalf("status with an older poller = %s", out)
 	}
 }

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"html"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -16,7 +18,7 @@ const (
 	telegramPollerBuildFile = "poller-build.json"
 
 	pollerCurrent = "running"
-	pollerOlder   = "older_or_unknown"
+	pollerOlder   = "different_or_unknown"
 	pollerStopped = "not_running"
 	pollerUnknown = "unknown"
 )
@@ -113,26 +115,76 @@ func telegramPollerRestart(dir string) string {
 	if err != nil {
 		return ""
 	}
-	if _, err := os.Stat(plan.File); err != nil {
+	body, err := os.ReadFile(plan.File)
+	if err != nil {
 		return ""
 	}
 	if plan.Kind == "systemd" {
 		return "systemctl --user restart " + plan.Target
 	}
-	cmd := "looptender telegram service install"
-	if def, err := resolveTelegramDir(""); err == nil && filepath.Clean(def) != filepath.Clean(dir) {
-		cmd += " --dir " + dir
+	args := launchdProgramArguments(body)
+	if len(args) > 0 && sameExecutable(args[0], telegramInstalledExecutable()) {
+		return "launchctl kickstart -k user/$(id -u)/" + telegramServiceLabel
+	}
+	cmd := "looptender telegram service uninstall && looptender telegram service install"
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--dir" || args[i] == "--registry" {
+			cmd += " " + args[i] + " " + shellQuote(args[i+1])
+			i++
+		}
 	}
 	return cmd
 }
 
+var telegramInstalledExecutable = func() string {
+	p, err := launchExecutable()
+	if err != nil {
+		return ""
+	}
+	return p
+}
+
+func sameExecutable(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if r, err := filepath.EvalSymlinks(a); err == nil {
+		a = r
+	}
+	if r, err := filepath.EvalSymlinks(b); err == nil {
+		b = r
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+var launchdArgumentPattern = regexp.MustCompile(`<string>([^<]*)</string>`)
+
+func launchdProgramArguments(body []byte) []string {
+	text := string(body)
+	start := strings.Index(text, "<key>ProgramArguments</key>")
+	if start < 0 {
+		return nil
+	}
+	rest := text[start:]
+	open := strings.Index(rest, "<array>")
+	end := strings.Index(rest, "</array>")
+	if open < 0 || end < open {
+		return nil
+	}
+	var args []string
+	for _, m := range launchdArgumentPattern.FindAllStringSubmatch(rest[open:end], -1) {
+		args = append(args, html.UnescapeString(m[1]))
+	}
+	return args
+}
+
 func telegramPollerOlderText(v telegramPollerView) string {
-	what := "a poller from an older or unknown build is running"
+	what := "a poller from a different or unknown build is running"
 	if v.Version != "" {
-		what = "a poller from an older build (" + strings.TrimSpace(v.Version) + ") is running"
+		what = "a poller from a different build from the installed one (" + strings.TrimSpace(v.Version) + ") is running"
 	}
 	if v.Restart != "" {
-		return what + "; restart it on the installed build: " + v.Restart
+		return what + "; restart it on the installed build: " + v.Restart + " (if it runs in a terminal, stop it there first)"
 	}
 	return what + "; stop the looptender telegram poll in its terminal (Ctrl-C) and start it again"
 }

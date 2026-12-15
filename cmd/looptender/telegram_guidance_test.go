@@ -52,7 +52,7 @@ func TestTelegramStatusSeparatesPairingFromPolling(t *testing.T) {
 			if code != exitOK {
 				t.Fatalf("%d %s", code, &errs)
 			}
-			want := map[string]string{"off": "Poller: not running; /status, /help and phone buttons receive no response", "held": "Poller: a poller from an older or unknown build is running", "current": "Poller: running on the installed build (poll lock held; Telegram connectivity and replies unverified)", "unknown": "Poller: unknown", "unpaired": "not paired"}[state]
+			want := map[string]string{"off": "Poller: not running; /status, /help and phone buttons receive no response", "held": "Poller: a poller from a different or unknown build is running", "current": "Poller: running on the installed build (poll lock held; Telegram connectivity and replies unverified)", "unknown": "Poller: unknown", "unpaired": "not paired"}[state]
 			if !strings.Contains(out.String(), want) {
 				t.Fatalf("missing %q: %s", want, &out)
 			}

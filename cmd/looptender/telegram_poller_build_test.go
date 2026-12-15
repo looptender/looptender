@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 )
 
@@ -73,7 +75,7 @@ func TestPollerStatusSaysRunningOnlyForThePollerOnTheInstalledBuild(t *testing.T
 				t.Fatalf("status = %+v, want %s %q", v, tc.want, tc.version)
 			}
 			text := telegramPollerOlderText(v)
-			if v.State == pollerOlder && (!strings.Contains(text, "older") || !strings.Contains(text, "start it again")) {
+			if v.State == pollerOlder && (!strings.Contains(text, "different") || !strings.Contains(text, "start it again")) {
 				t.Fatalf("older text = %q", text)
 			}
 		})
@@ -109,17 +111,16 @@ func TestTheRestartCommandMatchesHowThePollerRuns(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	dir := t.TempDir()
-	old := telegramServiceGOOS
-	t.Cleanup(func() { telegramServiceGOOS = old })
-	for _, goos := range []string{"darwin", "linux"} {
-		telegramServiceGOOS = goos
-		if got := telegramPollerRestart(dir); got != "" {
-			t.Fatalf("%s with no service file = %q", goos, got)
-		}
-		if text := telegramPollerOlderText(telegramPollerView{State: pollerOlder}); !strings.Contains(text, "stop the looptender telegram poll in its terminal (Ctrl-C) and start it again") {
-			t.Fatalf("%s foreground text = %q", goos, text)
-		}
-		plan, err := telegramServiceFor(goos, home, telegramServiceUID(), "looptender", nil)
+	installed := filepath.Join(t.TempDir(), "looptender")
+	if err := os.WriteFile(installed, []byte("example"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	oldGOOS, oldExe := telegramServiceGOOS, telegramInstalledExecutable
+	t.Cleanup(func() { telegramServiceGOOS, telegramInstalledExecutable = oldGOOS, oldExe })
+	telegramInstalledExecutable = func() string { return installed }
+	write := func(goos, exe string, extra ...string) {
+		t.Helper()
+		plan, err := telegramServiceFor(goos, home, telegramServiceUID(), exe, extra)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -129,12 +130,91 @@ func TestTheRestartCommandMatchesHowThePollerRuns(t *testing.T) {
 		if err := os.WriteFile(plan.File, plan.Body, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		want := map[string]string{"darwin": "looptender telegram service install --dir " + dir, "linux": "systemctl --user restart " + plan.Target}[goos]
-		if got := telegramPollerRestart(dir); got != want {
-			t.Fatalf("%s restart = %q, want %q", goos, got, want)
+	}
+	for _, goos := range []string{"darwin", "linux"} {
+		telegramServiceGOOS = goos
+		if got := telegramPollerRestart(dir); got != "" {
+			t.Fatalf("%s with no service file = %q", goos, got)
 		}
-		if text := telegramPollerOlderText(telegramPollerView{State: pollerOlder, Restart: want, Version: "main-fedcba987654"}); text != "a poller from an older build (main-fedcba987654) is running; restart it on the installed build: "+want {
-			t.Fatalf("%s text = %q", goos, text)
+		if text := telegramPollerOlderText(telegramPollerView{State: pollerOlder}); text != "a poller from a different or unknown build is running; stop the looptender telegram poll in its terminal (Ctrl-C) and start it again" {
+			t.Fatalf("%s foreground text = %q", goos, text)
+		}
+	}
+	telegramServiceGOOS = "linux"
+	write("linux", installed, "--registry", "/example/registry")
+	if got := telegramPollerRestart(dir); got != "systemctl --user restart "+telegramServiceUnit {
+		t.Fatalf("linux restart = %q", got)
+	}
+	telegramServiceGOOS = "darwin"
+	write("darwin", installed, "--dir", dir, "--registry", "/example/registry")
+	kick := "launchctl kickstart -k user/$(id -u)/" + telegramServiceLabel
+	if got := telegramPollerRestart(dir); got != kick {
+		t.Fatalf("darwin restart on the installed executable = %q", got)
+	}
+	if text := telegramPollerOlderText(telegramPollerView{State: pollerOlder, Restart: kick, Version: "main-fedcba987654"}); text != "a poller from a different build from the installed one (main-fedcba987654) is running; restart it on the installed build: "+kick+" (if it runs in a terminal, stop it there first)" {
+		t.Fatalf("darwin text = %q", text)
+	}
+	write("darwin", filepath.Join(t.TempDir(), "old", "looptender"), "--dir", "/example/telegram state", "--registry", "/example/registry")
+	if got := telegramPollerRestart(dir); got != "looptender telegram service uninstall && looptender telegram service install --dir '/example/telegram state' --registry /example/registry" {
+		t.Fatalf("darwin restart on another executable = %q", got)
+	}
+}
+
+func TestInstallRetriesBootstrapAndSaysWhenNoPollerIsLeft(t *testing.T) {
+	const tok = "123456789:EXAMPLE_FIRST_USE_TOKEN"
+	tgDir := setupPairedTelegramDir(t, tok, time.Now().UTC())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("BB_THREAD_ID", "")
+	t.Setenv(control.SupervisedLoopVar, "")
+	oldRun, oldGOOS, oldUID, oldSleep := telegramServiceRun, telegramServiceGOOS, telegramServiceUID, telegramServiceSleep
+	t.Cleanup(func() {
+		telegramServiceRun, telegramServiceGOOS, telegramServiceUID, telegramServiceSleep = oldRun, oldGOOS, oldUID, oldSleep
+	})
+	telegramServiceUID = func() int { return 501 }
+	sleeps := 0
+	telegramServiceSleep = func(context.Context, time.Duration) error { sleeps++; return nil }
+	for _, tc := range []struct {
+		goos      string
+		failures  int
+		code      int
+		bootstrap int
+		sleeps    int
+		lost      bool
+	}{
+		{"darwin", 1, exitOK, 2, 1, false},
+		{"darwin", 99, exitFailed, telegramBootstrapAttempts, telegramBootstrapAttempts - 1, true},
+		{"linux", 99, exitFailed, 0, 0, false},
+	} {
+		telegramServiceGOOS, sleeps = tc.goos, 0
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		failures, bootstraps, enables := tc.failures, 0, 0
+		telegramServiceRun = func(argv []string) ([]byte, error) {
+			switch {
+			case argv[0] == "launchctl" && argv[1] == "bootstrap":
+				bootstraps++
+			case argv[0] == "systemctl" && argv[2] == "enable":
+				enables++
+			default:
+				return nil, nil
+			}
+			if failures > 0 {
+				failures--
+				return []byte("Bootstrap failed: 5: Input/output error"), errors.New("exit status 5")
+			}
+			return nil, nil
+		}
+		var out, errb bytes.Buffer
+		code := telegramCommand(env{ctx: context.Background(), stdout: &out, stderr: &errb}, []string{"service", "install", "--dir", tgDir})
+		if code != tc.code || bootstraps != tc.bootstrap || sleeps != tc.sleeps {
+			t.Fatalf("%s failing %d: code=%d bootstraps=%d sleeps=%d %s", tc.goos, tc.failures, code, bootstraps, sleeps, &errb)
+		}
+		if tc.goos == "linux" && enables != 1 {
+			t.Fatalf("linux enable ran %d times", enables)
+		}
+		lost := strings.Contains(errb.String(), "No Telegram poller is running now. Bring it back with: looptender telegram service install --dir "+tgDir)
+		if lost != tc.lost {
+			t.Fatalf("%s failing %d: stderr = %s", tc.goos, tc.failures, &errb)
 		}
 	}
 }
@@ -179,7 +259,7 @@ func TestDoctorAndTheAwayChannelsLineNameAnOlderPoller(t *testing.T) {
 	writePollerBuild(t, dir, telegramPollerBuild{PID: os.Getpid(), Version: "main-fedcba987654", Digest: "older-digest", StartedAt: time.Now().UTC()})
 	var r doctorReport
 	doctorTelegramPoller(&r, dir)
-	if len(r.Checks) != 1 || r.Checks[0].Status != "warning" || !strings.Contains(r.Checks[0].Message, "older build (main-fedcba987654)") {
+	if len(r.Checks) != 1 || r.Checks[0].Status != "warning" || !strings.Contains(r.Checks[0].Message, "different build from the installed one (main-fedcba987654)") {
 		t.Fatalf("doctor = %+v", r.Checks)
 	}
 	writePollerBuild(t, dir, telegramPollerBuild{PID: os.Getpid(), Version: "main-0123456789ab", Digest: "installed-digest", StartedAt: time.Now().UTC()})
@@ -189,7 +269,7 @@ func TestDoctorAndTheAwayChannelsLineNameAnOlderPoller(t *testing.T) {
 		t.Fatalf("doctor on the installed build = %+v", r.Checks)
 	}
 	text := awayChannelsText([]awayChannelView{{Name: "Telegram", Poller: pollerOlder, version: "main-fedcba987654"}})
-	if !strings.Contains(text, "Telegram (outgoing; a poller from an older build (main-fedcba987654) is running") {
+	if !strings.Contains(text, "Telegram (outgoing; a poller from a different build from the installed one (main-fedcba987654) is running") {
 		t.Fatalf("channels = %q", text)
 	}
 }

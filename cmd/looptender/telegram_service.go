@@ -29,8 +29,14 @@ var (
 		defer cancel()
 		return exec.CommandContext(ctx, argv[0], argv[1:]...).CombinedOutput()
 	}
-	telegramServiceGOOS = runtime.GOOS
-	telegramServiceUID  = os.Getuid
+	telegramServiceGOOS  = runtime.GOOS
+	telegramServiceSleep = telegramSleepContext
+	telegramServiceUID   = os.Getuid
+)
+
+const (
+	telegramBootstrapAttempts = 5
+	telegramBootstrapWait     = time.Second
 )
 
 func telegramPollerRunning(dir string) (bool, error) {
@@ -162,12 +168,28 @@ func telegramServiceCommand(e env, args []string) int {
 			e.errf("telegram service install: the service file could not be written: %v", err)
 			return exitFailed
 		}
+		attempts := 1
 		if plan.Kind == "launchd" {
 			_, _ = telegramServiceRun([]string{"launchctl", "bootout", plan.Target})
+			attempts = telegramBootstrapAttempts
 		}
 		for _, c := range plan.Install {
-			if out, err := telegramServiceRun(c); err != nil {
+			out, err := telegramServiceRun(c)
+			for try := 1; err != nil && try < attempts; try++ {
+				if telegramServiceSleep(e.ctx, telegramBootstrapWait) != nil {
+					break
+				}
+				out, err = telegramServiceRun(c)
+			}
+			if err != nil {
 				e.errf("telegram service install: %s failed: %s", strings.Join(c, " "), strings.TrimSpace(string(out)))
+				if plan.Kind == "launchd" {
+					again := "looptender telegram service install"
+					for _, a := range extra {
+						again += " " + shellQuote(a)
+					}
+					e.errf("No Telegram poller is running now. Bring it back with: %s", again)
+				}
 				return exitFailed
 			}
 		}

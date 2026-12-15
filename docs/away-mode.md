@@ -143,7 +143,7 @@ the paired chat may send:
   `--json`); while away, its channels line says so. A poller from an older
   build may not know `/afk` or `/back`, so status says "running on the
   installed build" only when the poller's recorded build matches the
-  installed one, and otherwise names it older or unknown, with the command
+  installed one, and otherwise names it a different or unknown build, with the command
   that restarts it ([which build answers](telegram.md#keeping-the-poller-running)).
 
 Older builds read an absence started from Telegram as unreadable, which counts
