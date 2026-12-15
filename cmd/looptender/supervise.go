@@ -1663,7 +1663,11 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.Wait = waitOf(l.StateDir, out.Control)
 		out.Withdrawn = withdrawnOf(l.StateDir)
 	}
-	out.Naming = namingOf(l, out.TargetAgent.BBThread)
+	targetProvider := ""
+	if out.TargetConfigured {
+		targetProvider = out.TargetAgent.Provider
+	}
+	out.Naming = namingOf(l, out.TargetAgent.BBThread, targetProvider)
 	out.Lineage, out.ContinuedFrom = lineageOf(l.StateDir)
 	out.SuccessorThread = successorThreadOf(l.StateDir, ctl, out.Archived, out.PrimaryAgent.BBThread, out.TargetAgent.BBThread)
 	out.DecisionsRecord = decisionsRecordOf(cfg)

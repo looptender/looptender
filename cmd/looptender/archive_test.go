@@ -260,7 +260,7 @@ func TestDisplayNameRuleAndStoredName(t *testing.T) {
 	}
 	dir := t.TempDir()
 	l := config.Loop{Name: "example-loop", StateDir: dir, Progress: config.Progress{Repositories: []string{"/fictional/src/example-project"}}}
-	if n := namingOf(l, "thr_example1"); n.DisplayName != "example-loop" || n.NameSource != "slug" || n.Project != "example-project" {
+	if n := namingOf(l, "thr_example1", ""); n.DisplayName != "example-loop" || n.NameSource != "slug" || n.Project != "example-project" {
 		t.Fatalf("%+v", n)
 	}
 	now := time.Now()
@@ -270,20 +270,20 @@ func TestDisplayNameRuleAndStoredName(t *testing.T) {
 	if err := state.NoteThreadTitle(dir, "thr_example1", "Renamed in BB (Codex)", nil, now); err != nil {
 		t.Fatal(err)
 	}
-	n := namingOf(l, "thr_example1")
+	n := namingOf(l, "thr_example1", "")
 	if n.DisplayName != "Renamed in BB (Codex)" || n.NameSource != state.DisplayNameThreadTitle || n.TitleDiffers || n.ThreadTitle != "Renamed in BB (Codex)" || n.Slug != "example-loop" {
 		t.Fatalf("%+v", n)
 	}
 	if w := n.withoutPrivate(); w.ThreadTitle != "" || w.DisplayName != "Renamed in BB (Codex)" {
 		t.Fatalf("%+v", w)
 	}
-	if other := namingOf(l, "thr_another"); other.DisplayName != l.Name || other.ThreadTitle != "" {
+	if other := namingOf(l, "thr_another", ""); other.DisplayName != l.Name || other.ThreadTitle != "" {
 		t.Fatalf("old target label %+v", other)
 	}
 	if err := state.SaveDisplayName(dir, "Coordinator for /Users/example/x", state.DisplayNameSet, now); err != nil {
 		t.Fatal(err)
 	}
-	if n := namingOf(l, ""); n.NameSource != state.DisplayNameSet || strings.Contains(n.DisplayName, "/Users/") || !strings.HasPrefix(n.DisplayName, "Coordinator for ") {
+	if n := namingOf(l, "", ""); n.NameSource != state.DisplayNameSet || strings.Contains(n.DisplayName, "/Users/") || !strings.HasPrefix(n.DisplayName, "Coordinator for ") {
 		t.Fatalf("%+v", n)
 	}
 }
@@ -338,13 +338,13 @@ func TestDisplayNameKeepsAPersonsNameAndAnAllRouteTitle(t *testing.T) {
 	if err := state.NoteThreadTitle(dir, "thr_example1", "(Claude 4)", nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if n := namingOf(l, "thr_example1"); n.NameSource != state.DisplayNameThreadTitle || n.DisplayName != "(Claude 4)" {
+	if n := namingOf(l, "thr_example1", ""); n.NameSource != state.DisplayNameThreadTitle || n.DisplayName != "(Claude 4)" {
 		t.Fatalf("all-route title: %+v", n)
 	}
 	if err := state.SaveDisplayName(dir, "Coordinator (Claude 4)", state.DisplayNameSet, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if n := namingOf(l, ""); n.DisplayName != "Coordinator (Claude 4)" || n.NameSource != state.DisplayNameSet {
+	if n := namingOf(l, "", ""); n.DisplayName != "Coordinator (Claude 4)" || n.NameSource != state.DisplayNameSet {
 		t.Fatalf("set name changed: %+v", n)
 	}
 }

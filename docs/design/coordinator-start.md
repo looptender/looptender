@@ -157,8 +157,11 @@ coordinators.
 
 **When the provider changes.** A BB thread never changes provider, so its title
 stays right. A loop can, so in slice 3 Looptender stores the name without the
-provider and shows the provider of the route the loop is on. Until then the
-stored name can be out of date after a move, as it can today.
+provider and shows the provider of the route the loop is on. Built: a
+coordinator's role, project and number are recorded in their own file,
+`loop-role.json`, beside an unchanged `display-name.json`, and the name is shown
+with the current route's provider while it still follows the rule. A loop set up
+before this, or with a name a person changed, keeps the name as recorded.
 
 **Other supervised threads.** The form's other choice is **One task**. Its
 loop is named `Project · <thread title>`, for example

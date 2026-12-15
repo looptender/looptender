@@ -19,6 +19,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/contextimport"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/coordname"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/loopcontext"
 	"github.com/looptender/looptender/internal/prompt"
@@ -1452,6 +1453,15 @@ func initRecordNames(e env, o initOptions, cfgPath string, tell io.Writer) {
 	if o.displayName != "" {
 		if cfg, err := config.Load(cfgPath); err != nil || state.SaveDisplayName(cfg.Loop.StateDir, o.displayName, state.DisplayNameSet, time.Now()) != nil {
 			e.errf("init: warning: the display name could not be recorded; set it with looptender display-name -c %s", commandQuote(cfgPath))
+		}
+	}
+	if initRoleName(o) == initRoleCoordinator {
+		role := state.LoopRole{Role: state.RoleCoordinator}
+		if p, ok := coordname.Parse(o.displayName); ok {
+			role.Project, role.Number = state.CleanDisplayName(p.Project), p.Number
+		}
+		if cfg, err := config.Load(cfgPath); err != nil || state.SaveLoopRole(cfg.Loop.StateDir, role, time.Now()) != nil {
+			e.errf("init: warning: the loop's role could not be recorded; its name is still shown as it was given")
 		}
 	}
 	if o.succeeds != "" {

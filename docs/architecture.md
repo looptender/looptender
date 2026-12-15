@@ -690,7 +690,15 @@ send destination rather than the former target; they read only the existing
 bounded display records and do not change stable loop identity or the wake's
 nonapproval disclaimer. `display-name.json` retains custom/automatic/inherited provenance;
 custom and ambiguous legacy inheritance remain pinned. No control, archive,
-creation or lifecycle policy changes with display naming.
+creation or lifecycle policy changes with display naming. `loop-role.json`,
+written by `init --role coordinator`, records the role and, for a name that
+follows the coordinator rule, its project and number. Display code alone reads
+it (`internal/displayname.WithRole`, a source test holds that): while
+`display-name.json` still holds that rule's name for that project and number,
+the name is shown with the provider of the route the loop is on now. A missing,
+unreadable or unknown-version role record reads as "role unknown" and leaves
+the name as recorded. `display-name.json` keeps its format, so an earlier build
+reads the same loop unchanged.
 
 ## Manual memory source bridge
 
