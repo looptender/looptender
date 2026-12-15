@@ -1,6 +1,9 @@
 # One goal for a project
 
-Proposal for decision. Start with headless loops on one device. No part requires BB.
+**Decided on 2026-12-15.** The owner approved G1 through G6 and the two
+follow-ups, G7a and G7b. G7b is approved in principle for after online
+teams. Implementation is pending. Start with headless loops on one device.
+No part requires BB.
 
 On the fictional project Orchard, the headless loop **Orchard · export** on
 **cedar** finished the export fix. Every remaining roadmap item needed a
@@ -334,7 +337,7 @@ the question. The thirteenth would not repeat it. Idle spacing, any configured
 idle hold, no-progress timeout and send caps still apply exactly as before.
 No new conversation, dispatch, failover, resume or automatic completion.
 
-## Proposed AGENTS.md wording
+## Approved AGENTS.md wording
 
 Add with slice 3.
 
@@ -365,45 +368,42 @@ Out of scope are roadmap parsing, transcript search, automatic planning,
 permission changes, cross-device synchronization, changes to loop completion
 or assignment rules, and creating or moving conversations.
 
-## Owner decisions
+## Owner decisions on 2026-12-15
 
-- **G1. Where should the goal live?** Reuse goal history at project scope
-  beside the agreement. Adopt the confirmed answer once and keep loop tasks.
-- **G2. What should skipping mean?** Show the fixed roadmap default and
-  send it as previewed only to loops sharing goals. It defers to the task
-  and agreement and asks when a person is needed or work runs out.
-- **G3. Can I ask my coordinator to update the goal?** Yes. Any bound loop
-  needs your request to propose a new outcome or done test. Looptender
-  cannot verify that request, so an agent can change the direction it sees
-  in its own next shared-goal wake, labelled pending, before you review it.
-  Keep writer labels, session attribution, notices, history and revert.
-  Only your edit or acknowledgement shares it with other loops.
-- **G4. What does sharing cost?** Opt in per loop. Allow up to 2 KiB per
-  ordinary wake, with an optional short form for unchanged copies. Other
-  loops keep the last approved answer until you accept a proposal. Editing
-  never speeds up a wake, even during a 50-minute wait or a hold.
-- **G5. When should I hear about a gap?** Ask on an exhausted or waiting
-  list, or after three verified unchanged idle wakes. Without tracked
-  repositories or known turn facts only the list signals apply. Cap Telegram
-  questions at one per project per rolling day and once per episode.
-- **G6. Can I ask about or change a goal over Telegram?** Keep count-only
-  notices for now. Review and revert in Studio or the CLI. Reconsider TG5
-  first if the paired user's phone text should reach every opted-in loop
-  through a channel without end-to-end encryption.
-
-Reply **as recommended** to choose all six.
+- **G1. Storage.** Keep one project goal history beside the working
+  agreement. Adopt its confirmed goal once. Each loop keeps its own task.
+- **G2. Default.** When a person skips the goal, show the fixed roadmap
+  guidance and send it exactly as previewed to opted-in loops. The loop's
+  task and working agreement still take precedence.
+- **G3. Requested edits.** Any bound loop can propose a new outcome or done
+  test at a person's request. Looptender cannot verify the request. The
+  writing session can see its own proposal, labelled pending, on its next
+  eligible wake before anyone reviews it. Only a person's edit or acceptance
+  shares it with other loops. Keep writer labels, session attribution,
+  notices, history and revert.
+- **G4. Delivery.** Let each loop opt in to up to 2 KiB of project text on
+  each ordinary wake, with an optional short form for unchanged copies.
+  An edit never brings a wake forward or lifts a hold.
+- **G5. Work running out.** Ask when a maintained list runs out or all
+  remaining items need a person, or after three verified unchanged idle
+  wakes. Without tracked repositories or known turn facts only the list
+  signals apply. Limit Telegram questions to one per project per rolling
+  24 hours and once per episode.
+- **G6. Telegram.** Send anonymous counts only. Keep review and revert in
+  Studio and the CLI. Asking about or changing a goal by phone would
+  require a separate decision to revisit Telegram chat.
 
 ## Follow-up, not part of G1 to G6
 
-**G7a. Should one project cover several repositories?** Yes. Make this
-the default choice for one person on one device with one agreement and
-one audience for memory. Build it in a separate slice after the goal slices.
+**G7a. One project can cover several repositories.** Use this by default
+for one person on one device with one agreement and one audience for
+memory. Build it in a separate slice after the goal slices.
 
-**G7b. Should separate projects be able to form a group?** Yes in principle,
-as a separate decision. Defer groups until online Studio supports teams,
-multiple people and devices. The [online Studio design](accounts-and-online-studio.md)
-leaves teams out of its first scope. The Parcel example below depends on
-that future work. Choosing G7a alone approves no group sharing.
+**G7b. Linked groups are approved in principle.** Defer groups until
+online Studio supports teams, multiple people and devices. Each member's
+owner must accept every shared revision before its loops receive it.
+The [online Studio design](accounts-and-online-studio.md) leaves teams out
+of its first scope. The Parcel example below depends on that future work.
 
 ### Why siblings look unrelated today
 
