@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/gitexec"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -736,9 +737,8 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitexec.Progress(ctx, envvar.WithoutSupervisorSession(os.Environ()), args...)
 	cmd.Dir = dir
-	cmd.Env = append(envvar.WithoutSupervisorSession(os.Environ()), "GIT_OPTIONAL_LOCKS=0")
 	cmd.WaitDelay = gitWaitDelay
 	gitProcessGroup(cmd)
 	out := &cappedOutput{cancel: cancel}

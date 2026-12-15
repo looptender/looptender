@@ -4,14 +4,14 @@ package main
 
 import (
 	"errors"
-	"path/filepath"
 	"strings"
 
 	"golang.org/x/sys/unix"
 )
 
 type agreementPinnedFolder struct {
-	fd int
+	fd    int
+	limit int
 }
 
 func agreementFolderErr(err error) error {
@@ -34,14 +34,19 @@ func agreementNoCheckoutAt(fd int) error {
 }
 
 func openAgreementFolder(path string, create bool) (agreementFolder, error) {
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return nil, errors.New("the folder is not a clean absolute path")
-	}
-	fd, err := unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	return openPinnedFolder("/", path, create, agreementReadLimit)
+}
+
+func openPinnedFolder(base, path string, create bool, limit int) (agreementFolder, error) {
+	rel, err := pinnedRelative(base, path)
 	if err != nil {
 		return nil, err
 	}
-	for _, part := range strings.Split(strings.TrimPrefix(path, "/"), "/") {
+	fd, err := unix.Open(base, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	for _, part := range strings.Split(rel, "/") {
 		if part == "" {
 			continue
 		}
@@ -67,7 +72,19 @@ func openAgreementFolder(path string, create bool) (agreementFolder, error) {
 		unix.Close(fd)
 		return nil, err
 	}
-	return &agreementPinnedFolder{fd: fd}, nil
+	return &agreementPinnedFolder{fd: fd, limit: limit}, nil
+}
+
+func (f *agreementPinnedFolder) mkdir(name string) error {
+	if err := unix.Mkdirat(f.fd, name, 0o700); err != nil {
+		return err
+	}
+	fd, err := unix.Openat(f.fd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return agreementFolderErr(err)
+	}
+	unix.Close(fd)
+	return nil
 }
 
 func (f *agreementPinnedFolder) close() { unix.Close(f.fd) }
@@ -99,7 +116,7 @@ func (f *agreementPinnedFolder) read(name string) ([]byte, error) {
 			return out, nil
 		}
 		out = append(out, buf[:n]...)
-		if len(out) > agreementReadLimit {
+		if len(out) > f.limit {
 			return nil, errAgreementTooLarge
 		}
 	}
