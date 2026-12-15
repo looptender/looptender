@@ -76,7 +76,7 @@ func routerDefaultLoginMarkFor(routerDir, accountsDir, account string, clear boo
 	return p, "", ""
 }
 
-func routerDefaultLoginMarkPrepare(routerDir, accountsDir, account string, clear bool) ([]string, *panelResult, string) {
+func routerDefaultLoginMarkPrepare(routerDir, accountsDir, account string, clear bool) ([]dockText, *panelResult, string) {
 	if supervisedCaller() {
 		return nil, &panelResult{Outcome: "refused", Text: "Only a person can change which account is the default login, from Studio opened outside BB. Nothing was changed."}, ""
 	}
@@ -93,18 +93,18 @@ func routerDefaultLoginMarkPrepare(routerDir, accountsDir, account string, clear
 		return nil, &panelResult{Outcome: "choose_default_login", Text: routerDefaultLoginQuestion, Lines: []string{"Login folder: " + folder, "Not checked: no sign-in runs."}, Choices: p.choices}, ""
 	}
 	if clear {
-		return []string{
-			"Stops treating " + p.marked.Label + " as this computer's default Claude Code login (" + folder + ").",
-			"If switching is on, sessions on the default login stop switching until the default login is named again.",
-			"Writes the lowest accounts-file schema the remaining accounts need. Reads no credential and signs nothing in.",
-			"A provider refusal the router holds on the default login stays recorded, and applies again if an account is marked, until a person lifts it with `looptender router retry --default-login --lift-restriction`.",
+		return []dockText{
+			txt("Stops treating " + p.marked.Label + " as this computer's default Claude Code login (" + folder + ")."),
+			txt("If switching is on, sessions on the default login stop switching until the default login is named again."),
+			txt("Writes the lowest accounts-file schema the remaining accounts need. Reads no credential and signs nothing in."),
+			txt("A provider refusal the router holds on the default login stays recorded, and applies again if an account is marked, until a person lifts it with `looptender router retry --default-login --lift-restriction`."),
 		}, nil, p.key
 	}
-	return []string{
-		"Marks " + p.target.Label + " instead of " + p.marked.Label + " as this computer's default Claude Code login (" + folder + "). Adds no account.",
-		"Not checked: it is your statement. If it is wrong, sessions on the default login only miss switching; they are never charged to " + p.target.Label + ".",
-		"Reads no credential and signs nothing in.",
-		"Older looptender builds refuse the accounts file until the mark is cleared.",
+	return []dockText{
+		txt("Marks " + p.target.Label + " instead of " + p.marked.Label + " as this computer's default Claude Code login (" + folder + "). Adds no account."),
+		caveat("Not checked: it is your statement. If it is wrong, sessions on the default login only miss switching; they are never charged to " + p.target.Label + "."),
+		txt("Reads no credential and signs nothing in."),
+		caveat("Older looptender builds refuse the accounts file until the mark is cleared."),
 	}, nil, p.key
 }
 

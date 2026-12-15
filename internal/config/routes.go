@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -26,6 +27,8 @@ const maxRoutePath = 4096
 
 const MaxStandardRoutes = 64
 
+const MaxRouteProfiles = 32
+
 const (
 	EnterSameConversation = "same_conversation"
 	EnterNewConversation  = "new_conversation"
@@ -33,10 +36,11 @@ const (
 )
 
 type Routes struct {
-	Version    int         `yaml:"version"`
-	Redundancy Redundancy  `yaml:"redundancy,omitempty"`
-	Probe      ProbePolicy `yaml:"probe,omitempty"`
-	Routes     []Route     `yaml:"routes"`
+	Version    int                 `yaml:"version"`
+	Redundancy Redundancy          `yaml:"redundancy,omitempty"`
+	Probe      ProbePolicy         `yaml:"probe,omitempty"`
+	Routes     []Route             `yaml:"routes"`
+	Profiles   map[string][]string `yaml:"profiles,omitempty"`
 	source     sourceSnapshot
 }
 
@@ -74,9 +78,23 @@ type RouteStatus struct {
 	Skipped    []RouteSkip
 	Warnings   []string
 	Digest     string
+	Profile    string
 }
 
 const StandardRoutesUnreadable = "standard route list unreadable: no other routes available"
+
+func (s RouteStatus) ProfileMissing() bool { return s.Problem == RoutesProfileMissing }
+
+func (s RouteStatus) UnreadableText() string {
+	if s.ProfileMissing() {
+		return ProfileMissingText(s.Profile)
+	}
+	return StandardRoutesUnreadable
+}
+
+func ProfileMissingText(name string) string {
+	return fmt.Sprintf("route_profile %s is not in the standard route list (%s): no other routes available, and the loop does not fall back to the default order", name, RoutesProfileMissing)
+}
 
 func (l Loop) FollowsStandard() bool { return l.Routes == RoutesStandard }
 
@@ -141,6 +159,7 @@ const (
 	RoutesNamedTwice     = "named_twice"
 	RoutesUnreadableFile = "unreadable"
 	RoutesInvalid        = "invalid"
+	RoutesProfileMissing = "profile_missing"
 )
 
 type RoutesFileError struct {
@@ -331,6 +350,36 @@ func (r *Routes) Validate() error {
 			add("%sprobe.model must be a plain name", where)
 		}
 	}
+	if len(r.Profiles) > MaxRouteProfiles {
+		add("profiles: at most %d profiles", MaxRouteProfiles)
+	}
+	names := make([]string, 0, len(r.Profiles))
+	for name := range r.Profiles {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		ids := r.Profiles[name]
+		if !nameRE.MatchString(name) {
+			add("profiles: name %q must be lowercase letters, digits, and hyphens", name)
+		}
+		if len(ids) == 0 {
+			add("profiles.%s: name at least one route", name)
+		}
+		if len(ids) > MaxStandardRoutes {
+			add("profiles.%s: at most %d routes", name, MaxStandardRoutes)
+		}
+		inProfile := map[string]bool{}
+		for _, id := range ids {
+			switch {
+			case !nameRE.MatchString(id) || id == "primary":
+				add("profiles.%s: %q is not a route id", name, id)
+			case inProfile[id]:
+				add("profiles.%s: route %q is repeated", name, id)
+			}
+			inProfile[id] = true
+		}
+	}
 	return errors.Join(errs...)
 }
 
@@ -368,10 +417,49 @@ func accountEnv(provider string) string {
 	return "CLAUDE_CONFIG_DIR"
 }
 
-func (r *Routes) Resolve(l Loop) (*Fallbacks, []RouteSkip) {
-	fb := &Fallbacks{Version: 1, Redundancy: r.Redundancy, Probe: r.Probe, source: r.source}
+func (r *Routes) Profile(name string) ([]Route, []RouteSkip, bool) {
+	ids, ok := r.Profiles[name]
+	if !ok {
+		return nil, nil, false
+	}
+	var out []Route
 	var skipped []RouteSkip
-	for _, rt := range r.Routes {
+	for _, id := range ids {
+		rt, found := r.Find(id)
+		if !found {
+			skipped = append(skipped, RouteSkip{ID: id, Reason: RouteSkipNotListed})
+			continue
+		}
+		out = append(out, rt)
+	}
+	return out, skipped, true
+}
+
+func (r *Routes) ForProfile(name string) (*Routes, bool) {
+	if name == "" {
+		return r, true
+	}
+	picked, _, ok := r.Profile(name)
+	if !ok {
+		return nil, false
+	}
+	narrowed := *r
+	narrowed.Routes = picked
+	return &narrowed, true
+}
+
+func (r *Routes) Resolve(l Loop) (*Fallbacks, []RouteSkip) {
+	routes := r.Routes
+	var skipped []RouteSkip
+	if l.RouteProfile != "" {
+		picked, missing, ok := r.Profile(l.RouteProfile)
+		if !ok {
+			return nil, nil
+		}
+		routes, skipped = picked, missing
+	}
+	fb := &Fallbacks{Version: 1, Redundancy: r.Redundancy, Probe: r.Probe, source: r.source}
+	for _, rt := range routes {
 		c, reason := resolveRoute(l, rt, fb.Redundancy, fb.Probe)
 		if reason != "" {
 			skipped = append(skipped, RouteSkip{ID: rt.ID, Reason: reason})
@@ -389,6 +477,7 @@ func (r *Routes) Resolve(l Loop) (*Fallbacks, []RouteSkip) {
 const (
 	RouteSkipOff       = "switched off in the standard list"
 	RouteSkipSameGroup = "draws on the same usage limit as this loop's first route"
+	RouteSkipNotListed = "named by the profile but not in the standard list"
 )
 
 func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidate, string) {
@@ -575,6 +664,13 @@ func (c *Config) acceptStandardRoutes(r *Routes, err error) {
 	}
 	c.routesSource = r.source
 	c.RouteList.Digest = fmt.Sprintf("%x", r.source.sum)
+	c.RouteList.Profile = c.Loop.RouteProfile
+	if c.Loop.RouteProfile != "" {
+		if _, ok := r.Profiles[c.Loop.RouteProfile]; !ok {
+			c.RouteList.Unreadable, c.RouteList.Problem = true, RoutesProfileMissing
+			return
+		}
+	}
 	fb, skipped := r.Resolve(c.Loop)
 	c.RouteList.Skipped = skipped
 	if fb == nil {

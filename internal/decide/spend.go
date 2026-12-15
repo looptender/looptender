@@ -65,14 +65,18 @@ type SpendRecord struct {
 	At      time.Time
 	CostUSD float64
 	Known   bool
+	NoUsage string
+	Marks   SpendMarks
 	Clears  string
 }
 
 type SpendDay struct {
 	Day         string
 	Routes      map[string]float64
+	Marks       map[string]SpendMarks
 	Loop        float64
 	Unknown     map[string]bool
+	NoUsage     map[string]string
 	ClockBehind bool
 	Latest      time.Time
 }
@@ -97,7 +101,7 @@ func SumSpend(records []SpendRecord, now time.Time) SpendDay {
 	if behind {
 		ref = latest
 	}
-	day := SpendDay{Day: UTCDay(ref), Routes: map[string]float64{}, Unknown: map[string]bool{}, ClockBehind: behind, Latest: latest}
+	day := SpendDay{Day: UTCDay(ref), Routes: map[string]float64{}, Marks: map[string]SpendMarks{}, Unknown: map[string]bool{}, NoUsage: map[string]string{}, ClockBehind: behind, Latest: latest}
 	sorted := make([]SpendRecord, 0, len(records))
 	for _, r := range records {
 		switch {
@@ -105,6 +109,9 @@ func SumSpend(records []SpendRecord, now time.Time) SpendDay {
 		case !r.Known || !validSpend(r.CostUSD):
 			if !cleared[spendKey{r.Route, r.ID}] {
 				day.Unknown[r.Route] = true
+				if r.NoUsage != "" {
+					day.NoUsage[r.Route] = r.NoUsage
+				}
 			}
 		case UTCDay(r.At) == day.Day:
 			sorted = append(sorted, r)
@@ -126,8 +133,17 @@ func SumSpend(records []SpendRecord, now time.Time) SpendDay {
 			continue
 		}
 		day.Routes[r.Route], day.Loop = route, loop
+		day.Marks[r.Route] = day.Marks[r.Route].Add(r.Marks)
 	}
 	return day
+}
+
+func (d SpendDay) LoopMarks() SpendMarks {
+	var all SpendMarks
+	for _, m := range d.Marks {
+		all = all.Add(m)
+	}
+	return all
 }
 
 func validSpend(v float64) bool { return v >= 0 && !math.IsInf(v, 0) && !math.IsNaN(v) }
@@ -150,15 +166,20 @@ func GateMeteredTurn(p MeteredPolicy, route string, day SpendDay) SpendGate {
 		return SpendGate{Hold: true, Reason: SpendClockBehind + ": this device's clock reads earlier than the latest spend record (UTC " + day.Latest.UTC().Format(time.RFC3339) + "), so no fresh day's ceiling is granted to metered route " + route + "; check the clock first: if it is right, a person runs looptender metered show and metered clear --turn ID for each turn dated ahead of it, and resumes"}
 	}
 	if unknown := sortedRoutes(day.Unknown); len(unknown) > 0 {
+		for i, id := range unknown {
+			if why := NoUsageText(day.NoUsage[id]); why != "" {
+				unknown[i] += " (" + why + ")"
+			}
+		}
 		return SpendGate{Hold: true, Reason: SpendUnknown + ": a turn on metered route " + strings.Join(unknown, ", ") + " has no spend reading, so this loop's spend is unknown and no turn starts on metered route " + route + "; check the provider's usage, then a person runs looptender metered show and metered clear --turn ID, and resumes"}
 	}
 	routeCeiling := p.Routes[route]
 	spent := day.Routes[route]
 	if centsFloor(routeCeiling-spent) < MinTurnBudgetUSD {
-		return SpendGate{Hold: true, Reason: fmt.Sprintf("%s: metered route %s has spent an estimated %s of its %s daily ceiling (UTC %s)%s", SpendCeiling, route, usdUp(spent), usd(routeCeiling), day.Day, underACent(spent, routeCeiling))}
+		return SpendGate{Hold: true, Reason: fmt.Sprintf("%s: metered route %s has spent an estimated %s of its %s daily ceiling (UTC %s)%s%s", SpendCeiling, route, usdUp(spent), usd(routeCeiling), day.Day, underACent(spent, routeCeiling), day.Marks[route].Text())}
 	}
 	if centsFloor(p.LoopDailyCeilingUSD-day.Loop) < MinTurnBudgetUSD {
-		return SpendGate{Hold: true, Reason: fmt.Sprintf("%s: this loop's metered routes have spent an estimated %s of its %s daily ceiling (UTC %s)%s; next route %s", SpendCeiling, usdUp(day.Loop), usd(p.LoopDailyCeilingUSD), day.Day, underACent(day.Loop, p.LoopDailyCeilingUSD), route)}
+		return SpendGate{Hold: true, Reason: fmt.Sprintf("%s: this loop's metered routes have spent an estimated %s of its %s daily ceiling (UTC %s)%s%s; next route %s", SpendCeiling, usdUp(day.Loop), usd(p.LoopDailyCeilingUSD), day.Day, underACent(day.Loop, p.LoopDailyCeilingUSD), day.LoopMarks().Text(), route)}
 	}
 	return SpendGate{RemainingUSD: centsFloor(math.Min(routeCeiling-spent, p.LoopDailyCeilingUSD-day.Loop))}
 }

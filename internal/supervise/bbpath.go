@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/looptender/looptender/internal/adapter/contract"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -67,6 +68,47 @@ func StopReachable(cfg *config.Config) bool {
 	_, agent := t.resolve(st.Target())
 	_, ok := stopAgent(agent, st)
 	return ok
+}
+
+type StopReach string
+
+const (
+	StopCutsTurn     StopReach = "cuts_turn"
+	StopOnlyNextSend StopReach = "only_next_send"
+	StopOnlyChecks   StopReach = "only_checks"
+	StopReachUnknown StopReach = "unknown"
+)
+
+func StopReachOf(a config.Agent) StopReach {
+	if config.ObservedOnly(a.Adapter) {
+		return StopOnlyChecks
+	}
+	c, ok := contract.For(a.Adapter)
+	if !ok {
+		return StopReachUnknown
+	}
+	stops := c.Declared().Stoppable
+	switch c.Stop {
+	case contract.StopConfiguredCommand:
+		stops = a.Process != nil && len(a.Process.StopCommand) > 0
+	case contract.StopDeclared:
+		stops = a.Custom != nil && a.Custom.Definition.Capabilities.CanBeStopped
+	}
+	if stops {
+		return StopCutsTurn
+	}
+	return StopOnlyNextSend
+}
+
+func CurrentStopReach(cfg *config.Config) StopReach {
+	st, err := state.Load(cfg.Loop.StateDir)
+	if err != nil {
+		return StopReachUnknown
+	}
+	fb, _ := EffectiveRoutes(cfg, st)
+	t := &tick{cfg: cfg, loop: cfg.Loop, fb: fb, st: st, res: &Result{}}
+	_, agent := t.resolve(st.Target())
+	return StopReachOf(agent)
 }
 
 func recordBBProgram(stateDir, path, searchPath string) {

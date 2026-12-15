@@ -22,6 +22,10 @@ type meteredAmount struct {
 	TurnsUnknown    int      `json:"turnsUnknown,omitempty"`
 	TurnsRunning    int      `json:"turnsRunning,omitempty"`
 	TurnsCleared    int      `json:"turnsCleared,omitempty"`
+	TurnsGuessed    int      `json:"turnsPriceGuessed,omitempty"`
+	TurnsNoBasis    int      `json:"turnsPriceNotReported,omitempty"`
+	TurnsNoVersion  int      `json:"turnsVersionNotChecked,omitempty"`
+	TurnsNoTotal    int      `json:"turnsTotalNotConfirmed,omitempty"`
 }
 
 type meteredStatus struct {
@@ -48,6 +52,9 @@ type meteredTurnRow struct {
 	Unknown bool      `json:"spendUnknown,omitempty"`
 	Ahead   bool      `json:"datedAheadOfClock,omitempty"`
 	CostUSD *float64  `json:"estimatedCostUsd,omitempty"`
+	Basis   string    `json:"priceBasis,omitempty"`
+	Counted string    `json:"costCounted,omitempty"`
+	NoUsage string    `json:"-"`
 }
 
 type routeBasis struct {
@@ -156,7 +163,7 @@ func readMeteredSpend(cfg *config.Config, now time.Time) (meteredRecord, error) 
 			continue
 		}
 		if s, ok := r.LatestTurnSpend(); ok {
-			if err := f.Settle(u.Route, s.ID, s.EndedAt, now, s.CostUSD); err != nil {
+			if err := f.Settle(u.Route, s, now); err != nil {
 				return out, err
 			}
 		}
@@ -195,12 +202,13 @@ func meteredStatusOf(loaded *config.Config, now time.Time) *meteredStatus {
 	policy, refused := approvedMetered(cfg, path)
 	st, _ := state.Load(cfg.Loop.StateDir)
 	day := decide.SumSpend(rec.Records(rec.running[st.Target()]), now)
-	amountOf := func(ceiling, spent float64, ours func(route string) bool) meteredAmount {
+	amountOf := func(ceiling, spent float64, marks decide.SpendMarks, ours func(route string) bool) meteredAmount {
 		a := meteredAmount{DailyCeilingUSD: ceiling}
 		if readErr != nil {
 			return a
 		}
 		a.SpentUSD = &spent
+		a.TurnsGuessed, a.TurnsNoBasis, a.TurnsNoVersion, a.TurnsNoTotal = marks.PriceGuessed, marks.PriceNotReported, marks.VersionNotChecked, marks.TotalNotConfirmed
 		for _, r := range rec.Turns {
 			switch {
 			case !ours(r.Route):
@@ -215,10 +223,10 @@ func meteredStatusOf(loaded *config.Config, now time.Time) *meteredStatus {
 		return a
 	}
 	out := &meteredStatus{Day: day.Day, SpendUnreadable: readErr != nil, Routes: []meteredRouteView{},
-		meteredAmount: amountOf(policy.LoopDailyCeilingUSD, day.Loop, func(string) bool { return true })}
+		meteredAmount: amountOf(policy.LoopDailyCeilingUSD, day.Loop, day.LoopMarks(), func(string) bool { return true })}
 	add := func(id string, ceiling float64, hold string) {
 		out.Routes = append(out.Routes, meteredRouteView{ID: id, Hold: hold, HoldCode: reasonCode(hold),
-			meteredAmount: amountOf(ceiling, day.Routes[id], func(route string) bool { return route == id })})
+			meteredAmount: amountOf(ceiling, day.Routes[id], day.Marks[id], func(route string) bool { return route == id })})
 	}
 	for _, r := range routes {
 		ceiling, hold := r.DailyCeilingUSD, refused[r.ID]
@@ -247,27 +255,24 @@ func meteredStatusOf(loaded *config.Config, now time.Time) *meteredStatus {
 		}
 		if u.CostUSD != nil && !u.Open {
 			row.CostUSD = u.CostUSD
+			row.Basis, row.Counted = decide.SpendMarkNames(u.Basis, u.Counted)
 		} else {
 			row.Unknown = !row.Running && u.Unknown()
+			if row.Unknown {
+				row.NoUsage = u.NoUsage
+			}
 		}
 		out.Turns = append(out.Turns, row)
 	}
 	return out
 }
 
+func (a meteredAmount) marks() decide.SpendMarks {
+	return decide.SpendMarks{PriceGuessed: a.TurnsGuessed, PriceNotReported: a.TurnsNoBasis, VersionNotChecked: a.TurnsNoVersion, TotalNotConfirmed: a.TurnsNoTotal}
+}
+
 func (a meteredAmount) notes() string {
-	out := ""
-	for _, n := range []struct {
-		count int
-		what  string
-	}{{a.TurnsUnknown, "unknown"}, {a.TurnsRunning, "running"}, {a.TurnsCleared, "cleared without its cost"}} {
-		if n.count == 1 {
-			out += ", 1 turn " + n.what
-		} else if n.count > 1 {
-			out += fmt.Sprintf(", %d turns %s", n.count, n.what)
-		}
-	}
-	return out
+	return decide.TurnsText(a.TurnsUnknown, "unknown") + decide.TurnsText(a.TurnsRunning, "running") + decide.TurnsText(a.TurnsCleared, "cleared without its cost") + a.marks().Text()
 }
 
 func (a meteredAmount) text(after string) string {
@@ -285,7 +290,7 @@ func (a meteredAmount) text(after string) string {
 		of = " of " + of
 	}
 	notes, least := a.notes(), ""
-	if notes != "" {
+	if marks := a.marks(); !marks.MayBeOver() && (marks.MayBeUnder() || a.TurnsUnknown+a.TurnsRunning+a.TurnsCleared > 0) {
 		least = "at least "
 	}
 	return fmt.Sprintf("%san estimated $%.2f%s%s%s", least, *a.SpentUSD, of, after, notes)
@@ -346,7 +351,10 @@ func printMeteredRoutes(w io.Writer, out *meteredStatus) {
 		case u.Running:
 			what = "still running"
 		case u.CostUSD != nil:
-			what = fmt.Sprintf("an estimated $%.2f", *u.CostUSD)
+			what = fmt.Sprintf("an estimated $%.2f", *u.CostUSD) + decide.MarkSpend(*u.CostUSD, u.Basis, u.Counted).TurnText()
+		}
+		if why := decide.NoUsageText(u.NoUsage); why != "" {
+			what += ": " + why
 		}
 		if u.Ahead {
 			what += ", dated ahead of this device's clock"

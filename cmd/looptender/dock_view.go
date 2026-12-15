@@ -204,6 +204,8 @@ type dockLoop struct {
 	RouteBilling      []routeBasis           `json:"routeBilling,omitempty"`
 	Metered           *meteredStatus         `json:"metered,omitempty"`
 	repositories      []string
+	nativeLanes       int
+	nativeUnsure      bool
 	atLimit           *atLimitFacts
 	move              *studioLoopMove
 	repoSlug          string
@@ -847,28 +849,29 @@ type dockChainInput struct {
 }
 
 type dockInput struct {
-	Entry        registry.Entry
-	Client       clientStatusReport
-	Status       *statusOut
-	Runs         runsLoop
-	RunsKnown    bool
-	Chain        *dockChainInput
-	Hold         *dockHold
-	Timeline     *timelineReport
-	Hostname     string
-	Daemon       daemonStatus
-	ServiceFile  string
-	AdoptRecord  *adoptRecord
-	FreshService *freshService
-	BuildChange  *dockBuildChange
-	LaneTitles   *state.LaneTitles
-	Cortex       *dockCortexView
-	Timing       *dockTimingView
-	Repositories []string
-	RepoSlug     string
-	Move         *studioLoopMove
-	NativeLanes  []nativelane.Lane
-	AtLimit      *atLimitFacts
+	Entry             registry.Entry
+	Client            clientStatusReport
+	Status            *statusOut
+	Runs              runsLoop
+	RunsKnown         bool
+	Chain             *dockChainInput
+	Hold              *dockHold
+	Timeline          *timelineReport
+	Hostname          string
+	Daemon            daemonStatus
+	ServiceFile       string
+	AdoptRecord       *adoptRecord
+	FreshService      *freshService
+	BuildChange       *dockBuildChange
+	LaneTitles        *state.LaneTitles
+	Cortex            *dockCortexView
+	Timing            *dockTimingView
+	Repositories      []string
+	RepoSlug          string
+	Move              *studioLoopMove
+	NativeLanes       []nativelane.Lane
+	NativeLanesUnread bool
+	AtLimit           *atLimitFacts
 }
 
 type dockHold struct {
@@ -1350,8 +1353,13 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	if failed > 0 {
 		l.LanesFailed = dockPlural(failed, "lane failed", "lanes failed")
 	}
+	l.nativeUnsure = in.NativeLanesUnread
 	for _, ln := range in.NativeLanes {
+		if ln.State == nativelane.Unknown {
+			l.nativeUnsure = true
+		}
 		if ln.State == nativelane.Running {
+			l.nativeLanes++
 			l.LanesRunning++
 		}
 	}
