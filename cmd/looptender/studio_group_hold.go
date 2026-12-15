@@ -18,18 +18,15 @@ func studioLeftOut(items []panelGroupItem) []panelGroupItem {
 }
 
 func studioLeftOutWhy(items []panelGroupItem) string {
-	busy := 0
+	counts := map[string]int{}
 	for _, it := range items {
-		if it.why == "busy" {
-			busy++
-		}
+		counts[it.why]++
 	}
 	var parts []string
-	if busy > 0 {
-		parts = append(parts, fmt.Sprintf("%d mid-check", busy))
-	}
-	if n := len(items) - busy; n > 0 {
-		parts = append(parts, fmt.Sprintf("%d unreadable", n))
+	for _, w := range []struct{ why, words string }{{"busy", "mid-check"}, {"unreadable", "unreadable"}, {"config", "with no readable configuration"}, {"local", "under local control"}} {
+		if n := counts[w.why]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, w.words))
+		}
 	}
 	return strings.Join(parts, ", ")
 }
@@ -43,7 +40,7 @@ func studioGroupHoldReview(p panelPreview, items []panelGroupItem, summary strin
 		fits++
 		if it.now() {
 			now++
-		} else if studioNoSupervisor(it.loop.Supervisor) && it.reach != supervise.StopOnlyChecks && it.reach != supervise.StopOnlyNextSend {
+		} else if studioNoSupervisor(it.loop) && it.reach != supervise.StopOnlyChecks && it.reach != supervise.StopOnlyNextSend {
 			alone++
 		}
 		if it.stop != nil && it.stop.Queued != nil {
@@ -123,9 +120,9 @@ func studioGroupItemLine(it panelGroupItem, action string) string {
 		return name + " will be sent nothing more; a running turn finishes."
 	}
 	lanes := it.loop.nativeLanes
-	atLeast := false
+	atLeast := it.loop.nativeUnsure
 	if it.stop != nil && it.stop.Lanes != nil {
-		lanes, atLeast = lanes+*it.stop.Lanes, it.stop.LanesAtLeast
+		lanes, atLeast = lanes+*it.stop.Lanes, atLeast || it.stop.LanesAtLeast
 	} else if it.lanes() {
 		atLeast = true
 	}
@@ -176,9 +173,13 @@ func studioGroupResult(action string, g panelGroupResult, reviewed []panelGroupI
 		}
 	}
 	for _, it := range left {
-		why := "its control record could not be read"
-		if it.why == "busy" {
-			why = "looptender was in the middle of a check on it"
+		why := map[string]string{
+			"busy":   "looptender was in the middle of a check on it",
+			"config": "its configuration could not be read",
+			"local":  "it is under a local control record, which only its own coordinator changes",
+		}[it.why]
+		if why == "" {
+			why = "its control record could not be read"
 		}
 		lines = append(lines, it.Name+": left out, not "+panelDone[action]+"; "+why+".")
 	}

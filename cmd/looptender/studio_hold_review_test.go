@@ -49,6 +49,18 @@ func TestStudioHoldReviewsSayTheirLimitsInTwoLines(t *testing.T) {
 			l.nativeLanes = 2
 		}, []string{stopFirst, "Nothing is sent until you resume it. 2 of its lanes will keep running."}, ""},
 		{"stop of a headless loop with Looptender lanes", "stop", "Stop", func(l *panelLoop, _ *control.File, _ *panelPreview) { l.nativeLanes = 1 }, []string{stopFirst, "Nothing is sent until you resume it. At least 1 of its lanes will keep running."}, ""},
+		{"stop of a loop checked by ticks", "stop", "Stop", func(l *panelLoop, _ *control.File, _ *panelPreview) {
+			l.Supervisor, l.CheckedBy.Kind = "none_recorded", "ticks"
+		}, []string{stopFirst, "Nothing is sent until you resume it. Its lanes, if it has any, keep running."}, ""},
+		{"stop with Looptender lanes that cannot all be counted", "stop", "Stop", func(l *panelLoop, _ *control.File, p *panelPreview) {
+			p.Stop = &stopChoices{Immediately: true, Lanes: count(0)}
+			l.nativeUnsure = true
+		}, []string{stopFirst, "Nothing is sent until you resume it. Its lanes, if it has any, keep running."}, ""},
+		{"stop with BB lanes and an unknown Looptender lane", "stop", "Stop", func(l *panelLoop, _ *control.File, p *panelPreview) {
+			p.Stop = &stopChoices{Immediately: true, Lanes: count(2)}
+			l.nativeUnsure = true
+		}, []string{stopFirst, "Nothing is sent until you resume it. At least 2 of its lanes will keep running."}, ""},
+		{"stop with nothing on record checking it", "stop", "Stop", func(l *panelLoop, _ *control.File, _ *panelPreview) { l.Supervisor = "none_recorded" }, []string{"No supervisor is answering for this loop, so its next check may not come. If it does, it cuts off a running turn. This review cannot confirm that the session stopped.", "Nothing is sent until you resume it. Its lanes, if it has any, keep running."}, ""},
 		{"stop with no supervisor", "stop", "Stop", func(l *panelLoop, _ *control.File, _ *panelPreview) { l.Supervisor = "not_answering" }, []string{"No supervisor is answering for this loop, so its next check may not come. If it does, it cuts off a running turn. This review cannot confirm that the session stopped.", "Nothing is sent until you resume it. Its lanes, if it has any, keep running."}, ""},
 		{"stop of an owned loop", "stop", "Stop", func(_ *panelLoop, c *control.File, _ *panelPreview) {
 			c.Ownership = &control.Ownership{}
@@ -172,7 +184,7 @@ func TestAStudioStopReviewSaysWhatHappensToARunningTurn(t *testing.T) {
 		supervise.StopOnlyChecks:   "It never stops the session itself",
 		supervise.StopReachUnknown: "cuts off a running turn if its agent allows that. This review cannot confirm",
 	} {
-		if got := studioStopEffect(reach, "answering"); !strings.Contains(got, want) {
+		if got := studioStopEffect(reach, dockLoop{Supervisor: "answering"}); !strings.Contains(got, want) {
 			t.Errorf("%s: %q", reach, got)
 		}
 	}

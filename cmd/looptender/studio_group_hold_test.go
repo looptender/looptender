@@ -33,7 +33,7 @@ func TestStudioGroupHoldReviewsSayTheirLimitsInTwoLines(t *testing.T) {
 		{"next checks", "stop", []panelGroupItem{{Fits: true}, {Fits: true}}, "Each loop's next check cuts off a running turn where its agent allows that." + unsure, ends},
 		{"mixed", "stop", []panelGroupItem{{Fits: true, stop: stop(true)}, {Fits: true}, {why: "already"}, {why: "archived"}}, "Running turns are cut off where the agent allows: 1 loop on confirming, 1 at the next check." + unsure, ends},
 		{"left out", "stop", []panelGroupItem{{Fits: true}, {why: "busy"}, {why: "unreadable"}, {why: "already"}}, "2 loops are left out, not stopped (1 mid-check, 1 unreadable). Each loop's next check cuts off a running turn where its agent allows that." + unsure, ends},
-		{"no supervisor", "stop", []panelGroupItem{{Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "none_recorded"}}, {Fits: true, stop: stop(true), loop: dockLoop{Supervisor: "not_answering"}}, {Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "answering"}}}, "Running turns are cut off where the agent allows: 1 loop on confirming, 2 at the next check. No supervisor is answering for 1 of them, so the next check may not come." + unsure, ends},
+		{"no supervisor", "stop", []panelGroupItem{{Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "none_recorded"}}, {Fits: true, stop: stop(true), loop: dockLoop{Supervisor: "not_answering"}}, {Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "answering"}}, {Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "none_recorded", CheckedBy: dockCheckedBy{Kind: "ticks"}}}}, "Running turns are cut off where the agent allows: 1 loop on confirming, 3 at the next check. No supervisor is answering for 1 of them, so the next check may not come." + unsure, ends},
 		{"queued messages", "stop", []panelGroupItem{{Fits: true, stop: &stopChoices{Immediately: true, Queued: count(3)}}, {Fits: true, stop: &stopChoices{Immediately: true, Queued: count(1)}}}, "Running turns are cut off when you confirm, or by a check already running." + unsure, "Nothing is sent to a stopped loop until you resume it. Lanes keep running, and 4 queued messages may run."},
 		{"pause", "pause", []panelGroupItem{{Fits: true}}, "Nothing is sent to a paused loop until you resume it.", "Sessions are not stopped: running turns, running checks and lanes keep going."},
 		{"pause with one left out", "pause", []panelGroupItem{{Fits: true}, {why: "busy"}}, "1 loop is left out, not paused (1 mid-check). Nothing is sent to a paused loop until you resume it.", "Sessions are not stopped: running turns, running checks and lanes keep going."},
@@ -66,22 +66,24 @@ func TestStudioGroupDetailsAgreeWithTheLinesInView(t *testing.T) {
 		{Name: "example-b", Fits: true, reach: supervise.StopCutsTurn, stop: &stopChoices{Immediately: true, Lanes: count(2), Options: both}, loop: dockLoop{nativeLanes: 1}},
 		{Name: "example-c", Fits: true, reach: supervise.StopOnlyNextSend},
 		{Name: "example-d", Fits: true, reach: supervise.StopOnlyChecks, loop: dockLoop{Observed: true}},
-		{Name: "example-e", Fits: true, reach: supervise.StopCutsTurn},
+		{Name: "example-e", Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{nativeLanes: 1, nativeUnsure: true}},
 		{Name: "example-f", why: "already"},
 	}
 	for range 6 {
 		items = append(items, panelGroupItem{Name: "example-more", Fits: true, reach: supervise.StopCutsTurn})
 	}
-	items = append(items, panelGroupItem{Name: "example-y", why: "busy"}, panelGroupItem{Name: "example-z", why: "unreadable"})
+	items = append(items, panelGroupItem{Name: "example-y", why: "busy"}, panelGroupItem{Name: "example-z", why: "unreadable"}, panelGroupItem{Name: "example-config", why: "config"}, panelGroupItem{Name: "example-local", why: "local"})
 	got := studioGroupItemLines(items, "stop")
 	want := []string{
 		"example-y will not be stopped: looptender is in the middle of a check on it.",
 		"example-z will not be stopped: its control record could not be read.",
+		"example-config will not be stopped: its configuration could not be read.",
+		"example-local will not be stopped: it is under a local control record.",
 		"example-a will be stopped; its lanes could not be counted from here, and any running keep running.",
 		"example-b will be stopped; 3 of its lanes will keep running.",
 		"example-c will be sent nothing more; a running turn finishes.",
 		"example-d will no longer be checked; its session is never stopped.",
-		"example-e will be stopped.",
+		"example-e will be stopped; at least 1 of its lanes will keep running.",
 		"example-f is already stopped.",
 		"example-more will be stopped.",
 		"example-more will be stopped.",
@@ -138,10 +140,16 @@ func TestHoldingAllFromStudioNeverHidesALoopItLeftOut(t *testing.T) {
 					open = append(open, e)
 				}
 			}
-			if len(open) < 3 {
+			if len(open) < 5 {
 				t.Fatalf("%d loops can be held", len(open))
 			}
-			busy, broken := open[0], open[1]
+			busy, broken, unconfigured, local := open[0], open[1], open[2], open[3]
+			if err := os.WriteFile(unconfigured.ConfigPath, []byte("not: [valid"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(local.StateDir, control.FileName), []byte(`["`+control.LocalControlTag+`",{}]`), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			held, err := lock.AcquireNamed(busy.StateDir, lock.Control)
 			if err != nil {
 				t.Fatal(err)
@@ -156,15 +164,15 @@ func TestHoldingAllFromStudioNeverHidesALoopItLeftOut(t *testing.T) {
 				t.Fatalf("%+v", prep.Result)
 			}
 			done := panelDone[action]
-			if first := reviewTexts(prep.Preview.Lines)[0]; !strings.HasPrefix(first, "2 loops are left out, not "+done+" (1 mid-check, 1 unreadable).") {
+			if first := reviewTexts(prep.Preview.Lines)[0]; !strings.HasPrefix(first, "4 loops are left out, not "+done+" (1 mid-check, 1 unreadable, 1 with no readable configuration, 1 under local control).") {
 				t.Errorf("first line %q", first)
 			}
 			details := strings.Join(reviewTexts(prep.Preview.Details), "\n")
 			got := c.confirm("example-session", panelGroupKey, action, prep.Preview.Form, holdOptions{})
-			if got.Result == nil || got.Result.Outcome != "partial" || !strings.Contains(got.Result.Text, "2 loops were left out and not "+done) {
+			if got.Result == nil || got.Result.Outcome != "partial" || !strings.Contains(got.Result.Text, "4 loops were left out and not "+done) {
 				t.Fatalf("result %+v", got.Result)
 			}
-			for _, e := range []registry.Entry{busy, broken} {
+			for _, e := range []registry.Entry{busy, broken, unconfigured, local} {
 				if !strings.Contains(details, e.Loop+" will not be "+done) {
 					t.Errorf("details do not name %s:\n%s", e.Loop, details)
 				}

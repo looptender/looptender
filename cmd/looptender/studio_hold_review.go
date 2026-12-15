@@ -29,8 +29,8 @@ func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach super
 	switch {
 	case p.Action == "stop":
 		p.Lines = []dockText{
-			txt(studioStopEffect(reach, l.Supervisor)),
-			txt("Nothing is sent until you resume it. " + studioStopLanes(p.Stop, l.nativeLanes)),
+			txt(studioStopEffect(reach, l.dockLoop)),
+			txt("Nothing is sent until you resume it. " + studioStopLanes(p.Stop, l.dockLoop)),
 		}
 		if ctl.Ownership != nil {
 			details = append(details, txt("This loop is supervised for a conversation. Stopping here holds it for that conversation too; it does not tell the conversation why."))
@@ -57,11 +57,17 @@ func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach super
 	return p
 }
 
-func studioNoSupervisor(supervisor string) bool {
-	return supervisor == "none_recorded" || supervisor == "not_answering"
+func studioNoSupervisor(l dockLoop) bool {
+	switch l.Supervisor {
+	case "not_answering":
+		return true
+	case "none_recorded":
+		return l.CheckedBy.Kind != "ticks"
+	}
+	return false
 }
 
-func studioStopEffect(reach supervise.StopReach, supervisor string) string {
+func studioStopEffect(reach supervise.StopReach, l dockLoop) string {
 	unsure := " This review cannot confirm that the session stopped."
 	cuts := "cuts off a running turn"
 	switch reach {
@@ -72,7 +78,7 @@ func studioStopEffect(reach supervise.StopReach, supervisor string) string {
 	case supervise.StopReachUnknown:
 		cuts += " if its agent allows that"
 	}
-	if studioNoSupervisor(supervisor) {
+	if studioNoSupervisor(l) {
 		return "No supervisor is answering for this loop, so its next check may not come. If it does, it " + cuts + "." + unsure
 	}
 	return "The loop's next check " + cuts + "." + unsure
@@ -85,12 +91,16 @@ func studioQueued(n int, lead string) string {
 	return fmt.Sprintf("%s %d queued %s may run.", lead, n, plural(n, "message", "messages"))
 }
 
-func studioStopLanes(c *stopChoices, native int) string {
+func studioStopLanes(c *stopChoices, l dockLoop) string {
+	native := l.nativeLanes
 	queued := 0
 	if c != nil && c.Queued != nil {
 		queued = *c.Queued
 	}
-	if c == nil || c.Lanes == nil {
+	if c == nil || c.Lanes == nil || l.nativeUnsure {
+		if c != nil && c.Lanes != nil {
+			native += *c.Lanes
+		}
 		if native > 0 {
 			return fmt.Sprintf("At least %d of its lanes will keep running", native) + studioQueued(queued, ", and")
 		}

@@ -91,6 +91,10 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 		it.loop = seen[it.Key]
 		ctl, why := panelReadControl(e.StateDir)
 		switch {
+		case !panelGroupConfigured(e, action):
+			it.why = "config"
+		case panelGroupLocal(e, action):
+			it.why = "local"
 		case why != "" && strings.HasPrefix(why, "looptender is in the middle"):
 			it.why = "busy"
 		case why != "":
@@ -215,6 +219,10 @@ func panelGroupItemLine(it panelGroupItem, phrase, action string) string {
 		return it.Name + " is archived and is left as it is."
 	case it.why == "busy":
 		return it.Name + " will not be " + done + ": looptender is in the middle of a check on it."
+	case it.why == "config":
+		return it.Name + " will not be " + done + ": its configuration could not be read."
+	case it.why == "local":
+		return it.Name + " will not be " + done + ": it is under a local control record."
 	}
 	return it.Name + " will not be " + done + ": its control record could not be read."
 }
@@ -552,6 +560,21 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 		out.Lines = append(out.Lines, l.Text)
 	}
 	return out
+}
+
+func panelGroupConfigured(e registry.Entry, _ string) bool {
+	_, ok := clientConfig(e)
+	return ok
+}
+
+func panelGroupLocal(e registry.Entry, action string) bool {
+	cfg, ok := clientConfig(e)
+	if !ok {
+		return false
+	}
+	gate := map[string]string{"pause": "paused", "stop": "stop"}[action]
+	_, local := configuredLocalHold(cfg, gate)
+	return local
 }
 
 func panelGroupArchived(stateDir string, ctl control.File) bool {
