@@ -23,10 +23,10 @@ func Open(path string, create bool) (*Dir, error) {
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	for _, c := range parts {
+	for i, c := range parts {
 		beforeStep(c)
 		next, err := unix.Openat(fd, c, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-		if errors.Is(err, unix.ENOENT) && create {
+		if errors.Is(err, unix.ENOENT) && create && i == len(parts)-1 {
 			if merr := unix.Mkdirat(fd, c, 0o700); merr != nil && !errors.Is(merr, unix.EEXIST) {
 				unix.Close(fd)
 				return nil, ErrUnavailable

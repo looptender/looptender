@@ -25,6 +25,15 @@ func TestReadsNeverCreateAndWritesCreateTheFolder(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(base, "loop")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("reading created a folder: %v", err)
 	}
+	if _, err := Open(target, true); !errors.Is(err, ErrNotExist) {
+		t.Fatalf("a missing parent was created: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(base, "loop")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a missing parent was created: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(base, "loop"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	d, err := Open(target, true)
 	if err != nil {
 		t.Fatal(err)

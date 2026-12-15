@@ -701,13 +701,18 @@ the name as recorded. The record is read and written only through
 `internal/pinneddir`. On Unix it opens the loop's state folder one path
 component at a time from `/`, each relative to the folder opened before it
 and without following a link, so a parent renamed or replaced by a link while
-the path is being opened is never followed. Writing creates missing folders
-the same way; reading creates nothing. The file is then opened inside that
-folder without following a link and without blocking, must be a regular file,
-and is read within 4 KiB; a write goes to a new temporary file renamed into
-place. On Windows there is no such open: the path must resolve to itself, the
-folder is opened as an `os.Root` and checked against what was listed, and a
-path Windows resolves differently (such as a short name) reads as unknown. Studio's
+the path is being opened is never followed. Writing creates only a missing
+last folder, inside the parent already opened; a missing parent is not created
+and the role is not recorded. Reading creates nothing. The file is then opened
+inside that folder without following a link and without blocking, must be a
+regular file, and is read within 4 KiB; a write goes to a new temporary file
+renamed into place. On Windows there is no such open. Each existing folder on
+the path is checked for a link or reparse point before the missing last folder
+is created, the path must resolve to itself, and the folder is opened as an
+`os.Root` and checked against what was listed; a path Windows resolves
+differently (such as a short name) reads as unknown. A parent replaced by a
+link between those checks and the open is a window that remains on Windows:
+the checks narrow it but do not close it. Studio's
 coordinator lists show the same current name, while which loops count as
 coordinators still comes from the recorded name; the label a successor
 inherits (`livePredecessorLabel`, `inheritedName`) stays the recorded name.

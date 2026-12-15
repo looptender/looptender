@@ -11,25 +11,39 @@ import (
 
 type Dir struct{ root *os.Root }
 
+func plainDir(info os.FileInfo) bool {
+	return info.IsDir() && info.Mode()&(os.ModeSymlink|os.ModeIrregular|os.ModeDevice) == 0
+}
+
 func Open(path string, create bool) (*Dir, error) {
-	if _, err := components(path); err != nil {
+	parts, err := components(path)
+	if err != nil {
 		return nil, err
 	}
 	clean := filepath.Clean(path)
-	if create {
-		if err := os.MkdirAll(clean, 0o700); err != nil {
+	walk := filepath.VolumeName(clean) + string(filepath.Separator)
+	for i, c := range parts {
+		walk = filepath.Join(walk, c)
+		info, err := os.Lstat(walk)
+		if errors.Is(err, os.ErrNotExist) && create && i == len(parts)-1 {
+			if err := os.Mkdir(walk, 0o700); err != nil {
+				return nil, ErrUnavailable
+			}
+			info, err = os.Lstat(walk)
+		}
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrNotExist
+		}
+		if err != nil || !plainDir(info) {
 			return nil, ErrUnavailable
 		}
 	}
 	real, err := filepath.EvalSymlinks(clean)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, ErrNotExist
-	}
 	if err != nil || real != clean {
 		return nil, ErrUnavailable
 	}
 	before, err := os.Lstat(clean)
-	if err != nil || !before.IsDir() {
+	if err != nil || !plainDir(before) {
 		return nil, ErrUnavailable
 	}
 	root, err := os.OpenRoot(clean)
