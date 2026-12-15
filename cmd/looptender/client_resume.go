@@ -332,8 +332,11 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			newEpisode = clearForResume(f).NewEpisode
 			r.ControlSave = "unconfirmed"
 			return nil
-		}, func(_ control.File, c *incident.ControlChange) {
+		}, func(f control.File, c *incident.ControlChange) {
 			c.Caller, c.NewEpisode = "client", newEpisode
+			if origin == "" {
+				c.Caller = recordedCaller(f)
+			}
 		})
 		if err == nil || errors.Is(err, errControlHistory) {
 			recordRegistration(entry.StateDir, entry.ID)
