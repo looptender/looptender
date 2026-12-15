@@ -308,7 +308,7 @@ action receipt. The row shows the short version (**Menu v0.5.0**, with
 **· modified** for a build from modified source); its tooltip holds the full
 stamp with the source build. The CLI row shows the short version too
 (**CLI v0.5.0**, or **CLI v0.5.0 · preview** for a pre-release or a build with
-metadata such as `+main.<commit>`), with the full build in its tooltip. Packaging embeds `LooptenderSourceRevision` (full Git
+metadata such as `+main.<commit>`; **CLI development build · preview** when it does not start with a version, as in Studio), with the full build in its tooltip. Packaging embeds `LooptenderSourceRevision` (full Git
 revision, or `unknown`) and `LooptenderSourceModified` (Boolean) in Info.plist;
 the app captures them once at startup. A moved install link never renames the
 already-running source stamp. Missing metadata displays **build unknown**.

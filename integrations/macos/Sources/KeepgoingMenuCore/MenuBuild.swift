@@ -32,11 +32,11 @@ public struct MenuBuildStamp: Equatable {
 
 public enum BuildLabel {
     public static func short(_ full: String) -> String {
-        let pattern = #"^v?(\d+\.\d+\.\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.+-]*)?$"#
+        let pattern = #"^v?([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.+-]*)?$"#
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let match = regex.firstMatch(in: full, range: NSRange(full.startIndex..., in: full)),
               let core = Range(match.range(at: 1), in: full) else {
-            return "development build"
+            return "development build · preview"
         }
         let pre = Range(match.range(at: 2), in: full).map { String(full[$0]) } ?? ""
         let meta = Range(match.range(at: 3), in: full) != nil

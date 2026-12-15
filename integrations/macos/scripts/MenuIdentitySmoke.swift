@@ -16,7 +16,7 @@ import Foundation
         precondition(menu.rows[1].title == "Menu v0.1.0 · modified" && menu.rows[1].toolTip == stamp.text && menu.rows[1].command == nil)
         precondition(menu.rows[2].title == "CLI v0.3.0" && menu.rows[2].toolTip == "CLI v0.3.0 · last read")
         precondition(menu.rows.last?.title == "Example action completed")
-        for (full, short) in [("v0.5.0", "v0.5.0"), ("v0.5.0+main.3a9b7712a7ee", "v0.5.0 · preview"), ("v0.5.0-rc.1", "v0.5.0-rc.1 · preview"), ("dev", "development build")] {
+        for (full, short) in [("v0.5.0", "v0.5.0"), ("0.5.0", "v0.5.0"), ("v0.5.0+main.3a9b7712a7ee", "v0.5.0 · preview"), ("v0.5.0-rc.1", "v0.5.0-rc.1 · preview"), ("dev", "development build · preview"), ("v\u{0661}.5.0", "development build · preview")] {
             precondition(BuildLabel.short(full) == short)
         }
         precondition(MenuBuildStamp.capture([:]).shortText == "Menu build unknown")

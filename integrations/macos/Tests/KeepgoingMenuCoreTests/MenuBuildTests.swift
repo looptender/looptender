@@ -18,7 +18,7 @@ final class MenuBuildTests: XCTestCase {
     func testMenuShowsShortVersionsWithTheFullBuildInTheTooltip() {
         XCTAssertEqual(MenuBuildStamp(version: "0.5.0", revision: String(repeating: "a", count: 40), modified: true).shortText, "Menu v0.5.0 · modified")
         XCTAssertEqual(MenuBuildStamp.capture([:]).shortText, "Menu build unknown")
-        for (full, short) in [("v0.5.0", "v0.5.0"), ("0.5.0", "v0.5.0"), ("v0.5.0+main.3a9b7712a7ee", "v0.5.0 · preview"), ("v0.5.0-rc.1", "v0.5.0-rc.1 · preview"), ("v0.5.0-rc.1+main.3a9b7712a7ee.dirty", "v0.5.0-rc.1 · preview"), ("dev", "development build"), ("3a9b7712", "development build")] {
+        for (full, short) in [("v0.5.0", "v0.5.0"), ("0.5.0", "v0.5.0"), ("v0.5.0+main.3a9b7712a7ee", "v0.5.0 · preview"), ("v0.5.0-rc.1", "v0.5.0-rc.1 · preview"), ("v0.5.0-rc.1+main.3a9b7712a7ee.dirty", "v0.5.0-rc.1 · preview"), ("dev", "development build · preview"), ("3a9b7712", "development build · preview"), ("v\u{0661}.5.0", "development build · preview")] {
             XCTAssertEqual(BuildLabel.short(full), short, full)
         }
         let json = #"{"schemaVersion":1,"registry":"available","complete":true,"allClear":true,"needsYou":0,"unread":0,"omitted":0,"installedBuild":"v0.5.0+main.3a9b7712a7ee","loops":[]}"#
