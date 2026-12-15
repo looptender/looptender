@@ -3258,6 +3258,17 @@
         },
         "lane": {
           "$ref": "#/$defs/workLane"
+        },
+        "field": {
+          "enum": [
+            "parent",
+            "repo",
+            "base",
+            "branch",
+            "id",
+            "brief",
+            "route"
+          ]
         }
       },
       "additionalProperties": false
@@ -3276,6 +3287,104 @@
         },
         "result": {
           "$ref": "#/$defs/workNewResult"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewRepository": {
+      "type": "object",
+      "required": [
+        "path",
+        "name",
+        "defaultBase",
+        "bases"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "defaultBase": {
+          "type": "string"
+        },
+        "current": {
+          "type": "string"
+        },
+        "bases": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "string"
+          }
+        },
+        "basesTruncated": {
+          "type": "boolean"
+        },
+        "unreadable": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewLaneCaps": {
+      "type": "object",
+      "required": [
+        "enabled",
+        "running",
+        "maxActive",
+        "today",
+        "maxPerDay"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "running": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxActive": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "today": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxPerDay": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewOptions": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "parent",
+        "repositories"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "parent": {
+          "type": "string"
+        },
+        "repositories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workNewRepository"
+          }
+        },
+        "lanes": {
+          "$ref": "#/$defs/workNewLaneCaps"
+        },
+        "hold": {
+          "type": "string"
         }
       },
       "additionalProperties": false
