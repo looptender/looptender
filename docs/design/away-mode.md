@@ -2279,8 +2279,8 @@ adds only one Telegram line, chosen from a fixed list:
   - The coordinating-lanes guidance says what earns a note: something that
     needs the person before the return and that they can act on. Progress,
     completions and "FYI" go in the digest.
-- **Failure.** A note Telegram does not accept is not sent again; it stays
-  queued and is counted like other unaccepted notices. With no Telegram
+- **Failure.** A note Telegram does not confirm is not sent again; it stays
+  queued and is counted like other unconfirmed notices. With no Telegram
   pairing, `--urgent` queues the question and says no note was sent.
 - **Docs the slice changes.** [away mode](../away-mode.md) gains the flag,
   the caps and `/quiet`; [Telegram](../telegram.md)'s list of what the bot
@@ -2298,11 +2298,13 @@ recommended.* Each is kept below as it was asked.
     fixed line. What could go wrong: the text can name loops and projects, so
     it is offered only when names are on; and keeping refusal details out
     then relies on the agent following its rule, because Looptender does not
-    judge meaning. Turning text on also adds one instruction to what agents
-    are told about the wake line (the sentence under **Refusal content**):
-    never describe a refusal in a note.
+    judge meaning. Turning text on also adds one instruction to the
+    approved wake-line wording: never describe a refusal in a note.
     Recommended: off by default, a tick box per absence that needs the names
     box and turns off with it.
+    *Corrected after the decision:* the instruction goes in what agents are
+    told about the line, not in the line, which AGENTS.md keeps values only;
+    the exact sentence is under **Refusal content**.
 38. **The caps.** On the phone: at most one note per loop an hour, four per
     loop per absence. What could go wrong: a fifth urgent thing waits for the
     digest. Recommended: those caps, inside the existing 24 and never using
@@ -2425,7 +2427,9 @@ only at the device; a Telegram extend never shortens an absence.
 
 2026-12-16, decided:
 
-- The owner answered questions 36 to 40 as recommended. Section 12.12 now
-  gives the exact sentence agents are told, and says where it goes: in the
-  instructions about the wake line, not in the line itself, which stays
-  values only.
+- The owner answered questions 36 to 40 as recommended.
+- Corrected after the decision, not decided by the owner: where the
+  instruction goes. Section 12.12 now gives the exact sentence agents are
+  told and places it in the instructions about the wake line, not in the line
+  itself, which stays values only. The owner sees the sentence and its place
+  before the first code slice.
