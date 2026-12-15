@@ -34,6 +34,16 @@ func namesNoRecords(t *testing.T, dir string) {
 	}
 }
 
+func namesUnchanged(t *testing.T, dir, name string) {
+	t.Helper()
+	if _, err := os.Lstat(filepath.Join(dir, state.DisplayNamePreviousName)); !os.IsNotExist(err) {
+		t.Fatalf("an undo record was written in %s: %v", dir, err)
+	}
+	if dn, err := state.LoadDisplayName(dir); err != nil || dn == nil || dn.Name != name {
+		t.Fatalf("the name in %s changed to %+v %v", dir, dn, err)
+	}
+}
+
 func namesRedirect(t *testing.T, dir, target string) func() {
 	t.Helper()
 	if err := os.Rename(dir, dir+".real"); err != nil {
@@ -56,6 +66,7 @@ func TestARenameOrUndoNeverWritesThroughARedirectedStateFolder(t *testing.T) {
 	f := newNamesFixture(t)
 	namesProvider(t, f)
 	dir := f.addNamedLoopIn(t, "coord", "example-coordinator", "example-app")
+	namesOld(t, dir, "Example App", 1)
 	checkout := filepath.Join(t.TempDir(), "example-checkout")
 	target := filepath.Join(checkout, "state")
 	if err := os.MkdirAll(filepath.Join(checkout, ".git"), 0o700); err != nil {
@@ -91,6 +102,7 @@ func TestARenameOrUndoNeverWritesThroughARedirectedStateFolder(t *testing.T) {
 		t.Fatalf("the pinned folder lost its rename: %+v", dn)
 	}
 	inside := f.addNamedLoopIn(t, "inside", "example-docs-coordinator", "example-docs")
+	namesOld(t, inside, "Example Docs", 1)
 	before, ok := namesRowByDir(t, false, inside)
 	if !ok || before.Proposed == "" {
 		t.Fatalf("row %+v", before)
@@ -108,7 +120,11 @@ func TestARenameOrUndoNeverWritesThroughARedirectedStateFolder(t *testing.T) {
 	if _, _, err := nameTidyRename("", before.Key, before.Current, before.Proposed, awayT0); err == nil {
 		t.Fatal("a rename wrote into a state folder inside a checkout")
 	}
-	namesNoRecords(t, inside)
+	for _, name := range []string{state.DisplayNamePreviousName} {
+		if _, err := os.Lstat(filepath.Join(inside, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s was written inside the checkout: %v", name, err)
+		}
+	}
 }
 
 func TestTheUndoCommandCarriesOnlyAKeyAndARenameID(t *testing.T) {
@@ -179,7 +195,7 @@ func TestNoTwoLoopsAreOfferedTheSameNameOrOneAlreadyShown(t *testing.T) {
 		}
 	}
 	for _, d := range []string{a, b} {
-		if r, ok := namesRowByDir(t, false, d); !ok || r.Proposed != "" || !strings.Contains(r.Blocked, "Another listed loop would get the same name") {
+		if r, ok := namesRowByDir(t, false, d); !ok || r.Proposed != "" || !strings.Contains(r.Blocked, "already shown for loop") {
 			t.Fatalf("a shared proposal: %+v %v", r, ok)
 		}
 	}
@@ -204,12 +220,50 @@ func TestNoTwoLoopsAreOfferedTheSameNameOrOneAlreadyShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := f.addNamedLoopIn(t, "long2", "example-long-coordinator", long)
-	r, ok := namesRowByDir(t, false, second)
-	if !ok {
-		t.Fatal("the second coordinator of a long project is not listed")
+	if err := state.SaveDisplayName(second, coordname.Name(full, "Codex", 1), state.DisplayNameSet, awayT0); err != nil {
+		t.Fatal(err)
 	}
-	if r.Proposed == coordname.Name(full, provider, 1) || (r.Proposed == "" && r.Blocked == "") {
-		t.Fatalf("a clipped project's name offered again: %+v", r)
+	if r, ok := namesRowByDir(t, false, second); !ok || r.Proposed != "" || !strings.Contains(r.Blocked, "already shown for loop example-long-1") {
+		t.Fatalf("a clipped project's number offered again: %+v %v", r, ok)
+	}
+	holder := f.addNamedLoopIn(t, "lab1", "example-lab-1", "example-lab")
+	namesSetProvider(t, f, "lab1", "codex")
+	namesOld(t, holder, "Example Lab", 1)
+	enableAwayLoop(t, holder, nil)
+	other := f.addNamedLoopIn(t, "lab2", "example-lab-2", "example-lab")
+	if err := state.SaveDisplayName(other, "Example Lab · Coordinator (Old)", state.DisplayNameSet, awayT0); err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := namesRowByDir(t, false, holder); ok {
+		t.Fatalf("a fitting name on another provider is listed: %+v", r)
+	}
+	if r, ok := namesRowByDir(t, false, other); !ok || r.Proposed != "" || !strings.Contains(r.Blocked, "number 1 of Example Lab is already shown for loop example-lab-1") {
+		t.Fatalf("a number held under another provider: %+v %v", r, ok)
+	}
+	p := f.addNamedLoopIn(t, "kit1", "example-kit-1", "example-kit")
+	q := f.addNamedLoopIn(t, "kit2", "example-kit-2", "example-kit")
+	namesSetProvider(t, f, "kit2", "codex")
+	for _, d := range []string{p, q} {
+		if err := state.SaveLoopRole(d, state.LoopRole{Role: state.RoleCoordinator, Project: "Example Kit", Number: 1}, awayT0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, d := range []string{p, q} {
+		if r, ok := namesRowByDir(t, false, d); !ok || r.Proposed != "" || !strings.Contains(r.Blocked, "Another listed loop would get coordinator number 1 of Example Kit") {
+			t.Fatalf("two proposals with one number under different providers: %+v %v", r, ok)
+		}
+	}
+}
+
+func namesSetProvider(t *testing.T, f *awayFixture, folder, provider string) {
+	t.Helper()
+	path := filepath.Join(f.dir, folder, "keepgoing.yaml")
+	b, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(b), "provider: claude-code") {
+		t.Fatalf("config %s: %v", path, err)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(b), "provider: claude-code", "provider: "+provider, 1)), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -217,6 +271,7 @@ func TestUndoNamesTheExactRenameAndReportsTheNameItShows(t *testing.T) {
 	f := newNamesFixture(t)
 	namesProvider(t, f)
 	dir := f.addNamedLoopIn(t, "coord", "example-coordinator", "example-app")
+	namesOld(t, dir, "Example App", 1)
 	row, _ := namesRowByDir(t, false, dir)
 	first, _, err := nameTidyRename("", row.Key, row.Current, row.Proposed, awayT0)
 	if err != nil {
@@ -225,7 +280,7 @@ func TestUndoNamesTheExactRenameAndReportsTheNameItShows(t *testing.T) {
 	if _, _, err := nameTidyUndo("", row.Key, first.RenameID); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.SaveDisplayName(dir, "Example manual coordinator", state.DisplayNameSet, awayT0.Add(time.Minute)); err != nil {
+	if err := state.SaveDisplayName(dir, "Example App · Coordinator (Manual)", state.DisplayNameSet, awayT0.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	row, _ = namesRowByDir(t, false, dir)
@@ -243,6 +298,9 @@ func TestUndoNamesTheExactRenameAndReportsTheNameItShows(t *testing.T) {
 		t.Fatal("an undo was accepted after the name was set again by hand")
 	}
 	titled := f.addNamedLoopIn(t, "titled", "example-docs-coordinator", "example-docs")
+	if err := state.SaveLoopRole(titled, state.LoopRole{Role: state.RoleCoordinator, Project: "Example Docs", Number: 1}, awayT0); err != nil {
+		t.Fatal(err)
+	}
 	if err := state.NoteThreadTitle(titled, "thr_primary", "Example first coordinator", nil, awayT0); err != nil {
 		t.Fatal(err)
 	}
@@ -278,12 +336,13 @@ func TestRenameAndUndoUseTheProductionPersonCheck(t *testing.T) {
 		}
 	}
 	dir := f.addNamedLoopIn(t, "coord", "example-coordinator", "example-app")
+	oldName := namesOld(t, dir, "Example App", 1)
 	row, _ := namesRowByDir(t, false, dir)
 	stubMessagesChain(t, true)
 	if code, _, errs := f.cmd("names", "rename", row.Key, "--from", row.Current, "--to", row.Proposed); code == exitOK || !strings.Contains(errs, "a person's action") {
 		t.Fatalf("rename under an agent = %d %s", code, errs)
 	}
-	namesNoRecords(t, dir)
+	namesUnchanged(t, dir, oldName)
 	stubMessagesChain(t, false)
 	code, out, errs := f.cmd("names", "rename", row.Key, "--from", row.Current, "--to", row.Proposed)
 	if code != exitOK {
@@ -300,5 +359,129 @@ func TestRenameAndUndoUseTheProductionPersonCheck(t *testing.T) {
 	stubMessagesChain(t, false)
 	if code, out, errs := f.cmd("names", "undo", row.Key, "--rename", id[1]); code != exitOK {
 		t.Fatalf("undo by a person = %d %s %s", code, out, errs)
+	}
+}
+
+func TestACheckoutSwappedInAtTheMomentOfOpenIsNeverWritten(t *testing.T) {
+	f := newNamesFixture(t)
+	namesProvider(t, f)
+	dir := f.addNamedLoopIn(t, "coord", "example-coordinator", "example-app")
+	oldName := namesOld(t, dir, "Example App", 1)
+	row, ok := namesRowByDir(t, false, dir)
+	if !ok || row.Proposed == "" {
+		t.Fatalf("row %+v", row)
+	}
+	loop := filepath.Dir(dir)
+	swaps := map[string]func(t *testing.T) (string, func()){
+		"the state folder": func(t *testing.T) (string, func()) {
+			repo := filepath.Join(t.TempDir(), "example-repo")
+			if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			namesOld(t, repo, "Example App", 1)
+			return dir, namesSwap(t, dir, repo)
+		},
+		"a parent folder": func(t *testing.T) (string, func()) {
+			repo := filepath.Join(t.TempDir(), "example-repo")
+			if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			inner := filepath.Join(repo, "state")
+			if err := os.MkdirAll(inner, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			namesOld(t, inner, "Example App", 1)
+			undo := namesSwap(t, loop, repo)
+			return dir, undo
+		},
+	}
+	for what, swap := range swaps {
+		t.Run(what, func(t *testing.T) {
+			var swapped string
+			var restore func()
+			t.Cleanup(func() { nameTidyBeforeOpen = func(string) {} })
+			nameTidyBeforeOpen = func(string) { swapped, restore = swap(t) }
+			_, _, err := nameTidyRename("", row.Key, row.Current, row.Proposed, awayT0)
+			if err == nil {
+				t.Fatal("a rename wrote into a checkout swapped in at the moment of open")
+			}
+			nameTidyBeforeOpen = func(string) {}
+			namesUnchanged(t, swapped, oldName)
+			restore()
+			namesUnchanged(t, dir, oldName)
+		})
+	}
+	renamed, _, err := nameTidyRename("", row.Key, row.Current, row.Proposed, awayT0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, swap := range swaps {
+		t.Run("undo with "+what, func(t *testing.T) {
+			var swapped string
+			var restore func()
+			t.Cleanup(func() { nameTidyBeforeOpen = func(string) {} })
+			nameTidyBeforeOpen = func(string) { swapped, restore = swap(t) }
+			_, _, err := nameTidyUndo("", row.Key, renamed.RenameID)
+			if err == nil {
+				t.Fatal("an undo wrote into a checkout swapped in at the moment of open")
+			}
+			nameTidyBeforeOpen = func(string) {}
+			namesUnchanged(t, swapped, oldName)
+			restore()
+			if dn, _ := state.LoadDisplayName(dir); dn == nil || dn.Name != row.Proposed {
+				t.Fatalf("the real folder lost its rename: %+v", dn)
+			}
+		})
+	}
+}
+
+func namesSwap(t *testing.T, path, with string) func() {
+	t.Helper()
+	aside := path + ".aside"
+	if err := os.Rename(path, aside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(with, path); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := os.Rename(path, with); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(aside, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestABlockedRowStillShowsItsUndo(t *testing.T) {
+	f := newNamesFixture(t)
+	namesProvider(t, f)
+	dir := f.addNamedLoopIn(t, "coord", "example-coordinator", "example-app")
+	oldName := namesOld(t, dir, "Example App", 2)
+	row, ok := namesRowByDir(t, false, dir)
+	if !ok || row.Proposed == "" {
+		t.Fatalf("row %+v", row)
+	}
+	renamed, _, err := nameTidyRename("", row.Key, row.Current, row.Proposed, awayT0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := f.addNamedLoopIn(t, "other", "example-other-coordinator", "example-app")
+	namesSetProvider(t, f, "other", "codex")
+	namesOld(t, holder, "Example App", 2)
+	enableAwayLoop(t, holder, nil)
+	namesSetProvider(t, f, "coord", "codex")
+	blocked, ok := namesRowByDir(t, false, dir)
+	if !ok || !strings.Contains(blocked.Blocked, "already shown for loop example-other-coordinator") || blocked.Undo != oldName || blocked.RenameID != renamed.RenameID {
+		t.Fatalf("a blocked row hides its undo: %+v %v", blocked, ok)
+	}
+	code, out, errs := f.cmd("names")
+	if code != exitOK || !strings.Contains(out, "undo: back to "+oldName) || !strings.Contains(out, "--rename "+renamed.RenameID) {
+		t.Fatalf("names = %d %s %s", code, out, errs)
+	}
+	code, out, errs = f.cmd("names", "--json")
+	if code != exitOK || !strings.Contains(out, `"undo":`+strconvQuote(oldName)) || !strings.Contains(out, renamed.RenameID) {
+		t.Fatalf("names --json = %d %s %s", code, out, errs)
 	}
 }

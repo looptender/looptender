@@ -47,6 +47,15 @@ func namesProvider(t *testing.T, f *awayFixture) string {
 	return coordname.ProviderName(provider, "")
 }
 
+func namesOld(t *testing.T, dir, project string, n int) string {
+	t.Helper()
+	name := coordname.Name(project, "Codex", n)
+	if err := state.SaveDisplayName(dir, name, state.DisplayNameSet, awayT0); err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
 func namesRows(t *testing.T, archived bool) nameTidyList {
 	t.Helper()
 	list, err := nameTidyRows("", archived)
@@ -70,15 +79,14 @@ func TestTheNamesListShowsOnlyCoordinatorsWhoseShownNameWouldChange(t *testing.T
 	provider := namesProvider(t, f)
 	bare := f.addNamedLoopIn(t, "bare", "example-coordinator", "example-app")
 	chosen := f.addNamedLoopIn(t, "chosen", "example-coordinator-2", "example-app")
-	if err := state.SaveDisplayName(chosen, "Example app coordinator 2 (old)", state.DisplayNameSet, awayT0); err != nil {
-		t.Fatal(err)
-	}
+	chosenName := namesOld(t, chosen, "Example App", 2)
 	tidy := f.addNamedLoopIn(t, "tidy", "example-coordinator-3", "example-app")
 	if err := state.SaveDisplayName(tidy, coordname.Name("Example App", provider, 3), state.DisplayNameSet, awayT0); err != nil {
 		t.Fatal(err)
 	}
 	f.addNamedLoopIn(t, "docs", "example-docs", "example-app")
 	old := f.addNamedLoopIn(t, "old", "example-old-coordinator", "example-web")
+	namesOld(t, old, "Example Web", 1)
 	if _, _, err := control.ArchiveLoop(old, "", awayT0, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -90,11 +98,11 @@ func TestTheNamesListShowsOnlyCoordinatorsWhoseShownNameWouldChange(t *testing.T
 		t.Fatalf("rows %+v, archived left out %d", list.Rows, list.ArchivedLeftOut)
 	}
 	b, ok := namesRowFor(list, "example-coordinator")
-	if !ok || b.Current != "example-coordinator" || b.Proposed != coordname.Name("Example App", provider, 1) || b.Chosen || b.Origin != "the loop's ID" || b.Undo != "" {
-		t.Fatalf("bare row %+v", b)
+	if !ok || b.Current != "example-coordinator" || b.Proposed != "" || b.Blocked != nameTidyBlockedProject || b.Chosen || b.Origin != "the loop's ID" || b.Undo != "" {
+		t.Fatalf("a coordinator with no confirmed project is offered a folder spelling: %+v", b)
 	}
 	c, ok := namesRowFor(list, "example-coordinator-2")
-	if !ok || c.Current != "Example app coordinator 2 (old)" || c.Proposed != coordname.Name("Example App", provider, 2) || !c.Chosen || c.Origin != "set at setup or by hand" {
+	if !ok || c.Current != chosenName || c.Proposed != coordname.Name("Example App", provider, 2) || !c.Chosen || c.Origin != "set at setup or by hand" {
 		t.Fatalf("chosen row %+v", c)
 	}
 	if _, ok := namesRowFor(list, "example-coordinator-3"); ok {
@@ -158,6 +166,7 @@ func TestARenameFromTheListChangesOnlyTheShownNameAndCanBeUndone(t *testing.T) {
 	f := newNamesFixture(t)
 	provider := namesProvider(t, f)
 	dir := f.addNamedLoopIn(t, "coord", "example-coordinator", "example-app")
+	oldName := namesOld(t, dir, "Example App", 1)
 	enableAwayLoop(t, dir, nil)
 	if code, out, errs := f.cmd("away", "phone-scope", "--scope", "loop:example-coordinator"); code != exitOK {
 		t.Fatalf("phone scope = %d %s %s", code, out, errs)
@@ -193,7 +202,7 @@ func TestARenameFromTheListChangesOnlyTheShownNameAndCanBeUndone(t *testing.T) {
 	if code, _, errs := f.cmd("names", "rename", "example-coordinator", "--from", "something else", "--to", want); code == exitOK || !strings.Contains(errs, "changed since the list was shown") {
 		t.Fatalf("a stale rename = %d %s", code, errs)
 	}
-	code, out, errs := f.cmd("names", "rename", "example-coordinator", "--from", "example-coordinator", "--to", want)
+	code, out, errs := f.cmd("names", "rename", "example-coordinator", "--from", oldName, "--to", want)
 	if code != exitOK || !strings.Contains(out, "nothing was sent to it") {
 		t.Fatalf("rename = %d %s %s", code, out, errs)
 	}
@@ -236,7 +245,7 @@ func TestARenameFromTheListChangesOnlyTheShownNameAndCanBeUndone(t *testing.T) {
 		t.Fatal("an absence from the phone scope does not cover the renamed loop")
 	}
 	row, ok := namesRowFor(namesRows(t, false), "example-coordinator")
-	if !ok || row.Proposed != "" || row.Undo != "example-coordinator" || row.Current != want {
+	if !ok || row.Proposed != "" || row.Undo != oldName || row.Current != want {
 		t.Fatalf("after rename row %+v", row)
 	}
 	if row.RenameID != undoLine[2] || row.Key != undoLine[1] {
@@ -245,16 +254,16 @@ func TestARenameFromTheListChangesOnlyTheShownNameAndCanBeUndone(t *testing.T) {
 	if code, _, errs := f.cmd("names", "undo", undoLine[1], "--rename", "r0000000000000000"); code == exitOK || !strings.Contains(errs, "not the loop's latest") {
 		t.Fatalf("an undo of another rename = %d %s", code, errs)
 	}
-	if code, out, errs := f.cmd("names", "undo", undoLine[1], "--rename", undoLine[2]); code != exitOK || !strings.Contains(out, `"example-coordinator" again`) {
+	if code, out, errs := f.cmd("names", "undo", undoLine[1], "--rename", undoLine[2]); code != exitOK || !strings.Contains(out, strconvQuote(oldName)+" again") {
 		t.Fatalf("undo = %d %s %s", code, out, errs)
 	}
-	if dn, err := state.LoadDisplayName(dir); err != nil || dn != nil {
-		t.Fatalf("undo left a display name %+v %v", dn, err)
+	if dn, err := state.LoadDisplayName(dir); err != nil || dn == nil || dn.Name != oldName || dn.Source != state.DisplayNameSet || !dn.At.Equal(awayT0) {
+		t.Fatalf("undo did not restore the earlier record %+v %v", dn, err)
 	}
 	if _, err := os.Lstat(filepath.Join(dir, state.DisplayNamePreviousName)); !os.IsNotExist(err) {
 		t.Fatalf("undo left the previous name: %v", err)
 	}
-	if got := namingForConfig(cfg).DisplayName; got != "example-coordinator" {
+	if got := namingForConfig(cfg).DisplayName; got != oldName {
 		t.Fatalf("after undo shown %q", got)
 	}
 	if code, _, errs := f.cmd("names", "undo", undoLine[1], "--rename", undoLine[2]); code == exitOK {
@@ -267,7 +276,7 @@ func TestUndoRestoresAChosenNameWithItsSourceAndTime(t *testing.T) {
 	namesProvider(t, f)
 	dir := f.addNamedLoopIn(t, "coord", "example-coordinator", "example-app")
 	at := awayT0.Add(-time.Hour)
-	if err := state.SaveDisplayName(dir, "My example coordinator", state.DisplayNameSet, at); err != nil {
+	if err := state.SaveDisplayName(dir, coordname.Name("Example App", "Codex", 1), state.DisplayNameSet, at); err != nil {
 		t.Fatal(err)
 	}
 	row, ok := namesRowFor(namesRows(t, false), "example-coordinator")
@@ -282,7 +291,7 @@ func TestUndoRestoresAChosenNameWithItsSourceAndTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	dn, err := state.LoadDisplayName(dir)
-	if err != nil || dn == nil || dn.Name != "My example coordinator" || dn.Source != state.DisplayNameSet || !dn.At.Equal(at) {
+	if err != nil || dn == nil || dn.Name != coordname.Name("Example App", "Codex", 1) || dn.Source != state.DisplayNameSet || !dn.At.Equal(at) {
 		t.Fatalf("restored %+v %v", dn, err)
 	}
 }
@@ -290,7 +299,8 @@ func TestUndoRestoresAChosenNameWithItsSourceAndTime(t *testing.T) {
 func TestARenameFromAnAgentSessionIsRefused(t *testing.T) {
 	f := newNamesFixture(t)
 	namesProvider(t, f)
-	f.addNamedLoopIn(t, "coord", "example-coordinator", "example-app")
+	coord := f.addNamedLoopIn(t, "coord", "example-coordinator", "example-app")
+	oldName := namesOld(t, coord, "Example App", 1)
 	for _, marker := range completionMarkers {
 		t.Run(marker, func(t *testing.T) {
 			t.Setenv(marker, "thr_example1")
@@ -299,9 +309,7 @@ func TestARenameFromAnAgentSessionIsRefused(t *testing.T) {
 			if code == exitOK || !strings.Contains(errs, "a person's action") {
 				t.Fatalf("rename with %s = %d %s", marker, code, errs)
 			}
-			if dn, _ := state.LoadDisplayName(filepath.Join(f.dir, "coord", "state")); dn != nil {
-				t.Fatalf("an agent's rename wrote %+v", dn)
-			}
+			namesUnchanged(t, coord, oldName)
 		})
 	}
 }
@@ -310,7 +318,8 @@ func TestARenameByALoopNameTwoLoopsShareIsRefused(t *testing.T) {
 	f := newNamesFixture(t)
 	namesProvider(t, f)
 	api := f.addNamedLoopIn(t, "api", "example-coordinator", "example-api")
-	f.addNamedLoopIn(t, "web", "example-coordinator", "example-web")
+	namesOld(t, api, "Example API", 1)
+	namesOld(t, f.addNamedLoopIn(t, "web", "example-coordinator", "example-web"), "Example Web", 1)
 	list := namesRows(t, false)
 	var apiRow nameTidyRow
 	for _, r := range list.Rows {

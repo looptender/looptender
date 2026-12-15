@@ -72,7 +72,11 @@ func namesCommand(e env, args []string, now time.Time) int {
 		fmt.Fprintln(e.stdout, "\nCan't propose a name:")
 		w := tabwriter.NewWriter(e.stdout, 0, 4, 2, ' ', 0)
 		for _, r := range blocked {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", r.Key, r.Loop, r.Current, r.Blocked)
+			undo := ""
+			if r.Undo != "" {
+				undo = "\tundo: back to " + r.Undo + " (--rename " + r.RenameID + ")"
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s%s\n", r.Key, r.Loop, r.Current, r.Blocked, undo)
 		}
 		_ = w.Flush()
 	}

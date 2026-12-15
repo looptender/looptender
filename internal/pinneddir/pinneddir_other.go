@@ -162,3 +162,5 @@ func (d *Dir) Remove(name string) error {
 	}
 	return nil
 }
+
+func (d *Dir) InsideCheckout() (bool, error) { return false, ErrUnavailable }

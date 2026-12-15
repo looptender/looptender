@@ -21,7 +21,7 @@ func studioNamesDecode(t *testing.T, body string) studioNamesReply {
 func TestStudioNamesListRenameAndUndo(t *testing.T) {
 	x := newCoordinatorLaunchTest(t)
 	x.handler.changes.controlsOnly = true
-	if err := state.SaveDisplayName(x.entry.StateDir, "Example API coordinator", state.DisplayNameSet, x.now); err != nil {
+	if err := state.SaveDisplayName(x.entry.StateDir, "Example API · Coordinator (Codex)", state.DisplayNameSet, x.now); err != nil {
 		t.Fatal(err)
 	}
 	w := x.get(studioCoordinatorNames, x.session)
@@ -29,7 +29,7 @@ func TestStudioNamesListRenameAndUndo(t *testing.T) {
 		t.Fatalf("list: %d %s", w.Code, w.Body.String())
 	}
 	list := studioNamesDecode(t, w.Body.String())
-	if len(list.Rows) != 1 || list.Rows[0].Current != "Example API coordinator" || list.Rows[0].Proposed == "" || !list.Rows[0].Chosen || list.Rows[0].Undo != "" {
+	if len(list.Rows) != 1 || list.Rows[0].Current != "Example API · Coordinator (Codex)" || list.Rows[0].Proposed == "" || !list.Rows[0].Chosen || list.Rows[0].Undo != "" {
 		t.Fatalf("list %+v", list)
 	}
 	row := list.Rows[0]
@@ -44,25 +44,25 @@ func TestStudioNamesListRenameAndUndo(t *testing.T) {
 		t.Fatalf("stale rename %+v", stale.Result)
 	}
 	done := studioNamesDecode(t, x.post(studioCoordinatorNamesRename, studioNamesRequest{Key: row.Key, From: row.Current, To: row.Proposed}, x.formToken(), x.session).Body.String())
-	if done.Result == nil || done.Result.Outcome != "done" || len(done.Rows) != 1 || done.Rows[0].Undo != "Example API coordinator" || done.Rows[0].Current != row.Proposed {
+	if done.Result == nil || done.Result.Outcome != "done" || len(done.Rows) != 1 || done.Rows[0].Undo != "Example API · Coordinator (Codex)" || done.Rows[0].Current != row.Proposed {
 		t.Fatalf("rename %+v %+v", done.Result, done.Rows)
 	}
 	if w := x.post(studioCoordinatorNamesUndo, studioNamesRequest{Key: row.Key, From: row.Proposed}, x.formToken(), x.session); w.Code != http.StatusBadRequest {
 		t.Fatalf("an undo naming a name instead of a rename: %d", w.Code)
 	}
 	undone := studioNamesDecode(t, x.post(studioCoordinatorNamesUndo, studioNamesRequest{Key: row.Key, Rename: done.Rows[0].RenameID}, x.formToken(), x.session).Body.String())
-	if undone.Result == nil || undone.Result.Outcome != "done" || len(undone.Rows) != 1 || undone.Rows[0].Current != "Example API coordinator" || undone.Rows[0].Undo != "" {
+	if undone.Result == nil || undone.Result.Outcome != "done" || len(undone.Rows) != 1 || undone.Rows[0].Current != "Example API · Coordinator (Codex)" || undone.Rows[0].Undo != "" {
 		t.Fatalf("undo %+v %+v", undone.Result, undone.Rows)
 	}
 	dn, err := state.LoadDisplayName(x.entry.StateDir)
-	if err != nil || dn == nil || dn.Name != "Example API coordinator" || dn.Source != state.DisplayNameSet {
+	if err != nil || dn == nil || dn.Name != "Example API · Coordinator (Codex)" || dn.Source != state.DisplayNameSet {
 		t.Fatalf("restored %+v %v", dn, err)
 	}
 }
 
 func TestStudioNamesRefusesNonPersonSessionsAndRemoteDevices(t *testing.T) {
 	x := newCoordinatorLaunchTest(t)
-	if err := state.SaveDisplayName(x.entry.StateDir, "Example API coordinator", state.DisplayNameSet, x.now); err != nil {
+	if err := state.SaveDisplayName(x.entry.StateDir, "Example API · Coordinator (Codex)", state.DisplayNameSet, x.now); err != nil {
 		t.Fatal(err)
 	}
 	row := studioNamesDecode(t, x.get(studioCoordinatorNames, x.session).Body.String()).Rows[0]
@@ -79,7 +79,7 @@ func TestStudioNamesRefusesNonPersonSessionsAndRemoteDevices(t *testing.T) {
 	if w := x.post(studioCoordinatorNamesRename, req, form, x.session); w.Code != http.StatusForbidden {
 		t.Fatalf("rename from a supervised session's Studio: %d", w.Code)
 	}
-	if dn, _ := state.LoadDisplayName(x.entry.StateDir); dn == nil || dn.Name != "Example API coordinator" {
+	if dn, _ := state.LoadDisplayName(x.entry.StateDir); dn == nil || dn.Name != "Example API · Coordinator (Codex)" {
 		t.Fatalf("a refused rename wrote %+v", dn)
 	}
 	h := newRemoteHarness(t)

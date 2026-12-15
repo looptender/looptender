@@ -99,3 +99,67 @@ func TestARenameIsRefusedWithoutTheLockAndAFailedNameWriteKeepsTheEarlierUndo(t 
 		t.Fatalf("a failed rename replaced the earlier undo: %+v %v", kept, err)
 	}
 }
+
+func TestAnOrdinaryNameWriteWaitsForARenameOrUndoInProgress(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	recs, err := OpenNameRecords(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := recs.Rename(nil, "Example · Coordinator (Claude Code)", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dn, err := recs.DisplayName()
+	if err != nil || !p.Current(dn) {
+		t.Fatalf("rename not current: %+v %v", dn, err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- SaveDisplayName(dir, "Example manual", DisplayNameSet, now.Add(time.Minute)) }()
+	select {
+	case err := <-done:
+		t.Fatalf("an ordinary name write did not wait for the held lock: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := recs.Undo(p); err != nil {
+		t.Fatal(err)
+	}
+	recs.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadDisplayName(dir)
+	if err != nil || got == nil || got.Name != "Example manual" {
+		t.Fatalf("the manual name was lost: %+v %v", got, err)
+	}
+}
+
+func TestTheAutomaticTitleNameIsWrittenOnlyWhenNoneExistsUnderTheLock(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	recs, err := OpenNameRecords(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- NoteThreadTitle(dir, "thr_example1", "Example title", nil, now) }()
+	time.Sleep(300 * time.Millisecond)
+	if _, err := recs.Rename(nil, "Example · Coordinator (Claude Code)", now); err != nil {
+		t.Fatal(err)
+	}
+	recs.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadDisplayName(dir)
+	if err != nil || got == nil || got.Name != "Example · Coordinator (Claude Code)" {
+		t.Fatalf("the automatic title replaced the rename: %+v %v", got, err)
+	}
+}

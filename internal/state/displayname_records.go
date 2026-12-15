@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"regexp"
 	"time"
 
@@ -22,6 +24,11 @@ const (
 var (
 	ErrDisplayNamePrevious = errors.New("previous display name unavailable")
 	ErrNameRecords         = errors.New("the loop's state folder cannot be used safely")
+)
+
+const (
+	nameLockWait = 5 * time.Second
+	nameLockStep = 20 * time.Millisecond
 )
 
 var renameIDPattern = regexp.MustCompile(`^r[0-9a-f]{16}$`)
@@ -74,18 +81,55 @@ func OpenNameRecords(dir string) (*NameRecords, error) {
 	if err != nil {
 		return nil, ErrNameRecords
 	}
+	return lockNameRecords(d, true)
+}
+
+func openNameRecordsFollowing(dir string) (*NameRecords, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, ErrNameRecords
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, ErrNameRecords
+	}
+	d, err := pinneddir.Open(real, false)
+	if err != nil {
+		return nil, ErrNameRecords
+	}
+	return lockNameRecords(d, false)
+}
+
+func outsideCheckout(d *pinneddir.Dir) bool {
+	in, err := d.InsideCheckout()
+	return err == nil && !in
+}
+
+func lockNameRecords(d *pinneddir.Dir, strict bool) (*NameRecords, error) {
+	if strict && !outsideCheckout(d) {
+		d.Close()
+		return nil, ErrNameRecords
+	}
 	f, err := d.OpenLock(DisplayNameLockName)
 	if err != nil {
 		d.Close()
 		return nil, ErrNameRecords
 	}
 	held, err := lock.HoldOpen(f)
+	for waited := time.Duration(0); errors.Is(err, lock.ErrHeld) && waited < nameLockWait; waited += nameLockStep {
+		time.Sleep(nameLockStep)
+		held, err = lock.HoldOpen(f)
+	}
 	if err != nil {
 		f.Close()
 		d.Close()
 		return nil, ErrNameRecords
 	}
-	return &NameRecords{d: d, held: held}, nil
+	n := &NameRecords{d: d, held: held}
+	if strict && !outsideCheckout(d) {
+		n.Close()
+		return nil, ErrNameRecords
+	}
+	return n, nil
 }
 
 func ReadNameRecords(dir string) (*NameRecords, error) {
@@ -95,6 +139,8 @@ func ReadNameRecords(dir string) (*NameRecords, error) {
 	}
 	return &NameRecords{d: d}, nil
 }
+
+func (n *NameRecords) OutsideCheckout() bool { return outsideCheckout(n.d) }
 
 func (n *NameRecords) Close() {
 	if n.held != nil {
@@ -148,6 +194,49 @@ func newRenameID() (string, error) {
 	return "r" + hex.EncodeToString(b), nil
 }
 
+func (n *NameRecords) writeDisplayName(name, source string, now time.Time) error {
+	name = CleanDisplayName(name)
+	if n.held == nil || name == "" || !validDisplayNameSource(source) {
+		return ErrThreadTitle
+	}
+	b, err := json.Marshal(DisplayName{Version: 1, Name: name, Source: source, At: now.UTC()})
+	if err != nil {
+		return ErrThreadTitle
+	}
+	if err := n.d.WriteFile(DisplayNameName, append(b, '\n')); err != nil {
+		return ErrNameRecords
+	}
+	return nil
+}
+
+func SaveDisplayName(dir, name, source string, now time.Time) error {
+	if CleanDisplayName(name) == "" || !validDisplayNameSource(source) {
+		return ErrThreadTitle
+	}
+	n, err := openNameRecordsFollowing(dir)
+	if err != nil {
+		return err
+	}
+	defer n.Close()
+	return n.writeDisplayName(name, source, now)
+}
+
+func saveDisplayNameIfAbsent(dir, name, source string, now time.Time) error {
+	if CleanDisplayName(name) == "" || !validDisplayNameSource(source) {
+		return ErrThreadTitle
+	}
+	n, err := openNameRecordsFollowing(dir)
+	if err != nil {
+		return err
+	}
+	defer n.Close()
+	b, err := n.raw(DisplayNameName)
+	if err != nil || b != nil {
+		return err
+	}
+	return n.writeDisplayName(name, source, now)
+}
+
 func (n *NameRecords) Rename(was *DisplayName, to string, now time.Time) (DisplayNamePrevious, error) {
 	if n.held == nil {
 		return DisplayNamePrevious{}, ErrNameRecords
@@ -168,10 +257,6 @@ func (n *NameRecords) Rename(was *DisplayName, to string, now time.Time) (Displa
 	if err != nil {
 		return DisplayNamePrevious{}, ErrDisplayNamePrevious
 	}
-	nameBytes, err := json.Marshal(DisplayName{Version: 1, Name: p.Replaced, Source: DisplayNameSet, At: renamed})
-	if err != nil {
-		return DisplayNamePrevious{}, ErrDisplayNamePrevious
-	}
 	kept, err := n.raw(DisplayNamePreviousName)
 	if err != nil {
 		return DisplayNamePrevious{}, err
@@ -179,7 +264,7 @@ func (n *NameRecords) Rename(was *DisplayName, to string, now time.Time) (Displa
 	if err := n.d.WriteFile(DisplayNamePreviousName, append(prevBytes, '\n')); err != nil {
 		return DisplayNamePrevious{}, ErrNameRecords
 	}
-	if err := n.d.WriteFile(DisplayNameName, append(nameBytes, '\n')); err != nil {
+	if err := n.writeDisplayName(p.Replaced, DisplayNameSet, renamed); err != nil {
 		if kept != nil {
 			_ = n.d.WriteFile(DisplayNamePreviousName, kept)
 		} else {
@@ -201,14 +286,8 @@ func (n *NameRecords) Undo(p DisplayNamePrevious) error {
 		if err := n.d.Remove(DisplayNameName); err != nil {
 			return ErrNameRecords
 		}
-	} else {
-		b, err := json.Marshal(p.Record())
-		if err != nil {
-			return ErrDisplayNamePrevious
-		}
-		if err := n.d.WriteFile(DisplayNameName, append(b, '\n')); err != nil {
-			return ErrNameRecords
-		}
+	} else if err := n.writeDisplayName(p.Name, p.Source, p.At); err != nil {
+		return err
 	}
 	if err := n.d.Remove(DisplayNamePreviousName); err != nil {
 		return ErrNameRecords

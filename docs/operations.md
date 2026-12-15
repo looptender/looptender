@@ -662,11 +662,18 @@ from: set at setup or by hand, taken from the BB thread's title, or the loop's I
 A coordinator is one with a recorded role, a name that already follows the rule,
 or "coordinator" in its name or ID. A separate "Can't propose a name" list shows
 the coordinators for which no rename is offered, with the reason:
+- no confirmed project: no role is recorded and the current name does not give the
+  project (a spelling taken from the folder or loop ID is never offered as the
+  person's);
 - a role recorded without a project and number, and a name that does not give them;
 - an unknown provider;
+- the coordinator's number already shown for another live loop of the same project,
+  whatever its provider: numbers are unique within a project;
 - a proposed name already shown for another loop, archived ones included;
-- two loops that would get the same name;
+- two listed loops that would get the same number in the same project;
 - a state folder inside a Git checkout or reached through a link.
+
+A blocked row still shows its undo when an earlier rename can be undone.
 
 Nothing is chosen in advance, and archived loops are left out unless `--archived` is
 given. A person renames one at a time with
@@ -684,8 +691,15 @@ from an agent's there, so it refuses both.
 
 A rename writes only `display-name.json` in the loop's state folder. It keeps the
 record it replaced in `display-name-previous.json` and holds `display-name.lock`
-while it checks and writes. The folder is opened without following links, and a
-folder inside a Git checkout is refused before anything is written. The loop's
+while it checks and writes. Every writer of `display-name.json` (`display-name`,
+`init`, succession, an approved handoff and the automatic title name) takes the
+same lock, waiting up to five seconds, so a name set by hand is never lost to an
+undo running at the same moment; the automatic title name is written only when no
+name exists, checked under the lock. The folder is opened one component at a time
+without following links. Looptender then checks from the opened folder itself,
+walking its real parents, that it is not inside a Git checkout, and checks again
+after taking the lock; it writes only through that opened folder. Where the
+platform cannot make that check, a rename or undo is refused. The loop's
 name, ID, configuration, control and state records, its BB thread and title are
 unchanged. So away scopes (`loop:NAME`), the saved phone scope, message pairs,
 Cortex and reports keep matching, and a running loop is not woken, paused or sent

@@ -34,9 +34,7 @@ func NoteThreadTitle(dir, thread, title string, labels []string, now time.Time) 
 	if title == "" || !threadIDPattern.MatchString(thread) {
 		return nil
 	}
-	if dn, err := LoadDisplayName(dir); err == nil && dn == nil {
-		_ = SaveDisplayName(dir, title, DisplayNameThreadTitle, now)
-	}
+	_ = saveDisplayNameIfAbsent(dir, title, DisplayNameThreadTitle, now)
 	if old, err := LoadThreadTitle(dir); err == nil && old != nil && old.Thread == thread && old.Title == title {
 		return nil
 	}
@@ -96,18 +94,6 @@ func CleanDisplayName(s string) string {
 		s = strings.TrimSpace(string(r[:MaxDisplayName]))
 	}
 	return s
-}
-
-func SaveDisplayName(dir, name, source string, now time.Time) error {
-	name = CleanDisplayName(name)
-	if name == "" || (source != DisplayNameSet && source != DisplayNameInherited && !AutoDisplayNameSource(source)) {
-		return ErrThreadTitle
-	}
-	b, err := json.Marshal(DisplayName{Version: 1, Name: name, Source: source, At: now.UTC()})
-	if err != nil {
-		return ErrThreadTitle
-	}
-	return saveAllowance(dir, DisplayNameName, b)
 }
 
 func LoadDisplayName(dir string) (*DisplayName, error) {

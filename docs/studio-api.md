@@ -1448,17 +1448,24 @@ the one `looptender names` prints
    `key` (the loop's dock key), `loop`, `current` (the name shown now),
    `origin` (`set at setup or by hand`, `carried over from the loop it
    continues`, `taken from the BB thread's title`, or `the loop's ID`),
-   `chosen` (a person set the name on purpose) and `archived`, and then one
-   of:
+   `chosen` (a person set the name on purpose) and `archived`, and then
+   either of:
    - `proposed`: the rule's name, offered for a rename;
-   - `blocked`: why no name is offered. The role was recorded without a
-     project and number, and the name does not give them. The provider is
-     unknown. The proposed name is already shown for another loop, archived
-     ones included. Another listed loop would get the same name. Or the state
-     folder is inside a Git checkout or reached through a link;
-   - after a rename, `undo` (the name an undo would show now, computed the
-     way every surface shows names, with the current thread title and route),
-     `renameId` (`r` and 16 hexadecimal digits) and `renamed` (when).
+   - `blocked`: why no name is offered. No project is confirmed: no role is
+     recorded and the current name does not give one. The role was recorded
+     without a project and number, and the name does not give them. The
+     provider is unknown. The coordinator's number is already shown for
+     another live loop of the same project, whatever its provider. The
+     proposed name is already shown for another loop, archived ones
+     included. Another listed loop would get the same number in the same
+     project. Or the state folder is inside a Git checkout or reached through
+     a link.
+
+   A row with either may also carry, after a rename, `undo` (the name an undo
+   would show now, computed the way every surface shows names, with the
+   current thread title and route), `renameId` (`r` and 16 hexadecimal digits)
+   and `renamed` (when). A row with none of `proposed` and `blocked` is listed
+   only for its undo.
 
    No row is marked for change; a client starts with nothing ticked. Archived
    loops are only counted unless `?archived=1` is given.
@@ -1474,9 +1481,12 @@ the one `looptender names` prints
 
 A rename writes only the loop's display-name record. It keeps the record it
 replaced, with the rename's id, for undo, and holds a lock file
-(`display-name.lock`) in the state folder while it checks and writes. The state
-folder is opened one component at a time without following links. A folder
-inside a Git checkout is refused before anything is written. The loop's name,
+(`display-name.lock`) in the state folder while it checks and writes; every
+other writer of the display name takes the same lock. The state folder is
+opened one component at a time without following links, checked from the
+opened folder and its real parents to be outside any Git checkout, before and
+again after the lock is taken, and written only through that opened folder.
+Where the platform cannot make that check, the action is refused. The loop's name,
 ID, configuration, control and state, its BB thread and title, away scopes, the
 phone scope and message pairs are untouched, and nothing is sent to the loop.
 

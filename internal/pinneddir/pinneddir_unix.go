@@ -143,3 +143,43 @@ func (d *Dir) Remove(name string) error {
 	}
 	return nil
 }
+
+func (d *Dir) InsideCheckout() (bool, error) {
+	fd, err := unix.Dup(d.fd)
+	if err != nil {
+		return false, ErrUnavailable
+	}
+	for range 4096 {
+		var git unix.Stat_t
+		err := unix.Fstatat(fd, ".git", &git, unix.AT_SYMLINK_NOFOLLOW)
+		if err == nil {
+			unix.Close(fd)
+			return true, nil
+		}
+		if !errors.Is(err, unix.ENOENT) {
+			unix.Close(fd)
+			return false, ErrUnavailable
+		}
+		var self, up unix.Stat_t
+		if err := unix.Fstat(fd, &self); err != nil {
+			unix.Close(fd)
+			return false, ErrUnavailable
+		}
+		parent, err := unix.Openat(fd, "..", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+		unix.Close(fd)
+		if err != nil {
+			return false, ErrUnavailable
+		}
+		if err := unix.Fstat(parent, &up); err != nil {
+			unix.Close(parent)
+			return false, ErrUnavailable
+		}
+		if up.Dev == self.Dev && up.Ino == self.Ino {
+			unix.Close(parent)
+			return false, nil
+		}
+		fd = parent
+	}
+	unix.Close(fd)
+	return false, ErrUnavailable
+}
