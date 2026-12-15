@@ -124,9 +124,15 @@ func studioAwaySnapshot(identifiers bool) *studioAwayState {
 func studioAwayLevels() []studioAwayLevel {
 	out := make([]studioAwayLevel, 0, len(away.Levels))
 	for _, l := range away.Levels {
-		out = append(out, studioAwayLevel{Level: l, Available: slices.Contains(away.Available, l), MaxHours: int(away.MaxFor(l) / time.Hour)})
+		out = append(out, studioAwayLevel{Level: l, Available: l == away.Quiet, MaxHours: int(away.MaxFor(l) / time.Hour)})
 	}
 	return out
+}
+
+const studioAwayUnreadable = "The away record could not be read, so it counts as ended. Nothing was changed."
+
+func studioAwayContract(s *away.Summary) {
+	s.LevelChanges = nil
 }
 
 func studioAwayMask(s *away.Summary) {
@@ -161,6 +167,7 @@ func (s *studioAPI) serveAway(w http.ResponseWriter, r *http.Request, h *panelHa
 	if rec != nil {
 		doc.Digests = studioAwayDigests(rec.ID)
 		if sum, ok := awayBuildSummaryWithin(r.Context(), *rec, s.reader.directory, awayNow().UTC()); ok {
+			studioAwayContract(&sum)
 			if !identifiers {
 				studioAwayMask(&sum)
 			}
@@ -210,7 +217,7 @@ func decodeStudioAwayRequest(body io.Reader) (studioAwayRequest, string, bool) {
 	case "start":
 		_, hasFor := fields["forMinutes"]
 		_, hasUntil := fields["until"]
-		if req.Level == "" || len(req.Scope) != 1 || (hasFor && hasUntil) || (hasFor && (req.ForMinutes < 5 || req.ForMinutes > 72*60)) || (hasUntil && req.Until == nil) {
+		if req.Level != away.Quiet || len(req.Scope) != 1 || (hasFor && hasUntil) || (hasFor && (req.ForMinutes < 5 || req.ForMinutes > 72*60)) || (hasUntil && req.Until == nil) {
 			return studioAwayRequest{}, "", false
 		}
 		if _, has := fields["digestEvery"]; has && !slices.Contains(away.DigestCadences, req.DigestEvery) {
@@ -242,7 +249,7 @@ func (c *panelChanges) studioAwayPlan(req studioAwayRequest, now time.Time) (awa
 	if req.Until != nil {
 		until = req.Until.UTC()
 	}
-	return awayPlanStart(req.Level, req.DigestEvery, req.Scope, nil, loops, until, time.Duration(req.ForMinutes)*time.Minute, now)
+	return awayPlanStart(nil, req.Level, req.DigestEvery, req.Scope, nil, loops, until, time.Duration(req.ForMinutes)*time.Minute, now)
 }
 
 func studioAwayScopeText(scope []string) string {
@@ -262,7 +269,7 @@ func (c *panelChanges) prepareStudioAway(session string, req studioAwayRequest, 
 		Lost:    "looptender could not confirm whether away mode changed. Refresh Studio before doing anything else.",
 		Refused: "Studio refused this request before doing anything. Nothing was changed."}
 	add := func(s string) { p.Lines = append(p.Lines, txt(s)) }
-	cur, _ := studioAwayRecord()
+	cur, unreadable := studioAwayRecord()
 	switch req.Action {
 	case "start":
 		if !studioAwayCanStart(c, session) {
@@ -284,7 +291,10 @@ func (c *panelChanges) prepareStudioAway(session string, req studioAwayRequest, 
 			end = "until " + trial.Until.Local().Format("Mon 15:04")
 		}
 		add("Away from " + studioAwayScopeText(trial.Scope) + " " + end + ".")
-		add("Quiet: no agent is told, and nothing an agent may do changes.")
+		add("Quiet: agents in scope are told you are away with their next wake. You hand over no decisions, and no permission, route, control or hold changes.")
+		if cur != nil && cur.Active() && cur.Level != trial.Level {
+			add("This lowers the current level, " + cur.Level + ", to " + trial.Level + ".")
+		}
 		add("Digests: " + awayDigestText(trial) + ".")
 		if len(plan.channels) > 0 {
 			add("A notice goes to BB push: “" + awayNoticeFor(trial, cur != nil && cur.Active(), plan.loops, now).Text() + "”. It names no project or loop.")
@@ -296,6 +306,9 @@ func (c *panelChanges) prepareStudioAway(session string, req studioAwayRequest, 
 			add("No BB push channel is set up for these loops, so the system will ask for your password or Touch ID.")
 		}
 	case "end":
+		if unreadable {
+			return studioAwayRefused("unchanged", studioAwayUnreadable)
+		}
 		if cur == nil || !cur.Active() {
 			return studioAwayRefused("unchanged", "You are not away. Nothing was changed.")
 		}
@@ -331,6 +344,8 @@ func (c *panelChanges) confirmStudioAway(session string, req studioAwayRequest, 
 		}
 		_, ended, err := awayEndNow(dir, endedBy, now)
 		switch {
+		case errors.Is(err, away.ErrUnreadable):
+			return studioAwayRefused("unchanged", studioAwayUnreadable)
 		case errors.Is(err, errAwayNotAway) || (err == nil && !ended):
 			return studioAwayRefused("unchanged", "You were not away. Nothing was changed.")
 		case err != nil:
@@ -374,7 +389,7 @@ func (c *panelChanges) serveStudioAway(w http.ResponseWriter, r *http.Request, r
 	}
 	req, digest, ok := decodeStudioAwayRequest(http.MaxBytesReader(w, r.Body, panelMaxBody))
 	if !ok {
-		http.Error(w, "refused", http.StatusBadRequest)
+		http.Error(w, "refused: Studio sent an away request this build does not take; from Studio, away mode starts at Quiet only (for Routine, run looptender afk in your own terminal)", http.StatusBadRequest)
 		return
 	}
 	if req.Action == "start" && c.controlsOnly {

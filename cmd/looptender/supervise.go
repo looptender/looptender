@@ -1877,6 +1877,19 @@ func resumeEpisode(stateDir string, episodeHold bool, at time.Time, maxBriefs in
 
 var errEpisodeState = errors.New("the saved re-prompt and nudge counts could not be reset")
 
+func recordedCaller(f control.File) string {
+	caller := controlCaller(f)
+	if caller != "terminal" {
+		return caller
+	}
+	for _, marker := range completionMarkers {
+		if os.Getenv(marker) != "" {
+			return "unavailable"
+		}
+	}
+	return caller
+}
+
 func controlCaller(f control.File) string {
 	caller := os.Getenv("BB_THREAD_ID")
 	switch {
@@ -2096,7 +2109,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 		return nil
 	}, func(f control.File, c *incident.ControlChange) {
-		c.Caller, c.NewEpisode = controlCaller(f), newEpisode
+		c.Caller, c.NewEpisode = recordedCaller(f), newEpisode
 		if selfResumed != "" {
 			c.Operation = "self_resume"
 		}

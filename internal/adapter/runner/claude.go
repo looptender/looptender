@@ -23,7 +23,7 @@ var claudeSpec = &Spec{
 	SettingNames:         []string{"cli", "workdir", "model", "effort", "permission_mode", "max_budget_usd", "extra_args", "env"},
 	Prompt:               PromptStdin,
 	MaxOutput:            8 << 20,
-	Capabilities:         Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnSpend: true},
+	Capabilities:         Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnSpend: true, TellsTurnEnd: true},
 	SessionTotalVersions: claudeSessionTotalVersions,
 	Argv:                 func(set Settings, session, _ string) []string { return claudeArgv(set, session) },
 	Read: func(turn Status) Reading {
@@ -34,7 +34,7 @@ var claudeSpec = &Spec{
 		class := r.Class()
 		turnTokens, sessionTokens := r.tokens()
 		completed := !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0
-		return Reading{Session: r.SessionID, Completed: completed, Class: class, Evidence: r.evidence(turn), CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed)}
+		return Reading{Session: r.SessionID, Completed: completed, EndedNormally: r.endedNormally(), Class: class, Evidence: r.evidence(turn), CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed)}
 	},
 	Probe: ProbeSpec{
 		Command: func(p ProbeRequest) ([]string, string) {
@@ -132,6 +132,11 @@ func (r ClaudeResult) cost() *float64 {
 		return nil
 	}
 	return v
+}
+
+func (r ClaudeResult) endedNormally() bool {
+	return r.Subtype == "success" && !r.IsError && r.APIErrorStatus == nil && r.APIError == "" &&
+		(r.TerminalReason == "" || r.TerminalReason == "completed") && r.StopReason == "end_turn"
 }
 
 func (r ClaudeResult) models() map[string]ModelCost {

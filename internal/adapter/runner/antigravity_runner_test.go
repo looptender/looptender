@@ -318,7 +318,7 @@ func unknownError(obs decide.Observation) bool {
 func TestAntigravityRunnerTwoTurnsResumeExactlyOnThisPlatform(t *testing.T) {
 	w := newAntigravityWorld(t, "ok", true)
 	ctx := context.Background()
-	if obs := w.observe(t); obs.State != decide.Idle {
+	if obs := w.observe(t); obs.State != decide.Idle || !obs.TurnCompletedAt.IsZero() {
 		t.Fatalf("initial %+v", obs)
 	}
 	prompt := "fictional café\n项目 task with \"quotes\""
@@ -381,7 +381,7 @@ func TestAntigravityRunnerTwoTurnsResumeExactlyOnThisPlatform(t *testing.T) {
 		t.Fatalf("resume: %v", w.events(t))
 	}
 	waitFor(t, w.a.dir, Finished)
-	if obs := w.observe(t); obs.State != decide.Idle {
+	if obs := w.observe(t); obs.State != decide.Idle || obs.TurnCompletedAt.IsZero() {
 		t.Fatalf("second turn %+v", obs)
 	}
 	if len(w.turns(t)) != 2 || len(w.named(t, "prompt")) != 2 {

@@ -44,11 +44,14 @@ const (
 	MinFor         = 5 * time.Minute
 	Skew           = 5 * time.Minute
 	MaxScopes      = 8
+	MaxChanges     = 16
 )
 
 var Levels = []string{Quiet, Routine, Extended, Unleashed}
 
-var Available = []string{Quiet}
+var Available = []string{Quiet, Routine}
+
+const DefaultLevel = Routine
 
 var (
 	ErrLevel     = errors.New("that level is not available")
@@ -56,6 +59,8 @@ var (
 	ErrUntil     = errors.New("the end must be in the future")
 	ErrTooLong   = errors.New("the end is past the level's ceiling")
 	ErrNotPerson = errors.New("only a person may start or extend away mode")
+	ErrNotLower  = errors.New("that level is not lower than the current one")
+	ErrNotAway   = errors.New("there is no away state to lower")
 	ErrProject   = errors.New("a project scope needs the identity of its repository")
 )
 
@@ -92,6 +97,38 @@ type Record struct {
 	Notice     string    `json:"notice,omitempty"`
 	Digest     *Digest   `json:"digest,omitempty"`
 	Generation int64     `json:"generation"`
+
+	Changes []LevelChange `json:"changes,omitempty"`
+}
+
+type LevelChange struct {
+	At   time.Time `json:"at"`
+	From string    `json:"from"`
+	To   string    `json:"to"`
+	By   string    `json:"by"`
+}
+
+func (r Record) validChanges() bool {
+	if len(r.Changes) > MaxChanges {
+		return false
+	}
+	for i, c := range r.Changes {
+		if c.At.IsZero() || c.From == c.To || !slices.Contains(Levels, c.From) || !slices.Contains(Levels, c.To) || (c.By != ByPerson && c.By != ByAgent) {
+			return false
+		}
+		if i > 0 && r.Changes[i-1].To != c.From {
+			return false
+		}
+	}
+	return len(r.Changes) == 0 || r.Changes[len(r.Changes)-1].To == r.Level
+}
+
+func changed(cur Record, level, by string, at time.Time) []LevelChange {
+	if cur.Level == level {
+		return cur.Changes
+	}
+	all := append(slices.Clone(cur.Changes), LevelChange{At: at, From: cur.Level, To: level, By: by})
+	return all[max(0, len(all)-MaxChanges):]
 }
 
 func MaxFor(level string) time.Duration {
@@ -139,6 +176,9 @@ func (r Record) Valid() bool {
 		return false
 	}
 	if r.Notice != "" && r.Notice != NoticeAccepted && r.Notice != NoticeNone && r.Notice != NoticeNoChannel {
+		return false
+	}
+	if !r.validChanges() {
 		return false
 	}
 	if r.Digest != nil && !r.Digest.valid(r.Since) {
@@ -203,6 +243,13 @@ func (r Record) project(name string) (Project, bool) {
 	return Project{}, false
 }
 
+func (r Record) ScopesProject() bool {
+	return slices.ContainsFunc(r.Scope, func(s string) bool {
+		kind, _, err := ParseScope(s)
+		return err == nil && kind == ScopeProject
+	})
+}
+
 func (r Record) InScope(projectKey, loop string) bool {
 	for _, s := range r.Scope {
 		kind, name, err := ParseScope(s)
@@ -232,10 +279,42 @@ type Start struct {
 	Digest   string
 }
 
+func (r Record) Standing(now time.Time) bool {
+	_, _, lapsed := r.Lapse(now)
+	return r.Active() && !lapsed
+}
+
+func StartLevel(cur *Record, level string, now time.Time) string {
+	switch {
+	case level != "":
+		return level
+	case cur != nil && cur.Standing(now):
+		return cur.Level
+	}
+	return DefaultLevel
+}
+
+func Lower(cur *Record, level, by string, now time.Time) (Record, error) {
+	if cur == nil || !cur.Standing(now) {
+		return Record{}, ErrNotAway
+	}
+	if !slices.Contains(Available, level) {
+		return Record{}, fmt.Errorf("%w: %q (available now: %s)", ErrLevel, level, strings.Join(Available, ", "))
+	}
+	if slices.Index(Levels, level) >= slices.Index(Levels, cur.Level) {
+		return Record{}, fmt.Errorf("%w: it is at %s", ErrNotLower, cur.Level)
+	}
+	next := *cur
+	next.Changes = changed(*cur, level, by, now)
+	next.Level, next.ChangedAt, next.Generation = level, now, cur.Generation+1
+	return next, nil
+}
+
 func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 	if s.By.Kind != ByPerson {
 		return Record{}, false, ErrNotPerson
 	}
+	s.Level = StartLevel(cur, s.Level, now)
 	if !slices.Contains(Available, s.Level) {
 		return Record{}, false, fmt.Errorf("%w: %q (available now: %s)", ErrLevel, s.Level, strings.Join(Available, ", "))
 	}
@@ -290,6 +369,7 @@ func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 	if extending {
 		if _, _, lapsed := cur.Lapse(now); !lapsed {
 			next.ID, next.Since, next.Generation = cur.ID, cur.Since, cur.Generation+1
+			next.Changes = changed(*cur, next.Level, ByPerson, now)
 			if cur.Digest != nil {
 				next.Digest.Sent, next.Digest.LastAt, next.Digest.Held = cur.Digest.Sent, cur.Digest.LastAt, cur.Digest.Held
 				if s.Digest == "" {

@@ -199,6 +199,11 @@ func (d Dir) FinishedAt() (time.Time, bool) {
 	return fi.ModTime().UTC(), true
 }
 
+func (d Dir) completedAt() time.Time {
+	at, _ := d.FinishedAt()
+	return at
+}
+
 var afterStatusRecordRead, beforeStatusFinished func()
 
 func (d Dir) statusWithOutputLimit(limit int64) (Status, error) {

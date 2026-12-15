@@ -22,14 +22,14 @@ var codexSpec = &Spec{
 	SettingNames: []string{"cli", "workdir", "model", "sandbox", "skip_git_repo_check", "extra_args", "env"},
 	Prompt:       PromptStdin,
 	MaxOutput:    8 << 20,
-	Capabilities: Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnUsage: true},
+	Capabilities: Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnUsage: true, TellsTurnEnd: true},
 	Argv:         func(set Settings, session, _ string) []string { return codexArgv(set, session) },
 	Read: func(turn Status) Reading {
 		o := ParseCodexEvents(turn.Stdout)
 		if o.Evidence.Source != "" {
 			o.Evidence.ExitCode = runnerEvidence(turn).ExitCode
 		}
-		return Reading{Session: o.ThreadID, Completed: o.Completed && !o.Failed && turn.ExitCode == 0, Class: o.Class, Evidence: o.Evidence, Usage: o.Usage}
+		return Reading{Session: o.ThreadID, Completed: o.Completed && !o.Failed && turn.ExitCode == 0, EndedNormally: !decide.Declined(o.Class), Class: o.Class, Evidence: o.Evidence, Usage: o.Usage}
 	},
 	Limits: &LimitLookup{
 		UsageSource: "codex_rate_limits_read",

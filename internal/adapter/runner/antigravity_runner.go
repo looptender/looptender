@@ -471,7 +471,7 @@ func (a *Antigravity) Observe(ctx context.Context) (decide.Observation, error) {
 	returned := v.st.Phase == Finished && v.st.ExitCodeKnown && v.st.ExitCode == 0 &&
 		v.hasHold && !v.hold.NeedsUser && v.hasOut && v.out.returned
 	if returned {
-		return a.usageLimit(ctx, decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: detail}), nil
+		return a.usageLimit(ctx, decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: detail, TurnCompletedAt: a.dir.completedAt()}), nil
 	}
 	return a.classifyFailed(ctx, v, failed), nil
 }
@@ -747,3 +747,5 @@ func (a *Antigravity) AdoptInteraction(ctx context.Context) error {
 	}
 	return a.dir.antigravityTurnDir(turn).AdoptAntigravityACPHold(turn)
 }
+
+func (a *Antigravity) TellsTurnEnd() bool { return true }
