@@ -14,7 +14,7 @@ import (
 )
 
 func TestTelegramStatusSeparatesPairingFromPolling(t *testing.T) {
-	for _, state := range []string{"off", "held", "unknown", "unpaired", "invalid"} {
+	for _, state := range []string{"off", "held", "current", "unknown", "unpaired", "invalid"} {
 		t.Run(state, func(t *testing.T) {
 			t.Setenv(telegram.TokenEnv, "")
 			dir := t.TempDir()
@@ -22,12 +22,16 @@ func TestTelegramStatusSeparatesPairingFromPolling(t *testing.T) {
 				dir = setupPairedTelegramDir(t, "123456789:EXAMPLE_GUIDANCE_TOKEN", time.Now().UTC())
 			}
 			switch state {
-			case "held":
+			case "held", "current":
 				l, err := lock.AcquireNamed(dir, telegramPollLock)
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer l.Release()
+				stubPollerBuild(t, "installed-digest")
+				if state == "current" {
+					writePollerBuild(t, dir, telegramPollerBuild{PID: os.Getpid(), Version: "main-0123456789ab", Digest: "installed-digest", StartedAt: time.Now().UTC()})
+				}
 			case "unknown":
 				if err := os.Mkdir(filepath.Join(dir, telegramPollLock+".lock"), 0700); err != nil {
 					t.Fatal(err)
@@ -48,7 +52,7 @@ func TestTelegramStatusSeparatesPairingFromPolling(t *testing.T) {
 			if code != exitOK {
 				t.Fatalf("%d %s", code, &errs)
 			}
-			want := map[string]string{"off": "Poller: not running; /status, /help and phone buttons receive no response", "held": "poll lock held; Telegram connectivity and replies unverified", "unknown": "Poller: unknown", "unpaired": "not paired"}[state]
+			want := map[string]string{"off": "Poller: not running; /status, /help and phone buttons receive no response", "held": "Poller: a poller from a different or unknown build is running", "current": "Poller: running on the installed build (poll lock held; Telegram connectivity and replies unverified)", "unknown": "Poller: unknown", "unpaired": "not paired"}[state]
 			if !strings.Contains(out.String(), want) {
 				t.Fatalf("missing %q: %s", want, &out)
 			}

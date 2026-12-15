@@ -280,28 +280,15 @@ func backCommand(e env, args []string) int {
 	return settle()
 }
 
-const (
-	awayPollerRunning = "running"
-	awayPollerStopped = "not_running"
-	awayPollerUnknown = "unknown"
-)
-
-func awayTelegramPoller() string {
+func awayTelegramPoller() telegramPollerView {
 	if _, paired := awayTelegramChannel(); !paired {
-		return ""
+		return telegramPollerView{}
 	}
 	dir, err := awayTelegramDir()
 	if err != nil {
-		return awayPollerUnknown
+		return telegramPollerView{State: pollerUnknown}
 	}
-	running, err := telegramPollerRunning(dir)
-	switch {
-	case err != nil:
-		return awayPollerUnknown
-	case running:
-		return awayPollerRunning
-	}
-	return awayPollerStopped
+	return telegramPollerStatus(dir)
 }
 
 func awayTellReturn(ctx context.Context, r away.Record, s away.Summary, directory string) []awayNoticed {
@@ -403,16 +390,19 @@ func awayStatusCommand(e env, args []string) int {
 			PhoneScope *away.PhoneScope  `json:"phoneScope,omitempty"`
 			PhoneBad   bool              `json:"phoneScopeUnreadable,omitempty"`
 			Poller     string            `json:"telegramPoller,omitempty"`
-		}{active, unreadable, meaning, r, channels, phone, phoneErr != nil, poller})
+			Restart    string            `json:"telegramPollerRestart,omitempty"`
+		}{active, unreadable, meaning, r, channels, phone, phoneErr != nil, poller.State, poller.Restart})
 	}
 	defer func() {
 		switch {
 		case active:
-		case poller == awayPollerRunning:
-			fmt.Fprintln(e.stdout, "telegram poller: running, so /afk and /back from Telegram are answered")
-		case poller == awayPollerStopped:
+		case poller.State == pollerCurrent:
+			fmt.Fprintln(e.stdout, "telegram poller: running on the installed build, so /afk and /back from Telegram are answered")
+		case poller.State == pollerOlder:
+			fmt.Fprintln(e.stdout, "telegram poller: "+telegramPollerOlderText(poller)+"; until then /afk and /back from Telegram may get no answer")
+		case poller.State == pollerStopped:
 			fmt.Fprintln(e.stdout, "telegram poller: not running, so /afk and /back from Telegram get no answer; start it with `looptender telegram service install` or `looptender telegram poll`")
-		case poller == awayPollerUnknown:
+		case poller.State == pollerUnknown:
 			fmt.Fprintln(e.stdout, "telegram poller: could not be checked, so /afk and /back from Telegram may get no answer")
 		}
 		if phoneErr != nil {
@@ -719,6 +709,14 @@ func awayProjects(loops []awayLoopRef) []string {
 	return out
 }
 
+func awayKnownProjectsText(loops []awayLoopRef) string {
+	known := awayProjects(loops)
+	if len(known) == 0 {
+		return "no registered loop names a repository, so there is no project to name"
+	}
+	return "the projects with a registered loop are " + strings.Join(known, ", ") + " (a project is named after its repository's folder)"
+}
+
 func awayCurrentProject(loops []awayLoopRef) (away.Project, error) {
 	wd, err := awayWorkDir()
 	known := awayProjects(loops)
@@ -815,7 +813,7 @@ func awayCheckScopes(scopes []string, loops []awayLoopRef, known []away.Project)
 		}
 		switch len(keys) {
 		case 0:
-			return nil, fmt.Errorf("%w %s", errAwayNoLoopMatches, s)
+			return nil, fmt.Errorf("%w %s; %s", errAwayNoLoopMatches, s, awayKnownProjectsText(loops))
 		case 1:
 			for key, n := range keys {
 				projects = append(projects, away.Project{Name: n, Key: key})

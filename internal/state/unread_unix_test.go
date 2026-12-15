@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -27,10 +28,25 @@ func TestAWorktreeWhoseFSMonitorHangsIsUnreadAndLeavesNoChild(t *testing.T) {
 	}
 	run(repo, nil, "config", "extensions.worktreeConfig", "true")
 	run(slow, nil, "config", "--worktree", "core.fsmonitor", hook)
-	swapTreeTimeout(t, time.Second)
-	r, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{})
+	main, err := filepath.EvalSymlinks(repo)
 	if err != nil {
 		t.Fatal(err)
+	}
+	var order []string
+	swapTreeDigest(t, 1, func(ctx context.Context, tree string) (string, error) {
+		order = append(order, filepath.Base(tree))
+		return treeDigest(ctx, tree)
+	})
+	limit := limitAfterHookStarts(t, pids, time.Second)
+	r, err := ReadProgress(limit, []string{repo}, ReadPlan{StartAt: treeKey(main)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(order) != 2 || order[0] != filepath.Base(repo) || order[1] != "lane-slow" {
+		t.Fatalf("read order %v, want the main worktree before lane-slow", order)
+	}
+	if !limit.started() {
+		t.Fatal("the fsmonitor hook did not start before the read ended")
 	}
 	if len(r.Unread) != 1 || filepath.Base(r.Unread[0].Path) != "lane-slow" || r.Unread[0].Code != GitTimedOut {
 		t.Fatalf("unread %+v", r.Unread)
@@ -131,4 +147,77 @@ func TestAGitdirThatNeverEndsCannotHangTheCheckOrGrowItsMemory(t *testing.T) {
 			}
 		})
 	}
+}
+
+type hookLimit struct {
+	context.Context
+	done  chan struct{}
+	mu    sync.Mutex
+	err   error
+	begun bool
+}
+
+func (c *hookLimit) Deadline() (time.Time, bool) { return time.Time{}, false }
+func (c *hookLimit) Done() <-chan struct{}       { return c.done }
+
+func (c *hookLimit) Err() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err
+}
+
+func (c *hookLimit) started() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.begun
+}
+
+func (c *hookLimit) end(err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err == nil {
+		c.err = err
+		close(c.done)
+	}
+}
+
+func limitAfterHookStarts(t *testing.T, pids string, limit time.Duration) *hookLimit {
+	t.Helper()
+	c := &hookLimit{Context: context.Background(), done: make(chan struct{})}
+	stop := make(chan struct{})
+	t.Cleanup(func() {
+		close(stop)
+		c.end(context.Canceled)
+	})
+	go func() {
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-c.done:
+				return
+			case <-tick.C:
+			}
+			ready := true
+			for _, name := range []string{"hook", "child"} {
+				if b, err := os.ReadFile(filepath.Join(pids, name)); err != nil || !strings.HasSuffix(string(b), "\n") {
+					ready = false
+				}
+			}
+			if ready {
+				c.mu.Lock()
+				c.begun = true
+				c.mu.Unlock()
+				select {
+				case <-stop:
+				case <-time.After(limit):
+					c.end(context.DeadlineExceeded)
+				}
+				return
+			}
+		}
+	}()
+	return c
 }

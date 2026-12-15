@@ -1,0 +1,1 @@
+- Away mode says "1 project" and "1 loop" for one, not "1 projects" and "1 loops": in the reply to `/afk` from Telegram, in `afk --scope all`, and in the summary's counts line ("1 check", "1 lane").

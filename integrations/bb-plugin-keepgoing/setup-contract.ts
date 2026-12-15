@@ -120,6 +120,8 @@ export const handoffRequestSummarySchema = z.object({
   expiresAt: z.string().max(64).optional(),
   createdLoop: loopName.optional(),
   createdRegistryId: z.string().regex(/^loop_[0-9a-f]{32}$/).optional(),
+  kind: z.string().max(32).optional(),
+  targetThread: z.string().max(200).optional(),
 });
 export type HandoffRequestSummary = z.infer<typeof handoffRequestSummarySchema>;
 export const refusalSchema = z.discriminatedUnion("code", [

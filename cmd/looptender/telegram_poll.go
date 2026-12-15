@@ -112,6 +112,7 @@ func telegramPollCommand(e env, args []string) int {
 		return exitFailed
 	}
 	defer pollLock.Release()
+	defer recordTelegramPollerBuild(dir, time.Now())()
 
 	base := strings.TrimSpace(*apiURL)
 	if base == "" {
@@ -348,6 +349,18 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 		cbID := u.CallbackQuery.ID
 		if strings.HasPrefix(u.CallbackQuery.Data, "sf") {
 			handleTelegramRefresh(e, cfg, current, u)
+			return
+		}
+		if strings.HasPrefix(u.CallbackQuery.Data, awayPermissionPrefix) {
+			toast, text := telegramPermissionAnswer(e.ctx, cfg.RegistryDir, u.CallbackQuery.Data)
+			_ = cfg.Client.AnswerCallbackQuery(e.ctx, telegram.AnswerCallbackQueryRequest{CallbackQueryID: cbID, Text: toast})
+			if text != "" {
+				var threadID int64
+				if u.CallbackQuery.Message != nil {
+					threadID = u.CallbackQuery.Message.MessageThreadID
+				}
+				_, _ = sendTelegramReply(e.ctx, cfg.Client, telegram.SendMessageRequest{ChatID: current.AllowedChatID, MessageThreadID: threadID, Text: text, LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: true}})
+			}
 			return
 		}
 		if telegram.CallbackStale(u, now, cfg.StaleAfter) {

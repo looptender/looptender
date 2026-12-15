@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -254,5 +255,33 @@ func TestAfkScopeAllRefusesMoreLoopsThanAnAbsenceMayName(t *testing.T) {
 	}
 	if r, err := away.Load(f.awayDir); err != nil || r != nil {
 		t.Fatalf("an absence was written: %v %v", r, err)
+	}
+}
+
+func TestAnUnknownProjectIsRefusedWithTheProjectsThatExist(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	f.addProjectLoop(t, "example-api-loop", "example-api")
+	want := "the projects with a registered loop are example-api, example-app (a project is named after its repository's folder)"
+	for _, args := range [][]string{
+		{"afk", "--level", "routine", "--for", "2h", "--scope", "project:example-missing"},
+		{"away", "phone-scope", "--scope", "project:example-missing"},
+	} {
+		code, _, errs := f.cmd(args...)
+		if code != exitUsage || !strings.Contains(errs, "no registered loop matches project:example-missing; "+want) {
+			t.Fatalf("%v = %d %s", args, code, errs)
+		}
+	}
+	if r, _ := away.Load(f.awayDir); r != nil {
+		t.Fatalf("away started: %+v", r)
+	}
+	if p, _ := away.LoadPhoneScope(f.awayDir); p != nil {
+		t.Fatalf("phone scope saved: %+v", p)
+	}
+}
+
+func TestAnUnknownProjectWithNoProjectsSaysSo(t *testing.T) {
+	_, err := awayCheckScopes([]string{"project:example-missing"}, []awayLoopRef{{}}, nil)
+	if !errors.Is(err, errAwayNoLoopMatches) || !strings.HasSuffix(err.Error(), "; no registered loop names a repository, so there is no project to name") {
+		t.Fatalf("err = %v", err)
 	}
 }

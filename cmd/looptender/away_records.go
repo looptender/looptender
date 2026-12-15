@@ -162,6 +162,8 @@ func awayChannelEvent(format string, n awayPush, at time.Time) report.Event {
 type awayChannelView struct {
 	Name   string `json:"name"`
 	Poller string `json:"poller,omitempty"`
+
+	restart, version string
 }
 
 func awayChannelViews(channels []awayChannel) []awayChannelView {
@@ -171,9 +173,8 @@ func awayChannelViews(channels []awayChannel) []awayChannelView {
 		if c.Name == "Telegram" {
 			v.Poller = "unknown"
 			if dir, err := awayTelegramDir(); err == nil {
-				if running, err := telegramPollerRunning(dir); err == nil {
-					v.Poller = map[bool]string{true: "running", false: "not_running"}[running]
-				}
+				p := telegramPollerStatus(dir)
+				v.Poller, v.restart, v.version = p.State, p.Restart, p.Version
 			}
 		}
 		out = append(out, v)
@@ -192,6 +193,8 @@ func awayChannelsText(views []awayChannelView) string {
 			parts = append(parts, v.Name+" (outgoing only: no poller is running, so buttons and replies get no answer)")
 		case "unknown":
 			parts = append(parts, v.Name+" (whether a poller runs is unknown)")
+		case pollerOlder:
+			parts = append(parts, v.Name+" (outgoing; "+telegramPollerOlderText(telegramPollerView{State: v.Poller, Restart: v.restart, Version: v.version})+", so its buttons and replies may get no answer)")
 		default:
 			parts = append(parts, v.Name)
 		}
@@ -536,7 +539,7 @@ func awaySummaryText(s away.Summary) string {
 	if s.Counts.SendsCap > 0 {
 		sends = fmt.Sprintf("%d sent (caps %d)", s.Counts.Sends, s.Counts.SendsCap)
 	}
-	fmt.Fprintf(&b, "%d loops · %d checks · %s · %d decided · %d lanes · %d failed\n", s.Loops, s.Counts.Checks, sends, s.Counts.Decided, s.Counts.Lanes, s.Counts.Failed)
+	fmt.Fprintf(&b, "%s · %s · %s · %d decided · %s · %d failed\n", awayLoopCount(s.Loops), awayCount(s.Counts.Checks, "check", "checks"), sends, s.Counts.Decided, awayCount(s.Counts.Lanes, "lane", "lanes"), s.Counts.Failed)
 	if s.ForwardsFailed > 0 {
 		b.WriteString(awayForwardsFailedText(s.ForwardsFailed, s.ForwardFailedAt) + "\n")
 	}
@@ -634,10 +637,11 @@ func awayCodeText(code string) string {
 }
 
 func awayLoopCount(n int) string {
-	if n == 1 {
-		return "1 loop"
-	}
-	return fmt.Sprintf("%d loops", n)
+	return awayCount(n, "loop", "loops")
+}
+
+func awayCount(n int, one, many string) string {
+	return fmt.Sprintf("%d %s", n, plural(n, one, many))
 }
 
 func awayHoldText(kind string) string {

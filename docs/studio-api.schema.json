@@ -3291,6 +3291,378 @@
       },
       "additionalProperties": false
     },
+    "workNewCoordinatorRoute": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "account": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewCoordinatorPeer": {
+      "type": "object",
+      "required": [
+        "key",
+        "name"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewCoordinatorProject": {
+      "type": "object",
+      "required": [
+        "path",
+        "slug",
+        "agreement",
+        "coordinators"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "agreement": {
+          "type": "string"
+        },
+        "preset": {
+          "type": "string"
+        },
+        "coordinators": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewCoordinatorCaps": {
+      "type": "object",
+      "required": [
+        "today",
+        "maxPerDay"
+      ],
+      "properties": {
+        "today": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxPerDay": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewCoordinatorOptions": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "projects",
+        "routes",
+        "peers",
+        "telegram",
+        "report",
+        "presets",
+        "launches"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workNewCoordinatorProject"
+          }
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workNewCoordinatorRoute"
+          }
+        },
+        "peers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workNewCoordinatorPeer"
+          }
+        },
+        "telegram": {
+          "type": "boolean"
+        },
+        "report": {
+          "enum": [
+            "telegram",
+            "off"
+          ]
+        },
+        "presets": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "standard",
+              "local"
+            ]
+          }
+        },
+        "launches": {
+          "$ref": "#/$defs/workNewCoordinatorCaps"
+        },
+        "hold": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewCoordinatorPrepareRequest": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "agreement": {
+          "type": "string"
+        },
+        "goal": {
+          "type": "string"
+        },
+        "lanes": {
+          "type": "boolean"
+        },
+        "talksTo": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "report": {
+          "type": "string"
+        },
+        "toolchains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "slice": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewCoordinatorConfirmRequest": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "action": {
+          "const": "launch_coordinator"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewCoordinatorPreview": {
+      "type": "object",
+      "required": [
+        "action",
+        "title",
+        "lines",
+        "firstMessage",
+        "confirm",
+        "form",
+        "expiresAt",
+        "loop",
+        "name",
+        "project",
+        "route",
+        "base",
+        "baseCommit",
+        "baseAt",
+        "worktree",
+        "commands",
+        "commandPaths",
+        "writable",
+        "agreement",
+        "report",
+        "talksTo",
+        "lanes",
+        "launches"
+      ],
+      "properties": {
+        "action": {
+          "const": "launch_coordinator"
+        },
+        "title": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/line"
+          }
+        },
+        "firstMessage": {
+          "type": "string"
+        },
+        "confirm": {
+          "type": "string"
+        },
+        "form": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/time"
+        },
+        "loop": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string"
+        },
+        "baseCommit": {
+          "type": "string"
+        },
+        "baseAt": {
+          "$ref": "#/$defs/time"
+        },
+        "worktree": {
+          "type": "string"
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "commandPaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "writable": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "agreement": {
+          "type": "string"
+        },
+        "report": {
+          "enum": [
+            "telegram",
+            "off"
+          ]
+        },
+        "talksTo": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lanes": {
+          "type": "boolean"
+        },
+        "launches": {
+          "$ref": "#/$defs/workNewCoordinatorCaps"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewCoordinatorResult": {
+      "type": "object",
+      "required": [
+        "outcome",
+        "text"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "done",
+            "refused",
+            "review_again",
+            "failed",
+            "uncertain"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "field": {
+          "enum": [
+            "project",
+            "route",
+            "agreement",
+            "goal",
+            "toolchains",
+            "talksTo",
+            "report",
+            "slice"
+          ]
+        },
+        "retry": {
+          "type": "boolean"
+        },
+        "loop": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewCoordinatorReply": {
+      "type": "object",
+      "required": [
+        "schemaVersion"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "preview": {
+          "$ref": "#/$defs/workNewCoordinatorPreview"
+        },
+        "result": {
+          "$ref": "#/$defs/workNewCoordinatorResult"
+        }
+      },
+      "additionalProperties": false
+    },
     "workNewRepository": {
       "type": "object",
       "required": [

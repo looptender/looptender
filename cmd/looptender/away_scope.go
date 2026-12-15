@@ -97,7 +97,7 @@ func (s awayAllSelection) text() string {
 	for _, l := range s.In {
 		projects[l.Project] = true
 	}
-	fmt.Fprintf(&b, "all: %d loops in %d projects on this device, named and fixed now (a loop started later is covered only if it keeps one of these names, as a handoff successor that keeps its name does; away mode clears no hold or pause):", len(s.In), len(projects))
+	fmt.Fprintf(&b, "all: %s in %s on this device, named and fixed now (a loop started later is covered only if it keeps one of these names, as a handoff successor that keeps its name does; away mode clears no hold or pause):", awayLoopCount(len(s.In)), awayCount(len(projects), "project", "projects"))
 	last := "\x00"
 	for _, l := range s.In {
 		if l.Project != last {

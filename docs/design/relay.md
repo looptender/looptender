@@ -262,6 +262,15 @@ stated in the documentation as the accounts design states it for
   sent on change only, plus pause, stop and their acknowledgements. Hold text,
   reviews and lane detail are a later slice.
 
+### Paired phone masking (decided 2026-12-15)
+
+The device's [masking level](../cloud-protocol.md#masking) limits both
+what a paired phone can see and which loops it can control, even though
+the relay cannot read the sealed status. At `counts`, the phone sees
+counts only. There are no loop references to select, and neither **Pause all**
+nor **Stop all** is available. The device must enforce the current level
+on every request, including requests from an already connected phone.
+
 ### Replay, ordering and expiry
 
 - **Within a session:** Noise transport nonces are implicit and strictly
@@ -491,6 +500,8 @@ fresh, user-verified passkey check, over the tailnet path or the relay"
 ([decision 7](#11-decisions)).
 
 ## 5. Slices
+
+See the [R1 security review](relay-r1-review.md) for the checks before wiring pause and stop.
 
 Each slice is a separate pull request in this repository (device and client)
 and in `looptender-cloud` (relay), and each starts only on the owner's word.

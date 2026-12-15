@@ -2523,11 +2523,12 @@ control lock and decodes that same buffer before saving. A healthy preflight
 does not authorize rewriting a later unsupported replacement.
 
 The top-level array format deliberately makes ordinary control readers refuse.
-Frozen v0.2.0 and source f35a0a94 fixtures exercise refusal for tick, daemon,
-pause, stop, enable, resume and validate while it remains intact. Their isolated
-replay is pending after correcting the fixture environment; earlier inherited-
-environment runs do not establish isolated compatibility or installed-version
-acceptance. A check that already loaded the previous control may still
+Every release from v0.3.0 reads the freeze. Whenever the Checks plan runs the Go
+checks, it also runs the previous published release against a control frozen by
+the current build: it refuses tick, daemon, stop, enable, resume and validate,
+and its pause keeps the freeze byte-identical without running an agent (see
+[testing](testing.md#damaged-control-freeze-fixtures-v040)). Releases before
+v0.3.0 predate the freeze and are not tested against it. A check that already loaded the previous control may still
 act until drained; previously queued or accepted actions are not retracted.
 Freeze neither stops the target or its lanes nor shuts down the supervisor.
 Registered-client, panel and Telegram controls do not gain a freeze path.

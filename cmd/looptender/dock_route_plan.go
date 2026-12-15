@@ -985,7 +985,11 @@ func buildLoopRoutePlanInput(entries []registry.Entry, loopKey string, accts map
 	}
 
 	name := cfg.Loop.Name
-	if dn := namingOf(cfg.Loop, "").DisplayName; dn != "" {
+	provider := ""
+	if a, known := currentAgent(cfg, st); known {
+		provider = a.Provider
+	}
+	if dn := namingOf(cfg.Loop, "", provider).DisplayName; dn != "" {
 		name = dn
 	}
 	rev := ""

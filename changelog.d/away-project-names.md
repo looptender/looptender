@@ -1,0 +1,1 @@
+- `afk` and `away phone-scope` refuse a project name that matches nothing, and the refusal now lists the projects that have a registered loop. A project is named after its repository's folder. The Telegram refusal still names none.
