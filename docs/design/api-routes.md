@@ -393,6 +393,79 @@ health checks, BB thread routes or the device-wide budget.
 7. **Studio**: the billing basis, ceilings, the day's spend and the hold, with
    allowing and raising as reviewed, person-only steps.
 
+## Checking a Claude Code version on your own device
+
+Decided 2026-12-15 (questions 13 and 14 below); not built yet.
+
+Looptender subtracts a resumed session's earlier total only on Claude Code
+versions its release lists. After Claude Code updates itself, a resumed metered
+session therefore counts too much, and its loop holds early. A person could
+check the installed version instead of waiting for a release:
+
+```sh
+looptender metered check-version            # run the check, then ask to record it
+looptender metered check-version --list     # the release's versions and this device's
+looptender metered check-version --remove 2.1.350   # forget a pass recorded here
+```
+
+- **What runs.** The loopback device check, built into the program: the
+  installed `claude`, an empty environment, a scratch home and account folder,
+  a fictional key and a fake endpoint on this device, in a sandbox that refuses
+  every other connection. The sandbox's own refusal is tested first; if that
+  fails, the check stops before starting Claude Code and records nothing. It
+  costs nothing and reaches no provider. The scratch folders, with the sessions
+  in them, are deleted when the check ends.
+- **Fewer cases than a release listing.** These run: the sandbox's own refusal,
+  three turns in one resumed session, the cap, and the whole unpriced-model
+  test, which includes an endpoint that reports no tokens, a 429 after answered
+  requests and a change of model. The failure cases (401, 402, 403, 429, 529
+  and a refusal) do not, although a release needs them too: they take over four
+  minutes and do not decide the subtraction. So a device record is weaker
+  evidence than a release's list.
+- **Which program.** Links are resolved first, and a `claude` that is a script
+  or launcher is refused, because its hash would not identify the program
+  behind it. The version and SHA-256 are taken before the first case, that same
+  file runs throughout, and both are taken again just before saving. If either
+  differs, nothing is recorded.
+- **What it records.** The version, the date, the SHA-256, the Looptender
+  version, the check's revision, whether it passed and, if not, which case
+  failed, in `claude-versions.json` in the user configuration directory. Never
+  a key, a path or any output. A pass is recorded only after every case passes
+  and the person confirms; a failure is recorded without asking, because it can
+  only make more count.
+- **A failed check** says which case failed and records the failure for that
+  version and SHA-256, replacing an earlier pass. That program then counts in
+  full on this device, **even if the release lists its version**, until a later
+  check passes; `--remove` does not clear a failure. A check that could not
+  finish changes nothing.
+- **What counts as checked.** Unless a failure is recorded for that program:
+  the release's list, or a pass on this device whose version and SHA-256 both
+  match the program the turn will start. A pass from any check revision but the
+  current one does not count, so an older Looptender does not trust a newer
+  record. No file is the normal case and adds nothing.
+- **An unreadable record file** could hide a failure, so every version counts
+  in full until the file is repaired or removed, and `metered show` and
+  `doctor` name the file as the cause. Removing it also removes any failure in
+  it, so run the check again afterwards; they say that too.
+- **What stays open.** As today, Claude Code can update itself between the
+  question and the turn's start. That gap applies to the SHA-256 as well as the
+  version.
+- **What an agent may not do.** An agent never marks a version as checked for
+  itself. Running the check, recording and removing are refused from a BB
+  thread, a supervised session or a terminal below one. No check, daemon or
+  lane starts it, and a hold's text may name the command but never run it. An
+  agent may read the list. This is a cooperative check, like `metered approve`:
+  an agent that can write your files could write the record. The provider's own
+  cap remains the real stop.
+- **Where it shows.** A turn counted by a device record says so in `metered
+  show`, apart from one counted by the release's list. A failure shows in
+  `--list`, `metered show` and `doctor`, with the version, the date and the case
+  that failed, and a turn counted in full because of it says "counted in full,
+  version failed the check on this device".
+- **Devices.** Looptender never copies a record to another device. **macOS only
+  at first**, because the check depends on its sandbox; on Linux and Windows
+  the command refuses, and unlisted versions keep counting in full.
+
 ## Questions for the owner
 
 Each has a recommendation and a one-word default that holds until answered.
@@ -434,3 +507,38 @@ Each has a recommendation and a one-word default that holds until answered.
 12. **Live trials:** authorize the metered and local trials above when slice 1
     is merged? Recommend yes, one at a time, each started by the owner.
     Default: **later**.
+13. **May a person's loopback check start Claude Code without counting as
+    creating a conversation?** AGENTS.md allows that in exactly four cases. The
+    check starts real Claude Code sessions, only against a fake endpoint on the
+    same device, with a fictional key and no paid call. macOS only at first.
+
+    **Yes** adds a command that starts Claude Code outside the four cases, kept
+    from agents only by a cooperative check. **No** means no check on the
+    device: question 14 falls away, and after each Claude Code update resumed
+    metered sessions hold early until a release lists the version. Recommend
+    yes, with this sentence in AGENTS.md after the four cases:
+
+    > A version check that a person starts with `looptender metered
+    > check-version` starts Claude Code sessions but does not count as creating
+    > a conversation here: it runs the installed Claude Code only against a
+    > fake endpoint on the same device, with a fictional key and a scratch home
+    > and account folder, in a sandbox that refuses every other connection; it
+    > is refused from a BB thread, a supervised session or a terminal below one
+    > (a cooperative check), no check, daemon or lane starts it, and its
+    > sessions are used only inside that check and deleted when it ends.
+
+    **Decided 2026-12-15: yes.** The owner: "yes to both".
+14. **May a device use its own record before a release lists that version?** On
+    Linux and Windows neither answer changes anything yet.
+
+    **Yes** means that if the check wrongly passes a version, or an agent writes
+    the record, resumed turns can be counted too low and the loop can spend
+    past its ceiling, up to the provider's own cap. A device record also rests
+    on fewer cases than a release listing: the 401, 402, 403, 429, 529 and
+    refusal cases are skipped. **No** means resumed metered sessions hold early
+    after every Claude Code update until the next release; the command still
+    runs and reports, a pass changes nothing, and a failure still makes that
+    program count in full here. Recommend yes, shown apart from the release's
+    list.
+
+    **Decided 2026-12-15: yes.** The owner: "yes to both".
