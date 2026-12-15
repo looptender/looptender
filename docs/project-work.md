@@ -235,8 +235,12 @@ a folder that no longer exists.
 A kept spelling appears in the coordinator's display name, its thread title,
 Studio, and the coordinator's own first message. It is never used in the loop
 ID, and never in anything that leaves the device as a report or alert
-(Telegram, webhooks, the other report channels, the online service): those
-name the loop by its folder-based loop ID, as before.
+(Telegram, webhooks, the other report channels, the online service): reports
+and alerts name the loop by its folder-based loop ID, as before, and the online
+service gets a loop whose name follows the coordinator rule under its loop ID
+instead of its display name. A second coordinator for the same folder takes one
+number for both its name and its ID, such as `Examplecoral · Coordinator 2` and
+`example-app-coordinator-2`.
 
 The spellings are kept in `project-names.json` under Looptender's state folder
 (mode 0600). The record is refused inside a Git checkout, holds at most 500

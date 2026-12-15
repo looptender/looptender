@@ -59,7 +59,7 @@ Chosen per device in `cloud.json`, changed only locally:
 | --- | --- | --- |
 | `counts` | none | device shown as `Device 1` |
 | `masked` (default) | yes, without `model` | `Device 1`, `Loop 3`, `Lane 2` |
-| `names` | yes, with `model` | the device name given at connect, loop display names, lane titles where the default snapshot carries them |
+| `names` | yes, with `model` | the device name given at connect, loop display names (a loop whose name follows the coordinator rule is sent under its loop ID instead, so a project spelling kept on the device never leaves it), lane titles where the default snapshot carries them |
 
 A masked loop name keeps its number on that device: the client numbers each
 listed loop the first time it is listed and keeps that number in its local

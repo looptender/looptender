@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/cloud"
+	"github.com/looptender/looptender/internal/coordname"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -63,8 +64,17 @@ func readCloudSnapshot(ctx context.Context) ([]byte, error) {
 	reader := &dockReader{ctx: ctx, directory: registryDir, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, query: inspectDaemon, accountsDir: panelAccountsDir}
 	rctx, cancel := context.WithTimeout(ctx, dockReadTimeout)
 	defer cancel()
-	report := reader.read(rctx, false)
-	return json.Marshal(buildStudioSnapshot(report, ""))
+	return cloudSnapshotJSON(reader.read(rctx, false))
+}
+
+func cloudSnapshotJSON(r dockReport) ([]byte, error) {
+	s := buildStudioSnapshot(r, "")
+	for i := range s.Loops {
+		if _, ok := coordname.Parse(s.Loops[i].Name); ok && s.Loops[i].InternalName != "" {
+			s.Loops[i].Name = s.Loops[i].InternalName
+		}
+	}
+	return json.Marshal(s)
 }
 
 func cloudPersonRefusal() string {

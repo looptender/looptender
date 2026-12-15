@@ -723,8 +723,10 @@ path. The record and its lock file are opened through `internal/pinneddir`,
 never inside a Git checkout, and a write past the reader's size limit is
 refused. Only `project name` and Studio's coordinator proposal read it (a
 source test holds that). Studio uses the spelling for the coordinator's display
-name and first message only; the loop ID is made from the folder's name, and
-reports and alerts name a loop by that ID.
+name and first message only; the loop ID is made from the folder's name with
+the same number as the name, reports and alerts name a loop by that ID, and the
+online service's snapshot (`cloudSnapshotJSON`) replaces a coordinator-rule
+display name with the loop ID.
 
 ## Manual memory source bridge
 

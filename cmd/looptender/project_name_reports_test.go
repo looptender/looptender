@@ -73,3 +73,37 @@ func TestAKeptSpellingNamesTheCoordinatorButNeverItsLoopOrReports(t *testing.T) 
 	status, _ := telegram.FormatStatusMessage("example-device", []telegram.LoopStatusItem{{RegistrationID: "reg-example", Loop: p.Loop}}, now)
 	kept("Telegram status", status)
 }
+
+func TestASecondCoordinatorSharesOneNumberAcrossItsNameAndID(t *testing.T) {
+	x := newCoordinatorLaunchTest(t)
+	dir, _ := projectNamesDir()
+	if err := projectnames.Set(dir, x.project, "Examplecoral", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	first := x.prepare(t, x.request())
+	if first.Preview == nil || first.Preview.Name != "Examplecoral · Coordinator (Claude Code)" || first.Preview.Loop != "example-app-coordinator" {
+		t.Fatalf("first: %+v %+v", first.Preview, first.Result)
+	}
+	if res := x.confirm(t, first.Preview.Form); res.Result == nil || res.Result.Outcome != "done" {
+		t.Fatalf("first: %+v", res.Result)
+	}
+	second := func(t *testing.T, name, loop string) {
+		t.Helper()
+		x.handler.changes.reader.forget()
+		req := x.request()
+		req.Slice = "The fictional docs site."
+		rep := x.prepare(t, req)
+		if rep.Preview == nil || rep.Preview.Name != name || rep.Preview.Loop != loop {
+			t.Fatalf("second: %+v %+v", rep.Preview, rep.Result)
+		}
+	}
+	second(t, "Examplecoral · Coordinator 2 (Claude Code)", "example-app-coordinator-2")
+	if err := projectnames.Set(dir, x.project, "Example Coral", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	second(t, "Example Coral · Coordinator 2 (Claude Code)", "example-app-coordinator-2")
+	if _, err := projectnames.Forget(dir, x.project); err != nil {
+		t.Fatal(err)
+	}
+	second(t, "Example App · Coordinator 2 (Claude Code)", "example-app-coordinator-2")
+}

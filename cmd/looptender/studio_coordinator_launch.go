@@ -801,9 +801,8 @@ func (c *panelChanges) planStudioCoordinator(ctx context.Context, req studioCoor
 		return p, coordinatorProblem("slice", "This project already has %s. Say in one line which slice of the work the new coordinator takes.", strings.Join(sameProject, ", "))
 	}
 	p.Slice = slice
-	proposal := coordname.Propose(coordname.Facts{Folder: repo, Remembered: rememberedProjectName(repo)}, studioCoordinatorProvider, known, random4, "")
-	byFolder := coordname.Propose(coordname.Facts{Folder: repo}, studioCoordinatorProvider, known, random4, "")
-	p.Loop, p.Name, p.Project = byFolder.ID, proposal.Name, proposal.Project.Project
+	proposal := studioCoordinatorProposal(repo, rememberedProjectName(repo), known, random4)
+	p.Loop, p.Name, p.Project = proposal.ID, proposal.Name, proposal.Project.Project
 	if initNameProblem(p.Loop) != nil {
 		return p, coordinatorProblem("project", "No loop name can be made from this folder's name.")
 	}
@@ -1460,4 +1459,26 @@ func studioCoordinatorPairs(c *panelChanges, cfg *config.Config, plan studioCoor
 		}
 	}
 	return nil
+}
+
+func studioCoordinatorProposal(repo, remembered string, known []coordname.KnownLoop, random4 string) coordname.Proposal {
+	proposal := coordname.Propose(coordname.Facts{Folder: repo, Remembered: remembered}, studioCoordinatorProvider, known, random4, "")
+	folder := coordname.ProposedProject(coordname.Facts{Folder: repo}).Project
+	stem := coordname.ProjectSlug(folder, coordname.Facts{Folder: repo}, random4)
+	taken := coordname.TakenNumbers(proposal.Project.Project, known)
+	for n := range coordname.TakenNumbers(folder, known) {
+		taken[n] = true
+	}
+	ids := map[string]bool{}
+	for _, l := range known {
+		ids[l.Loop] = true
+	}
+	n := 1
+	for n < 1000 && (taken[n] || ids[coordname.ID(stem, n, nil)]) {
+		n++
+	}
+	proposal.Number = n
+	proposal.Name = coordname.Name(proposal.Project.Project, studioCoordinatorProvider, n)
+	proposal.ID = coordname.ID(stem, n, ids)
+	return proposal
 }
