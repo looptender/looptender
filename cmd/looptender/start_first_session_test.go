@@ -188,6 +188,40 @@ func TestStartFirstSessionReadsEachAdaptersOwnRecord(t *testing.T) {
 	}
 }
 
+func TestStartFirstSessionAcceptsTheLongestSavedCustomID(t *testing.T) {
+	old := startFirstSessionByPerson
+	t.Cleanup(func() { startFirstSessionByPerson = old })
+	startFirstSessionByPerson = func() bool { return false }
+	for _, n := range []int{127, 128} {
+		dir := t.TempDir()
+		if err := runner.Dir(filepath.Join(dir, "targets", state.Primary)).SaveSession("s" + strings.Repeat("x", n-1)); err != nil {
+			t.Fatal(err)
+		}
+		cfg := &config.Config{}
+		cfg.Loop.Name = "example-loop"
+		cfg.Loop.StateDir = dir
+		cfg.Loop.Agent.Adapter = config.CustomAdapter
+		cfg.Loop.Agent.Custom = &config.Custom{}
+		cfg.Loop.Agent.Custom.Definition.Capabilities.ExactResume = true
+		if p := startFirstSessionProblem(cfg, filepath.Join(dir, config.FileName)); p != "" {
+			t.Fatalf("a saved %d-character ID is refused: %s", n, p)
+		}
+	}
+	dir := t.TempDir()
+	if err := runner.Dir(filepath.Join(dir, "targets", state.Primary)).SaveSession("s" + strings.Repeat("x", 128)); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{}
+	cfg.Loop.Name = "example-loop"
+	cfg.Loop.StateDir = dir
+	cfg.Loop.Agent.Adapter = config.CustomAdapter
+	cfg.Loop.Agent.Custom = &config.Custom{}
+	cfg.Loop.Agent.Custom.Definition.Capabilities.ExactResume = true
+	if p := startFirstSessionProblem(cfg, filepath.Join(dir, config.FileName)); p == "" {
+		t.Fatal("a 129-character ID, over the definition's rule, is accepted")
+	}
+}
+
 func TestStartFirstSessionGuardIsThePersonCheck(t *testing.T) {
 	if reflect.ValueOf(productionStartFirstSessionByPerson).Pointer() != reflect.ValueOf(startFirstSessionPersonCheck).Pointer() {
 		t.Fatal("start's first-session guard is not startFirstSessionPersonCheck")

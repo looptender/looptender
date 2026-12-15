@@ -10,7 +10,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-const sessionRecordLimit = 128
+const sessionRecordLimit = 1024
 
 var ErrSessionRecord = errors.New("the session record cannot be read safely")
 
