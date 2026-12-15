@@ -137,17 +137,31 @@ Kind: shell command · git status --short
 - **What Telegram shows, and when Allow is offered.** Commands and paths often
   carry tokens, keys or URLs with credentials, and a masking rule can miss one.
   So a command or path goes to Telegram **only** when all of it fits a fixed
-  safe shape: a program from a fixed list, then words of letters, digits and
-  `._/-` only, with no `=`, no `:`, no `@`, no quotes and no absolute path, at
-  most 120 characters ([P3](#9-questions-for-the-owner-p1-to-p10)). Then the
+  safe shape ([P3](#9-questions-for-the-owner-p1-to-p10)):
+  - a program from a fixed list, then words of letters, digits and `._/-`
+    only;
+  - no `=`, `:`, `@`, quotes or absolute path, and at most 120 characters in
+    all;
+  - no word longer than 32 characters, and no word over 16 characters that
+    mixes letters and digits;
+  - no word that starts with a known secret prefix (`ghp_`, `gho_`, `ghs_`,
+    `ghu_`, `github_pat_`, `glpat-`, `sk-`, `xox`, `AKIA`, `ASIA`, `AIza`). Then the
   message shows it in full and offers **Allow**. Otherwise it shows only the
   kind ("shell command, not shown: it may carry a credential") and offers
   **Deny** and **Leave it waiting**. Nobody approves a step they cannot see.
 - **Kind 3** prompts follow the same rule. A Codex `humanCommand` asks for "a
   fresh human decision", which an unseen command is not, so Allow is offered
   for one only when it is shown in full.
-- **BB permission interactions** are answered "for the rest of this turn" or
-  not at all, and the button says so: **Allow for this turn**.
+- **BB labels say what an allow may cover.** A BB permission interaction is
+  answered "for the rest of this turn" or not at all, and the button says so:
+  **Allow for this turn**. Until BB's `approve` is verified to cover only the
+  interaction answered, a BB command or file-change button says **Allow (BB:
+  may cover the rest of this turn)**. Slice 1 checks this first, so the label
+  can narrow if it proves to be once.
+- **An unknown outcome is shown and never retried.** If Looptender cannot
+  tell whether an answer reached the harness (a `bb` timeout, a lost
+  connection), the phone says so, the prompt is left to the person, and the
+  answer is not sent again.
 - **Honest limit.** On BB, any session with the `bb` command can already
   approve a thread's interactions, including an agent's. Looptender adds no
   such ability and does not close it; it only refuses to answer from an
@@ -165,14 +179,17 @@ owner's decision and the change to C in [section 8](#8-agentsmd)
 > **Let these threads go ahead without asking until I am back:** [thread A],
 > [thread B]. Up to [5] steps in all. Only steps their own settings would
 > ask about. Never a step from an "always ask" rule, the provider, an
-> administrator or a classifier, a wider sandbox, a password or Touch ID, or
-> Looptender's own controls.
+> administrator or a classifier, a wider sandbox, a password or Touch ID,
+> Looptender's own controls, a `looptender`, `keepgoing` or `bb` command, or an
+> edit to rule files or Looptender's own files.
 >
 > Worst case: each named thread's agent takes up to that many steps it would
 > otherwise have asked about, with whatever reach its settings give it, which
 > may be no sandbox at all. A tool step can act outside this Mac (mail, a
 > deploy, a connector), and anything the agent reads can steer what it asks
-> for.
+> for. An allowed command can also reach what this box excludes indirectly,
+> through a script, `sh -c` or an interpreter, so those exclusions hold only as
+> far as the agent cooperates.
 
 - **How.** While the box holds, Looptender answers each kind 2 prompt of a
   named thread with the narrowest allow in
@@ -196,7 +213,18 @@ owner's decision and the change to C in [section 8](#8-agentsmd)
   - no answer for a thread while its loop has a hold after a refusal, policy
     block, restriction or unknown outcome;
   - kind 2 only: never a BB permission interaction, never plan approvals or
-    questions, never kind 3.
+    questions, never kind 3;
+  - never a step that does what sentence C says no box may do, judged from
+    the harness's structured request (the tool name and its input, not the
+    transcript): a command whose program is `looptender`, `keepgoing` or `bb`;
+    a file change to rule files (`AGENTS.md`, `CLAUDE.md`, `.claude/`,
+    `.agents/`) or to Looptender's state and configuration folders. Such a
+    step goes to the phone as in 4.1. This is a best-effort check: an
+    allowed command can still reach these indirectly (a script, `sh -c`, an
+    interpreter), so C's "no box exists for…" list holds for this box only as
+    far as the agent cooperates;
+  - an unknown outcome is never retried: the use stays counted, the thread's
+    next prompts wait for the person, and the allow is not sent again.
 - **Each answer pushes** ("Allowed for thread A: shell command, 2 of 5") and
   goes in the return summary.
 
@@ -265,7 +293,8 @@ The record itself holds no command or path. So that the person can still see
 afterwards what was allowed, the details are kept beside it in the device's
 private away folder, readable only by the person's own account, shown only in
 Studio on the device, never sent anywhere and deleted with the absence's other
-records ([P8](#9-questions-for-the-owner-p1-to-p10)).
+records. Agents run as that same account, so an agent can read them too: that
+boundary is cooperative, as it is for queued questions ([P8](#9-questions-for-the-owner-p1-to-p10)).
 
 ## 8. AGENTS.md
 
@@ -293,7 +322,9 @@ as a new sentence after it, with the existing sentence unchanged:
 > they are back. A box never answers a prompt the harness marks as needing a
 > person's own decision, widening the sandbox, coming from the provider, an
 > administrator or a classifier, or from a rule the person set to ask, or
-> whose origin it cannot read. Nothing answers a refusal, a policy block, a
+> whose origin it cannot read, nor a step its request shows as a Looptender,
+> keepgoing or BB command or an edit to rule files or Looptender's own
+> files, and never retries an answer whose outcome is unknown. Nothing answers a refusal, a policy block, a
 > password, Touch ID or operating-system prompt, or Looptender's own controls.
 
 ### Unleashed sentence C
@@ -304,7 +335,8 @@ here." Proposed changes, the rest of C unchanged:
 
 1. Add to the list, after "write to more folders":
    > ; answer, one at a time, the permission prompts of up to three threads
-   > the person names
+   > the person names, except a step this sentence says no box exists for, as
+   > far as the harness's request shows it
 2. Replace "and only when the scoped project's coordinator loop asks (a
    cooperative check)" with:
    > and only when the scoped project's coordinator loop asks (a cooperative
@@ -312,7 +344,9 @@ here." Proposed changes, the rest of C unchanged:
    > raises the prompt
 
 The next sentence of C, which names the boxes available now, would gain this
-box only when it is built.
+box only when it is built. The exception in the first change is honest about
+its reach: an allowed command can do such a step indirectly, so for this box
+C's "no box exists for…" list holds only as far as the agent cooperates.
 
 ### Provider safeguards
 
@@ -325,10 +359,13 @@ because the harness itself put that choice to the person.
 
 ### Transcript text
 
-"It never reads transcript text to make a decision." No change. A box decides
-from the harness's structured kind and origin and the thread id only. The
-details are checked against the safe shape before they are shown, and are
-never read to decide whether to allow.
+"It never reads transcript text to make a decision." No change, on this
+reading, which the owner should confirm (P6): a box decides from the
+harness's structured request, meaning its kind, its origin, the thread id
+and the tool's own input (the program name and the files it would change).
+That request is what the harness hands the person to answer, not the
+conversation. The safe-shape check in 4.1 reads the same request, only to
+decide what is shown.
 
 ## 9. Questions for the owner (P1 to P10)
 
@@ -336,10 +373,10 @@ never read to decide whether to allow.
 | --- | --- | --- |
 | P1 | Build 4.1, the phone answer, first, at every level? | Yes. |
 | P2 | The narrowest allow only, never "always", "for this session" or an amendment? BB permission interactions as "Allow for this turn", from the person only? | Yes. |
-| P3 | A command or path reaches Telegram only when it fits the fixed safe shape in 4.1, and Allow is offered only then? | Yes. Otherwise the phone offers Deny and Leave it waiting, and Allow waits for Studio on the device. |
-| P4 | Offer the 4.2 box at Unleashed, with the text and limits above (3 threads, 4 to 8 hours, 5 to 10 answers in all)? | Yes, after the sealed state. |
-| P5 | The changes to sentence C in [section 8](#8-agentsmd), word for word? | Yes, in the box's first code slice. |
-| P6 | The box answers per prompt instead of changing the thread's permission mode? | Yes: nothing to restore, and a stopped Looptender leaves prompts waiting. |
+| P3 | A command or path reaches Telegram only when it fits the fixed safe shape in 4.1 (including the 32-character word limit, no long mixed letters-and-digits words, and the secret prefixes), and Allow is offered only then? | Yes. Otherwise the phone offers Deny and Leave it waiting, and Allow waits for Studio on the device. |
+| P4 | Offer the 4.2 box at Unleashed, with the text and limits above (3 threads, 4 to 8 hours, 5 to 10 answers in all), knowing that its exclusions of `looptender`, `keepgoing` and `bb` commands and of rule-file edits are best effort: an allowed command can reach them indirectly? | Yes, after the sealed state. |
+| P5 | The changes to sentence C in [section 8](#8-agentsmd), word for word, including that C's "no box exists for…" list holds for this box only as far as the agent cooperates? | Yes, in the box's first code slice. |
+| P6 | The box answers per prompt instead of changing the thread's permission mode, and reading the harness's structured request (tool name and input) is not reading transcript text? | Yes to both: nothing to restore, a stopped Looptender leaves prompts waiting, and the request is what the harness puts to the person. |
 | P7 | The new AGENTS.md sentence in [section 8](#8-agentsmd), word for word, with the first code slice? | Yes. |
 | P8 | Keep each answered step's details on the device, for the person only, deleted with the absence's records? | Yes. |
 | P9 | Option 2, the accessibility rule? | Not built until a harness you use has no structured way. Then Unleashed, unticked. |
