@@ -60,7 +60,17 @@ func TestInitRegistersEveryLoopItCreates(t *testing.T) {
 	}
 	headless("loop-claude", "claude")
 	headless("loop-codex", "codex")
-	if got := names(); strings.Join(got, ",") != "loop-text,loop-json,loop-claude,loop-codex" {
+	observed := func(name string, extra ...string) {
+		args := append([]string{"init", "--non-interactive", "--agent", "sessionpipe", "--name", name, "--session", spSession,
+			"--directory", filepath.Join(root, "loops", name)}, extra...)
+		if code, _, errOut := runCLIForCortexInitTest(args...); code != exitOK || strings.Contains(errOut, "not registered") {
+			t.Fatalf("init sessionpipe %s failed (%d): %s", name, code, errOut)
+		}
+	}
+	observed("loop-observed-dry", "--dry-run")
+	observed("loop-observed")
+	observed("loop-observed-json", "--json")
+	if got := names(); strings.Join(got, ",") != "loop-text,loop-json,loop-claude,loop-codex,loop-observed,loop-observed-json" {
 		t.Fatalf("registered %v, want every created loop", got)
 	}
 	f, _ := registry.Load(regDir)
