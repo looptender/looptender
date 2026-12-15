@@ -63,11 +63,12 @@ func newCoordinatorLaunchTest(t *testing.T) *coordinatorLaunchTest {
 	t.Cleanup(func() {
 		studioCoordinatorGit, studioCoordinatorTelegram, studioCoordinatorStart, studioCoordinatorLookPath, studioCoordinatorInit = oldGit, oldTelegram, oldStart, oldLook, oldInit
 	})
+	realGit := studioCoordinatorGit
 	studioCoordinatorGit = func(ctx context.Context, repo string, args ...string) (string, error) {
 		x.mu.Lock()
 		x.gitArgs = append(x.gitArgs, append([]string{repo}, args...))
 		x.mu.Unlock()
-		return studioRunGit(ctx, repo, args...)
+		return realGit(ctx, repo, args...)
 	}
 	studioCoordinatorTelegram = func() bool { return x.telegram }
 	studioCoordinatorStart = func(ctx context.Context, cfgPath string) (int, string) {

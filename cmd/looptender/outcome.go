@@ -14,6 +14,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/outcome"
 	"github.com/looptender/looptender/internal/prready"
 )
@@ -135,7 +136,7 @@ func gitAncestor(ctx context.Context, gitDir, merge, installed string) string {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", gitDir, "merge-base", "--is-ancestor", merge, installed)
+	cmd := gitexec.Command(ctx, os.Environ(), "-C", gitDir, "merge-base", "--is-ancestor", merge, installed)
 	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
 	err := cmd.Run()
 	var ee *exec.ExitError

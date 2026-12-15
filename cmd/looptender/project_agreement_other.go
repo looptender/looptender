@@ -15,8 +15,10 @@ import (
 )
 
 type agreementPathFolder struct {
-	path string
-	info os.FileInfo
+	path  string
+	base  string
+	info  os.FileInfo
+	limit int
 }
 
 func agreementPlainFolder(info os.FileInfo) bool {
@@ -36,12 +38,20 @@ func agreementNoCheckoutIn(dir string) error {
 
 func agreementWalk(path string, create bool) (os.FileInfo, error) {
 	volume := filepath.VolumeName(path)
-	dir := volume + string(filepath.Separator)
-	info, err := os.Lstat(dir)
+	return pinnedWalk(volume+string(filepath.Separator), path, create)
+}
+
+func pinnedWalk(base, path string, create bool) (os.FileInfo, error) {
+	rel, err := pinnedRelative(base, path)
 	if err != nil {
 		return nil, err
 	}
-	for _, part := range strings.Split(strings.TrimPrefix(path[len(volume):], string(filepath.Separator)), string(filepath.Separator)) {
+	dir := base
+	info, err := os.Stat(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
 		if part == "" {
 			continue
 		}
@@ -70,20 +80,31 @@ func agreementWalk(path string, create bool) (os.FileInfo, error) {
 }
 
 func openAgreementFolder(path string, create bool) (agreementFolder, error) {
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return nil, errors.New("the folder is not a clean absolute path")
-	}
-	info, err := agreementWalk(path, create)
+	return openPinnedFolder(filepath.VolumeName(path)+string(filepath.Separator), path, create, agreementReadLimit)
+}
+
+func openPinnedFolder(base, path string, create bool, limit int) (agreementFolder, error) {
+	info, err := pinnedWalk(base, path, create)
 	if err != nil {
 		return nil, err
 	}
-	return &agreementPathFolder{path: path, info: info}, nil
+	return &agreementPathFolder{path: path, base: base, info: info, limit: limit}, nil
+}
+
+func (f *agreementPathFolder) mkdir(name string) error {
+	if err := f.same(); err != nil {
+		return err
+	}
+	if err := os.Mkdir(filepath.Join(f.path, name), 0o700); err != nil {
+		return err
+	}
+	return f.same()
 }
 
 func (f *agreementPathFolder) close() {}
 
 func (f *agreementPathFolder) same() error {
-	now, err := agreementWalk(f.path, false)
+	now, err := pinnedWalk(f.base, f.path, false)
 	if err != nil {
 		return err
 	}
@@ -131,11 +152,11 @@ func (f *agreementPathFolder) read(name string) ([]byte, error) {
 	if err != nil || !os.SameFile(before, opened) {
 		return nil, errAgreementNotRegular
 	}
-	data, err := io.ReadAll(io.LimitReader(file, agreementReadLimit+1))
+	data, err := io.ReadAll(io.LimitReader(file, int64(f.limit)+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > agreementReadLimit {
+	if len(data) > f.limit {
 		return nil, errAgreementTooLarge
 	}
 	return data, f.same()

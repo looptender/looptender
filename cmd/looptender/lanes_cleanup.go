@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/diskspace"
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/lanedisk"
 )
 
@@ -346,8 +346,7 @@ func realDirectoryUnder(root, p string) bool {
 }
 
 func gitWorktreeRemove(ctx context.Context, repo, path string) error {
-	cmd := exec.CommandContext(ctx, "git", "-C", repo, "worktree", "remove", "--", path)
-	cmd.Env = envvar.WithoutSupervisorSession(os.Environ())
+	cmd := gitexec.Command(ctx, envvar.WithoutSupervisorSession(os.Environ()), "-C", repo, "worktree", "remove", "--", path)
 	cmd.WaitDelay = time.Second
 	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
 	return cmd.Run()

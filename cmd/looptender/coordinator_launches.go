@@ -4,19 +4,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
-	"github.com/looptender/looptender/internal/lock"
-	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
 const (
 	coordinatorLaunchesPerDay  = 6
 	coordinatorLaunchesFile    = "launches.json"
-	coordinatorLaunchesLock    = "launch"
+	coordinatorLaunchesLock    = "launch.lock"
 	coordinatorLaunchesVersion = 1
 	coordinatorLaunchesKeep    = 200
 	coordinatorLaunchesMax     = 1 << 20
@@ -57,78 +57,92 @@ type coordinatorLaunchesRecord struct {
 	Entries []coordinatorLaunchEntry `json:"entries"`
 }
 
-func acquireCoordinatorLaunch(dir string) (*lock.Lock, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	if err := coordinatorLaunchesDirProblem(dir); err != nil {
-		return nil, err
-	}
-	l, err := lock.AcquireNamed(dir, coordinatorLaunchesLock)
-	if errors.Is(err, lock.ErrHeld) {
-		return nil, errCoordinatorLaunchBusy
-	}
-	return l, err
+type coordinatorLaunchHold struct {
+	folder  agreementFolder
+	release func()
 }
 
-func coordinatorLaunchBusy(dir string) bool {
-	l, err := acquireCoordinatorLaunch(dir)
+func pinnedBase(path string) string {
+	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
+		if rel, err := filepath.Rel(home, path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+			return home
+		}
+	}
+	return filepath.VolumeName(path) + string(filepath.Separator)
+}
+
+func openCoordinatorLaunches(dir string, create bool) (agreementFolder, error) {
+	return openPinnedFolder(pinnedBase(dir), dir, create, coordinatorLaunchesMax)
+}
+
+func acquireCoordinatorLaunch(dir string) (*coordinatorLaunchHold, error) {
+	f, err := openCoordinatorLaunches(dir, true)
 	if err != nil {
-		return errors.Is(err, errCoordinatorLaunchBusy)
+		return nil, err
 	}
-	l.Release()
-	return false
+	release, err := f.lock(coordinatorLaunchesLock)
+	if err != nil {
+		f.close()
+		if errors.Is(err, errAgreementBusy) {
+			return nil, errCoordinatorLaunchBusy
+		}
+		return nil, err
+	}
+	return &coordinatorLaunchHold{folder: f, release: release}, nil
 }
 
-func coordinatorLaunchesDirProblem(dir string) error {
-	info, err := os.Lstat(dir)
+func (h *coordinatorLaunchHold) Release() {
+	h.release()
+	h.folder.close()
+}
+
+func coordinatorLaunchProbe(dir string) error {
+	h, err := acquireCoordinatorLaunch(dir)
 	if err != nil {
 		return err
 	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return fmt.Errorf("%s is a link or not a folder", dir)
-	}
+	h.Release()
 	return nil
+}
+
+func decodeCoordinatorLaunches(b []byte) (coordinatorLaunchesRecord, error) {
+	var rec coordinatorLaunchesRecord
+	if err := json.Unmarshal(b, &rec); err != nil {
+		return rec, fmt.Errorf("the record of coordinator launches cannot be read: %w", err)
+	}
+	if rec.Version != coordinatorLaunchesVersion {
+		return rec, fmt.Errorf("the record of coordinator launches has version %d; this build reads version %d", rec.Version, coordinatorLaunchesVersion)
+	}
+	for _, e := range rec.Entries {
+		if e.ID == "" || e.At.IsZero() || e.Outcome == "" {
+			return rec, errors.New("the record of coordinator launches has an entry without an id, time or outcome")
+		}
+	}
+	return rec, nil
+}
+
+func (h *coordinatorLaunchHold) read() (coordinatorLaunchesRecord, error) {
+	b, err := h.folder.read(coordinatorLaunchesFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return coordinatorLaunchesRecord{Version: coordinatorLaunchesVersion}, nil
+	}
+	if err != nil {
+		return coordinatorLaunchesRecord{}, err
+	}
+	return decodeCoordinatorLaunches(b)
 }
 
 func readCoordinatorLaunches(dir string) (coordinatorLaunchesRecord, error) {
 	empty := coordinatorLaunchesRecord{Version: coordinatorLaunchesVersion}
-	if err := coordinatorLaunchesDirProblem(dir); errors.Is(err, os.ErrNotExist) {
+	f, err := openCoordinatorLaunches(dir, false)
+	if errors.Is(err, fs.ErrNotExist) {
 		return empty, nil
-	} else if err != nil {
+	}
+	if err != nil {
 		return empty, err
 	}
-	var rec coordinatorLaunchesRecord
-	p := filepath.Join(dir, coordinatorLaunchesFile)
-	info, err := os.Lstat(p)
-	if errors.Is(err, os.ErrNotExist) {
-		return empty, nil
-	}
-	if err != nil {
-		return rec, err
-	}
-	if !info.Mode().IsRegular() {
-		return rec, fmt.Errorf("%s is not a regular file", p)
-	}
-	if info.Size() > coordinatorLaunchesMax {
-		return rec, fmt.Errorf("%s is larger than 1 MiB", p)
-	}
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return rec, err
-	}
-	if err := json.Unmarshal(b, &rec); err != nil {
-		return rec, fmt.Errorf("%s cannot be read: %w", p, err)
-	}
-	if rec.Version != coordinatorLaunchesVersion {
-		return rec, fmt.Errorf("%s has version %d; this build reads version %d", p, rec.Version, coordinatorLaunchesVersion)
-	}
-	for _, e := range rec.Entries {
-		if e.ID == "" || e.At.IsZero() || e.Outcome == "" {
-			return rec, fmt.Errorf("%s has an entry without an id, time or outcome", p)
-		}
-	}
-	return rec, nil
+	defer f.close()
+	return (&coordinatorLaunchHold{folder: f}).read()
 }
 
 func coordinatorLaunchesSince(rec coordinatorLaunchesRecord, since time.Time) int {
@@ -149,8 +163,16 @@ func coordinatorLaunchesToday(dir string, now time.Time) (int, error) {
 	return coordinatorLaunchesSince(rec, now.Add(-24*time.Hour)), nil
 }
 
-func saveCoordinatorLaunch(dir string, entry coordinatorLaunchEntry) error {
-	rec, err := readCoordinatorLaunches(dir)
+func (h *coordinatorLaunchHold) today(now time.Time) (int, error) {
+	rec, err := h.read()
+	if err != nil {
+		return 0, err
+	}
+	return coordinatorLaunchesSince(rec, now.Add(-24*time.Hour)), nil
+}
+
+func (h *coordinatorLaunchHold) save(entry coordinatorLaunchEntry) error {
+	rec, err := h.read()
 	if err != nil {
 		return err
 	}
@@ -171,8 +193,14 @@ func saveCoordinatorLaunch(dir string, entry coordinatorLaunchEntry) error {
 	if err != nil {
 		return err
 	}
-	if err := coordinatorLaunchesDirProblem(dir); err != nil {
+	return h.folder.replace(coordinatorLaunchesFile, append(out, '\n'))
+}
+
+func saveCoordinatorLaunch(dir string, entry coordinatorLaunchEntry) error {
+	h, err := acquireCoordinatorLaunch(dir)
+	if err != nil {
 		return err
 	}
-	return snapshot.WriteFileAtomic(filepath.Join(dir, coordinatorLaunchesFile), append(out, '\n'), 0o600, true)
+	defer h.Release()
+	return h.save(entry)
 }

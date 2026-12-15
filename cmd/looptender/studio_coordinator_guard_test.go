@@ -6,9 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -226,7 +228,48 @@ func TestStudioCoordinatorPartialCloneFetchesNothing(t *testing.T) {
 	}
 }
 
-func TestStudioCoordinatorWorktreeRunsNoHookOrFilter(t *testing.T) {
+func TestStudioCoordinatorRefusesRepositorySettingsThatReachADriver(t *testing.T) {
+	for _, tc := range []struct{ name, config, why string }{
+		{"filter, mixed-case section and subsection", "[Filter \"Example\"]\n\tSmudge = sh -c 'touch MARK; cat'\n", "filter driver"},
+		{"filter, upper-case key only", "[filter \"example\"]\n\tCLEAN = cat\n", "filter driver"},
+		{"two filters differing only by case", "[filter \"example\"]\n\tsmudge = cat\n[filter \"Example\"]\n\tprocess = sh -c 'touch MARK'\n", "filter driver"},
+		{"filter, required only", "[FILTER \"Example\"]\n\tRequired = true\n", "filter driver"},
+		{"hooks folder", "[Core]\n\tHooksPath = /example/hooks\n", "hooks folder"},
+		{"fsmonitor", "[core]\n\tFSMonitor = /example/monitor\n", "file-system monitor"},
+		{"text conversion", "[Diff \"example\"]\n\tTextConv = cat\n", "external diff"},
+		{"diff command", "[diff \"Example\"]\n\tCOMMAND = /example/diff\n", "external diff"},
+		{"external diff", "[DIFF]\n\tExternal = /example/diff\n", "external diff"},
+		{"merge driver", "[Merge \"example\"]\n\tDriver = cat\n", "external merge"},
+		{"include", "[Include]\n\tPath = /example/extra\n", "include another"},
+		{"conditional include", "[includeIf \"gitdir:/example/\"]\n\tpath = /example/extra\n", "include another"},
+		{"promisor remote", "[Remote \"origin\"]\n\tPromisor = false\n", "partial clone"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := newCoordinatorLaunchTest(t)
+			mark := filepath.Join(x.root, "driver-ran")
+			f, err := os.OpenFile(filepath.Join(x.project, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, werr := f.WriteString(strings.ReplaceAll(tc.config, "MARK", mark))
+			if err := errors.Join(werr, f.Close()); err != nil {
+				t.Fatal(err)
+			}
+			rep := x.prepare(t, x.request())
+			if rep.Result == nil || rep.Result.Field != "project" || !strings.Contains(rep.Result.Text, tc.why) {
+				t.Fatalf("got %+v", rep.Result)
+			}
+			if strings.Contains(rep.Result.Text, "/example/") || strings.Contains(rep.Result.Text, "cat") {
+				t.Fatalf("the refusal repeats a setting's value: %q", rep.Result.Text)
+			}
+			if _, err := os.Stat(mark); err == nil {
+				t.Fatal("a driver ran")
+			}
+		})
+	}
+}
+
+func TestStudioCoordinatorRunsNoHookOrPersonFilter(t *testing.T) {
 	x := newCoordinatorLaunchTest(t)
 	hooks := filepath.Join(x.project, ".git", "hooks")
 	if err := os.MkdirAll(hooks, 0o700); err != nil {
@@ -241,7 +284,16 @@ func TestStudioCoordinatorWorktreeRunsNoHookOrFilter(t *testing.T) {
 	}
 	x.git(t, "add", ".gitattributes")
 	x.git(t, "commit", "-q", "-m", "test: add attributes")
-	x.git(t, "config", "filter.example.smudge", "sh -c 'touch \""+filterMark+"\"; cat'")
+	home := filepath.Join(x.root, "example-home")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	global := "[filter \"example\"]\n\tsmudge = sh -c 'touch \"" + filterMark + "\"; cat'\n\tclean = sh -c 'touch \"" + filterMark + "\"; cat'\n"
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(global), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
 	rep := x.prepare(t, x.request())
 	if rep.Preview == nil {
 		t.Fatalf("prepare: %+v", rep.Result)
@@ -398,7 +450,7 @@ func TestStudioCoordinatorMalformedRecordRefuses(t *testing.T) {
 func TestStudioCoordinatorCheckoutMustBeCleanAndToolchainsComeFromTheBase(t *testing.T) {
 	t.Run("uncommitted change", func(t *testing.T) {
 		x := newCoordinatorLaunchTest(t)
-		if err := os.WriteFile(filepath.Join(x.project, "notes.txt"), []byte("draft\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(x.project, "package.json"), []byte("{\"name\": \"example\"}\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if rep := x.prepare(t, x.request()); rep.Result == nil || rep.Result.Field != "project" || !strings.Contains(rep.Result.Text, "uncommitted") {
@@ -447,6 +499,151 @@ func TestStudioCoordinatorCommandsAndPathsAlign(t *testing.T) {
 	for i := 1; i < len(names); i++ {
 		if filepath.Base(paths[i]) != names[i] {
 			t.Fatalf("entry %d: %s at %s", i, names[i], paths[i])
+		}
+	}
+}
+
+func TestStudioCoordinatorLaunchRecordNeverGoesThroughALink(t *testing.T) {
+	setup := func(t *testing.T) (*coordinatorLaunchTest, string, string) {
+		x := newCoordinatorLaunchTest(t)
+		dir, err := coordinatorLaunchesDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		elsewhere := filepath.Join(x.root, "example-elsewhere")
+		if err := os.MkdirAll(elsewhere, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return x, dir, elsewhere
+	}
+	untouched := func(t *testing.T, elsewhere string) {
+		t.Helper()
+		if entries, _ := os.ReadDir(elsewhere); len(entries) != 0 {
+			t.Fatalf("written through the link: %v", entries)
+		}
+	}
+	t.Run("linked lock file", func(t *testing.T) {
+		x, dir, elsewhere := setup(t)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(elsewhere, "launch.lock"), filepath.Join(dir, coordinatorLaunchesLock)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := acquireCoordinatorLaunch(dir); err == nil {
+			t.Fatal("the lock was taken through a link")
+		}
+		if rep := x.prepare(t, x.request()); rep.Result == nil || rep.Result.Outcome != "refused" {
+			t.Fatalf("got %+v", rep.Result)
+		}
+		untouched(t, elsewhere)
+	})
+	t.Run("linked history file", func(t *testing.T) {
+		_, dir, elsewhere := setup(t)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(elsewhere, coordinatorLaunchesFile), filepath.Join(dir, coordinatorLaunchesFile)); err != nil {
+			t.Fatal(err)
+		}
+		if err := saveCoordinatorLaunch(dir, coordinatorLaunchEntry{ID: "example", At: time.Now(), Outcome: coordinatorLaunchDone}); err == nil {
+			t.Fatal("the history was written through a link")
+		}
+		untouched(t, elsewhere)
+	})
+	t.Run("linked parent folder", func(t *testing.T) {
+		x, dir, elsewhere := setup(t)
+		parent := filepath.Dir(dir)
+		if err := os.MkdirAll(filepath.Dir(parent), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.RemoveAll(parent); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(elsewhere, parent); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := acquireCoordinatorLaunch(dir); err == nil {
+			t.Fatal("the lock was taken below a linked parent")
+		}
+		if err := saveCoordinatorLaunch(dir, coordinatorLaunchEntry{ID: "example", At: time.Now(), Outcome: coordinatorLaunchDone}); err == nil {
+			t.Fatal("the history was written below a linked parent")
+		}
+		if rep := x.prepare(t, x.request()); rep.Result == nil || rep.Result.Outcome != "refused" {
+			t.Fatalf("got %+v", rep.Result)
+		}
+		untouched(t, elsewhere)
+	})
+	t.Run("folder swapped for a link after it was opened", func(t *testing.T) {
+		_, dir, elsewhere := setup(t)
+		held, err := acquireCoordinatorLaunch(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Release()
+		moved := dir + "-moved"
+		if err := os.Rename(dir, moved); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(elsewhere, dir); err != nil {
+			t.Fatal(err)
+		}
+		_ = held.save(coordinatorLaunchEntry{ID: "example", At: time.Now(), Outcome: coordinatorLaunchDone})
+		untouched(t, elsewhere)
+	})
+}
+
+func TestEveryGitCallGoesThroughTheSharedHelper(t *testing.T) {
+	call := regexp.MustCompile(`exec\.Command(Context)?\([^)]*"git"`)
+	for _, dir := range []string{".", filepath.Join("..", "..", "internal", "state")} {
+		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(files) == 0 {
+			t.Fatalf("no Go files in %s", dir)
+		}
+		for _, f := range files {
+			if strings.HasSuffix(f, "_test.go") {
+				continue
+			}
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if loc := call.FindIndex(b); loc != nil {
+				t.Errorf("%s runs git without internal/gitexec: %s", f, b[loc[0]:loc[1]])
+			}
+		}
+	}
+}
+
+func TestStudioCoordinatorRefusedSettingFollowsGitCaseRules(t *testing.T) {
+	for name, refused := range map[string]bool{
+		"FILTER.Example.Smudge":            true,
+		"Filter.example.PROCESS":           true,
+		"filter.EXAMPLE.required":          true,
+		"Core.HooksPath":                   true,
+		"CORE.FSMONITOR":                   true,
+		"Diff.Example.TextConv":            true,
+		"diff.Example.COMMAND":             true,
+		"DIFF.External":                    true,
+		"Merge.Example.Driver":             true,
+		"Include.Path":                     true,
+		"IncludeIf.gitdir:/Example/.path":  true,
+		"Extensions.PartialClone":          true,
+		"Remote.Origin.Promisor":           true,
+		"remote.origin.PartialCloneFilter": true,
+		"core.HooksPathExtra":              false,
+		"diff.Example.wordRegex":           false,
+		"merge.Example.name":               false,
+		"core.editor":                      false,
+		"remote.origin.url":                false,
+		"user.email":                       false,
+		"subsection.filter.example.smudge": false,
+	} {
+		if got := studioCoordinatorRefusedSetting(name) != ""; got != refused {
+			t.Errorf("%s: refused %v, want %v", name, got, refused)
 		}
 	}
 }

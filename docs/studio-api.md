@@ -1311,23 +1311,36 @@ change).
 What the review shows, and what the launch is limited to:
 
 - **Project and base.** The project must be the top folder of a Git checkout
-  with a commit and no uncommitted or untracked changes. A partial clone is
-  refused, since checking out its base could need a fetch. The base is the
+  with a commit and no uncommitted changes to tracked files. The base is the
   repository's default base as for lanes, read from the local ref as it
-  stands; the review shows its commit and time. Looptender never fetches:
-  every Git call runs with `protocol.allow=never` and `GIT_NO_LAZY_FETCH=1`,
-  and the worktree is checked out with no hooks, no fsmonitor, no submodule
-  recursion and every configured filter driver's smudge and process commands
-  turned off, so a file kept by a filter such as Git LFS is left as its
-  pointer. The coordinator works in a detached worktree of that commit at
+  stands; the review shows its commit and time.
+- **No fetch, no driver.** Every Git call Looptender makes from this package
+  and from its progress checks goes through one helper (`internal/gitexec`)
+  that drops every `GIT_*` variable it inherits and sets
+  `GIT_ALLOW_PROTOCOL` to a name no transport has, `GIT_NO_LAZY_FETCH=1` and
+  `protocol.allow=never`, so no call can reach another repository; a test
+  fails if a Git call in these packages bypasses it. Every Git call of a
+  coordinator launch, including the setup's own checks of the new worktree,
+  also ignores the person's global and system Git settings. The launch reads
+  the repository's own settings by name only, never their values, and is
+  refused, with the reason, when they define any filter driver, a hooks
+  folder, a file-system monitor, an external diff, text-conversion or merge
+  driver, an include of another settings file, or mark the repository as a
+  partial clone. Names are compared as Git compares them: section and key in
+  any case. The worktree is checked out with hooks pointed at a folder that
+  does not exist and submodule recursion off, so no filter, hook or external
+  driver can run; a file a filter such as Git LFS would have expanded is left
+  as its pointer. The coordinator works in a detached worktree of that commit at
   `~/.config/looptender/coordinators/<loop>/worktree`, beside the loop's
   setup folder `…/<loop>/setup`. These sit under `~/.config` (or
   `XDG_CONFIG_HOME`) because a Claude Code permission rule cannot name a path
   with a space, such as macOS `Application Support`; a project or memory
   folder whose path a rule cannot name is refused at `project`. The
-  `coordinators` folder and the loop's folder must be real folders, not links,
-  outside every Git checkout and not overlapping the project; this is checked
-  at prepare, at confirm, and again as each folder is created.
+  folders from the home folder down to the loop's folder must be real
+  folders, not links, outside every Git checkout and not overlapping the
+  project. Prepare and confirm check this, and the launch creates the loop's
+  folder exclusively, relative to the checked `coordinators` folder opened
+  without following links.
 - **Name.** The loop is named by the coordinator naming rule
   (`Project · Coordinator (Claude Code)`); when the project already has a live
   coordinator the new one is `Coordinator 2` and needs a one-line `slice`
@@ -1366,9 +1379,12 @@ What the review shows, and what the launch is limited to:
   6 in 24 hours; every launch counts, whatever its outcome. Each is written to
   `coordinator-launches/launches.json` in Looptender's state folder (version
   1, mode `0600`, at most 200 entries), with its steps and outcome and no
-  first message or session token. A missing file is an empty history; a
+  first message or session token. The record's folder is opened once from the
+  home folder down without following any link, and the lock and history are
+  opened relative to it, also without following links, the history replaced
+  through an exclusive temporary file. A missing file is an empty history; a
   record that is not version 1, has an entry without an id, time or outcome,
-  or sits in a linked folder refuses every launch. The loop gets 120 sends and a 7 day
+  or a lock, history or folder that is a link refuses every launch. The loop gets 120 sends and a 7 day
   deadline.
 - **First message.** `preview.firstMessage` is the whole first wake as
   Looptender composes it: the standing instructions every loop's wake carries,

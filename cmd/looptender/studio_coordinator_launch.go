@@ -25,6 +25,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/coordname"
+	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/loopmsg"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
@@ -169,7 +170,6 @@ type studioCoordinatorPlan struct {
 	CLI          string
 	StateDir     string
 	Deadline     time.Time
-	Filters      []string
 	Writable     []string
 	Lanes        bool
 	Peers        []studioCoordinatorPeer
@@ -201,7 +201,7 @@ func coordinatorProblem(field, format string, args ...any) error {
 
 var (
 	studioCoordinatorRoot     = studioCoordinatorDefaultRoot
-	studioCoordinatorGit      = studioRunGit
+	studioCoordinatorGit      = studioRunIsolatedGit
 	studioCoordinatorTelegram = studioTelegramReady
 	studioCoordinatorRoutes   = func() (*config.Routes, error) { return studioWorkLoadStandardRoutes("") }
 	studioCoordinatorInit     = runStudioCoordinatorInit
@@ -309,9 +309,11 @@ func (c *panelChanges) studioCoordinatorOptions() studioCoordinatorOptionsReply 
 		out.Hold = "The record of coordinator launches cannot be read, so none can start."
 	} else {
 		out.Launches.Today = n
-		switch {
-		case coordinatorLaunchBusy(dir):
+		switch probe := coordinatorLaunchProbe(dir); {
+		case errors.Is(probe, errCoordinatorLaunchBusy):
 			out.Hold = "Another coordinator launch is running on this device."
+		case probe != nil:
+			out.Hold = "The record of coordinator launches cannot be used, so none can start."
 		case n >= coordinatorLaunchesPerDay:
 			out.Hold = fmt.Sprintf("%d coordinators were launched in the last 24 hours, the most a day.", n)
 		}
@@ -427,93 +429,89 @@ func studioCoordinatorRouteNamed(id string) (studioCoordinatorRoute, string, err
 	return studioCoordinatorRoute{}, "", coordinatorProblem("route", "Route %s is not in the standard route list.", id)
 }
 
-func studioCoordinatorRepo(ctx context.Context, raw string) (string, []string, error) {
+func studioCoordinatorRepo(ctx context.Context, raw string) (string, error) {
 	p := strings.TrimSpace(raw)
 	if p == "" || !filepath.IsAbs(p) || p != filepath.Clean(p) {
-		return "", nil, coordinatorProblem("project", "Give the project folder as a full path.")
+		return "", coordinatorProblem("project", "Give the project folder as a full path.")
 	}
 	resolved, err := filepath.EvalSymlinks(p)
 	if err != nil {
-		return "", nil, coordinatorProblem("project", "The project folder cannot be found.")
+		return "", coordinatorProblem("project", "The project folder cannot be found.")
 	}
 	top, err := studioCoordinatorGit(ctx, resolved, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return "", nil, coordinatorProblem("project", "The project folder is not a Git checkout.")
+		return "", coordinatorProblem("project", "The project folder is not a Git checkout.")
 	}
 	if top = strings.TrimSpace(top); top != resolved {
-		return "", nil, coordinatorProblem("project", "Choose the top folder of the checkout, %s.", top)
+		return "", coordinatorProblem("project", "Choose the top folder of the checkout, %s.", top)
 	}
 	if _, err := studioCoordinatorGit(ctx, resolved, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); err != nil {
-		return "", nil, coordinatorProblem("project", "The project has no commit yet; make one first.")
+		return "", coordinatorProblem("project", "The project has no commit yet; make one first.")
 	}
-	settings, err := studioCoordinatorGitConfig(ctx, resolved)
+	names, err := studioCoordinatorGitNames(ctx, resolved)
 	if err != nil {
-		return "", nil, coordinatorProblem("project", "The project's Git settings cannot be read.")
+		return "", coordinatorProblem("project", "The project's Git settings cannot be read.")
 	}
-	for name, values := range settings {
-		promisor := strings.HasPrefix(name, "remote.") && (strings.HasSuffix(name, ".promisor") || strings.HasSuffix(name, ".partialclonefilter"))
-		if name == "extensions.partialclone" || (promisor && slices.ContainsFunc(values, func(v string) bool { return v != "false" })) {
-			return "", nil, coordinatorProblem("project", "The project is a partial clone, so checking out its base could need a fetch, which a coordinator launch never makes. Start the coordinator from a full clone.")
+	for _, name := range names {
+		if why := studioCoordinatorRefusedSetting(name); why != "" {
+			return "", coordinatorProblem("project", "The project's own Git settings %s. A coordinator launch runs no filter, hook or external driver and never fetches, so it does not start from this repository; start it from a terminal instead.", why)
 		}
 	}
-	filters := studioCoordinatorFilterNames(settings)
-	status, err := studioCoordinatorGit(ctx, resolved, append(studioCoordinatorFilterArgs(filters), "status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none")...)
+	status, err := studioCoordinatorGit(ctx, resolved, "status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=none")
 	if err != nil {
-		return "", nil, coordinatorProblem("project", "The project's Git status cannot be read.")
+		return "", coordinatorProblem("project", "The project's Git status cannot be read.")
 	}
 	if status != "" {
-		return "", nil, coordinatorProblem("project", "The project's checkout has uncommitted or untracked changes. Commit, stash or remove them first.")
+		return "", coordinatorProblem("project", "The project's checkout has uncommitted changes to tracked files. Commit or stash them first.")
 	}
-	return resolved, filters, nil
+	return resolved, nil
 }
 
-func studioCoordinatorGitConfig(ctx context.Context, repo string) (map[string][]string, error) {
-	out, err := studioCoordinatorGit(ctx, repo, "config", "--list", "--null")
+func studioCoordinatorGitNames(ctx context.Context, repo string) ([]string, error) {
+	out, err := studioCoordinatorGit(ctx, repo, "config", "--list", "--name-only", "--show-scope", "-z")
 	if err != nil {
 		return nil, err
 	}
-	settings := map[string][]string{}
-	for _, item := range strings.Split(out, "\x00") {
-		if item == "" {
-			continue
-		}
-		name, value, _ := strings.Cut(item, "\n")
-		name = strings.ToLower(name)
-		settings[name] = append(settings[name], value)
+	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	if len(fields)%2 != 0 {
+		return nil, errors.New("unexpected listing")
 	}
-	return settings, nil
-}
-
-func studioCoordinatorFilterArgs(filters []string) []string {
-	var args []string
-	for _, f := range filters {
-		args = append(args, "-c", "filter."+f+".smudge=", "-c", "filter."+f+".process=", "-c", "filter."+f+".required=false")
-	}
-	return args
-}
-
-func studioCoordinatorFilterNames(settings map[string][]string) []string {
 	var names []string
-	for name := range settings {
-		rest, ok := strings.CutPrefix(name, "filter.")
-		if !ok {
-			continue
-		}
-		i := strings.LastIndex(rest, ".")
-		if i <= 0 {
-			continue
-		}
-		if driver := rest[:i]; !slices.Contains(names, driver) {
-			names = append(names, driver)
+	for i := 0; i+1 < len(fields); i += 2 {
+		if fields[i] != "command" {
+			names = append(names, fields[i+1])
 		}
 	}
-	slices.Sort(names)
-	return names
+	return names, nil
+}
+
+func studioCoordinatorRefusedSetting(name string) string {
+	first, last := strings.Index(name, "."), strings.LastIndex(name, ".")
+	if first <= 0 || last == len(name)-1 {
+		return "contain a setting this build cannot read"
+	}
+	section, key, hasSub := strings.ToLower(name[:first]), strings.ToLower(name[last+1:]), first != last
+	switch {
+	case section == "filter":
+		return "define a filter driver"
+	case section == "include" || section == "includeif":
+		return "include another settings file"
+	case section == "core" && key == "hookspath":
+		return "set a hooks folder"
+	case section == "core" && key == "fsmonitor":
+		return "set a file-system monitor"
+	case section == "diff" && (key == "external" || (hasSub && (key == "command" || key == "textconv"))):
+		return "define an external diff or text-conversion driver"
+	case section == "merge" && hasSub && key == "driver":
+		return "define an external merge driver"
+	case section == "extensions" && key == "partialclone", section == "remote" && hasSub && (key == "promisor" || key == "partialclonefilter"):
+		return "mark it as a partial clone, so checking out its base could need a fetch"
+	}
+	return ""
 }
 
 func studioCoordinatorWorktreeArgs(plan studioCoordinatorPlan) []string {
-	args := []string{"-c", "core.hooksPath=" + filepath.Join(filepath.Dir(plan.Worktree), "no-hooks"), "-c", "submodule.recurse=false", "-c", "core.fsmonitor=false"}
-	args = append(args, studioCoordinatorFilterArgs(plan.Filters)...)
+	args := []string{"-c", "core.hooksPath=" + filepath.Join(filepath.Dir(plan.Worktree), "no-hooks"), "-c", "submodule.recurse=false"}
 	return append(args, "worktree", "add", "--detach", "--", plan.Worktree, plan.BaseCommit)
 }
 
@@ -539,29 +537,22 @@ func studioCoordinatorCommitToolchains(ctx context.Context, repo, commit string)
 }
 
 func studioCoordinatorHomeProblem(root, home, repo string) error {
-	for _, dir := range []string{root, home} {
-		info, err := os.Lstat(dir)
-		switch {
-		case errors.Is(err, os.ErrNotExist):
-		case err != nil:
-			return coordinatorProblem("project", "%s cannot be read.", dir)
-		case dir == home:
-			return coordinatorProblem("project", "%s already exists, perhaps from an earlier launch; finish or remove it first.", home)
-		case info.Mode()&os.ModeSymlink != 0 || !info.IsDir():
-			return coordinatorProblem("project", "%s is a link or not a folder; Looptender keeps coordinators only in a real folder of its own.", dir)
-		}
+	if _, err := os.Lstat(home); !errors.Is(err, os.ErrNotExist) {
+		return coordinatorProblem("project", "%s already exists, perhaps from an earlier launch; finish or remove it first.", home)
 	}
+	base := pinnedBase(root)
 	existing := root
 	for {
-		if _, err := os.Lstat(existing); err == nil {
+		if _, err := os.Lstat(existing); err == nil || existing == base || filepath.Dir(existing) == existing {
 			break
 		}
-		parent := filepath.Dir(existing)
-		if parent == existing {
-			return coordinatorProblem("project", "%s cannot be read.", root)
-		}
-		existing = parent
+		existing = filepath.Dir(existing)
 	}
+	f, err := openPinnedFolder(base, existing, false, 0)
+	if err != nil {
+		return studioCoordinatorFolderProblem(root, err)
+	}
+	f.close()
 	real, err := filepath.EvalSymlinks(existing)
 	if err != nil {
 		return coordinatorProblem("project", "%s cannot be read.", existing)
@@ -580,27 +571,28 @@ func studioCoordinatorHomeProblem(root, home, repo string) error {
 	return nil
 }
 
+func studioCoordinatorFolderProblem(root string, err error) error {
+	switch {
+	case errors.Is(err, errAgreementLinkedFolder):
+		return coordinatorProblem("project", "A folder on the way to %s is a link or not a plain folder; Looptender keeps coordinators only in real folders of its own.", root)
+	case errors.Is(err, errAgreementCheckout):
+		return coordinatorProblem("project", "Looptender's coordinator folder %s is inside a Git checkout.", root)
+	default:
+		return coordinatorProblem("project", "%s cannot be read: %v.", root, err)
+	}
+}
+
 func studioCoordinatorMakeHome(home, repo string) error {
 	root := filepath.Dir(home)
 	if err := studioCoordinatorHomeProblem(root, home, repo); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(root), 0o700); err != nil {
-		return err
+	f, err := openPinnedFolder(pinnedBase(root), root, true, 0)
+	if err != nil {
+		return studioCoordinatorFolderProblem(root, err)
 	}
-	if err := os.Mkdir(root, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-		return err
-	}
-	if err := os.Mkdir(home, 0o700); err != nil {
-		return err
-	}
-	for _, dir := range []string{root, home} {
-		info, err := os.Lstat(dir)
-		if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return fmt.Errorf("%s is a link or not a folder", dir)
-		}
-	}
-	return nil
+	defer f.close()
+	return f.mkdir(filepath.Base(home))
 }
 
 func studioCoordinatorBase(ctx context.Context, repo string) (string, string, time.Time, error) {
@@ -638,11 +630,10 @@ func studioCoordinatorOneLine(field, label, s string, limit int) (string, error)
 
 func (c *panelChanges) planStudioCoordinator(ctx context.Context, req studioCoordinatorPrepareRequest, random4 string, deadline time.Time) (studioCoordinatorPlan, error) {
 	p := studioCoordinatorPlan{Deadline: deadline.UTC().Truncate(time.Second)}
-	repo, filters, err := studioCoordinatorRepo(ctx, req.Project)
+	repo, err := studioCoordinatorRepo(ctx, req.Project)
 	if err != nil {
 		return p, err
 	}
-	p.Filters = filters
 	p.Repo = repo
 	if p.Route, p.AccountDir, err = studioCoordinatorRouteNamed(req.Route); err != nil {
 		return p, err
@@ -938,8 +929,10 @@ func (c *panelChanges) studioCoordinatorAdmission() (string, int, error) {
 	if err != nil {
 		return "", 0, errors.New("The record of coordinator launches cannot be found.")
 	}
-	if coordinatorLaunchBusy(dir) {
+	if probe := coordinatorLaunchProbe(dir); errors.Is(probe, errCoordinatorLaunchBusy) {
 		return dir, 0, errCoordinatorLaunchBusy
+	} else if probe != nil {
+		return dir, 0, errors.New("The record of coordinator launches cannot be used, so no launch is counted or started.")
 	}
 	n, err := coordinatorLaunchesToday(dir, c.now())
 	if err != nil {
@@ -1019,7 +1012,7 @@ func (c *panelChanges) confirmStudioCoordinator(session, value string) studioCoo
 		return studioCoordinatorRefusal(fmt.Errorf("The coordinator launch lock cannot be taken: %v.", err))
 	}
 	defer held.Release()
-	today, err := coordinatorLaunchesToday(dir, c.now())
+	today, err := held.today(c.now())
 	if err != nil {
 		return studioCoordinatorRefusal(errors.New("The record of coordinator launches cannot be read, so no launch is counted or started."))
 	}
@@ -1036,11 +1029,11 @@ func (c *panelChanges) confirmStudioCoordinator(session, value string) studioCoo
 		ID: plan.Loop + "-" + strconv.FormatInt(c.now().UnixNano(), 36), At: c.now().UTC(), Loop: plan.Loop, Project: plan.Repo, Route: plan.Route.ID,
 		ConfirmedBy: "person", Via: "studio", Session: studioWorkSessionRef(session), Digest: plan.Digest, Steps: []coordinatorLaunchStep{}, Outcome: coordinatorLaunchStarted,
 	}
-	if err := saveCoordinatorLaunch(dir, entry); err != nil {
+	if err := held.save(entry); err != nil {
 		return studioCoordinatorRefusal(fmt.Errorf("The launch could not be recorded, so nothing was started: %v.", err))
 	}
 	result := c.runStudioCoordinatorLaunch(plan, &entry)
-	if err := saveCoordinatorLaunch(dir, entry); err != nil && result.Outcome == "done" {
+	if err := held.save(entry); err != nil && result.Outcome == "done" {
 		result.Text += " The launch record could not be updated: " + err.Error() + "."
 	}
 	if c.reader != nil {
@@ -1062,7 +1055,7 @@ func (c *panelChanges) runStudioCoordinatorLaunch(plan studioCoordinatorPlan, en
 		entry.Outcome, entry.Detail = coordinatorLaunchFailed, what+": "+err.Error()
 		return &studioCoordinatorResult{Outcome: "failed", Loop: plan.Loop, Text: fmt.Sprintf("%s failed (%v). Nothing was started; the steps done so far are kept, and the launch counts against today's cap.", what, err)}
 	}
-	ctx := withStudioCoordinatorLaunch(c.ctx)
+	ctx := gitexec.WithIsolation(withStudioCoordinatorLaunch(c.ctx))
 	if err := studioCoordinatorMemory(plan); !step("cortex", err, plan.MemoryDir) {
 		return failed("Preparing the Cortex memory", err)
 	}

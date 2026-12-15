@@ -60,11 +60,26 @@ var (
 
 type agreementFolder interface {
 	read(name string) ([]byte, error)
+	mkdir(name string) error
 	replace(name string, data []byte) error
 	publish(name string, data []byte) (bool, error)
 	lock(name string) (func(), error)
 	usable(name string) error
 	close()
+}
+
+func pinnedRelative(base, path string) (string, error) {
+	if !filepath.IsAbs(base) || !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return "", errors.New("the folder is not a clean absolute path")
+	}
+	rel, err := filepath.Rel(base, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", errors.New("the folder is not under its trusted base")
+	}
+	if rel == "." {
+		return "", nil
+	}
+	return rel, nil
 }
 
 func agreementPersonCheck() bool { return agreementPersonCheckOn(runtime.GOOS) }
