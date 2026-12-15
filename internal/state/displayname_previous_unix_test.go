@@ -1,0 +1,101 @@
+//go:build unix
+
+package state
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestNameRecordsNeverFollowALinkAndStayInTheFolderTheyPinned(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(base, "example", "state")
+	outside := filepath.Join(base, "outside", "state")
+	for _, d := range []string{real, outside} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(base, "linked")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if recs, err := OpenNameRecords(link); err == nil {
+		recs.Close()
+		t.Fatal("a state folder reached through a link was opened")
+	}
+	if recs, err := ReadNameRecords(filepath.Join(link, ".")); err == nil {
+		recs.Close()
+		t.Fatal("a state folder reached through a link was read")
+	}
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	recs, err := OpenNameRecords(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(real, real+".moved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, real); err != nil {
+		t.Fatal(err)
+	}
+	p, err := recs.Rename(nil, "Example · Coordinator (Claude Code)", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recs.Undo(p); err != nil {
+		t.Fatal(err)
+	}
+	recs.Close()
+	for _, name := range []string{DisplayNameName, DisplayNamePreviousName, DisplayNameLockName} {
+		if _, err := os.Lstat(filepath.Join(outside, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s followed the swapped link: %v", name, err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(real+".moved", DisplayNameLockName)); err != nil {
+		t.Fatalf("the records did not stay in the pinned folder: %v", err)
+	}
+}
+
+func TestARenameIsRefusedWithoutTheLockAndAFailedNameWriteKeepsTheEarlierUndo(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	read, err := ReadNameRecords(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := read.Rename(nil, "Example · Coordinator (Claude Code)", now); err == nil {
+		t.Fatal("a rename without the lock was written")
+	}
+	read.Close()
+	recs, err := OpenNameRecords(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer recs.Close()
+	first, err := recs.Rename(nil, "Example · Coordinator (Claude Code)", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, DisplayNameName)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, DisplayNameName), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := recs.Rename(&DisplayName{Version: 1, Name: "Example · Coordinator (Claude Code)", Source: DisplayNameSet, At: now}, "Example · Coordinator (Codex)", now.Add(time.Minute)); err == nil {
+		t.Fatal("a rename whose name write failed reported success")
+	}
+	kept, err := recs.Previous()
+	if err != nil || kept == nil || kept.ID != first.ID {
+		t.Fatalf("a failed rename replaced the earlier undo: %+v %v", kept, err)
+	}
+}

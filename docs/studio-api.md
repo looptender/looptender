@@ -44,6 +44,9 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/work/new/coordinator/options` | `GET`: projects, routes, peers, report default and today's launches, for starting a coordinator ([below](#starting-a-coordinator-from-work)) |
 | `/s/<segment>/api/v2/work/new/coordinator/prepare` | `POST`: prepare a coordinator launch, returns a review with its first message |
 | `/s/<segment>/api/v2/work/new/coordinator/confirm` | `POST`: carry out a reviewed coordinator launch, once |
+| `/s/<segment>/api/v2/work/new/coordinator/names[?archived=1]` | `GET`: coordinators whose shown name would change under the naming rule ([below](#tidying-coordinator-names)) |
+| `/s/<segment>/api/v2/work/new/coordinator/names/rename` | `POST`: show one coordinator under its proposed name |
+| `/s/<segment>/api/v2/work/new/coordinator/names/undo` | `POST`: put back the name a rename replaced |
 | `/s/<segment>/api/v2/skills` | read-only installed skills inventory ([below](#skills-read-only)) |
 | `/s/<segment>/api/v2/schedules` | owned schedules with computed next runs, last run, caps and hold status ([below](#schedules)) |
 | `/s/<segment>/api/v2/schedules/prepare` | `POST`: prepare enabling or disabling an existing owned schedule, returns a review ([below](#schedules)) |
@@ -1430,6 +1433,52 @@ What the review shows, and what the launch is limited to:
 In-process, the core also implements Studio's optional `WorkBackend`
 interface (`WorkLane(loop, lane)`, `WorkReport(loop, lane)`), each returning
 the document's JSON.
+
+### Tidying coordinator names
+
+A person's local session only: a remote device, a BB thread's Studio and a
+supervised session's Studio are refused with 403, as for starting work. Like
+starting a coordinator, it is available in the default session that otherwise
+allows only pause, stop and resume; it needs no `--allow-changes`. The list is
+the one `looptender names` prints
+([operations](operations.md#one-name-per-line-of-work)).
+
+0. `GET api/v2/work/new/coordinator/names` returns `{"schemaVersion", "rows",
+   "archivedLeftOut"?, "unreadableLoops"?, "includesArchived"?}`. Each row has
+   `key` (the loop's dock key), `loop`, `current` (the name shown now),
+   `origin` (`set at setup or by hand`, `carried over from the loop it
+   continues`, `taken from the BB thread's title`, or `the loop's ID`),
+   `chosen` (a person set the name on purpose) and `archived`, and then one
+   of:
+   - `proposed`: the rule's name, offered for a rename;
+   - `blocked`: why no name is offered. The role was recorded without a
+     project and number, and the name does not give them. The provider is
+     unknown. The proposed name is already shown for another loop, archived
+     ones included. Another listed loop would get the same name. Or the state
+     folder is inside a Git checkout or reached through a link;
+   - after a rename, `undo` (the name an undo would show now, computed the
+     way every surface shows names, with the current thread title and route),
+     `renameId` (`r` and 16 hexadecimal digits) and `renamed` (when).
+
+   No row is marked for change; a client starts with nothing ticked. Archived
+   loops are only counted unless `?archived=1` is given.
+1. `POST …/names/rename` with `X-Keepgoing-Form: <Info.form>` and
+   `{"key", "from", "to"}`, where `from` and `to` are the row's `current` and
+   `proposed`. `POST …/names/undo` takes `{"key", "rename"}`, where `rename`
+   is the row's `renameId`. Unknown fields are refused with 400. Both return
+   the list as in step 0 with `result`: `{"outcome": "done" | "refused",
+   "text", "key"?, "name"?}`, where `name` is the name now shown. A rename
+   whose names differ from the loop's now is `refused` and changes nothing. An
+   undo is refused unless its rename is the loop's latest and the name record
+   is still exactly what that rename wrote.
+
+A rename writes only the loop's display-name record. It keeps the record it
+replaced, with the rename's id, for undo, and holds a lock file
+(`display-name.lock`) in the state folder while it checks and writes. The state
+folder is opened one component at a time without following links. A folder
+inside a Git checkout is refused before anything is written. The loop's name,
+ID, configuration, control and state, its BB thread and title, away scopes, the
+phone scope and message pairs are untouched, and nothing is sent to the loop.
 
 ## Skills (read-only)
 

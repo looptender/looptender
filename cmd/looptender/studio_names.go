@@ -26,9 +26,10 @@ type studioNamesResult struct {
 }
 
 type studioNamesRequest struct {
-	Key  string `json:"key"`
-	From string `json:"from"`
-	To   string `json:"to,omitempty"`
+	Key    string `json:"key"`
+	From   string `json:"from,omitempty"`
+	To     string `json:"to,omitempty"`
+	Rename string `json:"rename,omitempty"`
 }
 
 func isStudioNamesChangePath(rest string) bool {
@@ -71,26 +72,25 @@ func (c *panelChanges) serveStudioNamesChange(w http.ResponseWriter, r *http.Req
 	}
 	var req studioNamesRequest
 	undo := rest == studioCoordinatorNamesUndo
-	if !decodeStrictJSON(http.MaxBytesReader(w, r.Body, panelMaxBody), &req) || req.Key == "" || req.From == "" || undo != (req.To == "") || !panelKeyPattern.MatchString(req.Key) {
+	if !decodeStrictJSON(http.MaxBytesReader(w, r.Body, panelMaxBody), &req) || !panelKeyPattern.MatchString(req.Key) || (undo && (req.Rename == "" || req.From != "" || req.To != "")) || (!undo && (req.From == "" || req.To == "" || req.Rename != "")) {
 		http.Error(w, "refused", http.StatusBadRequest)
 		return
 	}
-	var row nameTidyRow
+	var shown string
 	var err error
 	result := &studioNamesResult{Key: req.Key}
 	if undo {
-		row, err = nameTidyUndo(c.registry, req.Key, req.From)
-		result.Name = row.Undo
+		_, shown, err = nameTidyUndo(c.registry, req.Key, req.Rename)
 	} else {
-		row, err = nameTidyRename(c.registry, req.Key, req.From, req.To, c.now())
-		result.Name = req.To
+		_, shown, err = nameTidyRename(c.registry, req.Key, req.From, req.To, c.now())
 	}
-	if err != nil {
-		result.Outcome, result.Text, result.Name = "refused", upperFirst(err.Error())+".", ""
-	} else if undo {
-		result.Outcome, result.Text = "done", "Shown as "+row.Undo+" again. Nothing was sent to the loop."
-	} else {
-		result.Outcome, result.Text = "done", "Shown as "+req.To+". The loop's name, ID, thread and title are unchanged, and nothing was sent to it. Undo is in the same row."
+	switch {
+	case err != nil:
+		result.Outcome, result.Text = "refused", upperFirst(err.Error())+"."
+	case undo:
+		result.Outcome, result.Name, result.Text = "done", shown, "Shown as "+shown+" again. Nothing was sent to the loop."
+	default:
+		result.Outcome, result.Name, result.Text = "done", shown, "Shown as "+shown+". The loop's name, ID, thread and title are unchanged, and nothing was sent to it. Undo is in the same row."
 	}
 	list, _ := nameTidyRows(c.registry, r.URL.Query().Get("archived") == "1")
 	w.Header().Set("Content-Type", "application/json")

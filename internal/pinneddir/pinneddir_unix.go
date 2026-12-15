@@ -108,3 +108,38 @@ func (d *Dir) WriteFile(name string, data []byte) error {
 	}
 	return nil
 }
+
+func (d *Dir) OpenLock(name string) (*os.File, error) {
+	if !validName(name) {
+		return nil, ErrUnavailable
+	}
+	fd, err := unix.Openat(d.fd, name, unix.O_RDWR|unix.O_CREAT|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0o600)
+	for tries := 0; errors.Is(err, unix.ENOENT) && tries < 20; tries++ {
+		fd, err = unix.Openat(d.fd, name, unix.O_RDWR|unix.O_CREAT|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0o600)
+	}
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	f := os.NewFile(uintptr(fd), name)
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		f.Close()
+		return nil, ErrUnavailable
+	}
+	return f, nil
+}
+
+func (d *Dir) Remove(name string) error {
+	if !validName(name) {
+		return ErrUnavailable
+	}
+	var st unix.Stat_t
+	if err := unix.Fstatat(d.fd, name, &st, unix.AT_SYMLINK_NOFOLLOW); errors.Is(err, unix.ENOENT) {
+		return nil
+	} else if err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
+		return ErrUnavailable
+	}
+	if err := unix.Unlinkat(d.fd, name, 0); err != nil && !errors.Is(err, unix.ENOENT) {
+		return ErrUnavailable
+	}
+	return nil
+}

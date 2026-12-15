@@ -20,6 +20,7 @@ func studioNamesDecode(t *testing.T, body string) studioNamesReply {
 
 func TestStudioNamesListRenameAndUndo(t *testing.T) {
 	x := newCoordinatorLaunchTest(t)
+	x.handler.changes.controlsOnly = true
 	if err := state.SaveDisplayName(x.entry.StateDir, "Example API coordinator", state.DisplayNameSet, x.now); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +47,10 @@ func TestStudioNamesListRenameAndUndo(t *testing.T) {
 	if done.Result == nil || done.Result.Outcome != "done" || len(done.Rows) != 1 || done.Rows[0].Undo != "Example API coordinator" || done.Rows[0].Current != row.Proposed {
 		t.Fatalf("rename %+v %+v", done.Result, done.Rows)
 	}
-	undone := studioNamesDecode(t, x.post(studioCoordinatorNamesUndo, studioNamesRequest{Key: row.Key, From: row.Proposed}, x.formToken(), x.session).Body.String())
+	if w := x.post(studioCoordinatorNamesUndo, studioNamesRequest{Key: row.Key, From: row.Proposed}, x.formToken(), x.session); w.Code != http.StatusBadRequest {
+		t.Fatalf("an undo naming a name instead of a rename: %d", w.Code)
+	}
+	undone := studioNamesDecode(t, x.post(studioCoordinatorNamesUndo, studioNamesRequest{Key: row.Key, Rename: done.Rows[0].RenameID}, x.formToken(), x.session).Body.String())
 	if undone.Result == nil || undone.Result.Outcome != "done" || len(undone.Rows) != 1 || undone.Rows[0].Current != "Example API coordinator" || undone.Rows[0].Undo != "" {
 		t.Fatalf("undo %+v %+v", undone.Result, undone.Rows)
 	}
@@ -84,7 +88,7 @@ func TestStudioNamesRefusesNonPersonSessionsAndRemoteDevices(t *testing.T) {
 		t.Fatalf("remote list: %d %s", w.Code, w.Body.String())
 	}
 	for _, p := range []string{studioCoordinatorNamesRename, studioCoordinatorNamesUndo} {
-		if w := h.do(http.MethodPost, "/"+p, strings.NewReader(`{"key":"l000000000000","from":"x","to":"y"}`), nil); w.Code == http.StatusOK {
+		if w := h.do(http.MethodPost, "/"+p, strings.NewReader(`{"key":"l000000000000","rename":"r0000000000000000"}`), nil); w.Code == http.StatusOK {
 			t.Fatalf("remote %s: %d %s", p, w.Code, w.Body.String())
 		}
 	}

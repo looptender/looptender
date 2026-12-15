@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,16 @@ import (
 	"github.com/looptender/looptender/internal/coordname"
 	"github.com/looptender/looptender/internal/state"
 )
+
+func newNamesFixture(t *testing.T) *awayFixture {
+	t.Helper()
+	tmp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", tmp)
+	return newAwayFixture(t, awayT0)
+}
 
 func namesProvider(t *testing.T, f *awayFixture) string {
 	t.Helper()
@@ -55,7 +66,7 @@ func namesRowFor(list nameTidyList, loop string) (nameTidyRow, bool) {
 }
 
 func TestTheNamesListShowsOnlyCoordinatorsWhoseShownNameWouldChange(t *testing.T) {
-	f := newAwayFixture(t, awayT0)
+	f := newNamesFixture(t)
 	provider := namesProvider(t, f)
 	bare := f.addNamedLoopIn(t, "bare", "example-coordinator", "example-app")
 	chosen := f.addNamedLoopIn(t, "chosen", "example-coordinator-2", "example-app")
@@ -109,7 +120,7 @@ func TestTheNamesListShowsOnlyCoordinatorsWhoseShownNameWouldChange(t *testing.T
 	}
 }
 
-func namesSnapshot(t *testing.T, dirs ...string) map[string]string {
+func namesSnapshot(t *testing.T, stateDir string, dirs ...string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	for _, d := range dirs {
@@ -118,10 +129,11 @@ func namesSnapshot(t *testing.T, dirs ...string) map[string]string {
 				return err
 			}
 			if e.IsDir() {
+				out[path] = "dir"
 				return nil
 			}
 			base := filepath.Base(path)
-			if base == state.DisplayNameName || base == state.DisplayNamePreviousName {
+			if filepath.Dir(path) == stateDir && (base == state.DisplayNameName || base == state.DisplayNamePreviousName || base == state.DisplayNameLockName) {
 				return nil
 			}
 			info, err := e.Info()
@@ -143,7 +155,7 @@ func namesSnapshot(t *testing.T, dirs ...string) map[string]string {
 }
 
 func TestARenameFromTheListChangesOnlyTheShownNameAndCanBeUndone(t *testing.T) {
-	f := newAwayFixture(t, awayT0)
+	f := newNamesFixture(t)
 	provider := namesProvider(t, f)
 	dir := f.addNamedLoopIn(t, "coord", "example-coordinator", "example-app")
 	enableAwayLoop(t, dir, nil)
@@ -172,7 +184,7 @@ func TestARenameFromTheListChangesOnlyTheShownNameAndCanBeUndone(t *testing.T) {
 	}
 	recordBefore := f.record(t)
 	cfgDir := filepath.Join(f.dir, "coord")
-	before := namesSnapshot(t, dir, cfgDir, f.awayDir, filepath.Join(f.dir, "registry"))
+	before := namesSnapshot(t, dir, dir, cfgDir, f.awayDir, filepath.Join(f.dir, "registry"))
 	ctlBefore, err := control.Load(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -185,6 +197,10 @@ func TestARenameFromTheListChangesOnlyTheShownNameAndCanBeUndone(t *testing.T) {
 	if code != exitOK || !strings.Contains(out, "nothing was sent to it") {
 		t.Fatalf("rename = %d %s %s", code, out, errs)
 	}
+	undoLine := regexp.MustCompile(`(?m)^To undo: looptender names undo (l[0-9a-f]{12}) --rename (r[0-9a-f]{16})$`).FindStringSubmatch(out)
+	if undoLine == nil {
+		t.Fatalf("no undo command with only a key and a rename id: %s", out)
+	}
 	cfg, err := config.Load(filepath.Join(cfgDir, "keepgoing.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -192,7 +208,7 @@ func TestARenameFromTheListChangesOnlyTheShownNameAndCanBeUndone(t *testing.T) {
 	if got := namingForConfig(cfg).DisplayName; got != want || cfg.Loop.Name != "example-coordinator" {
 		t.Fatalf("shown %q, loop name %q", got, cfg.Loop.Name)
 	}
-	if after := namesSnapshot(t, dir, cfgDir, f.awayDir, filepath.Join(f.dir, "registry")); !mapsEqual(before, after) {
+	if after := namesSnapshot(t, dir, dir, cfgDir, f.awayDir, filepath.Join(f.dir, "registry")); !mapsEqual(before, after) {
 		t.Fatalf("a rename changed more than the shown name:\nbefore %v\nafter %v", keysOf(before), keysOf(after))
 	}
 	ctlAfter, err := control.Load(dir)
@@ -223,28 +239,31 @@ func TestARenameFromTheListChangesOnlyTheShownNameAndCanBeUndone(t *testing.T) {
 	if !ok || row.Proposed != "" || row.Undo != "example-coordinator" || row.Current != want {
 		t.Fatalf("after rename row %+v", row)
 	}
-	if code, _, errs := f.cmd("names", "undo", "example-coordinator", "--from", "stale"); code == exitOK || !strings.Contains(errs, "changed since") {
-		t.Fatalf("a stale undo = %d %s", code, errs)
+	if row.RenameID != undoLine[2] || row.Key != undoLine[1] {
+		t.Fatalf("the list's rename %q is not the printed one %q", row.RenameID, undoLine[2])
 	}
-	if code, out, errs := f.cmd("names", "undo", "example-coordinator", "--from", want); code != exitOK {
+	if code, _, errs := f.cmd("names", "undo", undoLine[1], "--rename", "r0000000000000000"); code == exitOK || !strings.Contains(errs, "not the loop's latest") {
+		t.Fatalf("an undo of another rename = %d %s", code, errs)
+	}
+	if code, out, errs := f.cmd("names", "undo", undoLine[1], "--rename", undoLine[2]); code != exitOK || !strings.Contains(out, `"example-coordinator" again`) {
 		t.Fatalf("undo = %d %s %s", code, out, errs)
 	}
 	if dn, err := state.LoadDisplayName(dir); err != nil || dn != nil {
 		t.Fatalf("undo left a display name %+v %v", dn, err)
 	}
-	if p, err := state.LoadDisplayNamePrevious(dir); err != nil || p != nil {
-		t.Fatalf("undo left the previous name %+v %v", p, err)
+	if _, err := os.Lstat(filepath.Join(dir, state.DisplayNamePreviousName)); !os.IsNotExist(err) {
+		t.Fatalf("undo left the previous name: %v", err)
 	}
 	if got := namingForConfig(cfg).DisplayName; got != "example-coordinator" {
 		t.Fatalf("after undo shown %q", got)
 	}
-	if code, _, errs := f.cmd("names", "undo", "example-coordinator", "--from", "example-coordinator"); code == exitOK || !strings.Contains(errs, "no rename") && !strings.Contains(errs, "no longer in the list") {
+	if code, _, errs := f.cmd("names", "undo", undoLine[1], "--rename", undoLine[2]); code == exitOK {
 		t.Fatalf("a second undo = %d %s", code, errs)
 	}
 }
 
 func TestUndoRestoresAChosenNameWithItsSourceAndTime(t *testing.T) {
-	f := newAwayFixture(t, awayT0)
+	f := newNamesFixture(t)
 	namesProvider(t, f)
 	dir := f.addNamedLoopIn(t, "coord", "example-coordinator", "example-app")
 	at := awayT0.Add(-time.Hour)
@@ -255,10 +274,11 @@ func TestUndoRestoresAChosenNameWithItsSourceAndTime(t *testing.T) {
 	if !ok || !row.Chosen {
 		t.Fatalf("row %+v", row)
 	}
-	if _, err := nameTidyRename("", row.Key, row.Current, row.Proposed, awayT0); err != nil {
+	renamed, _, err := nameTidyRename("", row.Key, row.Current, row.Proposed, awayT0)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := nameTidyUndo("", row.Key, row.Proposed); err != nil {
+	if _, _, err := nameTidyUndo("", row.Key, renamed.RenameID); err != nil {
 		t.Fatal(err)
 	}
 	dn, err := state.LoadDisplayName(dir)
@@ -268,7 +288,7 @@ func TestUndoRestoresAChosenNameWithItsSourceAndTime(t *testing.T) {
 }
 
 func TestARenameFromAnAgentSessionIsRefused(t *testing.T) {
-	f := newAwayFixture(t, awayT0)
+	f := newNamesFixture(t)
 	namesProvider(t, f)
 	f.addNamedLoopIn(t, "coord", "example-coordinator", "example-app")
 	for _, marker := range completionMarkers {
@@ -287,7 +307,7 @@ func TestARenameFromAnAgentSessionIsRefused(t *testing.T) {
 }
 
 func TestARenameByALoopNameTwoLoopsShareIsRefused(t *testing.T) {
-	f := newAwayFixture(t, awayT0)
+	f := newNamesFixture(t)
 	namesProvider(t, f)
 	api := f.addNamedLoopIn(t, "api", "example-coordinator", "example-api")
 	f.addNamedLoopIn(t, "web", "example-coordinator", "example-web")

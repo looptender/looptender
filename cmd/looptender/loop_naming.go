@@ -133,12 +133,25 @@ func currentThreadAndProvider(cfg *config.Config) (thread, provider string) {
 	return thread, provider
 }
 
-func recordedCoordinatorRole(stateDir string) (project string, number int, ok bool) {
+func recordedCoordinatorRole(stateDir string) (coordinator bool, project string, number int) {
 	role, err := state.LoadLoopRole(stateDir)
-	if err != nil || role == nil || role.Role != state.RoleCoordinator || role.Project == "" || role.Number < 1 {
-		return "", 0, false
+	if err != nil || role == nil || role.Role != state.RoleCoordinator {
+		return false, "", 0
 	}
-	return role.Project, role.Number, true
+	return true, role.Project, role.Number
+}
+
+func shownNameWith(cfg *config.Config, dn *state.DisplayName) string {
+	thread, provider := currentThreadAndProvider(cfg)
+	var title *state.ThreadTitle
+	if thread != "" {
+		title, _ = state.LoadThreadTitle(cfg.Loop.StateDir)
+	}
+	label, source := displayname.Resolve(cfg.Loop.Name, thread, dn, nil, title)
+	if role, err := state.LoadLoopRole(cfg.Loop.StateDir); err == nil {
+		label = displayname.WithRole(label, source, role, provider)
+	}
+	return label
 }
 
 func currentAgent(cfg *config.Config, st state.File) (config.Agent, bool) {

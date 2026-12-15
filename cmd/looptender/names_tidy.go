@@ -2,8 +2,11 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -21,14 +24,17 @@ type nameTidyRow struct {
 	Loop     string     `json:"loop"`
 	Current  string     `json:"current"`
 	Proposed string     `json:"proposed,omitempty"`
+	Blocked  string     `json:"blocked,omitempty"`
 	Origin   string     `json:"origin"`
 	Chosen   bool       `json:"chosen,omitempty"`
 	Archived bool       `json:"archived,omitempty"`
 	Undo     string     `json:"undo,omitempty"`
+	RenameID string     `json:"renameId,omitempty"`
 	Renamed  *time.Time `json:"renamed,omitempty"`
 
+	cfg      *config.Config
 	stateDir string
-	stored   string
+	stored   *state.DisplayName
 }
 
 type nameTidyList struct {
@@ -46,18 +52,25 @@ type nameTidyCandidate struct {
 	keep     bool
 }
 
-var (
-	errNameTidyGone      = errors.New("that loop is no longer in the list; nothing changed")
-	errNameTidyChanged   = errors.New("the loop's name changed since the list was shown; nothing changed. Show the list again")
-	errNameTidyNoUndo    = errors.New("there is no rename of that loop to undo; nothing changed")
-	errNameTidyRecord    = errors.New("the loop's name record cannot be read; nothing changed")
-	errNameTidyAmbiguous = errors.New("more than one listed loop has that name; use the key from names --json; nothing changed")
+const (
+	nameTidyBlockedFolder   = "Its state folder is inside a Git checkout or cannot be opened without following a link, so it is not renamed here."
+	nameTidyBlockedFacts    = "Its coordinator role was recorded without a project and number, and its name does not say them, so no name can be proposed. Set one with looptender display-name."
+	nameTidyBlockedProvider = "Its current route's provider is not known, so no name can be proposed."
+	nameTidyBlockedRecord   = "Its name record cannot be read, so it is not renamed here."
 )
 
 var (
-	nameTidyNumber     = regexp.MustCompile(`(?i)coordinator[\s_-]*(\d{1,3})(?:\D|$)`)
-	nameTidyIDSuffix   = regexp.MustCompile(`(?i)[-_]?coordinator(?:[-_]\d{1,3})?(?:-r\d+)?$`)
-	nameTidyCoordinate = "coordinator"
+	errNameTidyGone      = errors.New("that loop is no longer in the list; nothing changed")
+	errNameTidyChanged   = errors.New("the loop's name changed since the list was shown; nothing changed. Show the list again")
+	errNameTidyNoUndo    = errors.New("that rename is not the loop's latest, or the name changed since it; nothing changed. Show the list again")
+	errNameTidyBlocked   = errors.New("no rename is offered for that loop; nothing changed")
+	errNameTidyAmbiguous = errors.New("more than one listed loop has that name; use the key from names --json; nothing changed")
+	errNameTidyFolder    = errors.New("the loop's state folder is inside a Git checkout or cannot be opened without following a link; nothing changed")
+)
+
+var (
+	nameTidyNumber   = regexp.MustCompile(`(?i)coordinator[\s_-]*(\d{1,3})(?:\D|$)`)
+	nameTidyIDSuffix = regexp.MustCompile(`(?i)[-_]?coordinator(?:[-_]\d{1,3})?(?:-r\d+)?$`)
 )
 
 func nameTidyOrigin(source string) (string, bool) {
@@ -72,6 +85,14 @@ func nameTidyOrigin(source string) (string, bool) {
 	return "the loop's ID", false
 }
 
+func nameTidySafeFolder(stateDir string) bool {
+	return !config.InsideCheckout(filepath.Join(stateDir, state.DisplayNameName))
+}
+
+type nameTidyShown struct {
+	key, loop, name string
+}
+
 func nameTidyRows(regDir string, includeArchived bool) (nameTidyList, error) {
 	out := nameTidyList{Rows: []nameTidyRow{}, IncludesArchived: includeArchived}
 	dir, err := registryDirectory(regDir)
@@ -82,156 +103,194 @@ func nameTidyRows(regDir string, includeArchived bool) (nameTidyList, error) {
 	if err != nil {
 		return out, err
 	}
-	var live, archived []nameTidyCandidate
+	var shown []nameTidyShown
+	var cands []nameTidyCandidate
 	for _, e := range f.Entries {
-		c, ok, readable := nameTidyCandidateOf(e)
-		if !readable {
+		cfg, ok := clientConfig(e)
+		if !ok {
 			out.UnreadableLoops++
 			continue
 		}
-		if !ok {
-			continue
-		}
-		if c.row.Archived {
-			archived = append(archived, c)
-		} else {
-			live = append(live, c)
+		naming := namingForConfig(cfg)
+		shown = append(shown, nameTidyShown{key: dockKey(e.ID), loop: e.Loop, name: naming.DisplayName})
+		if c, ok := nameTidyCandidateOf(e, cfg, naming); ok {
+			cands = append(cands, c)
 		}
 	}
-	taken := map[string]map[int]bool{}
-	live = nameTidyNumbers(live, taken)
-	archived = nameTidyNumbers(archived, taken)
-	for _, group := range [][]nameTidyCandidate{live, archived} {
-		for _, c := range group {
-			row := c.row
-			proposed := ""
-			if c.project != "" && c.provider != "" {
-				proposed = state.CleanDisplayName(coordname.Name(c.project, c.provider, c.number))
-			}
-			if masked, _ := displayname.MaskIdentifiers(proposed); masked == proposed && proposed != "" && proposed != row.Current {
-				row.Proposed = proposed
-			}
-			if row.Proposed == "" && row.Undo == "" {
-				continue
-			}
-			if row.Archived && !includeArchived {
-				out.ArchivedLeftOut++
-				continue
-			}
-			out.Rows = append(out.Rows, row)
+	nameTidyPropose(cands, shown)
+	for _, c := range cands {
+		row := c.row
+		if row.Proposed == "" && row.Blocked == "" && row.Undo == "" {
+			continue
 		}
+		if row.Archived && !includeArchived {
+			out.ArchivedLeftOut++
+			continue
+		}
+		out.Rows = append(out.Rows, row)
 	}
 	return out, nil
 }
 
-func nameTidyNumbers(group []nameTidyCandidate, taken map[string]map[int]bool) []nameTidyCandidate {
-	claim := func(project string, n int) bool {
-		k := coordname.LooseKey(project)
-		if taken[k] == nil {
-			taken[k] = map[int]bool{}
-		}
-		if taken[k][n] {
-			return false
-		}
-		taken[k][n] = true
-		return true
-	}
-	for i := range group {
-		if group[i].number > 0 && group[i].keep && !claim(group[i].project, group[i].number) {
-			group[i].number = 0
-		}
-	}
-	for i := range group {
-		if group[i].number > 0 && !group[i].keep && !claim(group[i].project, group[i].number) {
-			group[i].number = 0
-		}
-	}
-	for i := range group {
-		if group[i].number == 0 && group[i].project != "" {
-			n := coordname.LowestFree(taken[coordname.LooseKey(group[i].project)])
-			claim(group[i].project, n)
-			group[i].number = n
-		}
-	}
-	return group
-}
-
-func nameTidyCandidateOf(e registry.Entry) (nameTidyCandidate, bool, bool) {
-	cfg, ok := nameTidyConfig(e)
-	if !ok {
-		return nameTidyCandidate{}, false, false
-	}
-	dn, err := state.LoadDisplayName(e.StateDir)
-	if err != nil {
-		return nameTidyCandidate{}, false, false
-	}
-	prev, perr := state.LoadDisplayNamePrevious(e.StateDir)
-	if perr != nil {
-		return nameTidyCandidate{}, false, false
-	}
-	naming := namingForConfig(cfg)
-	_, provider := currentThreadAndProvider(cfg)
-	c := nameTidyCandidate{provider: coordname.ProviderName(provider, "")}
-	c.row = nameTidyRow{Key: dockKey(e.ID), Loop: e.Loop, Current: naming.DisplayName, stateDir: e.StateDir}
-	source := naming.NameSource
-	if dn != nil {
-		c.row.stored = dn.Name
-	}
-	c.row.Origin, c.row.Chosen = nameTidyOrigin(source)
+func nameTidyCandidateOf(e registry.Entry, cfg *config.Config, naming loopNaming) (nameTidyCandidate, bool) {
+	c := nameTidyCandidate{}
+	c.row = nameTidyRow{Key: dockKey(e.ID), Loop: e.Loop, Current: naming.DisplayName, cfg: cfg, stateDir: e.StateDir}
+	c.row.Origin, c.row.Chosen = nameTidyOrigin(naming.NameSource)
 	ctrl, cerr := control.Load(e.StateDir)
 	arch, aerr := control.LoadArchive(e.StateDir)
 	c.row.Archived = cerr != nil || aerr != nil || control.Archived(arch, ctrl)
-	if prev != nil && dn != nil && dn.Name == prev.Replaced {
-		c.row.Undo = nameTidyUndoName(cfg, prev)
+	roleCoordinator, roleProject, roleNumber := recordedCoordinatorRole(e.StateDir)
+	var stored string
+	var dn *state.DisplayName
+	var prev *state.DisplayNamePrevious
+	folderOK := nameTidySafeFolder(e.StateDir)
+	recordOK := false
+	if folderOK {
+		if recs, err := state.ReadNameRecords(e.StateDir); err != nil {
+			folderOK = false
+		} else {
+			var derr, perr error
+			dn, derr = recs.DisplayName()
+			prev, perr = recs.Previous()
+			recs.Close()
+			recordOK = derr == nil && perr == nil
+		}
+	}
+	if dn != nil {
+		stored = dn.Name
+	}
+	c.row.stored = dn
+	storedParse, storedOK := coordname.Parse(stored)
+	shownParse, shownOK := coordname.Parse(naming.DisplayName)
+	mentions := strings.Contains(strings.ToLower(naming.DisplayName+"\x00"+stored+"\x00"+e.Loop), "coordinator")
+	if !roleCoordinator && !storedOK && !shownOK && !mentions {
+		return c, false
+	}
+	switch {
+	case !folderOK:
+		c.row.Blocked = nameTidyBlockedFolder
+		return c, true
+	case !recordOK:
+		c.row.Blocked = nameTidyBlockedRecord
+		return c, true
+	}
+	if prev != nil && prev.Current(dn) {
+		c.row.Undo = shownNameWith(cfg, prev.Record())
+		c.row.RenameID = prev.ID
 		at := prev.Renamed
 		c.row.Renamed = &at
 	}
-	if c.provider == "" {
-		return c, c.row.Undo != "", true
-	}
-	shown, shownOK := coordname.Parse(naming.DisplayName)
-	stored, storedOK := coordname.Parse(c.row.stored)
-	if project, number, ok := recordedCoordinatorRole(e.StateDir); ok {
-		c.project, c.number, c.keep = project, number, true
-		return c, true, true
-	}
+	_, provider := currentThreadAndProvider(cfg)
+	c.provider = coordname.ProviderName(provider, "")
 	switch {
+	case roleCoordinator && roleProject != "" && roleNumber > 0:
+		c.project, c.number, c.keep = roleProject, roleNumber, true
 	case storedOK:
-		c.project, c.number, c.keep = stored.Project, stored.Number, true
-		return c, true, true
+		c.project, c.number, c.keep = storedParse.Project, storedParse.Number, true
 	case shownOK:
-		c.project, c.number, c.keep = shown.Project, shown.Number, true
-		return c, true, true
-	}
-	if !strings.Contains(strings.ToLower(naming.DisplayName+"\x00"+c.row.stored+"\x00"+e.Loop), nameTidyCoordinate) {
-		return c, false, true
-	}
-	c.project = nameTidyProject(cfg, e.Loop)
-	for _, s := range []string{c.row.stored, naming.DisplayName, e.Loop} {
-		if m := nameTidyNumber.FindStringSubmatch(s); m != nil {
-			if n, err := strconv.Atoi(m[1]); err == nil && n >= 1 {
-				c.number = n
-				break
+		c.project, c.number, c.keep = shownParse.Project, shownParse.Number, true
+	case roleCoordinator:
+		c.row.Blocked = nameTidyBlockedFacts
+		return c, true
+	default:
+		c.project = nameTidyProject(cfg, e.Loop)
+		for _, s := range []string{stored, naming.DisplayName, e.Loop} {
+			if m := nameTidyNumber.FindStringSubmatch(s); m != nil {
+				if n, err := strconv.Atoi(m[1]); err == nil && n >= 1 {
+					c.number = n
+					break
+				}
 			}
 		}
 	}
-	return c, true, true
+	if c.provider == "" {
+		c.row.Blocked = nameTidyBlockedProvider
+	}
+	return c, true
 }
 
-func nameTidyConfig(e registry.Entry) (*config.Config, bool) {
-	if cfg, ok := clientConfig(e); ok {
-		return cfg, true
+func nameTidyName(project, provider string, number int) string {
+	name := state.CleanDisplayName(coordname.Name(project, provider, number))
+	if masked, _ := displayname.MaskIdentifiers(name); masked != name {
+		return ""
 	}
-	cfg, err := config.Load(e.ConfigPath)
-	if err != nil || cfg.Loop.Name != e.Loop {
-		return nil, false
+	return name
+}
+
+func nameTidyPropose(cands []nameTidyCandidate, shown []nameTidyShown) {
+	usedBy := func(name, self string) string {
+		k := coordname.LooseKey(name)
+		for _, s := range shown {
+			if s.key != self && coordname.LooseKey(s.name) == k {
+				return s.loop
+			}
+		}
+		return ""
 	}
-	a, aerr := filepath.EvalSymlinks(cfg.Loop.StateDir)
-	b, berr := filepath.EvalSymlinks(e.StateDir)
-	if aerr != nil || berr != nil || a != b {
-		return nil, false
+	order := make([]int, 0, len(cands))
+	for _, archived := range []bool{false, true} {
+		for i := range cands {
+			if cands[i].row.Archived == archived {
+				order = append(order, i)
+			}
+		}
 	}
-	return cfg, true
+	proposedBy := map[string]int{}
+	clash := map[int]bool{}
+	for pass := 0; pass < 2; pass++ {
+		for _, i := range order {
+			c := &cands[i]
+			if c.row.Blocked != "" || c.project == "" || c.provider == "" || (pass == 0) != (c.number > 0 && c.keep) {
+				continue
+			}
+			var tries []int
+			if c.number > 0 {
+				tries = append(tries, c.number)
+			}
+			if pass == 1 {
+				for t := 1; t <= 999; t++ {
+					tries = append(tries, t)
+				}
+			}
+			n, name := 0, ""
+			for _, try := range tries {
+				candidate := nameTidyName(c.project, c.provider, try)
+				if candidate == "" {
+					break
+				}
+				if pass == 1 && candidate != c.row.Current {
+					if _, taken := proposedBy[coordname.LooseKey(candidate)]; taken {
+						continue
+					}
+					if usedBy(candidate, c.row.Key) != "" {
+						continue
+					}
+				}
+				n, name = try, candidate
+				break
+			}
+			if name == "" || name == c.row.Current {
+				continue
+			}
+			c.number = n
+			k := coordname.LooseKey(name)
+			if other := usedBy(name, c.row.Key); other != "" {
+				c.row.Blocked = fmt.Sprintf("The proposed name %s is already shown for loop %s, so no rename is offered.", name, other)
+				continue
+			}
+			if j, taken := proposedBy[k]; taken {
+				clash[i], clash[j] = true, true
+				c.row.Proposed = name
+				continue
+			}
+			proposedBy[k] = i
+			c.row.Proposed = name
+		}
+	}
+	for i := range clash {
+		cands[i].row.Blocked = fmt.Sprintf("Another listed loop would get the same name %s, so no rename is offered.", cands[i].row.Proposed)
+		cands[i].row.Proposed = ""
+	}
 }
 
 func nameTidyProject(cfg *config.Config, loop string) string {
@@ -244,16 +303,6 @@ func nameTidyProject(cfg *config.Config, loop string) string {
 		return p
 	}
 	return "Project"
-}
-
-func nameTidyUndoName(cfg *config.Config, prev *state.DisplayNamePrevious) string {
-	if prev.Absent {
-		return cfg.Loop.Name
-	}
-	if masked, _ := displayname.MaskIdentifiers(prev.Name); masked != "" {
-		return masked
-	}
-	return prev.Name
 }
 
 func nameTidyFind(regDir, key string) (nameTidyRow, error) {
@@ -276,51 +325,85 @@ func nameTidyFind(regDir, key string) (nameTidyRow, error) {
 	return nameTidyRow{}, errNameTidyAmbiguous
 }
 
-func nameTidyRename(regDir, key, from, to string, now time.Time) (nameTidyRow, error) {
-	row, err := nameTidyFind(regDir, key)
-	if err != nil {
-		return row, err
+func sameDisplayName(a, b *state.DisplayName) bool {
+	if a == nil || b == nil {
+		return a == b
 	}
-	if row.Current != from || row.Proposed == "" || row.Proposed != to {
-		return row, errNameTidyChanged
-	}
-	dn, err := state.LoadDisplayName(row.stateDir)
-	if err != nil {
-		return row, errNameTidyRecord
-	}
-	if (dn == nil && row.stored != "") || (dn != nil && dn.Name != row.stored) {
-		return row, errNameTidyChanged
-	}
-	if err := state.SaveDisplayNamePrevious(row.stateDir, dn, to, now); err != nil {
-		return row, err
-	}
-	if err := state.SaveDisplayName(row.stateDir, to, state.DisplayNameSet, now); err != nil {
-		return row, err
-	}
-	return row, nil
+	return a.Name == b.Name && a.Source == b.Source && a.At.Equal(b.At)
 }
 
-func nameTidyUndo(regDir, key, from string) (nameTidyRow, error) {
+func nameTidyOpen(row nameTidyRow) (*state.NameRecords, error) {
+	if !nameTidySafeFolder(row.stateDir) {
+		return nil, errNameTidyFolder
+	}
+	recs, err := state.OpenNameRecords(row.stateDir)
+	if err != nil {
+		return nil, errNameTidyFolder
+	}
+	return recs, nil
+}
+
+func nameTidyRename(regDir, key, from, to string, now time.Time) (nameTidyRow, string, error) {
 	row, err := nameTidyFind(regDir, key)
 	if err != nil {
-		return row, err
+		return row, "", err
 	}
-	if row.Undo == "" {
-		return row, errNameTidyNoUndo
+	if row.Blocked != "" {
+		return row, "", errNameTidyBlocked
 	}
-	if row.Current != from {
-		return row, errNameTidyChanged
+	if row.Current != from || row.Proposed == "" || row.Proposed != to {
+		return row, "", errNameTidyChanged
 	}
-	prev, err := state.LoadDisplayNamePrevious(row.stateDir)
-	if err != nil || prev == nil {
-		return row, errNameTidyNoUndo
+	recs, err := nameTidyOpen(row)
+	if err != nil {
+		return row, "", err
 	}
-	dn, err := state.LoadDisplayName(row.stateDir)
-	if err != nil || dn == nil || dn.Name != prev.Replaced {
-		return row, errNameTidyChanged
+	defer recs.Close()
+	dn, err := recs.DisplayName()
+	if err != nil || !sameDisplayName(dn, row.stored) || shownNameWith(row.cfg, dn) != from {
+		return row, "", errNameTidyChanged
 	}
-	if err := state.RestoreDisplayName(row.stateDir, *prev); err != nil {
-		return row, err
+	p, err := recs.Rename(dn, to, now)
+	if err != nil {
+		return row, "", err
 	}
-	return row, nil
+	row.RenameID = p.ID
+	return row, shownNameWith(row.cfg, &state.DisplayName{Version: 1, Name: p.Replaced, Source: state.DisplayNameSet, At: p.Renamed}), nil
 }
+
+func nameTidyUndo(regDir, key, renameID string) (nameTidyRow, string, error) {
+	if !state.ValidRenameID(renameID) {
+		return nameTidyRow{}, "", errNameTidyNoUndo
+	}
+	row, err := nameTidyFind(regDir, key)
+	if err != nil {
+		return row, "", err
+	}
+	if row.RenameID != renameID {
+		return row, "", errNameTidyNoUndo
+	}
+	recs, err := nameTidyOpen(row)
+	if err != nil {
+		return row, "", err
+	}
+	defer recs.Close()
+	prev, perr := recs.Previous()
+	dn, derr := recs.DisplayName()
+	if perr != nil || derr != nil || prev == nil || prev.ID != renameID || !prev.Current(dn) {
+		return row, "", errNameTidyNoUndo
+	}
+	if err := recs.Undo(*prev); err != nil {
+		return row, "", err
+	}
+	return row, shownNameWith(row.cfg, prev.Record()), nil
+}
+
+func namesPersonCheckFor(goos string) bool {
+	switch goos {
+	case "darwin", "linux":
+		return enrollByPerson() && !peerChainAgent(messagesChain, os.Getpid(), os.Getuid())
+	}
+	return false
+}
+
+var namesByPerson = func() bool { return namesPersonCheckFor(runtime.GOOS) }

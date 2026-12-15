@@ -121,6 +121,10 @@ func LoadDisplayName(dir string) (*DisplayName, error) {
 	if err != nil || len(b) > maxThreadTitleBytes {
 		return nil, ErrThreadTitle
 	}
+	return parseDisplayName(b)
+}
+
+func parseDisplayName(b []byte) (*DisplayName, error) {
 	var f DisplayName
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
