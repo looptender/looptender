@@ -20,8 +20,9 @@ Unleashed, section 11 applies; Quiet, Routine and Extended are unchanged.
 use, Telegram first, are in
 [section 12](#12-additions-after-the-first-night-of-use). The owner agreed the
 direction, then answered questions 26 to 34 "as recommended", including the
-pre-approvals never list and the new first sentence of sentence A. Question 35,
-what `/afk` from Telegram covers, is open. Nothing in section 12 is built.
+pre-approvals never list and the new first sentence of sentence A, and question
+35, what `/afk` from Telegram covers, "as recommended by you". Nothing in
+section 12 is built.
 
 ## Amendment: Unleashed as tick boxes
 
@@ -1659,9 +1660,9 @@ They later made Telegram the primary channel, so that away mode does not depend
 on BB and works on a headless device. They then answered questions 26 to 34
 "as recommended", after seeing the never list in
 [12.3](#123-named-pre-approvals-with-limits) and the new first sentence of
-sentence A in [12.9](#129-agentsmd-sentences) in full. Nothing here is built.
-Still open: [question 35](#1210-questions-for-the-owner-26-to-35), what `/afk`
-from Telegram covers.
+sentence A in [12.9](#129-agentsmd-sentences) in full, and
+[question 35](#1210-questions-for-the-owner-26-to-35), what `/afk` from
+Telegram covers, "as recommended by you". Nothing here is built.
 
 **Evidence.** One long night of coordination, with the person away for parts
 of it:
@@ -1932,7 +1933,9 @@ The BB-thread slash command is dropped.
     absence at Quiet or Routine. An absence started from Telegram ends at most
     12 hours after its start, however often Telegram extends it. An absence
     started at the device keeps its own ceiling; an extend from Telegram can
-    move its end to at most 12 hours after the extend, within that ceiling. An
+    move its end to at most 12 hours after the extend, within that ceiling, and
+    never shortens it: when the absence already ends later than that, the extend
+    leaves the end alone and the reply says so. An
     absence started from Telegram and later extended at the device takes the
     device's ceiling, since an extend at the device is the person's own step
     (decided by the coordinator, 2026-12-15);
@@ -1960,13 +1963,19 @@ has no current directory, the bot lists no projects, and names do not go to
 Telegram by default. [Question 35](#1210-questions-for-the-owner-26-to-35)
 settles it. The recommended answer:
 
-- **A saved phone scope.** It is set once at the device, in the CLI or Studio:
+- **A saved phone scope.** It is set once at the device, in the CLI or Studio,
   for example `looptender away phone-scope --scope project:example-site --scope
-  loop:example-api`, or "every project with a live coordinator on this device".
-  `away status` and Studio show it.
+  loop:example-api`. It is a fixed list of named projects and loops as at the
+  moment it is saved. "Every project with a live coordinator on this device" is
+  offered only as a way to fill that list, which is then shown and saved as
+  names, so a new coordinator never joins it without a step at the device.
+- **Setting it is the person's step.** Setting or changing the phone scope is
+  done only at the device, and is refused from an agent's session, a BB thread
+  or a supervised loop, the way `afk` is. That is a cooperative check, not proof
+  of a person. `away status` and Studio show the scope and when it was last
+  changed.
 - **Using it.** `/afk` from Telegram uses exactly that scope. With none saved, it
-  refuses and says to set one at the device. Changing the saved scope is a
-  device step; Telegram can never widen it.
+  refuses and says to set one at the device. Telegram can never widen it.
 - **The one absence.** A device has one absence at a time; a start while one
   stands extends it. So `/back` and Lower from Telegram act on that one absence,
   whoever started it and whatever its scope. Ending and lowering are open to
@@ -2070,8 +2079,8 @@ written down.
 
 **Questions 26 to 34 are decided (2026-12-15).** The owner answered them "as
 recommended", after the never list for question 31 and the full wording for
-question 32 were put to them. Each is kept below as it was asked. Question 35
-is open.
+question 32 were put to them. Each is kept below as it was asked. The owner
+answered question 35 "as recommended by you", the same day.
 
 **26. What Telegram carries.** *Decided 2026-12-15, as recommended.* Recommended: the same minimal content as the BB
 push (level, end, loop count, device name).
@@ -2128,11 +2137,13 @@ timers, which Looptender reads itself.
 
 Alternative: Telegram may only end and lower.
 
-**35. What `/afk` from Telegram covers.** *Open.* Recommended: a saved phone
-scope, as described in [12.6](#126-typed-afk-and-back).
+**35. What `/afk` from Telegram covers.** *Decided 2026-12-15, "as recommended
+by you".* Recommended: a saved phone scope, as described in
+[12.6](#126-typed-afk-and-back).
 
-- It is set once at the device (CLI or Studio), shown in `away status` and
-  Studio, and never widened from Telegram.
+- It is set once at the device (CLI or Studio) as a fixed list of names, shown
+  in `away status` and Studio with when it was last changed, and never widened
+  from Telegram.
 - `/afk` from Telegram uses exactly that scope and replies with counts only,
   with no names unless names are opted in.
 - With no saved scope, it refuses and says to set one at the device.
@@ -2240,4 +2251,6 @@ on Telegram, so it works only with the names opt-in.
 2026-12-15, section 12: seven additions after the first night of use, agreed in
 direction by the owner. Telegram becomes the primary away channel and BB push an
 optional one. Questions 26 to 34 decided as recommended on 2026-12-15;
-question 35 (what `/afk` from Telegram covers) added and open.
+question 35 (what `/afk` from Telegram covers) added and decided the same day,
+"as recommended by you". The saved phone scope is a fixed list of names, set
+only at the device; a Telegram extend never shortens an absence.
