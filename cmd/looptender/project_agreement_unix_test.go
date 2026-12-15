@@ -3,7 +3,9 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -117,13 +119,68 @@ func sameAgreementTree(a, b map[string]string) bool {
 func agreementPaths(t *testing.T, dir string) []string {
 	t.Helper()
 	var got []string
-	_ = filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
-		if err == nil {
-			got = append(got, p+" "+info.Mode().String())
+	err := filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
 		}
+		entry := p + " " + info.Mode().String()
+		if info.Mode().IsRegular() {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			entry += fmt.Sprintf(" %d %x", len(b), sha256.Sum256(b))
+		}
+		got = append(got, entry)
 		return nil
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return got
+}
+
+func makeAgreementTestCheckout(t *testing.T, dir string) {
+	t.Helper()
+	for _, d := range []string{".git/objects/info", ".git/objects/pack", ".git/refs/heads", ".git/refs/tags", ".git/info", ".git/hooks"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, body := range map[string]string{
+		".git/HEAD":         "ref: refs/heads/main\n",
+		".git/config":       "[core]\n\trepositoryformatversion = 0\n\tbare = false\n",
+		".git/description":  "example\n",
+		".git/info/exclude": "",
+		"README.md":         "example\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func agreementPathsDiff(before, after []string) string {
+	was := map[string]bool{}
+	for _, p := range before {
+		was[p] = true
+	}
+	now := map[string]bool{}
+	for _, p := range after {
+		now[p] = true
+	}
+	var lines []string
+	for _, p := range before {
+		if !now[p] {
+			lines = append(lines, "- "+p)
+		}
+	}
+	for _, p := range after {
+		if !was[p] {
+			lines = append(lines, "+ "+p)
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func TestProjectAgreementRefusesADigestFolderInACheckout(t *testing.T) {
@@ -134,7 +191,7 @@ func TestProjectAgreementRefusesADigestFolderInACheckout(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := setupAgreementTest(t)
 			checkout := filepath.Join(f.root, "checkout")
-			makeCortexTestRepo(t, checkout)
+			makeAgreementTestCheckout(t, checkout)
 			digests := filepath.Join(checkout, tc.under)
 			agreementDigestDir = func() (string, error) { return digests, nil }
 			before := agreementPaths(t, checkout)
@@ -142,11 +199,57 @@ func TestProjectAgreementRefusesADigestFolderInACheckout(t *testing.T) {
 			if code != exitFailed || !strings.Contains(errOut, "Git checkout") || !strings.Contains(errOut, "nothing written") {
 				t.Fatalf("set (%d): %s", code, errOut)
 			}
-			if after := agreementPaths(t, checkout); strings.Join(after, "\n") != strings.Join(before, "\n") {
-				t.Fatalf("set wrote into the checkout:\n%s", strings.Join(after, "\n"))
+			if diff := agreementPathsDiff(before, agreementPaths(t, checkout)); diff != "" {
+				t.Fatalf("set wrote into the checkout:\n%s", diff)
 			}
 			if _, err := os.Stat(f.agreementPath()); !os.IsNotExist(err) {
 				t.Fatalf("agreement.json written: %v", err)
+			}
+		})
+	}
+}
+
+func TestAgreementCheckoutListingSeesEveryChange(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(dir string) error
+	}{
+		{"file in the checkout", func(dir string) error {
+			return os.WriteFile(filepath.Join(dir, "example-app.json"), nil, 0o600)
+		}},
+		{"file inside .git", func(dir string) error {
+			return os.WriteFile(filepath.Join(dir, ".git", "objects", "example.lock"), nil, 0o600)
+		}},
+		{"folder inside .git", func(dir string) error {
+			return os.Mkdir(filepath.Join(dir, ".git", "refs", "example"), 0o700)
+		}},
+		{"removed file inside .git", func(dir string) error {
+			return os.Remove(filepath.Join(dir, ".git", "description"))
+		}},
+		{"same-size content change", func(dir string) error {
+			return os.WriteFile(filepath.Join(dir, "README.md"), []byte("changed\n"), 0o644)
+		}},
+		{"mode change", func(dir string) error {
+			head := filepath.Join(dir, ".git", "HEAD")
+			info, err := os.Stat(head)
+			if err != nil {
+				return err
+			}
+			return os.Chmod(head, info.Mode().Perm()^0o100)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "checkout")
+			makeAgreementTestCheckout(t, dir)
+			before := agreementPaths(t, dir)
+			if diff := agreementPathsDiff(before, agreementPaths(t, dir)); diff != "" {
+				t.Fatalf("an unchanged checkout lists differently:\n%s", diff)
+			}
+			if err := tc.change(dir); err != nil {
+				t.Fatal(err)
+			}
+			if agreementPathsDiff(before, agreementPaths(t, dir)) == "" {
+				t.Fatal("the listing missed the change")
 			}
 		})
 	}
