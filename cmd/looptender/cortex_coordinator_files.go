@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,47 +53,27 @@ func cortexSharedRulesLink(memDir string) string {
 	return filepath.ToSlash(rel)
 }
 
+var errCortexNestedCheckout = errors.New("the memory directory or its coordinator folder holds a Git checkout; nothing is written inside a repository")
+
 func writeCortexCoordinatorFiles(memDir, slug string) ([]cortexCoordinatorFile, error) {
-	info, err := os.Lstat(memDir)
+	resolved, err := filepath.EvalSymlinks(memDir)
 	if err != nil {
 		return nil, err
 	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("the memory directory is not a directory")
+	if !filepath.IsAbs(resolved) {
+		return nil, fmt.Errorf("the memory directory is not an absolute path")
 	}
-	sub := filepath.Join(memDir, "coordinator")
-	if err := os.Mkdir(sub, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-		return nil, err
-	}
-	if info, err := os.Lstat(sub); err != nil || !info.IsDir() {
-		return nil, fmt.Errorf("coordinator in the memory directory is not a directory")
-	}
-	var out []cortexCoordinatorFile
-	for _, f := range cortexCoordinatorFileBodies(slug, cortexSharedRulesLink(memDir)) {
-		outcome, err := createCortexFileOnce(filepath.Join(memDir, f[0]), f[1])
-		if err != nil {
-			return out, fmt.Errorf("%s: %w", filepath.ToSlash(f[0]), err)
-		}
-		out = append(out, cortexCoordinatorFile{Name: filepath.ToSlash(f[0]), Outcome: outcome})
-	}
-	return out, nil
+	bodies := cortexCoordinatorFileBodies(slug, cortexSharedRulesLink(resolved))
+	out := make([]cortexCoordinatorFile, 0, len(bodies))
+	err = writeCortexFilesPinned(filepath.Clean(resolved), "coordinator", bodies, func(name, outcome string) {
+		out = append(out, cortexCoordinatorFile{Name: filepath.ToSlash(name), Outcome: outcome})
+	})
+	return out, err
 }
 
-func createCortexFileOnce(path, body string) (string, error) {
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if errors.Is(err, fs.ErrExist) {
-		return cortexFileKept, nil
-	}
-	if err != nil {
-		return "", err
-	}
-	_, werr := file.WriteString(body)
-	cerr := file.Close()
-	if werr != nil || cerr != nil {
-		_ = os.Remove(path)
-		return "", errors.Join(werr, cerr)
-	}
-	return cortexFileCreated, nil
+func cortexFileParts(name string) (sub bool, base string) {
+	dir, base := filepath.Split(name)
+	return dir != "", base
 }
 
 func cortexCoordinatorFilesText(files []cortexCoordinatorFile) string {

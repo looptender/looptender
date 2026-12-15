@@ -89,7 +89,13 @@ session discovered or read its contents.
     (mode `0600`); `MEMORY.md` links to the others and, when the shared rules
     file is there beside the Cortex projects folder, to it. A file that is
     already there, or a symbolic link in its place, is left unchanged and
-    reported as `kept`; nothing is ever overwritten. JSON adds
+    reported as `kept`; nothing is ever overwritten. It refuses, writing
+    nothing more, when the memory directory or its `coordinator` folder holds
+    a Git checkout (`.git`) or `coordinator` is a symbolic link. On macOS and
+    Linux every folder on the way is opened without following links and each
+    file is created relative to that open folder, so a folder swapped
+    meanwhile is not written through. On Windows each file is created and
+    then checked to be in the same folder, and removed if it is not. JSON adds
     `files: [{name, outcome}]` with `created` or `kept`.
   - `looptender cortex status [--project DIR] [--slug NAME] [--private] [--json]`
     performs a stat-only check of the canonical directory (`present`, `missing`,
