@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,14 +11,15 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -34,6 +36,7 @@ const (
 	agreementStatusUnset     = "unset"
 	agreementStatusConfirmed = "confirmed"
 	agreementStatusChanged   = "changed outside a person's review"
+	agreementStatusUnavail   = "unavailable"
 
 	agreementSourcePreset = "preset"
 	agreementFromTerminal = "terminal"
@@ -46,8 +49,46 @@ var errAgreementNotPerson = errors.New("setting a project's working agreement is
 var errAgreementHandsOff = errors.New("the Hands-off preset is not built yet; choose standard or local")
 
 var (
-	agreementByPerson  = reviewLevelByPerson
-	agreementDigestDir = func() (string, error) { return userdir.State("agreements") }
+	errAgreementCheckout     = errors.New("the Cortex project folder holds a Git checkout (.git)")
+	errAgreementLinkedFolder = errors.New("a folder on the path is a link or not a plain folder")
+	errAgreementNotRegular   = errors.New("the file is a link or not a regular file")
+	errAgreementTooLarge     = errors.New("the file is larger than 64 KiB")
+	errAgreementBusy         = errors.New("another command is changing this working agreement; try again")
+)
+
+type agreementFolder interface {
+	read(name string) ([]byte, error)
+	replace(name string, data []byte) error
+	publish(name string, data []byte) (bool, error)
+	lock(name string) (func(), error)
+	usable(name string) error
+	close()
+}
+
+func agreementPersonCheck() bool { return agreementPersonCheckOn(runtime.GOOS) }
+
+func agreementPersonCheckOn(goos string) bool {
+	if goos == "darwin" || goos == "linux" {
+		return reviewLevelByPerson()
+	}
+	return enrollByPerson()
+}
+
+func productionAgreementDigestDir() (string, error) {
+	base, err := userdir.StateHome()
+	if err != nil {
+		return "", err
+	}
+	canon, err := canonicalFuturePath(base)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(canon, userdir.DirName(), "agreements"), nil
+}
+
+var (
+	agreementByPerson  = agreementPersonCheck
+	agreementDigestDir = productionAgreementDigestDir
 	agreementInput     = func() io.Reader { return os.Stdin }
 	agreementNow       = time.Now
 )
@@ -102,6 +143,7 @@ type agreementShowReport struct {
 	SchemaVersion int              `json:"schemaVersion"`
 	Project       string           `json:"project"`
 	Status        string           `json:"status"`
+	Reason        string           `json:"reason,omitempty"`
 	Unreadable    bool             `json:"unreadable,omitempty"`
 	ConfirmedAt   string           `json:"confirmedAt,omitempty"`
 	Agreement     *agreementRecord `json:"agreement,omitempty"`
@@ -180,40 +222,54 @@ func buildAgreement(slug string, a agreementAnswers, now time.Time) agreementRec
 	}
 }
 
-func agreementDigestPath(slug string) (string, error) {
-	dir, err := agreementDigestDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, slug+".json"), nil
+func agreementTempSuffix() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
 }
 
-func writeAgreement(projectDir string, rec agreementRecord) error {
-	info, err := os.Lstat(projectDir)
-	if err != nil || !info.IsDir() {
-		return errors.New("the Cortex project folder is missing or not a folder; run looptender cortex init")
+func agreementWriteAll(write func([]byte) (int, error), data []byte) error {
+	for len(data) > 0 {
+		n, err := write(data)
+		if err != nil {
+			return err
+		}
+		if n <= 0 || n > len(data) {
+			return io.ErrShortWrite
+		}
+		data = data[n:]
 	}
-	path := filepath.Join(projectDir, agreementFileName)
-	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
-		return errors.New("agreement.json is not a regular file; nothing written")
+	return nil
+}
+
+func agreementReason(err error) string {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err.Error()
 	}
+	return err.Error()
+}
+
+func agreementDigestFolder(create bool) (agreementFolder, error) {
+	dir, err := agreementDigestDir()
+	if err != nil {
+		return nil, err
+	}
+	return openAgreementFolder(dir, create, false)
+}
+
+func agreementProjectFolder(projectDir string) (agreementFolder, error) {
+	return openAgreementFolder(projectDir, false, true)
+}
+
+func writeAgreement(projectDir string, rec agreementRecord, exclusive bool) (bool, error) {
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
-		return err
+		return false, err
 	}
 	data = append(data, '\n')
-	digestPath, err := agreementDigestPath(rec.Project)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(digestPath), 0o700); err != nil {
-		return err
-	}
-	if err := snapshot.WriteFileAtomic(path, data, 0o600, true); err != nil {
-		return err
-	}
 	sum := sha256.Sum256(data)
-	d, err := json.MarshalIndent(agreementDigest{
+	digest, err := json.MarshalIndent(agreementDigest{
 		SchemaVersion: agreementSchemaVersion,
 		Project:       rec.Project,
 		SHA256:        hex.EncodeToString(sum[:]),
@@ -222,51 +278,62 @@ func writeAgreement(projectDir string, rec agreementRecord) error {
 		ConfirmedFrom: rec.AnsweredFrom,
 	}, "", "  ")
 	if err != nil {
-		return err
+		return false, err
 	}
-	if err := snapshot.WriteFileAtomic(digestPath, append(d, '\n'), 0o600, true); err != nil {
-		return fmt.Errorf("agreement.json was written, but the record of the person's confirmation was not (%v), so show reports it as changed outside a person's review; run set again", err)
-	}
-	return nil
-}
-
-func readAgreementFile(path string) ([]byte, bool, error) {
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, false, nil
-	}
+	proj, err := agreementProjectFolder(projectDir)
 	if err != nil {
-		return nil, false, err
+		return false, fmt.Errorf("the Cortex project folder: %s; nothing written", agreementReason(err))
 	}
-	if !info.Mode().IsRegular() {
-		return nil, true, errors.New("agreement.json is not a regular file")
-	}
-	f, err := os.Open(path)
+	defer proj.close()
+	dig, err := agreementDigestFolder(true)
 	if err != nil {
-		return nil, true, err
+		return false, fmt.Errorf("the confirmation folder: %s; nothing written", agreementReason(err))
 	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, agreementReadLimit+1))
+	defer dig.close()
+	unlock, err := dig.lock(rec.Project + ".lock")
 	if err != nil {
-		return nil, true, err
+		return false, fmt.Errorf("%s; nothing written", agreementReason(err))
 	}
-	if len(data) > agreementReadLimit {
-		return nil, true, errors.New("agreement.json is larger than 64 KiB")
+	defer unlock()
+	if err := dig.usable(rec.Project + ".json"); err != nil {
+		return false, fmt.Errorf("the confirmation record: %s; nothing written", agreementReason(err))
 	}
-	return data, true, nil
+	if exclusive {
+		created, err := proj.publish(agreementFileName, data)
+		if err != nil {
+			return false, fmt.Errorf("agreement.json: %s; nothing written", agreementReason(err))
+		}
+		if !created {
+			return false, nil
+		}
+	} else if err := proj.replace(agreementFileName, data); err != nil {
+		return false, fmt.Errorf("agreement.json: %s; nothing written", agreementReason(err))
+	}
+	if err := dig.replace(rec.Project+".json", append(digest, '\n')); err != nil {
+		return false, fmt.Errorf("agreement.json was written, but the record of the person's confirmation was not (%s), so show reports it as changed outside a person's review; run set again", agreementReason(err))
+	}
+	return true, nil
 }
 
 func agreementShow(projectDir, slug string) agreementShowReport {
 	rep := agreementShowReport{SchemaVersion: agreementSchemaVersion, Project: slug, Status: agreementStatusUnset}
-	data, exists, err := readAgreementFile(filepath.Join(projectDir, agreementFileName))
-	if !exists {
+	unavailable := func(what string, err error) agreementShowReport {
+		rep.Status, rep.Reason, rep.Agreement, rep.Unreadable = agreementStatusUnavail, what+": "+agreementReason(err), nil, false
 		return rep
+	}
+	proj, err := agreementProjectFolder(projectDir)
+	if err != nil {
+		return unavailable("the Cortex project folder", err)
+	}
+	defer proj.close()
+	data, err := proj.read(agreementFileName)
+	if errors.Is(err, fs.ErrNotExist) {
+		return rep
+	}
+	if err != nil {
+		return unavailable("agreement.json", err)
 	}
 	rep.Status = agreementStatusChanged
-	if err != nil {
-		rep.Unreadable = true
-		return rep
-	}
 	var rec agreementRecord
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -275,15 +342,29 @@ func agreementShow(projectDir, slug string) agreementShowReport {
 	} else {
 		rep.Agreement = &rec
 	}
-	if digestPath, err := agreementDigestPath(slug); err == nil {
-		var d agreementDigest
-		if raw, err := os.ReadFile(digestPath); err == nil && json.Unmarshal(raw, &d) == nil {
-			sum := sha256.Sum256(data)
-			if d.SHA256 == hex.EncodeToString(sum[:]) && !rep.Unreadable {
-				rep.Status = agreementStatusConfirmed
-				rep.ConfirmedAt = d.ConfirmedAt
-			}
-		}
+	dig, err := agreementDigestFolder(false)
+	if errors.Is(err, fs.ErrNotExist) {
+		return rep
+	}
+	if err != nil {
+		return unavailable("the confirmation folder", err)
+	}
+	defer dig.close()
+	raw, err := dig.read(slug + ".json")
+	if errors.Is(err, fs.ErrNotExist) {
+		return rep
+	}
+	if err != nil {
+		return unavailable("the confirmation record", err)
+	}
+	var d agreementDigest
+	if json.Unmarshal(raw, &d) != nil {
+		return rep
+	}
+	sum := sha256.Sum256(data)
+	if d.SHA256 == hex.EncodeToString(sum[:]) && !rep.Unreadable {
+		rep.Status = agreementStatusConfirmed
+		rep.ConfirmedAt = d.ConfirmedAt
 	}
 	return rep
 }
@@ -438,7 +519,7 @@ func projectAgreementShow(e env, args []string) int {
 	}
 	rep := agreementShow(dir, name)
 	if *asJSON {
-		if json.NewEncoder(e.stdout).Encode(rep) != nil {
+		if json.NewEncoder(e.stdout).Encode(rep) != nil || rep.Status == agreementStatusUnavail {
 			return exitFailed
 		}
 		return exitOK
@@ -449,6 +530,9 @@ func projectAgreementShow(e env, args []string) int {
 		return exitOK
 	case agreementStatusConfirmed:
 		fmt.Fprintf(e.stdout, "Working agreement for %s: confirmed by a person at %s.\n", name, rep.ConfirmedAt)
+	case agreementStatusUnavail:
+		fmt.Fprintf(e.stdout, "Working agreement for %s: unavailable (%s). It is not unset; check the file and folder, then run show again.\n", name, rep.Reason)
+		return exitFailed
 	default:
 		fmt.Fprintf(e.stdout, "Working agreement for %s: %s. agreement.json differs from what a person last confirmed; a person runs looptender project agreement set to confirm or replace it.\n", name, rep.Status)
 	}
@@ -518,7 +602,7 @@ func projectAgreementSet(e env, args []string) int {
 		return exitUsage
 	}
 	rec := buildAgreement(name, answers, agreementNow())
-	if err := writeAgreement(dir, rec); err != nil {
+	if _, err := writeAgreement(dir, rec, false); err != nil {
 		e.errf("project agreement set: %v", err)
 		return exitFailed
 	}

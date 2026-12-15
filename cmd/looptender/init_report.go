@@ -87,6 +87,7 @@ type initReport struct {
 	RouteProfile           *initRouteProfileReport `json:"routeProfile,omitempty"`
 	WorkingAgreement       string                  `json:"workingAgreement,omitempty"`
 	WorkingAgreementPreset string                  `json:"workingAgreementPreset,omitempty"`
+	WorkingAgreementReason string                  `json:"workingAgreementReason,omitempty"`
 }
 
 type initModelPolicyReport struct {
@@ -204,8 +205,8 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	}
 	r.Limits.LaneProgress = o.laneProgress
 	if a := o.agreement; a != nil {
-		r.WorkingAgreement = a.State
-		if a.State == initAgreementSet {
+		r.WorkingAgreement, r.WorkingAgreementReason = a.State, a.Reason
+		if a.State == initAgreementSet || a.State == initAgreementPlanned {
 			r.WorkingAgreementPreset = a.Answers.Preset
 		}
 	}

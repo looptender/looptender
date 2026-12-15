@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -268,7 +270,7 @@ func TestInitWorkingAgreement(t *testing.T) {
 	}{
 		{"no flags", nil, false, exitOK, "unset", "", false, true},
 		{"local preset", []string{"--agreement-preset", "local", "--goal", "Example goal"}, false, exitOK, "set", "local", true, true},
-		{"dry run", []string{"--agreement-preset", "standard", "--dry-run"}, false, exitOK, "set", "standard", false, false},
+		{"dry run", []string{"--agreement-preset", "standard", "--dry-run"}, false, exitOK, "planned", "standard", false, false},
 		{"hands-off", []string{"--agreement-preset", "hands-off"}, false, exitUsage, "", "", false, false},
 		{"agent session", []string{"--agreement-preset", "standard"}, true, exitFailed, "", "", false, false},
 	} {
@@ -356,5 +358,139 @@ func TestInitWorkingAgreementInteractive(t *testing.T) {
 	}
 	if rep := f.show(t); rep.Status != agreementStatusConfirmed {
 		t.Fatalf("show after init = %+v", rep)
+	}
+}
+
+func TestAgreementPersonCheckIsProductionSeam(t *testing.T) {
+	if reflect.ValueOf(productionAgreementByPerson).Pointer() != reflect.ValueOf(agreementPersonCheck).Pointer() {
+		t.Fatal("agreementByPerson is not agreementPersonCheck in production")
+	}
+	for _, v := range completionMarkers {
+		t.Setenv(v, "")
+		os.Unsetenv(v)
+	}
+	if !agreementPersonCheckOn("windows") {
+		t.Fatal("a terminal with no marker failed the Windows person check")
+	}
+	t.Setenv("BB_THREAD_ID", "thr_example")
+	if agreementPersonCheck() {
+		t.Fatal("a BB thread marker passed the person check")
+	}
+	for _, goos := range []string{"windows", "darwin", "linux", "freebsd"} {
+		if agreementPersonCheckOn(goos) {
+			t.Fatalf("a BB thread marker passed the person check on %s", goos)
+		}
+	}
+}
+
+func TestProjectAgreementInteractiveFromAgentSession(t *testing.T) {
+	f := setupAgreementTest(t)
+	agreementByPerson = func() bool { return false }
+	agreementInput = func() io.Reader { return strings.NewReader("\n\n") }
+	code, out, errOut := runCLIForCortexInitTest("project", "agreement", "set", "--slug", "example-app")
+	if code != exitFailed || !strings.Contains(errOut, "a person's action") || strings.Contains(out, "Choose 1-2") {
+		t.Fatalf("interactive set from an agent session (%d): %s %s", code, out, errOut)
+	}
+	dir := filepath.Join(f.root, "loops", "loop-agent")
+	args := []string{"--name", "loop-agent", "--agent", "bb", "--thread", "thr_example_agent", "--provider", "codex", "--project", f.repo, "--directory", dir, "--task", "Fictional agreement task.", "--with-goal=false", "--context-import", "none"}
+	var buf, errBuf bytes.Buffer
+	if code := setupLoop(env{context.Background(), &buf, &errBuf}, args, strings.NewReader(strings.Repeat("\n", 40)), exec.LookPath); code != exitOK {
+		t.Fatalf("init failed (%d): %s", code, &errBuf)
+	}
+	if strings.Contains(buf.String(), "Choose 1-2") || !strings.Contains(buf.String(), "Working agreement for example-app: unset") {
+		t.Fatalf("interactive init from an agent session asked or did not say unset:\n%s", &buf)
+	}
+	if _, err := os.Stat(f.agreementPath()); !os.IsNotExist(err) {
+		t.Fatalf("agreement.json written: %v", err)
+	}
+}
+
+func TestInitAgreementKeepsOneRecordedMeanwhile(t *testing.T) {
+	f := setupAgreementTest(t)
+	plan := &initAgreementPlan{State: initAgreementPlanned, Slug: "example-app", ProjectDir: f.projectDir, Answers: agreementAnswers{Preset: agreementPresetStandard}}
+	if code, _, errOut := runCLIForCortexInitTest("project", "agreement", "set", "--slug", "example-app", "--preset", "local"); code != exitOK {
+		t.Fatalf("set failed (%d): %s", code, errOut)
+	}
+	var out, errOut bytes.Buffer
+	initRecordAgreement(env{context.Background(), &out, &errOut}, initOptions{agreement: plan}, &out)
+	if plan.State != initAgreementExisting || !strings.Contains(out.String(), "it was kept and nothing was written") {
+		t.Fatalf("plan = %+v, output %s", plan, &out)
+	}
+	if rec := f.record(t); rec.Preset != agreementPresetLocal {
+		t.Fatalf("a later Local only agreement was replaced: %+v", rec)
+	}
+	if rep := f.show(t); rep.Status != agreementStatusConfirmed {
+		t.Fatalf("show = %+v", rep)
+	}
+}
+
+func TestProjectAgreementSetWaitsForNoOtherWriter(t *testing.T) {
+	f := setupAgreementTest(t)
+	dig, err := agreementDigestFolder(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dig.close()
+	unlock, err := dig.lock("example-app.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := runCLIForCortexInitTest("project", "agreement", "set", "--slug", "example-app", "--preset", "standard")
+	unlock()
+	if code != exitFailed || !strings.Contains(errOut, "another command is changing this working agreement") {
+		t.Fatalf("set while another writer holds the lock (%d): %s", code, errOut)
+	}
+	if _, err := os.Stat(f.agreementPath()); !os.IsNotExist(err) {
+		t.Fatalf("agreement.json written: %v", err)
+	}
+}
+
+func TestInitAgreementReportsAFailedWrite(t *testing.T) {
+	f := setupAgreementTest(t)
+	agreementDigestDir = func() (string, error) { return "", errors.New("example state folder failure") }
+	code, out, errOut := runCLIForCortexInitTest(agreementInitArgs(f, "loop-failed", "--agreement-preset", "standard")...)
+	if code != exitOK {
+		t.Fatalf("init failed (%d): %s", code, errOut)
+	}
+	var rep initReport
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if rep.WorkingAgreement != initAgreementFailed || !strings.Contains(rep.WorkingAgreementReason, "example state folder failure") {
+		t.Fatalf("workingAgreement = %q %q", rep.WorkingAgreement, rep.WorkingAgreementReason)
+	}
+	if !strings.Contains(errOut, "not written") {
+		t.Fatalf("stderr does not say it was not written: %s", errOut)
+	}
+	if _, err := os.Stat(f.agreementPath()); !os.IsNotExist(err) {
+		t.Fatalf("agreement.json written: %v", err)
+	}
+}
+
+func TestProjectAgreementShowUnavailable(t *testing.T) {
+	f := setupAgreementTest(t)
+	if err := os.Mkdir(f.agreementPath(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := runCLIForCortexInitTest("project", "agreement", "show", "--slug", "example-app", "--json")
+	var rep agreementShowReport
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatalf("show json: %v %s", err, out)
+	}
+	if code != exitFailed || rep.Status != agreementStatusUnavail || rep.Reason == "" {
+		t.Fatalf("show with a directory for agreement.json (%d) = %+v", code, rep)
+	}
+	code, out, _ = runCLIForCortexInitTest("project", "agreement", "show", "--slug", "example-app")
+	if code != exitFailed || !strings.Contains(out, "unavailable") || strings.Contains(out, ": unset") {
+		t.Fatalf("text show (%d): %s", code, out)
+	}
+	code, out, errOut := runCLIForCortexInitTest(agreementInitArgs(f, "loop-unavailable")...)
+	if err := json.Unmarshal([]byte(out), new(initReport)); code != exitOK || err != nil {
+		t.Fatalf("init (%d): %s %s", code, out, errOut)
+	}
+	var ir initReport
+	_ = json.Unmarshal([]byte(out), &ir)
+	if ir.WorkingAgreement != initAgreementUnavailable || ir.WorkingAgreementReason == "" {
+		t.Fatalf("init workingAgreement = %q %q", ir.WorkingAgreement, ir.WorkingAgreementReason)
 	}
 }
