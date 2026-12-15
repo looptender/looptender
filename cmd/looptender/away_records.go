@@ -144,14 +144,18 @@ func awayChannels(loops []awayLoopRef, r away.Record) []awayChannel {
 			if err != nil {
 				return err
 			}
-			e := report.Event{Type: "away", Loop: "away mode", Text: report.AwayText(n.Data()), At: time.Now().UTC()}
-			if format == "bb-push" {
-				e.Text, e.Data = n.Text(), n.Data()
-			}
-			return w.Report(ctx, e)
+			return w.Report(ctx, awayChannelEvent(format, n, time.Now().UTC()))
 		}})
 	}
 	return out
+}
+
+func awayChannelEvent(format string, n awayPush, at time.Time) report.Event {
+	e := report.Event{Type: "away", Loop: "away mode", Text: report.AwayText(n.Data()), At: at}
+	if format == "bb-push" {
+		e.Text, e.Data = n.Text(), n.Data()
+	}
+	return e
 }
 
 type awayChannelView struct {
@@ -532,6 +536,9 @@ func awaySummaryText(s away.Summary) string {
 		sends = fmt.Sprintf("%d sent (caps %d)", s.Counts.Sends, s.Counts.SendsCap)
 	}
 	fmt.Fprintf(&b, "%d loops · %d checks · %s · %d decided · %d lanes · %d failed\n", s.Loops, s.Counts.Checks, sends, s.Counts.Decided, s.Counts.Lanes, s.Counts.Failed)
+	if s.ForwardsFailed > 0 {
+		b.WriteString(awayForwardsFailedText(s.ForwardsFailed, s.ForwardFailedAt) + "\n")
+	}
 	if len(s.NeedsYou) > 0 || s.Approvals > 0 || len(s.Questions) > 0 {
 		b.WriteString("\nNeeds you\n")
 		for _, n := range s.NeedsYou {
@@ -649,4 +656,12 @@ func awayHoldText(kind string) string {
 		return "a brief waits for review"
 	}
 	return kind
+}
+
+func awayForwardsFailedText(n int, at time.Time) string {
+	notices := "notice"
+	if n != 1 {
+		notices = "notices"
+	}
+	return fmt.Sprintf("Telegram did not accept %d %s while you were away (last at %s); they are not sent again", n, notices, at.Local().Format("2006-01-02 15:04"))
 }

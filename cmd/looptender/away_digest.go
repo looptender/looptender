@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"path/filepath"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/away"
@@ -104,9 +108,47 @@ func awayForward(parent context.Context, cfg *config.Config, e report.Event) {
 	if code == "" {
 		return
 	}
+	print := ""
+	if code == "all_held" {
+		print = awayAllHeldPrint(*r, loops)
+		if r.AllHeldSent(print) {
+			return
+		}
+	}
 	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 	defer cancel()
-	_ = tg.Send(ctx, awayNeedsNotice{Level: r.Level, Needs: code})
+	failed := tg.Send(ctx, awayNeedsNotice{Level: r.Level, Needs: code}) != nil
+	if !failed && print == "" {
+		return
+	}
+	_, _ = away.Update(dir, func(cur *away.Record, unreadable bool) (away.Change, error) {
+		if unreadable || cur == nil || cur.ID != r.ID || !cur.Active() {
+			return away.Change{}, nil
+		}
+		var next away.Record
+		if failed {
+			next = away.NoteForwardFailed(*cur, now)
+		} else {
+			next = away.NoteAllHeld(*cur, print, now)
+		}
+		return away.Change{Next: &next}, nil
+	})
+}
+
+func awayAllHeldPrint(r away.Record, loops []awayLoopRef) string {
+	var parts []string
+	for _, l := range awayInScope(r, loops) {
+		ctl, err := control.Load(l.entry.StateDir)
+		if err != nil {
+			parts = append(parts, l.entry.StateDir+"|unreadable")
+			continue
+		}
+		hold, _ := away.HoldOf(ctl)
+		parts = append(parts, fmt.Sprintf("%s|%s|%t|%d", filepath.Clean(l.entry.StateDir), hold, ctl.Completed, ctl.UpdatedAt.UnixNano()))
+	}
+	sort.Strings(parts)
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
+	return hex.EncodeToString(sum[:])
 }
 
 func awayNeedsCode(cfg *config.Config, e report.Event, r away.Record, loops []awayLoopRef) string {

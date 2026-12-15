@@ -369,6 +369,9 @@ func awayStatusCommand(e env, args []string) int {
 			fmt.Fprintf(e.stdout, "digests sent: %d of %d; notices held since the last: %d\n", r.Digest.Sent, away.MaxDigests, r.Digest.Held)
 		}
 		fmt.Fprintf(e.stdout, "channels: %s\n", awayChannelsText(channels))
+		if n, at := r.ForwardsFailed(); n > 0 {
+			fmt.Fprintln(e.stdout, awayForwardsFailedText(n, at))
+		}
 	}
 	return exitOK
 }

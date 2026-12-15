@@ -97,6 +97,7 @@ type Record struct {
 	EndedBy    string    `json:"endedBy,omitempty"`
 	Notice     string    `json:"notice,omitempty"`
 	Digest     *Digest   `json:"digest,omitempty"`
+	Forwards   *Forwards `json:"forwards,omitempty"`
 	Generation int64     `json:"generation"`
 
 	Changes []LevelChange `json:"changes,omitempty"`
@@ -193,6 +194,9 @@ func (r Record) Valid() bool {
 		return false
 	}
 	if r.Digest != nil && !r.Digest.valid(r.Since) {
+		return false
+	}
+	if r.Forwards != nil && !r.Forwards.valid(r.Since) {
 		return false
 	}
 	projects := 0

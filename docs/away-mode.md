@@ -213,6 +213,12 @@ A digest is a short "So far" push of counts while you are away.
   "… a loop reached its send limit", "… a loop finished" or "… every loop in
   scope is held". The text comes from a fixed list: no loop name, no reason
   and nothing of a refusal's content leave the device.
+  "Every loop in scope is held" goes once for each held state: it goes again
+  only after a loop in scope changes (a resume, a pause, a new hold). A
+  notice Telegram does not accept, or that runs out of time, is not sent
+  again; it is counted on the away record and shown by `away status` and
+  `away summary` ("Telegram did not accept 1 notice while you were away").
+  Studio does not show the count yet.
 - **Nothing waits without a digest to come.** A notice is held only while
   another digest is due before the absence ends. After the 12th digest (12
   hours at `1h`), or when the end comes before the next digest, notices push

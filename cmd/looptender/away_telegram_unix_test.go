@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/telegram"
 )
@@ -169,5 +171,138 @@ func TestTelegramAlertsWaitForTheDigestLikeBBPush(t *testing.T) {
 	}
 	if _, ok := awayBatched(report.Nop{}, &config.Config{}).(awayBatching); !ok {
 		t.Error("a loop with no report channel is not watched for notices Telegram must get at once")
+	}
+}
+
+func (f *awayFixture) addReportLoop(t *testing.T, name, reportYAML string) string {
+	t.Helper()
+	path, _ := f.addLoop(t, name)
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(body)
+	i := strings.Index(text, "  report:")
+	j := strings.Index(text, "  progress:")
+	if i < 0 {
+		i = j
+	}
+	if j < 0 || j < i {
+		t.Fatalf("loop config has no progress block:\n%s", text)
+	}
+	write(t, path, text[:i]+reportYAML+text[j:], 0o600)
+	return path
+}
+
+func awayChannelNamesOf(channels []awayChannel) []string {
+	var out []string
+	for _, c := range channels {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+func TestAwayChannelsSendOneTelegramAndNoWebhookOrSessionpipe(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	t.Setenv("LOOPTENDER_TELEGRAM_BOT_TOKEN", "123456:example-loop-token")
+	t.Setenv("LOOPTENDER_SLACK_WEBHOOK_URL", "https://hooks.example.com/services/example")
+	f.useConfig(t, "  report: {format: telegram, events: [await_user]}\n")
+	f.addReportLoop(t, "example-webhook", "  report: {events: [await_user]}\n")
+	f.addReportLoop(t, "example-pipe", "  report: {format: sessionpipe, scheme: bearer}\n")
+	f.addReportLoop(t, "example-slack", "  report: {format: slack, events: [await_user]}\n")
+	loops, err := awayLoops("")
+	if err != nil || len(loops) != 4 {
+		t.Fatalf("loops = %d %v", len(loops), err)
+	}
+	r := away.Record{ID: "aw-0001", Scope: []string{"loop:example-loop", "loop:example-webhook", "loop:example-pipe", "loop:example-slack"}, Level: away.Quiet, Since: awayT0}
+	if got := awayChannelNamesOf(awayChannels(loops, r)); strings.Join(got, ",") != "Telegram,Slack" {
+		t.Fatalf("unpaired channels = %v", got)
+	}
+	pairAwayTelegram(t, f)
+	if got := awayChannelNamesOf(awayChannels(loops, r)); strings.Join(got, ",") != "Telegram,Slack" {
+		t.Fatalf("paired channels = %v, want the pairing alone in place of the loop's own Telegram", got)
+	}
+	n := awayNotice{Level: away.Quiet, Until: awayT0.Add(2 * time.Hour), Loops: 4}
+	for _, format := range []string{"telegram", "slack", "discord", "ntfy", "pushover"} {
+		e := awayChannelEvent(format, n, awayT0)
+		if e.Data != nil || e.Text != report.AwayText(n.Data()) || e.Loop != "away mode" || e.Type != "away" {
+			t.Errorf("%s gets %+v, want only the away text", format, e)
+		}
+	}
+	if e := awayChannelEvent("bb-push", n, awayT0); e.Data == nil || e.Text != n.Text() {
+		t.Errorf("bb-push gets %+v", e)
+	}
+}
+
+func TestTheReturnNoticeGoesOnlyWhenThePersonEndsIt(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		end   func(f *awayFixture)
+		ended string
+	}{
+		{"at its time", func(f *awayFixture) { awayNow = func() time.Time { return awayT0.Add(3 * time.Hour) } }, away.EndTime},
+		{"by an agent", func(f *awayFixture) { awayByPerson = func() bool { return false } }, away.EndAgent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAwayFixture(t, awayT0)
+			f.useConfig(t, "  report: {events: [handoff, degraded, recovered, stop, await_user]}\n")
+			tg := pairAwayTelegram(t, f)
+			f.afk(t, "--level", "quiet", "--for", "2h")
+			tc.end(f)
+			f.cmd("back")
+			if r := f.record(t); r.Active() || r.EndedBy != tc.ended {
+				t.Fatalf("record = %+v", r)
+			}
+			awayByPerson = func() bool { return true }
+			f.cmd("back")
+			if sent := tg.texts(); len(sent) != 1 {
+				t.Fatalf("Telegram got %q, want only the start notice", sent)
+			}
+		})
+	}
+}
+
+func TestALoopWithNoReportChannelStillReachesTelegram(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	f.useConfig(t, "")
+	other := f.addReportLoop(t, "example-other", "")
+	tg := pairAwayTelegram(t, f)
+	f.afk(t, "--level", "routine", "--for", "2h", "--scope", "loop:example-loop")
+	refused := report.Event{Type: "await_user", Loop: "example-loop", At: awayT0, Data: map[string]any{"hold": away.HoldRefused}}
+	f.notify(t, other, refused)
+	f.notify(t, f.cfg, report.Event{Type: "error", Loop: "example-loop", At: awayT0, Data: map[string]any{"hold": away.HoldRefused}})
+	if sent := tg.texts(); len(sent) != 1 {
+		t.Fatalf("a loop out of scope, or an error event, reached Telegram: %q", sent)
+	}
+	f.notify(t, f.cfg, refused)
+	if sent := tg.texts(); len(sent) != 2 || !strings.Contains(sent[1], "held after a refusal") {
+		t.Fatalf("Telegram got %q", sent)
+	}
+	waiting := report.Event{Type: "await_user", Loop: "example-loop", At: awayT0, Data: map[string]any{"pendingInteraction": true}}
+	f.notify(t, f.cfg, waiting)
+	f.notify(t, f.cfg, waiting)
+	if sent := tg.texts(); len(sent) != 3 || !strings.Contains(sent[2], "every loop in scope is held") {
+		t.Fatalf("all held was not sent exactly once: %q", sent)
+	}
+	if _, err := control.Update(f.stateDir, func(c *control.File) { c.Paused = true }); err != nil {
+		t.Fatal(err)
+	}
+	f.notify(t, f.cfg, waiting)
+	if sent := tg.texts(); len(sent) != 4 {
+		t.Fatalf("a new held state was not sent: %q", sent)
+	}
+	tg.mu.Lock()
+	tg.fail = true
+	tg.mu.Unlock()
+	f.notify(t, f.cfg, refused)
+	if n, at := f.record(t).ForwardsFailed(); n != 1 || !at.Equal(awayT0) {
+		t.Fatalf("failed forwards = %d %v", n, at)
+	}
+	want := "Telegram did not accept 1 notice while you were away"
+	if code, out, _ := f.cmd("away", "status"); code != exitOK || !strings.Contains(out, want) {
+		t.Fatalf("away status = %s", out)
+	}
+	if code, out, _ := f.cmd("away", "summary"); code != exitOK || !strings.Contains(out, want) {
+		t.Fatalf("away summary = %s", out)
 	}
 }
