@@ -85,6 +85,7 @@ func TestDockCountsLooptenderLanesAndNoticesOneThatFailed(t *testing.T) {
 	in.NativeLanes = []nativelane.Lane{
 		{ID: "docs", State: nativelane.Running},
 		{ID: "tests", State: nativelane.Running},
+		{ID: "lost", State: nativelane.Unknown},
 		{ID: "usage", State: nativelane.Errored, ErrorClass: "unknown", SettledAt: &weekend},
 		{ID: "skewed", State: nativelane.Errored, ErrorClass: "unknown", SettledAt: &future},
 		{ID: "older", State: nativelane.Errored, ErrorClass: "unknown", SettledAt: &old},
@@ -96,10 +97,10 @@ func TestDockCountsLooptenderLanesAndNoticesOneThatFailed(t *testing.T) {
 
 	r := buildDockReport([]dockInput{in, quiet}, dockNow, 15*time.Second, 30*time.Minute, false, true, 0, true)
 	l := dockLoopNamed(t, r, "example-coordinator")
-	if l.LanesRunning != 3 || l.nativeLanes != 2 || l.LanesFailed != "1 lane failed" {
+	if l.LanesRunning != 3 || l.nativeLanes != 2 || !l.nativeUnsure || l.LanesFailed != "1 lane failed" {
 		t.Fatalf("running %d, failed %q", l.LanesRunning, l.LanesFailed)
 	}
-	if q := dockLoopNamed(t, r, "example-loop"); q.LanesRunning != 0 || q.LanesFailed != "" {
+	if q := dockLoopNamed(t, r, "example-loop"); q.LanesRunning != 0 || q.nativeUnsure || q.LanesFailed != "" {
 		t.Fatalf("quiet loop: running %d, failed %q", q.LanesRunning, q.LanesFailed)
 	}
 	found := false
@@ -143,7 +144,13 @@ func dockReadsTheLoopsLanesRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := r.readLoop(context.Background(), dir, entry, []registry.Entry{entry}, validated, time.Now())
-	if len(in.NativeLanes) != 1 || in.NativeLanes[0].ID != "docs" || in.NativeLanes[0].State != nativelane.Running {
+	if len(in.NativeLanes) != 1 || in.NativeLanes[0].ID != "docs" || in.NativeLanes[0].State != nativelane.Running || in.NativeLanesUnread {
 		t.Fatalf("the dock did not read lanes.json: %+v", in.NativeLanes)
+	}
+	if err := os.WriteFile(filepath.Join(nativelane.Dir(entry.StateDir), "lanes.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if in := r.readLoop(context.Background(), dir, entry, []registry.Entry{entry}, validated, time.Now()); !in.NativeLanesUnread || len(in.NativeLanes) != 0 {
+		t.Fatalf("an unreadable lanes.json was read as no lanes: %+v", in.NativeLanes)
 	}
 }

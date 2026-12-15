@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -24,7 +25,7 @@ func wantsStudioReview(r *http.Request) bool {
 	return want
 }
 
-func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach supervise.StopReach, stopNow bool) panelPreview {
+func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach supervise.StopReach, stopNow bool, now time.Time) panelPreview {
 	if p.Action != "stop" && p.Action != "pause" {
 		return p
 	}
@@ -33,12 +34,12 @@ func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach super
 	switch {
 	case p.Action == "stop":
 		p.Lines = []dockText{
-			txt(studioStopEffect(reach, l.Supervisor, stopNow)),
-			txt("Nothing is sent until you resume it. " + studioStopLanes(p.Stop, l.nativeLanes)),
+			txt(studioStopEffect(reach, l.dockLoop, stopNow, now)),
+			txt("Nothing is sent until you resume it. " + studioStopLanes(p.Stop, l.dockLoop)),
 		}
 		if stopNow {
 			fallback := "If a check of this loop is running when you confirm, that check or the next one carries out the stop, and the result says so."
-			if studioNoSupervisor(l.Supervisor) {
+			if studioNoSupervisor(l.dockLoop) {
 				fallback += " No supervisor is answering for this loop, so a next check may not come."
 			}
 			details = append(details, txt(fallback))
@@ -72,11 +73,17 @@ func studioStopsNow(cfg *config.Config, reach supervise.StopReach) bool {
 	return reach == supervise.StopCutsTurn && supervise.StopReachable(cfg)
 }
 
-func studioNoSupervisor(supervisor string) bool {
-	return supervisor == "none_recorded" || supervisor == "not_answering"
+func studioNoSupervisor(l dockLoop) bool {
+	switch l.Supervisor {
+	case "not_answering":
+		return true
+	case "none_recorded":
+		return l.CheckedBy.Kind != "ticks"
+	}
+	return false
 }
 
-func studioStopEffect(reach supervise.StopReach, supervisor string, stopNow bool) string {
+func studioStopEffect(reach supervise.StopReach, l dockLoop, stopNow bool, now time.Time) string {
 	unsure := " This review cannot confirm that the session stopped."
 	cuts := "cuts off a running turn; an edit in progress may be left half done"
 	switch reach {
@@ -90,7 +97,10 @@ func studioStopEffect(reach supervise.StopReach, supervisor string, stopNow bool
 	if stopNow {
 		return "Confirming " + cuts + "." + unsure
 	}
-	if studioNoSupervisor(supervisor) {
+	if l.Supervisor == "none_recorded" && l.CheckedBy.Kind == "ticks" && l.LastCheck.At != nil {
+		return "Its scheduler last checked it " + dockAgo(now, *l.LastCheck.At) + "; its next check " + cuts + "." + unsure
+	}
+	if studioNoSupervisor(l) {
 		return "No supervisor is answering for this loop, so its next check may not come. If it does, it " + cuts + "." + unsure
 	}
 	return "The loop's next check " + cuts + "." + unsure
@@ -103,10 +113,20 @@ func studioQueued(n int, lead string) string {
 	return fmt.Sprintf("%s %d queued %s may run.", lead, n, plural(n, "message", "messages"))
 }
 
-func studioStopLanes(c *stopChoices, native int) string {
+func studioStopLanes(c *stopChoices, l dockLoop) string {
+	native := l.nativeLanes
 	queued := 0
 	if c != nil && c.Queued != nil {
 		queued = *c.Queued
+	}
+	if l.nativeUnsure {
+		if c != nil && c.Lanes != nil {
+			native += *c.Lanes
+		}
+		if native > 0 {
+			return fmt.Sprintf("At least %d of its lanes will keep running; others could not be read", native) + studioQueued(queued, ", and")
+		}
+		return "Its lanes could not all be read; any running keep running" + studioQueued(queued, ", and")
 	}
 	if c == nil || c.Lanes == nil {
 		if native > 0 {

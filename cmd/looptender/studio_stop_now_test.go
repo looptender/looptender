@@ -1,6 +1,9 @@
+//go:build unix
+
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -158,11 +161,11 @@ func TestARemoteStudioStopIsCarriedOutOnlyAsItsReviewSaid(t *testing.T) {
 }
 
 func TestAnImmediateStudioStopReviewWarnsAboutTheCut(t *testing.T) {
-	if got := studioStopEffect(supervise.StopCutsTurn, "none_recorded", true); got != "Confirming cuts off a running turn; an edit in progress may be left half done. This review cannot confirm that the session stopped." {
+	if got := studioStopEffect(supervise.StopCutsTurn, dockLoop{Supervisor: "none_recorded"}, true, time.Now()); got != "Confirming cuts off a running turn; an edit in progress may be left half done. This review cannot confirm that the session stopped." {
 		t.Fatal(got)
 	}
 	for _, reach := range []supervise.StopReach{supervise.StopOnlyNextSend, supervise.StopOnlyChecks, supervise.StopReachUnknown} {
-		if strings.Contains(studioStopEffect(reach, "answering", false), "Confirming") {
+		if strings.Contains(studioStopEffect(reach, dockLoop{Supervisor: "answering"}, false, time.Now()), "Confirming") {
 			t.Errorf("%s promises a cut on confirm", reach)
 		}
 	}
@@ -192,6 +195,45 @@ func TestARemoteStopIsCarriedOutWhenAsked(t *testing.T) {
 		rep := rs.apply(context.Background(), rv.entry.ID, "stop", rv.digest, now)
 		if rep.ControlSave != "confirmed" || (rep.CarriedOut == "now") != now || (len(stopCalls(f)) == 1) != now {
 			t.Errorf("asked %v: %+v, %v", now, rep, stopCalls(f))
+		}
+	}
+}
+
+func TestStopAllFromStudioStopsHeadlessLoopsOnConfirm(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "looptender.yaml")
+	body := "version: 1\nloop:\n  name: example-headless\n  state_dir: state\n  prompt: Continue the example task.\n  adapter: claude\n  claude:\n    workdir: " + dir + "\n"
+	write(t, cfg, body, 0o600)
+	var out, errs bytes.Buffer
+	if code := run(context.Background(), []string{"enable", "-c", cfg}, &out, &errs); code != exitOK {
+		t.Fatalf("%s%s", out.String(), errs.String())
+	}
+	reg := filepath.Join(t.TempDir(), "registry")
+	if code, out, errs := registryRun(t, reg, "add", "-c", cfg); code != exitOK {
+		t.Fatal(out, errs)
+	}
+	reader := &dockReader{ctx: context.Background(), directory: reg, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, query: inspectDaemon}
+	for _, fromStudio := range []bool{false, true} {
+		c, err := newPanelChanges(context.Background(), reg, reader, time.Now(), time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prep := c.prepareAs("example-session", panelGroupKey, "stop", fromStudio)
+		if prep.Preview == nil {
+			t.Fatalf("%+v", prep.Result)
+		}
+		group := c.forms[prep.Preview.Form].group
+		if len(group) != 1 || group[0].Now != fromStudio {
+			t.Fatalf("from Studio %v: %+v", fromStudio, group)
+		}
+		if !fromStudio {
+			continue
+		}
+		if first := reviewTexts(prep.Preview.Lines)[0]; !strings.HasPrefix(first, "Running turns are cut off when you confirm") {
+			t.Errorf("review %q", first)
+		}
+		if done := c.confirm("example-session", panelGroupKey, "stop", prep.Preview.Form, holdOptions{}); done.Result == nil || !strings.HasPrefix(done.Result.Text, "Stopped 1 loop now.") {
+			t.Errorf("result %+v", done.Result)
 		}
 	}
 }

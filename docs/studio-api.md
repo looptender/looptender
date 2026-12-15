@@ -474,13 +474,21 @@ The earlier panel (`api/v1`), the menu and the CLI keep their own wording.
 
 A review of `all` says first, in the same two lines, how many loops are left
 out and why: "mid-check" when looptender was checking the loop, "unreadable"
-when its control record could not be read. They are named first in `details`
-and again in `result.lines`, `result.text` repeats the count, and
-`result.outcome` is then `partial`, never `done`. Loops already held or
-archived are not counted as left out. An observed loop is described as no
-longer checked, never as stopped. Queued lane messages that BB may still run
-are in the second line, and the first says when no supervisor is answering,
-because the next check may then not come.
+when its control record could not be read, "with no readable configuration",
+and "under local control" when a local control record holds it, which only its
+own coordinator changes. They are named first in `details` and again in
+`result.lines`, `result.text` repeats the count, and `result.outcome` is then
+`partial`, never `done`. Loops already held or archived are not counted as left
+out. An observed loop is described as no longer checked, never as stopped.
+Queued lane messages that BB may still run are in the second line, and the
+first says when no supervisor is answering, because the next check may then not
+come. A loop checked by ticks from a scheduler outside looptender does not get
+that warning; its review says when that scheduler last checked it. When a
+Looptender lane's state is unknown or its record cannot be read, the review
+says the lanes could not all be read, never that none is running. Every refusal
+that confirming can return is either foreseen by the review of `all`, which
+leaves that loop out, or comes from a change after the review; a test reads the
+refusals from the code and fails on one that is neither.
 
 Who may do what:
 
