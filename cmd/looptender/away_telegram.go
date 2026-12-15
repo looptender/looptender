@@ -176,7 +176,7 @@ func telegramAwayText(r away.Record, before *away.Record, extended bool, loops [
 	if extended {
 		verb = "Still away"
 	}
-	text := fmt.Sprintf("%s, %s, until %s · started %s %s · %d projects · %d loops", verb, awayLevelText(r), r.End().Local().Format("15:04"), where, r.Since.Local().Format("15:04"), len(projects), len(scoped))
+	text := fmt.Sprintf("%s, %s, until %s · started %s %s · %s · %s", verb, awayLevelText(r), r.End().Local().Format("15:04"), where, r.Since.Local().Format("15:04"), awayCount(len(projects), "project", "projects"), awayLoopCount(len(scoped)))
 	if extended && before != nil && r.End().Equal(before.End()) {
 		if r.By.Check == away.CheckTelegram {
 			text += "\nThe end did not move: an absence started from Telegram ends at most 12 hours after its start."

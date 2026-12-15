@@ -88,7 +88,7 @@ func TestTelegramAfkStartsForThePhoneScopeAndEndsWithinTwelveHours(t *testing.T)
 	tg := pairAwayTelegram(t, f)
 	f.savePhoneScope(t, "project:example-app")
 	got := f.phoneAfk(t, "")
-	if !strings.HasPrefix(got, "Away, routine, until ") || !strings.Contains(got, " · started from Telegram ") || !strings.HasSuffix(got, " · 1 projects · 1 loops") || strings.Contains(got, "example") {
+	if !strings.HasPrefix(got, "Away, routine, until ") || !strings.Contains(got, " · started from Telegram ") || !strings.HasSuffix(got, " · 1 project · 1 loop") || strings.Contains(got, "example") {
 		t.Fatalf("/afk = %q", got)
 	}
 	r := f.record(t)

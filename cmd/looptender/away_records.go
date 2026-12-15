@@ -536,7 +536,7 @@ func awaySummaryText(s away.Summary) string {
 	if s.Counts.SendsCap > 0 {
 		sends = fmt.Sprintf("%d sent (caps %d)", s.Counts.Sends, s.Counts.SendsCap)
 	}
-	fmt.Fprintf(&b, "%d loops · %d checks · %s · %d decided · %d lanes · %d failed\n", s.Loops, s.Counts.Checks, sends, s.Counts.Decided, s.Counts.Lanes, s.Counts.Failed)
+	fmt.Fprintf(&b, "%s · %s · %s · %d decided · %s · %d failed\n", awayLoopCount(s.Loops), awayCount(s.Counts.Checks, "check", "checks"), sends, s.Counts.Decided, awayCount(s.Counts.Lanes, "lane", "lanes"), s.Counts.Failed)
 	if s.ForwardsFailed > 0 {
 		b.WriteString(awayForwardsFailedText(s.ForwardsFailed, s.ForwardFailedAt) + "\n")
 	}
@@ -634,10 +634,11 @@ func awayCodeText(code string) string {
 }
 
 func awayLoopCount(n int) string {
-	if n == 1 {
-		return "1 loop"
-	}
-	return fmt.Sprintf("%d loops", n)
+	return awayCount(n, "loop", "loops")
+}
+
+func awayCount(n int, one, many string) string {
+	return fmt.Sprintf("%d %s", n, plural(n, one, many))
 }
 
 func awayHoldText(kind string) string {
