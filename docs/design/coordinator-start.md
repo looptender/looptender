@@ -1,7 +1,9 @@
 # Start a coordinator: its name and its place (design)
 
-Status: **proposed, nothing here is built.** It needs the owner's answers to
-the [eight questions](#7-questions-for-the-owner). AGENTS.md is not edited.
+Status: **partly decided.** The owner answered "As recommended" on 2026-12-15,
+which decides questions 2 to 6 and 8 as recommended. Questions 1 (placement) and
+7 (AGENTS.md wording) are still open. Slice 1 is in progress; nothing else is
+built. AGENTS.md is not edited.
 
 In short:
 
@@ -463,33 +465,36 @@ single section by hand.
 Please answer 1 and 7 separately: 1 replaces a choice you made, and 7 adds to
 AGENTS.md. "As recommended" covers 2 to 6 and 8.
 
-1. **Where does a coordinator land?** On 2026-11-30 you chose one "Looptender"
+**Decided 2026-12-15:** the owner answered "As recommended", which decides
+questions 2 to 6 and 8 as recommended. Questions 1 and 7 are open.
+
+1. **Where does a coordinator land?** *(open)* On 2026-11-30 you chose one "Looptender"
    section for the live coordinators of every project. Recommended, narrowly:
    replace it with one section per project. You gain a heading that names each
    project; you lose the one BB list of every coordinator. Alternative: keep one
    section, as "Looptender" or renamed "Coordinators", and let the new names do
    the work.
-2. **Is this the rule?** Recommended: `Project · Coordinator (Provider)` for the
+2. **Is this the rule?** *(decided)* Recommended: `Project · Coordinator (Provider)` for the
    title and loop, and an ID without the provider, such as
    `example-notes-coordinator`, with `-2` for a second coordinator and `-r2` for
    a successor. Alternative: the provider in the ID too, which goes out of date
    when a loop moves.
-3. **What if you type a name that does not fit?** Recommended: say exactly what
+3. **What if you type a name that does not fit?** *(decided)* Recommended: say exactly what
    differs, offer the fix in one click, and still allow yours. Alternative:
    refuse it.
-4. **Set the thread's title in the same step?** Recommended: yes, ticked, with
+4. **Set the thread's title in the same step?** *(decided)* Recommended: yes, ticked, with
    the old and new title shown. Alternative: shown but not ticked.
-5. **Existing loops and threads?** Recommended: one list where you tick what to
+5. **Existing loops and threads?** *(decided)* Recommended: one list where you tick what to
    rename or move; loop IDs are never changed. Alternative: leave them all as
    they are.
-6. **Starting a coordinator from New thread?** Recommended: one button sends the
+6. **Starting a coordinator from New thread?** *(decided)* Recommended: one button sends the
    message and follows your existing setting, which starts supervision unless you
    chose review first. The loop arrives seconds after the thread, and the
    standard lines asking the agent to wait are an instruction, not a lock.
    Alternative: always create the loop switched off, and you start it.
-7. **Add the AGENTS.md wording quoted in section 5?** Recommended: yes, with
+7. **Add the AGENTS.md wording quoted in section 5?** *(open)* Recommended: yes, with
    slice 1. Alternative: no change; the plugin README carries the rule.
-8. **Threads a handoff creates?** Recommended: give them the same name, plus the
+8. **Threads a handoff creates?** *(decided)* Recommended: give them the same name, plus the
    short token Looptender needs to find them again, and the old thread's
    section. Alternative: keep today's "From … continued" titles.
 
