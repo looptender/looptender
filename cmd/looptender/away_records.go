@@ -162,6 +162,8 @@ func awayChannelEvent(format string, n awayPush, at time.Time) report.Event {
 type awayChannelView struct {
 	Name   string `json:"name"`
 	Poller string `json:"poller,omitempty"`
+
+	restart, version string
 }
 
 func awayChannelViews(channels []awayChannel) []awayChannelView {
@@ -171,9 +173,8 @@ func awayChannelViews(channels []awayChannel) []awayChannelView {
 		if c.Name == "Telegram" {
 			v.Poller = "unknown"
 			if dir, err := awayTelegramDir(); err == nil {
-				if running, err := telegramPollerRunning(dir); err == nil {
-					v.Poller = map[bool]string{true: "running", false: "not_running"}[running]
-				}
+				p := telegramPollerStatus(dir)
+				v.Poller, v.restart, v.version = p.State, p.Restart, p.Version
 			}
 		}
 		out = append(out, v)
@@ -192,6 +193,8 @@ func awayChannelsText(views []awayChannelView) string {
 			parts = append(parts, v.Name+" (outgoing only: no poller is running, so buttons and replies get no answer)")
 		case "unknown":
 			parts = append(parts, v.Name+" (whether a poller runs is unknown)")
+		case pollerOlder:
+			parts = append(parts, v.Name+" (outgoing; "+telegramPollerOlderText(telegramPollerView{State: v.Poller, Restart: v.restart, Version: v.version})+", so its buttons and replies may get no answer)")
 		default:
 			parts = append(parts, v.Name)
 		}

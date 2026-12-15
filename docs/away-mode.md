@@ -140,7 +140,11 @@ the paired chat may send:
   person; pairing is what Telegram Resume relies on too.
 - **Without the poller** nothing answers `/afk` or `/back`. When you are not
   away, `away status` says whether the poller runs (`telegramPoller` in
-  `--json`); while away, its channels line says so.
+  `--json`); while away, its channels line says so. A poller from an older
+  build may not know `/afk` or `/back`, so status says "running on the
+  installed build" only when the poller's recorded build matches the
+  installed one, and otherwise names it older or unknown, with the command
+  that restarts it ([which build answers](telegram.md#keeping-the-poller-running)).
 
 Older builds read an absence started from Telegram as unreadable, which counts
 as ended. Run one build on the device.

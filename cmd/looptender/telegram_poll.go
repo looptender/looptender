@@ -112,6 +112,7 @@ func telegramPollCommand(e env, args []string) int {
 		return exitFailed
 	}
 	defer pollLock.Release()
+	defer recordTelegramPollerBuild(dir, time.Now())()
 
 	base := strings.TrimSpace(*apiURL)
 	if base == "" {

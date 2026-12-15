@@ -365,16 +365,18 @@ func telegramStatusCommand(e env, args []string) int {
 }
 
 func printTelegramPollerGuidance(w io.Writer, dir string) {
-	running, err := telegramPollerRunning(dir)
-	switch {
-	case err != nil:
+	v := telegramPollerStatus(dir)
+	switch v.State {
+	case pollerUnknown:
 		fmt.Fprintln(w, "Poller: unknown (local poll lock could not be inspected); incoming replies are unverified.")
-	case running:
-		fmt.Fprintln(w, "Poller: running (poll lock held; Telegram connectivity and replies unverified).")
+	case pollerCurrent:
+		fmt.Fprintln(w, "Poller: running on the installed build (poll lock held; Telegram connectivity and replies unverified).")
+	case pollerOlder:
+		fmt.Fprintln(w, "Poller: "+telegramPollerOlderText(v)+". Until then, commands and buttons it does not know get no answer.")
 	default:
 		fmt.Fprintln(w, "Poller: not running; /status, /help and phone buttons receive no response. Outgoing alerts can still be sent separately.")
 	}
-	if err != nil || !running {
+	if v.State == pollerUnknown || v.State == pollerStopped {
 		fmt.Fprintln(w, "Next, after pairing: run it yourself in a terminal: looptender telegram poll")
 		fmt.Fprintln(w, "For background polling on macOS/Linux: looptender telegram service install")
 		fmt.Fprintln(w, "Inspect background setup with: looptender telegram service status")
