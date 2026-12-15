@@ -10,7 +10,7 @@ import { cutAtWord, listingState, recordsUnreadable, isBuildLabel, pluginBuildLi
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { hostContract } from "./host-contract.ts";
-import { SetupProjectRequiredError, targetOf, statusFollowsStandard, recordSchema, setupInput, setupResult, targetSchema } from "./setup-contract.ts";
+import { SetupProjectRequiredError, targetOf, statusFollowsStandard, recordSchema, setupInput, setupResult, targetSchema, type NamingFacts } from "./setup-contract.ts";
 import { folderName, looseKey } from "./coordinator-name.ts";
 
 const PROJECT_NAMES_KEY = "projectNames.v1";
@@ -314,9 +314,17 @@ export default async function plugin(bb: BbPluginApi) {
     },
     looptenderSection: {
       type: "boolean",
-      label: "Put supervised threads in the Looptender section",
-      description: "When you put a thread under supervision here (Add to Looptender, Continue existing, Continue here, or the New thread screen), move that thread into the \"Looptender\" thread section, creating it if needed. Only that thread moves; a child lane and a thread you already put in a section stay where they are, and nothing is moved, archived or renamed when a loop later ends.",
+      label: "Put supervised threads in a sidebar section",
+      description: "When you put a thread under supervision here (Add to Looptender, Continue existing, Continue here, the New thread screen, a handoff you approved, or a thread's agent adding its own thread), move that thread into the section chosen below, creating it if needed. Only that thread moves; a child lane and a thread you already put in a section stay where they are, and nothing is moved, archived or renamed when a loop later ends. Sections show when BB's sidebar is organized as Custom.",
       default: true,
+    },
+    sectionPlacement: {
+      type: "select",
+      label: "Which sidebar section",
+      description: "A section per project: a section named after the thread's project, as in its coordinator's name, so each project's coordinator and lanes sit under their own heading. An existing section with that name is used, also one that differs only in capitals, spaces or hyphens. One Looptender section: every supervised thread goes into one section called \"Looptender\". Used only while the setting above is on.",
+      options: ["project", "single"],
+      experimental_optionLabels: { project: "A section per project", single: "One Looptender section" },
+      default: "project",
     },
   });
 
@@ -361,6 +369,29 @@ export default async function plugin(bb: BbPluginApi) {
   const records = async () => z.array(recordSchema).max(32).parse(await bb.storage.kv.get("setups.v1") ?? []);
   const hostCommand = (bin: string, record: z.infer<typeof recordSchema>, operation: "status" | "doctor" | "start" | "startChecks" | "pause" | "resume" | "stop", json?: true, readSignal?: AbortSignal) =>
     host.call("command", { bin, record, operation, ...(json ? { json } : {}) }, { hostId: record.hostId, signal: readSignal ?? AbortSignal.timeout(30_000) });
+  const namingFacts = async (threadId: string, target: z.infer<typeof targetSchema>): Promise<NamingFacts> => {
+    const signal = AbortSignal.timeout(10_000);
+    const t = await bb.sdk.threads.get({ threadId, signal });
+    let bbProject: string | undefined;
+    let sameNameProjects: number | undefined;
+    try {
+      const projects = await bb.sdk.projects.list({ signal });
+      const own = projects.find(p => p.id === target.projectId);
+      if (own?.name) {
+        bbProject = own.name.slice(0, 200);
+        const key = looseKey(own.name);
+        sameNameProjects = projects.filter(p => p.id !== own.id && looseKey(p.name) === key).length;
+      }
+    } catch { }
+    const remembered = projectNamesSchema.catch({}).parse(await bb.storage.kv.get(PROJECT_NAMES_KEY) ?? {})[target.projectId];
+    return {
+      lane: (t.parentThreadId ?? null) !== null,
+      folder: folderName(target.project).slice(0, 200),
+      ...(bbProject ? { bbProject } : {}),
+      ...(remembered ? { remembered } : {}),
+      ...(sameNameProjects ? { sameNameProjects } : {}),
+    };
+  };
   const resolveTarget = async (threadId: string, readSignal?: AbortSignal) => {
     const signal = readSignal ?? AbortSignal.timeout(10_000);
     signal.throwIfAborted();
@@ -750,29 +781,7 @@ export default async function plugin(bb: BbPluginApi) {
         ...(reasoningLevel ? { reasoningLevel } : {}),
       };
     },
-    naming: async (threadId, target) => {
-      const signal = AbortSignal.timeout(10_000);
-      const t = await bb.sdk.threads.get({ threadId, signal });
-      let bbProject: string | undefined;
-      let sameNameProjects: number | undefined;
-      try {
-        const projects = await bb.sdk.projects.list({ signal });
-        const own = projects.find(p => p.id === target.projectId);
-        if (own?.name) {
-          bbProject = own.name.slice(0, 200);
-          const key = looseKey(own.name);
-          sameNameProjects = projects.filter(p => p.id !== own.id && looseKey(p.name) === key).length;
-        }
-      } catch { }
-      const remembered = projectNamesSchema.catch({}).parse(await bb.storage.kv.get(PROJECT_NAMES_KEY) ?? {})[target.projectId];
-      return {
-        lane: (t.parentThreadId ?? null) !== null,
-        folder: folderName(target.project).slice(0, 200),
-        ...(bbProject ? { bbProject } : {}),
-        ...(remembered ? { remembered } : {}),
-        ...(sameNameProjects ? { sameNameProjects } : {}),
-      };
-    },
+    naming: (threadId, target) => namingFacts(threadId, target),
     renameThread: async (threadId, title) => { await bb.sdk.threads.update({ threadId, title }); },
     rememberProject: async (projectId, name) => {
       const current = projectNamesSchema.catch({}).parse(await bb.storage.kv.get(PROJECT_NAMES_KEY) ?? {});
@@ -845,7 +854,12 @@ export default async function plugin(bb: BbPluginApi) {
     changed: publishChanged,
   });
   const placer = createThreadPlacer({
-    enabled: async () => (await settings.get()).looptenderSection !== false,
+    mode: async () => {
+      const values = await settings.get();
+      if (values.looptenderSection === false) return "off";
+      return values.sectionPlacement === "single" ? "single" : "project";
+    },
+    facts: async threadId => namingFacts(threadId, await resolveTarget(threadId)),
     thread: async threadId => {
       const t = await bb.sdk.threads.get({ threadId, signal: AbortSignal.timeout(10_000) });
       return { parentThreadId: t.parentThreadId ?? null, sectionId: t.sectionId ?? null, archived: t.archivedAt !== null };
@@ -859,6 +873,7 @@ export default async function plugin(bb: BbPluginApi) {
     if (input.action === "start" && (await intents()).some(i => i.record.threadId === input.threadId || i.destination.threadId === input.threadId)) return { ok: false, canStart: false, message: "A saved move requires inspection before starting supervision." };
     const result = await setup.call(input, bounds);
     if (input.action === "create" && result.ok && result.record) void placer.place(result.record.threadId);
+    if (input.action === "approvalStatus" && result.ok && result.approvalRequest?.status === "approved") void placer.place(input.threadId);
     return result;
   });
   let hookAvailable = false;

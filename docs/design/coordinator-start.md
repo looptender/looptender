@@ -2,8 +2,9 @@
 
 Status: **decided by the owner on 2026-12-15**: "As recommended" for questions
 2 to 6 and 8, then "agree everything" for questions 1 and 7. All eight are
-answered as recommended. Slice 1 is in progress and carries the AGENTS.md wording
-from section 5; nothing else is built.
+answered as recommended. Slice 1 is built and carried the AGENTS.md wording
+from section 5. Slice 2, a section per project, is built in the plugin; the
+other slices are not.
 
 In short:
 
