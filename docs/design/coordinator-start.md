@@ -1,9 +1,9 @@
 # Start a coordinator: its name and its place (design)
 
-Status: **partly decided.** The owner answered "As recommended" on 2026-12-15,
-which decides questions 2 to 6 and 8 as recommended. Questions 1 (placement) and
-7 (AGENTS.md wording) are still open. Slice 1 is in progress; nothing else is
-built. AGENTS.md is not edited.
+Status: **decided by the owner on 2026-12-15**: "As recommended" for questions
+2 to 6 and 8, then "agree everything" for questions 1 and 7. All eight are
+answered as recommended. Slice 1 is in progress and carries the AGENTS.md wording
+from section 5; nothing else is built.
 
 In short:
 
@@ -12,9 +12,8 @@ In short:
   thread's provider. The person confirms or edits it, and the thread's title is
   set to match in the same step. This is slice 1.
 - **One rule makes all three names:** thread title, loop name and loop ID.
-- **Where a coordinator lands is still open.** The recommendation, a close one,
-  is a sidebar section per project. It would replace the owner's own choice of
-  2026-11-30.
+- **A coordinator lands in its project's own sidebar section.** This replaces
+  the owner's own choice of 2026-11-30 (question 1, decided 2026-12-15).
 - **Starting one takes two choices**, the project and the provider, in BB or in
   Studio. Studio keeps its decided **Review** before **Start**.
 
@@ -25,9 +24,10 @@ looptender we have to make it choose right now", "name*".
 This page builds on two decided designs and does not reopen them:
 [start a coordinator from Studio](studio-new-coordinator.md), which covers the
 headless launch, its caps and its permissions, and the
-[working agreement](working-agreement.md). One earlier decision is in question:
-on 2026-11-30 the owner chose a single "Looptender" section holding the live
-coordinators of every project. Question 1 asks whether to replace it.
+[working agreement](working-agreement.md). One earlier decision is replaced: on
+2026-11-30 the owner chose a single "Looptender" section holding the live
+coordinators of every project. Question 1, decided 2026-12-15, replaces it with
+a section per project.
 
 Every project, loop and thread below is fictional.
 
@@ -244,7 +244,7 @@ Folding works the same in both, so neither is shorter in a way that matters:
 | One 20-lane project open, the other lanes folded | 30, or 26 with the other sections folded | 26 |
 | All lanes folded | 10, or 5 with the sections folded | 6 |
 
-**Recommendation: A, and it is close.** The reason is the heading, not the row
+**Recommendation: A, and it is close. Decided 2026-12-15.** The reason is the heading, not the row
 count. It names the project whose lanes these are, so a new coordinator cannot
 read as part of another project, and a project folds as one thing.
 
@@ -416,7 +416,8 @@ person.
 **No AGENTS.md sentence has to change for the BB slices.** The existing text
 does not cover the plugin writing a title or a section, so added wording would
 make the limit explicit. It describes what ships today as well as what is
-proposed. Proposed wording, not applied:
+proposed. The owner approved this wording on 2026-12-15 (question 7); it is added
+to AGENTS.md with slice 1, as its own commit:
 
 > The BB plugin may set the title of the thread being put under supervision,
 > only in a step the person confirms, and again only when the person asks it to
@@ -465,10 +466,12 @@ single section by hand.
 Please answer 1 and 7 separately: 1 replaces a choice you made, and 7 adds to
 AGENTS.md. "As recommended" covers 2 to 6 and 8.
 
-**Decided 2026-12-15:** the owner answered "As recommended", which decides
-questions 2 to 6 and 8 as recommended. Questions 1 and 7 are open.
+**Decided 2026-12-15:** the owner answered "As recommended" for questions 2 to 6
+and 8, then "agree everything" for questions 1 and 7. All eight are decided as
+recommended. The AGENTS.md wording lands with slice 1 as its own commit, exactly
+as quoted in section 5.
 
-1. **Where does a coordinator land?** *(open)* On 2026-11-30 you chose one "Looptender"
+1. **Where does a coordinator land?** *(decided)* On 2026-11-30 you chose one "Looptender"
    section for the live coordinators of every project. Recommended, narrowly:
    replace it with one section per project. You gain a heading that names each
    project; you lose the one BB list of every coordinator. Alternative: keep one
@@ -492,13 +495,12 @@ questions 2 to 6 and 8 as recommended. Questions 1 and 7 are open.
    chose review first. The loop arrives seconds after the thread, and the
    standard lines asking the agent to wait are an instruction, not a lock.
    Alternative: always create the loop switched off, and you start it.
-7. **Add the AGENTS.md wording quoted in section 5?** *(open)* Recommended: yes, with
+7. **Add the AGENTS.md wording quoted in section 5?** *(decided)* Recommended: yes, with
    slice 1. Alternative: no change; the plugin README carries the rule.
 8. **Threads a handoff creates?** *(decided)* Recommended: give them the same name, plus the
    short token Looptender needs to find them again, and the old thread's
    section. Alternative: keep today's "From … continued" titles.
 
-Question 1 does not hold up slice 1.
 
 ## Not verified
 
