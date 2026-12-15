@@ -5,6 +5,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -131,6 +133,12 @@ func TestTelegramAfkLowersButNeverRaises(t *testing.T) {
 	}
 	if !strings.Contains(got, "started at the device") || !strings.Contains(got, "The end did not move: it already ends later than that") {
 		t.Fatalf("/afk quiet = %q", got)
+	}
+	if !r.TelegramAt.Equal(awayT0) {
+		t.Fatalf("the change from Telegram left no trace: %+v", r)
+	}
+	if _, out, _ := f.cmd("away", "status"); !strings.Contains(out, "last started, extended or lowered from Telegram: ") || strings.Contains(out, "started from Telegram: it ends") {
+		t.Fatalf("status = %s", out)
 	}
 	if got := f.phoneAfk(t, "routine"); !strings.Contains(got, "Refused: raising the level is done only at the device") {
 		t.Fatalf("/afk routine at quiet = %q", got)
@@ -272,5 +280,117 @@ func TestThePollerRefusesToStartInAnAgentSession(t *testing.T) {
 				t.Fatalf("poll = %d %s", code, errs.String())
 			}
 		})
+	}
+}
+
+func (f *awayFixture) change(t *testing.T, fn func(cur *away.Record) (away.Record, error)) away.Record {
+	t.Helper()
+	r, err := away.Update(f.awayDir, func(cur *away.Record, _ bool) (away.Change, error) {
+		next, err := fn(cur)
+		return away.Change{Next: &next}, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return *r
+}
+
+func TestTelegramAfkRefusesWhenAwayModeChangedAfterItWasChecked(t *testing.T) {
+	registry := func(f *awayFixture) string { return filepath.Join(f.dir, "registry") }
+	t.Run("lowered to quiet", func(t *testing.T) {
+		f := newAwayFixture(t, awayT0)
+		pairAwayTelegram(t, f)
+		f.savePhoneScope(t, "project:example-app")
+		if code, out, errs := f.cmd("afk", "--level", "routine", "--for", "3h"); code != exitOK {
+			t.Fatalf("afk = %d %s %s", code, out, errs)
+		}
+		s, reply := telegramAfkPlan(registry(f), "")
+		if reply != "" {
+			t.Fatal(reply)
+		}
+		lowered := f.change(t, func(cur *away.Record) (away.Record, error) {
+			return away.Lower(cur, away.Quiet, away.ByAgent, awayT0)
+		})
+		if got := telegramAfkRun(context.Background(), s); !strings.Contains(got, "away mode changed while this was being checked") {
+			t.Fatalf("/afk = %q", got)
+		}
+		if r := f.record(t); r.Level != away.Quiet || r.Generation != lowered.Generation || !r.TelegramAt.IsZero() {
+			t.Fatalf("record = %+v", r)
+		}
+	})
+	t.Run("started at the device", func(t *testing.T) {
+		f := newAwayFixture(t, awayT0)
+		pairAwayTelegram(t, f)
+		f.savePhoneScope(t, "project:example-app")
+		s, reply := telegramAfkPlan(registry(f), "")
+		if reply != "" {
+			t.Fatal(reply)
+		}
+		if code, out, errs := f.cmd("afk", "--level", "routine", "--for", "3h", "--scope", "loop:example-loop"); code != exitOK {
+			t.Fatalf("afk = %d %s %s", code, out, errs)
+		}
+		before := f.record(t)
+		if got := telegramAfkRun(context.Background(), s); !strings.Contains(got, "away mode changed while this was being checked") {
+			t.Fatalf("/afk = %q", got)
+		}
+		if r := f.record(t); strings.Join(r.Scope, ",") != "loop:example-loop" || r.Generation != before.Generation || r.By.Check != away.CheckSession {
+			t.Fatalf("record = %+v", r)
+		}
+	})
+	t.Run("raised to extended", func(t *testing.T) {
+		f := newAwayFixture(t, awayT0)
+		pairAwayTelegram(t, f)
+		f.savePhoneScope(t, "project:example-app")
+		if code, out, errs := f.cmd("afk", "--level", "routine", "--for", "3h"); code != exitOK {
+			t.Fatalf("afk = %d %s %s", code, out, errs)
+		}
+		s, reply := telegramAfkPlan(registry(f), "")
+		if reply != "" {
+			t.Fatal(reply)
+		}
+		raised := f.change(t, func(cur *away.Record) (away.Record, error) {
+			next, _, err := away.Begin(cur, away.Start{Level: away.Extended, Extras: []string{away.Extras[0]}, Scope: cur.Scope, Projects: cur.Projects, For: 3 * time.Hour, By: away.By{Kind: away.ByPerson, Device: "example-device", Check: away.CheckPresence}}, awayT0)
+			return next, err
+		})
+		if got := telegramAfkRun(context.Background(), s); !strings.Contains(got, "away mode changed while this was being checked") {
+			t.Fatalf("/afk = %q", got)
+		}
+		if r := f.record(t); r.Level != away.Extended || r.Generation != raised.Generation {
+			t.Fatalf("record = %+v", r)
+		}
+	})
+}
+
+func TestEachTelegramRefusalHasItsOwnReason(t *testing.T) {
+	seen := map[string]error{}
+	for _, err := range []error{
+		fmt.Errorf("%w: example", away.ErrTooLong),
+		fmt.Errorf("%w: example", away.ErrUntil),
+		fmt.Errorf("%w, example", errAwayLoopNameShared),
+		fmt.Errorf("%w example", errAwayNoLoopMatches),
+		errors.New("more than one project; no registered loop matches"),
+	} {
+		reason := telegramAwayReason(err)
+		if other, ok := seen[reason]; ok {
+			t.Fatalf("%v and %v both give %q", err, other, reason)
+		}
+		seen[reason] = err
+	}
+	if got := telegramAwayReason(errors.New("more than one project")); got != "the start was not accepted" {
+		t.Fatalf("an untyped error = %q", got)
+	}
+}
+
+func TestTelegramBackRepliesWhenTheReturnNoticeDidNotReachTelegram(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	tg := pairAwayTelegram(t, f)
+	f.savePhoneScope(t, "project:example-app")
+	f.phoneAfk(t, "")
+	tg.mu.Lock()
+	tg.fail = true
+	tg.mu.Unlock()
+	got := telegramBack(context.Background(), filepath.Join(f.dir, "registry"))
+	if !strings.HasPrefix(got, "Back: away mode ended at ") || !strings.Contains(got, "need you") || strings.Contains(got, "example") {
+		t.Fatalf("/back = %q", got)
 	}
 }

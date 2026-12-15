@@ -45,50 +45,76 @@ func parseTelegramAfk(args string) (string, time.Duration, error) {
 	return level, length, nil
 }
 
+type telegramAfkStart struct {
+	plan  awayStartPlan
+	dir   string
+	cur   *away.Record
+	loops []awayLoopRef
+}
+
 func telegramAfk(ctx context.Context, registryDir, args string) string {
+	s, reply := telegramAfkPlan(registryDir, args)
+	if reply != "" {
+		return reply
+	}
+	return telegramAfkRun(ctx, s)
+}
+
+func telegramSameAsChecked(checked *away.Record, now time.Time) func(*away.Record) bool {
+	return func(cur *away.Record) bool {
+		was := checked != nil && checked.Standing(now)
+		is := cur != nil && cur.Standing(now)
+		if !was || !is {
+			return was == is
+		}
+		return cur.ID == checked.ID && cur.Level == checked.Level && slices.Equal(cur.Extras, checked.Extras) && slices.Equal(cur.Scope, checked.Scope)
+	}
+}
+
+func telegramAfkPlan(registryDir, args string) (telegramAfkStart, string) {
 	if !awayByPerson() {
-		return "Refused: this poller runs inside an agent's session, so it cannot start away mode. Nothing changed."
+		return telegramAfkStart{}, "Refused: this poller runs inside an agent's session, so it cannot start away mode. Nothing changed."
 	}
 	level, length, err := parseTelegramAfk(args)
 	if err != nil {
-		return err.Error()
+		return telegramAfkStart{}, err.Error()
 	}
 	if length > away.TelegramMax {
-		return "Refused: from Telegram, away mode lasts at most 12 hours. Nothing changed."
+		return telegramAfkStart{}, "Refused: from Telegram, away mode lasts at most 12 hours. Nothing changed."
 	}
 	dir, err := awayDir()
 	if err != nil {
-		return "Refused: the away state could not be reached. Nothing changed."
+		return telegramAfkStart{}, "Refused: the away state could not be reached. Nothing changed."
 	}
 	loops, err := awayLoops(registryDir)
 	if err != nil {
-		return "Refused: the loop list could not be read. Nothing changed."
+		return telegramAfkStart{}, "Refused: the loop list could not be read. Nothing changed."
 	}
 	now := awayNow().UTC()
 	cur, loadErr := away.Load(dir)
 	if loadErr != nil && !errors.Is(loadErr, away.ErrUnreadable) {
-		return "Refused: the away state could not be read. Nothing changed."
+		return telegramAfkStart{}, "Refused: the away state could not be read. Nothing changed."
 	}
 	var scopes []string
 	var known []away.Project
 	if cur != nil && cur.Standing(now) {
 		if !slices.Contains([]string{away.Quiet, away.Routine}, cur.Level) {
-			return fmt.Sprintf("Refused: away mode is at %s, which is changed only at the device. /back ends it. Nothing changed.", awayLevelText(*cur))
+			return telegramAfkStart{}, fmt.Sprintf("Refused: away mode is at %s, which is changed only at the device. /back ends it. Nothing changed.", awayLevelText(*cur))
 		}
 		if level == "" {
 			level = cur.Level
 		}
 		if slices.Index(away.Levels, level) > slices.Index(away.Levels, cur.Level) {
-			return "Refused: raising the level is done only at the device. Nothing changed."
+			return telegramAfkStart{}, "Refused: raising the level is done only at the device. Nothing changed."
 		}
 		scopes, known = cur.Scope, cur.Projects
 	} else {
 		p, err := away.LoadPhoneScope(dir)
 		switch {
 		case err != nil:
-			return "Refused: the saved phone scope could not be read. Save it again at the device with `looptender away phone-scope`. Nothing changed."
+			return telegramAfkStart{}, "Refused: the saved phone scope could not be read. Save it again at the device with `looptender away phone-scope`. Nothing changed."
 		case p == nil:
-			return "Refused: no phone scope is saved, so Telegram cannot say what away mode would cover. Save one at the device with `looptender away phone-scope`. Nothing changed."
+			return telegramAfkStart{}, "Refused: no phone scope is saved, so Telegram cannot say what away mode would cover. Save one at the device with `looptender away phone-scope`. Nothing changed."
 		}
 		scopes, known = p.Scope, p.Projects
 	}
@@ -98,13 +124,20 @@ func telegramAfk(ctx context.Context, registryDir, args string) string {
 		plan.result, _, err = away.Begin(cur, plan.start, now)
 	}
 	if err != nil {
-		return "Refused: " + telegramAwayReason(err) + ". Nothing changed."
+		return telegramAfkStart{}, "Refused: " + telegramAwayReason(err) + ". Nothing changed."
 	}
-	res, err := awayRunStart(ctx, plan, dir, telegramNoPresence{})
+	plan.same = telegramSameAsChecked(cur, now)
+	return telegramAfkStart{plan: plan, dir: dir, cur: cur, loops: loops}, ""
+}
+
+func telegramAfkRun(ctx context.Context, s telegramAfkStart) string {
+	res, err := awayRunStart(ctx, s.plan, s.dir, telegramNoPresence{})
 	var refusedPresence *awayPresenceRefused
 	switch {
 	case errors.As(err, &refusedPresence):
 		return "Refused: no channel is set up to tell you that away mode started. Nothing changed."
+	case errors.Is(err, errAwayChangedMeanwhile):
+		return "Refused: away mode changed while this was being checked. Send /afk again. Nothing changed."
 	case err != nil && res.record == nil:
 		return "Refused: the away state could not be changed. Nothing changed."
 	case err != nil:
@@ -112,7 +145,7 @@ func telegramAfk(ctx context.Context, registryDir, args string) string {
 	case res.unseen:
 		return "Away mode ended at once: no channel accepted the start notice."
 	}
-	return telegramAwayText(*res.record, cur, res.extended, loops)
+	return telegramAwayText(*res.record, s.cur, res.extended, s.loops)
 }
 
 func telegramAwayReason(err error) string {
@@ -121,9 +154,9 @@ func telegramAwayReason(err error) string {
 		return "that is past the most this absence may last (from Telegram, 12 hours from its start)"
 	case errors.Is(err, away.ErrUntil):
 		return "the length must be at least 5 minutes"
-	case strings.Contains(err.Error(), "more than one project"):
+	case errors.Is(err, errAwayLoopNameShared):
 		return "a loop name in the scope is used in more than one project; change the phone scope at the device"
-	case strings.Contains(err.Error(), "no registered loop matches"):
+	case errors.Is(err, errAwayNoLoopMatches):
 		return "a name in the scope no longer matches a registered loop; change the phone scope at the device"
 	}
 	return "the start was not accepted"
@@ -175,6 +208,10 @@ func telegramBack(ctx context.Context, registryDir string) string {
 	if !built {
 		return "Back: away mode ended. The summary could not be read in time; run `looptender away summary` at the device."
 	}
-	awayTellReturn(ctx, *r, s, registryDir)
-	return ""
+	for _, n := range awayTellReturn(ctx, *r, s, registryDir) {
+		if n.Channel == "Telegram" && n.Outcome != "not accepted" {
+			return ""
+		}
+	}
+	return fmt.Sprintf("Back: away mode ended at %s (%s). %d need you, %d decided, %d failed.", r.EndedAt.Local().Format("15:04"), awayLevelText(*r), s.Counts.NeedsYou, s.Counts.Decided, s.Counts.Failed)
 }

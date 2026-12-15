@@ -119,11 +119,18 @@ the paired chat may send:
   the device moves its end to at most 12 hours after the extend, within the
   device's own limit, and never earlier: when the absence already ends later,
   the end stays and the reply says so. An extend at the device takes the
-  device's limits, including for an absence started from Telegram.
+  device's limits, including for an absence started from Telegram. The
+  record keeps who started it and notes when Telegram last started, extended
+  or lowered it (`telegramAt`), which `away status` shows.
+- **Checked under the lock.** If away mode is started, lowered, raised or
+  rescoped between `/afk` reading it and writing it, `/afk` is refused ("away
+  mode changed while this was being checked") and nothing changes; send it
+  again.
 - **The reply** has counts and times only, such as "Away, routine, until
   18:30 · started from Telegram 06:30 · 2 projects · 5 loops"; no project or
   loop name goes to Telegram. The start notice still goes to every channel, as
-  for `afk`. `/back` sends the usual return notice of counts.
+  for `afk`. `/back` sends the usual return notice of counts, or a short reply
+  of counts when that notice did not reach Telegram.
 - **Nobody else.** Messages from any other user or chat are ignored. The
   poller refuses to start inside an agent's session, a BB thread or a
   supervised loop (`BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or

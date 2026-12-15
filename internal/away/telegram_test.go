@@ -36,13 +36,18 @@ func TestATelegramStartEndsWithinTwelveHoursOfItsStart(t *testing.T) {
 		t.Fatalf("an extend past the start's 12 hours = %v", err)
 	}
 	device, _, err := Begin(&r, start(Routine, "project:example-app"), later)
-	if err != nil || device.By.Check != CheckSession || !device.Ceiling.Equal(later.Add(DefaultCeiling)) {
+	if err != nil || device.By.Check != CheckSession || !device.Ceiling.Equal(later.Add(DefaultCeiling)) || !device.TelegramAt.Equal(t0) || !r.TelegramAt.Equal(t0) || !next.TelegramAt.Equal(later) {
 		t.Fatalf("an extend at the device = %+v %v", device, err)
 	}
 	stretched := r
 	stretched.Ceiling = t0.Add(20 * time.Hour)
 	if stretched.Valid() {
 		t.Fatal("a Telegram absence past 12 hours is valid")
+	}
+	early := r
+	early.TelegramAt = t0.Add(-time.Hour)
+	if early.Valid() {
+		t.Fatal("a Telegram change before the absence began is valid")
 	}
 }
 
@@ -55,7 +60,7 @@ func TestATelegramExtendOfADeviceAbsenceIsCappedAndNeverShortens(t *testing.T) {
 	}
 	later := t0.Add(2 * time.Hour)
 	same, extending, err := Begin(&r, phoneStart(Routine, 3*time.Hour), later)
-	if err != nil || !extending || !same.End().Equal(r.End()) || same.By != person {
+	if err != nil || !extending || !same.End().Equal(r.End()) || same.By != person || !same.TelegramAt.Equal(later) || !r.TelegramAt.IsZero() {
 		t.Fatalf("a shorter extend from Telegram = %+v %v", same, err)
 	}
 	if _, _, err := Begin(&r, phoneStart(Routine, 13*time.Hour), later); !errors.Is(err, ErrTooLong) {

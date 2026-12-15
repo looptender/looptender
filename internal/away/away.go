@@ -102,6 +102,7 @@ type Record struct {
 	Digest     *Digest   `json:"digest,omitempty"`
 	Forwards   *Forwards `json:"forwards,omitempty"`
 	Generation int64     `json:"generation"`
+	TelegramAt time.Time `json:"telegramAt,omitzero"`
 
 	Changes []LevelChange `json:"changes,omitempty"`
 }
@@ -182,6 +183,9 @@ func (r Record) Valid() bool {
 		return false
 	}
 	if r.By.Kind != ByPerson || (r.By.Check != CheckSession && r.By.Check != CheckPresence && r.By.Check != CheckTelegram) {
+		return false
+	}
+	if !r.TelegramAt.IsZero() && r.TelegramAt.Before(r.Since) {
 		return false
 	}
 	if r.By.Check == CheckTelegram && (!slices.Contains([]string{Quiet, Routine}, r.Level) || r.Ceiling.Sub(r.Since) > TelegramMax+Skew) {
@@ -410,7 +414,7 @@ func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 	extending := cur != nil && cur.Active()
 	if extending {
 		if _, _, lapsed := cur.Lapse(now); !lapsed {
-			next.ID, next.Since, next.Generation = cur.ID, cur.Since, cur.Generation+1
+			next.ID, next.Since, next.Generation, next.TelegramAt = cur.ID, cur.Since, cur.Generation+1, cur.TelegramAt
 			if fromTelegram {
 				next.By = cur.By
 				if cur.By.Check != CheckTelegram {
@@ -453,6 +457,9 @@ func Begin(cur *Record, s Start, now time.Time) (Record, bool, error) {
 	}
 	if fromTelegram && extending && next.End().Before(cur.End()) {
 		next.Until, next.Ceiling = cur.Until, cur.Ceiling
+	}
+	if fromTelegram {
+		next.TelegramAt = now
 	}
 	return next, extending, nil
 }

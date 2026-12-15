@@ -1925,8 +1925,8 @@ example-loop  held after a refusal    PR #103  CI runner (the agent says), since
 The BB-thread slash command is dropped. Telegram `/afk` and `/back` are built
 as described here ([user docs](../away-mode.md#from-telegram)). As built, the
 start sets the record's `by.check` to `telegram`, which carries the 12-hour
-ceiling; a Telegram extend keeps the absence's `by`, and an extend at the
-device replaces it.
+ceiling; a Telegram extend keeps the absence's `by` and sets `telegramAt`, and an
+extend at the device replaces `by`.
 
 **What it does**
 

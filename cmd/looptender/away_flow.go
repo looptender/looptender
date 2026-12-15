@@ -18,6 +18,7 @@ type awayStartPlan struct {
 	now      time.Time
 	level    string
 	result   away.Record
+	same     func(cur *away.Record) bool
 }
 
 type awayStartResult struct {
@@ -116,6 +117,9 @@ func awayRunStart(ctx context.Context, plan awayStartPlan, dir string, presence 
 		start.By.Check = away.CheckPresence
 	}
 	r, err := away.Update(dir, func(cur *away.Record, _ bool) (away.Change, error) {
+		if plan.same != nil && !plan.same(cur) {
+			return away.Change{}, errAwayChangedMeanwhile
+		}
 		next, ext, err := away.Begin(cur, start, plan.now)
 		if err == nil && start.By.Check == away.CheckPresence && !awayConfirmedSame(plan.result, next) {
 			return away.Change{}, errAwayChangedMeanwhile

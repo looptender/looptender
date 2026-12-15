@@ -304,10 +304,10 @@ func awayTelegramPoller() string {
 	return awayPollerStopped
 }
 
-func awayTellReturn(ctx context.Context, r away.Record, s away.Summary, directory string) {
+func awayTellReturn(ctx context.Context, r away.Record, s away.Summary, directory string) []awayNoticed {
 	loops, err := awayLoops(directory)
 	if err != nil {
-		return
+		return nil
 	}
 	held := 0
 	if r.Digest != nil {
@@ -319,7 +319,8 @@ func awayTellReturn(ctx context.Context, r away.Record, s away.Summary, director
 			outside = append(outside, c)
 		}
 	}
-	awayNotify(ctx, outside, awayDigestNotice{Level: r.Level, NeedsYou: s.Counts.NeedsYou, Decided: s.Counts.Decided, Failed: s.Counts.Failed, Held: held, Unread: s.UnreadLoops, Unknown: s.UnreadLoops < 0, Ended: away.EndPerson})
+	results, _ := awayNotify(ctx, outside, awayDigestNotice{Level: r.Level, NeedsYou: s.Counts.NeedsYou, Decided: s.Counts.Decided, Failed: s.Counts.Failed, Held: held, Unread: s.UnreadLoops, Unknown: s.UnreadLoops < 0, Ended: away.EndPerson})
+	return results
 }
 
 func awaySettleHeld(dir string, r away.Record, now time.Time) error {
@@ -431,6 +432,9 @@ func awayStatusCommand(e env, args []string) int {
 		fmt.Fprintf(e.stdout, "away: %s at %s, %s, since %s, until %s\n", r.ID, awayLevelText(*r), strings.Join(r.Scope, ", "), r.Since.Local().Format("2006-01-02 15:04"), awayEndText(*r))
 		if r.By.Check == away.CheckTelegram {
 			fmt.Fprintln(e.stdout, "started from Telegram: it ends at most 12 hours after it started, unless you extend it at the device")
+		}
+		if !r.TelegramAt.IsZero() {
+			fmt.Fprintf(e.stdout, "last started, extended or lowered from Telegram: %s\n", r.TelegramAt.Local().Format("2006-01-02 15:04"))
 		}
 		if len(r.Changes) > 0 {
 			fmt.Fprintf(e.stdout, "level: %s\n", awayLevelHistory(*r))
@@ -764,9 +768,14 @@ func awayLoopNamesInSeveralProjects(scopes []string, loops []awayLoopRef) []stri
 	return out
 }
 
+var (
+	errAwayLoopNameShared = errors.New("a loop scope matches every loop with that name")
+	errAwayNoLoopMatches  = errors.New("no registered loop matches")
+)
+
 func awayCheckScopes(scopes []string, loops []awayLoopRef, known []away.Project) ([]away.Project, error) {
 	if dup := awayLoopNamesInSeveralProjects(scopes, loops); len(dup) > 0 {
-		return nil, fmt.Errorf("a loop scope matches every loop with that name, and these names are used in more than one project: %s; use --scope project:NAME instead", strings.Join(dup, "; "))
+		return nil, fmt.Errorf("%w, and these names are used in more than one project: %s; use --scope project:NAME instead", errAwayLoopNameShared, strings.Join(dup, "; "))
 	}
 	projects := append([]away.Project(nil), known...)
 	for _, s := range scopes {
@@ -783,7 +792,7 @@ func awayCheckScopes(scopes []string, loops []awayLoopRef, known []away.Project)
 				}
 			}
 			if !found {
-				return nil, fmt.Errorf("no registered loop matches %s", s)
+				return nil, fmt.Errorf("%w %s", errAwayNoLoopMatches, s)
 			}
 			continue
 		}
@@ -798,7 +807,7 @@ func awayCheckScopes(scopes []string, loops []awayLoopRef, known []away.Project)
 		}
 		switch len(keys) {
 		case 0:
-			return nil, fmt.Errorf("no registered loop matches %s", s)
+			return nil, fmt.Errorf("%w %s", errAwayNoLoopMatches, s)
 		case 1:
 			for key, n := range keys {
 				projects = append(projects, away.Project{Name: n, Key: key})
