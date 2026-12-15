@@ -61,6 +61,9 @@ func acquireCoordinatorLaunch(dir string) (*lock.Lock, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
+	if err := coordinatorLaunchesDirProblem(dir); err != nil {
+		return nil, err
+	}
 	l, err := lock.AcquireNamed(dir, coordinatorLaunchesLock)
 	if errors.Is(err, lock.ErrHeld) {
 		return nil, errCoordinatorLaunchBusy
@@ -77,12 +80,29 @@ func coordinatorLaunchBusy(dir string) bool {
 	return false
 }
 
+func coordinatorLaunchesDirProblem(dir string) error {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return fmt.Errorf("%s is a link or not a folder", dir)
+	}
+	return nil
+}
+
 func readCoordinatorLaunches(dir string) (coordinatorLaunchesRecord, error) {
-	rec := coordinatorLaunchesRecord{Version: coordinatorLaunchesVersion}
+	empty := coordinatorLaunchesRecord{Version: coordinatorLaunchesVersion}
+	if err := coordinatorLaunchesDirProblem(dir); errors.Is(err, os.ErrNotExist) {
+		return empty, nil
+	} else if err != nil {
+		return empty, err
+	}
+	var rec coordinatorLaunchesRecord
 	p := filepath.Join(dir, coordinatorLaunchesFile)
 	info, err := os.Lstat(p)
 	if errors.Is(err, os.ErrNotExist) {
-		return rec, nil
+		return empty, nil
 	}
 	if err != nil {
 		return rec, err
@@ -102,6 +122,11 @@ func readCoordinatorLaunches(dir string) (coordinatorLaunchesRecord, error) {
 	}
 	if rec.Version != coordinatorLaunchesVersion {
 		return rec, fmt.Errorf("%s has version %d; this build reads version %d", p, rec.Version, coordinatorLaunchesVersion)
+	}
+	for _, e := range rec.Entries {
+		if e.ID == "" || e.At.IsZero() || e.Outcome == "" {
+			return rec, fmt.Errorf("%s has an entry without an id, time or outcome", p)
+		}
 	}
 	return rec, nil
 }
@@ -144,6 +169,9 @@ func saveCoordinatorLaunch(dir string, entry coordinatorLaunchEntry) error {
 	rec.Version = coordinatorLaunchesVersion
 	out, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
+		return err
+	}
+	if err := coordinatorLaunchesDirProblem(dir); err != nil {
 		return err
 	}
 	return snapshot.WriteFileAtomic(filepath.Join(dir, coordinatorLaunchesFile), append(out, '\n'), 0o600, true)

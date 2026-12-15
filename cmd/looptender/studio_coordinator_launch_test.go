@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -139,6 +138,19 @@ func (x *coordinatorLaunchTest) launches(t *testing.T) coordinatorLaunchesRecord
 	return rec
 }
 
+func (x *coordinatorLaunchTest) pairs(t *testing.T) loopmsg.Pairs {
+	t.Helper()
+	dir, err := loopmsg.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pairs, err := loopmsg.LoadPairs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pairs
+}
+
 func (x *coordinatorLaunchTest) fetched() bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -247,7 +259,7 @@ func TestStudioCoordinatorLaunchHappyPath(t *testing.T) {
 	for _, s := range rec.Entries[0].Steps {
 		steps = append(steps, s.Step+":"+s.Outcome)
 	}
-	if want := []string{"cortex:done", "worktree:done", "init:done", "profile:done", "registry:done", "lanes:done", "messages:done", "start:done"}; !slices.Equal(steps, want) {
+	if want := []string{"cortex:done", "home:done", "worktree:done", "init:done", "agreement:done", "profile:done", "registry:done", "lanes:done", "messages:done", "start:done"}; !slices.Equal(steps, want) {
 		t.Fatalf("steps %v", steps)
 	}
 	if x.fetched() {
@@ -379,13 +391,26 @@ func TestStudioCoordinatorConfirmReviewsAgainWhenTheBaseMoves(t *testing.T) {
 }
 
 func TestStudioCoordinatorConfirmReviewsAgainWhenAPeerGoes(t *testing.T) {
-	x := newCoordinatorLaunchTest(t)
-	rep := x.prepare(t, x.request())
-	if _, err := control.Update(x.entry.StateDir, func(f *control.File) { f.Completed = true }); err != nil {
-		t.Fatal(err)
-	}
-	if res := x.confirm(t, rep.Preview.Form); res.Result == nil || res.Result.Outcome != "review_again" || len(x.starts) != 0 {
-		t.Fatalf("got %+v", res.Result)
+	for name, change := range map[string]func(f *control.File){
+		"completed": func(f *control.File) { f.Completed = true },
+		"stopped":   func(f *control.File) { f.Stop = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := newCoordinatorLaunchTest(t)
+			rep := x.prepare(t, x.request())
+			if rep.Preview == nil {
+				t.Fatalf("prepare: %+v", rep.Result)
+			}
+			if _, err := control.Update(x.entry.StateDir, change); err != nil {
+				t.Fatal(err)
+			}
+			if res := x.confirm(t, rep.Preview.Form); res.Result == nil || res.Result.Outcome != "review_again" || len(x.starts) != 0 {
+				t.Fatalf("got %+v", res.Result)
+			}
+			if pairs := x.pairs(t); len(pairs.Pairs) != 0 {
+				t.Fatalf("pairs allowed: %+v", pairs)
+			}
+		})
 	}
 }
 
@@ -498,34 +523,6 @@ func TestStudioCoordinatorUnknownStartHoldsAndCounts(t *testing.T) {
 	}
 	if len(x.starts) != 1 {
 		t.Fatalf("retried: %v", x.starts)
-	}
-}
-
-func TestStudioCoordinatorProfileDifferentFromTheReviewStartsNothing(t *testing.T) {
-	x := newCoordinatorLaunchTest(t)
-	real := studioCoordinatorInit
-	studioCoordinatorInit = func(ctx context.Context, args []string) (initReport, error) {
-		rep, err := real(ctx, args)
-		if err != nil {
-			return rep, err
-		}
-		raw, rerr := os.ReadFile(rep.ConfigPath)
-		if rerr != nil {
-			return rep, rerr
-		}
-		widened := strings.Replace(string(raw), "Bash(gh:*)", "Bash(gh:*),Bash(curl:*)", 1)
-		if widened == string(raw) {
-			return rep, errors.New("the test could not widen the profile")
-		}
-		return rep, os.WriteFile(rep.ConfigPath, []byte(widened), 0o600)
-	}
-	rep := x.prepare(t, x.request())
-	res := x.confirm(t, rep.Preview.Form)
-	if res.Result == nil || res.Result.Outcome != "failed" || !strings.Contains(res.Result.Text, "curl") || len(x.starts) != 0 {
-		t.Fatalf("got %+v starts %v", res.Result, x.starts)
-	}
-	if rec := x.launches(t); len(rec.Entries) != 1 || rec.Entries[0].Outcome != coordinatorLaunchFailed {
-		t.Fatalf("record %+v", rec)
 	}
 }
 

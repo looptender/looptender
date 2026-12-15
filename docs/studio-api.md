@@ -1310,15 +1310,24 @@ change).
 
 What the review shows, and what the launch is limited to:
 
-- **Project and base.** The project must be a clean git repository with a
-  commit. The base is the repository's default base as for lanes, read from
-  the local ref as it stands, with no fetch; the review shows its commit and
-  time. The coordinator works in a detached worktree of that commit at
+- **Project and base.** The project must be the top folder of a Git checkout
+  with a commit and no uncommitted or untracked changes. A partial clone is
+  refused, since checking out its base could need a fetch. The base is the
+  repository's default base as for lanes, read from the local ref as it
+  stands; the review shows its commit and time. Looptender never fetches:
+  every Git call runs with `protocol.allow=never` and `GIT_NO_LAZY_FETCH=1`,
+  and the worktree is checked out with no hooks, no fsmonitor, no submodule
+  recursion and every configured filter driver's smudge and process commands
+  turned off, so a file kept by a filter such as Git LFS is left as its
+  pointer. The coordinator works in a detached worktree of that commit at
   `~/.config/looptender/coordinators/<loop>/worktree`, beside the loop's
   setup folder `…/<loop>/setup`. These sit under `~/.config` (or
   `XDG_CONFIG_HOME`) because a Claude Code permission rule cannot name a path
   with a space, such as macOS `Application Support`; a project or memory
-  folder whose path a rule cannot name is refused at `project`.
+  folder whose path a rule cannot name is refused at `project`. The
+  `coordinators` folder and the loop's folder must be real folders, not links,
+  outside every Git checkout and not overlapping the project; this is checked
+  at prepare, at confirm, and again as each folder is created.
 - **Name.** The loop is named by the coordinator naming rule
   (`Project · Coordinator (Claude Code)`); when the project already has a live
   coordinator the new one is `Coordinator 2` and needs a one-line `slice`
@@ -1327,42 +1336,65 @@ What the review shows, and what the launch is limited to:
   (`standard` by default, or `local`) and goal, recorded as answered from
   Studio. A project with a confirmed agreement keeps it; asking for another
   preset or goal is refused, and an unconfirmed one is refused until a person
-  confirms it with `looptender project agreement set`.
+  confirms it with `looptender project agreement set`. After setup, `confirm`
+  reads the agreement again and goes on only if it is confirmed and equal to
+  the one reviewed.
 - **Permissions.** The session runs in permission mode accept edits. It may
-  run git, gh when present, looptender, and the commands of the toolchains
-  found in the project's root files, each by the path the review shows; a
-  toolchain not found there is refused, since adding one would loosen the
-  standard preset. It may write its worktree, the project's Cortex memory
-  folder, its own briefs folder, and its lanes' handoff and report files.
-  `confirm` checks the profile `init` wrote against the review and starts
-  nothing if they differ.
+  run looptender, git, gh when present, and the commands of the toolchains
+  whose marker files are in the base commit's root, each by the name and path
+  the review shows (`commands` and `commandPaths` are aligned, entry for
+  entry); a toolchain not found there is refused, since adding one would
+  loosen the standard preset. Its edit tools may write its worktree, the
+  project's Cortex memory folder, its own briefs folder, and its lanes'
+  handoff and report files. The commands it may run run with the person's own
+  access; the review says so. Before anything is enabled, `confirm` compares
+  what `init` wrote with the review: the whole Claude Code route (program,
+  working folder, model, effort, permission mode, every argument and the
+  environment) must equal the one built from the review, lanes must get only
+  their own folders, the wake cap and deadline must match, there must be no
+  fallback, failover or report the review did not show, and the
+  configuration may carry no key beyond a fixed list. A difference starts
+  nothing.
 - **Lanes, messages and reports.** With `lanes`, lanes are turned on for the
   new loop with 2 running and 6 a day. `talksTo` lists live coordinators the
   new one may message, and that may message it, both directions recorded as
-  allowed by a person. `report` is `telegram` only where Telegram is set up;
+  allowed by a person. A coordinator that is stopped, completed, archived or
+  superseded is not live; each peer is checked again, by key, name and loop,
+  just before its messages are allowed. `report` is `telegram` only where Telegram is set up;
   otherwise reports are off.
 - **Caps and the record.** Launches are one at a time per device and at most
   6 in 24 hours; every launch counts, whatever its outcome. Each is written to
   `coordinator-launches/launches.json` in Looptender's state folder (version
   1, mode `0600`, at most 200 entries), with its steps and outcome and no
-  first message or session token. The loop gets 120 sends and a 7 day
+  first message or session token. A missing file is an empty history; a
+  record that is not version 1, has an entry without an id, time or outcome,
+  or sits in a linked folder refuses every launch. The loop gets 120 sends and a 7 day
   deadline.
-- **First message.** `preview.firstMessage` is the whole first message, from
-  a fixed template: read the project's Cortex memory and working agreement,
-  run `looptender status` and start no lanes or project work until it is
-  supervised, work in the detached worktree and never commit to or push the
-  default branch, the lanes and messages allowed, the slice, and the working
-  agreement's items.
+- **First message.** `preview.firstMessage` is the whole first wake as
+  Looptender composes it: the standing instructions every loop's wake carries,
+  then the task from a fixed template (read the project's Cortex memory and
+  working agreement, run `looptender status` and start no lanes or project
+  work until it is supervised, work in the detached worktree and never commit
+  to or push the default branch, the lanes and messages allowed, the slice,
+  and the working agreement's items). It is part of the review's digest, and
+  `confirm` checks that the written `prompt.md` and the wake composed from the
+  new loop equal it before starting. Notices Looptender adds to a later wake
+  (lanes, usage, away) are not part of it.
 - **Confirm.** The review is single-use and lasts two minutes. `confirm`
   counts the day's launches again and plans again; anything that changed (the
   base commit, a peer that stopped, the agreement, the folders, the commands)
   returns `review_again`. It then registers the project in Cortex if needed,
   creates the worktree, sets up the loop as `init --role coordinator` does,
   adds it to Studio's registry, turns on lanes and messages, and hands the
-  first session to the service manager as `start` from a BB thread does. A
-  failed step returns `failed`, starts nothing and keeps the steps done. A
-  start whose outcome is unknown holds the loop for a person
-  (`uncertain`) and is never retried.
+  supervisor to the service manager (launchd or systemd) as `start` from a BB
+  thread does. Unlike that path, a Studio launch never falls back to a
+  detached process: no service manager, or a dispatch whose outcome is
+  unclear, ends the start. A failed step returns `failed`, starts nothing and
+  keeps the steps done. A start whose outcome is unknown holds the loop for a
+  person (`uncertain`) and is never retried; if the hold itself cannot be
+  written, the result says so and gives the stop command. `done` means the
+  service manager took the supervisor and it acknowledged starting, not that
+  the first turn has run.
 - **Person-only.** All three endpoints return `403` for a read-only panel, a
   panel started by a BB thread or supervised loop, a session not opened by a
   person and every remote Studio request; `prepare` also needs the form token.

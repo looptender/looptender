@@ -124,6 +124,8 @@ func startHandsOffToService(ctx context.Context, getenv func(string) string) boo
 	return studioCoordinatorLaunchRun(ctx) || getenv("BB_THREAD_ID") != ""
 }
 
+var launchLookPath = exec.LookPath
+
 func startLaunched(e env, executable, path string, cfg *config.Config, allowShare bool) (code int, ok bool) {
 	stateDir := cfg.Loop.StateDir
 	if !startHandsOffToService(e.ctx, os.Getenv) {
@@ -156,7 +158,7 @@ func startLaunched(e env, executable, path string, cfg *config.Config, allowShar
 	if runtime.GOOS == "darwin" {
 		clearStaleLaunches(stateDir, os.Getuid(), time.Now())
 	}
-	plan, found := backgroundLaunch(runtime.GOOS, exec.LookPath, label, child, os.Getuid(), stateDir)
+	plan, found := backgroundLaunch(runtime.GOOS, launchLookPath, label, child, os.Getuid(), stateDir)
 	if !found {
 		return 0, false
 	}

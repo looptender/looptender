@@ -151,11 +151,7 @@ func startResolved(e env, path string, background, allowShare bool, ready startR
 			e.errf("start: cannot locate the keepgoing executable")
 			return exitFailed
 		}
-		if code, ok := startLaunched(e, executable, abs, cfg, allowShare); ok {
-			return code
-		}
-		childLaunchWarning(e)
-		return startBackground(e, executable, abs, allowShare)
+		return startViaService(e, executable, abs, cfg, allowShare)
 	}
 	return startForeground(e, cfg, abs, ready, allowShare)
 }
@@ -430,6 +426,20 @@ func startChild(e env, args []string) int {
 		_ = ack(startReply{Code: code, Message: errs.String()})
 	}
 	return code
+}
+
+var startDetached = startBackground
+
+func startViaService(e env, executable, abs string, cfg *config.Config, allowShare bool) int {
+	if code, ok := startLaunched(e, executable, abs, cfg, allowShare); ok {
+		return code
+	}
+	if studioCoordinatorLaunchRun(e.ctx) {
+		e.errf("start: no service manager took this loop's supervisor; a launch from Studio starts it only through the service manager, so nothing else was tried")
+		return exitFailed
+	}
+	childLaunchWarning(e)
+	return startDetached(e, executable, abs, allowShare)
 }
 
 func startBackground(e env, executable, path string, allowShare bool) int {

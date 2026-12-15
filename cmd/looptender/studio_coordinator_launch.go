@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -26,9 +27,11 @@ import (
 	"github.com/looptender/looptender/internal/coordname"
 	"github.com/looptender/looptender/internal/loopmsg"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/telegram"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -163,18 +166,25 @@ type studioCoordinatorPlan struct {
 	Toolchains   []string
 	Commands     []string
 	CommandPaths []string
+	CLI          string
+	StateDir     string
+	Deadline     time.Time
+	Filters      []string
 	Writable     []string
 	Lanes        bool
 	Peers        []studioCoordinatorPeer
 	Report       string
 	Slice        string
 	Task         string
+	Prompt       string
+	FirstWake    string
 	Digest       string
 }
 
 type panelStudioCoordinatorReview struct {
 	req      studioCoordinatorPrepareRequest
 	random4  string
+	deadline time.Time
 	plan     studioCoordinatorPlan
 	launches int
 }
@@ -369,7 +379,7 @@ func (c *panelChanges) studioCoordinatorLoops() []studioCoordinatorLoop {
 		_, l.coordinator = coordname.Parse(l.name)
 		ctrl, cerr := control.Load(e.StateDir)
 		arch, aerr := control.LoadArchive(e.StateDir)
-		l.live = cerr == nil && aerr == nil && !control.Archived(arch, ctrl) && !ctrl.Completed && ctrl.SupersededBy == ""
+		l.live = cerr == nil && aerr == nil && !control.Archived(arch, ctrl) && !ctrl.Completed && !ctrl.Stop && ctrl.SupersededBy == ""
 		if cfg, ok := clientConfig(e); ok {
 			l.repos = cfg.Loop.Progress.Repositories
 		}
@@ -417,26 +427,180 @@ func studioCoordinatorRouteNamed(id string) (studioCoordinatorRoute, string, err
 	return studioCoordinatorRoute{}, "", coordinatorProblem("route", "Route %s is not in the standard route list.", id)
 }
 
-func studioCoordinatorRepo(ctx context.Context, raw string) (string, error) {
+func studioCoordinatorRepo(ctx context.Context, raw string) (string, []string, error) {
 	p := strings.TrimSpace(raw)
 	if p == "" || !filepath.IsAbs(p) || p != filepath.Clean(p) {
-		return "", coordinatorProblem("project", "Give the project folder as a full path.")
+		return "", nil, coordinatorProblem("project", "Give the project folder as a full path.")
 	}
 	resolved, err := filepath.EvalSymlinks(p)
 	if err != nil {
-		return "", coordinatorProblem("project", "The project folder cannot be found.")
+		return "", nil, coordinatorProblem("project", "The project folder cannot be found.")
 	}
 	top, err := studioCoordinatorGit(ctx, resolved, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return "", coordinatorProblem("project", "The project folder is not a Git checkout.")
+		return "", nil, coordinatorProblem("project", "The project folder is not a Git checkout.")
 	}
 	if top = strings.TrimSpace(top); top != resolved {
-		return "", coordinatorProblem("project", "Choose the top folder of the checkout, %s.", top)
+		return "", nil, coordinatorProblem("project", "Choose the top folder of the checkout, %s.", top)
 	}
 	if _, err := studioCoordinatorGit(ctx, resolved, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); err != nil {
-		return "", coordinatorProblem("project", "The project has no commit yet; make one first.")
+		return "", nil, coordinatorProblem("project", "The project has no commit yet; make one first.")
 	}
-	return resolved, nil
+	settings, err := studioCoordinatorGitConfig(ctx, resolved)
+	if err != nil {
+		return "", nil, coordinatorProblem("project", "The project's Git settings cannot be read.")
+	}
+	for name, values := range settings {
+		promisor := strings.HasPrefix(name, "remote.") && (strings.HasSuffix(name, ".promisor") || strings.HasSuffix(name, ".partialclonefilter"))
+		if name == "extensions.partialclone" || (promisor && slices.ContainsFunc(values, func(v string) bool { return v != "false" })) {
+			return "", nil, coordinatorProblem("project", "The project is a partial clone, so checking out its base could need a fetch, which a coordinator launch never makes. Start the coordinator from a full clone.")
+		}
+	}
+	filters := studioCoordinatorFilterNames(settings)
+	status, err := studioCoordinatorGit(ctx, resolved, append(studioCoordinatorFilterArgs(filters), "status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none")...)
+	if err != nil {
+		return "", nil, coordinatorProblem("project", "The project's Git status cannot be read.")
+	}
+	if status != "" {
+		return "", nil, coordinatorProblem("project", "The project's checkout has uncommitted or untracked changes. Commit, stash or remove them first.")
+	}
+	return resolved, filters, nil
+}
+
+func studioCoordinatorGitConfig(ctx context.Context, repo string) (map[string][]string, error) {
+	out, err := studioCoordinatorGit(ctx, repo, "config", "--list", "--null")
+	if err != nil {
+		return nil, err
+	}
+	settings := map[string][]string{}
+	for _, item := range strings.Split(out, "\x00") {
+		if item == "" {
+			continue
+		}
+		name, value, _ := strings.Cut(item, "\n")
+		name = strings.ToLower(name)
+		settings[name] = append(settings[name], value)
+	}
+	return settings, nil
+}
+
+func studioCoordinatorFilterArgs(filters []string) []string {
+	var args []string
+	for _, f := range filters {
+		args = append(args, "-c", "filter."+f+".smudge=", "-c", "filter."+f+".process=", "-c", "filter."+f+".required=false")
+	}
+	return args
+}
+
+func studioCoordinatorFilterNames(settings map[string][]string) []string {
+	var names []string
+	for name := range settings {
+		rest, ok := strings.CutPrefix(name, "filter.")
+		if !ok {
+			continue
+		}
+		i := strings.LastIndex(rest, ".")
+		if i <= 0 {
+			continue
+		}
+		if driver := rest[:i]; !slices.Contains(names, driver) {
+			names = append(names, driver)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+func studioCoordinatorWorktreeArgs(plan studioCoordinatorPlan) []string {
+	args := []string{"-c", "core.hooksPath=" + filepath.Join(filepath.Dir(plan.Worktree), "no-hooks"), "-c", "submodule.recurse=false", "-c", "core.fsmonitor=false"}
+	args = append(args, studioCoordinatorFilterArgs(plan.Filters)...)
+	return append(args, "worktree", "add", "--detach", "--", plan.Worktree, plan.BaseCommit)
+}
+
+func studioCoordinatorCommitToolchains(ctx context.Context, repo, commit string) ([]string, error) {
+	out, err := studioCoordinatorGit(ctx, repo, "ls-tree", "-z", commit)
+	if err != nil {
+		return nil, coordinatorProblem("project", "The files of the project's base cannot be read locally.")
+	}
+	files := map[string]bool{}
+	for _, item := range strings.Split(out, "\x00") {
+		meta, name, ok := strings.Cut(item, "\t")
+		if f := strings.Fields(meta); ok && len(f) == 3 && f[1] == "blob" && (f[0] == "100644" || f[0] == "100755") {
+			files[name] = true
+		}
+	}
+	var names []string
+	for _, t := range initToolchains {
+		if files[t.Marker] {
+			names = append(names, t.Name)
+		}
+	}
+	return names, nil
+}
+
+func studioCoordinatorHomeProblem(root, home, repo string) error {
+	for _, dir := range []string{root, home} {
+		info, err := os.Lstat(dir)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+		case err != nil:
+			return coordinatorProblem("project", "%s cannot be read.", dir)
+		case dir == home:
+			return coordinatorProblem("project", "%s already exists, perhaps from an earlier launch; finish or remove it first.", home)
+		case info.Mode()&os.ModeSymlink != 0 || !info.IsDir():
+			return coordinatorProblem("project", "%s is a link or not a folder; Looptender keeps coordinators only in a real folder of its own.", dir)
+		}
+	}
+	existing := root
+	for {
+		if _, err := os.Lstat(existing); err == nil {
+			break
+		}
+		parent := filepath.Dir(existing)
+		if parent == existing {
+			return coordinatorProblem("project", "%s cannot be read.", root)
+		}
+		existing = parent
+	}
+	real, err := filepath.EvalSymlinks(existing)
+	if err != nil {
+		return coordinatorProblem("project", "%s cannot be read.", existing)
+	}
+	if pathWithin(repo, real) || pathWithin(real, repo) {
+		return coordinatorProblem("project", "Looptender's coordinator folder %s would overlap the project.", root)
+	}
+	for dir := real; ; dir = filepath.Dir(dir) {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return coordinatorProblem("project", "Looptender's coordinator folder %s is inside a Git checkout, %s.", root, dir)
+		}
+		if filepath.Dir(dir) == dir {
+			break
+		}
+	}
+	return nil
+}
+
+func studioCoordinatorMakeHome(home, repo string) error {
+	root := filepath.Dir(home)
+	if err := studioCoordinatorHomeProblem(root, home, repo); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(root), 0o700); err != nil {
+		return err
+	}
+	if err := os.Mkdir(root, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	if err := os.Mkdir(home, 0o700); err != nil {
+		return err
+	}
+	for _, dir := range []string{root, home} {
+		info, err := os.Lstat(dir)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return fmt.Errorf("%s is a link or not a folder", dir)
+		}
+	}
+	return nil
 }
 
 func studioCoordinatorBase(ctx context.Context, repo string) (string, string, time.Time, error) {
@@ -472,16 +636,30 @@ func studioCoordinatorOneLine(field, label, s string, limit int) (string, error)
 	return s, nil
 }
 
-func (c *panelChanges) planStudioCoordinator(ctx context.Context, req studioCoordinatorPrepareRequest, random4 string) (studioCoordinatorPlan, error) {
-	var p studioCoordinatorPlan
-	repo, err := studioCoordinatorRepo(ctx, req.Project)
+func (c *panelChanges) planStudioCoordinator(ctx context.Context, req studioCoordinatorPrepareRequest, random4 string, deadline time.Time) (studioCoordinatorPlan, error) {
+	p := studioCoordinatorPlan{Deadline: deadline.UTC().Truncate(time.Second)}
+	repo, filters, err := studioCoordinatorRepo(ctx, req.Project)
 	if err != nil {
 		return p, err
 	}
+	p.Filters = filters
 	p.Repo = repo
 	if p.Route, p.AccountDir, err = studioCoordinatorRouteNamed(req.Route); err != nil {
 		return p, err
 	}
+	if p.AccountDir != "" {
+		if p.AccountDir, err = existingDirectory(p.AccountDir); err != nil {
+			return p, coordinatorProblem("route", "The route's account folder cannot be found.")
+		}
+	}
+	cli, err := studioCoordinatorLookPath(initCLIName("claude"))
+	if err == nil {
+		cli, err = filepath.Abs(cli)
+	}
+	if err != nil {
+		return p, coordinatorProblem("route", "Claude Code is not found on this device's PATH.")
+	}
+	p.CLI = cli
 	if p.Base, p.BaseCommit, p.BaseAt, err = studioCoordinatorBase(ctx, repo); err != nil {
 		return p, err
 	}
@@ -553,22 +731,20 @@ func (c *panelChanges) planStudioCoordinator(ctx context.Context, req studioCoor
 		return p, err
 	}
 	home := filepath.Join(root, p.Loop)
+	if err := studioCoordinatorHomeProblem(root, home, repo); err != nil {
+		return p, err
+	}
 	p.SetupDir, p.Worktree = filepath.Join(home, "setup"), filepath.Join(home, "worktree")
 	p.ConfigPath = filepath.Join(p.SetupDir, config.FileName)
-	if _, err := os.Lstat(home); !errors.Is(err, os.ErrNotExist) {
-		return p, coordinatorProblem("project", "%s already exists, perhaps from an earlier launch; finish or remove it first.", home)
-	}
-	if pathWithin(repo, p.Worktree) || pathWithin(repo, p.SetupDir) {
-		return p, coordinatorProblem("project", "Looptender's folders for this loop would sit inside the project.")
-	}
-	if p.Toolchains, err = studioCoordinatorToolchains(repo, req.Toolchains); err != nil {
+	p.StateDir = filepath.Join(p.SetupDir, "state")
+	if p.Toolchains, err = studioCoordinatorToolchains(ctx, repo, p.BaseCommit, req.Toolchains); err != nil {
 		return p, err
 	}
 	if p.Commands, p.CommandPaths, err = studioCoordinatorCommands(p.Toolchains); err != nil {
 		return p, err
 	}
 	p.Writable = []string{p.Worktree, p.MemoryDir, filepath.Join(p.SetupDir, "briefs")}
-	if err := studioCoordinatorRuleFolders(append([]string{filepath.Join(p.SetupDir, "state")}, p.Writable...)); err != nil {
+	if err := studioCoordinatorRuleFolders(append([]string{p.StateDir}, p.Writable...)); err != nil {
 		return p, err
 	}
 	p.Lanes = req.Lanes
@@ -600,6 +776,10 @@ func (c *panelChanges) planStudioCoordinator(ctx context.Context, req studioCoor
 		peers = append(peers, x.Name)
 	}
 	p.Task = coordinatorTask(coordinatorTaskFacts{Project: p.Project, Loop: p.Loop, Config: p.ConfigPath, MemoryDir: p.MemoryDir, Worktree: p.Worktree, Base: fmt.Sprintf("%s (%s)", p.Base, shortCommit(p.BaseCommit)), Agreement: p.Agreement, Lanes: p.Lanes, TalksTo: peers, Slice: p.Slice})
+	p.Prompt = prompt.GeneratedPrompt(initCommandPrefix(), commandQuote(p.ConfigPath), p.Task)
+	if p.FirstWake, err = studioCoordinatorFirstWake(p); err != nil {
+		return p, err
+	}
 	p.Digest = studioCoordinatorDigest(p)
 	return p, nil
 }
@@ -626,8 +806,7 @@ func studioCoordinatorCommands(toolchains []string) ([]string, []string, error) 
 	if err != nil {
 		return nil, nil, err
 	}
-	var names []string
-	paths := []string{exe}
+	names, paths := []string{"looptender"}, []string{exe}
 	add := func(name string, required bool, why string) error {
 		path, err := studioCoordinatorLookPath(name)
 		if err != nil {
@@ -643,7 +822,6 @@ func studioCoordinatorCommands(toolchains []string) ([]string, []string, error) 
 		return nil, nil, err
 	}
 	_ = add("gh", false, "")
-	names = append(names, "looptender")
 	for _, name := range toolchains {
 		t := initToolchainNamed(name)
 		if err := add(t.Required, true, "; untick the "+name+" toolchain or install it"); err != nil {
@@ -668,8 +846,11 @@ func shortCommit(c string) string {
 	return c
 }
 
-func studioCoordinatorToolchains(repo string, asked []string) ([]string, error) {
-	found := detectInitToolchains(repo)
+func studioCoordinatorToolchains(ctx context.Context, repo, commit string, asked []string) ([]string, error) {
+	found, err := studioCoordinatorCommitToolchains(ctx, repo, commit)
+	if err != nil {
+		return nil, err
+	}
 	if asked == nil {
 		return found, nil
 	}
@@ -728,7 +909,7 @@ func studioCoordinatorLines(p studioCoordinatorPlan, today int) []dockText {
 		txt(fmt.Sprintf("Starts one headless Claude Code session on route %s%s, handed to this device's service manager so it outlives Studio.", p.Route.ID, studioCoordinatorRouteLabel(p.Route))),
 		txt(lanes),
 		txt("Can run: " + strings.Join(p.Commands, ", ") + ". Permission mode: accept edits. Can write: " + strings.Join(p.Writable, ", ") + ", and its lanes' handoff and report files."),
-		txt("Cannot: skip permission checks, or write outside those folders."),
+		txt("Cannot: skip permission checks, or edit files outside those folders with its edit tools. The commands above run as you, with your access."),
 		txt(talks),
 		txt(report),
 		txt(fmt.Sprintf("Launches: %d of %d in the last 24 hours, this one included. An unknown outcome holds the loop for you and is never retried.", today+1, coordinatorLaunchesPerDay)),
@@ -776,9 +957,10 @@ func (c *panelChanges) prepareStudioCoordinator(session string, req studioCoordi
 		return studioCoordinatorRefusal(err)
 	}
 	random4 := coordname.Random4()
+	deadline := c.now().Add(studioCoordinatorDeadline)
 	ctx, cancel := context.WithTimeout(c.ctx, panelChangeTimeout)
 	defer cancel()
-	plan, err := c.planStudioCoordinator(ctx, req, random4)
+	plan, err := c.planStudioCoordinator(ctx, req, random4, deadline)
 	if err != nil {
 		return studioCoordinatorRefusal(err)
 	}
@@ -787,7 +969,7 @@ func (c *panelChanges) prepareStudioCoordinator(session string, req studioCoordi
 		return studioCoordinatorRefused("", "A review could not be prepared. Nothing was started.")
 	}
 	expires := c.now().Add(panelHoldFormTTL)
-	c.keep(value, panelForm{session: session, action: studioCoordinatorAction, loop: plan.Loop, digest: plan.Digest, expires: expires, studioCoordinator: &panelStudioCoordinatorReview{req: req, random4: random4, plan: plan, launches: today}})
+	c.keep(value, panelForm{session: session, action: studioCoordinatorAction, loop: plan.Loop, digest: plan.Digest, expires: expires, studioCoordinator: &panelStudioCoordinatorReview{req: req, random4: random4, deadline: deadline, plan: plan, launches: today}})
 	peers := make([]string, 0, len(plan.Peers))
 	for _, x := range plan.Peers {
 		peers = append(peers, x.Name)
@@ -796,7 +978,7 @@ func (c *panelChanges) prepareStudioCoordinator(session string, req studioCoordi
 		Action:       studioCoordinatorAction,
 		Title:        fmt.Sprintf("Start %s?", plan.Name),
 		Lines:        studioCoordinatorLines(plan, today),
-		FirstMessage: plan.Task,
+		FirstMessage: plan.FirstWake,
 		Confirm:      "Start on this device",
 		Form:         value,
 		ExpiresAt:    expires,
@@ -845,7 +1027,7 @@ func (c *panelChanges) confirmStudioCoordinator(session, value string) studioCoo
 		return studioCoordinatorRefusal(fmt.Errorf("%d coordinators were launched in the last 24 hours, the most a day.", today))
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, panelChangeTimeout)
-	plan, err := c.planStudioCoordinator(ctx, review.req, review.random4)
+	plan, err := c.planStudioCoordinator(ctx, review.req, review.random4, review.deadline)
 	cancel()
 	if err != nil || plan.Digest != review.plan.Digest {
 		return studioCoordinatorReviewAgain("Something shown in the review has changed since it was read. Review the launch again; nothing was started.")
@@ -884,18 +1066,27 @@ func (c *panelChanges) runStudioCoordinatorLaunch(plan studioCoordinatorPlan, en
 	if err := studioCoordinatorMemory(plan); !step("cortex", err, plan.MemoryDir) {
 		return failed("Preparing the Cortex memory", err)
 	}
+	home := filepath.Dir(plan.Worktree)
+	if err := studioCoordinatorMakeHome(home, plan.Repo); !step("home", err, home) {
+		return failed("Creating the coordinator's folder", err)
+	}
 	gitCtx, cancel := context.WithTimeout(ctx, panelChangeTimeout)
-	_, err := studioCoordinatorGit(gitCtx, plan.Repo, "worktree", "add", "--detach", "--", plan.Worktree, plan.BaseCommit)
+	_, err := studioCoordinatorGit(gitCtx, plan.Repo, studioCoordinatorWorktreeArgs(plan)...)
 	cancel()
 	if !step("worktree", err, plan.Worktree) {
 		return failed("Creating the coordinator's worktree", err)
 	}
-	rep, err := studioCoordinatorInit(ctx, studioCoordinatorInitArgs(plan, c.now()))
+	rep, err := studioCoordinatorInit(ctx, studioCoordinatorInitArgs(plan))
 	if !step("init", err, plan.ConfigPath) {
 		return failed("Setting up the loop", err)
 	}
-	cfg, err := config.Load(rep.ConfigPath)
-	if err == nil {
+	if err := studioCoordinatorAgreementMatches(plan); !step("agreement", err, "") {
+		return failed("Checking the working agreement against the review", err)
+	}
+	var cfg *config.Config
+	if rep.ConfigPath != plan.ConfigPath {
+		err = fmt.Errorf("setup wrote %s, not the reviewed %s", rep.ConfigPath, plan.ConfigPath)
+	} else if cfg, err = config.Load(rep.ConfigPath); err == nil {
 		err = studioCoordinatorProfileMatches(cfg, plan)
 	}
 	if !step("profile", err, "") {
@@ -923,16 +1114,18 @@ func (c *panelChanges) runStudioCoordinatorLaunch(plan studioCoordinatorPlan, en
 			f.AwaitingUser, f.Note = true, hold
 		})
 		detail := strings.TrimSpace(clip(msg, 300))
+		text := "The start of " + plan.Name + " could not be confirmed. The loop is held for you, nothing is retried, and the launch counts against today's cap."
 		if herr != nil {
 			detail += "; the hold could not be written: " + herr.Error()
+			text = "The start of " + plan.Name + " could not be confirmed, and the hold could not be written, so the loop is not held. Stop it with looptender stop -c " + commandQuote(rep.ConfigPath) + " before anything else. Nothing is retried, and the launch counts against today's cap."
 		}
 		step("start", errors.New(detail), "")
 		entry.Outcome, entry.Detail = coordinatorLaunchUncertain, detail
-		return &studioCoordinatorResult{Outcome: "uncertain", Loop: plan.Loop, Text: "The start of " + plan.Name + " could not be confirmed. The loop is held for you, nothing is retried, and the launch counts against today's cap."}
+		return &studioCoordinatorResult{Outcome: "uncertain", Loop: plan.Loop, Text: text}
 	}
-	step("start", nil, "")
+	step("start", nil, "service manager acknowledged the supervisor")
 	entry.Outcome = coordinatorLaunchDone
-	return &studioCoordinatorResult{Outcome: "done", Loop: plan.Loop, Text: plan.Name + " started; its first turn is running."}
+	return &studioCoordinatorResult{Outcome: "done", Loop: plan.Loop, Text: "The service manager took " + plan.Name + "'s supervisor and it acknowledged starting. Its first turn is not confirmed yet; the loop's page shows it."}
 }
 
 func studioCoordinatorRegister(c *panelChanges, cfg *config.Config, cfgPath string) error {
@@ -961,10 +1154,10 @@ func studioCoordinatorMemory(plan studioCoordinatorPlan) error {
 	return err
 }
 
-func studioCoordinatorInitArgs(plan studioCoordinatorPlan, now time.Time) []string {
+func studioCoordinatorInitArgs(plan studioCoordinatorPlan) []string {
 	args := []string{"--non-interactive", "--json", "--agent", "claude", "--role", "coordinator",
 		"--name", plan.Loop, "--display-name", plan.Name, "--project", plan.Worktree, "--repository", plan.Repo, "--directory", plan.SetupDir,
-		"--task", plan.Task, "--max-sends", strconv.Itoa(studioCoordinatorMaxSends), "--deadline", now.Add(studioCoordinatorDeadline).UTC().Format(time.RFC3339),
+		"--task", plan.Task, "--max-sends", strconv.Itoa(studioCoordinatorMaxSends), "--deadline", plan.Deadline.UTC().Format(time.RFC3339),
 		"--report", plan.Report}
 	if plan.AccountDir != "" {
 		args = append(args, "--account-dir", plan.AccountDir)
@@ -1009,47 +1202,131 @@ func runStudioCoordinatorStart(ctx context.Context, cfgPath string) (int, string
 	return code, errOut.String()
 }
 
+func studioCoordinatorExpectedClaude(plan studioCoordinatorPlan) config.Claude {
+	var rules []string
+	var cmds []initProfileCommand
+	for i, name := range plan.Commands {
+		cmds = append(cmds, initProfileCommand{Name: name, Path: plan.CommandPaths[i]})
+		for _, v := range []string{name, plan.CommandPaths[i]} {
+			if rule := "Bash(" + v + ":*)"; !slices.Contains(rules, rule) {
+				rules = append(rules, rule)
+			}
+		}
+	}
+	rules = append(rules, nativelane.ClaudeHandoffRules(nativelane.ClaudeAllLanesOutPattern(plan.StateDir))...)
+	args := []string{"--allowedTools", strings.Join(rules, ",")}
+	for _, d := range plan.Writable[1:] {
+		args = append(args, "--add-dir", d)
+	}
+	env := map[string]string{"PATH": strings.Join(coordinatorPath(plan.CommandPaths[0], plan.CLI, cmds[1:]), string(os.PathListSeparator))}
+	if plan.AccountDir != "" {
+		env["CLAUDE_CONFIG_DIR"] = plan.AccountDir
+	}
+	return config.Claude{CLI: plan.CLI, Workdir: plan.Worktree, Model: plan.Route.Model, Effort: plan.Route.Effort, PermissionMode: coordinatorClaudePermission, ExtraArgs: args, Env: env}
+}
+
+var studioCoordinatorLoopKeys = map[string][]string{
+	"":         {"adapter", "claude", "daemon", "errors", "group", "lanes_own_folders_only", "limits", "name", "progress", "prompt_file", "provider", "report", "state_dir"},
+	"daemon":   {"interval"},
+	"errors":   {"backoff", "failover_on", "max_reprompts"},
+	"limits":   {"deadline", "max_sends"},
+	"progress": {"repositories", "stall_after", "min_wake_interval", "max_nudges", "idle_spacing"},
+}
+
+func studioCoordinatorRawProblem(path, report string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return err
+	}
+	for k := range doc {
+		if k != "version" && k != "loop" {
+			return fmt.Errorf("its configuration carries %s, which the review did not show", k)
+		}
+	}
+	loop, _ := doc["loop"].(map[string]any)
+	got, has := loop["report"]
+	switch {
+	case report == initReportTelegram && !reflect.DeepEqual(got, map[string]any{"format": initReportTelegram}):
+		return errors.New("its reports differ from the review")
+	case report != initReportTelegram && has:
+		return errors.New("it has reports the review did not show")
+	}
+	for section, allowed := range studioCoordinatorLoopKeys {
+		m := loop
+		if section != "" {
+			m, _ = loop[section].(map[string]any)
+		}
+		for k := range m {
+			if !slices.Contains(allowed, k) {
+				return fmt.Errorf("its configuration carries %s %s, which the review did not show", section, k)
+			}
+		}
+	}
+	return nil
+}
+
 func studioCoordinatorProfileMatches(cfg *config.Config, plan studioCoordinatorPlan) error {
-	c := cfg.Loop.Claude
-	if c == nil || cfg.Loop.Agent.Adapter != "claude" {
-		return errors.New("the loop is not a headless Claude Code loop")
+	if err := studioCoordinatorRawProblem(plan.ConfigPath, plan.Report); err != nil {
+		return err
 	}
-	if c.Workdir != plan.Worktree {
-		return fmt.Errorf("its working folder is %s, not the reviewed worktree", c.Workdir)
+	l := cfg.Loop
+	if l.Agent.Adapter != "claude" || l.Agent.Provider != "claude-code" || l.Claude == nil || l.Codex != nil || l.BB != nil || l.Cursor != nil || l.Antigravity != nil {
+		return errors.New("the loop is not one headless Claude Code route")
 	}
-	if c.PermissionMode != "acceptEdits" {
-		return fmt.Errorf("its permission mode is %q, not accept edits", c.PermissionMode)
+	if want := studioCoordinatorExpectedClaude(plan); !reflect.DeepEqual(*l.Claude, want) {
+		return errors.New("its Claude Code route, arguments, writable folders or environment differ from the review")
 	}
-	if got := extraArgValues(c.ExtraArgs, "--add-dir"); !slices.Equal(got, plan.Writable[1:]) {
-		return fmt.Errorf("its writable folders are %v, not the reviewed ones", got)
+	if l.Name != plan.Loop || l.StateDir != plan.StateDir || l.PromptFile != filepath.Join(plan.SetupDir, "prompt.md") || l.Prompt != "" || l.PromptGoal || l.PromptContext {
+		return errors.New("its name, state folder or prompt differ from the review")
 	}
-	allowed := extraArgValues(c.ExtraArgs, "--allowedTools")
-	if len(allowed) != 1 {
-		return errors.New("its allowed commands are not one reviewed list")
+	if !l.LanesOwnFoldersOnly {
+		return errors.New("its lanes would inherit the coordinator's folders")
 	}
-	handoff := nativelane.ClaudeHandoffRules(nativelane.ClaudeAllLanesOutPattern(cfg.Loop.StateDir))
-	for _, rule := range strings.Split(allowed[0], ",") {
-		name, ok := strings.CutPrefix(rule, "Bash(")
-		if !ok {
-			if slices.Contains(handoff, rule) {
-				continue
-			}
-			return fmt.Errorf("it allows %s, which the review did not show", rule)
-		}
-		name, ok = strings.CutSuffix(name, ":*)")
-		if !ok || (!slices.Contains(plan.Commands, name) && !slices.Contains(plan.CommandPaths, name)) {
-			return fmt.Errorf("it allows %s, which the review did not show", rule)
-		}
+	deadline, derr := time.Parse(time.RFC3339, l.Limits.Deadline)
+	if l.Limits.MaxSends != studioCoordinatorMaxSends || derr != nil || !deadline.Equal(plan.Deadline) {
+		return errors.New("its wake cap or deadline is not the reviewed one")
 	}
-	for _, a := range c.ExtraArgs {
-		for _, bad := range []string{"bypassPermissions", "dangerously", "--permission-mode"} {
-			if strings.Contains(a, bad) {
-				return fmt.Errorf("it carries %s, which the review did not show", a)
-			}
-		}
+	if len(l.Errors.FailoverOn) != 0 || l.Fallbacks != "" || l.Routes != "" || len(l.RoutesAllow) != 0 || l.RouteProfile != "" || cfg.FallbackSet != nil {
+		return errors.New("it has fallback routes the review did not show")
 	}
-	if cfg.Loop.Limits.MaxSends != studioCoordinatorMaxSends {
-		return errors.New("its wake cap is not the reviewed one")
+	if !slices.Equal(l.Progress.Repositories, []string{plan.Repo}) {
+		return errors.New("its repositories differ from the review")
+	}
+	raw, err := os.ReadFile(filepath.Join(plan.SetupDir, "prompt.md"))
+	if err != nil || string(raw) != plan.Prompt {
+		return errors.New("its prompt differs from the review")
+	}
+	m, err := prompt.ComposeWake(l)
+	if err != nil || m.Text != plan.FirstWake {
+		return errors.New("its first wake differs from the one the review showed")
+	}
+	return nil
+}
+
+func studioCoordinatorFirstWake(p studioCoordinatorPlan) (string, error) {
+	text, _, _ := prompt.CurrentWording(p.Prompt)
+	m, err := prompt.ComposeGoal(config.Loop{Name: p.Loop, StateDir: p.StateDir, PromptFile: "prompt.md", Progress: config.Progress{Repositories: []string{p.Repo}}}, text)
+	if err != nil {
+		return "", coordinatorProblem("project", "The first wake cannot be composed: %v.", err)
+	}
+	return m.Text, nil
+}
+
+func studioCoordinatorAgreementMatches(plan studioCoordinatorPlan) error {
+	show := agreementShow(plan.AgreementDir, plan.Slug)
+	if show.Status != agreementStatusConfirmed || show.Agreement == nil {
+		return fmt.Errorf("the project's working agreement is %s, not confirmed", show.Status)
+	}
+	got, want := *show.Agreement, plan.Agreement
+	if plan.AgreementNew {
+		got.AnsweredAt, want.AnsweredAt = "", ""
+	}
+	if !reflect.DeepEqual(got, want) {
+		return errors.New("the project's working agreement differs from the one the review showed")
 	}
 	return nil
 }
@@ -1078,10 +1355,15 @@ func studioCoordinatorPairs(c *panelChanges, cfg *config.Config, plan studioCoor
 		return err
 	}
 	self := loopmsg.LoopOf(cfg.Loop.StateDir, cfg.Loop.Name)
+	loops := c.studioCoordinatorLoops()
 	for _, peer := range plan.Peers {
 		i := slices.IndexFunc(f.Entries, func(e registry.Entry) bool { return dockKey(e.ID) == peer.Key })
 		if i < 0 {
 			return fmt.Errorf("%s is no longer registered", peer.Name)
+		}
+		j := slices.IndexFunc(loops, func(l studioCoordinatorLoop) bool { return l.key == peer.Key })
+		if j < 0 || !loops[j].coordinator || !loops[j].live || loops[j].name != peer.Name || loops[j].loop != f.Entries[i].Loop {
+			return fmt.Errorf("%s is no longer a running coordinator", peer.Name)
 		}
 		other := loopmsg.LoopOf(f.Entries[i].StateDir, f.Entries[i].Loop)
 		if _, err := loopmsg.Allow(dir, self, other, "person", c.now()); err != nil {
