@@ -1349,11 +1349,12 @@ func readInitLine(ctx context.Context, r *bufio.Reader) (string, error) {
 	}
 }
 
-const initRegistrationWarning = "init: warning: the loop was created but its reference was not registered, so BB may offer Add to Looptender on its thread until it is started; register it with looptender registry add -c %s"
+const initRegistrationWarning = "init: warning: the loop was created but its reference was not registered, so Studio does not list it and BB may offer Add to Looptender on its thread until it is started; register it with looptender registry add -c %s"
 
 func initRecordRegistration(e env, cfgPath string) {
 	cfg, err := config.Load(cfgPath)
-	if err != nil || cfg.Loop.Adapter != "bb" || cfg.Loop.BB == nil || cfg.Loop.BB.Thread == "" || cfg.Loop.BB.NewThread {
+	if err != nil {
+		e.errf(initRegistrationWarning, commandQuote(cfgPath))
 		return
 	}
 	if cfg.CheckSources() != nil || registryCommand(env{e.ctx, io.Discard, io.Discard}, []string{"add", "-c", cfg.Path()}) != exitOK {

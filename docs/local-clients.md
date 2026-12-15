@@ -10,6 +10,8 @@ The [run discovery plan](run-discovery.md) adds durable local references and CLI
 
 ## Register explicitly
 
+`looptender init` registers every loop it creates (not with `--dry-run`), whatever its agent, so Studio lists a headless loop before it is first started. The loop stays switched off. If registration fails, `init` still succeeds and prints the `registry add` command to run.
+
 ```sh
 keepgoing registry add -c /private/example-loop/keepgoing.yaml --json
 keepgoing registry list --json

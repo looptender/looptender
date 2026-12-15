@@ -9,7 +9,7 @@ import (
 	"github.com/looptender/looptender/internal/registry"
 )
 
-func TestInitRegistersALoopForAnExistingBBThreadSoBBRecognisesIt(t *testing.T) {
+func TestInitRegistersEveryLoopItCreates(t *testing.T) {
 	setupCortexInitTestEnv(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -51,8 +51,17 @@ func TestInitRegistersALoopForAnExistingBBThreadSoBBRecognisesIt(t *testing.T) {
 	if code, errOut := initLoop("loop-json", "--json"); code != exitOK {
 		t.Fatalf("init --json failed (%d): %s", code, errOut)
 	}
-	if got := names(); strings.Join(got, ",") != "loop-text,loop-json" {
-		t.Fatalf("registered %v, want both created BB thread loops", got)
+	headless := func(name, agent string) {
+		args := []string{"init", "--non-interactive", "--name", name, "--agent", agent,
+			"--project", repo, "--directory", filepath.Join(root, "loops", name), "--task", "Fictional task.", "--no-memory-dir"}
+		if code, _, errOut := runCLIForCortexInitTest(args...); code != exitOK || strings.Contains(errOut, "not registered") {
+			t.Fatalf("init %s failed (%d): %s", agent, code, errOut)
+		}
+	}
+	headless("loop-claude", "claude")
+	headless("loop-codex", "codex")
+	if got := names(); strings.Join(got, ",") != "loop-text,loop-json,loop-claude,loop-codex" {
+		t.Fatalf("registered %v, want every created loop", got)
 	}
 	f, _ := registry.Load(regDir)
 	for _, e := range f.Entries {
