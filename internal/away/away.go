@@ -43,7 +43,7 @@ const (
 	DefaultCeiling = 24 * time.Hour
 	MinFor         = 5 * time.Minute
 	Skew           = 5 * time.Minute
-	MaxScopes      = 8
+	MaxScopes      = 32
 	MaxChanges     = 16
 )
 

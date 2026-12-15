@@ -16,6 +16,8 @@ looptender afk --level quiet        # quiet, routine (the default) or extended
 looptender afk --level extended --extra deploy-on-merge   # asks Touch ID or your password
 looptender afk --until 18:30        # the next 18:30, or an RFC 3339 time
 looptender afk --scope loop:example-api --scope project:example-site
+looptender afk --scope all              # every current loop on this device, listed first
+looptender afk --scope phone            # the saved phone scope
 looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
 ```
 
@@ -26,10 +28,28 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   directory: the repository you are in, matched against the first progress
   repository of each registered loop. Name others with `--scope
   project:NAME` or `--scope loop:NAME`. It never covers the whole device by
-  default. A project is the repository itself (its resolved path), not its
+  default: covering everything is always something you ask for, with
+  `--scope all`. A project is the repository itself (its resolved path), not its
   folder name: two repositories both called `example-app` are two projects.
   When a name matches more than one, `--scope project:NAME` is refused; run
   `afk` from inside the one you mean.
+- **`--scope all`.** Every loop on this device that is current: registered,
+  not archived, superseded, completed, stopped or disabled. That includes
+  loops that are running and loops that are paused or waiting for you; away
+  mode clears no hold or pause, so those stay as they are and are listed as
+  "in scope, held". Before it starts, `afk` prints the loops grouped by
+  project with each one's state and the counts, then what was left out and
+  why. The absence records those loops by name (at most 32), so a loop
+  started later is never covered. It stands alone: it cannot be mixed with
+  other `--scope` names.
+- **The phone scope.** `looptender away phone-scope --scope project:NAME
+  --scope loop:NAME` saves a fixed list of names at the device (`--scope
+  all` fills it with every current loop, as above, and saves their names).
+  `looptender away phone-scope` shows it, `--clear` removes it, and
+  `afk --scope phone` uses it. Saving or clearing it is a person's step,
+  refused from an agent's session like `afk`. `away status` shows it and
+  when it was saved. It is the scope a start from Telegram will use, and
+  Telegram will never widen it.
 - **Ends.** `--for` and `--until` set the end; it may be at most 72
   hours after you went away, or 24 at Extended. With neither, the state ends when you come back,
   or after 24 hours, whichever is first.
