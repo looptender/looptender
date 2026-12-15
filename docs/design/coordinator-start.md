@@ -2,8 +2,9 @@
 
 Status: **decided by the owner on 2026-12-15**: "As recommended" for questions
 2 to 6 and 8, then "agree everything" for questions 1 and 7. All eight are
-answered as recommended. Slice 1 is in progress and carries the AGENTS.md wording
-from section 5; nothing else is built.
+answered as recommended. Slice 1 is built and carried the AGENTS.md wording
+from section 5. Slice 2, a section per project, is built in the plugin; the
+other slices are not.
 
 In short:
 
@@ -235,7 +236,7 @@ Checked against the BB 0.51.0 CLI, the plugin SDK version the plugin pins
 
 | | What the owner sees | Can BB do it | Cost |
 | --- | --- | --- | --- |
-| **A. One section per project** (recommended, narrowly) | Five headings, each with its coordinator and lanes | Yes | Small: the placer takes a section name, and the on/off setting becomes a choice |
+| **A. One section per project** (recommended, narrowly) | Five headings, each with its coordinator and lanes | Yes | Small: the placer takes a section name, and a choice of section joins the on/off setting |
 | **B. One section for every project** | One heading over five coordinators, each with its lanes, in order of activity. This is today's "Looptender" section, or the same one renamed "Coordinators" | Yes | None to keep it; one rename otherwise |
 | **C. One section, coordinators apart from lanes** | Five coordinators, then forty lanes | **No.** A section has no groups inside it. Folding the lanes in B gives most of it | Needs a change in BB |
 | **D. Coordinators in the section, lanes under their project** | Five coordinators; lanes elsewhere | **Not without removing each lane's parent** | Breaks lane wakes and lane counts |
@@ -270,8 +271,13 @@ Under A:
   never moves, and a thread a person already put in a section stays there.
 - Existing coordinators move only from the same tick list as names, one line
   each. The old section is never deleted by Looptender.
-- The setting offers **A section per project**, **One Looptender section** and
-  **Don't move threads**. A person who turned placement off keeps it off.
+- Two settings, as built: the existing on/off switch, "Put supervised threads
+  in a sidebar section", and a choice, "Which sidebar section", between **A
+  section per project** (the default) and **One Looptender section**. One
+  three-way setting was the first plan, but BB reads back a setting's default
+  when it was never set, so a new setting could not tell "never chosen" from a
+  choice and would switch placement back on for a person who had turned it off.
+  Keeping the switch means a person who turned placement off keeps it off.
 
 ## 4. The start flow
 

@@ -442,7 +442,7 @@ retired coordinator's thread may still accept a message without acting on it,
 and looptender never replies or forwards from it
 ([details](operations.md#which-loop-carries-the-work-now)).
 
-**Retired coordinators and the Looptender section.** After a handoff, the
+**Retired coordinators and project sections.** After a handoff, the
 retired coordinator's BB thread is archived, by a person or by the incoming
 coordinator as a convention it follows itself: `bb thread archive <old thread
 id>`, for example `bb thread archive thr_retired_example`. Check before
@@ -451,11 +451,12 @@ lifecycle dependents. An environment is retired once no live thread uses it;
 a managed worktree is then removed from disk once its provider's grace window
 passes, and uncommitted changes in it cannot be recovered. A project checkout
 is never removed. Make sure every lane's work is committed or pushed first. Live
-supervised coordinators sit in a BB thread section named "Looptender", and
-their lanes nest under them in the sidebar. The BB plugin already puts a
-thread set up through it into that section, by default. For a thread set up
-another way, create the section once with
-`bb thread section create Looptender`, and move a coordinator into it with
+supervised coordinators sit in a BB thread section named after their project,
+such as "Example Notes", and their lanes nest under them in the sidebar. The BB
+plugin puts a thread set up through it into its project's section by default,
+or into one "Looptender" section if a person chose that in its settings. For a
+thread set up another way, create the section once with
+`bb thread section create "Example Notes"`, and move a coordinator into it with
 `bb thread update thr_coordinator_example --section <section id>`, taking
 the id from `bb thread section list`. looptender itself does none of this for
 the conversation it leaves: it never modifies, messages, archives or moves
