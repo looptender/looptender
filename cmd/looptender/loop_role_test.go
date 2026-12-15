@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -45,7 +47,7 @@ func TestInitRecordsACoordinatorsRoleAndShowsItsCurrentProvider(t *testing.T) {
 		if got := namingOf(cfg.Loop, "", "codex").DisplayName; got != "Example Notes · Coordinator 2 (Claude Code)" {
 			t.Fatalf("%s: the role was not read as unknown: %q", name, got)
 		}
-		if code, out, errOut := runMain("status", "--json", "-c", cfg.Path()); code != 0 || !strings.Contains(out, "Coordinator 2 (Claude Code)") {
+		if code, out, errOut := loopRoleStatus(cfg.Path()); code != 0 || !strings.Contains(out, "Coordinator 2 (Claude Code)") {
 			t.Fatalf("%s: status %d %s %s", name, code, out, errOut)
 		}
 	}
@@ -124,4 +126,10 @@ func TestOnlyNamingAndInitReadOrWriteTheLoopRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func loopRoleStatus(cfgPath string) (int, string, string) {
+	var out, errb bytes.Buffer
+	code := run(context.Background(), []string{"status", "--json", "-c", cfgPath}, &out, &errb)
+	return code, out.String(), errb.String()
 }
