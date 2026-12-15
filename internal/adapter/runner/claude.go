@@ -13,23 +13,28 @@ import (
 	"github.com/looptender/looptender/internal/evidence"
 )
 
+var claudeSessionTotalVersions = []string{"2.1.337", "2.1.341", "2.1.346"}
+
 var claudeSpec = &Spec{
-	Name:         "claude",
-	Provider:     "claude-code",
-	DefaultCLI:   "claude",
-	AccountEnv:   "CLAUDE_CONFIG_DIR",
-	SettingNames: []string{"cli", "workdir", "model", "effort", "permission_mode", "max_budget_usd", "extra_args", "env"},
-	Prompt:       PromptStdin,
-	MaxOutput:    8 << 20,
-	Capabilities: Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnSpend: true, TellsTurnEnd: true},
-	Argv:         func(set Settings, session, _ string) []string { return claudeArgv(set, session) },
+	Name:                 "claude",
+	Provider:             "claude-code",
+	DefaultCLI:           "claude",
+	AccountEnv:           "CLAUDE_CONFIG_DIR",
+	SettingNames:         []string{"cli", "workdir", "model", "effort", "permission_mode", "max_budget_usd", "extra_args", "env"},
+	Prompt:               PromptStdin,
+	MaxOutput:            8 << 20,
+	Capabilities:         Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnSpend: true, TellsTurnEnd: true},
+	SessionTotalVersions: claudeSessionTotalVersions,
+	Argv:                 func(set Settings, session, _ string) []string { return claudeArgv(set, session) },
 	Read: func(turn Status) Reading {
 		r, ok := ParseClaudeResult(turn.Stdout)
 		if !ok {
 			return Reading{Class: decide.ErrUnknown}
 		}
 		class := r.Class()
-		return Reading{Session: r.SessionID, Completed: !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0, EndedNormally: r.endedNormally(), Class: class, Evidence: r.evidence(turn), CostUSD: r.cost()}
+		turnTokens, sessionTokens := r.tokens()
+		completed := !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0
+		return Reading{Session: r.SessionID, Completed: completed, EndedNormally: r.endedNormally(), Class: class, Evidence: r.evidence(turn), CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed)}
 	},
 	Probe: ProbeSpec{
 		Command: func(p ProbeRequest) ([]string, string) {
@@ -63,6 +68,62 @@ type ClaudeResult struct {
 	StopReason     string `json:"stop_reason"`
 
 	TotalCostUSD json.RawMessage `json:"total_cost_usd"`
+	Usage        json.RawMessage `json:"usage"`
+	ModelUsage   json.RawMessage `json:"modelUsage"`
+}
+
+type claudeTurnTokens struct {
+	Input         float64 `json:"input_tokens"`
+	Output        float64 `json:"output_tokens"`
+	CacheRead     float64 `json:"cache_read_input_tokens"`
+	CacheCreation float64 `json:"cache_creation_input_tokens"`
+}
+
+func (u claudeTurnTokens) sum() float64 { return u.Input + u.Output + u.CacheRead + u.CacheCreation }
+
+func (r ClaudeResult) noUsage(completed bool) string {
+	var u claudeTurnTokens
+	switch {
+	case json.Unmarshal(r.Usage, &u) == nil && u.sum() > 0:
+		return ""
+	case completed || r.Refused():
+		return decide.NoUsage
+	case r.answered():
+		return decide.NoUsageAfterError
+	}
+	return ""
+}
+
+func (r ClaudeResult) answered() bool {
+	var models map[string]struct {
+		Basis string `json:"costBasis"`
+	}
+	if json.Unmarshal(r.ModelUsage, &models) != nil {
+		return false
+	}
+	for _, m := range models {
+		if m.Basis != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (r ClaudeResult) tokens() (turn, session float64) {
+	var u claudeTurnTokens
+	var models map[string]struct {
+		Input         float64 `json:"inputTokens"`
+		Output        float64 `json:"outputTokens"`
+		CacheRead     float64 `json:"cacheReadInputTokens"`
+		CacheCreation float64 `json:"cacheCreationInputTokens"`
+	}
+	if json.Unmarshal(r.Usage, &u) != nil || json.Unmarshal(r.ModelUsage, &models) != nil {
+		return 0, 0
+	}
+	for _, m := range models {
+		session += m.Input + m.Output + m.CacheRead + m.CacheCreation
+	}
+	return u.sum(), session
 }
 
 func (r ClaudeResult) cost() *float64 {
@@ -76,6 +137,28 @@ func (r ClaudeResult) cost() *float64 {
 func (r ClaudeResult) endedNormally() bool {
 	return r.Subtype == "success" && !r.IsError && r.APIErrorStatus == nil && r.APIError == "" &&
 		(r.TerminalReason == "" || r.TerminalReason == "completed") && r.StopReason == "end_turn"
+}
+
+func (r ClaudeResult) models() map[string]ModelCost {
+	var models map[string]struct {
+		USD   float64 `json:"costUSD"`
+		Basis string  `json:"costBasis"`
+	}
+	if json.Unmarshal(r.ModelUsage, &models) != nil || models == nil {
+		return nil
+	}
+	out := make(map[string]ModelCost, len(models))
+	for name, m := range models {
+		c := ModelCost{USD: m.USD}
+		switch m.Basis {
+		case "list":
+			c.Basis = decide.PriceListed
+		case "unknown":
+			c.Basis = decide.PriceGuessed
+		}
+		out[name] = c
+	}
+	return out
 }
 
 func (r ClaudeResult) Refused() bool { return r.StopReason == "refusal" }

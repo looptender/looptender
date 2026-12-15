@@ -667,6 +667,8 @@ func (d *dockReader) readLoop(ctx context.Context, dir string, entry registry.En
 	in.Move = studioLoopMoveOf(validated[entry.ID], now)
 	if f, exists, err := nativelane.Load(entry.StateDir); exists && err == nil {
 		in.NativeLanes = f.Lanes
+	} else if err != nil {
+		in.NativeLanesUnread = true
 	}
 	if in.Client.Snapshot == nil {
 		return in

@@ -35,6 +35,7 @@ type remoteForm struct {
 	stop                                              *stopChoices
 	group                                             []panelGroupTarget
 	names                                             map[string]string
+	reviewed                                          []panelGroupItem
 }
 
 type remoteServer struct {
@@ -403,6 +404,9 @@ func (s *remoteServer) post(w http.ResponseWriter, r *http.Request, peer remote.
 			remoteRefuse(w, http.StatusNotFound, "refused")
 			return
 		}
+		if strings.HasPrefix(path, "/api/v2/loops/") {
+			r = withStudioReview(r)
+		}
 		switch step {
 		case "prepare":
 			s.prepare(w, r, peer, sess, key, device)
@@ -499,6 +503,9 @@ func (s *remoteServer) prepare(w http.ResponseWriter, r *http.Request, peer remo
 			}
 		}
 		p := g.preview
+		if wantsStudioReview(r) {
+			p, f.reviewed = g.studio, g.items
+		}
 		p.Form = value
 		s.keep(value, f)
 		remoteJSON(w, http.StatusOK, remotePrepareReply{Form: value, Preview: &p})
@@ -528,6 +535,9 @@ func (s *remoteServer) prepare(w http.ResponseWriter, r *http.Request, peer remo
 		}
 	}
 	p := rv.preview
+	if wantsStudioReview(r) {
+		p = rv.studio
+	}
 	p.Form = value
 	reply.Preview = &p
 	s.keep(value, f)
@@ -591,7 +601,7 @@ func (s *remoteServer) confirm(w http.ResponseWriter, r *http.Request, peer remo
 	if key == panelGroupKey {
 		ctx, cancel := context.WithTimeout(s.ctx, panelChangeTimeout)
 		defer cancel()
-		g := s.applyGroup(ctx, q.Action, f.group, f.names, q.Lanes)
+		g := studioGroupResult(q.Action, s.applyGroup(ctx, q.Action, f.group, f.names, q.Lanes), f.reviewed)
 		s.reader.forget()
 		res := panelResult{Outcome: g.Outcome, Text: g.Text, Retry: g.Retry, Lines: g.Lines}
 		audit.Outcome = res.Outcome

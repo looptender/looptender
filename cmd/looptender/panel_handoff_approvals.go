@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -55,6 +56,8 @@ type panelHandoffReview struct {
 	RequestDigest  string
 	ControlDigest  string
 	SuccessionHold string
+	RouteProfile   string
+	RoutesDigest   string
 }
 
 func findRegisteredHandoffEntry(entries []registry.Entry, pred handoffPredecessor) (registry.Entry, bool) {
@@ -280,7 +283,8 @@ func (c *panelChanges) prepareHandoffRequest(session, id, action string) panelCh
 		return c.prepareLaneCleanup(session, id, action, req, now)
 	}
 
-	var predCfg *config.Config
+	var predCfg, planned *config.Config
+	routesDigest := ""
 	predLabel := "unregistered loop"
 	predSlug := "unregistered"
 	if action == panelHandoffApprove {
@@ -292,6 +296,17 @@ func (c *panelChanges) prepareHandoffRequest(session, id, action string) panelCh
 		}
 		predLabel = livePredecessorLabel(entry)
 		predSlug = entry.Loop
+		if req.Continue != nil && req.Continue.FollowStandard {
+			ctx, cancel := context.WithTimeout(c.ctx, panelChangeTimeout)
+			defer cancel()
+			o := initOptionsFromHandoffContinue(req)
+			if _, planned, err = planInit(ctx, &o, c.handoffLookPath()); err != nil {
+				return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: panelHandoffPlanInitRefusal(err)}}
+			}
+			if routesDigest, err = plannedRoutesDigest(planned); err != nil {
+				return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "The new loop's routes could not be read for this review. Nothing was changed."}}
+			}
+		}
 	} else {
 		if regDir, rerr := registryDirectory(c.registry); rerr == nil {
 			if regFile, rerr := registry.Load(regDir); rerr == nil {
@@ -331,7 +346,8 @@ func (c *panelChanges) prepareHandoffRequest(session, id, action string) panelCh
 			add("Display name: " + req.Continue.DisplayName + ".")
 		}
 		if req.Continue.FollowStandard {
-			add("Routes: follows the standard route list.")
+			add(handoffRoutesLine(planned))
+			add(handoffRouteListLine(planned))
 		} else {
 			add("Routes: own route configuration (not following standard routes).")
 		}
@@ -416,6 +432,8 @@ func (c *panelChanges) prepareHandoffRequest(session, id, action string) panelCh
 			RequestDigest:  req.Digest,
 			ControlDigest:  req.Predecessor.ControlDigest,
 			SuccessionHold: req.Predecessor.SuccessionHold,
+			RouteProfile:   plannedHandoffProfile(planned),
+			RoutesDigest:   routesDigest,
 		},
 	})
 	p.Form = value
@@ -542,6 +560,10 @@ func (c *panelChanges) confirmHandoffRequest(session, id, action, value string) 
 }
 
 func panelHandoffPlanInitRefusal(err error) string {
+	var missing *routeProfileMissingError
+	if errors.As(err, &missing) {
+		return "Could not prepare the successor setup: the earlier loop keeps to route profile " + missing.profile + ", which is not in the standard route list. Put the profile back in the list, or remove it from the earlier loop, then review again. Nothing was created."
+	}
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "setup directory must be new"):
@@ -574,8 +596,16 @@ func (c *panelChanges) executeHandoffContinue(ctx context.Context, dir string, r
 	o := initOptionsFromHandoffContinue(req)
 	silent := env{ctx: ctx, stdout: io.Discard, stderr: io.Discard}
 	files, cfg, err := planInit(ctx, &o, c.handoffLookPath())
+	if handoffProfileChanged(review.RouteProfile, cfg, err) {
+		return panelResult{Outcome: "review_again", Text: "The earlier loop's route profile changed after you reviewed this request. Nothing was created. Review it again.", Retry: true}
+	}
 	if err != nil {
 		return panelResult{Outcome: "refused", Text: panelHandoffPlanInitRefusal(err)}
+	}
+	if req.Continue.FollowStandard {
+		if digest, err := plannedRoutesDigest(cfg); err != nil || digest != review.RoutesDigest {
+			return panelResult{Outcome: "review_again", Text: "The routes the new loop would get changed after you reviewed this request. Nothing was created. Review it again.", Retry: true}
+		}
 	}
 	if err := planInitDecisions(silent, &o, cfg); err != nil {
 		return panelResult{Outcome: "refused", Text: panelHandoffDecisionsRefusal(err)}
@@ -774,4 +804,58 @@ func (c *panelChanges) executeHandoffArchive(ctx context.Context, dir string, re
 		Outcome: "done",
 		Text:    fmt.Sprintf("Approved: archived loop %s. No files were deleted.", req.Predecessor.Loop),
 	}
+}
+
+func handoffRoutesLine(planned *config.Config) string {
+	if profile := plannedHandoffProfile(planned); profile != "" {
+		return "Routes: follows route profile " + profile + " of the standard route list, as the earlier loop does; its routes can change later in routes.yaml."
+	}
+	return "Routes: follows the standard route list; its routes can change later in routes.yaml."
+}
+
+func handoffRouteListLine(planned *config.Config) string {
+	var routes []string
+	for _, r := range plannedRoutes(planned) {
+		detail := r.Provider
+		for _, part := range []string{r.Model(), r.Effort()} {
+			if part != "" {
+				detail += ", " + part
+			}
+		}
+		routes = append(routes, fmt.Sprintf("%d. %s (%s)", len(routes)+1, r.ID, detail))
+	}
+	if len(routes) == 0 {
+		return "Routes after its first: none apply to the new loop now."
+	}
+	return "Routes after its first, in order: " + strings.Join(routes, "; ") + "."
+}
+
+func plannedHandoffProfile(planned *config.Config) string {
+	if planned == nil {
+		return ""
+	}
+	return planned.Loop.RouteProfile
+}
+
+func plannedRoutes(planned *config.Config) []config.Candidate {
+	if planned == nil || !planned.Loop.FollowsStandard() || planned.FallbackSet == nil {
+		return nil
+	}
+	return planned.FallbackSet.Candidates
+}
+
+func plannedRoutesDigest(planned *config.Config) (string, error) {
+	raw, err := json.Marshal(plannedRoutes(planned))
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(raw)), nil
+}
+
+func handoffProfileChanged(reviewed string, planned *config.Config, err error) bool {
+	var missing *routeProfileMissingError
+	if errors.As(err, &missing) {
+		return missing.profile != reviewed
+	}
+	return err == nil && plannedHandoffProfile(planned) != reviewed
 }

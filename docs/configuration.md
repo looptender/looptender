@@ -58,6 +58,7 @@ loop:
 | `switch_at` | no | Optional fraction in `(0, 1]` of any reported quota window at or above which the loop switches to a confirmed fallback at turn end (since v0.3.0; `0` disables it). |
 | `routes` | no | `standard`: follow the person's [standard route list](routes.md) instead of a `fallbacks` file. v0.2.0. Excludes `fallbacks`; for `bb`, `claude` and `codex` loops. |
 | `routes_allow` | no | With `routes: standard`: `[new_conversation]` lets a standard route that starts a new conversation apply to this loop. Off by default. |
+| `route_profile` | no | With `routes: standard`: the name of a [profile](routes.md#profiles-unreleased) in the standard list. The loop resolves only that profile's routes, in its order, and never falls back to the whole list. Unreleased; every build that reads the loop must know it. |
 | `probe` | for switch-back and timing | How to probe the primary, with the same fields as a candidate's `probe`. The kind defaults from `provider`. |
 | `timing` | no | Usage-aware timing. Off by default. It probes the first route on a schedule to collect usage readings of its allowance and, with `steps`, moves a BB loop between routes on its own thread at turn boundaries. See [timing](#timing). |
 | `refusal` | no | `ask_after`: how many refused turns in a row ask a person (default 10, `0` never). See [refusal](#refusal). |
