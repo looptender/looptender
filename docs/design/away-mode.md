@@ -2192,9 +2192,11 @@ and whether Cortex and Studio's other pages use them too.
 
 ### 12.12 An agent's note to the phone
 
-Proposed, not decided (owner direction, 2026-12-15: an agent should be able
-to send the person a short Telegram note when something is worth knowing
-now). This is the smallest form that keeps the rules above. Questions 36 to
+Decided 2026-12-16: the owner answered questions 36 to 40 as recommended
+(owner direction, 2026-12-15: an agent should be able to send the person a
+short Telegram note when something is worth knowing now). Nothing is built
+yet; before the first code slice the owner sees the exact sentence agents are
+given, below. This is the smallest form that keeps the rules above. Questions 36 to
 40 follow.
 
 **The form: an urgent question.** No new channel or record. An agent marks a
@@ -2248,10 +2250,18 @@ adds only one Telegram line, chosen from a fixed list:
   paraphrase of an earlier one) without reading its meaning, which it must
   not do. So with the text opt-in on, "nothing about what was refused leaves
   the device" holds only as far as the agent follows it: a cooperative rule,
-  not an enforced one. The slice adds the instruction "never describe a
-  refusal in a note" to the [coordinating-lanes](../coordinating-lanes.md)
-  guidance and to the wake line's away record. With the default, the fixed
-  line only, the rule stays enforced.
+  not an enforced one. The wake line itself stays values only, as AGENTS.md
+  requires. The instruction goes where agents are told what that line means:
+  the keepgoing skill's away paragraph and [operations](../operations.md#when-the-person-is-away),
+  right after the sentence on how to queue a question, and the
+  [coordinating-lanes](../coordinating-lanes.md) guidance. The sentence is:
+
+  > Never describe a refusal, a policy block or an account restriction in a
+  > note, not even in paraphrase: an urgent question
+  > (`looptender away ask --urgent`) may send its text to the person's phone,
+  > and Looptender does not read it to check.
+
+  With the default, the fixed line only, the rule stays enforced.
 - **What stops it becoming a spam channel.**
   - At most **1 urgent note per loop per hour** and **4 per loop per
     absence**; over that, the note is queued as an ordinary question and
@@ -2277,7 +2287,8 @@ adds only one Telegram line, chosen from a fixed list:
   receives gains "an agent's note text, only with the per-absence opt-in";
   coordinating lanes gains the two instructions above.
 
-**Questions for the owner (36 to 40).**
+**Questions for the owner (36 to 40).** *Decided 2026-12-16: all five as
+recommended.* Each is kept below as it was asked.
 
 36. **The form.** On the phone: "a loop has an urgent question · 1
     waiting"; the full note waits in `back`. What could go wrong: little; a
@@ -2287,8 +2298,9 @@ adds only one Telegram line, chosen from a fixed list:
     fixed line. What could go wrong: the text can name loops and projects, so
     it is offered only when names are on; and keeping refusal details out
     then relies on the agent following its rule, because Looptender does not
-    judge meaning. Turning text on also adds one instruction to the
-    approved wake-line wording: never describe a refusal in a note.
+    judge meaning. Turning text on also adds one instruction to what agents
+    are told about the wake line (the sentence under **Refusal content**):
+    never describe a refusal in a note.
     Recommended: off by default, a tick box per absence that needs the names
     box and turns off with it.
 38. **The caps.** On the phone: at most one note per loop an hour, four per
@@ -2410,3 +2422,10 @@ only at the device; a Telegram extend never shortens an absence.
 
 - Section 12.11, a note on friendlier project names (not a decision), and
   section 12.12, an agent's note to the phone, with questions 36 to 40.
+
+2026-12-16, decided:
+
+- The owner answered questions 36 to 40 as recommended. Section 12.12 now
+  gives the exact sentence agents are told, and says where it goes: in the
+  instructions about the wake line, not in the line itself, which stays
+  values only.
