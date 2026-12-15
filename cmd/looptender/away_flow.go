@@ -18,6 +18,7 @@ type awayStartPlan struct {
 	now      time.Time
 	level    string
 	result   away.Record
+	same     func(cur *away.Record) bool
 }
 
 type awayStartResult struct {
@@ -38,7 +39,7 @@ func (e *awayPresenceRefused) Error() string {
 	if e.level == away.Extended {
 		return fmt.Sprintf("Extended needs the Touch ID or password check at the device, and it did not confirm (%v); nothing changed", cloudPresenceError(e.cause))
 	}
-	return fmt.Sprintf("no BB push channel is set up for the loops in scope, so the start notice would reach nobody, and the Touch ID or password check did not confirm it (%v); nothing changed", cloudPresenceError(e.cause))
+	return fmt.Sprintf("no channel is set up to tell you (a Telegram pairing, or a report channel on a loop in scope), so the start notice would reach nobody, and the Touch ID or password check did not confirm it (%v); nothing changed", cloudPresenceError(e.cause))
 }
 
 func awayPlanStart(cur *away.Record, level string, extras []string, digest string, scopes []string, known []away.Project, loops []awayLoopRef, until time.Time, length time.Duration, now time.Time) (awayStartPlan, error) {
@@ -116,6 +117,9 @@ func awayRunStart(ctx context.Context, plan awayStartPlan, dir string, presence 
 		start.By.Check = away.CheckPresence
 	}
 	r, err := away.Update(dir, func(cur *away.Record, _ bool) (away.Change, error) {
+		if plan.same != nil && !plan.same(cur) {
+			return away.Change{}, errAwayChangedMeanwhile
+		}
 		next, ext, err := away.Begin(cur, start, plan.now)
 		if err == nil && start.By.Check == away.CheckPresence && !awayConfirmedSame(plan.result, next) {
 			return away.Change{}, errAwayChangedMeanwhile

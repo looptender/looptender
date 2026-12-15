@@ -221,7 +221,7 @@ func TestStudioAwayWithNoChannelAsksForPresence(t *testing.T) {
 	}
 	s.w.h.changes.presence = studioFakePresence{available: true, ok: true, asked: &asked}
 	conf = s.run(t, studioAwayStart)
-	if conf.Result.Outcome != "done" || !strings.Contains(conf.Result.Text, "No BB push channel") {
+	if conf.Result.Outcome != "done" || !strings.Contains(conf.Result.Text, "No channel is set up") {
 		t.Fatalf("confirmed = %+v", conf.Result)
 	}
 	r, _ := away.Load(s.awayDir)

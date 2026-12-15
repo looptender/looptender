@@ -85,6 +85,12 @@ type initReport struct {
 	MemoryDir              *initMemoryDirReport    `json:"memoryDir,omitempty"`
 	ModelPolicy            *initModelPolicyReport  `json:"modelPolicy,omitempty"`
 	RouteProfile           *initRouteProfileReport `json:"routeProfile,omitempty"`
+	Role                   string                  `json:"role"`
+	CoordinatorProfile     *initCoordinatorProfile `json:"coordinatorProfile,omitempty"`
+	WorkingAgreement       string                  `json:"workingAgreement,omitempty"`
+	WorkingAgreementPreset string                  `json:"workingAgreementPreset,omitempty"`
+	WorkingAgreementReason string                  `json:"workingAgreementReason,omitempty"`
+	Report                 string                  `json:"report"`
 }
 
 type initModelPolicyReport struct {
@@ -201,6 +207,13 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 		r.Limits.NoProgressTimeout = o.noProgressTimeout.String()
 	}
 	r.Limits.LaneProgress = o.laneProgress
+	r.Report = orDefault(o.report, initReportOff)
+	if a := o.agreement; a != nil {
+		r.WorkingAgreement, r.WorkingAgreementReason = a.State, a.Reason
+		if a.State == initAgreementSet || a.State == initAgreementPlanned || a.State == initAgreementUnconfirmed {
+			r.WorkingAgreementPreset = a.Answers.Preset
+		}
+	}
 	if o.dryRun {
 		r.Outcome = "preview"
 	}
@@ -224,6 +237,7 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	if name := cfg.Loop.RouteProfile; name != "" {
 		r.RouteProfile = &initRouteProfileReport{Name: name, From: o.routeProfileFrom}
 	}
+	r.Role, r.CoordinatorProfile = initRoleName(o), o.coordinator
 	r.NewThreadOffer = o.offer
 	r.Routes = "none"
 	if cfg.Loop.FollowsStandard() {

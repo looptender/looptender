@@ -685,8 +685,14 @@ func initMemoryPlan(o *initOptions, files map[string][]byte) error {
 	return nil
 }
 func writeSelectedInit(o initOptions, files map[string][]byte, spec *control.GoalSpec) (*control.Goal, error) {
+	if o.memory == nil && o.coordinator != nil {
+		return writeInitDefaultWith(o.directory, files, spec, createCoordinatorBriefs)
+	}
 	if o.memory == nil {
 		return writeInit(o.directory, files, spec)
+	}
+	if o.coordinator != nil {
+		return nil, errors.New("--role coordinator cannot be combined with a WORK memory binding")
 	}
 	if o.creation == nil {
 		return nil, snapshot.ErrCreation

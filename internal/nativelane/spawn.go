@@ -37,6 +37,7 @@ type Request struct {
 	PromptText   string
 	SpentUntil   time.Time
 	AllowedRepos []string
+	OwnFolders   bool
 }
 
 var ErrMetered = errors.New("native lanes: a lane does not run on a metered route; its spend would not count against the loop's ceilings")
@@ -169,7 +170,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	prompt += HandoffInstructions(r.ID)
 	laneDir := LaneDir(r.StateDir, r.ID)
 	worktree := filepath.Join(laneDir, worktreeName)
-	agent, err := LaneAgent(r.Agent, worktree, HandoffPath(r.StateDir, r.ID), r.ID)
+	agent, err := LaneAgentWith(r.Agent, worktree, HandoffPath(r.StateDir, r.ID), r.ID, r.OwnFolders)
 	if err != nil {
 		return Lane{}, err
 	}

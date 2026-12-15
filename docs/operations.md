@@ -88,6 +88,15 @@ A daemon keeps writing long after it starts: its state directory on every check,
 
 For a daemon already running in such a sandbox, `doctor` reports `supervisor.session_claims` as an error when the daemon answers and its last recorded check failed on the session claim. When doctor itself can write the claim directory, it says the daemon most likely runs in an inherited sandbox and should be ended and started again from a person's terminal. Fixtures use a read-only temporary directory and a writable control; no live sandboxed start was run.
 
+### A headless loop's first session is a person's start
+
+`start` refuses, changing nothing, when it would begin the first session of a headless loop from a session carrying `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP`, or from a process started by an agent. That start creates a new conversation, so it is a person's step: run `looptender start -c PATH` from an ordinary terminal. With `--json` the reason is `first_session_needs_person`.
+
+- **Covered:** Claude Code, Codex, Grok Build, Antigravity, and custom agent definitions that declare exact resume. "First session" means the primary route has no saved session yet. For Antigravity and for Grok Build with `transport: acp`, that is the ACP session record (`acp-session.json`); for the others it is the saved session ID. A Grok Build ACP loop ignores a session ID left over from the print transport.
+- **Unreadable record:** a session record that cannot be read safely is refused the same way, since it may be a first session. That covers a symbolic link at the state folder, at `targets/primary` or at the record; a file that is not regular or is too large; and a session ID the adapter would not accept (a UUID for Claude Code, Codex and Grok Build print; the definition's own token rule for a custom definition). On macOS and Linux each folder is opened without following links; on Windows each folder and the record are checked for links and then opened by path, so a swap timed between the check and the open is not caught there. A person can check the record and start the loop.
+- **Unchanged:** starting a loop whose session already exists, a BB loop, a process loop, a sessionpipe loop, and a custom definition that cannot resume (it starts a fresh conversation on every turn by design).
+- **Cooperative:** the check reads the environment, and on macOS and Linux also the process's parents; on Windows and other systems only the environment markers. An agent in a plain terminal is not seen. The refusal says so.
+
 ### How a wake reads in a BB thread
 
 Every message looptender sends to an existing BB thread with `bb thread tell` starts with one fixed line:
@@ -1159,7 +1168,7 @@ keepgoing report test --dry-run   # print the body
 keepgoing report test             # deliver it
 ```
 
-Events: `wake`, `nudge`, `reprompt`, `handoff`, `switch_back`, `degraded`, `recovered`, `await_user`, `limit_wait` (v0.2.0), `network_wait` (v0.2.0), `child_error` (v0.2.0), `child_recovery`, `refusal_streak`, `peer_overdue`, `check_gap` (v0.2.0), `hung_turn` (v0.2.0), `complete` (v0.1.3+), `stop`, `error`, `probe_failed`, `test`, `away`, or `all`. `complete`, and in v0.2.0 `limit_wait`, `network_wait`, `child_error`, and `peer_overdue`, are included in the default event list on `main`; an explicit event list must include them or `all`. `check_gap` and `hung_turn` are not: name them, or `all`, to receive them. `complete`, `limit_wait`, `network_wait`, `child_error`, `peer_overdue`, `check_gap` and `hung_turn` make a single attempt without following redirects. Other events retain their existing one-retry policy. `keepgoing report test` sends a `test` event, whatever events are subscribed. `looptender afk` sends an `away` event only through the BB push channels of the loops in scope, with no project or loop name ([away mode](away-mode.md)).
+Events: `wake`, `nudge`, `reprompt`, `handoff`, `switch_back`, `degraded`, `recovered`, `await_user`, `limit_wait` (v0.2.0), `network_wait` (v0.2.0), `child_error` (v0.2.0), `child_recovery`, `refusal_streak`, `peer_overdue`, `check_gap` (v0.2.0), `hung_turn` (v0.2.0), `complete` (v0.1.3+), `stop`, `error`, `probe_failed`, `test`, `away`, or `all`. `complete`, and in v0.2.0 `limit_wait`, `network_wait`, `child_error`, and `peer_overdue`, are included in the default event list on `main`; an explicit event list must include them or `all`. `check_gap` and `hung_turn` are not: name them, or `all`, to receive them. `complete`, `limit_wait`, `network_wait`, `child_error`, `peer_overdue`, `check_gap` and `hung_turn` make a single attempt without following redirects. Other events retain their existing one-retry policy. `keepgoing report test` sends a `test` event, whatever events are subscribed. `looptender afk` sends an `away` event to the device's Telegram pairing and through the BB push, Telegram, Slack, Discord, ntfy and Pushover channels of the loops in scope, with no project or loop name ([away mode](away-mode.md)).
 
 ### Starting a new conversation on purpose
 
@@ -1311,10 +1320,9 @@ nothing cannot.
   CLI, `process` and Sessionpipe): after the refusal or restriction, a person
   resumes the loop or a new away start covers it, and the loop is idle. While
   the refusal is still the loop's latest reading, only the resume answers it.
-  A resume counts from a terminal with no agent marker, Studio or Telegram; that
-  is a cooperative check, not proof of a person. One from an agent's session,
-  or from the menu or another local client, whose record does not say who
-  asked, does not count. When the loop is refused again after its next prompt,
+  A resume counts from a terminal or the menu with no agent marker, Studio or
+  Telegram; that is a cooperative check, not proof of a person. One from an
+  agent's session does not count. When the loop is refused again after its next prompt,
   the wait starts again.
 
 An ending from before the refusal and a session that is gone never count.

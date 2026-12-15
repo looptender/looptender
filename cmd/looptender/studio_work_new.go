@@ -91,6 +91,7 @@ type studioWorkNewPreview struct {
 type studioWorkNewResult struct {
 	Outcome string          `json:"outcome"`
 	Text    string          `json:"text"`
+	Field   string          `json:"field,omitempty"`
 	Retry   bool            `json:"retry,omitempty"`
 	Lane    *studioWorkLane `json:"lane,omitempty"`
 }
@@ -147,11 +148,16 @@ type studioRouteSpec struct {
 }
 
 func isStudioWorkNewPath(rest string) bool {
-	return rest == studioWorkNewPrepare || rest == studioWorkNewConfirm
+	return rest == studioWorkNewPrepare || rest == studioWorkNewConfirm || isStudioCoordinatorPath(rest)
 }
 
 func isStudioWorkNewRequestPath(urlPath string) bool {
-	return strings.HasSuffix(urlPath, "/"+studioWorkNewPrepare) || strings.HasSuffix(urlPath, "/"+studioWorkNewConfirm)
+	for _, p := range []string{studioWorkNewPrepare, studioWorkNewConfirm, studioCoordinatorPrepare, studioCoordinatorConfirm} {
+		if strings.HasSuffix(urlPath, "/"+p) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *panelChanges) isStrictPersonSession(session string) bool {
@@ -163,6 +169,12 @@ func studioWorkRefused(text string) studioWorkNewReply {
 		SchemaVersion: studioSchemaVersion,
 		Result:        &studioWorkNewResult{Outcome: "refused", Text: text},
 	}
+}
+
+func studioWorkRefusedAt(field, text string) studioWorkNewReply {
+	reply := studioWorkRefused(text)
+	reply.Result.Field = field
+	return reply
 }
 
 func studioWorkReviewAgain(text string) studioWorkNewReply {
@@ -613,11 +625,11 @@ func (c *panelChanges) prepareStudioWorkNew(session string, req studioWorkNewPre
 		return studioWorkRefused("Unsupported work kind. Choose \"lane\".")
 	}
 	if !panelKeyPattern.MatchString(req.Parent) {
-		return studioWorkRefused("Choose a registered parent coordinator loop.")
+		return studioWorkRefusedAt("parent", "Choose the coordinator this lane belongs to.")
 	}
 	entry, _, _, ok := panelEntry(c.registry, req.Parent)
 	if !ok {
-		return studioWorkRefused("The chosen parent loop is not registered. Nothing was started.")
+		return studioWorkRefusedAt("parent", "This coordinator is not registered on this device. Choose another. Nothing was started.")
 	}
 	cfg, ok := clientConfig(entry)
 	if !ok {
@@ -626,39 +638,39 @@ func (c *panelChanges) prepareStudioWorkNew(session string, req studioWorkNewPre
 	now := c.now().UTC()
 	ctrl, holdReason := studioWorkParentHoldReason(cfg, now)
 	if holdReason != "" {
-		return studioWorkRefused(holdReason)
+		return studioWorkRefusedAt("parent", holdReason)
 	}
 	if !studioWorkRepoAllowed(cfg, req.Repo) {
-		return studioWorkRefused("The chosen repository must be one tracked by the parent loop. Cross-project launches are refused.")
+		return studioWorkRefusedAt("repo", "Choose one of this coordinator's own repositories. A lane cannot work in another project's repository. Nothing was started.")
 	}
 	repo := filepath.Clean(req.Repo)
 	base := strings.TrimSpace(req.Base)
 	if base == "" {
-		base = "origin/main"
+		base = studioWorkRepoChoice(context.Background(), studioRunGit, repo).DefaultBase
 	}
 	if !studioWorkValidRef(base) {
-		return studioWorkRefused("The base ref is invalid. Nothing was started.")
+		return studioWorkRefusedAt("base", "Choose the branch to start from, such as origin/main. Nothing was started.")
 	}
 	branch := strings.TrimSpace(req.Branch)
 	if !studioLaneBranchOK(branch) {
-		return studioWorkRefused("A new branch name of ASCII letters, digits, '-', '_', '.' and '/' is required; it is published in the lane's record. Nothing was started.")
+		return studioWorkRefusedAt("branch", "Name the new branch with letters, digits, '-', '_', '.' and '/' only, such as lane/fix-docs-links. It is published in the lane's record. Nothing was started.")
 	}
 	id := strings.TrimSpace(req.ID)
 	if id == "" {
 		id = studioWorkDeriveID(branch)
 	}
 	if !nativelane.ValidID(id) {
-		return studioWorkRefused("Lane ID must be 1-40 lowercase letters, digits or dashes.")
+		return studioWorkRefusedAt("id", "A lane ID is 1 to 40 lowercase letters, digits or dashes, such as fix-docs-links.")
 	}
 	if len(req.Brief) > studioWorkNewMaxBrief || strings.TrimSpace(req.Brief) == "" {
-		return studioWorkRefused(fmt.Sprintf("A non-empty brief of at most %d bytes is required.", studioWorkNewMaxBrief))
+		return studioWorkRefusedAt("brief", fmt.Sprintf("Describe the task for the lane, in at most %d KiB.", studioWorkNewMaxBrief>>10))
 	}
 	lf, _, err := nativelane.Load(cfg.Loop.StateDir)
 	if err != nil {
 		return studioWorkRefused("The parent loop's lanes record could not be read. Nothing was started.")
 	}
 	if !lf.Enabled {
-		return studioWorkRefused("Looptender lanes are not enabled for this loop; a person must run `looptender lanes enable` from a terminal first.")
+		return studioWorkRefusedAt("parent", "Lanes are not turned on for this coordinator. A person turns them on from a terminal with `looptender lanes enable`. Nothing was started.")
 	}
 	running := nativelane.ActiveOrUnknown(lf)
 	today := nativelane.SpawnedSince(lf, now.Add(-24*time.Hour))
@@ -671,14 +683,14 @@ func (c *panelChanges) prepareStudioWorkNew(session string, req studioWorkNewPre
 		return studioWorkRefused(fmt.Sprintf("Daily cap reached: %d of %d lanes started in the last 24 hours. Nothing was started.", today, lf.MaxPerDay))
 	}
 	if _, dup := lf.Find(id); dup {
-		return studioWorkRefused(fmt.Sprintf("Lane %q already exists on this loop. Choose another ID.", id))
+		return studioWorkRefusedAt("id", fmt.Sprintf("This coordinator already has a lane called %q. Choose another lane ID or branch name.", id))
 	}
 	if admitted, reason := lanesAdmitted(); !admitted {
 		return studioWorkRefused("Deferred by machine load admission: " + strings.TrimPrefix(reason, "deferred: ") + ". Nothing was started.")
 	}
 	routeID, routeSource, agent, err := c.resolveStudioWorkRoute(cfg, req.Route, repo)
 	if err != nil {
-		return studioWorkRefused("Route unavailable: " + err.Error() + ". Nothing was started.")
+		return studioWorkRefusedAt("route", "Route unavailable: "+err.Error()+". Nothing was started.")
 	}
 	laneSpec := studioWorkAgentSpec(agent)
 	parentSpec := studioWorkAgentSpec(cfg.Loop.Agent)
@@ -835,6 +847,7 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 		Branch:     rv.branch,
 		PromptText: rv.brief,
 		SpentUntil: spentUntil,
+		OwnFolders: cfg.Loop.LanesOwnFoldersOnly,
 	}, deps)
 	sessHash := studioWorkSessionRef(session)
 	if err != nil {

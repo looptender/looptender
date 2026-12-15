@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"path/filepath"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/away"
@@ -47,16 +51,144 @@ func awayDigestText(r away.Record) string {
 	return fmt.Sprintf("a digest every %s (at most %d); other notices wait for the next one, or push at once when no more are due", every, away.MaxDigests)
 }
 
+type awayNeedsNotice struct {
+	Level string
+	Needs string
+}
+
+func (n awayNeedsNotice) Text() string {
+	return "away notice"
+}
+
+func (n awayNeedsNotice) Data() map[string]any {
+	return map[string]any{"level": n.Level, "needs": n.Needs}
+}
+
 type awayBatching struct {
 	inner report.Reporter
 	cfg   *config.Config
+	hold  bool
 }
 
 func (b awayBatching) Report(ctx context.Context, e report.Event) error {
-	if awayHoldNotice(b.cfg, e, awayNow().UTC()) {
+	if b.hold && awayHoldNotice(b.cfg, e, awayNow().UTC()) {
 		return nil
 	}
-	return b.inner.Report(ctx, e)
+	err := b.inner.Report(ctx, e)
+	if b.cfg.Loop.Report == nil || b.cfg.Loop.Report.Format != "telegram" {
+		awayForward(ctx, b.cfg, e)
+	}
+	return err
+}
+
+var awayForwardTypes = map[string]bool{"await_user": true, "complete": true, "refusal_streak": true}
+
+func awayForward(parent context.Context, cfg *config.Config, e report.Event) {
+	if !awayForwardTypes[e.Type] {
+		return
+	}
+	tg, ok := awayTelegramChannel()
+	if !ok {
+		return
+	}
+	now := awayNow().UTC()
+	dir, err := awayDir()
+	if err != nil {
+		return
+	}
+	r, err := away.Current(dir, now)
+	if err != nil || r == nil || !r.Active() {
+		return
+	}
+	loops, err := awayLoops("")
+	if err != nil || !awaySelfInScope(cfg, *r, loops) {
+		return
+	}
+	code := awayNeedsCode(cfg, e, *r, loops)
+	if code == "" {
+		return
+	}
+	print := ""
+	if code == "all_held" {
+		print = awayAllHeldPrint(*r, loops)
+		if r.AllHeldSent(print) {
+			return
+		}
+	}
+	claimed := true
+	_, err = away.Update(dir, func(cur *away.Record, unreadable bool) (away.Change, error) {
+		if unreadable || cur == nil || cur.ID != r.ID || !cur.Active() {
+			return away.Change{}, nil
+		}
+		next, ok := away.ClaimForward(*cur, code == "refused" || code == "spend", now)
+		if !ok && print != "" {
+			next.Forwards.AllHeld = print
+		}
+		claimed = ok
+		return away.Change{Next: &next}, nil
+	})
+	if err != nil {
+		_ = away.NoteUnrecorded(dir, r.ID, now)
+	} else if !claimed {
+		return
+	}
+	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
+	defer cancel()
+	failed := tg.Send(ctx, awayNeedsNotice{Level: r.Level, Needs: code}) != nil
+	if !failed && print == "" {
+		return
+	}
+	_, _ = away.Update(dir, func(cur *away.Record, unreadable bool) (away.Change, error) {
+		if unreadable || cur == nil || cur.ID != r.ID || !cur.Active() {
+			return away.Change{}, nil
+		}
+		var next away.Record
+		if failed {
+			next = away.NoteForwardFailed(*cur, now)
+		} else {
+			next = away.NoteAllHeld(*cur, print, now)
+		}
+		return away.Change{Next: &next}, nil
+	})
+}
+
+func awayAllHeldPrint(r away.Record, loops []awayLoopRef) string {
+	var parts []string
+	for _, l := range awayInScope(r, loops) {
+		ctl, err := control.Load(l.entry.StateDir)
+		if err != nil {
+			parts = append(parts, l.entry.StateDir+"|unreadable")
+			continue
+		}
+		hold, _ := away.HoldOf(ctl)
+		parts = append(parts, fmt.Sprintf("%s|%s|%t|%d", filepath.Clean(l.entry.StateDir), hold, ctl.Completed, ctl.UpdatedAt.UnixNano()))
+	}
+	sort.Strings(parts)
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
+	return hex.EncodeToString(sum[:])
+}
+
+func awayNeedsCode(cfg *config.Config, e report.Event, r away.Record, loops []awayLoopRef) string {
+	hold := ""
+	if ctl, err := control.Load(cfg.Loop.StateDir); err == nil {
+		hold, _ = away.HoldOf(ctl)
+	}
+	if h, _ := e.Data["hold"].(string); h == away.HoldRefused || h == away.HoldRestricted || h == away.HoldSpend {
+		hold = h
+	}
+	switch {
+	case e.Type == "complete":
+		return "complete"
+	case e.Type == "refusal_streak", hold == away.HoldRefused, hold == away.HoldRestricted:
+		return "refused"
+	case hold == away.HoldSpend:
+		return "spend"
+	case e.Data["hold"] == "send_limit":
+		return "send_limit"
+	case awayAllHeld(r, loops, cfg.Loop.StateDir, e.Data["pendingInteraction"] == true):
+		return "all_held"
+	}
+	return ""
 }
 
 func (b awayBatching) Dropped(e report.Event) error {
@@ -67,10 +199,11 @@ func (b awayBatching) Dropped(e report.Event) error {
 }
 
 func awayBatched(inner report.Reporter, cfg *config.Config) report.Reporter {
-	if inner == nil || cfg.Loop.Report == nil || cfg.Loop.Report.Format != "bb-push" {
+	if inner == nil {
 		return inner
 	}
-	return awayBatching{inner: inner, cfg: cfg}
+	hold := cfg.Loop.Report != nil && (cfg.Loop.Report.Format == "bb-push" || cfg.Loop.Report.Format == "telegram")
+	return awayBatching{inner: inner, cfg: cfg, hold: hold}
 }
 
 func awayActive(now time.Time) (string, *away.Record) {

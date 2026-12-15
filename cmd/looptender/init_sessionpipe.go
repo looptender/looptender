@@ -170,6 +170,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 			e.errf("init: %v", err)
 			return exitFailed
 		}
+		initRecordRegistration(e, cfgPath)
 	}
 	if asJSON {
 		r := initSessionpipeReport{Memory: memoryInitReport(o, runtime.GOOS), SchemaVersion: 1, Version: version, Outcome: "created", Loop: o.name, Adapter: config.SessionpipeAdapter, Observed: true,

@@ -220,7 +220,7 @@ v0.2.0 (roadmap K1). A command-line agent that runs one turn per process is desc
 | --- | --- | --- |
 | Name, default provider, default CLI | `claude`, `claude-code`, `claude` | `codex`, `codex`, `codex` |
 | Account directory variable | `CLAUDE_CONFIG_DIR` | `CODEX_HOME` |
-| Settings read from the loop | `cli`, `workdir`, `model`, `effort`, `permission_mode`, `max_budget_usd`, `extra_args`, `env` | `cli`, `workdir`, `model`, `sandbox`, `skip_git_repo_check`, `extra_args`, `env` |
+| Settings read from the loop | `cli`, `workdir`, `model`, `effort`, `permission_mode`, `max_budget_usd`, `extra_args`, `env` | `cli`, `workdir`, `model`, `sandbox`, `skip_git_repo_check`, `writable_roots`, `network_access`, `extra_args`, `env` |
 | Start argv | `-p --output-format json` and flags | `exec --json` and flags, `-` last |
 | Resume argv | adds `--resume <id>` before the extra arguments | inserts the `resume` subcommand, turns `-s` into a `-c sandbox_mode=` override, and puts the id before `-` |
 | Prompt | standard input | standard input |

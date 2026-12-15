@@ -93,6 +93,9 @@ func validate(e env, cfg *config.Config, path string, takeOver ...bool) int {
 			e.errf("warning: %s", w)
 		}
 	}
+	if advice := laneRouteFoldersAdvice(cfg); advice != "" {
+		e.errf("warning: %s; to opt out, %s", advice, laneRouteFoldersFix)
+	}
 	if limits := l.Limits.Configured(); len(limits) > 0 {
 		fmt.Fprintf(e.stdout, "bounds: %s\n", strings.Join(limits, ", "))
 	} else {

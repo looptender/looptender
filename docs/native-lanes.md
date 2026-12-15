@@ -154,6 +154,25 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   `adapter: codex`). The route's account, model, effort, permission mode,
   budget and environment are used as configured. Only its working directory
   becomes the lane's worktree.
+- Unreleased, for a Claude Code route:
+  - Without `loop.lanes_own_folders_only: true`, nothing changes: the
+    route's `extra_args`, including every `--add-dir` and every allow rule,
+    reach the lane exactly as configured. `validate` and `doctor` say when
+    lanes on a Claude Code route still inherit `--add-dir` folders.
+  - With the key, the lane drops every `--add-dir` (both `--add-dir DIR` and
+    `--add-dir=DIR`). An allow rule that is exactly
+    `Edit(//STATE/native-lanes/*/out/handoff.json)` or
+    `Edit(//STATE/native-lanes/*/out/report.md)`, for this loop's state
+    folder, is narrowed to the lane's own ID in place of `*`. Each rule is
+    narrowed on its own, so a handoff-only rule stays handoff-only. Every
+    other rule stays exactly as written: Read and Bash rules, other tools,
+    another lane's rules and other `native-lanes/` paths. Nothing is ever
+    added.
+  - `init --role coordinator` writes the key, so its memory directory and
+    `briefs/` never reach a lane and no lane may edit another lane's handoff
+    or report. For any other loop, a person opts in by adding it.
+- Unreleased: a Codex lane never gets the route's `writable_roots` or
+  `network_access`, whatever the key says; both are new.
 - A Codex lane route needs `sandbox: workspace-write`. Any other value, or
   none (Codex's own default is read-only), is refused. The route's
   `extra_args` are refused, in every spelling (`--flag value`,

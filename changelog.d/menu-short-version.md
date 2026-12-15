@@ -1,0 +1,1 @@
+- The menu shows short versions: **Menu v0.5.0** (with **· modified** for a build from modified source) and **CLI v0.5.0**, or **CLI v0.5.0 · preview** for a pre-release or a build with metadata such as `+main.<commit>`. Each row's tooltip keeps the full build. The loop status lines that compare builds still show them in full.

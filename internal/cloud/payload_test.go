@@ -43,7 +43,7 @@ func buildBody(t *testing.T, m Masking) []byte {
 func TestPayloadNeverCarriesAFieldOutsideTheList(t *testing.T) {
 	for _, m := range []Masking{MaskCounts, MaskOrdinal, MaskNames} {
 		body := buildBody(t, m)
-		for _, secret := range []string{"SECRET", "/Users/", "fictional-person", "example.com", "thr_", "loop-key-", "alpha-internal", "Fictional-Lark", "4242", "[1m]", "/tmp", "acme-internal"} {
+		for _, secret := range []string{"SECRET", "/Users/", "fictional-person", "example.com", "thr_", "loop-key-", "alpha-internal", "Fictional-Lark", "6402917358146", "[1m]", "/tmp", "acme-internal"} {
 			if bytes.Contains(body, []byte(secret)) {
 				t.Errorf("masking %s: payload carries %q:\n%s", m, secret, body)
 			}

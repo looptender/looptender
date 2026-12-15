@@ -16,6 +16,8 @@ looptender afk --level quiet        # quiet, routine (the default) or extended
 looptender afk --level extended --extra deploy-on-merge   # asks Touch ID or your password
 looptender afk --until 18:30        # the next 18:30, or an RFC 3339 time
 looptender afk --scope loop:example-api --scope project:example-site
+looptender afk --scope all              # every current loop on this device, listed first
+looptender afk --scope phone            # the saved phone scope
 looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
 ```
 
@@ -26,10 +28,39 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   directory: the repository you are in, matched against the first progress
   repository of each registered loop. Name others with `--scope
   project:NAME` or `--scope loop:NAME`. It never covers the whole device by
-  default. A project is the repository itself (its resolved path), not its
+  default: covering everything is always something you ask for, with
+  `--scope all`. A project is the repository itself (its resolved path), not its
   folder name: two repositories both called `example-app` are two projects.
   When a name matches more than one, `--scope project:NAME` is refused; run
   `afk` from inside the one you mean.
+- **`--scope all`.** Every loop on this device that is current: registered,
+  not archived, superseded, completed, stopped or disabled. That includes
+  loops that are running and loops that are paused or waiting for you; away
+  mode clears no hold or pause, so those stay as they are and are listed as
+  "in scope, held". Before it starts, `afk` prints the loops grouped by
+  project with each one's state and the counts, then what was left out and
+  why. The absence records those loops by name (at most 32). A loop started
+  later is covered only if it keeps one of those names: a handoff successor
+  in the same project that keeps the covered loop's name is covered, and one
+  that takes a new name (such as `-r2`) is not. It stands alone: it cannot be
+  mixed with other `--scope` names.
+- **A loop name must belong to one project.** A `loop:NAME` scope matches
+  every loop with that name, so `afk` (including `--scope all` and `--scope
+  phone`) and `away phone-scope` refuse a loop name that registered loops in
+  more than one project share, name those loops and projects, and ask for
+  `--scope project:NAME` instead. The check is made when away mode starts or
+  the phone scope is saved or used: a loop registered in another project
+  under a covered name while you are away is covered until the absence ends,
+  and the next start refuses.
+- **The phone scope.** `looptender away phone-scope --scope project:NAME
+  --scope loop:NAME` saves a fixed list of names at the device (`--scope
+  all` fills it with every current loop, as above, and saves their names).
+  `looptender away phone-scope` shows it, `--clear` removes it, and
+  `afk --scope phone` uses it. Saving or clearing it is a person's step,
+  refused from an agent's session like `afk`. `away status` shows it and
+  when it was saved; with `--json`, `phoneScopeUnreadable` says the saved
+  file could not be read, which refuses Telegram like none saved. It is the
+  scope a start from Telegram uses, and Telegram never widens it.
 - **Ends.** `--for` and `--until` set the end; it may be at most 72
   hours after you went away, or 24 at Extended. With neither, the state ends when you come back,
   or after 24 hours, whichever is first.
@@ -37,23 +68,82 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   a supervised loop (the same cooperative check as `looptender reply` and
   `claim session`), and on Windows. Running it again while away extends the
   same absence and keeps its id.
-- **A start notice through BB push.** Starting or extending sends one push
-  ("Away mode started (Routine), until 18:30 · 2 loops") through each
-  [BB push](configuration.md#bb-push-reporter-unreleased-source) channel of
-  the loops in scope, whatever events the channel subscribes to. The push
-  carries the level, the end time (with the day, as in "Tue 15 Dec 09:00",
-  when the end falls on another day, and "until you're back, at most until"
-  the ceiling when no end was set), a count of loops and the device name; no
-  project or loop name and no away id leave the device. Other report channels
-  (Slack, Discord, ntfy, Pushover, webhooks, Sessionpipe) and Telegram get
-  nothing and do not count as a channel. The Grok bot joins once it has an
-  integration. A push is reported as accepted by the channel, which does not
-  prove it reached you.
-- **Nobody told.** When no loop in scope has BB push, the start needs the
+- **A start notice to your channels.** Starting or extending sends one notice
+  ("Away mode started (Routine), until 18:30 · 2 loops") to each channel, first
+  to the device's [Telegram](telegram.md) pairing, then to each report channel
+  of the loops in scope whose format is
+  [BB push](configuration.md#bb-push-reporter-unreleased-source), Telegram,
+  Slack, Discord, ntfy or Pushover, whatever events it subscribes to. A loop's
+  own Telegram channel is skipped when the device is paired, so Telegram gets
+  one copy. Nothing in away mode needs BB. The notice carries the level, the
+  end time (with the day, as in "Tue 15 Dec 09:00", when the end falls on
+  another day, and "until you're back, at most until" the ceiling when no end
+  was set), a count of loops and the device label (on Telegram, the pairing's
+  label, "this computer" unless you set one); no project or loop name and no
+  away id leave the device. Slack, Discord, ntfy and Pushover get the same
+  text as a `Summary:` line under their usual loop, device and event lines. Generic webhooks and Sessionpipe get nothing and do
+  not count as a channel. A notice is reported as accepted by the channel,
+  which does not prove it reached you. `afk` and `away status` list the
+  channels, and say when Telegram is outgoing only because no
+  [poller](telegram.md#keeping-the-poller-running) runs: then its alerts
+  arrive, but nothing answers buttons or replies.
+- **Nobody told.** When there is no channel at all, the start needs the
   Touch ID or password check ([presence helper](presence-helper.md)) and is
-  refused where the helper is missing. When BB push is set up but no channel
-  accepts the notice, `afk` says so, records it, and asks for the same check;
-  if it is not confirmed, the absence ends at once as `unseen`.
+  refused where the helper is missing, as on Linux and Windows. When channels
+  are set up but none accepts the notice, `afk` says so, records it, and asks
+  for the same check; if it is not confirmed, the absence ends at once as
+  `unseen`.
+
+## From Telegram
+
+With the device [paired](telegram.md) and its
+[poller](telegram.md#keeping-the-poller-running) running, the paired user in
+the paired chat may send:
+
+```text
+/afk                 # Routine (or the current level) for the saved phone scope
+/afk quiet           # quiet or routine; while away, /afk quiet lowers
+/afk routine 3h      # with a length, at most 12 hours
+/back                # end away mode
+```
+
+- **What it covers.** A new absence covers the saved
+  [phone scope](#going-away), exactly. With none saved, or one that cannot be
+  read, `/afk` is refused and says to save one at the device. While away,
+  `/afk` extends the one absence and keeps its scope, whoever started it.
+- **Quiet and Routine only.** Telegram never starts or extends Extended, never
+  raises a level and never changes an Extended absence: those are done at the
+  device. `/afk quiet` lowers Routine. `/back` ends any absence.
+- **12 hours.** An absence started from Telegram ends at most 12 hours after
+  it started, however often Telegram extends it; `away status` marks it
+  "started from Telegram". An extend from Telegram of an absence started at
+  the device moves its end to at most 12 hours after the extend, within the
+  device's own limit, and never earlier: when the absence already ends later,
+  the end stays and the reply says so. An extend at the device takes the
+  device's limits, including for an absence started from Telegram. The
+  record keeps who started it and notes when Telegram last started, extended
+  or lowered it (`telegramAt`), which `away status` shows.
+- **Checked under the lock.** If away mode is started, lowered, raised or
+  rescoped between `/afk` reading it and writing it, `/afk` is refused ("away
+  mode changed while this was being checked") and nothing changes; send it
+  again.
+- **The reply** has counts and times only, such as "Away, routine, until
+  18:30 · started from Telegram 06:30 · 2 projects · 5 loops"; no project or
+  loop name goes to Telegram. The start notice still goes to every channel, as
+  for `afk`. `/back` sends the usual return notice of counts, or a short reply
+  of counts when that notice did not reach Telegram.
+- **Nobody else.** Messages from any other user or chat are ignored. The
+  poller refuses to start inside an agent's session, a BB thread or a
+  supervised loop (`BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or
+  `KEEPGOING_SUPERVISED_LOOP`), and `/afk` is refused when the poller is
+  running in one. That is the same cooperative check as `afk`, not proof of a
+  person; pairing is what Telegram Resume relies on too.
+- **Without the poller** nothing answers `/afk` or `/back`. When you are not
+  away, `away status` says whether the poller runs (`telegramPoller` in
+  `--json`); while away, its channels line says so.
+
+Older builds read an absence started from Telegram as unreadable, which counts
+as ended. Run one build on the device.
 
 ## What agents are told
 
@@ -74,8 +164,8 @@ whether the adapter can tell how a turn ended:
 - **It cannot tell** (every other adapter, and any other BB thread): the line
   returns only once a person resumes the loop, or a new away start covers it,
   after the refusal or restriction, and the loop is idle. A resume an agent
-  makes does not count, nor one from the menu, whose record does not say who
-  asked; resume in Studio, in Telegram or from a terminal.
+  makes does not count; resume in Studio, in Telegram, from the menu or from
+  a terminal.
 
 A session that is gone never brings it back. The
 [adapter table](adapters.md) lists each adapter's answer, and
@@ -184,19 +274,49 @@ A digest is a short "So far" push of counts while you are away.
   now, decisions recorded, failures in the window, and notices held since the
   last digest. When some loops could not be read it adds how many, "so more may
   need you". No project, loop or away id, no title and no record text leave
-  the device. It goes through the same BB push channels as the start notice.
-- **Notices wait for the digest.** While a digest cadence is set, a BB push
-  notice from a loop in scope (`await_user`, `child_error`, `complete`) is not
-  sent; it is counted and the count goes out with the next digest. Six kinds
+  the device. It goes to the same channels as the start notice; on channels
+  other than BB push the body is the text alone.
+- **Notices wait for the digest.** While a digest cadence is set, a BB push or
+  Telegram notice from a loop in scope (`await_user`, `child_error`, `complete`)
+  is not sent; it is counted and the count goes out with the next digest. Six kinds
   still push at once, decided only from structured fields: the away notice
   itself; a loop's completion; a hold after a refusal or an account restriction,
   even when its question could not be recorded; a `max_sends` hold
   (the report's `"hold": "send_limit"` field); a hold over a metered route's
   spend (`"hold": "spend"`: at a ceiling, spend unknown, not approved, or the
   provider reports it out of money); and any notice while every loop
-  in scope is held. With `--digest off`, notices push as they happen. Other
-  report channels are not batched. If the away record cannot be read, the
-  notice is sent as usual.
+  in scope is held. With `--digest off`, notices push as they happen. Slack,
+  Discord, ntfy and Pushover notices are not batched. If the away record cannot
+  be read, the notice is sent as usual.
+- **Telegram hears the ones that push at once.** When the device is paired,
+  the kinds that push at once (except the away notice itself) also go to the
+  pairing, from any loop in scope that does not report to Telegram itself,
+  with or without a report channel: "Away mode (Routine): a loop is held after
+  a refusal or an account restriction", "… a loop is held over metered spend",
+  "… a loop reached its send limit", "… a loop finished" or "… every loop in
+  scope is held". The text comes from a fixed list: no loop name, no reason
+  and nothing of a refusal's content leave the device.
+  "Every loop in scope is held" goes once for each held state: it goes again
+  only after a loop in scope changes (a resume, a pause, a new hold). A
+  notice Telegram does not accept, or that runs out of time, is not sent
+  again; it is counted on the away record and shown by `away status` and
+  `away summary` ("Telegram did not accept 1 notice while you were away").
+  Studio does not show the count yet. Telegram gets at most 3 of these
+  immediate notices a minute and 24 an absence, so a loop that keeps flapping
+  cannot flood the phone. The last 6 of the 24 are kept for the notices you
+  most need, a hold after a refusal, a policy block or an account
+  restriction, and a metered-spend hold, which are never held back by the
+  per-minute limit; completions and the rest cannot use them up. Past all
+  24, even those still go at once when no digest is due within the hour or
+  digests are off. Any other notice over the limit is not sent but counted
+  in the next digest (in the return summary when digests are off), and
+  `away status` and `away summary` say how many ("2 Telegram notices went
+  over the limit … and were counted in the next digest instead").
+  Each notice claims its place on the away record before it is sent. If the
+  record cannot be written, the notice is sent anyway, because losing a
+  refusal notice is worse than the limit not holding for a while; `away
+  status` then says at least how many notices went out that way ("at least 1 Telegram
+  notice was sent although the away record could not be written …").
 - **Nothing waits without a digest to come.** A notice is held only while
   another digest is due before the absence ends. After the 12th digest (12
   hours at `1h`), or when the end comes before the next digest, notices push
@@ -207,7 +327,9 @@ A digest is a short "So far" push of counts while you are away.
   says how it ended. If you go away again first, the count carries over and
   `afk` says so. If no channel accepts that push it is tried again at most
   once an hour, for up to 24 hours after the end. When you come back
-  yourself, `back` prints the count; run after the absence ended without you, it
+  yourself, `back` sends a short return notice of the same counts ("Away mode
+  ended (Routine): 2 need you · 5 decided · 1 failed · 3 held") to the same
+  channels except BB push, and prints the count; run after the absence ended without you, it
   also settles the count, so it is not pushed or carried over again. No check means no push: if no loop in
   scope is being checked, the count waits for `back` or `away status`.
 - **Records.** Each digest is appended to `away/digests.jsonl` (the away id,

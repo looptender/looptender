@@ -319,3 +319,32 @@ func TestARequestCannotOutliveItsBoundByItsOwnDate(t *testing.T) {
 		t.Fatalf("a request redated to stay fresh: %+v started %d", res, len(f.started))
 	}
 }
+
+func TestStartRequestedPassesTheOwnFoldersSetting(t *testing.T) {
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	route := config.Agent{Adapter: "claude", Provider: "claude-code", Claude: &config.Claude{CLI: "/example/bin/claude", ExtraArgs: []string{"--add-dir", "/example/notes"}}}
+	resolver := func(string) (config.Agent, bool) { return route, true }
+	for _, own := range []bool{false, true} {
+		dir := t.TempDir()
+		if err := Enable(dir, 2, 4, "claude-code"); err != nil {
+			t.Fatal(err)
+		}
+		if err := EnsureRequestsDir(dir); err != nil {
+			t.Fatal(err)
+		}
+		r := spawnRequest(t, dir, "docs")
+		r.Agent, r.AllowedRepos = route, []string{"/example/repo"}
+		if _, err := RequestSpawn(r, now); err != nil {
+			t.Fatal(err)
+		}
+		f := &fakeSpawn{}
+		d := startDeps(f, now, true)
+		d.OwnFolders = own
+		if _, err := StartRequested(context.Background(), dir, "example-loop", resolver, d); err != nil || len(f.started) != 1 {
+			t.Fatalf("own %t: %v started %d", own, err, len(f.started))
+		}
+		if kept := strings.Contains(strings.Join(f.started[0].Claude.ExtraArgs, " "), "--add-dir"); kept == own {
+			t.Fatalf("own %t: lane args %v", own, f.started[0].Claude.ExtraArgs)
+		}
+	}
+}

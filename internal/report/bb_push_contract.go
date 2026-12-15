@@ -43,7 +43,7 @@ func bbPushContent(e Event, source string) (title, body string) {
 			}
 			return title, awayDigestBody(e.Data) + " · Device: " + label(source)
 		}
-		return "Looptender: away", awayPushBody(e.Data) + " · Device: " + label(source)
+		return "Looptender: away", AwayText(e.Data) + " · Device: " + label(source)
 	}
 	return "Looptender: " + eventName(e.Type), "Loop: " + label(e.Loop) + " · Device: " + label(source)
 }
@@ -96,7 +96,33 @@ func awayPushCount(v any) (int, bool) {
 	return n, true
 }
 
-var awayPushEnds = map[string]string{"end_time": " at its end time", "ceiling": " at its time limit", "agent_lowered": " by an agent", "stop": "", "unreadable": ""}
+var awayPushEnds = map[string]string{"end_time": " at its end time", "ceiling": " at its time limit", "agent_lowered": " by an agent", "stop": "", "unreadable": "", "person": ""}
+
+var awayPushNeeds = map[string]string{
+	"refused":    "a loop is held after a refusal or an account restriction",
+	"spend":      "a loop is held over metered spend",
+	"send_limit": "a loop reached its send limit",
+	"complete":   "a loop finished",
+	"all_held":   "every loop in scope is held",
+}
+
+func AwayText(data map[string]any) string {
+	if digest, _ := data["digest"].(bool); digest {
+		return awayDigestBody(data)
+	}
+	if code, ok := data["needs"].(string); ok {
+		level, known := awayPushLevels[fmt.Sprint(data["level"])]
+		if !known {
+			level = "level unknown"
+		}
+		what, known := awayPushNeeds[code]
+		if !known {
+			what = "a loop needs you"
+		}
+		return "Away mode (" + level + "): " + what
+	}
+	return awayPushBody(data)
+}
 
 func awayDigestEnded(data map[string]any) (string, bool) {
 	by, _ := data["ended"].(string)

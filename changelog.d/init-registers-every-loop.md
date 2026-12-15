@@ -1,0 +1,1 @@
+- Core: `looptender init` now registers every loop it creates, not only loops for an existing BB thread, so Studio's Work page lists a headless loop before its first start. The loop stays switched off.

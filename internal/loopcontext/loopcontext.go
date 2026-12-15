@@ -379,6 +379,12 @@ func permissions(in Input) Permissions {
 		if a.Codex.Sandbox != "" {
 			p.Sandbox, p.SandboxSource = a.Codex.Sandbox, "codex.sandbox"
 		}
+		if len(a.Codex.WritableRoots) > 0 {
+			p.Sandbox += "; also writable: " + strings.Join(a.Codex.WritableRoots, ", ")
+		}
+		if a.Codex.NetworkAccess {
+			p.Sandbox += "; network on"
+		}
 		extra = a.Codex.ExtraArgs
 	case a.BB != nil && in.TargetCreated:
 		p.PermissionMode = a.BB.NewThreadPermission()

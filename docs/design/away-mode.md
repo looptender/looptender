@@ -16,6 +16,14 @@ answered question 25 with "box 9 waits": a build merged while the person is away
 always waits. Where the text decided on 2026-12-14 and section 11 differ about
 Unleashed, section 11 applies; Quiet, Routine and Extended are unchanged.
 
+**Additions decided on 2026-12-15:** seven additions after the first night of
+use, Telegram first, are in
+[section 12](#12-additions-after-the-first-night-of-use). The owner agreed the
+direction, then answered questions 26 to 34 "as recommended", including the
+pre-approvals never list and the new first sentence of sentence A, and question
+35, what `/afk` from Telegram covers, "as recommended by you". Nothing in
+section 12 is built.
+
 ## Amendment: Unleashed as tick boxes
 
 Decided on 2026-12-15. Nothing here is built.
@@ -1645,6 +1653,512 @@ Each page was fetched on 2026-12-14. Nothing else about providers is claimed.
 | Only GitHub Apps can create check runs | [Check runs](https://docs.github.com/en/rest/checks/runs) |
 | Pushing a tag starts workflows that listen for it | [Events that trigger workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#push). That publishing a draft counts as such a push was not tested |
 
+## 12. Additions after the first night of use
+
+**Decided on 2026-12-15** (owner direction): the owner agreed every item below.
+They later made Telegram the primary channel, so that away mode does not depend
+on BB and works on a headless device. They then answered questions 26 to 34
+"as recommended", after seeing the never list in
+[12.3](#123-named-pre-approvals-with-limits) and the new first sentence of
+sentence A in [12.9](#129-agentsmd-sentences) in full, and
+[question 35](#1210-questions-for-the-owner-26-to-35), what `/afk` from
+Telegram covers, "as recommended by you". Nothing here is built.
+
+**Evidence.** One long night of coordination, with the person away for parts
+of it:
+
+- About a dozen decisions were put to them in chat.
+- Several were answered "as recommended".
+- Several were buried under later messages.
+- They gave three separate "yes" answers for the same kind of sealed, reviewed
+  stage.
+- Away mode sends only through BB push, so on a device with a Telegram pairing
+  and no BB push channel, none of its notices reach a phone.
+
+**Order.** Telegram ([12.1](#121-telegram-is-the-away-channel)) is built first
+after their answer: without it, away mode cannot reach a person whose only phone
+channel is Telegram. The rest follow in
+the order of the subsections.
+
+### 12.1 Telegram is the away channel
+
+**What exists today.** Outgoing alerts go to a paired bot in `alerts` mode, and
+`looptender telegram test` sends one. Inbound commands, buttons and replies
+need the poller (`telegram poll`, or its service). A device can be paired
+without running it: then alerts arrive and nothing inbound is answered.
+
+**What it does**
+
+- Telegram becomes the primary channel for these four:
+  - **the start notice:** start, extend and raise;
+  - **the immediate pushes:** completion; a hold after a refusal or restriction;
+    the send cap; a metered-spend hold; any notice while every loop is held;
+  - **the digests;**
+  - **a short return summary.**
+- BB push becomes one optional channel among the configured report channels.
+  Slack, Discord, ntfy and Pushover are covered by
+  [question 29](#1210-questions-for-the-owner-26-to-35).
+- **The pairing is the person.** A Telegram message counts only from the paired
+  user in the paired private chat, as for Pause, Stop and Resume
+  ([telegram](../telegram.md#threat-model-and-security-invariants)).
+  Everything else is ignored.
+
+**What it never does**
+
+- **No refusal content.** Nothing about what was refused leaves the device:
+  only that a loop needs the person.
+- **No names by default.** No project or loop name and no away id leave the
+  device unless the person opts in ([question 26](#1210-questions-for-the-owner-26-to-35)).
+- **No messages to the agent.** A Telegram message never wakes or sends to a
+  loop, except a reply from the paired person under the reply sentence
+  ([question 28](#1210-questions-for-the-owner-26-to-35)).
+- **Nothing inbound without the poller.** When the poller is not running,
+  Telegram is outgoing only: `away status` and `afk` say "Telegram: outgoing
+  only, no poller running".
+
+**Where away mode depends on BB today**
+
+| Today | On a headless device with no BB, after this |
+| --- | --- |
+| The start notice goes only through BB push. | It goes to Telegram, then to every other configured channel that accepts it. |
+| "Nobody told": with no BB push in scope, a start needs Touch ID or the password. The helper is macOS only, so a headless Linux or Windows device with no BB push cannot start away mode at all. When BB push is set up but no channel accepts the notice, the absence starts and then ends at once as `unseen` unless the check is confirmed. | A notice Telegram accepted counts as told ([question 27](#1210-questions-for-the-owner-26-to-35)). With no channel set up, the presence check still applies: refused where the helper is missing. With channels set up but none accepting, it starts and ends at once as `unseen`, as today. |
+| Extended always needs the presence check, whatever the channels. | Unchanged. A headless Linux or Windows device can never start or extend Extended, even with Telegram accepting the notice. |
+| Digests and immediate pushes go only through BB push. | Through Telegram, then the other channels. |
+| Held notices are counted only from BB push events. | Counted from every channel's away events. |
+
+Nothing in away mode may need BB to be installed.
+
+**Mockup: the start notice in Telegram (default content)**
+
+```text
+Looptender
+Away mode started (Routine), until Tue 15 Dec 09:00 · 2 loops
+Device: example-device
+[End now]  [Lower to Quiet]
+```
+
+The two buttons work only while the poller runs. Without it, the message
+carries no buttons.
+
+**How this compares with ordinary alerts.** Ordinary Telegram alerts already
+send the loop name, event type, cause, route label and the report sentence, with
+paths masked ([telegram](../telegram.md#modes-and-privacy-boundaries)). Away
+notices send less. A loop that already reports to Telegram keeps its ordinary
+alerts. During a digest cadence those alerts are held and counted like BB push
+notices are today, unless the person chooses otherwise
+([question 26](#1210-questions-for-the-owner-26-to-35)).
+
+### 12.2 One-tap answers
+
+**What it does**
+
+- **What a queued question carries:**
+  - its recommended answer;
+  - what waits on it: loops in the scope, by their keys, and pull request
+    numbers, or "nothing waits";
+  - a mark when it needs the person's own words.
+- **Order.** The return list and Studio order questions by what they block, then
+  by time.
+- **One tap.** Reply offers "As recommended" in one tap, in Studio and in
+  Telegram; a BB thread is at most one more place. "Answer all as recommended"
+  skips every question marked as needing words.
+- **Tied to what the person saw.** The tap carries the question's id and the
+  digest of the question and recommendation as shown. If the question changed
+  since, the tap is refused with "This question changed; look again", and
+  nothing is sent. "Answer all as recommended" checks each question the same
+  way.
+- **What the answer is.** It is a [reply](../operations.md#answering-a-waiting-loop)
+  under the reply sentence: `As recommended: "…"`, quoting the recommendation
+  as it was shown, delivered once with the next wake. The decision record
+  therefore shows which recommendation was approved.
+
+**What it never does**
+
+- No answer covers a question marked as needing words.
+- An answer is never read by Looptender to decide anything.
+- "What waits" is the agent's claim, shown as "the agent says", and is not
+  checked.
+- **What Telegram shows.** The question and its recommendation are agent text.
+  By default Telegram shows only counts:
+
+  ```text
+  3 questions · 2 block work · 1 needs your words
+  ```
+
+  So one tap there needs the text opt-in
+  ([question 30](#1210-questions-for-the-owner-26-to-35)). Without it,
+  Telegram's button opens nothing and says "Answer in Studio".
+
+**Mockup: Studio's question list**
+
+```text
+Questions (3)
+1  Blocks 2 loops, PR #101    Which tag format?      Recommended: v0.6.0   [As recommended] [Reply…]
+2  Blocks PR #102             Merge after the seal?  Recommended: yes      [As recommended] [Reply…]
+3  Nothing waits · needs your words   What should the page say?                  [Reply…]
+[Answer 1 and 2 as recommended]
+```
+
+### 12.3 Named pre-approvals with limits
+
+**What it does**
+
+- **The list.** When starting Extended at the device, the person picks up to
+  five entries from a fixed list of repeatable step kinds. Each entry has a
+  count (at most 5) and an end (at most the absence's end). For example: "the
+  judge stage of an independently reviewed seal, at most 3 times, until I am
+  back". They are offered only at the Extended level, so they share its
+  presence check, and like its extras they are advisory.
+- **What enters the list.** A kind enters the fixed list only when the owner
+  approves its wording in a reviewed change, and only for a step they have
+  already approved one at a time. Looptender cannot check that while the person
+  is away; it is the rule for adding a kind.
+- **What agents are told.** The wake line names each entry by its fixed kind,
+  count and end ([12.9](#129-agentsmd-sentences) has the wording this needs).
+- **Each use.** The agent writes a decision record citing the entry. Each record
+  pushes at once ("Pre-approval used: seal judge stage, 1 of 3") and shows in the
+  return summary. When the count is reached, the entry is spent and the line
+  drops it.
+
+**What it never does: these can never be pre-approved**
+
+Pre-approvals are cooperative and have no sealed state, so they are weaker than
+Unleashed boxes. Their never list is therefore at least as wide as the decided
+"no box" list in [11.6 (b) and (c)](#116-what-has-no-box), plus the items after
+it:
+
+- clearing a hold after a refusal, policy block, account restriction or unknown
+  outcome, or continuing that work some other way;
+- lifting a person's stop or pause;
+- anything that gets round a provider's safeguards;
+- creating accounts, keys or identities, or signing in as the person anywhere;
+- away mode itself, device pairing, enrollment grants, the review level, paths
+  for messages between loops, schedules and signing keys;
+- AGENTS.md wording, or any change to a rule an agent follows;
+- an install, a build replace, starting a service, or anything Looptender
+  installs or starts;
+- anything at the Unleashed level, or any Unleashed box;
+- a route, account, credential or spend ceiling, or approving a metered route;
+- a release, tag or publication beyond what an Extended extra already names;
+- deleting or archiving anything, and force-pushing;
+- a payment, which 11.6 (a) says waits;
+- continuing a handoff or starting a new loop from an agent's request, which
+  11.6 (a) also says waits.
+
+**Honest limit.** Like Extended, this is a cooperative check: Looptender cannot
+see the step itself, only the agent's record of it. A count that an agent ignores
+is not stopped, only recorded.
+
+The rule stays safe while two things hold:
+
+- each kind is narrower than an Extended extra;
+- the push on each use lets the person end it at once.
+
+The push comes from the agent's record, so a use the agent does not record
+pushes nothing.
+
+Recommended: offer them at the Extended level as advisory entries, not waiting
+for the sealed state. If the owner wants them enforced, they wait for slice 5
+(the sealed state), as Unleashed does
+([question 31](#1210-questions-for-the-owner-26-to-35)).
+
+**Mockup: chooser, after Extended's extras**
+
+```text
+Pre-approved while away (from a fixed list)
+[x] Judge stage of an independently reviewed seal   at most [3]   until [I'm back]
+[ ] Merge a pull request whose checks passed and that a reviewer approved   at most [ ]
+Never offered: AGENTS.md wording, installs, anything after a refusal, Unleashed.
+```
+
+### 12.4 Money and allowance in the return summary
+
+**What it does**
+
+- **API spend per route** against its stops, from `spend.json` and the route's
+  metered limits.
+- **Subscription usage per account,** read at the start and at the return, from
+  the usage readings the Accounts page already polls.
+- **"Not read"** wherever there is no reading in that window.
+
+**What it never does**
+
+- Estimate or extrapolate.
+- Read a provider page or a transcript.
+- Show a balance it was not given.
+- Send account names: they leave the device only with the names opt-in.
+
+**Mockup**
+
+```text
+Money and allowance
+API      route example-api   3.20 of 10.00 USD stop   (estimated by Looptender)
+Account  account-a   week 41% → 63%    account-b   not read
+```
+
+### 12.5 Waiting on something outside
+
+**What it does**
+
+- **A separate group.** The summary and Studio list "Waiting on something
+  outside" apart from "Needs you", from three sources:
+  - **quota windows:** the limit wait with its reset time;
+  - **timers:** `looptender wait` conditions;
+  - **a new agent-declared wait kind, `outside`,** from a closed list: CI
+    runner, merge queue, provider status. It is shown as "the agent says".
+
+**What it never does**
+
+- Looptender does not read CI or GitHub.
+- A declared wait never lifts a hold or changes a check.
+
+**Mockup**
+
+```text
+Needs you (1)                         Waiting on something outside (2)
+example-loop  held after a refusal    PR #103  CI runner (the agent says), since 21:10
+                                      example-lane  quota window, resets 23:00
+```
+
+### 12.6 Typed /afk and /back
+
+The BB-thread slash command is dropped. Telegram `/afk` and `/back` are built
+as described here ([user docs](../away-mode.md#from-telegram)). As built, the
+start sets the record's `by.check` to `telegram`, which carries the 12-hour
+ceiling; a Telegram extend keeps the absence's `by` and sets `telegramAt`, and an
+extend at the device replaces `by`.
+
+**What it does**
+
+- `/afk` and `/back` work in the Telegram bot, the CLI (already built) and
+  Studio (Quiet and Routine already built).
+- **In the bot:**
+  - `/afk` may start Quiet or Routine when nothing is active, and extend an
+    absence at Quiet or Routine. An absence started from Telegram ends at most
+    12 hours after its start, however often Telegram extends it. An absence
+    started at the device keeps its own ceiling; an extend from Telegram can
+    move its end to at most 12 hours after the extend, within that ceiling, and
+    never shortens it: when the absence already ends later than that, the extend
+    leaves the end alone and the reply says so. An
+    absence started from Telegram and later extended at the device takes the
+    device's ceiling, since an extend at the device is the person's own step
+    (decided by the coordinator, 2026-12-15);
+  - `/back` ends;
+  - `/afk quiet` lowers.
+
+**What it never does**
+
+- Raising an active level, starting or extending Extended, ticking a
+  pre-approval, or anything else that needs the presence check today stays at
+  the device. On a headless Linux or Windows device that cannot be met, so
+  Extended is never available there.
+- **Telegram:** only the paired user in the paired chat is the person there.
+  Every other sender is ignored.
+- **CLI:** an agent cannot start or raise through it, because the existing
+  cooperative check refuses a session that carries a BB thread or supervisor
+  marker.
+- **Without the poller** the bot does nothing, and `/afk` there gets no answer.
+  `away status` says so.
+
+**What `/afk` from Telegram covers.** On the CLI the scope defaults to the
+current directory's project, and Studio's start takes exactly one project the
+person picks from Studio's own list, so neither has a gap. A Telegram message
+has no current directory, the bot lists no projects, and names do not go to
+Telegram by default. [Question 35](#1210-questions-for-the-owner-26-to-35)
+settles it. The recommended answer:
+
+- **A saved phone scope.** It is set once at the device, in the CLI or Studio,
+  for example `looptender away phone-scope --scope project:example-site --scope
+  loop:example-api`. It is a fixed list of named projects and loops as at the
+  moment it is saved. "Every current loop on this device" (`--scope all`, as
+  built) is offered only as a way to fill that list, which is then shown and saved as
+  names, so a new coordinator never joins it without a step at the device.
+- **Setting it is the person's step.** Setting or changing the phone scope is
+  done only at the device, and is refused from an agent's session, a BB thread
+  or a supervised loop, the way `afk` is. That is a cooperative check, not proof
+  of a person. `away status` and Studio show the scope and when it was last
+  changed.
+- **Using it.** `/afk` from Telegram uses exactly that scope. With none saved, it
+  refuses and says to set one at the device. Telegram can never widen it.
+- **The one absence.** A device has one absence at a time; a start while one
+  stands extends it. So `/back` and Lower from Telegram act on that one absence,
+  whoever started it and whatever its scope. Ending and lowering are open to
+  anyone. A Telegram `/afk` while an absence stands extends it and keeps that
+  absence's scope: it never swaps in the phone scope.
+- **The reply** shows which absence it means without names: level, end, where
+  it was started and counts. For example: "Away, Routine, until 18:30 · started
+  at the device 21:04 · 3 projects · 7 loops".
+
+**Threat.** Today every start needs a local session. With this, whoever holds
+the paired Telegram account could hand over Routine decisions for up to 72
+hours from anywhere. Three things limit that:
+
+- lowering and ending are open to anyone, from any channel;
+- the start notice goes to every configured channel;
+- a shorter ceiling for an absence started from Telegram, 12 hours from its
+  start, which extends from Telegram cannot stretch, is proposed in
+  [question 34](#1210-questions-for-the-owner-26-to-35).
+
+Pairing is the same proof that Telegram Resume relies on, and it carries the
+same limit: a program on the device that reads the bot token can speak as the
+bot, but cannot send a message as the paired user.
+
+### 12.7 Quieter chat while away
+
+Guidance for coordinators in
+[coordinating lanes](../coordinating-lanes.md), not enforcement.
+
+- **While away:** a coordinator holds routine reports for the digest. It writes
+  to the person's thread only for what needs them or what failed.
+- **On the return:** it writes one short summary, pointing to the record.
+
+Looptender does not read or stop a coordinator's messages. This is a habit,
+written down.
+
+### 12.8 Slices
+
+1. **Telegram as the away channel.** The start notice, immediate pushes, digests
+   and summary; `away status` saying whether the channel is outgoing only. BB
+   push becomes optional.
+2. **The `/afk`, `/back` and lower commands, and buttons in the bot.**
+3. **One-tap answers:** the question fields, the order and the Studio buttons.
+4. **Waiting on something outside,** and money and allowance in the summary.
+5. **Named pre-approvals,** after the owner approves the exact list.
+6. **The coordinating-lanes guidance.** Docs only; can land at any time.
+
+### 12.9 AGENTS.md sentences
+
+**Sentence A** (away mode), today:
+
+> A person's away state reaches a loop's agent only as one fixed wake line of
+> enum values, times, the away state's opaque id and a fixed record name, naming
+> the level and the advisory extras the person ticked. It is set and raised only
+> by a person, ended or lowered by anyone, causes no wake or send, carries no
+> authority over controls, routes or holds, and is read only by away mode's own
+> features (that line, notices and digests, questions, decision records, the
+> summary and its display), never to decide a loop's wake, send, control, route
+> or hold.
+
+- **Telegram:** needs no change. A notice to the person is not a send to a loop,
+  and "set and raised only by a person" holds when the bot accepts a start only
+  from the paired person and refuses any raise.
+- **Pre-approvals** need the line to name them. A count is an integer, which the
+  first clause does not allow today. Proposed new wording of the first
+  sentence, with the rest of sentence A unchanged:
+
+  > A person's away state reaches a loop's agent only as one fixed wake line of
+  > enum values, counts, times, the away state's opaque id and a fixed record
+  > name, naming the level, the advisory extras the person ticked and the
+  > advisory pre-approvals the person chose from a fixed list, each with a count
+  > and an end.
+
+  The alternative leaves counts off the line, so the agent learns a kind is
+  pre-approved but not how often. That needs no change to the first clause, but
+  agents would then have to read the count from the record.
+
+- **"Waiting on something outside"** and **one-tap answers** are summary and
+  question features already in the list. No change.
+
+**The reply sentence**, today:
+
+> A person's reply to a loop, waiting or not, is delivered once, quoted and
+> unchanged apart from a trailing line ending and soft hyphens, with
+> Looptender's next wake or ordinary error re-prompt to that loop. It never rides
+> a re-prompt after a refusal, policy block or restriction, overrides nothing
+> except idle spacing, carries no authority over controls, holds or caps, is
+> never read to decide anything, and is refused from an agent's session (a
+> cooperative check).
+
+- It names no channel, so an answer from Telegram is "a person's reply" when it
+  comes from the paired person through the poller. The poller runs outside any
+  agent's session, which is a cooperative check: it refuses to start in a BB
+  thread or a supervised session. Today that check misses
+  `KEEPGOING_SUPERVISED_LOOP`; slice 2 adds it.
+- "As recommended" fits it unchanged: fixed text, delivered once, read by
+  nothing.
+- No change is needed, but the owner should confirm this reading
+  ([question 28](#1210-questions-for-the-owner-26-to-35)).
+
+### 12.10 Questions for the owner (26 to 35)
+
+**Questions 26 to 34 are decided (2026-12-15).** The owner answered them "as
+recommended", after the never list for question 31 and the full wording for
+question 32 were put to them. Each is kept below as it was asked. The owner
+answered question 35 "as recommended by you", the same day.
+
+**26. What Telegram carries.** *Decided 2026-12-15, as recommended.* Recommended: the same minimal content as the BB
+push (level, end, loop count, device name).
+
+- Project and loop names are an opt-in in `afk` and Studio, off by default.
+- While a digest cadence is set, ordinary Telegram alerts from loops in the
+  scope are held and counted like BB push notices.
+
+Alternative: send names by default, as ordinary alerts already do.
+
+**27. Does an accepted Telegram message count as "somebody told"?** *Decided 2026-12-15, as recommended.*
+Recommended: yes, as an accepted BB push does today.
+
+- Telegram reports acceptance, not that they read it. The same is true of BB push.
+- Without this, a headless device always needs the presence check, and a
+  headless Linux device can never start.
+
+**28. Buttons and replies from Telegram.** *Decided 2026-12-15, as recommended.* Recommended, all while the poller runs:
+
+- End and Lower are allowed: lowering is open to anyone.
+- Raise is never allowed.
+- A queued question may be answered from Telegram as a person's reply, which
+  the reply sentence already covers.
+
+**29. The other channels (Slack, Discord, ntfy, Pushover).** *Decided 2026-12-15, as recommended.* Recommended: they
+get the same minimal start notice, immediate pushes and digests. They are
+outgoing only and never accept a command.
+
+**30. Question text on Telegram.** *Decided 2026-12-15, as recommended.* Recommended: off by default. With it off,
+Telegram shows counts and sends them to Studio to answer. Turning it on lets them
+answer in one tap from the phone, and Telegram's servers see the question and
+recommendation.
+
+**31. Pre-approvals.** *Decided 2026-12-15, as recommended.* Recommended: offer them only at the Extended level, as
+advisory entries, with the never list above approved word for word.
+Alternative: wait for the sealed state.
+
+**32. Pre-approvals in the wake line.** *Decided 2026-12-15, as recommended.* Recommended: approve the new first
+sentence of sentence A quoted in 12.9, which adds counts and calls
+pre-approvals advisory. Alternative: leave counts off the line.
+
+**33. The `outside` wait kind.** *Decided 2026-12-15, as recommended.* Recommended: an agent-declared kind from a
+closed list, shown as "the agent says". Alternative: show only quota windows and
+timers, which Looptender reads itself.
+
+**34. Telegram `/afk`.** *Decided 2026-12-15, as recommended.* Recommended:
+
+- it may start Quiet or Routine, and extend an absence at those levels;
+- an absence started from Telegram ends at most 12 hours after its start
+  instead of 72, and extends from Telegram never move it past that;
+- an extend from Telegram of an absence started at the device moves its end to
+  at most 12 hours after the extend, within that absence's own ceiling;
+- raising, and starting or extending Extended, need the device.
+
+Alternative: Telegram may only end and lower.
+
+**35. What `/afk` from Telegram covers.** *Decided 2026-12-15, "as recommended
+by you".* Recommended: a saved phone scope, as described in
+[12.6](#126-typed-afk-and-back).
+
+- It is set once at the device (CLI or Studio) as a fixed list of names, shown
+  in `away status` and Studio with when it was last changed, and never widened
+  from Telegram.
+- `/afk` from Telegram uses exactly that scope and replies with counts only,
+  with no names unless names are opted in.
+- With no saved scope, it refuses and says to set one at the device.
+
+Alternative A: `/afk` from Telegram covers every loop on the device. It is
+simple, but the page says an absence never covers the whole device by default,
+and it would hand Routine decisions to projects the person did not think about.
+
+Alternative B: the bot lists projects as buttons to pick from. That needs names
+on Telegram, so it works only with the names opt-in.
+
 ## Not verified
 
 - No code exists. The record names, commands and flags are proposals.
@@ -1737,3 +2251,10 @@ Each page was fetched on 2026-12-14. Nothing else about providers is claimed.
   back, or that installs wait at every level are corrected. The build left ready
   is the one install exception.
 - Section 11.9 says that sentence A needs an exception before slice 6a.
+
+2026-12-15, section 12: seven additions after the first night of use, agreed in
+direction by the owner. Telegram becomes the primary away channel and BB push an
+optional one. Questions 26 to 34 decided as recommended on 2026-12-15;
+question 35 (what `/afk` from Telegram covers) added and decided the same day,
+"as recommended by you". The saved phone scope is a fixed list of names, set
+only at the device; a Telegram extend never shortens an absence.

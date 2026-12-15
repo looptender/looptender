@@ -17,24 +17,29 @@ func validNtfyTopic(path string) bool {
 	return true
 }
 
-func ntfyBody(e Event, source string) []byte {
-	label := func(s string) string {
-		var b strings.Builder
-		n := 0
-		for _, r := range s {
-			if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-				continue
-			}
-			if n == 120 {
-				break
-			}
-			b.WriteRune(r)
-			n++
+func ntfyLabel(s string, max int) string {
+	var b strings.Builder
+	n := 0
+	for _, r := range s {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			continue
 		}
-		if b.Len() == 0 {
-			return "unspecified"
+		if n == max {
+			break
 		}
-		return b.String()
+		b.WriteRune(r)
+		n++
 	}
-	return []byte("Loop: " + label(e.Loop) + "\nDevice label: " + label(source) + "\nEvent: " + eventName(e.Type))
+	if b.Len() == 0 {
+		return "unspecified"
+	}
+	return b.String()
+}
+
+func ntfyBody(e Event, source string) []byte {
+	body := "Loop: " + ntfyLabel(e.Loop, 120) + "\nDevice label: " + ntfyLabel(source, 120) + "\nEvent: " + eventName(e.Type)
+	if e.Type == "away" {
+		body += "\nSummary: " + ntfyLabel(e.Text, 400)
+	}
+	return []byte(body)
 }

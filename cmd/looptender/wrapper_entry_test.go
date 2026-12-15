@@ -20,6 +20,8 @@ import (
 	"github.com/looptender/looptender/internal/session"
 )
 
+var productionCoordinatorProfileByPerson func() bool
+
 func TestMain(m *testing.M) {
 	runner.SetCursorAdmissionBudgetForTest(time.Hour)
 	runner.MaybeRunTurn()
@@ -43,6 +45,8 @@ func TestMain(m *testing.M) {
 	os.Setenv(panelOpenerEnv, "/usr/bin/true")
 	os.Setenv(backgroundLaunchEnv, "child")
 	panelPeerAgent = func(net.Conn) bool { return false }
+	productionStartFirstSessionByPerson = startFirstSessionByPerson
+	startFirstSessionByPerson = func() bool { return true }
 	routerLiveStatus = func(context.Context) routerLive { return routerLive{} }
 	bbLoginSettings = func([]bbThreadRef, time.Time, bool) map[string]accountuse.BBSettings { return nil }
 	private, err := os.MkdirTemp("", "keepgoing-test-user")
@@ -51,6 +55,10 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv(registryDirEnv, filepath.Join(private, "registry"))
 	awayDir = func() (string, error) { return filepath.Join(private, "away"), nil }
+	awayTelegramDir = func() (string, error) { return filepath.Join(private, "telegram"), nil }
+	agreementDigestDir = func() (string, error) { return filepath.Join(private, "agreements"), nil }
+	productionAgreementByPerson = agreementByPerson
+	agreementByPerson = func() bool { return true }
 	refusalFallbackDir = func() (string, error) { return filepath.Join(private, "refused-service-starts"), nil }
 	os.Setenv(session.DirEnv, filepath.Join(private, "sessions"))
 	control.MoveGrantDir = func() (string, error) { return filepath.Join(private, "move-grants"), nil }
@@ -83,6 +91,8 @@ func TestMain(m *testing.M) {
 		os.Unsetenv("BB_THREAD_ID")
 		os.Setenv("KEEPGOING_TEST_IDENTITY_CLEARED", "1")
 	}
+	productionCoordinatorProfileByPerson = coordinatorProfileByPerson
+	coordinatorProfileByPerson = enrollByPerson
 	guard := guardAgentCLIs(private)
 	code := m.Run()
 	if reached := guard(); reached != "" {
@@ -94,6 +104,8 @@ func TestMain(m *testing.M) {
 	os.RemoveAll(switchDir)
 	os.Exit(code)
 }
+
+var productionAgreementByPerson func() bool
 
 func TestHelperProcessKeepsTheIdentityItIsGiven(t *testing.T) {
 	if os.Getenv("BB_THREAD_ID") != "" {

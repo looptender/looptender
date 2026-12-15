@@ -70,6 +70,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   cortex hook print claude-code         Print one settings snippet with the check-turn Stop hook and the Cortex usage hook; writes nothing
   cortex audit turns --since 24h        Review the day's unsaved commitments and corrections with a capped model call; writes proposals only
   cortex init|status|link|unlink|manifest  Manage canonical project memory, opt-in Claude Code links, and metadata-only sync manifests (operator-only)
+  project agreement show|set  Show or set a registered project's working agreement (Standard or Local only); set is a person's
   doctor                   Diagnose setup and recent checks without model calls
   runs                     Show recorded runs, sends and chat/session references offline; follow one with --id (text or --json)
   adapter check            Check one process status observation; no resume/stop or loop-state writes by this command
@@ -306,6 +307,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return memoryCommand(e, rest)
 	case "cortex":
 		return cortexCommand(e, rest)
+	case "project":
+		return projectCommand(e, rest)
 	case "ask-tools":
 		return askToolsCommand(e, rest)
 	case "registry":
@@ -801,7 +804,7 @@ func splitPositional(args []string) ([]string, []string) {
 
 func reporter(e env, cfg *config.Config) report.Reporter {
 	if cfg.Loop.Report == nil {
-		return report.Nop{}
+		return awayBatched(report.Nop{}, cfg)
 	}
 	w, err := report.NewRecorded(*cfg.Loop.Report, cfg.Loop.StateDir)
 	if err != nil {
