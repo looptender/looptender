@@ -6,8 +6,9 @@ loop and see real status. The device must decide whether to act, on which
 loop, and what result it can report. A successful exchange alone answers
 none of those questions.
 
-This is a design review against the public tree at `256e8c2f` (R0 merged
-in #1171). It extends the [online Studio review scope](accounts-and-online-studio.md#independent-review-before-any-deployment)
+This review uses the public tree at `256e8c2f`. The device and client code
+is unchanged since #1171 merged as `67ca5671`.
+It extends the [online Studio review scope](accounts-and-online-studio.md#independent-review-before-any-deployment)
 to the [relay](relay.md#4-threat-model) and the client publisher. It grants
 no authority to implement, publish or deploy. The checks below describe
 evidence to require from R1. No production wiring or hosting configuration
@@ -16,10 +17,32 @@ has been verified here.
 ## Before connecting a control
 
 Follow the [slice order](relay.md#5-slices). First verify the v0.6.0 journey,
-obtain independent review of this assessment, settle the proposed boundary
-wording in section 4 and record who owns the dedicated client origin and
-relay address. Establish the phone behaviour below at the chosen origin
-under separate authorization. Keep the online Studio read-only for loops.
+obtain independent review of this assessment and record who owns the
+dedicated client origin and relay address. Establish the phone behaviour
+below at the chosen origin under separate authorization. Keep the online
+Studio read-only for loops.
+
+Settle the [proposed wording in section 4](relay.md#what-happens-to-the-service-can-never-cause-an-action-on-a-device)
+with the owner before R1 starts. The following statements need agreement.
+
+- **AGENTS.md, Engineering.** The service alone cannot act. The device
+  accepts only sealed messages from a client paired locally with presence.
+  Anything beyond pause and stop needs fresh passkey verification of the
+  reviewed action on the device. The relay can delay, drop or refuse
+  messages but cannot read, forge or replay them successfully. The client
+  publisher is separate and can mislead people. Pairings made during a
+  compromise last until expiry or revocation. The person starts the
+  outbound connection. Nothing listens locally for the service. Team
+  membership grants no control.
+- **README.** Replace the absolute statement about service replies with
+  the distinction between a service acting alone and a device verifying
+  a paired client's sealed request, including the passkey rule.
+- **Roadmap and devices rule 6.** The relay is opt-in per device. The
+  proposed exception for clearing a hold requires a paired client and a
+  fresh user-verified passkey assertion. R1 grants no such exception.
+
+Settle the corresponding service rules and threat model separately in
+the private repository before wiring.
 
 Three differences between the fixture and a real device determine where
 to place the checks.
@@ -39,9 +62,8 @@ to place the checks.
    selector. Test duplicate names, a stale view after removal or replacement,
    a reference from another device and a change of masking during a session.
    Each must leave every unintended loop untouched. Under
-   [counts masking](../cloud-protocol.md#masking) there are no loop rows.
-   The conservative rule is to offer no per-loop targets at that level and
-   refuse old references, pending an explicit decision on any wider scope.
+   [counts masking](../cloud-protocol.md#masking) there are no loop rows
+   and therefore no references with which to select a loop.
 3. **What succeeded.** R0 appends an in-memory action and returns
    `OutcomeDone`. Its duplicate map also lives in memory. Use the local
    control path with its existing locking and stop precedence. Bind a
@@ -53,7 +75,20 @@ to place the checks.
    local stop racing pause, and a later local resume before a delayed
    duplicate. Check the saved control and audit, not just the reply.
 
+### Owner decision on masking
+
+Masking limits what the hosted service sees in a push. Relay status is
+sealed to the paired phone, so applying the same limit to the phone's view
+and controls is a separate decision. Until decided, apply the same masking
+to the phone. At counts only, show counts, offer no loop controls and
+reject previously visible references on the device. Device-wide **Pause
+all** and **Stop all** could work without references, but would affect
+loops the person cannot inspect. Leave both unavailable unless explicitly
+approved. Test the transition to counts with an already connected phone.
+
 ## Threats at the device and phone
+
+Test names prefixed with `TestR1` below describe proposed acceptance tests.
 
 ### A compromised relay or network path
 
@@ -73,6 +108,15 @@ ten minutes of issue, and an unavailable relay cannot block local stop.
 Match the sealed acknowledgement to the outstanding request. On loss,
 show “sent, not confirmed” and mark cached status stale.
 
+A relay can withhold status while keeping the socket open. Include the
+device's observation time inside every sealed status frame. Show the age
+on the phone, updating it locally even when nothing changes. A socket
+event must never refresh that age. Show unknown freshness for implausible
+clock skew. In `TestR1WithheldStatus`, hold back an update, advance the
+phone clock with the connection open and then deliver the delayed frame.
+Verify that age reflects observation time even on arrival. Keep status
+traffic limited to changes.
+
 ### A photographed pairing link or an interrupted pairing
 
 Only a local person can enable or pair. Refuse remote, BB and supervised
@@ -89,6 +133,17 @@ presence call. Test a prompt left open past expiry, cancellation, two
 simultaneous attempts, a wrong code, and interruption between local save
 and token registration. No incomplete pairing may act. A failed or
 uncertain exchange must not silently create fresh authority.
+
+### A presence prompt blocking revocation
+
+R0 calls the presence callback under the device lock in both
+`ConfirmPairing` and `Reconfirm`. Run every person prompt outside that
+lock. Revocation must never wait for a prompt. After reacquiring the lock,
+check the identity, expiry and revocation state again before committing.
+In `TestR1PresenceDoesNotBlockRevokeOrPause`, block each callback in
+turn. Revoke one client and pause a fictional loop from another. Both
+must finish before the prompt returns. A late confirmation must neither
+restore a revoked client nor accept a superseded pairing.
 
 ### A compromised publisher, framed page or persistent service worker
 
@@ -133,7 +188,24 @@ open sessions and on reconnect. Only local presence can extend it.
 Revocation needs no prompt. Persist it, end every affected session and
 reject queued work before relying on relay cleanup. Test simultaneous
 revoke and dispatch, a disconnected relay and restart with the old key.
-Keep a local way to recover from remote lockout.
+
+Provide a local **Revoke all relay clients** operation that needs neither
+presence nor a connection. In `TestR1LocalRecoveryAfterLockout`, disconnect
+the relay, revoke all locally and restart the device process. Restore the
+connection and verify every old key is refused. Pair a fresh client at
+the device with presence and verify only that client can act.
+
+### A paired client flooding the device
+
+Enforce a device-side action rate per paired key across all its sessions.
+The relay is untrusted and cannot enforce this for the device. Reject
+excess requests before control writes and bound the record of refusals.
+Audit each accepted action. Combine repeated rate-limit notices for the
+same key into one summary per window with a count, keeping each accepted
+action's notification. In `TestR1ClientActionRate`, exceed the limit across
+two sockets and reconnect. Check the write, audit and notification counts,
+that another client can still pause, that local stop and revocation remain
+available, and that the limit resets when the window ends.
 
 The unsealed list cannot prove that every entry came from a person.
 Document the same-user limit for R1. Keep resume and approvals unreachable
