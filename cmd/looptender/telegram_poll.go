@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/lock"
@@ -577,6 +578,9 @@ func readTelegramStatusItem(ctx context.Context, cfg telegramPollConfig, entry r
 		RegistrationID: entry.ID,
 		Loop:           entry.Loop,
 		Outcome:        st.Outcome,
+	}
+	if loopCfg, err := config.Load(entry.ConfigPath); err == nil {
+		item.Project, _, _ = awayProjectOf(loopCfg.Loop)
 	}
 	if st.Snapshot != nil {
 		item.ControlState = st.Snapshot.ControlState

@@ -353,7 +353,7 @@ func TestTelegramRefreshExpiredControlsAndBoundedText(t *testing.T) {
 		items[i] = telegram.LoopStatusItem{RegistrationID: e.ID, Loop: strings.Repeat("界", 250), Outcome: "available", CanPause: true, CanStop: true, CanResume: true, ExpectPrefix: "0123456789abcdef", LastOutcome: strings.Repeat("example", 500)}
 	}
 	selection, _ := selectTelegramStatus(f.rec, f.file, nil, 0, "")
-	card := formatTelegramStatusCard("example-device", selection, items, "none", f.rec, f.clock, true)
+	card := formatTelegramStatusCard("example-device", selection, items, "none", f.rec, f.clock, true, nil)
 	if utf8.RuneCountInString(card.Text) > telegram.MaxMessageRunes || !strings.Contains(card.Text, "Updated:") || !strings.Contains(card.Text, "Coverage:") || !strings.Contains(card.Text, "Controls expired") {
 		t.Fatal(card.Text)
 	}

@@ -20,6 +20,8 @@ const (
 	ExpectDigestPrefixLen = 16
 
 	MaxButtonsPerRow = 3
+
+	ConfirmNameRunes = 16
 )
 
 type ControlCallback struct {
@@ -244,6 +246,7 @@ type LoopStatusItem struct {
 	CanPause       bool
 	CanStop        bool
 	CanResume      bool
+	Project        string
 }
 
 func FormatStatusMessage(device string, items []LoopStatusItem, now time.Time) (string, *InlineKeyboardMarkup) {
@@ -431,7 +434,7 @@ func FormatRestartConfirmMessage(r ResumeReview) (string, *InlineKeyboardMarkup,
 	if !r.ExpiresAt.IsZero() {
 		lines = append(lines, "Single-use ticket expires: "+r.ExpiresAt.UTC().Format(time.RFC3339))
 	}
-	return TruncateRunes(strings.Join(lines, "\n"), MaxMessageRunes), &InlineKeyboardMarkup{InlineKeyboard: [][]InlineKeyboardButton{{{Text: "Confirm start", CallbackData: data}}}}, nil
+	return TruncateRunes(strings.Join(lines, "\n"), MaxMessageRunes), &InlineKeyboardMarkup{InlineKeyboard: [][]InlineKeyboardButton{{{Text: "Yes, start " + TruncateRunes(name, ConfirmNameRunes) + " again", CallbackData: data}}}}, nil
 }
 
 func FormatResumeReviewMessage(r ResumeReview) (string, *InlineKeyboardMarkup, error) {
@@ -482,7 +485,7 @@ func FormatResumeReviewMessage(r ResumeReview) (string, *InlineKeyboardMarkup, e
 	if !r.ExpiresAt.IsZero() {
 		lines = append(lines, "Single-use ticket expires: "+r.ExpiresAt.UTC().Format(time.RFC3339))
 	}
-	text := "Confirm resume"
+	text := "Confirm resume " + TruncateRunes(name, ConfirmNameRunes)
 	if r.Restarts() {
 		lines = append(lines, "It was stopped or marked finished: the next tap asks separately whether to start it again. Nothing is cleared yet.")
 		text = "Start again…"

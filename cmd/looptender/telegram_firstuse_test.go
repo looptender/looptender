@@ -125,7 +125,7 @@ func TestTelegramStopNeedsItsOwnConfirmation(t *testing.T) {
 		t.Fatalf("review button: %+v", cb)
 	}
 	question := s.send(tgTap(again))
-	confirm := tgButton(t, question, "Confirm start")
+	confirm := tgButton(t, question, "Yes, start ")
 	if confirm == "" || !strings.Contains(question[0].Text, "This loop was stopped. Start it again?") {
 		t.Fatalf("question: %+v", question)
 	}
@@ -304,7 +304,7 @@ func TestTelegramRedactsThreadSlugLoopNames(t *testing.T) {
 	if len(review) == 0 || strings.Contains(review[0].Text, "bb-thr-example999") || !strings.Contains(review[0].Text, "A loop") {
 		t.Fatalf("review leaked thread slug: %+v", review)
 	}
-	confirm := tgButton(t, review, "Confirm resume")
+	confirm := tgButton(t, review, "Confirm resume ")
 	if confirm == "" {
 		t.Fatalf("missing confirm resume button: %+v", review)
 	}
@@ -393,7 +393,7 @@ func TestTelegramRestartConfirmationAtomicAndExpiry(t *testing.T) {
 	prep := tgButton(t, s.send(tgCommand("/status")), "Resume…")
 	again := tgButton(t, s.send(tgTap(prep)), "Start again…")
 	question := s.send(tgTap(again))
-	confirm := tgButton(t, question, "Confirm start")
+	confirm := tgButton(t, question, "Yes, start ")
 	if confirm == "" {
 		t.Fatalf("missing confirm button: %+v", question)
 	}

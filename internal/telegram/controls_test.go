@@ -394,7 +394,7 @@ func TestResumeCallbackCodecAndReviewFormat(t *testing.T) {
 		t.Fatalf("expected 1 Confirm resume button, got %+v", markup)
 	}
 	btn := markup.InlineKeyboard[0][0]
-	if btn.Text != "Confirm resume" {
+	if btn.Text != "Confirm resume alpha-loop" {
 		t.Fatalf("unexpected button label %q", btn.Text)
 	}
 	decoded, ok := DecodeControlCallback(btn.CallbackData)
@@ -495,6 +495,26 @@ func TestFormatStatusMessageEnrichedFields(t *testing.T) {
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("status missing %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestTheFinalConfirmButtonNamesTheLoop(t *testing.T) {
+	const regID = "loop_0123456789abcdef0123456789abcdef"
+	const ticketID = "resume_fedcba9876543210fedcba9876543210"
+	for _, tc := range []struct {
+		loop, resume, start string
+	}{
+		{"alpha-loop", "[[Confirm resume alpha-loop]]", "[[Yes, start alpha-loop again]]"},
+		{"example-very-long-loop-name", "[[Confirm resume example-very-lo…]]", "[[Yes, start example-very-lo… again]]"},
+	} {
+		_, m, err := FormatResumeReviewMessage(ResumeReview{Loop: tc.loop, RegistrationID: regID, TicketID: ticketID, Paused: true})
+		if err != nil || fmt.Sprint(keyboardLabels(m)) != tc.resume {
+			t.Fatalf("resume confirm = %v %v", keyboardLabels(m), err)
+		}
+		_, m, err = FormatRestartConfirmMessage(ResumeReview{Loop: tc.loop, RegistrationID: regID, TicketID: ticketID, Stop: true})
+		if err != nil || fmt.Sprint(keyboardLabels(m)) != tc.start {
+			t.Fatalf("start confirm = %v %v", keyboardLabels(m), err)
 		}
 	}
 }

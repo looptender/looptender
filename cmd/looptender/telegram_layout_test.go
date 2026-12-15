@@ -166,6 +166,9 @@ func TestAPickIsRefusedOffAStatusCardOrFromAnotherPairing(t *testing.T) {
 		{"an unknown loop", func(f *refreshFixture, m, cb map[string]any) {
 			cb["data"] = telegram.PickData(f.rec, "loop_0000000000000000000000000000ffff")
 		}},
+		{"an ID two registry entries share", func(f *refreshFixture, m, cb map[string]any) {
+			f.file.Entries[1].ID = f.file.Entries[0].ID
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRefreshFixture(t, 2)
@@ -173,10 +176,60 @@ func TestAPickIsRefusedOffAStatusCardOrFromAnotherPairing(t *testing.T) {
 			cb := map[string]any{"id": "example-pick", "from": map[string]any{"id": 7001, "is_bot": false}, "message": m, "data": telegram.PickData(f.rec, f.file.Entries[0].ID)}
 			tc.mutate(f, m, cb)
 			f.handle(decodeRefreshUpdate(t, map[string]any{"update_id": 11, "callback_query": cb}))
-			if f.edits != 0 || len(f.sent) != 0 {
-				t.Fatalf("edits=%d sends=%d", f.edits, len(f.sent))
+			if f.reads != 0 || f.edits != 0 || len(f.sent) != 0 {
+				t.Fatalf("reads=%d edits=%d sends=%d", f.reads, f.edits, len(f.sent))
 			}
 		})
+	}
+}
+
+func TestAPickChecksTheCardsChatItself(t *testing.T) {
+	f := newRefreshFixture(t, 2)
+	m := f.message(44, 1795000000, false)
+	cb := map[string]any{"id": "example-pick", "from": map[string]any{"id": 7001, "is_bot": false}, "message": m, "data": telegram.PickData(f.rec, f.file.Entries[0].ID)}
+	u := decodeRefreshUpdate(t, map[string]any{"update_id": 11, "callback_query": cb})
+	if u.CallbackStatus == nil {
+		t.Fatal("the card did not parse")
+	}
+	pick := func() { handleTelegramPick(env{ctx: context.Background()}, f.cfg, f.rec, u) }
+	other := *u.CallbackStatus
+	other.ChatID = 7002
+	u.CallbackStatus = &other
+	pick()
+	if f.reads != 0 || f.edits != 0 {
+		t.Fatalf("a card in another chat: reads=%d edits=%d", f.reads, f.edits)
+	}
+	other.ChatID = f.rec.AllowedChatID
+	pick()
+	if f.reads != 1 || f.edits != 1 {
+		t.Fatalf("the paired chat: reads=%d edits=%d", f.reads, f.edits)
+	}
+}
+
+func TestLoopsSharingANameShowTheirProject(t *testing.T) {
+	f := newRefreshFixture(t, 3)
+	f.file.Entries[1].Loop = f.file.Entries[0].Loop
+	read := f.cfg.Refresh.Read
+	f.cfg.Refresh.Read = func(ctx context.Context, cfg telegramPollConfig, e registry.Entry, now time.Time) telegram.LoopStatusItem {
+		item := read(ctx, cfg, e, now)
+		item.Project = map[string]string{f.file.Entries[0].ID: "example-api", f.file.Entries[1].ID: "example-web", f.file.Entries[2].ID: "example-docs"}[e.ID]
+		return item
+	}
+	f.say(t, 30, "/status")
+	text := f.sent[0].Text
+	for _, want := range []string{"\n1. example-000 (example-api): ", "\n2. example-000 (example-web): ", "\n3. example-002: "} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in:\n%s", want, text)
+		}
+	}
+	list := f.sent[0].ReplyMarkup
+	f.tapCard(t, "example-pick", list, buttonData(t, list, "2 example-000"))
+	if !strings.Contains(f.editTexts[0], "example-000 (example-web): ") || strings.Contains(f.editTexts[0], "example-api") {
+		t.Fatalf("the picked card does not say which project:\n%s", f.editTexts[0])
+	}
+	stop, _ := telegram.EncodeControlCallback(telegram.ControlCallback{Action: telegram.ActionStop, RegistrationID: f.file.Entries[1].ID, ExpectPrefix: "0123456789abcdef"})
+	if buttonData(t, f.editMarkups[0], "Stop") != stop {
+		t.Fatal("Stop on the picked card is not the picked loop's")
 	}
 }
 

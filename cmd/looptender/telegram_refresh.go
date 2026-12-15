@@ -223,14 +223,27 @@ func collectTelegramStatus(ctx context.Context, cfg telegramPollConfig, r *teleg
 		return telegramStatusCard{}, false
 	}
 	controlsExpired := cfg.StaleAfter > 0 && now.Sub(time.Unix(m.Date, 0)) > cfg.StaleAfter
-	card := formatTelegramStatusCard(pollerDeviceLabel(cfg, latest), selection, items, reason, latest, now, controlsExpired)
+	shared := map[string]bool{}
+	if currentErr == nil {
+		seen := map[string]bool{}
+		for _, e := range currentFile.Entries {
+			shared[e.Loop] = seen[e.Loop]
+			seen[e.Loop] = true
+		}
+		for name := range shared {
+			if !shared[name] {
+				delete(shared, name)
+			}
+		}
+	}
+	card := formatTelegramStatusCard(pollerDeviceLabel(cfg, latest), selection, items, reason, latest, now, controlsExpired, shared)
 	if expired() {
 		return telegramStatusCard{}, false
 	}
 	return card, true
 }
 
-func formatTelegramStatusCard(device string, selection telegramStatusSelection, items []telegram.LoopStatusItem, reason string, rec telegram.PairingRecord, now time.Time, expired bool) telegramStatusCard {
+func formatTelegramStatusCard(device string, selection telegramStatusSelection, items []telegram.LoopStatusItem, reason string, rec telegram.PairingRecord, now time.Time, expired bool, shared map[string]bool) telegramStatusCard {
 	header, _ := telegram.FormatStatusMessage(device, nil, time.Time{})
 	header = strings.SplitN(header, "\n", 2)[0]
 	header = strings.SplitN(header, " — ", 2)[0] + "\nSaved local status; daemon connectivity unverified\nUpdated: " + now.UTC().Format(time.RFC3339)
@@ -270,7 +283,15 @@ func formatTelegramStatusCard(device string, selection telegramStatusSelection, 
 			item.CanStop = false
 			item.CanResume = false
 		}
-		text, markup := telegram.FormatStatusMessage("", []telegram.LoopStatusItem{item}, time.Time{})
+		name := telegram.RedactLoopName(item.Loop)
+		if name == "" {
+			name = "loop"
+		}
+		shown := item
+		if shared[item.Loop] && item.Project != "" {
+			shown.Loop = name + " (" + telegram.RedactLoopName(item.Project) + ")"
+		}
+		text, markup := telegram.FormatStatusMessage("", []telegram.LoopStatusItem{shown}, time.Time{})
 		parts := strings.SplitN(text, "\n", 2)
 		if len(parts) != 2 {
 			omitted++
@@ -294,10 +315,6 @@ func formatTelegramStatusCard(device string, selection telegramStatusSelection, 
 			continue
 		}
 		if data := telegram.PickData(rec, item.RegistrationID); data != "" {
-			name := telegram.RedactLoopName(item.Loop)
-			if name == "" {
-				name = "loop"
-			}
 			pickButtons = append(pickButtons, telegram.InlineKeyboardButton{Text: fmt.Sprintf("%d %s", len(lines), telegram.TruncateRunes(name, 12)), CallbackData: data})
 		}
 	}
