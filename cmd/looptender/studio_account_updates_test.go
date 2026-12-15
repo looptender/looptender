@@ -89,7 +89,7 @@ func TestStudioAccountsOfMarksStaleReadings(t *testing.T) {
 		"a1": {updating: &accounts.UsageUpdating{State: "paused", Reason: "program_missing"}, status: accounts.Status{State: "signed_in"}},
 		"a2": {updating: &accounts.UsageUpdating{State: "enabled"}},
 	}
-	got := studioAccountsOf(uses, nil, false, nil, nil, updating, dockClaudeLauncher{}, now, nil)
+	got := studioAccountsOf(uses, nil, false, nil, nil, updating, dockClaudeLauncher{}, now, nil, nil)
 	if len(got.Items) != 2 {
 		t.Fatalf("items = %+v", got.Items)
 	}

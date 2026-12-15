@@ -226,6 +226,7 @@ type studioAccount struct {
 	DefaultLoginUnsaved bool                 `json:"defaultLoginHeldUnsaved,omitempty"`
 	Windows             []studioWindow       `json:"windows"`
 	Login               *accounts.LoginView  `json:"login,omitempty"`
+	SignInCheck         *studioSignInCheck   `json:"signInCheck,omitempty"`
 }
 
 type studioSwitching struct {
@@ -529,7 +530,7 @@ func studioNeedNote(need *studioNeed, n dockNeed, identifiers bool) {
 func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out := studioSnapshot{SchemaVersion: studioSchemaVersion, ReadAt: r.ReadAt, Complete: r.Complete, Build: build,
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}}
-	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth, r.accountUpdating, r.claudeLauncher, r.ReadAt, r.accountLogins)
+	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth, r.accountUpdating, r.claudeLauncher, r.ReadAt, r.accountLogins, r.accountSignInChecks)
 	out.Accounts.Switching = r.routerSwitching
 	studioPlaceAccounts(&out.Accounts, r.AccountUse, studioLoopsRead{unknown: r.accountUnknown, all: r.accountLoopsRead}, r.routerSwitching, r.ReadAt)
 	accountOf := map[string]string{}
@@ -677,7 +678,7 @@ func studioLoopRouteCan(l dockLoop) []string {
 	return nil
 }
 
-func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRouteOrder bool, reserves map[string]int, canReauth map[string]bool, updating map[string]dockAccountUpdating, launcher dockClaudeLauncher, now time.Time, logins map[string]*accounts.LoginView) studioAccounts {
+func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRouteOrder bool, reserves map[string]int, canReauth map[string]bool, updating map[string]dockAccountUpdating, launcher dockClaudeLauncher, now time.Time, logins map[string]*accounts.LoginView, checks map[string]*studioSignInCheck) studioAccounts {
 	out := studioAccounts{State: "unavailable", DefaultRouteOrder: defaultRouteOrder, Items: []studioAccount{}}
 	if uses == nil {
 		return out
@@ -731,6 +732,7 @@ func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRoute
 		row.Updates = studioAccountUpdatesFor(a, updating, canReauth, launcher)
 		row.Stale = studioReadingStale(a.ReadAt, row.Updates, now)
 		row.Login = logins[a.Handle]
+		row.SignInCheck = checks[a.Handle]
 		out.Items = append(out.Items, row)
 	}
 	return out

@@ -555,7 +555,12 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   login (`state` `checked`, `same_as` or `changed`, `text`, `sameAs` labels,
   `checkedAt`, `changedFrom`; absent until a check records a login, which only
   Claude Code checks do; a sign-in made after `checkedAt` shows only after the
-  next check; no email or organisation is sent); each loop carries optional `routeMode` (`standard`, `own`, `none`)
+  next check; no email or organisation is sent), and optional `signInCheck`
+  (`outcome` `failed` or `uncertain`, `text`, `at`), the entry's most recent
+  account check, for ten minutes after it ran, when it recorded no login: the
+  provider reported none, or did not say whether or which account; it is
+  derived from the saved check, so a reload or a second window shows it
+  too; each loop carries optional `routeMode` (`standard`, `own`, `none`)
   and `routeCan` (`follow_standard`, `own`), optional `atLimit` (what the loop
   does at a usage limit: `kind` `next`, `waits`, `holds` (holds for a person:
   `why` `new_thread_cap` or `new_thread_pending`), `held` (paused or awaiting

@@ -520,13 +520,22 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 					}
 				}
 				result.accountUpdating = updating
-				logins := make(map[string]*accounts.LoginView, len(view.Cards))
+				loginViews := make(map[string]*accounts.LoginView, len(view.Cards))
 				for _, card := range view.Cards {
 					if h := f.Handle(card.ID); h != "" && card.Login != nil {
-						logins[h] = card.Login
+						loginViews[h] = card.Login
 					}
 				}
-				result.accountLogins = logins
+				result.accountLogins = loginViews
+				checks := map[string]*studioSignInCheck{}
+				for _, e := range f.Entries {
+					if h := f.Handle(e.ID); h != "" {
+						if found := accountSignInCheck(e, logins, d.clock()); found != nil {
+							checks[h] = found
+						}
+					}
+				}
+				result.accountSignInChecks = checks
 				launcherCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				result.claudeLauncher = studioClaudeLauncherOffer(launcherCtx, env)
 				cancel()
