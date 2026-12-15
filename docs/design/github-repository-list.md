@@ -1,6 +1,7 @@
 # A GitHub repository list in Studio (design)
 
-Status: **proposal, waiting for the owner.** Nothing is built. No command,
+Status: **decided, 15 December 2026.** The owner chose as recommended on
+every question (section 8). Nothing is built. No command,
 configuration key, Studio page or AGENTS.md sentence changes with this
 document. The AGENTS.md wording in [section 6](#6-agentsmd-wording) is a
 proposal; if a question is answered yes, the pull request that builds it
@@ -286,6 +287,7 @@ repository list is not a project and is never shared.
 
 1. **New lane stays on the coordinator's own repositories, with no GitHub list
    (option A).** Recommendation: yes. A lane cannot use any other repository.
+   **Decided: yes.**
 2. **New coordinator: a static line (option A) or a read-only GitHub list
    (option B).** B would list the person's own repositories and those of the
    organisations of checkouts Looptender already knows; repositories in any
@@ -294,15 +296,18 @@ repository list is not a project and is never shared.
    Looptender" and points to Another folder… or `gh repo clone`. So B adds
    discoverability only, and needs the AGENTS.md sentence in section 6.
    Recommendation: A now; revisit B if people cannot find their repository.
+   **Decided: A; revisit B only if people cannot find their repository.**
 3. **Looptender clones (option C).** Recommendation: no; show `gh repo clone`
-   for the person to run.
+   for the person to run. **Decided: no.**
 4. **Studio starts `gh auth login` for the person.** Recommendation: no; show
-   the command, as in the table in section 5.
+   the command, as in the table in section 5. **Decided: no.**
 5. **If B: the privacy rules in section 7.** Recommendation: yes.
+   **Does not apply: B was not chosen.**
 6. **If B: where the list is held.** In the Studio process's memory for the
    open picker only, or also in a private file (mode 0600) under Looptender's
    state directory for up to an hour. Recommendation: memory only, unless the
    read proves slow; a file puts GitHub repository names on disk.
+   **Does not apply: B was not chosen.**
 
 ## What was not verified
 
