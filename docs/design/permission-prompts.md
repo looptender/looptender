@@ -163,10 +163,12 @@ Kind: shell command · git status --short
   | `curl https://user:pass@api.example.com/` | No | `:` and `@` |
   | `deploy --token=abc123` | No | `=` |
   | `cat /home/example/notes.txt` | No | absolute path |
-  | `run a1b2c3d4e5f6a7b8c9d0` | No | a word over 16 characters mixing letters and digits | Then the
-  message shows it in full and offers **Allow**. Otherwise it shows only the
-  kind ("shell command, not shown: it may carry a credential") and offers
-  **Deny** and **Leave it waiting**. Nobody approves a step they cannot see.
+  | `run a1b2c3d4e5f6a7b8c9d0` | No | a word over 16 characters mixing letters and digits |
+
+  When the command fits, the message shows it in full and offers **Allow**.
+  Otherwise it shows only the kind ("shell command, not shown: it may carry a
+  credential") and offers **Deny** and **Leave it waiting**. Nobody approves a
+  step they cannot see.
 - **Kind 3** prompts follow the same rule. A Codex `humanCommand` asks for "a
   fresh human decision", which an unseen command is not, so Allow is offered
   for one only when it is shown in full.
