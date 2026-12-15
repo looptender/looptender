@@ -59,8 +59,8 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   `afk --scope phone` uses it. Saving or clearing it is a person's step,
   refused from an agent's session like `afk`. `away status` shows it and
   when it was saved; with `--json`, `phoneScopeUnreadable` says the saved
-  file could not be read, which refuses Telegram like none saved. It is the scope a start from Telegram will use, and
-  Telegram will never widen it.
+  file could not be read, which refuses Telegram like none saved. It is the
+  scope a start from Telegram uses, and Telegram never widens it.
 - **Ends.** `--for` and `--until` set the end; it may be at most 72
   hours after you went away, or 24 at Extended. With neither, the state ends when you come back,
   or after 24 hours, whichever is first.
@@ -93,6 +93,57 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   are set up but none accepts the notice, `afk` says so, records it, and asks
   for the same check; if it is not confirmed, the absence ends at once as
   `unseen`.
+
+## From Telegram
+
+With the device [paired](telegram.md) and its
+[poller](telegram.md#keeping-the-poller-running) running, the paired user in
+the paired chat may send:
+
+```text
+/afk                 # Routine (or the current level) for the saved phone scope
+/afk quiet           # quiet or routine; while away, /afk quiet lowers
+/afk routine 3h      # with a length, at most 12 hours
+/back                # end away mode
+```
+
+- **What it covers.** A new absence covers the saved
+  [phone scope](#going-away), exactly. With none saved, or one that cannot be
+  read, `/afk` is refused and says to save one at the device. While away,
+  `/afk` extends the one absence and keeps its scope, whoever started it.
+- **Quiet and Routine only.** Telegram never starts or extends Extended, never
+  raises a level and never changes an Extended absence: those are done at the
+  device. `/afk quiet` lowers Routine. `/back` ends any absence.
+- **12 hours.** An absence started from Telegram ends at most 12 hours after
+  it started, however often Telegram extends it; `away status` marks it
+  "started from Telegram". An extend from Telegram of an absence started at
+  the device moves its end to at most 12 hours after the extend, within the
+  device's own limit, and never earlier: when the absence already ends later,
+  the end stays and the reply says so. An extend at the device takes the
+  device's limits, including for an absence started from Telegram. The
+  record keeps who started it and notes when Telegram last started, extended
+  or lowered it (`telegramAt`), which `away status` shows.
+- **Checked under the lock.** If away mode is started, lowered, raised or
+  rescoped between `/afk` reading it and writing it, `/afk` is refused ("away
+  mode changed while this was being checked") and nothing changes; send it
+  again.
+- **The reply** has counts and times only, such as "Away, routine, until
+  18:30 · started from Telegram 06:30 · 2 projects · 5 loops"; no project or
+  loop name goes to Telegram. The start notice still goes to every channel, as
+  for `afk`. `/back` sends the usual return notice of counts, or a short reply
+  of counts when that notice did not reach Telegram.
+- **Nobody else.** Messages from any other user or chat are ignored. The
+  poller refuses to start inside an agent's session, a BB thread or a
+  supervised loop (`BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or
+  `KEEPGOING_SUPERVISED_LOOP`), and `/afk` is refused when the poller is
+  running in one. That is the same cooperative check as `afk`, not proof of a
+  person; pairing is what Telegram Resume relies on too.
+- **Without the poller** nothing answers `/afk` or `/back`. When you are not
+  away, `away status` says whether the poller runs (`telegramPoller` in
+  `--json`); while away, its channels line says so.
+
+Older builds read an absence started from Telegram as unreadable, which counts
+as ended. Run one build on the device.
 
 ## What agents are told
 

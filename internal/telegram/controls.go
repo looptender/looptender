@@ -523,6 +523,8 @@ func FormatHelpMessage(mode string) string {
 		fmt.Sprintf("looptender remote controls (mode: %s)", m),
 		"/status — Show redacted status and Pause/Stop/Prepare resume buttons for registered loops",
 		"/resume — Explain how to review and confirm a single-use resume ticket",
+		"/afk — Go away at Quiet or Routine for the saved phone scope (at most 12 hours), extend it, or lower it with /afk quiet",
+		"/back — End away mode",
 		"/help — Show this message",
 		"Note: Pause and Stop apply restrictive holds on this device. Resume uses a short-lived single-use ticket bound to the reviewed state.",
 	}, "\n")

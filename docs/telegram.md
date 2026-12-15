@@ -166,8 +166,11 @@ on `back`, and the notices that push at once. Each carries only the level, the
 end, counts and the pairing's device label, never a project, loop name, away id
 or anything of a refusal's content. A notice Telegram accepts counts as told,
 so a device with no BB push can start away mode without the Touch ID or
-password check. Away mode sends only; without a poller, `afk` and `away status`
-say that Telegram is outgoing only.
+password check. With a poller running, the paired user may also
+[start, extend, lower and end](away-mode.md#from-telegram) away mode with
+`/afk` and `/back`: Quiet or Routine only, for the phone scope saved at the
+device, at most 12 hours from a start in Telegram. Without a poller, nothing
+answers them, and `afk` and `away status` say that Telegram is outgoing only.
 
 ## The token
 
