@@ -121,7 +121,11 @@ and capitalised: "Example Notes". Any other name is used as it is.
   The ID uses the folder's name, or `project-` and four characters if that has
   none either.
 - **Too long:** the project part is shortened, in the name at 80 characters and
-  in the ID at 64. The role, number and provider are always kept.
+  in the ID at 64. The role and number are always kept; a provider label longer
+  than 24 characters is cut to 23 and "…", so the name never passes 80. A name
+  equal to the rule's own proposal always fits, however the project is spelled,
+  because a typed name is read from its end: the last " · Coordinator", the
+  number and the provider.
 - **Two projects with the same name:** the form says so and asks for a name that
   tells them apart. If the person keeps it, the ID gets four extra characters,
   and under option A both projects share a section.

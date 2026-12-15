@@ -1,7 +1,8 @@
 import { TASK_MAX_BYTES, taskBytes, taskTextProblem } from "./task-text.ts";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { goalLabel } from "./status-details.ts";
-import { cleanDisplayName, decisionsRecordPathSchema, DISPLAY_NAME_MAX_CHARS, displayNameFromPredecessor, displayNameFromTitle, type DecisionsChoice, fallbackSlug, normalizeDisplayName, slugFromDisplayName, slugFromPredecessor, slugFromTitle, successionFreshLine, type ContinuationCandidate, type SetupPlan, type SetupResult, type ThreadSetupMeta } from "./setup-contract.ts";
+import { cleanDisplayName, decisionsRecordPathSchema, DISPLAY_NAME_MAX_CHARS, displayNameFromPredecessor, displayNameFromTitle, type DecisionsChoice, fallbackSlug, normalizeDisplayName, slugFromDisplayName, slugFromPredecessor, slugFromTitle, successionFreshLine, type ContinuationCandidate, type SetupPlan, type SetupResult, type ThreadSetupMeta, type NamingFacts, type TitleChange } from "./setup-contract.ts";
+import { issueText, nameIssues, projectPart, proposeCoordinator, proposeSuccessor, proposeTask, providerName, random4, takenNumbers, type KnownLoop, type LoopRole } from "./coordinator-name.ts";
 import type { z } from "zod";
 import type { setupInput } from "./setup-contract.ts";
 import { SetupStyles } from "./setup-style.tsx";
@@ -17,7 +18,7 @@ import { HandoffWorkflowChecklist, type HandoffStepsMap, type HandoffStepState }
 
 type Call = (input: z.infer<typeof setupInput>) => Promise<SetupResult>;
 type HandoffCall = (input: HandoffWorkflowInput) => Promise<HandoffWorkflowResult>;
-type Action = "preview" | "create" | "inspect" | "start" | "requestApproval" | "approvalStatus";
+type Action = "preview" | "create" | "inspect" | "start" | "requestApproval" | "approvalStatus" | "retitle";
 const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const APPROVAL_POLL_MS = 5_000;
 
@@ -70,9 +71,14 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
     value: fallbackSlug(threadId),
     fromPredecessor: false,
   }));
-  const name = nameState.value;
-  const nameFromPredecessor = nameState.fromPredecessor;
   const [nameEdited, setNameEdited] = useState(false);
+  const [naming, setNaming] = useState<NamingFacts | undefined>();
+  const [role, setRole] = useState<LoopRole | undefined>();
+  const [rand] = useState(random4);
+  const [keepMine, setKeepMine] = useState(false);
+  const [projectChoice, setProjectChoice] = useState<string | undefined>();
+  const [titleTicked, setTitleTicked] = useState(true);
+  const titleSentRef = useRef<TitleChange | undefined>(undefined);
   const [customSlug, setCustomSlug] = useState("");
   const [withGoal, setWithGoal] = useState(true);
   const [spaceIdle, setSpaceIdle] = useState(true);
@@ -117,6 +123,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
       setThreadTitle(r.threadTitle);
       if (r.threadMeta) setThreadMeta(r.threadMeta);
       if (r.continuationCandidates) setCandidates(r.continuationCandidates);
+      if (r.naming) setNaming(r.naming);
       const existingLoops = (r.continuationCandidates ?? []).map(c => c.loop);
       const freshSuggested = displayNameFromTitle(r.threadTitle) ?? slugFromTitle(r.threadTitle, threadId, existingLoops, r.threadMeta);
       if (r.threadTitle || existingLoops.length > 0) {
@@ -147,10 +154,20 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
   const mode = chosen ?? (empty ? "own" : "conversation");
   const selectedCandidate = candidates.find(c => c.configPath === succeedsPath);
   const existingLoops = candidates.map(c => c.loop);
+  const knownLoops: KnownLoop[] = candidates.map(c => ({ loop: c.loop, ...(c.displayName ? { displayName: c.displayName } : {}), sameProject: c.sameProject, live: !c.archived && c.controlState !== "stopped" && c.controlState !== "completed" }));
+  const provider = providerName(threadMeta);
+  const effectiveRole: LoopRole | undefined = intent === "new" && naming ? role ?? (naming.lane ? "task" : "coordinator") : undefined;
+  const coordinator = effectiveRole === "coordinator" ? proposeCoordinator({ facts: naming, provider, loops: knownLoops, random4: rand, ...(projectChoice ? { project: projectChoice } : {}) }) : undefined;
+  const proposal = coordinator
+    ?? (effectiveRole === "task" ? proposeTask({ facts: naming, title: threadTitle, loops: knownLoops, random4: rand }) : undefined)
+    ?? (intent === "continue" && selectedCandidate && naming ? proposeSuccessor(selectedCandidate, provider, knownLoops) : undefined);
+  const name = proposal && !nameEdited ? proposal.name : nameState.value;
+  const nameFromPredecessor = proposal && !nameEdited ? false : nameState.fromPredecessor;
+  const issues = coordinator && nameEdited && !keepMine ? nameIssues(name, { project: coordinator.project, provider, taken: takenNumbers(coordinator.project.project, knownLoops) }) : [];
   const singleLineName = normalizeDisplayName(name);
   const nameTooLong = [...singleLineName].length > DISPLAY_NAME_MAX_CHARS;
   const cleanedName = cleanDisplayName(name);
-  const autoSlug = intent === "continue" && selectedCandidate && !nameEdited
+  const autoSlug = proposal ? proposal.id : intent === "continue" && selectedCandidate && !nameEdited
     ? slugFromPredecessor(selectedCandidate, existingLoops, threadMeta)
     : slugFromDisplayName(name, threadId, existingLoops, threadMeta);
   const slug = customSlug !== "" ? customSlug : autoSlug;
@@ -163,7 +180,10 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
       : !slugOk && !customSlugInvalid
         ? "Include at least one ASCII letter or digit, or set a custom Loop ID (slug) in Options."
         : null;
-  const nameOk = !nameProblem && slugOk;
+  const nameOk = !nameProblem && slugOk && issues.length === 0;
+  const typedProject = coordinator ? projectPart(cleanedName) : "";
+  const projectSpelling = coordinator && !keepMine && issues.length === 0 && typedProject && typedProject !== naming?.remembered && (projectChoice !== undefined || (nameEdited && typedProject !== coordinator.project.project)) ? typedProject : undefined;
+  const titleChange: TitleChange | undefined = coordinator && titleTicked && cleanedName && cleanedName !== (threadTitle ?? "") ? { from: threadTitle ?? "", to: cleanedName } : undefined;
   const displayNameToSend = cleanedName && cleanedName !== slug && !(intent === "continue" && nameFromPredecessor && !nameEdited)
     ? cleanedName
     : undefined;
@@ -359,11 +379,26 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
     }
   }
 
+  async function retryTitle() {
+    const change = titleSentRef.current;
+    if (!change) return;
+    setBusy(true); setPending("retitle");
+    try {
+      const r = await call({ action: "retitle", threadId, title: change, appForm: { form: "add" } });
+      if (!mountedRef.current) return;
+      setResult(prev => prev ? { ...prev, ...(r.title ? { title: r.title } : {}), message: r.message } : r);
+      if (r.ok) onChanged();
+    } catch (e) {
+      if (mountedRef.current && e) setResult(prev => prev ? { ...prev, ok: false, message: "Setting the thread's title did not finish. The loop is saved; refresh to see the thread's title before trying again." } : prev);
+    } finally { if (mountedRef.current) setBusy(false); }
+  }
+
   async function act(action: Action, takeoverOverride?: "on" | "off", requestId?: string) {
     if ((action === "preview" || action === "create" || action === "requestApproval") && taskProblem) return;
     setBusy(true); setPending(action);
     const began = Date.now();
     const effectiveTakeover = takeoverOverride ?? takeover;
+    if (action === "create") titleSentRef.current = intent === "new" ? titleChange : undefined;
     try {
       const follow = followStandard && standardRoutes;
       const succeeds = intent === "continue" && succeedsPath ? succeedsPath : undefined;
@@ -386,6 +421,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
               ...(decisionsChoice !== undefined && (decisionsChoice !== "decline" || succeeds) ? { decisionsRecord: decisionsChoice } : {}),
               ...(action !== "requestApproval" && result?.ticket ? { ticket: result.ticket } : {}),
               ...(succeeds ? { appForm: { form: "continue", ...(action === "create" && result?.ticket ? { ticket: result.ticket } : {}) } } : {}),
+              ...(!succeeds && action === "create" && (titleChange || projectSpelling) ? { appForm: { form: "add" as const }, ...(titleChange ? { title: titleChange } : {}), ...(projectSpelling ? { projectSpelling } : {}) } : {}),
               ...(follow ? { followStandard: true } : { takeover: effectiveTakeover }),
             }
           : {}),
@@ -443,7 +479,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
     } catch (e) {
       if (!mountedRef.current) return;
       if (action !== "inspect" || !result?.started) setStartMode(null);
-      const lostAction = action === "requestApproval" || action === "approvalStatus" ? "preview" : action;
+      const lostAction = action === "requestApproval" || action === "approvalStatus" ? "preview" : action === "retitle" ? "inspect" : action;
       setResult({ ok: false, record: result?.record, plan: result?.plan, approvalRequest: result?.approvalRequest, ...(action === "inspect" && result?.started ? { started: true } : {}), message: lostMessage(lostAction, e, Math.round((Date.now() - began) / 1000), slug || name) });
     }
     finally { if (mountedRef.current) setBusy(false); }
@@ -617,7 +653,12 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
           <dt>Setup</dt><dd>{savedSetup}</dd>
           <dt>Goal</dt><dd>{goalLabel(result.goal, result.goalState)}</dd>
           {created && <><dt>Running</dt><dd>No. The loop is saved switched off and sends nothing until it is started.</dd></>}
+          {result.title && <><dt>Thread title</dt><dd>{result.title.outcome === "set" ? result.title.to : result.title.outcome === "unavailable" ? "Left as it is" : "Not changed"}</dd></>}
         </dl>
+        {result.title && (result.title.outcome === "changed" || result.title.outcome === "failed") && titleSentRef.current && <div className="actions">
+          <p className="help">{result.title.outcome === "changed" ? "The thread was renamed after the review, so its title was left alone." : "The thread's title could not be changed."}</p>
+          <div className="row"><button type="button" className="btn" disabled={anyBusy} onClick={() => void retryTitle()}>Try again</button></div>
+        </div>}
         {result.warnings && result.warnings.length > 0 && <div className="warn" role="status">
           {result.warnings.map((w, i) => <p key={i}>{w}</p>)}
         </div>}
@@ -649,7 +690,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
       {anyBusy && <p role="status" className="help">Checking…</p>}
     </section>;
   }
-  const busyText = pending === "preview" ? "Previewing (creates nothing)…" : pending === "create" ? "Creating setup…" : pending === "requestApproval" ? "Filing panel approval request…" : pending === "approvalStatus" ? "Checking approval status…" : "Checking setup…";
+  const busyText = pending === "preview" ? "Previewing (creates nothing)…" : pending === "create" ? "Creating setup…" : pending === "requestApproval" ? "Filing panel approval request…" : pending === "approvalStatus" ? "Checking approval status…" : pending === "retitle" ? "Setting the thread’s title…" : "Checking setup…";
   const optionSummary = [withGoal ? "goal on" : "goal off", decisionsOn ? "decisions record" : continuing && !carryOver ? "no decisions record" : null, following ? "standard routes" : takeover === "on" && offer ? `takeover: ${offer.provider}` : null].filter(Boolean).join(" · ");
   const previewSetupLabel = formatThreadSetup(result?.threadMeta ?? threadMeta) ?? result?.plan?.provider;
   const handoffSummary = result?.plan?.routes
@@ -697,9 +738,29 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
       </> : <p className="help">No existing loops found on this host.</p>}
     </div>}
     {handoffChecklist}
+    {effectiveRole && <fieldset>
+      <legend>This thread is</legend>
+      <label className="choice" data-checked={effectiveRole === "coordinator"} data-disabled={busy}><input type="radio" name="setup-role" aria-label="A coordinator" checked={effectiveRole === "coordinator"} disabled={busy} onChange={() => { setRole("coordinator"); setNameEdited(false); setKeepMine(false); edit(); }} />
+        <span className="t">A coordinator</span>
+        <span className="help">Named Project · Coordinator (Provider); the thread's title can follow.</span></label>
+      <label className="choice" data-checked={effectiveRole === "task"} data-disabled={busy}><input type="radio" name="setup-role" aria-label="One task" checked={effectiveRole === "task"} disabled={busy} onChange={() => { setRole("task"); setNameEdited(false); setKeepMine(false); edit(); }} />
+        <span className="t">One task</span>
+        <span className="help">Named Project · its title; the thread's title is left alone.</span></label>
+    </fieldset>}
     <div className="field">
       <label htmlFor={`kgs-name-${threadId}`}>Loop name</label>
       <input id={`kgs-name-${threadId}`} type="text" aria-label="Loop name" aria-invalid={!!nameProblem} aria-describedby={`kgs-name-help-${threadId}`} value={name} disabled={busy} maxLength={240} onChange={e => { setNameState({ value: e.target.value.replace(/[\r\n]/g, " "), fromPredecessor: false }); setNameEdited(true); edit(); }} />
+      {issues.length > 0 && coordinator && <div className="warn" role="alert" aria-label="Name check">
+        <strong>This name does not follow the convention.</strong>
+        {issues.map((i, n) => <span key={n}>{issueText(i)}</span>)}
+        <div className="row">
+          <button type="button" className="btn primary" disabled={busy} onClick={() => { setNameEdited(false); setKeepMine(false); edit(); }}>Use {coordinator.name}</button>
+          <button type="button" className="btn" disabled={busy} onClick={() => { setKeepMine(true); edit(); }}>Keep my name</button>
+          {issues.some(i => i.kind === "project") && typedProject && <button type="button" className="btn" disabled={busy} onClick={() => { setProjectChoice(typedProject); edit(); }}>Use “{typedProject}” for this project</button>}
+        </div>
+      </div>}
+      {coordinator && !nameEdited && !nameProblem && <span className="help">{coordinator.project.source === "remembered" ? "From the name you confirmed for this project" : coordinator.project.source === "bb" ? `From BB's project “${coordinator.project.bbProject ?? coordinator.project.project}”` : "From the project folder"}, the role and this thread's provider.</span>}
+      {coordinator && keepMine && <span className="help">Your name is kept. The loop ID still follows the rule.</span>}
       {nameProblem
         ? <span id={`kgs-name-help-${threadId}`} className="err">{nameProblem}</span>
         : customSlugInvalid
@@ -708,6 +769,9 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
             ? <span id={`kgs-name-help-${threadId}`} className="help">Loop ID (slug): <code>{slug}</code></span>
             : null}
     </div>
+    {coordinator && <label className="choice" data-checked={titleTicked} data-disabled={busy}><input type="checkbox" aria-label="Set the thread's title to match" checked={titleTicked} disabled={busy} onChange={e => { setTitleTicked(e.target.checked); edit(); }} />
+      <span className="t">Set the thread&apos;s title to match</span>
+      <span className="help">{cleanedName === (threadTitle ?? "") ? "The title already matches." : <>{threadTitle ? <><s>{threadTitle}</s> → </> : "No title yet → "}{cleanedName}</>}</span></label>}
     <fieldset>
       <legend>What should the loop keep going?</legend>
       <label className="choice" data-checked={mode === "conversation"} data-disabled={busy}><input type="radio" name="setup-mode" aria-label="Keep this conversation going" aria-describedby={`kgs-h-conv-${threadId}`} checked={mode === "conversation"} disabled={busy} onChange={() => { setChosen("conversation"); edit(); }} />
@@ -776,6 +840,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
         {result.plan.succeeds && <><dt>Continues</dt><dd>{result.plan.succeeds.displayName ? `${result.plan.succeeds.displayName} (${result.plan.succeeds.loop})` : result.plan.succeeds.loop} — archived automatically after first completed check</dd><dt>Not carried over</dt><dd>{successionFreshLine}</dd></>}
         <dt>Setup</dt><dd>{previewSetupLabel}</dd>
         <dt>Loop</dt><dd>{result.plan.displayName && result.plan.displayName !== result.plan.loop ? `${result.plan.displayName} (${result.plan.loop})` : result.plan.loop}</dd>
+        {titleChange && <><dt>Thread title</dt><dd>{titleChange.from ? `${titleChange.from} → ` : ""}{titleChange.to}, if it is still “{titleChange.from || "untitled"}” when you create</dd></>}
         <dt>Handoff</dt><dd>{handoffSummary}</dd>
       </dl>
       {result.plan.succeeds && result.plan.repositories && <div className="field" aria-label="Repositories to track">
