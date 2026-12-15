@@ -154,7 +154,7 @@ identity at write time and again before including its proposal in a wake.
 Reject missing, ambiguous or stale bindings and lane callers. A new session
 does not inherit another session's pending text.
 
-A coordinator may propose an outcome or done test only when a person asks.
+Any bound loop may propose an outcome or done test only when a person asks.
 It may append already authorized steps and mark them done or waiting after
 checking the work. These are proposals too. Checking off an item never
 declares completion. An agent cannot change the working agreement, grant
@@ -347,10 +347,12 @@ or assignment rules, and creating or moving conversations.
 - **G2. What should skipping mean?** Show the fixed roadmap default and
   send it as previewed only to loops sharing goals. It defers to the task
   and agreement and asks when a person is needed or work runs out.
-- **G3. Can I ask my coordinator to update the goal?** Yes. Any project loop
-  can propose a revision. Its own wakes can use it immediately. Keep writer
-  labels, session attribution, notices, history and revert. Only your edit
-  or acknowledgement shares it with other loops.
+- **G3. Can I ask my coordinator to update the goal?** Yes. Any bound loop
+  needs your request to propose a new outcome or done test. Looptender
+  cannot verify that request, so an agent can change the direction it sees
+  in its own next shared-goal wake, labelled pending, before you review it.
+  Keep writer labels, session attribution, notices, history and revert.
+  Only your edit or acknowledgement shares it with other loops.
 - **G4. What does sharing cost?** Opt in per loop. Allow up to 2 KiB per
   ordinary wake, with an optional short form for unchanged copies. Other
   loops keep the last approved answer until you accept a proposal. Editing
