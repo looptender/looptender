@@ -459,10 +459,20 @@ set on every use, including removals and substitutions.
 **Registry format decision.** Version 1 checks each entry's single
 `repoPath` against its key and requires unique slugs. Use registry schema
 version 2 with one stable project ID and a list of canonical paths per
-project. Save a private version 1 backup before atomic conversion. An older
-build refuses the unsupported registry version. Before downgrading, stop
-registry writes and restore the matching backup only if nothing changed
-since conversion. Otherwise reconcile later edits and explicitly map each
+project. Save a private version 1 backup before atomic conversion.
+
+The version 1 loader returns an empty registry alongside the unsupported
+version error. A writer ignoring that error could overwrite version 2.
+Before shipping conversion, test every supported older build against a
+private version 2 fixture. Exercise every registry writer, including new
+registration and updates through `cortex init` and `cortex link`. Require
+each to refuse the write. Also exercise loop `init` binding and Cortex
+claims. A read failure can skip automatic binding. Verify after each case
+that no path recreated the registry and its bytes are unchanged. Block
+conversion if an older writer can replace it.
+
+Before downgrading, stop registry writes and restore the matching backup
+only if nothing changed since conversion. Otherwise reconcile later edits and explicitly map each
 project back to one repository first. Never silently discard paths or
 reassign memory on rollback.
 
