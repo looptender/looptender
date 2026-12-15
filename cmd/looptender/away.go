@@ -71,7 +71,7 @@ func afkCommand(e env, args []string) int {
 	untilFlag := fs.String("until", "", "when you are back: HH:MM (the next such time) or an RFC 3339 time")
 	digest := fs.String("digest", "", "how often a digest of counts is pushed while away: 1h, 2h, 4h, 8h or off (default 2h; running afk again keeps the current cadence)")
 	var scopes awayScopeFlag
-	fs.Var(&scopes, "scope", "project:NAME or loop:NAME (repeatable; default: the project of the current directory); all: every project with a live loop on this device now, named and fixed at the start; phone: the saved phone scope")
+	fs.Var(&scopes, "scope", "project:NAME or loop:NAME (repeatable; default: the project of the current directory); all: every current loop on this device, named and fixed at the start; phone: the saved phone scope")
 	var extras awayScopeFlag
 	fs.Var(&extras, "extra", "with --level extended: "+strings.Join(away.Extras, ", ")+" (repeatable; replaces the current set)")
 	directory := fs.String("directory", "", "private registry directory (default: the registry in the user configuration directory)")
@@ -368,7 +368,8 @@ func awayStatusCommand(e env, args []string) int {
 			Away       *away.Record      `json:"away,omitempty"`
 			Channels   []awayChannelView `json:"channels,omitempty"`
 			PhoneScope *away.PhoneScope  `json:"phoneScope,omitempty"`
-		}{active, unreadable, meaning, r, channels, phone})
+			PhoneBad   bool              `json:"phoneScopeUnreadable,omitempty"`
+		}{active, unreadable, meaning, r, channels, phone, phoneErr != nil})
 	}
 	defer func() {
 		if phoneErr != nil {
@@ -691,7 +692,37 @@ func awayCurrentProject(loops []awayLoopRef) (away.Project, error) {
 	return away.Project{}, fmt.Errorf("the current directory is not in a repository; %s", hint)
 }
 
+func awayLoopNamesInSeveralProjects(scopes []string, loops []awayLoopRef) []string {
+	var out []string
+	for _, s := range scopes {
+		kind, name, err := away.ParseScope(s)
+		if err != nil || kind != away.ScopeLoop {
+			continue
+		}
+		var projects []string
+		for i, l := range loops {
+			if l.entry.Loop != name {
+				continue
+			}
+			label, key := l.project, l.key
+			if key == "" {
+				label, key = "a loop whose repository could not be read", fmt.Sprintf("unknown-%d", i)
+			}
+			if !slices.ContainsFunc(loops[:i], func(o awayLoopRef) bool { return o.entry.Loop == name && o.key != "" && o.key == key }) {
+				projects = append(projects, label)
+			}
+		}
+		if len(projects) > 1 {
+			out = append(out, fmt.Sprintf("%s (in %s)", name, strings.Join(projects, ", ")))
+		}
+	}
+	return out
+}
+
 func awayCheckScopes(scopes []string, loops []awayLoopRef, known []away.Project) ([]away.Project, error) {
+	if dup := awayLoopNamesInSeveralProjects(scopes, loops); len(dup) > 0 {
+		return nil, fmt.Errorf("a loop scope matches every loop with that name, and these names are used in more than one project: %s; use --scope project:NAME instead", strings.Join(dup, "; "))
+	}
 	projects := append([]away.Project(nil), known...)
 	for _, s := range scopes {
 		kind, name, err := away.ParseScope(s)

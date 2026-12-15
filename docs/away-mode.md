@@ -39,8 +39,18 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   mode clears no hold or pause, so those stay as they are and are listed as
   "in scope, held". Before it starts, `afk` prints the loops grouped by
   project with each one's state and the counts, then what was left out and
-  why. The absence records those loops by name (at most 32), so a loop
-  started later is never covered. It stands alone: it cannot be mixed with
+  why. The absence records those loops by name (at most 32). A loop started
+  later is covered only if it keeps one of those names: a handoff successor
+  in the same project that keeps the covered loop's name is covered, and one
+  that takes a new name (such as `-r2`) is not.
+- **A loop name must belong to one project.** A `loop:NAME` scope matches
+  every loop with that name, so `afk` (including `--scope all` and `--scope
+  phone`) and `away phone-scope` refuse a loop name that registered loops in
+  more than one project share, name those loops and projects, and ask for
+  `--scope project:NAME` instead. The check is made when away mode starts or
+  the phone scope is saved or used: a loop registered in another project
+  under a covered name while you are away is covered until the absence ends,
+  and the next start refuses. It stands alone: it cannot be mixed with
   other `--scope` names.
 - **The phone scope.** `looptender away phone-scope --scope project:NAME
   --scope loop:NAME` saves a fixed list of names at the device (`--scope
@@ -48,7 +58,8 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   `looptender away phone-scope` shows it, `--clear` removes it, and
   `afk --scope phone` uses it. Saving or clearing it is a person's step,
   refused from an agent's session like `afk`. `away status` shows it and
-  when it was saved. It is the scope a start from Telegram will use, and
+  when it was saved; with `--json`, `phoneScopeUnreadable` says the saved
+  file could not be read, which refuses Telegram like none saved. It is the scope a start from Telegram will use, and
   Telegram will never widen it.
 - **Ends.** `--for` and `--until` set the end; it may be at most 72
   hours after you went away, or 24 at Extended. With neither, the state ends when you come back,

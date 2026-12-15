@@ -97,7 +97,7 @@ func (s awayAllSelection) text() string {
 	for _, l := range s.In {
 		projects[l.Project] = true
 	}
-	fmt.Fprintf(&b, "all: %d loops in %d projects on this device, named and fixed now (a loop started later is not covered; away mode clears no hold or pause):", len(s.In), len(projects))
+	fmt.Fprintf(&b, "all: %d loops in %d projects on this device, named and fixed now (a loop started later is covered only if it keeps one of these names, as a handoff successor that keeps its name does; away mode clears no hold or pause):", len(s.In), len(projects))
 	last := "\x00"
 	for _, l := range s.In {
 		if l.Project != last {
@@ -161,7 +161,7 @@ func awayPhoneScopeCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("away phone-scope", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
 	var scopes awayScopeFlag
-	fs.Var(&scopes, "scope", "project:NAME or loop:NAME (repeatable), or all: every project with a live loop on this device now")
+	fs.Var(&scopes, "scope", "project:NAME or loop:NAME (repeatable), or all: every current loop on this device, saved as names")
 	clear := fs.Bool("clear", false, "remove the saved phone scope, so Telegram cannot start away mode")
 	directory := fs.String("directory", "", "private registry directory (default: the registry in the user configuration directory)")
 	asJSON := fs.Bool("json", false, "print the phone scope as JSON")

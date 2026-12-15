@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/registry"
 )
 
 func (f *awayFixture) addProjectLoop(t *testing.T, name, project string) string {
@@ -39,6 +41,94 @@ func enableAwayLoop(t *testing.T, stateDir string, change func(*control.File)) {
 	}
 }
 
+func (f *awayFixture) addNamedLoopIn(t *testing.T, folder, name, project string) string {
+	t.Helper()
+	repo := filepath.Join(f.dir, project)
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(f.dir, folder)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(string(body), "name: example-loop", "name: "+name, 1)
+	text = strings.Replace(text, "fallbacks: fallbacks.yaml", "fallbacks: "+filepath.Join(f.dir, "fallbacks.yaml"), 1)
+	text = strings.Replace(text, f.repo, repo, 1)
+	path := filepath.Join(dir, "keepgoing.yaml")
+	write(t, path, text, 0o600)
+	cfg := f.loadConfig(t, path)
+	if cfg.Loop.StateDir == f.stateDir {
+		t.Fatal("the fixture config shares a state directory")
+	}
+	if err := os.MkdirAll(cfg.Loop.StateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.Add(filepath.Join(f.dir, "registry"), cfg.Loop.Name, path, cfg.Loop.StateDir); err != nil {
+		t.Fatal(err)
+	}
+	return cfg.Loop.StateDir
+}
+
+func TestALoopNameUsedInTwoProjectsIsRefusedAndASameProjectSuccessorIsCovered(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	old := f.addNamedLoopIn(t, "example-api-1", "example-coordinator", "example-api")
+	enableAwayLoop(t, old, nil)
+	code, out, errs := f.cmd("away", "phone-scope", "--scope", "loop:example-coordinator")
+	if code != exitOK {
+		t.Fatalf("save = %d %s %s", code, out, errs)
+	}
+	code, out, errs = f.cmd("afk", "--level", "quiet", "--for", "2h", "--scope", "all")
+	if code != exitOK {
+		t.Fatalf("afk --scope all = %d %s %s", code, out, errs)
+	}
+	if _, err := control.Update(old, func(c *control.File) { c.SupersededBy = "example-coordinator" }); err != nil {
+		t.Fatal(err)
+	}
+	enableAwayLoop(t, f.addNamedLoopIn(t, "example-api-2", "example-coordinator", "example-api"), nil)
+	r := f.record(t)
+	loops, err := awayLoops("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	covered := 0
+	for _, l := range awayInScope(r, loops) {
+		if l.entry.Loop == "example-coordinator" {
+			covered++
+		}
+	}
+	if covered != 2 {
+		t.Fatalf("the same-project successor is not covered: %d", covered)
+	}
+	if code, out, errs := f.cmd("afk", "--level", "quiet", "--for", "2h", "--scope", "all"); code != exitOK {
+		t.Fatalf("afk --scope all with a same-project successor = %d %s %s", code, out, errs)
+	}
+	enableAwayLoop(t, f.addNamedLoopIn(t, "example-web-1", "example-coordinator", "example-web"), nil)
+	generation := f.record(t).Generation
+	want := "these names are used in more than one project: example-coordinator (in example-api, example-web)"
+	for _, args := range [][]string{
+		{"afk", "--level", "quiet", "--for", "2h", "--scope", "all"},
+		{"afk", "--level", "quiet", "--for", "2h", "--scope", "phone"},
+		{"afk", "--level", "quiet", "--for", "2h", "--scope", "loop:example-coordinator"},
+		{"away", "phone-scope", "--scope", "all"},
+		{"away", "phone-scope", "--scope", "loop:example-coordinator"},
+	} {
+		code, out, errs := f.cmd(args...)
+		if code != exitUsage || !strings.Contains(errs, want) || !strings.Contains(errs, "--scope project:NAME") {
+			t.Errorf("%v = %d %s %s", args, code, out, errs)
+		}
+	}
+	if f.record(t).Generation != generation {
+		t.Fatal("a refused start changed the absence")
+	}
+	if code, out, errs := f.cmd("afk", "--level", "quiet", "--for", "2h", "--scope", "project:example-api"); code != exitOK {
+		t.Fatalf("afk --scope project = %d %s %s", code, out, errs)
+	}
+}
+
 func TestAfkScopeAllIsNamedAndFixedAtTheStart(t *testing.T) {
 	f := newAwayFixture(t, awayT0)
 	enableAwayLoop(t, f.stateDir, nil)
@@ -49,7 +139,7 @@ func TestAfkScopeAllIsNamedAndFixedAtTheStart(t *testing.T) {
 	enableAwayLoop(t, f.addProjectLoop(t, "example-replaced-loop", "example-app"), func(c *control.File) { c.SupersededBy = "example-loop" })
 	f.addProjectLoop(t, "example-idle-loop", "example-app")
 	code, out, errs := f.cmd("afk", "--level", "quiet", "--for", "2h", "--scope", "all")
-	want := "all: 3 loops in 2 projects on this device, named and fixed now (a loop started later is not covered; away mode clears no hold or pause):\n" +
+	want := "all: 3 loops in 2 projects on this device, named and fixed now (a loop started later is covered only if it keeps one of these names, as a handoff successor that keeps its name does; away mode clears no hold or pause):\n" +
 		"  example-api:\n" +
 		"    example-api-loop (running)\n" +
 		"    example-paused-loop (in scope, held: " + awayHoldText(away.HoldPaused) + ")\n" +
@@ -142,5 +232,27 @@ func TestThePhoneScopeIsSavedAtTheDeviceAndUsedAsSaved(t *testing.T) {
 	}
 	if code, out, _ := f.cmd("away", "phone-scope"); code != exitOK || !strings.Contains(out, "none saved") {
 		t.Fatalf("show = %d %s", code, out)
+	}
+	if code, out, _ := f.cmd("away", "status", "--json"); code != exitOK || strings.Contains(out, "phoneScopeUnreadable") {
+		t.Fatalf("status with none saved = %d %s", code, out)
+	}
+	write(t, filepath.Join(f.awayDir, away.PhoneScopeName), "{", 0o600)
+	if code, out, _ := f.cmd("away", "status", "--json"); code != exitOK || !strings.Contains(out, `"phoneScopeUnreadable": true`) {
+		t.Fatalf("status with an unreadable phone scope = %d %s", code, out)
+	}
+}
+
+func TestAfkScopeAllRefusesMoreLoopsThanAnAbsenceMayName(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	enableAwayLoop(t, f.stateDir, nil)
+	for i := range away.MaxScopes {
+		enableAwayLoop(t, f.addProjectLoop(t, fmt.Sprintf("example-loop-%02d", i), "example-api"), nil)
+	}
+	code, _, errs := f.cmd("afk", "--scope", "all")
+	if code != exitUsage || !strings.Contains(errs, fmt.Sprintf("%d loops are current, more than the %d one absence may name", away.MaxScopes+1, away.MaxScopes)) {
+		t.Fatalf("afk --scope all over the limit = %d %s", code, errs)
+	}
+	if r, err := away.Load(f.awayDir); err != nil || r != nil {
+		t.Fatalf("an absence was written: %v %v", r, err)
 	}
 }
