@@ -1189,6 +1189,77 @@
             "next"
           ],
           "description": "Set on the account its provider's sessions are on now (in_use) or the one they would move to at a limit (next), from the core's structured state only. The person's order is never changed by it."
+        },
+        "login": {
+          "$ref": "#/$defs/accountLogin"
+        },
+        "signInCheck": {
+          "$ref": "#/$defs/signInCheck"
+        }
+      }
+    },
+    "signInCheck": {
+      "type": "object",
+      "required": [
+        "outcome",
+        "text",
+        "at"
+      ],
+      "description": "The entry's most recent account check, sent for ten minutes after it ran and only when it recorded no login: the provider reported no login (failed), or did not say whether, or which account (uncertain). A check that recorded a login is shown through login.checkedAt instead.",
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "failed",
+            "uncertain"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "description": "What the check found, starting lower case, without the entry's label; nothing was recorded."
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "accountLogin": {
+      "type": "object",
+      "required": [
+        "state",
+        "text",
+        "checkedAt"
+      ],
+      "description": "What the last account check recorded about this entry's login. Absent when no check has recorded a login. It is a point-in-time reading: a sign-in made after checkedAt is not reflected until the next check.",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "checked",
+            "same_as",
+            "changed"
+          ],
+          "description": "checked: no other entry of this provider has the same login. same_as: another entry has the same login, so the two share one allowance. changed: the login differs from the one recorded at the previous check (it may also be same_as another entry; sameAs then lists them)."
+        },
+        "text": {
+          "type": "string"
+        },
+        "sameAs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Labels of the other entries of this provider whose last check recorded the same login."
+        },
+        "checkedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "changedFrom": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the previous, different login was recorded."
         }
       }
     },

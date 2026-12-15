@@ -25,6 +25,7 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/accounts/prepare` | `POST`: prepare an Accounts routing, personal reserve, quota refresh, or re-authentication action, returns a review |
 | `/s/<segment>/api/v2/accounts/confirm` | `POST`: carry out a reviewed Accounts action, once |
 | `/s/<segment>/api/v2/accounts/refresh` | `POST`: one-click read-only quota refresh for one account (strictly local person-only) |
+| `/s/<segment>/api/v2/accounts/check` | `POST`: one-click sign-in check for one account: runs the provider's own status command and records which login answered (strictly local person-only) |
 | `/s/<segment>/api/v2/accounts/reauth/status` | `POST`: inspect an owned local re-authentication attempt started by `reauth` |
 | `/s/<segment>/api/v2/accounts/reauth/cancel` | `POST`: cancel an owned local re-authentication attempt started by `reauth` |
 | `/s/<segment>/api/v2/memory/…` | read-only memory documents ([below](#memory-read-only)) |
@@ -549,7 +550,17 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   default Claude Code login; their statement, not checked), with
   `defaultLoginHeldAt` when the provider refused a session on the default
   login (held until a person lifts it; the marked account is not restricted by
-  it) and `defaultLoginHeldUnsaved` while that hold is not saved yet; each loop carries optional `routeMode` (`standard`, `own`, `none`)
+  it) and `defaultLoginHeldUnsaved` while that hold is not saved yet, and
+  optional `login`, what the last account check recorded about the entry's
+  login (`state` `checked`, `same_as` or `changed`, `text`, `sameAs` labels,
+  `checkedAt`, `changedFrom`; absent until a check records a login, which only
+  Claude Code checks do; a sign-in made after `checkedAt` shows only after the
+  next check; no email or organisation is sent), and optional `signInCheck`
+  (`outcome` `failed` or `uncertain`, `text`, `at`), the entry's most recent
+  account check, for ten minutes after it ran, when it recorded no login: the
+  provider reported none, or did not say whether or which account; it is
+  derived from the saved check, so a reload or a second window shows it
+  too; each loop carries optional `routeMode` (`standard`, `own`, `none`)
   and `routeCan` (`follow_standard`, `own`), optional `atLimit` (what the loop
   does at a usage limit: `kind` `next`, `waits`, `holds` (holds for a person:
   `why` `new_thread_cap` or `new_thread_pending`), `held` (paused or awaiting
@@ -711,6 +722,18 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     quota refresh in one click without a `prepare` / `confirm` modal. Strictly
     local person-only with `--allow-changes`, subject to the same `403` / `404`
     / `400` guards as `refresh_quota` below.
+  - **`POST api/v2/accounts/check`:** accepts `{"account": "<handle>"}` with
+    `X-Keepgoing-Form: <Info.form>` and runs the same check as
+    `check_sign_in` in one click, without a `prepare` / `confirm` review: the
+    provider's own status command, once, in this Studio's environment. It
+    signs nothing in or out, reads no credential and refreshes no quota; for
+    Claude Code it records a fingerprint of the login that answered. The
+    result is `done` only when the provider reported a login and, for Claude
+    Code, that login was recorded; `failed` when the provider reports no
+    login; `uncertain` when it did not say whether, or which account; nothing
+    is recorded in either case. Strictly local person-only with
+    `--allow-changes`, with the same `403` / `404` / `400` guards as
+    `accounts/refresh`.
   - `{"action": "review_selection", "account": "<handle>"}` — strictly local
     person-only; `prepare` returns the same review the panel shows (the
     selection is rebound, unchanged, to this Studio's startup environment; no

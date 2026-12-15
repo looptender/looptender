@@ -359,7 +359,7 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 		http.NotFound(w, r)
 		return
 	}
-	if step == "refresh" {
+	if step == "refresh" || step == "check" {
 		account, ok := decodeStudioAccountRefresh(http.MaxBytesReader(w, r.Body, panelMaxBody))
 		if !ok {
 			http.Error(w, "refused", http.StatusBadRequest)
@@ -371,7 +371,11 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		if c.studioAccountWho(session).Caller != "person" {
-			http.Error(w, c.studioStrictPersonRefusal(session, "Only a person's local Studio session can refresh account quota."), http.StatusForbidden)
+			refusal := "Only a person's local Studio session can refresh account quota."
+			if step == "check" {
+				refusal = "Only a person's local Studio session can check an account's sign-in. Nothing was run."
+			}
+			http.Error(w, c.studioStrictPersonRefusal(session, refusal), http.StatusForbidden)
 			return
 		}
 		accountID, _, _, status, msg := c.resolveStudioAccount(account)
@@ -380,9 +384,12 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		var reply panelChangeReply
-		if msg != "" {
+		switch {
+		case msg != "":
 			reply = studioAccountRefused(msg)
-		} else {
+		case step == "check":
+			reply = c.studioAccountCheck(accountID)
+		default:
 			reply = c.refreshAccountQuotaDirect(accountID)
 		}
 		reply.SchemaVersion = 1
