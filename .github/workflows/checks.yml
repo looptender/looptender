@@ -113,6 +113,64 @@ jobs:
           DOCK_JSDOM_DIR: ${{ github.workspace }}/integrations/bb-plugin-keepgoing/node_modules/jsdom
           TS_DIR: ${{ github.workspace }}/integrations/bb-plugin-keepgoing/node_modules/typescript
 
+  rollback-release:
+    name: Rollback to the previous release (ubuntu-24.04)
+    needs: plan
+    if: needs.plan.outputs.duplicate != 'true' && needs.plan.outputs.run_checks != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.26.11"
+          cache: false
+      - name: Restore the Go caches saved on main
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/AppData/Local/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.26.11-
+      - name: Build the test binary
+        run: go test -c -o "$RUNNER_TEMP/looptender.test" ./cmd/looptender
+      - name: Read the pinned previous release
+        id: pin
+        run: cat .github/rollback-release.env >> "$GITHUB_OUTPUT"
+      - name: Restore the checked previous release archive
+        id: archive-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/rollback-archive
+          key: rollback-release-${{ steps.pin.outputs.ROLLBACK_RELEASE_SHA256 }}
+      - name: Download the previous release if needed, and check it against the pinned checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/ci-rollback-release.sh
+      - name: Save the checked previous release archive outside the merge queue
+        if: github.event_name != 'merge_group' && steps.archive-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 4
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/rollback-archive
+          key: rollback-release-${{ steps.pin.outputs.ROLLBACK_RELEASE_SHA256 }}
+      - name: Run the previous release against a control frozen by this build, with no network (pausing a frozen loop is allowed and must change nothing)
+        working-directory: cmd/looptender
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- sh -c 'ip link set lo up && exec setpriv --reuid="$1" --regid="$2" --init-groups env -i PATH=/usr/bin:/bin HOME="$3" ROLLBACK_RELEASE_BINARY="$4" ROLLBACK_RELEASE_TAG="$5" ROLLBACK_RELEASE_REQUIRED=1 "$6" -test.run "^TestPreviousReleaseRefusesFrozenControlAndPausesItSafely$" -test.count=1 -test.v' \
+            sh "$(id -u)" "$(id -g)" "$HOME" "$ROLLBACK_RELEASE_BINARY" "$ROLLBACK_RELEASE_TAG" "$RUNNER_TEMP/looptender.test" 2>&1 | tee "$RUNNER_TEMP/rollback-release.log"
+          grep -q '^--- PASS: TestPreviousReleaseRefusesFrozenControlAndPausesItSafely ' "$RUNNER_TEMP/rollback-release.log"
+
   windows-acl:
     name: Windows access diagnostics (storage and controls)
     needs: plan
@@ -547,7 +605,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15]
-    needs: [plan, checks, race, bb-plugin, windows-acl, windows-tasks, windows-runs, windows-processes]
+    needs: [plan, checks, race, bb-plugin, rollback-release, windows-acl, windows-tasks, windows-runs, windows-processes]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

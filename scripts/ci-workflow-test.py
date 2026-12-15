@@ -20,6 +20,7 @@ JOB_FLAGS = {
     'windows-processes': 'run_windows',
     'race': 'run_race',
     'checks': 'run_checks',
+    'rollback-release': 'run_checks',
 }
 
 

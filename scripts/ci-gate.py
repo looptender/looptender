@@ -14,6 +14,7 @@ JOB_PLAN_FLAGS = {
     'race': 'run_race',
     'checks': 'run_checks',
     'bb-plugin': 'run_bb_plugin',
+    'rollback-release': 'run_checks',
     'windows-acl': 'run_windows',
     'windows-tasks': 'run_windows',
     'windows-runs': 'run_windows',
