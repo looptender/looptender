@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/config"
@@ -227,4 +228,43 @@ func awayDecisionProblem(id, memory, loop string) string {
 		return "away_unchecked"
 	}
 	return "away_out_of_scope"
+}
+
+func awayEndedOf(id string, now time.Time) (string, time.Time, bool) {
+	dir, err := awayDir()
+	if err != nil {
+		return "", time.Time{}, false
+	}
+	r, err := away.Find(dir, id)
+	if err != nil || r == nil {
+		return "", time.Time{}, false
+	}
+	if !r.Active() {
+		return r.EndedBy, r.EndedAt, !r.EndedAt.After(now)
+	}
+	return r.Lapse(now)
+}
+
+func awayEndedDecisionText(id, by string, at time.Time) string {
+	when := at.Local().Format("2006-01-02 15:04")
+	if by == away.EndPerson {
+		return fmt.Sprintf("%s ended at %s: the person is back. Ask them as usual; this decision is listed as taken after the return.", id, when)
+	}
+	return fmt.Sprintf("%s ended at %s (%s): the absence no longer stands. Ask the person as usual; this decision is listed as taken after the return.", id, when, awayEndedByText(by))
+}
+
+func awayEndedByText(by string) string {
+	switch by {
+	case away.EndTime:
+		return "its end time passed"
+	case away.EndCeiling:
+		return "its ceiling passed"
+	case away.EndAgent:
+		return "ended from an agent's session"
+	case away.EndStop:
+		return "stopped"
+	case away.EndUnseen:
+		return "no channel took the start notice"
+	}
+	return "its record could not be read"
 }
