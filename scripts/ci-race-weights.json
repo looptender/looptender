@@ -1,5 +1,5 @@
 {
- "_note": "Seconds per top-level command test on the macOS runner (median of 6 green runs on 2026-11-22). Only tests of 2s or more are listed; every other test is weighted DEFAULT_WEIGHT. Used only to balance partitions: a stale or missing entry changes balance, never coverage. Regenerate with: python3 scripts/ci-race.py weights command-*.jsonl The packages map is seconds per package on the Ubuntu runner; unlisted packages count default_package. Packages are spread over the same legs, after the command tests, so no leg carries them all.",
+ "_note": "Seconds per top-level command test on the macOS runner (median of 6 green runs on 2026-11-22). Only tests of 2s or more are listed; every other test is weighted DEFAULT_WEIGHT. Used only to balance partitions: a stale or missing entry changes balance, never coverage. Regenerate with: python3 scripts/ci-race.py weights command-*.jsonl The packages map is seconds per package on the Ubuntu runner; unlisted packages count default_package. Packages are spread over the same legs, after the command tests, so no leg carries them all. The split map is seconds per top-level test of each package the legs share test by test (internal/scenario, from one local race run on 2026-12-16); regenerate it the same way from internal-scenario-*.jsonl. The package still counts its packages weight, spread over the legs in proportion.",
  "default": 0.25,
  "tests": {
   "TestACarriedOutStopIsNotRetriedAtTheControlPoll": 12.2,
@@ -112,5 +112,41 @@
   "internal/adapter/conformance": 52,
   "internal/rungraph": 30
  },
- "default_package": 10
+ "default_package": 10,
+ "split": {
+  "internal/scenario": {
+   "TestDefinedAgentJourney": 9.2,
+   "TestDefinedAgentLostSession": 6.3,
+   "TestDefinedAgentOutage": 6.2,
+   "TestScenarioArmedIncidentAdoptsInstalledBuild": 23.3,
+   "TestScenarioArmedIncidentOldLimitResets": 25.6,
+   "TestScenarioArmedIncidentReplacesBlockedLanes": 9.7,
+   "TestScenarioAwayLineInAHandoffBrief": 3.0,
+   "TestScenarioChildFailureNoticeAndReport": 15.9,
+   "TestScenarioFirstLoop": 7.7,
+   "TestScenarioHungTurnAfterALidClose": 36.2,
+   "TestScenarioHungTurnAfterAShortOutageAndASleep": 38.1,
+   "TestScenarioIncidentAdoptsInstalledBuild": 28.2,
+   "TestScenarioIncidentNoFallback": 7.4,
+   "TestScenarioIncidentOnAnInitTakeover": 6.9,
+   "TestScenarioIncidentTakeover": 19.6,
+   "TestScenarioInitOffersTheTakeoverAndScriptsChoose": 2.3,
+   "TestScenarioLimitHandoffSwitchBack": 13.9,
+   "TestScenarioProcessResumeTimeout": 9.2,
+   "TestScenarioProcessStatusTimeout": 4.7,
+   "TestScenarioPromptContextBB": 6.4,
+   "TestScenarioPromptContextHeadless": 6.2,
+   "TestScenarioSchedulerDeathAndRestart": 9.3,
+   "TestScenarioSchedulerStops": 8.2,
+   "TestScenarioSignalTerminatedCommand": 3.7,
+   "TestScenarioStopFindsAManualSuccessor": 5.5,
+   "TestScenarioStopLanesNow": 5.0,
+   "TestScenarioTransferInterruptedThenRecovered": 4.9,
+   "TestScenarioTransferWithMixedChildren": 8.4,
+   "TestScenarioTwoLoopsOnOneSession": 5.6,
+   "TestScenarioTwoSupervisorsOnOneLoop": 5.7,
+   "TestSetupWakeRunsAgainAfterAFailedRead": 3.5,
+   "TestStopBackgroundDaemonReapsGroupBeforeTempDir": 2.4
+  }
+ }
 }

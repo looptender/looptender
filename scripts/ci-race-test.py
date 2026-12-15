@@ -55,6 +55,58 @@ class PartitionTests(unittest.TestCase):
         real = race.package_groups([race.MODULE + n for n in json.loads(race.WEIGHTS_FILE.read_text())['packages']], [330, 330, 330])
         self.assertTrue(all(real), 'each leg should get a heavy package')
 
+    def test_the_scenario_package_is_split_test_by_test_and_runs_in_no_package_leg(self):
+        scenario = race.MODULE + 'internal/scenario'
+        self.assertEqual(race.SPLIT, (scenario,))
+        source = Path(__file__).resolve().parents[1] / 'internal/scenario'
+        names = sorted({m for f in source.glob('*_test.go')
+                        for m in re.findall(r'^func (Test\w+)\(\w+ \*testing\.T\)', f.read_text(), re.M)})
+        self.assertGreater(len(names), 30)
+        default, known = race.load_split_weights(scenario)
+        self.assertGreater(len(known), 10)
+        groups = race.partition(names, weights=(default, known))
+        self.assertEqual(sorted(n for g in groups for n in g), names)
+        loads = [sum(known.get(n, default) for n in g) for g in groups]
+        self.assertLess(max(loads) - min(loads), max(known.values()))
+        packages = [race.COMMAND, scenario, race.MODULE + 'internal/other']
+        with mock.patch.object(race.subprocess, 'check_output', return_value='\n'.join(packages)), \
+                mock.patch.object(race, 'Job') as job, mock.patch.object(race, 'run_guarded'), \
+                mock.patch.object(race, 'summary'), tempfile.TemporaryDirectory() as temp:
+            for index in range(race.PARTITIONS):
+                race.run_packages(Path(temp), Path(temp), index, [0, 0, 0])
+            ran = [p for call in job.call_args_list for p in call.args[0][3:]]
+        self.assertEqual(ran, [race.MODULE + 'internal/other'])
+        with mock.patch.object(race.subprocess, 'check_output', return_value=race.COMMAND), \
+                tempfile.TemporaryDirectory() as temp, self.assertRaisesRegex(ValueError, 'internal/scenario'):
+            race.run_packages(Path(temp), Path(temp), 0, [0, 0, 0])
+
+    def test_weights_reads_command_and_scenario_logs_apart(self):
+        def log(path, tests):
+            path.write_text(''.join(json.dumps({'Action': 'pass', 'Test': n, 'Elapsed': e}) + '\n'
+                                    for n, e in tests.items()))
+        with tempfile.TemporaryDirectory() as temp:
+            command, scenario = Path(temp) / 'command-0.jsonl', Path(temp) / 'internal-scenario-2.jsonl'
+            log(command, {'TestCommandSlow': 9.0, 'TestQuick': 0.1})
+            log(scenario, {'TestScenarioSlow': 30.0, 'TestQuick': 3.0})
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                race.weights([str(command), str(scenario)])
+            data = json.loads(out.getvalue())
+            self.assertEqual(data['tests'], {'TestCommandSlow': 9.0})
+            self.assertEqual(data['split']['internal/scenario'], {'TestQuick': 3.0, 'TestScenarioSlow': 30.0})
+            other = Path(temp) / 'packages-0.log'
+            other.write_text('')
+            with self.assertRaises(ValueError):
+                race.weights([str(other)])
+
+    def test_a_split_overrun_names_the_package(self):
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp) / 'internal-scenario-0.jsonl'
+            log.write_text(json.dumps({'Time': '2026-11-22T10:00:00Z', 'Action': 'run', 'Test': 'TestScenarioStuck'}) + '\n')
+            text = race.describe(log, 0, 3, 600, 601, '2026-11-22T10:10:01Z', 'internal/scenario')
+        self.assertTrue(text.startswith('internal/scenario partition 1 of 3: 601s of its 600s budget'))
+        self.assertIn('still running: TestScenarioStuck (601s so far)', text)
+
     def test_the_early_guard_tests_are_not_all_in_one_partition(self):
         guards = ['TestDockHiddenTabReadsNothingG1', 'TestDockReadsTimeOutG2', 'TestDockQuotaOnlyReadsAfterExplicitReview']
         default, known = race.load_weights()
