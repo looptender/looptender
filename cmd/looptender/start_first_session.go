@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"path/filepath"
 	"runtime"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
@@ -39,7 +38,7 @@ func startOpensFirstSession(cfg *config.Config) (bool, error) {
 	if !covered {
 		return false, nil
 	}
-	recorded, err := runner.Dir(filepath.Join(cfg.Loop.StateDir, "targets", state.Primary)).SessionRecorded(acp)
+	recorded, err := runner.SessionRecorded(cfg.Loop.StateDir, []string{"targets", state.Primary}, acp, runner.SessionValidator(cfg.Loop.Agent))
 	return !recorded, err
 }
 

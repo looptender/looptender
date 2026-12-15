@@ -43,6 +43,7 @@ func TestMain(m *testing.M) {
 	os.Setenv(panelOpenerEnv, "/usr/bin/true")
 	os.Setenv(backgroundLaunchEnv, "child")
 	panelPeerAgent = func(net.Conn) bool { return false }
+	productionStartFirstSessionByPerson = startFirstSessionByPerson
 	startFirstSessionByPerson = func() bool { return true }
 	routerLiveStatus = func(context.Context) routerLive { return routerLive{} }
 	bbLoginSettings = func([]bbThreadRef, time.Time, bool) map[string]accountuse.BBSettings { return nil }

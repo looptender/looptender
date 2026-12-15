@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -85,6 +86,8 @@ func TestStartFirstSessionCheckLeavesOtherLoopsAlone(t *testing.T) {
 	}
 }
 
+var productionStartFirstSessionByPerson func() bool
+
 type startSessionCase struct {
 	name, adapter, transport string
 	files                    map[string][]byte
@@ -106,6 +109,9 @@ func TestStartFirstSessionReadsEachAdaptersOwnRecord(t *testing.T) {
 		{name: "grok print with its session", adapter: "cursor", files: map[string][]byte{"session": []byte("00000000-0000-4000-8000-000000000001\n")}},
 		{name: "claude with control bytes in the session", adapter: "claude", files: map[string][]byte{"session": []byte("abc\x00def\n")}, refused: true},
 		{name: "claude with a linked session", adapter: "claude", link: true, refused: true},
+		{name: "grok print with a session that is not an ID", adapter: "cursor", files: map[string][]byte{"session": []byte("not an id\n")}, refused: true},
+		{name: "claude with a linked primary folder", adapter: "claude", transport: "linked-primary", refused: true},
+		{name: "claude with a linked state folder", adapter: "claude", transport: "linked-state", refused: true},
 	}
 	cases = append(cases,
 		startSessionCase{name: "custom definition that resumes, without a session", adapter: config.CustomAdapter, transport: "resume", refused: true},
@@ -116,7 +122,21 @@ func TestStartFirstSessionReadsEachAdaptersOwnRecord(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
 			primary := filepath.Join(dir, "targets", state.Primary)
-			if err := os.MkdirAll(primary, 0o700); err != nil {
+			if c.transport == "linked-primary" {
+				real := filepath.Join(dir, "elsewhere")
+				if err := os.MkdirAll(real, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(real, "session"), []byte("00000000-0000-4000-8000-000000000001\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(filepath.Dir(primary), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(real, primary); err != nil {
+					t.Skip("symbolic links unavailable:", err)
+				}
+			} else if err := os.MkdirAll(primary, 0o700); err != nil {
 				t.Fatal(err)
 			}
 			for name, b := range c.files {
@@ -133,9 +153,22 @@ func TestStartFirstSessionReadsEachAdaptersOwnRecord(t *testing.T) {
 					t.Skip("symbolic links unavailable:", err)
 				}
 			}
+			stateDir := dir
+			if c.transport == "linked-state" {
+				if err := os.MkdirAll(filepath.Join(dir, "targets", state.Primary), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "targets", state.Primary, "session"), []byte("00000000-0000-4000-8000-000000000001\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				stateDir = filepath.Join(t.TempDir(), "state")
+				if err := os.Symlink(dir, stateDir); err != nil {
+					t.Skip("symbolic links unavailable:", err)
+				}
+			}
 			cfg := &config.Config{}
 			cfg.Loop.Name = "example-loop"
-			cfg.Loop.StateDir = dir
+			cfg.Loop.StateDir = stateDir
 			cfg.Loop.Agent.Adapter = c.adapter
 			if c.adapter == "cursor" {
 				cfg.Loop.Agent.Cursor = &config.Cursor{Transport: c.transport}
@@ -152,6 +185,12 @@ func TestStartFirstSessionReadsEachAdaptersOwnRecord(t *testing.T) {
 				t.Fatalf("the refusal does not say the check is cooperative: %s", p)
 			}
 		})
+	}
+}
+
+func TestStartFirstSessionGuardIsThePersonCheck(t *testing.T) {
+	if reflect.ValueOf(productionStartFirstSessionByPerson).Pointer() != reflect.ValueOf(startFirstSessionPersonCheck).Pointer() {
+		t.Fatal("start's first-session guard is not startFirstSessionPersonCheck")
 	}
 }
 
