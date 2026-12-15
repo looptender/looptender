@@ -395,7 +395,7 @@ health checks, BB thread routes or the device-wide budget.
 
 ## Proposed: checking a Claude Code version on your own device
 
-Not decided and not built; questions 13 and 14 below are the owner's.
+Decided 2026-12-15 (questions 13 and 14 below); not built yet.
 
 Looptender subtracts a resumed session's earlier total only on Claude Code
 versions its release lists. After Claude Code updates itself, a resumed metered
@@ -527,7 +527,7 @@ Each has a recommendation and a one-word default that holds until answered.
     > (a cooperative check), no check, daemon or lane starts it, and its
     > sessions are used only inside that check and deleted when it ends.
 
-    Default: **not built**.
+    **Decided 2026-12-15: yes.** The owner: "yes to both".
 14. **May a device use its own record before a release lists that version?** On
     Linux and Windows neither answer changes anything yet.
 
@@ -539,4 +539,6 @@ Each has a recommendation and a one-word default that holds until answered.
     after every Claude Code update until the next release; the command still
     runs and reports, a pass changes nothing, and a failure still makes that
     program count in full here. Recommend yes, shown apart from the release's
-    list. Default: **release list only**.
+    list.
+
+    **Decided 2026-12-15: yes.** The owner: "yes to both".
