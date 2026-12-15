@@ -19,14 +19,16 @@
     { "facts": { "bbProject": "example-notes", "lane": false, "sameNameProjects": 1 }, "provider": "codex", "loops": [], "name": "Example Notes · Coordinator (Codex)", "id": "example-notes-ab12-coordinator" },
     { "facts": { "bbProject": "日本語", "folder": "/work/nihongo", "lane": false }, "provider": "codex", "loops": [], "name": "日本語 · Coordinator (Codex)", "id": "nihongo-coordinator" },
     { "facts": { "bbProject": "日本語", "lane": false }, "provider": "codex", "loops": [], "name": "日本語 · Coordinator (Codex)", "id": "project-ab12-coordinator" },
-    { "facts": { "bbProject": "example-notes", "lane": false }, "provider": "acp-example-agent-with-a-remarkably-long-provider-identifier", "loops": [], "name": "Example Notes · Coordinator (acp-example-agent-with-…)", "id": "example-notes-coordinator" }
+    { "facts": { "bbProject": "example-notes", "lane": false }, "provider": "acp-example-agent-with-a-remarkably-long-provider-identifier", "loops": [], "name": "Example Notes · Coordinator (acp-example-agent-with-…)", "id": "example-notes-coordinator" },
+    { "facts": { "bbProject": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "lane": false }, "provider": "codex", "loops": [{ "loop": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-coordinator", "displayName": "Xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… · Coordinator (Codex)", "sameProject": true, "live": true }], "name": "Xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… · Coordinator 2 (Codex)", "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-coordinator-2" }
   ],
   "successors": [
     { "predecessor": { "loop": "example-notes-coordinator", "displayName": "Example Notes · Coordinator (Codex)" }, "provider": "Claude Code", "loops": [], "name": "Example Notes · Coordinator (Claude Code)", "id": "example-notes-coordinator-r2" },
     { "predecessor": { "loop": "example-notes-coordinator-r2", "displayName": "Example Notes · Coordinator (Codex)" }, "provider": "Codex", "loops": [], "name": "Example Notes · Coordinator (Codex)", "id": "example-notes-coordinator-r3" },
     { "predecessor": { "loop": "example-notes-coordinator-2", "displayName": "Example Notes · Coordinator 2 (Codex)" }, "provider": "Codex", "loops": [], "name": "Example Notes · Coordinator 2 (Codex)", "id": "example-notes-coordinator-2-r2" },
     { "predecessor": { "loop": "example-notes-coordinator", "displayName": "Example Notes · Coordinator (Codex)" }, "provider": "Codex", "loops": [{ "loop": "example-notes-coordinator-r2" }], "name": "Example Notes · Coordinator (Codex)", "id": "example-notes-coordinator-r3" },
-    { "predecessor": { "loop": "set-up-notes", "displayName": "Set up the notes repository" }, "provider": "Codex", "loops": [], "name": null, "id": null }
+    { "predecessor": { "loop": "set-up-notes", "displayName": "Set up the notes repository" }, "provider": "Codex", "loops": [], "name": null, "id": null },
+    { "predecessor": { "loop": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-coordinator-2", "displayName": "Xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… · Coordinator 2 (Codex)" }, "provider": "Codex", "loops": [], "name": "Xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… · Coordinator 2 (Codex)", "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-coordinator-2-r2" }
   ],
   "issues": [
     { "typed": "Example Notes · Coordinator (Codex)", "kinds": [] },

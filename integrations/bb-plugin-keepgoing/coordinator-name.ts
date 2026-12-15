@@ -130,12 +130,11 @@ export function parseCoordinatorName(raw: string | undefined): ParsedName | unde
 export interface KnownLoop { loop: string; displayName?: string; sameProject: boolean; live: boolean }
 
 export function takenNumbers(project: string, loops: readonly KnownLoop[]): Set<number> {
-  const key = looseKey(project);
   const out = new Set<number>();
   for (const l of loops) {
     if (!l.live || !l.sameProject) continue;
     const parsed = parseCoordinatorName(l.displayName);
-    if (parsed && looseKey(parsed.project) === key) out.add(parsed.number);
+    if (parsed && sameProject(parsed.project, project, cleanDisplayName(l.displayName))) out.add(parsed.number);
   }
   return out;
 }
@@ -167,8 +166,11 @@ export function proposeSuccessor(predecessor: { loop: string; displayName?: stri
   if (!parsed) return undefined;
   const taken = new Set([...loops.map(l => l.loop), predecessor.loop]);
   const stem = predecessor.loop.replace(/-r\d+$/, "");
+  const role = stem.match(/^(.*?)(-coordinator(?:-\d+)?)$/);
+  const base = role ? role[1]! : stem;
+  const kept = role ? role[2]! : "";
   for (let run = 2; run < 1000; run++) {
-    const id = joinId(stem, `-r${run}`);
+    const id = joinId(base, `${kept}-r${run}`);
     if (!taken.has(id)) return { name: coordinatorName(parsed.project, provider || parsed.provider, parsed.number), id };
   }
   return undefined;
