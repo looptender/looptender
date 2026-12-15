@@ -36,11 +36,30 @@ func goalCommand(e env, args []string) int {
 	asJSON := fs.Bool("json", false, "machine-readable summary")
 	private := fs.Bool("private", false, "show the complete private record and history as JSON")
 	incarnation := fs.String("owner-incarnation", "", "expected incarnation of this loop's local claim (non-BB coordinator; create/revise)")
+	var project, slug string
+	var previous bool
+	if cmd == "show" {
+		fs.StringVar(&project, "project", "", "show the registered project's goal by repository path")
+		fs.StringVar(&slug, "slug", "", "show the registered project's goal by slug")
+		fs.BoolVar(&previous, "previous", false, "show only the preceding project revision")
+	}
 	if err := fs.Parse(args[1:]); err != nil {
 		if err == flag.ErrHelp {
 			return exitOK
 		}
 		return exitUsage
+	}
+	if cmd == "show" {
+		visited := map[string]bool{}
+		fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+		if visited["project"] || visited["slug"] || visited["previous"] {
+			loopFlags := visited["c"] || visited["file"] || visited["revision"] || visited["id"] || visited["owner-incarnation"]
+			if fs.NArg() != 0 || loopFlags || visited["project"] == visited["slug"] || (project == "" && slug == "") {
+				e.errf("usage: looptender goal show (--project DIR | --slug NAME) [--previous] [--json] [--private]")
+				return exitUsage
+			}
+			return showProjectGoal(e, project, slug, *asJSON, *private, previous)
+		}
 	}
 	if fs.NArg() != 0 || (cmd == "show" && (*file != "" || *id != "" || *revision != 0)) || (cmd != "show" && (*file == "" || *private)) || (cmd == "create" && (*id != "" || *revision != 0)) || (cmd == "revise" && (*id == "" || *revision == 0)) {
 		e.errf("goal: invalid flags; create/revise need --file, revise also needs --id and --revision; --private is only for show")
