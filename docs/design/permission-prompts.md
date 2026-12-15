@@ -10,7 +10,8 @@ so a lane can wait all night for a one-word yes.
 
 This page proposes how a person can answer those prompts while away, and how
 far Looptender may answer them on the person's behalf. It builds on
-[away mode](away-mode.md) and its Telegram channel.
+[away mode](away-mode.md), its Telegram channel and its
+[Unleashed boxes](away-mode.md#11-unleashed-as-tick-boxes).
 
 ## Decided (owner direction, 2026-12-15)
 
@@ -19,14 +20,20 @@ far Looptender may answer them on the person's behalf. It builds on
 - The coordinator's recommendation, which this page follows: build the first
   way first. A person answering one prompt from the phone is the person
   answering, not something done on their behalf, so it is not an Unleashed
-  matter. Offer the "named threads may run without asking" box at Unleashed.
-  Offer the screen-reading agent last.
+  matter. Offer the "named threads may go ahead without asking" box at
+  Unleashed. Offer the screen-reading agent last.
 
 ## Still needs the owner's answer
 
-Questions P1 to P9 in [section 9](#9-questions-for-the-owner-p1-to-p9): the box
-texts and limits, what the phone shows of a prompt, the AGENTS.md wording, and
-whether options 2 and 3 are offered at all.
+Questions P1 to P10 in [section 9](#9-questions-for-the-owner-p1-to-p10). The
+main ones:
+
+- what the phone may show of a prompt, given that commands can carry
+  credentials (P3);
+- the box, which is outside the closed list in Unleashed sentence C and needs
+  the change to C quoted in [section 8](#8-agentsmd) (P4, P5);
+- the new AGENTS.md sentence (P7);
+- whether options 2 and 3 are offered at all (P9, P10).
 
 ## 1. What happens today
 
@@ -40,69 +47,72 @@ Looptender never answers a permission prompt, on any harness.
 | Codex headless | The route's sandbox and approval settings are passed to the CLI. No permission state is read ([adapters.md](../adapters.md)). |
 | Sessionpipe (observed) | `attention.needed` of kind `permission` reads as waiting on a person. Nothing is answered ([adapters.md](../adapters.md)). |
 
-## 2. What a prompt is, and what it is not
+## 2. Three kinds of prompt
 
-A permission prompt comes from a setting the person chose: the harness's
-permission mode, approval policy or allow list. Answering it is the person
-using their own setting. It is not a refusal, a policy block or an account
-restriction, and answering it does not get round a provider's safeguard.
+1. **Blocked, with no answer offered.** The harness or provider stopped the
+   step itself and offers the person no choice: a refusal, a policy block, or a
+   classifier that blocks without asking. There is nothing to answer, and
+   nothing on this page tries. The loop holds for a person as it does today.
+2. **The person's own setting.** A prompt from the permission mode, approval
+   policy or allow list the person chose, with nothing marking it as more than
+   that. The person may answer it. A box may answer it, within its limits
+   ([4.2](#42-unleashed-box-named-threads-go-ahead-without-asking)).
+3. **Offered to the person, but marked as more than their setting.** The
+   harness offers the person a choice, but marks the prompt as coming from the
+   provider, an administrator, a classifier's escalation, a protected path, a
+   widening of the sandbox, or an "always ask" rule the person set
+   themselves. The person may answer it, with the step shown in full. **No box
+   ever answers it.** [Section 3](#3-structured-ways-to-answer-by-harness)
+   lists where each harness marks these.
 
-Some prompts look the same but are not the person's setting. These are never
-answered by any option on this page, and Looptender never offers them on the
-phone:
+A prompt whose kind Looptender cannot read from a structured field counts as
+kind 3.
 
-- **A provider's safeguard.** A step the provider blocked or flagged for its own
-  reasons: a refusal, a safety classifier's block, or a check the provider runs
-  on top of the person's settings. [Section 3](#3-structured-ways-to-answer-by-harness)
-  says where each harness marks one.
-- **The operating system asking for the person.** Touch ID, a password, a
+Answering kind 2 or 3 is the person using a choice the harness itself put to
+them, so it does not get round a provider's safeguard. Kind 1 is never
+answered.
+
+Separately, nothing on this page reads, presses or types into:
+
+- **the operating system asking for the person**: Touch ID, a password, a
   keychain unlock, a privacy permission dialog (screen recording,
-  accessibility, files) or an administrator prompt. Nothing on this page reads,
-  presses or types into any of these.
-- **Looptender's own controls.** Its presence checks, reviews, grants and
-  confirmations. An answer here never comes from an agent or from Looptender.
-
-A third kind sits between: a prompt the harness says needs a person's own
-decision, such as one an administrator's rule requires a human to answer, or
-one that widens the agent's sandbox. The person may answer it; a box never
-does.
-
-When Looptender cannot tell which kind a prompt is from a structured field, it
-treats it as needing the person and no box answers it.
+  accessibility, files) or an administrator prompt;
+- **Looptender's own controls**: its presence checks, reviews, grants and
+  confirmations.
 
 ## 3. Structured ways to answer, by harness
 
-Read from primary sources on 2026-12-15. The last column lists what the
-harness's own documentation says comes from the provider, an administrator, a
-classifier or a sandbox boundary rather than only from the person's settings.
-A block or refusal is a safeguard and is never answered. A prompt that asks
-for a person's own decision may be answered by the person, never by a box.
+Read from primary sources on 2026-12-15. The last column is kind 3 from
+[section 2](#2-three-kinds-of-prompt): prompts the harness offers the person
+but marks as more than their own setting.
 
-| Harness | Learn that a prompt is waiting | Answer it | Not only the person's setting |
+| Harness | Learn that a prompt is waiting | Answer it | Kind 3 |
 | --- | --- | --- | --- |
-| BB thread | `bb thread interactions list` and `show`: pending interactions of kind command, file change, plan, permission or question | `approve` (this turn), `grant --scope turn` or `session`, `deny` | BB passes on the underlying harness's prompt. Whether it marks the cases in the next rows is not verified. |
-| Claude Code | `PermissionRequest` hook: `tool_name`, `tool_input`; no tool-use id. Agent SDK `canUseTool`. `--permission-prompt-tool` names an MCP tool for non-interactive runs | Hook output `decision.behavior` `allow` or `deny`; `canUseTool` returns the same | Auto mode's classifier blocks risky actions itself. Some prompts no mode or allow rule can approve: removals of critical paths, connector tools an organization set to ask, and tools that need the user. Writes to protected paths such as `.git` and `.claude` prompt in default mode. ([hooks](https://code.claude.com/docs/en/hooks), [permission modes](https://code.claude.com/docs/en/permission-modes), [SDK permissions](https://code.claude.com/docs/en/agent-sdk/permissions)) |
-| Codex | `codex app-server` requests `item/commandExecution/requestApproval` (`kind`, `threadId`, `turnId`, `itemId`, `approvalId`, `command`, `cwd`, `reason`), `item/fileChange/requestApproval` and `item/permissions/requestApproval` | `decision`: `accept`, `acceptForSession`, an exec-policy or network amendment, `decline`, `cancel` | Sandbox escalation (outside the workspace, or network). Managed `prompt-user` rules arrive as `kind: "humanCommand"` and demand a fresh human decision. An auto-review agent may decide instead. ([app-server schema](https://github.com/openai/codex/tree/main/codex-rs/app-server-protocol/schema/typescript/v2), [app-server README](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md), [approvals](https://learn.chatgpt.com/docs/agent-approvals-security)) |
-| ACP (Grok Build, Gemini CLI, claude-agent-acp, codex-acp) | `session/request_permission`: `sessionId`, `toolCall` (`toolCallId`, `title`, `kind`, `locations`), `options` | `outcome: selected` with an `optionId` whose kind is `allow_once`, `allow_always`, `reject_once` or `reject_always`; or `cancelled` | Whatever the agent behind it marks; ACP itself has no field for it. ([tool calls](https://agentclientprotocol.com/protocol/tool-calls), [schema](https://agentclientprotocol.com/protocol/schema)) |
-| Antigravity | No documented interface: approvals are cards in its own window | None | Leaving the sandbox; protected paths still prompt in its auto mode. ([permissions](https://antigravity.google/docs/cli-permissions)) |
+| BB thread | `bb thread interactions list` and `show`: pending interactions of kind command, file change, plan, permission or question | `approve`, which BB's help describes as "for this turn", for command, file-change and plan interactions; `grant --scope turn` or `--scope session` for permission interactions; `deny` | Every permission interaction, since a grant lasts at least the rest of the turn (below). Whether BB marks the other cases in this column is not verified. |
+| Claude Code | `PermissionRequest` hook: `tool_name`, `tool_input`, no tool-use id. Agent SDK `canUseTool`. `--permission-prompt-tool` names an MCP tool for non-interactive runs | Hook output `hookSpecificOutput.decision.behavior` `allow` or `deny`; `canUseTool` returns the same. `updatedPermissions` turns an allow into "always" | Explicit ask rules the person set; tools that need the user; connector tools an organization set to ask; removals of critical paths; writes to protected paths such as `.git` and `.claude`. Auto mode's classifier blocks without asking (kind 1). `PermissionRequest` does not run for a sandboxed command's network request, so those cannot be answered this way. ([permission modes](https://code.claude.com/docs/en/permission-modes), [hooks](https://code.claude.com/docs/en/hooks), [SDK permissions](https://code.claude.com/docs/en/agent-sdk/permissions)) |
+| Codex | `codex app-server` requests `item/commandExecution/requestApproval` ([params](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/schema/typescript/v2/CommandExecutionRequestApprovalParams.ts)), `item/fileChange/requestApproval` ([params](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/schema/typescript/v2/FileChangeRequestApprovalParams.ts)) and `item/permissions/requestApproval` ([params](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/schema/typescript/v2/PermissionsRequestApprovalParams.ts)) | `decision`: `accept`, `acceptForSession`, an exec-policy or network amendment, `decline`, `cancel` ([command decisions](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/schema/typescript/v2/CommandExecutionApprovalDecision.ts)) | Sandbox escalation (outside the workspace, or network). Managed `prompt-user` rules, which arrive as `kind: "humanCommand"`, require "a fresh human decision", and accept only `accept`, `decline` or `cancel`. Every `item/permissions/requestApproval`. ([app-server README](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md), [approvals](https://learn.chatgpt.com/docs/agent-approvals-security)) |
+| ACP (Grok Build, Gemini CLI, claude-agent-acp, codex-acp) | `session/request_permission`: `sessionId`, `toolCall` (`toolCallId`, `title`, `kind`, `locations`), `options` | `outcome: selected` with an `optionId` whose kind is `allow_once`, `allow_always`, `reject_once` or `reject_always`; or `cancelled` | ACP has no field for the origin, so every ACP prompt counts as kind 3 unless its agent documents one. ([tool calls](https://agentclientprotocol.com/protocol/tool-calls), [schema](https://agentclientprotocol.com/protocol/schema)) |
+| Antigravity | No documented interface: approvals are cards in its own window | None | Leaving the sandbox; protected paths. ([permissions](https://antigravity.google/docs/cli-permissions)) |
 
-What this means for the options below:
+**What "allow" means on each.** Looptender's allow is the narrowest one the
+harness offers, and nothing that changes a setting:
 
-- **Allow once is the only answer Looptender ever gives**: BB `approve` or
-  `grant --scope turn`, Claude Code `allow` with no `updatedPermissions`, Codex
-  `accept`, ACP `allow_once`. Never `grant --scope session`, `acceptForSession`,
-  an amendment, `updatedPermissions` or `allow_always`, which would change a
-  setting for the rest of the session.
-- **The person may answer more than a box may.** A prompt the documentation says
-  needs a human (Claude Code's "tools that need the user", Codex's
-  `humanCommand`) or that widens the sandbox (Codex escalation, protected
-  paths) may be answered by the person on the phone, with details shown. A box
-  never answers it.
-- **Antigravity has nothing to answer through**, so none of option 1 reaches it.
+| Harness | The narrowest allow | Is it "once"? |
+| --- | --- | --- |
+| BB | `approve` for command, file-change and plan interactions | BB calls it "for this turn". Whether it covers only this interaction is not verified. |
+| BB | `grant --scope turn` for permission interactions | No. It covers every later step that needs the same permission for the rest of the turn, which can be long. |
+| Claude Code | `allow` with no `updatedPermissions` | Yes, this call. |
+| Codex | `accept` | Yes, this request. |
+| ACP | `allow_once` | Yes. |
+
+Never used: `grant --scope session`, `acceptForSession`, an exec-policy or
+network amendment, `updatedPermissions`, `allow_always`.
+
+**Antigravity has nothing to answer through**, so none of option 1 reaches it.
 
 ## 4. Option 1: answer through the harness
 
-Two forms. Both use only the harness's structured interface. Nothing reads the
+Both forms use only the harness's structured interface. Nothing reads the
 screen.
 
 ### 4.1 The person answers one prompt from the phone
@@ -110,28 +120,34 @@ screen.
 When a lane in the absence's scope stops on a prompt, Telegram gets one message:
 
 ```text
-Away mode (Standard): a lane asks permission
-Kind: shell command
-[Allow once]  [Deny]  [Leave it waiting]
+Away mode (Routine): a lane asks permission
+Kind: shell command · git status --short
+[Allow]  [Deny]  [Leave it waiting]
 ```
 
 - **Who answers.** Only the paired person, through the poller, as with every
   other Telegram answer. The poller refuses to start in an agent's session (a
   cooperative check). This is the person answering, so it is not an Unleashed
   box and works at every level.
-- **What it answers.** Exactly one prompt: the one the message names, by the
-  harness's own id. The button carries that id and the absence's id. Before
-  answering, Looptender reads the prompt again; if it is no longer pending, or
-  the absence ended, the tap answers nothing and says so.
-- **Scope.** Once only: BB `approve`, or `grant --scope turn`; ACP's
-  `allow_once` option. Never "always" or "for this session" from the phone.
-- **What it shows.** The kind always. The command or path only when the person
-  turned on prompt details for Telegram at the device ([P3](#9-questions-for-the-owner-p1-to-p9)).
-  Without details, **Allow once** is not offered: nobody approves a step they
-  cannot see. Deny and Leave it waiting still are.
-- **What is never offered.** Anything in [section 2](#2-what-a-prompt-is-and-what-it-is-not)'s
-  list, and any prompt whose kind the harness does not report in a structured
-  field.
+- **What it answers.** Exactly one prompt. The button carries the harness's
+  prompt id, the absence's id and a digest of the details the message showed,
+  as the one-tap "As recommended" answer does. Before answering, Looptender
+  reads the prompt again: if it is no longer pending, its details no longer
+  match the digest, or the absence ended, the tap answers nothing and says so.
+- **What Telegram shows, and when Allow is offered.** Commands and paths often
+  carry tokens, keys or URLs with credentials, and a masking rule can miss one.
+  So a command or path goes to Telegram **only** when all of it fits a fixed
+  safe shape: a program from a fixed list, then words of letters, digits and
+  `._/-` only, with no `=`, no `:`, no `@`, no quotes and no absolute path, at
+  most 120 characters ([P3](#9-questions-for-the-owner-p1-to-p10)). Then the
+  message shows it in full and offers **Allow**. Otherwise it shows only the
+  kind ("shell command, not shown: it may carry a credential") and offers
+  **Deny** and **Leave it waiting**. Nobody approves a step they cannot see.
+- **Kind 3** prompts follow the same rule. A Codex `humanCommand` asks for "a
+  fresh human decision", which an unseen command is not, so Allow is offered
+  for one only when it is shown in full.
+- **BB permission interactions** are answered "for the rest of this turn" or
+  not at all, and the button says so: **Allow for this turn**.
 - **Honest limit.** On BB, any session with the `bb` command can already
   approve a thread's interactions, including an agent's. Looptender adds no
   such ability and does not close it; it only refuses to answer from an
@@ -140,39 +156,54 @@ Kind: shell command
   Looptender already reads it. ACP lanes need the worker to hold the prompt
   open instead of cancelling it, which is a later slice.
 
-### 4.2 Unleashed box: named threads run without asking
+### 4.2 Unleashed box: named threads go ahead without asking
+
+This is a new box, outside the list Unleashed sentence C closes. It needs the
+owner's decision and the change to C in [section 8](#8-agentsmd)
+([P4](#9-questions-for-the-owner-p1-to-p10)).
 
 > **Let these threads go ahead without asking until I am back:** [thread A],
-> [thread B]. At most [20] answers each. Never a provider's safeguard, a
-> password or Touch ID, or Looptender's own controls.
+> [thread B]. Up to [5] steps in all. Only steps their own settings would
+> ask about. Never a step from an "always ask" rule, the provider, an
+> administrator or a classifier, a wider sandbox, a password or Touch ID, or
+> Looptender's own controls.
+>
+> Worst case: each named thread's agent takes up to that many steps it would
+> otherwise have asked about, with whatever reach its settings give it, which
+> may be no sandbox at all. A tool step can act outside this Mac (mail, a
+> deploy, a connector), and anything the agent reads can steer what it asks
+> for.
 
-- **How.** While the box holds, Looptender answers each permission prompt of a
-  named thread with "allow once", one at a time, through the same interface as
-  4.1. It does not change the thread's permission mode, so there is nothing to
-  restore: when the absence ends, or the box is spent or untoggled, it simply
-  stops answering, and the next prompt waits as before. If Looptender stops
-  running, the prompts wait.
-- **Limits.**
-  - Named threads only, chosen at the device when the box is ticked: at most 3.
-    A thread started later is not covered.
-  - Until the absence ends, and never past its ceiling.
-  - At most 20 answers per thread (person-adjustable up to 50); then the box is
-    spent for that thread and the next prompt goes to the phone as in 4.1.
-  - Only kinds the harness reports as a command, a file change or a tool use.
-    Plan approvals and questions are not permission prompts and are never
-    answered.
-  - Never a prompt in the last column of [section 3](#3-structured-ways-to-answer-by-harness),
-    or one whose origin the harness does not report. Those go to the phone.
-- **Each answer pushes** ("Allowed for thread A: shell command, 4 of 20") and
+- **How.** While the box holds, Looptender answers each kind 2 prompt of a
+  named thread with the narrowest allow in
+  [section 3](#3-structured-ways-to-answer-by-harness): BB `approve`, Claude
+  Code `allow`, Codex `accept`, ACP `allow_once`. It never changes a permission
+  mode, so there is nothing to restore: when the absence ends, or the box is
+  spent or unticked, it stops answering and the next prompt waits as before.
+  If Looptender stops running, the prompts wait.
+- **The sealed state.** Looptender acts under this box only while the sealed
+  away state holds, like every other box. It waits for that slice.
+- **Who asks.** Sentence C lets Looptender act under a box only when the
+  scoped project's coordinator loop asks. Here the ask is the named thread's
+  own prompt, raised by its harness, and the coordinator is not involved. The
+  change to C names this exception (P5).
+- **Limits**, the same as every box under C:
+  - named threads only, chosen at the device when the box is ticked, at most
+    3; a thread started later is not covered;
+  - 4 hours by default and at most 8, never past the absence's end;
+  - 5 answers in all by default and at most 10, each counted before it is
+    given;
+  - no answer for a thread while its loop has a hold after a refusal, policy
+    block, restriction or unknown outcome;
+  - kind 2 only: never a BB permission interaction, never plan approvals or
+    questions, never kind 3.
+- **Each answer pushes** ("Allowed for thread A: shell command, 2 of 5") and
   goes in the return summary.
-- **Why Unleashed.** It is Looptender answering for the person, with no person
-  looking at each step. The worst case is what each named thread's agent could
-  do with every step allowed, within its harness's own sandbox.
 
 ### 4.3 In Studio
 
-Studio on the device shows the same prompt with its full
-details and the same three answers. It is the person answering, as in 4.1.
+Studio on the device shows the same prompt with its full details and the same
+answers. It is the person answering, as in 4.1.
 
 ## 5. Option 2: a fixed accessibility rule
 
@@ -187,10 +218,11 @@ accessibility interface by its role and label, never by screen position.
 - **Never** on system dialogs, Touch ID or password sheets, System Settings, or
   Looptender's own windows.
 - **Worst case:** the app changes its window, and the rule presses a control
-  with the same label that does something else.
+  with the same label that does something else. It also cannot tell kind 2
+  from kind 3.
 
 Recommended: not built until a harness the owner uses has no structured
-interface. Offered then at Unleashed, unticked.
+interface. Offered then at Unleashed, unticked, as a further change to C.
 
 ## 6. Option 3: an agent that sees the screen and clicks
 
@@ -219,17 +251,21 @@ absence:
 | --- | --- |
 | `absence` | The absence's opaque id |
 | `thread` | The thread or lane id |
-| `harness` | `bb`, `acp`, … |
+| `harness` | `bb`, `claude-code`, `codex`, `acp` |
 | `prompt` | The harness's own prompt id |
-| `kind` | The harness's structured kind (`command`, `file_change`, `tool`) |
-| `answer` | `allow_once` or `deny` |
+| `kind` | The harness's structured kind (`command`, `file_change`, `tool`, `permission`) |
+| `class` | `2` or `3`, from [section 2](#2-three-kinds-of-prompt) |
+| `answer` | `allow`, `allow_turn` or `deny` |
 | `by` | `person_phone`, `person_studio` or `box` |
 | `count` | For a box: n of the limit |
+| `details` | A digest of the details at the time of the answer |
 | `at` | Time answered |
 
-The command or path is not stored. The record says what kind of step was
-allowed and where, not what it said. Studio's return summary lists the
-records; Telegram pushes each box answer as it happens.
+The record itself holds no command or path. So that the person can still see
+afterwards what was allowed, the details are kept beside it in the device's
+private away folder, readable only by the person's own account, shown only in
+Studio on the device, never sent anywhere and deleted with the absence's other
+records ([P8](#9-questions-for-the-owner-p1-to-p10)).
 
 ## 8. AGENTS.md
 
@@ -243,21 +279,40 @@ Today:
 > safety settings beyond what the person configured, and adds nothing to a
 > prompt meant to change what an agent is willing to do.
 
-Option 1 as proposed does not change a thread's permission mode, so it does not
-alter a setting. But answering a prompt for the person (4.2) is close enough
-that the sentence should say so. Proposed, as a new sentence after it, with the
-existing sentence unchanged:
+The box never changes a permission mode, so on paper it alters no setting. In
+effect it is a temporary allow rule for the named threads, which the person
+configured only by ticking the box, so the sentence should say so. Proposed,
+as a new sentence after it, with the existing sentence unchanged:
 
 > Looptender answers an agent's permission prompt only through the harness's
-> own structured interface, one prompt at a time and only to allow it once:
-> when the person answers it, or while the person is away at the Unleashed
-> level, for the threads they named in a box they ticked, within its count and
-> until they are back. It never answers a provider's safeguard, a refusal, a
-> policy block, a password, Touch ID or operating-system prompt, or its own
-> controls, and never changes a permission mode.
+> own structured interface, one prompt at a time, with the narrowest allow
+> the harness offers, and never changes a permission mode: when the person
+> answers it, which is refused from an agent's session (a cooperative check),
+> or, only while the sealed away state holds at the Unleashed level, for the
+> threads the person named in a box they ticked, within its count and until
+> they are back. A box never answers a prompt the harness marks as needing a
+> person's own decision, widening the sandbox, coming from the provider, an
+> administrator or a classifier, or from a rule the person set to ask, or
+> whose origin it cannot read. Nothing answers a refusal, a policy block, a
+> password, Touch ID or operating-system prompt, or Looptender's own controls.
 
-Options 2 and 3 would each need a further sentence, written when and if they
-are approved.
+### Unleashed sentence C
+
+Today C closes the list of boxes ("Only these may ever be offered: …") and
+says "Any other box needs a new decision by the owner and a new sentence
+here." Proposed changes, the rest of C unchanged:
+
+1. Add to the list, after "write to more folders":
+   > ; answer, one at a time, the permission prompts of up to three threads
+   > the person names
+2. Replace "and only when the scoped project's coordinator loop asks (a
+   cooperative check)" with:
+   > and only when the scoped project's coordinator loop asks (a cooperative
+   > check) or, for the permission-prompt box, when a named thread's harness
+   > raises the prompt
+
+The next sentence of C, which names the boxes available now, would gain this
+box only when it is built.
 
 ### Provider safeguards
 
@@ -265,45 +320,50 @@ Today:
 
 > keepgoing is never a way around a provider's safeguards.
 
-No change. [Section 2](#2-what-a-prompt-is-and-what-it-is-not) is how this
-design keeps to it: a prompt that is a safeguard, or that cannot be shown not to
-be one, is never answered.
+No change. Kind 1 is never answered. Kind 3 is answered only by the person,
+because the harness itself put that choice to the person.
 
 ### Transcript text
 
 "It never reads transcript text to make a decision." No change. A box decides
-from the harness's structured kind and the thread id only. The command text is
-shown to the person, if they turned details on, and never read to decide.
+from the harness's structured kind and origin and the thread id only. The
+details are checked against the safe shape before they are shown, and are
+never read to decide whether to allow.
 
-## 9. Questions for the owner (P1 to P9)
+## 9. Questions for the owner (P1 to P10)
 
 | # | Question | Recommendation |
 | --- | --- | --- |
 | P1 | Build 4.1, the phone answer, first, at every level? | Yes. |
-| P2 | Phone answers allow once only, never "always" or "for this session"? | Yes. |
-| P3 | Does Telegram show the command or path? | Only with a "prompt details on Telegram" setting, off by default, set at the device. Without it, Allow is not offered. |
-| P4 | Offer the 4.2 box at Unleashed, with the text above? | Yes. |
-| P5 | The box's limits: at most 3 named threads, 20 answers each (adjustable to 50), until back? | Yes. |
+| P2 | The narrowest allow only, never "always", "for this session" or an amendment? BB permission interactions as "Allow for this turn", from the person only? | Yes. |
+| P3 | A command or path reaches Telegram only when it fits the fixed safe shape in 4.1, and Allow is offered only then? | Yes. Otherwise the phone offers Deny and Leave it waiting, and Allow waits for Studio on the device. |
+| P4 | Offer the 4.2 box at Unleashed, with the text and limits above (3 threads, 4 to 8 hours, 5 to 10 answers in all)? | Yes, after the sealed state. |
+| P5 | The changes to sentence C in [section 8](#8-agentsmd), word for word? | Yes, in the box's first code slice. |
 | P6 | The box answers per prompt instead of changing the thread's permission mode? | Yes: nothing to restore, and a stopped Looptender leaves prompts waiting. |
-| P7 | Add the AGENTS.md sentence in [section 8](#8-agentsmd), word for word, with the first code slice? | Yes. |
-| P8 | Option 2, the accessibility rule? | Not built until a harness you use has no structured way. Then Unleashed, unticked. |
-| P9 | Option 3, the screen-reading agent? | Listed last and unticked, not built in this plan. |
+| P7 | The new AGENTS.md sentence in [section 8](#8-agentsmd), word for word, with the first code slice? | Yes. |
+| P8 | Keep each answered step's details on the device, for the person only, deleted with the absence's records? | Yes. |
+| P9 | Option 2, the accessibility rule? | Not built until a harness you use has no structured way. Then Unleashed, unticked. |
+| P10 | Option 3, the screen-reading agent? | Listed last and unticked, not built in this plan. |
 
 ## 10. Slices
 
 1. BB threads: the phone answer (4.1), records, and the AGENTS.md sentence.
-2. The Unleashed box (4.2) on BB threads, after the sealed state if the owner
-   wants it enforced rather than advisory.
+2. The Unleashed box (4.2) on BB threads, after the sealed state, with the
+   change to C.
 3. ACP lanes: hold a prompt open on the live connection so it can be answered,
    then 4.1 and 4.2 there.
 4. Claude Code and Codex lanes, through the structured interfaces in section 3.
 
 ## Not verified
 
-- How BB reports the cases in the safeguard column: whether a pending
-  interaction says it comes from a classifier, an administrator rule, a
-  sandbox escalation or a protected path. Until that is checked, the box in 4.2
-  answers no BB prompt whose origin it cannot read, which may mean none.
+- Whether BB's `approve` covers only the interaction answered or every later
+  step of that turn. BB's help says "for this turn". Until checked, a box
+  treats `approve` as covering the turn and answers no BB prompt; slice 2
+  starts by checking it.
+- How BB reports the kind 3 cases: whether a pending interaction says it comes
+  from an ask rule, a classifier, an administrator rule, a sandbox escalation
+  or a protected path. Until that is checked, the box answers no BB prompt
+  whose origin it cannot read, which may mean none.
 - What a Claude Code `--permission-prompt-tool` receives and must return.
 - Whether `codex mcp-server` still exists; only `codex app-server` was read.
 - Whether answering a BB interaction from outside BB reaches the underlying
