@@ -20,7 +20,7 @@ var codexSpec = &Spec{
 	Provider:     "codex",
 	DefaultCLI:   "codex",
 	AccountEnv:   "CODEX_HOME",
-	SettingNames: []string{"cli", "workdir", "model", "sandbox", "skip_git_repo_check", "extra_args", "env"},
+	SettingNames: []string{"cli", "workdir", "model", "sandbox", "skip_git_repo_check", "writable_roots", "network_access", "extra_args", "env"},
 	Prompt:       PromptStdin,
 	MaxOutput:    8 << 20,
 	Capabilities: Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnUsage: true, TellsTurnEnd: true},
