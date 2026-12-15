@@ -81,8 +81,8 @@ whether the adapter can tell how a turn ended:
 - **It cannot tell** (every other adapter, and any other BB thread): the line
   returns only once a person resumes the loop, or a new away start covers it,
   after the refusal or restriction, and the loop is idle. A resume an agent
-  makes does not count, nor one from the menu, whose record does not say who
-  asked; resume in Studio, in Telegram or from a terminal.
+  makes does not count; resume in Studio, in Telegram, from the menu or from
+  a terminal.
 
 A session that is gone never brings it back. The
 [adapter table](adapters.md) lists each adapter's answer, and
