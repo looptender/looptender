@@ -24,6 +24,7 @@ type projectGoalAdoption struct {
 }
 
 type projectGoalView struct {
+	Previous  bool               `json:"previous,omitempty"`
 	Project   string             `json:"project"`
 	Source    string             `json:"source"`
 	ID        string             `json:"id,omitempty"`
@@ -84,7 +85,7 @@ func readProjectGoal(dir, slug string) (*control.ProjectGoal, error) {
 	marker, markerErr := folder.ReadFile(projectGoalMarker, 4096)
 	if errors.Is(historyErr, pinneddir.ErrNotExist) && errors.Is(markerErr, pinneddir.ErrNotExist) {
 		g := &control.ProjectGoal{Project: slug}
-		if !answer.RecordedAt.IsZero() {
+		if answer.Goal != "" || answer.DoneWhen != "" {
 			g.Revisions = []control.ProjectGoalRevision{answer}
 		}
 		return g, nil
@@ -176,14 +177,23 @@ func showProjectGoal(e env, project, slug string, asJSON, private, previous bool
 		g.Revisions = g.Revisions[n-2 : n-1]
 	}
 	view := describeProjectGoal(g, private)
+	view.Previous = previous
 	if asJSON || private {
 		b, _ := json.MarshalIndent(view, "", "  ")
 		fmt.Fprintln(e.stdout, string(b))
 		return exitOK
 	}
-	fmt.Fprintf(e.stdout, "Project goal for %s: %s\n", view.Project, view.Source)
+	heading := "Project goal"
+	if previous {
+		heading = "Previous revision of project goal"
+	}
+	fmt.Fprintf(e.stdout, "%s for %s: %s\n", heading, view.Project, view.Source)
 	if view.Default != "" {
-		fmt.Fprintln(e.stdout, "Using default · Set a goal\n"+view.Default)
+		label := "Using default · Set a goal"
+		if previous {
+			label = "This revision used the default"
+		}
+		fmt.Fprintln(e.stdout, label+"\n"+view.Default)
 	}
 	if view.ID != "" {
 		fmt.Fprintln(e.stdout, "History:", view.ID)

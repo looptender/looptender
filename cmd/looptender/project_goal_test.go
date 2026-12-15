@@ -269,3 +269,115 @@ func TestOnlyGoalShowReadsProjectGoal(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestProjectGoalAdoptionMarker(t *testing.T) {
+	f := setupAgreementTest(t)
+	g := exampleProjectGoal()
+	g.Revisions[0].Goal = ""
+	g.Revisions[0].DoneWhen = ""
+	putProjectGoal(t, f, g)
+	out := projectGoalOutput(t, 0, "--slug", "example-app", "--previous")
+	if !strings.Contains(out, "Previous revision") || !strings.Contains(out, projectGoalDefault) {
+		t.Fatal(out)
+	}
+	d, err := pinneddir.Open(f.projectDir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	raw, err := d.ReadFile(projectGoalMarker, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string][2]string{
+		"wrong ID":             {g.ID, "goal_0123456789abcdef0123456789abcdef"},
+		"wrong project":        {"example-app", "other-app"},
+		"unknown key":          {`"version":1`, `"version":1,"extra":1`},
+		"wrong version":        {`"version":1`, `"version":2`},
+		"unknown source":       {"direct", "agent"},
+		"empty adopted answer": {"direct", "agreement"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			changed := bytes.Replace(raw, []byte(change[0]), []byte(change[1]), 1)
+			if bytes.Equal(raw, changed) {
+				t.Fatal("marker unchanged")
+			}
+			if err := d.WriteFile(projectGoalMarker, changed); err != nil {
+				t.Fatal(err)
+			}
+			projectGoalOutput(t, exitFailed, "--slug", "example-app")
+		})
+	}
+}
+
+func TestProjectGoalHistoryLimits(t *testing.T) {
+	f := setupAgreementTest(t)
+	g := exampleProjectGoal()
+	last := g.Revisions[1]
+	for i := len(last.Next); i < 12; i++ {
+		last.Next = append(last.Next, control.ProjectGoalItem{ID: fmt.Sprintf("item-%d", i), Text: strings.Repeat("x", 160), State: "ready"})
+	}
+	last.Goal = strings.Repeat("x", 300)
+	last.DoneWhen = strings.Repeat("y", 200)
+	g.Revisions = g.Revisions[:1]
+	for n := 2; n <= 128; n++ {
+		last.Revision = uint64(n)
+		last.RecordedAt = last.RecordedAt.Add(time.Minute)
+		g.Revisions = append(g.Revisions, last)
+	}
+	putProjectGoal(t, f, g)
+	projectGoalOutput(t, 0, "--slug", "example-app")
+	last.Revision++
+	g.Revisions = append(g.Revisions, last)
+	putProjectGoal(t, f, g)
+	projectGoalOutput(t, exitFailed, "--slug", "example-app")
+	for name, change := range map[string]func(*control.ProjectGoalRevision){
+		"non UTC": func(r *control.ProjectGoalRevision) { r.RecordedAt = r.RecordedAt.In(time.FixedZone("offset", 3600)) },
+		"too many items": func(r *control.ProjectGoalRevision) {
+			r.Next = append(last.Next, control.ProjectGoalItem{ID: "extra", Text: "another", State: "ready"})
+		},
+		"invalid item ID": func(r *control.ProjectGoalRevision) { r.Next[0].ID = "two words" },
+		"untrimmed":       func(r *control.ProjectGoalRevision) { r.Goal = " padded" },
+		"empty item":      func(r *control.ProjectGoalRevision) { r.Next[0].Text = "" },
+		"long item":       func(r *control.ProjectGoalRevision) { r.Next[0].Text = strings.Repeat("x", 161) },
+		"long done test":  func(r *control.ProjectGoalRevision) { r.DoneWhen = strings.Repeat("x", 201) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := exampleProjectGoal()
+			change(&bad.Revisions[1])
+			putProjectGoal(t, f, bad)
+			projectGoalOutput(t, exitFailed, "--slug", "example-app")
+		})
+	}
+}
+
+func TestProjectGoalAgreementWriterAndRegistryBinding(t *testing.T) {
+	f := setupAgreementTest(t)
+	a := buildAgreement("example-app", agreementAnswers{Preset: "standard"}, agreementNow(), agreementFromTerminal)
+	if _, err := writeAgreement(f.projectDir, a, false); err != nil {
+		t.Fatal(err)
+	}
+	out := projectGoalOutput(t, 0, "--slug", "example-app")
+	if !strings.Contains(out, projectGoalDefault) || strings.Contains(out, "Agreement ·") {
+		t.Fatal(out)
+	}
+	a.AnsweredBy = "agent"
+	if _, err := writeAgreement(f.projectDir, a, false); err != nil {
+		t.Fatal(err)
+	}
+	if f.show(t).Status != agreementStatusConfirmed {
+		t.Fatal("test needs a matching confirmation digest")
+	}
+	projectGoalOutput(t, exitFailed, "--slug", "example-app")
+	p, err := resolveCortexProject(f.repo, true, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := p.Registry.Projects[p.RepoPath]
+	entry.MemoryDir = filepath.Join(f.root, "other", "memory")
+	p.Registry.Projects[p.RepoPath] = entry
+	if err := saveCortexRegistry(p.ProjectsBase, p.Registry); err != nil {
+		t.Fatal(err)
+	}
+	projectGoalOutput(t, exitUsage, "--slug", "example-app")
+}
