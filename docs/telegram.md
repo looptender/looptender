@@ -167,7 +167,10 @@ end, counts and the pairing's device label, never a project, loop name, away id
 or anything of a refusal's content. A notice Telegram accepts counts as told,
 so a device with no BB push can start away mode without the Touch ID or
 password check. Away mode sends only; without a poller, `afk` and `away status`
-say that Telegram is outgoing only.
+say that Telegram is outgoing only. While away, a BB permission prompt in scope
+arrives as one message the paired user can
+[allow, deny or leave waiting](away-mode.md#permission-prompts-from-the-phone);
+the poller handles those taps.
 
 ## The token
 

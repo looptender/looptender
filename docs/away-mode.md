@@ -167,6 +167,54 @@ The summary marks each one with that id. One recorded after the absence ended
 is listed as "after return" and is not in the decided count. Looptender does
 not judge whether a decision fitted the level: read them.
 
+## Permission prompts from the phone
+
+While you are away and the device is paired with [Telegram](telegram.md), a
+BB thread of a loop in scope that stops on a permission prompt (BB's
+"approval" interactions: a command, a file change, a permission, a plan or a
+tool) sends one message, once per prompt:
+
+```text
+Away mode (routine): a lane asks permission
+Kind: shell command · git status --short
+Allow may cover the rest of this lane's turn in BB.
+[Allow this turn]
+[Deny] [Leave waiting]
+```
+
+- **What is shown.** A command is shown, and Allow offered, only when all of
+  it fits a fixed safe shape: a program from a fixed list, then short words of
+  letters, digits and `._/-`, with no `=`, `:`, `@`, quotes, absolute path,
+  long mixed letter-and-digit word or known secret prefix
+  ([design](design/permission-prompts.md#41-the-person-answers-one-prompt-from-the-phone)).
+  Anything else is shown only by its kind ("not shown: it may carry a
+  credential") with Deny and Leave waiting. No project, loop or thread name is
+  sent.
+- **The narrowest allow.** Allow is offered only when BB offers `allow_once`
+  for that prompt, and answers with `bb thread interactions approve`, which BB
+  applies "for this turn". `bb`'s `approve` falls back to "for this session"
+  when `allow_once` is not offered, so Looptender never uses it then. A
+  permission grant, a file change, a plan or a tool step is never shown, so
+  the phone offers only Deny for it.
+- **One prompt, checked again.** A tap answers that one prompt. Before
+  answering, Looptender reads it again in BB: if it is no longer pending, its
+  details changed, the absence ended, or the loop left the scope, the tap
+  answers nothing and says so. Leave waiting answers nothing. The answer is
+  refused from a poller running in an agent's session (a cooperative check).
+- **Once, and never retried.** An answer is recorded before it is sent; a
+  second tap is refused. If Looptender cannot tell whether BB took it, the
+  phone says so, the prompt is left to you in BB, and the answer is not sent
+  again.
+- **Records.** `away/permissions.jsonl` holds one entry per prompt and answer
+  (absence, loop, thread, BB's prompt id, kind, class, answer, by, digest,
+  time), with no command or path; the prompt's details are kept beside it in
+  `away/permission-details/`, readable only by your account, and pruned with
+  the absence's other records. At most 24 prompts are sent per absence.
+- **Limits.** Only BB threads, and only the loop's primary BB thread. Any
+  session with the `bb` command can already answer a thread's interactions,
+  an agent's included; Looptender adds no such ability. Nothing answers a
+  prompt by itself.
+
 ## Digests while away
 
 A digest is a short "So far" push of counts while you are away.
