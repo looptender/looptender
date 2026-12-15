@@ -237,8 +237,8 @@ Studio, and the coordinator's own first message. It is never used in the loop
 ID, and never in anything that leaves the device as a report or alert
 (Telegram, webhooks, the other report channels, the online service): reports
 and alerts name the loop by its folder-based loop ID, as before, and the online
-service gets a loop whose name follows the coordinator rule under its loop ID
-instead of its display name. A second coordinator for the same folder takes one
+service gets every loop whose display name contains ` · Coordinator` under its
+loop ID instead. A second coordinator for the same folder takes one
 number for both its name and its ID, such as `Examplecoral · Coordinator 2` and
 `example-app-coordinator-2`.
 

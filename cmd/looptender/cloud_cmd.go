@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/cloud"
@@ -70,11 +71,18 @@ func readCloudSnapshot(ctx context.Context) ([]byte, error) {
 func cloudSnapshotJSON(r dockReport) ([]byte, error) {
 	s := buildStudioSnapshot(r, "")
 	for i := range s.Loops {
-		if _, ok := coordname.Parse(s.Loops[i].Name); ok && s.Loops[i].InternalName != "" {
-			s.Loops[i].Name = s.Loops[i].InternalName
-		}
+		s.Loops[i].Name = cloudLoopName(s.Loops[i].Name, s.Loops[i].InternalName)
 	}
 	return json.Marshal(s)
+}
+
+var cloudCoordinatorMark = strings.ToLower(strings.TrimSpace(coordname.Separator) + " " + coordname.Role)
+
+func cloudLoopName(name, loopID string) string {
+	if strings.Contains(strings.Join(strings.Fields(strings.ToLower(name)), " "), cloudCoordinatorMark) {
+		return loopID
+	}
+	return name
 }
 
 func cloudPersonRefusal() string {

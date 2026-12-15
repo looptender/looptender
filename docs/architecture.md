@@ -725,8 +725,9 @@ refused. Only `project name` and Studio's coordinator proposal read it (a
 source test holds that). Studio uses the spelling for the coordinator's display
 name and first message only; the loop ID is made from the folder's name with
 the same number as the name, reports and alerts name a loop by that ID, and the
-online service's snapshot (`cloudSnapshotJSON`) replaces a coordinator-rule
-display name with the loop ID.
+online service's snapshot (`cloudSnapshotJSON`) passes every loop name through
+`cloudLoopName`, which sends any name containing ` · Coordinator` as the loop
+ID; a source test holds that no other path builds that payload.
 
 ## Manual memory source bridge
 
