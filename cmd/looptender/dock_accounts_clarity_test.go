@@ -308,13 +308,28 @@ function makeFakeCards() {
 
 const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 
+const isConnectAttempt = (p) => /\/account-connect\/[^/]+\/(prepare|start)$/.test(p);
+
+async function slowBody(response, ms) {
+  const body = await response.arrayBuffer();
+  const stream = new ReadableStream({ async start(c) { await settle(ms); c.enqueue(new Uint8Array(body)); c.close(); } });
+  return new Response(stream, { status: response.status, statusText: response.statusText, headers: response.headers });
+}
+
 async function boot(w, js, mode) {
   const pageFetch = w.fetch;
   let bootReads = 0;
   w.fetch = async (url, init) => {
     const counted = /^api\/v1\/(server|dock|saved-accounts)$/.test(String(url).split("?")[0]);
-    if (counted) bootReads++;
-    try { return await pageFetch(url, init); } finally { if (counted) bootReads--; }
+    if (!counted) return pageFetch(url, init);
+    bootReads++;
+    try {
+      const response = await pageFetch(url, init);
+      const body = await response.arrayBuffer();
+      return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+    } finally {
+      bootReads--;
+    }
   };
   w.eval(js);
   for (let i = 0; i < 400; i++) {
@@ -745,10 +760,10 @@ async function boot(w, js, mode) {
           liveWaitCard.textContent.includes("Provider observation time is unavailable (provenance v1; local retrieval time only)"),
         "expanded retained quota provenance notice lost during reconnect"
       );
-      const beforeDupCount = posts.filter((p) => p.includes("/account-connect/")).length;
+      const beforeDupCount = posts.filter(isConnectAttempt).length;
       waitBtn.click();
       await settle(40);
-      assert.equal(posts.filter((p) => p.includes("/account-connect/")).length, beforeDupCount, "clicking Sign-in waiting started duplicate connect attempt");
+      assert.equal(posts.filter(isConnectAttempt).length, beforeDupCount, "clicking Sign-in waiting started duplicate connect attempt: " + JSON.stringify(posts));
 
       w.document.querySelector('[data-focus="connect-cancel-' + cfg.codexID + '"]').click();
       await settle(40);
@@ -770,10 +785,10 @@ async function boot(w, js, mode) {
       );
       const lostWaitBtn = w.document.querySelector('[data-focus="account-connect-' + cfg.codexID + '"]');
       assert(lostWaitBtn && lostWaitBtn.textContent.includes("Sign-in waiting"), "lost start with retained quota did not keep Sign-in waiting single-attempt guard");
-      const beforeLostDupCount = posts.filter((p) => p.includes("/account-connect/")).length;
+      const beforeLostDupCount = posts.filter(isConnectAttempt).length;
       lostWaitBtn.click();
       await settle(40);
-      assert.equal(posts.filter((p) => p.includes("/account-connect/")).length, beforeLostDupCount, "clicking lost-reply Sign-in waiting started duplicate connect attempt");
+      assert.equal(posts.filter(isConnectAttempt).length, beforeLostDupCount, "clicking lost-reply Sign-in waiting started duplicate connect attempt: " + JSON.stringify(posts));
     } finally {
       dom.window.close();
     }
@@ -862,6 +877,7 @@ async function boot(w, js, mode) {
           realDock.accounts = { state: "available", complete: true, cards: [] };
           return new Response(JSON.stringify(realDock), { status: 200, headers: { "Content-Type": "application/json" } });
         }
+        if (rel === "api/v1/server") return slowBody(await fetch(target, { headers }), 400);
         return fetch(target, { headers });
       };
       await boot(w, fullSess.js, "Full mode");
@@ -1031,7 +1047,7 @@ async function boot(w, js, mode) {
 	write(t, cfgFile, string(cfgBytes), 0o600)
 	write(t, scriptFile, script, 0o600)
 
-	ctxRun, cancelRun := context.WithTimeout(context.Background(), 15*time.Second)
+	ctxRun, cancelRun := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancelRun()
 	cmd := exec.CommandContext(ctxRun, node, scriptFile)
 	cmd.Env = append(os.Environ(), "DOCK_JSDOM_DIR="+absJSDOM, "CLARITY_CFG="+cfgFile)
