@@ -298,7 +298,12 @@ Rules:
   for each route, with the `holdCode` when no turn starts. `estimatedSpentUsd`
   is absent when the record could not be read (`spendUnreadable`): a surface
   says so and never draws 0. With `turnsUnknown`, `turnsRunning` or
-  `turnsCleared` the amount is a lower bound and is shown as "at least". Route
+  `turnsCleared` the amount is a lower bound and is shown as "at least". With
+  `turnsPriceGuessed` or `turnsPriceNotReported` it may be under the real bill;
+  with `turnsVersionNotChecked` or `turnsTotalNotConfirmed` it may be too high,
+  so "at least" is wrong. A turn in `turnsToAnswer` with an `estimatedCostUsd`
+  says the same with `priceBasis` and `costCounted`; it is a plain estimate only
+  with `list` and `first_turn` or `difference`. Route
   ids and the full `hold` need identifiers on. See
   [API routes](api-routes.md#where-the-spend-is-shown).
 - **Names.** `provider` is the identifier (`claude-code`, `codex`,
@@ -427,7 +432,18 @@ Two steps, the same review and rules as the panel's existing changes.
 `Preview` has `action`, `key`, `title`, `lines` (each line a list of parts:
 `{ "t": "text" }`, or a time `{ "at": "…", "f": "clock" }` that the page formats),
 `confirm` (the button's words), `form` (single use) and `expiresAt` (two
-minutes). `Result` has `outcome` (`done`, `refused`, `review_again`,
+minutes). `caveats`, when present, lists the positions in `lines` (from 0)
+of the lines that are a caveat: a risk the person takes on, or something
+Looptender could not check. Stop and pause reviews never carry caveat marks:
+those controls must stay frictionless, and their limits are stated in their
+first lines, always in view. Core marks a caveat where it writes the line, and
+Studio says how many are still below on a short screen. Lines in `details` are
+never counted. Today the caveats are the plan-terms line when turning on
+subscription switching, "Not checked: it is your statement" and "Older
+looptender builds refuse the accounts file" when marking a default login, the
+warnings of a route change, a held occurrence when enabling a schedule, a way
+to open a session that nobody has tried, and "Account identity is not verified"
+when reviewing an account selection. `Result` has `outcome` (`done`, `refused`, `review_again`,
 `succeeded`, `failed`, `unavailable`, `uncertain`), `text`, and `retry` when a
 fresh review may succeed.
 

@@ -204,12 +204,21 @@ type panelPreview struct {
 	Summary   string       `json:"summary,omitempty"`
 	Lines     []dockText   `json:"lines"`
 	Details   []dockText   `json:"details,omitempty"`
+	Caveats   []int        `json:"caveats,omitempty"`
 	Confirm   string       `json:"confirm"`
 	Form      string       `json:"form"`
 	ExpiresAt time.Time    `json:"expiresAt"`
 	Lost      string       `json:"lost"`
 	Refused   string       `json:"refused"`
 	Stop      *stopChoices `json:"stop,omitempty"`
+}
+
+func (p panelPreview) MarshalJSON() ([]byte, error) {
+	type fields panelPreview
+	if at := caveatPositions(p.Lines); at != nil {
+		p.Caveats = at
+	}
+	return json.Marshal(fields(p))
 }
 
 type panelResult struct {

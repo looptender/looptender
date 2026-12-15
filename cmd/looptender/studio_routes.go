@@ -1082,7 +1082,7 @@ func (c *panelChanges) prepareStudioRouteEdit(session string, req studioRouteAct
 		lines = append(lines, txt("Order: "+strings.Join(out.Before, " → ")+" → "+strings.Join(out.After, " → ")+"."))
 	}
 	for _, w := range out.Warnings {
-		lines = append(lines, txt(w))
+		lines = append(lines, caveat(w))
 	}
 	lines = append(lines, txt("Holds, budgets, ownership and conversation-creation limits stay in place. No model or probe is run."))
 	return panelChangeReply{Preview: &panelPreview{

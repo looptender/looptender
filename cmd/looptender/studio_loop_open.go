@@ -262,12 +262,19 @@ func (c *panelChanges) prepareStudioLoopOpen(session, key string, req studioOpen
 	if refused != "" {
 		return studioAccountRefused(refused)
 	}
-	lines := []dockText{txt("Opens " + entry.Loop + "'s session in " + w.Label + " on this computer, where you can type into it.")}
+	lines := studioOpenLines(w, r, entry.Loop)
+	review.way, review.session = w.ID, r.Session
+	c.keep(value, panelForm{session: session, key: key, action: studioOpenAction, expires: expires, studioLoopOpen: review})
+	return panelChangeReply{Preview: &panelPreview{Action: studioOpenAction, Key: key, Title: "Open " + entry.Loop + " in " + w.Label + "?", Lines: lines, Confirm: "Open", Form: value, ExpiresAt: expires}}
+}
+
+func studioOpenLines(w openWay, r openReport, loop string) []dockText {
+	lines := []dockText{txt("Opens " + loop + "'s session in " + w.Label + " on this computer, where you can type into it.")}
 	if w.DefaultLoginOnly {
 		lines = append(lines, txt("Default login only: the app reads the default config folder, which is where this session was saved."))
 	}
 	if !w.Tried {
-		lines = append(lines, txt("Unverified: "+w.Evidence))
+		lines = append(lines, caveat("Unverified: "+w.Evidence))
 	}
 	if w.Setup != "" {
 		lines = append(lines, txt(w.Setup))
@@ -277,9 +284,7 @@ func (c *panelChanges) prepareStudioLoopOpen(session, key string, req studioOpen
 	} else {
 		lines = append(lines, txt("The loop stays "+r.Hold+"; lifting that hold is up to whoever set it."))
 	}
-	review.way, review.session = w.ID, r.Session
-	c.keep(value, panelForm{session: session, key: key, action: studioOpenAction, expires: expires, studioLoopOpen: review})
-	return panelChangeReply{Preview: &panelPreview{Action: studioOpenAction, Key: key, Title: "Open " + entry.Loop + " in " + w.Label + "?", Lines: lines, Confirm: "Open", Form: value, ExpiresAt: expires}}
+	return lines
 }
 
 func (c *panelChanges) confirmStudioLoopOpen(session, key string, req studioOpenRequest, value string) panelChangeReply {

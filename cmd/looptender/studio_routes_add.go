@@ -207,7 +207,7 @@ func studioOrderLines(before, after []string, rows []standardRouteRow, added str
 func (c *panelChanges) prepareStudioRouteAdd(session string, req studioRouteActionRequest, now time.Time) (panelChangeReply, int) {
 	fields := routeAddFields{Account: req.Account, Model: req.Model, Effort: req.Effort, Limit: req.Limit, Behavior: req.Behavior, NewConversation: req.NewConversation, At: req.At}
 	review := &panelRouteReview{}
-	var lines []string
+	var lines, warnings []string
 	var title, previewKey, warning string
 	if req.Loop != "" {
 		entry, ok := panelRouteEntry(c.registry, req.Loop)
@@ -273,7 +273,7 @@ func (c *panelChanges) prepareStudioRouteAdd(session string, req studioRouteActi
 		}
 		lines = append(lines, "Loops that follow the default order and gain this route at their next check: "+strconv.Itoa(loops)+".")
 		lines = append(lines, planned...)
-		lines = append(lines, out.Warnings...)
+		warnings = out.Warnings
 		title, previewKey = "Add a route to the default route order?", "standard"
 	}
 	value, err := panelRandom(32)
@@ -293,9 +293,12 @@ func (c *panelChanges) prepareStudioRouteAdd(session string, req studioRouteActi
 			route:   review,
 		},
 	})
-	text := make([]dockText, 0, len(lines)+1)
+	text := make([]dockText, 0, len(lines)+len(warnings)+1)
 	for _, l := range lines {
 		text = append(text, txt(l))
+	}
+	for _, w := range warnings {
+		text = append(text, caveat(w))
 	}
 	text = append(text, txt("Holds, budgets, ownership and conversation-creation limits stay in place. No model or probe is run, and nothing signs in."))
 	return panelChangeReply{Preview: &panelPreview{

@@ -55,6 +55,7 @@ type initOptions struct {
 	agent, thread, provider, account, group, model       string
 	modelPolicyPath                                      string
 	noModelPolicy                                        bool
+	routeProfile, routeProfileFrom                       string
 	modelPolicyFrom                                      string
 	routes                                               string
 	accountID                                            string
@@ -374,6 +375,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	printReviewLevelCarry(e.stdout, o.reviewCarry)
 	printInitMemoryDir(e.stdout, o)
 	printInitModelPolicy(e.stdout, cfg, o)
+	printInitRouteProfile(e.stdout, cfg, o)
 	if o.short {
 		printShortInitDefaults(e.stdout, o)
 	}
@@ -852,6 +854,9 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	default:
 		return fail(errors.New("--routes is standard or own"))
 	}
+	if err := o.carryRouteProfile(standard); err != nil {
+		return fail(err)
+	}
 	fallbacks := config.Fallbacks{Version: 1, Redundancy: config.Redundancy{MinHealthy: 1, Span: "group"}, Probe: config.ProbePolicy{Every: config.Duration{Duration: 12 * time.Hour}, TTL: config.Duration{Duration: 24 * time.Hour}, DailyCap: o.probeCap}}
 	groups := map[string]bool{primary.Group: true}
 	for i, spec := range o.fallbacks {
@@ -929,6 +934,9 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	}
 	if standard != nil {
 		loop["routes"] = config.RoutesStandard
+		if o.routeProfile != "" {
+			loop["route_profile"] = o.routeProfile
+		}
 		loop["errors"].(map[string]any)["failover_on"] = []string{"rate_limit"}
 	}
 	if o.withGoal {
@@ -972,7 +980,7 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	}
 	if standard != nil {
 		cfg.FallbackSet, cfg.RouteList.Skipped = standard.Resolve(cfg.Loop)
-		cfg.RouteList.Source = config.RoutesStandard
+		cfg.RouteList.Source, cfg.RouteList.Profile = config.RoutesStandard, cfg.Loop.RouteProfile
 	}
 	if err := modelPolicyRefusal(cfg.Loop.ModelPolicy, config.Outside(cfg.ModelPolicyRoutes())); err != nil {
 		if o.modelPolicyFrom != "" {
@@ -1082,6 +1090,10 @@ func initStandardOffer(o *initOptions, lookPath func(string) (string, error)) (i
 		if a.Group == "" {
 			a.Group = a.Provider
 		}
+	}
+	profile, _, _ := predecessorRouteProfile(o.succeeds)
+	if narrowed, ok := r.ForProfile(profile); ok {
+		r = narrowed
 	}
 	fb, _ := r.Resolve(config.Loop{Name: o.name, Agent: a})
 	return len(candidateIDs(fb)), switchedOn(r)

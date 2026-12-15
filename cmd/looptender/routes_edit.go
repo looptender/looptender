@@ -62,6 +62,7 @@ type routeChangeLoop struct {
 	NewlySkipped      []skippedRoute `json:"newlySkipped"`
 	CurrentLeavesList bool           `json:"currentLeavesList"`
 	NoRouteApplies    bool           `json:"noRouteApplies"`
+	ProfileMissing    string         `json:"profileMissing,omitempty"`
 	BelowMinHealthy   bool           `json:"belowMinHealthy"`
 }
 
@@ -800,6 +801,9 @@ func standardLoops(req routeChangeRequest, before, after *config.Routes, o *rout
 		}
 		v.CurrentLeavesList = v.Current != state.Primary && slices.Contains(v.Before, v.Current) && !slices.Contains(v.After, v.Current)
 		v.NoRouteApplies = len(v.After) == 0
+		if _, ok := after.ForProfile(cfg.Loop.RouteProfile); !ok {
+			v.ProfileMissing = cfg.Loop.RouteProfile
+		}
 		v.BelowMinHealthy = belowMinHealthy(cfg, fbAfter, after.Redundancy.MinHealthy, v.Current, req.now)
 		o.Loops = append(o.Loops, v)
 		fmt.Fprintf(&material, "\x00%q %s %q", cfg.Loop.Name, cfg.SourcesDigest(), v.Current)
@@ -1622,7 +1626,9 @@ func printRouteChange(e env, o routeChangeOut) {
 		if l.CurrentLeavesList {
 			fmt.Fprintf(w, "    note: the loop is on %s, which leaves its routes; it stays there until the ordinary rules move it\n", l.Current)
 		}
-		if l.NoRouteApplies {
+		if l.ProfileMissing != "" {
+			fmt.Fprintf(w, "    note: %s; this change does not affect that\n", config.ProfileMissingText(l.ProfileMissing))
+		} else if l.NoRouteApplies {
 			fmt.Fprintln(w, "    note: no route is left to hand off to")
 		} else if l.BelowMinHealthy {
 			fmt.Fprintln(w, "    note: fewer healthy routes than redundancy.min_healthy by the last checks; handoffs would be refused until more are healthy")
