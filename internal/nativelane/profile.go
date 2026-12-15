@@ -148,15 +148,14 @@ func LaneAgentWith(a config.Agent, worktree, handoff, id string, ownFolders bool
 		c := *a.Claude
 		c.Workdir = worktree
 		c.Env = laneEnv(c.Env, handoff, id)
-		args := append([]string(nil), c.ExtraArgs...)
+		c.ExtraArgs = append([]string(nil), c.ExtraArgs...)
 		if ownFolders {
-			args = withoutClaudeAddDirs(args)
+			args, err := narrowClaudeLaneRules(withoutClaudeAddDirs(c.ExtraArgs), handoff, id)
+			if err != nil {
+				return config.Agent{}, err
+			}
+			c.ExtraArgs = args
 		}
-		args, err := scopeClaudeLaneRules(args, filepath.Dir(handoff))
-		if err != nil {
-			return config.Agent{}, err
-		}
-		c.ExtraArgs = args
 		a.Claude = &c
 		return a, nil
 	case a.Adapter == "codex" && a.Codex != nil:

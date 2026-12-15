@@ -305,10 +305,7 @@ func realDirectory(p string) error {
 func createCoordinatorBriefs(setupDir string) (string, error) {
 	p := filepath.Join(setupDir, coordinatorBriefsDir)
 	if err := os.Mkdir(p, 0o700); err != nil {
-		return p, fmt.Errorf("the briefs folder %s could not be created: %w", p, err)
-	}
-	if err := os.Chmod(p, 0o700); err != nil {
-		return p, fmt.Errorf("the briefs folder %s: %w", p, err)
+		return "", fmt.Errorf("the briefs folder %s could not be created: %w", p, err)
 	}
 	return p, checkCoordinatorBriefs(p, setupDir)
 }

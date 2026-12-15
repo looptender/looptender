@@ -6,9 +6,10 @@ import (
 	"runtime"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
-const claudeRuleSpecial = " \t\r\n,()*?[]{}!\\#:\"'"
+const claudeRuleSpecial = ",()*?[]{}!\\#:\"'"
 
 func ClaudeRulePathProblem(p, goos string) string {
 	s := filepath.ToSlash(p)
@@ -19,7 +20,7 @@ func ClaudeRulePathProblem(p, goos string) string {
 		}
 	}
 	for _, r := range s {
-		if strings.ContainsRune(claudeRuleSpecial, r) || unicode.IsControl(r) {
+		if strings.ContainsRune(claudeRuleSpecial, r) || unicode.IsSpace(r) || unicode.IsControl(r) {
 			return "contains a space, comma, parenthesis, quote, colon, backslash or a glob character (* ? [ ] { } ! #), which a Claude Code allow rule cannot name literally"
 		}
 	}
@@ -38,10 +39,6 @@ func ClaudeAllLanesOutPattern(stateDir string) string {
 	return ClaudeRulePath(Dir(stateDir)) + "/*/" + OutDirName
 }
 
-func claudeNativeLaneRule(rule string) bool {
-	return strings.Contains(filepath.ToSlash(rule), "/"+DirName+"/")
-}
-
 func splitClaudeRules(value string) []string {
 	var rules []string
 	depth, start := 0, 0
@@ -58,50 +55,61 @@ func splitClaudeRules(value string) []string {
 			depth--
 		case depth == 0 && (r == ',' || unicode.IsSpace(r)):
 			flush(i)
-			start = i + 1
+			start = i + utf8.RuneLen(r)
 		}
 	}
 	flush(len(value))
 	return rules
 }
 
-func scopeClaudeLaneRules(args []string, outDir string) ([]string, error) {
-	out := make([]string, 0, len(args)+2)
-	had := false
-	for i := 0; i < len(args); i++ {
-		name, value, joined := strings.Cut(args[i], "=")
+func narrowClaudeLaneRules(args []string, handoff, id string) ([]string, error) {
+	outDir := filepath.Dir(handoff)
+	laneDir := filepath.Dir(outDir)
+	lanesDir := filepath.Dir(laneDir)
+	if filepath.Base(handoff) != handoffName || filepath.Base(outDir) != OutDirName || filepath.Base(laneDir) != id || filepath.Base(lanesDir) != DirName {
+		return args, nil
+	}
+	wild := ClaudeHandoffRules(ClaudeRulePath(lanesDir) + "/*/" + OutDirName)
+	own := ClaudeHandoffRules(ClaudeRulePath(outDir))
+	narrow := func(value string) (string, bool) {
+		rules := splitClaudeRules(value)
+		changed := false
+		for i, r := range rules {
+			for k := range wild {
+				if r == wild[k] {
+					rules[i], changed = own[k], true
+				}
+			}
+		}
+		if !changed {
+			return value, false
+		}
+		return strings.Join(rules, ","), true
+	}
+	out := append([]string(nil), args...)
+	narrowed := false
+	for i := 0; i < len(out); i++ {
+		name, value, joined := strings.Cut(out[i], "=")
 		if name != "--allowedTools" && name != "--allowed-tools" {
-			out = append(out, args[i])
 			continue
 		}
-		var values []string
 		if joined {
-			values = []string{value}
-		} else {
-			for i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-				i++
-				values = append(values, args[i])
+			if v, ok := narrow(value); ok {
+				out[i], narrowed = name+"="+v, true
+			}
+			continue
+		}
+		for i+1 < len(out) && !strings.HasPrefix(out[i+1], "-") {
+			i++
+			if v, ok := narrow(out[i]); ok {
+				out[i], narrowed = v, true
 			}
 		}
-		var kept []string
-		for _, v := range values {
-			for _, rule := range splitClaudeRules(v) {
-				if claudeNativeLaneRule(rule) {
-					had = true
-					continue
-				}
-				kept = append(kept, rule)
-			}
-		}
-		if len(kept) > 0 {
-			out = append(out, "--allowedTools", strings.Join(kept, ","))
+	}
+	if narrowed {
+		if problem := ClaudeRulePathProblem(outDir, runtime.GOOS); problem != "" {
+			return nil, fmt.Errorf("native lanes: the lane's handoff folder %s %s", outDir, problem)
 		}
 	}
-	if !had {
-		return out, nil
-	}
-	if problem := ClaudeRulePathProblem(outDir, runtime.GOOS); problem != "" {
-		return nil, fmt.Errorf("native lanes: the lane's handoff folder %s %s", outDir, problem)
-	}
-	return append(out, "--allowedTools", strings.Join(ClaudeHandoffRules(ClaudeRulePath(outDir)), ",")), nil
+	return out, nil
 }
