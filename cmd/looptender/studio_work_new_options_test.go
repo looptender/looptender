@@ -163,6 +163,11 @@ func TestStudioWorkNewOptionsEndpoint(t *testing.T) {
 	if w := env.get("api/v2/work/new/options?parent="+env.parentKey, ""); w.Code == http.StatusOK {
 		t.Fatalf("no session must not be served: %d", w.Code)
 	}
+	remote := httptest.NewRecorder()
+	env.handler.changes.serveStudioWorkNewOptions(remote, httptest.NewRequest(http.MethodGet, "/api/v2/work/new/options?parent="+env.parentKey, nil), env.session, true)
+	if remote.Code != http.StatusForbidden {
+		t.Fatalf("remote person session: %d %s", remote.Code, remote.Body.String())
+	}
 	env.handler.changes.personSession = func(string) bool { return false }
 	if w := env.get("api/v2/work/new/options?parent="+env.parentKey, env.session); w.Code != http.StatusForbidden {
 		t.Fatalf("non-person session: %d %s", w.Code, w.Body.String())
