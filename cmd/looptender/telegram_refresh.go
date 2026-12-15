@@ -19,6 +19,8 @@ const (
 	telegramCollectBudget = 500 * time.Millisecond
 	telegramReadBudget    = 400 * time.Millisecond
 	telegramRefreshLimit  = 16
+	telegramHintSpacing   = time.Minute
+	telegramHintText      = "I only answer commands. Send /help for the list."
 )
 
 type telegramRefreshRuntime struct {
@@ -29,6 +31,11 @@ type telegramRefreshRuntime struct {
 	Read     func(context.Context, telegramPollConfig, registry.Entry, time.Time) telegram.LoopStatusItem
 	next     time.Time
 	seen     []telegramRefreshSeen
+	cards    map[telegramCardPlace]int64
+	hintNext time.Time
+}
+type telegramCardPlace struct {
+	chat, thread int64
 }
 type telegramRefreshSeen struct {
 	id string
@@ -91,9 +98,25 @@ type telegramStatusSelection struct {
 	ID      string
 	Entries []registry.Entry
 	Known   bool
+	Picked  bool
 }
 
-func selectTelegramStatus(rec telegram.PairingRecord, f registry.File, err error, thread int64) (telegramStatusSelection, bool) {
+func selectTelegramStatus(rec telegram.PairingRecord, f registry.File, err error, thread int64, want string) (telegramStatusSelection, bool) {
+	if thread == 0 && want != "" {
+		if err != nil {
+			return telegramStatusSelection{}, false
+		}
+		var matches []registry.Entry
+		for _, e := range f.Entries {
+			if e.ID == want {
+				matches = append(matches, e)
+			}
+		}
+		if len(matches) != 1 {
+			return telegramStatusSelection{}, false
+		}
+		return telegramStatusSelection{ID: want, Entries: matches, Known: true, Picked: true}, true
+	}
 	if thread == 0 {
 		s := telegramStatusSelection{Known: err == nil}
 		if err == nil {
@@ -147,8 +170,12 @@ func collectTelegramStatus(ctx context.Context, cfg telegramPollConfig, r *teleg
 	if expired() {
 		return telegramStatusCard{}, false
 	}
+	want := ""
+	if expectedScope != nil && m.ThreadID == 0 {
+		want = *expectedScope
+	}
 	f, err := r.Registry(cfg.RegistryDir)
-	selection, ok := selectTelegramStatus(rec, f, err, m.ThreadID)
+	selection, ok := selectTelegramStatus(rec, f, err, m.ThreadID, want)
 	if !ok || expired() || (expectedScope != nil && *expectedScope != selection.ID) {
 		return telegramStatusCard{}, false
 	}
@@ -180,7 +207,7 @@ func collectTelegramStatus(ctx context.Context, cfg telegramPollConfig, r *teleg
 		return telegramStatusCard{}, false
 	}
 	currentFile, currentErr := r.Registry(cfg.RegistryDir)
-	current, valid := selectTelegramStatus(latest, currentFile, currentErr, m.ThreadID)
+	current, valid := selectTelegramStatus(latest, currentFile, currentErr, m.ThreadID, want)
 	if !valid || !reflect.DeepEqual(selection, current) || expired() {
 		return telegramStatusCard{}, false
 	}
@@ -196,14 +223,14 @@ func collectTelegramStatus(ctx context.Context, cfg telegramPollConfig, r *teleg
 		return telegramStatusCard{}, false
 	}
 	controlsExpired := cfg.StaleAfter > 0 && now.Sub(time.Unix(m.Date, 0)) > cfg.StaleAfter
-	card := formatTelegramStatusCard(pollerDeviceLabel(cfg, latest), selection, items, reason, telegram.RefreshData(latest, selection.ID), now, controlsExpired)
+	card := formatTelegramStatusCard(pollerDeviceLabel(cfg, latest), selection, items, reason, latest, now, controlsExpired)
 	if expired() {
 		return telegramStatusCard{}, false
 	}
 	return card, true
 }
 
-func formatTelegramStatusCard(device string, selection telegramStatusSelection, items []telegram.LoopStatusItem, reason, data string, now time.Time, expired bool) telegramStatusCard {
+func formatTelegramStatusCard(device string, selection telegramStatusSelection, items []telegram.LoopStatusItem, reason string, rec telegram.PairingRecord, now time.Time, expired bool) telegramStatusCard {
 	header, _ := telegram.FormatStatusMessage(device, nil, time.Time{})
 	header = strings.SplitN(header, "\n", 2)[0]
 	header = strings.SplitN(header, " — ", 2)[0] + "\nSaved local status; daemon connectivity unverified\nUpdated: " + now.UTC().Format(time.RFC3339)
@@ -233,7 +260,8 @@ func formatTelegramStatusCard(device string, selection telegramStatusSelection, 
 	}
 	reserve := utf8.RuneCountInString(header+footer) + 100
 	var lines []string
-	rows := [][]telegram.InlineKeyboardButton{}
+	var rows, picks [][]telegram.InlineKeyboardButton
+	var pickButtons []telegram.InlineKeyboardButton
 	omitted := 0
 	used := reserve
 	for _, item := range items {
@@ -249,21 +277,44 @@ func formatTelegramStatusCard(device string, selection telegramStatusSelection, 
 			continue
 		}
 		line := parts[1]
+		if len(items) > 1 {
+			line = fmt.Sprintf("%d. %s", len(lines)+1, strings.TrimPrefix(line, "- "))
+		}
 		if used+utf8.RuneCountInString(line)+1 > telegram.MaxMessageRunes {
 			omitted++
 			continue
 		}
 		used += utf8.RuneCountInString(line) + 1
 		lines = append(lines, line)
-		if markup != nil {
+		if markup == nil {
+			continue
+		}
+		if len(items) == 1 {
 			rows = append(rows, markup.InlineKeyboard...)
+			continue
+		}
+		if data := telegram.PickData(rec, item.RegistrationID); data != "" {
+			name := telegram.RedactLoopName(item.Loop)
+			if name == "" {
+				name = "loop"
+			}
+			pickButtons = append(pickButtons, telegram.InlineKeyboardButton{Text: fmt.Sprintf("%d %s", len(lines), telegram.TruncateRunes(name, 12)), CallbackData: data})
 		}
 	}
+	picks = telegram.ButtonRows(pickButtons)
+	rows = append(rows, picks...)
 	footer += fmt.Sprintf("\n%d examined rows omitted for message length.", omitted)
 	if len(items) == 0 && selection.Known && len(selection.Entries) == 0 {
 		lines = append(lines, "No registered loops on this device.")
 	}
-	rows = append(rows, telegram.RefreshKeyboard(data))
+	if len(pickButtons) > 0 {
+		lines = append(lines, "Tap a loop for its buttons.")
+	}
+	nav := telegram.RefreshKeyboard(telegram.RefreshData(rec, selection.ID))
+	if selection.Picked {
+		nav = append(nav, telegram.InlineKeyboardButton{Text: "All loops", CallbackData: telegram.PickData(rec, "")})
+	}
+	rows = append(rows, nav)
 	return telegramStatusCard{Text: header + "\n" + strings.Join(lines, "\n") + "\n" + footer, Markup: &telegram.InlineKeyboardMarkup{InlineKeyboard: rows}}
 }
 
@@ -289,21 +340,46 @@ func handleTelegramRefresh(e env, cfg telegramPollConfig, rec telegram.PairingRe
 		telegramRefreshAck(ctx, cfg, cb.ID, "This card cannot be refreshed; send /status.")
 		return
 	}
-	r := refreshRuntime(cfg)
-	if !r.admit(cb.ID, r.Clock()) {
-		telegramRefreshAck(ctx, cfg, cb.ID, "Wait before refreshing again.")
+	editTelegramStatusCard(ctx, cfg, rec, *m, cb.ID, scope)
+}
+
+func handleTelegramPick(e env, cfg telegramPollConfig, rec telegram.PairingRecord, u telegram.Update) {
+	ctx, cancel := context.WithTimeout(e.ctx, telegramRefreshBudget)
+	defer cancel()
+	cb := u.CallbackQuery
+	m := u.CallbackStatus
+	if cb == nil {
 		return
 	}
-	card, ok := collectTelegramStatus(ctx, cfg, r, rec, *m, &scope)
+	scope, valid := telegram.DecodePick(cb.Data)
+	if !valid || m == nil || m.ThreadID != 0 || !m.AuthorBot || m.AuthorID != rec.BotID || m.ChatID != rec.AllowedChatID || m.Date > cfg.Now().Unix() || cb.Data != telegram.PickData(rec, scope) {
+		telegramRefreshAck(ctx, cfg, cb.ID, "This card cannot change; send /status.")
+		return
+	}
+	shown, shownValid := telegram.DecodeRefresh(m.RefreshData)
+	if !shownValid || m.RefreshData != telegram.RefreshData(rec, shown) {
+		telegramRefreshAck(ctx, cfg, cb.ID, "This card cannot change; send /status.")
+		return
+	}
+	editTelegramStatusCard(ctx, cfg, rec, *m, cb.ID, scope)
+}
+
+func editTelegramStatusCard(ctx context.Context, cfg telegramPollConfig, rec telegram.PairingRecord, m telegram.StatusMessage, callbackID, scope string) {
+	r := refreshRuntime(cfg)
+	if !r.admit(callbackID, r.Clock()) {
+		telegramRefreshAck(ctx, cfg, callbackID, "Wait before refreshing again.")
+		return
+	}
+	card, ok := collectTelegramStatus(ctx, cfg, r, rec, m, &scope)
 	if !ok {
-		telegramRefreshAck(ctx, cfg, cb.ID, "Status unavailable or changed; send /status again.")
+		telegramRefreshAck(ctx, cfg, callbackID, "Status unavailable or changed; send /status again.")
 		return
 	}
 	if ctx.Err() != nil {
 		return
 	}
 	editCtx, stop := context.WithTimeout(ctx, 2*time.Second)
-	_, err := cfg.Client.EditMessageText(editCtx, telegram.EditMessageTextRequest{ChatID: m.ChatID, MessageID: m.MessageID, Text: card.Text, ReplyMarkup: card.Markup}, *m, cfg.Now())
+	_, err := cfg.Client.EditMessageText(editCtx, telegram.EditMessageTextRequest{ChatID: m.ChatID, MessageID: m.MessageID, Text: card.Text, ReplyMarkup: card.Markup}, m, cfg.Now())
 	stop()
 	text := "Status updated"
 	if err != nil {
@@ -314,7 +390,7 @@ func handleTelegramRefresh(e env, cfg telegramPollConfig, rec telegram.PairingRe
 			r.rateLimit(err)
 		}
 	}
-	telegramRefreshAck(ctx, cfg, cb.ID, text)
+	telegramRefreshAck(ctx, cfg, callbackID, text)
 }
 
 func sendTelegramStatusCard(e env, cfg telegramPollConfig, rec telegram.PairingRecord, m *telegram.StatusMessage) {
@@ -329,5 +405,33 @@ func sendTelegramStatusCard(e env, cfg telegramPollConfig, rec telegram.PairingR
 	}
 	sendCtx, stop := context.WithTimeout(ctx, 2*time.Second)
 	defer stop()
-	_, _ = cfg.Client.SendMessage(sendCtx, telegram.SendMessageRequest{ChatID: rec.AllowedChatID, MessageThreadID: m.ThreadID, Text: card.Text, ReplyMarkup: card.Markup})
+	sent, err := cfg.Client.SendMessage(sendCtx, telegram.SendMessageRequest{ChatID: rec.AllowedChatID, MessageThreadID: m.ThreadID, Text: card.Text, ReplyMarkup: card.Markup})
+	if err != nil || sent.MessageID <= 0 {
+		return
+	}
+	r := refreshRuntime(cfg)
+	place := telegramCardPlace{rec.AllowedChatID, m.ThreadID}
+	previous := r.cards[place]
+	if r.cards == nil {
+		r.cards = map[telegramCardPlace]int64{}
+	}
+	r.cards[place] = sent.MessageID
+	if previous > 0 && previous != sent.MessageID {
+		_ = cfg.Client.ClearKeyboard(sendCtx, rec.AllowedChatID, previous)
+	}
+}
+
+func sendTelegramHint(e env, cfg telegramPollConfig, rec telegram.PairingRecord, threadID int64) {
+	r := refreshRuntime(cfg)
+	now := r.Clock()
+	if now.Before(r.hintNext) {
+		return
+	}
+	r.hintNext = now.Add(telegramHintSpacing)
+	_, _ = sendTelegramReply(e.ctx, cfg.Client, telegram.SendMessageRequest{
+		ChatID:             rec.AllowedChatID,
+		MessageThreadID:    threadID,
+		Text:               telegramHintText,
+		LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: true},
+	})
 }

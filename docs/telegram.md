@@ -96,12 +96,43 @@ Ongoing alerts also require the loop's `loop.report.format: telegram`
 configuration; pairing alone does not change any loop. The standalone
 looptender CLI owns this channel; BB is not required to use it.
 
+### The status card on a phone
+
+The card keeps its buttons few and short, so it does not fill the screen:
+
+- **One loop.** The card shows that loop's buttons: **Pause** and
+  **Resume…** on one row, **Stop** alone on the next, then **Refresh**. A button
+  appears only when its action applies. The labels carry no loop name.
+- **Several loops.** The card is a numbered list with one button per loop that
+  has an action, labelled with its number and a shortened name, at most three
+  to a row. Tapping one changes the same card to that loop's buttons, with
+  **All loops** to go back. Picking is navigation only: the loop's buttons are
+  the same Pause, Stop and Resume… controls as before, with the same digest,
+  ticket and age checks. A pick is refused unless it comes from a status card
+  this bot sent in the main paired chat for this pairing; in a loop's topic the
+  card already shows one loop.
+- **One live card.** When `/status` (or `/loops`) sends a new card, the poller
+  removes the buttons from the card it sent before in that chat or topic and
+  leaves its text. If Telegram does not confirm that edit, nothing is retried:
+  the old buttons still expire by age and every tap is checked again. A poller
+  restart forgets the last card, so the card before a restart keeps its
+  buttons until they expire.
+- **No reply keyboard.** Buttons are always attached to a message; the poller
+  never sets a keyboard that replaces the phone's own.
+- **Plain text.** A message from the paired user that is not a command, or an
+  unknown command, gets one fixed reply pointing to `/help`, at most once a
+  minute, so a long paste split over several messages gets one reply. The
+  message text is not read or kept. Messages from anyone else stay ignored.
+
+`/help` lists one short line per command.
+
 ### Refresh an existing status card
 
 Send `/status` once, then tap **Refresh** on its reply to update that same
-message. Repeating `/status` still creates another card. Alerts remain separate
-messages; there is no timer or automatic refresh. The incoming poller must be
-running on an awake, connected device.
+message. Repeating `/status` creates another card and takes the buttons off
+the previous one. Alerts remain separate messages; there is no timer or
+automatic refresh. The incoming poller must be running on an awake, connected
+device.
 
 Both the initial card and Refresh use local evidence without challenging the
 loop daemon or calling a provider. The existing poll `--offline` flag remains
@@ -178,9 +209,9 @@ answers them, and `afk` and `away status` say that Telegram is outgoing only.
 
 ## Resume from the phone
 
-- `/status` offers **Prepare resume** only for a held loop that a resume would start again: not for one superseded, disabled or archived. It also surfaces redacted flags for observed (`sessionpipe`) targets, active usage-limit waits, explicit waits, overdue checks, and low disk space.
+- `/status` offers **Resume…** only for a held loop that a resume would start again: not for one superseded, disabled or archived. It also surfaces redacted flags for observed (`sessionpipe`) targets, active usage-limit waits, explicit waits, overdue checks, and low disk space.
 - The review lists each hold it would clear and who set it, in fixed words: a person, the loop's own agent, another BB thread, a local client (the menu, the panel or Telegram), a check by the supervisor, or someone the records do not show (from the incident history). It never carries the hold's note: the note is free text and the Bot API is not end-to-end encrypted; when there is one, the review says to see it on the computer.
-- A loop that was stopped or marked finished takes a second tap: the review's button only asks, and a separate message, "This loop was stopped. Start it again?" (or "marked finished"), carries the confirmation. The restart confirmation record is written atomically (`0600`) with the ticket's expiry and cleared automatically when expired, superseded, or consumed. An await-user or a pause alone is resumed with one Confirm.
+- The review's button reads **Confirm resume**. A loop that was stopped or marked finished takes a second tap instead: the review's **Start again…** button only asks, and a separate message, "This loop was stopped. Start it again?" (or "marked finished"), carries the confirmation on its **Confirm start** button. The restart confirmation record is written atomically (`0600`) with the ticket's expiry and cleared automatically when expired, superseded, or consumed. An await-user or a pause alone is resumed with one **Confirm resume**.
 - When a forum topic reply fails with HTTP 400 (for example if the topic was deleted or topics were disabled), the poller falls back to sending the reply to the paired private DM so the response is not dropped.
 
 ## What Resume from Telegram proves, and what it does not

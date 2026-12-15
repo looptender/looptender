@@ -17,21 +17,21 @@ type StatusMessage struct {
 	RefreshData                                 string
 }
 
-func RefreshData(rec PairingRecord, registrationID string) string {
+func cardScope(rec PairingRecord, registrationID string) (string, bool) {
 	scope := "a"
 	if registrationID != "" {
 		if !validRegistrationID(registrationID) {
-			return ""
+			return "", false
 		}
 		scope = strings.TrimPrefix(registrationID, "loop_")
 	}
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%d:%d:%d:%s", rec.BotID, rec.AllowedUserID, rec.AllowedChatID, rec.PairedAt.UTC().Format(time.RFC3339Nano))))
-	return "sf1:" + hex.EncodeToString(sum[:6]) + ":" + scope
+	return hex.EncodeToString(sum[:6]) + ":" + scope, true
 }
 
-func DecodeRefresh(data string) (string, bool) {
+func decodeCardScope(data, prefix string) (string, bool) {
 	p := strings.Split(data, ":")
-	if len(p) != 3 || p[0] != "sf1" || len(p[1]) != 12 || !isLowerHex(p[1]) {
+	if len(p) != 3 || p[0] != prefix || len(p[1]) != 12 || !isLowerHex(p[1]) {
 		return "", false
 	}
 	if p[2] == "a" {
@@ -39,6 +39,30 @@ func DecodeRefresh(data string) (string, bool) {
 	}
 	id := "loop_" + p[2]
 	return id, validRegistrationID(id)
+}
+
+func RefreshData(rec PairingRecord, registrationID string) string {
+	scope, ok := cardScope(rec, registrationID)
+	if !ok {
+		return ""
+	}
+	return "sf1:" + scope
+}
+
+func DecodeRefresh(data string) (string, bool) {
+	return decodeCardScope(data, "sf1")
+}
+
+func PickData(rec PairingRecord, registrationID string) string {
+	scope, ok := cardScope(rec, registrationID)
+	if !ok {
+		return ""
+	}
+	return "sl1:" + scope
+}
+
+func DecodePick(data string) (string, bool) {
+	return decodeCardScope(data, "sl1")
 }
 
 func RefreshKeyboard(data string) []InlineKeyboardButton {

@@ -37,6 +37,10 @@ type refreshFixture struct {
 	texts                                []string
 	editTexts                            []string
 	afterRead                            func()
+	sent                                 []telegram.SendMessageRequest
+	editMarkups                          []*telegram.InlineKeyboardMarkup
+	cleared                              []int64
+	clearError                           bool
 }
 
 func newRefreshFixture(t *testing.T, n int) *refreshFixture {
@@ -76,6 +80,7 @@ func newRefreshFixture(t *testing.T, n int) *refreshFixture {
 			var body telegram.EditMessageTextRequest
 			_ = json.NewDecoder(req.Body).Decode(&body)
 			f.editTexts = append(f.editTexts, body.Text)
+			f.editMarkups = append(f.editMarkups, body.ReplyMarkup)
 			if f.editError != 0 {
 				w.WriteHeader(f.editError)
 				fmt.Fprintf(w, `{"ok":false,"error_code":%d,"parameters":{"retry_after":%d}}`, f.editError, math.MaxInt)
@@ -104,7 +109,25 @@ func newRefreshFixture(t *testing.T, n int) *refreshFixture {
 				fmt.Fprint(w, `{"ok":false,"error_code":400}`)
 				return
 			}
-			fmt.Fprint(w, `{"ok":true,"result":{"message_id":55,"date":1795000000}}`)
+			f.sent = append(f.sent, body)
+			fmt.Fprintf(w, `{"ok":true,"result":{"message_id":%d,"date":1795000000}}`, 54+f.sends)
+		case strings.HasSuffix(req.URL.Path, "/editMessageReplyMarkup"):
+			var body struct {
+				ChatID      int64                         `json:"chat_id"`
+				MessageID   int64                         `json:"message_id"`
+				ReplyMarkup telegram.InlineKeyboardMarkup `json:"reply_markup"`
+			}
+			_ = json.NewDecoder(req.Body).Decode(&body)
+			if body.ChatID != f.rec.AllowedChatID || len(body.ReplyMarkup.InlineKeyboard) != 0 {
+				t.Errorf("clear = %+v", body)
+			}
+			f.cleared = append(f.cleared, body.MessageID)
+			if f.clearError {
+				w.WriteHeader(400)
+				fmt.Fprint(w, `{"ok":false,"error_code":400}`)
+				return
+			}
+			fmt.Fprint(w, `{"ok":true,"result":true}`)
 		default:
 			t.Errorf("unexpected API method: %s", req.URL.Path)
 			w.WriteHeader(500)
@@ -275,10 +298,10 @@ func TestTelegramRefreshRevalidationAndScope(t *testing.T) {
 	f := newRefreshFixture(t, 2)
 	f.rec.TopicsEnabled = true
 	f.rec.LoopTopics = map[string]int64{f.file.Entries[0].Loop: 9, f.file.Entries[1].Loop: 9}
-	if _, ok := selectTelegramStatus(f.rec, f.file, nil, 9); ok {
+	if _, ok := selectTelegramStatus(f.rec, f.file, nil, 9, ""); ok {
 		t.Fatal("ambiguous topic")
 	}
-	if _, ok := selectTelegramStatus(f.rec, f.file, nil, 10); ok {
+	if _, ok := selectTelegramStatus(f.rec, f.file, nil, 10, ""); ok {
 		t.Fatal("unknown topic widened")
 	}
 }
@@ -329,8 +352,8 @@ func TestTelegramRefreshExpiredControlsAndBoundedText(t *testing.T) {
 	for i, e := range f.file.Entries {
 		items[i] = telegram.LoopStatusItem{RegistrationID: e.ID, Loop: strings.Repeat("界", 250), Outcome: "available", CanPause: true, CanStop: true, CanResume: true, ExpectPrefix: "0123456789abcdef", LastOutcome: strings.Repeat("example", 500)}
 	}
-	selection, _ := selectTelegramStatus(f.rec, f.file, nil, 0)
-	card := formatTelegramStatusCard("example-device", selection, items, "none", telegram.RefreshData(f.rec, ""), f.clock, true)
+	selection, _ := selectTelegramStatus(f.rec, f.file, nil, 0, "")
+	card := formatTelegramStatusCard("example-device", selection, items, "none", f.rec, f.clock, true)
 	if utf8.RuneCountInString(card.Text) > telegram.MaxMessageRunes || !strings.Contains(card.Text, "Updated:") || !strings.Contains(card.Text, "Coverage:") || !strings.Contains(card.Text, "Controls expired") {
 		t.Fatal(card.Text)
 	}
@@ -379,8 +402,8 @@ func TestTelegramRefreshOfflineReader(t *testing.T) {
 
 func TestTelegramRefreshSelectionUnchanged(t *testing.T) {
 	f := newRefreshFixture(t, 2)
-	a, _ := selectTelegramStatus(f.rec, f.file, nil, 0)
-	b, _ := selectTelegramStatus(f.rec, f.file, nil, 0)
+	a, _ := selectTelegramStatus(f.rec, f.file, nil, 0, "")
+	b, _ := selectTelegramStatus(f.rec, f.file, nil, 0, "")
 	if !reflect.DeepEqual(a, b) {
 		t.Fatal("idempotent unchanged binding refused")
 	}

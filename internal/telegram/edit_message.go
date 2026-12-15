@@ -37,3 +37,15 @@ func (c *Client) EditMessageText(ctx context.Context, req EditMessageTextRequest
 	}
 	return EditedMessage{*got}, nil
 }
+
+func (c *Client) ClearKeyboard(ctx context.Context, chatID, messageID int64) error {
+	if chatID == 0 || messageID <= 0 {
+		return fmt.Errorf("%w: editMessageReplyMarkup target unconfirmed", ErrProtocol)
+	}
+	var raw json.RawMessage
+	return c.call(ctx, "editMessageReplyMarkup", struct {
+		ChatID      int64                `json:"chat_id"`
+		MessageID   int64                `json:"message_id"`
+		ReplyMarkup InlineKeyboardMarkup `json:"reply_markup"`
+	}{chatID, messageID, InlineKeyboardMarkup{InlineKeyboard: [][]InlineKeyboardButton{}}}, &raw)
+}
