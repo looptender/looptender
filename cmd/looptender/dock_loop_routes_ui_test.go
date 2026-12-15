@@ -369,6 +369,7 @@ loop:
 			if err != nil {
 				t.Fatal(err)
 			}
+			c.personSession = st.personSession
 			c.controlsOnly = (mode == "controls")
 			c.routeCatalog = catDir
 			if mode == "bb_caller" {
@@ -381,7 +382,7 @@ loop:
 		go func() { _ = dockServeHandler(ctx, ln, h, io.Discard) }()
 		var urls []string
 		for _, k := range keys {
-			u, _, err := st.mint(k, false)
+			u, _, err := st.mintFor(k, false, mode != "bb_caller")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -468,7 +469,8 @@ async function openSession(openUrl) {
         await new Promise(r => setTimeout(r, 25));
         if (checkFn()) return;
       }
-      throw new Error("condition timed out");
+      const panel = window.document.querySelector(".loop-route-panel") || window.document.body;
+      throw new Error("condition timed out; the panel shows: " + panel.textContent.replace(/\s+/g, " ").trim().slice(0, 600));
     },
     destroy() {
       dom.window.close();
