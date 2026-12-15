@@ -31,8 +31,12 @@ func doctorTelegram(r *doctorReport, selectedDirectory string) {
 }
 
 func doctorTelegramPoller(r *doctorReport, dir string) {
-	if running, err := telegramPollerRunning(dir); err == nil && running {
-		r.add("telegram.poller", "ok", "A Telegram poller is running, so Resume, Pause and Stop from the phone are read.", "")
+	switch v := telegramPollerStatus(dir); v.State {
+	case pollerCurrent:
+		r.add("telegram.poller", "ok", "A Telegram poller is running on the installed build, so Resume, Pause and Stop from the phone are read.", "")
+		return
+	case pollerOlder:
+		r.add("telegram.poller", "warning", "A Telegram poller is running, but "+telegramPollerOlderText(v)+".", "Restart it so the phone's commands reach the installed build.")
 		return
 	}
 	r.add("telegram.poller", "warning", "No Telegram poller is running: taps on the phone do nothing until one runs.", "Run looptender telegram service install once (yourself, in Terminal), or looptender telegram poll in a terminal.")

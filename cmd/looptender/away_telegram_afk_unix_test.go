@@ -265,8 +265,20 @@ func TestAwayStatusSaysWhetherTheTelegramPollerRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Release()
-	if _, out, _ := f.cmd("away", "status"); !strings.Contains(out, "telegram poller: running") {
-		t.Fatalf("status with the poller = %s", out)
+	stubPollerBuild(t, "installed-digest")
+	if _, out, _ := f.cmd("away", "status"); !strings.Contains(out, "telegram poller: a poller from a different or unknown build is running") || strings.Contains(out, "are answered") {
+		t.Fatalf("status with a poller that recorded no build = %s", out)
+	}
+	if _, out, _ := f.cmd("away", "status", "--json"); !strings.Contains(out, `"telegramPoller": "different_or_unknown"`) {
+		t.Fatalf("status --json with a poller that recorded no build = %s", out)
+	}
+	writePollerBuild(t, filepath.Join(f.dir, "telegram-pairing"), telegramPollerBuild{PID: os.Getpid(), Version: "main-0123456789ab", Digest: "installed-digest", StartedAt: awayT0})
+	if _, out, _ := f.cmd("away", "status"); !strings.Contains(out, "telegram poller: running on the installed build, so /afk and /back from Telegram are answered") {
+		t.Fatalf("status with a current poller = %s", out)
+	}
+	writePollerBuild(t, filepath.Join(f.dir, "telegram-pairing"), telegramPollerBuild{PID: os.Getpid(), Version: "main-fedcba987654", Digest: "older-digest", StartedAt: awayT0})
+	if _, out, _ := f.cmd("away", "status"); !strings.Contains(out, "telegram poller: a poller from a different build from the installed one (main-fedcba987654) is running") || strings.Contains(out, "are answered") {
+		t.Fatalf("status with an older poller = %s", out)
 	}
 }
 
