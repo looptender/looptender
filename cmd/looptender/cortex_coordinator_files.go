@@ -56,13 +56,15 @@ func cortexSharedRulesLink(memDir string) string {
 var errCortexNestedCheckout = errors.New("the memory directory or its coordinator folder holds a Git checkout; nothing is written inside a repository")
 
 func writeCortexCoordinatorFiles(memDir, slug string) ([]cortexCoordinatorFile, error) {
-	resolved, err := filepath.EvalSymlinks(memDir)
+	clean := filepath.Clean(memDir)
+	parent, err := filepath.EvalSymlinks(filepath.Dir(clean))
 	if err != nil {
 		return nil, err
 	}
-	if !filepath.IsAbs(resolved) {
+	if !filepath.IsAbs(parent) {
 		return nil, fmt.Errorf("the memory directory is not an absolute path")
 	}
+	resolved := filepath.Join(parent, filepath.Base(clean))
 	bodies := cortexCoordinatorFileBodies(slug, cortexSharedRulesLink(resolved))
 	out := make([]cortexCoordinatorFile, 0, len(bodies))
 	err = writeCortexFilesPinned(filepath.Clean(resolved), "coordinator", bodies, func(name, outcome string) {

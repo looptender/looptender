@@ -92,10 +92,15 @@ session discovered or read its contents.
     reported as `kept`; nothing is ever overwritten. It refuses, writing
     nothing more, when the memory directory or its `coordinator` folder holds
     a Git checkout (`.git`) or `coordinator` is a symbolic link. On macOS and
-    Linux every folder on the way is opened without following links and each
-    file is created relative to that open folder, so a folder swapped
-    meanwhile is not written through. On Windows each file is created and
-    then checked to be in the same folder, and removed if it is not. JSON adds
+    Linux every folder on the way is opened without following links, the
+    memory directory included (only the folders above it are resolved
+    first), and each file is created relative to that open folder, so a
+    folder swapped meanwhile is not written through. On Windows, which has
+    no such relative creation, the folder is checked before each file is
+    created, the new file is written to only when it is the one at its path
+    and the folder is unchanged, and it is removed when the folder changed.
+    A swap timed exactly between those checks can still leave an empty file
+    elsewhere. JSON adds
     `files: [{name, outcome}]` with `created` or `kept`.
   - `looptender cortex status [--project DIR] [--slug NAME] [--private] [--json]`
     performs a stat-only check of the canonical directory (`present`, `missing`,

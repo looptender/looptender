@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -81,17 +82,25 @@ func createCortexFileAt(dir int, name, body string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	data := []byte(body)
-	var werr error
-	for len(data) > 0 && werr == nil {
-		var n int
-		n, werr = unix.Write(fd, data)
-		data = data[n:]
-	}
+	werr := cortexWriteAll(func(b []byte) (int, error) { return unix.Write(fd, b) }, []byte(body))
 	cerr := unix.Close(fd)
 	if werr != nil || cerr != nil {
 		_ = unix.Unlinkat(dir, name, 0)
 		return "", errors.Join(werr, cerr)
 	}
 	return cortexFileCreated, nil
+}
+
+func cortexWriteAll(write func([]byte) (int, error), data []byte) error {
+	for len(data) > 0 {
+		n, err := write(data)
+		if err != nil {
+			return err
+		}
+		if n <= 0 || n > len(data) {
+			return io.ErrShortWrite
+		}
+		data = data[n:]
+	}
+	return nil
 }

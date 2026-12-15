@@ -55,6 +55,9 @@ func writeCortexFilesPinned(memDir, subName string, bodies [][2]string, record f
 }
 
 func createCortexFileChecked(dir string, want os.FileInfo, name, body string) (string, error) {
+	if before, err := os.Lstat(dir); err != nil || !os.SameFile(want, before) {
+		return "", errors.New("the folder changed before the file was created")
+	}
 	path := filepath.Join(dir, name)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, fs.ErrExist) {
@@ -64,6 +67,18 @@ func createCortexFileChecked(dir string, want os.FileInfo, name, body string) (s
 		return "", err
 	}
 	made, statErr := f.Stat()
+	at, atErr := os.Lstat(path)
+	if atErr != nil || statErr != nil || !os.SameFile(made, at) {
+		f.Close()
+		return "", errors.New("the file created is not the one at its path; nothing was written to it")
+	}
+	if now, err := os.Lstat(dir); err != nil || !os.SameFile(want, now) {
+		f.Close()
+		if after, err := os.Lstat(path); statErr == nil && err == nil && os.SameFile(made, after) {
+			os.Remove(path)
+		}
+		return "", errors.New("the folder changed while the file was created")
+	}
 	_, werr := f.WriteString(body)
 	cerr := f.Close()
 	now, derr := os.Lstat(dir)
