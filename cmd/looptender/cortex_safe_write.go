@@ -349,6 +349,9 @@ type cortexWriteResult struct {
 	By        cortexjournal.By      `json:"by"`
 	Journal   []cortexjournal.Entry `json:"journal"`
 	Digest    string                `json:"indexDigest,omitempty"`
+
+	AwayEndedAt time.Time `json:"awayEndedAt,omitzero"`
+	AwayEndedBy string    `json:"awayEndedBy,omitempty"`
 }
 
 func cortexWriteText(r cortexWriteResult) string {
@@ -725,7 +728,16 @@ func cortexDecisionCommand(e env, args []string, nowFn func() time.Time) int {
 		files = append(files, j.File)
 	}
 	r := cortexWriteResult{Operation: "decision_add", Files: files, By: by, Journal: entries}
-	return cortexPrintResult(e, *f.asJSON, r, cortexWriteText(r))
+	if visited["away"] {
+		if endedBy, endedAt, ok := awayEndedOf(*awayID, now); ok {
+			r.AwayEndedAt, r.AwayEndedBy = endedAt, endedBy
+		}
+	}
+	out := cortexWriteText(r)
+	if !r.AwayEndedAt.IsZero() {
+		out += "\n" + awayEndedDecisionText(*awayID, r.AwayEndedBy, r.AwayEndedAt)
+	}
+	return cortexPrintResult(e, *f.asJSON, r, out)
 }
 
 type cortexRecordList []string

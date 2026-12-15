@@ -288,6 +288,10 @@ unverified host/runtime acceptance; the explicit awaiting-user guard does not su
 
 The opt-in [PR backlog safeguard](pr-backlog.md) consults structured GitHub evidence during an ordinary wake. Configure an explicit repository and WIP threshold; counts include held work and drafts. At the threshold, finish authorized reviews, fixes and integration before opening more branches. If more work is necessary, record the explicit reason and the authority already granted. A threshold notice is not permission to merge, combine PRs, dismiss reviews or change a hold. Unknown evidence is not an empty backlog. This feature supplies evidence and a fixed reminder; these coordination decisions remain the coordinator's.
 
+## While the person is away
+
+The [away line](operations.md#when-the-person-is-away) rides only Looptender's own wakes, never a lane's message, and an absence can end between wakes. Before acting on its level, run `looptender away status --json` and go ahead only if `active` is true and `away.id` is the same id; otherwise ask the person as usual.
+
 ## Approval-dependent work
 
 Hold the action that needs approval and continue independent authorized tasks under existing controls. Before whole-loop `await-user`, inventory remaining objective obligations, including coordinator-owned and undelegated work, their current source/revisions, acceptance evidence, dependencies and person gates. Assignment rows cover declared lanes, not the entire backlog. Missing, partial or stale obligation evidence requires reconciliation; it cannot prove that all work needs a person. Where explicit current captures exist, use the [read-only coverage command](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/coordinator-coverage.md) at the phase/wait boundary; it neither authenticates authority nor enforces a host turn-end hook. Keep known independent work visible beside unrelated unknown coverage.
