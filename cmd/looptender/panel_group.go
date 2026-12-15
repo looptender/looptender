@@ -33,6 +33,7 @@ type panelGroupItem struct {
 	stop          *stopChoices
 	loop          dockLoop
 	reach         supervise.StopReach
+	cutsNow       bool
 }
 
 func (it panelGroupItem) lanes() bool {
@@ -258,6 +259,7 @@ func panelGroupStopChoices(ctx context.Context, entries []registry.Entry, items 
 			defer func() { <-slots }()
 			it.stop, _ = stopChoicesFor(ctx, cfg, nil)
 			it.reach = supervise.CurrentStopReach(cfg)
+			it.cutsNow = studioStopsNow(cfg, it.reach)
 		}(&items[i])
 	}
 	wg.Wait()
@@ -348,7 +350,11 @@ type panelLoopTo struct {
 	lanes   bool
 	laneR   *state.LaneStop
 	own     bool
+	unsure  bool
+	missed  bool
 }
+
+var panelGroupStopNow = stopNow
 
 func panelGroupApply(ctx context.Context, registryDir, action, origin, caller string, targets []panelGroupTarget, names map[string]string, lanes bool) panelGroupResult {
 	out := panelGroupResult{}
@@ -389,9 +395,15 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 	}
 	sort.SliceStable(carry, func(i, j int) bool { return !out.Loops[carry[i].i].own && out.Loops[carry[j].i].own })
 	for _, c := range carry {
-		r, _ := stopNow(ctx, c.cfg, stopNowWait, caller)
+		r, err := panelGroupStopNow(ctx, c.cfg, stopNowWait, caller)
 		l := &out.Loops[c.i]
 		l.now, l.why, l.laneR = r.CarriedOut == "now", r.Why, r.Lanes
+		switch {
+		case err != nil && l.now:
+			l.now, l.unsure, l.Outcome = false, true, "uncertain"
+		case l.why == "cancelled":
+			l.missed = true
+		}
 	}
 	for i := range out.Loops {
 		l := &out.Loops[i]
@@ -408,6 +420,9 @@ func panelGroupLoopText(name, action string, res panelResult, l panelLoopTo) str
 		}
 		if l.now {
 			return name + own + ": stopped now" + panelGroupLaneText(l) + "."
+		}
+		if l.missed {
+			return name + own + ": not stopped yet; the time to stop it here ran out. The stop is saved, so nothing more is sent, and its next check carries it out."
 		}
 		with := ""
 		if l.lanes {
@@ -426,6 +441,9 @@ func panelGroupLoopText(name, action string, res panelResult, l panelLoopTo) str
 			why = "its next check carries it out"
 		}
 		return name + own + ": stop requested" + with + "; " + why + "."
+	}
+	if l.unsure {
+		return name + ": stop saved, so nothing more is sent, but looptender could not confirm that a running turn was cut off; its next check tries again."
 	}
 	switch res.Outcome {
 	case "done":
@@ -488,7 +506,7 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 			} else {
 				requested++
 			}
-			if !panelGroupLanesComplete(l) {
+			if !panelGroupLanesComplete(l) || l.missed {
 				short++
 			}
 		}
@@ -530,8 +548,17 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 	default:
 		out.Text = fmt.Sprintf("%s %d of %d; %s.", verb, done, n, panelJoin(failures))
 	}
-	if short > 0 {
-		out.Text += fmt.Sprintf(" Not every lane was reached for %d of them; %s next check goes on.", short, plural(short, "its", "their"))
+	missed := 0
+	for _, l := range out.Loops {
+		if l.missed && l.Outcome == "done" {
+			missed++
+		}
+	}
+	if missed > 0 {
+		out.Text += fmt.Sprintf(" %d %s not stopped in time here; %s next check stops %s.", missed, plural(missed, "was", "were"), plural(missed, "its", "their"), plural(missed, "it", "them"))
+	}
+	if lanes := short - missed; lanes > 0 {
+		out.Text += fmt.Sprintf(" Not every lane was reached for %d of them; %s next check goes on.", lanes, plural(lanes, "its", "their"))
 	}
 	switch {
 	case done == n && short == 0:

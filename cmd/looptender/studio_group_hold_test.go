@@ -31,12 +31,12 @@ func TestStudioGroupHoldReviewsSayTheirLimitsInTwoLines(t *testing.T) {
 		items         []panelGroupItem
 		first, second string
 	}{
-		{"all now", "stop", []panelGroupItem{{Fits: true, stop: stop(true)}, {Fits: true, stop: stop(true)}}, "Running turns are cut off when you confirm, or by a check already running." + unsure, ends},
+		{"all now", "stop", []panelGroupItem{{Fits: true, cutsNow: true, stop: stop(true)}, {Fits: true, cutsNow: true, stop: stop(true)}}, "Running turns are cut off when you confirm, or by a check already running." + unsure, ends},
 		{"next checks", "stop", []panelGroupItem{{Fits: true}, {Fits: true}}, "Each loop's next check cuts off a running turn where its agent allows that." + unsure, ends},
-		{"mixed", "stop", []panelGroupItem{{Fits: true, stop: stop(true)}, {Fits: true}, {why: "already"}, {why: "archived"}}, "Running turns are cut off where the agent allows: 1 loop on confirming, 1 at the next check." + unsure, ends},
+		{"mixed", "stop", []panelGroupItem{{Fits: true, cutsNow: true, stop: stop(true)}, {Fits: true}, {why: "already"}, {why: "archived"}}, "Running turns are cut off where the agent allows: 1 loop on confirming, 1 at the next check." + unsure, ends},
 		{"left out", "stop", []panelGroupItem{{Fits: true}, {why: "busy"}, {why: "unreadable"}, {why: "already"}}, "2 loops are left out, not stopped (1 mid-check, 1 unreadable). Each loop's next check cuts off a running turn where its agent allows that." + unsure, ends},
-		{"no supervisor", "stop", []panelGroupItem{{Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "none_recorded"}}, {Fits: true, stop: stop(true), loop: dockLoop{Supervisor: "not_answering"}}, {Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "answering"}}, {Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "none_recorded", CheckedBy: dockCheckedBy{Kind: "ticks"}}}}, "Running turns are cut off where the agent allows: 1 loop on confirming, 3 at the next check. No supervisor is answering for 1 of them, so the next check may not come." + unsure, ends},
-		{"queued messages", "stop", []panelGroupItem{{Fits: true, stop: &stopChoices{Immediately: true, Queued: count(3)}}, {Fits: true, stop: &stopChoices{Immediately: true, Queued: count(1)}}}, "Running turns are cut off when you confirm, or by a check already running." + unsure, "Nothing is sent to a stopped loop until you resume it. Lanes keep running, and 4 queued messages may run."},
+		{"no supervisor", "stop", []panelGroupItem{{Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "none_recorded"}}, {Fits: true, cutsNow: true, stop: stop(true), loop: dockLoop{Supervisor: "not_answering"}}, {Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "answering"}}, {Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "none_recorded", CheckedBy: dockCheckedBy{Kind: "ticks"}}}}, "Running turns are cut off where the agent allows: 1 loop on confirming, 3 at the next check. No supervisor is answering for 1 of them, so the next check may not come." + unsure, ends},
+		{"queued messages", "stop", []panelGroupItem{{Fits: true, cutsNow: true, stop: &stopChoices{Immediately: true, Queued: count(3)}}, {Fits: true, cutsNow: true, stop: &stopChoices{Immediately: true, Queued: count(1)}}}, "Running turns are cut off when you confirm, or by a check already running." + unsure, "Nothing is sent to a stopped loop until you resume it. Lanes keep running, and 4 queued messages may run."},
 		{"pause", "pause", []panelGroupItem{{Fits: true}}, "Nothing is sent to a paused loop until you resume it.", "Sessions are not stopped: running turns, running checks and lanes keep going."},
 		{"pause with one left out", "pause", []panelGroupItem{{Fits: true}, {why: "busy"}}, "1 loop is left out, not paused (1 mid-check). Nothing is sent to a paused loop until you resume it.", "Sessions are not stopped: running turns, running checks and lanes keep going."},
 	} {
@@ -201,6 +201,19 @@ func TestARemoteStudioResultNamesTheLoopsItsReviewLeftOut(t *testing.T) {
 			t.Errorf("%s: %q", prefix, text)
 		}
 	}
+	for prefix, want := range map[string]bool{"/api/v2/loops/": true, "/api/loops/": false} {
+		h.rs.reviewGroup = func(_ context.Context, _ string, now time.Time) (panelGroupReviewed, *panelResult) {
+			p := panelPreview{ExpiresAt: now.Add(time.Minute)}
+			return panelGroupReviewed{preview: p, studio: p, items: []panelGroupItem{{Key: "a", Name: "example-a", Fits: true, cutsNow: true}}}, nil
+		}
+		h.rs.applyGroup = func(_ context.Context, _ string, targets []panelGroupTarget, _ map[string]string, _ bool) panelGroupResult {
+			if len(targets) != 1 || targets[0].Now != want {
+				t.Errorf("%s: %+v", prefix, targets)
+			}
+			return panelGroupResult{Outcome: "done", Text: "Stopped 1 loop now."}
+		}
+		remoteHoldAll(t, h, prefix)
+	}
 }
 
 func TestTheGroupReviewReadsEachLoopsStateAndReach(t *testing.T) {
@@ -240,6 +253,15 @@ func remoteHoldAll(t *testing.T, h *remoteHarness, prefix string) string {
 		t.Fatalf("%s: %d %s", prefix, rec.Code, rec.Body)
 	}
 	return reply.Result.Text
+}
+
+func TestStudioStopAllActsAtOnceWhereASingleStopDoes(t *testing.T) {
+	targets := []panelGroupTarget{{Key: "bb", Now: true}, {Key: "headless"}, {Key: "process"}}
+	items := []panelGroupItem{{Key: "bb", cutsNow: true}, {Key: "headless", cutsNow: true}, {Key: "process", reach: supervise.StopOnlyNextSend}}
+	got := studioGroupTargets(targets, items)
+	if !got[0].Now || !got[1].Now || got[2].Now || targets[1].Now {
+		t.Fatalf("%+v, %+v", got, targets)
+	}
 }
 
 func TestEveryRefusalOfAHoldIsForeseenByTheGroupReview(t *testing.T) {
@@ -410,5 +432,25 @@ func TestAGroupReviewCountsArchivedAndHeldLoopsBeforeTheirConfiguration(t *testi
 	_, refused = panelGroupReview(context.Background(), d.directory, d, "stop", dockNow)
 	if refused == nil || !refused.Retry || !strings.HasSuffix(refused.Text, "Retry cannot fix a configuration or lift a local control record.") {
 		t.Fatalf("%+v", refused)
+	}
+}
+
+func TestARemoteStudioStopAllActsAtOnceOnlyFromStudio(t *testing.T) {
+	for prefix, want := range map[string]bool{"/api/v2/loops/": true, "/api/loops/": false} {
+		h := newRemoteHarness(t)
+		h.pairAndSignIn()
+		h.rs.reviewGroup = func(_ context.Context, _ string, now time.Time) (panelGroupReviewed, *panelResult) {
+			p := panelPreview{ExpiresAt: now.Add(time.Minute)}
+			return panelGroupReviewed{preview: p, studio: p, items: []panelGroupItem{{Key: "a", Name: "example-a", Fits: true, cutsNow: true}}}, nil
+		}
+		var got []panelGroupTarget
+		h.rs.applyGroup = func(_ context.Context, _ string, targets []panelGroupTarget, _ map[string]string, _ bool) panelGroupResult {
+			got = targets
+			return panelGroupResult{Outcome: "done", Text: "Stopped 1 loop now."}
+		}
+		remoteHoldAll(t, h, prefix)
+		if len(got) != 1 || got[0].Now != want {
+			t.Errorf("%s: targets %+v", prefix, got)
+		}
 	}
 }

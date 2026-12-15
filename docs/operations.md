@@ -2070,6 +2070,24 @@ Loop ownership follows the rules of `keepgoing stop`: anyone who may ask for a s
 
 The command exits 0 when the stop was carried out and recorded, even if the check could not observe the target, and when it was left to a running check or to another loop's live check on the session; it exits 1 when the stop was saved but could neither be carried out nor left to a check (the configuration changed on disk, the lock could not be taken, or the check could not be recorded). `keepgoing stop` and `keepgoing client stop` agree on this. The stop check's warnings are printed.
 
+Studio's Stop and "Stop all" do the same on confirming, for an agent that can be stopped mid-turn. The lanes are stopped too only when you choose them in the review; otherwise they keep running. Its review says so before you confirm, and its result says whether the turn was cut off, no turn was seen running, or the stop was left to a check. When lanes were chosen, the result also counts them as `stop --lanes --immediately` does: stopped, already idle, left to another loop, failed and not checked. If any lane failed or was not checked, the outcome is `partial`, never `done`. "Stop all" names each loop it could not stop at once. A loop whose stop failed is `uncertain`, and one the 20 seconds did not reach is "not stopped yet", left to its next check. Either makes the group's outcome `partial` or `uncertain`.
+
+#### What a stop does to a running turn
+
+It is the same whether a check or a command carries the stop out.
+
+| Agent | What happens to a running turn |
+| --- | --- |
+| BB thread | `bb thread stop` ends the turn. BB decides what happens to commands the turn had started; looptender does not check them. |
+| Claude Code, Codex and Grok Build headless | The turn's own wrapper ends its process group, so the agent and the commands it started in that group end. looptender waits up to 3 seconds for the wrapper to confirm; otherwise the stop is unconfirmed and the next check tries again. |
+| Antigravity | The owned worker ends its process group, with the same wait. |
+| Process with a stop command | The configured command runs; what it ends is up to that command. |
+| Process without a stop command | Nothing. The turn finishes, and only the next send is prevented. |
+| Agent defined in configuration | With `can_be_stopped`, as for the headless agents. Without it, nothing: the turn finishes. |
+| Observed session | Nothing. looptender stops checking it. |
+
+**What a cut turn loses.** Files the turn had already written stay as they are; nothing is undone. A change spread over several files may be half done, a command cut off part-way may leave its own temporary or lock files, and the answer the agent was writing is lost. Look at the working tree before you resume.
+
 **Finding bb.** The panel and the menu run with the system's PATH (`/usr/bin:/bin:/usr/sbin:/sbin` on macOS), and a loop whose configuration names a bare `bb` finds it only with the PATH its checks run with. So every check records, in `state.json` (`bbPath`), the absolute path of the `bb` executable it actually started: a fact about this machine, nothing read from bb's output. When a stop is carried out from a command, or a review counts the lanes, and the configured command is a bare name not on that command's PATH, the recorded path is used, if it is still an executable regular file, owned by this user or root and not writable by everyone (its link followed). If no such path is recorded, the command says so plainly: "bb could not be found from here", and the stop is saved and left to the next check, which stops the lanes. The page's and the menu's review then offer the options without `immediately`. A configuration that names a path is used as it is.
 
 The same check also writes `bb-program.json` in the state directory: that path and the PATH the check ran it with, rewritten only when either changes. `bb` on macOS is a Node script, so its path alone does not run under the system's PATH. Studio's Accounts page and `accounts use` read BB's settings with this program and PATH when a bare `bb` is not on their own PATH, or when the `bb` they find is the same file but its `#!/usr/bin/env` interpreter is not on their own PATH ([accounts](accounts.md#which-account-a-bb-route-is-observed-on)); nothing else uses it, and the check that writes it reads it back only to skip an unchanged rewrite. It is written private (mode 0600) and versioned, and it is checked again when read: a link, a file with any group or other permission, or one owned by another user is ignored, as if there were none. It is not part of the state format: an older build neither reads nor rewrites it.
