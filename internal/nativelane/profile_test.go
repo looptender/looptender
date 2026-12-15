@@ -115,6 +115,21 @@ func TestCodexLaneAgentAddsOnlyTheHandoffFolder(t *testing.T) {
 	}
 }
 
+func TestCodexLaneAgentDropsTheCoordinatorsWritableRootsAndNetwork(t *testing.T) {
+	route := codexRoute("workspace-write")
+	route.Codex.WritableRoots, route.Codex.NetworkAccess = []string{"/example/notes"}, true
+	a, err := LaneAgent(route, "/example/state/native-lanes/docs/worktree", "/example/state/native-lanes/docs/out/handoff.json", "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Codex.WritableRoots != nil || a.Codex.NetworkAccess {
+		t.Fatalf("lane agent %+v", a.Codex)
+	}
+	if len(route.Codex.WritableRoots) != 1 || !route.Codex.NetworkAccess {
+		t.Fatal("the configured route was changed")
+	}
+}
+
 func TestLaneProviderRecordVersions(t *testing.T) {
 	for name, c := range map[string]struct {
 		body string

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/config"
@@ -181,6 +182,16 @@ func codexSettings(a config.Agent) (Settings, bool) {
 	if c.SkipGitRepoCheck {
 		set.Options["skip_git_repo_check"] = "true"
 	}
+	if len(c.WritableRoots) > 0 {
+		roots := make([]string, 0, len(c.WritableRoots))
+		for _, d := range c.WritableRoots {
+			roots = append(roots, strconv.Quote(d))
+		}
+		set.Options["writable_roots"] = "[" + strings.Join(roots, ",") + "]"
+	}
+	if c.NetworkAccess {
+		set.Options["network_access"] = "true"
+	}
 	return set, true
 }
 
@@ -202,6 +213,12 @@ func codexArgv(set Settings, session string) []string {
 		} else {
 			args = append(args, "-s", sandbox)
 		}
+	}
+	if roots := set.Options["writable_roots"]; roots != "" {
+		args = append(args, "-c", "sandbox_workspace_write.writable_roots="+roots)
+	}
+	if set.Options["network_access"] != "" {
+		args = append(args, "-c", "sandbox_workspace_write.network_access=true")
 	}
 	if session == "" {
 		for _, dir := range set.AddDirs {

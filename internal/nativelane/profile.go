@@ -155,6 +155,7 @@ func LaneAgent(a config.Agent, worktree, handoff, id string) (config.Agent, erro
 		c.Workdir = worktree
 		c.Env = laneEnv(c.Env, handoff, id)
 		c.ExtraArgs = append([]string(nil), c.ExtraArgs...)
+		c.WritableRoots, c.NetworkAccess = nil, false
 		c.AddDirs = []string{filepath.Dir(handoff)}
 		a.Codex = &c
 		return a, nil

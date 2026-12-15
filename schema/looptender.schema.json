@@ -1067,6 +1067,17 @@
         "skip_git_repo_check": {
           "type": "boolean"
         },
+        "writable_roots": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "network_access": {
+          "type": "boolean"
+        },
         "extra_args": {
           "type": "array",
           "items": {

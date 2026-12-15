@@ -85,6 +85,8 @@ type initReport struct {
 	MemoryDir              *initMemoryDirReport    `json:"memoryDir,omitempty"`
 	ModelPolicy            *initModelPolicyReport  `json:"modelPolicy,omitempty"`
 	RouteProfile           *initRouteProfileReport `json:"routeProfile,omitempty"`
+	Role                   string                  `json:"role"`
+	CoordinatorProfile     *initCoordinatorProfile `json:"coordinatorProfile,omitempty"`
 }
 
 type initModelPolicyReport struct {
@@ -224,6 +226,7 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	if name := cfg.Loop.RouteProfile; name != "" {
 		r.RouteProfile = &initRouteProfileReport{Name: name, From: o.routeProfileFrom}
 	}
+	r.Role, r.CoordinatorProfile = initRoleName(o), o.coordinator
 	r.NewThreadOffer = o.offer
 	r.Routes = "none"
 	if cfg.Loop.FollowsStandard() {
