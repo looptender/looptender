@@ -24,6 +24,13 @@ const (
 	awayPermissionPrefix  = "pa:"
 	awayPermissionTimeout = 20 * time.Second
 	awayBBAllowOnce       = "allow_once"
+	awayBBDeny            = "deny"
+	awayBBShowsPerCheck   = 5
+)
+
+var (
+	awayPermissionBudget      = 30 * time.Second
+	awayPermissionSendReserve = 10 * time.Second
 )
 
 var awayBBRun doctorRun = doctorExecLimit(256 << 10)
@@ -90,7 +97,7 @@ func awayBBCall(ctx context.Context, cli string, args ...string) ([]byte, error)
 	return out, err
 }
 
-func awayBBPending(ctx context.Context, cli, thread string) []bbApproval {
+func awayBBPending(ctx context.Context, cli, thread string, known map[string]bool) []bbApproval {
 	raw, err := awayBBCall(ctx, cli, "thread", "interactions", "list", thread, "--json")
 	if err != nil {
 		return nil
@@ -104,9 +111,17 @@ func awayBBPending(ctx context.Context, cli, thread string) []bbApproval {
 		return nil
 	}
 	var out []bbApproval
+	shows := 0
 	for _, row := range rows {
-		if row.Status != "pending" || row.ThreadID != thread {
+		if row.Status != "pending" || row.ThreadID != thread || known[row.ID] {
 			continue
+		}
+		if shows >= awayBBShowsPerCheck {
+			break
+		}
+		shows++
+		if ctx.Err() != nil {
+			break
 		}
 		if a, ok := awayBBShow(ctx, cli, thread, row.ID); ok && a.Status == "pending" {
 			out = append(out, a)
@@ -152,7 +167,7 @@ func awayPermissionKind(subject string) string {
 }
 
 func awayPermissionMessage(r away.Record, a bbApproval, ref string) (string, *telegram.InlineKeyboardMarkup) {
-	text := fmt.Sprintf("Away mode (%s): a lane asks permission\nKind: %s", awayLevelText(r), awayPermissionKind(a.Subject))
+	text := fmt.Sprintf("Away mode (%s): an agent asks permission\nKind: %s", awayLevelText(r), awayPermissionKind(a.Subject))
 	if a.shown() {
 		text += " · " + a.Command
 	} else {
@@ -160,13 +175,14 @@ func awayPermissionMessage(r away.Record, a bbApproval, ref string) (string, *te
 	}
 	rows := [][]telegram.InlineKeyboardButton{}
 	if a.allow() {
-		text += "\nAllow may cover the rest of this lane's turn in BB."
+		text += "\nAllow may cover the rest of this agent's turn in BB."
 		rows = append(rows, []telegram.InlineKeyboardButton{{Text: "Allow this turn", CallbackData: awayPermissionPrefix + ref + ":a"}})
 	}
-	rows = append(rows, []telegram.InlineKeyboardButton{
-		{Text: "Deny", CallbackData: awayPermissionPrefix + ref + ":d"},
-		{Text: "Leave waiting", CallbackData: awayPermissionPrefix + ref + ":w"},
-	})
+	last := []telegram.InlineKeyboardButton{}
+	if slices.Contains(a.Decisions, awayBBDeny) {
+		last = append(last, telegram.InlineKeyboardButton{Text: "Deny", CallbackData: awayPermissionPrefix + ref + ":d"})
+	}
+	rows = append(rows, append(last, telegram.InlineKeyboardButton{Text: "Leave waiting", CallbackData: awayPermissionPrefix + ref + ":w"}))
 	return text, &telegram.InlineKeyboardMarkup{InlineKeyboard: rows}
 }
 
@@ -213,7 +229,22 @@ func awayPermissionTick(e env, cfg *config.Config) {
 		return
 	}
 	thread := cfg.Loop.BB.Thread
-	for _, a := range awayBBPending(e.ctx, cli, thread) {
+	asked, err := away.Permissions(dir, r.ID)
+	if err != nil {
+		return
+	}
+	known := map[string]bool{}
+	for _, p := range asked {
+		if p.Thread == thread {
+			known[p.Prompt] = true
+		}
+	}
+	ctx, cancel := context.WithTimeout(e.ctx, awayPermissionBudget)
+	defer cancel()
+	for _, a := range awayBBPending(ctx, cli, thread, known) {
+		if deadline, _ := ctx.Deadline(); time.Until(deadline) < awayPermissionSendReserve {
+			return
+		}
 		details := a.Payload
 		if len(details) > away.MaxPermissionDetails {
 			details = details[:away.MaxPermissionDetails]
@@ -230,7 +261,7 @@ func awayPermissionTick(e env, cfg *config.Config) {
 			continue
 		}
 		text, keyboard := awayPermissionMessage(*r, a, ask.Ref)
-		if _, err := client.SendMessage(e.ctx, telegram.SendMessageRequest{ChatID: rec.AllowedChatID, Text: text, ReplyMarkup: keyboard, LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: true}}); err != nil {
+		if _, err := client.SendMessage(ctx, telegram.SendMessageRequest{ChatID: rec.AllowedChatID, Text: text, ReplyMarkup: keyboard, LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: true}}); err != nil {
 			e.errf("warning: Telegram did not accept a permission prompt notice: %v", err)
 		}
 	}
@@ -269,23 +300,29 @@ func telegramPermissionAnswer(ctx context.Context, registryDir, data string) (st
 	if err != nil {
 		return "Not answered.", "The loop list could not be read. Nothing was answered."
 	}
-	var cfg *config.Config
-	for _, l := range loops {
-		if l.entry.Loop == asked.Loop && l.cfg != nil {
-			cfg = l.cfg
+	var ref0 *awayLoopRef
+	for i, l := range loops {
+		if l.entry.Loop == asked.Loop && l.cfg != nil && l.cfg.Loop.BB != nil && l.cfg.Loop.BB.Thread == asked.Thread {
+			ref0 = &loops[i]
 		}
 	}
-	cli, ok := awayBBCLI(cfg)
-	if !ok || cfg.Loop.BB.Thread != asked.Thread || !r.InScope(awayKeyOf(loops, asked.Loop), asked.Loop) {
-		return "Not answered.", "That lane is no longer one this absence covers. Nothing was answered."
+	if ref0 == nil {
+		return "Not answered.", "That loop no longer runs on the thread that asked. Nothing was answered."
+	}
+	cli, ok := awayBBCLI(ref0.cfg)
+	if !ok || !r.InScope(ref0.key, asked.Loop) {
+		return "Not answered.", "That loop is no longer one this absence covers. Nothing was answered."
 	}
 	a, ok := awayBBShow(ctx, cli, asked.Thread, asked.Prompt)
 	if !ok || a.Status != "pending" || a.digest() != asked.Details {
 		return "Not answered.", "That prompt is no longer waiting, or it changed. Nothing was answered."
 	}
+	if act == "d" && !slices.Contains(a.Decisions, awayBBDeny) {
+		return "Not offered.", "Deny is not offered for this prompt. Answer it in BB."
+	}
 	answer, args := away.AnswerDeny, []string{"thread", "interactions", "deny", asked.Prompt, asked.Thread, "--json"}
 	if act == "a" {
-		if !asked.Allow || !a.allow() {
+		if !asked.Allow {
 			return "Not offered.", "Allow is not offered for this prompt. Deny it, or answer it in BB."
 		}
 		answer, args = away.AnswerAllowTurn, []string{"thread", "interactions", "approve", asked.Prompt, asked.Thread, "--json"}
@@ -308,13 +345,4 @@ func telegramPermissionAnswer(ctx context.Context, registryDir, data string) (st
 		return "Denied.", "Denied."
 	}
 	return "Allowed.", "Allowed for this turn."
-}
-
-func awayKeyOf(loops []awayLoopRef, loop string) string {
-	for _, l := range loops {
-		if l.entry.Loop == loop {
-			return l.key
-		}
-	}
-	return ""
 }

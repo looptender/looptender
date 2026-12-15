@@ -14,6 +14,8 @@ const (
 
 var ShownPrograms = []string{"cargo", "cat", "go", "git", "gh", "grep", "head", "ls", "make", "mkdir", "node", "npm", "npx", "pnpm", "pytest", "python3", "rg", "swift", "tail", "wc", "yarn"}
 
+var SecretWords = []string{"token", "secret", "passw", "apikey", "api-key", "api_key", "auth", "cred", "bearer", "private-key", "privatekey"}
+
 var SecretPrefixes = []string{"ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "glpat-", "sk-", "xox", "AKIA", "ASIA", "AIza"}
 
 func Shown(command string) bool {
@@ -44,8 +46,14 @@ func shownWord(w string) bool {
 		letters = letters || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 		digits = digits || (c >= '0' && c <= '9')
 	}
-	if len(w) > MaxMixedWord && letters && digits {
+	if len(w) > MaxMixedWord && digits {
 		return false
+	}
+	lower := strings.ToLower(w)
+	for _, s := range SecretWords {
+		if strings.Contains(lower, s) {
+			return false
+		}
 	}
 	for _, p := range SecretPrefixes {
 		if len(w) >= len(p) && strings.EqualFold(w[:len(p)], p) {

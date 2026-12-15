@@ -432,7 +432,7 @@ All answered yes, as recommended, by the owner on 2026-12-15.
   when it is offered and otherwise **`allow_for_session`**, and BB shows
   `allow_once` as "Scope: turn". So the phone offers Allow only when the
   prompt lists `allow_once`, labels it "Allow this turn", and says Allow may
-  cover the rest of the lane's turn.
+  cover the rest of the agent's turn. Slice 1 watches each loop's own BB thread, not its lanes.
 - Only a command in the safe shape is shown and may be allowed; every other
   subject, including a permission grant, is shown by kind with Deny and Leave
   waiting only.
@@ -441,6 +441,12 @@ All answered yes, as recommended, by the owner on 2026-12-15.
   Telegram's 64-byte limit. The record holds those three, and a tap is matched
   against the current absence, a fresh read of the prompt and its digest.
 - Every BB prompt is recorded as class 3, since BB's origin is not read.
+- The argument order `bb thread interactions show|approve|deny <interactionId> [thread]`
+  is from `bb thread interactions <command> --help` of bb 0.51.0, and a test pins
+  the exact argv Looptender builds.
+- A prompt is recorded before its notice is sent; a notice Telegram rejects is
+  not sent again and counts against the 24. One check reads at most 5 new
+  prompts within 30 seconds; the rest wait for the next check.
 
 ## Not verified
 

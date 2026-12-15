@@ -28,7 +28,9 @@ type fakeBBPrompts struct {
 	prompts  map[string]string
 	pending  map[string]bool
 	calls    []string
+	argv     []string
 	failNext bool
+	delay    time.Duration
 }
 
 func bbPrompt(id, command string, decisions ...string) string {
@@ -40,9 +42,17 @@ func bbPrompt(id, command string, decisions ...string) string {
 	return fmt.Sprintf(`{"id":%q,"threadId":"thr_primary","status":"pending","statusReason":null,"payload":{"kind":"approval","subject":{"kind":"command","itemId":"item_1","command":%s,"cwd":null,"actions":[],"sessionGrant":null},"reason":null,"availableDecisions":%s},"resolution":null}`, id, c, d)
 }
 
-func (b *fakeBBPrompts) run(_ context.Context, _ string, args []string, _ map[string]string, _ string) ([]byte, error) {
+func (b *fakeBBPrompts) run(ctx context.Context, _ string, args []string, _ map[string]string, _ string) ([]byte, error) {
+	if b.delay > 0 {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(b.delay):
+		}
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.argv = append(b.argv, strings.Join(args, " "))
 	if len(args) < 4 || args[0] != "thread" || args[1] != "interactions" {
 		return nil, errors.New("unexpected bb call")
 	}
@@ -65,7 +75,7 @@ func (b *fakeBBPrompts) run(_ context.Context, _ string, args []string, _ map[st
 		if !b.pending[args[3]] {
 			p = strings.Replace(p, `"status":"pending"`, `"status":"resolved"`, 1)
 		}
-		return []byte(p), nil
+		return []byte(strings.Replace(p, `"threadId":"thr_primary"`, fmt.Sprintf("%q:%q", "threadId", args[4]), 1)), nil
 	case "approve", "deny":
 		b.calls = append(b.calls, args[2]+" "+args[3]+" "+args[4])
 		if b.failNext {
@@ -180,7 +190,7 @@ func TestAPermissionPromptReachesThePhoneOnceWithAllowOnlyWhenShown(t *testing.T
 	awayPermissionTick(quietEnv(), cfg)
 	var prompts []sentTelegram
 	for _, s := range tg.all()[before:] {
-		if strings.Contains(s.Text, "a lane asks permission") {
+		if strings.Contains(s.Text, "an agent asks permission") {
 			prompts = append(prompts, s)
 		}
 	}
@@ -208,7 +218,7 @@ func TestAPermissionPromptReachesThePhoneOnceWithAllowOnlyWhenShown(t *testing.T
 			}
 		}
 	}
-	if got := fmt.Sprint(byText["shown"].Keyboard); got != "[[Allow this turn] [Deny Leave waiting]]" || !strings.HasPrefix(byText["shown"].Text, "Away mode (routine): a lane asks permission\nKind: shell command · git status --short\nAllow may cover the rest of this lane's turn in BB.") {
+	if got := fmt.Sprint(byText["shown"].Keyboard); got != "[[Allow this turn] [Deny Leave waiting]]" || !strings.HasPrefix(byText["shown"].Text, "Away mode (routine): an agent asks permission\nKind: shell command · git status --short\nAllow may cover the rest of this agent's turn in BB.") {
 		t.Fatalf("shown = %q %s", byText["shown"].Text, got)
 	}
 	if got := fmt.Sprint(byText["secret"].Keyboard); got != "[[Deny Leave waiting]]" || !strings.Contains(byText["secret"].Text, "Kind: shell command, not shown: it may carry a credential") {
@@ -226,7 +236,7 @@ func (f *awayFixture) askedPrompt(t *testing.T, cfg *config.Config, tg *telegram
 	t.Helper()
 	awayPermissionTick(quietEnv(), cfg)
 	for _, s := range tg.all() {
-		if !strings.Contains(s.Text, "a lane asks permission") || (command != "" && !strings.Contains(s.Text, command)) {
+		if !strings.Contains(s.Text, "an agent asks permission") || (command != "" && !strings.Contains(s.Text, command)) {
 			continue
 		}
 		for _, row := range s.Data {
@@ -390,5 +400,181 @@ func TestThePollerPassesPermissionTapsOnlyFromThePairedUser(t *testing.T) {
 	handleTelegramUpdate(quietEnv(), pc, rec, rec, tap(2, 42))
 	if got := bb.answered(); len(got) != 1 || got[0] != "approve int_one thr_primary" {
 		t.Fatalf("the paired user's tap an hour later = %v", got)
+	}
+}
+
+func TestTheBBCallsAreExactlyTheOnesBBDocuments(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	bb, tg, cfg := f.permissionSetup(t, map[string]string{"int_one": bbPrompt("int_one", "git status --short")})
+	f.afk(t, "--level", "routine", "--for", "2h")
+	allow, _, _ := f.askedPrompt(t, cfg, tg, "")
+	f.tap(allow)
+	want := []string{
+		"thread interactions list thr_primary --json",
+		"thread interactions show int_one thr_primary --json",
+		"thread interactions show int_one thr_primary --json",
+		"thread interactions approve int_one thr_primary --json",
+	}
+	bb.mu.Lock()
+	got := append([]string(nil), bb.argv...)
+	bb.mu.Unlock()
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("bb argv =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	f2 := newAwayFixture(t, awayT0)
+	bb2, tg2, cfg2 := f2.permissionSetup(t, map[string]string{"int_two": bbPrompt("int_two", "deploy --token=abc123")})
+	f2.afk(t, "--level", "routine", "--for", "2h")
+	_, deny, _ := f2.askedPrompt(t, cfg2, tg2, "")
+	f2.tap(deny)
+	bb2.mu.Lock()
+	last := bb2.argv[len(bb2.argv)-1]
+	bb2.mu.Unlock()
+	if last != "thread interactions deny int_two thr_primary --json" {
+		t.Fatalf("deny argv = %q", last)
+	}
+}
+
+func TestATapIsRefusedWhenTheLoopMovedThreadOrLeftTheScope(t *testing.T) {
+	t.Run("moved thread", func(t *testing.T) {
+		f := newAwayFixture(t, awayT0)
+		bb, tg, cfg := f.permissionSetup(t, map[string]string{"int_one": bbPrompt("int_one", "git status --short")})
+		f.afk(t, "--level", "routine", "--for", "2h")
+		allow, _, _ := f.askedPrompt(t, cfg, tg, "")
+		body, err := os.ReadFile(f.cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, f.cfg, strings.ReplaceAll(string(body), "thr_primary", "thr_moved"), 0o600)
+		if _, err := config.Load(f.cfg); err != nil {
+			t.Fatal(err)
+		}
+		if toast, text := f.tap(allow); toast != "Not answered." || !strings.Contains(text, "no longer runs on the thread that asked") || len(bb.answered()) != 0 {
+			t.Fatalf("after a move = %q %q %v", toast, text, bb.answered())
+		}
+	})
+	t.Run("left the scope", func(t *testing.T) {
+		f := newAwayFixture(t, awayT0)
+		bb, tg, cfg := f.permissionSetup(t, map[string]string{"int_one": bbPrompt("int_one", "git status --short")})
+		f.afk(t, "--level", "routine", "--for", "2h")
+		allow, _, _ := f.askedPrompt(t, cfg, tg, "")
+		f.addLoop(t, "example-other")
+		f.afk(t, "--level", "routine", "--for", "2h", "--scope", "loop:example-other")
+		if toast, text := f.tap(allow); toast != "Not answered." || !strings.Contains(text, "no longer one this absence covers") || len(bb.answered()) != 0 {
+			t.Fatalf("after a narrower scope = %q %q %v", toast, text, bb.answered())
+		}
+	})
+	t.Run("a same-named loop in another project", func(t *testing.T) {
+		f := newAwayFixture(t, awayT0)
+		bb, _, _ := f.permissionSetup(t, map[string]string{"int_other": bbPrompt("int_other", "git status --short")})
+		f.afk(t, "--level", "routine", "--for", "2h")
+		other := filepath.Join(f.dir, "example-web")
+		if err := os.MkdirAll(filepath.Join(other, ".git"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		path, _ := f.addLoop(t, "example-loop")
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, path, strings.ReplaceAll(strings.Replace(string(body), f.repo, other, 1), "thr_primary", "thr_other"), 0o600)
+		if _, err := config.Load(path); err != nil {
+			t.Fatalf("the second loop: %v", err)
+		}
+		r := f.record(t)
+		ask, _, err := away.AskPermission(f.awayDir, away.PermissionEntry{Absence: r.ID, Loop: "example-loop", Thread: "thr_other", Harness: away.HarnessBB, Prompt: "int_other", Kind: "command", Class: 3, Shown: true, Allow: true, Details: "sha256:0"}, []byte("x"), awayT0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if toast, text := f.tap(awayPermissionPrefix + ask.Ref + ":a"); toast != "Not answered." || !strings.Contains(text, "no longer one this absence covers") || len(bb.answered()) != 0 {
+			t.Fatalf("a loop in another project = %q %q %v", toast, text, bb.answered())
+		}
+	})
+}
+
+func TestDenyIsOfferedAndSentOnlyWhenThePromptOffersIt(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	bb, tg, cfg := f.permissionSetup(t, map[string]string{"int_one": bbPrompt("int_one", "git status --short", "allow_once")})
+	f.afk(t, "--level", "routine", "--for", "2h")
+	awayPermissionTick(quietEnv(), cfg)
+	var keyboard string
+	var data string
+	for _, s := range tg.all() {
+		if strings.Contains(s.Text, "an agent asks permission") {
+			keyboard, data = fmt.Sprint(s.Keyboard), s.Data[0][0]
+		}
+	}
+	if keyboard != "[[Allow this turn] [Leave waiting]]" {
+		t.Fatalf("keyboard = %s", keyboard)
+	}
+	forged := strings.TrimSuffix(data, ":a") + ":d"
+	if toast, text := f.tap(forged); toast != "Not offered." || text != "Deny is not offered for this prompt. Answer it in BB." || len(bb.answered()) != 0 {
+		t.Fatalf("deny = %q %q %v", toast, text, bb.answered())
+	}
+}
+
+func TestOneCheckSpendsABoundedTimeAndLeavesTheRestForTheNext(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	prompts := map[string]string{}
+	for i := range 7 {
+		id := fmt.Sprintf("int_%d", i)
+		prompts[id] = bbPrompt(id, "git status --short")
+	}
+	bb, tg, cfg := f.permissionSetup(t, prompts)
+	f.afk(t, "--level", "routine", "--for", "2h")
+	count := func() int {
+		n := 0
+		for _, s := range tg.all() {
+			if strings.Contains(s.Text, "an agent asks permission") {
+				n++
+			}
+		}
+		return n
+	}
+	shows := func() int {
+		bb.mu.Lock()
+		defer bb.mu.Unlock()
+		n := 0
+		for _, a := range bb.argv {
+			if strings.Contains(a, " show ") {
+				n++
+			}
+		}
+		return n
+	}
+	awayPermissionTick(quietEnv(), cfg)
+	if count() != awayBBShowsPerCheck || shows() != awayBBShowsPerCheck {
+		t.Fatalf("first check = %d notices, %d shows", count(), shows())
+	}
+	awayPermissionTick(quietEnv(), cfg)
+	if count() != 7 || shows() != 7 {
+		t.Fatalf("second check = %d notices, %d shows", count(), shows())
+	}
+	awayPermissionTick(quietEnv(), cfg)
+	if shows() != 7 {
+		t.Fatalf("an asked prompt was read again: %d shows", shows())
+	}
+	oldBudget, oldReserve := awayPermissionBudget, awayPermissionSendReserve
+	awayPermissionBudget, awayPermissionSendReserve = 250*time.Millisecond, 50*time.Millisecond
+	t.Cleanup(func() { awayPermissionBudget, awayPermissionSendReserve = oldBudget, oldReserve })
+	for i := 7; i < 11; i++ {
+		id := fmt.Sprintf("int_%d", i)
+		bb.mu.Lock()
+		bb.prompts[id], bb.pending[id] = bbPrompt(id, "git status --short"), true
+		bb.mu.Unlock()
+	}
+	bb.mu.Lock()
+	bb.delay = 100 * time.Millisecond
+	bb.mu.Unlock()
+	start := time.Now()
+	awayPermissionTick(quietEnv(), cfg)
+	if spent := time.Since(start); spent > time.Second || count() >= 11 {
+		t.Fatalf("a slow check took %s and sent %d notices", spent, count())
+	}
+	bb.mu.Lock()
+	bb.delay = 0
+	bb.mu.Unlock()
+	awayPermissionTick(quietEnv(), cfg)
+	if count() != 11 {
+		t.Fatalf("the rest were not asked on the next check: %d", count())
 	}
 }
