@@ -2223,7 +2223,8 @@ adds only one Telegram line, chosen from a fixed list:
   **Note text on Telegram**, ticked by the person at `afk` or in Studio. It
   is offered only when the names opt-in is on as well, because an agent
   writes what it likes and its text can carry loop and project names; with
-  names off, the box is not offered. The text then goes only after these
+  names off, the box is not offered, and turning names off during an
+  absence turns note text off with it. The text then goes only after these
   checks of its shape, in this order:
   1. It must be one line of at most 200 characters after spaces are joined.
      Longer, multi-line text is refused for Telegram but still queued, and the
@@ -2286,8 +2287,10 @@ adds only one Telegram line, chosen from a fixed list:
     fixed line. What could go wrong: the text can name loops and projects, so
     it is offered only when names are on; and keeping refusal details out
     then relies on the agent following its rule, because Looptender does not
-    judge meaning. Recommended: off by default, a tick box per absence that
-    needs the names box.
+    judge meaning. Turning text on also adds one instruction to the
+    approved wake-line wording: never describe a refusal in a note.
+    Recommended: off by default, a tick box per absence that needs the names
+    box and turns off with it.
 38. **The caps.** On the phone: at most one note per loop an hour, four per
     loop per absence. What could go wrong: a fifth urgent thing waits for the
     digest. Recommended: those caps, inside the existing 24 and never using
