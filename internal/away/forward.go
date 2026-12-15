@@ -7,10 +7,20 @@ import (
 
 var printPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+const (
+	MaxForwards       = 24
+	UrgentReserve     = 6
+	ForwardsPerMinute = 3
+)
+
 type Forwards struct {
 	AllHeld  string    `json:"allHeld,omitempty"`
 	Failed   int       `json:"failed,omitempty"`
 	FailedAt time.Time `json:"failedAt,omitzero"`
+	Sent     int       `json:"sent,omitempty"`
+	MinuteAt time.Time `json:"minuteAt,omitzero"`
+	MinuteN  int       `json:"minuteN,omitempty"`
+	Folded   int       `json:"folded,omitempty"`
 }
 
 func (f Forwards) valid(since time.Time) bool {
@@ -18,6 +28,9 @@ func (f Forwards) valid(since time.Time) bool {
 		return false
 	}
 	if f.Failed < 0 || f.FailedAt.IsZero() != (f.Failed == 0) {
+		return false
+	}
+	if f.Sent < 0 || f.MinuteN < 0 || f.MinuteAt.IsZero() != (f.MinuteN == 0) || f.Folded < 0 {
 		return false
 	}
 	return f.FailedAt.IsZero() || !f.FailedAt.Before(since)
@@ -57,4 +70,50 @@ func (r Record) ForwardsFailed() (int, time.Time) {
 		return 0, time.Time{}
 	}
 	return r.Forwards.Failed, r.Forwards.FailedAt
+}
+
+func (r Record) digestWithinHour(now time.Time) bool {
+	next, ok := r.NextDigest()
+	return ok && next.Sub(now) <= time.Hour
+}
+
+func ClaimForward(r Record, urgent bool, now time.Time) (Record, bool) {
+	f := Forwards{}
+	if r.Forwards != nil {
+		f = *r.Forwards
+	}
+	minute := now.Truncate(time.Minute)
+	if !f.MinuteAt.Equal(minute) {
+		f.MinuteAt, f.MinuteN = minute, 0
+	}
+	allowed := f.Sent < MaxForwards-UrgentReserve && f.MinuteN < ForwardsPerMinute
+	if urgent {
+		allowed = f.Sent < MaxForwards || !r.digestWithinHour(now)
+	}
+	if !allowed {
+		if f.MinuteN == 0 {
+			f.MinuteAt = time.Time{}
+		}
+		f.Folded++
+		next := NoteHeld(r, now)
+		next.Forwards = &f
+		return next, false
+	}
+	f.Sent++
+	f.MinuteN++
+	next := r
+	next.Forwards = &f
+	next.ChangedAt, next.Generation = now, r.Generation+1
+	return next, true
+}
+
+func (r Record) ForwardsFolded() int {
+	if r.Forwards == nil {
+		return 0
+	}
+	return r.Forwards.Folded
+}
+
+func (r Record) FoldedToDigest() bool {
+	return r.DigestEvery() != DigestOff
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/telegram"
 )
@@ -294,8 +295,9 @@ func TestALoopWithNoReportChannelStillReachesTelegram(t *testing.T) {
 	tg.mu.Lock()
 	tg.fail = true
 	tg.mu.Unlock()
+	awayNow = func() time.Time { return awayT0.Add(time.Minute) }
 	f.notify(t, f.cfg, refused)
-	if n, at := f.record(t).ForwardsFailed(); n != 1 || !at.Equal(awayT0) {
+	if n, at := f.record(t).ForwardsFailed(); n != 1 || !at.Equal(awayT0.Add(time.Minute)) {
 		t.Fatalf("failed forwards = %d %v", n, at)
 	}
 	want := "Telegram did not accept 1 notice while you were away"
@@ -304,5 +306,127 @@ func TestALoopWithNoReportChannelStillReachesTelegram(t *testing.T) {
 	}
 	if code, out, _ := f.cmd("away", "summary"); code != exitOK || !strings.Contains(out, want) {
 		t.Fatalf("away summary = %s", out)
+	}
+}
+
+func TestSlackHearsTheAwayTextWhateverItsEventsFilter(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	var mu sync.Mutex
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Blocks []struct {
+				Text struct{ Text string } `json:"text"`
+			} `json:"blocks"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		defer mu.Unlock()
+		if len(body.Blocks) == 1 {
+			bodies = append(bodies, body.Blocks[0].Text.Text)
+		}
+		_, _ = w.Write([]byte("ok"))
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("LOOPTENDER_SLACK_WEBHOOK_URL", srv.URL+"/services/T000/B000/example")
+	f.useConfig(t, "  report: {format: slack, events: [await_user]}\n")
+	asked := 0
+	awayPresence = func() presenceChecker { return fakePresence{available: true, ok: true, asked: &asked} }
+	f.afk(t, "--level", "quiet", "--for", "2h")
+	mu.Lock()
+	defer mu.Unlock()
+	if len(bodies) != 1 || !strings.Contains(bodies[0], "Event: away\nSummary: Away mode started (Quiet), until ") || !strings.HasSuffix(bodies[0], " · 1 loop") {
+		t.Fatalf("Slack got %q", bodies)
+	}
+	for _, private := range []string{"example-app", "example-loop", f.record(t).ID} {
+		if strings.Contains(bodies[0], private) {
+			t.Fatalf("Slack got %q: %s", private, bodies[0])
+		}
+	}
+}
+
+func TestAFlappingLoopCannotFloodThePhone(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	f.useConfig(t, "")
+	tg := pairAwayTelegram(t, f)
+	f.afk(t, "--level", "routine", "--for", "2h")
+	held := f.record(t).Digest.Held
+	complete := report.Event{Type: "complete", Loop: "example-loop", At: awayT0}
+	for range away.ForwardsPerMinute + 2 {
+		f.notify(t, f.cfg, complete)
+	}
+	if sent := tg.texts(); len(sent) != 1+away.ForwardsPerMinute {
+		t.Fatalf("Telegram got %d messages in a minute: %q", len(sent), sent)
+	}
+	r := f.record(t)
+	if r.ForwardsFolded() != 2 || r.Digest.Held != held+2 {
+		t.Fatalf("folded = %d, held %d from %d", r.ForwardsFolded(), r.Digest.Held, held)
+	}
+	want := "2 Telegram notices went over the limit (24 an absence, 3 a minute) and were counted in the next digest instead"
+	if code, out, _ := f.cmd("away", "status"); code != exitOK || !strings.Contains(out, want) {
+		t.Fatalf("away status = %s", out)
+	}
+	if code, out, _ := f.cmd("away", "summary"); code != exitOK || !strings.Contains(out, want) {
+		t.Fatalf("away summary = %s", out)
+	}
+	f.notify(t, f.cfg, report.Event{Type: "await_user", Loop: "example-loop", At: awayT0, Data: map[string]any{"hold": away.HoldRefused}})
+	sent := tg.texts()
+	if len(sent) != 2+away.ForwardsPerMinute || !strings.Contains(sent[len(sent)-1], "held after a refusal") {
+		t.Fatalf("a refusal after a minute of completions waited: %q", sent)
+	}
+	awayNow = func() time.Time { return awayT0.Add(time.Minute) }
+	f.notify(t, f.cfg, complete)
+	if sent := tg.texts(); len(sent) != 3+away.ForwardsPerMinute {
+		t.Fatalf("the next minute was not sent: %d", len(sent))
+	}
+	if text := awayForwardsFoldedText(2, false); !strings.Contains(text, "counted in the return summary") {
+		t.Fatalf("with digests off: %s", text)
+	}
+}
+
+func TestOnlyAwayModeMakesAwayEvents(t *testing.T) {
+	var producers []string
+	for _, root := range []string{".", filepath.Join("..", "..", "internal")} {
+		err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+				return err
+			}
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			for _, line := range strings.Split(string(b), "\n") {
+				if strings.Contains(line, `Type: "away"`) || strings.Contains(line, `Type = "away"`) {
+					producers = append(producers, filepath.Base(p)+": "+strings.TrimSpace(line))
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(producers) != 1 || !strings.HasPrefix(producers[0], "away_records.go: e := report.Event{Type: \"away\", Loop: \"away mode\", Text: report.AwayText(n.Data())") {
+		t.Fatalf("away events are made by %q; the short channels show their text, so only awayChannelEvent may make one", producers)
+	}
+}
+
+func TestANoticeStillGoesWhenTheAwayRecordCannotBeWritten(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	f.useConfig(t, "")
+	tg := pairAwayTelegram(t, f)
+	f.afk(t, "--level", "routine", "--for", "2h")
+	held, err := lock.AcquireNamed(f.awayDir, away.LockName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.notify(t, f.cfg, report.Event{Type: "await_user", Loop: "example-loop", At: awayT0, Data: map[string]any{"hold": away.HoldRefused}})
+	held.Release()
+	if sent := tg.texts(); len(sent) != 2 || !strings.Contains(sent[1], "held after a refusal") {
+		t.Fatalf("Telegram got %q", sent)
+	}
+	want := "at least 1 Telegram notice was sent although the away record could not be written"
+	if code, out, _ := f.cmd("away", "status"); code != exitOK || !strings.Contains(out, want) {
+		t.Fatalf("away status = %s", out)
 	}
 }

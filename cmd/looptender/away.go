@@ -372,6 +372,14 @@ func awayStatusCommand(e env, args []string) int {
 		if n, at := r.ForwardsFailed(); n > 0 {
 			fmt.Fprintln(e.stdout, awayForwardsFailedText(n, at))
 		}
+		if n := r.ForwardsFolded(); n > 0 {
+			fmt.Fprintln(e.stdout, awayForwardsFoldedText(n, r.FoldedToDigest()))
+		}
+		if dir, err := awayDir(); err == nil {
+			if n, at := away.Unrecorded(dir, r.ID); n > 0 {
+				fmt.Fprintln(e.stdout, awayUnrecordedText(n, at))
+			}
+		}
 	}
 	return exitOK
 }
