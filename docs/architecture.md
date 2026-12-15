@@ -697,8 +697,18 @@ it (`internal/displayname.WithRole`, a source test holds that): while
 `display-name.json` still holds that rule's name for that project and number,
 the name is shown with the provider of the route the loop is on now. A missing,
 unreadable or unknown-version role record reads as "role unknown" and leaves
-the name as recorded. `display-name.json` keeps its format, so an earlier build
-reads the same loop unchanged.
+the name as recorded. The record is read and written only through the loop's
+state folder opened as a pinned root: a folder whose path holds a link (the
+folder itself or a parent) is refused, the file is opened without following a
+link and without blocking, checked with fstat against what was listed, and read
+within 4 KiB. On Windows there is no no-follow or non-blocking open; the listed
+file and the opened file must still be the same file, and a path Windows
+resolves differently (such as a short name) reads as unknown. Studio's
+coordinator lists show the same current name, while which loops count as
+coordinators still comes from the recorded name; the label a successor
+inherits (`livePredecessorLabel`, `inheritedName`) stays the recorded name.
+`display-name.json` keeps its format, so an earlier build reads the same loop
+unchanged.
 
 ## Manual memory source bridge
 
