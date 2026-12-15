@@ -42,7 +42,8 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   why. The absence records those loops by name (at most 32). A loop started
   later is covered only if it keeps one of those names: a handoff successor
   in the same project that keeps the covered loop's name is covered, and one
-  that takes a new name (such as `-r2`) is not.
+  that takes a new name (such as `-r2`) is not. It stands alone: it cannot be
+  mixed with other `--scope` names.
 - **A loop name must belong to one project.** A `loop:NAME` scope matches
   every loop with that name, so `afk` (including `--scope all` and `--scope
   phone`) and `away phone-scope` refuse a loop name that registered loops in
@@ -50,8 +51,7 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   `--scope project:NAME` instead. The check is made when away mode starts or
   the phone scope is saved or used: a loop registered in another project
   under a covered name while you are away is covered until the absence ends,
-  and the next start refuses. It stands alone: it cannot be mixed with
-  other `--scope` names.
+  and the next start refuses.
 - **The phone scope.** `looptender away phone-scope --scope project:NAME
   --scope loop:NAME` saves a fixed list of names at the device (`--scope
   all` fills it with every current loop, as above, and saves their names).
