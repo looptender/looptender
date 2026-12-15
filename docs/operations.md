@@ -1311,10 +1311,9 @@ nothing cannot.
   CLI, `process` and Sessionpipe): after the refusal or restriction, a person
   resumes the loop or a new away start covers it, and the loop is idle. While
   the refusal is still the loop's latest reading, only the resume answers it.
-  A resume counts from a terminal with no agent marker, Studio or Telegram; that
-  is a cooperative check, not proof of a person. One from an agent's session,
-  or from the menu or another local client, whose record does not say who
-  asked, does not count. When the loop is refused again after its next prompt,
+  A resume counts from a terminal or the menu with no agent marker, Studio or
+  Telegram; that is a cooperative check, not proof of a person. One from an
+  agent's session does not count. When the loop is refused again after its next prompt,
   the wait starts again.
 
 An ending from before the refusal and a session that is gone never count.

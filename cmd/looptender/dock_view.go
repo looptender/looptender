@@ -1665,8 +1665,8 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			l.Detail = "It " + wt.Text + "."
 			since := wt.Since
 			by := "unknown"
-			if in.Hold != nil && in.Hold.Caller != "" {
-				by = in.Hold.Caller
+			if in.Hold != nil {
+				by = dockBy(in.Hold.Caller)
 			}
 			l.Waiting = &dockWaiting{Kind: "condition", By: by, Reason: "It waits for " + waitPhrase[wt.Until] + " and carries on by itself.", Since: &since}
 			l.Wait, l.AlsoWaiting = wt, ""
