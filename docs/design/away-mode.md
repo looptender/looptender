@@ -2178,8 +2178,11 @@ The smallest form that would let a person choose a friendlier name:
   folder name.
 - **Unique on the device.** A label that matches another project's label or
   folder name is refused, so no name can point at two projects.
-- **Never on Telegram by default.** A label is a project name, and project
-  and loop names stay behind the names opt-in (question 26).
+- **Off away notices by default.** A label is a project name, so away
+  notices carry it only with the names opt-in (question 26). The bot's
+  `/status` cards already show loop names, and a project's folder name when
+  live loops in different projects share a name; a label would replace that
+  folder name there, since the card names the project anyway.
 - **Shown with the folder name.** Studio and the CLI show the label, with the
   folder name beside it or on hover, so the label never hides which
   repository is meant.
@@ -2217,8 +2220,11 @@ adds only one Telegram line, chosen from a fixed list:
 - **What leaves the device.** By default only the fixed line: the level, a
   count, the device name. No loop or project name, no text, no away id
   (question 26). The note text goes only with a new per-absence opt-in,
-  **Note text on Telegram**, ticked by the person at `afk` or in Studio, and
-  then only after these steps, in this order:
+  **Note text on Telegram**, ticked by the person at `afk` or in Studio. It
+  is offered only when the names opt-in is on as well, because an agent
+  writes what it likes and its text can carry loop and project names; with
+  names off, the box is not offered. The text then goes only after these
+  checks of its shape, in this order:
   1. It must be one line of at most 200 characters after spaces are joined.
      Longer, multi-line text is refused for Telegram but still queued, and the
      phone gets the fixed line.
@@ -2231,11 +2237,20 @@ adds only one Telegram line, chosen from a fixed list:
      previewed and no buttons beyond the ones the bot already has.
 - **What it is never used for.** A note carries no authority. It cannot
   resume, answer, approve or change a hold, route or control; a tap on it
-  opens nothing but the bot's existing `/status` card. Nothing reads it to
-  decide anything. A loop held after a refusal, a policy block or an account
-  restriction already sends its own fixed notice, and the note must never
-  carry refusal content: notes from a loop in that state are queued and not
-  sent.
+  opens nothing but the bot's existing `/status` card. Only its shape is
+  checked, to decide whether the text may go; nothing reads it to decide a
+  wake, send, control, route or hold.
+- **Refusal content.** A loop held after a refusal, a policy block or an
+  account restriction already sends its own fixed notice, and its notes are
+  queued, not sent. Beyond that, Looptender cannot tell whether a note's text
+  describes a refusal (a refused sub-step, a lane's refused turn, a
+  paraphrase of an earlier one) without reading its meaning, which it must
+  not do. So with the text opt-in on, "nothing about what was refused leaves
+  the device" holds only as far as the agent follows it: a cooperative rule,
+  not an enforced one. The slice adds the instruction "never describe a
+  refusal in a note" to the [coordinating-lanes](../coordinating-lanes.md)
+  guidance and to the wake line's away record. With the default, the fixed
+  line only, the rule stays enforced.
 - **What stops it becoming a spam channel.**
   - At most **1 urgent note per loop per hour** and **4 per loop per
     absence**; over that, the note is queued as an ordinary question and
@@ -2256,6 +2271,10 @@ adds only one Telegram line, chosen from a fixed list:
 - **Failure.** A note Telegram does not accept is not sent again; it stays
   queued and is counted like other unaccepted notices. With no Telegram
   pairing, `--urgent` queues the question and says no note was sent.
+- **Docs the slice changes.** [away mode](../away-mode.md) gains the flag,
+  the caps and `/quiet`; [Telegram](../telegram.md)'s list of what the bot
+  receives gains "an agent's note text, only with the per-absence opt-in";
+  coordinating lanes gains the two instructions above.
 
 **Questions for the owner (36 to 40).**
 
@@ -2264,8 +2283,12 @@ adds only one Telegram line, chosen from a fixed list:
     `looptender notify` command with its own record, which is more to build
     and review.
 37. **Text by default?** Recommended: no; the fixed line by default, and text
-    behind a per-absence opt-in with the checks above. Alternative: text by
-    default with the same checks, against question 26.
+    behind a per-absence opt-in with the checks above, offered only when the
+    names opt-in is on. Two consequences of turning text on: the agent's text
+    can carry loop and project names, which is why it needs the names opt-in;
+    and keeping refusal content off the device becomes cooperative, because
+    Looptender does not read a note's meaning. Alternative: text by default
+    with the same checks, against question 26.
 38. **The caps.** Recommended: 1 per loop per hour, 4 per loop per absence,
     within the 24 and outside the reserved 6. Alternative: one shared cap of
     4 per absence for all loops.
