@@ -164,7 +164,9 @@ with the current route's provider while it still follows the rule for the
 recorded project and number. A loop set up before this keeps its name as
 recorded, and so does a name a person changed to anything outside the rule. A
 change that only respells the project (case, spaces, hyphens or underscores)
-still matches, and is then shown with the recorded spelling.
+still matches, and is then shown with the recorded spelling. A BB coordinator
+records the same with `init --role coordinator --agent bb`, which writes no
+coordinator profile; the plugin does not pass it yet.
 
 **Other supervised threads.** The form's other choice is **One task**. Its
 loop is named `Project · <thread title>`, for example
