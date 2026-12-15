@@ -477,7 +477,7 @@ func studioCoordinatorRepo(ctx context.Context, raw string) (string, error) {
 	}
 	common = strings.TrimSpace(common)
 	if _, err := os.Lstat(filepath.Join(common, "modules")); !errors.Is(err, os.ErrNotExist) {
-		return "", coordinatorProblem("project", "The project has submodules. A coordinator launch runs no Git in another repository, so it does not start from this one; start it from a terminal instead.")
+		return "", studioCoordinatorSubmoduleProblem()
 	}
 	for _, f := range []struct{ path, why string }{
 		{filepath.Join("objects", "info", "alternates"), "borrows objects from another repository"},
@@ -488,7 +488,14 @@ func studioCoordinatorRepo(ctx context.Context, raw string) (string, error) {
 			return "", coordinatorProblem("project", "The project %s, so what a launch checks out could differ from what the review shows; start the coordinator from a terminal instead.", f.why)
 		}
 	}
-	status, err := studioCoordinatorGit(ctx, resolved, "status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=none")
+	index, err := studioCoordinatorGit(ctx, resolved, "ls-files", "--stage", "-z")
+	if err != nil {
+		return "", coordinatorProblem("project", "The project's Git index cannot be read.")
+	}
+	if _, err := os.Lstat(filepath.Join(resolved, ".gitmodules")); !errors.Is(err, os.ErrNotExist) || studioCoordinatorHasGitlink(index, 0) {
+		return "", studioCoordinatorSubmoduleProblem()
+	}
+	status, err := studioCoordinatorGit(ctx, resolved, "status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=all")
 	if err != nil {
 		return "", coordinatorProblem("project", "The project's Git status cannot be read.")
 	}
@@ -496,6 +503,37 @@ func studioCoordinatorRepo(ctx context.Context, raw string) (string, error) {
 		return "", coordinatorProblem("project", "The project's checkout has uncommitted changes to tracked files. Commit or stash them first.")
 	}
 	return resolved, nil
+}
+
+func studioCoordinatorSubmoduleProblem() error {
+	return coordinatorProblem("project", "The project has submodules. A coordinator launch runs no Git in another repository, so it does not start from this one; start it from a terminal instead.")
+}
+
+func studioCoordinatorHasGitlink(listing string, modeField int) bool {
+	for _, item := range strings.Split(listing, "\x00") {
+		meta, name, ok := strings.Cut(item, "\t")
+		if !ok {
+			continue
+		}
+		if f := strings.Fields(meta); len(f) > modeField && f[modeField] == "160000" {
+			return true
+		}
+		if name == ".gitmodules" || strings.HasSuffix(name, "/.gitmodules") {
+			return true
+		}
+	}
+	return false
+}
+
+func studioCoordinatorBaseGitlinkProblem(ctx context.Context, repo, commit string) error {
+	out, err := studioCoordinatorGit(ctx, repo, "ls-tree", "-r", "-z", "--full-tree", commit)
+	if err != nil {
+		return coordinatorProblem("project", "The files of the project's base cannot be read locally.")
+	}
+	if studioCoordinatorHasGitlink(out, 0) {
+		return studioCoordinatorSubmoduleProblem()
+	}
+	return nil
 }
 
 func studioCoordinatorGitNames(ctx context.Context, repo string) ([]string, error) {
@@ -767,6 +805,9 @@ func (c *panelChanges) planStudioCoordinator(ctx context.Context, req studioCoor
 	p.SetupDir, p.Worktree = filepath.Join(home, "setup"), filepath.Join(home, "worktree")
 	p.ConfigPath = filepath.Join(p.SetupDir, config.FileName)
 	p.StateDir = filepath.Join(p.SetupDir, "state")
+	if err := studioCoordinatorBaseGitlinkProblem(ctx, repo, p.BaseCommit); err != nil {
+		return p, err
+	}
 	if p.Toolchains, err = studioCoordinatorToolchains(ctx, repo, p.BaseCommit, req.Toolchains); err != nil {
 		return p, err
 	}

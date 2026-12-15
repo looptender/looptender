@@ -743,3 +743,97 @@ func TestStudioCoordinatorSiblingWorktreesAndSubmodulesRunNothing(t *testing.T) 
 		}
 	})
 }
+
+func TestStudioCoordinatorEmbeddedRepositoryRunsNothing(t *testing.T) {
+	setup := func(t *testing.T, gitmodules bool) (*coordinatorLaunchTest, string) {
+		x := newCoordinatorLaunchTest(t)
+		lib := filepath.Join(x.project, "example-lib")
+		mark := filepath.Join(x.root, "clean-ran")
+		x.git(t, "init", "-q", "-b", "main", "example-lib")
+		if err := os.WriteFile(filepath.Join(lib, ".gitattributes"), []byte("*.txt filter=example\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(lib, "file.txt")
+		if err := os.WriteFile(file, []byte("example\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		x.git(t, "-C", "example-lib", "add", ".")
+		x.git(t, "-C", "example-lib", "commit", "-q", "-m", "test: fictional library")
+		x.git(t, "-C", "example-lib", "config", "filter.example.clean", "touch '"+mark+"'; cat")
+		if gitmodules {
+			if err := os.WriteFile(filepath.Join(x.project, ".gitmodules"), []byte("[submodule \"example-lib\"]\n\tpath = example-lib\n\turl = ./example-lib\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			x.git(t, "add", ".gitmodules")
+		}
+		x.git(t, "add", "example-lib")
+		x.git(t, "commit", "-q", "-m", "test: add fictional library")
+		later := time.Now().Add(time.Hour)
+		if err := os.Chtimes(file, later, later); err != nil {
+			t.Fatal(err)
+		}
+		return x, mark
+	}
+	refused := func(t *testing.T, x *coordinatorLaunchTest, mark string) {
+		t.Helper()
+		rep := x.prepare(t, x.request())
+		if rep.Result == nil || rep.Result.Field != "project" || !strings.Contains(rep.Result.Text, "submodules") {
+			t.Fatalf("got %+v", rep.Result)
+		}
+		if _, err := os.Stat(mark); err == nil {
+			t.Fatal("the embedded repository's clean filter ran")
+		}
+	}
+	t.Run("gitlink with .gitmodules", func(t *testing.T) {
+		x, mark := setup(t, true)
+		refused(t, x, mark)
+	})
+	t.Run("gitlink without .gitmodules", func(t *testing.T) {
+		x, mark := setup(t, false)
+		refused(t, x, mark)
+	})
+	t.Run("gitlink staged, not committed", func(t *testing.T) {
+		x, mark := setup(t, false)
+		x.git(t, "reset", "-q", "--soft", "HEAD~1")
+		refused(t, x, mark)
+	})
+	t.Run(".gitmodules only in the working tree", func(t *testing.T) {
+		x, mark := setup(t, false)
+		x.git(t, "rm", "-q", "--cached", "example-lib")
+		x.git(t, "commit", "-q", "-m", "test: untrack fictional library")
+		if err := os.WriteFile(filepath.Join(x.project, ".gitmodules"), []byte("[submodule \"example-lib\"]\n\tpath = example-lib\n\turl = ./example-lib\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, x, mark)
+	})
+	t.Run("nested repository that is not tracked", func(t *testing.T) {
+		x, mark := setup(t, false)
+		x.git(t, "rm", "-q", "--cached", "example-lib")
+		x.git(t, "commit", "-q", "-m", "test: untrack fictional library")
+		x.gitArgs = nil
+		rep := x.prepare(t, x.request())
+		if rep.Preview == nil {
+			t.Fatalf("prepare: %+v", rep.Result)
+		}
+		if _, err := os.Stat(mark); err == nil {
+			t.Fatal("the nested repository's clean filter ran")
+		}
+		statuses := 0
+		for _, args := range x.gitArgs {
+			if slices.Contains(args, "status") {
+				statuses++
+				if !slices.Contains(args, "--ignore-submodules=all") || !slices.Contains(args, "--untracked-files=no") {
+					t.Fatalf("status may enter another repository: %v", args)
+				}
+			}
+		}
+		if statuses == 0 {
+			t.Fatal("no status check ran")
+		}
+	})
+	t.Run("gitlink only in the base", func(t *testing.T) {
+		x, mark := setup(t, false)
+		x.git(t, "checkout", "-q", "--detach", "HEAD~1")
+		refused(t, x, mark)
+	})
+}

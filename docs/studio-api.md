@@ -1329,8 +1329,13 @@ What the review shows, and what the launch is limited to:
   target, any submodule setting, separate settings for each worktree
   (`extensions.worktreeConfig`, since a sibling worktree's own settings are
   not checked), or mark the repository as a partial clone. It is also refused
-  when the repository has submodules, borrows objects from another
-  repository (alternates) or has grafts. Names are compared as Git compares
+  when the repository has submodules: a submodule folder in its Git folder,
+  a `.gitmodules` file in the checkout, or any gitlink (a tracked nested
+  repository, registered or not) in the index or the base commit, read from
+  the index and tree listings without entering the nested repository. It is
+  refused too when the repository borrows objects from another repository
+  (alternates) or has grafts. The clean check ignores submodules and
+  untracked files, so no launch Git call enters a nested repository. Names are compared as Git compares
   them: section and key in any case. Every Git call runs with hooks pointed at
   a folder that does not exist, the file-system monitor, submodule recursion,
   signature display, automatic maintenance and the pager off, so no filter,
