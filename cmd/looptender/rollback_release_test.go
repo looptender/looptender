@@ -24,6 +24,24 @@ const (
 	rollbackRequiredEnv = "ROLLBACK_RELEASE_REQUIRED"
 )
 
+const previousReleaseTag = "v0.4.0"
+
+type previousReleaseOutcome struct {
+	command string
+	code    int
+	says    []string
+}
+
+var previousReleaseOutcomes = []previousReleaseOutcome{
+	{"tick", 1, []string{"control.json", "cannot unmarshal array"}},
+	{"daemon", 1, []string{"ownership: control state unavailable"}},
+	{"pause", 0, []string{"restrictive freeze persisted"}},
+	{"stop", 1, []string{"control.json", "cannot unmarshal array"}},
+	{"enable", 1, []string{"ownership: control state unavailable"}},
+	{"resume", 1, []string{"ownership: control state unavailable"}},
+	{"validate", 1, []string{"ownership: control state unavailable"}},
+}
+
 type rollbackRelease struct {
 	binary string
 	env    []string
@@ -121,8 +139,11 @@ func (r rollbackRelease) run(t *testing.T, f *fixture, args ...string) (int, str
 func TestPreviousReleaseRefusesFrozenControlAndPausesItSafely(t *testing.T) {
 	binary := requireRollbackRelease(t)
 	f, release := newRollbackFixture(t, binary)
-	if code, out := release.run(t, f, "version"); code != 0 || (os.Getenv(rollbackTagEnv) != "" && strings.TrimSpace(out) != os.Getenv(rollbackTagEnv)) {
-		t.Fatalf("previous release reports %q (exit %d), want %q", strings.TrimSpace(out), code, os.Getenv(rollbackTagEnv))
+	if tag := os.Getenv(rollbackTagEnv); tag != "" && tag != previousReleaseTag {
+		t.Fatalf("%s pins %s, but this test's expected outcomes are for %s; review them against the new release and update previousReleaseTag", rollbackTagEnv, tag, previousReleaseTag)
+	}
+	if code, out := release.run(t, f, "version"); code != 0 || strings.TrimSpace(out) != previousReleaseTag {
+		t.Fatalf("previous release reports %q (exit %d), want %s", strings.TrimSpace(out), code, previousReleaseTag)
 	}
 
 	dir := filepath.Join(f.dir, "state")
@@ -151,24 +172,24 @@ func TestPreviousReleaseRefusesFrozenControlAndPausesItSafely(t *testing.T) {
 	}
 	calls := f.read("calls")
 
-	restrictive := map[string]bool{"pause": true}
-	for _, command := range []string{"tick", "daemon", "pause", "stop", "enable", "resume", "validate"} {
-		code, out := release.run(t, f, command)
-		if code == 0 && !restrictive[command] {
-			t.Fatalf("previous release accepted the frozen control: %s exited 0\n%s", command, out)
-		}
+	for _, want := range previousReleaseOutcomes {
+		code, out := release.run(t, f, want.command)
 		got, err := os.ReadFile(path)
 		if err != nil || !bytes.Equal(got, frozen) {
-			t.Fatalf("previous release %s changed the frozen control: %v\n%s", command, err, got)
+			t.Fatalf("previous release %s changed the frozen control: %v\n%s", want.command, err, got)
 		}
 		if f.read("calls") != calls {
-			t.Fatalf("previous release %s ran the stand-in agent on a frozen control", command)
+			t.Fatalf("previous release %s ran the stand-in agent on a frozen control", want.command)
 		}
-		if code == 0 {
-			t.Logf("%s kept the freeze (exit 0, file unchanged, no agent run): %s", command, strings.TrimSpace(out))
-		} else {
-			t.Logf("%s refused (exit %d): %s", command, code, strings.TrimSpace(out))
+		if code != want.code {
+			t.Fatalf("previous release %s exited %d on the frozen control, want %d\n%s", want.command, code, want.code, out)
 		}
+		for _, phrase := range want.says {
+			if !strings.Contains(out, phrase) {
+				t.Fatalf("previous release %s exited %d without saying %q, so it did not refuse because of the frozen control\n%s", want.command, code, phrase, out)
+			}
+		}
+		t.Logf("%s: exit %d, file unchanged, no agent run: %s", want.command, code, strings.TrimSpace(out))
 	}
 
 	var envelope []struct {
