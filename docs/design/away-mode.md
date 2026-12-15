@@ -16,12 +16,12 @@ answered question 25 with "box 9 waits": a build merged while the person is away
 always waits. Where the text decided on 2026-12-14 and section 11 differ about
 Unleashed, section 11 applies; Quiet, Routine and Extended are unchanged.
 
-**Additions agreed in direction on 2026-12-15** (owner direction): seven
-additions after the first night of use, Telegram first, are in
-[section 12](#12-additions-after-the-first-night-of-use). Still waiting for the
-owner's answer: any AGENTS.md wording, the pre-approvals rule with its list of
-what can never be pre-approved, and questions 26 to 34. Nothing in section 12 is
-built.
+**Additions decided on 2026-12-15:** seven additions after the first night of
+use, Telegram first, are in
+[section 12](#12-additions-after-the-first-night-of-use). The owner agreed the
+direction, then answered questions 26 to 34 "as recommended", including the
+pre-approvals never list and the new first sentence of sentence A. Question 35,
+what `/afk` from Telegram covers, is open. Nothing in section 12 is built.
 
 ## Amendment: Unleashed as tick boxes
 
@@ -1654,16 +1654,14 @@ Each page was fetched on 2026-12-14. Nothing else about providers is claimed.
 
 ## 12. Additions after the first night of use
 
-**Direction agreed on 2026-12-15** (owner direction): the owner agreed every
-item below. They later made Telegram the primary channel, so that away mode does
-not depend on BB and works on a headless device. Nothing here is built. Still
-waiting for their answer:
-
-- **AGENTS.md wording.** Any changed sentence; the exact proposals are in
-  [12.9](#129-agentsmd-sentences).
-- **The pre-approvals rule** in [12.3](#123-named-pre-approvals-with-limits),
-  including the list of what can never be pre-approved.
-- **Questions 26 to 34** in [12.10](#1210-questions-for-the-owner-26-to-34).
+**Decided on 2026-12-15** (owner direction): the owner agreed every item below.
+They later made Telegram the primary channel, so that away mode does not depend
+on BB and works on a headless device. They then answered questions 26 to 34
+"as recommended", after seeing the never list in
+[12.3](#123-named-pre-approvals-with-limits) and the new first sentence of
+sentence A in [12.9](#129-agentsmd-sentences) in full. Nothing here is built.
+Still open: [question 35](#1210-questions-for-the-owner-26-to-35), what `/afk`
+from Telegram covers.
 
 **Evidence.** One long night of coordination, with the person away for parts
 of it:
@@ -1698,7 +1696,7 @@ without running it: then alerts arrive and nothing inbound is answered.
   - **a short return summary.**
 - BB push becomes one optional channel among the configured report channels.
   Slack, Discord, ntfy and Pushover are covered by
-  [question 29](#1210-questions-for-the-owner-26-to-34).
+  [question 29](#1210-questions-for-the-owner-26-to-35).
 - **The pairing is the person.** A Telegram message counts only from the paired
   user in the paired private chat, as for Pause, Stop and Resume
   ([telegram](../telegram.md#threat-model-and-security-invariants)).
@@ -1709,10 +1707,10 @@ without running it: then alerts arrive and nothing inbound is answered.
 - **No refusal content.** Nothing about what was refused leaves the device:
   only that a loop needs the person.
 - **No names by default.** No project or loop name and no away id leave the
-  device unless the person opts in ([question 26](#1210-questions-for-the-owner-26-to-34)).
+  device unless the person opts in ([question 26](#1210-questions-for-the-owner-26-to-35)).
 - **No messages to the agent.** A Telegram message never wakes or sends to a
   loop, except a reply from the paired person under the reply sentence
-  ([question 28](#1210-questions-for-the-owner-26-to-34)).
+  ([question 28](#1210-questions-for-the-owner-26-to-35)).
 - **Nothing inbound without the poller.** When the poller is not running,
   Telegram is outgoing only: `away status` and `afk` say "Telegram: outgoing
   only, no poller running".
@@ -1722,7 +1720,7 @@ without running it: then alerts arrive and nothing inbound is answered.
 | Today | On a headless device with no BB, after this |
 | --- | --- |
 | The start notice goes only through BB push. | It goes to Telegram, then to every other configured channel that accepts it. |
-| "Nobody told": with no BB push in scope, a start needs Touch ID or the password. The helper is macOS only, so a headless Linux or Windows device with no BB push cannot start away mode at all. When BB push is set up but no channel accepts the notice, the absence starts and then ends at once as `unseen` unless the check is confirmed. | A notice Telegram accepted counts as told ([question 27](#1210-questions-for-the-owner-26-to-34)). With no channel set up, the presence check still applies: refused where the helper is missing. With channels set up but none accepting, it starts and ends at once as `unseen`, as today. |
+| "Nobody told": with no BB push in scope, a start needs Touch ID or the password. The helper is macOS only, so a headless Linux or Windows device with no BB push cannot start away mode at all. When BB push is set up but no channel accepts the notice, the absence starts and then ends at once as `unseen` unless the check is confirmed. | A notice Telegram accepted counts as told ([question 27](#1210-questions-for-the-owner-26-to-35)). With no channel set up, the presence check still applies: refused where the helper is missing. With channels set up but none accepting, it starts and ends at once as `unseen`, as today. |
 | Extended always needs the presence check, whatever the channels. | Unchanged. A headless Linux or Windows device can never start or extend Extended, even with Telegram accepting the notice. |
 | Digests and immediate pushes go only through BB push. | Through Telegram, then the other channels. |
 | Held notices are counted only from BB push events. | Counted from every channel's away events. |
@@ -1747,7 +1745,7 @@ paths masked ([telegram](../telegram.md#modes-and-privacy-boundaries)). Away
 notices send less. A loop that already reports to Telegram keeps its ordinary
 alerts. During a digest cadence those alerts are held and counted like BB push
 notices are today, unless the person chooses otherwise
-([question 26](#1210-questions-for-the-owner-26-to-34)).
+([question 26](#1210-questions-for-the-owner-26-to-35)).
 
 ### 12.2 One-tap answers
 
@@ -1787,7 +1785,7 @@ notices are today, unless the person chooses otherwise
   ```
 
   So one tap there needs the text opt-in
-  ([question 30](#1210-questions-for-the-owner-26-to-34)). Without it,
+  ([question 30](#1210-questions-for-the-owner-26-to-35)). Without it,
   Telegram's button opens nothing and says "Answer in Studio".
 
 **Mockup: Studio's question list**
@@ -1861,7 +1859,7 @@ pushes nothing.
 Recommended: offer them at the Extended level as advisory entries, not waiting
 for the sealed state. If the owner wants them enforced, they wait for slice 5
 (the sealed state), as Unleashed does
-([question 31](#1210-questions-for-the-owner-26-to-34)).
+([question 31](#1210-questions-for-the-owner-26-to-35)).
 
 **Mockup: chooser, after Extended's extras**
 
@@ -1934,7 +1932,10 @@ The BB-thread slash command is dropped.
     absence at Quiet or Routine. An absence started from Telegram ends at most
     12 hours after its start, however often Telegram extends it. An absence
     started at the device keeps its own ceiling; an extend from Telegram can
-    move its end to at most 12 hours after the extend, within that ceiling;
+    move its end to at most 12 hours after the extend, within that ceiling. An
+    absence started from Telegram and later extended at the device takes the
+    device's ceiling, since an extend at the device is the person's own step
+    (decided by the coordinator, 2026-12-15);
   - `/back` ends;
   - `/afk quiet` lowers.
 
@@ -1952,6 +1953,29 @@ The BB-thread slash command is dropped.
 - **Without the poller** the bot does nothing, and `/afk` there gets no answer.
   `away status` says so.
 
+**What `/afk` from Telegram covers.** On the CLI the scope defaults to the
+current directory's project, and Studio's start takes exactly one project the
+person picks from Studio's own list, so neither has a gap. A Telegram message
+has no current directory, the bot lists no projects, and names do not go to
+Telegram by default. [Question 35](#1210-questions-for-the-owner-26-to-35)
+settles it. The recommended answer:
+
+- **A saved phone scope.** It is set once at the device, in the CLI or Studio:
+  for example `looptender away phone-scope --scope project:example-site --scope
+  loop:example-api`, or "every project with a live coordinator on this device".
+  `away status` and Studio show it.
+- **Using it.** `/afk` from Telegram uses exactly that scope. With none saved, it
+  refuses and says to set one at the device. Changing the saved scope is a
+  device step; Telegram can never widen it.
+- **The one absence.** A device has one absence at a time; a start while one
+  stands extends it. So `/back` and Lower from Telegram act on that one absence,
+  whoever started it and whatever its scope. Ending and lowering are open to
+  anyone. A Telegram `/afk` while an absence stands extends it and keeps that
+  absence's scope: it never swaps in the phone scope.
+- **The reply** shows which absence it means without names: level, end, where
+  it was started and counts. For example: "Away, Routine, until 18:30 · started
+  at the device 21:04 · 3 projects · 7 loops".
+
 **Threat.** Today every start needs a local session. With this, whoever holds
 the paired Telegram account could hand over Routine decisions for up to 72
 hours from anywhere. Three things limit that:
@@ -1960,7 +1984,7 @@ hours from anywhere. Three things limit that:
 - the start notice goes to every configured channel;
 - a shorter ceiling for an absence started from Telegram, 12 hours from its
   start, which extends from Telegram cannot stretch, is proposed in
-  [question 34](#1210-questions-for-the-owner-26-to-34).
+  [question 34](#1210-questions-for-the-owner-26-to-35).
 
 Pairing is the same proof that Telegram Resume relies on, and it carries the
 same limit: a program on the device that reads the bot token can speak as the
@@ -2040,11 +2064,16 @@ written down.
 - "As recommended" fits it unchanged: fixed text, delivered once, read by
   nothing.
 - No change is needed, but the owner should confirm this reading
-  ([question 28](#1210-questions-for-the-owner-26-to-34)).
+  ([question 28](#1210-questions-for-the-owner-26-to-35)).
 
-### 12.10 Questions for the owner (26 to 34)
+### 12.10 Questions for the owner (26 to 35)
 
-**26. What Telegram carries.** Recommended: the same minimal content as the BB
+**Questions 26 to 34 are decided (2026-12-15).** The owner answered them "as
+recommended", after the never list for question 31 and the full wording for
+question 32 were put to them. Each is kept below as it was asked. Question 35
+is open.
+
+**26. What Telegram carries.** *Decided 2026-12-15, as recommended.* Recommended: the same minimal content as the BB
 push (level, end, loop count, device name).
 
 - Project and loop names are an opt-in in `afk` and Studio, off by default.
@@ -2053,42 +2082,42 @@ push (level, end, loop count, device name).
 
 Alternative: send names by default, as ordinary alerts already do.
 
-**27. Does an accepted Telegram message count as "somebody told"?**
+**27. Does an accepted Telegram message count as "somebody told"?** *Decided 2026-12-15, as recommended.*
 Recommended: yes, as an accepted BB push does today.
 
 - Telegram reports acceptance, not that they read it. The same is true of BB push.
 - Without this, a headless device always needs the presence check, and a
   headless Linux device can never start.
 
-**28. Buttons and replies from Telegram.** Recommended, all while the poller runs:
+**28. Buttons and replies from Telegram.** *Decided 2026-12-15, as recommended.* Recommended, all while the poller runs:
 
 - End and Lower are allowed: lowering is open to anyone.
 - Raise is never allowed.
 - A queued question may be answered from Telegram as a person's reply, which
   the reply sentence already covers.
 
-**29. The other channels (Slack, Discord, ntfy, Pushover).** Recommended: they
+**29. The other channels (Slack, Discord, ntfy, Pushover).** *Decided 2026-12-15, as recommended.* Recommended: they
 get the same minimal start notice, immediate pushes and digests. They are
 outgoing only and never accept a command.
 
-**30. Question text on Telegram.** Recommended: off by default. With it off,
+**30. Question text on Telegram.** *Decided 2026-12-15, as recommended.* Recommended: off by default. With it off,
 Telegram shows counts and sends them to Studio to answer. Turning it on lets them
 answer in one tap from the phone, and Telegram's servers see the question and
 recommendation.
 
-**31. Pre-approvals.** Recommended: offer them only at the Extended level, as
+**31. Pre-approvals.** *Decided 2026-12-15, as recommended.* Recommended: offer them only at the Extended level, as
 advisory entries, with the never list above approved word for word.
 Alternative: wait for the sealed state.
 
-**32. Pre-approvals in the wake line.** Recommended: approve the new first
+**32. Pre-approvals in the wake line.** *Decided 2026-12-15, as recommended.* Recommended: approve the new first
 sentence of sentence A quoted in 12.9, which adds counts and calls
 pre-approvals advisory. Alternative: leave counts off the line.
 
-**33. The `outside` wait kind.** Recommended: an agent-declared kind from a
+**33. The `outside` wait kind.** *Decided 2026-12-15, as recommended.* Recommended: an agent-declared kind from a
 closed list, shown as "the agent says". Alternative: show only quota windows and
 timers, which Looptender reads itself.
 
-**34. Telegram `/afk`.** Recommended:
+**34. Telegram `/afk`.** *Decided 2026-12-15, as recommended.* Recommended:
 
 - it may start Quiet or Routine, and extend an absence at those levels;
 - an absence started from Telegram ends at most 12 hours after its start
@@ -2098,6 +2127,22 @@ timers, which Looptender reads itself.
 - raising, and starting or extending Extended, need the device.
 
 Alternative: Telegram may only end and lower.
+
+**35. What `/afk` from Telegram covers.** *Open.* Recommended: a saved phone
+scope, as described in [12.6](#126-typed-afk-and-back).
+
+- It is set once at the device (CLI or Studio), shown in `away status` and
+  Studio, and never widened from Telegram.
+- `/afk` from Telegram uses exactly that scope and replies with counts only,
+  with no names unless names are opted in.
+- With no saved scope, it refuses and says to set one at the device.
+
+Alternative A: `/afk` from Telegram covers every loop on the device. It is
+simple, but the page says an absence never covers the whole device by default,
+and it would hand Routine decisions to projects the person did not think about.
+
+Alternative B: the bot lists projects as buttons to pick from. That needs names
+on Telegram, so it works only with the names opt-in.
 
 ## Not verified
 
@@ -2194,4 +2239,5 @@ Alternative: Telegram may only end and lower.
 
 2026-12-15, section 12: seven additions after the first night of use, agreed in
 direction by the owner. Telegram becomes the primary away channel and BB push an
-optional one; questions 26 to 34 and the pre-approvals rule wait for their answer.
+optional one. Questions 26 to 34 decided as recommended on 2026-12-15;
+question 35 (what `/afk` from Telegram covers) added and open.
