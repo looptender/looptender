@@ -18,7 +18,8 @@
     { "facts": { "bbProject": "example-notes", "lane": false }, "provider": "codex", "loops": [{ "loop": "other", "displayName": "Example Notes · Coordinator (Codex)", "sameProject": false, "live": true }], "name": "Example Notes · Coordinator (Codex)", "id": "example-notes-coordinator" },
     { "facts": { "bbProject": "example-notes", "lane": false, "sameNameProjects": 1 }, "provider": "codex", "loops": [], "name": "Example Notes · Coordinator (Codex)", "id": "example-notes-ab12-coordinator" },
     { "facts": { "bbProject": "日本語", "folder": "/work/nihongo", "lane": false }, "provider": "codex", "loops": [], "name": "日本語 · Coordinator (Codex)", "id": "nihongo-coordinator" },
-    { "facts": { "bbProject": "日本語", "lane": false }, "provider": "codex", "loops": [], "name": "日本語 · Coordinator (Codex)", "id": "project-ab12-coordinator" }
+    { "facts": { "bbProject": "日本語", "lane": false }, "provider": "codex", "loops": [], "name": "日本語 · Coordinator (Codex)", "id": "project-ab12-coordinator" },
+    { "facts": { "bbProject": "example-notes", "lane": false }, "provider": "acp-example-agent-with-a-remarkably-long-provider-identifier", "loops": [], "name": "Example Notes · Coordinator (acp-example-agent-with-…)", "id": "example-notes-coordinator" }
   ],
   "successors": [
     { "predecessor": { "loop": "example-notes-coordinator", "displayName": "Example Notes · Coordinator (Codex)" }, "provider": "Claude Code", "loops": [], "name": "Example Notes · Coordinator (Claude Code)", "id": "example-notes-coordinator-r2" },
@@ -38,6 +39,13 @@
     { "typed": "Field Notes · Coordinator (Codex)", "kinds": ["project"] },
     { "typed": "Example Notes · Coordinator 2 (Codex)", "kinds": ["number"], "taken": [1, 2] },
     { "typed": "Example Notes · Coordinator (Codex)", "kinds": ["number"], "taken": [1] },
-    { "typed": "Example Notes — Coordinator (Codex)", "kinds": ["separator"] }
+    { "typed": "Example Notes — Coordinator (Codex)", "kinds": ["separator"] },
+    { "bbProject": "Harbor - Docs", "typed": "Harbor - Docs · Coordinator (Codex)", "kinds": [] },
+    { "bbProject": "A | B", "typed": "A | B · Coordinator (Codex)", "kinds": [] },
+    { "bbProject": "Example · Notes", "typed": "Example · Notes · Coordinator (Codex)", "kinds": [] },
+    { "bbProject": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "typed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA… · Coordinator (Codex)", "kinds": [] },
+    { "typed": "Exam… · Coordinator (Codex)", "kinds": ["project"] },
+    { "provider": "Example Agent With A Remarkably Long Provider Label", "typed": "Example Notes · Coordinator (Example Agent With A Re…)", "kinds": [] },
+    { "provider": "Example Agent With A Remarkably Long Provider Label", "typed": "Example Notes · Coordinator (Example Agent…)", "kinds": ["provider"] }
   ]
 }

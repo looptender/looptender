@@ -5,6 +5,7 @@ export type { NamingFacts };
 export type LoopRole = "coordinator" | "task";
 
 const ID_MAX = 64;
+const PROVIDER_MAX = 24;
 const ROLE = "Coordinator";
 const SEPARATOR = " · ";
 const PROVIDER_NAMES: Record<string, string> = {
@@ -64,8 +65,15 @@ function fit(project: string, rest: string, max: number): string {
   return chars.slice(0, Math.max(1, room - 1)).join("").trimEnd() + "…" + rest;
 }
 
+export function clipProvider(provider: string): string {
+  const chars = [...provider];
+  if (chars.length <= PROVIDER_MAX) return provider;
+  return chars.slice(0, PROVIDER_MAX - 1).join("").trimEnd() + "…";
+}
+
 export function coordinatorName(project: string, provider: string, number = 1): string {
-  const rest = `${SEPARATOR}${ROLE}${number > 1 ? ` ${number}` : ""}${provider ? ` (${provider})` : ""}`;
+  const shown = clipProvider(provider);
+  const rest = `${SEPARATOR}${ROLE}${number > 1 ? ` ${number}` : ""}${shown ? ` (${shown})` : ""}`;
   return fit(project, rest, DISPLAY_NAME_MAX_CHARS);
 }
 
@@ -187,9 +195,35 @@ function distance(a: string, b: string): number {
   return row[b.length]!;
 }
 
+const RULE_FROM_END = /^(.+) · Coordinator(?: (\d{1,3}))? \(([^()]+)\)$/;
+
+function sameProject(found: string, expected: string, whole: string): boolean {
+  if (looseKey(found) === looseKey(expected)) return true;
+  if (!found.endsWith("…") || [...whole].length !== DISPLAY_NAME_MAX_CHARS) return false;
+  const kept = looseKey(found.slice(0, -1));
+  return kept.length > 0 && looseKey(expected).startsWith(kept);
+}
+
+function sameProvider(found: string, expected: string): boolean {
+  return looseKey(found) === looseKey(expected) || found.trim() === clipProvider(expected);
+}
+
+function numberIssue(raw: string | undefined, taken: ReadonlySet<number>): NameIssue | undefined {
+  const n = raw ? Number(raw) : 1;
+  if (n < 1 || taken.has(n)) return { kind: "number", number: n };
+  return undefined;
+}
+
 export function nameIssues(typed: string, expected: { project: ProjectChoice; provider: string; taken: ReadonlySet<number> }): NameIssue[] {
   const name = cleanDisplayName(typed);
   const issues: NameIssue[] = [];
+  const whole = name.match(RULE_FROM_END);
+  if (whole && sameProject(whole[1]!.trim(), expected.project.project, name)) {
+    const number = numberIssue(whole[2], expected.taken);
+    if (number) issues.push(number);
+    if (!sameProvider(whole[3]!, expected.provider)) issues.push({ kind: "provider", found: whole[3]!.trim(), expected: expected.provider });
+    return issues;
+  }
   const dot = name.indexOf(SEPARATOR);
   const other = name.match(/\s+([-—–|:])\s+/);
   let head = name;
@@ -202,7 +236,7 @@ export function nameIssues(typed: string, expected: { project: ProjectChoice; pr
     head = name.slice(0, other.index);
     rest = name.slice(other.index! + other[0].length);
   }
-  if (looseKey(head) !== looseKey(expected.project.project)) {
+  if (!sameProject(head.trim(), expected.project.project, name)) {
     issues.push({ kind: "project", found: head.trim(), expected: expected.project.project, source: expected.project.source, ...(expected.project.bbProject ? { bbProject: expected.project.bbProject } : {}) });
   }
   const paren = rest.match(/\s*\(([^()]*)\)\s*$/);
@@ -212,14 +246,12 @@ export function nameIssues(typed: string, expected: { project: ProjectChoice; pr
     issues.push(middle ? { kind: "role", found: middle } : { kind: "role" });
   } else if (role[1] !== ROLE) {
     issues.push(distance(role[1]!.toLowerCase(), ROLE.toLowerCase()) <= 3 ? { kind: "role", found: role[1]! } : { kind: "role" });
-  } else if (role[2]) {
-    const n = Number(role[2]);
-    if (n < 1 || expected.taken.has(n)) issues.push({ kind: "number", number: n });
-  } else if (expected.taken.has(1)) {
-    issues.push({ kind: "number", number: 1 });
+  } else {
+    const number = numberIssue(role[2], expected.taken);
+    if (number) issues.push(number);
   }
   if (!paren || !paren[1]!.trim()) issues.push({ kind: "provider", expected: expected.provider });
-  else if (looseKey(paren[1]!) !== looseKey(expected.provider)) issues.push({ kind: "provider", found: paren[1]!.trim(), expected: expected.provider });
+  else if (!sameProvider(paren[1]!, expected.provider)) issues.push({ kind: "provider", found: paren[1]!.trim(), expected: expected.provider });
   return issues;
 }
 
@@ -238,6 +270,8 @@ export function issueText(issue: NameIssue): string {
 
 export function projectPart(typed: string): string {
   const name = cleanDisplayName(typed);
+  const whole = name.match(RULE_FROM_END);
+  if (whole) return whole[1]!.trim();
   const dot = name.indexOf(SEPARATOR);
   const other = name.match(/\s+[-—–|:]\s+/);
   const at = dot >= 0 && (!other || other.index! > dot) ? dot : other ? other.index! : -1;
