@@ -148,11 +148,16 @@ type studioRouteSpec struct {
 }
 
 func isStudioWorkNewPath(rest string) bool {
-	return rest == studioWorkNewPrepare || rest == studioWorkNewConfirm
+	return rest == studioWorkNewPrepare || rest == studioWorkNewConfirm || isStudioCoordinatorPath(rest)
 }
 
 func isStudioWorkNewRequestPath(urlPath string) bool {
-	return strings.HasSuffix(urlPath, "/"+studioWorkNewPrepare) || strings.HasSuffix(urlPath, "/"+studioWorkNewConfirm)
+	for _, p := range []string{studioWorkNewPrepare, studioWorkNewConfirm, studioCoordinatorPrepare, studioCoordinatorConfirm} {
+		if strings.HasSuffix(urlPath, "/"+p) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *panelChanges) isStrictPersonSession(session string) bool {

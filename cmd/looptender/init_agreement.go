@@ -122,7 +122,7 @@ func initRecordAgreement(e env, o initOptions, tell io.Writer) {
 		fail(errAgreementNotPerson.Error())
 		return
 	}
-	written, err := writeAgreement(a.ProjectDir, buildAgreement(a.Slug, a.Answers, agreementNow()), true)
+	written, err := writeAgreement(a.ProjectDir, buildAgreement(a.Slug, a.Answers, agreementNow(), agreementFromOf(e.ctx)), true)
 	switch {
 	case errors.Is(err, errAgreementUnconfirmed):
 		a.State, a.Reason = initAgreementUnconfirmed, err.Error()

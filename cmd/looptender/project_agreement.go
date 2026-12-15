@@ -40,6 +40,7 @@ const (
 
 	agreementSourcePreset = "preset"
 	agreementFromTerminal = "terminal"
+	agreementFromStudio   = "studio"
 )
 
 const projectAgreementUsage = "usage: looptender project agreement show [--project DIR] [--slug NAME] [--json]\n       looptender project agreement set [--project DIR] [--slug NAME] [--preset standard|local] [--goal TEXT] [--done-when TEXT] [--json]"
@@ -59,11 +60,26 @@ var (
 
 type agreementFolder interface {
 	read(name string) ([]byte, error)
+	mkdir(name string) error
 	replace(name string, data []byte) error
 	publish(name string, data []byte) (bool, error)
 	lock(name string) (func(), error)
 	usable(name string) error
 	close()
+}
+
+func pinnedRelative(base, path string) (string, error) {
+	if !filepath.IsAbs(base) || !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return "", errors.New("the folder is not a clean absolute path")
+	}
+	rel, err := filepath.Rel(base, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", errors.New("the folder is not under its trusted base")
+	}
+	if rel == "." {
+		return "", nil
+	}
+	return rel, nil
 }
 
 func agreementPersonCheck() bool { return agreementPersonCheckOn(runtime.GOOS) }
@@ -192,7 +208,7 @@ func validAgreementAnswers(a agreementAnswers) (agreementAnswers, error) {
 	return out, nil
 }
 
-func buildAgreement(slug string, a agreementAnswers, now time.Time) agreementRecord {
+func buildAgreement(slug string, a agreementAnswers, now time.Time, from string) agreementRecord {
 	preset := func(v string) agreementItem { return agreementItem{Value: v, Source: agreementSourcePreset} }
 	items := agreementItems{
 		Pushing: agreementItem{Value: "batched", EveryHours: 4, Source: agreementSourcePreset},
@@ -219,7 +235,7 @@ func buildAgreement(slug string, a agreementAnswers, now time.Time) agreementRec
 		Items:         items,
 		AnsweredBy:    "person",
 		AnsweredAt:    now.UTC().Format(time.RFC3339),
-		AnsweredFrom:  agreementFromTerminal,
+		AnsweredFrom:  from,
 	}
 }
 
@@ -602,7 +618,7 @@ func projectAgreementSet(e env, args []string) int {
 		e.errf("project agreement set: %v; nothing written", err)
 		return exitUsage
 	}
-	rec := buildAgreement(name, answers, agreementNow())
+	rec := buildAgreement(name, answers, agreementNow(), agreementFromTerminal)
 	if _, err := writeAgreement(dir, rec, false); err != nil {
 		e.errf("project agreement set: %v", err)
 		return exitFailed

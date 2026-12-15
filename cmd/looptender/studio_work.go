@@ -490,12 +490,16 @@ func (w *studioWorkReader) serve(rest string) (json.RawMessage, bool, error) {
 }
 
 func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, h *panelHandler, session, rest string, remoteAuthed bool) bool {
-	if rest == studioWorkNewOptionsPath {
+	if rest == studioWorkNewOptionsPath || rest == studioCoordinatorOptions {
 		var changes *panelChanges
 		if h != nil {
 			changes = h.changes
 		}
-		changes.serveStudioWorkNewOptions(w, r, session, remoteAuthed || h == nil)
+		if rest == studioCoordinatorOptions {
+			changes.serveStudioCoordinatorOptions(w, r, session, remoteAuthed || h == nil)
+		} else {
+			changes.serveStudioWorkNewOptions(w, r, session, remoteAuthed || h == nil)
+		}
 		return true
 	}
 	if s.work == nil {

@@ -90,6 +90,7 @@ type initReport struct {
 	WorkingAgreement       string                  `json:"workingAgreement,omitempty"`
 	WorkingAgreementPreset string                  `json:"workingAgreementPreset,omitempty"`
 	WorkingAgreementReason string                  `json:"workingAgreementReason,omitempty"`
+	Report                 string                  `json:"report"`
 }
 
 type initModelPolicyReport struct {
@@ -206,6 +207,7 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 		r.Limits.NoProgressTimeout = o.noProgressTimeout.String()
 	}
 	r.Limits.LaneProgress = o.laneProgress
+	r.Report = orDefault(o.report, initReportOff)
 	if a := o.agreement; a != nil {
 		r.WorkingAgreement, r.WorkingAgreementReason = a.State, a.Reason
 		if a.State == initAgreementSet || a.State == initAgreementPlanned || a.State == initAgreementUnconfirmed {
