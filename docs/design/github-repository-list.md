@@ -6,17 +6,24 @@ document. The AGENTS.md wording in [section 6](#6-agentsmd-wording) is a
 proposal; if a question is answered yes, the pull request that builds it
 applies the exact text and shows it to the owner again.
 
-The question: Studio's New lane dialog now lists the repositories a
-coordinator already tracks (`GET api/v2/work/new/options`, #1199). Could it
+The question: with #1199 (open), Studio's New lane dialog lists the
+repositories a coordinator already tracks (`GET api/v2/work/new/options`). Could it
 also list the person's GitHub repositories, and what would picking one that is
 not on this device do?
 
 Short answer: for **New lane**, a GitHub list adds nothing a lane may use,
 because a lane must run in its coordinator's own local checkout. It is useful
-for **New coordinator** (picking the project), where it can be read-only and
-offer only repositories that already have a checkout on this device. Looptender
+only for **New coordinator** (picking the project), and even there a
+read-only list adds discoverability, not a project the person can start
+with: only a folder on the device can be chosen. The recommendation is a
+static line in the project picker ("not on this device? clone it with
+`gh repo clone`, then New folder…"), which needs no new reach. Looptender
 should not clone, and should not start `gh auth login` for the person; it
 should show the command to run.
+
+"New coordinator" and its "slice 1" are the Studio coordinator start in
+[studio-new-coordinator.md](studio-new-coordinator.md) (section 4, Slices);
+its project picker offers known projects and "New folder…".
 
 ## 1. What exists today
 
@@ -24,10 +31,11 @@ should show the command to run.
 
 A loop's repositories are those in its configuration:
 `loop.progress.repositories`, otherwise the agent's working directory
-(`nativelane.LoopRepos`). New lane offers exactly those, read with local
-`git for-each-ref` and `git symbolic-ref` and no network, and the core refuses
-any other path ("A lane cannot work in another project's repository"). Nothing
-scans the disk for other checkouts.
+(`nativelane.LoopRepos`). The core refuses any other path; on main the text is
+"The chosen repository must be one tracked by the parent loop. Cross-project
+launches are refused." With #1199, New lane offers exactly those
+repositories, read with local `git for-each-ref` and `git symbolic-ref` and no
+network. Nothing scans the disk for other checkouts.
 
 ### Every call to `gh` today
 
@@ -43,9 +51,14 @@ never logs in, asks for scopes or handles a token:
 | PR delivery capture | fixed read-only calls | [pr-delivery.md](../pr-delivery.md) |
 | `lanes` cleanup | `gh pr list --state all --json …` in the checkout | [lane-disk.md](../lane-disk.md) |
 
-`prready` and `prbacklog` run `gh` with `GH_PROMPT_DISABLED=1` and
-`GH_PAGER=cat`, so `gh` cannot stop to ask anything. None of them lists the
-person's repositories, and none clones.
+`prready`, `prbacklog` and `lanes` cleanup run `gh` with
+`GH_PROMPT_DISABLED=1` and `GH_PAGER=cat`, so `gh` cannot stop to ask
+anything. None of them lists the person's repositories, and none clones. Every
+one is about a repository a loop already tracks.
+
+Outside `gh`, the network retry probe (`internal/netretry`) requests
+`https://api.github.com/zen` with no credentials to tell whether the network
+is up. It reads nothing about the person.
 
 ### Clones and sign-ins today
 
@@ -72,7 +85,7 @@ core refuses any repository the coordinator does not track. So:
   own cannot be chosen, cloned or not. Listing it would only offer choices
   that are refused. A GitHub repository that *is* the coordinator's own is
   already in the list as its local checkout.
-- In **New coordinator** (step 3), the person picks the project the new
+- In **New coordinator**, the person picks the project the new
   coordinator owns. Here a GitHub list helps with finding the repository.
   Without a checkout, though, there is nothing for the coordinator to work in,
   so the start cannot go ahead until the repository is on the device.
@@ -82,16 +95,19 @@ core refuses any repository the coordinator does not track. So:
 ### A. No GitHub list (today)
 
 New lane lists the coordinator's repositories. New coordinator lists projects
-Looptender already knows on this device, plus "Choose a folder…".
+Looptender already knows on this device, plus "New folder…", with one static
+line under the picker: "Not on this device? Clone it with
+`gh repo clone OWNER/NAME`, then choose it with New folder…".
 
 - Adds no reach, no network, no new AGENTS.md text.
 - A person with a repository that is not cloned clones it themselves, then
   chooses the folder.
 
-**Recommendation for New lane: A.** A GitHub list cannot offer a lane anything
-it may use.
+**Recommendation for New lane and New coordinator: A.** A GitHub list cannot
+offer a lane anything it may use, and for a coordinator only a folder on the
+device can be chosen.
 
-### B. Read-only GitHub list through the existing `gh` login, checkouts only
+### B. Read-only GitHub list through the existing `gh` login
 
 In New coordinator's project picker, a second group "On GitHub" lists the
 person's repositories, read with `gh repo list --json
@@ -100,25 +116,32 @@ the equivalent `gh api`) with `GH_PROMPT_DISABLED=1`, in the person's local
 Studio session only, never from a remote session, a BB thread or a supervised
 loop.
 
-- `gh repo list` with no owner lists repositories the signed-in account owns.
-  Organisation repositories need one call per organisation; the
-  organisations to read would be those of the checkouts Looptender already
-  knows, not every organisation the login belongs to.
+- It runs only when the person opens the project picker: no background,
+  periodic or prefetch read.
+- Scope: `gh repo list` with no owner lists repositories the signed-in
+  account owns. Organisation repositories need one call per organisation;
+  the organisations read would be those of the checkouts Looptender already
+  knows. Repositories in any other organisation never appear.
 - A repository whose `origin` matches a checkout Looptender already knows is
-  offered as that checkout.
-- Any other repository shows as not on this device, with the command for the
-  person to run, `gh repo clone OWNER/NAME <folder>`, then "Choose a folder…"
-  to pick it once it is cloned. It cannot be chosen until then.
+  offered as that checkout. Matching uses only `git remote get-url origin` on
+  those checkouts; it does not scan the disk.
+- Any other repository is labelled **not known to Looptender**, with: "If it
+  is already cloned, choose its folder with New folder…; otherwise clone it
+  with `gh repo clone OWNER/NAME`, then choose it." It cannot be chosen
+  directly. It is not labelled "not on this device", because a checkout
+  Looptender does not know may well be on the device, and saying otherwise
+  invites a second clone.
 - Archived repositories are hidden unless the person asks.
-- Matching uses only `git remote get-url origin` on the checkouts Looptender
-  already knows. It does not scan the disk.
 
-This reads more of the person's GitHub account than today's per-repository
-reads (it lists every repository the login can see), so it is new reach of a
-read-only kind. It writes nothing anywhere.
+What B adds over A is discoverability only. The repositories it lets a person
+choose are exactly the known checkouts A already lists; everything else still
+goes through New folder…. It reads more of the person's GitHub account than
+today's reads, which are all about a repository a loop already tracks, so it is
+new reach of a read-only kind. It writes nothing anywhere.
 
-**Recommendation for New coordinator: B**, after step 3's first slice works
-with option A.
+**Recommendation: not now.** A's static line gives the same path with no new
+reach. B is worth revisiting if people often cannot find the repository they
+mean.
 
 ### C. B plus a clone that Looptender runs on the person's confirm
 
@@ -184,11 +207,11 @@ What the page shows, under option B (and C), all as plain lines:
 | State | How it is known | What the page shows |
 | --- | --- | --- |
 | `gh` not found on `PATH` | the executable lookup fails | "GitHub CLI is not installed on this device, so only folders on this device are listed. Install it from cli.github.com and run `gh auth login`." |
-| `gh` present, not signed in to github.com | `gh auth status --hostname github.com` exits non-zero (exit code only; no token is printed or read) | "GitHub CLI is not signed in on this device. Run `gh auth login` in a terminal, then reopen this list." with Copy |
+| `gh` present, not signed in to github.com | `gh auth status --hostname github.com` exits non-zero (its output, which includes a masked token line, is discarded; only the exit code is used) | "GitHub CLI is not signed in on this device. Run `gh auth login` in a terminal, then reopen this list." with Copy |
 | Signed in, list read | `gh repo list` exits zero with JSON | the "On GitHub" group |
 | Signed in, list failed (network, rate limit, timeout) | non-zero exit or no JSON within 10 seconds | "GitHub did not answer, so only folders on this device are listed." with Try again |
 
-A failure never blocks the start: the local projects and "Choose a folder…"
+A failure never blocks the start: the local projects and "New folder…"
 are always there.
 
 ## 6. AGENTS.md wording
@@ -198,10 +221,12 @@ Option A needs none.
 Option B (read-only list). One sentence, after the `accounts connect`
 sentence in "never extends its own reach":
 
-> Studio may list the person's GitHub repositories read-only, through the
-> GitHub CLI login the person already has, only in their own local Studio
-> session; the list stays on the device, and Looptender never logs in to
-> GitHub, asks for scopes or reads the token.
+> One exception: Studio may list the person's GitHub repositories read-only,
+> through the GitHub CLI login the person already has, only when the person
+> opens the project picker in their own local Studio session (a cooperative
+> check, not proof of a person); it is the only GitHub read that is not about
+> a repository a loop already tracks, the list stays on the device, and
+> Looptender never logs in to GitHub, asks for scopes or reads the token.
 
 Option C (clone), in addition. One sentence, after the `lanes spawn`
 exception:
@@ -223,15 +248,23 @@ clause to read:
 
 ## 7. Privacy
 
+This applies only if B (or C) is chosen; A reads nothing from GitHub.
+
 Repository names, owners and visibility read from GitHub stay on the device:
 
-- held in the Studio process's memory for the page, or cached in a private
-  file (mode 0600) under Looptender's state directory for at most an hour;
 - never sent to the online service or the relay, never in reports, Telegram
   messages, push notifications, Cortex records, incident records or lane
   records, and never added to a prompt, brief or wake;
-- only the repository the person picks becomes part of the new loop's
-  configuration, as its local folder, the same as a folder chosen today.
+- enforced by a test in the style of #1198's cloud-payload reflection test:
+  it walks every outgoing payload and record type the build has and fails if
+  a field could carry the list;
+- held in memory or in a file, as question 6 decides.
+
+The repository the person picks is different. It becomes the new loop's
+project, as a folder chosen with New folder… does today, and its name leaves
+the device in the same ways a project's name does today: in the loop's name
+and display name, in a BB thread title where there is one, and in the online
+service's payload subject to its "names" masking setting.
 
 The relay design (decided 2026-12-14) shares per project and per member; a
 repository list is not a project and is never shared.
@@ -240,17 +273,23 @@ repository list is not a project and is never shared.
 
 1. **New lane stays on the coordinator's own repositories, with no GitHub list
    (option A).** Recommendation: yes. A lane cannot use any other repository.
-2. **New coordinator gets a read-only "On GitHub" group through the existing
-   `gh` login, offering only repositories with a checkout on this device
-   (option B), with the AGENTS.md sentence in section 6.** Recommendation: yes,
-   after step 3's first slice ships with known projects and "Choose a
-   folder…".
+2. **New coordinator: a static line (option A) or a read-only GitHub list
+   (option B).** B would list the person's own repositories and those of the
+   organisations of checkouts Looptender already knows; repositories in any
+   other organisation never appear. Its choosable entries are the same known
+   checkouts A lists; every other entry is labelled "not known to
+   Looptender" and points to New folder… or `gh repo clone`. So B adds
+   discoverability only, and needs the AGENTS.md sentence in section 6.
+   Recommendation: A now; revisit B if people cannot find their repository.
 3. **Looptender clones (option C).** Recommendation: no; show `gh repo clone`
    for the person to run.
 4. **Studio starts `gh auth login` for the person.** Recommendation: no; show
    the command, as in the table in section 5.
-5. **The privacy rules in section 7**, including the one-hour private cache.
-   Recommendation: yes.
+5. **If B: the privacy rules in section 7.** Recommendation: yes.
+6. **If B: where the list is held.** In the Studio process's memory for the
+   open picker only, or also in a private file (mode 0600) under Looptender's
+   state directory for up to an hour. Recommendation: memory only, unless the
+   read proves slow; a file puts GitHub repository names on disk.
 
 ## What was not verified
 
