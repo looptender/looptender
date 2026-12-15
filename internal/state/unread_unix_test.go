@@ -28,10 +28,22 @@ func TestAWorktreeWhoseFSMonitorHangsIsUnreadAndLeavesNoChild(t *testing.T) {
 	}
 	run(repo, nil, "config", "extensions.worktreeConfig", "true")
 	run(slow, nil, "config", "--worktree", "core.fsmonitor", hook)
-	limit := limitAfterHookStarts(t, pids, time.Second)
-	r, err := ReadProgress(limit, []string{repo}, ReadPlan{})
+	main, err := filepath.EvalSymlinks(repo)
 	if err != nil {
 		t.Fatal(err)
+	}
+	var order []string
+	swapTreeDigest(t, 1, func(ctx context.Context, tree string) (string, error) {
+		order = append(order, filepath.Base(tree))
+		return treeDigest(ctx, tree)
+	})
+	limit := limitAfterHookStarts(t, pids, time.Second)
+	r, err := ReadProgress(limit, []string{repo}, ReadPlan{StartAt: treeKey(main)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(order) != 2 || order[0] != filepath.Base(repo) || order[1] != "lane-slow" {
+		t.Fatalf("read order %v, want the main worktree before lane-slow", order)
 	}
 	if !limit.started() {
 		t.Fatal("the fsmonitor hook did not start before the read ended")
