@@ -153,12 +153,22 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   fallbacks file, on the loop's lane provider (`adapter: claude` or
   `adapter: codex`). The route's account, model, effort, permission mode,
   budget and environment are used as configured. Only its working directory
-  becomes the lane's worktree. Unreleased: a Claude Code lane drops every
-  `--add-dir` in the route's `extra_args` (both `--add-dir DIR` and
-  `--add-dir=DIR`) and keeps the rest, including `--allowedTools`; a Codex
-  lane drops the route's `writable_roots` and `network_access`. A lane on a
-  [coordinator profile](setup.md#scripted-setup) so keeps its lane-handoff
-  allow rules but never gets the coordinator's memory directory or `briefs/`.
+  becomes the lane's worktree. Unreleased, for a Claude Code route:
+  - Allow rules that name a folder under `native-lanes/` (such as a
+    coordinator's `Edit(//STATE/native-lanes/*/out/handoff.json)`) are
+    replaced by the same two rules for this lane's own `out/` folder, so no
+    lane may edit another lane's handoff or report. A route without such
+    rules gets none added.
+  - The `--add-dir` folders in the route's `extra_args` still reach the lane,
+    as before, unless the loop sets `loop.lanes_own_folders_only: true`. With
+    it, the lane drops every `--add-dir` (both `--add-dir DIR` and
+    `--add-dir=DIR`) and keeps the rest of `extra_args`. `init --role
+    coordinator` writes the key, so its memory directory and `briefs/` never
+    reach a lane. For any other loop, a person opts in by adding it.
+    `validate` and `doctor` say when lanes on a Claude Code route still
+    inherit `--add-dir` folders.
+- Unreleased: a Codex lane never gets the route's `writable_roots` or
+  `network_access`, whatever the key says; both are new.
 - A Codex lane route needs `sandbox: workspace-write`. Any other value, or
   none (Codex's own default is read-only), is refused. The route's
   `extra_args` are refused, in every spelling (`--flag value`,

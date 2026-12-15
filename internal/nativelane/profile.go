@@ -139,12 +139,24 @@ func joinedShortFlag(arg string) bool {
 }
 
 func LaneAgent(a config.Agent, worktree, handoff, id string) (config.Agent, error) {
+	return LaneAgentWith(a, worktree, handoff, id, false)
+}
+
+func LaneAgentWith(a config.Agent, worktree, handoff, id string, ownFolders bool) (config.Agent, error) {
 	switch {
 	case a.Adapter == "claude" && a.Claude != nil:
 		c := *a.Claude
 		c.Workdir = worktree
 		c.Env = laneEnv(c.Env, handoff, id)
-		c.ExtraArgs = withoutClaudeAddDirs(c.ExtraArgs)
+		args := append([]string(nil), c.ExtraArgs...)
+		if ownFolders {
+			args = withoutClaudeAddDirs(args)
+		}
+		args, err := scopeClaudeLaneRules(args, filepath.Dir(handoff))
+		if err != nil {
+			return config.Agent{}, err
+		}
+		c.ExtraArgs = args
 		a.Claude = &c
 		return a, nil
 	case a.Adapter == "codex" && a.Codex != nil:

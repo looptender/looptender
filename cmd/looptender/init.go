@@ -329,7 +329,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stderr)
 			initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stderr)
 			initRecordContextImport(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
-			initRecordCoordinatorBriefs(e, o, e.stderr)
+			initRecordCoordinatorBriefs(o, e.stderr)
 		}
 		return printInitJSON(e, o, cfg, goal)
 	}
@@ -442,7 +442,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stdout)
 	initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stdout)
 	initRecordContextImport(e, o, cfgPath, e.stdout)
-	initRecordCoordinatorBriefs(e, o, e.stdout)
+	initRecordCoordinatorBriefs(o, e.stdout)
 	if goal != nil {
 		printGoal(e, goal.Summary(), false)
 	}
@@ -1217,6 +1217,10 @@ func writeInit(dir string, files map[string][]byte, spec *control.GoalSpec) (*co
 	return writeInitWithCreation(dir, files, spec, nil)
 }
 func writeInitDefault(dir string, files map[string][]byte, spec *control.GoalSpec) (*control.Goal, error) {
+	return writeInitDefaultWith(dir, files, spec, nil)
+}
+
+func writeInitDefaultWith(dir string, files map[string][]byte, spec *control.GoalSpec, prepare func(dir string) (string, error)) (*control.Goal, error) {
 	if b, ok := files["prompt.md"]; ok {
 		if err := prompt.ValidatePolicyOutput(b); err != nil {
 			return nil, fmt.Errorf("generated prompt refused (%s); no setup written", config.PromptFileProblem(err))
@@ -1242,6 +1246,17 @@ func writeInitDefault(dir string, files map[string][]byte, spec *control.GoalSpe
 			_ = os.Remove(dir)
 		}
 	}()
+	if prepare != nil {
+		p, err := prepare(dir)
+		if p != "" {
+			if info, lerr := os.Lstat(p); lerr == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
+				created = append(created, p)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 	for name, b := range files {
 		p := filepath.Join(dir, name)
 		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)

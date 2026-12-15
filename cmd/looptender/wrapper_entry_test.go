@@ -20,6 +20,8 @@ import (
 	"github.com/looptender/looptender/internal/session"
 )
 
+var productionCoordinatorProfileByPerson func() bool
+
 func TestMain(m *testing.M) {
 	runner.SetCursorAdmissionBudgetForTest(time.Hour)
 	runner.MaybeRunTurn()
@@ -83,6 +85,8 @@ func TestMain(m *testing.M) {
 		os.Unsetenv("BB_THREAD_ID")
 		os.Setenv("KEEPGOING_TEST_IDENTITY_CLEARED", "1")
 	}
+	productionCoordinatorProfileByPerson = coordinatorProfileByPerson
+	coordinatorProfileByPerson = enrollByPerson
 	guard := guardAgentCLIs(private)
 	code := m.Run()
 	if reached := guard(); reached != "" {

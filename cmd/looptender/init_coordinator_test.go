@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -101,25 +102,29 @@ func TestInitCoordinatorProfileClaude(t *testing.T) {
 	if !slices.Contains(path, bin) || !slices.Contains(path, filepath.Dir(looptender)) {
 		t.Fatalf("PATH %v", path)
 	}
-	lane, err := nativelane.LaneAgent(cfg.Loop.Agent, filepath.Join(cfg.Loop.StateDir, "native-lanes", "docs", "worktree"), filepath.Join(cfg.Loop.StateDir, "native-lanes", "docs", "out", "handoff.json"), "docs")
+	if !cfg.Loop.LanesOwnFoldersOnly {
+		t.Fatal("the coordinator profile did not opt its lanes out of the route's folders")
+	}
+	lane, err := nativelane.LaneAgentWith(cfg.Loop.Agent, filepath.Join(cfg.Loop.StateDir, "native-lanes", "docs", "worktree"), filepath.Join(cfg.Loop.StateDir, "native-lanes", "docs", "out", "handoff.json"), "docs", cfg.Loop.LanesOwnFoldersOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if slices.Contains(lane.Claude.ExtraArgs, "--add-dir") || slices.Contains(lane.Claude.ExtraArgs, notes) || slices.Contains(lane.Claude.ExtraArgs, briefs) {
 		t.Fatalf("the lane inherited the coordinator's folders: %v", lane.Claude.ExtraArgs)
 	}
-	if got := extraArgValue(lane.Claude.ExtraArgs, "--allowedTools"); len(got) != 1 || !strings.Contains(got[0], "Edit("+lanes+"/*/out/handoff.json)") || !strings.Contains(got[0], "Edit("+lanes+"/*/out/report.md)") {
-		t.Fatalf("lane allowed tools %v", got)
+	laneRules := strings.Join(extraArgValue(lane.Claude.ExtraArgs, "--allowedTools"), ",")
+	if !strings.Contains(laneRules, "Edit("+lanes+"/docs/out/handoff.json)") || !strings.Contains(laneRules, "Edit("+lanes+"/docs/out/report.md)") || strings.Contains(laneRules, lanes+"/*") {
+		t.Fatalf("lane allowed tools %v", laneRules)
 	}
-	if info, err := os.Stat(briefs); err != nil || !info.IsDir() {
-		t.Fatalf("briefs folder: %v", err)
+	if info, err := os.Lstat(briefs); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Fatalf("briefs folder: %v %v", info, err)
 	}
 	if cfg.Loop.Progress.IdleSpacing == nil {
 		t.Fatal("idle spacing was dropped")
 	}
 	raw, _ := os.ReadFile(cfgPath)
 	checkNoPermissionSkipping(t, string(raw))
-	for _, want := range []string{"Role: coordinator", "Permission mode: acceptEdits", "Toolchains: go (from files in the project root", "Also writable: " + notes + ", " + briefs, "Created the coordinator's briefs folder"} {
+	for _, want := range []string{"Role: coordinator", "Permission mode: acceptEdits", "No other command is allowed by the profile", "Toolchains: go (from files in the project root", "Also writable: " + notes + ", " + briefs, "Created the coordinator's briefs folder"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output lacks %q:\n%s", want, out)
 		}
@@ -128,7 +133,11 @@ func TestInitCoordinatorProfileClaude(t *testing.T) {
 
 func TestInitCoordinatorProfileCodex(t *testing.T) {
 	f := newSetupFixture(t)
-	code, out, errOut := f.run(t, coordinatorArgs(f, "codex", "--effort", "medium", "--toolchain", "node"), "")
+	notes := filepath.Join(f.root, "example-notes")
+	if err := os.Mkdir(notes, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := f.run(t, coordinatorArgs(f, "codex", "--effort", "medium", "--toolchain", "node", "--memory-dir", notes), "")
 	if code != 0 {
 		t.Fatalf("%d: %s", code, errOut)
 	}
@@ -139,7 +148,7 @@ func TestInitCoordinatorProfileCodex(t *testing.T) {
 	}
 	c := cfg.Loop.Codex
 	briefs := filepath.Join(f.destination, "briefs")
-	if c.Sandbox != "workspace-write" || !c.NetworkAccess || !slices.Equal(c.WritableRoots, []string{briefs}) || c.Workdir != f.project {
+	if c.Sandbox != "workspace-write" || !c.NetworkAccess || !slices.Equal(c.WritableRoots, []string{notes, briefs}) || c.Workdir != f.project {
 		t.Fatalf("codex %+v", c)
 	}
 	if !slices.Equal(c.ExtraArgs, []string{"-c", `model_reasoning_effort="medium"`}) {
@@ -153,10 +162,13 @@ func TestInitCoordinatorProfileCodex(t *testing.T) {
 	if strings.Contains(string(raw), "allowedTools") || strings.Contains(string(raw), "permission_mode") {
 		t.Fatalf("a Claude setting on a Codex route:\n%s", raw)
 	}
-	for _, want := range []string{"Sandbox: workspace-write, network on", "Toolchains: node (chosen with --toolchain)", "Command: npx at "} {
+	for _, want := range []string{"Sandbox: workspace-write, network on", "Toolchains: node (chosen with --toolchain)", "Command: npx at ", "Codex has no command list: its sandbox governs what runs."} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output lacks %q:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "No other command is allowed") || strings.Contains(out, "Allowed commands:") {
+		t.Fatalf("a command list is claimed for Codex:\n%s", out)
 	}
 }
 
@@ -306,6 +318,185 @@ func TestInitCoordinatorDryRunAndJSONShowTheProfile(t *testing.T) {
 				t.Fatalf("profile %+v", r.CoordinatorProfile)
 			}
 			checkNoPermissionSkipping(t, out)
+		})
+	}
+}
+
+func TestInitCoordinatorRefusesRulePathsWithSpecialCharacters(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		args func(f setupFixture) []string
+		look func(f setupFixture) func(string) (string, error)
+		want string
+	}{
+		{name: "a memory directory with a glob", args: func(f setupFixture) []string {
+			d := filepath.Join(f.root, "notes[1]")
+			if err := os.Mkdir(d, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			return []string{"--memory-dir", d}
+		}, want: "the writable folder at "},
+		{name: "a tool path with a star", look: func(f setupFixture) func(string) (string, error) {
+			return func(name string) (string, error) { return filepath.Join(f.root, "b*n", name), nil }
+		}, want: "git at "},
+		{name: "a setup directory with a question mark", args: func(f setupFixture) []string {
+			return []string{"--directory", filepath.Join(f.root, "private", "loop?")}
+		}, want: "the state folder at "},
+		{name: "a setup directory with braces", args: func(f setupFixture) []string {
+			return []string{"--directory", filepath.Join(f.root, "private", "{loop}")}
+		}, want: "the state folder at "},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newSetupFixture(t)
+			var extra []string
+			if c.args != nil {
+				extra = c.args(f)
+			}
+			look := f.lookPath
+			if c.look != nil {
+				look = c.look(f)
+			}
+			code, out, errOut := runSetupWith(t, append(coordinatorArgs(f, "claude"), extra...), look)
+			if code == 0 || !strings.Contains(errOut, "which a Claude Code allow rule cannot name literally") || !strings.Contains(errOut, c.want) || !strings.Contains(errOut, "nothing was written") {
+				t.Fatalf("%d: %s%s", code, out, errOut)
+			}
+			for _, d := range []string{f.destination, filepath.Join(f.root, "private", "loop?"), filepath.Join(f.root, "private", "{loop}")} {
+				if _, err := os.Lstat(d); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("%s was written", d)
+				}
+			}
+		})
+	}
+}
+
+func TestInitCoordinatorBriefsFailClosed(t *testing.T) {
+	setup := t.TempDir()
+	setup, _ = filepath.EvalSymlinks(setup)
+	elsewhere := t.TempDir()
+	if err := os.Symlink(elsewhere, filepath.Join(setup, coordinatorBriefsDir)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := createCoordinatorBriefs(setup); err == nil {
+		t.Fatal("a planted briefs link was accepted")
+	}
+	if info, err := os.Lstat(filepath.Join(setup, coordinatorBriefsDir)); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("the planted link was replaced")
+	}
+	if err := checkCoordinatorBriefs(filepath.Join(setup, coordinatorBriefsDir), setup); err == nil {
+		t.Fatal("a briefs link passed the check")
+	}
+	open := filepath.Join(t.TempDir(), coordinatorBriefsDir)
+	if err := os.Mkdir(open, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(open, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkCoordinatorBriefs(open, filepath.Dir(open)); err == nil || !strings.Contains(err.Error(), "not 0700") {
+		t.Fatalf("a 0755 briefs folder passed: %v", err)
+	}
+	if err := checkCoordinatorBriefs(open, setup); err == nil {
+		t.Fatal("a briefs folder outside the setup directory passed")
+	}
+	fresh := t.TempDir()
+	p, err := createCoordinatorBriefs(fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(p); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("created briefs: %v %v", info, err)
+	}
+}
+
+func TestInitCoordinatorRefusesALinkedMemoryDirectory(t *testing.T) {
+	f := newSetupFixture(t)
+	real := filepath.Join(f.root, "example-notes")
+	if err := os.Mkdir(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(f.root, "example-notes-link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := f.run(t, coordinatorArgs(f, "codex", "--memory-dir", link), "")
+	if code == 0 || !strings.Contains(errOut, "symbolic link") {
+		t.Fatalf("%d: %s", code, errOut)
+	}
+	if _, err := os.Lstat(f.destination); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("something was written")
+	}
+}
+
+func TestCoordinatorProfileChecksTheBoundMemoryDirectoryItself(t *testing.T) {
+	f := newSetupFixture(t)
+	real := filepath.Join(f.root, "example-notes")
+	if err := os.Mkdir(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(f.root, "example-notes-link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Parse([]byte("version: 1\nloop:\n  name: example-loop\n  state_dir: " + filepath.Join(f.destination, "state") + "\n  adapter: claude\n  prompt: Coordinate the fictional example task.\n  claude:\n    workdir: " + f.project + "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{link, real} {
+		o := &initOptions{role: initRoleCoordinator, agent: "claude", project: f.project, directory: f.destination, configLoop: map[string]any{}, memoryDir: &initMemoryDirPlan{Path: path}}
+		_, err := applyInitCoordinatorProfile(o, map[string][]byte{}, cfg, f.lookPath)
+		if path == link && (err == nil || !strings.Contains(err.Error(), "symbolic link")) {
+			t.Fatalf("a linked memory directory: %v", err)
+		}
+		if path == real && err != nil && strings.Contains(err.Error(), "memory directory") {
+			t.Fatalf("a real memory directory: %v", err)
+		}
+	}
+}
+
+func TestCoordinatorRealDirectory(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "example-notes")
+	file := filepath.Join(root, "example-file")
+	link := filepath.Join(root, "example-link")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := realDirectory(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{file, link, filepath.Join(root, "missing")} {
+		if realDirectory(p) == nil {
+			t.Fatalf("%s passed as a real directory", p)
+		}
+	}
+}
+
+func TestInitCoordinatorIsAPersonsStep(t *testing.T) {
+	if reflect.ValueOf(productionCoordinatorProfileByPerson).Pointer() != reflect.ValueOf(coordinatorProfilePersonCheck).Pointer() {
+		t.Fatal("production does not use coordinatorProfilePersonCheck")
+	}
+	for _, marker := range []string{"BB_THREAD_ID", "LOOPTENDER_SUPERVISED_LOOP", "KEEPGOING_SUPERVISED_LOOP"} {
+		t.Run(marker, func(t *testing.T) {
+			f := newSetupFixture(t)
+			t.Setenv(marker, "thr_example")
+			for _, extra := range [][]string{nil, {"--dry-run", "--json"}} {
+				code, out, errOut := f.run(t, append(coordinatorArgs(f, "claude"), extra...), "")
+				if code == 0 || !strings.Contains(errOut, "--role coordinator is a person's step") || strings.Contains(out, "coordinatorProfile") {
+					t.Fatalf("%d: %s%s", code, out, errOut)
+				}
+			}
+			if _, err := os.Lstat(f.destination); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("something was written")
+			}
+			if code, _, errOut := f.run(t, f.args(), ""); code != 0 {
+				t.Fatalf("a task loop was refused too: %s", errOut)
+			}
 		})
 	}
 }

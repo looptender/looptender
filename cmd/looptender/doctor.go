@@ -147,6 +147,9 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	r.Loop = cfg.Loop.Name
 	r.add("config", "ok", "Configuration and configured fallbacks validate.", "")
+	if advice := laneRouteFoldersAdvice(cfg); advice != "" {
+		r.add("lanes.route_folders", "warning", strings.ToUpper(advice[:1])+advice[1:]+".", strings.ToUpper(laneRouteFoldersFix[:1])+laneRouteFoldersFix[1:]+".")
+	}
 	if ts := cfg.TimingSummary(); ts != nil {
 		fix := "Set loop.timing.enabled to false to stop these probes."
 		if ts.OwnerOff {

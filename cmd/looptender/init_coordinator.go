@@ -63,9 +63,26 @@ type initCoordinatorProfile struct {
 	Commands        []initProfileCommand `json:"commands"`
 	AllowedTools    []string             `json:"allowedTools,omitempty"`
 	LaneHandoff     []string             `json:"laneHandoff,omitempty"`
+	LanesOwnFolders bool                 `json:"lanesOwnFoldersOnly"`
 	WritableDirs    []string             `json:"writableDirs"`
 	Path            []string             `json:"path"`
 	Notes           []string             `json:"notes,omitempty"`
+}
+
+var errCoordinatorProfileNotPerson = errors.New("--role coordinator is a person's step: it is refused from an agent session (a BB thread identity, a loop supervisor marker, or on macOS and Linux an agent among the parent processes)")
+
+var coordinatorProfileByPerson = coordinatorProfilePersonCheck
+
+func coordinatorProfilePersonCheck() bool {
+	return coordinatorProfilePersonCheckFor(runtime.GOOS)
+}
+
+func coordinatorProfilePersonCheckFor(goos string) bool {
+	switch goos {
+	case "darwin", "linux":
+		return reviewLevelByPerson()
+	}
+	return enrollByPerson()
 }
 
 func initRoleName(o initOptions) string {
@@ -85,6 +102,9 @@ func initRoleAdmission(o initOptions, visited map[string]bool) error {
 	case initRoleCoordinator:
 	default:
 		return errors.New("--role is task or coordinator")
+	}
+	if !coordinatorProfileByPerson() {
+		return errCoordinatorProfileNotPerson
 	}
 	if o.agent != "" && o.agent != "claude" && o.agent != "codex" {
 		return fmt.Errorf("--role coordinator needs a headless --agent claude or codex; %s is not supported, because the coordinator profile sets a headless route's permissions, commands and writable folders", o.agent)
@@ -191,7 +211,13 @@ func applyInitCoordinatorProfile(o *initOptions, files map[string][]byte, cfg *c
 		p.Toolchains = append(p.Toolchains, t.Name)
 	}
 	p.Commands, p.Notes = r.commands, r.notes
+	if o.memory != nil {
+		return nil, errors.New("--role coordinator cannot be combined with a WORK memory binding (--memory-work, or one carried over by --succeeds; decline that with --no-memory)")
+	}
 	if o.memoryDir != nil {
+		if err := realDirectory(o.memoryDir.Path); err != nil {
+			return nil, fmt.Errorf("--role coordinator: the project memory directory %v", err)
+		}
 		p.WritableDirs = append(p.WritableDirs, o.memoryDir.Path)
 	}
 	p.WritableDirs = append(p.WritableDirs, filepath.Join(o.directory, coordinatorBriefsDir))
@@ -210,22 +236,27 @@ func applyInitCoordinatorProfile(o *initOptions, files map[string][]byte, cfg *c
 	case a.Claude != nil:
 		c := *a.Claude
 		p.PermissionMode = coordinatorClaudePermission
+		named := []struct{ what, path string }{{"the project", p.Workdir}, {"the state folder", cfg.Loop.StateDir}}
+		for _, d := range p.WritableDirs {
+			named = append(named, struct{ what, path string }{"the writable folder", d})
+		}
+		for _, cmd := range p.Commands {
+			named = append(named, struct{ what, path string }{cmd.Name, cmd.Path})
+		}
+		for _, n := range named {
+			if problem := nativelane.ClaudeRulePathProblem(n.path, runtime.GOOS); problem != "" {
+				return nil, fmt.Errorf("--role coordinator: %s at %s %s; move it to a path without them", n.what, n.path, problem)
+			}
+		}
 		for _, cmd := range p.Commands {
 			for _, v := range []string{cmd.Name, cmd.Path} {
-				if err := allowRulePathProblem(v); err != nil {
-					return nil, fmt.Errorf("--role coordinator: %s at %s %v", cmd.Name, cmd.Path, err)
-				}
 				rule := "Bash(" + v + ":*)"
 				if !slices.Contains(p.AllowedTools, rule) {
 					p.AllowedTools = append(p.AllowedTools, rule)
 				}
 			}
 		}
-		if err := allowRulePathProblem(cfg.Loop.StateDir); err != nil {
-			return nil, fmt.Errorf("--role coordinator: the state folder %s %v", cfg.Loop.StateDir, err)
-		}
-		lanes := "//" + strings.TrimPrefix(filepath.ToSlash(nativelane.Dir(cfg.Loop.StateDir)), "/")
-		p.LaneHandoff = []string{"Edit(" + lanes + "/*/" + nativelane.OutDirName + "/handoff.json)", "Edit(" + lanes + "/*/" + nativelane.OutDirName + "/" + nativelane.ReportName + ")"}
+		p.LaneHandoff = nativelane.ClaudeHandoffRules(nativelane.ClaudeAllLanesOutPattern(cfg.Loop.StateDir))
 		c.PermissionMode, c.Effort = coordinatorClaudePermission, o.effort
 		c.ExtraArgs = append(append([]string(nil), c.ExtraArgs...), "--allowedTools", strings.Join(append(append([]string(nil), p.AllowedTools...), p.LaneHandoff...), ","))
 		for _, d := range p.WritableDirs {
@@ -248,6 +279,8 @@ func applyInitCoordinatorProfile(o *initOptions, files map[string][]byte, cfg *c
 		c.Env = withEnv(c.Env, "PATH", pathValue)
 		o.configLoop["codex"] = &c
 	}
+	o.configLoop["lanes_own_folders_only"] = true
+	p.LanesOwnFolders = true
 	next, err := finishInitConfig(o, files)
 	if err != nil {
 		return nil, err
@@ -256,9 +289,43 @@ func applyInitCoordinatorProfile(o *initOptions, files map[string][]byte, cfg *c
 	return next, nil
 }
 
-func allowRulePathProblem(p string) error {
-	if strings.ContainsAny(p, " \t\r\n,()") {
-		return errors.New("contains a space, comma or parenthesis, which an allow rule cannot name; move it to a path without them")
+func realDirectory(p string) error {
+	info, err := os.Lstat(p)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%s cannot be checked: %w", p, err)
+	case info.Mode()&os.ModeSymlink != 0:
+		return fmt.Errorf("%s is a symbolic link; name the real directory", p)
+	case !info.IsDir():
+		return fmt.Errorf("%s is not a directory", p)
+	}
+	return nil
+}
+
+func createCoordinatorBriefs(setupDir string) (string, error) {
+	p := filepath.Join(setupDir, coordinatorBriefsDir)
+	if err := os.Mkdir(p, 0o700); err != nil {
+		return p, fmt.Errorf("the briefs folder %s could not be created: %w", p, err)
+	}
+	if err := os.Chmod(p, 0o700); err != nil {
+		return p, fmt.Errorf("the briefs folder %s: %w", p, err)
+	}
+	return p, checkCoordinatorBriefs(p, setupDir)
+}
+
+func checkCoordinatorBriefs(p, setupDir string) error {
+	if filepath.Dir(p) != setupDir {
+		return fmt.Errorf("the briefs folder %s is not directly inside the setup directory %s", p, setupDir)
+	}
+	if err := realDirectory(p); err != nil {
+		return fmt.Errorf("the briefs folder %v", err)
+	}
+	info, err := os.Lstat(p)
+	if err != nil {
+		return err
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+		return fmt.Errorf("the briefs folder %s has mode %04o, not 0700", p, info.Mode().Perm())
 	}
 	return nil
 }
@@ -334,10 +401,17 @@ func printInitCoordinatorProfile(w io.Writer, o initOptions) {
 	}
 	fmt.Fprintf(w, "  Also writable: %s\n", strings.Join(p.WritableDirs, ", "))
 	fmt.Fprintf(w, "  PATH: %s\n", strings.Join(p.Path, string(os.PathListSeparator)))
+	if p.LanesOwnFolders {
+		fmt.Fprintln(w, "  Lanes: only their own folders; they do not inherit the folders above (loop.lanes_own_folders_only: true)")
+	}
 	for _, n := range p.Notes {
 		fmt.Fprintf(w, "  Note: %s\n", n)
 	}
-	fmt.Fprintln(w, "  Nothing else is allowed: no permission flag beyond this list, and no mode that skips permission checks.")
+	if p.Adapter == "codex" {
+		fmt.Fprintln(w, "  Codex has no command list: its sandbox governs what runs. The profile adds no permission flag beyond the above, and no mode that skips permission checks.")
+	} else {
+		fmt.Fprintln(w, "  No other command is allowed by the profile: no permission flag beyond this list, and no mode that skips permission checks.")
+	}
 }
 
 func orDefault(s, d string) string {
@@ -347,14 +421,9 @@ func orDefault(s, d string) string {
 	return s
 }
 
-func initRecordCoordinatorBriefs(e env, o initOptions, tell io.Writer) {
+func initRecordCoordinatorBriefs(o initOptions, tell io.Writer) {
 	if o.coordinator == nil {
 		return
 	}
-	dir := filepath.Join(o.directory, coordinatorBriefsDir)
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-		e.errf("init: warning: the briefs folder %s was not created: %v; create it before the first turn", dir, err)
-		return
-	}
-	fmt.Fprintf(tell, "Created the coordinator's briefs folder: %s\n", dir)
+	fmt.Fprintf(tell, "Created the coordinator's briefs folder: %s\n", filepath.Join(o.directory, coordinatorBriefsDir))
 }
