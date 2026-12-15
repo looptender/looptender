@@ -9,6 +9,7 @@ var printPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 const (
 	MaxForwards       = 24
+	UrgentReserve     = 6
 	ForwardsPerMinute = 3
 )
 
@@ -29,7 +30,7 @@ func (f Forwards) valid(since time.Time) bool {
 	if f.Failed < 0 || f.FailedAt.IsZero() != (f.Failed == 0) {
 		return false
 	}
-	if f.Sent < 0 || f.Sent > MaxForwards || f.MinuteN < 0 || f.MinuteN > ForwardsPerMinute || f.MinuteAt.IsZero() != (f.MinuteN == 0) || f.Folded < 0 {
+	if f.Sent < 0 || f.MinuteN < 0 || f.MinuteAt.IsZero() != (f.MinuteN == 0) || f.Folded < 0 {
 		return false
 	}
 	return f.FailedAt.IsZero() || !f.FailedAt.Before(since)
@@ -71,7 +72,12 @@ func (r Record) ForwardsFailed() (int, time.Time) {
 	return r.Forwards.Failed, r.Forwards.FailedAt
 }
 
-func ClaimForward(r Record, now time.Time) (Record, bool) {
+func (r Record) digestWithinHour(now time.Time) bool {
+	next, ok := r.NextDigest()
+	return ok && next.Sub(now) <= time.Hour
+}
+
+func ClaimForward(r Record, urgent bool, now time.Time) (Record, bool) {
 	f := Forwards{}
 	if r.Forwards != nil {
 		f = *r.Forwards
@@ -80,7 +86,11 @@ func ClaimForward(r Record, now time.Time) (Record, bool) {
 	if !f.MinuteAt.Equal(minute) {
 		f.MinuteAt, f.MinuteN = minute, 0
 	}
-	if f.Sent >= MaxForwards || f.MinuteN >= ForwardsPerMinute {
+	allowed := f.Sent < MaxForwards-UrgentReserve && f.MinuteN < ForwardsPerMinute
+	if urgent {
+		allowed = f.Sent < MaxForwards || !r.digestWithinHour(now)
+	}
+	if !allowed {
 		if f.MinuteN == 0 {
 			f.MinuteAt = time.Time{}
 		}
@@ -102,4 +112,8 @@ func (r Record) ForwardsFolded() int {
 		return 0
 	}
 	return r.Forwards.Folded
+}
+
+func (r Record) FoldedToDigest() bool {
+	return r.DigestEvery() != DigestOff
 }

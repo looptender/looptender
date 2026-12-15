@@ -120,14 +120,16 @@ func awayForward(parent context.Context, cfg *config.Config, e report.Event) {
 		if unreadable || cur == nil || cur.ID != r.ID || !cur.Active() {
 			return away.Change{}, nil
 		}
-		next, ok := away.ClaimForward(*cur, now)
+		next, ok := away.ClaimForward(*cur, code == "refused" || code == "spend", now)
 		if !ok && print != "" {
 			next.Forwards.AllHeld = print
 		}
 		claimed = ok
 		return away.Change{Next: &next}, nil
 	})
-	if err == nil && !claimed {
+	if err != nil {
+		_ = away.NoteUnrecorded(dir, r.ID, now)
+	} else if !claimed {
 		return
 	}
 	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
