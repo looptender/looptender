@@ -1,7 +1,7 @@
 # Answering permission prompts while away
 
-Status: draft, needs a decision. Nothing here is built. The direction was
-decided on 2026-12-15 (below). The questions at the end are still open.
+Status: decided by the owner on 2026-12-15. Nothing here is built. Every
+question at the end, P1 to P11, was answered "yes" as recommended.
 
 A permission prompt is an agent's harness asking its person before a step runs:
 "allow this shell command?", "allow this file edit?", "allow this tool?". It
@@ -23,18 +23,24 @@ far Looptender may answer them on the person's behalf. It builds on
   matter. Offer the "named threads may go ahead without asking" box at
   Unleashed. Offer the screen-reading agent last.
 
-## Still needs the owner's answer
+## Decided (owner answers, 2026-12-15)
 
-Questions P1 to P11 in [section 9](#9-questions-for-the-owner-p1-to-p11). The
-main ones:
+The owner answered yes to all of P1 to P11 in
+[section 9](#9-questions-for-the-owner-p1-to-p11), as recommended. In short:
 
-- what the phone may show of a prompt, given that commands can carry
-  credentials (P3);
-- the box, which is outside the closed list in Unleashed sentence C and needs
-  the change to C quoted in [section 8](#8-agentsmd) (P4, P5);
-- the new AGENTS.md sentence (P7);
-- whether options 2 and 3 are offered at all (P9, P10);
-- whether matching the harness's structured request against a fixed list is
+- the phone answer comes first, at every level, with the narrowest allow only
+  (P1, P2);
+- a command or path reaches Telegram only in the fixed safe shape, and Allow
+  is offered only then (P3);
+- the named-threads box is offered at Unleashed after the sealed state, with
+  its limits and its best-effort exclusions (P4, P6);
+- the two changes to Unleashed sentence C in [section 8](#8-agentsmd) land
+  word for word, as their own commit, with the box's first code slice (P5);
+- the new AGENTS.md sentence in [section 8](#8-agentsmd) lands word for word,
+  as its own commit, with the first code slice (P7);
+- answered steps' details are kept on the device only (P8);
+- options 2 and 3 are not built now (P9, P10);
+- matching the harness's structured request against a fixed list is not
   reading transcript text (P11).
 
 ## 1. What happens today
@@ -388,6 +394,8 @@ conversation. The safe-shape check in 4.1 reads the same request, only to
 decide what is shown.
 
 ## 9. Questions for the owner (P1 to P11)
+
+All answered yes, as recommended, by the owner on 2026-12-15.
 
 | # | Question | Recommendation |
 | --- | --- | --- |
