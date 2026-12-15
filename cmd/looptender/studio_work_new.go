@@ -835,6 +835,7 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 		Branch:     rv.branch,
 		PromptText: rv.brief,
 		SpentUntil: spentUntil,
+		OwnFolders: cfg.Loop.LanesOwnFoldersOnly,
 	}, deps)
 	sessHash := studioWorkSessionRef(session)
 	if err != nil {

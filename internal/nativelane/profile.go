@@ -139,12 +139,23 @@ func joinedShortFlag(arg string) bool {
 }
 
 func LaneAgent(a config.Agent, worktree, handoff, id string) (config.Agent, error) {
+	return LaneAgentWith(a, worktree, handoff, id, false)
+}
+
+func LaneAgentWith(a config.Agent, worktree, handoff, id string, ownFolders bool) (config.Agent, error) {
 	switch {
 	case a.Adapter == "claude" && a.Claude != nil:
 		c := *a.Claude
 		c.Workdir = worktree
 		c.Env = laneEnv(c.Env, handoff, id)
 		c.ExtraArgs = append([]string(nil), c.ExtraArgs...)
+		if ownFolders {
+			args, err := narrowClaudeLaneRules(withoutClaudeAddDirs(c.ExtraArgs), handoff, id)
+			if err != nil {
+				return config.Agent{}, err
+			}
+			c.ExtraArgs = args
+		}
 		a.Claude = &c
 		return a, nil
 	case a.Adapter == "codex" && a.Codex != nil:
@@ -155,11 +166,26 @@ func LaneAgent(a config.Agent, worktree, handoff, id string) (config.Agent, erro
 		c.Workdir = worktree
 		c.Env = laneEnv(c.Env, handoff, id)
 		c.ExtraArgs = append([]string(nil), c.ExtraArgs...)
+		c.WritableRoots, c.NetworkAccess = nil, false
 		c.AddDirs = []string{filepath.Dir(handoff)}
 		a.Codex = &c
 		return a, nil
 	}
 	return config.Agent{}, fmt.Errorf("native lanes: route adapter %q (provider %q) is not supported yet; this build runs headless Claude Code and Codex lanes only", a.Adapter, RouteProvider(a))
+}
+
+func withoutClaudeAddDirs(args []string) []string {
+	out := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--add-dir":
+			i++
+		case strings.HasPrefix(args[i], "--add-dir="):
+		default:
+			out = append(out, args[i])
+		}
+	}
+	return out
 }
 
 func observeAgent(route config.Agent, routeFound bool, l Lane, handoff string) config.Agent {

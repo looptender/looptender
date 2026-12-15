@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/billing"
 )
@@ -148,6 +150,8 @@ type Codex struct {
 	Model            string            `yaml:"model,omitempty"`
 	Sandbox          string            `yaml:"sandbox,omitempty"`
 	SkipGitRepoCheck bool              `yaml:"skip_git_repo_check,omitempty"`
+	WritableRoots    []string          `yaml:"writable_roots,omitempty"`
+	NetworkAccess    bool              `yaml:"network_access,omitempty"`
 	ExtraArgs        []string          `yaml:"extra_args,omitempty"`
 	Env              map[string]string `yaml:"env,omitempty"`
 	AddDirs          []string          `yaml:"-"`
@@ -421,10 +425,50 @@ func (a Agent) validate(where string) []error {
 		if a.Codex.Workdir == "" {
 			add("codex.workdir is required")
 		}
+		a.Codex.validateWorkspaceWrite(add)
 	case a.Adapter == CustomAdapter && a.Custom != nil:
 		a.Custom.validate(add)
 	}
 	return errs
+}
+
+const (
+	CodexWorkspaceWrite   = "workspace-write"
+	MaxCodexWritableRoots = 16
+)
+
+func (c *Codex) validateWorkspaceWrite(add func(string, ...any)) {
+	if (len(c.WritableRoots) > 0 || c.NetworkAccess) && c.Sandbox != CodexWorkspaceWrite {
+		add("codex.writable_roots and codex.network_access need codex.sandbox: %s", CodexWorkspaceWrite)
+	}
+	if len(c.WritableRoots) > MaxCodexWritableRoots {
+		add("codex.writable_roots: at most %d directories", MaxCodexWritableRoots)
+	}
+	for _, d := range c.WritableRoots {
+		if problem := CodexWritableRootProblem(d); problem != "" {
+			add("codex.writable_roots: %q %s", d, problem)
+			break
+		}
+	}
+}
+
+func CodexWritableRootProblem(d string) string {
+	switch {
+	case !filepath.IsAbs(d):
+		return "must be an absolute path"
+	case filepath.Clean(d) != d:
+		return "must be a clean path"
+	case filepath.Dir(d) == d:
+		return "cannot be the file system root"
+	case !utf8.ValidString(d):
+		return "must be valid UTF-8"
+	}
+	for _, r := range d {
+		if unicode.IsControl(r) {
+			return "cannot carry control characters"
+		}
+	}
+	return ""
 }
 
 func (a Agent) BillingBasis() billing.Basis { return billing.Of(a.Billing) }

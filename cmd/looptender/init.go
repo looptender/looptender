@@ -78,6 +78,15 @@ type initOptions struct {
 	laneExtensions                                       int
 	idleSpacing                                          initIdleSpacing
 
+	role            string
+	toolchains      []string
+	toolchainsGiven bool
+	effort          string
+	coordinator     *initCoordinatorProfile
+	configLoop      map[string]any
+	configSpacing   bool
+	configStandard  *config.Routes
+
 	repositoryFlags        repositoryFlags
 	repositories           []initRepository
 	repositoriesNotCarried string
@@ -165,6 +174,15 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.BoolVar(&o.noIdleSpacing, "no-idle-spacing", false, "leave progress.idle_spacing out of the new configuration: an idle session is then woken at every eligible check (setup otherwise writes first 10m, max 50m)")
 	fs.BoolVar(&o.laneProgress, "lane-progress", false, "opt in: also count a lane starting or finishing a turn as progress for --no-progress-timeout, a bounded number of times without Git progress (progress.lanes; for a coordinator whose lanes do the work; with --succeeds, the continued loop's setting is carried)")
 	fs.BoolVar(&o.allowShare, "allow-second-loop", false, "set up this loop even though another enabled loop supervises the same session")
+	fs.StringVar(&o.role, "role", "", "task (the default) or coordinator: with a headless --agent claude or codex, coordinator writes the coordinator profile (permissions, commands, writable folders and PATH) from a fixed template")
+	fs.Func("toolchain", "with --role coordinator: a toolchain the coordinator may run (go, node, cargo, python, or none); repeatable or comma-separated (default: chosen from go.mod, package.json, Cargo.toml and pyproject.toml in the project root)", func(s string) error {
+		o.toolchainsGiven = true
+		for _, name := range strings.Split(s, ",") {
+			o.toolchains = append(o.toolchains, strings.TrimSpace(name))
+		}
+		return nil
+	})
+	fs.StringVar(&o.effort, "effort", "", "with --role coordinator: the route's effort (Claude Code effort, or Codex model_reasoning_effort)")
 	fs.BoolVar(&asJSON, "json", false, "print a versioned setup result; requires --non-interactive")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -214,6 +232,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: %v", err)
 		return exitUsage
 	}
+	if err := initRoleAdmission(o, visited); err != nil {
+		e.errf("init: %v; nothing was written", err)
+		return exitUsage
+	}
 	if o.agent == config.SessionpipeAdapter && o.contextImport == initContextImportCurrent {
 		e.errf("init: --context-import current: %v; nothing was created", contextimport.ErrNoConversation)
 		return exitUsage
@@ -234,6 +256,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			err = snapshot.ErrCreation
 		}
 		e.errf("init: %v", err)
+		return exitUsage
+	}
+	if err := initRoleAdmission(o, visited); err != nil {
+		e.errf("init: %v; nothing was written", err)
 		return exitUsage
 	}
 	if err := initContextImportProblem(o, visited); err != nil {
@@ -264,6 +290,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	o.reviewCarry = planReviewLevelCarry(o.succeeds)
 	if err := planInitMemoryDir(e, &o, cfg); err != nil {
 		e.errf("init: %v", err)
+		return exitUsage
+	}
+	if cfg, err = applyInitCoordinatorProfile(&o, files, cfg, lookPath); err != nil {
+		e.errf("init: %v; nothing was written", err)
 		return exitUsage
 	}
 	if err := planInitAgreement(&o, visited); err != nil {
@@ -315,6 +345,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stderr)
 			initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stderr)
 			initRecordContextImport(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
+			initRecordCoordinatorBriefs(o, e.stderr)
 			initRecordAgreement(e, o, e.stderr)
 		}
 		return printInitJSON(e, o, cfg, goal)
@@ -394,6 +425,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	printInitAgreement(e.stdout, o)
 	printInitModelPolicy(e.stdout, cfg, o)
 	printInitRouteProfile(e.stdout, cfg, o)
+	printInitCoordinatorProfile(e.stdout, o)
 	if o.short {
 		printShortInitDefaults(e.stdout, o)
 	}
@@ -428,6 +460,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stdout)
 	initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stdout)
 	initRecordContextImport(e, o, cfgPath, e.stdout)
+	initRecordCoordinatorBriefs(o, e.stdout)
 	initRecordAgreement(e, o, e.stdout)
 	if goal != nil {
 		printGoal(e, goal.Summary(), false)
@@ -983,31 +1016,11 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	if policy != nil {
 		loop["model_policy"] = policy
 	}
-	b, err := yaml.Marshal(map[string]any{"version": 1, "loop": loop})
+	o.configLoop, o.configSpacing, o.configStandard = loop, spacing != nil, standard
+	cfg, err := finishInitConfig(o, files)
 	if err != nil {
 		return fail(err)
 	}
-	if spacing != nil {
-		b = append([]byte(setupIdleSpacingComment), b...)
-	}
-	cfg, err := config.Parse(b)
-	if err != nil {
-		return fail(err)
-	}
-	if len(fallbacks.Candidates) > 0 {
-		cfg.FallbackSet, _ = config.ParseFallbacks(files["fallbacks.yaml"])
-	}
-	if standard != nil {
-		cfg.FallbackSet, cfg.RouteList.Skipped = standard.Resolve(cfg.Loop)
-		cfg.RouteList.Source, cfg.RouteList.Profile = config.RoutesStandard, cfg.Loop.RouteProfile
-	}
-	if err := modelPolicyRefusal(cfg.Loop.ModelPolicy, config.Outside(cfg.ModelPolicyRoutes())); err != nil {
-		if o.modelPolicyFrom != "" {
-			err = fmt.Errorf("%w\n  The policy was carried over from loop %s; name another with --model-policy FILE, or decline it with --no-model-policy.", err, o.modelPolicyFrom)
-		}
-		return fail(err)
-	}
-	files[config.FileName] = b
 	files["prompt.md"] = []byte(initPrompt(o.task, filepath.Join(o.directory, config.FileName)))
 	if o.withGoal {
 		files["task.md"] = []byte(o.task)
@@ -1020,6 +1033,35 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 		return fail(err)
 	}
 	return files, cfg, nil
+}
+
+func finishInitConfig(o *initOptions, files map[string][]byte) (*config.Config, error) {
+	b, err := yaml.Marshal(map[string]any{"version": 1, "loop": o.configLoop})
+	if err != nil {
+		return nil, err
+	}
+	if o.configSpacing {
+		b = append([]byte(setupIdleSpacingComment), b...)
+	}
+	cfg, err := config.Parse(b)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := files["fallbacks.yaml"]; ok {
+		cfg.FallbackSet, _ = config.ParseFallbacks(files["fallbacks.yaml"])
+	}
+	if o.configStandard != nil {
+		cfg.FallbackSet, cfg.RouteList.Skipped = o.configStandard.Resolve(cfg.Loop)
+		cfg.RouteList.Source, cfg.RouteList.Profile = config.RoutesStandard, cfg.Loop.RouteProfile
+	}
+	if err := modelPolicyRefusal(cfg.Loop.ModelPolicy, config.Outside(cfg.ModelPolicyRoutes())); err != nil {
+		if o.modelPolicyFrom != "" {
+			err = fmt.Errorf("%w\n  The policy was carried over from loop %s; name another with --model-policy FILE, or decline it with --no-model-policy.", err, o.modelPolicyFrom)
+		}
+		return nil, err
+	}
+	files[config.FileName] = b
+	return cfg, nil
 }
 
 func initAgent(kind, account, group, model, project string, lookPath func(string) (string, error)) (config.Agent, error) {
@@ -1194,6 +1236,10 @@ func writeInit(dir string, files map[string][]byte, spec *control.GoalSpec) (*co
 	return writeInitWithCreation(dir, files, spec, nil)
 }
 func writeInitDefault(dir string, files map[string][]byte, spec *control.GoalSpec) (*control.Goal, error) {
+	return writeInitDefaultWith(dir, files, spec, nil)
+}
+
+func writeInitDefaultWith(dir string, files map[string][]byte, spec *control.GoalSpec, prepare func(dir string) (string, error)) (*control.Goal, error) {
 	if b, ok := files["prompt.md"]; ok {
 		if err := prompt.ValidatePolicyOutput(b); err != nil {
 			return nil, fmt.Errorf("generated prompt refused (%s); no setup written", config.PromptFileProblem(err))
@@ -1219,6 +1265,17 @@ func writeInitDefault(dir string, files map[string][]byte, spec *control.GoalSpe
 			_ = os.Remove(dir)
 		}
 	}()
+	if prepare != nil {
+		p, err := prepare(dir)
+		if p != "" {
+			if info, lerr := os.Lstat(p); lerr == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
+				created = append(created, p)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 	for name, b := range files {
 		p := filepath.Join(dir, name)
 		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -112,6 +113,137 @@ func TestCodexLaneAgentAddsOnlyTheHandoffFolder(t *testing.T) {
 	}
 	if route.Codex.AddDirs != nil || route.Codex.Env[EnvLaneID] != "" {
 		t.Fatal("the configured route was changed")
+	}
+}
+
+func TestCodexLaneAgentDropsTheCoordinatorsWritableRootsAndNetwork(t *testing.T) {
+	route := codexRoute("workspace-write")
+	route.Codex.WritableRoots, route.Codex.NetworkAccess = []string{"/example/notes"}, true
+	a, err := LaneAgent(route, "/example/state/native-lanes/docs/worktree", "/example/state/native-lanes/docs/out/handoff.json", "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Codex.WritableRoots != nil || a.Codex.NetworkAccess {
+		t.Fatalf("lane agent %+v", a.Codex)
+	}
+	if len(route.Codex.WritableRoots) != 1 || !route.Codex.NetworkAccess {
+		t.Fatal("the configured route was changed")
+	}
+}
+
+const exampleLanes = "//example/state/native-lanes"
+
+func claudeLaneArgs(t *testing.T, extra []string, id string, own bool) []string {
+	t.Helper()
+	route := config.Agent{Adapter: "claude", Provider: "claude-code", Claude: &config.Claude{CLI: "/example/bin/claude", ExtraArgs: extra}}
+	lane, err := LaneAgentWith(route, "/example/state/native-lanes/"+id+"/worktree", "/example/state/native-lanes/"+id+"/out/handoff.json", id, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(route.Claude.ExtraArgs, extra) {
+		t.Fatal("the configured route was changed")
+	}
+	return lane.Claude.ExtraArgs
+}
+
+func TestClaudeLaneWithoutTheOptInPassesTheRouteArgsByteForByte(t *testing.T) {
+	extra := []string{
+		"--allowedTools", "Read(" + exampleLanes + "/*/out/report.md),Edit(" + exampleLanes + "/*/out/handoff.json)",
+		"--allowed-tools", "Bash(//example/native-lanes/bin/git:*)", "Edit(" + exampleLanes + "/*/out/report.md)",
+		"--allowedTools=Bash(git:*) Edit(" + exampleLanes + "/b/out/handoff.json)",
+		"--add-dir", "/example/notes", "--add-dir=/example/loop/briefs", "--permission-mode", "acceptEdits",
+	}
+	for _, id := range []string{"a", "b"} {
+		if got := claudeLaneArgs(t, extra, id, false); !slices.Equal(got, extra) {
+			t.Fatalf("lane %s args %q, want the route's %q", id, got, extra)
+		}
+	}
+}
+
+func TestClaudeLaneWithTheOptInOnlyNarrowsTheWildcardEdits(t *testing.T) {
+	handoffWild := "Edit(" + exampleLanes + "/*/out/handoff.json)"
+	reportWild := "Edit(" + exampleLanes + "/*/out/report.md)"
+	for _, c := range []struct {
+		name  string
+		extra []string
+		want  []string
+	}{
+		{"both wildcards with another rule",
+			[]string{"--allowedTools", "Bash(git:*)," + handoffWild + "," + reportWild, "--add-dir", "/example/notes"},
+			[]string{"--allowedTools", "Bash(git:*),Edit(" + exampleLanes + "/a/out/handoff.json),Edit(" + exampleLanes + "/a/out/report.md)"}},
+		{"a handoff-only rule gives only the handoff",
+			[]string{"--allowedTools", handoffWild},
+			[]string{"--allowedTools", "Edit(" + exampleLanes + "/a/out/handoff.json)"}},
+		{"a report-only rule in the joined form",
+			[]string{"--allowedTools=" + reportWild, "--model", "example-model"},
+			[]string{"--allowedTools=Edit(" + exampleLanes + "/a/out/report.md)", "--model", "example-model"}},
+		{"a Read rule stays a Read rule",
+			[]string{"--allowedTools", "Read(" + exampleLanes + "/*/out/report.md)"},
+			[]string{"--allowedTools", "Read(" + exampleLanes + "/*/out/report.md)"}},
+		{"a Bash rule with native-lanes in its path stays",
+			[]string{"--allowedTools", "Bash(//example/native-lanes/bin/git:*)"},
+			[]string{"--allowedTools", "Bash(//example/native-lanes/bin/git:*)"}},
+		{"another lane's rule and the old path stay as written",
+			[]string{"--allowed-tools", "Edit(" + exampleLanes + "/b/out/handoff.json)", "Edit(" + exampleLanes + "/*/handoff.json)"},
+			[]string{"--allowed-tools", "Edit(" + exampleLanes + "/b/out/handoff.json)", "Edit(" + exampleLanes + "/*/handoff.json)"}},
+		{"another loop's wildcard stays",
+			[]string{"--allowedTools", "Edit(//other/state/native-lanes/*/out/handoff.json)"},
+			[]string{"--allowedTools", "Edit(//other/state/native-lanes/*/out/handoff.json)"}},
+		{"no lane rule adds nothing",
+			[]string{"--allowedTools", "Bash(git:*)"},
+			[]string{"--allowedTools", "Bash(git:*)"}},
+		{"no allow list adds nothing",
+			[]string{"--add-dir", "/example/notes"},
+			[]string{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := claudeLaneArgs(t, c.extra, "a", true)
+			if !slices.Equal(got, c.want) {
+				t.Fatalf("lane args %q, want %q", got, c.want)
+			}
+		})
+	}
+	route := config.Agent{Adapter: "claude", Provider: "claude-code", Claude: &config.Claude{ExtraArgs: []string{"--allowedTools", "Edit(//example/st*te/native-lanes/*/out/handoff.json)"}}}
+	if _, err := LaneAgentWith(route, "/example/st*te/native-lanes/a/worktree", "/example/st*te/native-lanes/a/out/handoff.json", "a", true); err == nil {
+		t.Fatal("a handoff folder with a glob character was named in a rule")
+	}
+}
+
+func TestSplitClaudeRulesOnUnicodeSpace(t *testing.T) {
+	for _, sep := range []string{",", " ", "\u00a0", "\u2003", ", \u2003"} {
+		got := splitClaudeRules("Bash(git:*)" + sep + "Edit(//example/a b)" + sep + "Read")
+		if want := []string{"Bash(git:*)", "Edit(//example/a b)", "Read"}; !slices.Equal(got, want) {
+			t.Fatalf("separator %q: %q", sep, got)
+		}
+	}
+}
+
+func TestClaudeRulePathProblem(t *testing.T) {
+	for _, c := range []struct {
+		path, goos string
+		ok         bool
+	}{
+		{"/example/state", "linux", true},
+		{"/example/state-1_2.x", "darwin", true},
+		{"C:\\example\\state", "windows", true},
+		{"/example/with space", "linux", false},
+		{"/example/with\u00a0space", "linux", false},
+		{"/example/with\u2003space", "darwin", false},
+		{"/example/a,b", "linux", false},
+		{"/example/a(b)", "linux", false},
+		{"/example/st*te", "linux", false},
+		{"/example/st?te", "linux", false},
+		{"/example/[state]", "linux", false},
+		{"/example/{a,b}", "linux", false},
+		{"/example/!state", "linux", false},
+		{"/example/#state", "linux", false},
+		{"/example/a:b", "linux", false},
+		{"/example/a\\b", "linux", false},
+		{"C:\\example\\st*te", "windows", false},
+	} {
+		if got := ClaudeRulePathProblem(c.path, c.goos) == ""; got != c.ok {
+			t.Errorf("%q on %s: ok %t, want %t", c.path, c.goos, got, c.ok)
+		}
 	}
 }
 
