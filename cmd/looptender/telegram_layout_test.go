@@ -63,7 +63,7 @@ func withResume(f *refreshFixture) {
 	}
 }
 
-func TestTheStatusCardKeepsButtonsInShortRows(t *testing.T) {
+func TestTelegramRefreshLayoutKeepsButtonsInShortRows(t *testing.T) {
 	for _, tc := range []struct {
 		loops  int
 		resume bool
@@ -106,7 +106,7 @@ func TestTheStatusCardKeepsButtonsInShortRows(t *testing.T) {
 	}
 }
 
-func TestPickingALoopShowsItsOwnButtonsOnTheSameCard(t *testing.T) {
+func TestTelegramRefreshLayoutPickShowsTheLoopsButtonsOnTheSameCard(t *testing.T) {
 	f := newRefreshFixture(t, 3)
 	withResume(f)
 	f.say(t, 30, "/status")
@@ -144,7 +144,7 @@ func TestPickingALoopShowsItsOwnButtonsOnTheSameCard(t *testing.T) {
 	}
 }
 
-func TestAPickIsRefusedOffAStatusCardOrFromAnotherPairing(t *testing.T) {
+func TestTelegramRefreshLayoutPickRefusedOffAStatusCardOrFromAnotherPairing(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		mutate func(f *refreshFixture, m map[string]any, cb map[string]any)
@@ -183,7 +183,7 @@ func TestAPickIsRefusedOffAStatusCardOrFromAnotherPairing(t *testing.T) {
 	}
 }
 
-func TestAPickChecksTheCardsChatItself(t *testing.T) {
+func TestTelegramRefreshLayoutPickChecksTheCardsChatItself(t *testing.T) {
 	f := newRefreshFixture(t, 2)
 	m := f.message(44, 1795000000, false)
 	cb := map[string]any{"id": "example-pick", "from": map[string]any{"id": 7001, "is_bot": false}, "message": m, "data": telegram.PickData(f.rec, f.file.Entries[0].ID)}
@@ -206,7 +206,7 @@ func TestAPickChecksTheCardsChatItself(t *testing.T) {
 	}
 }
 
-func TestLoopsSharingANameAreToldApartOnlyWhenTheyClash(t *testing.T) {
+func TestTelegramRefreshLayoutLoopsSharingANameToldApartOnlyWhenTheyClash(t *testing.T) {
 	type loop struct {
 		name, project string
 		live          bool
@@ -279,7 +279,7 @@ func TestLoopsSharingANameAreToldApartOnlyWhenTheyClash(t *testing.T) {
 	}
 }
 
-func TestANewStatusCardTakesTheButtonsOffTheLastOne(t *testing.T) {
+func TestTelegramRefreshLayoutNewCardTakesTheButtonsOffTheLastOne(t *testing.T) {
 	f := newRefreshFixture(t, 1)
 	f.say(t, 30, "/status")
 	if len(f.cleared) != 0 {
@@ -304,7 +304,7 @@ func TestANewStatusCardTakesTheButtonsOffTheLastOne(t *testing.T) {
 	}
 }
 
-func TestPlainTextGetsOneSpacedPointerToHelp(t *testing.T) {
+func TestTelegramRefreshLayoutPlainTextGetsOneSpacedPointerToHelp(t *testing.T) {
 	f := newRefreshFixture(t, 1)
 	hints := func() int {
 		n := 0

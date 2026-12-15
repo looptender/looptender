@@ -168,7 +168,7 @@ func TestTelegramRefreshEditExactResponse(t *testing.T) {
 	}
 }
 
-func TestPickDataNamesOneScopeOfOnePairing(t *testing.T) {
+func TestTelegramRefreshPickDataNamesOneScopeOfOnePairing(t *testing.T) {
 	rec := PairingRecord{BotID: 100001, AllowedUserID: 7001, AllowedChatID: 7001, PairedAt: time.Unix(1795000000, 0)}
 	const id = "loop_0123456789abcdef0123456789abcdef"
 	for _, scope := range []string{"", id} {
