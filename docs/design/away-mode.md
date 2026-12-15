@@ -2278,26 +2278,26 @@ adds only one Telegram line, chosen from a fixed list:
 
 **Questions for the owner (36 to 40).**
 
-36. **Is an urgent question the right form?** Recommended: yes, so a note is
-    never lost and is in the summary. Alternative: a separate
-    `looptender notify` command with its own record, which is more to build
-    and review.
-37. **Text by default?** Recommended: no; the fixed line by default, and text
-    behind a per-absence opt-in with the checks above, offered only when the
-    names opt-in is on. Two consequences of turning text on: the agent's text
-    can carry loop and project names, which is why it needs the names opt-in;
-    and keeping refusal content off the device becomes cooperative, because
-    Looptender does not read a note's meaning. Alternative: text by default
-    with the same checks, against question 26.
-38. **The caps.** Recommended: 1 per loop per hour, 4 per loop per absence,
-    within the 24 and outside the reserved 6. Alternative: one shared cap of
-    4 per absence for all loops.
-39. **Outside away mode?** Recommended: not now. Alternative: the same
-    command while present, to a person's own Telegram pairing, under the same
-    caps.
-40. **Lanes.** Recommended: lanes ask their coordinator, which decides.
-    Alternative: lanes may send, counted against their coordinator loop's
-    cap.
+36. **The form.** On the phone: "a loop has an urgent question · 1
+    waiting"; the full note waits in `back`. What could go wrong: little; a
+    note is never lost because it is also a question. Recommended: an urgent
+    question (`away ask --urgent`), not a separate notify command.
+37. **Note text.** On the phone: the agent's own one-line note, under the
+    fixed line. What could go wrong: the text can name loops and projects, so
+    it is offered only when names are on; and keeping refusal details out
+    then relies on the agent following its rule, because Looptender does not
+    judge meaning. Recommended: off by default, a tick box per absence that
+    needs the names box.
+38. **The caps.** On the phone: at most one note per loop an hour, four per
+    loop per absence. What could go wrong: a fifth urgent thing waits for the
+    digest. Recommended: those caps, inside the existing 24 and never using
+    the 6 kept for refusal and spend holds.
+39. **Outside away mode.** On the phone: nothing, unless you are away. What
+    could go wrong: a note you would have wanted while present goes to the
+    usual notices instead. Recommended: away mode only, for now.
+40. **Lanes.** On the phone: notes come only from coordinators. What could
+    go wrong: a lane's urgent point waits for its coordinator's next turn.
+    Recommended: lanes ask their coordinator, which decides.
 
 Not verified: none of this is built. The secret patterns were written for the
 work log and were not checked against short free text; the Telegram limits
