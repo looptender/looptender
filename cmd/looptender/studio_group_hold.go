@@ -127,6 +127,10 @@ func studioGroupItemLine(it panelGroupItem, action string) string {
 		atLeast = true
 	}
 	switch {
+	case it.loop.nativeUnsure && lanes > 0:
+		return fmt.Sprintf("%s will be stopped; at least %d of its lanes will keep running, and others could not be read.", name, lanes)
+	case it.loop.nativeUnsure:
+		return name + " will be stopped; its lanes could not all be read, and any running keep running."
 	case lanes > 0 && atLeast:
 		return fmt.Sprintf("%s will be stopped; at least %d of its lanes will keep running.", name, lanes)
 	case lanes > 0:

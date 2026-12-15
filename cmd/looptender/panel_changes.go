@@ -637,7 +637,7 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 			}
 		}
 	}
-	return panelReviewed{preview: p, studio: studioHoldReview(p, loop, ctl, reach), entry: entry, loop: loop.Name, digest: controlDigest(ctl)}, nil
+	return panelReviewed{preview: p, studio: studioHoldReview(p, loop, ctl, reach, now), entry: entry, loop: loop.Name, digest: controlDigest(ctl)}, nil
 }
 
 func (c *panelChanges) keep(value string, f panelForm) {

@@ -471,8 +471,12 @@ out. An observed loop is described as no longer checked, never as stopped.
 Queued lane messages that BB may still run are in the second line, and the
 first says when no supervisor is answering, because the next check may then not
 come. A loop checked by ticks from a scheduler outside looptender does not get
-that warning. Lane counts say "at least" when a Looptender lane's state is
-unknown or its record cannot be read.
+that warning; its review says when that scheduler last checked it. When a
+Looptender lane's state is unknown or its record cannot be read, the review
+says the lanes could not all be read, never that none is running. Every refusal
+that confirming can return is either foreseen by the review of `all`, which
+leaves that loop out, or comes from a change after the review; a test reads the
+refusals from the code and fails on one that is neither.
 
 Who may do what:
 

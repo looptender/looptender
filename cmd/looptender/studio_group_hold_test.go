@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,7 +85,7 @@ func TestStudioGroupDetailsAgreeWithTheLinesInView(t *testing.T) {
 		"example-b will be stopped; 3 of its lanes will keep running.",
 		"example-c will be sent nothing more; a running turn finishes.",
 		"example-d will no longer be checked; its session is never stopped.",
-		"example-e will be stopped; at least 1 of its lanes will keep running.",
+		"example-e will be stopped; at least 1 of its lanes will keep running, and others could not be read.",
 		"example-f is already stopped.",
 		"example-more will be stopped.",
 		"example-more will be stopped.",
@@ -238,4 +240,103 @@ func remoteHoldAll(t *testing.T, h *remoteHarness, prefix string) string {
 		t.Fatalf("%s: %d %s", prefix, rec.Code, rec.Body)
 	}
 	return reply.Result.Text
+}
+
+func TestEveryRefusalOfAHoldIsForeseenByTheGroupReview(t *testing.T) {
+	src, err := os.ReadFile("client_hold.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := strings.Index(string(src), "func applyClientHoldWith(")
+	end := strings.Index(string(src)[start:], "\nfunc ") + start
+	codes := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?:fail\(|Issues, )"([a-z_]+)"`).FindAllStringSubmatch(string(src)[start:end], -1) {
+		codes[m[1]] = true
+	}
+	foreseen := map[string]string{
+		"binding_unavailable":    "config",
+		"local_hold_unavailable": "local",
+		"control_unavailable":    "unreadable",
+		"busy":                   "busy",
+	}
+	afterReview := map[string]string{
+		"cancelled":                           "the request was cut off",
+		"registration_changed":                "changed after the review; Details warn of it",
+		"binding_changed":                     "changed after the review; Details warn of it",
+		"observation_changed":                 "changed after the review; Details warn of it",
+		"registry_unavailable":                "the whole review is refused",
+		"control_or_registration_unavailable": "an error no review can foresee",
+		"local_staging_cleanup_unconfirmed":   "only after a local hold, which Studio never saves",
+		"incident_history_unavailable":        "not a refusal: the hold was saved",
+		"run_history_unavailable":             "not a refusal: the hold was saved",
+		"stop_now_failed":                     "not a refusal: the stop was saved",
+	}
+	if len(codes) < 10 {
+		t.Fatalf("read only %d refusal codes from client_hold.go: %v", len(codes), codes)
+	}
+	for code := range codes {
+		if foreseen[code] == "" && afterReview[code] == "" {
+			t.Errorf("confirm can return %q, and neither the review nor this table accounts for it", code)
+		}
+	}
+	setups := map[string]func(t *testing.T, e registry.Entry) func(){
+		"binding_unavailable": func(t *testing.T, e registry.Entry) func() {
+			if err := os.WriteFile(e.ConfigPath, []byte("not: [valid"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return func() {}
+		},
+		"local_hold_unavailable": func(t *testing.T, e registry.Entry) func() {
+			if err := os.WriteFile(filepath.Join(e.StateDir, []byte(control.FileName), `["`+control.LocalControlTag+`",{}]`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return func() {}
+		},
+		"control_unavailable": func(t *testing.T, e registry.Entry) func() {
+			if err := os.WriteFile(filepath.Join(e.StateDir, []byte(control.FileName), "{"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return func() {}
+		},
+		"busy": func(t *testing.T, e registry.Entry) func() {
+			held, err := lock.AcquireNamed(e.StateDir, lock.Control)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return func() { held.Release() }
+		},
+	}
+	for code, why := range foreseen {
+		for _, action := range []string{"stop", "pause"} {
+			t.Run(code+"/"+action, func(t *testing.T) {
+				_, d := newStudioWorld(t, "")
+				f, err := registry.Load(d.directory)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var e registry.Entry
+				for _, c := range f.Entries {
+					if ctl, why := panelReadControl(c.StateDir); why == "" && !ctl.Stop && !ctl.Paused {
+						e = c
+						break
+					}
+				}
+				release := setups[code](t, e)
+				defer release()
+				g, refused := panelGroupReview(context.Background(), d.directory, d, action, dockNow)
+				if refused != nil {
+					t.Fatalf("%+v", refused)
+				}
+				for _, it := range g.items {
+					if it.ID == e.ID && (it.Fits || it.why != why) {
+						t.Errorf("review: fits %v, why %q, want left out as %q", it.Fits, it.why, why)
+					}
+				}
+				r, _ := applyClientHoldWith(context.Background(), d.directory, e.ID, action, panelChangeOrigin, "", holdOptions{})
+				if r.ControlSave == "confirmed" || !slices.Contains(r.Issues, code) {
+					t.Errorf("confirm: %+v, want %q", r, code)
+				}
+			})
+		}
+	}
 }

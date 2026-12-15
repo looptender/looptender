@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/supervise"
@@ -20,7 +21,7 @@ func wantsStudioReview(r *http.Request) bool {
 	return want
 }
 
-func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach supervise.StopReach) panelPreview {
+func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach supervise.StopReach, now time.Time) panelPreview {
 	if p.Action != "stop" && p.Action != "pause" {
 		return p
 	}
@@ -29,7 +30,7 @@ func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach super
 	switch {
 	case p.Action == "stop":
 		p.Lines = []dockText{
-			txt(studioStopEffect(reach, l.dockLoop)),
+			txt(studioStopEffect(reach, l.dockLoop, now)),
 			txt("Nothing is sent until you resume it. " + studioStopLanes(p.Stop, l.dockLoop)),
 		}
 		if ctl.Ownership != nil {
@@ -67,7 +68,7 @@ func studioNoSupervisor(l dockLoop) bool {
 	return false
 }
 
-func studioStopEffect(reach supervise.StopReach, l dockLoop) string {
+func studioStopEffect(reach supervise.StopReach, l dockLoop, now time.Time) string {
 	unsure := " This review cannot confirm that the session stopped."
 	cuts := "cuts off a running turn"
 	switch reach {
@@ -77,6 +78,9 @@ func studioStopEffect(reach supervise.StopReach, l dockLoop) string {
 		return "looptender stops checking this session. It never stops the session itself, so a running turn finishes."
 	case supervise.StopReachUnknown:
 		cuts += " if its agent allows that"
+	}
+	if l.Supervisor == "none_recorded" && l.CheckedBy.Kind == "ticks" && l.LastCheck.At != nil {
+		return "Its scheduler last checked it " + dockAgo(now, *l.LastCheck.At) + "; its next check " + cuts + "." + unsure
 	}
 	if studioNoSupervisor(l) {
 		return "No supervisor is answering for this loop, so its next check may not come. If it does, it " + cuts + "." + unsure
@@ -97,10 +101,16 @@ func studioStopLanes(c *stopChoices, l dockLoop) string {
 	if c != nil && c.Queued != nil {
 		queued = *c.Queued
 	}
-	if c == nil || c.Lanes == nil || l.nativeUnsure {
+	if l.nativeUnsure {
 		if c != nil && c.Lanes != nil {
 			native += *c.Lanes
 		}
+		if native > 0 {
+			return fmt.Sprintf("At least %d of its lanes will keep running; others could not be read", native) + studioQueued(queued, ", and")
+		}
+		return "Its lanes could not all be read; any running keep running" + studioQueued(queued, ", and")
+	}
+	if c == nil || c.Lanes == nil {
 		if native > 0 {
 			return fmt.Sprintf("At least %d of its lanes will keep running", native) + studioQueued(queued, ", and")
 		}
