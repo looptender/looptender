@@ -605,16 +605,42 @@ func TestAPromptIsRecordedOnlyWhileItsSendCanFinishInTheCheck(t *testing.T) {
 	tg.mu.Lock()
 	tg.delay = 300 * time.Millisecond
 	tg.mu.Unlock()
-	for range 3 {
-		awayPermissionTick(quietEnv(), cfg)
+	r := f.record(t)
+	asked := func() []string {
+		all, err := away.Permissions(f.awayDir, r.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var refs []string
+		for _, p := range all {
+			if p.Event == away.PermissionAsked {
+				refs = append(refs, p.Ref)
+			}
+		}
+		return refs
 	}
-	sent := 0
-	for _, s := range tg.all() {
-		if strings.Contains(s.Text, "an agent asks permission") {
-			sent++
+	for range 10 {
+		before := len(asked())
+		awayPermissionTick(quietEnv(), cfg)
+		if len(asked()) == before {
+			break
 		}
 	}
-	if sent != 5 {
-		t.Fatalf("%d of 5 recorded prompts reached the phone: a send was cut off by the check's deadline", sent)
+	refs := asked()
+	if len(refs) != 5 {
+		t.Fatalf("%d of 5 prompts were recorded", len(refs))
+	}
+	for _, ref := range refs {
+		reached := false
+		for _, s := range tg.all() {
+			for _, row := range s.Data {
+				for _, d := range row {
+					reached = reached || strings.HasPrefix(d, awayPermissionPrefix+ref+":")
+				}
+			}
+		}
+		if !reached {
+			t.Fatalf("prompt %s was recorded but its notice never reached the phone: the send was cut off by the check's deadline", ref)
+		}
 	}
 }
