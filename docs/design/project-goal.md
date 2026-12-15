@@ -12,6 +12,31 @@ Give the person one place to answer, even if Orchard has three loops. Let
 each loop keep its own assignment. Ask early when the recorded choices run
 out, without declaring the project finished.
 
+## A project has a goal, a loop has a task, a lane has a brief
+
+The project goal describes the outcome. The loop's task is its part of
+that work. A **brief** is the text a coordinator gives a lane when it
+starts it, including the assignment, limits and expected result. It serves
+the project goal and never replaces it. For Orchard, the export loop might
+give a lane the brief “Check that an empty notebook survives a round trip.”
+
+Today [`lanes spawn --prompt-file`](../native-lanes.md) takes a prompt file
+and saves the lane's prompt as private `prompt.md`. Studio's lane details
+report file metadata. In the first slice that shows the text, let a person
+read the saved brief in **Studio → Work → coordinator → lane → Brief** or
+with `looptender lanes show -c CONFIG --brief ID`. Keep the text out of
+ordinary listings. If the file is missing, say so. Never reconstruct it
+from a transcript.
+
+Add this [glossary](../glossary.md) entry with that slice. Keep existing
+commands, configuration and code names, including loop `goal`, and the
+[coordination guide's](../coordinating-lanes.md) use of “handoff brief”
+for a transfer.
+
+> **Brief** — The assignment a coordinator gives a lane when it starts it.
+> It describes what the lane should do within the loop's task to advance
+> the project goal.
+
 ## Is the goal in the prompt?
 
 Sometimes the only description of the work is the task in `prompt.md`.
