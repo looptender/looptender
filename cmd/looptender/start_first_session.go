@@ -3,25 +3,53 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/state"
 )
 
-var startFirstSessionByPerson = reviewLevelByPerson
+var startFirstSessionByPerson = startFirstSessionPersonCheck
 
-func startOpensFirstSession(cfg *config.Config) bool {
-	adapter := cfg.Loop.Agent.Adapter
-	if adapter == config.CustomAdapter || !runner.KeepsSessionFile(adapter) {
-		return false
+func startFirstSessionPersonCheck() bool {
+	if !startReadsProcessAncestry(runtime.GOOS) {
+		return enrollByPerson()
 	}
-	return runner.Dir(filepath.Join(cfg.Loop.StateDir, "targets", state.Primary)).Session() == ""
+	return reviewLevelByPerson()
+}
+
+func startReadsProcessAncestry(goos string) bool { return goos == "darwin" || goos == "linux" }
+
+func startSessionKind(cfg *config.Config) (covered, acp bool) {
+	a := cfg.Loop.Agent
+	switch a.Adapter {
+	case "antigravity":
+		return true, true
+	case "cursor":
+		return true, a.Cursor.ACP()
+	case config.CustomAdapter:
+		return a.Custom != nil && a.Custom.Definition.Capabilities.ExactResume, false
+	}
+	return runner.KeepsSessionFile(a.Adapter), false
+}
+
+func startOpensFirstSession(cfg *config.Config) (bool, error) {
+	covered, acp := startSessionKind(cfg)
+	if !covered {
+		return false, nil
+	}
+	recorded, err := runner.Dir(filepath.Join(cfg.Loop.StateDir, "targets", state.Primary)).SessionRecorded(acp)
+	return !recorded, err
 }
 
 func startFirstSessionProblem(cfg *config.Config, path string) string {
-	if !startOpensFirstSession(cfg) || startFirstSessionByPerson() {
+	first, err := startOpensFirstSession(cfg)
+	if (!first && err == nil) || startFirstSessionByPerson() {
 		return ""
 	}
-	return fmt.Sprintf("start refused, nothing changed: this would start the first %s session of loop %s, which only a person may do. Run `looptender start -c %s` from an ordinary terminal outside BB, with no supervised-loop marker.", cfg.Loop.Agent.Adapter, cfg.Loop.Name, shellQuote(path))
+	if err != nil {
+		return fmt.Sprintf("start refused, nothing changed: loop %s's saved %s session record cannot be read safely, so this may be its first session, which only a person may start. A person can check it and run `looptender start -c %s` from an ordinary terminal outside BB, with no supervised-loop marker. This check is cooperative.", cfg.Loop.Name, cfg.Loop.Agent.Adapter, shellQuote(path))
+	}
+	return fmt.Sprintf("start refused, nothing changed: this would start the first %s session of loop %s, which only a person may do. Run `looptender start -c %s` from an ordinary terminal outside BB, with no supervised-loop marker. This check is cooperative.", cfg.Loop.Agent.Adapter, cfg.Loop.Name, shellQuote(path))
 }

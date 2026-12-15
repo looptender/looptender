@@ -90,7 +90,12 @@ For a daemon already running in such a sandbox, `doctor` reports `supervisor.ses
 
 ### A headless loop's first session is a person's start
 
-`start` refuses, changing nothing, when it would begin the first session of a headless Claude Code, Codex or Grok Build loop (no saved session for its primary route yet) from a session carrying `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP`, or from a process started by an agent. That start creates a new conversation, so it is a person's step: run `looptender start -c PATH` from an ordinary terminal. With `--json` the reason is `first_session_needs_person`. Starting a loop whose session already exists, a BB loop, a process loop and a sessionpipe loop are unchanged. Antigravity and custom agent definitions keep no session record, so they are not covered yet. The check is cooperative: it reads the environment and the process's parents, and an agent in a plain terminal is not seen.
+`start` refuses, changing nothing, when it would begin the first session of a headless loop from a session carrying `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP`, or from a process started by an agent. That start creates a new conversation, so it is a person's step: run `looptender start -c PATH` from an ordinary terminal. With `--json` the reason is `first_session_needs_person`.
+
+- **Covered:** Claude Code, Codex, Grok Build, Antigravity, and custom agent definitions that declare exact resume. "First session" means the primary route has no saved session yet. For Antigravity and for Grok Build with `transport: acp`, that is the ACP session record (`acp-session.json`); for the others it is the saved session ID. A Grok Build ACP loop ignores a session ID left over from the print transport.
+- **Unreadable record:** a session record that cannot be read safely (a symbolic link, not a regular file, too large, malformed, or with control characters) is refused the same way, since it may be a first session. A person can check the record and start the loop.
+- **Unchanged:** starting a loop whose session already exists, a BB loop, a process loop, a sessionpipe loop, and a custom definition that cannot resume (it starts a fresh conversation on every turn by design).
+- **Cooperative:** the check reads the environment, and on macOS and Linux also the process's parents; on Windows and other systems only the environment markers. An agent in a plain terminal is not seen. The refusal says so.
 
 ### How a wake reads in a BB thread
 

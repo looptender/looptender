@@ -63,7 +63,7 @@ func TestStartFirstSessionCheckLeavesOtherLoopsAlone(t *testing.T) {
 	t.Cleanup(func() { startFirstSessionByPerson = old })
 	startFirstSessionByPerson = func() bool { return false }
 	dir := t.TempDir()
-	for _, adapter := range []string{"bb", "process", "antigravity", config.SessionpipeAdapter, config.CustomAdapter} {
+	for _, adapter := range []string{"bb", "process", config.SessionpipeAdapter, config.CustomAdapter} {
 		cfg := &config.Config{}
 		cfg.Loop.Name = "example-loop"
 		cfg.Loop.StateDir = dir
@@ -82,5 +82,85 @@ func TestStartFirstSessionCheckLeavesOtherLoopsAlone(t *testing.T) {
 	startFirstSessionByPerson = func() bool { return true }
 	if p := startFirstSessionProblem(cfg, filepath.Join(dir, config.FileName)); p != "" {
 		t.Errorf("a person is refused: %s", p)
+	}
+}
+
+type startSessionCase struct {
+	name, adapter, transport string
+	files                    map[string][]byte
+	link                     bool
+	refused                  bool
+}
+
+func TestStartFirstSessionReadsEachAdaptersOwnRecord(t *testing.T) {
+	old := startFirstSessionByPerson
+	t.Cleanup(func() { startFirstSessionByPerson = old })
+	startFirstSessionByPerson = func() bool { return false }
+	acpRecord := []byte(`{"version":1,"sessionId":"sess-example-1"}`)
+	cases := []startSessionCase{
+		{name: "antigravity without a record", adapter: "antigravity", refused: true},
+		{name: "antigravity with its ACP record", adapter: "antigravity", files: map[string][]byte{"acp-session.json": acpRecord}},
+		{name: "antigravity with an unreadable record", adapter: "antigravity", files: map[string][]byte{"acp-session.json": []byte("{")}, refused: true},
+		{name: "grok acp with its ACP record", adapter: "cursor", transport: config.CursorTransportACP, files: map[string][]byte{"acp-session.json": acpRecord}},
+		{name: "grok acp with only stale print metadata", adapter: "cursor", transport: config.CursorTransportACP, files: map[string][]byte{"session": []byte("00000000-0000-4000-8000-000000000001\n")}, refused: true},
+		{name: "grok print with its session", adapter: "cursor", files: map[string][]byte{"session": []byte("00000000-0000-4000-8000-000000000001\n")}},
+		{name: "claude with control bytes in the session", adapter: "claude", files: map[string][]byte{"session": []byte("abc\x00def\n")}, refused: true},
+		{name: "claude with a linked session", adapter: "claude", link: true, refused: true},
+	}
+	cases = append(cases,
+		startSessionCase{name: "custom definition that resumes, without a session", adapter: config.CustomAdapter, transport: "resume", refused: true},
+		startSessionCase{name: "custom definition that resumes, with its session", adapter: config.CustomAdapter, transport: "resume", files: map[string][]byte{"session": []byte("sess-example-1\n")}},
+		startSessionCase{name: "custom definition that cannot resume", adapter: config.CustomAdapter},
+	)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			primary := filepath.Join(dir, "targets", state.Primary)
+			if err := os.MkdirAll(primary, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for name, b := range c.files {
+				if err := os.WriteFile(filepath.Join(primary, name), b, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.link {
+				outside := filepath.Join(dir, "outside")
+				if err := os.WriteFile(outside, []byte("00000000-0000-4000-8000-000000000001\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(outside, filepath.Join(primary, "session")); err != nil {
+					t.Skip("symbolic links unavailable:", err)
+				}
+			}
+			cfg := &config.Config{}
+			cfg.Loop.Name = "example-loop"
+			cfg.Loop.StateDir = dir
+			cfg.Loop.Agent.Adapter = c.adapter
+			if c.adapter == "cursor" {
+				cfg.Loop.Agent.Cursor = &config.Cursor{Transport: c.transport}
+			}
+			if c.adapter == config.CustomAdapter {
+				cfg.Loop.Agent.Custom = &config.Custom{}
+				cfg.Loop.Agent.Custom.Definition.Capabilities.ExactResume = c.transport == "resume"
+			}
+			p := startFirstSessionProblem(cfg, filepath.Join(dir, config.FileName))
+			if (p != "") != c.refused {
+				t.Fatalf("refused %v, want %v: %s", p != "", c.refused, p)
+			}
+			if p != "" && !strings.Contains(p, "cooperative") {
+				t.Fatalf("the refusal does not say the check is cooperative: %s", p)
+			}
+		})
+	}
+}
+
+func TestStartFirstSessionPersonCheckReadsTheMarkers(t *testing.T) {
+	t.Setenv("BB_THREAD_ID", "thr_example")
+	if startFirstSessionPersonCheck() {
+		t.Fatal("a session with a BB thread marker passes as a person")
+	}
+	if startReadsProcessAncestry("windows") || !startReadsProcessAncestry("linux") || !startReadsProcessAncestry("darwin") {
+		t.Fatal("process ancestry is read only on darwin and linux")
 	}
 }
