@@ -216,6 +216,14 @@ func TestInstallRetriesBootstrapAndSaysWhenNoPollerIsLeft(t *testing.T) {
 		if lost != tc.lost {
 			t.Fatalf("%s failing %d: stderr = %s", tc.goos, tc.failures, &errb)
 		}
+		if !tc.lost {
+			continue
+		}
+		line := errb.String()[strings.Index(errb.String(), "Bring it back with: ")+len("Bring it back with: "):]
+		failures, bootstraps = 0, 0
+		if !runPrintedTelegramCommand(t, line) || bootstraps != 1 {
+			t.Fatalf("the printed recovery command %q: bootstraps=%d", line, bootstraps)
+		}
 	}
 }
 
@@ -271,5 +279,83 @@ func TestDoctorAndTheAwayChannelsLineNameAnOlderPoller(t *testing.T) {
 	text := awayChannelsText([]awayChannelView{{Name: "Telegram", Poller: pollerOlder, version: "main-fedcba987654"}})
 	if !strings.Contains(text, "Telegram (outgoing; a poller from a different build from the installed one (main-fedcba987654) is running") {
 		t.Fatalf("channels = %q", text)
+	}
+}
+
+func runPrintedTelegramCommand(t *testing.T, line string) bool {
+	t.Helper()
+	for _, part := range strings.Split(strings.TrimSpace(line), " && ") {
+		words := strings.Fields(part)
+		if len(words) < 4 || words[0] != "looptender" || words[1] != "telegram" || words[2] != "service" {
+			t.Fatalf("not a looptender telegram service command: %q", part)
+		}
+		var out, errb bytes.Buffer
+		if code := telegramCommand(env{ctx: context.Background(), stdout: &out, stderr: &errb}, words[2:]); code != exitOK {
+			t.Logf("%q: %d %s", part, code, &errb)
+			return false
+		}
+	}
+	return true
+}
+
+func TestAnInstallWhoseFileCannotBeRemovedPointsToUninstallFirst(t *testing.T) {
+	const tok = "123456789:EXAMPLE_FIRST_USE_TOKEN"
+	tgDir := setupPairedTelegramDir(t, tok, time.Now().UTC())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("BB_THREAD_ID", "")
+	t.Setenv(control.SupervisedLoopVar, "")
+	oldRun, oldGOOS, oldUID, oldSleep, oldRemove := telegramServiceRun, telegramServiceGOOS, telegramServiceUID, telegramServiceSleep, telegramRemoveOwnServiceFile
+	t.Cleanup(func() {
+		telegramServiceRun, telegramServiceGOOS, telegramServiceUID, telegramServiceSleep, telegramRemoveOwnServiceFile = oldRun, oldGOOS, oldUID, oldSleep, oldRemove
+	})
+	telegramServiceGOOS, telegramServiceUID = "darwin", func() int { return 501 }
+	telegramServiceSleep = func(context.Context, time.Duration) error { return nil }
+	telegramRemoveOwnServiceFile = func(string, []byte) bool { return false }
+	failing, bootstraps := true, 0
+	telegramServiceRun = func(argv []string) ([]byte, error) {
+		if argv[0] == "launchctl" && argv[1] == "bootstrap" {
+			if failing {
+				return []byte("Bootstrap failed: 5: Input/output error"), errors.New("exit status 5")
+			}
+			bootstraps++
+		}
+		return nil, nil
+	}
+	var out, errb bytes.Buffer
+	if code := telegramCommand(env{ctx: context.Background(), stdout: &out, stderr: &errb}, []string{"service", "install", "--dir", tgDir}); code != exitFailed {
+		t.Fatalf("install = %d", code)
+	}
+	const marker = "could not be removed. Bring it back with: "
+	i := strings.Index(errb.String(), marker)
+	if i < 0 {
+		t.Fatalf("stderr = %s", &errb)
+	}
+	line := errb.String()[i+len(marker):]
+	if !strings.HasPrefix(line, "looptender telegram service uninstall && looptender telegram service install --dir "+tgDir) {
+		t.Fatalf("recovery = %q", line)
+	}
+	telegramRemoveOwnServiceFile = oldRemove
+	failing = false
+	if !runPrintedTelegramCommand(t, line) || bootstraps != 1 {
+		t.Fatalf("the printed recovery command %q: bootstraps=%d", line, bootstraps)
+	}
+}
+
+func TestAFailedInstallRemovesOnlyTheFileItWrote(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "example.plist")
+	if err := os.WriteFile(path, []byte("written by this install"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if telegramRemoveOwnServiceFile(path, []byte("something else")) {
+		t.Fatal("removed a file another writer changed")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("the changed file is gone: %v", err)
+	}
+	if !telegramRemoveOwnServiceFile(path, []byte("written by this install")) {
+		t.Fatal("did not remove its own file")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("own file kept: %v", err)
 	}
 }

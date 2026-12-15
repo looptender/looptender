@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -184,11 +185,15 @@ func telegramServiceCommand(e env, args []string) int {
 			if err != nil {
 				e.errf("telegram service install: %s failed: %s", strings.Join(c, " "), strings.TrimSpace(string(out)))
 				if plan.Kind == "launchd" {
-					again := "looptender telegram service install"
+					flags := ""
 					for _, a := range extra {
-						again += " " + shellQuote(a)
+						flags += " " + shellQuote(a)
 					}
-					e.errf("No Telegram poller is running now. Bring it back with: %s", again)
+					if telegramRemoveOwnServiceFile(plan.File, plan.Body) {
+						e.errf("No Telegram poller is running now. Bring it back with: looptender telegram service install%s", flags)
+					} else {
+						e.errf("No Telegram poller is running now, and the service file this install wrote could not be removed. Bring it back with: looptender telegram service uninstall && looptender telegram service install%s", flags)
+					}
 				}
 				return exitFailed
 			}
@@ -248,4 +253,12 @@ func readPollerExit(dir string) string {
 		line = line[:200]
 	}
 	return line
+}
+
+var telegramRemoveOwnServiceFile = func(path string, body []byte) bool {
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, body) {
+		return false
+	}
+	return os.Remove(path) == nil
 }
