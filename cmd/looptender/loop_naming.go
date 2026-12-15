@@ -38,7 +38,7 @@ func shortName(name string) string {
 	return strings.TrimRight(string(r), "-_.: ") + "…"
 }
 
-func namingOf(l config.Loop, thread string) loopNaming {
+func namingOf(l config.Loop, thread, provider string) loopNaming {
 	n := namingFallback(l.Name)
 	n.ShortName = ""
 	if len(l.Progress.Repositories) > 0 {
@@ -52,6 +52,9 @@ func namingOf(l config.Loop, thread string) loopNaming {
 		title, _ = state.LoadThreadTitle(l.StateDir)
 	}
 	n.DisplayName, n.NameSource = displayname.Resolve(l.Name, thread, dn, nameErr, title)
+	if role, err := state.LoadLoopRole(l.StateDir); err == nil {
+		n.DisplayName = displayname.WithRole(n.DisplayName, n.NameSource, role, provider)
+	}
 	if thread != "" {
 		if t := title; t != nil && t.Thread == thread {
 			at := t.ReadAt
@@ -114,19 +117,24 @@ func listNameLine(name string, n *loopNaming) string {
 }
 
 func namingForConfig(cfg *config.Config) loopNaming {
-	thread := ""
-	st, err := state.Load(cfg.Loop.StateDir)
-	if err == nil {
-		a := cfg.Loop.Agent
-		known := st.Target() == state.Primary
-		if !known {
-			if c, ok := effectiveRoutes(cfg, st).Find(st.Target()); ok && !c.Disabled {
-				a, known = st.CandidateAgent(c)
+	thread, provider := "", ""
+	if st, err := state.Load(cfg.Loop.StateDir); err == nil {
+		if a, known := currentAgent(cfg, st); known {
+			provider = a.Provider
+			if a.Adapter == "bb" && a.BB != nil {
+				thread = a.BB.Thread
 			}
 		}
-		if known && a.Adapter == "bb" && a.BB != nil {
-			thread = a.BB.Thread
-		}
 	}
-	return namingOf(cfg.Loop, thread)
+	return namingOf(cfg.Loop, thread, provider)
+}
+
+func currentAgent(cfg *config.Config, st state.File) (config.Agent, bool) {
+	if st.Target() == state.Primary {
+		return cfg.Loop.Agent, true
+	}
+	if c, ok := effectiveRoutes(cfg, st).Find(st.Target()); ok && !c.Disabled {
+		return st.CandidateAgent(c)
+	}
+	return config.Agent{}, false
 }

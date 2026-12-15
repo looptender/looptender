@@ -325,11 +325,14 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 		if !configured {
 			issue("target_unavailable")
 		}
-		thread := ""
+		thread, provider := "", ""
 		if s.Target != nil {
 			thread = s.Target.BBThread
 		}
-		n := namingOf(cfg.Loop, thread)
+		if configured {
+			provider = agent.Provider
+		}
+		n := namingOf(cfg.Loop, thread, provider)
 		if !private {
 			n = n.withoutPrivate()
 		}

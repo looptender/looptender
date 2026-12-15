@@ -339,7 +339,7 @@ func (c *panelChanges) studioCoordinatorOptions() studioCoordinatorOptionsReply 
 	loops := c.studioCoordinatorLoops()
 	for _, l := range loops {
 		if l.coordinator && l.live {
-			out.Peers = append(out.Peers, studioCoordinatorPeer{Key: l.key, Name: l.name})
+			out.Peers = append(out.Peers, studioCoordinatorPeer{Key: l.key, Name: l.label})
 		}
 	}
 	if base, err := cortexProjectsRoot(); err == nil {
@@ -359,7 +359,7 @@ func (c *panelChanges) studioCoordinatorOptions() studioCoordinatorOptionsReply 
 				}
 				for _, l := range loops {
 					if l.coordinator && l.live && slices.Contains(l.repos, repo) {
-						p.Coordinators = append(p.Coordinators, l.name)
+						p.Coordinators = append(p.Coordinators, l.label)
 					}
 				}
 				out.Projects = append(out.Projects, p)
@@ -374,8 +374,14 @@ func (c *panelChanges) studioCoordinatorOptions() studioCoordinatorOptionsReply 
 
 type studioCoordinatorLoop struct {
 	key, loop, name   string
+	label             string
 	repos             []string
 	coordinator, live bool
+}
+
+func coordinatorNumber(name string) int {
+	p, _ := coordname.Parse(name)
+	return p.Number
 }
 
 func (c *panelChanges) studioCoordinatorLoops() []studioCoordinatorLoop {
@@ -393,12 +399,18 @@ func (c *panelChanges) studioCoordinatorLoops() []studioCoordinatorLoop {
 		if d, err := state.LoadDisplayName(e.StateDir); err == nil && d != nil && d.Name != "" {
 			l.name = d.Name
 		}
+		l.label = l.name
 		_, l.coordinator = coordname.Parse(l.name)
 		ctrl, cerr := control.Load(e.StateDir)
 		arch, aerr := control.LoadArchive(e.StateDir)
 		l.live = cerr == nil && aerr == nil && !control.Archived(arch, ctrl) && !ctrl.Completed && !ctrl.Stop && ctrl.SupersededBy == ""
 		if cfg, ok := clientConfig(e); ok {
 			l.repos = cfg.Loop.Progress.Repositories
+			if shown := namingForConfig(cfg).DisplayName; l.coordinator && shown != "" {
+				if p, ok := coordname.Parse(shown); ok && p.Number == coordinatorNumber(l.name) {
+					l.label = shown
+				}
+			}
 		}
 		out = append(out, l)
 	}
@@ -779,7 +791,7 @@ func (c *panelChanges) planStudioCoordinator(ctx context.Context, req studioCoor
 		same := slices.Contains(l.repos, repo)
 		known = append(known, coordname.KnownLoop{Loop: l.loop, DisplayName: l.name, SameProject: same, Live: l.live})
 		if same && l.coordinator && l.live {
-			sameProject = append(sameProject, l.name)
+			sameProject = append(sameProject, l.label)
 		}
 	}
 	slice, err := studioCoordinatorOneLine("slice", "The slice", req.Slice, studioCoordinatorSliceLimit)
@@ -829,7 +841,7 @@ func (c *panelChanges) planStudioCoordinator(ctx context.Context, req studioCoor
 			return p, coordinatorProblem("talksTo", "One of the coordinators to talk to is no longer running here; read the choices again.")
 		}
 		if !slices.ContainsFunc(p.Peers, func(x studioCoordinatorPeer) bool { return x.Key == key }) {
-			p.Peers = append(p.Peers, studioCoordinatorPeer{Key: key, Name: loops[i].name})
+			p.Peers = append(p.Peers, studioCoordinatorPeer{Key: key, Name: loops[i].label})
 		}
 	}
 	switch req.Report {
@@ -1436,7 +1448,7 @@ func studioCoordinatorPairs(c *panelChanges, cfg *config.Config, plan studioCoor
 			return fmt.Errorf("%s is no longer registered", peer.Name)
 		}
 		j := slices.IndexFunc(loops, func(l studioCoordinatorLoop) bool { return l.key == peer.Key })
-		if j < 0 || !loops[j].coordinator || !loops[j].live || loops[j].name != peer.Name || loops[j].loop != f.Entries[i].Loop {
+		if j < 0 || !loops[j].coordinator || !loops[j].live || loops[j].label != peer.Name || loops[j].loop != f.Entries[i].Loop {
 			return fmt.Errorf("%s is no longer a running coordinator", peer.Name)
 		}
 		other := loopmsg.LoopOf(f.Entries[i].StateDir, f.Entries[i].Loop)

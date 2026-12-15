@@ -158,8 +158,14 @@ coordinators.
 
 **When the provider changes.** A BB thread never changes provider, so its title
 stays right. A loop can, so in slice 3 Looptender stores the name without the
-provider and shows the provider of the route the loop is on. Until then the
-stored name can be out of date after a move, as it can today.
+provider and shows the provider of the route the loop is on. Built: a
+coordinator's role, project and number are recorded in their own file,
+`loop-role.json`, beside an unchanged `display-name.json`, and the name is shown
+with the current route's provider while it still follows the rule for the
+recorded project and number. A loop set up before this keeps its name as
+recorded, and so does a name a person changed to anything outside the rule. A
+change that only respells the project (case, spaces, hyphens or underscores)
+still matches, and is then shown with the recorded spelling.
 
 **Other supervised threads.** The form's other choice is **One task**. Its
 loop is named `Project · <thread title>`, for example
@@ -202,8 +208,10 @@ fallbacks and routes, and alerts carry it. That makes a wrong one worth
 preventing, which slice 1 does, and costly to change afterwards.
 
 A misspelled ID therefore stays until that line of work gets its next loop,
-which takes the rule's ID. No role is stored today, so the list can only find
-loops whose name or ID already says "coordinator", and says so.
+which takes the rule's ID. A role is recorded only for coordinators set up with
+`init --role coordinator` since slice 3 (Studio's launch is one); for older
+loops the list can only find those whose name or ID already says
+"coordinator", and says so.
 
 ## 3. Where it lands
 

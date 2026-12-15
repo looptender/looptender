@@ -561,7 +561,7 @@ func TestInitMemoryCreateCombinationBeforeEffects(t *testing.T) {
 	if err != nil || cfgA.Loop.Memory == nil || cfgA.Loop.Memory.WorkID != "ExampleWork" {
 		t.Fatalf("cfgA memory = %+v %v", cfgA, err)
 	}
-	if n := namingOf(cfgA.Loop, ""); n.DisplayName != "Example · COORDINATOR (Claude)" || n.NameSource != "set" {
+	if n := namingOf(cfgA.Loop, "", ""); n.DisplayName != "Example · COORDINATOR (Claude)" || n.NameSource != "set" {
 		t.Fatalf("cfgA naming = %+v", n)
 	}
 	if dr, err := control.LoadDecisionsRecord(cfgA.Loop.StateDir); err != nil || dr == nil || dr.Path != decFile {
@@ -589,7 +589,7 @@ func TestInitMemoryCreateCombinationBeforeEffects(t *testing.T) {
 	if err != nil || cfgB.Loop.Memory == nil || cfgB.Loop.Memory.WorkID != "ExampleWork" || cfgB.Loop.Memory.WorkFile != cfgA.Loop.Memory.WorkFile || cfgB.Loop.Memory.PreviousFile == nil || *cfgB.Loop.Memory.PreviousFile != *cfgA.Loop.Memory.PreviousFile {
 		t.Fatalf("cfgB inherited memory = %+v %v", cfgB.Loop.Memory, err)
 	}
-	if n := namingOf(cfgB.Loop, ""); n.DisplayName != "Example · COORDINATOR (Antigravity)" || n.NameSource != "set" {
+	if n := namingOf(cfgB.Loop, "", ""); n.DisplayName != "Example · COORDINATOR (Antigravity)" || n.NameSource != "set" {
 		t.Fatalf("cfgB naming = %+v", n)
 	}
 	if s, err := control.LoadSuccession(cfgB.Loop.StateDir); err != nil || s == nil || s.From.Loop != "example-loop" {

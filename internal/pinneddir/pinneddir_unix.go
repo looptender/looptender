@@ -1,0 +1,110 @@
+//go:build unix
+
+package pinneddir
+
+import (
+	"errors"
+	"io"
+	"os"
+
+	"golang.org/x/sys/unix"
+)
+
+type Dir struct{ fd int }
+
+var beforeStep = func(string) {}
+
+func Open(path string, create bool) (*Dir, error) {
+	parts, err := components(path)
+	if err != nil {
+		return nil, err
+	}
+	fd, err := unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	for i, c := range parts {
+		beforeStep(c)
+		next, err := unix.Openat(fd, c, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if errors.Is(err, unix.ENOENT) && create && i == len(parts)-1 {
+			if merr := unix.Mkdirat(fd, c, 0o700); merr != nil && !errors.Is(merr, unix.EEXIST) {
+				unix.Close(fd)
+				return nil, ErrUnavailable
+			}
+			next, err = unix.Openat(fd, c, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		}
+		unix.Close(fd)
+		if errors.Is(err, unix.ENOENT) {
+			return nil, ErrNotExist
+		}
+		if err != nil {
+			return nil, ErrUnavailable
+		}
+		fd = next
+	}
+	return &Dir{fd: fd}, nil
+}
+
+func (d *Dir) Close() error { return unix.Close(d.fd) }
+
+func (d *Dir) ReadFile(name string, max int64) ([]byte, error) {
+	if !validName(name) {
+		return nil, ErrUnavailable
+	}
+	fd, err := unix.Openat(d.fd, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if errors.Is(err, unix.ENOENT) {
+		return nil, ErrNotExist
+	}
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	f := os.NewFile(uintptr(fd), name)
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > max {
+		return nil, ErrUnavailable
+	}
+	b, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil || int64(len(b)) > max {
+		return nil, ErrUnavailable
+	}
+	return b, nil
+}
+
+func (d *Dir) WriteFile(name string, data []byte) error {
+	if !validName(name) {
+		return ErrUnavailable
+	}
+	var st unix.Stat_t
+	if err := unix.Fstatat(d.fd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err == nil {
+		if st.Mode&unix.S_IFMT != unix.S_IFREG {
+			return ErrUnavailable
+		}
+	} else if !errors.Is(err, unix.ENOENT) {
+		return ErrUnavailable
+	}
+	tmp, err := tempName(name)
+	if err != nil {
+		return ErrUnavailable
+	}
+	fd, err := unix.Openat(d.fd, tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	if err != nil {
+		return ErrUnavailable
+	}
+	f := os.NewFile(uintptr(fd), tmp)
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = unix.Renameat(d.fd, tmp, d.fd, name)
+	}
+	if err != nil {
+		_ = unix.Unlinkat(d.fd, tmp, 0)
+		return ErrUnavailable
+	}
+	return nil
+}

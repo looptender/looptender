@@ -690,7 +690,34 @@ send destination rather than the former target; they read only the existing
 bounded display records and do not change stable loop identity or the wake's
 nonapproval disclaimer. `display-name.json` retains custom/automatic/inherited provenance;
 custom and ambiguous legacy inheritance remain pinned. No control, archive,
-creation or lifecycle policy changes with display naming.
+creation or lifecycle policy changes with display naming. `loop-role.json`,
+written by `init --role coordinator`, records the role and, for a name that
+follows the coordinator rule, its project and number. Display code alone reads
+it (`internal/displayname.WithRole`, a source test holds that): while
+`display-name.json` still holds that rule's name for that project and number,
+the name is shown with the provider of the route the loop is on now. A missing,
+unreadable or unknown-version role record reads as "role unknown" and leaves
+the name as recorded. The record is read and written only through
+`internal/pinneddir`. On Unix it opens the loop's state folder one path
+component at a time from `/`, each relative to the folder opened before it
+and without following a link, so a parent renamed or replaced by a link while
+the path is being opened is never followed. Writing creates only a missing
+last folder, inside the parent already opened; a missing parent is not created
+and the role is not recorded. Reading creates nothing. The file is then opened
+inside that folder without following a link and without blocking, must be a
+regular file, and is read within 4 KiB; a write goes to a new temporary file
+renamed into place. On Windows there is no such open. Each existing folder on
+the path is checked for a link or reparse point before the missing last folder
+is created, the path must resolve to itself, and the folder is opened as an
+`os.Root` and checked against what was listed; a path Windows resolves
+differently (such as a short name) reads as unknown. A parent replaced by a
+link between those checks and the open is a window that remains on Windows:
+the checks narrow it but do not close it. Studio's
+coordinator lists show the same current name, while which loops count as
+coordinators still comes from the recorded name; the label a successor
+inherits (`livePredecessorLabel`, `inheritedName`) stays the recorded name.
+`display-name.json` keeps its format, so an earlier build reads the same loop
+unchanged.
 
 ## Manual memory source bridge
 
