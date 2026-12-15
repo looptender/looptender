@@ -21,7 +21,8 @@ import (
 
 const (
 	awayTextUnread  = "unreadable"
-	awayTextPersons = "shown to the person only"
+	awayTextPersons = "person_only"
+	awayTextHidden  = "identifiers_off"
 )
 
 func awayAskCommand(e env, args []string) int {
@@ -132,11 +133,24 @@ func awayQueued(id string) ([]away.Question, bool) {
 	return queued, err == nil
 }
 
-func awayShowQuestions(dir, id string, s away.Summary) away.Summary {
+func awayQuestionGuard() string {
+	if awayByPerson() {
+		return ""
+	}
+	return awayTextPersons
+}
+
+func awayWithheldText(why string) string {
+	if why == awayTextPersons {
+		return "shown to the person only"
+	}
+	return "unreadable"
+}
+
+func awayShowQuestions(dir, id string, s away.Summary, withhold string) away.Summary {
 	if len(s.Questions) == 0 {
 		return s
 	}
-	person := awayByPerson()
 	queued, _ := away.Questions(dir, id)
 	byID := map[string]away.Question{}
 	for _, q := range queued {
@@ -144,8 +158,8 @@ func awayShowQuestions(dir, id string, s away.Summary) away.Summary {
 	}
 	for i := range s.Questions {
 		row := &s.Questions[i]
-		if !person {
-			row.Withheld = awayTextPersons
+		if withhold != "" {
+			row.Withheld = withhold
 			continue
 		}
 		q := byID[row.Question]
@@ -163,7 +177,7 @@ func awayQuestionsText(b *strings.Builder, rows []away.QuestionRow) {
 	for _, q := range rows {
 		fmt.Fprintf(b, "  %s asks (%s, %s):\n", q.Loop, q.At.Local().Format("15:04"), q.Question)
 		if q.Withheld != "" {
-			fmt.Fprintf(b, "    (text %s)\n", q.Withheld)
+			fmt.Fprintf(b, "    (text %s)\n", awayWithheldText(q.Withheld))
 		} else {
 			for _, line := range strings.Split(q.Text, "\n") {
 				fmt.Fprintf(b, "    | %s\n", line)

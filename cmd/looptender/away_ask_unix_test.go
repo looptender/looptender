@@ -5,8 +5,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -180,7 +178,7 @@ func TestQueuedQuestionsShowTheirTextToThePersonOnly(t *testing.T) {
 	}
 }
 
-func TestStudioServesNoQueuedQuestionsAndNoNewDecisionFields(t *testing.T) {
+func TestStudioServesQuestionTextToThePersonWithIdentifiersOnly(t *testing.T) {
 	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
 	s.afk(t)
 	if code, _, errs := s.ask(t, exampleQuestion); code != exitOK {
@@ -202,22 +200,35 @@ func TestStudioServesNoQueuedQuestionsAndNoNewDecisionFields(t *testing.T) {
 	if full := s.summary(t); len(full.Questions) != 1 || len(full.Decisions) != 2 || full.Counts.Delegated != 1 || full.Counts.AfterReturn != 1 {
 		t.Fatalf("local summary = %+v", full)
 	}
-	for _, path := range []string{studioAwayPath, studioAwayPath + "?identifiers=1"} {
-		raw := s.w.request(http.MethodGet, path, "", nil).Body.Bytes()
-		var doc struct {
-			Summary json.RawMessage `json:"summary"`
+	served := func(identifiers bool) (away.Summary, string) {
+		doc, raw := s.doc(t, identifiers)
+		if doc.Summary == nil || len(doc.Summary.Questions) != 1 || doc.Summary.AllClear || doc.Summary.Counts.NeedsYou != 1 || doc.Summary.Counts.Questions != 1 {
+			t.Fatalf("a waiting question is missing or reads as clear: %s", raw)
 		}
-		if err := json.Unmarshal(raw, &doc); err != nil || len(doc.Summary) == 0 {
-			t.Fatalf("no summary in %s", raw)
+		if q := doc.Summary.Questions[0]; (q.Text == "") == (q.Withheld == "") {
+			t.Fatalf("text and withheld must never both be set or both be missing: %+v", q)
 		}
-		studioValidateServed(t, "awaySummary", doc.Summary)
-		for _, word := range []string{"teal", `"questions"`, `"delegated"`, `"afterReturn"`, "decisions/late.md"} {
-			if strings.Contains(string(raw), word) {
-				t.Fatalf("%s serves %s: %s", path, word, raw)
-			}
-		}
-		if !strings.Contains(string(doc.Summary), `"needsYou":1`) || !strings.Contains(string(doc.Summary), `"allClear":false`) {
-			t.Fatalf("a waiting question reads as clear: %s", doc.Summary)
+		return *doc.Summary, string(raw)
+	}
+	sum, _ := served(true)
+	if q := sum.Questions[0]; q.Text != exampleQuestion {
+		t.Fatalf("the person was not shown the text: %+v", q)
+	}
+	if d := sum.Decisions; len(d) != 2 || sum.Counts.Decided != 1 || sum.Counts.Delegated != 1 || sum.Counts.AfterReturn != 1 || !d[0].AfterReturn || d[0].Away != id || d[1].AfterReturn || d[1].Away != id {
+		t.Fatalf("decisions = %+v %+v", d, sum.Counts)
+	}
+	if sum, raw := served(false); sum.Questions[0].Withheld != awayTextHidden || strings.Contains(raw, "teal") || strings.Contains(raw, "decisions/") {
+		t.Fatalf("without identifiers: %s", raw)
+	}
+	write(t, away.QuestionPath(s.awayDir, away.Question{ID: id, Question: sum.Questions[0].Question}), "a changed teal text", 0o600)
+	if sum, raw := served(true); sum.Questions[0].Withheld != awayTextUnread || strings.Contains(raw, "teal") {
+		t.Fatalf("a changed text was served: %s", raw)
+	}
+	write(t, away.QuestionPath(s.awayDir, away.Question{ID: id, Question: sum.Questions[0].Question}), exampleQuestion, 0o600)
+	s.w.h.changes.controlsOnly = true
+	for _, identifiers := range []bool{true, false} {
+		if sum, raw := served(identifiers); sum.Questions[0].Withheld != awayTextPersons || strings.Contains(raw, "teal") {
+			t.Fatalf("a controls-only panel was shown the text: %s", raw)
 		}
 	}
 }
@@ -321,6 +332,20 @@ func TestDecisionUnderAnAwayID(t *testing.T) {
 	}
 	if _, out, _ := f.cmd("away", "summary"); !strings.Contains(out, "under "+id+", after return)") || !strings.Contains(out, "2 decided") {
 		t.Fatalf("summary:\n%s", out)
+	}
+}
+
+func TestStudioNeverServesQuestionTextToAnAgentsSession(t *testing.T) {
+	s := newStudioAwayWorld(t, true, false, studioFakePresence{})
+	s.afk(t)
+	if code, _, errs := s.ask(t, exampleQuestion); code != exitOK {
+		t.Fatal(errs)
+	}
+	for _, identifiers := range []bool{true, false} {
+		doc, raw := s.doc(t, identifiers)
+		if doc.Summary == nil || len(doc.Summary.Questions) != 1 || doc.Summary.Questions[0].Withheld != awayTextPersons || strings.Contains(string(raw), "teal") {
+			t.Fatalf("identifiers %v: %s", identifiers, raw)
+		}
 	}
 }
 

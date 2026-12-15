@@ -29,6 +29,7 @@ type studioAwayState struct {
 	Active     bool      `json:"active"`
 	ID         string    `json:"id,omitempty"`
 	Level      string    `json:"level,omitempty"`
+	Extras     []string  `json:"extras,omitempty"`
 	Scope      []string  `json:"scope,omitempty"`
 	Since      time.Time `json:"since,omitzero"`
 	Until      time.Time `json:"until,omitzero"`
@@ -105,7 +106,7 @@ func studioAwayStateOf(r *away.Record, unreadable, identifiers bool) studioAwayS
 	if r == nil {
 		return studioAwayState{}
 	}
-	out := studioAwayState{Active: r.Active(), ID: r.ID, Level: r.Level, Since: r.Since, Until: r.Until, Ceiling: r.Ceiling, EndedAt: r.EndedAt, EndedBy: r.EndedBy, Notice: r.Notice}
+	out := studioAwayState{Active: r.Active(), ID: r.ID, Level: r.Level, Extras: slices.Clone(r.Extras), Since: r.Since, Until: r.Until, Ceiling: r.Ceiling, EndedAt: r.EndedAt, EndedBy: r.EndedBy, Notice: r.Notice}
 	if d := r.Digest; d != nil {
 		out.Digest = &studioAwayDigest{Every: d.Every, Sent: d.Sent, LastAt: d.LastAt, Held: d.Held}
 	}
@@ -121,23 +122,35 @@ func studioAwaySnapshot(identifiers bool) *studioAwayState {
 	return &st
 }
 
+var studioAwayStarts = []string{away.Quiet, away.Routine}
+
 func studioAwayLevels() []studioAwayLevel {
 	out := make([]studioAwayLevel, 0, len(away.Levels))
 	for _, l := range away.Levels {
-		out = append(out, studioAwayLevel{Level: l, Available: l == away.Quiet, MaxHours: int(away.MaxFor(l) / time.Hour)})
+		out = append(out, studioAwayLevel{Level: l, Available: slices.Contains(studioAwayStarts, l), MaxHours: int(away.MaxFor(l) / time.Hour)})
 	}
 	return out
 }
 
 const studioAwayUnreadable = "The away record could not be read, so it counts as ended. Nothing was changed."
 
-func studioAwayContract(s *away.Summary) {
-	s.LevelChanges, s.Questions, s.Extras = nil, nil, nil
-	s.Counts.Questions, s.Counts.Delegated, s.Counts.AfterReturn = 0, 0, 0
-	s.Decisions = slices.DeleteFunc(s.Decisions, func(d away.DecisionRow) bool { return d.AfterReturn })
-	for i := range s.Decisions {
-		s.Decisions[i].Away = ""
+func studioAwayQuestionGuard(person, identifiers bool) string {
+	switch {
+	case !person:
+		return awayTextPersons
+	case !identifiers:
+		return awayTextHidden
 	}
+	return ""
+}
+
+func studioAwayQuestions(id string, s away.Summary, withhold string) away.Summary {
+	dir, err := awayDir()
+	if err != nil {
+		s.Questions = nil
+		return s
+	}
+	return awayShowQuestions(dir, id, s, withhold)
 }
 
 func studioAwayMask(s *away.Summary) {
@@ -172,7 +185,7 @@ func (s *studioAPI) serveAway(w http.ResponseWriter, r *http.Request, h *panelHa
 	if rec != nil {
 		doc.Digests = studioAwayDigests(rec.ID)
 		if sum, ok := awayBuildSummaryWithin(r.Context(), *rec, s.reader.directory, awayNow().UTC()); ok {
-			studioAwayContract(&sum)
+			sum = studioAwayQuestions(rec.ID, sum, studioAwayQuestionGuard(doc.CanStart, identifiers))
 			if !identifiers {
 				studioAwayMask(&sum)
 			}
@@ -222,7 +235,7 @@ func decodeStudioAwayRequest(body io.Reader) (studioAwayRequest, string, bool) {
 	case "start":
 		_, hasFor := fields["forMinutes"]
 		_, hasUntil := fields["until"]
-		if req.Level != away.Quiet || len(req.Scope) != 1 || (hasFor && hasUntil) || (hasFor && (req.ForMinutes < 5 || req.ForMinutes > 72*60)) || (hasUntil && req.Until == nil) {
+		if !slices.Contains(studioAwayStarts, req.Level) || len(req.Scope) != 1 || (hasFor && hasUntil) || (hasFor && (req.ForMinutes < 5 || req.ForMinutes > 72*60)) || (hasUntil && req.Until == nil) {
 			return studioAwayRequest{}, "", false
 		}
 		if _, has := fields["digestEvery"]; has && !slices.Contains(away.DigestCadences, req.DigestEvery) {
@@ -257,6 +270,18 @@ func (c *panelChanges) studioAwayPlan(req studioAwayRequest, now time.Time) (awa
 	return awayPlanStart(nil, req.Level, nil, req.DigestEvery, req.Scope, nil, loops, until, time.Duration(req.ForMinutes)*time.Minute, now)
 }
 
+var studioAwayHandsOver = map[string]string{
+	away.Quiet:   "Quiet: agents in scope are told you are away with their next wake. You hand over no decisions.",
+	away.Routine: "Routine: agents in scope are told with their next wake, and take the decisions the project's own rules already let the coordinator take, recording each one.",
+}
+
+func studioAwayLevelName(level string) string {
+	if level == "" {
+		return ""
+	}
+	return strings.ToUpper(level[:1]) + level[1:]
+}
+
 func studioAwayScopeText(scope []string) string {
 	names := make([]string, 0, len(scope))
 	for _, sc := range scope {
@@ -289,16 +314,20 @@ func (c *panelChanges) prepareStudioAway(session string, req studioAwayRequest, 
 		if cur != nil && cur.Active() {
 			verb = "Stay away"
 		}
-		p.Title = verb + " · Quiet · " + studioAwayScopeText(trial.Scope)
+		p.Title = verb + " · " + studioAwayLevelName(trial.Level) + " · " + studioAwayScopeText(trial.Scope)
 		p.Confirm = "Start away"
 		end := "until you're back (at most " + trial.Ceiling.Local().Format("Mon 15:04") + ")"
 		if !trial.Until.IsZero() {
 			end = "until " + trial.Until.Local().Format("Mon 15:04")
 		}
 		add("Away from " + studioAwayScopeText(trial.Scope) + " " + end + ".")
-		add("Quiet: agents in scope are told you are away with their next wake. You hand over no decisions, and no permission, route, control or hold changes.")
+		add(studioAwayHandsOver[trial.Level] + " No permission, route, control or hold changes.")
 		if cur != nil && cur.Active() && cur.Level != trial.Level {
-			add("This lowers the current level, " + cur.Level + ", to " + trial.Level + ".")
+			verb := "lowers"
+			if slices.Index(away.Levels, trial.Level) > slices.Index(away.Levels, cur.Level) {
+				verb = "raises"
+			}
+			add("This " + verb + " the current level, " + cur.Level + ", to " + trial.Level + ".")
 		}
 		add("Digests: " + awayDigestText(trial) + ".")
 		if len(plan.channels) > 0 {
@@ -368,6 +397,7 @@ func (c *panelChanges) confirmStudioAway(session string, req studioAwayRequest, 
 	ctx, cancel := context.WithTimeout(c.ctx, presenceTTL)
 	defer cancel()
 	res, err := awayRunStart(ctx, plan, dir, c.presenceVerifier())
+	level := studioAwayLevelName(plan.level)
 	var refusedPresence *awayPresenceRefused
 	switch {
 	case errors.As(err, &refusedPresence):
@@ -379,11 +409,11 @@ func (c *panelChanges) confirmStudioAway(session string, req studioAwayRequest, 
 	case res.unseen:
 		return studioAwayRefused("refused", "Away mode ended at once: no channel accepted the start notice, so nobody was told, and the password or Touch ID check did not confirm it.")
 	case res.noChannel:
-		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Away mode is on at Quiet. No BB push channel is set up; you confirmed with your password or Touch ID."}}
+		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Away mode is on at " + level + ". No BB push channel is set up; you confirmed with your password or Touch ID."}}
 	case !res.accepted:
-		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Away mode is on at Quiet. No channel accepted the start notice; you confirmed with your password or Touch ID."}}
+		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Away mode is on at " + level + ". No channel accepted the start notice; you confirmed with your password or Touch ID."}}
 	}
-	return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Away mode is on at Quiet. BB push accepted the notice, which does not prove it reached you."}}
+	return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Away mode is on at " + level + ". BB push accepted the notice, which does not prove it reached you."}}
 }
 
 func (c *panelChanges) serveStudioAway(w http.ResponseWriter, r *http.Request, rest, session string) {
@@ -394,7 +424,7 @@ func (c *panelChanges) serveStudioAway(w http.ResponseWriter, r *http.Request, r
 	}
 	req, digest, ok := decodeStudioAwayRequest(http.MaxBytesReader(w, r.Body, panelMaxBody))
 	if !ok {
-		http.Error(w, "refused: Studio sent an away request this build does not take; from Studio, away mode starts at Quiet only (for Routine, run looptender afk in your own terminal)", http.StatusBadRequest)
+		http.Error(w, "refused: Studio sent an away request this build does not take; from Studio, away mode starts at Quiet or Routine only", http.StatusBadRequest)
 		return
 	}
 	if req.Action == "start" && c.controlsOnly {

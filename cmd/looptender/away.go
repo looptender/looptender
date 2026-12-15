@@ -223,7 +223,7 @@ func backCommand(e env, args []string) int {
 		return exitFailed
 	}
 	s, built := awayBuildSummaryWithin(e.ctx, *r, *directory, now)
-	s = awayShowQuestions(dir, r.ID, s)
+	s = awayShowQuestions(dir, r.ID, s, awayQuestionGuard())
 	settle := func() int {
 		if !built || endedBy != away.EndPerson || r.EndedBy == away.EndPerson {
 			return exitOK
@@ -395,7 +395,7 @@ func awaySummaryCommand(e env, args []string) int {
 		e.errf("away summary: the summary could not be read within %s", awaySummaryLimit)
 		return exitFailed
 	}
-	s = awayShowQuestions(dir, r.ID, s)
+	s = awayShowQuestions(dir, r.ID, s, awayQuestionGuard())
 	if *asJSON {
 		return awayPrintJSON(e, s)
 	}
