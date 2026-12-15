@@ -68,7 +68,7 @@ func telegramPollCommand(e env, args []string) int {
 		e.errf("telegram poll: --poll-wait and --stale-after must be positive")
 		return exitUsage
 	}
-	if os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != "" {
+	if !enrollByPerson() {
 		e.errf("telegram poll refused: run it yourself in Terminal, not from a BB thread or a supervised session")
 		return exitFailed
 	}
@@ -292,7 +292,7 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 			})
 			return
 		}
-		cmd, _, ok := telegram.ParseCommand(u.Message.Text, current.BotUsername)
+		cmd, args, ok := telegram.ParseCommand(u.Message.Text, current.BotUsername)
 		if !ok {
 			return
 		}
@@ -308,6 +308,21 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 				Text:               telegram.FormatHelpMessage(current.Mode),
 				LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: true},
 			})
+		case "afk", "back":
+			text := ""
+			if cmd == "afk" {
+				text = telegramAfk(e.ctx, cfg.RegistryDir, args)
+			} else {
+				text = telegramBack(e.ctx, cfg.RegistryDir)
+			}
+			if text != "" {
+				_, _ = sendTelegramReply(e.ctx, cfg.Client, telegram.SendMessageRequest{
+					ChatID:             current.AllowedChatID,
+					MessageThreadID:    threadID,
+					Text:               text,
+					LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: true},
+				})
+			}
 		case "pause", "stop":
 			_, _ = sendTelegramReply(e.ctx, cfg.Client, telegram.SendMessageRequest{
 				ChatID:             current.AllowedChatID,
