@@ -37,6 +37,7 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>/confirm` | `POST`: carry out a reviewed lane action, once ([below](#lane-events-and-actions)) |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>/checkpoint/prepare` | `POST`: prepare a turn-boundary checkpoint & handoff preview ([below](#turn-boundary-checkpoint--handoff)) |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>/checkpoint/confirm` | `POST`: record the checkpoint artifact and perform the bounded handoff, once ([below](#turn-boundary-checkpoint--handoff)) |
+| `/s/<segment>/api/v2/work/new/options?parent=<key>` | `GET`: the coordinator's own repositories with their local branches, for the New lane pickers ([below](#starting-a-lane-from-work)) |
 | `/s/<segment>/api/v2/work/new/prepare` | `POST`: prepare a bounded native lane launch, returns a review ([below](#starting-a-lane-from-work)) |
 | `/s/<segment>/api/v2/work/new/confirm` | `POST`: carry out a reviewed lane launch, once |
 | `/s/<segment>/api/v2/skills` | read-only installed skills inventory ([below](#skills-read-only)) |
@@ -1191,15 +1192,34 @@ Build stream verification remain open):
 
 ### Starting a lane from Work
 
-Two-step, person-only local Studio launch backed by `internal/nativelane`:
+Two-step, person-only local Studio launch backed by `internal/nativelane`,
+with one read before it:
 
+0. `GET api/v2/work/new/options?parent=<key>` fills the dialog's pickers. It
+   returns `{"schemaVersion": 2, "parent", "repositories": [...], "lanes",
+   "hold"}`. `repositories` lists only the repositories the parent already
+   tracks, the same list `prepare` accepts, each with `path`, `name` (the
+   folder name), `defaultBase`, `current` (the checked-out branch, when there
+   is one), `bases` (at most 200 local and `origin/` branches, `defaultBase`
+   first, then by most recent commit; `basesTruncated` when cut) and
+   `unreadable` with a plain reason when the folder is gone or git cannot read
+   it. `defaultBase` is `origin/HEAD` when it is set, otherwise the first of
+   `origin/main`, `origin/master`, `main` and `master` that exists, otherwise
+   `origin/main`. Branches are read with local `git for-each-ref` and
+   `git symbolic-ref` only, with optional locks off, a 5 second timeout and no
+   network. `lanes` carries whether lanes are on and the running and daily
+   caps; `hold` is the parent's hold reason, empty when it may start a lane.
+   It returns `404` with a plain line for an unknown parent and `403` for any
+   session `prepare` would refuse, including every remote Studio request.
 1. `POST api/v2/work/new/prepare` with `X-Keepgoing-Form: <Info.form>` and a
    JSON body (`kind` `"lane"` (default), `parent` loop key, optional `id`,
-   `repo` tracked by the parent loop, optional `base` defaulting to
-   `"origin/main"`, `branch`, optional `route` defaulting to the standard route
+   `repo` tracked by the parent loop, optional `base` defaulting to the
+   repository's `defaultBase` as above, `branch`, optional `route` defaulting to the standard route
    list in Accounts priority order or naming an explicit loop/standard route,
    and `brief` up to 64 KiB). Returns `{"schemaVersion": 2, "preview": ...}` or
-   `{"schemaVersion": 2, "result": ...}`.
+   `{"schemaVersion": 2, "result": ...}`. A refusal caused by one input
+   names it in `result.field` (`parent`, `repo`, `base`, `branch`, `id`,
+   `brief` or `route`), so Studio shows the reason beside that field.
 2. `POST api/v2/work/new/confirm` with `X-Keepgoing-Form: <Preview.form>` and
    `{"action": "launch_lane", "confirmStrongerRoute": false|true}`. Returns
    `{"schemaVersion": 2, "result": ...}` with `outcome` (`done`, `refused`,
