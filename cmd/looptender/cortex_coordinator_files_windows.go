@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 func cortexWindowsDir(path string) (os.FileInfo, error) {
@@ -26,7 +27,29 @@ func cortexWindowsDir(path string) (os.FileInfo, error) {
 	return info, nil
 }
 
+func cortexWindowsNoLinkOnPath(path string) error {
+	volume := filepath.VolumeName(path)
+	dir := volume + string(filepath.Separator)
+	for _, part := range strings.Split(strings.TrimPrefix(path[len(volume):], string(filepath.Separator)), string(filepath.Separator)) {
+		if part == "" {
+			continue
+		}
+		dir = filepath.Join(dir, part)
+		info, err := os.Lstat(dir)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 || info.Mode()&fs.ModeIrregular != 0 {
+			return fmt.Errorf("%s on the memory directory's path is not a plain folder", part)
+		}
+	}
+	return nil
+}
+
 func writeCortexFilesPinned(memDir, subName string, bodies [][2]string, record func(name, outcome string)) error {
+	if err := cortexWindowsNoLinkOnPath(memDir); err != nil {
+		return err
+	}
 	memInfo, err := cortexWindowsDir(memDir)
 	if err != nil {
 		return err

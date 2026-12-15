@@ -43,3 +43,22 @@ func TestCortexCoordinatorFilesDoNotFollowAReplacedMemoryDirectory(t *testing.T)
 		t.Fatalf("files were written through the link: %v", entries)
 	}
 }
+
+func TestCortexCoordinatorFilesDoNotFollowAReplacedProjectFolder(t *testing.T) {
+	root, repo := cortexCoordinatorTestProject(t)
+	mem := cortexCoordinatorTestMemory(t, repo)
+	project := filepath.Dir(mem)
+	elsewhere := filepath.Join(root, "elsewhere-project")
+	if err := os.Rename(project, elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, project); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeCortexCoordinatorFiles(mem, "example-notes"); err == nil {
+		t.Fatal("the writer followed a project folder replaced by a link")
+	}
+	if _, err := os.Lstat(filepath.Join(elsewhere, filepath.Base(mem), "MEMORY.md")); err == nil {
+		t.Fatal("MEMORY.md was written through the link")
+	}
+}

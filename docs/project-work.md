@@ -92,11 +92,11 @@ session discovered or read its contents.
     reported as `kept`; nothing is ever overwritten. It refuses, writing
     nothing more, when the memory directory or its `coordinator` folder holds
     a Git checkout (`.git`) or `coordinator` is a symbolic link. On macOS and
-    Linux every folder on the way is opened without following links, the
-    memory directory included (only the folders above it are resolved
-    first), and each file is created relative to that open folder, so a
+    Linux every folder from `/` down to the memory directory's canonical
+    path is opened without following links, and each file is created relative to that open folder, so a
     folder swapped meanwhile is not written through. On Windows, which has
-    no such relative creation, the folder is checked before each file is
+    no such relative creation, every folder on the path is checked for links,
+    the folder is checked before each file is
     created, the new file is written to only when it is the one at its path
     and the folder is unchanged, and it is removed when the folder changed.
     A swap timed exactly between those checks can still leave an empty file
