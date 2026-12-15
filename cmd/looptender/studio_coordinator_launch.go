@@ -50,6 +50,7 @@ const (
 	studioCoordinatorLaneMaxActive = 2
 	studioCoordinatorLaneMaxPerDay = 6
 	studioCoordinatorSliceLimit    = 200
+	studioCoordinatorBusyText      = "Another coordinator launch is running on this device."
 	studioCoordinatorMaxPeers      = 50
 )
 
@@ -325,7 +326,7 @@ func (c *panelChanges) studioCoordinatorOptions() studioCoordinatorOptionsReply 
 		out.Launches.Today = n
 		switch probe := coordinatorLaunchProbe(dir); {
 		case errors.Is(probe, errCoordinatorLaunchBusy):
-			out.Hold = "Another coordinator launch is running on this device."
+			out.Hold = studioCoordinatorBusyText
 		case probe != nil:
 			out.Hold = "The record of coordinator launches cannot be used, so none can start."
 		case n >= coordinatorLaunchesPerDay:
@@ -1010,7 +1011,7 @@ func (c *panelChanges) studioCoordinatorAdmission() (string, int, error) {
 		return "", 0, errors.New("The record of coordinator launches cannot be found.")
 	}
 	if probe := coordinatorLaunchProbe(dir); errors.Is(probe, errCoordinatorLaunchBusy) {
-		return dir, 0, errCoordinatorLaunchBusy
+		return dir, 0, errors.New(studioCoordinatorBusyText)
 	} else if probe != nil {
 		return dir, 0, errors.New("The record of coordinator launches cannot be used, so no launch is counted or started.")
 	}
@@ -1087,7 +1088,7 @@ func (c *panelChanges) confirmStudioCoordinator(session, value string) studioCoo
 	held, err := acquireCoordinatorLaunch(dir)
 	if err != nil {
 		if errors.Is(err, errCoordinatorLaunchBusy) {
-			return studioCoordinatorRefusal(errors.New("Another coordinator launch is running on this device."))
+			return studioCoordinatorRefusal(errors.New(studioCoordinatorBusyText))
 		}
 		return studioCoordinatorRefusal(fmt.Errorf("The coordinator launch lock cannot be taken: %v.", err))
 	}

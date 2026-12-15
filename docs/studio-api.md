@@ -1282,8 +1282,8 @@ Rules:
 
 The fifth case in AGENTS.md: the first session of a new loop whose first route
 is a headless Claude Code route, started only when a person confirms a review
-in their own local Studio session (unreleased; the Studio page comes in a later
-change).
+in their own local Studio session (unreleased; Studio's page for it is New
+coordinator on Work).
 
 0. `GET api/v2/work/new/coordinator/options` returns `{"schemaVersion",
    "projects", "routes", "peers", "telegram", "report", "presets", "launches",
@@ -1302,11 +1302,12 @@ change).
    "talksTo", "report", "toolchains", "slice"}` (unknown fields return `400`).
    Returns `{"schemaVersion", "preview"}` or `{"schemaVersion", "result"}`; a
    refusal names its input in `result.field` (`project`, `route`,
-   `agreement`, `toolchains`, `talksTo`, `report` or `slice`).
+   `agreement`, `goal`, `toolchains`, `talksTo`, `report` or `slice`).
 2. `POST api/v2/work/new/coordinator/confirm` with `X-Keepgoing-Form:
    <Preview.form>` and `{"action": "launch_coordinator"}`. Returns
    `{"schemaVersion", "result"}` with `outcome` (`done`, `refused`,
-   `review_again`, `failed`, `uncertain`) and the new `loop`.
+   `review_again`, `failed`, `uncertain`). `loop` names the new loop; a
+   `refused` or `review_again` result may leave it out.
 
 What the review shows, and what the launch is limited to:
 

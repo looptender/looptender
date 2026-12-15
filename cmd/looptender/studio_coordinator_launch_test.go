@@ -495,9 +495,14 @@ func TestStudioCoordinatorOneLaunchAtATime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	busy := x.prepare(t, x.request())
 	res := x.confirm(t, rep.Preview.Form)
 	held.Release()
-	if res.Result == nil || res.Result.Outcome != "refused" || !strings.Contains(res.Result.Text, "Another coordinator launch") || len(x.starts) != 0 {
+	const want = "Another coordinator launch is running on this device. Nothing was started."
+	if busy.Result == nil || busy.Result.Outcome != "refused" || busy.Result.Text != want {
+		t.Fatalf("prepare got %+v", busy.Result)
+	}
+	if res.Result == nil || res.Result.Outcome != "refused" || res.Result.Text != want || len(x.starts) != 0 {
 		t.Fatalf("got %+v", res.Result)
 	}
 }
