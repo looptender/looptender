@@ -1841,7 +1841,11 @@ remote device yet: remote Studio returns `403` on all three.
   `summary.extras` names what an Extended absence hands over, and
   `summary.levelChanges` lists the latest 16 changes of level or extras, oldest
   first, each with its time, `from`, `to`, both sets of extras and whether a
-  `person` or an `agent` made it. Each is left out when there is none. `POST` returns `405`.
+  `person` or an `agent` made it. `summary.forwardsFailed` counts Telegram
+  notices of this absence that Telegram did not confirm (not accepted, or the
+  send ran out of time), with `forwardFailedAt` for the last;
+  `summary.forwardsFolded` counts those over the Telegram limit, held back and
+  counted with the held notices. Each is left out when there is none. `POST` returns `405`.
 - **`POST api/v2/away/prepare` and `confirm`** take
   `{"action": "start", "level": "quiet"|"routine", "scope": ["project:<name>"], "forMinutes": 5-4320}`
   (or `"until": "<RFC 3339>"` in place of `forMinutes`, or neither for "until
