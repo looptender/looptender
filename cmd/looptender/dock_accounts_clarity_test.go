@@ -308,8 +308,24 @@ function makeFakeCards() {
 
 const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 
+async function boot(w, js, mode) {
+  const pageFetch = w.fetch;
+  let bootReads = 0;
+  w.fetch = async (url, init) => {
+    const counted = /^api\/v1\/(server|dock|saved-accounts)$/.test(String(url).split("?")[0]);
+    if (counted) bootReads++;
+    try { return await pageFetch(url, init); } finally { if (counted) bootReads--; }
+  };
+  w.eval(js);
+  for (let i = 0; i < 400; i++) {
+    await settle(25);
+    if (bootReads === 0 && w.document.querySelector(".acct-mode-bar")?.textContent.includes(mode) && w.document.querySelector("#pane .account-card")) return;
+  }
+  const pane = w.document.getElementById("pane");
+  throw new Error("Accounts page did not settle in " + mode + " with its cards; the pane shows: " + (pane ? pane.textContent.replace(/\s+/g, " ").trim().slice(0, 400) : "no pane"));
+}
+
 (async () => {
-  // 1. Real Controls-mode HTTP panelHandler + modified card states (sign-in needed & drift)
   const ctrl = await openSession(cfg.ctrlOpen);
   {
     const posts = [];
@@ -340,9 +356,7 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
       return fetch(target, { method: init.method || "GET", headers });
     };
     assert(ctrl.helpHtml.includes("Manage Account in Classic Panel"), "routes-help missing macOS menu entry guidance");
-    w.eval(ctrl.js);
-    await settle(80);
-    // Real panelHandler server config returned changes="on" and no Full-mode flags => Controls mode.
+    await boot(w, ctrl.js, "Controls mode");
     const modeBar = w.document.querySelector(".acct-mode-bar");
     assert(modeBar && modeBar.textContent.includes("Controls mode"), "missing Controls mode bar");
     assert.equal(w.document.querySelector(".acct-help-fold")?.open, false, "top help fold must start collapsed");
@@ -357,17 +371,14 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
     assert(mgmt.textContent.includes("Manage Account in Classic Panel"), "mgmt panel missing macOS Manage Account in Studio item");
     assert(mgmt.textContent.includes("looptender panel stop"), "mgmt panel missing panel stop command");
     assert(mgmt.textContent.includes("--account CONNECTION_ID"), "mgmt panel leaked raw ID when Identifiers off");
-    // Toggle Identifiers ON -> fills real fictional ID
     w.document.getElementById("identifiers").click();
     await settle(60);
     assert(w.document.querySelector(".acct-mgmt-panel").textContent.includes("--account " + cfg.claudeID), "turning Identifiers on did not fill in ID");
     assert.equal(posts.length, 0, "Controls mode guidance click must issue zero POSTs");
-    // Press Escape -> closes panel and restores focus to trigger
     w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await settle();
     assert.equal(w.document.querySelector(".acct-mgmt-panel"), null, "Escape did not close mgmt panel");
     assert.equal(w.document.activeElement?.dataset.focus, "account-connect-help-" + cfg.claudeID, "Escape did not restore focus");
-    // Reserve Codex keeps context_changed != quota limit & offers How to review…
     const revHelp = w.document.querySelector('[data-focus="account-review-help-44444444444444444444444444444444"]');
     assert(revHelp && revHelp.textContent.includes("How to review"), "context_changed card missing How to review in Controls mode");
     revHelp.click();
@@ -378,7 +389,6 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
     }
   }
 
-  // 2. Real Read-only HTTP panelHandler
   const ro = await openSession(cfg.roOpen);
   {
     const posts = [];
@@ -416,8 +426,7 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
       }
       return fetch(target, { headers });
     };
-    w.eval(ro.js);
-    await settle(80);
+    await boot(w, ro.js, "Read-only mode");
     assert(w.document.querySelector(".acct-mode-bar")?.textContent.includes("Read-only mode"), "missing Read-only mode bar");
     assert.equal(posts.length, 0, "read-only issued POST");
     const firstCard = w.document.querySelector("#pane .account-card");
@@ -429,7 +438,6 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
     }
   }
 
-  // 3. Full mode: Codex supported (Reconnect Codex… -> preview -> lost start preserves attempt -> cancel -> Connect another focus), Claude unsupported, Check accounts busy
   {
     const posts = [];
     const dom = new JSDOM(ctrl.html, { url: ctrl.sBase + "#/accounts", runScripts: "outside-only", pretendToBeVisual: true });
@@ -487,21 +495,18 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
       }
       return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
     };
-    w.eval(ctrl.js);
-    await settle(60);
+    await boot(w, ctrl.js, "Full mode");
     if (resolveCheck) {
       const busyCheckAll = w.document.querySelector('[data-focus="account-check-all"]');
       assert(busyCheckAll && busyCheckAll.disabled && busyCheckAll.textContent.includes("Checking accounts"), "Check accounts button did not show busy state");
     }
     while (resolveCheck) { const fn = resolveCheck; resolveCheck = null; fn(); await settle(40); }
     assert(w.document.querySelector(".acct-mode-bar")?.textContent.includes("Full mode"), "missing Full mode bar");
-    // Studio Claude (unsupported on non-arm64 here) must NOT tell user to pass --allow-changes and must NOT show Connect Claude
     const claudeCard = [...w.document.querySelectorAll("#pane .account-card")].find((x) => x.textContent.includes("Studio Claude"));
     assert(claudeCard, "missing Studio Claude card");
     assert(claudeCard.textContent.includes("macOS Apple Silicon"), "unsupported Full-mode Claude card missing honest platform note");
     assert(!claudeCard.textContent.includes("--allow-changes"), "unsupported Full-mode Claude card wrongly told user --allow-changes");
     assert.equal(w.document.querySelector('[data-focus="account-connect-' + cfg.claudeID + '"]'), null, "unsupported Full-mode card rendered Connect Claude button");
-    // Core Codex (file_expired, supported) renders Reconnect Codex… -> prepare -> start busy -> lost start reply error
     const reconBtn = w.document.querySelector('[data-focus="account-connect-' + cfg.codexID + '"]');
     assert(reconBtn && reconBtn.textContent.includes("Reconnect Codex"), "file_expired Codex card missing Reconnect Codex button");
     reconBtn.click();
@@ -515,11 +520,9 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
     await settle(60);
     const errRes = w.document.querySelector('[data-focus="connect-result-' + cfg.codexID + '"]');
     assert(errRes && errRes.textContent.includes("Sign-in may still be running"), "lost start reply missing conservative message");
-    // Malformed Codex never leaks 91%
     const malText = w.document.body.textContent;
     assert(!malText.includes("91%"), "malformed provenance leaked 91%");
     assert(malText.includes("Quota provenance rejected"), "missing provenance rejected badge");
-    // Technical details start collapsed; active/waiting sign-in disables add-another input until closed, then Connect another opens details and focuses label input
     const codexDet = [...w.document.querySelectorAll("#pane .account-card details.acct-details")][1];
     assert.equal(codexDet.open, false, "secondary .acct-details must start collapsed");
     assert.equal(w.document.querySelector('[data-focus="connect-label-' + cfg.codexID + '"]').disabled, true, "add-another input must stay disabled while sign-in waits");
@@ -537,7 +540,6 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
     }
   }
 
-  // 4. P2 regression matrix: retained active/ended/malformed quota + expired/absent sign-in across Controls, Read-only, Actual Full handler (real api/v1/server), and Unsupported Full
   const activeIso = new Date(Date.now() - 120 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
   const resetFutureIso = new Date(Date.now() + 2 * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
   function makeRetainedCards() {
@@ -609,8 +611,7 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
     ];
   }
 
-  // 4a. Controls & Read-only with retained active, ended, malformed, and drift quota
-  for (const modeSpec of [{ name: "controls", sess: ctrl, labelWant: "Needs Full mode" }, { name: "readonly", sess: ro, labelWant: "Read-only \u00B7 needs Full mode" }]) {
+  for (const modeSpec of [{ name: "controls", sess: ctrl, bar: "Controls mode", labelWant: "Needs Full mode" }, { name: "readonly", sess: ro, bar: "Read-only mode", labelWant: "Read-only \u00B7 needs Full mode" }]) {
     const posts = [];
     const dom = new JSDOM(modeSpec.sess.html, { url: modeSpec.sess.sBase + "#/accounts", runScripts: "outside-only", pretendToBeVisual: true });
     try {
@@ -638,26 +639,20 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
         }
         return fetch(target, { headers });
       };
-      w.eval(modeSpec.sess.js);
-      await settle(80);
+      await boot(w, modeSpec.sess.js, modeSpec.bar);
       const cardEls = [...w.document.querySelectorAll("#pane .account-card")];
       assert.equal(cardEls.length, 4);
-      // Active retained quota + file_expired Codex
       assert(cardEls[0].textContent.includes("38% used") && cardEls[0].textContent.includes("62% remaining"), modeSpec.name + " dropped retained active quota");
       assert(cardEls[0].textContent.includes("Provider freshness unknown") && cardEls[0].textContent.includes(modeSpec.labelWant), modeSpec.name + " lost provenance or mode cue");
       const codexHelp = cardEls[0].querySelector('[data-focus="account-connect-help-' + cfg.codexID + '"]');
       assert(codexHelp && codexHelp.textContent.includes("How to reconnect"), modeSpec.name + " retained active quota hid How to reconnect…");
-      // Ended retained quota + reported_absent Claude
       assert(cardEls[1].textContent.includes("Window ended \u00B7 current quota unknown"), modeSpec.name + " dropped ended quota label");
       assert(cardEls[1].querySelector('[data-focus="account-connect-help-' + cfg.claudeID + '"]'), modeSpec.name + " retained ended quota hid How to reconnect…");
-      // Rejected malformed retained quota + reported_absent Codex
       assert(cardEls[2].textContent.includes("Quota provenance rejected") && !cardEls[2].textContent.includes("88%"), modeSpec.name + " leaked rejected quota");
       assert(cardEls[2].querySelector('[data-focus="account-connect-help-77777777777777777777777777777777"]'), modeSpec.name + " rejected quota hid How to reconnect…");
-      // Context drift still withholds 44% and shows How to review… (never reconnect)
       assert(cardEls[3].textContent.includes("Prior quota withheld") && !cardEls[3].textContent.includes("44%"), modeSpec.name + " drift card leaked withheld quota");
       assert(cardEls[3].querySelector('[data-focus="account-review-help-88888888888888888888888888888888"]'), modeSpec.name + " drift missing How to review");
       assert.equal(cardEls[3].querySelector('[data-focus^="account-connect-"]'), null, modeSpec.name + " drift card offered reconnect");
-      // Clicking How to reconnect… on active-quota Codex opens mgmt panel with 0 POSTs
       codexHelp.click();
       await settle();
       assert(w.document.querySelector(".acct-mgmt-panel")?.textContent.includes("Open Full mode to reconnect Expired Active Codex"), modeSpec.name + " mgmt panel wrong heading");
@@ -667,7 +662,6 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
     }
   }
 
-  // 4b. Actual separately started Full-mode HTTP handler (real api/v1/server) with retained active/ended/rejected quota + waiting/lost single-attempt checks
   const fullSess = await openSession(cfg.fullOpen);
   {
     const posts = [];
@@ -721,17 +715,14 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
           realDock.accounts = { state: "available", complete: true, cards: [] };
           return new Response(JSON.stringify(realDock), { status: 200, headers: { "Content-Type": "application/json" } });
         }
-        // Real api/v1/server from actual Full-mode panelHandler
         return fetch(target, { headers });
       };
-      w.eval(fullSess.js);
-      await settle(100);
+      await boot(w, fullSess.js, "Full mode");
       assert(w.document.querySelector(".acct-mode-bar")?.textContent.includes("Full mode"), "actual Full handler missing Full mode bar");
       const cardEls = [...w.document.querySelectorAll("#pane .account-card")];
       assert(cardEls[0].textContent.includes("38% used") && cardEls[0].textContent.includes("62% remaining"), "actual Full handler dropped retained quota");
       const codexBtn = cardEls[0].querySelector('[data-focus="account-connect-' + cfg.codexID + '"]');
       assert(codexBtn && codexBtn.textContent.includes("Reconnect Codex"), "ACTUAL_FULL_HANDLER retained quota hid Reconnect Codex");
-      // Retained ended quota + platform support check on Absent Ended Claude + rejected Codex + drift card
       assert(cardEls[1].textContent.includes("Window ended \u00B7 current quota unknown"), "actual Full dropped ended quota");
       assert(cardEls[1].querySelector('[data-focus="account-connect-' + cfg.claudeID + '"]') || cardEls[1].textContent.includes("macOS Apple Silicon"), "actual Full missing ended-quota Claude sign-in/platform UI");
       assert(cardEls[2].textContent.includes("Quota provenance rejected") && !cardEls[2].textContent.includes("88%"));
@@ -740,7 +731,6 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 
       const liveCard = (id) => w.document.querySelector('[data-focus="account-' + id + '"]')?.closest(".account-card");
 
-      // Single-attempt waiting + no duplicate POST + live-DOM provenance preserved while connecting
       codexBtn.click();
       await settle(60);
       w.document.querySelector('[data-focus="connect-start-' + cfg.codexID + '"]').click();
@@ -760,7 +750,6 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
       await settle(40);
       assert.equal(posts.filter((p) => p.includes("/account-connect/")).length, beforeDupCount, "clicking Sign-in waiting started duplicate connect attempt");
 
-      // Cancel -> close -> lost start still keeps single-attempt waiting guard and live provenance
       w.document.querySelector('[data-focus="connect-cancel-' + cfg.codexID + '"]').click();
       await settle(40);
       w.document.querySelector('[data-focus="connect-close-' + cfg.codexID + '"]').click();
@@ -832,7 +821,6 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
     ];
   }
 
-  // 4d. Actual Full-mode handler: quota-only & card-reason-only context drift get live Review selection… while retaining provider gate
   {
     const reviewPosts = [];
     const dom = new JSDOM(fullSess.html, { url: fullSess.sBase + "#/accounts", runScripts: "outside-only", pretendToBeVisual: true });
@@ -876,8 +864,7 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
         }
         return fetch(target, { headers });
       };
-      w.eval(fullSess.js);
-      await settle(100);
+      await boot(w, fullSess.js, "Full mode");
       assert(w.document.querySelector(".acct-mode-bar")?.textContent.includes("Full mode"), "drift matrix missing Full mode bar");
       const liveCard = (id) => w.document.querySelector('[data-focus="account-' + id + '"]')?.closest(".account-card");
 
@@ -907,8 +894,7 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
     }
   }
 
-  // 4e. Controls & Read-only quota-only/card-reason-only drift + Full mode without accountSelectionReview permission
-  for (const modeSpec of [{ name: "controls", sess: ctrl }, { name: "readonly", sess: ro }]) {
+  for (const modeSpec of [{ name: "controls", sess: ctrl, bar: "Controls mode" }, { name: "readonly", sess: ro, bar: "Read-only mode" }]) {
     const posts = [];
     const dom = new JSDOM(modeSpec.sess.html, { url: modeSpec.sess.sBase + "#/accounts", runScripts: "outside-only", pretendToBeVisual: true });
     try {
@@ -936,8 +922,7 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
         }
         return fetch(target, { headers });
       };
-      w.eval(modeSpec.sess.js);
-      await settle(80);
+      await boot(w, modeSpec.sess.js, modeSpec.bar);
       for (const dCard of dCards) {
         const card = w.document.querySelector('[data-focus="account-' + dCard.id + '"]')?.closest(".account-card");
         assert(card && card.textContent.includes("Prior quota withheld") && !card.textContent.includes("44%"), modeSpec.name + " drift wrong quota handling for " + dCard.id);
@@ -980,8 +965,7 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
         }
         return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
       };
-      w.eval(ctrl.js);
-      await settle(80);
+      await boot(w, ctrl.js, "Full mode");
       assert(w.document.querySelector(".acct-mode-bar")?.textContent.includes("Full mode"), "Full no-selection-review missing Full mode bar");
       const card = w.document.querySelector('[data-focus="account-99999999999999999999999999999991"]')?.closest(".account-card");
       assert(card && !card.textContent.includes("44%"), "Full no-selection-review leaked withheld quota");
@@ -997,7 +981,6 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
     }
   }
 
-  // 4c. Unsupported Full mode + retained ended Claude quota (deterministic non-arm64 check)
   {
     const dom = new JSDOM(ctrl.html, { url: ctrl.sBase + "#/accounts", runScripts: "outside-only", pretendToBeVisual: true });
     try {
@@ -1023,8 +1006,7 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
         }
         return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
       };
-      w.eval(ctrl.js);
-      await settle(80);
+      await boot(w, ctrl.js, "Full mode");
       const cardEl = w.document.querySelector("#pane .account-card");
       assert(cardEl.textContent.includes("Window ended \u00B7 current quota unknown"), "unsupported ended Claude dropped ended quota");
       assert(cardEl.textContent.includes("macOS Apple Silicon") && !cardEl.textContent.includes("--allow-changes"), "unsupported ended Claude wrong guidance");
