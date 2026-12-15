@@ -550,7 +550,7 @@ func TestStudioWorkNewBoundsHoldsDriftAndUnknownOutcome(t *testing.T) {
 			Parent: env.parentKey, ID: "l1", Repo: env.repo, Branch: "cb/l1", Brief: "Fictional brief.",
 		}, env.formToken(), env.session)
 		var rep studioWorkNewReply
-		if err := json.Unmarshal(w.Body.Bytes(), &rep); err != nil || rep.Result == nil || rep.Result.Outcome != "refused" || !strings.Contains(rep.Result.Text, "not enabled") {
+		if err := json.Unmarshal(w.Body.Bytes(), &rep); err != nil || rep.Result == nil || rep.Result.Outcome != "refused" || rep.Result.Field != "parent" || !strings.Contains(rep.Result.Text, "not turned on") {
 			t.Fatalf("expected disabled refusal, got %d %s", w.Code, w.Body.String())
 		}
 	})
@@ -579,7 +579,7 @@ func TestStudioWorkNewBoundsHoldsDriftAndUnknownOutcome(t *testing.T) {
 			Parent: env.parentKey, ID: "xproj", Repo: env.otherRepo, Branch: "cb/xproj", Brief: "Fictional brief.",
 		}, env.formToken(), env.session)
 		var rep studioWorkNewReply
-		if err := json.Unmarshal(w.Body.Bytes(), &rep); err != nil || rep.Result == nil || rep.Result.Outcome != "refused" || !strings.Contains(rep.Result.Text, "Cross-project") {
+		if err := json.Unmarshal(w.Body.Bytes(), &rep); err != nil || rep.Result == nil || rep.Result.Outcome != "refused" || rep.Result.Field != "repo" || !strings.Contains(rep.Result.Text, "another project's repository") {
 			t.Fatalf("expected cross-project refusal, got %d %s", w.Code, w.Body.String())
 		}
 	})
