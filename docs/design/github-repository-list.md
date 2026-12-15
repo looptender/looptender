@@ -166,7 +166,7 @@ the person picks a folder, reviews, confirms, and Looptender runs
   would have to hold and never retry, like every other action that writes.
 
 **Recommendation: not C.** The terminal step is small, and the boundary
-"Looptender never creates a repository" is simple to keep and to check.
+"Looptender never clones from GitHub" is simple to keep and to check.
 
 ## 4. May Looptender clone? What AGENTS.md says
 
@@ -195,7 +195,7 @@ merging, but it creates a repository that did not exist, from the network,
 outside any lane. The two exceptions that create anything are limited to
 "a branch and a working tree" for a lane and "one detached git worktree" for
 a coordinator launch, each "and nothing else", and the launch's own list
-excludes fetches. So Looptender may not clone today. Option C needs the sentence in
+excludes fetches. So Looptender never clones from GitHub today. Option C needs the sentence in
 [section 6](#6-agentsmd-wording).
 
 ## 5. "If not, log in"
