@@ -244,6 +244,7 @@ func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, l
 	collectUsageAfterTick(e.ctx, cfg, res, dryRun)
 	if !dryRun {
 		awayDigestTick(e, cfg)
+		awayPermissionTick(e, cfg)
 	}
 	if res.Recorded && !dryRun {
 		clearStartRefused(cfg.Loop.StateDir)

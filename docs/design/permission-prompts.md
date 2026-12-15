@@ -1,7 +1,10 @@
 # Answering permission prompts while away
 
-Status: decided by the owner on 2026-12-15. Nothing here is built. Every
-question at the end, P1 to P11, was answered "yes" as recommended.
+Status: decided by the owner on 2026-12-15. Every question at the end, P1 to
+P11, was answered "yes" as recommended. Slice 1 (the phone answer on BB
+threads, its records and the AGENTS.md sentence) is built
+([user docs](../away-mode.md#permission-prompts-from-the-phone)); the rest is
+not.
 
 A permission prompt is an agent's harness asking its person before a step runs:
 "allow this shell command?", "allow this file edit?", "allow this tool?". It
@@ -419,6 +422,31 @@ All answered yes, as recommended, by the owner on 2026-12-15.
 3. ACP lanes: hold a prompt open on the live connection so it can be answered,
    then 4.1 and 4.2 there.
 4. Claude Code and Codex lanes, through the structured interfaces in section 3.
+
+## Built in slice 1
+
+- BB's installed CLI was read (not run against a prompt). An approval
+  interaction carries `payload.subject` (`command`, `file_change`,
+  `permission_grant`, `plan` or `tool_use`) and `payload.availableDecisions`
+  (`allow_once`, `allow_for_session`, `deny`). `approve` sends `allow_once`
+  when it is offered and otherwise **`allow_for_session`**, and BB shows
+  `allow_once` as "Scope: turn". So the phone offers Allow only when the
+  prompt lists `allow_once`, labels it "Allow this turn", and says Allow may
+  cover the rest of the agent's turn. Slice 1 watches each loop's own BB thread, not its lanes.
+- Only a command in the safe shape is shown and may be allowed; every other
+  subject, including a permission grant, is shown by kind with Deny and Leave
+  waiting only.
+- The button carries a short reference to the local record (`pa:<ref>:<a|d|w>`)
+  instead of the prompt id, absence id and digest themselves, to stay within
+  Telegram's 64-byte limit. The record holds those three, and a tap is matched
+  against the current absence, a fresh read of the prompt and its digest.
+- Every BB prompt is recorded as class 3, since BB's origin is not read.
+- The argument order `bb thread interactions show|approve|deny <interactionId> [thread]`
+  is from `bb thread interactions <command> --help` of bb 0.51.0, and a test pins
+  the exact argv Looptender builds.
+- A prompt is recorded before its notice is sent; a notice Telegram rejects is
+  not sent again and counts against the 24. One check reads at most 5 new
+  prompts within 30 seconds; the rest wait for the next check.
 
 ## Not verified
 
