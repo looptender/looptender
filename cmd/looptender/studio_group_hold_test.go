@@ -287,13 +287,13 @@ func TestEveryRefusalOfAHoldIsForeseenByTheGroupReview(t *testing.T) {
 			return func() {}
 		},
 		"local_hold_unavailable": func(t *testing.T, e registry.Entry) func() {
-			if err := os.WriteFile(filepath.Join(e.StateDir, []byte(control.FileName), `["`+control.LocalControlTag+`",{}]`), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(e.StateDir, control.FileName), []byte(`["`+control.LocalControlTag+`",{}]`), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			return func() {}
 		},
 		"control_unavailable": func(t *testing.T, e registry.Entry) func() {
-			if err := os.WriteFile(filepath.Join(e.StateDir, []byte(control.FileName), "{"), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(e.StateDir, control.FileName), []byte("{"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			return func() {}
