@@ -1293,11 +1293,11 @@ At every level: Holds after a refusal, policy block or restriction, and every pe
 The line rides only Looptender's own wakes. A lane's message, another loop's
 message and a person's own turn carry none, and an absence can end between two
 wakes, so an agent runs `looptender away status --json` before it acts on a
-level, and goes ahead only if `active` is true with the same id. Looptender sends
-no extra wake and no "ended" line when an absence ends. A decision recorded with
-`looptender cortex decision add --away` after the absence ended is still
-recorded, and the command prints one line saying when it ended and that the
-person is back ([details](cortex-safe-writes.md#decisions-taken-while-a-person-is-away)).
+level, and goes ahead only if `active` is true and `away.id` is the same id.
+Looptender sends no extra wake and no "ended" line when an absence ends. A
+decision recorded with `looptender cortex decision add --away` after the
+absence ended is still recorded, and the command prints one line saying when it
+ended and that the person is back ([details](cortex-safe-writes.md#decisions-taken-while-a-person-is-away)).
 
 The line goes to every adapter with the same text, because it is part of the
 composed wake. It causes no wake or send, changes no spacing and no hold, and

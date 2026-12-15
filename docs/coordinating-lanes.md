@@ -290,7 +290,7 @@ The opt-in [PR backlog safeguard](pr-backlog.md) consults structured GitHub evid
 
 ## While the person is away
 
-The [away line](operations.md#when-the-person-is-away) rides only Looptender's own wakes, never a lane's message, and an absence can end between wakes. Before acting on its level, run `looptender away status --json` and go ahead only if `active` is true with the same id; otherwise ask the person as usual.
+The [away line](operations.md#when-the-person-is-away) rides only Looptender's own wakes, never a lane's message, and an absence can end between wakes. Before acting on its level, run `looptender away status --json` and go ahead only if `active` is true and `away.id` is the same id; otherwise ask the person as usual.
 
 ## Approval-dependent work
 

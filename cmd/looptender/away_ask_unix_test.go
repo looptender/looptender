@@ -441,7 +441,7 @@ func TestADecisionAfterThePersonEndedTheAbsenceIsRecordedAndSaysSo(t *testing.T)
 	at := awayT0.Add(time.Hour)
 	base := []string{"--memory", mem, "--loop", "example-loop", "--away", id}
 	code, out, errs := f.decideOut(t, 2*time.Hour, append(base, "--text", "Ship the fictional banner.")...)
-	want := id + " ended at " + at.Local().Format("2006-01-02 15:04") + ": the person is back. Ask them as usual; this decision is listed as taken after the return."
+	want := id + " ended at " + at.Local().Format("2006-01-02 15:04") + ": the person is back. Ask them as usual."
 	if code != exitOK || !strings.Contains(out, want) {
 		t.Fatalf("decide = %d %q %s, want %q", code, out, errs, want)
 	}
@@ -453,8 +453,12 @@ func TestADecisionAfterThePersonEndedTheAbsenceIsRecordedAndSaysSo(t *testing.T)
 	if code != exitOK || json.Unmarshal([]byte(out), &r) != nil || !r.AwayEndedAt.Equal(at) || r.AwayEndedBy != away.EndPerson {
 		t.Fatalf("json = %d %q %s", code, out, errs)
 	}
+	code, out, errs = f.decideOut(t, 30*time.Minute, append(base, "--text", "Decided by a clock behind the return.")...)
+	if code != exitOK || strings.Contains(out, "ended at") {
+		t.Fatalf("clock before the end = %d %q %s", code, out, errs)
+	}
 	s := f.summary(t)
-	if len(s.Decisions) != 2 || s.Counts.AfterReturn != 2 {
+	if len(s.Decisions) != 3 || s.Counts.AfterReturn != 2 {
 		t.Fatalf("decisions = %+v counts %+v", s.Decisions, s.Counts)
 	}
 }

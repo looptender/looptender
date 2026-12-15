@@ -248,9 +248,9 @@ func awayEndedOf(id string, now time.Time) (string, time.Time, bool) {
 func awayEndedDecisionText(id, by string, at time.Time) string {
 	when := at.Local().Format("2006-01-02 15:04")
 	if by == away.EndPerson {
-		return fmt.Sprintf("%s ended at %s: the person is back. Ask them as usual; this decision is listed as taken after the return.", id, when)
+		return fmt.Sprintf("%s ended at %s: the person is back. Ask them as usual.", id, when)
 	}
-	return fmt.Sprintf("%s ended at %s (%s): the absence no longer stands. Ask the person as usual; this decision is listed as taken after the return.", id, when, awayEndedByText(by))
+	return fmt.Sprintf("%s ended at %s (%s): the absence no longer stands. Ask the person as usual.", id, when, awayEndedByText(by))
 }
 
 func awayEndedByText(by string) string {

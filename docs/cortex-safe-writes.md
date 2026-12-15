@@ -184,7 +184,7 @@ decision "after return". The command then prints one more line, and `--json`
 adds `awayEndedAt` and `awayEndedBy`:
 
 ```text
-aw-7f3c ended at 2030-03-04 11:05: the person is back. Ask them as usual; this decision is listed as taken after the return.
+aw-7f3c ended at 2030-03-04 11:05: the person is back. Ask them as usual.
 ```
 
 When the absence ended another way, the line names it instead, for example
