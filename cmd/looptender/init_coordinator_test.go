@@ -248,7 +248,6 @@ func TestInitCoordinatorRefusesOtherAdapters(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"bb", []string{"--agent", "bb", "--thread", "thr_example123", "--provider", "claude-code"}, "--role coordinator needs a headless --agent claude or codex; bb is not supported"},
 		{"cursor", []string{"--agent", "cursor"}, "cursor is not supported"},
 		{"antigravity", []string{"--agent", "antigravity"}, "antigravity is not supported"},
 		{"sessionpipe", []string{"--agent", "sessionpipe", "--session", "claude-code:example"}, "sessionpipe is not supported"},

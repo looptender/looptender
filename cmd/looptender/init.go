@@ -176,7 +176,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.BoolVar(&o.noIdleSpacing, "no-idle-spacing", false, "leave progress.idle_spacing out of the new configuration: an idle session is then woken at every eligible check (setup otherwise writes first 10m, max 50m)")
 	fs.BoolVar(&o.laneProgress, "lane-progress", false, "opt in: also count a lane starting or finishing a turn as progress for --no-progress-timeout, a bounded number of times without Git progress (progress.lanes; for a coordinator whose lanes do the work; with --succeeds, the continued loop's setting is carried)")
 	fs.BoolVar(&o.allowShare, "allow-second-loop", false, "set up this loop even though another enabled loop supervises the same session")
-	fs.StringVar(&o.role, "role", "", "task (the default) or coordinator: with a headless --agent claude or codex, coordinator writes the coordinator profile (permissions, commands, writable folders and PATH) from a fixed template")
+	fs.StringVar(&o.role, "role", "", "task (the default) or coordinator: with a headless --agent claude or codex, coordinator writes the coordinator profile (permissions, commands, writable folders and PATH) from a fixed template; with --agent bb it records the role and name only")
 	fs.Func("toolchain", "with --role coordinator: a toolchain the coordinator may run (go, node, cargo, python, or none); repeatable or comma-separated (default: chosen from go.mod, package.json, Cargo.toml and pyproject.toml in the project root)", func(s string) error {
 		o.toolchainsGiven = true
 		for _, name := range strings.Split(s, ",") {
