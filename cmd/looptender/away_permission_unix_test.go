@@ -101,8 +101,9 @@ type sentTelegram struct {
 }
 
 type telegramCapture struct {
-	mu   sync.Mutex
-	sent []sentTelegram
+	mu    sync.Mutex
+	sent  []sentTelegram
+	delay time.Duration
 }
 
 func (c *telegramCapture) all() []sentTelegram {
@@ -131,6 +132,16 @@ func capturePermissionTelegram(t *testing.T, f *awayFixture) *telegramCapture {
 						labels, data = append(labels, b.Text), append(data, b.CallbackData)
 					}
 					s.Keyboard, s.Data = append(s.Keyboard, labels), append(s.Data, data)
+				}
+			}
+			c.mu.Lock()
+			delay := c.delay
+			c.mu.Unlock()
+			if delay > 0 {
+				select {
+				case <-time.After(delay):
+				case <-r.Context().Done():
+					return
 				}
 			}
 			c.mu.Lock()
@@ -576,5 +587,34 @@ func TestOneCheckSpendsABoundedTimeAndLeavesTheRestForTheNext(t *testing.T) {
 	awayPermissionTick(quietEnv(), cfg)
 	if count() != 11 {
 		t.Fatalf("the rest were not asked on the next check: %d", count())
+	}
+}
+
+func TestAPromptIsRecordedOnlyWhileItsSendCanFinishInTheCheck(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	prompts := map[string]string{}
+	for i := range 5 {
+		id := fmt.Sprintf("int_%d", i)
+		prompts[id] = bbPrompt(id, "git status --short")
+	}
+	_, tg, cfg := f.permissionSetup(t, prompts)
+	f.afk(t, "--level", "routine", "--for", "2h")
+	oldBudget, oldReserve := awayPermissionBudget, awayPermissionSendReserve
+	awayPermissionBudget, awayPermissionSendReserve = time.Second, 600*time.Millisecond
+	t.Cleanup(func() { awayPermissionBudget, awayPermissionSendReserve = oldBudget, oldReserve })
+	tg.mu.Lock()
+	tg.delay = 300 * time.Millisecond
+	tg.mu.Unlock()
+	for range 3 {
+		awayPermissionTick(quietEnv(), cfg)
+	}
+	sent := 0
+	for _, s := range tg.all() {
+		if strings.Contains(s.Text, "an agent asks permission") {
+			sent++
+		}
+	}
+	if sent != 5 {
+		t.Fatalf("%d of 5 recorded prompts reached the phone: a send was cut off by the check's deadline", sent)
 	}
 }
