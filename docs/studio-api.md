@@ -432,7 +432,18 @@ Two steps, the same review and rules as the panel's existing changes.
 `Preview` has `action`, `key`, `title`, `lines` (each line a list of parts:
 `{ "t": "text" }`, or a time `{ "at": "…", "f": "clock" }` that the page formats),
 `confirm` (the button's words), `form` (single use) and `expiresAt` (two
-minutes). `Result` has `outcome` (`done`, `refused`, `review_again`,
+minutes). `caveats`, when present, lists the positions in `lines` (from 0)
+of the lines that are a caveat: a risk the person takes on, or something
+Looptender could not check. Stop and pause reviews never carry caveat marks:
+those controls must stay frictionless, and their limits are stated in their
+first lines, always in view. Core marks a caveat where it writes the line, and
+Studio says how many are still below on a short screen. Lines in `details` are
+never counted. Today the caveats are the plan-terms line when turning on
+subscription switching, "Not checked: it is your statement" and "Older
+looptender builds refuse the accounts file" when marking a default login, the
+warnings of a route change, a held occurrence when enabling a schedule, a way
+to open a session that nobody has tried, and "Account identity is not verified"
+when reviewing an account selection. `Result` has `outcome` (`done`, `refused`, `review_again`,
 `succeeded`, `failed`, `unavailable`, `uncertain`), `text`, and `retry` when a
 fresh review may succeed.
 

@@ -172,6 +172,7 @@ func TestStudioAccountsReviewSelectionFlow(t *testing.T) {
 	if prepRec.Code != http.StatusOK || json.Unmarshal(prepRec.Body.Bytes(), &prep) != nil || prep.Preview == nil {
 		t.Fatalf("prepare review_selection: %d %s", prepRec.Code, prepRec.Body)
 	}
+	wantCaveats(t, prep.Preview, "Account identity is not verified:")
 	if prep.Preview.Action != studioActionAccountReview || prep.Preview.Key != hCodex || !strings.Contains(prep.Preview.Summary, "Review the selection") {
 		t.Fatalf("preview = %+v", prep.Preview)
 	}

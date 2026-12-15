@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -10,6 +11,8 @@ type dockPart struct {
 	T  string     `json:"t,omitempty"`
 	At *time.Time `json:"at,omitempty"`
 	F  string     `json:"f,omitempty"`
+
+	caveat bool
 }
 
 type dockText []dockPart
@@ -17,6 +20,20 @@ type dockText []dockPart
 type dockNote struct {
 	Tone string   `json:"tone"`
 	Text dockText `json:"text"`
+}
+
+func caveat(text string) dockText {
+	return dockText{{T: text, caveat: true}}
+}
+
+func caveatPositions(lines []dockText) []int {
+	var at []int
+	for i, line := range lines {
+		if slices.ContainsFunc(line, func(p dockPart) bool { return p.caveat }) {
+			at = append(at, i)
+		}
+	}
+	return at
 }
 
 func txt(a ...any) dockText {
