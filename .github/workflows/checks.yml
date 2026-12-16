@@ -99,6 +99,7 @@ jobs:
             go-${{ runner.os }}-1.26.11-
       - name: Download the Go modules, retrying a broken download
         shell: bash
+        working-directory: .
         run: bash scripts/ci-go-mod-download.sh
       - name: Build CLI for plugin contract fixtures
         working-directory: .
@@ -145,6 +146,7 @@ jobs:
             go-${{ runner.os }}-1.26.11-
       - name: Download the Go modules, retrying a broken download
         shell: bash
+        working-directory: .
         run: bash scripts/ci-go-mod-download.sh
       - name: Build the test binary
         run: go test -c -o "$RUNNER_TEMP/looptender.test" ./cmd/looptender
@@ -221,6 +223,7 @@ jobs:
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs'
         shell: bash
+        working-directory: .
         run: bash scripts/ci-go-mod-download.sh
       - run: go vet ./cmd/looptender
         if: steps.scope.outputs.scope != 'docs'
@@ -330,6 +333,7 @@ jobs:
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs'
         shell: bash
+        working-directory: .
         run: bash scripts/ci-go-mod-download.sh
       - name: Verify bounded regular-file task reads on Windows
         if: steps.scope.outputs.scope != 'docs'
@@ -430,6 +434,7 @@ jobs:
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs'
         shell: bash
+        working-directory: .
         run: bash scripts/ci-go-mod-download.sh
       - name: Verify the snapshot package on Windows
         if: steps.scope.outputs.scope != 'docs'
@@ -520,6 +525,7 @@ jobs:
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs'
         shell: bash
+        working-directory: .
         run: bash scripts/ci-go-mod-download.sh
       - name: Verify native headless runner lifecycle and owned cancellation
         if: steps.scope.outputs.scope != 'docs'
@@ -601,6 +607,7 @@ jobs:
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
         shell: bash
+        working-directory: .
         run: bash scripts/ci-go-mod-download.sh
       - name: Run one disjoint partition of the command package, and a share of the other packages, under the race detector
         run: python3 -u scripts/ci-race.py command ${{ matrix.part }}
@@ -692,6 +699,7 @@ jobs:
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
         shell: bash
+        working-directory: .
         run: bash scripts/ci-go-mod-download.sh
       - name: Check the rule that decides what a change needs
         if: runner.os == 'Linux'

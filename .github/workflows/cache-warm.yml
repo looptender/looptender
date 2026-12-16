@@ -45,6 +45,7 @@ jobs:
             go-${{ runner.os }}-1.26.11-
       - name: Download the Go modules, retrying a broken download
         shell: bash
+        working-directory: .
         run: bash scripts/ci-go-mod-download.sh
       - name: Build every package and compile every test, plainly and under the race detector
         shell: bash

@@ -91,7 +91,7 @@ def validate_go_caches(text):
             assert restore.endswith(GO_CACHE_RESTORE) or restore.endswith(GO_CACHE_RESTORE + '\n'), f'{name} Go cache restore must match the saved paths and keys'
             setup_if = ''.join(re.findall(r'^        if: .*\n', step, re.M))
             download = steps[index + 2] if index + 2 < len(steps) else ''
-            assert download.rstrip('\n') == f'name: Download the Go modules, retrying a broken download\n{setup_if}        shell: bash\n        run: bash scripts/ci-go-mod-download.sh', f'{name} must download the Go modules with retries after restoring the caches'
+            assert download.rstrip('\n') == f'name: Download the Go modules, retrying a broken download\n{setup_if}        shell: bash\n        working-directory: .\n        run: bash scripts/ci-go-mod-download.sh', f'{name} must download the Go modules with retries after restoring the caches'
             if name == 'checks':
                 checks_setup.append((step, restore))
         assert not any('uses: actions/cache/save@' in s and 'go-build' in s for s in steps), f'{name} must not save the Go caches'
@@ -118,7 +118,7 @@ def validate_cache_warm(warm, checks):
     steps = job_steps(dict(workflow_jobs(warm))['go'])
     restores = [s for s in steps if s.startswith('name: Restore the Go caches saved on main\n')]
     assert len(restores) == 1 and restores[0].endswith(GO_CACHE_RESTORE), 'cache warming must restore what checks restore'
-    assert 'name: Download the Go modules, retrying a broken download\n        shell: bash\n        run: bash scripts/ci-go-mod-download.sh\n' in steps, 'cache warming must download the Go modules with retries'
+    assert 'name: Download the Go modules, retrying a broken download\n        shell: bash\n        working-directory: .\n        run: bash scripts/ci-go-mod-download.sh\n' in steps, 'cache warming must download the Go modules with retries'
     saves = [s for s in steps if 'uses: actions/cache/save@' in s]
     assert len(saves) == 1, 'cache warming saves once'
     swift = job_steps(dict(workflow_jobs(warm))['swift'])
