@@ -74,9 +74,6 @@ func awayUrgentNote(parent context.Context, cfg *config.Config, absence string, 
 		return away.Change{Next: &next}, nil
 	})
 	if err != nil {
-		if id != "" {
-			_ = away.NoteUnrecorded(dir, id, now)
-		}
 		return awayNoteUnrecorded
 	}
 	if why != away.NoteSent {

@@ -3,6 +3,8 @@
 package main
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -98,11 +100,23 @@ func TestAnUrgentQuestionSendsNothingWhenItMayNot(t *testing.T) {
 			enableAwayLoop(t, f.stateDir, func(c *control.File) { c.Paused = true })
 		}, "no note: this loop is stopped, paused, held"},
 		{"held after a refusal", func(t *testing.T, f *awayFixture, _ *awayTelegramStandIn) {
-			enableAwayLoop(t, f.stateDir, func(c *control.File) { c.AwaitingUser, c.Question = true, &control.Question{Kind: control.QuestionRefused} })
+			enableAwayLoop(t, f.stateDir, func(c *control.File) {
+				c.AwaitingUser, c.Question = true, &control.Question{Kind: control.QuestionRefused}
+			})
 		}, "no note: this loop is stopped, paused, held"},
 		{"waiting for a person", func(t *testing.T, f *awayFixture, _ *awayTelegramStandIn) {
 			enableAwayLoop(t, f.stateDir, func(c *control.File) { c.AwaitingUser = true })
 		}, "no note: this loop is stopped, paused, held"},
+		{"complete", func(t *testing.T, f *awayFixture, _ *awayTelegramStandIn) {
+			enableAwayLoop(t, f.stateDir, func(c *control.File) { c.Completed = true })
+		}, "no note: this loop is stopped, paused, held, complete or not enabled"},
+		{"not enabled", func(t *testing.T, f *awayFixture, _ *awayTelegramStandIn) {
+			enableAwayLoop(t, f.stateDir, func(c *control.File) { c.Enabled = false })
+		}, "no note: this loop is stopped, paused, held, complete or not enabled"},
+		{"unreadable controls", func(t *testing.T, f *awayFixture, _ *awayTelegramStandIn) {
+			enableAwayLoop(t, f.stateDir, nil)
+			write(t, filepath.Join(f.stateDir, control.FileName), "{", 0o600)
+		}, "no note: this loop's controls could not be read"},
 		{"a lane", func(t *testing.T, f *awayFixture, _ *awayTelegramStandIn) {
 			enableAwayLoop(t, f.stateDir, nil)
 			t.Setenv(nativelane.EnvLaneID, "lane-example")
@@ -168,5 +182,52 @@ func TestAnUrgentQuestionWithoutTelegramOrAfterAFailedSend(t *testing.T) {
 	}
 	if code, out, _ := f.ask(t, "Is the fictional header ready?"); code != exitOK || strings.Contains(out, "note") || len(urgentNotes(tg)) != 0 {
 		t.Fatalf("an ordinary question = %d %q", code, out)
+	}
+}
+
+func TestAnUrgentNoteIsClaimedOnlyForTheAbsenceThatQueuedIt(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	tg := pairAwayTelegram(t, f)
+	enableAwayLoop(t, f.stateDir, nil)
+	f.afk(t, "--level", "routine", "--for", "2h")
+	cfg := f.loadConfig(t, f.cfg)
+	id := f.record(t).ID
+	if got := awayUrgentNote(context.Background(), cfg, "aw-0000", false); got != awayNoteEnded {
+		t.Fatalf("another absence's note = %q", got)
+	}
+	awayNow = func() time.Time { return awayT0.Add(3 * time.Hour) }
+	if r := f.record(t); !r.Active() {
+		t.Fatal("the absence was finished, want it only lapsed")
+	}
+	if got := awayUrgentNote(context.Background(), cfg, id, false); got != awayNoteEnded {
+		t.Fatalf("a lapsed absence's note = %q", got)
+	}
+	awayNow = func() time.Time { return awayT0.Add(time.Minute) }
+	if got := awayUrgentNote(context.Background(), cfg, id, false); got != awayNoteSent {
+		t.Fatalf("the absence's own note = %q", got)
+	}
+	if n := len(urgentNotes(tg)); n != 1 {
+		t.Fatalf("%d notes sent, want only the absence's own", n)
+	}
+}
+
+func TestAnUrgentNoteThatCannotBeCountedIsNotSentOrCalledSent(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	tg := pairAwayTelegram(t, f)
+	enableAwayLoop(t, f.stateDir, nil)
+	f.afk(t, "--level", "routine", "--for", "2h")
+	id := f.record(t).ID
+	history := filepath.Join(f.awayDir, away.HistoryName)
+	if err := os.RemoveAll(history); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(history, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errs := f.askUrgent(t, exampleQuestion); code != exitOK || !strings.Contains(out, "no note: the note could not be counted, so it was not sent") {
+		t.Fatalf("ask = %d %q %s", code, out, errs)
+	}
+	if n, _ := away.Unrecorded(f.awayDir, id); n != 0 || len(urgentNotes(tg)) != 0 {
+		t.Fatalf("unrecorded %d, %d notes: a note that was not sent is counted as sent", n, len(urgentNotes(tg)))
 	}
 }

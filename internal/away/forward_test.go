@@ -1,6 +1,7 @@
 package away
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -219,5 +220,27 @@ func TestUrgentNoteCountsAreChecked(t *testing.T) {
 	next, _ := ClaimNote(r, "0123456789abcdef", t0.Add(2*time.Hour))
 	if r.Forwards.Notes["0123456789abcdef"] != before || next.Forwards.Notes["0123456789abcdef"].N != 2 {
 		t.Fatal("a claim changed the record it was made from")
+	}
+}
+
+func TestUrgentNotesKeepAtMostSixtyFourLoops(t *testing.T) {
+	r := began(t, start(Routine, "project:example-app"))
+	notes := map[string]NoteUse{}
+	for i := range maxNoteLoops {
+		notes[fmt.Sprintf("%016x", i)] = NoteUse{N: 1, At: t0.Add(time.Minute)}
+	}
+	r.Forwards = &Forwards{Notes: notes}
+	if !r.Valid() {
+		t.Fatal("64 loops are not valid")
+	}
+	if _, why := ClaimNote(r, "ffffffffffffffff", t0.Add(3*time.Hour)); why != NoteLoopAbsence {
+		t.Fatalf("a 65th loop = %q", why)
+	}
+	if next, why := ClaimNote(r, fmt.Sprintf("%016x", 3), t0.Add(3*time.Hour)); why != NoteSent || next.Forwards.Notes[fmt.Sprintf("%016x", 3)].N != 2 {
+		t.Fatalf("a loop already counted = %q", why)
+	}
+	notes["ffffffffffffffff"] = NoteUse{N: 1, At: t0.Add(time.Minute)}
+	if (Forwards{Notes: notes}).valid(t0) {
+		t.Fatal("65 loops are valid")
 	}
 }

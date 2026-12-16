@@ -1342,7 +1342,7 @@ line; a wake already sent is not recalled. Whether an agent follows the line is
 up to the agent: it tells, it does not enforce.
 
 An agent in scope queues a question with `looptender away ask --question-file
-FILE -c looptender.yaml`. Never describe a refusal, a policy block or an account restriction in a note, not even in paraphrase: an urgent question (`looptender away ask --urgent`) may send its text to the person's phone, and Looptender does not read it to check. It sets no hold, starts no check and pushes nothing, so
+FILE -c looptender.yaml`. Never describe a refusal, a policy block or an account restriction in a note, not even in paraphrase: an urgent question (`looptender away ask --urgent`) may send its text to the person's phone, and Looptender does not read it to check. `away ask` sets no hold, starts no check and pushes nothing, so
 the loop's wakes continue, unlike `await-user`, which holds the loop. The person
 sees the text in `looptender back` and answers with
 [`looptender reply`](#answering-a-waiting-loop), which takes a reply for a loop that is
