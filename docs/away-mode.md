@@ -32,7 +32,10 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   `--scope all`. A project is the repository itself (its resolved path), not its
   folder name: two repositories both called `example-app` are two projects.
   When a name matches more than one, `--scope project:NAME` is refused; run
-  `afk` from inside the one you mean.
+  `afk` from inside the one you mean. A project's name is its repository
+  folder's base name. When a name matches nothing, `afk` and `away
+  phone-scope` are refused, and the refusal lists the projects that have a
+  registered loop. A refusal sent to Telegram names none.
 - **`--scope all`.** Every loop on this device that is current: registered,
   not archived, superseded, completed, stopped or disabled. That includes
   loops that are running and loops that are paused or waiting for you; away
@@ -140,7 +143,11 @@ the paired chat may send:
   person; pairing is what Telegram Resume relies on too.
 - **Without the poller** nothing answers `/afk` or `/back`. When you are not
   away, `away status` says whether the poller runs (`telegramPoller` in
-  `--json`); while away, its channels line says so.
+  `--json`); while away, its channels line says so. A poller from an older
+  build may not know `/afk` or `/back`, so status says "running on the
+  installed build" only when the poller's recorded build matches the
+  installed one, and otherwise names it a different or unknown build, with the command
+  that restarts it ([which build answers](telegram.md#keeping-the-poller-running)).
 
 Older builds read an absence started from Telegram as unreadable, which counts
 as ended. Run one build on the device.
@@ -241,12 +248,47 @@ clear", and a digest gives no counts.
 A question stays in its absence's summary after you answer; Looptender does not
 match answers to questions.
 
+### An urgent question
+
+A coordinator can add `--urgent` when a question needs you before you are
+back and you can act on it:
+
+```sh
+looptender away ask --urgent --question-file question.txt -c looptender.yaml
+```
+
+The question is queued as above. Telegram also gets one fixed line, with the
+pairing's device label:
+
+```text
+Away mode (Routine): a loop has an urgent question · 1 waiting
+```
+
+- **No text.** The line never carries the question, a loop or project name or
+  the away id. Read the question in `looptender back`.
+- **Caps.** At most one urgent line per loop an hour and four per loop an
+  absence. They count toward the 24 notices an absence and 3 a minute, and
+  never use the last 6, which are kept for refusal, restriction and spend
+  holds. Over a cap the question is still queued, and it is counted in the
+  next digest. `away status` and the digests count the lines sent ("3 urgent
+  notes from 2 loops").
+- **Not sent** from a Looptender lane (a lane asks its coordinator), for a loop
+  that is stopped, paused, held, complete or not enabled, for the same text
+  asked twice, without a Telegram pairing, or when you are not away, since
+  then `away ask` itself is refused. The command says which.
+- **Failure.** A line Telegram does not confirm is not sent again and is
+  counted with the unconfirmed notices. Sending it, or failing to, sets no
+  hold and wakes no loop.
+
+The agent's own text on the phone is not built yet.
+
 ## Decisions taken for you
 
 `looptender cortex decision add --away aw-7f3c` records a decision with the
 absence it was taken under ([the option](cortex-safe-writes.md#decisions-taken-while-a-person-is-away)).
 The summary marks each one with that id. One recorded after the absence ended
-is listed as "after return" and is not in the decided count. Looptender does
+is listed as "after return" and is not in the decided count, and the command
+prints when the absence ended when it records it. Looptender does
 not judge whether a decision fitted the level: read them.
 
 ## Permission prompts from the phone
@@ -359,8 +401,8 @@ A digest is a short "So far" push of counts while you are away.
   only after a loop in scope changes (a resume, a pause, a new hold). A
   notice Telegram does not accept, or that runs out of time, is not sent
   again; it is counted on the away record and shown by `away status` and
-  `away summary` ("Telegram did not accept 1 notice while you were away").
-  Studio does not show the count yet. Telegram gets at most 3 of these
+  `away summary` ("Telegram did not confirm 1 notice while you were away").
+  Studio's away summary shows it under Telegram. Telegram gets at most 3 of these
   immediate notices a minute and 24 an absence, so a loop that keeps flapping
   cannot flood the phone. The last 6 of the 24 are kept for the notices you
   most need, a hold after a refusal, a policy block or an account
@@ -369,12 +411,14 @@ A digest is a short "So far" push of counts while you are away.
   24, even those still go at once when no digest is due within the hour or
   digests are off. Any other notice over the limit is not sent but counted
   in the next digest (in the return summary when digests are off), and
-  `away status` and `away summary` say how many ("2 Telegram notices went
-  over the limit … and were counted in the next digest instead").
+  `away status` and `away summary` say how many ("2 notices over the
+  Telegram limit … were held back and counted with the held notices"). The
+  held notices go out in the next digest, or, when you come back first, in
+  `back`'s count and its return notice.
   Each notice claims its place on the away record before it is sent. If the
   record cannot be written, the notice is sent anyway, because losing a
   refusal notice is worse than the limit not holding for a while; `away
-  status` then says at least how many notices went out that way ("at least 1 Telegram
+  status` then says at least how many notices went out that way ("At least 1 Telegram
   notice was sent although the away record could not be written …").
 - **Nothing waits without a digest to come.** A notice is held only while
   another digest is due before the absence ends. After the 12th digest (12

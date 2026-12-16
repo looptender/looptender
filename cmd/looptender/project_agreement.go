@@ -486,6 +486,9 @@ func askAgreement(p initPrompter, slug string) (agreementAnswers, error) {
 }
 
 func projectCommand(e env, args []string) int {
+	if len(args) > 0 && args[0] == "name" {
+		return projectNameCommand(e, args[1:])
+	}
 	if len(args) == 0 || args[0] != "agreement" {
 		e.errf("%s", projectAgreementUsage)
 		return exitUsage

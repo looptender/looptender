@@ -419,7 +419,7 @@ func TestInitSucceedsRecordsTheSuccession(t *testing.T) {
 		if err != nil || s == nil || s.From.Loop != "example-loop" {
 			t.Fatalf("%v: record %+v %v", asJSON, s, err)
 		}
-		if n := namingOf(next.Loop, ""); n.DisplayName != "example-loop" || n.NameSource != "inherited_title" {
+		if n := namingOf(next.Loop, "", ""); n.DisplayName != "example-loop" || n.NameSource != "inherited_title" {
 			t.Fatalf("%v: name %+v", asJSON, n)
 		}
 	}
@@ -565,7 +565,7 @@ func TestInitDisplayNameValidationPreviewAndSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := namingOf(cfg.Loop, ""); n.DisplayName != want || n.NameSource != "set" {
+	if n := namingOf(cfg.Loop, "", ""); n.DisplayName != want || n.NameSource != "set" {
 		t.Fatalf("saved naming = %+v, want %q (set)", n, want)
 	}
 
@@ -580,7 +580,7 @@ func TestInitDisplayNameValidationPreviewAndSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := namingOf(nextCfg.Loop, ""); n.DisplayName != nextWant || n.NameSource != "set" {
+	if n := namingOf(nextCfg.Loop, "", ""); n.DisplayName != nextWant || n.NameSource != "set" {
 		t.Fatalf("succeeds naming = %+v, want %q (set)", n, nextWant)
 	}
 }

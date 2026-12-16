@@ -300,7 +300,7 @@ func TestALoopWithNoReportChannelStillReachesTelegram(t *testing.T) {
 	if n, at := f.record(t).ForwardsFailed(); n != 1 || !at.Equal(awayT0.Add(time.Minute)) {
 		t.Fatalf("failed forwards = %d %v", n, at)
 	}
-	want := "Telegram did not accept 1 notice while you were away"
+	want := "Telegram did not confirm 1 notice while you were away"
 	if code, out, _ := f.cmd("away", "status"); code != exitOK || !strings.Contains(out, want) {
 		t.Fatalf("away status = %s", out)
 	}
@@ -362,7 +362,7 @@ func TestAFlappingLoopCannotFloodThePhone(t *testing.T) {
 	if r.ForwardsFolded() != 2 || r.Digest.Held != held+2 {
 		t.Fatalf("folded = %d, held %d from %d", r.ForwardsFolded(), r.Digest.Held, held)
 	}
-	want := "2 Telegram notices went over the limit (24 an absence, 3 a minute) and were counted in the next digest instead"
+	want := "2 notices over the Telegram limit (24 an absence, 3 a minute) were held back and counted with the held notices"
 	if code, out, _ := f.cmd("away", "status"); code != exitOK || !strings.Contains(out, want) {
 		t.Fatalf("away status = %s", out)
 	}
@@ -379,8 +379,8 @@ func TestAFlappingLoopCannotFloodThePhone(t *testing.T) {
 	if sent := tg.texts(); len(sent) != 3+away.ForwardsPerMinute {
 		t.Fatalf("the next minute was not sent: %d", len(sent))
 	}
-	if text := awayForwardsFoldedText(2, false); !strings.Contains(text, "counted in the return summary") {
-		t.Fatalf("with digests off: %s", text)
+	if text := awayForwardsFoldedText(1); text != "1 notice over the Telegram limit (24 an absence, 3 a minute) was held back and counted with the held notices" {
+		t.Fatalf("one folded notice: %s", text)
 	}
 }
 
@@ -425,7 +425,7 @@ func TestANoticeStillGoesWhenTheAwayRecordCannotBeWritten(t *testing.T) {
 	if sent := tg.texts(); len(sent) != 2 || !strings.Contains(sent[1], "held after a refusal") {
 		t.Fatalf("Telegram got %q", sent)
 	}
-	want := "at least 1 Telegram notice was sent although the away record could not be written"
+	want := "At least 1 Telegram notice was sent although the away record could not be written"
 	if code, out, _ := f.cmd("away", "status"); code != exitOK || !strings.Contains(out, want) {
 		t.Fatalf("away status = %s", out)
 	}

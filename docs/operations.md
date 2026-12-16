@@ -655,6 +655,61 @@ as automatic: the current matching title cache repairs the view without rewritin
 the stored display-name record. Recurring observations update only the title cache,
 so an automatic refresh cannot overwrite a later custom-name write.
 
+`looptender names` lists the coordinators whose shown name would change under the
+coordinator naming rule (`Project · Coordinator[ N] (Provider)`). Each row gives the
+name shown now and the proposed one side by side, and where the current name came
+from: set at setup or by hand, taken from the BB thread's title, or the loop's ID.
+A coordinator is one with a recorded role, a name that already follows the rule,
+or "coordinator" in its name or ID. A separate "Can't propose a name" list shows
+the coordinators for which no rename is offered, with the reason:
+- no confirmed project: no role is recorded and the current name does not give the
+  project (a spelling taken from the folder or loop ID is never offered as the
+  person's; a name taken from the thread's title is judged by the title shown now);
+- a role recorded without a project and number, and a name that does not give them;
+- an unknown provider;
+- the coordinator's number already shown for another live loop of the same project,
+  whatever its provider: numbers are unique within a project, and a project name
+  clipped to fit is treated as the same project as any longer spelling it starts;
+- a proposed name already shown for another loop, archived ones included;
+- two listed loops that would get the same number in the same project;
+- a state folder inside a Git checkout or reached through a link.
+
+A blocked row still shows its undo when an earlier rename can be undone.
+
+Nothing is chosen in advance, and archived loops are left out unless `--archived` is
+given. A person renames one at a time with
+`looptender names rename KEY --from CURRENT --to PROPOSED`. It is refused when
+either name differs from what the list shows now. A rename prints an undo command
+that holds only the loop's key and the rename's id:
+`looptender names undo KEY --rename RENAME_ID`. Undo is refused unless that rename
+is the loop's latest and nothing has changed the name since.
+
+Both commands are refused when the session carries `BB_THREAD_ID`,
+`LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP`, or has an agent among
+its parent processes (a cooperative check). On systems other than macOS and Linux,
+Looptender cannot read the parent processes. It cannot tell a person's terminal
+from an agent's there, so it refuses both.
+
+A rename writes only `display-name.json` in the loop's state folder. It keeps the
+record it replaced in `display-name-previous.json` and holds `display-name.lock`
+while it checks and writes. Every writer of `display-name.json` (`display-name`,
+`init`, succession, an approved handoff and the automatic title name) takes the
+same lock, waiting up to five seconds, so a name set by hand is never lost to an
+undo running at the same moment. The automatic title name is written only when no
+name exists: an observation that finds a name takes no lock, and the absence is
+checked again under the lock. It is never written, and no lock is created, in a
+folder inside a Git checkout. The folder is opened one component at a time
+without following links. Looptender then checks from the opened folder itself,
+walking its real parents, that it is not inside a Git checkout, and checks again
+after taking the lock; it writes only through that opened folder. Where the
+platform cannot make that check, a rename or undo is refused. The loop's
+name, ID, configuration, control and state records, its BB thread and title are
+unchanged. So away scopes (`loop:NAME`), the saved phone scope, message pairs,
+Cortex and reports keep matching, and a running loop is not woken, paused or sent
+anything. Studio offers the same list and actions to a person's local session only
+(`api/v2/work/new/coordinator/names`, `…/names/rename`, `…/names/undo`). A remote
+device, a BB thread's Studio and a supervised session's Studio are refused.
+
 New succession records distinguish automatic inheritance (`inherited_title`) from
 explicit or ambiguous legacy inheritance (`inherited`). An auto-inherited task name
 is shown until the successor's title is observed; trailing route/model qualifiers
@@ -1290,6 +1345,15 @@ Each level means one sentence:
 
 At every level: Holds after a refusal, policy block or restriction, and every person-only step, still wait for the person.
 
+The line rides only Looptender's own wakes. A lane's message, another loop's
+message and a person's own turn carry none, and an absence can end between two
+wakes, so an agent runs `looptender away status --json` before it acts on a
+level, and goes ahead only if `active` is true and `away.id` is the same id.
+Looptender sends no extra wake and no "ended" line when an absence ends. A
+decision recorded with `looptender cortex decision add --away` after the
+absence ended is still recorded, and the command prints one line saying when it
+ended and that the person is back ([details](cortex-safe-writes.md#decisions-taken-while-a-person-is-away)).
+
 The line goes to every adapter with the same text, because it is part of the
 composed wake. It causes no wake or send, changes no spacing and no hold, and
 Looptender never reads it back to decide anything. It is not sent with any
@@ -1333,13 +1397,22 @@ line; a wake already sent is not recalled. Whether an agent follows the line is
 up to the agent: it tells, it does not enforce.
 
 An agent in scope queues a question with `looptender away ask --question-file
-FILE -c looptender.yaml`. It sets no hold, starts no check and pushes nothing, so
+FILE -c looptender.yaml`. Never describe a refusal, a policy block or an account restriction in a note, not even in paraphrase: an urgent question (`looptender away ask --urgent`) may send its text to the person's phone, and Looptender does not read it to check. `away ask` sets no hold, starts no check and pushes nothing, so
 the loop's wakes continue, unlike `await-user`, which holds the loop. The person
 sees the text in `looptender back` and answers with
 [`looptender reply`](#answering-a-waiting-loop), which takes a reply for a loop that is
 not waiting and sends it with that loop's next wake. Queuing or answering
 clears no hold. See [questions for your
 return](away-mode.md#questions-for-your-return).
+
+A coordinator adds `--urgent` for a question that needs the person before their
+return. The question is queued as above, and Telegram gets one fixed line, "a
+loop has an urgent question", with the count waiting and no text, loop or
+project name. It is capped per loop at one an hour and four an absence, inside
+the Telegram limits, and is not sent from a lane, for a loop that is stopped,
+paused, held or complete, or without a Telegram pairing. Sending it, or failing
+to, holds and wakes nothing. See [an urgent
+question](away-mode.md#an-urgent-question).
 
 ## Situations that need a person
 
@@ -2523,11 +2596,12 @@ control lock and decodes that same buffer before saving. A healthy preflight
 does not authorize rewriting a later unsupported replacement.
 
 The top-level array format deliberately makes ordinary control readers refuse.
-Frozen v0.2.0 and source f35a0a94 fixtures exercise refusal for tick, daemon,
-pause, stop, enable, resume and validate while it remains intact. Their isolated
-replay is pending after correcting the fixture environment; earlier inherited-
-environment runs do not establish isolated compatibility or installed-version
-acceptance. A check that already loaded the previous control may still
+Every release from v0.3.0 reads the freeze. Whenever the Checks plan runs the Go
+checks, it also runs the previous published release against a control frozen by
+the current build: it refuses tick, daemon, stop, enable, resume and validate,
+and its pause keeps the freeze byte-identical without running an agent (see
+[testing](testing.md#damaged-control-freeze-fixtures-v040)). Releases before
+v0.3.0 predate the freeze and are not tested against it. A check that already loaded the previous control may still
 act until drained; previously queued or accepted actions are not retracted.
 Freeze neither stops the target or its lanes nor shuts down the supervisor.
 Registered-client, panel and Telegram controls do not gain a freeze path.

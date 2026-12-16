@@ -19,6 +19,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/loopmsg"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/projectnames"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -59,6 +60,9 @@ func newCoordinatorLaunchTest(t *testing.T) *coordinatorLaunchTest {
 	oldDigests := agreementDigestDir
 	t.Cleanup(func() { agreementDigestDir = oldDigests })
 	agreementDigestDir = func() (string, error) { return filepath.Join(env.root, "agreement-digests"), nil }
+	oldNames := projectNamesDir
+	t.Cleanup(func() { projectNamesDir = oldNames })
+	projectNamesDir = func() (string, error) { return filepath.Join(env.root, "project-names"), nil }
 	oldGit, oldTelegram, oldStart, oldLook, oldInit := studioCoordinatorGit, studioCoordinatorTelegram, studioCoordinatorStart, studioCoordinatorLookPath, studioCoordinatorInit
 	t.Cleanup(func() {
 		studioCoordinatorGit, studioCoordinatorTelegram, studioCoordinatorStart, studioCoordinatorLookPath, studioCoordinatorInit = oldGit, oldTelegram, oldStart, oldLook, oldInit
@@ -603,5 +607,23 @@ func TestStudioCoordinatorOptions(t *testing.T) {
 	x.telegram = false
 	if got := x.handler.changes.studioCoordinatorOptions(); got.Telegram || got.Report != "off" {
 		t.Fatalf("without Telegram %+v", got)
+	}
+}
+
+func TestStudioCoordinatorUsesTheSpellingKeptForTheFolder(t *testing.T) {
+	x := newCoordinatorLaunchTest(t)
+	dir, _ := projectNamesDir()
+	if err := projectnames.Set(dir, x.project, "ExampleApp", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	rep := x.prepare(t, x.request())
+	if rep.Preview == nil || rep.Preview.Name != "ExampleApp · Coordinator (Claude Code)" {
+		t.Fatalf("preview %+v %+v", rep.Preview, rep.Result)
+	}
+	if _, err := projectnames.Forget(dir, x.project); err != nil {
+		t.Fatal(err)
+	}
+	if rep := x.prepare(t, x.request()); rep.Preview == nil || rep.Preview.Name != "Example App · Coordinator (Claude Code)" {
+		t.Fatalf("after forget %+v %+v", rep.Preview, rep.Result)
 	}
 }

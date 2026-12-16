@@ -162,6 +162,8 @@ func awayChannelEvent(format string, n awayPush, at time.Time) report.Event {
 type awayChannelView struct {
 	Name   string `json:"name"`
 	Poller string `json:"poller,omitempty"`
+
+	restart, version string
 }
 
 func awayChannelViews(channels []awayChannel) []awayChannelView {
@@ -171,9 +173,8 @@ func awayChannelViews(channels []awayChannel) []awayChannelView {
 		if c.Name == "Telegram" {
 			v.Poller = "unknown"
 			if dir, err := awayTelegramDir(); err == nil {
-				if running, err := telegramPollerRunning(dir); err == nil {
-					v.Poller = map[bool]string{true: "running", false: "not_running"}[running]
-				}
+				p := telegramPollerStatus(dir)
+				v.Poller, v.restart, v.version = p.State, p.Restart, p.Version
 			}
 		}
 		out = append(out, v)
@@ -192,6 +193,8 @@ func awayChannelsText(views []awayChannelView) string {
 			parts = append(parts, v.Name+" (outgoing only: no poller is running, so buttons and replies get no answer)")
 		case "unknown":
 			parts = append(parts, v.Name+" (whether a poller runs is unknown)")
+		case pollerOlder:
+			parts = append(parts, v.Name+" (outgoing; "+telegramPollerOlderText(telegramPollerView{State: v.Poller, Restart: v.restart, Version: v.version})+", so its buttons and replies may get no answer)")
 		default:
 			parts = append(parts, v.Name)
 		}
@@ -536,12 +539,12 @@ func awaySummaryText(s away.Summary) string {
 	if s.Counts.SendsCap > 0 {
 		sends = fmt.Sprintf("%d sent (caps %d)", s.Counts.Sends, s.Counts.SendsCap)
 	}
-	fmt.Fprintf(&b, "%d loops · %d checks · %s · %d decided · %d lanes · %d failed\n", s.Loops, s.Counts.Checks, sends, s.Counts.Decided, s.Counts.Lanes, s.Counts.Failed)
+	fmt.Fprintf(&b, "%s · %s · %s · %d decided · %s · %d failed\n", awayLoopCount(s.Loops), awayCount(s.Counts.Checks, "check", "checks"), sends, s.Counts.Decided, awayCount(s.Counts.Lanes, "lane", "lanes"), s.Counts.Failed)
 	if s.ForwardsFailed > 0 {
 		b.WriteString(awayForwardsFailedText(s.ForwardsFailed, s.ForwardFailedAt) + "\n")
 	}
 	if s.ForwardsFolded > 0 {
-		b.WriteString(awayForwardsFoldedText(s.ForwardsFolded, s.FoldedToDigest) + "\n")
+		b.WriteString(awayForwardsFoldedText(s.ForwardsFolded) + "\n")
 	}
 	if len(s.NeedsYou) > 0 || s.Approvals > 0 || len(s.Questions) > 0 {
 		b.WriteString("\nNeeds you\n")
@@ -634,10 +637,11 @@ func awayCodeText(code string) string {
 }
 
 func awayLoopCount(n int) string {
-	if n == 1 {
-		return "1 loop"
-	}
-	return fmt.Sprintf("%d loops", n)
+	return awayCount(n, "loop", "loops")
+}
+
+func awayCount(n int, one, many string) string {
+	return fmt.Sprintf("%d %s", n, plural(n, one, many))
 }
 
 func awayHoldText(kind string) string {
@@ -667,15 +671,11 @@ func awayForwardsFailedText(n int, at time.Time) string {
 	if n != 1 {
 		notices = "notices"
 	}
-	return fmt.Sprintf("Telegram did not accept %d %s while you were away (last at %s); they are not sent again", n, notices, at.Local().Format("2006-01-02 15:04"))
+	return fmt.Sprintf("Telegram did not confirm %d %s while you were away (last at %s); they are not sent again", n, notices, at.Local().Format("2006-01-02 15:04"))
 }
 
-func awayForwardsFoldedText(n int, toDigest bool) string {
-	where := "the next digest"
-	if !toDigest {
-		where = "the return summary"
-	}
-	return fmt.Sprintf("%d Telegram notices went over the limit (%d an absence, %d a minute) and were counted in %s instead", n, away.MaxForwards, away.ForwardsPerMinute, where)
+func awayForwardsFoldedText(n int) string {
+	return fmt.Sprintf("%d %s over the Telegram limit (%d an absence, %d a minute) %s held back and counted with the held notices", n, plural(n, "notice", "notices"), away.MaxForwards, away.ForwardsPerMinute, plural(n, "was", "were"))
 }
 
 func awayUnrecordedText(n int, at time.Time) string {
@@ -683,5 +683,5 @@ func awayUnrecordedText(n int, at time.Time) string {
 	if n != 1 {
 		notices = "notices were"
 	}
-	return fmt.Sprintf("at least %d Telegram %s sent although the away record could not be written (last at %s), so the limit on immediate notices may not have held", n, notices, at.Local().Format("2006-01-02 15:04"))
+	return fmt.Sprintf("At least %d Telegram %s sent although the away record could not be written (last at %s), so the limit on immediate notices may not have held", n, notices, at.Local().Format("2006-01-02 15:04"))
 }

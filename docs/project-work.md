@@ -223,6 +223,30 @@ A registered project can also hold a [working agreement](working-agreement.md)
 `looptender project agreement set` or while setting up the project's first
 loop.
 
+How this device spells a project folder's name, such as "Example Notes" for
+`example-notes`, is kept by `looptender project name` (unreleased):
+`show`, `set --name NAME` and `forget`, each for `--project DIR` (the current
+folder by default), with `--json` for `show`. Studio proposes the kept spelling
+when it names a new coordinator for that folder. The spelling is keyed by the
+folder's resolved path, so a moved or renamed folder has no spelling and is
+asked again; nothing is guessed from a similar path. `forget` also works for
+a folder that no longer exists.
+
+A kept spelling appears in the coordinator's display name, its thread title,
+Studio, and the coordinator's own first message. It is never used in the loop
+ID, and never in anything that leaves the device as a report or alert
+(Telegram, webhooks, the other report channels, the online service): reports
+and alerts name the loop by its folder-based loop ID, as before, and the online
+service gets every loop whose display name contains ` · Coordinator` under its
+loop ID instead. A second coordinator for the same folder takes one
+number for both its name and its ID, such as `Examplecoral · Coordinator 2` and
+`example-app-coordinator-2`.
+
+The spellings are kept in `project-names.json` under Looptender's state folder
+(mode 0600). The record is refused inside a Git checkout, holds at most 500
+folders (the oldest is dropped first), and a change that would make it larger
+than its 512 KiB read limit is refused, leaving the record as it was.
+
 ## Optional Cortex memory records (unreleased)
 
 The separate [`looptender cortex records --file FILE`](cortex-records.md) command

@@ -288,6 +288,14 @@ unverified host/runtime acceptance; the explicit awaiting-user guard does not su
 
 The opt-in [PR backlog safeguard](pr-backlog.md) consults structured GitHub evidence during an ordinary wake. Configure an explicit repository and WIP threshold; counts include held work and drafts. At the threshold, finish authorized reviews, fixes and integration before opening more branches. If more work is necessary, record the explicit reason and the authority already granted. A threshold notice is not permission to merge, combine PRs, dismiss reviews or change a hold. Unknown evidence is not an empty backlog. This feature supplies evidence and a fixed reminder; these coordination decisions remain the coordinator's.
 
+## While the person is away
+
+The [away line](operations.md#when-the-person-is-away) rides only Looptender's own wakes, never a lane's message, and an absence can end between wakes. Before acting on its level, run `looptender away status --json` and go ahead only if `active` is true and `away.id` is the same id; otherwise ask the person as usual.
+
+Never describe a refusal, a policy block or an account restriction in a note, not even in paraphrase: an urgent question (`looptender away ask --urgent`) may send its text to the person's phone, and Looptender does not read it to check.
+
+A coordinator marks a question urgent only when it needs the person before their return and they can act on it; progress, completions and anything for information go in the digest. A lane never sends one: it asks its coordinator, which decides.
+
 ## Approval-dependent work
 
 Hold the action that needs approval and continue independent authorized tasks under existing controls. Before whole-loop `await-user`, inventory remaining objective obligations, including coordinator-owned and undelegated work, their current source/revisions, acceptance evidence, dependencies and person gates. Assignment rows cover declared lanes, not the entire backlog. Missing, partial or stale obligation evidence requires reconciliation; it cannot prove that all work needs a person. Where explicit current captures exist, use the [read-only coverage command](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/coordinator-coverage.md) at the phase/wait boundary; it neither authenticates authority nor enforces a host turn-end hook. Keep known independent work visible beside unrelated unknown coverage.
@@ -442,7 +450,7 @@ retired coordinator's thread may still accept a message without acting on it,
 and looptender never replies or forwards from it
 ([details](operations.md#which-loop-carries-the-work-now)).
 
-**Retired coordinators and the Looptender section.** After a handoff, the
+**Retired coordinators and project sections.** After a handoff, the
 retired coordinator's BB thread is archived, by a person or by the incoming
 coordinator as a convention it follows itself: `bb thread archive <old thread
 id>`, for example `bb thread archive thr_retired_example`. Check before
@@ -451,11 +459,12 @@ lifecycle dependents. An environment is retired once no live thread uses it;
 a managed worktree is then removed from disk once its provider's grace window
 passes, and uncommitted changes in it cannot be recovered. A project checkout
 is never removed. Make sure every lane's work is committed or pushed first. Live
-supervised coordinators sit in a BB thread section named "Looptender", and
-their lanes nest under them in the sidebar. The BB plugin already puts a
-thread set up through it into that section, by default. For a thread set up
-another way, create the section once with
-`bb thread section create Looptender`, and move a coordinator into it with
+supervised coordinators sit in a BB thread section named after their project,
+such as "Example Notes", and their lanes nest under them in the sidebar. The BB
+plugin puts a thread set up through it into its project's section by default,
+or into one "Looptender" section if a person chose that in its settings. For a
+thread set up another way, create the section once with
+`bb thread section create "Example Notes"`, and move a coordinator into it with
 `bb thread update thr_coordinator_example --section <section id>`, taking
 the id from `bb thread section list`. looptender itself does none of this for
 the conversation it leaves: it never modifies, messages, archives or moves

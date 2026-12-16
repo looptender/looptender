@@ -180,7 +180,16 @@ the loop, or a project with this memory, with `away_out_of_scope`. When the away
 records, the loop registry or a loop's configuration cannot be read, so the
 scope cannot be checked, the code is `away_unchecked`. In each case nothing is
 written. An absence that has ended is accepted, and the summary marks the
-decision "after return". Without the option the line has no `away` field, and
+decision "after return". The command then prints one more line, and `--json`
+adds `awayEndedAt` and `awayEndedBy`:
+
+```text
+aw-7f3c ended at 2030-03-04 11:05: the person is back. Ask them as usual.
+```
+
+When the absence ended another way, the line names it instead, for example
+`aw-7f3c ended at 2030-03-04 12:40 (its end time passed): the absence no longer
+stands.` Without the option the line has no `away` field, and
 an older build ignores the field.
 
 ## `cortex check`

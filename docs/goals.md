@@ -4,6 +4,41 @@ In v0.1.4, `keepgoing goal create|revise|show` records what a loop is working to
 
 This is a metadata feature. It does not generate a plan, modify the saved prompt, start a turn, execute a next action, validate a reference or run a reviewer. An explicit `loop.prompt_goal: true` setting can include the latest specification in automatic messages; see below. v0.4.0 binds each new completion declaration to the active goal ID and revision, including its descriptive evidence references. `complete` and `resume` do not change the goal record. External verification/review stages and acceptance policies remain unfinished; do not treat an old completion hold as acceptance of a newly revised goal.
 
+## Read a project goal (unreleased)
+
+A project has one goal. Each loop keeps its own task. To inspect a
+registered Cortex project, choose its repository or its slug.
+
+```sh
+looptender goal show --project /work/example-app
+looptender goal show --slug example-app --json
+looptender goal show --slug example-app --private
+looptender goal show --slug example-app --previous --private
+```
+
+The summary shows the source, recorded revisions, dates, writers and item
+counts. A list nobody has started differs from an explicitly empty list.
+Use `--previous` to select just the preceding revision. It fails if there
+is none. Only `--private` includes the person's goal, done test and item
+text, as JSON. It uses the same cooperative person check as
+[setting a working agreement](working-agreement.md). A session without
+detectable markers can pass that check.
+
+Before a history exists, the command shows a confirmed agreement answer
+with its date. With no stated goal it prints the fixed default guidance.
+This writes nothing. A damaged or conflicting source reports an error
+instead of falling back to the default.
+
+This first slice reads one bounded history segment in the registered
+project folder beside `agreement.json`. Project `goal.json` uses version 2
+with the project slug, stable goal ID and up to 128 ordered snapshots
+within 1 MiB. The matching `goal-adoption.json` identifies the project,
+goal ID and whether the first snapshot came from the agreement. Either
+file alone is an error. There is no command to create, adopt or revise
+these files yet. Only person-authored snapshots are supported. Project
+history never enters a prompt, check or control. The commands below
+continue to address a single loop.
+
 ## Create and inspect
 
 Save a JSON specification in a private file outside the checkout. Keep sensitive text out of shell arguments and public repositories. For example, a fictional specification could contain:

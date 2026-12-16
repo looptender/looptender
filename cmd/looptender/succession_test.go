@@ -48,7 +48,7 @@ func TestDeclaredSuccessionArchivesThePredecessorAfterTheFirstCheck(t *testing.T
 	if a, _ := control.LoadArchive(oldCfg.Loop.StateDir); a != nil {
 		t.Fatal("archived before the successor's check")
 	}
-	if n := namingOf(newCfg.Loop, ""); n.DisplayName != "Example line of work" || n.NameSource != state.DisplayNameInherited {
+	if n := namingOf(newCfg.Loop, "", ""); n.DisplayName != "Example line of work" || n.NameSource != state.DisplayNameInherited {
 		t.Fatalf("name: %+v", n)
 	}
 	seedPersonClaim(t, oldCfg.Loop.StateDir)
@@ -78,7 +78,7 @@ func TestDeclaredSuccessionArchivesThePredecessorAfterTheFirstCheck(t *testing.T
 	if err := state.NoteThreadTitle(newCfg.Loop.StateDir, "thr_primary", "Something else", nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if n := namingOf(newCfg.Loop, ""); n.DisplayName != "Example line of work" {
+	if n := namingOf(newCfg.Loop, "", ""); n.DisplayName != "Example line of work" {
 		t.Fatalf("renamed: %+v", n)
 	}
 }
@@ -272,16 +272,16 @@ func TestAutoInheritedNameFollowsSuccessorTitle(t *testing.T) {
 	if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg); code != exitOK {
 		t.Fatal(errs)
 	}
-	if n := namingOf(newCfg.Loop, "thr_primary"); n.DisplayName != "Example task" || n.NameSource != state.DisplayNameInheritedTitle {
+	if n := namingOf(newCfg.Loop, "thr_primary", ""); n.DisplayName != "Example task" || n.NameSource != state.DisplayNameInheritedTitle {
 		t.Fatalf("inherited %+v", n)
 	}
 	if err := state.NoteThreadTitle(newCfg.Loop.StateDir, "thr_primary", "Successor task (Codex)", nil, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if n := namingOf(newCfg.Loop, "thr_primary"); n.DisplayName != "Successor task (Codex)" || n.NameSource != state.DisplayNameThreadTitle {
+	if n := namingOf(newCfg.Loop, "thr_primary", ""); n.DisplayName != "Successor task (Codex)" || n.NameSource != state.DisplayNameThreadTitle {
 		t.Fatalf("successor %+v", n)
 	}
-	if n := namingOf(newCfg.Loop, "thr_another"); n.DisplayName != "Example task" || n.NameSource != state.DisplayNameInheritedTitle || n.ThreadTitle != "" {
+	if n := namingOf(newCfg.Loop, "thr_another", ""); n.DisplayName != "Example task" || n.NameSource != state.DisplayNameInheritedTitle || n.ThreadTitle != "" {
 		t.Fatalf("wrong target %+v", n)
 	}
 }

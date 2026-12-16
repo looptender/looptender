@@ -71,6 +71,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   cortex audit turns --since 24h        Review the day's unsaved commitments and corrections with a capped model call; writes proposals only
   cortex init|status|link|unlink|manifest  Manage canonical project memory, opt-in Claude Code links, and metadata-only sync manifests (operator-only)
   project agreement show|set  Show or set a registered project's working agreement (Standard or Local only); set is a person's
+  project name show|set|forget  Show, set or forget how this device spells a project folder's name; kept privately on this device
   doctor                   Diagnose setup and recent checks without model calls
   runs                     Show recorded runs, sends and chat/session references offline; follow one with --id (text or --json)
   adapter check            Check one process status observation; no resume/stop or loop-state writes by this command
@@ -107,6 +108,8 @@ Local client discovery:
                            (--project DIR | --loop NAME), following succession and successor records
   inbox [list]             Read deduplicated cross-loop notices (--all includes cleared; --json)
   messages                 Short reports between loops a person paired: send, read, list, pairs, allow, withdraw
+  names                    Coordinators whose shown name would change to the naming rule, side by side;
+                           a person renames one (names rename) or undoes it (names undo); only the shown name changes
   migrate                  Say what moving the per-user directories from keepgoing/ to looptender/ would do;
                            --apply moves them and leaves a link, --undo --apply moves them back
   dock                     Windows only: serve the read-only old panel page on 127.0.0.1; elsewhere use panel
@@ -118,6 +121,7 @@ Local client discovery:
 Goal metadata:
   assignment inventory|review|handoff|acknowledge|ready|reconcile-wake|show  Explicit BB assignment evidence (opt-in; no dispatch)
   goal create|revise|show   Record private, revisioned goal metadata
+  goal show --project DIR  Show project goal history (--slug NAME, --previous, --private, --json)
   goal duplicates          Compare current goal revisions of 2..16 explicitly selected registrations
   prompt-policy show|apply  Show whether the standing wake policy comes from this build; apply makes the prompt file follow it
 
@@ -319,6 +323,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cloudCommand(e, rest)
 	case "messages":
 		return messagesCommand(e, rest)
+	case "names":
+		return namesCommand(e, rest, time.Now())
 	case "migrate":
 		return migrateCommand(e, rest)
 	case "accounts":

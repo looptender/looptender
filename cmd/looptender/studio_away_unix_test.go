@@ -431,3 +431,23 @@ func TestStudioAwayServesExtrasAndLevelChanges(t *testing.T) {
 		t.Fatalf("after an agent lowered it = %s", raw)
 	}
 }
+
+func TestStudioAwayServesTheTelegramCountsOnlyWhenThereAreSome(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	s.afk(t)
+	if _, raw := s.doc(t, false); strings.Contains(string(raw), `"forwardsFailed"`) || strings.Contains(string(raw), `"forwardFailedAt"`) || strings.Contains(string(raw), `"forwardsFolded"`) || strings.Contains(string(raw), `"foldedToDigest"`) {
+		t.Fatalf("an absence with no Telegram counts = %s", raw)
+	}
+	at := awayNow().UTC()
+	if _, err := away.Update(s.awayDir, func(cur *away.Record, _ bool) (away.Change, error) {
+		next := away.NoteForwardFailed(away.NoteForwardFailed(*cur, at), at)
+		next.Forwards.Folded = 3
+		return away.Change{Next: &next}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d, raw := s.doc(t, false)
+	if d.Summary == nil || d.Summary.ForwardsFailed != 2 || !d.Summary.ForwardFailedAt.Equal(at) || d.Summary.ForwardsFolded != 3 || strings.Contains(string(raw), `"foldedToDigest"`) {
+		t.Fatalf("Telegram counts = %s", raw)
+	}
+}

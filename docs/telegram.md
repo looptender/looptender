@@ -30,7 +30,7 @@ Telegram Bot API traffic is encrypted in transit to Telegram (TLS), **not end-to
 
 | Mode | Default | What crosses Telegram | What can it do on the device? |
 | --- | --- | --- | --- |
-| **`alerts`** | Yes | Redacted event summaries only (loop name, event type, recorded cause, route label, time, device label defaulting to `"this computer"`, hold/limit counts, and the event's report sentence, which can include a hold's note or reason and the text of a local error). Local filesystem paths in that sentence, the route label and the hold reason are masked before sending: the home directory, thread storage, configuration and other absolute, home, Windows, UNC and file-URL paths become `[path]`, keeping a file's base name when it sits at least two directories deep and ends in a short extension of letters or digits (`[path]/looptender.yaml`). Masking reads only the shape of the text, so an unusual path written in a note may still pass. Never prompts, transcripts, diffs, unmasked file paths, hostnames (unless explicitly set with `--device-label`), or credentials. | Receive alerts; `/status` read-only view; `Pause` and `Stop` holds; `Resume` only through a short-lived single-use ticket bound to the exact hold (`client prepare-resume` / `client resume`). |
+| **`alerts`** | Yes | Redacted event summaries only (loop name, event type, recorded cause, route label, time, device label defaulting to `"this computer"`, hold/limit counts, and the event's report sentence, which can include a hold's note or reason and the text of a local error). A `/status` card also sends a project's name (the repository folder's name, redacted like loop names) when live loops in different projects share a loop name, and the first characters of a loop's registration id when live loops in one project share a name; every button already carries that id. Local filesystem paths in that sentence, the route label and the hold reason are masked before sending: the home directory, thread storage, configuration and other absolute, home, Windows, UNC and file-URL paths become `[path]`, keeping a file's base name when it sits at least two directories deep and ends in a short extension of letters or digits (`[path]/looptender.yaml`). Masking reads only the shape of the text, so an unusual path written in a note may still pass. Never prompts, transcripts, diffs, unmasked file paths, hostnames (unless explicitly set with `--device-label`), or credentials. | Receive alerts; `/status` read-only view; `Pause` and `Stop` holds; `Resume` only through a short-lived single-use ticket bound to the exact hold (`client prepare-resume` / `client resume`). |
 | **`chat`** | No (explicit opt-in) | Everything in `alerts`, plus human steering messages sent in a loop's topic and bounded, opt-in summaries of the agent's latest completed turn. Setup states plainly that Telegram servers see this text. | Everything in `alerts`, plus forwarding a human reply in a topic as the next prompt to a held (`await-user`) or idle loop, and starting a new bounded loop for an explicitly allowlisted repository. |
 
 Rules that hold in **both** modes:
@@ -96,12 +96,49 @@ Ongoing alerts also require the loop's `loop.report.format: telegram`
 configuration; pairing alone does not change any loop. The standalone
 looptender CLI owns this channel; BB is not required to use it.
 
+### The status card on a phone
+
+The card keeps its buttons few and short, so it does not fill the screen:
+
+- **One loop.** The card shows that loop's buttons: **Pause** and
+  **Resume…** on one row, **Stop** alone on the next, then **Refresh**. A button
+  appears only when its action applies. The labels carry no loop name.
+- **Several loops.** The card is a numbered list with one button per loop that
+  has an action, labelled with its number and a shortened name, at most three
+  to a row. Tapping one changes the same card to that loop's buttons, with
+  **All loops** to go back. Picking is navigation only: the loop's buttons are
+  the same Pause, Stop and Resume… controls as before, with the same digest,
+  ticket and age checks. A pick is refused unless it comes from a status card
+  this bot sent in the main paired chat for this pairing; in a loop's topic the
+  card already shows one loop. When live loops in different projects share a
+  name, their rows and their picked cards add the project, as away mode names
+  it; when live loops in one project share a name, they add the first
+  characters of each loop's registration id, enough to tell them apart (the
+  buttons already carry the full id). Archived loops and names held by one
+  live loop add nothing. A pick names one registration, never a
+  name, and a registration the registry lists twice is refused.
+- **One live card.** When `/status` (or `/loops`) sends a new card, the poller
+  removes the buttons from the card it sent before in that chat or topic and
+  leaves its text. If Telegram does not confirm that edit, nothing is retried:
+  the old buttons still expire by age and every tap is checked again. A poller
+  restart forgets the last card, so after a restart an older card may keep
+  its buttons until they expire; every tap on them is still checked.
+- **No reply keyboard.** Buttons are always attached to a message; the poller
+  never sets a keyboard that replaces the phone's own.
+- **Plain text.** A message from the paired user that is not a command, or an
+  unknown command, gets one fixed reply pointing to `/help`, at most once a
+  minute, so a long paste split over several messages gets one reply. The
+  message text is not read or kept. Messages from anyone else stay ignored.
+
+`/help` lists one short line per command.
+
 ### Refresh an existing status card
 
 Send `/status` once, then tap **Refresh** on its reply to update that same
-message. Repeating `/status` still creates another card. Alerts remain separate
-messages; there is no timer or automatic refresh. The incoming poller must be
-running on an awake, connected device.
+message. Repeating `/status` creates another card and takes the buttons off
+the previous one. Alerts remain separate messages; there is no timer or
+automatic refresh. The incoming poller must be running on an awake, connected
+device.
 
 Both the initial card and Refresh use local evidence without challenging the
 loop daemon or calling a provider. The existing poll `--offline` flag remains
@@ -155,6 +192,8 @@ Resume, Pause, Stop and `/status` from the phone need `looptender telegram poll`
 - Linux: a systemd user unit, `looptender-telegram-poll.service`, enabled and started; without lingering (`loginctl enable-linger`) it stops at logout, and install says so.
 - `telegram service status` says whether it is installed and whether a poller runs (any poller holding the poll lock, from the service or a terminal); `telegram service uninstall` removes it and leaves the pairing and the token; `--dry-run` shows what install or uninstall would write and run.
 - `doctor` adds `telegram.poller` for a loop whose `loop.report.format` is `telegram`, and `doctor --telegram` always: a warning with the command to run when no poller runs. `telegram status` says it too.
+- **Which build answers.** A held poll lock proves only that some poller runs. On start, the poller writes `poller-build.json` (0600) in the Telegram folder with its process id, version and executable digest, and removes it on exit. `telegram status`, `telegram service status`, `doctor` and `away status` say the poller runs on the installed build only when that process is alive and its digest matches the installed executable's. Anything else reads as "a different or unknown build", never as answering: a poller that recorded nothing (one started by a build before this one), a record whose process has gone, a poller from another build (older or newer), or an installed executable that cannot be read. Each comes with the one command that restarts it. For the macOS job that is `launchctl kickstart -k user/$(id -u)/dev.looptender.telegram-poll`, which relaunches it from its own property list with its own flags; only when that file runs a different executable is it `looptender telegram service uninstall && looptender telegram service install` with the file's own `--dir` and `--registry` (install refuses while a service file exists). For the Linux unit it is `systemctl --user restart looptender-telegram-poll.service`. A poller in a terminal is stopped there and started again, and the advice says to stop it there first. In `away status --json`, `telegramPoller` is `running`, `different_or_unknown`, `not_running` or `unknown`, and `telegramPollerRestart` carries the command.
+- **Install after a stop.** On macOS, `telegram service install` stops any job still loaded under its label before starting it from the new file, and launchd finishes stopping a job in the background, as it does after `uninstall`. So a start that fails is tried again, up to five times one second apart. If it still fails, install removes the service file it wrote (only if the file still holds exactly what it wrote), so it either succeeds or leaves nothing, then says that no Telegram poller is running now and gives the command that brings it back. If that removal fails, the command is `looptender telegram service uninstall && looptender telegram service install` with the same flags.
 
 While the computer sleeps nothing polls. A `/status` that arrives more than 10 minutes after it was sent gets "That message was too old to act on … Send /status again."; a button on a message older than that answers "Expired".
 
@@ -162,7 +201,8 @@ While the computer sleeps nothing polls. A `/status` that arrives more than 10 m
 
 [Away mode](away-mode.md) uses the pairing as its first channel, whether or not
 any loop reports to Telegram: the start notice, the digests, the return notice
-on `back`, and the notices that push at once. Each carries only the level, the
+on `back`, the notices that push at once, and a coordinator's
+[urgent question](away-mode.md#an-urgent-question) line. Each carries only the level, the
 end, counts and the pairing's device label, never a project, loop name, away id
 or anything of a refusal's content. A notice Telegram accepts counts as told,
 so a device with no BB push can start away mode without the Touch ID or
@@ -181,9 +221,9 @@ the poller handles those taps. Without a poller, nothing answers them, and
 
 ## Resume from the phone
 
-- `/status` offers **Prepare resume** only for a held loop that a resume would start again: not for one superseded, disabled or archived. It also surfaces redacted flags for observed (`sessionpipe`) targets, active usage-limit waits, explicit waits, overdue checks, and low disk space.
+- `/status` offers **Resume…** only for a held loop that a resume would start again: not for one superseded, disabled or archived. It also surfaces redacted flags for observed (`sessionpipe`) targets, active usage-limit waits, explicit waits, overdue checks, and low disk space.
 - The review lists each hold it would clear and who set it, in fixed words: a person, the loop's own agent, another BB thread, a local client (the menu, the panel or Telegram), a check by the supervisor, or someone the records do not show (from the incident history). It never carries the hold's note: the note is free text and the Bot API is not end-to-end encrypted; when there is one, the review says to see it on the computer.
-- A loop that was stopped or marked finished takes a second tap: the review's button only asks, and a separate message, "This loop was stopped. Start it again?" (or "marked finished"), carries the confirmation. The restart confirmation record is written atomically (`0600`) with the ticket's expiry and cleared automatically when expired, superseded, or consumed. An await-user or a pause alone is resumed with one Confirm.
+- The review's button reads **Confirm resume NAME**, with the loop's name shortened to 16 characters. A loop that was stopped or marked finished takes a second tap instead: the review's **Start again…** button only asks, and a separate message, "This loop was stopped. Start it again?" (or "marked finished"), carries the confirmation on its **Yes, start NAME again** button. The restart confirmation record is written atomically (`0600`) with the ticket's expiry and cleared automatically when expired, superseded, or consumed. An await-user or a pause alone is resumed with one **Confirm resume NAME**.
 - When a forum topic reply fails with HTTP 400 (for example if the topic was deleted or topics were disabled), the poller falls back to sending the reply to the paired private DM so the response is not dropped.
 
 ## What Resume from Telegram proves, and what it does not

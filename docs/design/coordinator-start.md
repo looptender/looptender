@@ -2,8 +2,9 @@
 
 Status: **decided by the owner on 2026-12-15**: "As recommended" for questions
 2 to 6 and 8, then "agree everything" for questions 1 and 7. All eight are
-answered as recommended. Slice 1 is in progress and carries the AGENTS.md wording
-from section 5; nothing else is built.
+answered as recommended. Slice 1 is built and carried the AGENTS.md wording
+from section 5. Slice 2, a section per project, is built in the plugin; the
+other slices are not.
 
 In short:
 
@@ -115,8 +116,12 @@ and capitalised: "Example Notes". Any other name is used as it is.
   flagged. **Use for this project** remembers it; **Keep my name** accepts it
   for this loop only and remembers nothing, so a typo does not spread.
 - **If BB's project is renamed**, the next proposal comes from the new name.
-- **Studio and BB share it from slice 3**, when Looptender stores the spelling.
-  Until then only the plugin has it.
+- **Looptender keeps a spelling per folder** from slice 3:
+  `looptender project name set` stores it by the folder's resolved path, and
+  Studio proposes it. It appears in the display name, thread title, Studio and
+  the coordinator's first message; the loop ID and every report or alert that
+  leaves the device keep the folder-based name. The plugin still keeps its own
+  per BB project until it reads Looptender's.
 - **A name with no ASCII letters or digits** is kept in the title and loop name.
   The ID uses the folder's name, or `project-` and four characters if that has
   none either.
@@ -157,8 +162,16 @@ coordinators.
 
 **When the provider changes.** A BB thread never changes provider, so its title
 stays right. A loop can, so in slice 3 Looptender stores the name without the
-provider and shows the provider of the route the loop is on. Until then the
-stored name can be out of date after a move, as it can today.
+provider and shows the provider of the route the loop is on. Built: a
+coordinator's role, project and number are recorded in their own file,
+`loop-role.json`, beside an unchanged `display-name.json`, and the name is shown
+with the current route's provider while it still follows the rule for the
+recorded project and number. A loop set up before this keeps its name as
+recorded, and so does a name a person changed to anything outside the rule. A
+change that only respells the project (case, spaces, hyphens or underscores)
+still matches, and is then shown with the recorded spelling. A BB coordinator
+records the same with `init --role coordinator --agent bb`, which writes no
+coordinator profile; the plugin does not pass it yet.
 
 **Other supervised threads.** The form's other choice is **One task**. Its
 loop is named `Project · <thread title>`, for example
@@ -201,8 +214,10 @@ fallbacks and routes, and alerts carry it. That makes a wrong one worth
 preventing, which slice 1 does, and costly to change afterwards.
 
 A misspelled ID therefore stays until that line of work gets its next loop,
-which takes the rule's ID. No role is stored today, so the list can only find
-loops whose name or ID already says "coordinator", and says so.
+which takes the rule's ID. A role is recorded only for coordinators set up with
+`init --role coordinator` since slice 3 (Studio's launch is one); for older
+loops the list can only find those whose name or ID already says
+"coordinator", and says so.
 
 ## 3. Where it lands
 
@@ -235,7 +250,7 @@ Checked against the BB 0.51.0 CLI, the plugin SDK version the plugin pins
 
 | | What the owner sees | Can BB do it | Cost |
 | --- | --- | --- | --- |
-| **A. One section per project** (recommended, narrowly) | Five headings, each with its coordinator and lanes | Yes | Small: the placer takes a section name, and the on/off setting becomes a choice |
+| **A. One section per project** (recommended, narrowly) | Five headings, each with its coordinator and lanes | Yes | Small: the placer takes a section name, and a choice of section joins the on/off setting |
 | **B. One section for every project** | One heading over five coordinators, each with its lanes, in order of activity. This is today's "Looptender" section, or the same one renamed "Coordinators" | Yes | None to keep it; one rename otherwise |
 | **C. One section, coordinators apart from lanes** | Five coordinators, then forty lanes | **No.** A section has no groups inside it. Folding the lanes in B gives most of it | Needs a change in BB |
 | **D. Coordinators in the section, lanes under their project** | Five coordinators; lanes elsewhere | **Not without removing each lane's parent** | Breaks lane wakes and lane counts |
@@ -270,8 +285,13 @@ Under A:
   never moves, and a thread a person already put in a section stays there.
 - Existing coordinators move only from the same tick list as names, one line
   each. The old section is never deleted by Looptender.
-- The setting offers **A section per project**, **One Looptender section** and
-  **Don't move threads**. A person who turned placement off keeps it off.
+- Two settings, as built: the existing on/off switch, "Put supervised threads
+  in a sidebar section", and a choice, "Which sidebar section", between **A
+  section per project** (the default) and **One Looptender section**. One
+  three-way setting was the first plan, but BB reads back a setting's default
+  when it was never set, so a new setting could not tell "never chosen" from a
+  choice and would switch placement back on for a person who had turned it off.
+  Keeping the switch means a person who turned placement off keeps it off.
 
 ## 4. The start flow
 

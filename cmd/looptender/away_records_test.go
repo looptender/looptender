@@ -45,3 +45,32 @@ func TestAwayReasonCodeKeepsOnlyCodes(t *testing.T) {
 		}
 	}
 }
+
+func TestAwayCountsSaySingularForOne(t *testing.T) {
+	at := time.Date(2026, 1, 2, 9, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		loops, checks, lanes int
+		want                 string
+	}{
+		{1, 1, 1, "1 loop · 1 check · 0 sent · 0 decided · 1 lane · 0 failed"},
+		{2, 0, 3, "2 loops · 0 checks · 0 sent · 0 decided · 3 lanes · 0 failed"},
+	} {
+		s := away.Summary{ID: "aw-1234", Level: away.Quiet, Since: at, EndedAt: at.Add(time.Hour), Loops: tc.loops}
+		s.Counts.Checks, s.Counts.Lanes = tc.checks, tc.lanes
+		if out := awaySummaryText(s); !strings.Contains(out, "\n"+tc.want+"\n") {
+			t.Fatalf("summary lacks %q:\n%s", tc.want, out)
+		}
+	}
+	for n, want := range map[int]string{0: "0 projects", 1: "1 project", 2: "2 projects"} {
+		if got := awayCount(n, "project", "projects"); got != want {
+			t.Fatalf("awayCount(%d) = %q", n, got)
+		}
+	}
+}
+
+func TestScopeAllSaysOneLoopInOneProject(t *testing.T) {
+	one := awayAllSelection{In: []awayAllLoop{{Project: "example-app", Loop: "example-loop", State: "running"}}}
+	if got := one.text(); !strings.HasPrefix(got, "all: 1 loop in 1 project on this device") {
+		t.Fatalf("text = %q", got)
+	}
+}

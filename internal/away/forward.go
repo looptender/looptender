@@ -11,7 +11,22 @@ const (
 	MaxForwards       = 24
 	UrgentReserve     = 6
 	ForwardsPerMinute = 3
+	NotesPerLoop      = 4
+	NoteEvery         = time.Hour
+	maxNoteLoops      = 64
 )
+
+const (
+	NoteSent         = ""
+	NoteLoopHour     = "loop_hour"
+	NoteLoopAbsence  = "loop_absence"
+	NoteTelegramFull = "telegram_limit"
+)
+
+type NoteUse struct {
+	N  int       `json:"n"`
+	At time.Time `json:"at"`
+}
 
 type Forwards struct {
 	AllHeld  string    `json:"allHeld,omitempty"`
@@ -21,6 +36,8 @@ type Forwards struct {
 	MinuteAt time.Time `json:"minuteAt,omitzero"`
 	MinuteN  int       `json:"minuteN,omitempty"`
 	Folded   int       `json:"folded,omitempty"`
+
+	Notes map[string]NoteUse `json:"notes,omitempty"`
 }
 
 func (f Forwards) valid(since time.Time) bool {
@@ -32,6 +49,14 @@ func (f Forwards) valid(since time.Time) bool {
 	}
 	if f.Sent < 0 || f.MinuteN < 0 || f.MinuteAt.IsZero() != (f.MinuteN == 0) || f.Folded < 0 {
 		return false
+	}
+	if len(f.Notes) > maxNoteLoops {
+		return false
+	}
+	for key, use := range f.Notes {
+		if !keyPattern.MatchString(key) || use.N < 1 || use.N > NotesPerLoop || use.At.Before(since) {
+			return false
+		}
 	}
 	return f.FailedAt.IsZero() || !f.FailedAt.Before(since)
 }
@@ -112,8 +137,4 @@ func (r Record) ForwardsFolded() int {
 		return 0
 	}
 	return r.Forwards.Folded
-}
-
-func (r Record) FoldedToDigest() bool {
-	return r.DigestEvery() != DigestOff
 }

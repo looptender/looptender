@@ -103,6 +103,12 @@ func initRoleAdmission(o initOptions, visited map[string]bool) error {
 	default:
 		return errors.New("--role is task or coordinator")
 	}
+	if o.agent == "bb" {
+		if visited["toolchain"] || visited["effort"] {
+			return errors.New("--toolchain and --effort apply only to a headless coordinator (--agent claude or codex); with --agent bb, --role coordinator records the role and name only")
+		}
+		return nil
+	}
 	if !coordinatorProfileByPerson() {
 		return errCoordinatorProfileNotPerson
 	}
@@ -172,6 +178,9 @@ func applyInitCoordinatorProfile(o *initOptions, files map[string][]byte, cfg *c
 	}
 	if err := initRoleAdmission(*o, map[string]bool{}); err != nil {
 		return nil, err
+	}
+	if o.agent == "bb" {
+		return cfg, nil
 	}
 	a := cfg.Loop.Agent
 	p := &initCoordinatorProfile{Adapter: a.Adapter, Effort: o.effort, Toolchains: []string{}, WritableDirs: []string{}, Path: []string{}, ToolchainSource: toolchainsFromProject}

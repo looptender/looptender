@@ -20,6 +20,7 @@ JOB_FLAGS = {
     'windows-processes': 'run_windows',
     'race': 'run_race',
     'checks': 'run_checks',
+    'rollback-release': 'run_checks',
 }
 
 
@@ -88,6 +89,9 @@ def validate_go_caches(text):
             restore = steps[index + 1] if index + 1 < len(steps) else ''
             assert restore.startswith('name: Restore the Go caches saved on main\n'), f'{name} must restore the Go caches after setup-go'
             assert restore.endswith(GO_CACHE_RESTORE) or restore.endswith(GO_CACHE_RESTORE + '\n'), f'{name} Go cache restore must match the saved paths and keys'
+            setup_if = ''.join(re.findall(r'^        if: .*\n', step, re.M))
+            download = steps[index + 2] if index + 2 < len(steps) else ''
+            assert download.rstrip('\n') == f'name: Download the Go modules, retrying a broken download\n{setup_if}        shell: bash\n        working-directory: .\n        run: bash scripts/ci-go-mod-download.sh', f'{name} must download the Go modules with retries after restoring the caches'
             if name == 'checks':
                 checks_setup.append((step, restore))
         assert not any('uses: actions/cache/save@' in s and 'go-build' in s for s in steps), f'{name} must not save the Go caches'
@@ -114,6 +118,8 @@ def validate_cache_warm(warm, checks):
     steps = job_steps(dict(workflow_jobs(warm))['go'])
     restores = [s for s in steps if s.startswith('name: Restore the Go caches saved on main\n')]
     assert len(restores) == 1 and restores[0].endswith(GO_CACHE_RESTORE), 'cache warming must restore what checks restore'
+    restore_at = [i for i, s in enumerate(steps) if s.startswith('name: Restore the Go caches saved on main\n')]
+    assert restore_at and steps[restore_at[0] + 1] == 'name: Download the Go modules, retrying a broken download\n        shell: bash\n        working-directory: .\n        run: bash scripts/ci-go-mod-download.sh\n', 'cache warming must download the Go modules with retries right after restoring them'
     saves = [s for s in steps if 'uses: actions/cache/save@' in s]
     assert len(saves) == 1, 'cache warming saves once'
     swift = job_steps(dict(workflow_jobs(warm))['swift'])
@@ -257,6 +263,7 @@ class WorkflowTests(unittest.TestCase):
         macos_guard = "        if: runner.os != 'macOS' && (steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04')\n        uses: actions/cache/restore@"
         mutations = (
             ('setup-go-saves', WORKFLOW.replace('          cache: false\n', '          cache: true\n', 1), 'must not save its own Go cache'),
+            ('no-download', WORKFLOW.replace('        run: bash scripts/ci-go-mod-download.sh\n', '        run: go mod download\n', 1), 'must download the Go modules with retries'),
             ('no-restore', WORKFLOW.replace('      - name: Restore the Go caches saved on main\n', '      - name: Restore nothing\n', 1), 'must restore the Go caches'),
             ('other-key', WORKFLOW.replace(restore_key, restore_key.replace('go-', 'gomod-'), 1), 'must match the saved paths and keys'),
             ('macos', WORKFLOW[::-1].replace(macos_guard[::-1], "        if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'\n        uses: actions/cache/restore@"[::-1], 1)[::-1], 'must not restore the Go caches on macOS'),
@@ -269,6 +276,7 @@ class WorkflowTests(unittest.TestCase):
         validate_cache_warm(WARM, WORKFLOW)
         save_key = "${{ github.run_id }}"
         for name, changed, reason in (
+                ('download-moved', WARM.replace('      - name: Download the Go modules, retrying a broken download\n', '      - name: Download nothing\n', 1), 'download the Go modules with retries right after'),
                 ('push', WARM.replace('  workflow_dispatch:\n', '  workflow_dispatch:\n  push:\n', 1), 'must not run on code events'),
                 ('pull_request_target', WARM.replace('  workflow_dispatch:\n', '  workflow_dispatch:\n  pull_request_target:\n', 1), 'must not run on code events'),
                 ('workflow_run', WARM.replace('  workflow_dispatch:\n', '  workflow_dispatch:\n  workflow_run:\n    workflows: [Checks]\n', 1), 'must not run on code events'),
