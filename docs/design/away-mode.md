@@ -2388,6 +2388,8 @@ on.
   do.
 - The project's name: its repository folder's base name (`example-app`), or a
   label a person set (12.11), when labels exist.
+- Never the spelling `looptender project name set` keeps on the device: an
+  agent's session can set it, so it is not a name a person chose.
 - Never a path, branch, account or route name, email address, host name,
   question or note text, or any id (away, question, thread or loop record).
 - An allow-list, not a deny-list: a name is sent only when it holds nothing
