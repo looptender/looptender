@@ -97,6 +97,10 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
             go-${{ runner.os }}-1.26.11-
+      - name: Download the Go modules, retrying a broken download
+        shell: bash
+        working-directory: .
+        run: bash scripts/ci-go-mod-download.sh
       - name: Build CLI for plugin contract fixtures
         working-directory: .
         run: go build -o "$RUNNER_TEMP/keepgoing-plugin-test" ./cmd/looptender
@@ -140,6 +144,10 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
             go-${{ runner.os }}-1.26.11-
+      - name: Download the Go modules, retrying a broken download
+        shell: bash
+        working-directory: .
+        run: bash scripts/ci-go-mod-download.sh
       - name: Build the test binary
         run: go test -c -o "$RUNNER_TEMP/looptender.test" ./cmd/looptender
       - name: Read the pinned previous release
@@ -212,6 +220,11 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
             go-${{ runner.os }}-1.26.11-
+      - name: Download the Go modules, retrying a broken download
+        if: steps.scope.outputs.scope != 'docs'
+        shell: bash
+        working-directory: .
+        run: bash scripts/ci-go-mod-download.sh
       - run: go vet ./cmd/looptender
         if: steps.scope.outputs.scope != 'docs'
       - name: Verify embedded resource validation and unsupported memory boundary on Windows
@@ -317,6 +330,11 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
             go-${{ runner.os }}-1.26.11-
+      - name: Download the Go modules, retrying a broken download
+        if: steps.scope.outputs.scope != 'docs'
+        shell: bash
+        working-directory: .
+        run: bash scripts/ci-go-mod-download.sh
       - name: Verify bounded regular-file task reads on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -race -v ./internal/textfile -count=1 -timeout=1m
@@ -413,6 +431,11 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
             go-${{ runner.os }}-1.26.11-
+      - name: Download the Go modules, retrying a broken download
+        if: steps.scope.outputs.scope != 'docs'
+        shell: bash
+        working-directory: .
+        run: bash scripts/ci-go-mod-download.sh
       - name: Verify the snapshot package on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: go test -race -v ./internal/snapshot -count=1
@@ -499,6 +522,11 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
             go-${{ runner.os }}-1.26.11-
+      - name: Download the Go modules, retrying a broken download
+        if: steps.scope.outputs.scope != 'docs'
+        shell: bash
+        working-directory: .
+        run: bash scripts/ci-go-mod-download.sh
       - name: Verify native headless runner lifecycle and owned cancellation
         if: steps.scope.outputs.scope != 'docs'
         run: go test -race -v ./internal/adapter/runner -count=1
@@ -576,6 +604,11 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
             go-${{ runner.os }}-1.26.11-
+      - name: Download the Go modules, retrying a broken download
+        if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
+        shell: bash
+        working-directory: .
+        run: bash scripts/ci-go-mod-download.sh
       - name: Run one disjoint partition of the command package, and a share of the other packages, under the race detector
         run: python3 -u scripts/ci-race.py command ${{ matrix.part }}
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
@@ -663,6 +696,11 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
             go-${{ runner.os }}-1.26.11-
+      - name: Download the Go modules, retrying a broken download
+        if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
+        shell: bash
+        working-directory: .
+        run: bash scripts/ci-go-mod-download.sh
       - name: Check the rule that decides what a change needs
         if: runner.os == 'Linux'
         run: scripts/ci-scope-test.sh
@@ -672,6 +710,9 @@ jobs:
       - name: Check the note for a job that ran out of time
         if: runner.os == 'Linux'
         run: scripts/ci-timeout-note-test.sh
+      - name: Check the retried module download against a local stand-in proxy
+        if: runner.os == 'Linux'
+        run: scripts/ci-go-mod-download-test.sh
       - name: Check workflow selection and native race execution
         if: runner.os == 'Linux'
         run: python3 scripts/ci-workflow-test.py
