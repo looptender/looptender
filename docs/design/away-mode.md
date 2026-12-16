@@ -2328,7 +2328,9 @@ messages carry them. No opt-in exists yet. Note text (section 12.12) needs it,
 so note text waits for these answers.
 
 **What away messages carry today, before any opt-in.** No away message names a
-loop or a project. Two parts can still carry names of other kinds:
+loop or a project by itself. Two parts can still carry names, including a
+project's folder name in a shown command, which question 41's "names only
+in" does not cover:
 
 - **The device label.** Notices (start, holds, digests, return, urgent
   questions) are sent under the header `[away] away mode (this computer)` and
