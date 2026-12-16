@@ -94,9 +94,6 @@ func TestForwardsAreCappedAndTheRestFoldIntoTheDigest(t *testing.T) {
 	if off, ok = ClaimForward(off, true, later); !ok || !off.Valid() {
 		t.Fatalf("an urgent notice with digests off = %t %+v", ok, off.Forwards)
 	}
-	if r.FoldedToDigest() == off.FoldedToDigest() {
-		t.Fatal("folding does not tell digests off from on")
-	}
 	for _, f := range []Forwards{{Sent: -1}, {MinuteN: -1, MinuteAt: t0}, {MinuteN: 1}, {Folded: -1}} {
 		if f.valid(t0) {
 			t.Errorf("%+v is valid", f)

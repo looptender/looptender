@@ -7060,6 +7060,20 @@
             "additionalProperties": false
           },
           "description": "Each change of level or extras during the absence, oldest first, the latest 16. Absent when the level never changed or the core does not record it."
+        },
+        "forwardsFailed": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Notices about this absence that Telegram did not accept or that ran out of time. They are not sent again. Left out when there are none."
+        },
+        "forwardFailedAt": {
+          "$ref": "#/$defs/time",
+          "description": "When the last of forwardsFailed happened. Sent with forwardsFailed."
+        },
+        "forwardsFolded": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Telegram notices over the per-absence or per-minute limit that were held back instead of sent; they are counted with the held notices, which go out in the next digest or at the return. Left out when there are none."
         }
       },
       "additionalProperties": false,

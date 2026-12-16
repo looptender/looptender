@@ -113,7 +113,3 @@ func (r Record) ForwardsFolded() int {
 	}
 	return r.Forwards.Folded
 }
-
-func (r Record) FoldedToDigest() bool {
-	return r.DigestEvery() != DigestOff
-}
