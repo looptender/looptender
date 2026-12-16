@@ -2324,14 +2324,30 @@ above are the ones in [away mode](../away-mode.md#digests-while-away) today.
 
 Proposed 2026-12-16, not decided. Question 26 decided that project and loop
 names reach Telegram only with an opt-in, off by default, but not which
-messages carry them. Nothing is built: today no away message carries a name.
-Note text (section 12.12) needs this opt-in, so it waits for these answers.
+messages carry them. No opt-in exists yet. Note text (section 12.12) needs it,
+so note text waits for these answers.
 
-**Every away message and reply today.** Each is sent under the header
-`[away] away mode (this computer)` and ends with its time; the header and the
-time never carry a name. The names below are fictional. "Lock screen" means a
-name also shows in the phone's notification preview wherever the phone and
-Telegram show previews there; Looptender cannot read those settings.
+**What away messages carry today, before any opt-in.** No away message names a
+loop or a project. Two parts can still carry names of other kinds:
+
+- **The device label.** Notices (start, holds, digests, return, urgent
+  questions) are sent under the header `[away] away mode (this computer)` and
+  end with their time. The label in the header is the one the person gave at
+  pairing; `this computer` is only the default. The permission prompt and the
+  `/afk` and `/back` replies are sent bare, with no header and no time.
+- **A shown command in a permission prompt.** Since the phone answers for BB
+  prompts (#1219), a prompt shows the command itself when it passes the shape
+  rules: one of a fixed list of programs (`git`, `ls`, `make` and others),
+  each word only letters, digits and `._/-`, not starting with `/`, at most 32
+  characters a word and 120 in all, and no word that looks like a secret.
+  Such a command can carry a folder name, a relative path or a branch, for
+  example `git push origin cb/example-feature`. Any other command is not
+  shown. The names opt-in does not change this.
+
+**Every away message and reply.** The names are fictional. "Lock screen"
+applies to every row with a name: it also shows in the phone's notification
+preview wherever the phone and Telegram show previews there, which Looptender
+cannot read.
 
 | Message | Sent now | With names on | Recommended |
 |---|---|---|---|
@@ -2341,37 +2357,52 @@ Telegram show previews there; Looptender cannot read those settings.
 | Send limit | `Away mode (Routine): a loop reached its send limit` | unchanged | No: renewing sends is done in Studio. |
 | A loop finished | `Away mode (Routine): a loop finished` | unchanged | No: information only. |
 | Every loop held | `Away mode (Routine): every loop in scope is held` | unchanged | No: it is about all of them. |
-| Urgent question (#1244) | `Away mode (Routine): a loop has an urgent question · 1 waiting` | `Away mode (Routine): a loop has an urgent question · 1 waiting`<br>`From example-coordinator (example-app)` | Yes: it asks the person to act, and which project it is decides whether they go and look now. |
-| Permission prompt | `Away mode (routine): an agent asks permission`<br>`Kind: shell command` | as now, plus<br>`From example-coordinator (example-app)` | Yes: Allow and Deny are answered on the phone, and the person cannot judge a prompt without knowing whose it is. |
+| Urgent question (#1244) | `Away mode (Routine): a loop has an urgent question · 1 waiting` | as now, plus<br>`From example-coordinator (example-app)` | Yes: it asks the person to act, and which project it is decides whether they go and look now. |
+| Permission prompt | `Away mode (routine): an agent asks permission`<br>`Kind: shell command · git status`, or `Kind: shell command, not shown: it may carry a credential`<br>and, when Allow is offered, `Allow may cover the rest of this agent's turn in BB.` | as now, plus<br>`From example-coordinator (example-app)` | Yes: Allow and Deny are answered on the phone, and the person cannot judge a prompt without knowing whose it is. |
 | Its answers (`Left waiting.`, `Not answered.` and the rest) | fixed text | unchanged | No: they follow the prompt above. |
-| Digest, return | `So far (Routine): 2 need you · 5 decided · 1 failed · 3 held` | unchanged | No: counts are enough; `back` lists the rest. |
-| `/afk` reply | `Away, routine, until 18:30 · started from Telegram 14:30 · 1 project · 3 loops` | as now, plus<br>`Projects: example-app` | Yes, projects only: question 35 already decided that `/afk` replies name nothing unless names are on, and this is how the person checks what the phone scope covered. |
+| Digest | `So far (Routine): 2 need you · 5 decided · 1 failed · 3 held` | unchanged | No: counts are enough; `back` lists the rest. |
+| Return | `Away mode ended (Routine): 2 need you · 5 decided · 1 failed · 3 held`, or `ended at its end time`, `at its time limit` or `by an agent`, sometimes with `· 1 loop could not be read, so more may need you` | unchanged | No. |
+| `/afk` reply | `Away, routine, until 18:30 · started from Telegram 14:30 · 1 project · 3 loops` | as now, plus<br>`Projects: example-app` | Yes, projects only, as question 35 decided. Under question 44's recommendation this line appears only when `/afk` extends an absence started at the device with names on; a phone-started absence starts with them off. |
 | `/afk` and `/back` refusals | fixed text, one with the level | unchanged | No. |
-| `/back` reply | `Back: away mode ended at 18:30 (routine). 2 need you, 5 decided, 1 failed.` | unchanged | No. |
+| `/back` reply | `Back: away mode ended at 18:30 (routine). 2 need you, 5 decided, 1 failed.`, or nothing when Telegram already took the return notice | unchanged | No. |
 
 Not changed by this opt-in: the bot's `/status` cards and a loop's own
 Telegram alerts (`alerts` mode), which already name loops. While a digest is
 set, the alerts of loops in scope are held and counted, as today.
 
+**Telegram only.** The notice text is shared with BB push and the other report
+channels (Slack, Discord, ntfy, Pushover). Names are added only to the
+Telegram message, after that shared text is built, so no other channel ever
+carries them. A test must show the other channels' text unchanged with names
+on.
+
 **What counts as a name.**
 
-- The loop's name: its configured name (`example-coordinator`, lowercase
-  letters, digits and hyphens, at most 64), or a display name a person set
-  for it. Never a BB thread title, which an agent can write.
+- The loop's name: its configured name (`example-coordinator`), or a display
+  name a person set for it. A display name counts only when it was set from a
+  person's session; setting one is refused from an agent's session, as for
+  labels in 12.11. Never a BB thread title, which an agent can write. A loop
+  name shaped like a thread id becomes `a loop`, as the bot's alerts already
+  do.
 - The project's name: its repository folder's base name (`example-app`), or a
-  label a person set (section 12.11), when labels exist.
+  label a person set (12.11), when labels exist.
 - Never a path, branch, account or route name, email address, host name,
   question or note text, or any id (away, question, thread or loop record).
-- A name is sent as plain text, never parsed as Markdown or HTML, with link
-  previews off. One longer than 32 characters is cut to 31 and `…`, as
-  Studio's short names are. A name that holds a control or invisible
-  character, a line break, `://`, `www.` or `@` is not sent: the line reads
-  `From a loop (a project)` instead, so a folder name cannot become a link or
-  a mention.
+- An allow-list, not a deny-list: a name is sent only when it holds nothing
+  but ASCII letters, digits, `-`, `_` and single spaces, and no run of more
+  than four digits (which could read as a phone number). Anything else, such
+  as a dot (`example.com` would become a link), `@`, `#`, `$`, `/`, other
+  scripts, look-alike or direction characters, is not sent: the line reads
+  `From a loop (a project)`, or `a loop` or `a project` for the part that
+  failed. Plain text only, never parsed as Markdown or HTML, with link
+  previews off.
+- A name longer than 32 characters (counted in characters, not bytes) is cut
+  to 31 and `…`, as Studio's short names are.
 
 **The flag and its warning.** `looptender afk --telegram-names`, with help
 text "send project and loop names in the away messages that need them, for
-this absence only (off by default)". When it is on, `afk` prints one line:
+this absence only (off by default)". When it is turned on, `afk` prints one
+line:
 
 ```text
 Names on Telegram: project and loop names in permission prompts, urgent questions and /afk replies go to Telegram's servers and can show on your lock screen, until this absence ends.
@@ -2381,32 +2412,36 @@ Names on Telegram: project and loop names in permission prompts, urgent question
 absence: running `afk` again at the device keeps it unless the flag says
 `--telegram-names=false`, and the next absence starts with it off. It can be
 turned on only by a person at the device (`afk` is already refused from an
-agent's session) and, later, in Studio; never from Telegram, never by an agent.
-Turning it off is open to anyone, like lowering. `away status` shows
-`names on Telegram: on` or `off`, and `--json` has the field.
+agent's session) and, later, in Studio; never from Telegram, never by an
+agent. A new command, `looptender away names off`, turns it off and is open to
+anyone, like `away lower`; Studio gets the same switch. `away lower` itself
+does not change it. `away status` shows `names on Telegram: on` or `off`, and
+`--json` has the field.
 
 **Questions for the owner (41 to 44).**
 
 41. **Which messages.** Recommended: names only in the urgent-question line,
     the permission prompt and the `/afk` reply (projects only), as in the
-    table, and never in a refusal, restriction or spend line. Alternative:
-    the permission prompt alone.
-42. **What a name is.** Recommended: the loop's configured name or a
-    person-set display name, and the project's folder name or a person-set
-    label, cut at 32 characters, with a name that could become a link or
-    mention replaced by "a loop" or "a project". Alternative: configured
-    names only, never display names.
-43. **The wording.** Recommended: the flag `--telegram-names` and the warning
-    line above, word for word.
+    table, never in a refusal, restriction or spend line, and on Telegram
+    only. The shown command in a permission prompt stays as #1219 made it.
+    Alternative: the permission prompt alone.
+42. **What a name is.** Recommended: the loop's configured name or a display
+    name a person set, and the project's folder name or a label a person set,
+    sent only when it passes the allow-list and cut at 32 characters,
+    otherwise `a loop` or `a project`. Alternative: configured names only,
+    never display names.
+43. **The wording.** Recommended: the flag `--telegram-names`, the warning
+    line and `away names off` above, word for word.
 44. **How long and who.** Recommended: off by default, one absence, kept when
     `afk` is run again at the device, on only by a person at the device, off
-    by anyone, shown in `away status`. Alternative: off by anyone except an
-    agent.
+    by anyone, shown in `away status`. Alternative: the saved phone scope also
+    records a names choice, set at the device, so a `/afk` from Telegram can
+    start an absence with names on.
 
 Not verified: nothing is built. Whether a phone shows Telegram previews on its
-lock screen depends on settings Looptender cannot read. Telegram's clients
-turn some plain text into links by themselves; the list of characters that
-stops a name being sent was not checked against every client.
+lock screen depends on settings Looptender cannot read. Which text each
+Telegram client turns into links was not checked client by client; the
+allow-list is meant to make that unnecessary.
 
 ## Not verified
 
