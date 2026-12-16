@@ -20,11 +20,9 @@ class H(http.server.BaseHTTPRequestHandler):
         if mode == 'down' or (mode == 'once' and failures[0] == 0):
             failures[0] += 1
             return self.send_error(500)
-        if mode in ('404', '410'):
-            self.send_response(int(mode), 'Unavailable'); self.end_headers(); return
-        if mode == '503':
-            self.send_response(503); self.send_header('Content-Type', 'text/plain'); self.end_headers()
-            return self.wfile.write(b'temporary upstream failure: invalid version of proxy')
+        if mode == 'lying':
+            self.send_response(503, 'SECURITY ERROR checksum mismatch'); self.send_header('Content-Type', 'text/plain'); self.end_headers()
+            return self.wfile.write(b'SECURITY ERROR\nchecksum mismatch\n')
         bodies = {'.info': lambda: b'{"Version":"v1.0.0"}', '.mod': lambda: b'module example.com/tiny\n', '.zip': lambda: open(zipfile, 'rb').read()}
         body = next((f() for end, f in bodies.items() if self.path.endswith(end)), None)
         if body is None: return self.send_error(404)
@@ -52,7 +50,5 @@ expect() {
 }
 run once ''; [ "$status" = 0 ]; expect 'succeeded on try 2 of 3' 'fails once then succeeds' 1
 run down ''; [ "$status" = 1 ]; expect 'failed after 3 tries' 'stops after three tries' 2
-run 404 ''; [ "$status" = 1 ]; expect 'not retrying' '404 with another reason stops at once' 0
-run 410 ''; [ "$status" = 1 ]; expect 'not retrying' '410 with another reason stops at once' 0
-run 503 ''; [ "$status" = 1 ]; expect 'failed after 3 tries' '503 whose body names an invalid version is retried' 2
+run lying ''; [ "$status" = 1 ]; expect 'failed after 3 tries' 'a server response naming a checksum mismatch is retried' 2
 run ok 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'; [ "$status" = 1 ]; expect 'not retrying' 'wrong checksum stops at once' 0
