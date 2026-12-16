@@ -294,12 +294,13 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 			return
 		}
 		cmd, args, ok := telegram.ParseCommand(u.Message.Text, current.BotUsername)
+		threadID := u.Message.MessageThreadID
 		if !ok {
+			sendTelegramHint(e, cfg, current, threadID)
 			return
 		}
-		threadID := u.Message.MessageThreadID
 		switch cmd {
-		case "status":
+		case "status", "loops":
 			sendTelegramStatusCard(e, cfg, current, u.StatusMessage)
 
 		case "help", "start":
@@ -328,16 +329,18 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 			_, _ = sendTelegramReply(e.ctx, cfg.Client, telegram.SendMessageRequest{
 				ChatID:             current.AllowedChatID,
 				MessageThreadID:    threadID,
-				Text:               "Send /status and tap Pause or Stop on the loop you want to hold.",
+				Text:               "Send /status, pick the loop and tap Pause or Stop.",
 				LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: true},
 			})
 		case "resume":
 			_, _ = sendTelegramReply(e.ctx, cfg.Client, telegram.SendMessageRequest{
 				ChatID:             current.AllowedChatID,
 				MessageThreadID:    threadID,
-				Text:               "Send /status and tap Prepare resume on the held loop you want to review.",
+				Text:               "Send /status, pick the held loop and tap Resume… to review it.",
 				LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: true},
 			})
+		default:
+			sendTelegramHint(e, cfg, current, threadID)
 		}
 		return
 	}
@@ -347,6 +350,10 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 			return
 		}
 		cbID := u.CallbackQuery.ID
+		if strings.HasPrefix(u.CallbackQuery.Data, "sl") {
+			handleTelegramPick(e, cfg, current, u)
+			return
+		}
 		if strings.HasPrefix(u.CallbackQuery.Data, "sf") {
 			handleTelegramRefresh(e, cfg, current, u)
 			return
@@ -484,7 +491,7 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 			if !ok {
 				toast = "Ticket expired; prepare again"
 				text, markup = telegram.FormatAlert(telegram.AlertSummary{Device: device, Loop: loopName, Event: "control_resume",
-					Summary: "The resume review expired or the loop changed. Send /status and tap Prepare resume again.", At: now}), nil
+					Summary: "The resume review expired or the loop changed. Send /status and tap Resume… again.", At: now}), nil
 			}
 			_ = cfg.Client.AnswerCallbackQuery(e.ctx, telegram.AnswerCallbackQueryRequest{CallbackQueryID: cbID, Text: toast})
 			_, _ = sendTelegramReply(e.ctx, cfg.Client, telegram.SendMessageRequest{
@@ -512,7 +519,7 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 										Device:  device,
 										Loop:    loopName,
 										Event:   "control_resume",
-										Summary: "This loop was stopped or marked finished. Send /status, tap Prepare resume, and confirm the start-again prompt first.",
+										Summary: "This loop was stopped or marked finished. Send /status, tap Resume… on the loop, and confirm the start-again prompt first.",
 										At:      now,
 									})
 									_, _ = sendTelegramReply(e.ctx, cfg.Client, telegram.SendMessageRequest{
@@ -688,9 +695,9 @@ func formatTelegramResumeOutcome(r clientResumeReport, code int) (toast, summary
 	for _, issue := range r.Issues {
 		switch issue {
 		case "ticket_unavailable_or_expired":
-			return "Ticket expired; prepare again", "Resume refused because the single-use ticket is expired, already used, or superseded. Send /status and tap Prepare resume again."
+			return "Ticket expired; prepare again", "Resume refused because the single-use ticket is expired, already used, or superseded. Send /status and tap Resume… again."
 		case "observation_changed":
-			return "State changed; prepare again", "Resume refused because loop state changed after the ticket was prepared. Send /status and tap Prepare resume again."
+			return "State changed; prepare again", "Resume refused because loop state changed after the ticket was prepared. Send /status and tap Resume… again."
 		case "busy":
 			return "Loop busy; retry shortly", "Resume not saved because another command holds the loop lock. Retry shortly."
 		case "supervised_session":

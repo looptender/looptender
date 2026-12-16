@@ -42,7 +42,8 @@ def validate_telegram_refresh_selection(workflow):
     commands = inv.steps(workflow)
     tests = []
     for package, source in [('internal/telegram', 'status_refresh_test.go'),
-                            ('cmd/looptender', 'telegram_refresh_test.go')]:
+                            ('cmd/looptender', 'telegram_refresh_test.go'),
+                            ('cmd/looptender', 'telegram_layout_test.go')]:
         names = inv.TEST_FUNC.findall((inv.ROOT / package / source).read_text())
         assert names and all(name.startswith('TestTelegramRefresh') for name in names)
         tests.extend(('./' + package, name, source) for name in names)

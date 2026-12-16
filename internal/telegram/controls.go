@@ -19,7 +19,9 @@ const (
 
 	ExpectDigestPrefixLen = 16
 
-	maxStatusButtonLoops = 16
+	MaxButtonsPerRow = 3
+
+	ConfirmNameRunes = 16
 )
 
 type ControlCallback struct {
@@ -263,9 +265,7 @@ func FormatStatusMessage(device string, items []LoopStatusItem, now time.Time) (
 
 	var lines []string
 	lines = append(lines, header)
-	var rows [][]InlineKeyboardButton
-
-	for i, item := range items {
+	for _, item := range items {
 		name := RedactLoopName(item.Loop)
 		if name == "" {
 			name = "loop"
@@ -325,58 +325,46 @@ func FormatStatusMessage(device string, items []LoopStatusItem, now time.Time) (
 			line += " (" + strings.Join(details, "; ") + ")"
 		}
 		lines = append(lines, line)
-
-		if i >= maxStatusButtonLoops {
-			continue
-		}
-		var row []InlineKeyboardButton
-		label := TruncateRunes(name, 20)
-		if item.CanPause {
-			if data, err := EncodeControlCallback(ControlCallback{
-				Action:         ActionPause,
-				RegistrationID: item.RegistrationID,
-				ExpectPrefix:   item.ExpectPrefix,
-			}); err == nil {
-				row = append(row, InlineKeyboardButton{
-					Text:         "Pause " + label,
-					CallbackData: data,
-				})
-			}
-		}
-		if item.CanStop {
-			if data, err := EncodeControlCallback(ControlCallback{
-				Action:         ActionStop,
-				RegistrationID: item.RegistrationID,
-				ExpectPrefix:   item.ExpectPrefix,
-			}); err == nil {
-				row = append(row, InlineKeyboardButton{
-					Text:         "Stop " + label,
-					CallbackData: data,
-				})
-			}
-		}
-		if len(row) > 0 {
-			rows = append(rows, row)
-		}
-		if item.CanResume {
-			if data, err := EncodeControlCallback(ControlCallback{
-				Action:         ActionPrepareResume,
-				RegistrationID: item.RegistrationID,
-				ExpectPrefix:   item.ExpectPrefix,
-			}); err == nil {
-				rows = append(rows, []InlineKeyboardButton{{
-					Text:         "Prepare resume " + label,
-					CallbackData: data,
-				}})
-			}
-		}
 	}
 
 	var markup *InlineKeyboardMarkup
-	if len(rows) > 0 {
-		markup = &InlineKeyboardMarkup{InlineKeyboard: rows}
+	if len(items) == 1 {
+		if rows := LoopActionRows(items[0]); len(rows) > 0 {
+			markup = &InlineKeyboardMarkup{InlineKeyboard: rows}
+		}
 	}
 	return TruncateRunes(strings.Join(lines, "\n"), MaxMessageRunes), markup
+}
+
+func LoopActionRows(item LoopStatusItem) [][]InlineKeyboardButton {
+	button := func(on bool, action, label string) []InlineKeyboardButton {
+		if !on {
+			return nil
+		}
+		data, err := EncodeControlCallback(ControlCallback{Action: action, RegistrationID: item.RegistrationID, ExpectPrefix: item.ExpectPrefix})
+		if err != nil {
+			return nil
+		}
+		return []InlineKeyboardButton{{Text: label, CallbackData: data}}
+	}
+	var rows [][]InlineKeyboardButton
+	if row := append(button(item.CanPause, ActionPause, "Pause"), button(item.CanResume, ActionPrepareResume, "Resume…")...); len(row) > 0 {
+		rows = append(rows, row)
+	}
+	if row := button(item.CanStop, ActionStop, "Stop"); len(row) > 0 {
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func ButtonRows(buttons []InlineKeyboardButton) [][]InlineKeyboardButton {
+	var rows [][]InlineKeyboardButton
+	for len(buttons) > 0 {
+		n := min(len(buttons), MaxButtonsPerRow)
+		rows = append(rows, buttons[:n:n])
+		buttons = buttons[n:]
+	}
+	return rows
 }
 
 type ResumeReview struct {
@@ -445,8 +433,7 @@ func FormatRestartConfirmMessage(r ResumeReview) (string, *InlineKeyboardMarkup,
 	if !r.ExpiresAt.IsZero() {
 		lines = append(lines, "Single-use ticket expires: "+r.ExpiresAt.UTC().Format(time.RFC3339))
 	}
-	label := TruncateRunes(name, 20)
-	return TruncateRunes(strings.Join(lines, "\n"), MaxMessageRunes), &InlineKeyboardMarkup{InlineKeyboard: [][]InlineKeyboardButton{{{Text: "Yes, start " + label + " again", CallbackData: data}}}}, nil
+	return TruncateRunes(strings.Join(lines, "\n"), MaxMessageRunes), &InlineKeyboardMarkup{InlineKeyboard: [][]InlineKeyboardButton{{{Text: "Yes, start " + TruncateRunes(name, ConfirmNameRunes) + " again", CallbackData: data}}}}, nil
 }
 
 func FormatResumeReviewMessage(r ResumeReview) (string, *InlineKeyboardMarkup, error) {
@@ -497,11 +484,10 @@ func FormatResumeReviewMessage(r ResumeReview) (string, *InlineKeyboardMarkup, e
 	if !r.ExpiresAt.IsZero() {
 		lines = append(lines, "Single-use ticket expires: "+r.ExpiresAt.UTC().Format(time.RFC3339))
 	}
-	label := TruncateRunes(name, 20)
-	text := "Confirm resume " + label
+	text := "Confirm resume " + TruncateRunes(name, ConfirmNameRunes)
 	if r.Restarts() {
 		lines = append(lines, "It was stopped or marked finished: the next tap asks separately whether to start it again. Nothing is cleared yet.")
-		text = "Start " + label + " again…"
+		text = "Start again…"
 	} else {
 		lines = append(lines, "Confirming clears these holds on this device. Loop-wide limits are unchanged; supervision is not enabled or started.")
 	}
@@ -520,12 +506,11 @@ func FormatHelpMessage(mode string) string {
 		m = ModeAlerts
 	}
 	return strings.Join([]string{
-		fmt.Sprintf("looptender remote controls (mode: %s)", m),
-		"/status — Show redacted status and Pause/Stop/Prepare resume buttons for registered loops",
-		"/resume — Explain how to review and confirm a single-use resume ticket",
-		"/afk — Go away at Quiet or Routine for the saved phone scope (at most 12 hours), extend it, or lower it with /afk quiet",
-		"/back — End away mode",
-		"/help — Show this message",
-		"Note: Pause and Stop apply restrictive holds on this device. Resume uses a short-lived single-use ticket bound to the reviewed state.",
+		fmt.Sprintf("looptender commands (mode: %s)", m),
+		"/status: loops and their buttons",
+		"/afk: go away, extend, or /afk quiet",
+		"/back: end away mode",
+		"/resume: how to resume a loop",
+		"/help: this list",
 	}, "\n")
 }
