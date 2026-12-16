@@ -28,7 +28,7 @@ const afkUsage = "usage: looptender afk [--for DURATION | --until TIME] [--scope
 const backUsage = "usage: looptender back [--directory DIR] [--json]"
 
 const awayUsage = "usage: looptender away status [--json]\n" +
-	"       looptender away ask --question-file FILE [-c looptender.yaml] [--json]\n" +
+	"       looptender away ask --question-file FILE [--urgent] [-c looptender.yaml] [--json]\n" +
 	"       looptender away lower (--level quiet|routine | --drop-extra NAME) [--json]\n" +
 	"       looptender away summary [--id ID] [--directory DIR] [--json]\n" +
 	"       looptender away history [--json]\n" +
@@ -306,7 +306,9 @@ func awayTellReturn(ctx context.Context, r away.Record, s away.Summary, director
 			outside = append(outside, c)
 		}
 	}
-	results, _ := awayNotify(ctx, outside, awayDigestNotice{Level: r.Level, NeedsYou: s.Counts.NeedsYou, Decided: s.Counts.Decided, Failed: s.Counts.Failed, Held: held, Unread: s.UnreadLoops, Unknown: s.UnreadLoops < 0, Ended: away.EndPerson})
+	n := awayDigestNotice{Level: r.Level, NeedsYou: s.Counts.NeedsYou, Decided: s.Counts.Decided, Failed: s.Counts.Failed, Held: held, Unread: s.UnreadLoops, Unknown: s.UnreadLoops < 0, Ended: away.EndPerson}
+	n.Notes, n.Loops = r.NotesSent()
+	results, _ := awayNotify(ctx, outside, n)
 	return results
 }
 
@@ -440,6 +442,9 @@ func awayStatusCommand(e env, args []string) int {
 		}
 		if n := r.ForwardsFolded(); n > 0 {
 			fmt.Fprintln(e.stdout, awayForwardsFoldedText(n, r.FoldedToDigest()))
+		}
+		if notes, loops := r.NotesSent(); notes > 0 {
+			fmt.Fprintln(e.stdout, awayNotesText(notes, loops))
 		}
 		if dir, err := awayDir(); err == nil {
 			if n, at := away.Unrecorded(dir, r.ID); n > 0 {

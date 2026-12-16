@@ -32,6 +32,7 @@ func awayAskCommand(e env, args []string) int {
 	file := fs.String("question-file", "", "a plain text file holding the question")
 	cfgPath := fs.String("c", "", configFlagHelp("the asking loop's configuration file"))
 	asJSON := fs.Bool("json", false, "machine-readable result")
+	urgent := fs.Bool("urgent", false, "also send the person's phone one fixed line, with no text, when the caps allow")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *file == "" {
 		if errors.Is(err, flag.ErrHelp) {
 			return exitOK
@@ -71,17 +72,26 @@ func awayAskCommand(e env, args []string) int {
 	case err != nil:
 		return refuse(err)
 	}
+	note := ""
+	if *urgent {
+		note = awayUrgentNote(e.ctx, cfg, q.ID, again)
+	}
 	if *asJSON {
 		return awayPrintJSON(e, struct {
 			Question away.Question `json:"question"`
 			Already  bool          `json:"already"`
-		}{q, again})
+			Note     string        `json:"note,omitempty"`
+		}{q, again, note})
 	}
 	verb := "queued"
 	if again {
 		verb = "already queued"
 	}
-	fmt.Fprintf(e.stdout, "%s: %s for the person's return (%s). Nothing is held, woken or pushed; carry on with the work that does not need the answer.\n", verb, q.Question, q.ID)
+	if note == "" {
+		fmt.Fprintf(e.stdout, "%s: %s for the person's return (%s). Nothing is held, woken or pushed; carry on with the work that does not need the answer.\n", verb, q.Question, q.ID)
+		return exitOK
+	}
+	fmt.Fprintf(e.stdout, "%s: %s for the person's return (%s). Nothing is held or woken; carry on with the work that does not need the answer.\n%s.\n", verb, q.Question, q.ID, awayNoteTexts[note])
 	return exitOK
 }
 

@@ -164,7 +164,8 @@ While the computer sleeps nothing polls. A `/status` that arrives more than 10 m
 
 [Away mode](away-mode.md) uses the pairing as its first channel, whether or not
 any loop reports to Telegram: the start notice, the digests, the return notice
-on `back`, and the notices that push at once. Each carries only the level, the
+on `back`, the notices that push at once, and a coordinator's
+[urgent question](away-mode.md#an-urgent-question) line. Each carries only the level, the
 end, counts and the pairing's device label, never a project, loop name, away id
 or anything of a refusal's content. A notice Telegram accepts counts as told,
 so a device with no BB push can start away mode without the Touch ID or
