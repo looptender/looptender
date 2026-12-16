@@ -145,3 +145,22 @@ func (d *Dir) OpenLock(name string) (*os.File, error) {
 	}
 	return f, nil
 }
+
+func (d *Dir) Remove(name string) error {
+	if !validName(name) {
+		return ErrUnavailable
+	}
+	info, err := d.root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return ErrUnavailable
+	}
+	if err := d.root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return ErrUnavailable
+	}
+	return nil
+}
+
+func (d *Dir) InsideCheckout() (bool, error) { return false, ErrUnavailable }

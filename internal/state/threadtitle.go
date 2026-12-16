@@ -34,9 +34,7 @@ func NoteThreadTitle(dir, thread, title string, labels []string, now time.Time) 
 	if title == "" || !threadIDPattern.MatchString(thread) {
 		return nil
 	}
-	if dn, err := LoadDisplayName(dir); err == nil && dn == nil {
-		_ = SaveDisplayName(dir, title, DisplayNameThreadTitle, now)
-	}
+	_ = saveDisplayNameIfAbsent(dir, title, DisplayNameThreadTitle, now)
 	if old, err := LoadThreadTitle(dir); err == nil && old != nil && old.Thread == thread && old.Title == title {
 		return nil
 	}
@@ -98,18 +96,6 @@ func CleanDisplayName(s string) string {
 	return s
 }
 
-func SaveDisplayName(dir, name, source string, now time.Time) error {
-	name = CleanDisplayName(name)
-	if name == "" || (source != DisplayNameSet && source != DisplayNameInherited && !AutoDisplayNameSource(source)) {
-		return ErrThreadTitle
-	}
-	b, err := json.Marshal(DisplayName{Version: 1, Name: name, Source: source, At: now.UTC()})
-	if err != nil {
-		return ErrThreadTitle
-	}
-	return saveAllowance(dir, DisplayNameName, b)
-}
-
 func LoadDisplayName(dir string) (*DisplayName, error) {
 	path := filepath.Join(dir, DisplayNameName)
 	if info, err := snapshot.Lstat(path); errors.Is(err, os.ErrNotExist) {
@@ -121,6 +107,10 @@ func LoadDisplayName(dir string) (*DisplayName, error) {
 	if err != nil || len(b) > maxThreadTitleBytes {
 		return nil, ErrThreadTitle
 	}
+	return parseDisplayName(b)
+}
+
+func parseDisplayName(b []byte) (*DisplayName, error) {
 	var f DisplayName
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()

@@ -655,6 +655,61 @@ as automatic: the current matching title cache repairs the view without rewritin
 the stored display-name record. Recurring observations update only the title cache,
 so an automatic refresh cannot overwrite a later custom-name write.
 
+`looptender names` lists the coordinators whose shown name would change under the
+coordinator naming rule (`Project · Coordinator[ N] (Provider)`). Each row gives the
+name shown now and the proposed one side by side, and where the current name came
+from: set at setup or by hand, taken from the BB thread's title, or the loop's ID.
+A coordinator is one with a recorded role, a name that already follows the rule,
+or "coordinator" in its name or ID. A separate "Can't propose a name" list shows
+the coordinators for which no rename is offered, with the reason:
+- no confirmed project: no role is recorded and the current name does not give the
+  project (a spelling taken from the folder or loop ID is never offered as the
+  person's; a name taken from the thread's title is judged by the title shown now);
+- a role recorded without a project and number, and a name that does not give them;
+- an unknown provider;
+- the coordinator's number already shown for another live loop of the same project,
+  whatever its provider: numbers are unique within a project, and a project name
+  clipped to fit is treated as the same project as any longer spelling it starts;
+- a proposed name already shown for another loop, archived ones included;
+- two listed loops that would get the same number in the same project;
+- a state folder inside a Git checkout or reached through a link.
+
+A blocked row still shows its undo when an earlier rename can be undone.
+
+Nothing is chosen in advance, and archived loops are left out unless `--archived` is
+given. A person renames one at a time with
+`looptender names rename KEY --from CURRENT --to PROPOSED`. It is refused when
+either name differs from what the list shows now. A rename prints an undo command
+that holds only the loop's key and the rename's id:
+`looptender names undo KEY --rename RENAME_ID`. Undo is refused unless that rename
+is the loop's latest and nothing has changed the name since.
+
+Both commands are refused when the session carries `BB_THREAD_ID`,
+`LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP`, or has an agent among
+its parent processes (a cooperative check). On systems other than macOS and Linux,
+Looptender cannot read the parent processes. It cannot tell a person's terminal
+from an agent's there, so it refuses both.
+
+A rename writes only `display-name.json` in the loop's state folder. It keeps the
+record it replaced in `display-name-previous.json` and holds `display-name.lock`
+while it checks and writes. Every writer of `display-name.json` (`display-name`,
+`init`, succession, an approved handoff and the automatic title name) takes the
+same lock, waiting up to five seconds, so a name set by hand is never lost to an
+undo running at the same moment. The automatic title name is written only when no
+name exists: an observation that finds a name takes no lock, and the absence is
+checked again under the lock. It is never written, and no lock is created, in a
+folder inside a Git checkout. The folder is opened one component at a time
+without following links. Looptender then checks from the opened folder itself,
+walking its real parents, that it is not inside a Git checkout, and checks again
+after taking the lock; it writes only through that opened folder. Where the
+platform cannot make that check, a rename or undo is refused. The loop's
+name, ID, configuration, control and state records, its BB thread and title are
+unchanged. So away scopes (`loop:NAME`), the saved phone scope, message pairs,
+Cortex and reports keep matching, and a running loop is not woken, paused or sent
+anything. Studio offers the same list and actions to a person's local session only
+(`api/v2/work/new/coordinator/names`, `…/names/rename`, `…/names/undo`). A remote
+device, a BB thread's Studio and a supervised session's Studio are refused.
+
 New succession records distinguish automatic inheritance (`inherited_title`) from
 explicit or ambiguous legacy inheritance (`inherited`). An auto-inherited task name
 is shown until the successor's title is observed; trailing route/model qualifiers
