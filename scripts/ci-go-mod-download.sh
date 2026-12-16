@@ -10,7 +10,7 @@ for try in $(seq 1 "$tries"); do
     exit 0
   fi
   cat "$log" >&2
-  if grep -qiE 'checksum mismatch|SECURITY ERROR|404 Not Found|410 Gone|unknown revision|invalid version' "$log"; then
+  if grep -v '^[[:space:]]' "$log" | grep -qE 'checksum mismatch|^SECURITY ERROR|https?://[^ ]+: (404|410)( |$)|unknown revision|invalid version'; then
     echo "go mod download failed on try $try with a checksum or not-found error; not retrying" >&2
     exit 1
   fi

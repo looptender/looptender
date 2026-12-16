@@ -118,7 +118,8 @@ def validate_cache_warm(warm, checks):
     steps = job_steps(dict(workflow_jobs(warm))['go'])
     restores = [s for s in steps if s.startswith('name: Restore the Go caches saved on main\n')]
     assert len(restores) == 1 and restores[0].endswith(GO_CACHE_RESTORE), 'cache warming must restore what checks restore'
-    assert 'name: Download the Go modules, retrying a broken download\n        shell: bash\n        working-directory: .\n        run: bash scripts/ci-go-mod-download.sh\n' in steps, 'cache warming must download the Go modules with retries'
+    restore_at = [i for i, s in enumerate(steps) if s.startswith('name: Restore the Go caches saved on main\n')]
+    assert restore_at and steps[restore_at[0] + 1] == 'name: Download the Go modules, retrying a broken download\n        shell: bash\n        working-directory: .\n        run: bash scripts/ci-go-mod-download.sh\n', 'cache warming must download the Go modules with retries right after restoring them'
     saves = [s for s in steps if 'uses: actions/cache/save@' in s]
     assert len(saves) == 1, 'cache warming saves once'
     swift = job_steps(dict(workflow_jobs(warm))['swift'])
@@ -275,6 +276,7 @@ class WorkflowTests(unittest.TestCase):
         validate_cache_warm(WARM, WORKFLOW)
         save_key = "${{ github.run_id }}"
         for name, changed, reason in (
+                ('download-moved', WARM.replace('      - name: Download the Go modules, retrying a broken download\n', '      - name: Download nothing\n', 1), 'download the Go modules with retries right after'),
                 ('push', WARM.replace('  workflow_dispatch:\n', '  workflow_dispatch:\n  push:\n', 1), 'must not run on code events'),
                 ('pull_request_target', WARM.replace('  workflow_dispatch:\n', '  workflow_dispatch:\n  pull_request_target:\n', 1), 'must not run on code events'),
                 ('workflow_run', WARM.replace('  workflow_dispatch:\n', '  workflow_dispatch:\n  workflow_run:\n    workflows: [Checks]\n', 1), 'must not run on code events'),
