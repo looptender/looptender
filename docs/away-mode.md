@@ -248,13 +248,47 @@ clear", and a digest gives no counts.
 A question stays in its absence's summary after you answer; Looptender does not
 match answers to questions.
 
+### An urgent question
+
+A coordinator can add `--urgent` when a question needs you before you are
+back and you can act on it:
+
+```sh
+looptender away ask --urgent --question-file question.txt -c looptender.yaml
+```
+
+The question is queued as above. Telegram also gets one fixed line, with the
+pairing's device label:
+
+```text
+Away mode (Routine): a loop has an urgent question · 1 waiting
+```
+
+- **No text.** The line never carries the question, a loop or project name or
+  the away id. Read the question in `looptender back`.
+- **Caps.** At most one urgent line per loop an hour and four per loop an
+  absence. They count toward the 24 notices an absence and 3 a minute, and
+  never use the last 6, which are kept for refusal, restriction and spend
+  holds. Over a cap the question is still queued, and it is counted in the
+  next digest. `away status` and the digests count the lines sent ("3 urgent
+  notes from 2 loops").
+- **Not sent** from a Looptender lane (a lane asks its coordinator), for a loop
+  that is stopped, paused, held, complete or not enabled, for the same text
+  asked twice, without a Telegram pairing, or when you are not away, since
+  then `away ask` itself is refused. The command says which.
+- **Failure.** A line Telegram does not confirm is not sent again and is
+  counted with the unconfirmed notices. Sending it, or failing to, sets no
+  hold and wakes no loop.
+
+The agent's own text on the phone is not built yet.
+
 ## Decisions taken for you
 
 `looptender cortex decision add --away aw-7f3c` records a decision with the
 absence it was taken under ([the option](cortex-safe-writes.md#decisions-taken-while-a-person-is-away)).
 The summary marks each one with that id. One recorded after the absence ended
 is listed as "after return" and is not in the decided count, and the command
-says so when it records it. Looptender does
+prints when the absence ended when it records it. Looptender does
 not judge whether a decision fitted the level: read them.
 
 ## Permission prompts from the phone

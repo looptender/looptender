@@ -1,6 +1,7 @@
 package away
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -125,5 +126,118 @@ func TestUnrecordedForwardsBelongToTheirAbsence(t *testing.T) {
 	}
 	if n, _ := Unrecorded(dir, "aw-0002"); n != 1 {
 		t.Fatalf("a new absence starts at %d", n)
+	}
+}
+
+func TestUrgentNotesAreCappedPerLoopAndNeverUseTheReserve(t *testing.T) {
+	const a, b = "0123456789abcdef", "fedcba9876543210"
+	r := began(t, start(Routine, "project:example-app"))
+	claim := func(key string, at time.Time) string {
+		t.Helper()
+		next, why := ClaimNote(r, key, at)
+		if !next.Valid() {
+			t.Fatalf("claim left an invalid record: %+v", next.Forwards)
+		}
+		r = next
+		return why
+	}
+	steps := []struct {
+		key  string
+		at   time.Duration
+		want string
+	}{
+		{a, time.Minute, NoteSent},
+		{a, 59 * time.Minute, NoteLoopHour},
+		{b, 59 * time.Minute, NoteSent},
+		{a, 61 * time.Minute, NoteSent},
+		{a, 122 * time.Minute, NoteSent},
+		{a, 183 * time.Minute, NoteSent},
+		{a, 300 * time.Minute, NoteLoopAbsence},
+		{"not-a-key", 300 * time.Minute, NoteLoopAbsence},
+	}
+	for i, s := range steps {
+		if got := claim(s.key, t0.Add(s.at)); got != s.want {
+			t.Fatalf("step %d (%s at %s) = %q, want %q", i, s.key[:4], s.at, got, s.want)
+		}
+	}
+	if notes, loops := r.NotesSent(); notes != 5 || loops != 2 || r.Forwards.Sent != 5 {
+		t.Fatalf("notes = %d from %d loops, sent %d", notes, loops, r.Forwards.Sent)
+	}
+	if r.Digest == nil || r.Digest.Held != 3 || r.Forwards.Folded != 0 {
+		t.Fatalf("held %+v folded %d", r.Digest, r.Forwards.Folded)
+	}
+
+	full := began(t, start(Routine, "project:example-app"))
+	at := t0.Add(time.Minute)
+	for i := range MaxForwards - UrgentReserve {
+		var ok bool
+		if full, ok = ClaimForward(full, false, at.Add(time.Duration(i)*time.Minute)); !ok {
+			t.Fatalf("forward %d refused", i+1)
+		}
+	}
+	r = full
+	if got := claim(a, t0.Add(10*time.Hour)); got != NoteTelegramFull || r.Forwards.Folded != 1 || r.Forwards.Sent != MaxForwards-UrgentReserve {
+		t.Fatalf("a note into the reserve = %q, %+v", got, r.Forwards)
+	}
+	if next, ok := ClaimForward(r, true, t0.Add(10*time.Hour)); !ok || next.Forwards.Sent != MaxForwards-UrgentReserve+1 {
+		t.Fatalf("the reserve was not kept for urgent notices: %+v", next.Forwards)
+	}
+
+	minute := began(t, start(Routine, "project:example-app"))
+	for i := range ForwardsPerMinute {
+		var ok bool
+		if minute, ok = ClaimForward(minute, false, t0.Add(10*time.Second)); !ok {
+			t.Fatalf("forward %d refused", i+1)
+		}
+	}
+	r = minute
+	if got := claim(a, t0.Add(20*time.Second)); got != NoteTelegramFull {
+		t.Fatalf("a note over the minute limit = %q", got)
+	}
+	if got := claim(a, t0.Add(70*time.Second)); got != NoteSent {
+		t.Fatalf("a note in the next minute = %q", got)
+	}
+}
+
+func TestUrgentNoteCountsAreChecked(t *testing.T) {
+	for _, notes := range []map[string]NoteUse{
+		{"0123456789abcdef": {N: 0, At: t0}},
+		{"0123456789abcdef": {N: NotesPerLoop + 1, At: t0}},
+		{"0123456789abcdef": {N: 1}},
+		{"0123456789abcdef": {N: 1, At: t0.Add(-time.Hour)}},
+		{"not-a-key": {N: 1, At: t0}},
+	} {
+		if (Forwards{Notes: notes}).valid(t0) {
+			t.Errorf("%+v is valid", notes)
+		}
+	}
+	r := began(t, start(Routine, "project:example-app"))
+	r, _ = ClaimNote(r, "0123456789abcdef", t0.Add(time.Minute))
+	before := r.Forwards.Notes["0123456789abcdef"]
+	next, _ := ClaimNote(r, "0123456789abcdef", t0.Add(2*time.Hour))
+	if r.Forwards.Notes["0123456789abcdef"] != before || next.Forwards.Notes["0123456789abcdef"].N != 2 {
+		t.Fatal("a claim changed the record it was made from")
+	}
+}
+
+func TestUrgentNotesKeepAtMostSixtyFourLoops(t *testing.T) {
+	r := began(t, start(Routine, "project:example-app"))
+	notes := map[string]NoteUse{}
+	for i := range maxNoteLoops {
+		notes[fmt.Sprintf("%016x", i)] = NoteUse{N: 1, At: t0.Add(time.Minute)}
+	}
+	r.Forwards = &Forwards{Notes: notes}
+	if !r.Valid() {
+		t.Fatal("64 loops are not valid")
+	}
+	if _, why := ClaimNote(r, "ffffffffffffffff", t0.Add(3*time.Hour)); why != NoteLoopAbsence {
+		t.Fatalf("a 65th loop = %q", why)
+	}
+	if next, why := ClaimNote(r, fmt.Sprintf("%016x", 3), t0.Add(3*time.Hour)); why != NoteSent || next.Forwards.Notes[fmt.Sprintf("%016x", 3)].N != 2 {
+		t.Fatalf("a loop already counted = %q", why)
+	}
+	notes["ffffffffffffffff"] = NoteUse{N: 1, At: t0.Add(time.Minute)}
+	if (Forwards{Notes: notes}).valid(t0) {
+		t.Fatal("65 loops are valid")
 	}
 }

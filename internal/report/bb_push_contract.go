@@ -104,6 +104,7 @@ var awayPushNeeds = map[string]string{
 	"send_limit": "a loop reached its send limit",
 	"complete":   "a loop finished",
 	"all_held":   "every loop in scope is held",
+	"urgent":     "a loop has an urgent question",
 }
 
 func AwayText(data map[string]any) string {
@@ -119,7 +120,11 @@ func AwayText(data map[string]any) string {
 		if !known {
 			what = "a loop needs you"
 		}
-		return "Away mode (" + level + "): " + what
+		line := "Away mode (" + level + "): " + what
+		if n, ok := awayPushCount(data["waiting"]); ok && code == "urgent" && n > 0 {
+			line += fmt.Sprintf(" · %d waiting", n)
+		}
+		return line
 	}
 	return awayPushBody(data)
 }
@@ -158,6 +163,11 @@ func awayDigestBody(data map[string]any) string {
 			noun = "loop"
 		}
 		body += fmt.Sprintf(" · %d %s could not be read, so more may need you", n, noun)
+	}
+	notes, ok := awayPushCount(data["notes"])
+	loops, known := awayPushCount(data["noteLoops"])
+	if ok && known && notes > 0 && loops > 0 {
+		body += fmt.Sprintf(" · %d urgent %s from %d %s", notes, plural(notes, "note"), loops, plural(loops, "loop"))
 	}
 	return body
 }
@@ -210,4 +220,11 @@ func validBBPushReply(body []byte) bool {
 	}
 	token, err = d.Token()
 	return err == nil && token == json.Delim('}') && seenOK && seenChannels && d.Decode(new(any)) == io.EOF
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return noun
+	}
+	return noun + "s"
 }

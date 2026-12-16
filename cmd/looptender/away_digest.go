@@ -26,6 +26,8 @@ type awayDigestNotice struct {
 	Unread   int
 	Unknown  bool
 	Ended    string
+	Notes    int
+	Loops    int
 }
 
 func (n awayDigestNotice) Text() string {
@@ -40,6 +42,9 @@ func (n awayDigestNotice) Data() map[string]any {
 	if !n.Unknown {
 		out["needsYou"], out["decided"], out["failed"], out["unread"] = n.NeedsYou, n.Decided, n.Failed, n.Unread
 	}
+	if n.Notes > 0 {
+		out["notes"], out["noteLoops"] = n.Notes, n.Loops
+	}
 	return out
 }
 
@@ -52,8 +57,9 @@ func awayDigestText(r away.Record) string {
 }
 
 type awayNeedsNotice struct {
-	Level string
-	Needs string
+	Level   string
+	Needs   string
+	Waiting int
 }
 
 func (n awayNeedsNotice) Text() string {
@@ -61,7 +67,11 @@ func (n awayNeedsNotice) Text() string {
 }
 
 func (n awayNeedsNotice) Data() map[string]any {
-	return map[string]any{"level": n.Level, "needs": n.Needs}
+	out := map[string]any{"level": n.Level, "needs": n.Needs}
+	if n.Needs == "urgent" {
+		out["waiting"] = n.Waiting
+	}
+	return out
 }
 
 type awayBatching struct {
@@ -330,6 +340,7 @@ func awayDigestTick(e env, cfg *config.Config) {
 	}
 	s, built := awayBuildSummaryWithin(e.ctx, *claimed, "", now)
 	n := awayDigestNotice{Level: claimed.Level, Held: held, Unknown: !built || s.UnreadLoops < 0, Ended: claimed.EndedBy}
+	n.Notes, n.Loops = claimed.NotesSent()
 	if built {
 		n.NeedsYou, n.Decided, n.Failed, n.Unread = s.Counts.NeedsYou, s.Counts.Decided, s.Counts.Failed, s.UnreadLoops
 	} else {

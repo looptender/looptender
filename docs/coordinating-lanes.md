@@ -292,6 +292,10 @@ The opt-in [PR backlog safeguard](pr-backlog.md) consults structured GitHub evid
 
 The [away line](operations.md#when-the-person-is-away) rides only Looptender's own wakes, never a lane's message, and an absence can end between wakes. Before acting on its level, run `looptender away status --json` and go ahead only if `active` is true and `away.id` is the same id; otherwise ask the person as usual.
 
+Never describe a refusal, a policy block or an account restriction in a note, not even in paraphrase: an urgent question (`looptender away ask --urgent`) may send its text to the person's phone, and Looptender does not read it to check.
+
+A coordinator marks a question urgent only when it needs the person before their return and they can act on it; progress, completions and anything for information go in the digest. A lane never sends one: it asks its coordinator, which decides.
+
 ## Approval-dependent work
 
 Hold the action that needs approval and continue independent authorized tasks under existing controls. Before whole-loop `await-user`, inventory remaining objective obligations, including coordinator-owned and undelegated work, their current source/revisions, acceptance evidence, dependencies and person gates. Assignment rows cover declared lanes, not the entire backlog. Missing, partial or stale obligation evidence requires reconciliation; it cannot prove that all work needs a person. Where explicit current captures exist, use the [read-only coverage command](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/coordinator-coverage.md) at the phase/wait boundary; it neither authenticates authority nor enforces a host turn-end hook. Keep known independent work visible beside unrelated unknown coverage.
