@@ -14,8 +14,10 @@ import time
 
 MODULE = 'github.com/looptender/looptender/'
 COMMAND = MODULE + 'cmd/looptender'
+SPLIT = (MODULE + 'internal/scenario',)
 PARTITIONS = 3
 BUDGET = 600
+SPLIT_BUDGET = 300
 WEIGHTS_FILE = Path(__file__).with_name('ci-race-weights.json')
 
 
@@ -41,6 +43,11 @@ def validate_partition(names, groups):
 def load_weights(path=WEIGHTS_FILE):
     data = json.loads(Path(path).read_text())
     return data['default'], data['tests']
+
+
+def load_split_weights(package, path=WEIGHTS_FILE):
+    data = json.loads(Path(path).read_text())
+    return data['default'], data['split'].get(package.removeprefix(MODULE), {})
 
 
 def partition(names, count=PARTITIONS, weights=None):
@@ -122,10 +129,10 @@ def timings(path, now=None):
     return finished, open_for
 
 
-def describe(path, index, count, budget, elapsed, now=None):
+def describe(path, index, count, budget, elapsed, now=None, label='command'):
     finished, open_for = timings(path, now)
     slowest = sorted(finished.items(), key=lambda kv: -kv[1])[:5]
-    text = (f'command partition {index + 1} of {count}: {elapsed:.0f}s of its {budget}s budget '
+    text = (f'{label} partition {index + 1} of {count}: {elapsed:.0f}s of its {budget}s budget '
             f'({100 * elapsed / budget:.0f}%); {len(finished)} tests finished')
     if open_for:
         text += '; still running: ' + ', '.join(
@@ -331,14 +338,62 @@ def run_command_partition(index):
         print('Native race inventory for this partition executed exactly once.', flush=True)
         default, known = load_weights()
         loads = [sum(known.get(n, default) for n in g) for g in groups]
+        for package in SPLIT:
+            shares = run_split_partition(root, output, index, package, build)
+            for leg, share in enumerate(shares):
+                loads[leg] += share
         run_packages(root, output, index, loads)
+
+
+def run_split_partition(root, output, index, package, build):
+    relative = package.removeprefix(MODULE)
+    tag = relative.replace('/', '-')
+    binary = str(Path(build) / f'{tag}.test')
+    subprocess.run(['go', 'test', '-race', '-c', '-o', binary, './' + relative],
+                   cwd=root, check=True)
+    listing = subprocess.check_output([binary, '-test.list=.'], cwd=root / relative, text=True)
+    names = inventory(listing)
+    weights = load_split_weights(package)
+    groups = partition(names, weights=weights)
+    (output / f'inventory-{tag}-{index}.json').write_text(json.dumps(groups, indent=2) + '\n')
+    mine = groups[index]
+    log = output / f'{tag}-{index}.jsonl'
+    budget = SPLIT_BUDGET
+    started = time.monotonic()
+    deadline = started + budget
+    argv = ['go', 'tool', 'test2json', '-t', '-p', package, binary,
+            '-test.v=test2json', '-test.count=1', f'-test.timeout={budget + 30}s',
+            '-test.run=' + expression(mine)]
+    jobs = [Job(argv, root / relative, log, mine)]
+
+    def report(now=None):
+        return describe(log, index, PARTITIONS, budget, time.monotonic() - started, now, relative)
+
+    try:
+        run_guarded(jobs, lambda: wait_jobs(jobs, deadline, lambda: report(utc_now())))
+    except TimeoutError as error:
+        summary(f'**Over budget: {error}**')
+        raise
+    except Exception:
+        if log.exists():
+            summary(f'**Failed: {report(utc_now())}**')
+        raise
+    summary(f'{relative} partition ran {len(mine)} of {len(names)} tests: {report()}')
+    print(f'Race inventory of {relative} for this partition executed exactly once.', flush=True)
+    default, known = weights
+    total = sum(known.get(n, default) for n in names)
+    package_weight = json.loads(WEIGHTS_FILE.read_text())['packages'].get(relative, 0)
+    return [package_weight * sum(known.get(n, default) for n in g) / total for g in groups]
 
 
 def run_packages(root, output, index, loads):
     packages = subprocess.check_output(['go', 'list', './...'], cwd=root, text=True).splitlines()
     if packages.count(COMMAND) != 1:
         raise ValueError('command package missing or duplicated')
-    mine = package_groups([p for p in packages if p != COMMAND], loads)[index]
+    for package in SPLIT:
+        if packages.count(package) != 1:
+            raise ValueError(f'{package} missing or duplicated')
+    mine = package_groups([p for p in packages if p != COMMAND and p not in SPLIT], loads)[index]
     if not mine:
         return
     started = time.monotonic()
@@ -349,15 +404,26 @@ def run_packages(root, output, index, loads):
 
 
 def weights(paths):
-    seen = collections.defaultdict(list)
+    tags = {p.removeprefix(MODULE).replace('/', '-'): p.removeprefix(MODULE) for p in SPLIT}
+    seen = collections.defaultdict(lambda: collections.defaultdict(list))
     for path in paths:
+        stem = Path(path).name.rsplit('-', 1)[0]
+        if stem != 'command' and stem not in tags:
+            raise ValueError(f'{path}: not a command-N.jsonl or split partition log')
         finished, _ = timings(path)
         for name, seconds in finished.items():
-            seen[name].append(seconds)
+            seen[stem][name].append(seconds)
+
+    def heavy(found):
+        medians = {n: round(sorted(v)[len(v) // 2], 1) for n, v in found.items()}
+        return dict(sorted((n, m) for n, m in medians.items() if m >= 2))
+
     data = json.loads(WEIGHTS_FILE.read_text())
-    heavy = {n: round(sorted(v)[len(v) // 2], 1) for n, v in seen.items()
-             if sorted(v)[len(v) // 2] >= 2}
-    data['tests'] = dict(sorted(heavy.items()))
+    if 'command' in seen:
+        data['tests'] = heavy(seen['command'])
+    for tag, relative in tags.items():
+        if tag in seen:
+            data['split'][relative] = heavy(seen[tag])
     print(json.dumps(data, indent=1))
 
 
@@ -367,7 +433,7 @@ def main(argv):
     elif argv[:1] == ['weights'] and len(argv) > 1:
         weights(argv[1:])
     else:
-        sys.exit('usage: ci-race.py command <partition> | weights <command-N.jsonl>...')
+        sys.exit('usage: ci-race.py command <partition> | weights <command-N.jsonl | internal-scenario-N.jsonl>...')
 
 
 if __name__ == '__main__':
