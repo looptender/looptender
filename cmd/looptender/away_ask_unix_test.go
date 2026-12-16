@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -387,5 +388,77 @@ func TestTheSummaryPrintsNoControlCharacters(t *testing.T) {
 	out := awaySummaryText(away.Summary{Level: away.Quiet, Ongoing: true, Decisions: []away.DecisionRow{{Loop: "example-loop", File: "a\x1b[2J\nb\u009bc.md", By: "agent\r"}}})
 	if strings.ContainsAny(out, "\x1b\r\u009b") || strings.Contains(out, "\nb") {
 		t.Fatalf("summary = %q", out)
+	}
+}
+
+func (f *awayFixture) decideOut(t *testing.T, at time.Duration, args ...string) (int, string, string) {
+	t.Helper()
+	var out, errb bytes.Buffer
+	code := cortexCommandWithClock(env{ctx: context.Background(), stdout: &out, stderr: &errb}, append([]string{"decision", "add", "--one-off"}, args...), func() time.Time { return awayT0.Add(at) })
+	return code, out.String(), errb.String()
+}
+
+func TestADecisionUnderAnEndedAbsenceSaysThePersonIsBack(t *testing.T) {
+	stamp := func(d time.Duration) string { return awayT0.Add(d).Local().Format("2006-01-02 15:04") }
+	f := newAwayFixture(t, awayT0)
+	f.afk(t, "--for", "3h")
+	id := f.record(t).ID
+	mem, err := filepath.EvalSymlinks(f.cortexMemory(t, "example-app", f.repo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := []string{"--memory", mem, "--loop", "example-loop", "--away", id}
+	code, out, errs := f.decideOut(t, time.Hour, append(base, "--text", "Ship the fictional banner.")...)
+	if code != exitOK || strings.Contains(out, "ended at") {
+		t.Fatalf("standing absence = %d %q %s", code, out, errs)
+	}
+	code, out, errs = f.decideOut(t, 4*time.Hour, append(base, "--text", "Decided after the end time.")...)
+	if want := id + " ended at " + stamp(3*time.Hour) + " (its end time passed): the absence no longer stands."; code != exitOK || !strings.Contains(out, want) {
+		t.Fatalf("lapsed absence = %d %q %s, want %q", code, out, errs, want)
+	}
+	awayNow = func() time.Time { return awayT0.Add(5 * time.Hour) }
+	f.cmd("back")
+	code, out, errs = f.decideOut(t, 6*time.Hour, append(base, "--text", "Decided after the return.")...)
+	if want := id + " ended at " + stamp(3*time.Hour) + " (its end time passed)"; code != exitOK || !strings.Contains(out, want) {
+		t.Fatalf("lapsed then back = %d %q %s, want %q", code, out, errs, want)
+	}
+	s := f.summary(t)
+	if len(s.Decisions) != 3 || s.Counts.AfterReturn != 2 {
+		t.Fatalf("decisions = %+v counts %+v", s.Decisions, s.Counts)
+	}
+}
+
+func TestADecisionAfterThePersonEndedTheAbsenceIsRecordedAndSaysSo(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	f.afk(t, "--for", "3h")
+	id := f.record(t).ID
+	mem, err := filepath.EvalSymlinks(f.cortexMemory(t, "example-app", f.repo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	awayNow = func() time.Time { return awayT0.Add(time.Hour) }
+	f.cmd("back")
+	at := awayT0.Add(time.Hour)
+	base := []string{"--memory", mem, "--loop", "example-loop", "--away", id}
+	code, out, errs := f.decideOut(t, 2*time.Hour, append(base, "--text", "Ship the fictional banner.")...)
+	want := id + " ended at " + at.Local().Format("2006-01-02 15:04") + ": the person is back. Ask them as usual."
+	if code != exitOK || !strings.Contains(out, want) {
+		t.Fatalf("decide = %d %q %s, want %q", code, out, errs, want)
+	}
+	code, out, errs = f.decideOut(t, 2*time.Hour, append(base, "--json", "--text", "Rerun the fictional check.")...)
+	var r struct {
+		AwayEndedAt time.Time `json:"awayEndedAt"`
+		AwayEndedBy string    `json:"awayEndedBy"`
+	}
+	if code != exitOK || json.Unmarshal([]byte(out), &r) != nil || !r.AwayEndedAt.Equal(at) || r.AwayEndedBy != away.EndPerson {
+		t.Fatalf("json = %d %q %s", code, out, errs)
+	}
+	code, out, errs = f.decideOut(t, 30*time.Minute, append(base, "--text", "Decided by a clock behind the return.")...)
+	if code != exitOK || strings.Contains(out, "ended at") {
+		t.Fatalf("clock before the end = %d %q %s", code, out, errs)
+	}
+	s := f.summary(t)
+	if len(s.Decisions) != 3 || s.Counts.AfterReturn != 2 {
+		t.Fatalf("decisions = %+v counts %+v", s.Decisions, s.Counts)
 	}
 }

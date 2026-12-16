@@ -115,9 +115,9 @@ func TestTelegramStopNeedsItsOwnConfirmation(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := newTGStandin(t, tok, tgDir, regDir)
-	prep := tgButton(t, s.send(tgCommand("/status")), "Prepare resume ")
+	prep := tgButton(t, s.send(tgCommand("/status")), "Resume…")
 	review := s.send(tgTap(prep))
-	again := tgButton(t, review, "Start ")
+	again := tgButton(t, review, "Start again…")
 	if again == "" || strings.Contains(review[0].Text, "PRIVATE-NOTE") || !strings.Contains(review[0].Text, "Nothing is cleared yet") {
 		t.Fatalf("review: %+v", review)
 	}
@@ -155,7 +155,7 @@ func TestTelegramPrepareResumeNotOfferedForOffLoops(t *testing.T) {
 			regDir, entry := clientFixture(t)
 			setup(entry.StateDir)
 			s := newTGStandin(t, tok, tgDir, regDir)
-			if got := tgButton(t, s.send(tgCommand("/status")), "Prepare resume "); got != "" {
+			if got := tgButton(t, s.send(tgCommand("/status")), "Resume…"); got != "" {
 				t.Fatalf("Prepare resume offered for a %s loop", name)
 			}
 		})
@@ -251,9 +251,9 @@ func TestTelegramStopRequiresRestartConfirmationInHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := newTGStandin(t, tok, tgDir, regDir)
-	prep := tgButton(t, s.send(tgCommand("/status")), "Prepare resume ")
+	prep := tgButton(t, s.send(tgCommand("/status")), "Resume…")
 	review := s.send(tgTap(prep))
-	again := tgButton(t, review, "Start ")
+	again := tgButton(t, review, "Start again…")
 	cb, ok := telegram.DecodeControlCallback(again)
 	if !ok || cb.Action != telegram.ActionRestart {
 		t.Fatalf("expected ActionRestart, got %+v", cb)
@@ -296,7 +296,7 @@ func TestTelegramRedactsThreadSlugLoopNames(t *testing.T) {
 	if len(statusMsgs) == 0 || strings.Contains(statusMsgs[0].Text, "bb-thr-example999") || !strings.Contains(statusMsgs[0].Text, "A loop") {
 		t.Fatalf("status leaked thread slug: %+v", statusMsgs)
 	}
-	prep := tgButton(t, statusMsgs, "Prepare resume ")
+	prep := tgButton(t, statusMsgs, "Resume…")
 	if prep == "" {
 		t.Fatalf("missing prepare resume button: %+v", statusMsgs)
 	}
@@ -390,8 +390,8 @@ func TestTelegramRestartConfirmationAtomicAndExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := newTGStandin(t, tok, tgDir, regDir)
-	prep := tgButton(t, s.send(tgCommand("/status")), "Prepare resume ")
-	again := tgButton(t, s.send(tgTap(prep)), "Start ")
+	prep := tgButton(t, s.send(tgCommand("/status")), "Resume…")
+	again := tgButton(t, s.send(tgTap(prep)), "Start again…")
 	question := s.send(tgTap(again))
 	confirm := tgButton(t, question, "Yes, start ")
 	if confirm == "" {

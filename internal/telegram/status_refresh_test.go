@@ -167,3 +167,33 @@ func TestTelegramRefreshEditExactResponse(t *testing.T) {
 		})
 	}
 }
+
+func TestTelegramRefreshPickDataNamesOneScopeOfOnePairing(t *testing.T) {
+	rec := PairingRecord{BotID: 100001, AllowedUserID: 7001, AllowedChatID: 7001, PairedAt: time.Unix(1795000000, 0)}
+	const id = "loop_0123456789abcdef0123456789abcdef"
+	for _, scope := range []string{"", id} {
+		data := PickData(rec, scope)
+		if len(data) > MaxCallbackDataBytes || !strings.HasPrefix(data, "sl1:") {
+			t.Fatalf("pick data %q", data)
+		}
+		if got, ok := DecodePick(data); !ok || got != scope {
+			t.Fatalf("DecodePick(%q) = %q %t", data, got, ok)
+		}
+		if _, ok := DecodeRefresh(data); ok {
+			t.Fatalf("pick data %q reads as a refresh", data)
+		}
+		if strings.TrimPrefix(data, "sl1:") != strings.TrimPrefix(RefreshData(rec, scope), "sf1:") {
+			t.Fatalf("pick and refresh disagree on the pairing for %q", scope)
+		}
+	}
+	other := rec
+	other.PairedAt = other.PairedAt.Add(time.Second)
+	if PickData(other, id) == PickData(rec, id) {
+		t.Fatal("a new pairing keeps the old pick data")
+	}
+	for _, bad := range []string{"", "sl1:a", "sl1:00000000000g:a", "sl1:000000000000:loop_x", "sf1:000000000000:a", PickData(rec, "loop_bad")} {
+		if _, ok := DecodePick(bad); ok {
+			t.Fatalf("DecodePick(%q) accepted", bad)
+		}
+	}
+}

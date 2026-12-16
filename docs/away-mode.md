@@ -253,7 +253,8 @@ match answers to questions.
 `looptender cortex decision add --away aw-7f3c` records a decision with the
 absence it was taken under ([the option](cortex-safe-writes.md#decisions-taken-while-a-person-is-away)).
 The summary marks each one with that id. One recorded after the absence ended
-is listed as "after return" and is not in the decided count. Looptender does
+is listed as "after return" and is not in the decided count, and the command
+says so when it records it. Looptender does
 not judge whether a decision fitted the level: read them.
 
 ## Permission prompts from the phone

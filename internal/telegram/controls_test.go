@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -218,16 +219,91 @@ func TestFormatStatusMessage(t *testing.T) {
 	if !strings.Contains(text, "alpha-loop: enabled") || !strings.Contains(text, "holds: stop") {
 		t.Fatalf("unexpected status text:\n%s", text)
 	}
-	if markup == nil || len(markup.InlineKeyboard) != 1 || len(markup.InlineKeyboard[0]) != 2 {
-		t.Fatalf("expected one keyboard row with Pause and Stop for alpha-loop only, got %+v", markup)
+	if markup != nil {
+		t.Fatalf("a card with two loops carries action buttons: %+v", markup)
 	}
-	cb0, ok := DecodeControlCallback(markup.InlineKeyboard[0][0].CallbackData)
-	if !ok || cb0.Action != ActionPause || cb0.RegistrationID != idA || cb0.ExpectPrefix != "0123456789abcdef" {
-		t.Fatalf("unexpected first button callback: %+v (%t)", cb0, ok)
+	_, markup = FormatStatusMessage("example-host", []LoopStatusItem{{
+		RegistrationID: idA,
+		Loop:           "alpha-loop",
+		ControlState:   "paused",
+		ExpectPrefix:   "0123456789abcdef",
+		CanPause:       true,
+		CanStop:        true,
+		CanResume:      true,
+	}}, now)
+	if got := keyboardLabels(markup); fmt.Sprint(got) != "[[Pause Resume…] [Stop]]" {
+		t.Fatalf("one loop's keyboard = %v", got)
 	}
-	cb1, ok := DecodeControlCallback(markup.InlineKeyboard[0][1].CallbackData)
-	if !ok || cb1.Action != ActionStop || cb1.RegistrationID != idA {
-		t.Fatalf("unexpected second button callback: %+v (%t)", cb1, ok)
+	for i, want := range [][]string{{ActionPause, ActionPrepareResume}, {ActionStop}} {
+		for j, action := range want {
+			cb, ok := DecodeControlCallback(markup.InlineKeyboard[i][j].CallbackData)
+			if !ok || cb.Action != action || cb.RegistrationID != idA || cb.ExpectPrefix != "0123456789abcdef" {
+				t.Fatalf("button %d,%d callback = %+v (%t)", i, j, cb, ok)
+			}
+		}
+	}
+}
+
+func keyboardLabels(markup *InlineKeyboardMarkup) [][]string {
+	if markup == nil {
+		return nil
+	}
+	var out [][]string
+	for _, row := range markup.InlineKeyboard {
+		var labels []string
+		for _, b := range row {
+			labels = append(labels, b.Text)
+		}
+		out = append(out, labels)
+	}
+	return out
+}
+
+func TestLoopActionRowsKeepStopOnItsOwnRow(t *testing.T) {
+	const id = "loop_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	cases := []struct {
+		item LoopStatusItem
+		want string
+	}{
+		{LoopStatusItem{RegistrationID: id, CanPause: true, CanStop: true}, "[[Pause] [Stop]]"},
+		{LoopStatusItem{RegistrationID: id, CanStop: true, CanResume: true}, "[[Resume…] [Stop]]"},
+		{LoopStatusItem{RegistrationID: id, CanResume: true}, "[[Resume…]]"},
+		{LoopStatusItem{RegistrationID: id}, "[]"},
+		{LoopStatusItem{RegistrationID: "loop_bad", CanPause: true, CanStop: true}, "[]"},
+	}
+	for _, c := range cases {
+		if got := fmt.Sprint(keyboardLabels(&InlineKeyboardMarkup{InlineKeyboard: LoopActionRows(c.item)})); got != c.want {
+			t.Errorf("%+v: rows = %s, want %s", c.item, got, c.want)
+		}
+	}
+}
+
+func TestButtonRowsHoldAtMostThree(t *testing.T) {
+	for n, want := range map[int]string{0: "[]", 1: "[[1]]", 3: "[[1 2 3]]", 4: "[[1 2 3] [4]]", 7: "[[1 2 3] [4 5 6] [7]]"} {
+		var buttons []InlineKeyboardButton
+		for i := 1; i <= n; i++ {
+			buttons = append(buttons, InlineKeyboardButton{Text: fmt.Sprint(i)})
+		}
+		if got := fmt.Sprint(keyboardLabels(&InlineKeyboardMarkup{InlineKeyboard: ButtonRows(buttons)})); got != want {
+			t.Errorf("%d buttons: rows = %s, want %s", n, got, want)
+		}
+	}
+}
+
+func TestHelpIsOneShortLinePerCommand(t *testing.T) {
+	lines := strings.Split(FormatHelpMessage(""), "\n")
+	if lines[0] != "looptender commands (mode: alerts)" {
+		t.Fatalf("first line = %q", lines[0])
+	}
+	var commands []string
+	for _, line := range lines[1:] {
+		if utf8.RuneCountInString(line) > 40 || !strings.HasPrefix(line, "/") {
+			t.Fatalf("help line is not one short command line: %q", line)
+		}
+		commands = append(commands, strings.SplitN(line, ":", 2)[0])
+	}
+	if fmt.Sprint(commands) != "[/status /afk /back /resume /help]" {
+		t.Fatalf("help commands = %v", commands)
 	}
 }
 
@@ -318,7 +394,7 @@ func TestResumeCallbackCodecAndReviewFormat(t *testing.T) {
 		t.Fatalf("expected 1 Confirm resume button, got %+v", markup)
 	}
 	btn := markup.InlineKeyboard[0][0]
-	if !strings.HasPrefix(btn.Text, "Confirm resume ") {
+	if btn.Text != "Confirm resume alpha-loop" {
 		t.Fatalf("unexpected button label %q", btn.Text)
 	}
 	decoded, ok := DecodeControlCallback(btn.CallbackData)
@@ -375,7 +451,7 @@ func TestRedactLoopNameAcrossTelegramSurfaces(t *testing.T) {
 		if strings.Contains(statusText, raw) || !strings.Contains(statusText, "A loop") {
 			t.Fatalf("FormatStatusMessage(%q) leaked raw name: %s", raw, statusText)
 		}
-		if markup == nil || strings.Contains(markup.InlineKeyboard[0][0].Text, raw) || !strings.Contains(markup.InlineKeyboard[0][0].Text, "A loop") {
+		if markup == nil || strings.Contains(fmt.Sprint(keyboardLabels(markup)), raw) {
 			t.Fatalf("FormatStatusMessage(%q) button leaked raw name: %+v", raw, markup)
 		}
 		revText, revMarkup, err := FormatResumeReviewMessage(ResumeReview{Loop: raw, RegistrationID: regID, TicketID: ticketID, Paused: true})
@@ -419,6 +495,26 @@ func TestFormatStatusMessageEnrichedFields(t *testing.T) {
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("status missing %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestTheFinalConfirmButtonNamesTheLoop(t *testing.T) {
+	const regID = "loop_0123456789abcdef0123456789abcdef"
+	const ticketID = "resume_fedcba9876543210fedcba9876543210"
+	for _, tc := range []struct {
+		loop, resume, start string
+	}{
+		{"alpha-loop", "[[Confirm resume alpha-loop]]", "[[Yes, start alpha-loop again]]"},
+		{"example-very-long-loop-name", "[[Confirm resume example-very-lo…]]", "[[Yes, start example-very-lo… again]]"},
+	} {
+		_, m, err := FormatResumeReviewMessage(ResumeReview{Loop: tc.loop, RegistrationID: regID, TicketID: ticketID, Paused: true})
+		if err != nil || fmt.Sprint(keyboardLabels(m)) != tc.resume {
+			t.Fatalf("resume confirm = %v %v", keyboardLabels(m), err)
+		}
+		_, m, err = FormatRestartConfirmMessage(ResumeReview{Loop: tc.loop, RegistrationID: regID, TicketID: ticketID, Stop: true})
+		if err != nil || fmt.Sprint(keyboardLabels(m)) != tc.start {
+			t.Fatalf("start confirm = %v %v", keyboardLabels(m), err)
 		}
 	}
 }

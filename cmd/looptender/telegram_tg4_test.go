@@ -115,7 +115,7 @@ func TestTelegramPollTicketedResumeFlowAndGuards(t *testing.T) {
 	if statusMsg.ReplyMarkup != nil {
 		for _, row := range statusMsg.ReplyMarkup.InlineKeyboard {
 			for _, btn := range row {
-				if strings.HasPrefix(btn.Text, "Prepare resume ") {
+				if btn.Text == "Resume…" {
 					prepareData = btn.CallbackData
 				}
 			}

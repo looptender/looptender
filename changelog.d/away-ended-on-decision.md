@@ -1,0 +1,1 @@
+- `looptender cortex decision add --away` still records a decision whose absence has ended, and now prints one line saying when it ended and that the person is back (`--json`: `awayEndedAt`, `awayEndedBy`). The agent guidance says the away line rides only Looptender's own wakes, so an agent checks `looptender away status --json` for the same id before acting on a level.
