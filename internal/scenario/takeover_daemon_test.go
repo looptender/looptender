@@ -3,14 +3,17 @@
 package scenario
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -116,6 +119,42 @@ func goTool(t *testing.T) string {
 	return p
 }
 
+const installedBuildLimit = 5 * time.Minute
+
+var installed struct {
+	once sync.Once
+	path string
+	err  error
+}
+
+func installedBuild(t *testing.T) string {
+	t.Helper()
+	gobin := goTool(t)
+	installed.once.Do(func() {
+		out := filepath.Join(buildScratch, "installed", "looptender")
+		if installed.err = os.MkdirAll(filepath.Dir(out), 0o700); installed.err != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), installedBuildLimit)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, gobin, "build", "-ldflags", "-X main.version=fixture-installed", "-o", out, "../../cmd/looptender")
+		if b, err := cmd.CombinedOutput(); err != nil {
+			if ctx.Err() != nil {
+				err = fmt.Errorf("no result after %s: %w", installedBuildLimit, ctx.Err())
+			}
+			installed.err = fmt.Errorf("build: %v\n%s", err, b)
+			return
+		}
+		if installed.err = os.Chmod(out, 0o500); installed.err == nil {
+			installed.path = out
+		}
+	})
+	if installed.err != nil {
+		t.Fatal(installed.err)
+	}
+	return installed.path
+}
+
 func adoptionBuilds(t *testing.T) (install func(label string), launch string) {
 	t.Helper()
 	dir := adoptFixtureDir(t)
@@ -135,17 +174,13 @@ func adoptionBuilds(t *testing.T) (install func(label string), launch string) {
 		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		var err error
-		if label == "a" {
-			var b []byte
-			if b, err = os.ReadFile(keepgoingBin); err == nil {
-				err = os.WriteFile(dst, b, 0o700)
-			}
-		} else {
-			cmd := exec.Command(goTool(t), "build", "-trimpath", "-buildvcs=false", "-ldflags", "-X main.version=fixture-installed", "-o", dst, "../../cmd/looptender")
-			if b, berr := cmd.CombinedOutput(); berr != nil {
-				t.Fatalf("build: %v\n%s", berr, b)
-			}
+		src := keepgoingBin
+		if label == "b" {
+			src = installedBuild(t)
+		}
+		b, err := os.ReadFile(src)
+		if err == nil {
+			err = os.WriteFile(dst, b, 0o700)
 		}
 		if err == nil {
 			err = testexec.RunOnce(dst, nil, "version")
@@ -384,5 +419,47 @@ func TestStopBackgroundDaemonReapsGroupBeforeTempDir(t *testing.T) {
 	}
 	if err := syscall.Kill(-leaderPID, 0); err != syscall.ESRCH {
 		t.Fatalf("process group -%d still alive after TempDir cleanup: %v", leaderPID, err)
+	}
+}
+
+func TestAdoptionBuildsGiveEachTestItsOwnCopy(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the installed build")
+	}
+	versionOf := func(path string) string {
+		out, err := exec.Command(path, "version").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	_, first := adoptionBuilds(t)
+	_, second := adoptionBuilds(t)
+	shared := installedBuild(t)
+	before, err := os.ReadFile(shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(shared); err != nil || info.Mode().Perm()&0o222 != 0 {
+		t.Fatalf("shared build writable: %v %v", info.Mode(), err)
+	}
+	builds := func(launch string) string { return filepath.Join(filepath.Dir(filepath.Dir(launch)), "builds") }
+	a, b := filepath.Join(builds(first), "a", "looptender"), filepath.Join(builds(first), "b", "looptender")
+	if va, vb := versionOf(a), versionOf(b); va == vb || !strings.Contains(vb, "fixture-installed") || strings.Contains(va, "fixture-installed") {
+		t.Fatalf("launched %q installed %q", va, vb)
+	}
+	if err := os.WriteFile(b, []byte("#!/bin/sh\nexit 3\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := os.ReadFile(filepath.Join(builds(second), "b", "looptender"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) || !bytes.Equal(other, before) {
+		t.Fatal("one test's copy of the installed build changed another's")
 	}
 }

@@ -28,7 +28,7 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-var keepgoingBin, standinDir string
+var keepgoingBin, standinDir, buildScratch string
 
 func TestMain(m *testing.M) {
 	os.Setenv("LOOPTENDER_BACKGROUND_LAUNCH", "child")
@@ -43,6 +43,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
+	buildScratch = dir
 	code := func() int {
 		defer os.RemoveAll(dir)
 		keepgoingBin = os.Getenv("KEEPGOING_TEST_BINARY")
