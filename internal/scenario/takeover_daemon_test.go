@@ -119,6 +119,8 @@ func goTool(t *testing.T) string {
 	return p
 }
 
+const installedBuildLimit = 5 * time.Minute
+
 var installed struct {
 	once sync.Once
 	path string
@@ -133,8 +135,13 @@ func installedBuild(t *testing.T) string {
 		if installed.err = os.MkdirAll(filepath.Dir(out), 0o700); installed.err != nil {
 			return
 		}
-		cmd := exec.Command(gobin, "build", "-ldflags", "-X main.version=fixture-installed", "-o", out, "../../cmd/looptender")
+		ctx, cancel := context.WithTimeout(context.Background(), installedBuildLimit)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, gobin, "build", "-ldflags", "-X main.version=fixture-installed", "-o", out, "../../cmd/looptender")
 		if b, err := cmd.CombinedOutput(); err != nil {
+			if ctx.Err() != nil {
+				err = fmt.Errorf("no result after %s: %w", installedBuildLimit, ctx.Err())
+			}
 			installed.err = fmt.Errorf("build: %v\n%s", err, b)
 			return
 		}
