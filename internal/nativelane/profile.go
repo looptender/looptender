@@ -50,20 +50,37 @@ var codexJoinedShortFlags = []string{"-s", "-a", "-C", "-p", "-o"}
 
 var codexRefusedSettingPrefixes = []string{"sandbox", "approval", "approvals", "auto_review", "apps", "profile", "profiles", "permissions", "default_permissions", "features", "hooks", "notify", "allow_symlinked_codex_home", "writable_roots", "projects", "mcp_servers"}
 
-func codexSettingKey(arg string) string {
-	key, _, _ := strings.Cut(arg, "=")
-	return strings.Trim(strings.TrimSpace(key), `"'`)
+func codexRefusedFlag(name string) string {
+	if codexRefusedFlags[name] {
+		return name
+	}
+	for _, flag := range codexJoinedShortFlags {
+		if strings.HasPrefix(name, flag) {
+			return flag
+		}
+	}
+	return ""
 }
 
-func codexSettingRefused(key string) bool {
+func codexRefusedSetting(arg string) (string, bool) {
+	key, _, _ := strings.Cut(arg, "=")
+	key = strings.Trim(strings.TrimSpace(key), `"'`)
+	if key == "" {
+		return "", true
+	}
 	first, _, _ := strings.Cut(key, ".")
 	first = strings.Trim(first, `"'`)
 	for _, p := range codexRefusedSettingPrefixes {
 		if first == p || strings.HasPrefix(first, p+"_") {
-			return true
+			switch key {
+			case "sandbox_mode", "sandbox_permissions", "approval_policy",
+				"sandbox_workspace_write.writable_roots", "sandbox_workspace_write.network_access":
+				return key, true
+			}
+			return p, true
 		}
 	}
-	return false
+	return "", false
 }
 
 func RouteProvider(a config.Agent) string {
@@ -114,28 +131,18 @@ func checkCodexRoute(c config.Codex) error {
 			setting = value
 		case strings.HasPrefix(arg, "-c") && !strings.HasPrefix(arg, "--"):
 			setting = arg[2:]
-		case codexRefusedFlags[name] || joinedShortFlag(arg):
-			return fmt.Errorf("native lanes: a Codex lane route cannot carry %s in extra_args; the lane's sandbox and folders are the ones shown at lanes enable", name)
+		default:
+			if flag := codexRefusedFlag(name); flag != "" {
+				return fmt.Errorf("native lanes: a Codex lane route cannot carry %s in extra_args; the lane's sandbox and folders are the ones shown at lanes enable", flag)
+			}
 		}
 		if setting != "" || arg == "-c" || arg == "--config" {
-			if key := codexSettingKey(setting); key == "" || codexSettingRefused(key) {
-				return fmt.Errorf("native lanes: a Codex lane route cannot set %q in extra_args; the lane's sandbox, approvals and folders are the ones shown at lanes enable", key)
+			if category, refused := codexRefusedSetting(setting); refused {
+				return fmt.Errorf("native lanes: a Codex lane route cannot set %q in extra_args; the lane's sandbox, approvals and folders are the ones shown at lanes enable", category)
 			}
 		}
 	}
 	return nil
-}
-
-func joinedShortFlag(arg string) bool {
-	if len(arg) <= 2 || strings.HasPrefix(arg, "--") {
-		return false
-	}
-	for _, f := range codexJoinedShortFlags {
-		if arg[:2] == f {
-			return true
-		}
-	}
-	return false
 }
 
 func LaneAgent(a config.Agent, worktree, handoff, id string) (config.Agent, error) {
