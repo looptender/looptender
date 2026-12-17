@@ -348,3 +348,55 @@ func TestStartRequestedPassesTheOwnFoldersSetting(t *testing.T) {
 		}
 	}
 }
+
+func TestAmbiguousLaneRequestsNeverStart(t *testing.T) {
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	for name, change := range map[string]func(string) string{
+		"second-object":     func(s string) string { return s + `{"action":"await-user"}` },
+		"trailing-garbage":  func(s string) string { return s + "!" },
+		"duplicate":         func(s string) string { return `{"route":"other",` + s[1:] },
+		"escaped-duplicate": func(s string) string { return `{"r\u006fute":"other",` + s[1:] },
+		"case-alias":        func(s string) string { return strings.Replace(s, `"route"`, `"Route"`, 1) },
+		"null":              func(s string) string { return strings.Replace(s, `"route":"primary"`, `"route":null`, 1) },
+		"unknown":           func(s string) string { return `{"operation":"example",` + s[1:] },
+		"invalid-utf8":      func(s string) string { return strings.Replace(s, `"prompt":"`, `"prompt":"`+"\xff", 1) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			enableCodex(t, dir, 3, 10)
+			for _, id := range []string{"mixed", "valid"} {
+				req, err := RequestSpawn(codexRequest(t, dir, id), now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				data, err := json.Marshal(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body := string(data) + " \r\n\t"
+				if id == "mixed" {
+					body = change(body)
+				}
+				if err := os.WriteFile(requestPath(dir, id), []byte(body), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			good, bad, err := PendingRequests(dir, "example-loop")
+			if err != nil || len(good) != 1 || good[0].ID != "valid" || len(bad) != 1 || bad[0].Name != "mixed.json" {
+				t.Errorf("pending: %d valid, %d invalid, error %v", len(good), len(bad), err)
+			}
+			f := &fakeSpawn{}
+			res, err := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
+			if err != nil || len(res) != 2 || len(f.started) != 1 || f.started[0].Codex.Workdir != filepath.Join(LaneDir(dir, "valid"), worktreeName) {
+				t.Fatalf("started %d, results %+v, error %v", len(f.started), res, err)
+			}
+			if refused := Refusals(dir); len(refused) != 1 || refused[0].ID != "mixed" || PendingCount(dir) != 0 {
+				t.Fatal("expected one refusal and an empty queue")
+			}
+			again, err := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
+			if err != nil || len(again) != 0 || len(f.started) != 1 {
+				t.Fatal("replayed a drained request", err)
+			}
+		})
+	}
+}
