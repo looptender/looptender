@@ -94,7 +94,7 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 			errored = append(errored, child.ID)
 		case "idle":
 			healthy = append(healthy, child.ID)
-			if a.betweenTurnsWorking(ctx, child) {
+			if ctx.Err() == nil && a.betweenTurnsWorking(ctx, child) {
 				active++
 				a.activeChildIDs = append(a.activeChildIDs, child.ID)
 			}

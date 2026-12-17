@@ -83,3 +83,34 @@ func TestChildRosterCancellation(t *testing.T) {
 		t.Fatalf("unknown=%v complete=%v calls=%d", unknown, a.directChildren.Complete, calls.Load())
 	}
 }
+
+func TestChildRosterCancellationKeepsPendingWithoutStartingMoreScans(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var logs atomic.Int32
+	a := NewWithRunner(config.BB{Thread: "thr_parent"}, func(ctx context.Context, _ string, args ...string) ([]byte, error) {
+		switch args[1] {
+		case "list":
+			return []byte(`[
+ {"id":"thr_a","activity":{"activeBackgroundCommandCount":1}},
+ {"id":"thr_b","activity":{"activeBackgroundAgentCount":1}},
+ {"id":"thr_c","activity":{"activeWorkflowCount":1}},
+ {"id":"thr_d"}]`), nil
+		case "show":
+			return fmt.Appendf(nil, `{"thread":{"id":%q,"parentThreadId":"thr_parent","status":"idle"}}`, args[2]), nil
+		case "interactions":
+			if args[3] == "thr_d" {
+				return []byte(`[{"threadId":"thr_d","status":"pending"}]`), nil
+			}
+		case "log":
+			logs.Add(1)
+			cancel()
+			return nil, ctx.Err()
+		}
+		return []byte("[]"), nil
+	})
+	_, unknown, pending, _, healthy := a.childWork(ctx)
+	if logs.Load() != 1 || !unknown || a.directChildren.Complete || len(healthy) != 4 || len(pending) != 1 || pending[0] != "thr_d" || !a.directChildren.States["thr_d"].PendingInteraction {
+		t.Fatalf("logs=%d unknown=%v complete=%v healthy=%v pending=%v", logs.Load(), unknown, a.directChildren.Complete, healthy, pending)
+	}
+}

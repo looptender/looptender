@@ -21,6 +21,8 @@ Each cell is a status and an evidence level:
 | `fixture` | Tests with stand-in executables or fake adapters only. |
 | `none` | Nothing exercises it. |
 
+The live evidence for [BB child-work awareness](#child-work-awareness) covers the basic check. The [concurrent checks for large groups of lanes](testing.md#large-bb-lane-lists) have fixture coverage and one live comparison. The comparison establishes no minimum throughput.
+
 Antigravity is a registered standalone ACP adapter that sets its route's model exactly, refuses Opus, proves a usage limit from the model-free `/usage` reading, and can hand off, be switched back to, and be a fallback candidate. Each matrix cell retains its own capability and evidence status; see [Antigravity integration](antigravity.md#installed-testing-and-debugging) for version/platform-specific installed and live checks and remaining gaps. Timing probes, `switch_at` and IDE-chat attachment remain unavailable; registration does not establish unattended permission recovery or installed Linux/Windows acceptance.
 
 The last column is every [agent defined in configuration](configuration.md#an-agent-defined-in-configuration). What such an agent can do depends on what its definition declares, so most of its cells are `partial` and say which declaration the behaviour needs. All of its evidence is `fixture`: no real agent has been run from a definition.
