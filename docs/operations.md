@@ -2041,6 +2041,8 @@ This acceleration applies to `keepgoing daemon` only. Cron, BB automations, and 
 
 ### Lane permission prompts and questions
 
+For four or more lanes, the BB adapter checks up to four lanes concurrently within the existing observation deadline. It processes results in listing order and updates background work records serially. If the deadline expires, lane status stays unverified and ordinary wakes wait for a complete check.
+
 After verifying each lane's identity and parent relationship, looptender runs `bb thread interactions list <child-id> --json`. An interaction with that lane's `threadId` and `status: pending` means human input is needed. Permission prompts, questions, and other pending interaction forms all count; their text, commands, answers, and payloads are never used or included in reports. Only verified lane IDs are retained in the reason and report metadata.
 
 Confirmed lane input takes precedence over idle wakes, active siblings, stall handling, recovery, and switch-back. The next tick records `await_user`, persists the hold, and emits the configured `await_user` report with `children` and `pendingInteraction` metadata. It does this before scheduled probes, health checks, or repository fingerprinting. Stop and existing control holds still win. No message is sent to the parent or lane, no interaction is answered, and no lane is stopped or re-parented. An explicit stop continues to apply to the supervised parent only.

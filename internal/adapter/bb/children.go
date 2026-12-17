@@ -6,6 +6,7 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 	"regexp"
 	"sort"
+	"sync"
 	"time"
 )
 
@@ -58,6 +59,7 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 		return 0, true, nil, nil, nil
 	}
 	exact = len(children) < 200
+	unique := children[:0]
 	seen := make(map[string]bool)
 	for _, child := range children {
 		if !childIDPattern.MatchString(child.ID) || child.ID == a.cfg.Thread {
@@ -69,48 +71,14 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 			continue
 		}
 		seen[child.ID] = true
-		if ctx.Err() != nil {
-			return active, true, awaiting, errored, healthy
-		}
-		out, err := a.run(ctx, "", "thread", "show", child.ID, "--json")
-		if ctx.Err() != nil {
-			return active, true, awaiting, errored, healthy
-		}
-		if code, ok := envelopeError(out); ok && code == "thread_not_found" {
-			continue
-		}
-		if err != nil || ctx.Err() != nil {
-			unverified = true
-			continue
-		}
-		var resp struct {
-			OK     *bool           `json:"ok"`
-			Error  json.RawMessage `json:"error"`
-			Thread *struct {
-				ID         string          `json:"id"`
-				Parent     json.RawMessage `json:"parentThreadId"`
-				Status     string          `json:"status"`
-				Title      *string         `json:"title"`
-				Provider   string          `json:"providerId"`
-				ArchivedAt *int64          `json:"archivedAt"`
-				DeletedAt  *int64          `json:"deletedAt"`
-			} `json:"thread"`
-		}
-		if json.Unmarshal(out, &resp) != nil || (resp.OK != nil && !*resp.OK) || (len(resp.Error) > 0 && string(resp.Error) != "null") || resp.Thread == nil || resp.Thread.ID != child.ID {
-			unverified = true
-			continue
-		}
-		t := resp.Thread
-		if (t.ArchivedAt != nil && *t.ArchivedAt <= 0) || (t.DeletedAt != nil && *t.DeletedAt <= 0) {
-			unverified = true
-			continue
-		}
-		var parent *string
-		if len(t.Parent) == 0 || json.Unmarshal(t.Parent, &parent) != nil {
-			unverified = true
-			continue
-		}
-		if parent == nil || *parent != a.cfg.Thread || t.ArchivedAt != nil || t.DeletedAt != nil {
+		unique = append(unique, child)
+	}
+	reads := a.readChildren(ctx, unique)
+	for i, child := range unique {
+		r := reads[i]
+		unverified = unverified || r.unknown
+		t := r.thread
+		if t == nil {
 			continue
 		}
 		if t.Title != nil {
@@ -135,9 +103,8 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 		default:
 			unverified = true
 		}
-		pending, unknown := a.childPending(ctx, child.ID)
+		pending := r.pending
 		a.directChildren.States[child.ID] = decide.ChildState{Execution: t.Status, PendingInteraction: pending}
-		unverified = unverified || unknown
 		if pending {
 			awaiting = append(awaiting, child.ID)
 		}
@@ -145,6 +112,7 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 	sort.Strings(awaiting)
 	sort.Strings(errored)
 	sort.Strings(healthy)
+	unverified = unverified || ctx.Err() != nil
 	return active, unverified, awaiting, errored, healthy
 }
 
@@ -174,4 +142,85 @@ func (a *Adapter) childPending(ctx context.Context, id string) (pending, unverif
 		}
 	}
 	return pending, unverified
+}
+
+type childThread struct {
+	ID         string          `json:"id"`
+	Parent     json.RawMessage `json:"parentThreadId"`
+	Status     string          `json:"status"`
+	Title      *string         `json:"title"`
+	Provider   string          `json:"providerId"`
+	ArchivedAt *int64          `json:"archivedAt"`
+	DeletedAt  *int64          `json:"deletedAt"`
+}
+type childRead struct {
+	thread           *childThread
+	pending, unknown bool
+}
+
+func (a *Adapter) readChildren(ctx context.Context, children []childListing) []childRead {
+	results := make([]childRead, len(children))
+	const workers = 4
+	if len(children) < workers {
+		for i, c := range children {
+			results[i] = a.readChild(ctx, c.ID)
+		}
+		return results
+	}
+	jobs := make(chan int, len(children))
+	for i := range children {
+		jobs <- i
+	}
+	close(jobs)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for i := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				results[i] = a.readChild(ctx, children[i].ID)
+			}
+		})
+	}
+	wg.Wait()
+	return results
+}
+
+func (a *Adapter) readChild(ctx context.Context, id string) childRead {
+	if ctx.Err() != nil {
+		return childRead{unknown: true}
+	}
+	out, err := a.run(ctx, "", "thread", "show", id, "--json")
+	if ctx.Err() != nil {
+		return childRead{unknown: true}
+	}
+	if code, ok := envelopeError(out); ok && code == "thread_not_found" {
+		return childRead{}
+	}
+	if err != nil {
+		return childRead{unknown: true}
+	}
+	var resp struct {
+		OK     *bool           `json:"ok"`
+		Error  json.RawMessage `json:"error"`
+		Thread *childThread    `json:"thread"`
+	}
+	if json.Unmarshal(out, &resp) != nil || (resp.OK != nil && !*resp.OK) || (len(resp.Error) > 0 && string(resp.Error) != "null") || resp.Thread == nil || resp.Thread.ID != id {
+		return childRead{unknown: true}
+	}
+	t := resp.Thread
+	if (t.ArchivedAt != nil && *t.ArchivedAt <= 0) || (t.DeletedAt != nil && *t.DeletedAt <= 0) {
+		return childRead{unknown: true}
+	}
+	var parent *string
+	if len(t.Parent) == 0 || json.Unmarshal(t.Parent, &parent) != nil {
+		return childRead{unknown: true}
+	}
+	if parent == nil || *parent != a.cfg.Thread || t.ArchivedAt != nil || t.DeletedAt != nil {
+		return childRead{}
+	}
+
+	pending, unknown := a.childPending(ctx, id)
+	return childRead{thread: t, pending: pending, unknown: unknown}
 }
