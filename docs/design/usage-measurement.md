@@ -271,10 +271,14 @@ highest revision through the end of the export. Only an accepted decision
 gives an acceptance source (review or work) and latency from the assignment's
 first start to the deciding end time. Rejected, failed and unknown outcomes
 are counted as recorded for work and reviews. A conflict adds no extra outcome.
-Rework includes each `retry after a rejected or failed attempt` and any work
-following a rejection or failure on a lower revision of the same assignment.
-The report counts each such attempt and its recorded tokens once, processing
-attempts in start order with export order breaking ties.
+
+Rework includes each `retry after a rejected or failed attempt`. Work also
+counts as rework if a rejected or failed work attempt or review on a lower
+revision of the same assignment ended at or before the work started. This
+uses the individual recorded outcomes, even when reviews disagree. A review
+still in progress when the work started cannot make that work count as rework.
+Each qualifying attempt and its recorded tokens count once, even when both
+rules apply.
 
 A comparison reports a recorded token difference only when both exports are
 valid, carry the same workload label and the same assignments, every

@@ -371,6 +371,77 @@ func TestCompareConflictingReviews(t *testing.T) {
 	}
 }
 
+func TestReworkUsesCompletedLowerRevisionOutcomes(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		start  int
+		end    int
+		rework int
+	}{
+		{"same start", 0, 10, 0},
+		{"before completion", 9, 10, 0},
+		{"at completion", 10, 10, 1},
+		{"after completion", 11, 10, 1},
+		{"instant review at start", 0, 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reject := att("reject", "docs", 1, "reviewer", "writer", "review", "rejected", 0, tc.end, 10, 1)
+			accept := att("accept", "docs", 1, "peer", "writer", "review", "accepted", 0, tc.end, 20, 2)
+			work := att("revision", "docs", 2, "writer", "writer", "work", "accepted", tc.start, 20, 30, 3)
+			a := Export{Version: 1, Workload: "example sprint", From: t0, To: at(60), Attempts: []Attempt{reject, accept, work}}
+			b := a
+			b.Attempts = []Attempt{work, accept, reject}
+			for _, c := range []Comparison{Compare(a, b), Compare(b, a)} {
+				s := assignment(c.Baseline, "docs")
+				if s.ReworkAttempts != tc.rework || s.ReworkTokens != 33*int64(tc.rework) || s.RecordedTokens != 66 || s.Rejected != 1 || s.AcceptedBy != "work" {
+					t.Errorf("baseline: %+v", s)
+				}
+				if c.Status != "difference recorded" || c.ReworkAttemptDelta != 0 || c.RejectedOrFailedDelta != 0 || c.AcceptedDelta != 0 {
+					t.Errorf("status %q, rework delta %d, rejected delta %d, accepted delta %d", c.Status, c.ReworkAttemptDelta, c.RejectedOrFailedDelta, c.AcceptedDelta)
+				}
+				if c.RecordedTokenDelta == nil || *c.RecordedTokenDelta != 0 || c.LatencyDeltaSeconds == nil || *c.LatencyDeltaSeconds != 0 {
+					t.Error("expected zero token and latency differences")
+				}
+			}
+		})
+	}
+}
+
+func TestReworkIgnoresUnrelatedOutcomes(t *testing.T) {
+	r := Attribute(Export{Version: 1, Workload: "example sprint", From: t0, To: at(60), Attempts: []Attempt{
+		att("new", "docs", 2, "writer", "writer", "work", "accepted", 10, 15, 30, 3),
+		att("other", "preview", 1, "writer", "writer", "work", "failed", 0, 5, 10, 1),
+		att("startup", "docs", 1, "writer", "writer", "startup", "failed", 0, 1, 10, 1),
+		att("unknown", "docs", 1, "peer", "writer", "review", "unknown", 1, 2, 10, 1),
+		att("handoff", "docs", 1, "writer", "writer", "handoff", "rejected", 2, 3, 10, 1),
+		att("same", "docs", 2, "writer", "writer", "work", "rejected", 3, 4, 10, 1),
+	}})
+	s := assignment(r, "docs")
+	if s.ReworkAttempts != 0 || s.ReworkTokens != 0 || s.Rejected != 1 || s.Unknown != 1 || s.LatencySeconds == nil || *s.LatencySeconds != 15*60 {
+		t.Fatalf("assignment: %+v", s)
+	}
+}
+
+func TestReworkCountsInterveningRetriesOnce(t *testing.T) {
+	older := att("older", "docs", 1, "writer", "writer", "work", "failed", 0, 10, 10, 1)
+	original := att("original", "docs", 2, "writer", "writer", "work", "failed", 1, 3, 20, 2)
+	early := att("early", "docs", 2, "writer", "writer", "work", "rejected", 4, 6, 30, 3)
+	early.RetryOf = original.ID
+	late := att("late", "docs", 2, "writer", "writer", "work", "accepted", 10, 12, 40, 4)
+	late.RetryOf = early.ID
+	next := att("next", "docs", 2, "writer", "writer", "work", "accepted", 13, 15, 50, 5)
+	for _, attempts := range [][]Attempt{{older, original, early, late, next}, {original, early, late, next, older}} {
+		r := Attribute(Export{Version: 1, Workload: "example sprint", From: t0, To: at(60), Attempts: attempts})
+		s := assignment(r, "docs")
+		if s.ReworkAttempts != 3 || s.ReworkTokens != 33+44+55 || s.RecordedTokens != 165 || s.Rejected != 3 {
+			t.Errorf("rework: %+v", s)
+		}
+		if r.CategoryOf("original") != Work || r.CategoryOf("early") != Retry || r.CategoryOf("late") != Retry || r.CategoryOf("next") != RedundantAfterAccept {
+			t.Errorf("categories: %v", r.categories)
+		}
+	}
+}
+
 func TestZeroLengthWorkIsNotItsOwnRepeat(t *testing.T) {
 	x := Export{Version: 1, Workload: "example sprint", From: t0, To: t0.Add(time.Hour), Attempts: []Attempt{
 		att("w-1", "docs", 1, "lane-docs", "lane-docs", "work", "accepted", 5, 5, 1, 1),

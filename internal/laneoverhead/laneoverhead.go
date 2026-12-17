@@ -248,6 +248,21 @@ func classify(x Export) map[string]string {
 	return out
 }
 
+func followsLowerRevisionFailure(x Export, work Attempt) bool {
+	if work.Revision == 1 {
+		return false
+	}
+	for _, prior := range x.Attempts {
+		if prior.Assignment != work.Assignment || prior.Revision >= work.Revision || prior.Ended.After(work.Started) {
+			continue
+		}
+		if (prior.Kind == "work" || prior.Kind == "review") && (prior.Outcome == "rejected" || prior.Outcome == "failed") {
+			return true
+		}
+	}
+	return false
+}
+
 func Attribute(x Export) Report {
 	r := Report{Categories: []Category{}, Assignments: []Assignment{}}
 	if err := validate(x); err != nil {
@@ -263,21 +278,18 @@ func Attribute(x Export) Report {
 		cats[name] = &Category{Name: name, Avoidable: avoidable[name]}
 	}
 	assignments := map[string]*Assignment{}
-	rejectedRevision := map[string]int{}
-	sorted := append([]Attempt{}, x.Attempts...)
-	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Started.Before(sorted[j].Started) })
-	for _, a := range sorted {
-		if s := assignments[a.Assignment]; s == nil {
-			assignments[a.Assignment] = &Assignment{ID: a.Assignment}
-		}
-		if a.Revision > assignments[a.Assignment].LatestRevision {
-			assignments[a.Assignment].LatestRevision = a.Revision
-		}
-	}
 	first := map[string]time.Time{}
-	for _, a := range sorted {
+	for _, a := range x.Attempts {
 		c := cats[r.categories[a.ID]]
 		s := assignments[a.Assignment]
+		if s == nil {
+			s = &Assignment{ID: a.Assignment}
+			assignments[a.Assignment] = s
+		}
+		s.LatestRevision = max(s.LatestRevision, a.Revision)
+		if start, ok := first[a.Assignment]; !ok || a.Started.Before(start) {
+			first[a.Assignment] = a.Started
+		}
 		c.Attempts++
 		s.Attempts++
 		n, known := tokens(a)
@@ -287,19 +299,10 @@ func Attribute(x Export) Report {
 			s.AttemptsWithTokens++
 			s.RecordedTokens += n
 		}
-		if _, ok := first[a.Assignment]; !ok {
-			first[a.Assignment] = a.Started
-		}
-		if a.Kind == "work" {
-			rework := r.categories[a.ID] == Retry
-			if rv, ok := rejectedRevision[a.Assignment]; ok && a.Revision > rv {
-				rework = true
-			}
-			if rework {
-				s.ReworkAttempts++
-				if known {
-					s.ReworkTokens += n
-				}
+		if a.Kind == "work" && (c.Name == Retry || followsLowerRevisionFailure(x, a)) {
+			s.ReworkAttempts++
+			if known {
+				s.ReworkTokens += n
 			}
 		}
 		if a.Kind == "startup" || a.Kind == "handoff" {
@@ -308,9 +311,6 @@ func Attribute(x Export) Report {
 		switch a.Outcome {
 		case "rejected", "failed":
 			s.Rejected++
-			if rv, ok := rejectedRevision[a.Assignment]; !ok || a.Revision < rv {
-				rejectedRevision[a.Assignment] = a.Revision
-			}
 		case "unknown":
 			s.Unknown++
 		}
