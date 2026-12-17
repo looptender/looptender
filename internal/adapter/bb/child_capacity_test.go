@@ -1,0 +1,213 @@
+package bb
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/decide"
+)
+
+type capacityCase struct {
+	name, first, proof string
+	fault              string
+	waiting            bool
+	want               decide.Action
+	reason             string
+}
+
+func TestChildCapacityWake(t *testing.T) {
+	rows := make([]string, 201)
+	for i := range rows {
+		rows[i] = fmt.Sprintf(`{"id":"thr_example_%d"}`, i+1)
+	}
+	page := func(rows []string) string { return "[" + strings.Join(rows, ",") + "]" }
+	replaceFirst := func(row string) string { return "[" + row + "," + strings.Join(rows[1:200], ",") + "]" }
+	full := page(rows[:200])
+	short := page(rows[:199])
+	overflow := page(rows)
+	reversed := slices.Clone(rows[:200])
+	slices.Reverse(reversed)
+	duplicate := replaceFirst(rows[1])
+	background := replaceFirst(`{"id":"thr_example_1","activity":{"activeWorkflowCount":1}}`)
+	const unknown = "child status unverified"
+	const pending = "children waiting on a person (pending interaction): thr_example_200"
+	for _, tc := range []capacityCase{
+		{"below", short, "", "", false, decide.Wake, "idle"},
+		{"full reordered", full, page(reversed), "", false, decide.Wake, "idle"},
+		{"stable background counts", background, background, "", false, decide.Wake, "idle"},
+		{"oversized first", overflow, "", "", false, decide.None, unknown},
+		{"overflow", full, overflow, "", false, decide.None, unknown},
+		{"shorter", full, short, "", false, decide.None, unknown},
+		{"replaced", full, replaceFirst(rows[200]), "", false, decide.None, unknown},
+		{"duplicate first", duplicate, "", "", false, decide.None, unknown},
+		{"duplicate proof", full, duplicate, "", false, decide.None, unknown},
+		{"missing ID", full, replaceFirst(`{}`), "", false, decide.None, unknown},
+		{"wrong parent", full, replaceFirst(`{"id":"thr_example_1","parentThreadId":"thr_elsewhere"}`), "", false, decide.None, unknown},
+		{"reparented at show", full, "", "moved", false, decide.None, unknown},
+		{"changed status", full, replaceFirst(`{"id":"thr_example_1","status":"active"}`), "", false, decide.None, unknown},
+		{"new background work", full, background, "", false, decide.None, unknown},
+		{"background work ended", background, full, "", false, decide.None, unknown},
+		{"invalid activity", full, replaceFirst(`{"id":"thr_example_1","activity":{"activeWorkflowCount":"1"}}`), "", false, decide.None, unknown},
+		{"null count", full, replaceFirst(`{"id":"thr_example_1","activity":{"activeWorkflowCount":null}}`), "", false, decide.None, unknown},
+		{"archived", full, replaceFirst(`{"id":"thr_example_1","archivedAt":123}`), "", false, decide.None, unknown},
+		{"invalid JSON", full, "[", "", false, decide.None, unknown},
+		{"unsupported limit", full, full, "error", false, decide.None, unknown},
+		{"expired", full, full, "timeout", false, decide.None, unknown},
+		{"pending with overflow", full, overflow, "", true, decide.AwaitUser, pending},
+		{"pending with expiry", background, background, "timeout", true, decide.AwaitUser, pending},
+		{"pending at caller deadline", full, "", "short deadline", true, decide.AwaitUser, pending},
+		{"pending beside unknown", full, "", "unreadable", true, decide.AwaitUser, pending},
+		{"error recovery", full, overflow, "parent error", false, decide.Reprompt, "error: unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				wantShows, wantLogs := 200, 0
+				switch tc.first {
+				case short, duplicate:
+					wantShows = 199
+				case overflow:
+					wantShows = 0
+				case background:
+					wantLogs = 1
+				}
+				o := tc.observe(t, wantShows, wantLogs)
+				in := decide.Input{Obs: o, Control: decide.Control{Enabled: true}, InWindow: true, SinceWake: time.Hour, MaxReprompts: 2}
+				d := decide.Decide(in)
+				if d.Action != tc.want || d.Reason != tc.reason || decide.OrdinaryIdleWake(d) != (tc.want == decide.Wake) {
+					t.Errorf("decision %s %q, want %s %q", d.Action, d.Reason, tc.want, tc.reason)
+				}
+				if o.ChildrenUnverified != (tc.want != decide.Wake) || o.DirectChildren.Complete != (tc.first == short) {
+					t.Errorf("unverified=%t complete=%t states=%d", o.ChildrenUnverified, o.DirectChildren.Complete, len(o.DirectChildren.States))
+				}
+				if tc.waiting {
+					if !o.DirectChildren.States["thr_example_200"].PendingInteraction {
+						t.Error("lost verified pending input")
+					}
+					in.Control.Paused = true
+					if d := decide.Decide(in); d.Action != decide.None || d.Reason != "paused" {
+						t.Errorf("pause lost: %+v", d)
+					}
+					in.Control.Stop = true
+					if d := decide.Decide(in); d.Action != decide.None || d.Reason != "stop requested; session not running" {
+						t.Errorf("stop lost: %+v", d)
+					}
+				}
+			})
+		})
+	}
+}
+
+func (tc capacityCase) observe(t *testing.T, wantShows, wantLogs int) decide.Observation {
+	t.Helper()
+	var mu sync.Mutex
+	var deadline time.Time
+	var lists, logs int
+	shows, queries := map[string]bool{}, map[string]bool{}
+	wantQueries := wantShows
+	if tc.fault == "moved" {
+		wantQueries--
+	}
+	a := NewWithRunner(config.BB{Thread: "thr_parent"}, func(ctx context.Context, stdin string, args ...string) ([]byte, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if stdin != "" {
+			t.Error("unexpected input")
+		}
+		cmd := strings.Join(args, " ")
+		switch cmd {
+		case "thread show thr_parent --json":
+			if tc.fault == "parent error" {
+				return []byte(`{"thread":{"status":"error"}}`), nil
+			}
+			return []byte(`{"thread":{"status":"idle"}}`), nil
+		case "thread log thr_parent --json --after-seq 0 --limit 500", "thread interactions list thr_parent --json":
+			return []byte("[]"), nil
+		}
+		until, ok := ctx.Deadline()
+		if !ok || !deadline.IsZero() && !until.Equal(deadline) || time.Until(until) > 30*time.Second {
+			t.Error("missing or changed discovery deadline")
+		}
+		deadline = until
+		switch cmd {
+		case "thread list --parent-thread thr_parent --include-hidden --json":
+			lists++
+			time.Sleep(time.Second)
+			return []byte(tc.first), nil
+		case "thread list --parent-thread thr_parent --include-hidden --limit 201 --json":
+			lists++
+			if len(queries) != wantQueries || logs != wantLogs {
+				t.Error("second listing ran before lane checks finished")
+			}
+			switch tc.fault {
+			case "timeout", "short deadline":
+				<-ctx.Done()
+			case "error":
+				return []byte(tc.proof), errors.New("unsupported flag")
+			}
+			return []byte(tc.proof), nil
+		case "thread log thr_example_1 --json --after-seq 0 --limit 500":
+			logs++
+			return []byte("[]"), nil
+		}
+		if len(args) == 4 && cmd == "thread show "+args[2]+" --json" {
+			id := args[2]
+			if shows[id] || !strings.Contains(tc.first, `"id":"`+id+`"`) {
+				t.Errorf("duplicate or unlisted show %s", id)
+			}
+			shows[id] = true
+			parent := "thr_parent"
+			if tc.fault == "moved" && id == "thr_example_1" {
+				parent = "thr_other"
+			}
+			return fmt.Appendf(nil, `{"thread":{"id":%q,"parentThreadId":%q,"status":"idle"}}`, id, parent), nil
+		}
+		if len(args) == 5 && cmd == "thread interactions list "+args[3]+" --json" {
+			id := args[3]
+			if !shows[id] || queries[id] {
+				t.Errorf("unexpected interaction read %s", id)
+			}
+			queries[id] = true
+			if tc.waiting && id == "thr_example_200" {
+				return []byte(`[{"threadId":"thr_example_200","status":"pending"}]`), nil
+			}
+			if tc.fault == "unreadable" && id == "thr_example_1" {
+				return []byte("null"), nil
+			}
+			return []byte("[]"), nil
+		}
+		t.Errorf("unexpected command %s", cmd)
+		return nil, errors.New("unexpected command")
+	})
+	ctx := context.Background()
+	if tc.fault == "short deadline" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+	}
+	o, err := a.Observe(ctx)
+	if ctx.Err() != nil {
+		t.Error("verification exhausted the caller's deadline with input already pending")
+	}
+	if err != nil || o.DirectChildren == nil {
+		t.Fatalf("missing observation: %v", err)
+	}
+	wantLists := 1
+	if tc.proof != "" {
+		wantLists++
+	}
+	if len(o.DirectChildren.States) != wantQueries || logs != wantLogs {
+		t.Errorf("states/logs %d/%d, want %d/%d", len(o.DirectChildren.States), logs, wantQueries, wantLogs)
+	}
+	if lists != wantLists || len(shows) != wantShows || len(queries) != wantQueries {
+		t.Errorf("list/show/interactions %d/%d/%d, want %d/%d/%d", lists, len(shows), len(queries), wantLists, wantShows, wantQueries)
+	}
+	return o
+}

@@ -1,0 +1,1 @@
+- When BB lists exactly 200 lanes, Looptender checks once for a 201st before waking an idle coordinator. A matching list of 200 can still allow a wake. Overflow or an inconclusive check keeps the coordinator waiting, and verified requests for input still reach the person.
