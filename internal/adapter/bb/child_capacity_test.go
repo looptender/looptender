@@ -43,6 +43,12 @@ func TestChildCapacityWake(t *testing.T) {
 	detailed := replaceFirst(`{"id":"thr_example_1","parentThreadId":"thr_parent","status":"idle","archivedAt":null,"deletedAt":null,"hasPendingInteraction":false,"activity":{"activeBackgroundAgentCount":0,"activeBackgroundCommandCount":0,"activeWorkflowCount":0}}`)
 	drop := func(field string) string { return strings.Replace(detailed, field, "", 1) }
 	sparseShort := strings.Replace(short, rows[0], `{"id":"thr_example_1","hasPendingInteraction":true}`, 1)
+	ambiguousFlag := replaceFirst(`{"id":"thr_example_1","hasPendingInteraction":true,"hasPendingInteraction":false}`)
+	ambiguousID := replaceFirst(`{"id":"thr_example_201","id":"thr_example_1"}`)
+	malformedID := replaceFirst(`{"id":1,"id":"thr_example_1"}`)
+	metadata := replaceFirst(`{"id":"thr_example_1","other":{"status":"active","status":"idle"},"other":"private-example-marker","activity":{"activePlanModeCount":1,"activePlanModeCount":0}}`)
+	zeroFlow := replaceFirst(`{"id":"thr_example_1","activity":{"activeWorkflowCount":0}}`)
+	shortAlias := strings.Replace(short, rows[0], `{"id":"thr_example_1","Status":"active","status":"idle"}`, 1)
 	const unknown = "child status unverified"
 	const pending = "children waiting on a person (pending interaction): thr_example_200"
 	for _, tc := range []capacityCase{
@@ -69,6 +75,28 @@ func TestChildCapacityWake(t *testing.T) {
 		{"show agent disappeared", agent, "", "zero agents", false, decide.None, unknown},
 		{"show agent conflict", detailed, "", "one agent", false, decide.None, unknown},
 		{"show agent malformed", detailed, "", "invalid agents", false, decide.None, unknown},
+		{"ambiguous first flag", ambiguousFlag, "", "", false, decide.None, unknown},
+		{"ambiguous second flag", clearFlag, ambiguousFlag, "", false, decide.None, unknown},
+		{"reversed flag", clearFlag, replaceFirst(`{"id":"thr_example_1","hasPendingInteraction":false,"hasPendingInteraction":true}`), "", false, decide.None, unknown},
+		{"aliased flag", clearFlag, replaceFirst(`{"id":"thr_example_1","hasPendingInteraction":true,"HasPendingInteraction":false}`), "", false, decide.None, unknown},
+		{"alias alone", clearFlag, replaceFirst(`{"id":"thr_example_1","HasPendingInteraction":false}`), "", false, decide.None, unknown},
+		{"duplicate status", detailed, strings.Replace(detailed, `"status":`, `"status":"active","status":`, 1), "", false, decide.None, unknown},
+		{"escaped duplicate", detailed, strings.Replace(detailed, `"status":`, `"\u0073tatus":"idle","status":`, 1), "", false, decide.None, unknown},
+		{"duplicate workflow", zeroFlow, replaceFirst(`{"id":"thr_example_1","activity":{"activeWorkflowCount":1,"activeWorkflowCount":0}}`), "", false, decide.None, unknown},
+		{"duplicate activity", zeroFlow, replaceFirst(`{"id":"thr_example_1","activity":{},"activity":{"activeWorkflowCount":0}}`), "", false, decide.None, unknown},
+		{"aliased workflow", zeroFlow, replaceFirst(`{"id":"thr_example_1","activity":{"ActiveWorkflowCount":0}}`), "", false, decide.None, unknown},
+		{"ambiguous first ID beside pending", ambiguousID, "", "", true, decide.AwaitUser, pending},
+		{"malformed first ID beside pending", malformedID, "", "", true, decide.AwaitUser, pending},
+		{"ambiguous first flag beside pending", ambiguousFlag, "", "", true, decide.AwaitUser, pending},
+		{"show duplicate count", full, "", "duplicate agents", false, decide.None, unknown},
+		{"show alias count", full, "", "aliased agents", false, decide.None, unknown},
+		{"show duplicate status", full, "", "duplicate status", false, decide.None, unknown},
+		{"show conflicting status", full, "", "conflicting status", false, decide.None, unknown},
+		{"show duplicate envelope", full, "", "duplicate thread", false, decide.None, unknown},
+		{"show duplicate parent beside pending", full, "", "duplicate parent", true, decide.AwaitUser, pending},
+		{"show duplicate count with confirmed input", full, "", "pending duplicate agents", true, decide.AwaitUser, pending},
+		{"unknown metadata", metadata, metadata, "metadata", false, decide.Wake, "idle"},
+		{"aliases below capacity", shortAlias, "", "duplicate agents", false, decide.Wake, "idle"},
 		{"oversized first", overflow, "", "", false, decide.None, unknown},
 		{"overflow", full, overflow, "", false, decide.None, unknown},
 		{"shorter", full, short, "", false, decide.None, unknown},
@@ -98,7 +126,7 @@ func TestChildCapacityWake(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				wantShows, wantLogs := 200, 0
 				switch tc.first {
-				case short, sparseShort, duplicate:
+				case short, sparseShort, shortAlias, duplicate, ambiguousID, malformedID:
 					wantShows = 199
 				case overflow:
 					wantShows = 0
@@ -111,7 +139,7 @@ func TestChildCapacityWake(t *testing.T) {
 				if d.Action != tc.want || d.Reason != tc.reason || decide.OrdinaryIdleWake(d) != (tc.want == decide.Wake) {
 					t.Errorf("decision %s %q, want %s %q", d.Action, d.Reason, tc.want, tc.reason)
 				}
-				if o.ChildrenUnverified != (tc.want != decide.Wake) || o.DirectChildren.Complete != (tc.first == short || tc.first == sparseShort) {
+				if o.ChildrenUnverified != (tc.want != decide.Wake) || o.DirectChildren.Complete != (tc.first == short || tc.first == sparseShort || tc.first == shortAlias) {
 					t.Errorf("unverified=%t complete=%t states=%d", o.ChildrenUnverified, o.DirectChildren.Complete, len(o.DirectChildren.States))
 				}
 				if !tc.waiting && (len(o.AwaitingChildren) != 0 || o.DirectChildren.States["thr_example_1"].PendingInteraction) {
@@ -142,7 +170,7 @@ func (tc capacityCase) observe(t *testing.T, wantShows, wantLogs int) decide.Obs
 	var lists, logs int
 	shows, queries := map[string]bool{}, map[string]bool{}
 	wantQueries := wantShows
-	if tc.fault == "moved" {
+	if tc.fault == "moved" || tc.fault == "duplicate thread" || tc.fault == "duplicate parent" {
 		wantQueries--
 	}
 	a := NewWithRunner(config.BB{Thread: "thr_parent"}, func(ctx context.Context, stdin string, args ...string) ([]byte, error) {
@@ -195,7 +223,7 @@ func (tc capacityCase) observe(t *testing.T, wantShows, wantLogs int) decide.Obs
 		}
 		if len(args) == 4 && cmd == "thread show "+args[2]+" --json" {
 			id := args[2]
-			if shows[id] || !strings.Contains(tc.first, `"id":"`+id+`"`) {
+			if id == "thr_example_201" || shows[id] || !strings.Contains(tc.first, `"id":"`+id+`"`) {
 				t.Errorf("duplicate or unlisted show %s", id)
 			}
 			shows[id] = true
@@ -206,6 +234,20 @@ func (tc capacityCase) observe(t *testing.T, wantShows, wantLogs int) decide.Obs
 			extra := ""
 			if id == "thr_example_1" {
 				switch tc.fault {
+				case "duplicate agents":
+					extra = `,"activeBackgroundAgentCount":1,"activeBackgroundAgentCount":0`
+				case "aliased agents":
+					extra = `,"ActiveBackgroundAgentCount":0`
+				case "duplicate status":
+					extra = `,"status":"idle"`
+				case "conflicting status":
+					extra = `,"Status":"active"`
+				case "duplicate parent":
+					extra = `,"parentThreadId":"thr_parent"`
+				case "duplicate thread":
+					return []byte(`{"thread":{},"thread":{"id":"thr_example_1","parentThreadId":"thr_parent","status":"idle"}}`), nil
+				case "metadata":
+					extra = `,"other":{"id":"private-example-marker","id":"ignored"},"other":42`
 				case "zero agents":
 					extra = `,"activeBackgroundAgentCount":0`
 				case "one agent":
@@ -213,6 +255,9 @@ func (tc capacityCase) observe(t *testing.T, wantShows, wantLogs int) decide.Obs
 				case "invalid agents":
 					extra = `,"activeBackgroundAgentCount":null`
 				}
+			}
+			if tc.fault == "pending duplicate agents" && id == "thr_example_200" {
+				extra = `,"activeBackgroundAgentCount":1,"activeBackgroundAgentCount":0`
 			}
 			return fmt.Appendf(nil, `{"thread":{"id":%q,"parentThreadId":%q,"status":"idle"%s}}`, id, parent, extra), nil
 		}

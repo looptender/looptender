@@ -1,12 +1,14 @@
 package bb
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"maps"
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -61,10 +63,11 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 	if err != nil || ctx.Err() != nil {
 		return 0, true, nil, nil, nil
 	}
-	var children []childListing
-	if json.Unmarshal(out, &children) != nil || children == nil || len(children) > childPageSize {
+	children, valid := decodeChildListings(out)
+	if children == nil {
 		return 0, true, nil, nil, nil
 	}
+	unverified = !valid
 	exact = len(children) < childPageSize
 	unique := children[:0]
 	seen := make(map[string]bool)
@@ -80,7 +83,7 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 		seen[child.ID] = true
 		unique = append(unique, child)
 	}
-	reads := a.readChildren(ctx, unique)
+	reads := a.readChildren(ctx, unique, len(children) == childPageSize)
 	for i, child := range unique {
 		r := reads[i]
 		unverified = unverified || r.unknown
@@ -126,6 +129,65 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 	return active, unverified, awaiting, errored, healthy
 }
 
+type skippedPageValue struct{}
+
+func (*skippedPageValue) UnmarshalJSON([]byte) error { return nil }
+
+func uniquePageFields(raw []byte, names ...string) bool {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	if t, err := d.Token(); err != nil || t != json.Delim('{') {
+		return false
+	}
+	seen := make(map[string]bool, len(names))
+	for d.More() {
+		token, err := d.Token()
+		key, ok := token.(string)
+		if err != nil || !ok {
+			return false
+		}
+		for _, name := range names {
+			if strings.EqualFold(key, name) {
+				if key != name || seen[name] {
+					return false
+				}
+				seen[name] = true
+				break
+			}
+		}
+		var skip skippedPageValue
+		if d.Decode(&skip) != nil {
+			return false
+		}
+	}
+	t, err := d.Token()
+	return err == nil && t == json.Delim('}')
+}
+
+func decodeChildListings(out []byte) ([]childListing, bool) {
+	var children []childListing
+	err := json.Unmarshal(out, &children)
+	if len(children) != childPageSize {
+		if err != nil || children == nil || len(children) > childPageSize {
+			return nil, false
+		}
+		return children, true
+	}
+	var rows []json.RawMessage
+	if json.Unmarshal(out, &rows) != nil || len(rows) != childPageSize {
+		return nil, false
+	}
+	valid := err == nil
+	for i, row := range rows {
+		if !uniquePageFields(row, "id", "parentThreadId", "status", "archivedAt", "deletedAt", "hasPendingInteraction", "activity") {
+			valid = false
+			if !uniquePageFields(row, "id") {
+				children[i].ID = ""
+			}
+		}
+	}
+	return children, valid
+}
+
 type listedCount struct {
 	present bool
 	value   uint64
@@ -167,11 +229,11 @@ func (a *Adapter) verifyFullChildPage(ctx context.Context, first []childListing,
 		return false
 	}
 	out, err := a.run(ctx, "", "thread", "list", "--parent-thread", a.cfg.Thread, "--include-hidden", "--limit", strconv.Itoa(childPageSize+1), "--json")
-	var second []childListing
-	if err != nil || ctx.Err() != nil || json.Unmarshal(out, &second) != nil {
+	if err != nil || ctx.Err() != nil {
 		return false
 	}
-	return maps.Equal(before, a.fullPageEvidence(second))
+	second, valid := decodeChildListings(out)
+	return valid && maps.Equal(before, a.fullPageEvidence(second))
 }
 
 func (a *Adapter) fullPageEvidence(page []childListing) map[string]childPageEvidence {
@@ -195,8 +257,11 @@ func (a *Adapter) fullPageEvidence(page []childListing) map[string]childPageEvid
 		if row.hasPendingFlag && string(c.Pending) != strconv.FormatBool(state.PendingInteraction) {
 			return nil
 		}
-		if row.hasActivity && (string(c.Activity) == "null" || json.Unmarshal(c.Activity, &row.counts) != nil) {
-			return nil
+		if row.hasActivity {
+			if !uniquePageFields(c.Activity, "activeBackgroundCommandCount", "activeBackgroundAgentCount", "activeWorkflowCount") ||
+				json.Unmarshal(c.Activity, &row.counts) != nil {
+				return nil
+			}
 		}
 		evidence[c.ID] = row
 	}
@@ -254,12 +319,12 @@ type childRead struct {
 	pending, unknown bool
 }
 
-func (a *Adapter) readChildren(ctx context.Context, children []childListing) []childRead {
+func (a *Adapter) readChildren(ctx context.Context, children []childListing, fullPage bool) []childRead {
 	results := make([]childRead, len(children))
 	const workers = 4
 	if len(children) < workers {
 		for i, c := range children {
-			results[i] = a.readChild(ctx, c.ID)
+			results[i] = a.readChild(ctx, c.ID, fullPage)
 		}
 		return results
 	}
@@ -275,7 +340,7 @@ func (a *Adapter) readChildren(ctx context.Context, children []childListing) []c
 				if ctx.Err() != nil {
 					return
 				}
-				results[i] = a.readChild(ctx, children[i].ID)
+				results[i] = a.readChild(ctx, children[i].ID, fullPage)
 			}
 		})
 	}
@@ -283,7 +348,7 @@ func (a *Adapter) readChildren(ctx context.Context, children []childListing) []c
 	return results
 }
 
-func (a *Adapter) readChild(ctx context.Context, id string) childRead {
+func (a *Adapter) readChild(ctx context.Context, id string, fullPage bool) childRead {
 	if ctx.Err() != nil {
 		return childRead{unknown: true}
 	}
@@ -317,6 +382,24 @@ func (a *Adapter) readChild(ctx context.Context, id string) childRead {
 		return childRead{}
 	}
 
+	ambiguous := false
+	if fullPage {
+		var show struct {
+			Thread json.RawMessage `json:"thread"`
+		}
+		if !uniquePageFields(out, "ok", "error", "thread") || json.Unmarshal(out, &show) != nil {
+			return childRead{unknown: true}
+		}
+		if !uniquePageFields(show.Thread, "id", "parentThreadId", "archivedAt", "deletedAt", "status", "activeBackgroundAgentCount") {
+			if !uniquePageFields(show.Thread, "id", "parentThreadId", "archivedAt", "deletedAt") {
+				return childRead{unknown: true}
+			}
+			if !uniquePageFields(show.Thread, "status") {
+				t.Status = ""
+			}
+			ambiguous = true
+		}
+	}
 	pending, unknown := a.childPending(ctx, id)
-	return childRead{thread: t, pending: pending, unknown: unknown}
+	return childRead{thread: t, pending: pending, unknown: unknown || ambiguous}
 }
