@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "id": "assignment_11111111111111111111111111111111",
+  "revisions": [
+    {
+      "revision": 1, "recordedAt": "2026-01-05T08:00:00Z",
+      "binding": {
+        "loop": "example-private", "config": "/private/example/config.yaml", "runtime": "/private/example/state",
+        "coordinator": "thr_example_parent", "owner": "thr_example_parent", "generation": 1,
+        "goal": "goal_22222222222222222222222222222222", "goalRevision": 1
+      },
+      "inventory": {
+        "observedAt": "2026-01-05T08:00:00Z", "coverage": "observed_direct_children",
+        "lanes": [{"thread": "thr_example_first", "execution": "idle", "archived": false}]
+      },
+      "rows": [{
+        "spec": {"id": "private-docs", "lane": "thr_example_first", "scopeRefs": ["example-scope"], "authorizationRefs": ["example-review"]},
+        "revision": 1, "handoffRevision": 0, "acknowledged": 0
+      }]
+    },
+    {
+      "revision": 2, "recordedAt": "2026-01-05T08:30:00Z",
+      "binding": {
+        "loop": "example-private", "config": "/private/example/config.yaml", "runtime": "/private/example/state",
+        "coordinator": "thr_example_parent", "owner": "thr_example_parent", "generation": 1,
+        "goal": "goal_22222222222222222222222222222222", "goalRevision": 1
+      },
+      "inventory": {
+        "observedAt": "2026-01-05T08:30:00Z", "coverage": "observed_direct_children",
+        "lanes": [{"thread": "thr_example_next", "execution": "idle", "archived": false}]
+      },
+      "rows": [{
+        "spec": {"id": "private-docs", "lane": "thr_example_next", "scopeRefs": ["example-scope"], "authorizationRefs": ["example-review"]},
+        "revision": 2, "handoffRevision": 0, "acknowledged": 0
+      }]
+    }
+  ]
+}
