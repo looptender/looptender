@@ -203,3 +203,81 @@ func TestBBTickChildListingEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestBBTickMalformedSiblingDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		workFirst, timely, stop bool
+	}{
+		{"input before slow read", false, false, false},
+		{"slow lane listed first", true, false, false},
+		{"both questions confirmed", true, true, false},
+		{"stop wins", false, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t, true, false)
+			if tc.stop {
+				if _, err := control.Update(w.dir, func(f *control.File) { f.Stop, f.Paused = true, true }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				defer cancel()
+				questions, stops := 0, 0
+				run := func(c context.Context, _ string, args ...string) ([]byte, error) {
+					switch strings.Join(args, " ") {
+					case "thread show thr_primary --json":
+						return []byte(`{"thread":{"id":"thr_primary","status":"active"}}`), nil
+					case "thread list --parent-thread thr_primary --include-hidden --json":
+						if tc.workFirst {
+							return []byte(`[{"id":"thr_work"},{"id":"thr_ask"}]`), nil
+						}
+						return []byte(`[{"id":"thr_ask"},{"id":"thr_work"}]`), nil
+					case "thread show thr_ask --json":
+						return []byte(`{"thread":{"id":"thr_ask","parentThreadId":"thr_primary","status":"idle"}}`), nil
+					case "thread show thr_work --json":
+						return []byte(`{"thread":{"id":"thr_work","parentThreadId":"thr_primary","status":false}}`), nil
+					case "thread interactions list thr_work --json", "thread interactions list thr_ask --json":
+						questions++
+						if args[3] == "thr_work" && !tc.timely {
+							<-c.Done()
+							time.Sleep(100 * time.Millisecond)
+							return nil, c.Err()
+						}
+						return fmt.Appendf(nil, `[{"threadId":%q,"status":"pending"}]`, args[3]), nil
+					case "thread stop thr_primary --json":
+						stops++
+						return []byte(`{"ok":true}`), nil
+					case "concurrency-limit status --json":
+						return []byte("{}"), nil
+					}
+					t.Errorf("unexpected call %v", args)
+					return nil, fmt.Errorf("unexpected call")
+				}
+				opts := w.opts(t0)
+				opts.NewAdapter = func(agent config.Agent, dir, _ string) (adapter.Adapter, error) {
+					return bb.NewWithRunner(*agent.BB, run).WithStateDir(dir), nil
+				}
+				res, err := Tick(ctx, w.cfg, opts)
+				ctl, loadErr := control.Load(w.dir)
+				if err != nil || loadErr != nil || ctx.Err() != nil || questions != 2 || ctl.AwaitingUser == tc.stop {
+					t.Fatalf("tick=%v load=%v caller=%v questions=%d hold=%v", err, loadErr, ctx.Err(), questions, ctl.AwaitingUser)
+				}
+				if tc.stop {
+					if res.Action != "stop" || stops != 1 {
+						t.Fatalf("action=%s stops=%d", res.Action, stops)
+					}
+					return
+				}
+				want := "[thr_ask]"
+				if tc.timely {
+					want = "[thr_ask thr_work]"
+				}
+				if stops != 0 || res.Action != "await_user" || w.reportTypes() != "await_user" || fmt.Sprint(w.reports[0].Data["children"]) != want {
+					t.Fatalf("action=%s stops=%d reports=%v", res.Action, stops, w.reports)
+				}
+			})
+		})
+	}
+}

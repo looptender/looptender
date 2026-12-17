@@ -2021,7 +2021,7 @@ A lane that has finished and is now idle no longer blocks its parent. An idle pa
 
 **When the list fills a page** (unreleased, offline fixtures). BB 0.52.0 defaults to 200 rows. Below 200, Looptender lists the lanes once. If the first response exceeds 200 rows, it inspects none. At exactly 200 it checks the listed lanes and their pending interactions before reading any background work logs. It inspects each ID at most once. Missing, archived, deleted or re-parented lanes do not count as active and cannot verify a full page.
 
-If an interaction check confirms pending input, Looptender skips both the background work logs and the extra listing and returns the verified lane IDs in sorted order for escalation. The listing’s `hasPendingInteraction` flag alone cannot trigger a hold. At any list size, a malformed flag or one that conflicts with the interaction check leaves discovery unverified.
+If an interaction check confirms pending input, Looptender skips both the background work logs and the extra listing and returns the verified lane IDs in sorted order for escalation. The listing’s `hasPendingInteraction` flag alone cannot trigger a hold. At any list size, a malformed flag or one that conflicts with the interaction check leaves discovery unverified. The same rule applies to a flag supplied by `thread show`.
 
 **Below 200 rows** (unreleased, offline fixtures), an ID alone still suffices to check a lane. The parent, status, archive and deletion fields must agree with the individual check when supplied. If `thread show` reports active background agents, the list must account for them. Malformed activity counts or conflicting evidence block an ordinary wake and leave the list incomplete for assignments and lane progress. Looptender tries again on the next check.
 
@@ -2055,7 +2055,9 @@ This acceleration applies to `keepgoing daemon` only. Cron, BB automations, and 
 
 ### Lane permission prompts and questions
 
-For four or more lanes, the BB adapter checks up to four lanes concurrently within the existing observation deadline. It processes results in listing order and updates background work records serially. If the deadline expires, lane status stays unverified and ordinary wakes wait for a complete check.
+For four or more lanes, the BB adapter checks up to four lanes concurrently. It processes results in listing order and updates background work records serially. If the discovery deadline expires, lane status stays unverified and ordinary wakes wait for a complete check.
+
+**Unreleased, offline fixtures.** Discovery uses at most three quarters of the caller’s remaining time, within the existing adapter timeout. This leaves time to record confirmed input or stop the parent when requested. When BB identifies a current direct lane but returns an unreadable status, Looptender checks that lane’s interactions after the other lanes, within the same deadline. A late reply cannot establish pending input. Cancellation and cleanup can still exhaust the caller’s time.
 
 After verifying each lane's identity and parent relationship, looptender runs `bb thread interactions list <child-id> --json`. An interaction with that lane's `threadId` and `status: pending` means human input is needed. Permission prompts, questions, and other pending interaction forms all count; their text, commands, answers, and payloads are never used or included in reports. Only verified lane IDs are retained in the reason and report metadata.
 
@@ -2280,7 +2282,9 @@ With the option on, a lane that a check saw working and a later check finds in e
 
 **Which lanes.**
 
-- **Seen working first.** A lane is retried only if an earlier check, made with the option on, saw it `active`. This excludes a lane that had already failed before the loop first saw it active. In particular it excludes every lane that was already in error when the option was switched on, including when it is switched on in the middle of an outage: those lanes stay as they are until something else makes them work again, after which a later failure is recoverable. The rule exists so that opting in cannot restart work the session had abandoned.
+**Unreleased, offline fixtures.** A lane with conflicting evidence, including a disputed background count or pending flag, cannot count as working or qualify for a retry on that check. Other verified lanes remain eligible. The final `thread show` check rejects repeated or differently cased keys in the response envelope and in the lane’s identity, parent, status, archive, deletion, queue and pending fields. A supplied queue count must be a nonnegative integer.
+
+- **Seen working first.** A lane is retried only if an earlier check, made with the option on, saw it `active` or verified recent background work while it was idle. This excludes a lane that had already failed before the loop first saw it active. In particular it excludes every lane that was already in error when the option was switched on, including when it is switched on in the middle of an outage: those lanes stay as they are until something else makes them work again, after which a later failure is recoverable. The rule exists so that opting in cannot restart work the session had abandoned.
 - **Every fact established, on a fresh inspection.** Just before a retry, looptender reads the lane again: it must still be a direct child of the supervised thread, not archived or deleted, in `error`, with nothing queued, with no pending interaction, and with a failure that reads as `network`, `overloaded` or `unknown`. Anything that cannot be read leaves the lane alone.
 - **Never a lane waiting on a person.** A pending permission or question on a lane raises the loop's hold before any lane work, as before. A lane whose interactions cannot be read is treated as waiting on a person.
 - **Never a rate-limited lane or one that needs a login.** A retry would run into the same limit or the same sign-in. These lanes are left alone, announced to the session as before, and counted in the owner report below.

@@ -5,8 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,7 +42,10 @@ func (c childListing) matches(r childRead) bool {
 	if r.thread == nil {
 		return c == (childListing{ID: c.ID})
 	}
-	if (c.status != "" && c.status != r.status) || (c.hasPending && c.pending != r.pending) {
+	if (c.status != "" && c.status != r.status) || (c.hasPending && (r.unknown || c.pending != r.pending)) {
+		return false
+	}
+	if r.thread.Pending != nil && (r.unknown || string(r.thread.Pending) != strconv.FormatBool(r.pending)) {
 		return false
 	}
 	var shown listedCount
@@ -63,17 +66,22 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 	a.directChildren = &decide.DirectChildren{States: map[string]decide.ChildState{}}
 	exact := false
 	defer func() { a.directChildren.Complete = exact && !unverified }()
-	ctx, cancel := context.WithTimeout(ctx, a.Timeout)
+	budget := a.Timeout
+	if deadline, ok := ctx.Deadline(); ok {
+		left := time.Until(deadline)
+		budget = min(budget, left-left/4)
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	out, err := a.run(ctx, "", "thread", "list", "--parent-thread", a.cfg.Thread, "--include-hidden", "--json")
 	if err != nil || ctx.Err() != nil {
 		return 0, true, nil, nil, nil
 	}
-	children, valid := a.decodeChildListings(out)
+	disputed := make(map[string]bool)
+	children := a.decodeChildListings(out, disputed)
 	if children == nil {
 		return 0, true, nil, nil, nil
 	}
-	unverified = !valid
 	exact = len(children) < childPageSize
 	unique := children[:0]
 	seen := make(map[string]childListing, len(children))
@@ -83,7 +91,9 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 			continue
 		}
 		if previous, ok := seen[child.ID]; ok {
-			unverified = unverified || previous != child
+			if previous != child {
+				disputed[child.ID] = true
+			}
 			exact = false
 			continue
 		}
@@ -98,7 +108,10 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 	}
 	for i, child := range unique {
 		r := reads[i]
-		unverified = unverified || r.unknown || !child.matches(r)
+		if r.ambiguous || !child.matches(r) {
+			disputed[child.ID] = true
+		}
+		unverified = unverified || r.unknown
 		t := r.thread
 		if t == nil {
 			continue
@@ -109,9 +122,10 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 		a.childProviders[child.ID] = plainName(t.Provider, laneProviderName)
 		switch r.status {
 		case "active":
-			active++
 			healthy = append(healthy, child.ID)
-			a.activeChildIDs = append(a.activeChildIDs, child.ID)
+			if !r.unknown {
+				a.activeChildIDs = append(a.activeChildIDs, child.ID)
+			}
 		case "error":
 			errored = append(errored, child.ID)
 		case "idle":
@@ -121,8 +135,7 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 			}
 			if len(awaiting) > 0 || ctx.Err() != nil {
 				unverified = true
-			} else if a.recentTurnEnd(ctx, child.ID) {
-				active++
+			} else if a.recentTurnEnd(ctx, child.ID) && !r.unknown {
 				a.activeChildIDs = append(a.activeChildIDs, child.ID)
 			}
 		case "pending", "starting", "stopping":
@@ -135,11 +148,18 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 	sort.Strings(awaiting)
 	sort.Strings(errored)
 	sort.Strings(healthy)
-	if len(children) == childPageSize && !unverified && ctx.Err() == nil {
-		unverified = len(awaiting) > 0 || !a.verifyFullChildPage(ctx, seen)
+	if len(children) == childPageSize && !unverified && len(disputed) == 0 && ctx.Err() == nil {
+		unverified = len(awaiting) > 0 || !a.verifyFullChildPage(ctx, seen, disputed)
+	}
+	if len(disputed) != 0 {
+		unverified = true
+		exclude := func(id string) bool { return disputed[id] }
+		a.activeChildIDs = slices.DeleteFunc(a.activeChildIDs, exclude)
+		errored = slices.DeleteFunc(errored, exclude)
+		healthy = slices.DeleteFunc(healthy, exclude)
 	}
 	unverified = unverified || ctx.Err() != nil
-	return active, unverified, awaiting, errored, healthy
+	return len(a.activeChildIDs), unverified, awaiting, errored, healthy
 }
 
 type skippedPageValue struct{}
@@ -176,19 +196,18 @@ func uniquePageFields(raw []byte, names ...string) bool {
 	return err == nil && t == json.Delim('}')
 }
 
-func (a *Adapter) decodeChildListings(out []byte) ([]childListing, bool) {
+func (a *Adapter) decodeChildListings(out []byte, disputed map[string]bool) []childListing {
 	var rows []json.RawMessage
 	if json.Unmarshal(out, &rows) != nil || rows == nil || len(rows) > childPageSize {
-		return nil, false
+		return nil
 	}
 	children := make([]childListing, len(rows))
-	valid := true
 	for i, row := range rows {
 		if !children[i].decode(row, a.cfg.Thread) {
-			valid = false
+			disputed[children[i].ID] = true
 		}
 	}
-	return children, valid
+	return children
 }
 
 func (c *childListing) decode(row json.RawMessage, parent string) bool {
@@ -250,7 +269,7 @@ func (c *listedCount) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-func (a *Adapter) verifyFullChildPage(ctx context.Context, first map[string]childListing) bool {
+func (a *Adapter) verifyFullChildPage(ctx context.Context, first map[string]childListing, disputed map[string]bool) bool {
 	if len(a.directChildren.States) != childPageSize || ctx.Err() != nil {
 		return false
 	}
@@ -258,15 +277,23 @@ func (a *Adapter) verifyFullChildPage(ctx context.Context, first map[string]chil
 	if err != nil || ctx.Err() != nil {
 		return false
 	}
-	second, valid := a.decodeChildListings(out)
-	if !valid || len(second) != childPageSize {
+	second := a.decodeChildListings(out, disputed)
+	if second == nil {
 		return false
 	}
 	after := make(map[string]childListing, len(second))
 	for _, child := range second {
+		if _, duplicate := after[child.ID]; duplicate {
+			disputed[child.ID] = true
+		}
 		after[child.ID] = child
 	}
-	return maps.Equal(first, after)
+	for id, child := range first {
+		if child != after[id] {
+			disputed[id] = true
+		}
+	}
+	return len(second) == childPageSize && len(disputed) == 0
 }
 
 func matchesListedField(raw json.RawMessage, expected string) bool {
@@ -354,28 +381,49 @@ type childThread struct {
 	Parent     json.RawMessage `json:"parentThreadId"`
 	Status     json.RawMessage `json:"status"`
 	Agents     json.RawMessage `json:"activeBackgroundAgentCount"`
+	Pending    json.RawMessage `json:"hasPendingInteraction"`
 	Title      *string         `json:"title"`
 	Provider   string          `json:"providerId"`
 	ArchivedAt *int64          `json:"archivedAt"`
 	DeletedAt  *int64          `json:"deletedAt"`
 }
 type childRead struct {
-	thread           *childThread
-	status           string
-	pending, unknown bool
+	thread                      *childThread
+	status                      string
+	pending, unknown, ambiguous bool
 }
 
 func (a *Adapter) readChildren(ctx context.Context, children []childListing) []childRead {
 	results := make([]childRead, len(children))
-	const workers = 4
-	if len(children) < workers {
-		for i, c := range children {
-			results[i] = a.readChild(ctx, c.ID)
+	runChildReads(ctx, len(children), func(i int) {
+		results[i] = a.readChild(ctx, children[i].ID)
+	})
+	var missingStatus []int
+	for i, r := range results {
+		if r.thread != nil && r.status == "" {
+			missingStatus = append(missingStatus, i)
 		}
-		return results
 	}
-	jobs := make(chan int, len(children))
-	for i := range children {
+	runChildReads(ctx, len(missingStatus), func(i int) {
+		r := &results[missingStatus[i]]
+		r.pending, _ = a.childPending(ctx, r.thread.ID)
+	})
+	return results
+}
+
+func runChildReads(ctx context.Context, count int, read func(int)) {
+	const workers = 4
+	if count < workers {
+		for i := range count {
+			if ctx.Err() != nil {
+				return
+			}
+			read(i)
+		}
+		return
+	}
+	jobs := make(chan int, count)
+	for i := range count {
 		jobs <- i
 	}
 	close(jobs)
@@ -386,12 +434,11 @@ func (a *Adapter) readChildren(ctx context.Context, children []childListing) []c
 				if ctx.Err() != nil {
 					return
 				}
-				results[i] = a.readChild(ctx, children[i].ID)
+				read(i)
 			}
 		})
 	}
 	wg.Wait()
-	return results
 }
 
 func (a *Adapter) readChild(ctx context.Context, id string) childRead {
@@ -402,28 +449,19 @@ func (a *Adapter) readChild(ctx context.Context, id string) childRead {
 	if ctx.Err() != nil {
 		return childRead{unknown: true}
 	}
-	var resp struct {
-		OK     json.RawMessage `json:"ok"`
-		Error  json.RawMessage `json:"error"`
-		Thread json.RawMessage `json:"thread"`
+	raw, gone := childShowBody(out)
+	if gone {
+		return childRead{}
 	}
-	if json.Unmarshal(out, &resp) != nil || !uniquePageFields(out, "ok", "error", "thread") {
-		return childRead{unknown: true}
-	}
-	if string(resp.OK) == "false" && (resp.Thread == nil || string(resp.Thread) == "null") && uniquePageFields(resp.Error, "code") {
-		if code, ok := envelopeError(out); ok && code == "thread_not_found" {
-			return childRead{}
-		}
-	}
-	if err != nil || (resp.OK != nil && string(resp.OK) != "true") || (resp.Error != nil && string(resp.Error) != "null") {
+	if err != nil || raw == nil {
 		return childRead{unknown: true}
 	}
 	t := new(childThread)
-	if json.Unmarshal(resp.Thread, t) != nil || t.ID != id {
+	if json.Unmarshal(raw, t) != nil || t.ID != id {
 		return childRead{unknown: true}
 	}
-	ambiguous := !uniquePageFields(resp.Thread, "id", "parentThreadId", "archivedAt", "deletedAt", "status", "activeBackgroundAgentCount")
-	if ambiguous && !uniquePageFields(resp.Thread, "id", "parentThreadId", "archivedAt", "deletedAt") {
+	ambiguous := !uniquePageFields(raw, "id", "parentThreadId", "archivedAt", "deletedAt", "status", "activeBackgroundAgentCount", "hasPendingInteraction")
+	if ambiguous && !uniquePageFields(raw, "id", "parentThreadId", "archivedAt", "deletedAt") {
 		return childRead{unknown: true}
 	}
 	if (t.ArchivedAt != nil && *t.ArchivedAt <= 0) || (t.DeletedAt != nil && *t.DeletedAt <= 0) {
@@ -438,9 +476,29 @@ func (a *Adapter) readChild(ctx context.Context, id string) childRead {
 	}
 
 	var status string
-	if (ambiguous && !uniquePageFields(resp.Thread, "status")) || json.Unmarshal(t.Status, &status) != nil {
-		status = ""
+	if (ambiguous && !uniquePageFields(raw, "status")) || json.Unmarshal(t.Status, &status) != nil || status == "" {
+		return childRead{thread: t, unknown: true}
 	}
 	pending, unknown := a.childPending(ctx, id)
-	return childRead{thread: t, status: status, pending: pending, unknown: unknown || ambiguous}
+	return childRead{thread: t, status: status, pending: pending, unknown: unknown, ambiguous: ambiguous}
+}
+
+func childShowBody(out []byte) (thread json.RawMessage, gone bool) {
+	var resp struct {
+		OK     json.RawMessage `json:"ok"`
+		Error  json.RawMessage `json:"error"`
+		Thread json.RawMessage `json:"thread"`
+	}
+	if json.Unmarshal(out, &resp) != nil || !uniquePageFields(out, "ok", "error", "thread") {
+		return nil, false
+	}
+	if string(resp.OK) == "false" && (resp.Thread == nil || string(resp.Thread) == "null") && uniquePageFields(resp.Error, "code") {
+		if code, ok := envelopeError(out); ok && code == "thread_not_found" {
+			return nil, true
+		}
+	}
+	if (resp.OK != nil && string(resp.OK) != "true") || (resp.Error != nil && string(resp.Error) != "null") {
+		return nil, false
+	}
+	return resp.Thread, false
 }

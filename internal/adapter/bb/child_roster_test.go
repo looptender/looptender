@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -131,6 +132,62 @@ func TestChildRosterBackgroundScans(t *testing.T) {
 				if !a.directChildren.States[id].PendingInteraction {
 					t.Fatalf("missing pending interaction for %s", id)
 				}
+			}
+		})
+	}
+}
+
+func TestChildRecoveryUsesConsistentLanes(t *testing.T) {
+	const background = `{"id":"thr_work","activity":{"activeBackgroundAgentCount":1}}`
+	const flagged = `{"id":"thr_failed","hasPendingInteraction":true}`
+	for _, tc := range []struct {
+		name, work, failed string
+		full               bool
+	}{
+		{"counts and pending", background, flagged, false},
+		{"malformed rows", `{"id":"thr_work","activity":null}`, `{"id":"thr_failed","hasPendingInteraction":null}`, false},
+		{"status and duplicate", `{"id":"thr_work","status":"active"}`, `{"id":"thr_failed"},` + flagged, false},
+		{"changed full listing", background, flagged, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lists := 0
+			a := NewWithRunner(config.BB{Thread: "thr_parent"}, func(_ context.Context, _ string, args ...string) ([]byte, error) {
+				switch args[1] {
+				case "list":
+					lists++
+					rows := []string{tc.work, tc.failed, `{"id":"thr_good"}`, `{"id":"thr_retry"}`}
+					if tc.full {
+						if lists == 1 {
+							rows[0], rows[1] = `{"id":"thr_work"}`, `{"id":"thr_failed"}`
+						}
+						for len(rows) < 200 {
+							rows = append(rows, fmt.Sprintf(`{"id":"thr_example_%d"}`, len(rows)))
+						}
+					} else {
+						rows = append(rows, "false")
+					}
+					return []byte("[" + strings.Join(rows, ",") + "]"), nil
+				case "show":
+					status := "idle"
+					switch args[2] {
+					case "thr_good":
+						status = "active"
+					case "thr_failed", "thr_retry":
+						status = "error"
+					}
+					return fmt.Appendf(nil, `{"thread":{"id":%q,"parentThreadId":"thr_parent","status":%q,"activeBackgroundAgentCount":0}}`, args[2], status), nil
+				case "interactions":
+					return []byte("[]"), nil
+				case "log":
+					return []byte("[" + at(`{"type":"turn/completed","data":{"status":"completed"}}`, now.Add(-time.Minute)) + "]"), nil
+				}
+				t.Errorf("unexpected read %v", args)
+				return nil, fmt.Errorf("unexpected read")
+			})
+			a.CheckAt(now)
+			active, unknown, waiting, errored, healthy := a.childWork(context.Background())
+			if !unknown || a.directChildren.Complete || len(waiting) != 0 || (lists == 2) != tc.full || active != 1 || !slices.Equal(a.activeChildIDs, []string{"thr_good"}) || !slices.Equal(errored, []string{"thr_retry"}) || !slices.Contains(healthy, "thr_good") || slices.Contains(healthy, "thr_work") {
+				t.Fatalf("unverified=%t lists=%d active=%v errored=%v healthy=%v waiting=%v", unknown, lists, a.activeChildIDs, errored, healthy, waiting)
 			}
 		})
 	}

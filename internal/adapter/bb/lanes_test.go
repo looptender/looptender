@@ -553,3 +553,40 @@ func TestLaneSummarySaveRemovesTempsACrashedWriterLeft(t *testing.T) {
 		t.Fatalf("temp files after a save: %v", left)
 	}
 }
+
+func TestInspectLaneRequiresUnambiguousShow(t *testing.T) {
+	show := laneShow("error", `,"queuedMessageCount":0`)
+	for name, body := range map[string]string{
+		"duplicate envelope":       `{"thread":{},` + show[1:],
+		"aliased envelope":         strings.Replace(show, "thread", "Thread", 1),
+		"failed envelope":          `{"ok":false,` + show[1:],
+		"ambiguous success":        `{"ok":false,"ok":true,` + show[1:],
+		"error alongside thread":   `{"error":{},` + show[1:],
+		"duplicate identity":       laneShow("error", `,"id":"thr_lane_example1"`),
+		"ambiguous parent":         strings.Replace(show, `"parentThreadId"`, `"parentThreadId":"thr_other","parentThreadId"`, 1),
+		"aliased parent":           strings.Replace(show, "parentThreadId", "ParentThreadId", 1),
+		"aliased status":           laneShow("active", `,"Status":"error"`),
+		"escaped duplicate status": laneShow("idle", `,"statu\u0073":"error"`),
+		"archive":                  laneShow("error", `,"archivedAt":1,"archivedAt":null`),
+		"deletion":                 laneShow("error", `,"DeletedAt":null`),
+		"alias masks queued":       laneShow("error", `,"queuedMessageCount":2,"QueuedMessageCount":0`),
+		"null queue":               laneShow("error", `,"queuedMessageCount":null`),
+		"negative queue":           laneShow("error", `,"queuedMessageCount":-1`),
+		"pending flag":             laneShow("error", `,"hasPendingInteraction":true`),
+		"malformed flag":           laneShow("error", `,"hasPendingInteraction":0`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, w := newLane(t)
+			w.show = body
+			f := a.InspectLane(context.Background(), laneID)
+			if decide.LaneVerdictFor(f) == decide.LaneRetry || f.WaitingOnPerson || f.ClassKnown {
+				t.Fatalf("disputed show accepted: %+v", f)
+			}
+		})
+	}
+	a, w := newLane(t)
+	w.show = strings.Replace(show, `"status"`, `"extra":1,"extra":2,"statu\u0073"`, 1)
+	if f := a.InspectLane(context.Background(), laneID); decide.LaneVerdictFor(f) != decide.LaneRetry {
+		t.Fatalf("valid lane rejected: %+v", f)
+	}
+}

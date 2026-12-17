@@ -271,35 +271,33 @@ func (a *Adapter) InspectLane(ctx context.Context, id string) decide.LaneFacts {
 	if err != nil || ctx.Err() != nil {
 		return f
 	}
-	if _, bad := envelopeError(out); bad {
+	raw, _ := childShowBody(out)
+	if !uniquePageFields(raw, "id", "parentThreadId", "status", "archivedAt", "deletedAt", "queuedMessageCount", "hasPendingInteraction") {
 		return f
 	}
-	var resp struct {
-		Thread *struct {
-			ID         string          `json:"id"`
-			Parent     json.RawMessage `json:"parentThreadId"`
-			Status     string          `json:"status"`
-			Queued     int             `json:"queuedMessageCount"`
-			ArchivedAt *int64          `json:"archivedAt"`
-			DeletedAt  *int64          `json:"deletedAt"`
-		} `json:"thread"`
+	var t struct {
+		ID         string          `json:"id"`
+		Parent     *string         `json:"parentThreadId"`
+		Status     string          `json:"status"`
+		Queued     json.RawMessage `json:"queuedMessageCount"`
+		Pending    json.RawMessage `json:"hasPendingInteraction"`
+		ArchivedAt *int64          `json:"archivedAt"`
+		DeletedAt  *int64          `json:"deletedAt"`
 	}
-	if json.Unmarshal(out, &resp) != nil || resp.Thread == nil || resp.Thread.ID != id {
+	if json.Unmarshal(raw, &t) != nil || t.ID != id || t.Parent == nil || *t.Parent != a.cfg.Thread || t.Status == "" || t.ArchivedAt != nil || t.DeletedAt != nil {
 		return f
 	}
-	t := resp.Thread
-	var parent *string
-	if len(t.Parent) == 0 || json.Unmarshal(t.Parent, &parent) != nil || parent == nil || *parent != a.cfg.Thread || t.ArchivedAt != nil || t.DeletedAt != nil {
-		return f
+	if t.Queued != nil && (string(t.Queued) == "null" || json.Unmarshal(t.Queued, &f.Queued) != nil || f.Queued < 0) {
+		return decide.LaneFacts{}
 	}
 	f.Verified = true
 	f.Errored = t.Status == "error"
-	f.Queued = max(0, t.Queued)
 	if !f.Errored || f.Queued > 0 {
 		return f
 	}
 	pending, unknown := a.childPending(ctx, id)
-	f.InputKnown, f.WaitingOnPerson = !unknown, pending
+	f.WaitingOnPerson = pending
+	f.InputKnown = !unknown && (t.Pending == nil || string(t.Pending) == strconv.FormatBool(pending))
 	if !f.InputKnown || f.WaitingOnPerson {
 		return f
 	}
