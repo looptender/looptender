@@ -163,6 +163,46 @@ func TestACodexLaneWithGitGetsItsOwnRepositoryAndProfile(t *testing.T) {
 	}
 }
 
+func TestLaneGitReadsOriginFromExactCommonDirectory(t *testing.T) {
+	for _, kv := range os.Environ() {
+		if key, _, _ := strings.Cut(kv, "="); strings.HasPrefix(key, "GIT_") {
+			t.Setenv(key, "")
+			if err := os.Unsetenv(key); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	dir := canonicalTemp(t)
+	repo := filepath.Join(dir, "person")
+	decoy := filepath.Join(dir, "common")
+	common := decoy + " "
+	const want = "https://git.example.com/example/person.git"
+	runGitT(t, dir, "init", "-q", "-b", "main", "--separate-git-dir", common, repo)
+	runGitT(t, repo, "commit", "-q", "--allow-empty", "-m", "fictional base")
+	runGitT(t, repo, "remote", "add", "origin", want)
+	if err := os.Mkdir(decoy, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runGitT(t, dir, "config", "--file", filepath.Join(decoy, "config"), "remote.origin.url", "https://git.example.com/example/decoy.git")
+
+	state := filepath.Join(dir, "state")
+	if err := EnableWith(state, 3, 10, "codex", GitOptions{On: true}); err != nil {
+		t.Fatal(err)
+	}
+	d := (&fakeSpawn{}).deps(time.Now())
+	d.Git = RunGit
+	lane, err := Spawn(t.Context(), codexLaneRequest(t, state, repo, "docs", "main"), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := runGitT(t, lane.Worktree, "config", "--local", "--get", "remote.origin.url"); got != want {
+		t.Fatalf("lane origin %q, want %q", got, want)
+	}
+}
+
 func TestAResumedLaneGitLaneKeepsItsProfile(t *testing.T) {
 	dir := canonicalTemp(t)
 	repo, base := personRepo(t, dir, false)
