@@ -14,7 +14,7 @@ func boundWork() (Bindings, map[string]Owner) {
 			{ID: "attempt-2", Assignment: "task-1", Revision: 2, Lane: "lane-1", Kind: "work", DeclaredParallel: &parallel, Started: at(5), Ended: at(10), RetryOf: "attempt-1"},
 			{ID: "attempt-3", Assignment: "task-1", Revision: 2, Lane: "lane-2", Kind: "review", Started: at(10), Ended: at(12), Outcome: &accepted},
 		},
-	}, map[string]Owner{"docs": {Lane: "thr_example_docs", Revision: 2}}
+	}, map[string]Owner{"docs": {Lane: "thr_example_docs", Revision: 2, Since: at(0)}}
 }
 
 func TestBoundExport(t *testing.T) {

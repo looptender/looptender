@@ -10,6 +10,7 @@ import (
 type Owner struct {
 	Lane     string
 	Revision uint64
+	Since    time.Time
 }
 
 type Alias struct {
@@ -79,7 +80,8 @@ func (b Bindings) taskOwners(owners map[string]Owner, laneAliases map[string]str
 		if !exists || laneAliases[owner.Lane] == "" {
 			return nil, errors.New("missing assignment or owner alias")
 		}
-		byTask[task] = Owner{Lane: laneAliases[owner.Lane], Revision: owner.Revision}
+		owner.Lane = laneAliases[owner.Lane]
+		byTask[task] = owner
 	}
 	return byTask, nil
 }
@@ -114,6 +116,9 @@ func BuildExport(b Bindings, owners map[string]Owner) (Export, error) {
 		}
 		if v.Started.IsZero() || v.Ended.IsZero() || !v.Ended.After(v.Started) {
 			return Export{}, errors.New("missing or invalid attempt times")
+		}
+		if owner.Since.IsZero() || v.Started.Before(owner.Since) {
+			return Export{}, errors.New("assignment revision not established at attempt start")
 		}
 		for _, p := range x.Attempts {
 			if p.Lane == v.Lane && v.Started.Before(p.Ended) && p.Started.Before(v.Ended) {

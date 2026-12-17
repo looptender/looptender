@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"regexp"
 	"time"
 	"unicode/utf8"
 
@@ -60,16 +61,48 @@ func parseLaneWorkExport(b []byte) laneoverhead.Export {
 	return x
 }
 
+var laneWorkTimeSyntax = regexp.MustCompile(`^"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])"$`)
+
+type laneWorkTimestamp struct{}
+
+func (*laneWorkTimestamp) UnmarshalJSON(raw []byte) error {
+	var t time.Time
+	if !laneWorkTimeSyntax.Match(raw) || t.UnmarshalJSON(raw) != nil {
+		return fmt.Errorf("invalid lane work timestamp")
+	}
+	_, err := t.UTC().MarshalJSON()
+	return err
+}
+
+func validLaneWorkTimes(raw []byte) bool {
+	var times struct {
+		From, To  laneWorkTimestamp
+		Attempts  []struct{ Started, Ended laneWorkTimestamp }
+		Revisions []struct {
+			RecordedAt laneWorkTimestamp
+			Inventory  struct{ ObservedAt laneWorkTimestamp }
+			Rows       []struct {
+				Handoff *struct{ DeclaredAt laneWorkTimestamp }
+			}
+		}
+	}
+	return json.Unmarshal(raw, &times) == nil
+}
+
 func exportLaneWork(e env, capturePath, bindingsPath string) int {
 	raw, err := readUsageRankFile(bindingsPath)
 	var b laneoverhead.Bindings
-	if err != nil || !usageTypedFields(raw, reflect.TypeOf(b)) || json.Unmarshal(raw, &b) != nil {
+	if err != nil || !usageTypedFields(raw, reflect.TypeOf(b)) || !validLaneWorkTimes(raw) || json.Unmarshal(raw, &b) != nil {
 		e.errf("usage-overhead: invalid or unreadable bindings")
 		return exitFailed
 	}
 	capture, err := readUsageRankFile(capturePath)
-	if err != nil || fmt.Sprintf("%x", sha256.Sum256(capture)) != b.CaptureSHA256 || !utf8.Valid(capture) || !duplicateGoalUnicode(capture) {
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(capture)) != b.CaptureSHA256 {
 		e.errf("usage-overhead: unreadable assignment capture or digest mismatch")
+		return exitFailed
+	}
+	if !utf8.Valid(capture) || !duplicateGoalUnicode(capture) || !validLaneWorkTimes(capture) {
+		e.errf("usage-overhead: invalid assignment capture encoding or timestamp")
 		return exitFailed
 	}
 	rows, err := control.LaneOverheadRows(capture, b.Record, b.RecordRevision)
@@ -79,7 +112,7 @@ func exportLaneWork(e env, capturePath, bindingsPath string) int {
 	}
 	owners := make(map[string]laneoverhead.Owner, len(rows))
 	for _, row := range rows {
-		owners[row.Spec.ID] = laneoverhead.Owner{Lane: row.Spec.Lane, Revision: row.Revision}
+		owners[row.ID] = laneoverhead.Owner{Lane: row.Lane, Revision: row.Revision, Since: row.Since}
 	}
 	x, err := laneoverhead.BuildExport(b, owners)
 	if err != nil {
