@@ -41,6 +41,37 @@ func TestStudioCoordinatorProjectPath(t *testing.T) {
 	}
 }
 
+func TestStudioCoordinatorDefaultBranchIdentity(t *testing.T) {
+	x := newCoordinatorLaunchTest(t)
+	const exact = "origin/release\u00a0"
+	const sibling = "origin/release"
+	x.git(t, "update-ref", "refs/remotes/"+exact, "HEAD")
+	x.git(t, "commit", "--allow-empty", "-q", "-m", "test: advance the sibling branch")
+	x.git(t, "update-ref", "refs/remotes/"+sibling, "HEAD")
+	x.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/"+exact)
+	want := x.git(t, "rev-parse", "refs/remotes/origin/HEAD")
+	other := x.git(t, "rev-parse", "refs/remotes/"+sibling)
+	if want == other {
+		t.Fatal("the two branches must have different commits")
+	}
+	rep := x.prepare(t, x.request())
+	if rep.Preview == nil {
+		t.Fatalf("prepare: %+v", rep.Result)
+	}
+	if rep.Preview.Base != exact || rep.Preview.BaseCommit != want {
+		t.Fatalf("review chose %q at %s, want %q at %s", rep.Preview.Base, rep.Preview.BaseCommit, exact, want)
+	}
+	x.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/"+sibling)
+	x.startsNothing(t, x.confirm(t, rep.Preview.Form), "review_again")
+	if len(x.launches(t).Entries) != 0 {
+		t.Fatal("changing the default branch counted as a launch")
+	}
+	rep = x.prepare(t, x.request())
+	if rep.Preview == nil || rep.Preview.Base != sibling || rep.Preview.BaseCommit != other {
+		t.Fatalf("expected the sibling branch at %s, got %+v, %+v", other, rep.Preview, rep.Result)
+	}
+}
+
 func TestStudioCoordinatorCommonDirectory(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires distinct directories with and without a trailing space")

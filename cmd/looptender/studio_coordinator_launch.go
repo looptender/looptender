@@ -715,7 +715,7 @@ func studioCoordinatorMakeHome(home, repo string) error {
 }
 
 func studioCoordinatorBase(ctx context.Context, repo string) (string, string, time.Time, error) {
-	choice := studioWorkRepoChoice(ctx, studioCoordinatorGitText, repo)
+	choice := studioWorkRepoChoice(ctx, studioCoordinatorGit, repo)
 	if choice.Unreadable != "" || choice.DefaultBase == "" {
 		return "", "", time.Time{}, coordinatorProblem("project", "The project's branches cannot be read locally.")
 	}

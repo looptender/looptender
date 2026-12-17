@@ -1232,9 +1232,14 @@ with one read before it:
    is one), `bases` (at most 200 local and `origin/` branches, `defaultBase`
    first, then by most recent commit; `basesTruncated` when cut) and
    `unreadable` with a plain reason when the folder is gone or git cannot read
-   it. `defaultBase` is `origin/HEAD` when it is set, otherwise the first of
-   `origin/main`, `origin/master`, `main` and `master` that exists, otherwise
-   `origin/main`. Branches are read with local `git for-each-ref` and
+   it. When Git reports a target for `origin/HEAD`, `defaultBase` is that
+   branch. If the target does not exactly match a listed, supported ref,
+   `unreadable` explains why there is no default. Without a reported target,
+   the first available choice is `origin/main`, `origin/master`, `main` or
+   `master`, then the first remaining origin or local branch, then
+   `origin/main` if none are listed. The API preserves Unicode whitespace
+   in branch names, including in a supplied `base`. Only an omitted or empty
+   `base` requests the default. Branches are read with local `git for-each-ref` and
    `git symbolic-ref` only, with optional locks off, a 5 second timeout and no
    network. `lanes` carries whether lanes are on and the running and daily
    caps; `hold` is the parent's hold reason, empty when it may start a lane.
@@ -1316,11 +1321,12 @@ What the review shows, and what the launch is limited to:
 
 - **Project and base.** The project must be the top folder of a Git checkout
   with a commit and no uncommitted changes to tracked files. Give its full
-  path. Spaces within the path are fine. Studio refuses line breaks and
-  leading or trailing whitespace in the supplied path or its resolved target
-  so that removing a space cannot select another checkout. The base is the
-  repository's default base as for lanes, read from the local ref as it
-  stands; the review shows its commit and time.
+  path. Spaces within the path are fine. The API refuses line breaks and
+  leading or trailing whitespace in the `project` value it receives or its
+  resolved target. The bundled Studio form still trims manually entered
+  paths before sending them. Use the project picker to preserve the path.
+  The base follows the same rule as for lanes. The API reads the exact
+  local ref and shows its commit and time in the review.
 - **No fetch, no driver.** Every Git call a coordinator launch makes,
   including the setup's own progress fingerprint of the new worktree, goes
   through one helper (`internal/gitexec`) that drops every `GIT_*` variable it

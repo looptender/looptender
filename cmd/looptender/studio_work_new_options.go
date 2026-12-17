@@ -61,7 +61,14 @@ func studioRunGit(ctx context.Context, repo string, args ...string) (string, err
 	if err := cmd.Run(); err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(out.String()), nil
+	return out.String(), nil
+}
+
+func studioWorkRefName(line string) string {
+	if ref, ok := strings.CutSuffix(line, "\n"); ok {
+		return strings.TrimSuffix(ref, "\r")
+	}
+	return line
 }
 
 func studioWorkRepoChoice(ctx context.Context, run studioGitRunner, repo string) studioWorkRepoOption {
@@ -79,8 +86,8 @@ func studioWorkRepoChoice(ctx context.Context, run studioGitRunner, repo string)
 	}
 	seen := map[string]bool{}
 	var remote, local []string
-	for _, ref := range strings.Split(refs, "\n") {
-		ref = strings.TrimSpace(ref)
+	for line := range strings.Lines(refs) {
+		ref := studioWorkRefName(line)
 		if ref == "" || ref == "origin" || strings.HasSuffix(ref, "/HEAD") || seen[ref] || !studioWorkValidRef(ref) {
 			continue
 		}
@@ -91,11 +98,18 @@ func studioWorkRepoChoice(ctx context.Context, run studioGitRunner, repo string)
 			local = append(local, ref)
 		}
 	}
-	if head, err := run(ctx, repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"); err == nil && seen[head] {
+	if out, err := run(ctx, repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"); err == nil {
+		head := studioWorkRefName(out)
+		if !seen[head] {
+			opt.Unreadable = "The branch named by origin/HEAD could not be matched to a local ref."
+			return opt
+		}
 		opt.DefaultBase = head
 	}
-	if cur, err := run(ctx, repo, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil && studioWorkValidRef(cur) {
-		opt.Current = cur
+	if out, err := run(ctx, repo, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
+		if cur := studioWorkRefName(out); studioWorkValidRef(cur) {
+			opt.Current = cur
+		}
 	}
 	if opt.DefaultBase == "" {
 		for _, c := range []string{"origin/main", "origin/master", "main", "master"} {
