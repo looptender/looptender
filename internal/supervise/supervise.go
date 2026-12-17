@@ -601,6 +601,18 @@ func (t *tick) label(target string) string {
 	return target + " (" + a.Describe() + ")"
 }
 
+func (t *tick) childInput(a adapter.Adapter, gate decide.Control, obs decide.Observation) error {
+	t.awaitingChildren = obs.AwaitingChildren
+	d := t.decide("child_input", decide.Input{Control: gate, Obs: obs})
+	t.res.Action, t.res.Reason = string(d.Action), d.Reason
+	t.res.Reprompts, t.st.LastState = t.st.Reprompts, string(obs.State)
+	var actErr error
+	if !t.opts.DryRun {
+		actErr = t.act(a, d)
+	}
+	return t.record(actErr)
+}
+
 func (t *tick) run() error {
 	loop, res := t.loop, t.res
 	ctl, err := control.Load(loop.StateDir)
@@ -788,7 +800,8 @@ func (t *tick) run() error {
 	t.observedTarget = target
 	obs, err := t.observe(a)
 	t.graphChildren(agent.Adapter, target, obs, err != nil)
-	if err == nil {
+	reviewProgress := agent.BB.RetryErroredLanes() && len(obs.ErroredChildren) > 0 && len(obs.AwaitingChildren) == 0 && !obs.ChildrenUnverified
+	if err == nil && !reviewProgress {
 		t.observeLaneProgress(obs, target, agent)
 	}
 	t.incidentObservation = incident.Observed(obs, agent.Adapter, err != nil)
@@ -815,15 +828,8 @@ func (t *tick) run() error {
 		res.RetrySignal = "declined"
 	}
 	if len(obs.AwaitingChildren) > 0 {
-		t.awaitingChildren = obs.AwaitingChildren
-		d := t.decide("child_input", decide.Input{Control: gate, Obs: obs})
-		res.Action, res.Reason, res.Window = string(d.Action), d.Reason, "not checked"
-		res.Reprompts, t.st.LastState = t.st.Reprompts, string(obs.State)
-		var actErr error
-		if !t.opts.DryRun {
-			actErr = t.act(a, d)
-		}
-		return t.record(actErr)
+		res.Window = "not checked"
+		return t.childInput(a, gate, obs)
 	}
 	if obs.DeferredInteraction {
 		d := t.decide("normal", decide.Input{Control: gate, Obs: obs})
@@ -1031,7 +1037,25 @@ func (t *tick) run() error {
 	}
 	in.UnannouncedErroredChildren = len(unannounced)
 	in.ChildErrorNoticeAttempts, in.MaxChildErrorNotices = t.st.ChildErrorNoticeAttempts, loop.Errors.MaxReprompts
-	t.recoverLanes(a, agent, obs, decide.Decide(in), inWindow)
+	review := t.recoverLanes(a, agent, obs, decide.Decide(in), inWindow)
+	if review.unverified {
+		obs.ChildrenUnverified, obs.DirectChildren = true, nil
+		if review.pending != "" {
+			obs.AwaitingChildren = []string{review.pending}
+		}
+		in.Obs, in.AssignmentReady = obs, 0
+		t.incidentObservation = incident.Observed(obs, agent.Adapter, false)
+	}
+	if reviewProgress {
+		t.observeLaneProgress(obs, target, agent)
+	}
+	if review.controlBlocked {
+		res.Action, res.Reason = string(decide.None), "controls prevented lane recovery"
+		return t.record(nil)
+	}
+	if len(obs.AwaitingChildren) > 0 {
+		return t.childInput(a, gate, obs)
+	}
 	unannounced = t.lanesNotInRecovery(unannounced)
 	t.childNoticeKept, t.childNoticeNew = kept, unannounced
 	if !t.opts.DryRun {

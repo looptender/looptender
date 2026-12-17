@@ -63,6 +63,7 @@ func (a *Adapter) recentTurnEnd(ctx context.Context, id string) bool {
 
 func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, awaiting, errored, healthy []string) {
 	a.activeChildIDs, a.childTitles, a.childProviders = nil, map[string]string{}, map[string]string{}
+	a.inputUnknown = make(map[string]bool)
 	a.directChildren = &decide.DirectChildren{States: map[string]decide.ChildState{}}
 	exact := false
 	defer func() { a.directChildren.Complete = exact && !unverified }()
@@ -78,7 +79,7 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 		return 0, true, nil, nil, nil
 	}
 	disputed := make(map[string]bool)
-	children := a.decodeChildListings(out, disputed)
+	children := a.decodeChildListings(out, childPageSize, disputed)
 	if children == nil {
 		return 0, true, nil, nil, nil
 	}
@@ -127,6 +128,9 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 				a.activeChildIDs = append(a.activeChildIDs, child.ID)
 			}
 		case "error":
+			if r.unknown {
+				a.inputUnknown[child.ID] = true
+			}
 			errored = append(errored, child.ID)
 		case "idle":
 			healthy = append(healthy, child.ID)
@@ -196,9 +200,9 @@ func uniquePageFields(raw []byte, names ...string) bool {
 	return err == nil && t == json.Delim('}')
 }
 
-func (a *Adapter) decodeChildListings(out []byte, disputed map[string]bool) []childListing {
+func (a *Adapter) decodeChildListings(out []byte, limit int, disputed map[string]bool) []childListing {
 	var rows []json.RawMessage
-	if json.Unmarshal(out, &rows) != nil || rows == nil || len(rows) > childPageSize {
+	if json.Unmarshal(out, &rows) != nil || rows == nil || len(rows) > limit {
 		return nil
 	}
 	children := make([]childListing, len(rows))
@@ -274,12 +278,9 @@ func (a *Adapter) verifyFullChildPage(ctx context.Context, first map[string]chil
 		return false
 	}
 	out, err := a.run(ctx, "", "thread", "list", "--parent-thread", a.cfg.Thread, "--include-hidden", "--limit", strconv.Itoa(childPageSize+1), "--json")
-	if err != nil || ctx.Err() != nil {
-		return false
-	}
-	second := a.decodeChildListings(out, disputed)
-	if second == nil {
-		return false
+	var second []childListing
+	if err == nil && ctx.Err() == nil {
+		second = a.decodeChildListings(out, childPageSize+1, disputed)
 	}
 	after := make(map[string]childListing, len(second))
 	for _, child := range second {

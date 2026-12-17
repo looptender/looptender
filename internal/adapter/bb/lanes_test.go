@@ -39,7 +39,7 @@ func newLane(t *testing.T) (*Adapter, *laneWorld) {
 	t.Helper()
 	start := now.Add(-10 * time.Minute)
 	w := &laneWorld{
-		show:         laneShow("error", ""),
+		show:         laneShow("error", `,"queuedMessageCount":0`),
 		interactions: `[]`,
 		log:          `[` + at(turnStarted, start) + `,` + at(providerError("network", nil, "econnreset", false), start.Add(time.Minute)) + `,` + at(turnFailed, start.Add(2*time.Minute)) + `]`,
 		explain:      fmt.Sprintf(`{"threadId":%q,"diagnostic":null}`, laneID),
@@ -98,16 +98,16 @@ func TestInspectLaneEstablishesEachFact(t *testing.T) {
 	}{
 		"another thread's child": {func(w *laneWorld) { w.show = strings.Replace(w.show, laneParent, "thr_example999", 1) }, decide.LaneUnverified},
 		"no parent": {func(w *laneWorld) {
-			w.show = fmt.Sprintf(`{"thread":{"id":%q,"parentThreadId":null,"status":"error"}}`, laneID)
+			w.show = fmt.Sprintf(`{"thread":{"id":%q,"parentThreadId":null,"status":"error","queuedMessageCount":0}}`, laneID)
 		}, decide.LaneUnverified},
 		"a different thread's status":     {func(w *laneWorld) { w.show = strings.Replace(w.show, laneID, "thr_lane_example2", 1) }, decide.LaneUnverified},
-		"archived":                        {func(w *laneWorld) { w.show = laneShow("error", `,"archivedAt":1700000000000`) }, decide.LaneUnverified},
-		"deleted":                         {func(w *laneWorld) { w.show = laneShow("error", `,"deletedAt":1700000000000`) }, decide.LaneUnverified},
+		"archived":                        {func(w *laneWorld) { w.show = laneShow("error", `,"queuedMessageCount":0,"archivedAt":1700000000000`) }, decide.LaneUnverified},
+		"deleted":                         {func(w *laneWorld) { w.show = laneShow("error", `,"queuedMessageCount":0,"deletedAt":1700000000000`) }, decide.LaneUnverified},
 		"status unreadable":               {func(w *laneWorld) { w.show = "" }, decide.LaneUnverified},
 		"status is an error envelope":     {func(w *laneWorld) { w.show = `{"ok":false,"error":{"code":"thread_not_found"}}` }, decide.LaneUnverified},
 		"status is not JSON":              {func(w *laneWorld) { w.show = "PRIVATE_LANE_TEXT" }, decide.LaneUnverified},
-		"working again":                   {func(w *laneWorld) { w.show = laneShow("active", "") }, decide.LaneNotInError},
-		"idle again":                      {func(w *laneWorld) { w.show = laneShow("idle", "") }, decide.LaneNotInError},
+		"working again":                   {func(w *laneWorld) { w.show = laneShow("active", `,"queuedMessageCount":0`) }, decide.LaneNotInError},
+		"idle again":                      {func(w *laneWorld) { w.show = laneShow("idle", `,"queuedMessageCount":0`) }, decide.LaneNotInError},
 		"a retry is queued":               {func(w *laneWorld) { w.show = laneShow("error", `,"queuedMessageCount":1`) }, decide.LaneQueued},
 		"waiting on a person":             {func(w *laneWorld) { w.interactions = fmt.Sprintf(`[{"threadId":%q,"status":"pending"}]`, laneID) }, decide.LaneWaitingPerson},
 		"interactions unreadable":         {func(w *laneWorld) { w.interactions = "" }, decide.LaneWaitingPerson},
@@ -230,7 +230,7 @@ func laneLogWithText(start time.Time) string {
 func TestLaneMessageTextIsNeverDecodedOrStored(t *testing.T) {
 	a, w := newLane(t)
 	w.log = laneLogWithText(now.Add(-10 * time.Minute))
-	w.show = fmt.Sprintf(`{"thread":{"id":%q,"parentThreadId":%q,"status":"error","title":%q,"titleFallback":%q}}`, laneID, laneParent, laneText, laneText)
+	w.show = fmt.Sprintf(`{"thread":{"id":%q,"parentThreadId":%q,"status":"error","queuedMessageCount":0,"title":%q,"titleFallback":%q}}`, laneID, laneParent, laneText, laneText)
 	w.interactions = fmt.Sprintf(`[{"threadId":%q,"status":"resolved","prompt":%q,"response":%q}]`, laneID, laneText, laneText)
 	f := a.InspectLane(context.Background(), laneID)
 	if decide.LaneVerdictFor(f) != decide.LaneRetry {
@@ -562,18 +562,19 @@ func TestInspectLaneRequiresUnambiguousShow(t *testing.T) {
 		"failed envelope":          `{"ok":false,` + show[1:],
 		"ambiguous success":        `{"ok":false,"ok":true,` + show[1:],
 		"error alongside thread":   `{"error":{},` + show[1:],
-		"duplicate identity":       laneShow("error", `,"id":"thr_lane_example1"`),
+		"duplicate identity":       laneShow("error", `,"queuedMessageCount":0,"id":"thr_lane_example1"`),
 		"ambiguous parent":         strings.Replace(show, `"parentThreadId"`, `"parentThreadId":"thr_other","parentThreadId"`, 1),
 		"aliased parent":           strings.Replace(show, "parentThreadId", "ParentThreadId", 1),
-		"aliased status":           laneShow("active", `,"Status":"error"`),
-		"escaped duplicate status": laneShow("idle", `,"statu\u0073":"error"`),
-		"archive":                  laneShow("error", `,"archivedAt":1,"archivedAt":null`),
-		"deletion":                 laneShow("error", `,"DeletedAt":null`),
+		"aliased status":           laneShow("active", `,"queuedMessageCount":0,"Status":"error"`),
+		"escaped duplicate status": laneShow("idle", `,"queuedMessageCount":0,"statu\u0073":"error"`),
+		"archive":                  laneShow("error", `,"queuedMessageCount":0,"archivedAt":1,"archivedAt":null`),
+		"deletion":                 laneShow("error", `,"queuedMessageCount":0,"DeletedAt":null`),
 		"alias masks queued":       laneShow("error", `,"queuedMessageCount":2,"QueuedMessageCount":0`),
+		"missing queue":            laneShow("error", ""),
 		"null queue":               laneShow("error", `,"queuedMessageCount":null`),
 		"negative queue":           laneShow("error", `,"queuedMessageCount":-1`),
-		"pending flag":             laneShow("error", `,"hasPendingInteraction":true`),
-		"malformed flag":           laneShow("error", `,"hasPendingInteraction":0`),
+		"pending flag":             laneShow("error", `,"queuedMessageCount":0,"hasPendingInteraction":true`),
+		"malformed flag":           laneShow("error", `,"queuedMessageCount":0,"hasPendingInteraction":0`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, w := newLane(t)
@@ -588,5 +589,42 @@ func TestInspectLaneRequiresUnambiguousShow(t *testing.T) {
 	w.show = strings.Replace(show, `"status"`, `"extra":1,"extra":2,"statu\u0073"`, 1)
 	if f := a.InspectLane(context.Background(), laneID); decide.LaneVerdictFor(f) != decide.LaneRetry {
 		t.Fatalf("valid lane rejected: %+v", f)
+	}
+}
+
+func TestRetryNeedsKnownInputAtBothReads(t *testing.T) {
+	for _, tc := range []struct {
+		name, initial, final string
+		want                 decide.LaneVerdict
+		pending              bool
+	}{
+		{"unverified first", "null", "[]", decide.LaneWaitingPerson, false},
+		{"resolving first", `[{"threadId":"thr_lane_example1","status":"resolving"}]`, "[]", decide.LaneWaitingPerson, false},
+		{"pending last", "null", `[42,{"threadId":"thr_lane_example1","status":"pending"}]`, decide.LaneWaitingPerson, true},
+		{"both clear", "[]", "[]", decide.LaneRetry, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, w := newLane(t)
+			run := a.run
+			a.run = func(ctx context.Context, stdin string, args ...string) ([]byte, error) {
+				if args[1] == "list" {
+					return []byte(`[{"id":"thr_lane_example1"}]`), nil
+				}
+				return run(ctx, stdin, args...)
+			}
+			ctx := context.Background()
+			w.interactions = tc.initial
+			a.childWork(ctx)
+			w.interactions = tc.final
+			f := a.InspectLane(ctx, laneID)
+			if decide.LaneVerdictFor(f) != tc.want || f.WaitingOnPerson != tc.pending {
+				t.Fatalf("inspection %+v", f)
+			}
+			w.interactions = "[]"
+			a.childWork(ctx)
+			if f := a.InspectLane(ctx, laneID); decide.LaneVerdictFor(f) != decide.LaneRetry {
+				t.Fatalf("next check %+v", f)
+			}
+		})
 	}
 }

@@ -279,7 +279,7 @@ func (a *Adapter) InspectLane(ctx context.Context, id string) decide.LaneFacts {
 		ID         string          `json:"id"`
 		Parent     *string         `json:"parentThreadId"`
 		Status     string          `json:"status"`
-		Queued     json.RawMessage `json:"queuedMessageCount"`
+		Queued     *int            `json:"queuedMessageCount"`
 		Pending    json.RawMessage `json:"hasPendingInteraction"`
 		ArchivedAt *int64          `json:"archivedAt"`
 		DeletedAt  *int64          `json:"deletedAt"`
@@ -287,9 +287,10 @@ func (a *Adapter) InspectLane(ctx context.Context, id string) decide.LaneFacts {
 	if json.Unmarshal(raw, &t) != nil || t.ID != id || t.Parent == nil || *t.Parent != a.cfg.Thread || t.Status == "" || t.ArchivedAt != nil || t.DeletedAt != nil {
 		return f
 	}
-	if t.Queued != nil && (string(t.Queued) == "null" || json.Unmarshal(t.Queued, &f.Queued) != nil || f.Queued < 0) {
-		return decide.LaneFacts{}
+	if t.Queued == nil || *t.Queued < 0 {
+		return f
 	}
+	f.Queued = *t.Queued
 	f.Verified = true
 	f.Errored = t.Status == "error"
 	if !f.Errored || f.Queued > 0 {
@@ -297,7 +298,7 @@ func (a *Adapter) InspectLane(ctx context.Context, id string) decide.LaneFacts {
 	}
 	pending, unknown := a.childPending(ctx, id)
 	f.WaitingOnPerson = pending
-	f.InputKnown = !unknown && (t.Pending == nil || string(t.Pending) == strconv.FormatBool(pending))
+	f.InputKnown = !a.inputUnknown[id] && !unknown && (t.Pending == nil || string(t.Pending) == strconv.FormatBool(pending))
 	if !f.InputKnown || f.WaitingOnPerson {
 		return f
 	}

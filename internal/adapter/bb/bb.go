@@ -30,6 +30,7 @@ type Adapter struct {
 	now            func() time.Time
 	activeChildIDs []string
 	directChildren *decide.DirectChildren
+	inputUnknown   map[string]bool
 	childTitles    map[string]string
 	turnEndedAt    time.Time
 	childProviders map[string]string

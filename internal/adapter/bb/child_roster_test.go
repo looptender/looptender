@@ -142,12 +142,13 @@ func TestChildRecoveryUsesConsistentLanes(t *testing.T) {
 	const flagged = `{"id":"thr_failed","hasPendingInteraction":true}`
 	for _, tc := range []struct {
 		name, work, failed string
-		full               bool
+		full, overflow     bool
 	}{
-		{"counts and pending", background, flagged, false},
-		{"malformed rows", `{"id":"thr_work","activity":null}`, `{"id":"thr_failed","hasPendingInteraction":null}`, false},
-		{"status and duplicate", `{"id":"thr_work","status":"active"}`, `{"id":"thr_failed"},` + flagged, false},
-		{"changed full listing", background, flagged, true},
+		{"counts and pending", background, flagged, false, false},
+		{"malformed rows", `{"id":"thr_work","activity":null}`, `{"id":"thr_failed","hasPendingInteraction":null}`, false, false},
+		{"status and duplicate", `{"id":"thr_work","status":"active"}`, `{"id":"thr_failed"},` + flagged, false, false},
+		{"changed full listing", background, flagged, true, false},
+		{"changed overflowing listing", background, flagged, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			lists := 0
@@ -163,11 +164,17 @@ func TestChildRecoveryUsesConsistentLanes(t *testing.T) {
 						for len(rows) < 200 {
 							rows = append(rows, fmt.Sprintf(`{"id":"thr_example_%d"}`, len(rows)))
 						}
+						if tc.overflow && lists == 2 {
+							rows = append(rows, `{"id":"thr_extra"}`)
+						}
 					} else {
 						rows = append(rows, "false")
 					}
 					return []byte("[" + strings.Join(rows, ",") + "]"), nil
 				case "show":
+					if args[2] == "thr_extra" {
+						t.Error("inspected overflow lane")
+					}
 					status := "idle"
 					switch args[2] {
 					case "thr_good":

@@ -48,7 +48,13 @@ func (t *tick) lanesPerDay() int {
 	return 2 * max(t.loop.Errors.MaxReprompts, 1)
 }
 
-func (t *tick) recoverLanes(a adapter.Adapter, agent config.Agent, obs decide.Observation, d decide.Decision, inWindow bool) {
+type laneReview struct {
+	pending        string
+	unverified     bool
+	controlBlocked bool
+}
+
+func (t *tick) recoverLanes(a adapter.Adapter, agent config.Agent, obs decide.Observation, d decide.Decision, inWindow bool) (review laneReview) {
 	if t.opts.DryRun {
 		return
 	}
@@ -205,11 +211,12 @@ func (t *tick) recoverLanes(a adapter.Adapter, agent config.Agent, obs decide.Ob
 			if rec.Blocked == "send_allowance" {
 				rec.Blocked = ""
 			}
-			if !t.tryLane(lr, rec, check, h, ids[h]) {
+			if !t.tryLane(lr, rec, check, h, ids[h], &review) {
 				break
 			}
 		}
 	}
+	review.controlBlocked = check.Waiting == "control"
 	retried = check.Retried
 	if len(check.NotRetried) == 0 {
 		check.NotRetried = nil
@@ -219,6 +226,7 @@ func (t *tick) recoverLanes(a adapter.Adapter, agent config.Agent, obs decide.Ob
 	}
 	rec.Last, t.res.Lanes = check, check
 	t.incidentLanes.Retried, t.incidentLanes.GivenUp, t.incidentLanes.Deferred = check.Retried, check.GivenUp, check.Deferred
+	return review
 }
 
 func endLaneEpisode(rec *state.LaneRecovery) {
@@ -248,7 +256,7 @@ func (t *tick) lanesMaySend() bool {
 	return err == nil && limit-used > t.laneSendReserve()
 }
 
-func (t *tick) tryLane(lr adapter.LaneRecoverer, rec *state.LaneRecovery, check *state.LaneCheck, hash, id string) bool {
+func (t *tick) tryLane(lr adapter.LaneRecoverer, rec *state.LaneRecovery, check *state.LaneCheck, hash, id string, review *laneReview) bool {
 	ctx, cancel := context.WithTimeout(t.ctx, min(laneTimeout, t.left()))
 	defer cancel()
 	r := rec.Retries[hash]
@@ -271,14 +279,21 @@ func (t *tick) tryLane(lr adapter.LaneRecoverer, rec *state.LaneRecovery, check 
 	facts := lr.InspectLane(ctx, id)
 	t.noteLaneLimit(facts)
 	verdict := decide.LaneVerdictFor(facts)
-	if verdict != decide.LaneRetry {
-		r.Outcome, r.LookedAt = string(verdict), t.now
-		check.NotRetried[string(verdict)]++
-		return true
+	switch verdict {
+	case decide.LaneUnverified, decide.LaneNotInError, decide.LaneQueued, decide.LaneWaitingPerson:
+		review.unverified = true
+	}
+	if facts.Verified && facts.WaitingOnPerson {
+		review.pending = id
 	}
 	if !t.lanesStillAllowed() {
 		check.Waiting = "control"
 		return false
+	}
+	if verdict != decide.LaneRetry {
+		r.Outcome, r.LookedAt = string(verdict), t.now
+		check.NotRetried[string(verdict)]++
+		return review.pending == ""
 	}
 	seq, err := t.reserveSend(laneRetryAction, t.res.Target, hash)
 	if err != nil {
