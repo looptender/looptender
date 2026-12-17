@@ -1245,6 +1245,22 @@ with one read before it:
    caps; `hold` is the parent's hold reason, empty when it may start a lane.
    It returns `404` with a plain line for an unknown parent and `403` for any
    session `prepare` would refuse, including every remote Studio request.
+
+   In **New lane**, changing coordinators clears the previous repository
+   and ref. Studio disables **Review launch…** while it loads the new options,
+   keeps paths and refs typed during the wait even if the request fails, and
+   ignores late replies for earlier selections.
+
+   **Repository** and **Start from** each accept one line. Studio sends
+   typed paths and refs unchanged, including leading and trailing whitespace.
+   It preselects a base only when the repository's nonempty `defaultBase`
+   exactly matches an entry in `bases`. When Studio lists repositories, you
+   can leave **Start from** empty only for the exact path of a repository
+   with a listed default. Even an extra trailing slash means you must choose
+   or type a ref. Without a list, including when the request fails, type
+   the path and either enter a ref or leave **Start from** empty to ask
+   the API for its default.
+
 1. `POST api/v2/work/new/prepare` with `X-Keepgoing-Form: <Info.form>` and a
    JSON body (`kind` `"lane"` (default), `parent` loop key, optional `id`,
    `repo` tracked by the parent loop, optional `base` defaulting to the
@@ -1321,10 +1337,12 @@ What the review shows, and what the launch is limited to:
 
 - **Project and base.** The project must be the top folder of a Git checkout
   with a commit and no uncommitted changes to tracked files. Give its full
-  path. Spaces within the path are fine. The API refuses line breaks and
-  leading or trailing whitespace in the `project` value it receives or its
-  resolved target. The bundled Studio form still trims manually entered
-  paths before sending them. Use the project picker to preserve the path.
+  path. In **New coordinator**, **Another folder…** rejects a typed path
+  with line breaks or leading or trailing whitespace (including U+0085
+  and U+FEFF) before requesting a review. Spaces within the path are fine.
+  Studio sends the chosen or typed path unchanged. The API refuses line
+  breaks and leading or trailing whitespace in either `project` or its
+  resolved target.
   The base follows the same rule as for lanes. The API reads the exact
   local ref and shows its commit and time in the review.
 - **No fetch, no driver.** Every Git call a coordinator launch makes,
