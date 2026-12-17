@@ -1,0 +1,1 @@
+- When permission to open the control lock is denied, `await-user` now explains how to check the loop's status and report the failure without exposing the lock path or granting write access.
