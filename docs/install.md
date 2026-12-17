@@ -13,12 +13,12 @@ looptender version
 
 The [Homebrew formula](https://github.com/looptender/homebrew-tap) installs a prebuilt `keepgoing` binary and provides `looptender` as a symlink to it. Consult the tap for its pinned release and checksums. Both names run the same released code. Installation and upgrade fixtures passed on macOS arm64; Intel macOS and Linux remain unverified. Existing installations need their tap receipt and command conflicts checked before changing packages; see the tap's [installation guidance](https://github.com/looptender/homebrew-tap#existing-installations).
 
-Or download a [release archive](https://github.com/looptender/looptender/releases/tag/v0.4.0) for macOS, Linux or Windows and verify it against the published SHA-256 `checksums.txt` ([how](releases/v0.4.0.md#unsigned-archives-and-the-checksum)). The archives are unsigned and not notarized, and the executable inside is named `keepgoing`. The [package verification record](release-verification.md) identifies the paths tested; not every OS/architecture has had a native installation walkthrough.
+Or download a [release archive](https://github.com/looptender/looptender/releases/tag/v0.5.0) for macOS, Linux or Windows and verify it against the published SHA-256 `checksums.txt` ([how](releases/v0.5.0.md#unsigned-archives-and-the-checksum)). The archives are unsigned and not notarized, and the executable inside is named `keepgoing`. The [package verification record](release-verification.md) identifies the paths tested; not every OS/architecture has had a native installation walkthrough.
 
 With Go 1.26.6 or newer:
 
 ```sh
-go install github.com/looptender/looptender/cmd/looptender@v0.4.0
+go install github.com/looptender/looptender/cmd/looptender@v0.5.0
 ```
 
 The Go command above installs the released v0.5.0 source as `looptender`; `@main` installs the current source the same way, and `@latest` selects the newest tagged release. v0.3.0 and later declare the module path `github.com/looptender/looptender`; v0.2.0 and earlier declared `github.com/connorburgess/keepgoing-agents`, which this command does not install.

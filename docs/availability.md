@@ -190,11 +190,11 @@ Telegram pairing and outgoing test alerts do not start incoming polling. For `/s
 
 ### Installing a release
 
-The latest release is **v0.4.0** (1 December 2026; [release notes](releases/v0.4.0.md)), and it is alpha. Install it with Homebrew, `brew install looptender/tap/looptender`, as the README's [Install](../README.md#install) section shows. The tap's formula is updated only after a release is published, so until then `brew` installs the previous release; a release archive works at once.
+The latest release is **[v0.5.0](releases/v0.5.0.md)** (13 December 2026), and it is alpha. If you are [upgrading from v0.4.0](releases/v0.5.0.md#upgrading-from-v040), stop supervision and back up your loops and accounts first. Homebrew's formula can lag behind a release. Follow the README's [Install](../README.md#install) steps and check `looptender version`.
 
-macOS on Apple silicon is the verified installation path; Intel macOS and Linux installations remain unverified. For other platforms, download archives and `checksums.txt` from the [v0.4.0 release page](https://github.com/looptender/looptender/releases/tag/v0.4.0). The archives are not signed or notarized: check each one against `checksums.txt` (see [verifying a download](releases/v0.4.0.md#unsigned-archives-and-the-checksum)), and prefer Homebrew on macOS. The executable inside the archives is still named `keepgoing`. Installing a release does not install the BB plugin or the macOS menu, and does not upgrade an already running supervisor.
+For macOS, Linux or Windows, download the archive for your platform and `checksums.txt` from the [v0.5.0 release page](https://github.com/looptender/looptender/releases/tag/v0.5.0). [Verify the SHA-256 checksum](releases/v0.5.0.md#unsigned-archives-and-the-checksum) before unpacking. The archives are unsigned and not notarized. The [verification record](release-verification.md#v050-release-preparation) distinguishes candidate tests from installation checks. The BB plugin and macOS menu are separate installs.
 
-Building with `go install github.com/looptender/looptender/cmd/looptender@main` installs source from `main` as `looptender`. Release archives, including v0.4.0's, carry the binary under its earlier name, `keepgoing`; Homebrew adds the `looptender` link; see [installing looptender](install.md) for development builds and the BB plugin.
+The archive executable is `keepgoing` (`keepgoing.exe` on Windows). Homebrew adds the `looptender` link. [Installing with Go](install.md#packages) builds `looptender` from the release tag or from `main`, depending on the version you specify.
 
 ### Setup, controls and commands
 
