@@ -1,0 +1,1 @@
+- Looptender now holds a BB loop for a lane's pending question or permission prompt even when another interaction record is malformed. Once a lane needs input, the check skips background log reads so a slow read cannot delay the hold.

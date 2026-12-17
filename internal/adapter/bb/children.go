@@ -1,13 +1,16 @@
 package bb
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/looptender/looptender/internal/decide"
+	"errors"
 	"regexp"
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/looptender/looptender/internal/decide"
 )
 
 var childIDPattern = regexp.MustCompile(`^thr_[A-Za-z0-9_-]{1,128}$`)
@@ -31,11 +34,8 @@ func (c childListing) backgroundCounted() bool {
 	return activity.Commands > 0 || activity.Agents > 0 || activity.Workflows > 0
 }
 
-func (a *Adapter) betweenTurnsWorking(ctx context.Context, c childListing) bool {
-	if !c.backgroundCounted() {
-		return false
-	}
-	sum, ok := a.scanLane(ctx, c.ID)
+func (a *Adapter) recentTurnEnd(ctx context.Context, id string) bool {
+	sum, ok := a.scanLane(ctx, id)
 	if !ok || sum.TurnEndedAt.IsZero() {
 		return false
 	}
@@ -74,6 +74,11 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 		unique = append(unique, child)
 	}
 	reads := a.readChildren(ctx, unique)
+	for _, r := range reads {
+		if r.thread != nil && r.pending {
+			awaiting = append(awaiting, r.thread.ID)
+		}
+	}
 	for i, child := range unique {
 		r := reads[i]
 		unverified = unverified || r.unknown
@@ -94,7 +99,12 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 			errored = append(errored, child.ID)
 		case "idle":
 			healthy = append(healthy, child.ID)
-			if ctx.Err() == nil && a.betweenTurnsWorking(ctx, child) {
+			if !child.backgroundCounted() {
+				break
+			}
+			if len(awaiting) > 0 || ctx.Err() != nil {
+				unverified = true
+			} else if a.recentTurnEnd(ctx, child.ID) {
 				active++
 				a.activeChildIDs = append(a.activeChildIDs, child.ID)
 			}
@@ -103,11 +113,7 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 		default:
 			unverified = true
 		}
-		pending := r.pending
-		a.directChildren.States[child.ID] = decide.ChildState{Execution: t.Status, PendingInteraction: pending}
-		if pending {
-			awaiting = append(awaiting, child.ID)
-		}
+		a.directChildren.States[child.ID] = decide.ChildState{Execution: t.Status, PendingInteraction: r.pending}
 	}
 	sort.Strings(awaiting)
 	sort.Strings(errored)
@@ -116,20 +122,35 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 	return active, unverified, awaiting, errored, healthy
 }
 
+type interactionField string
+
+func (f *interactionField) UnmarshalJSON(data []byte) error {
+	var value string
+	if *f != "" || json.Unmarshal(data, &value) != nil || value == "" {
+		return errors.New("invalid or repeated interaction field")
+	}
+	*f = interactionField(value)
+	return nil
+}
+
 func (a *Adapter) childPending(ctx context.Context, id string) (pending, unverified bool) {
 	out, err := a.run(ctx, "", "thread", "interactions", "list", id, "--json")
-	if err != nil || ctx.Err() != nil {
+	if err != nil || ctx.Err() != nil || !json.Valid(out) {
 		return false, true
 	}
-	var items []struct {
-		Thread string `json:"threadId"`
-		Status string `json:"status"`
-	}
-	if json.Unmarshal(out, &items) != nil || items == nil || len(items) > 500 {
+	dec := json.NewDecoder(bytes.NewReader(out))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('[') {
 		return false, true
 	}
-	for _, item := range items {
-		if item.Thread != id {
+	for n := 0; dec.More(); n++ {
+		if n >= 500 {
+			return false, true
+		}
+		var item struct {
+			Thread interactionField `json:"threadId"`
+			Status interactionField `json:"status"`
+		}
+		if dec.Decode(&item) != nil || string(item.Thread) != id {
 			unverified = true
 			continue
 		}

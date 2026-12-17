@@ -325,11 +325,11 @@ func TestIdleLaneWithBackgroundWorkWithholdsParentWake(t *testing.T) {
 				return base(ctx, stdin, args...)
 			}
 			obs, err := a.Observe(context.Background())
-			if err != nil || obs.ChildrenUnverified {
+			if err != nil || obs.ChildrenUnverified != (tc.want == decide.AwaitUser) {
 				t.Fatalf("%+v %v", obs, err)
 			}
-			withheld := tc.want == decide.None || tc.want == decide.AwaitUser
-			if (obs.ActiveChildren == 1) != withheld || (len(obs.ActiveChildIDs) == 1) != withheld {
+			working := tc.want == decide.None
+			if (obs.ActiveChildren == 1) != working || (len(obs.ActiveChildIDs) == 1) != working {
 				t.Fatalf("active lanes %d %v", obs.ActiveChildren, obs.ActiveChildIDs)
 			}
 			if tc.status == "error" && (len(obs.ErroredChildren) != 1 || obs.ActiveChildren != 0) {
