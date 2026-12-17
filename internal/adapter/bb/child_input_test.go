@@ -41,6 +41,12 @@ func TestChildPendingStructuredStatuses(t *testing.T) {
 		{"bad_identity", `[{"threadId":true,"status":"pending"}]`, false, false, true},
 		{"ambiguous_identity", `[{"threadId":"thr_other","threadId":"thr_child","status":"pending"}]`, false, false, true},
 		{"ambiguous_status", `[{"threadId":"thr_child","status":"resolved","status":"pending"}]`, false, false, true},
+		{"escaped_repetition", `[{"threadId":"thr_child","status":"pending","statu\u0073":"pending"}]`, false, false, true},
+		{"identity_alias", `[{"THREADID":"thr_child","status":"pending"}]`, false, false, true},
+		{"identity_alias_before_exact", `[{"ThreadId":"thr_child","threadId":"thr_child","status":"pending"}]`, false, false, true},
+		{"status_alias", `[{"threadId":"thr_child","STATUS":"interrupted"}]`, false, false, true},
+		{"escaped_exact_keys", `[{"statu\u0073":"pending","thread\u0049d":"thr_child"}]`, false, true, false},
+		{"unknown_metadata", `[{"threadId":"thr_child","extra":{"STATUS":"pending"},"extra":1e999,"status":"resolved"}]`, false, false, false},
 		{"truncated", "[" + pending + ",", false, false, true},
 		{"trailing", "[" + pending + "][]", false, false, true},
 		{"at_limit", "[" + strings.Repeat(malformed+",", 499) + pending + "]", false, true, true},
@@ -60,6 +66,26 @@ func TestChildPendingStructuredStatuses(t *testing.T) {
 			p, u := a.childPending(context.Background(), "thr_child")
 			if p != tc.pending || u != tc.unknown {
 				t.Fatalf("pending=%v unknown=%v", p, u)
+			}
+		})
+	}
+}
+
+func TestInspectLaneRequiresExactTerminalStatusForRetry(t *testing.T) {
+	for _, tc := range []struct {
+		key  string
+		want decide.LaneVerdict
+	}{
+		{`\u017ftatus`, decide.LaneWaitingPerson},
+		{"STATUS", decide.LaneWaitingPerson},
+		{`statu\u0073`, decide.LaneRetry},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			a, w := newLane(t)
+			w.interactions = fmt.Sprintf(`[{"threadId":%q,"%s":"resolved","metadata":{"status":"pending"}}]`, laneID, tc.key)
+			f := a.InspectLane(context.Background(), laneID)
+			if f.WaitingOnPerson || f.InputKnown != (tc.want == decide.LaneRetry) || decide.LaneVerdictFor(f) != tc.want {
+				t.Fatalf("unexpected recovery facts: %+v", f)
 			}
 		})
 	}

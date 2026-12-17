@@ -550,6 +550,8 @@ In `TestChildRosterBackgroundScans`, cancellation during the first background lo
 
 [`TestBBTickConfirmedChildInput`](../internal/supervise/confirmed_input_test.go) runs the supervisor with a stand-in BB command and a virtual clock. A background log that would exhaust the caller's time cannot delay the hold in either lane order. A malformed interaction beside a valid pending one still results in a hold. Malformed input alone and input for another thread leave the loop unverified without a hold or a send.
 
+The same check covers uppercase keys and a Unicode long s in place of the first letter of `status`. Neither can establish a hold, an ordinary wake or a complete lane list for progress. [`TestInspectLaneRequiresExactTerminalStatusForRetry`](../internal/adapter/bb/child_input_test.go) checks that these variants cannot permit a retry. A JSON escape that decodes to the exact key still works.
+
 In one read-only comparison on macOS, serial checks verified 135 of 151 lanes before the 30-second deadline. With four concurrent reads, all 151 were verified in 9.6 seconds. An installed build from #1247 also completed a scheduled check and delivered an idle wake. This observation gives no throughput guarantee on other hosts. The cancellation case above has fixture coverage only.
 
 ## Codex sandbox checks
