@@ -321,6 +321,8 @@ Scenarios:
   - `TestScenarioIncidentWakePolicy`: the prompt file is the first wording setup wrote (version 1). With a record of exactly that file, the first wake, the created thread's first prompt and a later wake carry the current wording and the task. With the record of a different file they carry the file exactly as written. `status` names the source.
   - `TestScenarioIncidentAdoptsInstalledBuild` (macOS and Linux; skipped with `-short`; its install tree is beside the package's sources, because the daemon refuses a launch path through a shared temporary directory such as `/tmp`, and with `CI` set a refusal of those directories fails the test instead of skipping it): a real background daemon on the wall clock, started from the coordinator's thread through a `current` link. A new build (the same source with another version label, linked once per package run with the same flags as the launched build, so it reuses its compiled packages, and copied into each test's own install tree) is installed just before the handoff check, in which two parent changes fail. The daemon hands off, follows the new owner and adopts the build as the same process, and the new build finishes the moves. A build that declares an older state format is then refused and the daemon carries on. Before the fix in the same change, this daemon refused every build installed after the handoff, because the candidate's `validate` ran as the thread that no longer owned the loop.
 
+  [`TestAdoptionBuildsGiveEachTestItsOwnCopy`](../internal/scenario/takeover_daemon_test.go) (#1245, Unix only, skipped with `-short`) checks that the shared build has no write bits and that only build B reports `fixture-installed`. Overwriting one fixture's B leaves both the shared binary and a second fixture's B byte-for-byte unchanged. This check runs `version` without starting a daemon.
+
   The incident scenarios take about 15 seconds together on a laptop (the daemon one about 6, plus one link step of `go build`, shared by both adoption tests). On Ubuntu under the race detector the two adoption tests took 16 to 33 seconds in runs 49687139370 and 49690200027, and 5 to 136 seconds in runs 49600369527 and 49618330964, when each compiled its installed build with `-trimpath` and so recompiled every package.
 
 - **The armed incident with successor lanes** (round two; `successors_test.go`, `successors_disk_test.go`, `successors_daemon_test.go`). The incident on a single-route loop armed with `fallbacks arm` from its owner and given a child model, with blocked lanes on the old provider's limit, an idle lane, one waiting for a person and one already on codex. The stand-in's `thread spawn` takes `--parent-thread` (a successor joins its parent's listing) and records the provider, model and reasoning; `thread show` carries the provider, permission mode and environment; `hold.<command>` holds a check at its Nth such call while the test acts.
@@ -540,7 +542,9 @@ Not exercised: a service-managed daemon restart, a host reboot, power loss (the 
 
 [BB lane discovery](operations.md#bb-child-awareness) uses up to four concurrent reads once four distinct valid lane IDs remain. In [`TestLargeRosterBoundedDiscovery`](../internal/adapter/bb/child_roster_test.go), a stand-in forces two reads to overlap. The test checks a peak of two to four calls, 151 interaction queries and pending input on the last lane. When the preceding lane returns `null`, discovery stays unverified and the pending ID still reaches the caller. `TestChildRosterCancellation` checks that cancellation leaves the list incomplete.
 
-[`TestChildInputEscalationPrecedence`](../internal/decide/children_test.go) checks the decision separately. Confirmed input still calls for a hold when a sibling is unverified. Stop and pause take precedence. `TestChildRosterCancellationKeepsPendingWithoutStartingMoreScans` cancels the first background scan and checks that no later scan starts and the previously verified pending question survives.
+[`TestChildInputEscalationPrecedence`](../internal/decide/children_test.go) checks the decision separately. Confirmed input still calls for a hold when a sibling is unverified. Stop and pause take precedence.
+
+In `TestChildRosterCancellationKeepsPendingWithoutStartingMoreScans` (#1248), the first background log read cancels the check. The adapter starts no further log reads, marks discovery incomplete and preserves the fourth lane's pending question in both the returned list and the lane state.
 
 In one read-only comparison on macOS, serial checks verified 135 of 151 lanes before the 30-second deadline. With four concurrent reads, all 151 were verified in 9.6 seconds. An installed build from #1247 also completed a scheduled check and delivered an idle wake. This observation gives no throughput guarantee on other hosts. The cancellation case above has fixture coverage only.
 
@@ -1647,6 +1651,20 @@ complete corpus inventory. There are no process lifecycle, installer, control,
 provider, transcript or UI changes. Native Linux execution and concurrent
 hostile-filesystem acceptance remain unverified; no snapshot/deadline guarantee
 is made. The [record contract](cortex-records.md) lists reader and schema limits.
+
+### Incomplete Cortex obligation scans
+
+[`TestCortexObligationScanRefusals`](../cmd/looptender/cortex_obligations_test.go)
+(#1249) checks [scan refusals](cortex-obligations.md#looptender-cortex-due).
+`cortex due` succeeds at 512 Markdown files and at 2 MiB per file. One more
+file, one extra byte, an unreadable file or a skipped directory triggers a
+refusal. The last two cases skip where permissions cannot be enforced.
+
+The fixture checks exact JSON for `due` in both output modes, `resolve` and
+`defer` (exit 1, empty stderr) and the same text in the `cortex_due` MCP
+error result. Only the code, reason and applicable limit appear. No paths,
+file contents, system errors or partial results appear. The record stays
+byte-for-byte unchanged and no deferral file is created.
 
 ## External Cortex continuity fixture and pilot worksheet
 

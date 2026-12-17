@@ -1,12 +1,11 @@
 # Looptender lanes on every provider (design)
 
-Status: **decided 2026-12-13; slice 1 in progress.** Built so far: the lane
-provider recorded at `lanes enable` with the review, Codex lane routes and their
-profile, the handoff folder, and the spent-window refusal
-([native lanes](../native-lanes.md)). The supervisor starting a lane the
-coordinator requested is built in a second pull request that waits for the
-AGENTS.md wording in [section 3](#3-the-safety-boundary). AGENTS.md is not
-edited here.
+Status: **decided 2026-12-13, slice 1 in progress.** The provider review,
+Codex routes for lanes, handoff folder, spent-window refusal and supervisor
+starts by request are in source. The live trial remains open.
+[The Git decisions of 2026-12-14](codex-lane-git.md#decided-2026-12-14)
+supersede decision 4 and the original review example below. See
+[Looptender lanes](../native-lanes.md) for current behavior.
 
 ## Decided 2026-12-13
 
@@ -20,7 +19,7 @@ The owner accepted every recommended answer in
    pull request that edits AGENTS.md shows it to the owner again.
 3. **Handoff folder:** yes, `native-lanes/<id>/out/` for every new lane.
 4. **Git directory as a writable root:** yes if the trial needs it, shown at
-   enable.
+   enable. **Withdrawn 2026-12-14.**
 5. **No sandbox bypass for lanes:** refuse, with no opt-in in slice 1.
 6. **A lane at a limit:** no new work on another account of the same
    provider in slice 1.
@@ -32,7 +31,7 @@ The owner accepted every recommended answer in
 10. **Order:** Antigravity ACP lanes before Grok Build and the generic ACP
     adapter.
 
-Next: slice 1, Codex lanes for a Codex coordinator.
+The original design below describes the starting point on 2026-12-13.
 
 ## Why
 
@@ -127,8 +126,8 @@ neither case holds. Case 1 is false: the linked worktree's Git directory is
 not writable. Case 2 is false too: with the common directory as a writable
 root, Codex still refuses the worktree's admin folder inside it, so the
 commit fails, and the repository's hooks, config and alternates become
-writable. Decision 4 therefore cannot do what it was for; that design asks
-the owner to replace it.
+writable. The owner withdrew decision 4 and chose an opt-in
+[per-lane repository](../native-lanes.md#git-for-codex-lanes-unreleased).
 
 ## 2. The smallest first slice: Codex lanes for a Codex coordinator
 
@@ -179,16 +178,17 @@ coordinator route with no Codex sandbox, is refused (question 5).
 
 ### The lane's permission profile
 
-The lane uses the route's own profile as the person configured it, plus
-exactly the folders shown at `lanes enable`:
+This table describes the linked-worktree design without lane Git. For the
+generated profile and its separate network setting, see
+[Git for Codex lanes](../native-lanes.md#git-for-codex-lanes-unreleased).
 
 | Setting | Value | From |
 | --- | --- | --- |
 | Sandbox | `workspace-write`, required | the route; spawn refuses any other value, including none (Codex's default is read-only) |
 | Working root | the lane's worktree | Looptender, as for Claude lanes |
 | Handoff folder | `<state_dir>/native-lanes/<id>/out/`, added with `--add-dir` on the first `exec`; a resumed session keeps it | Looptender, shown at enable (question 3) |
-| Git common directory | added the same way only if [case 2](#git-in-a-linked-worktree) is the one that works | question 4 |
-| Network | the route's `sandbox_workspace_write.network_access`; a lane that pushes or opens a pull request needs it on | the person; Looptender never sets it |
+| Git common directory | Never added | [Decision 4 withdrawn](#git-in-a-linked-worktree) |
+| Network | Codex's own workspace settings | The lane drops the route's `network_access` |
 | Approvals | whatever `codex exec` applies; Looptender passes no approval option | the route |
 | Model, effort, account | the route's `model`, `extra_args`, `CODEX_HOME` | the route |
 
@@ -224,7 +224,7 @@ Lanes for loop example-coordinator
   Lane provider   codex, the coordinator's own
   Routes          primary (codex, example-model), codex-b (codex, example-model)
   Sandbox         workspace-write, network on   (from each route)
-  A lane writes   its worktree; its handoff folder; <none or the Git directory>
+  A lane writes   its worktree; its handoff folder
   Started by      this loop's supervisor, when the coordinator asks
   Caps            2 running, 12 a day
   Never           another provider, sandbox bypass, approval flags

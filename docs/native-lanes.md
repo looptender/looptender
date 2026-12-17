@@ -1,12 +1,12 @@
 # Looptender lanes (unreleased)
 
-A Looptender lane is a git worktree and a headless agent session that
+A Looptender lane is a working tree and a headless agent session that
 Looptender starts for a loop and records with that loop as its parent. It
 works for a coordinator on any harness, not only BB. The design and the
 decisions it asks for are in
 [docs/design/native-lanes.md](design/native-lanes.md), and lanes on other
 providers in [docs/design/lanes-every-provider.md](design/lanes-every-provider.md).
-This build runs headless Claude Code and Codex lanes. Lanes follow the
+This build runs headless Claude Code and Codex lanes. By default, lanes follow the
 coordinator's provider: a loop whose primary route is Codex gets Codex lanes,
 and a Claude Code loop keeps Claude Code lanes.
 
@@ -107,11 +107,12 @@ The review then shows the exact rules in place of the sandbox lines:
   from the repository into the lane's worktree folder. The lane's repository
   borrows the person's objects (Git's alternates) and has no hooks. Its
   `origin` is set to the person's `remote.origin.url`, read the same hardened
-  way as for records, with any user name, password or token, query and
-  fragment removed (an `ssh` user name without a password is kept), or
-  removed when there is none or it cannot be read. Nothing else is copied
-  from the repository's configuration: not its `insteadOf` rewrites, extra
-  HTTP headers, credential helpers or push URLs. The lane's branch is
+  way as for records, with URL user information, query
+  and fragment removed. An SSH user name without a password can remain.
+  Paths can still contain private information. A missing or unparseable
+  origin is removed. An error reading the configuration stops the spawn.
+  Looptender does not copy the repository's `insteadOf` rewrites, extra HTTP
+  headers, credential helpers or push URLs. The lane's branch is
   made there, at the base commit. Nothing is written in the person's
   repository: no branch, worktree or configuration. A failure removes what
   the spawn made and records nothing.
@@ -190,26 +191,18 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   `mcp_servers`. This list covers the route's `extra_args` only. It was
   checked against `codex exec --help` of Codex 0.173.0 and Codex's
   configuration reference on 2026-12-13; a later Codex may add options it
-  does not cover. Looptender passes no approval option and never sets network
-  access.
-- The person's own Codex configuration (`config.toml` and profile files in
-  the route's `CODEX_HOME`) is the person's responsibility: Looptender does
-  not read it. Its writable roots, network setting, MCP servers (which run
-  outside the sandbox), trusted projects and profiles apply to every lane on
-  that account. By default a `workspace-write` lane can also write the
-  temporary folders (`/tmp` and `$TMPDIR`). Enable says so.
-- A Codex lane's first turn adds exactly one writable folder, its handoff
-  folder, with `--add-dir`. A resumed session keeps the folders it started
-  with. With [lane Git](#git-for-codex-lanes-unreleased) the lane's profile
-  gives that folder and its own Git folder instead.
-- Without lane Git, a Codex lane cannot commit, fetch or push. Its worktree's Git files are in
-  the repository's `.git/worktrees/<name>`, outside its writable folders, so
-  `git add` and `git commit` are refused; with network off, so are fetch and
-  push. It can edit files, write its handoff and run the handoff check.
-  Its work stays as uncommitted files in its worktree, and its record's head
-  is its base. Shown with Codex 0.177.3's own sandbox on a fictional
-  repository ([how](design/codex-lane-git.md#1-what-a-codex-lane-can-do-today));
-  the proposed change is in that design.
+  does not cover. Looptender passes no approval option.
+- Looptender does not read the person's Codex configuration. Trusted projects
+  and MCP servers (which run outside the sandbox) can apply in either mode.
+  The workspace sandbox normally allows writes to temporary folders too.
+- Without lane Git, the first turn adds the handoff folder with `--add-dir`.
+  The person's Codex configuration can affect writable roots and network
+  access. In the [default sandbox check](design/codex-lane-git.md#1-what-a-codex-lane-can-do-today),
+  the lane could edit files and write its handoff. It could not stage or
+  commit because the linked worktree's Git files were outside its writable
+  folders. Network fetch and push were blocked with network off.
+- With [lane Git](#git-for-codex-lanes-unreleased), the generated profile
+  sets the writable folders and network access for the lane instead.
 - Grok Build, Antigravity and other ACP routes are refused as not supported
   yet.
 - `--branch` must be ASCII letters, digits, `-`, `_`, `.` and `/`, at most
@@ -665,15 +658,10 @@ either store.
 
 ## Not yet
 
-Shown for Codex with `codex sandbox` 0.177.3 on a fictional repository
-([details](design/codex-lane-git.md#1-what-a-codex-lane-can-do-today)): a
-lane's handoff write is allowed, and it cannot commit in its linked
-worktree. Adding the repository's Git common directory as a writable root
-does not fix that (the commit is still refused) and makes the repository's
-hooks and config writable, so it is not done; lane Git is the opt-in that
-lets a lane commit. Not verified, because they
-need a real turn: what a real usage limit looks like in `exec --json`,
-whether two sessions in one `CODEX_HOME` interfere, and pushing from a lane.
+The [lane Git sandbox checks](#git-for-codex-lanes-unreleased) leave real
+Codex turns and resume unverified. Other open checks include the shape of
+a real usage limit in `exec --json`, interference between sessions in one
+`CODEX_HOME` and pushing to a real remote.
 
 ACP routes, `lanes stop`, follow-up turns, native lanes in `lanes
 inventory` and `lanes cleanup`, moving lanes with a loop, opening a lane in a
