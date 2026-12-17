@@ -199,7 +199,11 @@ A running headless turn cannot be steered or queued into. A nudge to a stalled h
 
 `init --role coordinator --agent codex --effort high` writes `extra_args: [-c, 'model_reasoning_effort="high"']`. The [model policy](#model_policy) and the owner's effort ceiling use that choice on the first route and on any Codex route that inherits it. With a ceiling of `medium`, `validate` refuses this configuration and `doctor` warns. The model policy still needs a stated model to compare the route.
 
-Looptender reads a single top-level `model_reasoning_effort` in a list of configuration overrides (`-c key=value`, `--config key=value`, `-ckey=value` or `--config=key=value`). The level can be bare, single-quoted or double-quoted and must be one of `minimal`, `low`, `medium`, `high` or `xhigh`. Omitted, repeated or malformed declarations, profile settings and argument lists with other flags or positional arguments leave effort unstated. Looptender does not read Codex profiles or infer a default. The arguments passed to Codex stay unchanged.
+Looptender reads a single top-level `model_reasoning_effort` in a list of configuration overrides (`-c key=value`, `--config key=value`, `-ckey=value` or `--config=key=value`). The level can be bare, single-quoted or double-quoted. Codex coordinator setup accepts `minimal`, `low`, `medium`, `high` and `xhigh` with `--effort`. When reading `extra_args`, Looptender also recognizes `max`, `ultra` and `persistent` for policy and ceiling checks.
+
+`max` is the highest level on the ceiling scale. It passes a ceiling of `max` and exceeds any lower ceiling. Both `ultra` and `persistent` are off the scale, so with any ceiling set, `validate` refuses the configuration and `doctor` warns. Without a ceiling there is no ceiling check.
+
+Omitted, unrecognized, repeated or malformed declarations, profile settings and argument lists with other flags or positional arguments leave effort unstated. Looptender does not read Codex profiles or infer a default. The arguments passed to Codex stay unchanged.
 
 <a id="cursor"></a>
 

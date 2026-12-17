@@ -11,7 +11,8 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-func TestInitCoordinatorCodexDeclaredEffort(t *testing.T) {
+func useMediumCodexCeiling(t *testing.T) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), config.EffortCeilingFileName)
 	if err := os.WriteFile(path, []byte(`{"version":1,"effort":"medium"}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -19,6 +20,38 @@ func TestInitCoordinatorCodexDeclaredEffort(t *testing.T) {
 	old := config.EffortCeilingPath
 	config.EffortCeilingPath = func() (string, error) { return path, nil }
 	t.Cleanup(func() { config.EffortCeilingPath = old })
+}
+
+func checkCodexCeilingCommands(t *testing.T, cfgPath, problem string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := run(t.Context(), []string{"validate", "-c", cfgPath}, &stdout, &stderr)
+	wantCode, id, status := exitOK, "effort_ceiling", "ok"
+	if problem != "" {
+		wantCode, id, status = exitFailed, "effort_ceiling.1", "warning"
+	}
+	if code != wantCode || !strings.Contains(stderr.String(), problem) {
+		t.Errorf("validate: %d %s", code, stderr.String())
+	}
+	var out bytes.Buffer
+	run(t.Context(), []string{"doctor", "-c", cfgPath, "--offline", "--json"}, &out, &stderr)
+	if strings.Contains(stdout.String()+stderr.String()+out.String(), "example-private") {
+		t.Fatal("a private argument appeared in the command output")
+	}
+	var report doctorReport
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range report.Checks {
+		if check.ID == id && check.Status == status && strings.Contains(check.Message, problem) {
+			return
+		}
+	}
+	t.Errorf("doctor lacks %s with status %s and problem %q", id, status, problem)
+}
+
+func TestInitCoordinatorCodexDeclaredEffort(t *testing.T) {
+	useMediumCodexCeiling(t)
 	for _, tc := range []struct {
 		effort  string
 		policy  config.PolicyVerdict
@@ -56,14 +89,56 @@ func TestInitCoordinatorCodexDeclaredEffort(t *testing.T) {
 			if r := cfg.EffortCeilingRoutes("medium")[0]; r.Effort != tc.effort || r.Verdict != tc.ceiling {
 				t.Errorf("ceiling: %+v", r)
 			}
-			var stdout, stderr bytes.Buffer
-			code := run(t.Context(), []string{"validate", "-c", cfgPath}, &stdout, &stderr)
+			var problem string
 			if tc.ceiling == config.CeilingAbove {
-				if code != exitFailed || !strings.Contains(stderr.String(), "route primary runs effort "+tc.effort+", above the ceiling medium") {
-					t.Errorf("validate above ceiling: %d %s", code, stderr.String())
+				problem = "route primary runs effort " + tc.effort + ", above the ceiling medium"
+			}
+			checkCodexCeilingCommands(t, cfgPath, problem)
+		})
+	}
+}
+
+func TestCodexDeclaredEffortBeyondInit(t *testing.T) {
+	useMediumCodexCeiling(t)
+	for _, tc := range []struct {
+		name, value, effort, atMax, problem string
+	}{
+		{"at the top of the scale", "max", "max", config.CeilingWithin, "effort max, above the ceiling medium"},
+		{"ultra", "ultra", "ultra", config.CeilingOffScale, `effort "ultra", which is not on the scale`},
+		{"persistent", "persistent", "persistent", config.CeilingOffScale, `effort "persistent", which is not on the scale`},
+		{"broken quoting", `"ultra`, "", config.CeilingUnstated, ""},
+		{"unknown", "example-private", "", config.CeilingUnstated, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), config.FileName)
+			body := `version: 1
+loop:
+  name: example-loop
+  state_dir: ./state
+  prompt: Continue the fictional task.
+  adapter: codex
+  provider: codex
+  codex:
+    workdir: .
+    model: example-model
+    extra_args: [-c, 'model_reasoning_effort=` + tc.value + `']
+`
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := config.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r := cfg.EffortCeilingRoutes("max")[0]; r.Effort != tc.effort || r.Verdict != tc.atMax {
+				t.Errorf("at max: %+v", r)
+			}
+			checkCodexCeilingCommands(t, path, tc.problem)
+			if tc.effort != "" {
+				o := initOptions{role: initRoleCoordinator, agent: "codex", effort: tc.effort}
+				if err := initRoleAdmission(o, map[string]bool{"effort": true}); err == nil || !strings.Contains(err.Error(), "is not a codex effort") {
+					t.Errorf("init admission: %v", err)
 				}
-			} else if code != exitOK {
-				t.Errorf("validate: %d %s", code, stderr.String())
 			}
 		})
 	}

@@ -198,7 +198,7 @@ func codexDeclaredEffort(args []string) string {
 }
 
 func codexEffortLevel(value string) string {
-	for _, level := range []string{"minimal", "low", "medium", "high", "xhigh"} {
+	for _, level := range []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"} {
 		switch value {
 		case level, `"` + level + `"`, "'" + level + "'":
 			return level
