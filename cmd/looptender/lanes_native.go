@@ -213,6 +213,11 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 	}
 	fmt.Fprintf(w, "Lanes for loop %s\n", cfg.Loop.Name)
 	fmt.Fprintf(w, "  Lane provider   %s, %s\n", provider, whose)
+	fmt.Fprintf(w, "  Coordinator Git Codex permission profile selector on the primary route: %s\n", coordinatorProfilePresence(cfg.Loop.Agent))
+	if cfg.Loop.Agent.Adapter == "codex" {
+		fmt.Fprintln(w, "                  Only codex.extra_args checked. Effective Git access is unknown.")
+		fmt.Fprintln(w, "                  For a recommendation, run looptender lanes codex-profile --coordinator -c CONFIG")
+	}
 	if len(routes) == 0 {
 		fmt.Fprintf(w, "  Routes          none on %s\n", provider)
 	}

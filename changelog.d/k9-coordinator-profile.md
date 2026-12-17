@@ -1,0 +1,1 @@
+- `looptender lanes codex-profile --coordinator` prints a suggested Git permission profile for a Codex coordinator's linked worktree and warns about shared objects and refs. `lanes enable` reports whether the primary route names a profile. Neither command changes the route or Codex configuration or verifies effective Git access.

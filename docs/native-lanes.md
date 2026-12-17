@@ -27,13 +27,18 @@ Enable prints a review and asks before writing anything:
 ```text
 Lanes for loop example-coordinator
   Lane provider   codex, the coordinator's own
+  Coordinator Git Codex permission profile selector on the primary route: missing
+                  Only codex.extra_args checked. Effective Git access is unknown.
+                  For a recommendation, run looptender lanes codex-profile --coordinator -c CONFIG
   Routes          primary (codex, example-model)
   Sandbox         workspace-write, network as each route's Codex configuration sets it
   A lane writes   its worktree; its handoff folder; temporary folders (/tmp, $TMPDIR);
                   and any writable folders your own Codex configuration adds
   Your config     not read by Looptender: its writable roots, MCP servers, trusted projects
                   and profiles apply to every lane on that account
-  Started by      lanes spawn, when the coordinator or you run it
+  Started by      this loop's supervisor, when the coordinator asks; at once when you run lanes spawn
+  Coordinator     also writes its lane request folder, /private/example/state/native-lanes/requests, from its next new Codex session
+  Requests        wait through pauses and holds; refused unstarted after 24h0m0s, and when the loop is stopped
   Caps            2 running, 12 a day
   Never           another provider, sandbox bypass, approval flags; a lane at a limit is held
 Enable lanes for example-coordinator? [y/N]
@@ -65,6 +70,44 @@ Enable lanes for example-coordinator? [y/N]
   `lanes disable` cannot rewrite the record either. Restore that loop's
   `lanes.json` from a backup taken before the upgrade, or install the newer
   build again.
+
+### Git for a Codex coordinator (unreleased)
+
+To review a suggested permission profile for the primary Codex route, run
+
+```sh
+looptender lanes codex-profile --coordinator -c /private/example/looptender.yaml
+```
+
+This prints TOML on standard output and a warning on standard error. You
+can run it before enabling lanes. You decide whether to write and select
+a profile yourself. Looptender leaves the route and Codex configuration
+alone. It never selects the suggestion or tests access.
+
+`codex.workdir` must name the root of a linked worktree. The command checks
+that its Git folder is under the repository's `.git/worktrees` and points
+back to that worktree. It refuses a main checkout, a different working
+directory selected in `extra_args`, ambiguous paths, backslashes, glob
+characters and control characters. Review the paths again if you move or
+replace the worktree.
+
+The suggestion extends `:workspace` and proposes write access to the
+worktree's Git folder and the shared `objects`, `refs` and `logs`. **The
+coordinator could delete shared objects, including unpushed work, and move
+other branches.** The worktree's `.git` file, its `commondir`, `gitdir`,
+`config.worktree` and `locked` files and shared `objects/info` stay
+read-only. The suggestion adds no network setting or loop state folder.
+
+`lanes enable` reports only what the primary route's `codex.extra_args`
+say about `default_permissions`. A single explicit name such as
+`-c default_permissions="looptender-coordinator"` shows as `present`.
+If the route omits profile settings, the review says `missing`. Repeated
+or unclear selectors, a definition alone or a general `--profile` show as
+`ambiguous`. Other adapters show `not applicable`, even for Codex lanes.
+Looptender never opens the person's Codex configuration for this check.
+It cannot tell whether a named profile exists, grants Git access or takes
+effect. Lane eligibility stays the same. A route carrying
+`default_permissions` still cannot run a Codex lane.
 
 ### Git for Codex lanes (unreleased)
 
