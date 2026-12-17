@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -96,5 +97,109 @@ func TestBBTickConfirmedChildInput(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func TestBBTickChildListingEvidence(t *testing.T) {
+	const flagged = `{"id":"thr_work","hasPendingInteraction":true}`
+	const clear = `{"id":"thr_work","hasPendingInteraction":false,"activity":{"activeBackgroundAgentCount":0}}`
+	const sparse = `{"id":"thr_work","other":1,"other":2}`
+	for _, size := range []int{2, 199, 200} {
+		for _, tc := range []struct {
+			name, work, pending, delay, action string
+			agents                             int
+		}{
+			{"sparse", sparse, "", "", "wake", 0},
+			{"flag alone", flagged, "", "", "none", 0},
+			{"malformed flag", `{"id":"thr_work","hasPendingInteraction":"false"}`, "", "thr_work", "none", 0},
+			{"agent conflict", clear, "", "thr_ask", "none", 1},
+			{"cleared flag", clear, "thr_work", "thr_work", "await_user", 0},
+			{"neighbor first", flagged, "thr_ask", "thr_work", "await_user", 0},
+			{"neighbor last", flagged, "thr_ask", "thr_ask", "await_user", 0},
+		} {
+			t.Run(fmt.Sprintf("%d/%s", size, tc.name), func(t *testing.T) {
+				w := newWorld(t, true, false)
+				w.cfg.Loop.Progress.Lanes = true
+				w.cfg.Loop.Limits.NoProgressTimeout.Duration = time.Hour
+				rows := []string{tc.work, `{"id":"thr_ask"}`}
+				if size == 2 && tc.delay == "thr_work" {
+					rows[0], rows[1] = rows[1], rows[0]
+				}
+				for len(rows) < size {
+					rows = append(rows, fmt.Sprintf(`{"id":"thr_example_%d"}`, len(rows)))
+				}
+				page := []byte("[" + strings.Join(rows, ",") + "]")
+				synctest.Test(t, func(t *testing.T) {
+					var shows, queries atomic.Int32
+					lists, sends := 0, 0
+					run := func(_ context.Context, _ string, args ...string) ([]byte, error) {
+						switch strings.Join(args, " ") {
+						case "thread show thr_primary --json":
+							return []byte(`{"thread":{"id":"thr_primary","status":"idle"}}`), nil
+						case "thread log thr_primary --json --after-seq 0 --limit 500", "thread interactions list thr_primary --json":
+							return []byte("[]"), nil
+						case "concurrency-limit status --json", "thread context thr_primary --json":
+							return []byte("{}"), nil
+						}
+						switch args[1] {
+						case "list":
+							lists++
+							return page, nil
+						case "show":
+							shows.Add(1)
+							agents := 0
+							if args[2] == "thr_work" {
+								agents = tc.agents
+							}
+							return fmt.Appendf(nil, `{"thread":{"id":%q,"parentThreadId":"thr_primary","status":"idle","activeBackgroundAgentCount":%d}}`, args[2], agents), nil
+						case "interactions":
+							if args[3] == tc.delay {
+								time.Sleep(100 * time.Millisecond)
+							}
+							queries.Add(1)
+							if args[3] == tc.pending {
+								return fmt.Appendf(nil, `[{"threadId":%q,"status":"pending"}]`, args[3]), nil
+							}
+							return []byte("[]"), nil
+						case "tell":
+							sends++
+							return []byte(`{"ok":true}`), nil
+						}
+						t.Errorf("unexpected call %v", args)
+						return nil, fmt.Errorf("unexpected call")
+					}
+					opts := w.opts(t0)
+					opts.NewAdapter = func(agent config.Agent, dir, _ string) (adapter.Adapter, error) {
+						return bb.NewWithRunner(*agent.BB, run).WithStateDir(dir), nil
+					}
+					res, err := Tick(context.Background(), w.cfg, opts)
+					if err != nil || res.Action != tc.action {
+						t.Fatalf("action=%s reason=%s err=%v", res.Action, res.Reason, err)
+					}
+					ctl, err := control.Load(w.dir)
+					if err != nil || ctl.AwaitingUser != (tc.pending != "") {
+						t.Fatalf("hold=%t err=%v", ctl.AwaitingUser, err)
+					}
+					if tc.pending != "" && (w.reportTypes() != "await_user" || fmt.Sprint(w.reports[0].Data["children"]) != "["+tc.pending+"]") {
+						t.Errorf("reports=%v", w.reports)
+					}
+					progress, err := state.LoadLaneProgress(w.dir)
+					complete := tc.action == "wake" && size < 200
+					if err != nil || progress == nil || (progress.Children != nil) != complete || progress.Latest != nil {
+						t.Fatalf("progress=%+v err=%v", progress, err)
+					}
+					wantLists, wantSends := 1, 0
+					if tc.action == "wake" {
+						wantSends = 1
+						if size == 200 {
+							wantLists++
+						}
+					}
+					if lists != wantLists || int(shows.Load()) != size || int(queries.Load()) != size || sends != wantSends {
+						t.Fatalf("list/show/interactions/send=%d/%d/%d/%d", lists, shows.Load(), queries.Load(), sends)
+					}
+				})
+			})
+		}
 	}
 }

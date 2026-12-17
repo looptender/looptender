@@ -57,7 +57,10 @@ func TestChildCapacityWake(t *testing.T) {
 		{"stable background counts", background, background, "", false, decide.Wake, "idle"},
 		{"stable detailed", detailed, detailed, "zero agents", false, decide.Wake, "idle"},
 		{"sparse with show zero", full, full, "zero agents", false, decide.Wake, "idle"},
-		{"sparse below capacity", sparseShort, "", "one agent", false, decide.Wake, "idle"},
+		{"sparse below capacity", short, "", "zero agents", false, decide.Wake, "idle"},
+		{"unlisted agent below capacity", short, "", "one agent", false, decide.None, unknown},
+		{"pending conflict below capacity", sparseShort, "", "", false, decide.None, unknown},
+		{"recovery below capacity", sparseShort, "", "parent error", false, decide.Reprompt, "error: unknown"},
 		{"pending flag appeared", clearFlag, flagged, "", false, decide.None, unknown},
 		{"pending flag conflict", flagged, "", "", false, decide.None, unknown},
 		{"pending flag malformed", clearFlag, replaceFirst(`{"id":"thr_example_1","hasPendingInteraction":"false"}`), "", false, decide.None, unknown},
@@ -96,7 +99,8 @@ func TestChildCapacityWake(t *testing.T) {
 		{"show duplicate parent beside pending", full, "", "duplicate parent", true, decide.AwaitUser, pending},
 		{"show duplicate count with confirmed input", full, "", "pending duplicate agents", true, decide.AwaitUser, pending},
 		{"unknown metadata", metadata, metadata, "metadata", false, decide.Wake, "idle"},
-		{"aliases below capacity", shortAlias, "", "duplicate agents", false, decide.Wake, "idle"},
+		{"alias below capacity", shortAlias, "", "", false, decide.None, unknown},
+		{"duplicate agents below capacity", short, "", "duplicate agents", false, decide.None, unknown},
 		{"oversized first", overflow, "", "", false, decide.None, unknown},
 		{"overflow", full, overflow, "", false, decide.None, unknown},
 		{"shorter", full, short, "", false, decide.None, unknown},
@@ -141,7 +145,7 @@ func TestChildCapacityWake(t *testing.T) {
 				if d.Action != tc.want || d.Reason != tc.reason || decide.OrdinaryIdleWake(d) != (tc.want == decide.Wake) {
 					t.Errorf("decision %s %q, want %s %q", d.Action, d.Reason, tc.want, tc.reason)
 				}
-				if o.ChildrenUnverified != (tc.want != decide.Wake) || o.DirectChildren.Complete != (tc.first == short || tc.first == sparseShort || tc.first == shortAlias) {
+				if o.ChildrenUnverified != (tc.want != decide.Wake) || o.DirectChildren.Complete != (tc.first == short && tc.want == decide.Wake) {
 					t.Errorf("unverified=%t complete=%t states=%d", o.ChildrenUnverified, o.DirectChildren.Complete, len(o.DirectChildren.States))
 				}
 				if !tc.waiting && (len(o.AwaitingChildren) != 0 || o.DirectChildren.States["thr_example_1"].PendingInteraction) {

@@ -1,0 +1,1 @@
+- Looptender now waits for a fresh check before waking an idle BB coordinator when a list of fewer than 200 lanes contains malformed or conflicting evidence. Such a list cannot establish lane progress. Confirmed pending input still holds the loop, even when another lane’s record is unreadable. Verified with offline fixtures.
