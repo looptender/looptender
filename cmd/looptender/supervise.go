@@ -1917,6 +1917,12 @@ var stopDaemonAnswers = func(ctx context.Context, stateDir string) bool {
 
 const stopDaemonNote = "Its daemon keeps running and sends nothing while the loop is stopped. When you are done with the loop, archive it: that also ends the daemon at its next check (daemon-shutdown ends it now)."
 
+func controlLockOpenDenied(dir string, err error) bool {
+	var pathErr *fs.PathError
+	return errors.As(err, &pathErr) && pathErr.Op == "open" &&
+		pathErr.Path == filepath.Join(dir, lock.Control+".lock") && errors.Is(pathErr.Err, fs.ErrPermission)
+}
+
 func controlCmd(e env, cfg *config.Config, cmd, note string, takeOver ...bool) int {
 	return controlCmdLanes(e, cfg, cmd, note, false, false, takeOver...)
 }
@@ -2127,6 +2133,10 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		e.errf("warning: %v", err)
 	}
 	if err != nil && !historyFailed {
+		if cmd == "await-user" && controlLockOpenDenied(cfg.Loop.StateDir, err) {
+			e.errf("await-user request failed (permission denied opening the control lock). Check looptender status for this loop before assuming a hold or retrying. Report the failure to the person. Never grant write access to the state folder.")
+			return exitFailed
+		}
 		e.errf("%v", err)
 		if errors.Is(err, lock.ErrHeld) {
 			return exitSkipped
