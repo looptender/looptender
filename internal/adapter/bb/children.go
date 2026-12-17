@@ -7,6 +7,7 @@ import (
 	"errors"
 	"regexp"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -122,14 +123,49 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 	return active, unverified, awaiting, errored, healthy
 }
 
-type interactionField string
+type childInteraction struct {
+	thread string
+	status string
+}
 
-func (f *interactionField) UnmarshalJSON(data []byte) error {
-	var value string
-	if *f != "" || json.Unmarshal(data, &value) != nil || value == "" {
-		return errors.New("invalid or repeated interaction field")
+var errInvalidInteraction = errors.New("invalid child interaction")
+
+func (i *childInteraction) UnmarshalJSON(data []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return errInvalidInteraction
 	}
-	*f = interactionField(value)
+	for dec.More() {
+		tok, err := dec.Token()
+		key, ok := tok.(string)
+		if err != nil || !ok {
+			return errInvalidInteraction
+		}
+		var field *string
+		switch key {
+		case "threadId":
+			field = &i.thread
+		case "status":
+			field = &i.status
+		default:
+			if strings.EqualFold(key, "threadId") || strings.EqualFold(key, "status") {
+				return errInvalidInteraction
+			}
+			var ignored json.RawMessage
+			if dec.Decode(&ignored) != nil {
+				return errInvalidInteraction
+			}
+			continue
+		}
+		var value string
+		if *field != "" || dec.Decode(&value) != nil || value == "" {
+			return errInvalidInteraction
+		}
+		*field = value
+	}
+	if i.thread == "" || i.status == "" {
+		return errInvalidInteraction
+	}
 	return nil
 }
 
@@ -146,15 +182,12 @@ func (a *Adapter) childPending(ctx context.Context, id string) (pending, unverif
 		if n >= 500 {
 			return false, true
 		}
-		var item struct {
-			Thread interactionField `json:"threadId"`
-			Status interactionField `json:"status"`
-		}
-		if dec.Decode(&item) != nil || string(item.Thread) != id {
+		var item childInteraction
+		if dec.Decode(&item) != nil || item.thread != id {
 			unverified = true
 			continue
 		}
-		switch item.Status {
+		switch item.status {
 		case "pending":
 			pending = true
 		case "resolved", "interrupted":

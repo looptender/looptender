@@ -20,6 +20,8 @@ func TestBBTickConfirmedChildInput(t *testing.T) {
 	const question = `{"id":"thr_ask"}`
 	const valid = `{"threadId":"thr_ask","status":"pending","payload":"private fixture"}`
 	const invalid = `{"threadId":"thr_ask","status":true}`
+	const alias = `{"threadId":"thr_ask","\u017ftatus":"pending"}`
+	const escaped = `{"thread\u0049d":"thr_ask","statu\u0073":"pend\u0069ng"}`
 	for _, tc := range []struct {
 		name, children, interactions string
 		hold                         bool
@@ -27,6 +29,11 @@ func TestBBTickConfirmedChildInput(t *testing.T) {
 		{"background first", background + "," + question, valid, true},
 		{"question first", question + "," + background, valid, true},
 		{"mixed input", question, invalid + "," + valid, true},
+		{"escaped input beside alias", question, alias + "," + escaped, true},
+		{"lookalike pending", question, alias, false},
+		{"uppercase beside malformed", question, invalid + `,{"THREADID":"thr_ask","STATUS":"pending"}`, false},
+		{"lookalike resolved", question, `{"threadId":"thr_ask","\u017ftatus":"resolved"}`, false},
+		{"conflicting alias", question, `{"threadId":"thr_ask","status":"pending","Status":"resolved"}`, false},
 		{"malformed only", question, invalid, false},
 		{"other thread", question, `{"threadId":"thr_other","status":"pending"}`, false},
 	} {
