@@ -164,24 +164,32 @@ func validate(x Export) error {
 	return nil
 }
 
-func settled(x Export, self Attempt) bool {
-	var accepted, reopened time.Time
-	for _, b := range x.Attempts {
-		if b.ID == self.ID || b.Assignment != self.Assignment || b.Revision != self.Revision || b.Ended.After(self.Started) {
+type revisionDecision struct {
+	kind    string
+	outcome string
+	ended   time.Time
+}
+
+func decisionAt(x Export, assignment string, revision int, through time.Time, excludeID string) revisionDecision {
+	var d revisionDecision
+	for _, a := range x.Attempts {
+		if a.ID == excludeID || a.Assignment != assignment || a.Revision != revision || a.Ended.After(through) {
 			continue
 		}
-		switch {
-		case (b.Kind == "work" || b.Kind == "review") && b.Outcome == "accepted":
-			if b.Ended.After(accepted) {
-				accepted = b.Ended
+		switch a.Kind {
+		case "review":
+			if d.kind != "review" || a.Ended.After(d.ended) {
+				d = revisionDecision{a.Kind, a.Outcome, a.Ended}
+			} else if a.Ended.Equal(d.ended) && a.Outcome != d.outcome {
+				d.outcome = "unknown"
 			}
-		case b.Kind == "review" && (b.Outcome == "rejected" || b.Outcome == "failed"):
-			if b.Ended.After(reopened) {
-				reopened = b.Ended
+		case "work":
+			if a.Outcome == "accepted" && (d.kind == "" || (d.kind == "work" && a.Ended.Before(d.ended))) {
+				d = revisionDecision{a.Kind, a.Outcome, a.Ended}
 			}
 		}
 	}
-	return !accepted.IsZero() && !reopened.After(accepted)
+	return d
 }
 
 func classify(x Export) map[string]string {
@@ -202,17 +210,17 @@ func classify(x Export) map[string]string {
 			out[a.ID] = Handoff
 			continue
 		}
-		done := settled(x, a)
+		d := decisionAt(x, a.Assignment, a.Revision, a.Started, a.ID)
 		if a.RetryOf != "" {
-			switch byID[a.RetryOf].Outcome {
+			outcome := byID[a.RetryOf].Outcome
+			if outcome == "accepted" {
+				outcome = d.outcome
+			}
+			switch outcome {
 			case "unknown":
 				out[a.ID] = UnresolvedRetry
 			case "accepted":
-				if done {
-					out[a.ID] = RedundantRetry
-				} else {
-					out[a.ID] = Retry
-				}
+				out[a.ID] = RedundantRetry
 			default:
 				out[a.ID] = Retry
 			}
@@ -225,7 +233,7 @@ func classify(x Export) map[string]string {
 			}
 		}
 		switch {
-		case done:
+		case d.outcome == "accepted":
 			out[a.ID] = RedundantAfterAccept
 		case a.DeclaredParallel:
 			out[a.ID] = DeclaredParallel
@@ -307,29 +315,15 @@ func Attribute(x Export) Report {
 			s.Unknown++
 		}
 	}
-	decider := map[string]Attempt{}
-	for _, a := range sorted {
-		s := assignments[a.Assignment]
-		if a.Revision != s.LatestRevision {
+	for id, s := range assignments {
+		d := decisionAt(x, id, s.LatestRevision, x.To, "")
+		if d.outcome != "accepted" {
 			continue
 		}
-		d, seen := decider[a.Assignment]
-		switch {
-		case a.Kind == "review" && (!seen || d.Kind != "review" || !a.Ended.Before(d.Ended)):
-			decider[a.Assignment] = a
-		case a.Kind == "work" && a.Outcome == "accepted" && (!seen || (d.Kind == "work" && a.Ended.Before(d.Ended))):
-			decider[a.Assignment] = a
-		}
-	}
-	for id, d := range decider {
-		if d.Outcome != "accepted" {
-			continue
-		}
-		s := assignments[id]
-		secs := d.Ended.Sub(first[id]).Seconds()
+		secs := d.ended.Sub(first[id]).Seconds()
 		s.LatencySeconds = &secs
 		s.Accepted = true
-		s.AcceptedBy = d.Kind
+		s.AcceptedBy = d.kind
 	}
 	for _, name := range categoryOrder {
 		r.Categories = append(r.Categories, *cats[name])

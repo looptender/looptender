@@ -1,6 +1,7 @@
 package laneoverhead
 
 import (
+	"strconv"
 	"testing"
 	"time"
 )
@@ -275,6 +276,98 @@ func TestReviewDecidesAcceptance(t *testing.T) {
 	x.Attempts = append(x.Attempts, att("r-docs-4", "docs", 2, "lane-review", "lane-docs", "review", "accepted", 48, 50, 1, 1))
 	if d := assignment(Attribute(x), "docs"); !d.Accepted || d.LatencySeconds == nil || *d.LatencySeconds != 50*60 {
 		t.Fatalf("accepted last review: %+v", d)
+	}
+}
+
+func reviewedWork(outcomes ...string) Export {
+	x := Export{Version: 1, Workload: "example sprint", From: t0, To: at(60)}
+	x.Attempts = append(x.Attempts, att("original", "docs", 1, "writer", "writer", "work", "accepted", 0, 5, 100, 10))
+	for i, outcome := range outcomes {
+		id := "review-" + strconv.Itoa(i)
+		x.Attempts = append(x.Attempts, att(id, "docs", 1, id, "writer", "review", outcome, 6, 10, 20, 2))
+	}
+	retry := att("retry", "docs", 1, "writer", "writer", "work", "accepted", 10, 15, 30, 3)
+	retry.RetryOf = "original"
+	x.Attempts = append(x.Attempts, retry, att("next", "docs", 1, "writer", "writer", "work", "accepted", 16, 20, 40, 4))
+	return x
+}
+
+func TestReviewOutcomeAtWorkStart(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		reviews    []string
+		retry      string
+		next       string
+		acceptedBy string
+		rework     int
+	}{
+		{"no review", nil, RedundantRetry, RedundantAfterAccept, "work", 0},
+		{"agreeing reviews", []string{"accepted", "accepted"}, RedundantRetry, RedundantAfterAccept, "review", 0},
+		{"rejected", []string{"rejected"}, Retry, Work, "", 1},
+		{"failed", []string{"failed"}, Retry, Work, "", 1},
+		{"unknown", []string{"unknown"}, UnresolvedRetry, Work, "", 0},
+		{"conflicting", []string{"accepted", "rejected"}, UnresolvedRetry, Work, "", 0},
+		{"reversed", []string{"rejected", "accepted"}, UnresolvedRetry, Work, "", 0},
+		{"unknown tie", []string{"unknown", "accepted"}, UnresolvedRetry, Work, "", 0},
+		{"third review", []string{"accepted", "failed", "accepted"}, UnresolvedRetry, Work, "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := Attribute(reviewedWork(tc.reviews...))
+			if r.Status != "attributed" || r.CategoryOf("retry") != tc.retry || r.CategoryOf("next") != tc.next {
+				t.Errorf("%s: retry %q, next %q", r.Status, r.CategoryOf("retry"), r.CategoryOf("next"))
+			}
+			s := assignment(r, "docs")
+			if s.AcceptedBy != tc.acceptedBy || s.Accepted != (tc.acceptedBy != "") || (s.LatencySeconds != nil) != s.Accepted {
+				t.Errorf("acceptance: %+v", s)
+			}
+			if s.ReworkAttempts != tc.rework || s.ReworkTokens != int64(tc.rework)*33 {
+				t.Errorf("rework: %+v", s)
+			}
+		})
+	}
+}
+
+func TestLaterReviewResolvesOnlySubsequentWork(t *testing.T) {
+	x := reviewedWork("accepted", "rejected")
+	x.Attempts = append(x.Attempts, att("later", "docs", 1, "reviewer", "writer", "review", "accepted", 5, 16, 10, 1))
+	r := Attribute(x)
+	s := assignment(r, "docs")
+	if r.Accepted != 1 || s.AcceptedBy != "review" || s.LatencySeconds == nil || *s.LatencySeconds != 16*60 || s.Rejected != 1 {
+		t.Fatalf("later acceptance: %+v", s)
+	}
+	if r.CategoryOf("retry") != UnresolvedRetry || r.CategoryOf("next") != RedundantAfterAccept {
+		t.Fatalf("retry %q, next %q", r.CategoryOf("retry"), r.CategoryOf("next"))
+	}
+	x.Attempts = append(x.Attempts, att("revision", "docs", 2, "writer", "writer", "work", "accepted", 21, 25, 50, 5))
+	r = Attribute(x)
+	s = assignment(r, "docs")
+	if r.CategoryOf("revision") != Work || s.LatestRevision != 2 || s.AcceptedBy != "work" || s.ReworkAttempts != 1 || s.ReworkTokens != 55 {
+		t.Fatalf("new revision: %+v", s)
+	}
+}
+
+func TestUnknownReviewSupersedesAcceptance(t *testing.T) {
+	x := reviewedWork("unknown")
+	x.Attempts = append(x.Attempts, att("earlier", "docs", 1, "reviewer", "writer", "review", "accepted", 7, 9, 10, 1))
+	r := Attribute(x)
+	s := assignment(r, "docs")
+	if s.Unknown != 1 || s.Accepted || s.ReworkAttempts != 0 || r.CategoryOf("retry") != UnresolvedRetry || r.CategoryOf("next") != Work {
+		t.Fatalf("assignment %+v, retry %q, next %q", s, r.CategoryOf("retry"), r.CategoryOf("next"))
+	}
+}
+
+func TestCompareConflictingReviews(t *testing.T) {
+	base := reviewedWork("accepted", "accepted")
+	candidate := reviewedWork("accepted", "rejected")
+	for i := range 2 {
+		c := Compare(base, candidate)
+		if c.Status != "useful work lost" || c.AcceptedDelta != -1 || c.RecordedTokenDelta != nil || c.LatencyDeltaSeconds != nil {
+			t.Errorf("order %d: status %q, accepted delta %d, tokens %v, latency %v", i, c.Status, c.AcceptedDelta, c.RecordedTokenDelta, c.LatencyDeltaSeconds)
+		}
+		if c.ReworkAttemptDelta != 0 || c.RejectedOrFailedDelta != 1 {
+			t.Errorf("order %d: rework delta %d, rejected delta %d", i, c.ReworkAttemptDelta, c.RejectedOrFailedDelta)
+		}
+		candidate.Attempts[1], candidate.Attempts[2] = candidate.Attempts[2], candidate.Attempts[1]
 	}
 }
 
