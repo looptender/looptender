@@ -299,7 +299,10 @@ loop's BB thread), it starts nothing.
   refuses a request dated more than a minute in the future. A stopped loop refuses pending requests.
 - **Incomplete scans.** The supervisor scans up to 4,096 request folder
   entries, including temporary files. If another entry exists, the scan
-  is incomplete. New requests are rejected and queued starts wait for a complete scan.
+  is incomplete. Queued starts wait for a complete scan.
+  At exactly 4,096 entries the queue is readable, but a new request
+  needs a free entry. Concurrent writers may need to retry after
+  temporary files are removed.
   An idle coordinator sees unverified child work. Status reports the count
   as unavailable. `lanes list` and lookups of unrecorded IDs fail instead
   of returning a partial list. You can still inspect a recorded lane.

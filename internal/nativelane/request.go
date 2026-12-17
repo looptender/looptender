@@ -107,13 +107,13 @@ type entry struct {
 
 var errRequestOverflow = errors.New("native lanes: request folder exceeds 4096 entries, including temporary files; scan incomplete")
 
-func listEntries(dir string, checkLimit bool) ([]entry, error) {
+func listEntries(dir string, checkLimit bool) ([]entry, int, error) {
 	f, err := os.Open(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, 0, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer f.Close()
 	limit := maxDirEntries
@@ -122,7 +122,7 @@ func listEntries(dir string, checkLimit bool) ([]entry, error) {
 	}
 	names, err := f.Readdirnames(limit)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
+		return nil, 0, err
 	}
 	var scanErr error
 	if len(names) > maxDirEntries {
@@ -138,7 +138,7 @@ func listEntries(dir string, checkLimit bool) ([]entry, error) {
 		out = append(out, entry{id: id, name: n})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
-	return out, scanErr
+	return out, len(names), scanErr
 }
 
 type BadRequest struct {
@@ -151,7 +151,7 @@ func decodeSpawnRequest(b []byte, r *SpawnRequest) bool {
 }
 
 func PendingRequests(stateDir, loop string) ([]SpawnRequest, []BadRequest, error) {
-	entries, err := listEntries(RequestsDir(stateDir), true)
+	entries, _, err := listEntries(RequestsDir(stateDir), true)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -192,7 +192,7 @@ func readRequests(stateDir, loop string, entries []entry) ([]SpawnRequest, []Bad
 }
 
 func PendingCount(stateDir string) (int, error) {
-	entries, err := listEntries(RequestsDir(stateDir), true)
+	entries, _, err := listEntries(RequestsDir(stateDir), true)
 	if err != nil {
 		return 0, err
 	}
@@ -200,7 +200,7 @@ func PendingCount(stateDir string) (int, error) {
 }
 
 func Refusals(stateDir string) []Refusal {
-	entries, err := listEntries(RefusedDir(stateDir), false)
+	entries, _, err := listEntries(RefusedDir(stateDir), false)
 	if err != nil {
 		return nil
 	}
@@ -233,7 +233,7 @@ func refusedSince(rs []Refusal, since time.Time) int {
 	return n
 }
 
-func writeExclusive(dir, name string, b []byte) error {
+func writeExclusive(dir, name string, b []byte, beforeLink func() error) error {
 	tmp, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
 		return err
@@ -249,6 +249,11 @@ func writeExclusive(dir, name string, b []byte) error {
 	}
 	if err := tmp.Close(); err != nil {
 		return err
+	}
+	if beforeLink != nil {
+		if err := beforeLink(); err != nil {
+			return err
+		}
 	}
 	return os.Link(tmp.Name(), filepath.Join(dir, name))
 }
@@ -293,10 +298,14 @@ func RequestSpawn(r Request, now time.Time) (SpawnRequest, error) {
 	if err != nil || !fi.IsDir() {
 		return SpawnRequest{}, ErrNoRequestFolder
 	}
-	pending, err := PendingCount(r.StateDir)
+	entries, total, err := listEntries(RequestsDir(r.StateDir), true)
 	if err != nil {
 		return SpawnRequest{}, err
 	}
+	if total >= maxDirEntries {
+		return SpawnRequest{}, fmt.Errorf("%w: request folder has no room under the %d entry scan limit", ErrCap, maxDirEntries)
+	}
+	pending := len(entries)
 	refused := Refusals(r.StateDir)
 	dayAgo := now.Add(-24 * time.Hour)
 	switch {
@@ -315,7 +324,11 @@ func RequestSpawn(r Request, now time.Time) (SpawnRequest, error) {
 	if err != nil {
 		return SpawnRequest{}, err
 	}
-	if err := writeExclusive(RequestsDir(r.StateDir), r.ID+requestSuffix, append(b, '\n')); err != nil {
+	checkStaged := func() error {
+		_, _, err := listEntries(RequestsDir(r.StateDir), true)
+		return err
+	}
+	if err := writeExclusive(RequestsDir(r.StateDir), r.ID+requestSuffix, append(b, '\n'), checkStaged); err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			return SpawnRequest{}, fmt.Errorf("native lanes: lane %q is already requested", r.ID)
 		}
@@ -441,7 +454,7 @@ func StartRequested(ctx context.Context, stateDir, loop string, resolve Resolver
 }
 
 func RefusePending(stateDir, loop string, now time.Time, reason string) ([]Started, error) {
-	entries, scanErr := listEntries(RequestsDir(stateDir), true)
+	entries, _, scanErr := listEntries(RequestsDir(stateDir), true)
 	if scanErr != nil && !errors.Is(scanErr, errRequestOverflow) {
 		return nil, scanErr
 	}
@@ -483,13 +496,13 @@ func refuseEntry(stateDir, name string, req SpawnRequest, now time.Time, reason 
 		r := Refusal{Version: RequestVersion, ID: id, Reason: reason, RequestedAt: req.RequestedAt, RefusedAt: now.UTC()}
 		b, _ := json.Marshal(r)
 		_ = os.Remove(filepath.Join(RefusedDir(stateDir), id+requestSuffix))
-		werr = writeExclusive(RefusedDir(stateDir), id+requestSuffix, append(b, '\n'))
+		werr = writeExclusive(RefusedDir(stateDir), id+requestSuffix, append(b, '\n'), nil)
 	}
 	return Started{ID: id, Refused: reason, Err: errors.Join(werr, rerr)}
 }
 
 func pruneRefusals(stateDir string, now time.Time) {
-	entries, err := listEntries(RefusedDir(stateDir), false)
+	entries, _, err := listEntries(RefusedDir(stateDir), false)
 	if err != nil {
 		return
 	}

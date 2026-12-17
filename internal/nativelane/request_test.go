@@ -481,3 +481,50 @@ func TestStopRefusesVisibleRequestsOnOverflow(t *testing.T) {
 		t.Fatal("stop failed to drain requests", err)
 	}
 }
+
+func TestAdmissionReservesLastRequestEntry(t *testing.T) {
+	dir := t.TempDir()
+	enableCodex(t, dir, 10, 20)
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	q := RequestsDir(dir)
+	for i := range maxDirEntries - 1 {
+		if err := os.WriteFile(filepath.Join(q, fmt.Sprintf(".tmp-full-%04d", i)), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := RequestSpawn(codexRequest(t, dir, "last"), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RequestSpawn(codexRequest(t, dir, "excess"), now); err == nil {
+		t.Fatal("admitted beyond scan limit")
+	}
+	if n := checkedPendingCount(t, dir); n != 1 {
+		t.Fatal("last entry not visible", n)
+	}
+	if err := os.Remove(requestPath(dir, "last")); err != nil {
+		t.Fatal(err)
+	}
+	ready := make(chan struct{})
+	results := make(chan error, 4)
+	for i := range cap(results) {
+		r := codexRequest(t, dir, fmt.Sprintf("lane-%d", i))
+		go func() { <-ready; _, err := RequestSpawn(r, now); results <- err }()
+	}
+	close(ready)
+	accepted := 0
+	for range cap(results) {
+		if err := <-results; err == nil {
+			accepted++
+		} else if !errors.Is(err, errRequestOverflow) && !errors.Is(err, ErrCap) {
+			t.Error(err)
+		}
+	}
+	if n := checkedPendingCount(t, dir); n != accepted || n > 1 {
+		t.Fatal("more requests than available space", n, accepted)
+	}
+	if accepted == 0 {
+		if _, err := RequestSpawn(codexRequest(t, dir, "retry"), now); err != nil {
+			t.Fatal("capacity did not recover", err)
+		}
+	}
+}
