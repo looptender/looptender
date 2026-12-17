@@ -178,3 +178,77 @@ func TestLanesCoordinatorProfileUnsafePaths(t *testing.T) {
 		})
 	}
 }
+
+func TestLanesCoordinatorProfileGitPaths(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for _, tc := range []string{"whitespace common", "alias backlink", "alias ancestor", "nested symlink", "relative"} {
+		t.Run(tc, func(t *testing.T) {
+			f := coordinatorProfileFixture(t, "codex\n  codex: {workdir: project}")
+			root, err := filepath.EvalSymlinks(f.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			repo, project := filepath.Join(root, "repo"), filepath.Join(root, "project")
+			gitInit(t, repo)
+			gitOut(t, repo, "worktree", "add", "--detach", project, "HEAD")
+			admin := gitOut(t, project, "rev-parse", "--absolute-git-dir")
+			link, back := filepath.Join(project, ".git"), filepath.Join(admin, "gitdir")
+			switch tc {
+			case "whitespace common":
+				other := filepath.Join(root, "alternate")
+				gitInit(t, other)
+				common := filepath.Join(repo, ".git ")
+				if err := os.Rename(filepath.Join(other, ".git"), common); err != nil {
+					t.Fatal(err)
+				}
+				write(t, filepath.Join(admin, "commondir"), common+"\n", 0o600)
+				if got := gitOut(t, project, "rev-parse", "--git-path", "objects"); got != filepath.Join(common, "objects") {
+					t.Fatalf("unexpected Git object store %q", got)
+				}
+			case "alias backlink":
+				other := filepath.Join(root, "other", "project")
+				nested := filepath.Join(root, "other", "a", "b", "c", "d", "e")
+				for _, dir := range []string{other, nested} {
+					if err := os.MkdirAll(dir, 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				write(t, filepath.Join(other, ".git"), "gitdir: "+admin+"\n", 0o600)
+				if err := os.Symlink(nested, filepath.Join(admin, "alias")); err != nil {
+					t.Fatal(err)
+				}
+				const target = "alias/../../../../../project/.git"
+				write(t, back, target+"\n", 0o600)
+				if got, err := filepath.EvalSymlinks(admin + "/" + target); err != nil || got != filepath.Join(other, ".git") || filepath.Join(admin, target) != link {
+					t.Fatalf("expected distinct physical and lexical targets, got %q: %v", got, err)
+				}
+			case "alias ancestor":
+				alias := filepath.Join(root, "alias")
+				if err := os.Symlink(repo, alias); err != nil {
+					t.Fatal(err)
+				}
+				write(t, link, "gitdir: "+filepath.Join(alias, ".git", "worktrees", filepath.Base(admin))+"\n", 0o600)
+			case "nested symlink":
+				if err := os.Symlink(project, filepath.Join(repo, ".git", "refs", "heads", "alias")); err != nil {
+					t.Fatal(err)
+				}
+			case "relative":
+				write(t, link, "gitdir: ../repo/.git/worktrees/"+filepath.Base(admin)+"\n", 0o600)
+				write(t, back, "../../../../project/.git\n", 0o600)
+			}
+			before := treeDigest(t, f.dir)
+			code, out, errs := f.run("lanes", "codex-profile", "--coordinator")
+			if treeDigest(t, f.dir) != before {
+				t.Fatal("recommendation changed the fixture")
+			}
+			if tc == "relative" {
+				if code != exitOK || !strings.Contains(out, fmt.Sprintf("%q = \"write\"", admin)) {
+					t.Fatalf("relative worktree: %d %s %s", code, out, errs)
+				}
+			} else if code != exitFailed || out != "" || strings.Contains(errs, root) {
+				t.Fatalf("ambiguous path returned exit %d and %d bytes of stdout", code, len(out))
+			}
+		})
+	}
+}

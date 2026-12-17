@@ -85,11 +85,17 @@ a profile yourself. Looptender leaves the route and Codex configuration
 alone. It never selects the suggestion or tests access.
 
 `codex.workdir` must name the root of a linked worktree. The command checks
-that its Git folder is under the repository's `.git/worktrees` and points
-back to that worktree. It refuses a main checkout, a different working
-directory selected in `extra_args`, ambiguous paths, backslashes, glob
-characters and control characters. Review the paths again if you move or
-replace the worktree.
+the links between the worktree, its Git folder under `.git/worktrees` and
+the shared `.git` folder. It accepts the exact absolute or relative paths
+between them. A main checkout, a working directory override in `extra_args`,
+ambiguous links, backslashes, glob characters or control characters cause
+the command to fail with empty standard output.
+
+The command also checks directory entries under each proposed writable
+folder. A symlink, special file or unreadable directory stops the
+recommendation. This scan includes the shared object store, so it can take
+longer in a large repository. Review the paths again if you move or replace
+the worktree.
 
 The suggestion extends `:workspace` and proposes write access to the
 worktree's Git folder and the shared `objects`, `refs` and `logs`. **The

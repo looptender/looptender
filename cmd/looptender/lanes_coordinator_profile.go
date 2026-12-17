@@ -7,9 +7,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/textfile"
 )
@@ -102,6 +105,7 @@ func lanesCodexProfileCommand(e env, args []string) int {
 	profile, ok := coordinatorGitProfile(e.ctx, a.Codex.Workdir)
 	if !ok {
 		e.errf("lanes codex-profile needs codex.workdir at the root of a linked Git worktree with unambiguous paths and no glob or control characters")
+		e.errf("Check the Git links and look for symlinks or special files in the worktree's Git folder and the shared objects, refs and logs.")
 		return exitFailed
 	}
 	e.errf("Recommendation only. Review before use. Nothing was changed and effective access was not checked.")
@@ -115,9 +119,15 @@ func coordinatorGitProfile(ctx context.Context, workdir string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	out, err := studioRunIsolatedGit(ctx, top, "rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir")
-	paths := strings.Split(out, "\n")
-	if err != nil || len(paths) != 3 || paths[0] != top {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := gitexec.Isolated(ctx, envvar.WithoutSupervisorSession(os.Environ()),
+		"-C", top, "rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir")
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	records, terminated := strings.CutSuffix(string(out), "\n")
+	paths := strings.Split(records, "\n")
+	if err != nil || !terminated || len(paths) != 3 || paths[0] != top {
 		return "", false
 	}
 	admin, common := paths[1], paths[2]
@@ -133,18 +143,44 @@ func coordinatorGitProfile(ctx context.Context, workdir string) (string, bool) {
 		}
 	}
 	link := filepath.Join(top, ".git")
-	back, _, err := textfile.ReadRegularNoFollow(filepath.Join(admin, "gitdir"), 8192)
-	if err != nil {
-		return "", false
-	}
-	target := strings.TrimSuffix(string(back), "\n")
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(admin, target)
-	}
-	if target != link {
+	if !coordinatorGitPointer(link, "gitdir: ", admin) ||
+		!coordinatorGitPointer(filepath.Join(admin, "commondir"), "", common) ||
+		!coordinatorGitPointer(filepath.Join(admin, "gitdir"), "", link) {
 		return "", false
 	}
 	return renderCoordinatorProfile(link, admin, common)
+}
+
+func coordinatorGitPointer(path, prefix, expected string) bool {
+	raw, _, err := textfile.ReadRegularNoFollow(path, 8192)
+	if err != nil {
+		return false
+	}
+	target, ok := strings.CutPrefix(strings.TrimSuffix(string(raw), "\n"), prefix)
+	if !ok {
+		return false
+	}
+	relative, err := filepath.Rel(filepath.Dir(path), expected)
+	return target == expected || err == nil && target == relative
+}
+
+func coordinatorProfilePathOK(entry nativelane.ProfileEntry) bool {
+	info, err := os.Lstat(entry.Path)
+	if err != nil {
+		return os.IsNotExist(err)
+	}
+	if entry.Access == "read" {
+		return info.Mode()&os.ModeSymlink == 0
+	}
+	return info.IsDir() && filepath.WalkDir(entry.Path, func(_ string, child os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !child.IsDir() && !child.Type().IsRegular() {
+			return os.ErrInvalid
+		}
+		return nil
+	}) == nil
 }
 
 func renderCoordinatorProfile(link, admin, common string) (string, bool) {
@@ -163,11 +199,7 @@ func renderCoordinatorProfile(link, admin, common string) (string, bool) {
 		{Path: filepath.Join(admin, "locked"), Access: "read"},
 	}
 	for _, entry := range entries {
-		info, err := os.Lstat(entry.Path)
-		if err != nil && !os.IsNotExist(err) {
-			return "", false
-		}
-		if err == nil && (info.Mode()&os.ModeSymlink != 0 || entry.Access == "write" && !info.IsDir()) {
+		if !coordinatorProfilePathOK(entry) {
 			return "", false
 		}
 		fmt.Fprintf(&b, "%q = %q\n", entry.Path, entry.Access)
