@@ -22,7 +22,7 @@ func TestALaneNeverStartsOnAMeteredRoute(t *testing.T) {
 	enableCodex(t, dir, 2, 3)
 	q := codexRequest(t, dir, "docs")
 	q.Agent.Billing = "metered"
-	if _, err := RequestSpawn(q, now); !errors.Is(err, ErrMetered) || PendingCount(dir) != 0 {
+	if _, err := RequestSpawn(q, now); !errors.Is(err, ErrMetered) || checkedPendingCount(t, dir) != 0 {
 		t.Fatalf("request: %v", err)
 	}
 }

@@ -105,7 +105,9 @@ type entry struct {
 	id, name string
 }
 
-func listEntries(dir string) ([]entry, error) {
+var errRequestOverflow = errors.New("native lanes: request folder exceeds 4096 entries, including temporary files; scan incomplete")
+
+func listEntries(dir string, checkLimit bool) ([]entry, error) {
 	f, err := os.Open(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -114,9 +116,18 @@ func listEntries(dir string) ([]entry, error) {
 		return nil, err
 	}
 	defer f.Close()
-	names, err := f.Readdirnames(maxDirEntries)
+	limit := maxDirEntries
+	if checkLimit {
+		limit++
+	}
+	names, err := f.Readdirnames(limit)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
+	}
+	var scanErr error
+	if len(names) > maxDirEntries {
+		names = names[:maxDirEntries]
+		scanErr = errRequestOverflow
 	}
 	var out []entry
 	for _, n := range names {
@@ -127,7 +138,7 @@ func listEntries(dir string) ([]entry, error) {
 		out = append(out, entry{id: id, name: n})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
-	return out, nil
+	return out, scanErr
 }
 
 type BadRequest struct {
@@ -140,10 +151,15 @@ func decodeSpawnRequest(b []byte, r *SpawnRequest) bool {
 }
 
 func PendingRequests(stateDir, loop string) ([]SpawnRequest, []BadRequest, error) {
-	entries, err := listEntries(RequestsDir(stateDir))
+	entries, err := listEntries(RequestsDir(stateDir), true)
 	if err != nil {
 		return nil, nil, err
 	}
+	good, bad := readRequests(stateDir, loop, entries)
+	return good, bad, nil
+}
+
+func readRequests(stateDir, loop string, entries []entry) ([]SpawnRequest, []BadRequest) {
 	var good []SpawnRequest
 	var bad []BadRequest
 	for _, e := range entries {
@@ -172,19 +188,19 @@ func PendingRequests(stateDir, loop string) ([]SpawnRequest, []BadRequest, error
 		}
 		return good[i].ID < good[j].ID
 	})
-	return good, bad, nil
+	return good, bad
 }
 
-func PendingCount(stateDir string) int {
-	entries, err := listEntries(RequestsDir(stateDir))
+func PendingCount(stateDir string) (int, error) {
+	entries, err := listEntries(RequestsDir(stateDir), true)
 	if err != nil {
-		return MaxRequests
+		return 0, err
 	}
-	return len(entries)
+	return len(entries), nil
 }
 
 func Refusals(stateDir string) []Refusal {
-	entries, err := listEntries(RefusedDir(stateDir))
+	entries, err := listEntries(RefusedDir(stateDir), false)
 	if err != nil {
 		return nil
 	}
@@ -277,7 +293,10 @@ func RequestSpawn(r Request, now time.Time) (SpawnRequest, error) {
 	if err != nil || !fi.IsDir() {
 		return SpawnRequest{}, ErrNoRequestFolder
 	}
-	pending := PendingCount(r.StateDir)
+	pending, err := PendingCount(r.StateDir)
+	if err != nil {
+		return SpawnRequest{}, err
+	}
 	refused := Refusals(r.StateDir)
 	dayAgo := now.Add(-24 * time.Hour)
 	switch {
@@ -422,10 +441,11 @@ func StartRequested(ctx context.Context, stateDir, loop string, resolve Resolver
 }
 
 func RefusePending(stateDir, loop string, now time.Time, reason string) ([]Started, error) {
-	pending, bad, err := PendingRequests(stateDir, loop)
-	if err != nil {
-		return nil, err
+	entries, scanErr := listEntries(RequestsDir(stateDir), true)
+	if scanErr != nil && !errors.Is(scanErr, errRequestOverflow) {
+		return nil, scanErr
 	}
+	pending, bad := readRequests(stateDir, loop, entries)
 	var out []Started
 	for _, b := range bad {
 		out = append(out, refuseEntry(stateDir, b.Name, SpawnRequest{}, now, "the request file was refused: "+b.Reason))
@@ -434,7 +454,7 @@ func RefusePending(stateDir, loop string, now time.Time, reason string) ([]Start
 		out = append(out, refuse(stateDir, req, now, reason))
 	}
 	pruneRefusals(stateDir, now)
-	return out, nil
+	return out, scanErr
 }
 
 func refuse(stateDir string, req SpawnRequest, now time.Time, reason string) Started {
@@ -469,7 +489,7 @@ func refuseEntry(stateDir, name string, req SpawnRequest, now time.Time, reason 
 }
 
 func pruneRefusals(stateDir string, now time.Time) {
-	entries, err := listEntries(RefusedDir(stateDir))
+	entries, err := listEntries(RefusedDir(stateDir), false)
 	if err != nil {
 		return
 	}

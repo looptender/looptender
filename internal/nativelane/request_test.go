@@ -63,7 +63,7 @@ func TestRequestSpawnChecksBeforeWriting(t *testing.T) {
 	if _, err := RequestSpawn(spent, now); !errors.Is(err, ErrWindowSpent) {
 		t.Fatalf("spent: %v", err)
 	}
-	if n := PendingCount(dir); n != 0 {
+	if n := checkedPendingCount(t, dir); n != 0 {
 		t.Fatalf("%d requests written by refused calls", n)
 	}
 	if _, err := RequestSpawn(codexRequest(t, dir, "docs"), now); err != nil {
@@ -96,11 +96,11 @@ func TestStartRequestedStartsEachRequestAtMostOnce(t *testing.T) {
 		}
 	}
 	f := &fakeSpawn{}
-	if res, err := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, false)); err != nil || len(res) != 0 || len(f.started) != 0 || PendingCount(dir) != 2 {
+	if res, err := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, false)); err != nil || len(res) != 0 || len(f.started) != 0 || checkedPendingCount(t, dir) != 2 {
 		t.Fatalf("started under load: %+v %v", res, err)
 	}
 	res, err := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
-	if err != nil || len(res) != 2 || len(f.started) != 2 || PendingCount(dir) != 0 {
+	if err != nil || len(res) != 2 || len(f.started) != 2 || checkedPendingCount(t, dir) != 0 {
 		t.Fatalf("start: %+v %v started %d", res, err, len(f.started))
 	}
 	if c := f.started[0].Codex; c.Workdir == "" || c.AddDirs[0] != OutDir(dir, "docs") {
@@ -117,7 +117,7 @@ func TestStartRequestedStartsEachRequestAtMostOnce(t *testing.T) {
 
 	os.WriteFile(requestPath(dir, "docs"), []byte(`{"version":1,"id":"docs","loop":"example-loop","route":"primary","repo":"/example/repo","base":"origin/main","branch":"lt/docs","requestedAt":"2030-01-02T03:04:05Z","prompt":"again"}`), 0o600)
 	res, _ = StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
-	if len(f.started) != 2 || len(res) != 1 || !strings.Contains(res[0].Refused, "already exists") || PendingCount(dir) != 0 {
+	if len(f.started) != 2 || len(res) != 1 || !strings.Contains(res[0].Refused, "already exists") || checkedPendingCount(t, dir) != 0 {
 		t.Fatalf("a request left behind for a recorded lane: %+v started %d", res, len(f.started))
 	}
 }
@@ -129,7 +129,7 @@ func TestAnUnconfirmedRequestedStartIsHeld(t *testing.T) {
 	RequestSpawn(codexRequest(t, dir, "docs"), now)
 	f := &fakeSpawn{startErr: errors.New("wrapper did not confirm")}
 	res, _ := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
-	if len(res) != 1 || res[0].Err == nil || PendingCount(dir) != 0 {
+	if len(res) != 1 || res[0].Err == nil || checkedPendingCount(t, dir) != 0 {
 		t.Fatalf("result %+v", res)
 	}
 	rec, _, _ := Load(dir)
@@ -155,7 +155,7 @@ func TestARequestThatCannotStartIsRefusedAndShown(t *testing.T) {
 	RequestSpawn(codexRequest(t, dir, "tests"), now)
 	f := &fakeSpawn{gitErr: errors.New("fatal: invalid reference")}
 	res, _ := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
-	if len(res) != 2 || res[0].Refused == "" || res[1].Refused == "" || len(f.started) != 0 || PendingCount(dir) != 0 {
+	if len(res) != 2 || res[0].Refused == "" || res[1].Refused == "" || len(f.started) != 0 || checkedPendingCount(t, dir) != 0 {
 		t.Fatalf("results %+v", res)
 	}
 	refused := Refusals(dir)
@@ -237,7 +237,7 @@ func TestRequestsAreBoundedAndNeverJam(t *testing.T) {
 	if len(f.started) != 1 || why["fresh"] != "" || !strings.Contains(why["stale"], "expired") || !strings.Contains(why["raw"], "own repositories") || why["broken"] == "" || why["linked"] == "" {
 		t.Fatalf("started %d, results %+v", len(f.started), why)
 	}
-	if n := PendingCount(dir); n != 0 {
+	if n := checkedPendingCount(t, dir); n != 0 {
 		t.Fatalf("%d entries left in the request folder", n)
 	}
 
@@ -390,7 +390,7 @@ func TestAmbiguousLaneRequestsNeverStart(t *testing.T) {
 			if err != nil || len(res) != 2 || len(f.started) != 1 || f.started[0].Codex.Workdir != filepath.Join(LaneDir(dir, "valid"), worktreeName) {
 				t.Fatalf("started %d, results %+v, error %v", len(f.started), res, err)
 			}
-			if refused := Refusals(dir); len(refused) != 1 || refused[0].ID != "mixed" || PendingCount(dir) != 0 {
+			if refused := Refusals(dir); len(refused) != 1 || refused[0].ID != "mixed" || checkedPendingCount(t, dir) != 0 {
 				t.Fatal("expected one refusal and an empty queue")
 			}
 			again, err := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
@@ -398,5 +398,86 @@ func TestAmbiguousLaneRequestsNeverStart(t *testing.T) {
 				t.Fatal("replayed a drained request", err)
 			}
 		})
+	}
+}
+
+func checkedPendingCount(t *testing.T, dir string) int {
+	t.Helper()
+	n, err := PendingCount(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestRequestDirectoryOverflow(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	enableCodex(t, dir, 2, 10)
+	q := RequestsDir(dir)
+	if _, e := RequestSpawn(codexRequest(t, dir, "original"), now); e != nil {
+		t.Fatal(e)
+	}
+	for i := 1; i <= maxDirEntries; i++ {
+		if i == maxDirEntries {
+			good, bad, e := PendingRequests(dir, "example-loop")
+			if e != nil || len(good) != 1 || len(bad) != 0 || checkedPendingCount(t, dir) != 1 {
+				t.Fatal("exact bound", e)
+			}
+		}
+		if e := os.WriteFile(filepath.Join(q, fmt.Sprintf(".tmp-example-%04d", i)), nil, 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	good, bad, e := PendingRequests(dir, "example-loop")
+	if e == nil || len(good)+len(bad) != 0 {
+		t.Error("overflow reported a complete listing", len(good), len(bad), e)
+	}
+	if _, e := RequestSpawn(codexRequest(t, dir, "new"), now); e == nil {
+		t.Error("accepted request under incomplete scan")
+	}
+	f := &fakeSpawn{}
+	started, e := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
+	if e == nil || len(started) != 0 || len(f.started) != 0 {
+		t.Error("processed partial queue", len(f.started), e)
+	}
+	if _, e := os.Stat(requestPath(dir, "original")); e != nil {
+		t.Error("lost original")
+	}
+
+	if _, err := PendingCount(dir); !errors.Is(err, errRequestOverflow) {
+		t.Fatal("overflow count", err)
+	}
+	if err := os.Remove(filepath.Join(q, ".tmp-example-0001")); err != nil {
+		t.Fatal(err)
+	}
+	started, e = StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
+	if e != nil || len(started) != 1 || len(f.started) != 1 {
+		t.Fatal("did not recover", e)
+	}
+}
+
+func TestStopRefusesVisibleRequestsOnOverflow(t *testing.T) {
+	dir := t.TempDir()
+	enableCodex(t, dir, 3, 10)
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, id := range []string{"first", "second"} {
+		if _, err := RequestSpawn(codexRequest(t, dir, id), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := RequestsDir(dir)
+	for i := range maxDirEntries - 1 {
+		if err := os.WriteFile(filepath.Join(q, fmt.Sprintf(".tmp-stop-%04d", i)), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := RefusePending(dir, "example-loop", now, "stopped")
+	if !errors.Is(err, errRequestOverflow) || len(res) < 1 {
+		t.Fatalf("visible refusals %v %v", res, err)
+	}
+	rest, err := RefusePending(dir, "example-loop", now, "stopped")
+	if err != nil || len(rest)+len(res) != 2 || checkedPendingCount(t, dir) != 0 || len(Refusals(dir)) != 2 {
+		t.Fatal("stop failed to drain requests", err)
 	}
 }

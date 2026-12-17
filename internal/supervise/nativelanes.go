@@ -89,7 +89,11 @@ func coordinatorRequestFolder(a config.Agent, stateDir string) config.Agent {
 }
 
 func (t *tick) observeNativeLanes(ctx context.Context, obs decide.Observation) decide.Observation {
-	requested := nativelane.PendingCount(t.loop.StateDir)
+	requested, scanErr := nativelane.PendingCount(t.loop.StateDir)
+	if scanErr != nil {
+		t.warn("lane request count unavailable: %v", scanErr)
+		obs.ChildrenUnverified = true
+	}
 	s, err := nativelane.Settle(ctx, t.loop.StateDir, nativelane.RouteResolver(t.cfg), t.now, !t.opts.DryRun)
 	if err != nil {
 		t.warn("the loop's Looptender lanes could not be read; child work is unverified: %v", err)

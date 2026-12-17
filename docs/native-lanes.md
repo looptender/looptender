@@ -296,8 +296,16 @@ loop's BB thread), it starts nothing.
   started. The 24 hours run from the date in the request or from when the
   supervisor first saw it, whichever is earlier; the supervisor keeps that
   first sighting in its own record, which the coordinator cannot write, and
-  refuses a request dated more than a minute in the future. A check that finds the loop stopped refuses every pending
-  request.
+  refuses a request dated more than a minute in the future. A stopped loop refuses pending requests.
+- **Incomplete scans.** The supervisor scans up to 4,096 request folder
+  entries, including temporary files. If another entry exists, the scan
+  is incomplete. New requests are rejected and queued starts wait for a complete scan.
+  An idle coordinator sees unverified child work. Status reports the count
+  as unavailable. `lanes list` and lookups of unrecorded IDs fail instead
+  of returning a partial list. You can still inspect a recorded lane.
+  A stopped loop refuses the requests it can see and warns if the scan
+  was incomplete. Inspect the folder for abandoned temporary files and
+  verify the pending list while still stopped before resuming.
 - **Refusals.** A request that cannot start (expired, another repository, a
   route no longer configured, a cap, a spent window, a failed
   `git worktree add`, or an unreadable request file) is refused on its own,
