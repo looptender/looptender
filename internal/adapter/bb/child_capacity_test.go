@@ -37,12 +37,38 @@ func TestChildCapacityWake(t *testing.T) {
 	slices.Reverse(reversed)
 	duplicate := replaceFirst(rows[1])
 	background := replaceFirst(`{"id":"thr_example_1","activity":{"activeWorkflowCount":1}}`)
+	agent := replaceFirst(`{"id":"thr_example_1","activity":{"activeBackgroundAgentCount":1}}`)
+	clearFlag := replaceFirst(`{"id":"thr_example_1","hasPendingInteraction":false}`)
+	flagged := replaceFirst(`{"id":"thr_example_1","hasPendingInteraction":true}`)
+	detailed := replaceFirst(`{"id":"thr_example_1","parentThreadId":"thr_parent","status":"idle","archivedAt":null,"deletedAt":null,"hasPendingInteraction":false,"activity":{"activeBackgroundAgentCount":0,"activeBackgroundCommandCount":0,"activeWorkflowCount":0}}`)
+	drop := func(field string) string { return strings.Replace(detailed, field, "", 1) }
+	sparseShort := strings.Replace(short, rows[0], `{"id":"thr_example_1","hasPendingInteraction":true}`, 1)
 	const unknown = "child status unverified"
 	const pending = "children waiting on a person (pending interaction): thr_example_200"
 	for _, tc := range []capacityCase{
 		{"below", short, "", "", false, decide.Wake, "idle"},
 		{"full reordered", full, page(reversed), "", false, decide.Wake, "idle"},
 		{"stable background counts", background, background, "", false, decide.Wake, "idle"},
+		{"stable detailed", detailed, detailed, "zero agents", false, decide.Wake, "idle"},
+		{"sparse with show zero", full, full, "zero agents", false, decide.Wake, "idle"},
+		{"sparse below capacity", sparseShort, "", "one agent", false, decide.Wake, "idle"},
+		{"pending flag appeared", clearFlag, flagged, "", false, decide.None, unknown},
+		{"pending flag conflict", flagged, "", "", false, decide.None, unknown},
+		{"pending flag malformed", clearFlag, replaceFirst(`{"id":"thr_example_1","hasPendingInteraction":"false"}`), "", false, decide.None, unknown},
+		{"pending flag dropped", clearFlag, full, "", false, decide.None, unknown},
+		{"detailed to ID only", detailed, full, "", false, decide.None, unknown},
+		{"status dropped", detailed, drop(`"status":"idle",`), "", false, decide.None, unknown},
+		{"parent dropped", detailed, drop(`"parentThreadId":"thr_parent",`), "", false, decide.None, unknown},
+		{"archive field dropped", detailed, drop(`"archivedAt":null,`), "", false, decide.None, unknown},
+		{"delete field dropped", detailed, drop(`"deletedAt":null,`), "", false, decide.None, unknown},
+		{"zero workflows dropped", detailed, drop(`,"activeWorkflowCount":0`), "", false, decide.None, unknown},
+		{"zero commands dropped", detailed, drop(`"activeBackgroundCommandCount":0,`), "", false, decide.None, unknown},
+		{"zero agents dropped", detailed, drop(`"activeBackgroundAgentCount":0,`), "zero agents", false, decide.None, unknown},
+		{"activity added", full, replaceFirst(`{"id":"thr_example_1","activity":{}}`), "", false, decide.None, unknown},
+		{"show agent matches", agent, agent, "one agent", false, decide.Wake, "idle"},
+		{"show agent disappeared", agent, "", "zero agents", false, decide.None, unknown},
+		{"show agent conflict", detailed, "", "one agent", false, decide.None, unknown},
+		{"show agent malformed", detailed, "", "invalid agents", false, decide.None, unknown},
 		{"oversized first", overflow, "", "", false, decide.None, unknown},
 		{"overflow", full, overflow, "", false, decide.None, unknown},
 		{"shorter", full, short, "", false, decide.None, unknown},
@@ -61,8 +87,9 @@ func TestChildCapacityWake(t *testing.T) {
 		{"invalid JSON", full, "[", "", false, decide.None, unknown},
 		{"unsupported limit", full, full, "error", false, decide.None, unknown},
 		{"expired", full, full, "timeout", false, decide.None, unknown},
-		{"pending with overflow", full, overflow, "", true, decide.AwaitUser, pending},
-		{"pending with expiry", background, background, "timeout", true, decide.AwaitUser, pending},
+		{"pending skips proof", full, "", "", true, decide.AwaitUser, pending},
+		{"confirmed despite clear flag", strings.Replace(full, rows[199], `{"id":"thr_example_200","hasPendingInteraction":false}`, 1), "", "", true, decide.AwaitUser, pending},
+		{"pending before cleanup", background, "", "delayed cleanup", true, decide.AwaitUser, pending + ", thr_example_3"},
 		{"pending at caller deadline", full, "", "short deadline", true, decide.AwaitUser, pending},
 		{"pending beside unknown", full, "", "unreadable", true, decide.AwaitUser, pending},
 		{"error recovery", full, overflow, "parent error", false, decide.Reprompt, "error: unknown"},
@@ -71,11 +98,11 @@ func TestChildCapacityWake(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				wantShows, wantLogs := 200, 0
 				switch tc.first {
-				case short, duplicate:
+				case short, sparseShort, duplicate:
 					wantShows = 199
 				case overflow:
 					wantShows = 0
-				case background:
+				case background, agent:
 					wantLogs = 1
 				}
 				o := tc.observe(t, wantShows, wantLogs)
@@ -84,11 +111,14 @@ func TestChildCapacityWake(t *testing.T) {
 				if d.Action != tc.want || d.Reason != tc.reason || decide.OrdinaryIdleWake(d) != (tc.want == decide.Wake) {
 					t.Errorf("decision %s %q, want %s %q", d.Action, d.Reason, tc.want, tc.reason)
 				}
-				if o.ChildrenUnverified != (tc.want != decide.Wake) || o.DirectChildren.Complete != (tc.first == short) {
+				if o.ChildrenUnverified != (tc.want != decide.Wake) || o.DirectChildren.Complete != (tc.first == short || tc.first == sparseShort) {
 					t.Errorf("unverified=%t complete=%t states=%d", o.ChildrenUnverified, o.DirectChildren.Complete, len(o.DirectChildren.States))
 				}
+				if !tc.waiting && (len(o.AwaitingChildren) != 0 || o.DirectChildren.States["thr_example_1"].PendingInteraction) {
+					t.Error("unconfirmed interaction triggered escalation")
+				}
 				if tc.waiting {
-					if !o.DirectChildren.States["thr_example_200"].PendingInteraction {
+					if !o.DirectChildren.States["thr_example_200"].PendingInteraction || tc.fault == "delayed cleanup" && !o.DirectChildren.States["thr_example_3"].PendingInteraction {
 						t.Error("lost verified pending input")
 					}
 					in.Control.Paused = true
@@ -139,7 +169,7 @@ func (tc capacityCase) observe(t *testing.T, wantShows, wantLogs int) decide.Obs
 		switch cmd {
 		case "thread list --parent-thread thr_parent --include-hidden --json":
 			lists++
-			time.Sleep(time.Second)
+			time.Sleep(10 * time.Millisecond)
 			return []byte(tc.first), nil
 		case "thread list --parent-thread thr_parent --include-hidden --limit 201 --json":
 			lists++
@@ -147,10 +177,16 @@ func (tc capacityCase) observe(t *testing.T, wantShows, wantLogs int) decide.Obs
 				t.Error("second listing ran before lane checks finished")
 			}
 			switch tc.fault {
+			case "delayed cleanup":
+				<-ctx.Done()
+				time.Sleep(100 * time.Millisecond)
 			case "timeout", "short deadline":
 				<-ctx.Done()
 			case "error":
 				return []byte(tc.proof), errors.New("unsupported flag")
+			}
+			if tc.proof == "" {
+				return []byte(tc.first), nil
 			}
 			return []byte(tc.proof), nil
 		case "thread log thr_example_1 --json --after-seq 0 --limit 500":
@@ -167,7 +203,18 @@ func (tc capacityCase) observe(t *testing.T, wantShows, wantLogs int) decide.Obs
 			if tc.fault == "moved" && id == "thr_example_1" {
 				parent = "thr_other"
 			}
-			return fmt.Appendf(nil, `{"thread":{"id":%q,"parentThreadId":%q,"status":"idle"}}`, id, parent), nil
+			extra := ""
+			if id == "thr_example_1" {
+				switch tc.fault {
+				case "zero agents":
+					extra = `,"activeBackgroundAgentCount":0`
+				case "one agent":
+					extra = `,"activeBackgroundAgentCount":1`
+				case "invalid agents":
+					extra = `,"activeBackgroundAgentCount":null`
+				}
+			}
+			return fmt.Appendf(nil, `{"thread":{"id":%q,"parentThreadId":%q,"status":"idle"%s}}`, id, parent, extra), nil
 		}
 		if len(args) == 5 && cmd == "thread interactions list "+args[3]+" --json" {
 			id := args[3]
@@ -175,6 +222,9 @@ func (tc capacityCase) observe(t *testing.T, wantShows, wantLogs int) decide.Obs
 				t.Errorf("unexpected interaction read %s", id)
 			}
 			queries[id] = true
+			if tc.fault == "delayed cleanup" && id == "thr_example_3" {
+				return []byte(`[{"threadId":"thr_example_3","status":"pending"}]`), nil
+			}
 			if tc.waiting && id == "thr_example_200" {
 				return []byte(`[{"threadId":"thr_example_200","status":"pending"}]`), nil
 			}
@@ -187,6 +237,12 @@ func (tc capacityCase) observe(t *testing.T, wantShows, wantLogs int) decide.Obs
 		return nil, errors.New("unexpected command")
 	})
 	ctx := context.Background()
+	if tc.fault == "delayed cleanup" {
+		a.Timeout = 450 * time.Millisecond
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 500*time.Millisecond)
+		defer cancel()
+	}
 	if tc.fault == "short deadline" {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 2*time.Second)
