@@ -1,0 +1,1 @@
+- Model policy and effort ceiling checks now use the effort saved by `init --role coordinator --agent codex --effort`, including on Codex routes that inherit it. Omitted or ambiguous effort stays unstated.
