@@ -536,6 +536,14 @@ Not exercised: a service-managed daemon restart, a host reboot, power loss (the 
 
 `go test ./internal/scenario -run TestScenarioHeadless` runs the offline scenario for headless Claude Code and Codex through the built binary with a stand-in CLI and a moved check clock; see the [scenario suite](#scenario-suite-t2). The stand-ins' failure output is an assumption about the real CLIs, not an observation.
 
+### Large BB lane lists
+
+[BB lane discovery](operations.md#bb-child-awareness) uses up to four concurrent reads once four distinct valid lane IDs remain. In [`TestLargeRosterBoundedDiscovery`](../internal/adapter/bb/child_roster_test.go), a stand-in forces two reads to overlap. The test checks a peak of two to four calls, 151 interaction queries and pending input on the last lane. When the preceding lane returns `null`, discovery stays unverified and the pending ID still reaches the caller. `TestChildRosterCancellation` checks that cancellation leaves the list incomplete.
+
+[`TestChildInputEscalationPrecedence`](../internal/decide/children_test.go) checks the decision separately. Confirmed input still calls for a hold when a sibling is unverified. Stop and pause take precedence. `TestChildRosterCancellationKeepsPendingWithoutStartingMoreScans` cancels the first background scan and checks that no later scan starts and the previously verified pending question survives.
+
+In one read-only comparison on macOS, serial checks verified 135 of 151 lanes before the 30-second deadline. With four concurrent reads, all 151 were verified in 9.6 seconds. An installed build from #1247 also completed a scheduled check and delivered an idle wake. This observation gives no throughput guarantee on other hosts. The cancellation case above has fixture coverage only.
+
 ## Codex sandbox checks
 
 A check of what Codex's own sandbox allows a lane is run by a lane on macOS,

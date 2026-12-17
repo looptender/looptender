@@ -661,6 +661,8 @@ The diagnostics baseline is implemented above, with remaining diagnostic gaps st
 
 Implemented on `main` with offline adapter, decision-table, and repeated-tick fixtures. Active children and unverified discovery also prevent switch-back; stop and other control holds retain precedence. In v0.2.0 they no longer hold back a parent that is itself in error: its handoff, limit wait, authentication hold, turn retry and bounded re-prompts apply whatever its children are doing (decision table, supervisor fixture and scenario journey; nothing live). Fixtures verify hidden children, identity/relationship changes, failed and oversized discovery, timeouts, unchanged budgets, and the next-check wake. No live child turn or paid call was started. The full-inventory contract was inspected in BB 0.48.1. Unsupported commands fail conservatively; versions that silently truncate listings are not verified or supported. See [BB child awareness](operations.md#bb-child-awareness). Lifecycle-driven early checks and child permission escalation are described below.
 
+Unreleased source (#1247) checks up to four direct BB lanes at once under the same deadline. The [151-lane fixture](testing.md#large-bb-lane-lists) covers pending input even when another lane cannot be verified. One live comparison verified the full list within the deadline. Capacity on other hosts remains unmeasured.
+
 Acceptance: a fixture parent with one active child receives no prompt across `max_nudges` intervals and does not exhaust its nudge budget. Once that child finishes, the idle parent is re-prompted on the next check, subject to control holds and pending interactions.
 
 #### 3.2. Wake on child completion

@@ -1,0 +1,1 @@
+- When lane discovery expires, skip remaining background checks and keep any pending questions already found.
