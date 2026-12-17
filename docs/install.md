@@ -4,18 +4,19 @@ How to install a release or a development build, and which name the executable h
 
 ## Packages
 
-With Homebrew on macOS or Linux:
+**Check the version before setup.** The [quick start](../README.md#quick-start) covers v0.5.0. Homebrew can still provide an older release. For a new installation, use the v0.5.0 archive or the pinned Go command below to get that version.
 
-```sh
-brew install looptender/tap/looptender
-looptender version
-```
+**Upgrading an existing installation?** Only v0.4.0 supports a direct upgrade to v0.5.0. Follow the [upgrade instructions](releases/v0.5.0.md#upgrading-from-v040) to stop supervision and back up your loops and accounts before replacing the executable. Saved state moves one way. For older releases, follow the [v0.4.0 upgrade notes](releases/v0.4.0.md#upgrading-from-v030) first.
 
-The [Homebrew formula](https://github.com/looptender/homebrew-tap) installs a prebuilt `keepgoing` binary and provides `looptender` as a symlink to it. Consult the tap for its pinned release and checksums. Both names run the same released code. Installation and upgrade fixtures passed on macOS arm64; Intel macOS and Linux remain unverified. Existing installations need their tap receipt and command conflicts checked before changing packages; see the tap's [installation guidance](https://github.com/looptender/homebrew-tap#existing-installations).
+### Release archive
 
-Or download a [release archive](https://github.com/looptender/looptender/releases/tag/v0.5.0) for macOS, Linux or Windows and verify it against the published SHA-256 `checksums.txt` ([how](releases/v0.5.0.md#unsigned-archives-and-the-checksum)). The archives are unsigned and not notarized, and the executable inside is named `keepgoing`. The [package verification record](release-verification.md) identifies the paths tested; not every OS/architecture has had a native installation walkthrough.
+1. Download the archive for your platform (macOS, Linux or Windows) and `checksums.txt` from the [v0.5.0 release](https://github.com/looptender/looptender/releases/tag/v0.5.0).
+2. [Verify the SHA-256 checksum](releases/v0.5.0.md#unsigned-archives-and-the-checksum) before unpacking. The archives are unsigned and not notarized.
+3. Unpack the archive and put its executable on your `PATH`. Check that `keepgoing version` prints `v0.5.0`. Use `keepgoing` (`keepgoing.exe` on Windows) in place of `looptender` in the examples.
 
-With Go 1.26.6 or newer:
+The [package verification record](release-verification.md) identifies the paths tested. Some platforms still lack a native installation walkthrough.
+
+### Go 1.26.6 or newer
 
 ```sh
 go install github.com/looptender/looptender/cmd/looptender@v0.5.0
@@ -23,11 +24,20 @@ go install github.com/looptender/looptender/cmd/looptender@v0.5.0
 
 The Go command above installs the released v0.5.0 source as `looptender`; `@main` installs the current source the same way, and `@latest` selects the newest tagged release. v0.3.0 and later declare the module path `github.com/looptender/looptender`; v0.2.0 and earlier declared `github.com/connorburgess/keepgoing-agents`, which this command does not install.
 
-The documentation's examples use `looptender`, which Homebrew and a source install provide. A release archive, including v0.5.0's, provides only `keepgoing`: use that name in the examples, or link `looptender` to it. A `go install` provides only `looptender`. Existing schedulers need the executable named by their saved command, and a source install creates no `keepgoing` alias.
+Go builds report `dev` because they lack the release build label. Check the module version with `go version -m /path/to/looptender`. Existing schedulers need the executable named by their saved command, and a source install creates no `keepgoing` alias.
 
-`go install` with `@latest` selects a tagged release, not `main`. These builds report `dev` because they lack the release build label; inspect `go version -m /path/to/looptender` for the module version. Prebuilt archives carry an embedded version label.
+### Homebrew on macOS or Linux
 
-[CLI v0.5.0 and BB plugin v0.6.0](releases/v0.5.0.md) are released from one tag. If your package source still provides an older release, use a published v0.5.0 archive or upgrade the package; read [upgrading from v0.4.0](releases/v0.5.0.md#upgrading-from-v040) first, because saved state moves one way. The plugin has a separate [pinned installation path](../integrations/bb-plugin-keepgoing/README.md#install); Homebrew does not install it.
+```sh
+brew install looptender/tap/looptender
+looptender version
+```
+
+If the version is older than `v0.5.0`, use the [release archive](#release-archive) for a new setup. If both executables are on your `PATH`, use the full path to the unpacked `keepgoing` to avoid running the older copy.
+
+The [Homebrew formula](https://github.com/looptender/homebrew-tap) installs a prebuilt `keepgoing` binary and provides `looptender` as a symlink to it. Consult the tap for its pinned release and checksums. Both names run the same released code. Installation and upgrade fixtures passed on macOS arm64; Intel macOS and Linux remain unverified. Existing installations need their tap receipt and command conflicts checked before changing packages; see the tap's [installation guidance](https://github.com/looptender/homebrew-tap#existing-installations).
+
+[CLI v0.5.0 and BB plugin v0.6.0](releases/v0.5.0.md) are released from one tag. The plugin has a separate [pinned installation path](../integrations/bb-plugin-keepgoing/README.md#install). Homebrew does not install it.
 
 ## Development build
 

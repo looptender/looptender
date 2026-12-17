@@ -24,16 +24,24 @@ Give your agent a task and a way to check the result. If the session goes idle h
 
 ## Install
 
+**macOS, Linux and Windows** · Download your platform’s archive and `checksums.txt` from the [v0.5.0 release](https://github.com/looptender/looptender/releases/tag/v0.5.0). [Verify the SHA-256 checksum](docs/releases/v0.5.0.md#unsigned-archives-and-the-checksum) before unpacking. The archives are unsigned and not notarized.
+
 If you’re [upgrading from v0.4.0](docs/releases/v0.5.0.md#upgrading-from-v040), stop supervision and back up your loops and accounts first.
 
-On macOS or Linux, install with Homebrew.
+Put the unpacked executable on your `PATH`. Run `keepgoing version` to check for `v0.5.0`. Use `keepgoing` (`keepgoing.exe` on Windows) in place of `looptender` in the quick start.
+
+**Go 1.26.6 or newer** · Build the same release as `looptender`. Go builds report `dev`.
+
+```sh
+go install github.com/looptender/looptender/cmd/looptender@v0.5.0
+```
+
+**Homebrew on macOS or Linux** · The tap can lag behind. If `looptender version` reports a release older than `v0.5.0`, use the [release archive](docs/install.md#release-archive) for setup.
 
 ```sh
 brew install looptender/tap/looptender
 looptender version
 ```
-
-**Windows and direct downloads** · Download the [v0.5.0 archive](https://github.com/looptender/looptender/releases/tag/v0.5.0) for your platform and [verify it](docs/releases/v0.5.0.md#unsigned-archives-and-the-checksum) against `checksums.txt`. The archives are unsigned and not notarized. Use `keepgoing` (`keepgoing.exe` on Windows) in place of `looptender` below.
 
 [Installation guide](docs/install.md) · [BB plugin](integrations/bb-plugin-keepgoing/README.md#install) · [Upgrades and rollback](docs/operations.md#upgrading-and-rolling-back)
 
