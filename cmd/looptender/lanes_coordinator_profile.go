@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,6 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/textfile"
 )
 
@@ -103,14 +105,23 @@ func lanesCodexProfileCommand(e env, args []string) int {
 		}
 	}
 	profile, ok := coordinatorGitProfile(e.ctx, a.Codex.Workdir)
+	if e.ctx.Err() != nil {
+		e.errf("lanes codex-profile cancelled")
+		return exitFailed
+	}
 	if !ok {
 		e.errf("lanes codex-profile needs codex.workdir at the root of a linked Git worktree with unambiguous paths and no glob or control characters")
-		e.errf("Check the Git links and look for symlinks or special files in the worktree's Git folder and the shared objects, refs and logs.")
+		e.errf("Check the Git links and look for symlinks, hard links to protected files or special files in the worktree's Git folder and the shared objects, refs and logs.")
 		return exitFailed
 	}
 	e.errf("Recommendation only. Review before use. Nothing was changed and effective access was not checked.")
 	e.errf("Writing shared objects and refs would let the coordinator delete unpushed work and move other branches.")
-	fmt.Fprint(e.stdout, profile)
+	if e.ctx.Err() != nil {
+		return exitFailed
+	}
+	if _, err := io.WriteString(e.stdout, profile); err != nil {
+		return exitFailed
+	}
 	return exitOK
 }
 
@@ -119,12 +130,12 @@ func coordinatorGitProfile(ctx context.Context, workdir string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	cmd := gitexec.Isolated(ctx, envvar.WithoutSupervisorSession(os.Environ()),
+	gitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	cmd := gitexec.Isolated(gitCtx, envvar.WithoutSupervisorSession(os.Environ()),
 		"-C", top, "rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir")
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
+	cancel()
 	records, terminated := strings.CutSuffix(string(out), "\n")
 	paths := strings.Split(records, "\n")
 	if err != nil || !terminated || len(paths) != 3 || paths[0] != top {
@@ -148,7 +159,7 @@ func coordinatorGitProfile(ctx context.Context, workdir string) (string, bool) {
 		!coordinatorGitPointer(filepath.Join(admin, "gitdir"), "", link) {
 		return "", false
 	}
-	return renderCoordinatorProfile(link, admin, common)
+	return renderCoordinatorProfile(ctx, link, admin, common)
 }
 
 func coordinatorGitPointer(path, prefix, expected string) bool {
@@ -164,26 +175,106 @@ func coordinatorGitPointer(path, prefix, expected string) bool {
 	return target == expected || err == nil && target == relative
 }
 
-func coordinatorProfilePathOK(entry nativelane.ProfileEntry) bool {
-	info, err := os.Lstat(entry.Path)
+func walkCoordinatorFiles(ctx context.Context, dir string, skip map[string]bool, visit func(os.DirEntry) bool) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	f, err := os.Open(dir)
 	if err != nil {
-		return os.IsNotExist(err)
+		return false
 	}
-	if entry.Access == "read" {
-		return info.Mode()&os.ModeSymlink == 0
-	}
-	return info.IsDir() && filepath.WalkDir(entry.Path, func(_ string, child os.DirEntry, err error) error {
+	defer f.Close()
+	for ctx.Err() == nil {
+		batch, err := f.ReadDir(128)
+		if err == io.EOF {
+			return ctx.Err() == nil
+		}
 		if err != nil {
-			return err
+			return false
 		}
-		if !child.IsDir() && !child.Type().IsRegular() {
-			return os.ErrInvalid
+		for _, child := range batch {
+			if ctx.Err() != nil {
+				return false
+			}
+			path := filepath.Join(dir, child.Name())
+			if skip[path] {
+				continue
+			}
+			if child.IsDir() {
+				if !walkCoordinatorFiles(ctx, path, skip, visit) {
+					return false
+				}
+			} else if !child.Type().IsRegular() || !visit(child) {
+				return false
+			}
 		}
-		return nil
-	}) == nil
+	}
+	return false
 }
 
-func renderCoordinatorProfile(link, admin, common string) (string, bool) {
+type coordinatorFileID struct{ dev, ino uint64 }
+
+func coordinatorProfilePathsOK(ctx context.Context, entries []nativelane.ProfileEntry) bool {
+	var writable []string
+	protected := make(map[string]bool)
+	linked := make(map[coordinatorFileID]bool)
+	record := func(info os.FileInfo) bool {
+		id, ok := state.IdentityOf(info)
+		if ok && id.Nlink > 1 {
+			linked[coordinatorFileID{id.Dev, id.Ino}] = true
+		}
+		return ok
+	}
+	for _, entry := range entries {
+		if ctx.Err() != nil {
+			return false
+		}
+		info, err := os.Lstat(entry.Path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return false
+		}
+		if entry.Access == "write" {
+			if !info.IsDir() {
+				return false
+			}
+			writable = append(writable, entry.Path)
+			continue
+		}
+		protected[entry.Path] = true
+		if info.IsDir() {
+			if !walkCoordinatorFiles(ctx, entry.Path, nil, func(child os.DirEntry) bool {
+				info, err := child.Info()
+				return err == nil && record(info)
+			}) {
+				return false
+			}
+		} else if !info.Mode().IsRegular() || !record(info) {
+			return false
+		}
+	}
+	allowed := func(child os.DirEntry) bool {
+		if len(linked) == 0 {
+			return true
+		}
+		info, err := child.Info()
+		if err != nil {
+			return false
+		}
+		id, ok := state.IdentityOf(info)
+		return ok && !linked[coordinatorFileID{id.Dev, id.Ino}]
+	}
+	for _, dir := range writable {
+		if !walkCoordinatorFiles(ctx, dir, protected, allowed) {
+			return false
+		}
+	}
+	return ctx.Err() == nil
+}
+
+func renderCoordinatorProfile(ctx context.Context, link, admin, common string) (string, bool) {
 	var b strings.Builder
 	b.WriteString("[permissions.looptender-coordinator]\nextends = \":workspace\"\n\n[permissions.looptender-coordinator.filesystem]\n")
 	entries := []nativelane.ProfileEntry{
@@ -198,10 +289,10 @@ func renderCoordinatorProfile(link, admin, common string) (string, bool) {
 		{Path: filepath.Join(admin, "config.worktree"), Access: "read"},
 		{Path: filepath.Join(admin, "locked"), Access: "read"},
 	}
+	if !coordinatorProfilePathsOK(ctx, entries) {
+		return "", false
+	}
 	for _, entry := range entries {
-		if !coordinatorProfilePathOK(entry) {
-			return "", false
-		}
 		fmt.Fprintf(&b, "%q = %q\n", entry.Path, entry.Access)
 	}
 	return b.String(), true

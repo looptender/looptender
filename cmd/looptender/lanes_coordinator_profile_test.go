@@ -3,6 +3,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -250,5 +252,117 @@ func TestLanesCoordinatorProfileGitPaths(t *testing.T) {
 				t.Fatalf("ambiguous path returned exit %d and %d bytes of stdout", code, len(out))
 			}
 		})
+	}
+}
+
+func TestLanesCoordinatorProfileHardLinks(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	f := coordinatorProfileFixture(t, "codex\n  codex: {workdir: project}")
+	source, repo := filepath.Join(f.dir, "source"), filepath.Join(f.dir, "repo")
+	gitInit(t, source)
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	gitOut(t, f.dir, "clone", "--local", source, repo)
+	project := filepath.Join(f.dir, "project")
+	gitOut(t, repo, "worktree", "add", "--detach", project, "HEAD")
+	admin := gitOut(t, project, "rev-parse", "--absolute-git-dir")
+	common := gitOut(t, project, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	head := gitOut(t, project, "rev-parse", "HEAD")
+	object := filepath.Join(".git", "objects", head[:2], head[2:])
+	original, err := os.Stat(filepath.Join(source, object))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cloned, err := os.Stat(filepath.Join(repo, object)); err != nil || !os.SameFile(original, cloned) {
+		t.Fatal("expected the local clone to share a Git object")
+	}
+	info := filepath.Join(common, "objects", "info", "example")
+	if err := os.MkdirAll(info, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(info, "protected"), "example", 0o600)
+	write(t, filepath.Join(admin, "config.worktree"), "", 0o600)
+	write(t, filepath.Join(admin, "locked"), "example", 0o600)
+	if err := os.Link(filepath.Join(info, "protected"), filepath.Join(info, "also-protected")); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("local clone", func(t *testing.T) {
+		if code, out, errs := f.run("lanes", "codex-profile", "--coordinator"); code != exitOK || out == "" {
+			t.Fatalf("ordinary hard-linked objects refused: %d %s", code, errs)
+		}
+	})
+	for _, tc := range []struct{ name, protected, dir string }{
+		{"gitdir", filepath.Join(admin, "gitdir"), filepath.Join(common, "logs")},
+		{"commondir", filepath.Join(admin, "commondir"), filepath.Join(common, "refs", "heads")},
+		{"worktree link", filepath.Join(project, ".git"), admin},
+		{"configuration", filepath.Join(admin, "config.worktree"), filepath.Join(common, "objects")},
+		{"lock", filepath.Join(admin, "locked"), admin},
+		{"object metadata", filepath.Join(info, "protected"), filepath.Join(common, "logs")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			alias := filepath.Join(tc.dir, "example-copy")
+			if err := os.Link(tc.protected, alias); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.Remove(alias); err != nil {
+					t.Fatal(err)
+				}
+			})
+			before := treeDigest(t, f.dir)
+			code, out, _ := f.run("lanes", "codex-profile", "--coordinator")
+			if treeDigest(t, f.dir) != before || code != exitFailed || out != "" {
+				t.Fatalf("protected hard link: exit %d, %d bytes", code, len(out))
+			}
+		})
+	}
+}
+
+func TestLanesCoordinatorProfileCancelledDuringWalk(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "objects", "example")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 300 {
+		write(t, filepath.Join(dir, fmt.Sprint(i)), "", 0o600)
+	}
+	for _, stop := range []int{0, 1, 150, 300} {
+		ctx, cancel := context.WithCancel(context.Background())
+		visited := 0
+		ok := walkCoordinatorFiles(ctx, root, nil, func(os.DirEntry) bool {
+			visited++
+			if visited == stop {
+				cancel()
+			}
+			return true
+		})
+		cancel()
+		if stop == 0 && (!ok || visited != 300) || stop != 0 && (ok || visited != stop) {
+			t.Fatalf("stop at %d: visited %d, completed %t", stop, visited, ok)
+		}
+	}
+}
+
+type cancelProfileWarning struct{ cancel context.CancelFunc }
+
+func (w cancelProfileWarning) Write(p []byte) (int, error) {
+	w.cancel()
+	return len(p), nil
+}
+
+func TestLanesCoordinatorProfileCancelledBeforeOutput(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	f := coordinatorProfileFixture(t, "codex\n  codex: {workdir: project}")
+	repo := filepath.Join(f.dir, "repo")
+	gitInit(t, repo)
+	gitOut(t, repo, "worktree", "add", "--detach", filepath.Join(f.dir, "project"), "HEAD")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var out bytes.Buffer
+	code := run(ctx, []string{"lanes", "codex-profile", "--coordinator", "-c", f.cfg}, &out, cancelProfileWarning{cancel})
+	if ctx.Err() != context.Canceled || code != exitFailed || out.Len() != 0 {
+		t.Fatalf("cancelled before output: %v, exit %d, %d bytes", ctx.Err(), code, out.Len())
 	}
 }

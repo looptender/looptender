@@ -91,18 +91,28 @@ between them. A main checkout, a working directory override in `extra_args`,
 ambiguous links, backslashes, glob characters or control characters cause
 the command to fail with empty standard output.
 
-The command also checks directory entries under each proposed writable
-folder. A symlink, special file or unreadable directory stops the
-recommendation. This scan includes the shared object store, so it can take
-longer in a large repository. Review the paths again if you move or replace
-the worktree.
+The command checks directory entries under each proposed writable folder.
+A symlink, special file or unreadable directory stops the recommendation.
+This scan includes the shared object store, so it can take longer in a
+large repository. The command checks for cancellation between entries and
+before printing. If you interrupt the scan, it exits with a failure and
+prints no profile. A filesystem operation already in progress may take
+time to return.
 
 The suggestion extends `:workspace` and proposes write access to the
 worktree's Git folder and the shared `objects`, `refs` and `logs`. **The
 coordinator could delete shared objects, including unpushed work, and move
-other branches.** The worktree's `.git` file, its `commondir`, `gitdir`,
-`config.worktree` and `locked` files and shared `objects/info` stay
-read-only. The suggestion adds no network setting or loop state folder.
+other branches.** The suggestion marks the worktree's `.git` file, its
+`commondir`, `gitdir`, `config.worktree` and `locked` files and shared
+`objects/info` read-only. It adds no network setting or loop state folder.
+
+If a file marked read-only, including one inside `objects/info`, also has a
+hard link in a writable part of those four folders, the command refuses
+to print a profile. Ordinary Git objects shared by hard links in a local
+clone are allowed. Changes to a shared object can affect the other clone.
+The check covers the named paths at scan time. It cannot detect every
+link elsewhere, prevent concurrent changes or verify sandbox enforcement.
+Review the paths again if you move or replace the worktree.
 
 `lanes enable` reports only what the primary route's `codex.extra_args`
 say about `default_permissions`. A single explicit name such as
