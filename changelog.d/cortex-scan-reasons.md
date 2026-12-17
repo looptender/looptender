@@ -1,0 +1,1 @@
+- Cortex obligation commands and the `cortex_due` MCP tool now explain `memory_scan_incomplete` with a reason and any applicable file count or byte limit, without exposing file names, contents or system errors.

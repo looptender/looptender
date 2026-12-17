@@ -101,12 +101,27 @@ looptender cortex due -c /private/example-loop/looptender.yaml --mcp
 
 The command reads the loop's named memory directory with the same no-follow
 walk as [`cortex recall`](cortex-recall.md), keeps the Markdown files that
-contain a `cortex-record` block, and validates them as one set. If any file
-cannot be read or a bound cuts the walk short, it fails with
-`memory_scan_incomplete`; if the set fails validation, it prints
+contain a `cortex-record` block, and validates them as one set.
+
+An incomplete scan returns `memory_scan_incomplete` with a `reason` and
+the applicable limit. The scan counts every eligible Markdown file, even
+one without records.
+
+| `reason` | Meaning | Limit in the response |
+| --- | --- | --- |
+| `file_limit` | The walk found a 513th Markdown file. | `"maxFiles":512` |
+| `file_read_refused` | A file could not be read safely. Exceeding the byte limit is one possible cause. | `"maxFileBytes":2097152` |
+| `entries_skipped` | The walk skipped entries after an error. | None |
+
+The CLI prints the refusal as JSON and exits with status 1. The MCP tool
+returns the same JSON as text with `isError` set to true. Neither includes
+file names, contents or system errors in the scan refusal. No partial list
+is returned, and `resolve` and `defer` make no changes on an incomplete scan.
+Changing `--limit` only affects how many matches are shown.
+
+If the set fails validation, the command lists nothing and prints
 `{"code":"records_refused","refusal":"<code>","recordId":"<id>","field":"<field>"}`,
-with `field` the schema path of the refused field when one field is at fault. In both
-cases it lists nothing: it never fires part of a set.
+with `field` the schema path of the refused field when one field is at fault.
 
 It takes exactly one cue: `--at wake`, `--path` or `--command`. `--scope`,
 repeatable, keeps only obligations whose scope or an `appliesTo` entry matches.
