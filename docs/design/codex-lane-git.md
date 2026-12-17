@@ -32,7 +32,10 @@ The owner accepted every recommended answer in
 7. **The coordinator's Git profile stays person-written**; Looptender only
    prints a recommendation and shows at enable whether one is present.
 
-Next: the implementation, in small pull requests that are each safe alone.
+The rest of this document preserves the original proposal and sandbox
+results. “Today” refers to the linked-worktree baseline at `584a19f1`.
+The questions in section 6 are answered above. For current flags, origin
+handling and the generated profile, see [Git for Codex lanes](../native-lanes.md#git-for-codex-lanes-unreleased).
 
 ## Summary
 
@@ -64,9 +67,6 @@ The proposal:
 5. **A Codex coordinator's await-user through its request folder**, the
    folder it already writes lane requests to, instead of a writable state
    folder.
-
-Each needs the owner's word; the questions are in
-[section 6](#6-questions-for-the-owner).
 
 ## 1. What a Codex lane can do today
 
@@ -367,9 +367,6 @@ is never made writable.
    printing a recommendation and showing at enable whether one is present?
    **Recommended: yes.** A per-loop repository for coordinators is a later
    question.
-
-Until answered, nothing changes: Codex lanes run as today, cannot commit,
-and the coordinator or a person commits their files.
 
 ## 7. What the implementation must show
 
