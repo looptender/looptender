@@ -10,12 +10,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/textfile"
 )
@@ -132,6 +135,10 @@ type BadRequest struct {
 	Reason string
 }
 
+func decodeSpawnRequest(b []byte, r *SpawnRequest) bool {
+	return utf8.Valid(b) && json.Unmarshal(b, r) == nil && control.ExactJSONShape(json.NewDecoder(bytes.NewReader(b)), reflect.TypeOf(*r))
+}
+
 func PendingRequests(stateDir, loop string) ([]SpawnRequest, []BadRequest, error) {
 	entries, err := listEntries(RequestsDir(stateDir))
 	if err != nil {
@@ -153,7 +160,7 @@ func PendingRequests(stateDir, loop string) ([]SpawnRequest, []BadRequest, error
 			continue
 		}
 		var r SpawnRequest
-		if decodeStrict(b, &r) != nil || r.Version != RequestVersion || r.ID != e.id || r.Loop != loop {
+		if !decodeSpawnRequest(b, &r) || r.Version != RequestVersion || r.ID != e.id || r.Loop != loop {
 			bad = append(bad, BadRequest{Name: e.name, Reason: "not a lane request for this loop that this build can read"})
 			continue
 		}

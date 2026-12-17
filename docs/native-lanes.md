@@ -305,7 +305,9 @@ loop's BB thread), it starts nothing.
   pending requests with their expiry and refusals with the reason; refusals
   are kept for seven days, at most 50, and count toward `--max-per-day` for
   24 hours. Request files are read without following links and without
-  blocking on special files.
+  blocking on special files. Each file must contain a single UTF-8 JSON
+  object. The supervisor refuses duplicate or unknown fields, incorrectly
+  capitalized field names, null values and trailing non-whitespace data.
 - Requested lanes count as child work, so the coordinator is not woken for
   idleness while they wait or run; it is still woken when a lane finishes.
 - A person at a terminal starts the lane at once. A loop whose lanes run on
