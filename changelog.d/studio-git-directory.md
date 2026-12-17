@@ -1,0 +1,1 @@
+- Studio refuses a coordinator launch when trimming the project path could select another checkout. In linked worktrees it now checks the correct Git folder for submodules, alternates and grafts even when the folder name ends in a space.

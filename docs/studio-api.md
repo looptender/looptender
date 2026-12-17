@@ -1315,7 +1315,10 @@ coordinator on Work).
 What the review shows, and what the launch is limited to:
 
 - **Project and base.** The project must be the top folder of a Git checkout
-  with a commit and no uncommitted changes to tracked files. The base is the
+  with a commit and no uncommitted changes to tracked files. Give its full
+  path. Spaces within the path are fine. Studio refuses line breaks and
+  leading or trailing whitespace in the supplied path or its resolved target
+  so that removing a space cannot select another checkout. The base is the
   repository's default base as for lanes, read from the local ref as it
   stands; the review shows its commit and time.
 - **No fetch, no driver.** Every Git call a coordinator launch makes,
@@ -1338,8 +1341,10 @@ What the review shows, and what the launch is limited to:
   repository, registered or not) in the index or the base commit, read from
   the index and tree listings without entering the nested repository. It is
   refused too when the repository borrows objects from another repository
-  (alternates) or has grafts. The clean check ignores submodules and
-  untracked files, so no launch Git call enters a nested repository. Names are compared as Git compares
+  (alternates) or has grafts. For a linked worktree, Studio checks the exact
+  folder reported by `git rev-parse --git-common-dir`, including any trailing
+  spaces in its name. The clean check ignores submodules and untracked files,
+  so no launch Git call enters a nested repository. Names are compared as Git compares
   them: section and key in any case. Every Git call runs with hooks pointed at
   a folder that does not exist, the file-system monitor, submodule recursion,
   signature display, automatic maintenance and the pager off, so no filter,
