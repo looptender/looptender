@@ -299,7 +299,10 @@ Supply a complete version 1 BB capture in the form of `assignment show --private
 The helper reads just the named files, never the paths inside the capture.
 Both inputs and the output have the 128 KiB limit above. It checks the history
 from record revision 1, requires one unchanged binding and direct-child
-coverage throughout, and refuses reintroduced assignment IDs. Each new row
+coverage throughout, and refuses reintroduced assignment IDs. In every
+revision the observed list must contain fewer than 200 children and exclude
+the coordinator. A full list may be truncated. A capture can still have 200
+assignment rows when fewer than 200 children were observed. Each new row
 starts at revision 1 without a handoff. A changed assignment specification
 advances the row revision. Handoff import and acknowledgement are separate
 updates, each for one row. Each import clears the prior acknowledgement.

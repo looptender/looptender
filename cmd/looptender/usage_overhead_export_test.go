@@ -238,6 +238,40 @@ func runPinnedLaneWork(t *testing.T, r control.AssignmentRecord, want int) laneo
 	return parseLaneWorkExport(runLaneWorkExport(t, raw, bindings, want))
 }
 
+func TestUsageOverheadExportInventoryCoverage(t *testing.T) {
+	for i, revision := range []string{"prior", "current"} {
+		t.Run(revision, func(t *testing.T) {
+			var r control.AssignmentRecord
+			if err := json.Unmarshal(laneWorkFile(t, "capture"), &r); err != nil {
+				t.Fatal(err)
+			}
+			rev := &r.Revisions[i]
+			for n := 1; n < inventoryMaxLanes; n++ {
+				row := r.Revisions[0].Rows[0]
+				row.Spec.ID = fmt.Sprintf("task-%03d", n)
+				row.Spec.Lane = fmt.Sprintf("thr_example_z%03d", n)
+				for j := range r.Revisions {
+					r.Revisions[j].Rows = append(r.Revisions[j].Rows, row)
+				}
+				rev.Inventory.Lanes = append(rev.Inventory.Lanes, control.AssignmentLane{Thread: row.Spec.Lane, Execution: "idle"})
+			}
+			t.Run("full listing", func(t *testing.T) {
+				runPinnedLaneWork(t, r, exitFailed)
+			})
+			rev.Inventory.Lanes = rev.Inventory.Lanes[:inventoryMaxLanes-1]
+			t.Run("one unobserved row", func(t *testing.T) {
+				runPinnedLaneWork(t, r, exitOK)
+			})
+			t.Run("coordinator listed as child", func(t *testing.T) {
+				for j := range r.Revisions {
+					r.Revisions[j].Binding.Coordinator = rev.Inventory.Lanes[0].Thread
+				}
+				runPinnedLaneWork(t, r, exitFailed)
+			})
+		})
+	}
+}
+
 func TestUsageOverheadExportOwnershipHistory(t *testing.T) {
 	var r control.AssignmentRecord
 	if err := json.Unmarshal(laneWorkFile(t, "capture"), &r); err != nil {

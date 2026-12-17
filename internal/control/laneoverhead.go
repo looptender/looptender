@@ -14,6 +14,18 @@ type LaneOverheadRow struct {
 	Since    time.Time
 }
 
+func completeLaneOverheadInventory(inv AssignmentInventory, coordinator string) bool {
+	if inv.Domains != nil || inv.Coverage != "observed_direct_children" || len(inv.Lanes) >= 200 {
+		return false
+	}
+	for _, lane := range inv.Lanes {
+		if lane.Thread == coordinator {
+			return false
+		}
+	}
+	return true
+}
+
 func LaneOverheadRows(raw []byte, id string, revision int) ([]LaneOverheadRow, error) {
 	var r AssignmentRecord
 	if len(raw) > AssignmentLimit || !exactJSONShape(json.NewDecoder(bytes.NewReader(raw)), reflect.TypeOf(r), 0, true) || json.Unmarshal(raw, &r) != nil {
@@ -25,7 +37,7 @@ func LaneOverheadRows(raw []byte, id string, revision int) ([]LaneOverheadRow, e
 	since := map[string]time.Time{}
 	var prior AssignmentRevision
 	for i, rev := range r.Revisions {
-		if rev.Revision != uint64(i+1) || rev.Binding.Local() || rev.Binding != r.Revisions[0].Binding || rev.Wake != nil || rev.Inventory.Domains != nil || rev.Inventory.Coverage != "observed_direct_children" {
+		if rev.Revision != uint64(i+1) || rev.Binding.Local() || rev.Binding != r.Revisions[0].Binding || rev.Wake != nil || !completeLaneOverheadInventory(rev.Inventory, rev.Binding.Coordinator) {
 			return nil, ErrAssignment
 		}
 		if !validAssignmentRevision(rev) || (i > 0 && !assignmentTransition(prior, rev)) || !advanceLaneOverheadHistory(prior, rev, since) {
