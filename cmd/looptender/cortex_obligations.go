@@ -34,31 +34,34 @@ type cortexObligationMemory struct {
 	paths []string
 }
 
-func loadCortexObligations(cfgPath string) (cortexObligationMemory, string) {
+func loadCortexObligations(cfgPath string) (cortexObligationMemory, *cortexFailure) {
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
-		return cortexObligationMemory{}, "config_unavailable"
+		return cortexObligationMemory{}, &cortexFailure{Code: "config_unavailable"}
 	}
 	ref, err := control.LoadMemoryDir(cfg.Loop.StateDir)
 	if err != nil {
-		return cortexObligationMemory{}, "memory_dir_unavailable"
+		return cortexObligationMemory{}, &cortexFailure{Code: "memory_dir_unavailable"}
 	}
 	if ref == nil {
-		return cortexObligationMemory{}, "memory_dir_not_named"
+		return cortexObligationMemory{}, &cortexFailure{Code: "memory_dir_not_named"}
 	}
 	if o := observeMemoryDir(ref.Path, memoryDirForbiddenRoots(cfg)); o.State != control.MemoryDirPresent {
-		return cortexObligationMemory{}, "memory_dir_" + o.State
+		return cortexObligationMemory{}, &cortexFailure{Code: "memory_dir_" + o.State}
 	}
 	m := cortexObligationMemory{cfg: cfg}
-	seen, incomplete := 0, false
+	seen := 0
+	incomplete := cortexFailure{Code: "memory_scan_incomplete"}
 	skipped, err := walkCortexMarkdown(ref.Path, func(p, rel string) error {
 		if seen++; seen > cortexrecall.MaxFiles {
-			incomplete = true
+			incomplete.Reason = "file_limit"
+			incomplete.MaxFiles = cortexrecall.MaxFiles
 			return errStopCortexWalk
 		}
 		data, rerr := readCortexRecordFile(p, cortexrecords.MaxFileBytes)
 		if rerr != nil {
-			incomplete = true
+			incomplete.Reason = "file_read_refused"
+			incomplete.MaxFileBytes = cortexrecords.MaxFileBytes
 			return errStopCortexWalk
 		}
 		if bytes.Contains(data, []byte("cortex-record")) {
@@ -68,19 +71,25 @@ func loadCortexObligations(cfgPath string) (cortexObligationMemory, string) {
 		return nil
 	})
 	if err != nil {
-		return cortexObligationMemory{}, "read_refused"
+		return cortexObligationMemory{}, &cortexFailure{Code: "read_refused"}
 	}
-	if incomplete || skipped > 0 {
-		return cortexObligationMemory{}, "memory_scan_incomplete"
+	if incomplete.Reason == "" && skipped > 0 {
+		incomplete.Reason = "entries_skipped"
 	}
-	return m, ""
+	if incomplete.Reason != "" {
+		return cortexObligationMemory{}, &incomplete
+	}
+	return m, nil
 }
 
 type cortexFailure struct {
-	Code     string `json:"code"`
-	Refusal  string `json:"refusal,omitempty"`
-	RecordID string `json:"recordId,omitempty"`
-	Field    string `json:"field,omitempty"`
+	Code         string `json:"code"`
+	Reason       string `json:"reason,omitempty"`
+	MaxFiles     int    `json:"maxFiles,omitempty"`
+	MaxFileBytes int    `json:"maxFileBytes,omitempty"`
+	Refusal      string `json:"refusal,omitempty"`
+	RecordID     string `json:"recordId,omitempty"`
+	Field        string `json:"field,omitempty"`
 }
 
 func refusalFailure(err error, fallback string) cortexFailure {
@@ -135,9 +144,9 @@ func cortexDueRun(cfgPath string, req cortexDueRequest, now time.Time) ([]byte, 
 	if req.Limit < 1 || req.Limit > cortexDueMaxLimit {
 		return nil, &cortexFailure{Code: "invalid_limit"}
 	}
-	m, code := loadCortexObligations(cfgPath)
-	if code != "" {
-		return nil, &cortexFailure{Code: code}
+	m, failure := loadCortexObligations(cfgPath)
+	if failure != nil {
+		return nil, failure
 	}
 	var deferrals []cortexrecords.Deferral
 	notApplied := false
@@ -413,9 +422,9 @@ func cortexObligationResolve(e env, args []string) int {
 	if !configDefault(e, "cortex obligation resolve", fl, cfgPath) {
 		return exitUsage
 	}
-	m, code := loadCortexObligations(*cfgPath)
-	if code != "" {
-		writeCortexFailure(e.stdout, cortexFailure{Code: code})
+	m, failure := loadCortexObligations(*cfgPath)
+	if failure != nil {
+		writeCortexFailure(e.stdout, *failure)
 		return 1
 	}
 	res, err := cortexrecords.ResolveObligation(m.files, cortexrecords.ResolveRequest{
@@ -461,9 +470,9 @@ func cortexObligationDefer(e env, args []string) int {
 	if !configDefault(e, "cortex obligation defer", fl, cfgPath) {
 		return exitUsage
 	}
-	m, code := loadCortexObligations(*cfgPath)
-	if code != "" {
-		writeCortexFailure(e.stdout, cortexFailure{Code: code})
+	m, failure := loadCortexObligations(*cfgPath)
+	if failure != nil {
+		writeCortexFailure(e.stdout, *failure)
 		return 1
 	}
 	if _, _, err := cortexrecords.FindOpenObligation(m.files, *id); err != nil {

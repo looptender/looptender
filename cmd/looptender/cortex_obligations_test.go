@@ -4,8 +4,10 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -221,5 +223,86 @@ func TestCortexDueMCPServesOneReadOnlyTool(t *testing.T) {
 	}
 	if !strings.Contains(lines[3], "invalid arguments") || !strings.Contains(lines[4], "unknown tool") {
 		t.Fatalf("refusals: %s / %s", lines[3], lines[4])
+	}
+}
+
+func TestCortexObligationScanRefusals(t *testing.T) {
+	t.Run("file limit", func(t *testing.T) {
+		f, records, stateDir := obligationsSetup(t)
+		dir := filepath.Dir(records)
+		for i := 2; i < 512; i++ {
+			if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("note-%03d.md", i)), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if code, out, errs := f.run("cortex", "due", "--at", "wake"); code != exitOK || !strings.Contains(out, "example-run-reconcile") {
+			t.Fatalf("512 files: %d %s %s", code, out, errs)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "z-private.md"), []byte("fictional note"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		checkObligationScanRefusal(t, f, records, stateDir, `{"code":"memory_scan_incomplete","reason":"file_limit","maxFiles":512}`)
+	})
+	t.Run("oversized", func(t *testing.T) {
+		f, records, stateDir := obligationsSetup(t)
+		file := filepath.Join(filepath.Dir(records), "z-private.md")
+		if err := os.WriteFile(file, []byte(strings.Repeat("x", 2097152)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if code, out, errs := f.run("cortex", "due", "--at", "wake"); code != exitOK || !strings.Contains(out, "example-run-reconcile") {
+			t.Fatalf("at byte limit: %d %s %s", code, out, errs)
+		}
+		if err := os.Truncate(file, 2097153); err != nil {
+			t.Fatal(err)
+		}
+		checkObligationScanRefusal(t, f, records, stateDir, `{"code":"memory_scan_incomplete","reason":"file_read_refused","maxFileBytes":2097152}`)
+	})
+	t.Run("unreadable", func(t *testing.T) {
+		f, records, stateDir := obligationsSetup(t)
+		file := filepath.Join(filepath.Dir(records), "z-private.md")
+		if err := os.WriteFile(file, []byte("fictional note"), 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.ReadFile(file); !os.IsPermission(err) {
+			t.Skip("fixture requires file permission enforcement")
+		}
+		checkObligationScanRefusal(t, f, records, stateDir, `{"code":"memory_scan_incomplete","reason":"file_read_refused","maxFileBytes":2097152}`)
+	})
+	t.Run("skipped directory", func(t *testing.T) {
+		f, records, stateDir := obligationsSetup(t)
+		dir := filepath.Join(filepath.Dir(records), "z-private")
+		if err := os.Mkdir(dir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(dir, 0o700) })
+		if _, err := os.ReadDir(dir); !os.IsPermission(err) {
+			t.Skip("fixture requires directory permission enforcement")
+		}
+		checkObligationScanRefusal(t, f, records, stateDir, `{"code":"memory_scan_incomplete","reason":"entries_skipped"}`)
+	})
+}
+
+func checkObligationScanRefusal(t *testing.T, f *fixture, records, stateDir, want string) {
+	t.Helper()
+	for _, args := range [][]string{
+		{"cortex", "due", "--at", "wake"},
+		{"cortex", "due", "--at", "wake", "--json"},
+		{"cortex", "obligation", "resolve", "--id", "example-run-reconcile", "--evidence", "test_run", "--ref", "example-run", "--note", "Checked."},
+		{"cortex", "obligation", "defer", "--id", "example-run-reconcile", "--until", "next_wake", "--reason", "Waiting."},
+	} {
+		if code, out, errs := f.run(args...); code != 1 || out != want+"\n" || errs != "" {
+			t.Fatalf("%v: %d %q %q, want %s", args, code, out, errs, want)
+		}
+	}
+	got, err := cortexDueCall(f.cfg, f.cfg, json.RawMessage(`{"name":"cortex_due","arguments":{"at":"wake"}}`))
+	expected := map[string]any{"content": []any{map[string]any{"type": "text", "text": want}}, "isError": true}
+	if err != nil || !reflect.DeepEqual(got, expected) {
+		t.Fatalf("cortex_due: %v %v", got, err)
+	}
+	if data, err := os.ReadFile(records); err != nil || string(data) != obligationsFixture {
+		t.Fatalf("record changed after refusal: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(stateDir, cortexrecords.DeferralFileName)); !os.IsNotExist(err) {
+		t.Fatalf("expected no deferral file: %v", err)
 	}
 }
