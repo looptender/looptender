@@ -628,3 +628,56 @@ func TestRetryNeedsKnownInputAtBothReads(t *testing.T) {
 		})
 	}
 }
+
+func TestRetryChecksBackgroundAgentsAgainstDiscovery(t *testing.T) {
+	const zero = `,"activeBackgroundAgentCount":0`
+	const one = `,"activeBackgroundAgentCount":1`
+	for _, tc := range []struct {
+		name, listed, first, final string
+		want                       decide.LaneVerdict
+	}{
+		{"sparse", "", "", "", decide.LaneRetry},
+		{"unchanged", "1", one, one, decide.LaneRetry},
+		{"explicit zero", "", zero, zero, decide.LaneRetry},
+		{"missing after show", "", zero, "", decide.LaneUnverified},
+		{"missing after list", "0", "", "", decide.LaneUnverified},
+		{"new agents", "", "", one, decide.LaneUnverified},
+		{"changed", "1", one, zero, decide.LaneUnverified},
+		{"negative", "0", zero, `,"activeBackgroundAgentCount":-1`, decide.LaneUnverified},
+		{"fraction", "0", zero, `,"activeBackgroundAgentCount":0.1`, decide.LaneUnverified},
+		{"null", "0", zero, `,"activeBackgroundAgentCount":null`, decide.LaneUnverified},
+		{"string", "0", zero, `,"activeBackgroundAgentCount":"0"`, decide.LaneUnverified},
+		{"duplicate", "0", zero, one + zero, decide.LaneUnverified},
+		{"alias", "0", zero, `,"ActiveBackgroundAgentCount":0`, decide.LaneUnverified},
+		{"escaped alias", "0", zero, `,"\u0041ctiveBackgroundAgentCount":0` + zero, decide.LaneUnverified},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, w := newLane(t)
+			run := a.run
+			a.run = func(ctx context.Context, stdin string, args ...string) ([]byte, error) {
+				if args[1] == "list" {
+					extra := ""
+					if tc.listed != "" {
+						extra = `,"activity":{"activeBackgroundAgentCount":` + tc.listed + `}`
+					}
+					return fmt.Appendf(nil, `[{"id":%q%s}]`, laneID, extra), nil
+				}
+				return run(ctx, stdin, args...)
+			}
+			ctx := context.Background()
+			w.show = laneShow("error", `,"queuedMessageCount":0`+tc.first)
+			if _, unknown, _, errored, _ := a.childWork(ctx); unknown || len(errored) != 1 {
+				t.Fatalf("discovery unknown=%v errored=%v", unknown, errored)
+			}
+			w.show = laneShow("error", `,"queuedMessageCount":0`+tc.final)
+			f := a.InspectLane(ctx, laneID)
+			if decide.LaneVerdictFor(f) != tc.want || f.WaitingOnPerson || f.ClassKnown != (tc.want == decide.LaneRetry) {
+				t.Fatalf("inspection %+v", f)
+			}
+			w.interactions = fmt.Sprintf(`[false,{"threadId":%q,"status":"pending"}]`, laneID)
+			if f := a.InspectLane(ctx, laneID); !f.Verified || !f.WaitingOnPerson || f.ClassKnown || decide.LaneVerdictFor(f) != decide.LaneWaitingPerson {
+				t.Fatalf("lost pending input %+v", f)
+			}
+		})
+	}
+}

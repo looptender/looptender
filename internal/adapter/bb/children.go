@@ -28,6 +28,11 @@ type childListing struct {
 	counts                                              childActivity
 }
 
+type laneEvidence struct {
+	agents       listedCount
+	inputUnknown bool
+}
+
 type childActivity struct {
 	Commands  listedCount `json:"activeBackgroundCommandCount"`
 	Agents    listedCount `json:"activeBackgroundAgentCount"`
@@ -63,7 +68,7 @@ func (a *Adapter) recentTurnEnd(ctx context.Context, id string) bool {
 
 func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, awaiting, errored, healthy []string) {
 	a.activeChildIDs, a.childTitles, a.childProviders = nil, map[string]string{}, map[string]string{}
-	a.inputUnknown = make(map[string]bool)
+	a.retryEvidence = make(map[string]laneEvidence)
 	a.directChildren = &decide.DirectChildren{States: map[string]decide.ChildState{}}
 	exact := false
 	defer func() { a.directChildren.Complete = exact && !unverified }()
@@ -128,9 +133,9 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 				a.activeChildIDs = append(a.activeChildIDs, child.ID)
 			}
 		case "error":
-			if r.unknown {
-				a.inputUnknown[child.ID] = true
-			}
+			agents := child.counts.Agents
+			agents.present = agents.present || t.Agents != nil
+			a.retryEvidence[child.ID] = laneEvidence{agents: agents, inputUnknown: r.unknown}
 			errored = append(errored, child.ID)
 		case "idle":
 			healthy = append(healthy, child.ID)

@@ -552,6 +552,8 @@ In `TestChildRosterBackgroundScans`, cancellation during the first background lo
 
 The same check covers uppercase keys and a Unicode long s in place of the first letter of `status`. Neither can establish a hold, an ordinary wake or a complete lane list for progress. [`TestInspectLaneRequiresExactTerminalStatusForRetry`](../internal/adapter/bb/child_input_test.go) checks that these variants cannot permit a retry. A JSON escape that decodes to the exact key still works.
 
+[`TestBBTickLaneEvidenceAtTimeoutAndRetry`](../internal/supervise/confirmed_input_test.go) follows two checks through the BB adapter. It covers a count that changes before a retry, input confirmed during the timeout read, partial lists, controls and dry runs. It checks the hold report separately from any extension earned by a verified finish. [`TestRetryChecksBackgroundAgentsAgainstDiscovery`](../internal/adapter/bb/lanes_test.go) checks missing, malformed and ambiguous counts alongside pending input, consistent omissions and matching counts.
+
 In one read-only comparison on macOS, serial checks verified 135 of 151 lanes before the 30-second deadline. With four concurrent reads, all 151 were verified in 9.6 seconds. An installed build from #1247 also completed a scheduled check and delivered an idle wake. This observation gives no throughput guarantee on other hosts. The cancellation case above has fixture coverage only.
 
 ## Codex sandbox checks

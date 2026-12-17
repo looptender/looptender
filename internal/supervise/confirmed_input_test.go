@@ -13,6 +13,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -278,6 +279,157 @@ func TestBBTickMalformedSiblingDeadline(t *testing.T) {
 					t.Fatalf("action=%s stops=%d reports=%v", res.Action, stops, w.reports)
 				}
 			})
+		})
+	}
+}
+
+func TestBBTickLaneEvidenceAtTimeoutAndRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name                                    string
+		timeout, partial, changed, pending, dry bool
+		control                                 string
+	}{
+		{name: "consistent retry"},
+		{name: "disputed final count", changed: true},
+		{name: "pending beside disputed count", changed: true, pending: true},
+		{name: "finish extends timeout", timeout: true},
+		{name: "late dispute after extension", timeout: true, changed: true},
+		{name: "finish with input", timeout: true, pending: true},
+		{name: "partial with input", timeout: true, pending: true, partial: true},
+		{name: "partial without input", timeout: true, partial: true},
+		{name: "preview", timeout: true, pending: true, dry: true},
+		{name: "stop", timeout: true, pending: true, control: "stop"},
+		{name: "pause", timeout: true, pending: true, control: "pause"},
+		{name: "held", timeout: true, pending: true, control: "hold"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newLaneWorld(t)
+			w.cfg.Loop.Progress.Lanes = true
+			w.cfg.Loop.Daemon.Interval.Duration = 30 * time.Minute
+			second := false
+			lists, shows, reads, retries, tells := 0, 0, 0, 0, 0
+			run := func(_ context.Context, _ string, args ...string) ([]byte, error) {
+				switch args[1] {
+				case "list":
+					lists++
+					if second && tc.partial {
+						return []byte(`[{"id":"thr_job"},false,{"id":"thr_done"}]`), nil
+					}
+					return []byte(`[{"id":"thr_job"},{"id":"thr_done"}]`), nil
+				case "show":
+					if args[2] == "thr_primary" {
+						return []byte(`{"thread":{"id":"thr_primary","status":"idle"}}`), nil
+					}
+					status, agents := "active", 0
+					if second {
+						status = "idle"
+						if args[2] == "thr_job" {
+							shows++
+							status = "error"
+							if tc.changed && shows > lists {
+								agents = 1
+							}
+						}
+					}
+					return fmt.Appendf(nil, `{"thread":{"id":%q,"parentThreadId":"thr_primary","status":%q,"activeBackgroundAgentCount":%d,"queuedMessageCount":0}}`, args[2], status, agents), nil
+				case "interactions":
+					if second && args[3] == "thr_job" {
+						reads++
+						if tc.pending && (tc.timeout && reads == 1 || !tc.timeout && reads == 2) {
+							if tc.control != "" {
+								if _, err := control.Update(w.dir, func(f *control.File) {
+									f.Stop, f.Paused, f.AwaitingUser = tc.control == "stop", tc.control == "pause", tc.control == "hold"
+								}); err != nil {
+									t.Fatal(err)
+								}
+							}
+							return []byte(`[{"threadId":"thr_job","status":"pending"}]`), nil
+						}
+					}
+					return []byte("[]"), nil
+				case "log":
+					return []byte("[]"), nil
+				case "tell":
+					tells++
+					return []byte(`{"ok":true}`), nil
+				case "retry":
+					retries++
+					return []byte(`{"ok":true,"delivery":"sent","attempt":2}`), nil
+				case "status", "context":
+					return []byte("{}"), nil
+				}
+				t.Fatalf("unexpected call %v", args)
+				return nil, nil
+			}
+			check := func(at time.Time) Result {
+				opts := progressOptions(w.world, at, "same")
+				opts.DryRun = second && tc.dry
+				opts.Online = func(context.Context) bool { return true }
+				opts.NewAdapter = func(ag config.Agent, dir, _ string) (adapter.Adapter, error) {
+					return bb.NewWithRunner(*ag.BB, run).WithStateDir(dir), nil
+				}
+				res, err := Tick(context.Background(), w.cfg, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return res
+			}
+			check(t0)
+			second, lists = true, 0
+			delay := time.Minute
+			if tc.timeout {
+				delay = time.Hour
+			}
+			res := check(t0.Add(delay))
+			lp, err := state.LoadLaneProgress(w.dir)
+			if err != nil || lp == nil {
+				t.Fatalf("lane progress %v %v", lp, err)
+			}
+			ctl, err := control.Load(w.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.timeout && (tc.pending || tc.partial) {
+				if lists != 1 || shows != 1 || reads != 1 || retries+tells != 0 {
+					t.Fatalf("lists=%d shows=%d reads=%d retries=%d tells=%d", lists, shows, reads, retries, tells)
+				}
+			} else if tc.changed {
+				if retries+tells != 0 || lp.Children != nil || !tc.timeout && lp.Latest != nil {
+					t.Fatalf("disputed evidence used: retries=%d tells=%d progress=%+v", retries, tells, lp)
+				}
+			} else if retries != 1 || tells != 1 || lp.Latest == nil {
+				t.Fatalf("recovery: retries=%d tells=%d progress=%+v", retries, tells, lp)
+			}
+			wantExtensions := 0
+			if tc.timeout && !tc.partial && !tc.dry {
+				wantExtensions = 1
+			}
+			if lp.Extensions != wantExtensions || tc.partial && lp.Latest != nil {
+				t.Fatalf("unexpected progress %+v", lp)
+			}
+			switch {
+			case tc.control != "":
+				if res.Action != "none" || ctl.Stop != (tc.control == "stop") || ctl.Paused != (tc.control == "pause") || ctl.AwaitingUser != (tc.control == "hold") || w.reportTypes() != "" {
+					t.Fatalf("lost control %s action=%s reports=%s", tc.control, res.Action, w.reportTypes())
+				}
+			case tc.pending:
+				if res.Action != "await_user" || ctl.AwaitingUser == tc.dry || tc.partial && res.Reason != decide.NoLaneProgressReason || !tc.partial && !strings.Contains(res.Reason, "thr_job") {
+					t.Fatalf("action=%s reason=%s held=%v", res.Action, res.Reason, ctl.AwaitingUser)
+				}
+				if tc.dry {
+					if w.reportTypes() != "" {
+						t.Fatal(w.reportTypes())
+					}
+				} else if w.reportTypes() != "await_user" || fmt.Sprint(w.reports[0].Data["children"]) != "[thr_job]" || w.reports[0].Data["pendingInteraction"] != true {
+					t.Fatalf("reports=%v", w.reports)
+				}
+			case tc.partial:
+				if !ctl.AwaitingUser || strings.Contains(res.Reason, "thr_job") {
+					t.Fatal(res.Reason)
+				}
+			case ctl.AwaitingUser:
+				t.Fatal("unexpected hold")
+			}
 		})
 	}
 }

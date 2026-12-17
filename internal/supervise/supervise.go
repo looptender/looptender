@@ -605,7 +605,10 @@ func (t *tick) childInput(a adapter.Adapter, gate decide.Control, obs decide.Obs
 	t.awaitingChildren = obs.AwaitingChildren
 	d := t.decide("child_input", decide.Input{Control: gate, Obs: obs})
 	t.res.Action, t.res.Reason = string(d.Action), d.Reason
-	t.res.Reprompts, t.st.LastState = t.st.Reprompts, string(obs.State)
+	t.res.Reprompts = t.st.Reprompts
+	if a != nil {
+		t.st.LastState = string(obs.State)
+	}
 	var actErr error
 	if !t.opts.DryRun {
 		actErr = t.act(a, d)
@@ -750,6 +753,16 @@ func (t *tick) run() error {
 		if verdict.Defer {
 			res.ProgressHoldDeferred = true
 			t.warn("the no-progress hold is deferred: %s could not be read by Git at this check, so whether it progressed is unknown; see status", worktreeWords(len(t.unreadNext.Worktrees)))
+		}
+		if len(t.awaitingChildren) > 0 {
+			res.State, res.Window = "not observed", "not checked"
+			if !t.lanesStillAllowed() {
+				res.Action, res.Reason = string(decide.None), "controls prevented lane input escalation"
+				return t.record(nil)
+			}
+			if !verdict.Hold {
+				return t.childInput(nil, gate, decide.Observation{State: decide.Unknown, AwaitingChildren: t.awaitingChildren})
+			}
 		}
 		if verdict.Hold {
 			t.markLaneHold()

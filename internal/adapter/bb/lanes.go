@@ -281,6 +281,7 @@ func (a *Adapter) InspectLane(ctx context.Context, id string) decide.LaneFacts {
 		Status     string          `json:"status"`
 		Queued     *int            `json:"queuedMessageCount"`
 		Pending    json.RawMessage `json:"hasPendingInteraction"`
+		Agents     json.RawMessage `json:"activeBackgroundAgentCount"`
 		ArchivedAt *int64          `json:"archivedAt"`
 		DeletedAt  *int64          `json:"deletedAt"`
 	}
@@ -297,8 +298,15 @@ func (a *Adapter) InspectLane(ctx context.Context, id string) decide.LaneFacts {
 		return f
 	}
 	pending, unknown := a.childPending(ctx, id)
+	first, discovered := a.retryEvidence[id]
+	var agents listedCount
+	if !pending && (!uniquePageFields(raw, "activeBackgroundAgentCount") ||
+		t.Agents != nil && json.Unmarshal(t.Agents, &agents) != nil ||
+		discovered && agents != first.agents) {
+		return decide.LaneFacts{}
+	}
 	f.WaitingOnPerson = pending
-	f.InputKnown = !a.inputUnknown[id] && !unknown && (t.Pending == nil || string(t.Pending) == strconv.FormatBool(pending))
+	f.InputKnown = !first.inputUnknown && !unknown && (t.Pending == nil || string(t.Pending) == strconv.FormatBool(pending))
 	if !f.InputKnown || f.WaitingOnPerson {
 		return f
 	}
