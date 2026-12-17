@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"regexp"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -16,22 +18,30 @@ import (
 var childIDPattern = regexp.MustCompile(`^thr_[A-Za-z0-9_-]{1,128}$`)
 
 const BackgroundWorkWindow = time.Hour
+const childPageSize = 200
 
 type childListing struct {
-	ID       string          `json:"id"`
-	Activity json.RawMessage `json:"activity"`
+	ID         string          `json:"id"`
+	Activity   json.RawMessage `json:"activity"`
+	Pending    json.RawMessage `json:"hasPendingInteraction"`
+	Parent     json.RawMessage `json:"parentThreadId"`
+	Status     json.RawMessage `json:"status"`
+	ArchivedAt json.RawMessage `json:"archivedAt"`
+	DeletedAt  json.RawMessage `json:"deletedAt"`
+}
+
+type childActivity[T any] struct {
+	Commands  T `json:"activeBackgroundCommandCount"`
+	Agents    T `json:"activeBackgroundAgentCount"`
+	Workflows T `json:"activeWorkflowCount"`
 }
 
 func (c childListing) backgroundCounted() bool {
-	var activity struct {
-		Commands  int64 `json:"activeBackgroundCommandCount"`
-		Agents    int64 `json:"activeBackgroundAgentCount"`
-		Workflows int64 `json:"activeWorkflowCount"`
-	}
-	if json.Unmarshal(c.Activity, &activity) != nil {
+	var counts childActivity[int64]
+	if len(c.Activity) == 0 || json.Unmarshal(c.Activity, &counts) != nil {
 		return false
 	}
-	return activity.Commands > 0 || activity.Agents > 0 || activity.Workflows > 0
+	return counts.Commands > 0 || counts.Agents > 0 || counts.Workflows > 0
 }
 
 func (a *Adapter) recentTurnEnd(ctx context.Context, id string) bool {
@@ -55,10 +65,10 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 		return 0, true, nil, nil, nil
 	}
 	var children []childListing
-	if json.Unmarshal(out, &children) != nil || children == nil || len(children) > 200 {
+	if json.Unmarshal(out, &children) != nil || children == nil || len(children) > childPageSize {
 		return 0, true, nil, nil, nil
 	}
-	exact = len(children) < 200
+	exact = len(children) < childPageSize
 	unique := children[:0]
 	seen := make(map[string]bool)
 	for _, child := range children {
@@ -118,8 +128,96 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 	sort.Strings(awaiting)
 	sort.Strings(errored)
 	sort.Strings(healthy)
+	if len(children) == childPageSize && !unverified && ctx.Err() == nil {
+		unverified = len(awaiting) > 0 || !a.verifyFullChildPage(ctx, unique, reads)
+	}
 	unverified = unverified || ctx.Err() != nil
 	return active, unverified, awaiting, errored, healthy
+}
+
+type listedCount struct {
+	present bool
+	value   uint64
+}
+
+func (c *listedCount) UnmarshalJSON(raw []byte) error {
+	n, err := strconv.ParseUint(string(raw), 10, 63)
+	if err != nil {
+		return err
+	}
+	*c = listedCount{present: true, value: n}
+	return nil
+}
+
+type childPageEvidence struct {
+	hasParent, hasStatus, hasArchivedAt, hasDeletedAt bool
+	hasPendingFlag, hasActivity                       bool
+	counts                                            childActivity[listedCount]
+}
+
+func (a *Adapter) verifyFullChildPage(ctx context.Context, first []childListing, reads []childRead) bool {
+	before := a.fullPageEvidence(first)
+	if before == nil {
+		return false
+	}
+	for _, r := range reads {
+		t := r.thread
+		if t == nil {
+			return false
+		}
+		if t.Agents != nil {
+			var shown listedCount
+			if json.Unmarshal(t.Agents, &shown) != nil || shown.value != before[t.ID].counts.Agents.value {
+				return false
+			}
+		}
+	}
+	if ctx.Err() != nil {
+		return false
+	}
+	out, err := a.run(ctx, "", "thread", "list", "--parent-thread", a.cfg.Thread, "--include-hidden", "--limit", strconv.Itoa(childPageSize+1), "--json")
+	var second []childListing
+	if err != nil || ctx.Err() != nil || json.Unmarshal(out, &second) != nil {
+		return false
+	}
+	return maps.Equal(before, a.fullPageEvidence(second))
+}
+
+func (a *Adapter) fullPageEvidence(page []childListing) map[string]childPageEvidence {
+	if len(page) != childPageSize {
+		return nil
+	}
+	evidence := make(map[string]childPageEvidence, childPageSize)
+	for _, c := range page {
+		state, direct := a.directChildren.States[c.ID]
+		if !direct || !matchesListedField(c.Parent, a.cfg.Thread) || !matchesListedField(c.Status, state.Execution) {
+			return nil
+		}
+		row := childPageEvidence{
+			hasParent: c.Parent != nil, hasStatus: c.Status != nil,
+			hasArchivedAt: c.ArchivedAt != nil, hasDeletedAt: c.DeletedAt != nil,
+			hasPendingFlag: c.Pending != nil, hasActivity: c.Activity != nil,
+		}
+		if row.hasArchivedAt && string(c.ArchivedAt) != "null" || row.hasDeletedAt && string(c.DeletedAt) != "null" {
+			return nil
+		}
+		if row.hasPendingFlag && string(c.Pending) != strconv.FormatBool(state.PendingInteraction) {
+			return nil
+		}
+		if row.hasActivity && (string(c.Activity) == "null" || json.Unmarshal(c.Activity, &row.counts) != nil) {
+			return nil
+		}
+		evidence[c.ID] = row
+	}
+	if len(evidence) != childPageSize {
+		return nil
+	}
+	return evidence
+}
+
+func matchesListedField(raw json.RawMessage, expected string) bool {
+	var value string
+	return len(raw) == 0 || json.Unmarshal(raw, &value) == nil && value == expected
 }
 
 type interactionField string
@@ -169,6 +267,7 @@ type childThread struct {
 	ID         string          `json:"id"`
 	Parent     json.RawMessage `json:"parentThreadId"`
 	Status     string          `json:"status"`
+	Agents     json.RawMessage `json:"activeBackgroundAgentCount"`
 	Title      *string         `json:"title"`
 	Provider   string          `json:"providerId"`
 	ArchivedAt *int64          `json:"archivedAt"`

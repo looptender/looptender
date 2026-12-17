@@ -544,6 +544,8 @@ Not exercised: a service-managed daemon restart, a host reboot, power loss (the 
 
 [`TestChildInputEscalationPrecedence`](../internal/decide/children_test.go) checks the decision separately. Confirmed input still calls for a hold when a sibling is unverified. Stop and pause take precedence.
 
+[`TestChildCapacityWake`](../internal/adapter/bb/child_capacity_test.go) checks the 200-lane boundary with a stand-in BB command. A matching second list permits an ordinary wake even if the rows change order. Changed evidence or a 201st lane withholds the wake. Confirmed pending input skips both the background log reads and the second list. Even a matching full page stays incomplete for lane progress.
+
 In `TestChildRosterBackgroundScans`, cancellation during the first background log read prevents further reads. When two lanes need input, the adapter skips all background log reads, keeps both pending IDs in sorted order and leaves activity incomplete. `TestChildInputConfirmedBeforeCancellationSurvives` distinguishes input confirmed before cancellation from a reply that arrives too late.
 
 [`TestBBTickConfirmedChildInput`](../internal/supervise/confirmed_input_test.go) runs the supervisor with a stand-in BB command and a virtual clock. A background log that would exhaust the caller's time cannot delay the hold in either lane order. A malformed interaction beside a valid pending one still results in a hold. Malformed input alone and input for another thread leave the loop unverified without a hold or a send.
