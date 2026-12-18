@@ -4,13 +4,17 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
+	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/testexec"
 	"github.com/looptender/looptender/internal/wakecache"
 )
 
@@ -215,4 +219,153 @@ func TestWakeCacheRecordsNothingInADryRunDirectly(t *testing.T) {
 	if f := readWakeCache(t, w); f == nil || f.Days[0].Warm != 1 {
 		t.Fatalf("not recorded outside a dry run: %+v", f)
 	}
+}
+
+type headlessSendStub struct {
+	*runner.Headless
+	dir string
+}
+
+func (s *headlessSendStub) Send(context.Context, string, adapter.Mode) error {
+	_ = os.Remove(filepath.Join(s.dir, "exit"))
+	return nil
+}
+
+func TestWakeCacheLabelsHeadlessIdleWakesFromTurnTimes(t *testing.T) {
+	t.Run("cross-platform headless TurnEndReader survives Send removing exit", func(t *testing.T) {
+		stateDir := t.TempDir()
+		targetDir := filepath.Join(stateDir, "targets", "primary")
+		if err := os.MkdirAll(targetDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := control.Save(stateDir, control.File{Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+		cfg := config.Config{
+			Version: 1,
+			Loop: config.Loop{
+				Name:     "example-headless",
+				StateDir: stateDir,
+				Prompt:   "Continue.",
+				Agent:    config.Agent{Adapter: "claude", Claude: &config.Claude{CLI: "absent"}},
+			},
+		}
+		stub := &headlessSendStub{
+			Headless: runner.NewClaude(config.Claude{CLI: "absent"}, targetDir),
+			dir:      targetDir,
+		}
+		opts := func(at time.Time) Options {
+			return Options{
+				Now: at,
+				NewAdapter: func(config.Agent, string, string) (adapter.Adapter, error) {
+					return stub, nil
+				},
+			}
+		}
+
+		res, err := Tick(context.Background(), &cfg, opts(t0))
+		if err != nil || res.Action != string(decide.Wake) {
+			t.Fatalf("first wake: %+v %v", res, err)
+		}
+
+		writeFinished := func(at time.Time) {
+			t.Helper()
+			runJSON := `{"pid":1,"stopKey":"k","startedAt":"` + at.Add(-time.Minute).Format(time.RFC3339) + `","argv0":"absent","liveness":"lock"}`
+			out := `{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","terminal_reason":"completed","session_id":"00000000-0000-4000-8000-000000000001"}`
+			for name, body := range map[string]string{"run.json": runJSON, "stdout": out, "exit": "0\n"} {
+				if err := os.WriteFile(filepath.Join(targetDir, name), []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Chtimes(filepath.Join(targetDir, "exit"), at, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		writeFinished(t0.Add(2 * time.Minute))
+		res, err = Tick(context.Background(), &cfg, opts(t0.Add(10*time.Minute)))
+		if err != nil || res.Action != string(decide.Wake) {
+			t.Fatalf("warm wake: %+v %v", res, err)
+		}
+
+		writeFinished(t0.Add(15 * time.Minute))
+		res, err = Tick(context.Background(), &cfg, opts(t0.Add(90*time.Minute)))
+		if err != nil || res.Action != string(decide.Wake) {
+			t.Fatalf("cold wake: %+v %v", res, err)
+		}
+
+		f, err := state.LoadWakeCache(stateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f == nil || len(f.Days) != 1 || f.Days[0] != (state.WakeCacheDay{Day: "2026-11-09", Warm: 1, Cold: 1, Unknown: 1}) {
+			t.Fatalf("wakeCache=%+v", f)
+		}
+		if f.Last == nil || f.Last.Label != wakecache.Cold || f.Last.Source != wakecache.FromTimes {
+			t.Fatalf("last=%+v", f.Last)
+		}
+	})
+
+	t.Run("real headless runner turn lifecycle", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("uses POSIX shell stand-in CLI")
+		}
+		stateDir := t.TempDir()
+		cli := filepath.Join(t.TempDir(), "fake-claude")
+		testexec.Script(t, cli, "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"stop_reason\":\"end_turn\",\"terminal_reason\":\"completed\",\"session_id\":\"00000000-0000-4000-8000-000000000001\"}'\n")
+		if err := control.Save(stateDir, control.File{Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+		cfg := config.Config{
+			Version: 1,
+			Loop: config.Loop{
+				Name:     "example-headless-live",
+				StateDir: stateDir,
+				Prompt:   "Continue.",
+				Agent:    config.Agent{Adapter: "claude", Claude: &config.Claude{CLI: cli, Workdir: stateDir}},
+			},
+		}
+		targetDir := filepath.Join(stateDir, "targets", "primary")
+		waitDone := func() {
+			t.Helper()
+			deadline := time.Now().Add(10 * time.Second)
+			for time.Now().Before(deadline) {
+				st, err := runner.Dir(targetDir).Status()
+				if err == nil && st.Phase == runner.Finished {
+					return
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			t.Fatal("headless turn did not finish")
+		}
+		runAt := func(at time.Time) {
+			t.Helper()
+			res, err := Tick(context.Background(), &cfg, Options{Now: at})
+			if err != nil || res.Action != string(decide.Wake) {
+				t.Fatalf("tick at %v: %+v %v", at, res, err)
+			}
+			waitDone()
+		}
+
+		runAt(t0)
+		if err := os.Chtimes(filepath.Join(targetDir, "exit"), t0.Add(2*time.Minute), t0.Add(2*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		runAt(t0.Add(10 * time.Minute))
+		if err := os.Chtimes(filepath.Join(targetDir, "exit"), t0.Add(15*time.Minute), t0.Add(15*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		runAt(t0.Add(90 * time.Minute))
+
+		f, err := state.LoadWakeCache(stateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f == nil || len(f.Days) != 1 || f.Days[0] != (state.WakeCacheDay{Day: "2026-11-09", Warm: 1, Cold: 1, Unknown: 1}) {
+			t.Fatalf("wakeCache=%+v", f)
+		}
+		if f.Last == nil || f.Last.Label != wakecache.Cold || f.Last.Source != wakecache.FromTimes {
+			t.Fatalf("last=%+v", f.Last)
+		}
+	})
 }
