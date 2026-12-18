@@ -489,21 +489,21 @@ func (r *Router) Report(o front.Outcome) {
 		}
 	}
 	set := r.cfg.Settings
-	reading := limits.For(o.Provider, o.Limits, now)
-	if len(reading.Windows) > 0 {
+	if reading := limits.For(o.Provider, o.Limits, now); len(reading.Windows) > 0 {
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Reading, At: now, Windows: reading.Windows})
 	}
 	key := conversation(o.Client, o.Conversation)
 	switch {
 	case o.Status == 429 && !o.Limit:
 	case o.Status == 429:
-		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Limited, At: now, RetryAfter: retryAfter(o.RetryAfter)})
+		limit := route.Observation{Kind: route.Limited, At: now, RetryAfter: retryAfter(o.RetryAfter)}
 		if o.Subscription == "" {
-			knownReset := route.ObserveRetryLimit(&r.st, set, sub, key, reading.Windows, now)
-			if knownReset && r.pending[key] == route.RetryMove {
-				r.pending[key] = route.HardMove
-				return
-			}
+			limit.Conversation = key
+		}
+		route.Observe(&r.st, set, sub, limit)
+		if o.Subscription == "" && r.pending[key] == route.RetryMove {
+			r.pending[key] = route.ConfirmedRetry
+			return
 		}
 	case o.Status == 401 && o.Subscription != "":
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Unauthorized, At: now})

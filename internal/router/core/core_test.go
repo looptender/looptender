@@ -829,23 +829,25 @@ func TestTheDefaultLoginsRefusalHoldOutlivesARestartAndOnlyALiftEndsIt(t *testin
 }
 
 func TestRetryResetOrder(t *testing.T) {
-	reset := func(minute int) string {
-		return strconv.FormatInt(t0.Add(time.Duration(minute)*time.Minute).Unix(), 10)
-	}
 	for _, order := range []string{"limit-first", "success-first"} {
 		for _, tc := range []struct {
-			name               string
-			primary, secondary string
-			noisy              bool
-			spareMinutes       []int
-			back               int
+			name         string
+			resets       []int
+			retryAfter   string
+			noisy        bool
+			holdUntil    int
+			spareMinutes []int
+			back         int
 		}{
-			{"short", reset(30), "", false, []int{10}, 31},
-			{"noisy", reset(30), "", true, []int{10}, 31},
-			{"warm", reset(30), "", false, []int{29, 31}, 37},
-			{"long", reset(90), "", true, []int{31, 80}, 91},
-			{"two windows", reset(30), reset(90), true, []int{31, 80}, 91},
-			{"missing reset", "", "", false, []int{31}, 64},
+			{"short", []int{30}, "", false, 30, []int{10}, 31},
+			{"noisy", []int{30}, "60", true, 3, []int{10}, 31},
+			{"warm", []int{30}, "", false, 30, []int{29, 31}, 37},
+			{"long", []int{90}, "60", true, 3, []int{31, 80}, 91},
+			{"two windows", []int{30, 90}, "60", true, 3, []int{31, 80}, 91},
+			{"full without reset", []int{0}, "", false, 3, []int{31}, 64},
+			{"no headers", nil, "", false, 3, nil, 10},
+			{"retry after only", nil, "1680", false, 30, []int{10}, 31},
+			{"capped retry after", nil, "7200", false, 62, []int{31}, 64},
 		} {
 			t.Run(order+"/"+tc.name, func(t *testing.T) {
 				r, now := newRouter(&logins{})
@@ -863,19 +865,22 @@ func TestRetryResetOrder(t *testing.T) {
 				}
 				limit, success := start, start
 				limit.Status, limit.Limit = 429, true
-				if tc.noisy {
-					limit.RetryAfter = "60"
-				}
+				limit.RetryAfter = tc.retryAfter
 				headers := func(used string) map[string]string {
-					h := map[string]string{
-						"x-codex-primary-used-percent":   used,
-						"x-codex-primary-window-minutes": "300",
-						"x-codex-primary-reset-at":       tc.primary,
+					if len(tc.resets) == 0 {
+						return nil
 					}
-					if tc.secondary != "" {
-						h["x-codex-secondary-used-percent"] = used
-						h["x-codex-secondary-window-minutes"] = "10080"
-						h["x-codex-secondary-reset-at"] = tc.secondary
+					h := map[string]string{}
+					for i, minute := range tc.resets {
+						prefix, duration := "x-codex-primary-", "300"
+						if i == 1 {
+							prefix, duration = "x-codex-secondary-", "10080"
+						}
+						h[prefix+"used-percent"] = used
+						h[prefix+"window-minutes"] = duration
+						if minute > 0 {
+							h[prefix+"reset-at"] = strconv.FormatInt(t0.Add(time.Duration(minute)*time.Minute).Unix(), 10)
+						}
 					}
 					return h
 				}
@@ -889,6 +894,9 @@ func TestRetryResetOrder(t *testing.T) {
 					r.Report(limit)
 				}
 				r.SetOrder(r.Order())
+				if got := r.Standings()[0]; got.Off != "limit" || !got.Until.Equal(t0.Add(time.Duration(tc.holdUntil)*time.Minute)) {
+					t.Fatalf("main held as %s until %v, want limit until minute %d", got.Off, got.Until, tc.holdUntil)
+				}
 				if tc.noisy {
 					*now = t0.Add(5 * time.Minute)
 					noisy := start
@@ -909,5 +917,27 @@ func TestRetryResetOrder(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestRetryResetAfterShortHoldExpired(t *testing.T) {
+	r, now := newRouter(&logins{})
+	ask := front.Ask{Client: "client-main", Conversation: "example"}
+	outcome := front.Outcome{Client: ask.Client, Conversation: ask.Conversation, Status: 200}
+	r.Report(outcome)
+	retry := ask
+	retry.Retry, retry.ExcludeOwn = true, true
+	if d := decide(t, r, retry); d.Subscription != "spare" {
+		t.Fatalf("retry chose %+v", d)
+	}
+	limit := outcome
+	limit.Status, limit.Limit = 429, true
+	r.Report(limit)
+	*now = t0.Add(2 * time.Minute)
+	outcome.Subscription = "spare"
+	r.Report(outcome)
+	*now = t0.Add(10 * time.Minute)
+	if d := decide(t, r, ask); !d.Own || d.Expires.IsZero() {
+		t.Fatalf("late success restarted the hold: %+v", d)
 	}
 }

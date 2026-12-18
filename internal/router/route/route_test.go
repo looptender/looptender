@@ -474,8 +474,7 @@ func TestRetryResetPreservesOtherLatches(t *testing.T) {
 			Served(&st, set, "c1", "spare", RetryMove, t0)
 			windows := []Window{{Name: "five_hour", UsedPercent: 100, ResetsAt: t0.Add(30 * time.Minute)}}
 			Observe(&st, set, "main", Observation{Kind: Reading, At: t0, Windows: windows})
-			Observe(&st, set, "main", Observation{Kind: Limited, At: t0})
-			ObserveRetryLimit(&st, set, "main", tc.conversation, windows, t0)
+			Observe(&st, set, "main", Observation{Kind: Limited, At: t0, Conversation: tc.conversation})
 			rq := Request{Conversation: "c1", Now: t0.Add(31 * time.Minute)}
 			if d := Choose(st, set, rq); d.Subscription != "spare" {
 				t.Fatalf("released early: %+v", d)
