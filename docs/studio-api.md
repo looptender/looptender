@@ -202,11 +202,12 @@ Rules:
   send bound or it could not be read; `usedPercent` is absent without a
   reading; `lanes.availability` is `available`, `partial`, `stale`,
   `unavailable` or `none`.
-- `account` names the saved account a loop's current route draws on, and
-  `accountBasis` says why: `stated` (the route names it), `observed` (a BB
+- `account` names the saved account Studio counts the loop toward.
+  `accountBasis` explains how Studio chose it, with values `stated` (the route names it), `observed` (a BB
   thread's directory was observed within a day) or `assumed` (the only saved
   account for that provider, with nothing stated or observed). `account` is
-  absent when none of these holds. `accountNote` gives a person the words when
+  absent when none of these holds. An observed directory alone cannot establish
+  the login or whose limits apply. `accountNote` gives a person the words when
   the account is only assumed, or when an observed directory differs from the
   account the route names ([accounts](accounts.md#which-account-a-bb-route-is-observed-on)
   covers how directories are observed). It never names a path.
