@@ -23,6 +23,7 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/displayname"
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/evidence"
 	"github.com/looptender/looptender/internal/handoff"
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/hostcheck"
@@ -115,6 +116,7 @@ type Result struct {
 	Control                 string           `json:"control"`
 	State                   string           `json:"state"`
 	ErrorClass              string           `json:"errorClass,omitempty"`
+	ErrorEvidence           *evidence.Detail `json:"errorEvidence,omitempty"`
 	ResetsAt                *time.Time       `json:"resetsAt,omitempty"`
 	Action                  string           `json:"action"`
 	Reason                  string           `json:"reason"`
@@ -833,6 +835,8 @@ func (t *tick) run() error {
 	t.sessionRecovered = obs.State == decide.Active || obs.State == decide.Idle
 	if obs.State == decide.Error {
 		res.ErrorClass = string(obs.ErrorClass)
+		d := evidence.Clean(obs.Evidence)
+		res.ErrorEvidence = &d
 	}
 	if obs.RetryExpired {
 		res.RetrySignal = "expired"
@@ -1337,6 +1341,11 @@ func (t *tick) stop(target string, agent config.Agent, gate decide.Control) erro
 		return t.record(err)
 	}
 	res.State = string(obs.State)
+	if obs.State == decide.Error {
+		res.ErrorClass = string(obs.ErrorClass)
+		d := evidence.Clean(obs.Evidence)
+		res.ErrorEvidence = &d
+	}
 	if err := t.countUnrecordedSends(); err != nil {
 		t.warn("%v", err)
 	}
@@ -2569,6 +2578,9 @@ func (t *tick) record(actErr error) error {
 	if err := state.Save(t.loop.StateDir, t.st); err != nil {
 		return errors.Join(actErr, err)
 	}
+	if err := state.SaveErrorEvidence(t.loop.StateDir, t.now, t.res.ErrorEvidence); err != nil {
+		t.warn("structured error evidence could not be recorded: %v", err)
+	}
 	if !t.opts.DryRun {
 		if t.unreadNext != nil {
 			if err := state.SaveUnread(t.loop.StateDir, t.unreadNext); err != nil {
@@ -2595,7 +2607,7 @@ func (t *tick) record(actErr error) error {
 		f()
 	}
 	t.graphClose()
-	ev := state.Event{At: t.now, Loop: t.loop.Name, Event: "tick", Action: t.res.Action, Reason: t.res.Reason, State: t.res.State, Target: t.res.Target, Outcome: outcome}
+	ev := state.Event{At: t.now, Loop: t.loop.Name, Event: "tick", Action: t.res.Action, Reason: t.res.Reason, State: t.res.State, Target: t.res.Target, ErrorEvidence: t.res.ErrorEvidence, Outcome: outcome}
 	extra := map[string]any{}
 	if actErr != nil {
 		ev.Error = actErr.Error()

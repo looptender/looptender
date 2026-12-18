@@ -37,6 +37,33 @@ func TestGenericThreadFailureCode(t *testing.T) {
 	}
 }
 
+func TestAllowlistedProviderErrorCodesAndScrubbing(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want string
+	}{
+		{"model_not_found", "model_not_found"},
+		{"  UNSUPPORTED_MODEL  ", "unsupported_model"},
+		{"invalid_model", "invalid_model"},
+		{"invalid_request_error", "invalid_request_error"},
+		{"not_found_error", "not_found_error"},
+		{"bad_request", "bad_request"},
+		{"billing_error", "billing_error"},
+		{"context_length_exceeded", "context_length_exceeded"},
+		{"api_error", "api_error"},
+		{"server_error", "server_error"},
+		{"internal_server_error", "internal_server_error"},
+		{"no_credential", "no_credential"},
+		{"model_not_found: secret-model-name", "unavailable"},
+		{"Bearer sk-secret-example", "unavailable"},
+		{"/Users/example/private/path", "unavailable"},
+	} {
+		if got := Code(tc.raw); got != tc.want {
+			t.Errorf("Code(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}
+
 func TestTOS2AccountCategoryEvidenceCodes(t *testing.T) {
 	for _, code := range []string{"account_on_hold", "oauth_org_not_allowed", "billing_error", "authentication_failed"} {
 		d := Clean(Detail{Source: "bb_provider_error", Category: code, Code: code})
