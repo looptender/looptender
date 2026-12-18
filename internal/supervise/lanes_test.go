@@ -443,7 +443,7 @@ func TestLaneWithNothingToRetryIsLeftAlone(t *testing.T) {
 
 func TestOnlyALaneWithEveryFactEstablishedIsRetried(t *testing.T) {
 	w := newLaneWorld(t)
-	ids := laneIDs(11)
+	ids := laneIDs(10)
 	w.working(t, t0, ids...)
 	w.failed(ids...)
 	w.cfg.Loop.Agent.BB.Children.MaxPerCheck = 20
@@ -453,21 +453,20 @@ func TestOnlyALaneWithEveryFactEstablishedIsRetried(t *testing.T) {
 		change(&c)
 		w.a.facts[ids[i]] = c
 	}
-	set(1, func(f *decide.LaneFacts) { f.WaitingOnPerson = true })
-	set(2, func(f *decide.LaneFacts) { f.InputKnown = false })
-	set(3, func(f *decide.LaneFacts) { f.Class = decide.ErrRateLimit })
-	set(4, func(f *decide.LaneFacts) { f.Class = decide.ErrAuth })
-	set(5, func(f *decide.LaneFacts) { f.Queued = 1 })
-	set(6, func(f *decide.LaneFacts) { f.Retrying = true })
-	set(7, func(f *decide.LaneFacts) { f.ClassKnown = false })
-	set(8, func(f *decide.LaneFacts) { f.Verified = false })
+	set(1, func(f *decide.LaneFacts) { f.InputKnown = false })
+	set(2, func(f *decide.LaneFacts) { f.Class = decide.ErrRateLimit })
+	set(3, func(f *decide.LaneFacts) { f.Class = decide.ErrAuth })
+	set(4, func(f *decide.LaneFacts) { f.Queued = 1 })
+	set(5, func(f *decide.LaneFacts) { f.Retrying = true })
+	set(6, func(f *decide.LaneFacts) { f.ClassKnown = false })
+	set(7, func(f *decide.LaneFacts) { f.Verified = false })
+	set(8, func(f *decide.LaneFacts) { f.Class = decide.ErrRestricted })
 	set(9, func(f *decide.LaneFacts) { f.Class = decide.ErrRestricted })
-	set(10, func(f *decide.LaneFacts) { f.Class = decide.ErrRestricted })
 	res := w.tick(t, t0.Add(time.Minute))
 	if strings.Join(w.a.retried, ",") != ids[0] || res.Lanes.Retried != 1 {
 		t.Fatalf("retried %v: %+v", w.a.retried, res.Lanes)
 	}
-	want := map[string]int{"waiting_on_person": 2, "rate_limit": 1, "auth": 1, "declined": 2, "queued": 1, "provider_retrying": 1, "unknown": 1, "unverified": 1}
+	want := map[string]int{"waiting_on_person": 1, "rate_limit": 1, "auth": 1, "declined": 2, "queued": 1, "provider_retrying": 1, "unknown": 1, "unverified": 1}
 	for k, n := range want {
 		if res.Lanes.NotRetried[k] != n {
 			t.Fatalf("%s: %+v", k, res.Lanes.NotRetried)
@@ -1058,4 +1057,73 @@ func TestStopSavedDuringInspectionStopsThatRetry(t *testing.T) {
 		t.Fatalf("retried %v, %+v", w.a.retried, res.Lanes)
 	}
 	sendsUsed(t, w.world, 0)
+}
+
+func TestLaneInspectionUpdatesParentDecision(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		facts       decide.LaneFacts
+		stop, pause bool
+	}{
+		{"pending", decide.LaneFacts{Verified: true, Errored: true, InputKnown: true, WaitingOnPerson: true}, false, false},
+		{"mixed", decide.LaneFacts{Verified: true, Errored: true, WaitingOnPerson: true}, false, false},
+		{"unknown input", decide.LaneFacts{Verified: true, Errored: true}, false, false},
+		{"unverified", decide.LaneFacts{}, false, false},
+		{"working again", decide.LaneFacts{Verified: true}, false, false},
+		{"queued", decide.LaneFacts{Verified: true, Errored: true, Queued: 1}, false, false},
+		{"stop", retryable, true, false},
+		{"paused", retryable, false, true},
+		{"stop during input", decide.LaneFacts{Verified: true, Errored: true, WaitingOnPerson: true}, true, false},
+		{"pause during input", decide.LaneFacts{Verified: true, Errored: true, WaitingOnPerson: true}, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newLaneWorld(t)
+			w.cfg.Loop.Progress.Lanes = true
+			w.cfg.Loop.Limits.NoProgressTimeout.Duration = time.Hour
+			ids := laneIDs(2)
+			w.working(t, t0, ids...)
+			w.failed(ids...)
+			w.a.obs.State = decide.Idle
+			w.a.obs.DirectChildren = &decide.DirectChildren{Complete: true, States: map[string]decide.ChildState{
+				ids[0]: {Execution: "error"}, ids[1]: {Execution: "error"},
+			}}
+			w.a.onInspect = func() {
+				if len(w.a.inspected) == 1 {
+					w.a.facts[w.a.inspected[0]] = tc.facts
+					if tc.stop || tc.pause {
+						if _, err := control.Update(w.dir, func(f *control.File) { f.Stop, f.Paused = tc.stop, tc.pause }); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+			}
+			res := w.tick(t, t0.Add(time.Minute))
+			ctl, err := control.Load(w.dir)
+			wantHold := tc.facts.WaitingOnPerson && !tc.stop && !tc.pause
+			if err != nil || ctl.AwaitingUser != wantHold || len(w.a.sent) > 0 || res.Lanes == nil {
+				t.Fatalf("load=%v hold=%t sent=%d action=%s lanes=%+v", err, ctl.AwaitingUser, len(w.a.sent), res.Action, res.Lanes)
+			}
+			if tc.facts != retryable {
+				lp, err := state.LoadLaneProgress(w.dir)
+				if err != nil || lp == nil || lp.Children != nil || lp.Latest != nil {
+					t.Fatalf("progress=%+v err=%v", lp, err)
+				}
+			}
+			if tc.stop || tc.pause || wantHold {
+				if len(w.a.inspected) != 1 || len(w.a.retried) != 0 {
+					t.Fatalf("inspected=%v retried=%v", w.a.inspected, w.a.retried)
+				}
+				sendsUsed(t, w.world, 0)
+				if wantHold {
+					if res.Action != "await_user" || res.Lanes.NotRetried["waiting_on_person"] != 1 || w.reportTypes() != "await_user" || fmt.Sprint(w.reports[0].Data["children"]) != fmt.Sprint(w.a.inspected) || w.reports[0].Data["pendingInteraction"] != true {
+						t.Fatalf("action=%s lanes=%+v reports=%v", res.Action, res.Lanes, w.reports)
+					}
+				} else if res.Action != "none" || res.Lanes.Waiting != "control" {
+					t.Fatalf("action=%s lanes=%+v", res.Action, res.Lanes)
+				}
+			} else if len(w.a.inspected) != 2 || len(w.a.retried) != 1 || w.a.retried[0] != w.a.inspected[1] || res.Reason != "child status unverified" {
+				t.Fatalf("inspected=%v retried=%v reason=%s", w.a.inspected, w.a.retried, res.Reason)
+			}
+		})
+	}
 }

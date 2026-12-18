@@ -544,7 +544,15 @@ Not exercised: a service-managed daemon restart, a host reboot, power loss (the 
 
 [`TestChildInputEscalationPrecedence`](../internal/decide/children_test.go) checks the decision separately. Confirmed input still calls for a hold when a sibling is unverified. Stop and pause take precedence.
 
-In `TestChildRosterCancellationKeepsPendingWithoutStartingMoreScans` (#1248), the first background log read cancels the check. The adapter starts no further log reads, marks discovery incomplete and preserves the fourth lane's pending question in both the returned list and the lane state.
+[`TestChildCapacityWake`](../internal/adapter/bb/child_capacity_test.go) checks the 200-lane boundary with a stand-in BB command. A matching second list permits an ordinary wake even if the rows change order. Changed evidence or a 201st lane withholds the wake. Confirmed pending input skips both the background log reads and the second list. Even a matching full page stays incomplete for lane progress.
+
+In `TestChildRosterBackgroundScans`, cancellation during the first background log read prevents further reads. When two lanes need input, the adapter skips all background log reads, keeps both pending IDs in sorted order and leaves activity incomplete. `TestChildInputConfirmedBeforeCancellationSurvives` distinguishes input confirmed before cancellation from a reply that arrives too late.
+
+[`TestBBTickConfirmedChildInput`](../internal/supervise/confirmed_input_test.go) runs the supervisor with a stand-in BB command and a virtual clock. A background log that would exhaust the caller's time cannot delay the hold in either lane order. A malformed interaction beside a valid pending one still results in a hold. Malformed input alone and input for another thread leave the loop unverified without a hold or a send.
+
+The same check covers uppercase keys and a Unicode long s in place of the first letter of `status`. Neither can establish a hold, an ordinary wake or a complete lane list for progress. [`TestInspectLaneRequiresExactTerminalStatusForRetry`](../internal/adapter/bb/child_input_test.go) checks that these variants cannot permit a retry. A JSON escape that decodes to the exact key still works.
+
+[`TestBBTickLaneEvidenceAtTimeoutAndRetry`](../internal/supervise/confirmed_input_test.go) follows two checks through the BB adapter. It covers a count that changes before a retry, input confirmed during the timeout read, partial lists, controls and dry runs. It checks the hold report separately from any extension earned by a verified finish. [`TestRetryChecksBackgroundAgentsAgainstDiscovery`](../internal/adapter/bb/lanes_test.go) checks missing, malformed and ambiguous counts alongside pending input, consistent omissions and matching counts.
 
 In one read-only comparison on macOS, serial checks verified 135 of 151 lanes before the 30-second deadline. With four concurrent reads, all 151 were verified in 9.6 seconds. An installed build from #1247 also completed a scheduled check and delivered an idle wake. This observation gives no throughput guarantee on other hosts. The cancellation case above has fixture coverage only.
 

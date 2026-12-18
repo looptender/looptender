@@ -34,7 +34,7 @@ func TestEndToEndFailedLaneIsRetriedByReferenceWhenOptedIn(t *testing.T) {
 		return f
 	}
 	child := func(f *fixture, id, status string) {
-		write(t, filepath.Join(f.bbDir, id+".show"), fmt.Sprintf(`{"thread":{"id":%q,"parentThreadId":"thr_primary","status":%q,"title":%q}}`, id, status, private), 0o600)
+		write(t, filepath.Join(f.bbDir, id+".show"), fmt.Sprintf(`{"thread":{"id":%q,"parentThreadId":"thr_primary","status":%q,"queuedMessageCount":0,"title":%q}}`, id, status, private), 0o600)
 	}
 	failure := func(f *fixture, id, category, code string) {
 		write(t, filepath.Join(f.bbDir, id+".log"), fmt.Sprintf(`[{"seq":1,"type":"turn/started","data":{"providerThreadId":"provider_private1","title":%[1]q}},`+
