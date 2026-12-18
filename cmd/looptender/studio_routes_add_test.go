@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -207,5 +208,86 @@ func TestStudioRoutesAddRefusedToAgentSessions(t *testing.T) {
 				t.Fatalf("routes.yaml changed for an agent session: %v", err)
 			}
 		})
+	}
+}
+
+func TestStandardRouteAddNewConversation(t *testing.T) {
+	for _, provider := range []string{"claude-code", "codex"} {
+		for name, flag := range map[string]string{"conflict": `,"newConversation":true`, "omitted": "", "false": `,"newConversation":false`} {
+			fields := `,"model":"example-added","limit":"grp-x","behavior":"headless"` + flag
+			t.Run(provider+"/classic/"+name, func(t *testing.T) {
+				fx := setupStudioRoutesFixture(t, true, false, true)
+				catalog, err := accounts.Load(fx.acctDir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				id, ok := catalog.ByHandle(studioRoutesHandle(t, fx, provider))
+				if !ok {
+					t.Fatal("missing fixture account")
+				}
+				body := fmt.Sprintf(`{"op":"add","account":%q%s}`, id, fields)
+				in, ok := panelReadRoute(strings.NewReader(body))
+				if !ok {
+					t.Fatal("classic decode failed")
+				}
+				before := mustRead(t, fx.routesPath)
+				c := fx.w.h.changes
+				p := c.prepareRoutes("page", in)
+				if !bytes.Equal(before, mustRead(t, fx.routesPath)) {
+					t.Fatal("prepare changed routes.yaml")
+				}
+				if name == "conflict" {
+					if p.Outcome != "refused" || p.Form != "" || p.Text != studioAddRefusalConversation {
+						t.Fatalf("prepare = %+v", p)
+					}
+					return
+				}
+				if p.Outcome != "preview" || p.Form == "" {
+					t.Fatalf("prepare = %+v", p)
+				}
+				if out := c.confirmRoutes("page", p.Form, "add", ""); out.Outcome != "changed" {
+					t.Fatalf("confirm = %+v", out)
+				}
+				checkAddedHeadlessRoute(t, fx, provider, 2)
+			})
+			t.Run(provider+"/studio/"+name, func(t *testing.T) {
+				fx := setupStudioRoutesFixture(t, true, false, true)
+				handle := studioRoutesHandle(t, fx, provider)
+				body := fmt.Sprintf(`{"action":"add","account":%q,"at":1%s}`, handle, fields)
+				before := mustRead(t, fx.routesPath)
+				code, p, raw := studioRoutesPost(fx, "prepare", body, studioRoutesInfoForm(t, fx))
+				if !bytes.Equal(before, mustRead(t, fx.routesPath)) {
+					t.Fatal("prepare changed routes.yaml")
+				}
+				if name == "conflict" {
+					if code != http.StatusOK || p.Preview != nil || p.Result == nil || p.Result.Outcome != "refused" || p.Result.Text != studioAddRefusalConversation {
+						t.Fatalf("prepare = %d %s", code, raw)
+					}
+					return
+				}
+				if code != http.StatusOK || p.Preview == nil || p.Preview.Form == "" {
+					t.Fatalf("prepare = %d %s", code, raw)
+				}
+				code, out, raw := studioRoutesPost(fx, "confirm", `{"action":"add"}`, p.Preview.Form)
+				if code != http.StatusOK || out.Result == nil || out.Result.Outcome != "done" {
+					t.Fatalf("confirm = %d %s", code, raw)
+				}
+				checkAddedHeadlessRoute(t, fx, provider, 0)
+			})
+		}
+	}
+}
+
+func checkAddedHeadlessRoute(t *testing.T, fx studioRoutesFixture, provider string, index int) {
+	t.Helper()
+	list, err := config.LoadRoutes(fx.routesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Routes) != 3 {
+		t.Fatalf("routes = %+v", list.Routes)
+	}
+	if r := list.Routes[index]; r.Model != "example-added" || r.Provider != provider || r.Enter != config.EnterHeadless {
+		t.Fatalf("added route = %+v", r)
 	}
 }

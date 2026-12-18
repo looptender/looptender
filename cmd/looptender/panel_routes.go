@@ -521,6 +521,9 @@ func (c *panelChanges) standardRouteAdd(f routeAddFields, base routeChangeReques
 	if a.Provider == "codex" && f.Effort != "" {
 		return base, nil, nil, "Codex CLI routes have no effort override. Leave effort empty."
 	}
+	if f.NewConversation {
+		return base, nil, nil, studioAddRefusalConversation
+	}
 	id, err := panelRandom(12)
 	if err != nil {
 		return base, nil, nil, "A route could not be prepared. Nothing was changed."
