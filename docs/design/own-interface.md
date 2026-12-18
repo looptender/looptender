@@ -169,8 +169,10 @@ What still keeps the page's code: connecting a new account with a label,
 removing an account, replacing a loop's own build and undoing that change,
 verifying route additions against the classic forms, and a page on Windows.
 The original comparison used Studio (`ad141134`) on 2026-12-14. The route
-and repository link updates reflect `b65476ac6152`. Check every row against
-the classic page again before removal.
+validation and repository link updates reflect `01d15bd939b4` (offline and
+fixture-tested; panel comparison on identical fixtures and live acceptance
+remain unverified). Check every row against the classic page again before
+removal.
 
 Not panel jobs, but wanted in Studio before or soon after the removal:
 schedules (the [owned schedules](../schedules.md) and their next runs),
