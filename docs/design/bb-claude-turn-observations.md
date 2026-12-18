@@ -10,7 +10,7 @@ Run `looptender route-account note -c CONFIG` in the configured loop’s own BB 
 
 The note records inherited selection or a keyed digest of an explicit directory. Naming the usual default path explicitly still counts as explicit. An inherited selection can also match a saved directory a person marked as the default. Status distinguishes no saved match from an unknown result, such as several matches or settings that could select another login. The 24-hour freshness limit does not delete the note.
 
-When a directory differs from the route, current status wording can attribute the limit to the matching account. The directory alone cannot support that claim. The proposed diagnostic would show the discrepancy and leave limit attribution unknown.
+When the observed directory differs from the route, show both selections and leave limit attribution unknown. A directory match alone cannot establish whose limit applied.
 
 ## What BB can tell us
 
