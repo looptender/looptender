@@ -373,6 +373,8 @@ func TestStudioAccountsCLIActionsNonPerson403(t *testing.T) {
 				{studioAccountsPrefix + "confirm", `{"action":"keep_usage_updated"}`},
 				{studioAccountsPrefix + "prepare", fmt.Sprintf(`{"action":"check_sign_in","account":%q}`, hCodex)},
 				{studioAccountsPrefix + "confirm", `{"action":"check_sign_in"}`},
+				{studioAccountsPrefix + "prepare", fmt.Sprintf(`{"action":"remove","account":%q}`, hCodex)},
+				{studioAccountsPrefix + "confirm", `{"action":"remove"}`},
 				{studioAccountsPrefix + "reauth/status", fmt.Sprintf(`{"account":%q,"attemptId":"0123456789abcdef0123456789abcdef"}`, hCodex)},
 				{studioAccountsPrefix + "reauth/cancel", fmt.Sprintf(`{"account":%q,"attemptId":"0123456789abcdef0123456789abcdef"}`, hCodex)},
 			} {
@@ -405,6 +407,8 @@ func TestStudioAccountsRemoteServerReturns403(t *testing.T) {
 		{"/api/v2/accounts/check", map[string]string{"account": "codex-b"}},
 		{"/api/v2/accounts/prepare", map[string]string{"action": "reauth", "account": "codex-b"}},
 		{"/api/v2/accounts/confirm", map[string]string{"action": "reauth"}},
+		{"/api/v2/accounts/prepare", map[string]string{"action": "remove", "account": "codex-b"}},
+		{"/api/v2/accounts/confirm", map[string]string{"action": "remove"}},
 		{"/api/v2/accounts/reauth/status", map[string]string{"account": "codex-b", "attemptId": "0123456789abcdef0123456789abcdef"}},
 		{"/api/v2/accounts/reauth/cancel", map[string]string{"account": "codex-b", "attemptId": "0123456789abcdef0123456789abcdef"}},
 	} {

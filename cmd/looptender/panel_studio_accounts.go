@@ -30,6 +30,7 @@ const (
 	studioActionAccountRefreshQuota = "refresh_quota"
 	studioActionAccountReauth       = "reauth"
 	studioActionAccountReview       = panelAccountSelectionAction
+	studioActionAccountRemove       = "remove"
 	studioActionSwitching           = "set_subscription_switching"
 	studioActionAddDefaultLogin     = "add_default_login"
 	studioActionAddToRouterSet      = "add_to_router_set"
@@ -164,7 +165,7 @@ func decodeStudioAccountRequest(body io.Reader, prepare bool) (studioAccountActi
 			}
 		}
 		return req, true
-	case studioActionAccountRefreshQuota, studioActionAccountReauth, studioActionAccountReview, studioActionAccountUseLauncher, studioActionAccountKeepUpdated, studioActionAccountCheck:
+	case studioActionAccountRefreshQuota, studioActionAccountReauth, studioActionAccountReview, studioActionAccountUseLauncher, studioActionAccountKeepUpdated, studioActionAccountCheck, studioActionAccountRemove:
 		if prepare {
 			if !studioAccountTokenPattern.MatchString(req.Account) || req.Enabled != nil || len(req.IDs) > 0 || req.ReservePercent != nil {
 				return studioAccountActionRequest{}, false
@@ -353,6 +354,25 @@ func (c *panelChanges) prepareStudioAccountCLI(session, action, accountID, handl
 	return inner
 }
 
+func (c *panelChanges) prepareStudioAccountRemove(session, accountID, handle string, entry accounts.Entry) panelChangeReply {
+	inner := c.prepareAccountRemove(session, accountID)
+	if inner.Preview == nil {
+		return inner
+	}
+	f, ok := c.take(inner.Preview.Form)
+	if !ok {
+		return studioAccountRefused("A removal review could not be prepared. Nothing was removed.")
+	}
+	f.key = "studio-accounts"
+	f.action = studioActionAccountRemove
+	f.studioAccounts = &panelStudioAccountReview{action: studioActionAccountRemove, who: c.studioAccountWho(session), accountID: accountID, accountLabel: entry.Label}
+	c.keep(inner.Preview.Form, f)
+	inner.Preview.Action = studioActionAccountRemove
+	inner.Preview.Key = handle
+	inner.Preview.Summary = fmt.Sprintf("Remove %s (%s) from the account catalog.", entry.Label, studioProviderName(entry.Provider))
+	return inner
+}
+
 func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Request, rest, session string) {
 	step := strings.TrimPrefix(rest, studioAccountsPrefix)
 	if r.Method != http.MethodPost {
@@ -440,7 +460,11 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	strictPersonAction := req.Action == studioActionAccountRefreshQuota || req.Action == studioActionAccountReauth || req.Action == studioActionAccountReview ||
-		req.Action == studioActionAccountUseLauncher || req.Action == studioActionAccountKeepUpdated || req.Action == studioActionAccountCheck
+		req.Action == studioActionAccountUseLauncher || req.Action == studioActionAccountKeepUpdated || req.Action == studioActionAccountCheck || req.Action == studioActionAccountRemove
+	strictPersonDetail := "Only a person's local Studio session can refresh account quota, review a selection or re-authenticate an account."
+	if req.Action == studioActionAccountRemove {
+		strictPersonDetail = "Only a person's local Studio session can remove an account from the catalog. Nothing was removed."
+	}
 	var reply panelChangeReply
 	if step == "prepare" {
 		value, want := r.Header.Get(panelFormHeader), c.prepareValue(session)
@@ -450,7 +474,7 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 		}
 		if strictPersonAction {
 			if c.studioAccountWho(session).Caller != "person" {
-				http.Error(w, c.studioStrictPersonRefusal(session, "Only a person's local Studio session can refresh account quota, review a selection or re-authenticate an account."), http.StatusForbidden)
+				http.Error(w, c.studioStrictPersonRefusal(session, strictPersonDetail), http.StatusForbidden)
 				return
 			}
 			accountID, handle, entry, status, msg := c.resolveStudioAccount(req.Account)
@@ -467,6 +491,8 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 				reply = c.prepareStudioKeepUpdated(session, accountID, handle, entry)
 			case req.Action == studioActionAccountCheck:
 				reply = c.prepareStudioCheck(session, accountID, handle, entry)
+			case req.Action == studioActionAccountRemove:
+				reply = c.prepareStudioAccountRemove(session, accountID, handle, entry)
 			default:
 				reply = c.prepareStudioAccountCLI(session, req.Action, accountID, handle, entry)
 			}
@@ -475,7 +501,7 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 		}
 	} else {
 		if strictPersonAction && c.studioAccountWho(session).Caller != "person" {
-			http.Error(w, c.studioStrictPersonRefusal(session, "Only a person's local Studio session can refresh account quota, review a selection or re-authenticate an account."), http.StatusForbidden)
+			http.Error(w, c.studioStrictPersonRefusal(session, strictPersonDetail), http.StatusForbidden)
 			return
 		}
 		reply = c.confirmStudioAccount(session, req.Action, r.Header.Get(panelFormHeader))
@@ -929,6 +955,17 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 		f.key, f.action = review.accountID, panelAccountSelectionAction
 		c.keep(value, f)
 		return c.confirmAccountSelection(session, review.accountID, value)
+
+	case studioActionAccountRemove:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person's local Studio session can remove an account from the catalog. Nothing was removed.")
+		}
+		if f.remove == nil {
+			return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This account removal review expired, changed, or was already used. Review again.", Retry: true}}
+		}
+		f.key, f.action = review.accountID, panelAccountRemoveAction
+		c.keep(value, f)
+		return c.confirmAccountRemove(session, review.accountID, value)
 
 	case studioActionAccountUseLauncher:
 		if !person {

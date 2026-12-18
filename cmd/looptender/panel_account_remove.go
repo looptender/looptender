@@ -93,9 +93,9 @@ func (c *panelChanges) prepareAccountRemove(session, id string) panelChangeReply
 	}
 	switch {
 	case len(refs) > 0:
-		lines = append(lines, txt("Warning: registered loop routes still reference this account ("+strings.Join(refs, "; ")+"). Those loop configurations are not edited; update them or run looptender doctor afterward."))
+		lines = append(lines, caveat("Warning: registered loop routes still reference this account ("+strings.Join(refs, "; ")+"). Those loop configurations are not edited; update them or run looptender doctor afterward."))
 	case !refsComplete:
-		lines = append(lines, txt("Warning: not every registered loop could be read to verify route references. No loop configuration is edited."))
+		lines = append(lines, caveat("Warning: not every registered loop could be read to verify route references. No loop configuration is edited."))
 	default:
 		lines = append(lines, txt("No registered loop on this device references this account."))
 	}
