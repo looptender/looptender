@@ -188,9 +188,6 @@ func claudeResult(stdout []byte) (ClaudeResult, []byte, bool) {
 }
 
 func (r ClaudeResult) Class() decide.ErrorClass {
-	if r.Refused() {
-		return decide.ErrRefused
-	}
 	status := ""
 	switch v := r.APIErrorStatus.(type) {
 	case float64:
@@ -198,7 +195,11 @@ func (r ClaudeResult) Class() decide.ErrorClass {
 	case string:
 		status = v
 	}
-	return adapter.Classify(status, r.APIError, r.TerminalReason, r.Subtype)
+	refused := decide.ErrUnknown
+	if r.Refused() {
+		refused = decide.ErrRefused
+	}
+	return adapter.Prefer(refused, adapter.Classify(status, r.APIError, r.TerminalReason, r.Subtype))
 }
 
 func claudeSettings(a config.Agent) (Settings, bool) {

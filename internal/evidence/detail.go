@@ -17,6 +17,7 @@ func Code(raw string) string {
 		"overloaded", "overloaded_error", "service_unavailable", "capacity", "server_overloaded",
 		"thread_command_failed",
 		"model_not_allowed",
+		"account_on_hold", "billing_error", "authentication_failed",
 		"network", "econnreset", "econnrefused", "etimedout", "enotfound", "timeout", "connection_error", "stream-disconnected", "stream_disconnected", "responsestreamdisconnected":
 		return s
 	}

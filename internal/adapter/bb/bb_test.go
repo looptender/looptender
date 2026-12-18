@@ -225,6 +225,39 @@ func TestObserveForbiddenIsRestricted(t *testing.T) {
 	}
 }
 
+func TestTOS2ClaudeAccountCategoriesInBB(t *testing.T) {
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	blocked := fmt.Sprintf(`{"type":"provider/rateLimits/updated","data":{"rateLimits":{"status":"blocked","windows":[{"status":"blocked","resetsAtMs":%d,"providerKey":"five_hour","label":"5-hour"}]}}}`, now.Add(time.Hour).UnixMilli())
+	for _, tc := range []struct {
+		name  string
+		event string
+		want  decide.ErrorClass
+	}{
+		{"account_on_hold code", providerError("unknown", nil, "account_on_hold", nil), decide.ErrRestricted},
+		{"account_on_hold category", providerError("account_on_hold", nil, "unknown", nil), decide.ErrRestricted},
+		{"account_on_hold with 429 and rate-limit", providerError("rate-limit", 429, "account_on_hold", nil), decide.ErrRestricted},
+		{"oauth_org_not_allowed with 429 and rate-limit", providerError("rate-limit", 429, "oauth_org_not_allowed", nil), decide.ErrRestricted},
+		{"billing_error code", providerError("unknown", nil, "billing_error", nil), decide.ErrRestricted},
+		{"billing_error with 429 and rate-limit", providerError("rate-limit", 429, "billing_error", nil), decide.ErrRestricted},
+		{"billing_error with 402", providerError("unknown", 402, "billing_error", nil), decide.ErrRestricted},
+		{"authentication_failed code", providerError("unknown", nil, "authentication_failed", nil), decide.ErrAuth},
+		{"authentication_failed with 429 and rate-limit", providerError("rate-limit", 429, "authentication_failed", nil), decide.ErrAuth},
+		{"authentication_failed with 403", providerError("unauthorized", 403, "authentication_failed", nil), decide.ErrRestricted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := newFake(`{"thread":{"status":"error"}}`, "["+turnStarted+","+tc.event+","+blocked+"]", false)
+			a.CheckAt(now)
+			obs, err := a.Observe(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if obs.State != decide.Error || obs.ErrorClass != tc.want {
+				t.Fatalf("got state=%s class=%s, want error/%s", obs.State, obs.ErrorClass, tc.want)
+			}
+		})
+	}
+}
+
 func TestObserveNamesTheErroredTurn(t *testing.T) {
 	a, _ := newFake(`{"thread":{"status":"error"}}`, "["+turnStarted+","+providerError("policy", nil, "cyberPolicy", nil)+"]", false)
 	obs, _ := a.Observe(context.Background())

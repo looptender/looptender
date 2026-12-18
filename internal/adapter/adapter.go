@@ -221,19 +221,24 @@ func Classify(codes ...string) decide.ErrorClass {
 }
 
 func Prefer(classes ...decide.ErrorClass) decide.ErrorClass {
-	first, refused := decide.ErrUnknown, false
+	first, refused, auth := decide.ErrUnknown, false, false
 	for _, cl := range classes {
 		switch {
 		case cl == decide.ErrRestricted:
 			return cl
 		case cl == decide.ErrRefused:
 			refused = true
+		case cl == decide.ErrAuth:
+			auth = true
 		case first == decide.ErrUnknown && cl != "" && cl != decide.ErrNone:
 			first = cl
 		}
 	}
 	if refused {
 		return decide.ErrRefused
+	}
+	if auth {
+		return decide.ErrAuth
 	}
 	return first
 }

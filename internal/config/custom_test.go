@@ -282,7 +282,7 @@ func TestCustomDefinitionCannotRelabelARefusalAsALimit(t *testing.T) {
 		_, err := Parse([]byte(strings.Replace(customLoop, base, "        classes: "+classes+"\n", 1)))
 		return err
 	}
-	for _, code := range []string{"refusal", "refused", "policy", "cyberPolicy", "misalignmentPolicyViolation", "permission_denied", "permission_error", "forbidden", "restricted", "oauth_org_not_allowed", "403"} {
+	for _, code := range []string{"refusal", "refused", "policy", "cyberPolicy", "misalignmentPolicyViolation", "permission_denied", "permission_error", "forbidden", "restricted", "oauth_org_not_allowed", "account_on_hold", "billing_error", "403"} {
 		for _, class := range []string{"rate_limit", "auth", "overloaded", "network"} {
 			err := with("{quota_exceeded: rate_limit, \"" + code + "\": " + class + "}")
 			if err == nil || !strings.Contains(err.Error(), "is a restriction or a refusal, not a limit") {
