@@ -1,0 +1,1 @@
+- Looptender now holds a BB loop for a lane's pending question or permission prompt even when another interaction record is malformed. The check skips background log reads so a slow read cannot delay the hold. Case variants of `threadId` or `status` can no longer trigger a hold or allow a wake or retry.

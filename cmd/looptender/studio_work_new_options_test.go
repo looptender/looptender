@@ -65,6 +65,35 @@ func TestStudioWorkRepoChoice(t *testing.T) {
 			bases:   []string{"origin/trunk", "origin/feature-a", "feature-a", "trunk"},
 		},
 		{
+			name: "only_line_endings_are_delimiters",
+			answers: map[string]string{
+				studioRefsArgs: "origin/release\r\norigin/release\u00a0\r\n\u2003topic\n bad\n",
+				"symbolic-ref --quiet --short refs/remotes/origin/HEAD": "origin/release\u00a0\r\n",
+				"symbolic-ref --quiet --short HEAD":                     "\u2003topic\n",
+			},
+			base:    "origin/release\u00a0",
+			current: "\u2003topic",
+			bases:   []string{"origin/release\u00a0", "origin/release", "\u2003topic"},
+		},
+		{
+			name: "missing_default_does_not_select_sibling",
+			answers: map[string]string{
+				studioRefsArgs: "origin/release\nmain\n",
+				"symbolic-ref --quiet --short refs/remotes/origin/HEAD": "origin/release\u00a0\n",
+			},
+			problem: true,
+			bases:   []string{},
+		},
+		{
+			name: "default_cannot_round_trip_through_json",
+			answers: map[string]string{
+				studioRefsArgs: "origin/topic\xff\norigin/topic\ufffd\n",
+				"symbolic-ref --quiet --short refs/remotes/origin/HEAD": "origin/topic\xff\n",
+			},
+			problem: true,
+			bases:   []string{},
+		},
+		{
 			name: "falls_back_to_main",
 			answers: map[string]string{
 				studioRefsArgs: "origin/topic\norigin/main\nmain",
@@ -133,6 +162,44 @@ func TestStudioWorkRepoChoice(t *testing.T) {
 	})
 }
 
+func TestStudioWorkNewExactBase(t *testing.T) {
+	x := newCoordinatorLaunchTest(t)
+	x.project = x.repo
+	const current = "\u2003topic"
+	const base = "origin/release\u00a0"
+	x.git(t, "init", "-q", "-b", current)
+	x.git(t, "commit", "-q", "--allow-empty", "-m", "test: initialize the lane project")
+	x.git(t, "update-ref", "refs/remotes/"+base, "HEAD")
+	x.git(t, "update-ref", "refs/remotes/origin/release", "HEAD")
+	x.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/"+base)
+
+	w := x.get(studioWorkNewOptionsPath+"?parent="+x.parentKey, x.session)
+	var options studioWorkNewOptions
+	if err := json.Unmarshal(w.Body.Bytes(), &options); err != nil || len(options.Repositories) != 1 {
+		t.Fatalf("options: %d %s", w.Code, w.Body.String())
+	}
+	choice := options.Repositories[0]
+	wantBases := []string{base, "origin/release", current}
+	if choice.Current != current || choice.DefaultBase != base || !reflect.DeepEqual(choice.Bases, wantBases) {
+		t.Errorf("got current %q, default %q and bases %q", choice.Current, choice.DefaultBase, choice.Bases)
+	}
+	for _, requested := range []string{"", base, "origin/release"} {
+		req := studioWorkNewPrepareRequest{Parent: x.parentKey, Repo: x.repo, Base: requested, Branch: "lane/example", Brief: "Review the example."}
+		w := x.post(studioWorkNewPrepare, req, x.formToken(), x.session)
+		var prep studioWorkNewReply
+		if err := json.Unmarshal(w.Body.Bytes(), &prep); err != nil || prep.Preview == nil {
+			t.Fatalf("prepare: %d %s", w.Code, w.Body.String())
+		}
+		want := requested
+		if want == "" {
+			want = base
+		}
+		if prep.Preview.Base != want {
+			t.Errorf("requested %q, got %q, want %q", requested, prep.Preview.Base, want)
+		}
+	}
+}
+
 func TestStudioWorkNewOptionsEndpoint(t *testing.T) {
 	env := newStudioWorkTestEnv(t, "claude-opus-5-5", "high", 2, 6)
 
@@ -199,6 +266,7 @@ func TestStudioWorkNewRefusalsNameTheField(t *testing.T) {
 		{"parent", studioWorkNewPrepareRequest{Parent: "", Repo: env.repo, Branch: "cb/x", Brief: "Fictional brief."}, "parent"},
 		{"repo", studioWorkNewPrepareRequest{Parent: env.parentKey, Repo: env.otherRepo, Branch: "cb/x", Brief: "Fictional brief."}, "repo"},
 		{"base", studioWorkNewPrepareRequest{Parent: env.parentKey, Repo: env.repo, Base: "bad..ref", Branch: "cb/x", Brief: "Fictional brief."}, "base"},
+		{"padded base", studioWorkNewPrepareRequest{Parent: env.parentKey, Repo: env.repo, Base: "origin/main ", Branch: "cb/x", Brief: "Fictional brief."}, "base"},
 		{"branch", studioWorkNewPrepareRequest{Parent: env.parentKey, Repo: env.repo, Branch: "has space", Brief: "Fictional brief."}, "branch"},
 		{"id", studioWorkNewPrepareRequest{Parent: env.parentKey, Repo: env.repo, ID: "Bad_ID", Branch: "cb/x", Brief: "Fictional brief."}, "id"},
 		{"brief", studioWorkNewPrepareRequest{Parent: env.parentKey, Repo: env.repo, Branch: "cb/x", Brief: "  "}, "brief"},

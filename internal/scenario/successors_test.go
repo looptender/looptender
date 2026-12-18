@@ -292,7 +292,11 @@ func TestScenarioArmedIncidentSuccessorLimits(t *testing.T) {
 		handedOff(w)
 		w.killAfter("spawn")
 		w.killedTick("killed after the first successor spawn")
-		created := successorSpawns(w)[0].Thread
+		spawned := successorSpawns(w)
+		if len(spawned) != 1 {
+			t.Fatalf("want one successor before stop, got %d", len(spawned))
+		}
+		created := spawned[0].Thread
 		w.Advance(time.Minute)
 		s := w.Control("stop", "--note", "Fictional stop by a person")
 		w.Check(s, "stop saved", exit(s, 0))
@@ -584,6 +588,9 @@ func TestScenarioStopFindsAManualSuccessor(t *testing.T) {
 	r = w.Run("transfer", "replace-children", "-c", w.Config, "--model", childModel)
 	s = w.record("replace-children (killed)", r, nil)
 	w.Check(s, "killed after one spawn", all(check(r.Code == -1, "exit %d", r.Code), check(len(s.Sent) == 1 && s.Sent[0].Parent == transferDest, "sent %s", describeSends(s.Sent))))
+	if len(s.Sent) != 1 || s.Sent[0].Kind != "spawn" {
+		t.Fatalf("want one successor before stop, sent %s", describeSends(s.Sent))
+	}
 	created := s.Sent[0].Thread
 	s = w.Control("stop", "--note", "Fictional stop by a person")
 	w.Check(s, "stop saved", exit(s, 0))

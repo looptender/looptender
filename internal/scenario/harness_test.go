@@ -931,6 +931,7 @@ func (th *Thread) Set(status string) {
 	t := map[string]any{"id": th.ID, "status": status, "projectId": exampleProject, "environmentId": exampleEnvironment, "archivedAt": nil, "deletedAt": nil}
 	if th.Parent != "" {
 		t["parentThreadId"] = th.Parent
+		t["queuedMessageCount"] = 0
 	}
 	if th.Provider != "" {
 		t["providerId"] = th.Provider

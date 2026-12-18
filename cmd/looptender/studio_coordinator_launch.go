@@ -221,7 +221,28 @@ func studioRunIsolatedGit(ctx context.Context, repo string, args ...string) (str
 	if err := cmd.Run(); err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(out.String()), nil
+	return out.String(), nil
+}
+
+func studioCoordinatorGitText(ctx context.Context, repo string, args ...string) (string, error) {
+	out, err := studioCoordinatorGit(ctx, repo, args...)
+	return strings.TrimSpace(out), err
+}
+
+func studioCoordinatorGitPath(ctx context.Context, repo string, args ...string) (string, error) {
+	out, err := studioCoordinatorGit(ctx, repo, args...)
+	if err != nil {
+		return "", err
+	}
+	path, terminated := strings.CutSuffix(out, "\n")
+	if runtime.GOOS == "windows" {
+		path = strings.TrimSuffix(path, "\r")
+	}
+	path = filepath.FromSlash(path)
+	if !terminated || strings.ContainsAny(path, "\x00\r\n") || !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return "", errors.New("invalid Git path")
+	}
+	return path, nil
 }
 
 func studioTelegramReady() bool {
@@ -456,8 +477,14 @@ func studioCoordinatorRouteNamed(id string) (studioCoordinatorRoute, string, err
 	return studioCoordinatorRoute{}, "", coordinatorProblem("route", "Route %s is not in the standard route list.", id)
 }
 
-func studioCoordinatorRepo(ctx context.Context, raw string) (string, error) {
-	p := strings.TrimSpace(raw)
+func studioCoordinatorAmbiguousPath(path string) bool {
+	return path != strings.TrimSpace(path) || strings.ContainsAny(path, "\r\n")
+}
+
+func studioCoordinatorRepo(ctx context.Context, p string) (string, error) {
+	if studioCoordinatorAmbiguousPath(p) {
+		return "", coordinatorProblem("project", "Give the project path without line breaks or surrounding whitespace.")
+	}
 	if p == "" || !filepath.IsAbs(p) || p != filepath.Clean(p) {
 		return "", coordinatorProblem("project", "Give the project folder as a full path.")
 	}
@@ -465,11 +492,14 @@ func studioCoordinatorRepo(ctx context.Context, raw string) (string, error) {
 	if err != nil {
 		return "", coordinatorProblem("project", "The project folder cannot be found.")
 	}
-	top, err := studioCoordinatorGit(ctx, resolved, "rev-parse", "--show-toplevel")
+	if studioCoordinatorAmbiguousPath(resolved) {
+		return "", coordinatorProblem("project", "The project path resolves to a folder with line breaks or surrounding whitespace.")
+	}
+	top, err := studioCoordinatorGitPath(ctx, resolved, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", coordinatorProblem("project", "The project folder is not a Git checkout.")
 	}
-	if top = strings.TrimSpace(top); top != resolved {
+	if top != resolved {
 		return "", coordinatorProblem("project", "Choose the top folder of the checkout, %s.", top)
 	}
 	if _, err := studioCoordinatorGit(ctx, resolved, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); err != nil {
@@ -484,11 +514,10 @@ func studioCoordinatorRepo(ctx context.Context, raw string) (string, error) {
 			return "", coordinatorProblem("project", "The project's own Git settings %s. A coordinator launch runs no filter, hook or external driver and never fetches, so it does not start from this repository; start it from a terminal instead.", why)
 		}
 	}
-	common, err := studioCoordinatorGit(ctx, resolved, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := studioCoordinatorGitPath(ctx, resolved, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return "", coordinatorProblem("project", "The project's Git folder cannot be found.")
 	}
-	common = strings.TrimSpace(common)
 	if _, err := os.Lstat(filepath.Join(common, "modules")); !errors.Is(err, os.ErrNotExist) {
 		return "", studioCoordinatorSubmoduleProblem()
 	}
@@ -508,7 +537,7 @@ func studioCoordinatorRepo(ctx context.Context, raw string) (string, error) {
 	if _, err := os.Lstat(filepath.Join(resolved, ".gitmodules")); !errors.Is(err, os.ErrNotExist) || studioCoordinatorHasGitlink(index, 0) {
 		return "", studioCoordinatorSubmoduleProblem()
 	}
-	status, err := studioCoordinatorGit(ctx, resolved, "status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=all")
+	status, err := studioCoordinatorGitText(ctx, resolved, "status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=all")
 	if err != nil {
 		return "", coordinatorProblem("project", "The project's Git status cannot be read.")
 	}
@@ -691,16 +720,15 @@ func studioCoordinatorBase(ctx context.Context, repo string) (string, string, ti
 		return "", "", time.Time{}, coordinatorProblem("project", "The project's branches cannot be read locally.")
 	}
 	base := choice.DefaultBase
-	commit, err := studioCoordinatorGit(ctx, repo, "rev-parse", "--verify", "--quiet", base+"^{commit}")
+	commit, err := studioCoordinatorGitText(ctx, repo, "rev-parse", "--verify", "--quiet", base+"^{commit}")
 	if err != nil {
 		return "", "", time.Time{}, coordinatorProblem("project", "The project's base %s cannot be read locally.", base)
 	}
-	commit = strings.TrimSpace(commit)
-	stamp, err := studioCoordinatorGit(ctx, repo, "show", "-s", "--format=%ct", commit)
+	stamp, err := studioCoordinatorGitText(ctx, repo, "show", "-s", "--format=%ct", commit)
 	if err != nil {
 		return "", "", time.Time{}, coordinatorProblem("project", "The date of the project's base %s cannot be read.", base)
 	}
-	secs, err := strconv.ParseInt(strings.TrimSpace(stamp), 10, 64)
+	secs, err := strconv.ParseInt(stamp, 10, 64)
 	if err != nil {
 		return "", "", time.Time{}, coordinatorProblem("project", "The date of the project's base %s cannot be read.", base)
 	}

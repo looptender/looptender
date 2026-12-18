@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,6 +68,10 @@ func RunGit(ctx context.Context, dir string, args ...string) error {
 	return nil
 }
 
+func gitCommonDirArgs() []string {
+	return []string{"rev-parse", "--path-format=absolute", "--git-common-dir"}
+}
+
 func RunGitOutput(ctx context.Context, dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -79,6 +84,9 @@ func RunGitOutput(ctx context.Context, dir string, args ...string) (string, erro
 			msg = msg[:400]
 		}
 		return "", fmt.Errorf("%w: %s", err, msg)
+	}
+	if slices.Equal(args, gitCommonDirArgs()) {
+		return strings.TrimSuffix(stdout.String(), "\n"), nil
 	}
 	return strings.TrimSpace(stdout.String()), nil
 }
@@ -315,7 +323,7 @@ func createLaneRepository(ctx context.Context, d Deps, r Request, laneDir, workt
 	if err != nil || !hexCommit.MatchString(base) {
 		return fmt.Errorf("native lanes: --base %q is not a commit in the repository", r.Base)
 	}
-	common, err := gitOut(ctx, r.Repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := gitOut(ctx, r.Repo, gitCommonDirArgs()...)
 	if err != nil || !filepath.IsAbs(common) {
 		return errors.New("native lanes: the repository's Git folder is unreadable")
 	}

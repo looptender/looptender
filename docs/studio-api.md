@@ -1232,14 +1232,35 @@ with one read before it:
    is one), `bases` (at most 200 local and `origin/` branches, `defaultBase`
    first, then by most recent commit; `basesTruncated` when cut) and
    `unreadable` with a plain reason when the folder is gone or git cannot read
-   it. `defaultBase` is `origin/HEAD` when it is set, otherwise the first of
-   `origin/main`, `origin/master`, `main` and `master` that exists, otherwise
-   `origin/main`. Branches are read with local `git for-each-ref` and
+   it. When Git reports a target for `origin/HEAD`, `defaultBase` is that
+   branch. If the target does not exactly match a listed, supported ref,
+   `unreadable` explains why there is no default. Without a reported target,
+   the first available choice is `origin/main`, `origin/master`, `main` or
+   `master`, then the first remaining origin or local branch, then
+   `origin/main` if none are listed. The API preserves Unicode whitespace
+   in branch names, including in a supplied `base`. Only an omitted or empty
+   `base` requests the default. Branches are read with local `git for-each-ref` and
    `git symbolic-ref` only, with optional locks off, a 5 second timeout and no
    network. `lanes` carries whether lanes are on and the running and daily
    caps; `hold` is the parent's hold reason, empty when it may start a lane.
    It returns `404` with a plain line for an unknown parent and `403` for any
    session `prepare` would refuse, including every remote Studio request.
+
+   In **New lane**, changing coordinators clears the previous repository
+   and ref. Studio disables **Review launch…** while it loads the new options,
+   keeps paths and refs typed during the wait even if the request fails, and
+   ignores late replies for earlier selections.
+
+   **Repository** and **Start from** each accept one line. Studio sends
+   typed paths and refs unchanged, including leading and trailing whitespace.
+   It preselects a base only when the repository's nonempty `defaultBase`
+   exactly matches an entry in `bases`. When Studio lists repositories, you
+   can leave **Start from** empty only for the exact path of a repository
+   with a listed default. Even an extra trailing slash means you must choose
+   or type a ref. Without a list, including when the request fails, type
+   the path and either enter a ref or leave **Start from** empty to ask
+   the API for its default.
+
 1. `POST api/v2/work/new/prepare` with `X-Keepgoing-Form: <Info.form>` and a
    JSON body (`kind` `"lane"` (default), `parent` loop key, optional `id`,
    `repo` tracked by the parent loop, optional `base` defaulting to the
@@ -1315,9 +1336,15 @@ coordinator on Work).
 What the review shows, and what the launch is limited to:
 
 - **Project and base.** The project must be the top folder of a Git checkout
-  with a commit and no uncommitted changes to tracked files. The base is the
-  repository's default base as for lanes, read from the local ref as it
-  stands; the review shows its commit and time.
+  with a commit and no uncommitted changes to tracked files. Give its full
+  path. In **New coordinator**, **Another folder…** rejects a typed path
+  with line breaks or leading or trailing whitespace (including U+0085
+  and U+FEFF) before requesting a review. Spaces within the path are fine.
+  Studio sends the chosen or typed path unchanged. The API refuses line
+  breaks and leading or trailing whitespace in either `project` or its
+  resolved target.
+  The base follows the same rule as for lanes. The API reads the exact
+  local ref and shows its commit and time in the review.
 - **No fetch, no driver.** Every Git call a coordinator launch makes,
   including the setup's own progress fingerprint of the new worktree, goes
   through one helper (`internal/gitexec`) that drops every `GIT_*` variable it
@@ -1338,8 +1365,10 @@ What the review shows, and what the launch is limited to:
   repository, registered or not) in the index or the base commit, read from
   the index and tree listings without entering the nested repository. It is
   refused too when the repository borrows objects from another repository
-  (alternates) or has grafts. The clean check ignores submodules and
-  untracked files, so no launch Git call enters a nested repository. Names are compared as Git compares
+  (alternates) or has grafts. For a linked worktree, Studio checks the exact
+  folder reported by `git rev-parse --git-common-dir`, including any trailing
+  spaces in its name. The clean check ignores submodules and untracked files,
+  so no launch Git call enters a nested repository. Names are compared as Git compares
   them: section and key in any case. Every Git call runs with hooks pointed at
   a folder that does not exist, the file-system monitor, submodule recursion,
   signature display, automatic maintenance and the pager off, so no filter,

@@ -27,13 +27,18 @@ Enable prints a review and asks before writing anything:
 ```text
 Lanes for loop example-coordinator
   Lane provider   codex, the coordinator's own
+  Coordinator Git Codex permission profile selector on the primary route: missing
+                  Only codex.extra_args checked. Effective Git access is unknown.
+                  For a recommendation, run looptender lanes codex-profile --coordinator -c CONFIG
   Routes          primary (codex, example-model)
   Sandbox         workspace-write, network as each route's Codex configuration sets it
   A lane writes   its worktree; its handoff folder; temporary folders (/tmp, $TMPDIR);
                   and any writable folders your own Codex configuration adds
   Your config     not read by Looptender: its writable roots, MCP servers, trusted projects
                   and profiles apply to every lane on that account
-  Started by      lanes spawn, when the coordinator or you run it
+  Started by      this loop's supervisor, when the coordinator asks; at once when you run lanes spawn
+  Coordinator     also writes its lane request folder, /private/example/state/native-lanes/requests, from its next new Codex session
+  Requests        wait through pauses and holds; refused unstarted after 24h0m0s, and when the loop is stopped
   Caps            2 running, 12 a day
   Never           another provider, sandbox bypass, approval flags; a lane at a limit is held
 Enable lanes for example-coordinator? [y/N]
@@ -65,6 +70,60 @@ Enable lanes for example-coordinator? [y/N]
   `lanes disable` cannot rewrite the record either. Restore that loop's
   `lanes.json` from a backup taken before the upgrade, or install the newer
   build again.
+
+### Git for a Codex coordinator (unreleased)
+
+To review a suggested permission profile for the primary Codex route, run
+
+```sh
+looptender lanes codex-profile --coordinator -c /private/example/looptender.yaml
+```
+
+This prints TOML on standard output and a warning on standard error. You
+can run it before enabling lanes. You decide whether to write and select
+a profile yourself. Looptender leaves the route and Codex configuration
+alone. It never selects the suggestion or tests access.
+
+`codex.workdir` must name the root of a linked worktree. The command checks
+the links between the worktree, its Git folder under `.git/worktrees` and
+the shared `.git` folder. It accepts the exact absolute or relative paths
+between them. A main checkout, a working directory override in `extra_args`,
+ambiguous links, backslashes, glob characters or control characters cause
+the command to fail with empty standard output.
+
+The command checks directory entries under each proposed writable folder.
+A symlink, special file or unreadable directory stops the recommendation.
+This scan includes the shared object store, so it can take longer in a
+large repository. The command checks for cancellation between entries and
+before printing. If you interrupt the scan, it exits with a failure and
+prints no profile. A filesystem operation already in progress may take
+time to return.
+
+The suggestion extends `:workspace` and proposes write access to the
+worktree's Git folder and the shared `objects`, `refs` and `logs`. **The
+coordinator could delete shared objects, including unpushed work, and move
+other branches.** The suggestion marks the worktree's `.git` file, its
+`commondir`, `gitdir`, `config.worktree` and `locked` files and shared
+`objects/info` read-only. It adds no network setting or loop state folder.
+
+If a file marked read-only, including one inside `objects/info`, also has a
+hard link in a writable part of those four folders, the command refuses
+to print a profile. Ordinary Git objects shared by hard links in a local
+clone are allowed. Changes to a shared object can affect the other clone.
+The check covers the named paths at scan time. It cannot detect every
+link elsewhere, prevent concurrent changes or verify sandbox enforcement.
+Review the paths again if you move or replace the worktree.
+
+`lanes enable` reports only what the primary route's `codex.extra_args`
+say about `default_permissions`. A single explicit name such as
+`-c default_permissions="looptender-coordinator"` shows as `present`.
+If the route omits profile settings, the review says `missing`. Repeated
+or unclear selectors, a definition alone or a general `--profile` show as
+`ambiguous`. Other adapters show `not applicable`, even for Codex lanes.
+Looptender never opens the person's Codex configuration for this check.
+It cannot tell whether a named profile exists, grants Git access or takes
+effect. Lane eligibility stays the same. A route carrying
+`default_permissions` still cannot run a Codex lane.
 
 ### Git for Codex lanes (unreleased)
 
@@ -296,8 +355,19 @@ loop's BB thread), it starts nothing.
   started. The 24 hours run from the date in the request or from when the
   supervisor first saw it, whichever is earlier; the supervisor keeps that
   first sighting in its own record, which the coordinator cannot write, and
-  refuses a request dated more than a minute in the future. A check that finds the loop stopped refuses every pending
-  request.
+  refuses a request dated more than a minute in the future. A stopped loop refuses pending requests.
+- **Incomplete scans.** The supervisor scans up to 4,096 request folder
+  entries, including temporary files. If another entry exists, the scan
+  is incomplete. Queued starts wait for a complete scan.
+  At exactly 4,096 entries the queue is readable, but a new request
+  needs a free entry. Concurrent writers may need to retry after
+  temporary files are removed.
+  An idle coordinator sees unverified child work. Status reports the count
+  as unavailable. `lanes list` and lookups of unrecorded IDs fail instead
+  of returning a partial list. You can still inspect a recorded lane.
+  A stopped loop refuses the requests it can see and warns if the scan
+  was incomplete. Inspect the folder for abandoned temporary files and
+  verify the pending list while still stopped before resuming.
 - **Refusals.** A request that cannot start (expired, another repository, a
   route no longer configured, a cap, a spent window, a failed
   `git worktree add`, or an unreadable request file) is refused on its own,

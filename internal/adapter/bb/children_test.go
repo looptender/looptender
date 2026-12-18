@@ -302,12 +302,12 @@ func TestIdleLaneWithBackgroundWorkWithholdsParentWake(t *testing.T) {
 		{"window passed", "idle", row(counts(1, 0, 0, 0)), ended(BackgroundWorkWindow), `[]`, decide.Wake, decide.IdleWakeReason},
 		{"plan mode only", "idle", row(counts(0, 0, 1, 0)), recent, `[]`, decide.Wake, decide.IdleWakeReason},
 		{"no activity", "idle", fmt.Sprintf(`[{"id":"thr_child","updatedAt":%d}]`, now.UnixMilli()), recent, `[]`, decide.Wake, decide.IdleWakeReason},
-		{"malformed activity", "idle", row(`{"activeBackgroundCommandCount":"1"}`), recent, `[]`, decide.Wake, decide.IdleWakeReason},
-		{"negative count", "idle", row(counts(-1, 0, 0, 0)), recent, `[]`, decide.Wake, decide.IdleWakeReason},
+		{"malformed activity", "idle", row(`{"activeBackgroundCommandCount":"1"}`), recent, `[]`, decide.None, "child status unverified"},
+		{"negative count", "idle", row(counts(-1, 0, 0, 0)), recent, `[]`, decide.None, "child status unverified"},
 		{"no turn end on record", "idle", row(counts(1, 0, 0, 0)), `[` + at(`{"type":"turn/started","data":{}}`, now.Add(-time.Minute)) + `]`, `[]`, decide.Wake, decide.IdleWakeReason},
 		{"lane log unreadable", "idle", row(counts(1, 0, 0, 0)), `private fixture text`, `[]`, decide.Wake, decide.IdleWakeReason},
 		{"turn end ahead of the clock", "idle", row(counts(1, 0, 0, 0)), ended(-time.Minute), `[]`, decide.Wake, decide.IdleWakeReason},
-		{"lane in error", "error", row(counts(1, 0, 0, 0)), recent, `[]`, decide.Wake, decide.IdleWakeReason},
+		{"lane in error", "error", strings.Replace(row(counts(1, 0, 0, 0)), "idle", "error", 1), recent, `[]`, decide.Wake, decide.IdleWakeReason},
 		{"lane waiting on a person", "idle", row(counts(1, 0, 0, 0)), recent, pending, decide.AwaitUser, "children waiting on a person (pending interaction): thr_child"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -325,11 +325,11 @@ func TestIdleLaneWithBackgroundWorkWithholdsParentWake(t *testing.T) {
 				return base(ctx, stdin, args...)
 			}
 			obs, err := a.Observe(context.Background())
-			if err != nil || obs.ChildrenUnverified {
+			if err != nil || obs.ChildrenUnverified != (tc.want == decide.AwaitUser || tc.reason == "child status unverified") {
 				t.Fatalf("%+v %v", obs, err)
 			}
-			withheld := tc.want == decide.None || tc.want == decide.AwaitUser
-			if (obs.ActiveChildren == 1) != withheld || (len(obs.ActiveChildIDs) == 1) != withheld {
+			working := tc.reason == "child work running"
+			if (obs.ActiveChildren == 1) != working || (len(obs.ActiveChildIDs) == 1) != working {
 				t.Fatalf("active lanes %d %v", obs.ActiveChildren, obs.ActiveChildIDs)
 			}
 			if tc.status == "error" && (len(obs.ErroredChildren) != 1 || obs.ActiveChildren != 0) {
@@ -338,6 +338,85 @@ func TestIdleLaneWithBackgroundWorkWithholdsParentWake(t *testing.T) {
 			in := decide.Input{Obs: obs, Control: decide.Control{Enabled: true}, InWindow: true, StallAfter: time.Minute, MinWakeInterval: time.Minute, MaxNudges: 2, MaxReprompts: 2, SinceWake: time.Hour, UnchangedFor: time.Hour}
 			if d := decide.Decide(in); d.Action != tc.want || d.Reason != tc.reason {
 				t.Fatalf("%+v", d)
+			}
+		})
+	}
+}
+
+func TestShortChildEvidence(t *testing.T) {
+	const id = `{"id":"thr_child"}`
+	const other = `{"id":"thr_other"}`
+	const show = `{"thread":{"id":"thr_child","parentThreadId":"thr_example123","status":"idle"}}`
+	for _, tc := range []struct {
+		name, row, reply string
+		shows, queries   int
+	}{
+		{"scalar", `true`, "", 0, 0},
+		{"wrong ID type", `{"id":42}`, "", 0, 0},
+		{"duplicate ID", `{"id":"thr_bad","id":"thr_child"}`, "", 0, 0},
+		{"aliased ID", `{"ID":"thr_child"}`, "", 0, 0},
+		{"conflicting rows", id + `,{"id":"thr_child","hasPendingInteraction":true}`, show, 1, 1},
+		{"wrong parent", `{"id":"thr_child","parentThreadId":"thr_other"}`, show, 1, 1},
+		{"archived", `{"id":"thr_child","archivedAt":123}`, show, 1, 1},
+		{"deleted", `{"id":"thr_child","deletedAt":false}`, show, 1, 1},
+		{"status changed", `{"id":"thr_child","status":"active"}`, show, 1, 1},
+		{"null status", `{"id":"thr_child","status":null}`, show, 1, 1},
+		{"aliased status", `{"id":"thr_child","\u017ftatus":"idle"}`, show, 1, 1},
+		{"duplicate flag", `{"id":"thr_child","hasPendingInteraction":true,"hasPendingInteractio\u006e":false}`, show, 1, 1},
+		{"null flag", `{"id":"thr_child","hasPendingInteraction":null}`, show, 1, 1},
+		{"null activity", `{"id":"thr_child","activity":null}`, show, 1, 1},
+		{"duplicate counts", `{"id":"thr_child","activity":{"activeWorkflowCount":1,"activeWorkflowCount":0}}`, show, 1, 1},
+		{"aliased count", `{"id":"thr_child","activity":{"ActiveBackgroundAgentCount":0}}`, show, 1, 1},
+		{"fractional count", `{"id":"thr_child","activity":{"activeWorkflowCount":0.5}}`, show, 1, 1},
+		{"overflow", `{"id":"thr_child","activity":{"activeBackgroundCommandCount":9223372036854775808}}`, show, 1, 1},
+		{"flag on missing lane", `{"id":"thr_child","hasPendingInteraction":true}`, `{"ok":false,"error":{"code":"thread_not_found"}}`, 1, 0},
+		{"ambiguous gone", id, `{"ok":false,"error":{"code":"unavailable","Code":"thread_not_found"}}`, 1, 0},
+		{"duplicate envelope", id, `{"thread":{},` + show[1:], 1, 0},
+		{"null success", id, `{"ok":null,` + show[1:], 1, 0},
+		{"ambiguous archive", id, strings.Replace(show, `"status"`, `"archivedAt":null,"archivedAt":123,"status"`, 1), 1, 0},
+		{"aliased parent", id, strings.Replace(show, "parentThreadId", "ParentThreadId", 1), 1, 0},
+		{"malformed status", id, strings.Replace(show, `"idle"`, "true", 1), 1, 1},
+		{"duplicate status", id, strings.Replace(show, `"idle"`, `"error","status":"idle"`, 1), 1, 1},
+		{"invalid agents", id, strings.Replace(show, `"idle"`, `"idle","activeBackgroundAgentCount":null`, 1), 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, pending := range []bool{false, true} {
+				a, _ := newFake("{}", "[]", false)
+				lists, shows, queries := 0, 0, 0
+				a.run = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+					switch args[1] {
+					case "list":
+						lists++
+						return []byte("[" + tc.row + "," + other + "]"), nil
+					case "show":
+						shows++
+						if args[2] == "thr_other" {
+							return []byte(strings.Replace(show, "thr_child", "thr_other", 1)), nil
+						}
+						if args[2] == "thr_child" {
+							return []byte(tc.reply), nil
+						}
+					case "interactions":
+						queries++
+						if pending {
+							return fmt.Appendf(nil, `[{"threadId":%q,"status":"pending"}]`, args[3]), nil
+						}
+						return []byte("[]"), nil
+					}
+					t.Fatalf("unexpected read %v", args)
+					return nil, nil
+				}
+				_, unknown, waiting, _, _ := a.childWork(context.Background())
+				want := ""
+				if pending {
+					want = "thr_other"
+					if tc.queries == 1 {
+						want = "thr_child,thr_other"
+					}
+				}
+				if !unknown || a.directChildren.Complete || strings.Join(waiting, ",") != want || lists != 1 || shows != tc.shows+1 || queries != tc.queries+1 {
+					t.Fatalf("pending=%t unknown=%t complete=%t waiting=%v reads=%d/%d/%d", pending, unknown, a.directChildren.Complete, waiting, lists, shows, queries)
+				}
 			}
 		})
 	}

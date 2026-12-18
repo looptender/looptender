@@ -13,6 +13,8 @@ import (
 )
 
 func TestChildPendingStructuredStatuses(t *testing.T) {
+	const pending = `{"threadId":"thr_child","status":"pending"}`
+	const malformed = `{"threadId":"thr_child","status":true}`
 	for _, tc := range []struct {
 		name, body             string
 		fail, pending, unknown bool
@@ -32,6 +34,22 @@ func TestChildPendingStructuredStatuses(t *testing.T) {
 		{"bad_json", `private fixture text`, false, false, true},
 		{"command_failed", `[{"threadId":"thr_child","status":"pending"}]`, true, false, true},
 		{"partial_known", `[{"threadId":"thr_child","status":"pending"},{"threadId":"thr_child"}]`, false, true, true},
+		{"malformed_first", "[" + malformed + "," + pending + "]", false, true, true},
+		{"malformed_last", "[" + pending + "," + malformed + "]", false, true, true},
+		{"non_object", "[false," + pending + "]", false, true, true},
+		{"wrong_thread_and_malformed", `[{"threadId":"thr_other","status":"pending"},` + malformed + "]", false, false, true},
+		{"bad_identity", `[{"threadId":true,"status":"pending"}]`, false, false, true},
+		{"ambiguous_identity", `[{"threadId":"thr_other","threadId":"thr_child","status":"pending"}]`, false, false, true},
+		{"ambiguous_status", `[{"threadId":"thr_child","status":"resolved","status":"pending"}]`, false, false, true},
+		{"escaped_repetition", `[{"threadId":"thr_child","status":"pending","statu\u0073":"pending"}]`, false, false, true},
+		{"identity_alias", `[{"THREADID":"thr_child","status":"pending"}]`, false, false, true},
+		{"identity_alias_before_exact", `[{"ThreadId":"thr_child","threadId":"thr_child","status":"pending"}]`, false, false, true},
+		{"status_alias", `[{"threadId":"thr_child","STATUS":"interrupted"}]`, false, false, true},
+		{"escaped_exact_keys", `[{"statu\u0073":"pending","thread\u0049d":"thr_child"}]`, false, true, false},
+		{"unknown_metadata", `[{"threadId":"thr_child","extra":{"STATUS":"pending"},"extra":1e999,"status":"resolved"}]`, false, false, false},
+		{"truncated", "[" + pending + ",", false, false, true},
+		{"trailing", "[" + pending + "][]", false, false, true},
+		{"at_limit", "[" + strings.Repeat(malformed+",", 499) + pending + "]", false, true, true},
 		{"oversized", `[` + strings.TrimSuffix(strings.Repeat(`{"threadId":"thr_child","status":"pending"},`, 501), ",") + `]`, false, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -50,6 +68,35 @@ func TestChildPendingStructuredStatuses(t *testing.T) {
 				t.Fatalf("pending=%v unknown=%v", p, u)
 			}
 		})
+	}
+}
+
+func TestInspectLaneRequiresExactTerminalStatusForRetry(t *testing.T) {
+	for _, tc := range []struct {
+		key  string
+		want decide.LaneVerdict
+	}{
+		{`\u017ftatus`, decide.LaneWaitingPerson},
+		{"STATUS", decide.LaneWaitingPerson},
+		{`statu\u0073`, decide.LaneRetry},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			a, w := newLane(t)
+			w.interactions = fmt.Sprintf(`[{"threadId":%q,"%s":"resolved","metadata":{"status":"pending"}}]`, laneID, tc.key)
+			f := a.InspectLane(context.Background(), laneID)
+			if f.WaitingOnPerson || f.InputKnown != (tc.want == decide.LaneRetry) || decide.LaneVerdictFor(f) != tc.want {
+				t.Fatalf("unexpected recovery facts: %+v", f)
+			}
+		})
+	}
+}
+
+func TestInspectLaneKeepsPendingWithIncompleteEvidence(t *testing.T) {
+	a, w := newLane(t)
+	w.interactions = fmt.Sprintf(`[{"status":true},{"threadId":%q,"status":"pending"}]`, laneID)
+	f := a.InspectLane(context.Background(), laneID)
+	if !f.WaitingOnPerson || f.InputKnown || f.ClassKnown || decide.LaneVerdictFor(f) != decide.LaneWaitingPerson {
+		t.Fatalf("unexpected recovery facts: %+v", f)
 	}
 }
 
@@ -125,6 +172,31 @@ func TestChildInputSharesDiscoveryDeadline(t *testing.T) {
 	a.Timeout = time.Millisecond
 	if _, u, p, _, _ := a.childWork(context.Background()); !u || len(p) > 0 {
 		t.Fatal("cancelled discovery accepted input")
+	}
+}
+
+func TestChildInputConfirmedBeforeCancellationSurvives(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a, _ := newFake(`{}`, `[]`, false)
+	a.run = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		switch args[1] {
+		case "list":
+			return []byte(`[{"id":"thr_child"},{"id":"thr_other"}]`), nil
+		case "show":
+			return fmt.Appendf(nil, `{"thread":{"id":%q,"parentThreadId":"thr_example123","status":"idle"}}`, args[2]), nil
+		case "interactions":
+			if args[3] == "thr_other" {
+				cancel()
+			}
+			return fmt.Appendf(nil, `[{"threadId":%q,"status":"pending"}]`, args[3]), nil
+		}
+		t.Fatalf("unexpected query %v", args)
+		return nil, nil
+	}
+	direct := a.AssignmentChildren(ctx)
+	if ctx.Err() == nil || direct.Complete || !direct.States["thr_child"].PendingInteraction || direct.States["thr_other"].PendingInteraction {
+		t.Fatalf("unexpected interaction evidence: %+v", direct)
 	}
 }
 
