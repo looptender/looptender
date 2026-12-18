@@ -451,13 +451,25 @@ The second and third need the Go toolchain and say they were not run when it is 
 
 Each was run against a broken build: a command that calls the switch behind an environment variable fails the first and third; a switch without its guard fails the second. What they do not cover: someone deliberately building the command with a linker flag that sets `testing.testBinary` and adding a call to the switch, which is a source change the first test catches; and whether a flush that is requested reaches the device, which depends on the operating system and disk.
 
+## Studio repository link
+
+With a fictional `loop.pr_backlog.repo` of `example-org/example-rehearsal`, check three responses from the same local loop. The default [snapshot](studio-api.md#snapshot) omits `repository`. With `?identifiers=1`, `repository.url` is `https://github.com/example-org/example-rehearsal`. Embedded local Studio requests identifiers and renders the slug as a link to that URL in loop detail. With a missing or invalid slug, Studio can still show paths without a link. Ask uses the default snapshot.
+
+A local run of `TestStudioEmbeddedInThePanelEndToEnd` with a temporary fixture and assertions for those three responses passed with Studio `b65476ac6152`. The checked-in `TestStudioS5LoopDetailFieldsAndRedaction` covers valid and invalid slugs and redaction. `TestStudioS5BulkAndRedactionRemote` checks that remote snapshots and streamed updates omit the repository. Panel comparison, installed builds and live access remain unverified.
+
+## Router retry and return
+
+Run `go test ./internal/router/core ./internal/router/route -run '^TestRetryReset' -count=1` for the unreleased change in [#1272](https://github.com/looptender/looptender/pull/1272). For one conversation, `TestRetryResetOrder` reports a usage-limit 429 on the preferred subscription and a successful retry on the spare in both orders. It checks the same hold deadline and subsequent subscription choices in each order, including multiple usage windows, a retry delay alone and missing headers. A quiet conversation can return when the hold ends and the windows allow it.
+
+Separate cases cover a late success after a short hold expires, a limit for another conversation and an existing longer wait. These fixtures leave concurrent requests, missing reports and a full BB switch and return with lane recovery unverified.
+
 ## Live check: switch accounts at a limit and return
 
 The [headless account check](live-account-journey.md) exercises the loop's own handoff and return with the router off. Claude Code and Codex were rehearsed with stand-ins. Both live runs remain open. The [BB router check](design/router.md#live-check-of-subscription-switching-in-bb-to-run) switches subscriptions within a session and needs separate evidence.
 
 ## Live check: a long time offline
 
-On Unix, run `go test ./cmd/looptender -run '^TestNetworkLaneRecovery$' -count=1` to rehearse the checks below with a stand-in `bb`, a simulated clock and injected connectivity results. It covers lane recovery on and off, two later active checks, pause and stop. `TestOfflineForAnyLengthThenRecoversOnce` in `internal/supervise` covers longer gaps. Both are offline rehearsals only. The live procedure remains unverified. Use the scheduler or service already running the loop without reconfiguring it.
+On Unix, run `go test ./cmd/looptender -run '^TestNetworkLaneRecovery$' -count=1` to rehearse the checks below with a stand-in `bb`, a simulated clock and injected connectivity results. The in-process CLI fixture added in [#1271](https://github.com/looptender/looptender/pull/1271) waits through 25 minutes of simulated downtime, then retries the parent once. By default the parent gets one lane notice. With lane recovery enabled the failed lane gets one retry instead. Two later checks while the parent is active repeat neither retries nor notices. Pause and stop each prevent sends even after the simulated network returns. `TestOfflineForAnyLengthThenRecoversOnce` in `internal/supervise` covers longer gaps. The live procedure remains unverified. Use the scheduler or service already running the loop without reconfiguring it.
 
 **The scenario.** Someone is working at home, disconnects, closes the lid, and hours later opens it on a different network that needs a sign-in, then signs in.
 
