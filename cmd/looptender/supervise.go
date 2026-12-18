@@ -25,6 +25,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/daemoninfo"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/evidence"
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/hostcheck"
 	"github.com/looptender/looptender/internal/incident"
@@ -1267,6 +1268,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		} else {
 			fmt.Fprintf(w, "observed:  %s; target %s (historical)\n", c.ObservedState, c.ObservedTarget)
 		}
+		if line := errorEvidenceLine(c.ErrorEvidence); c.ObservedState == string(decide.Error) && line != "" {
+			fmt.Fprintf(w, "error evidence: %s\n", line)
+		}
 		if c.RetrySignal == "declined" {
 			fmt.Fprintln(w, "retry signal: declined; BB's retry plugin recorded that it will not retry the failed turn and had nothing pending, so the provider retry notice was not waited out and ordinary error handling applied")
 		}
@@ -2505,4 +2509,25 @@ func sendWindowLine(a *sendAllowanceStatus) string {
 		cause = w.Cause
 	}
 	return fmt.Sprintf("renewed %d time(s), last at %s by %s; %d attempts in all", w.Number, w.OpenedAt.UTC().Format(time.RFC3339), cause, *w.Lifetime)
+}
+
+func errorEvidenceLine(d *evidence.Detail) string {
+	if d == nil {
+		return ""
+	}
+	c := evidence.Clean(*d)
+	parts := []string{"source=" + c.Source}
+	if c.Category != "unavailable" {
+		parts = append(parts, "category="+c.Category)
+	}
+	if c.Code != "unavailable" {
+		parts = append(parts, "code="+c.Code)
+	}
+	if c.HTTPStatus != nil {
+		parts = append(parts, fmt.Sprintf("http=%d", *c.HTTPStatus))
+	}
+	if c.ExitCode != nil {
+		parts = append(parts, fmt.Sprintf("exit=%d", *c.ExitCode))
+	}
+	return strings.Join(parts, ", ")
 }

@@ -88,8 +88,9 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 				Type   string `json:"type"`
 				Status *int   `json:"status"`
 			} `json:"error"`
-			Code  string          `json:"code"`
-			Usage json.RawMessage `json:"usage"`
+			Code   string          `json:"code"`
+			Status *int            `json:"status"`
+			Usage  json.RawMessage `json:"usage"`
 		}
 		if json.Unmarshal(sc.Bytes(), &e) != nil {
 			continue
@@ -104,10 +105,12 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 		case "turn.failed", "error":
 			out.Failed = true
 			codes := []string{e.Code}
-			detail := evidence.Detail{Source: "codex_events", Code: e.Code}
+			detail := evidence.Detail{Source: "codex_events", Code: e.Code, HTTPStatus: e.Status}
 			if e.Error != nil {
 				detail.Category = e.Error.Type
-				detail.HTTPStatus = e.Error.Status
+				if e.Error.Status != nil {
+					detail.HTTPStatus = e.Error.Status
+				}
 				if evidence.Code(detail.Code) == "unavailable" {
 					detail.Code = e.Error.Code
 				}
@@ -116,16 +119,24 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 					codes = append(codes, fmt.Sprint(*e.Error.Status))
 				}
 			}
-			if out.Class == decide.ErrUnknown {
-				out.Evidence = evidence.Clean(detail)
+			if detail.HTTPStatus != nil && (e.Error == nil || e.Error.Status == nil) {
+				codes = append(codes, fmt.Sprint(*detail.HTTPStatus))
+			}
+			cleaned := evidence.Clean(detail)
+			if out.Class == decide.ErrUnknown && (out.Evidence.Source == "" || hasStructuredEvidence(cleaned) || !hasStructuredEvidence(out.Evidence)) {
+				out.Evidence = cleaned
 			}
 			if cl := adapter.Classify(codes...); cl != decide.ErrUnknown && (!decide.Declined(out.Class) || cl != out.Class && adapter.Prefer(out.Class, cl) == cl) {
 				out.Class = cl
-				out.Evidence = evidence.Clean(detail)
+				out.Evidence = cleaned
 			}
 		}
 	}
 	return out
+}
+
+func hasStructuredEvidence(d evidence.Detail) bool {
+	return d.Category != "unavailable" || d.Code != "unavailable" || d.HTTPStatus != nil
 }
 
 func codexUsage(raw json.RawMessage) *adapter.TurnUsage {

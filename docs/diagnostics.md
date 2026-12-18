@@ -520,3 +520,7 @@ new schema. See [operational limits and rollback](operations.md#daemon-lifecycle
 for missing-stop cases, refused startup/config-load limits and write failures.
 
 One decision cause is new without a schema change: `limit_reset_unknown`, a [limit with no reset time](operations.md#a-limit-with-no-reset-time) held for a person after its one re-prompt. A build from before it reads it as `unavailable`.
+
+### Structured error evidence in `state.json`, `runs.jsonl` and `status`
+
+When a check observes a target in `error`, `state.json` (`lastCheck.errorEvidence`), `runs.jsonl` (`errorEvidence` on the `tick` event) and `tick --json` retain the sanitized `evidence.Detail` (`source`, `category`, `code`, `httpStatus`, `exitCode`). Non-error checks omit the field, so the state format version does not change and earlier `state.json` files without `errorEvidence` load unchanged. `looptender status` prints an `error evidence:` line for an errored last check and exposes `state.lastCheck.errorEvidence` in `--json`. Only strictly allowlisted structured tokens (such as `model_not_found`, `unsupported_model`, `invalid_request_error`) and numeric HTTP/exit codes are kept; unrecognized or secret values normalize to `unavailable`. Non-failover provider error codes remain `unknown` in the decision engine and never trigger failover.
