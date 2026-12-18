@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "record": "assignment_11111111111111111111111111111111",
+  "recordRevision": 2,
+  "captureSHA256": "becb4f97077e3937dd6e07ea59785b82aeb3644a6af07e5e892fa827b88d9adf",
+  "workload": "workload-1",
+  "from": "2026-01-05T09:00:00Z", "to": "2026-01-05T10:00:00Z",
+  "assignments": [{"id": "private-docs", "alias": "task-1"}],
+  "lanes": [
+    {"id": "thr_example_next", "alias": "lane-1"},
+    {"id": "thr_example_first", "alias": "lane-2"}
+  ],
+  "attempts": [
+    {
+      "attempt": "attempt-1", "assignment": "task-1", "assignmentRevision": 2,
+      "lane": "lane-1", "kind": "work", "declaredParallel": false, "outcome": "failed",
+      "started": "2026-01-05T09:00:00Z", "ended": "2026-01-05T09:04:00Z",
+      "tokens": {"evidence": "usage-1", "input": 10, "output": 4}
+    },
+    {
+      "attempt": "attempt-2", "assignment": "task-1", "assignmentRevision": 2,
+      "lane": "lane-2", "kind": "work", "declaredParallel": false,
+      "started": "2026-01-05T09:01:00Z", "ended": "2026-01-05T09:03:00Z"
+    },
+    {
+      "attempt": "attempt-3", "assignment": "task-1", "assignmentRevision": 2,
+      "lane": "lane-1", "kind": "work", "declaredParallel": false, "retryOf": "attempt-1",
+      "started": "2026-01-05T09:04:00Z", "ended": "2026-01-05T09:10:00Z",
+      "tokens": {"evidence": "usage-2", "input": 30, "output": 5}
+    }
+  ]
+}
