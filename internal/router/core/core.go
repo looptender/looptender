@@ -417,6 +417,9 @@ func (r *Router) Decide(ctx context.Context, ask front.Ask) (front.Decision, err
 			return ownDecision, nil
 		}
 		if key != "" {
+			if ask.Retry && ask.ExcludeOwn && !stated && d.Reason == route.HardMove && r.st.Pins[key].Subscription == home {
+				d.Reason = route.RetryMove
+			}
 			r.pending[key] = d.Reason
 		}
 		r.mu.Unlock()
@@ -486,7 +489,8 @@ func (r *Router) Report(o front.Outcome) {
 		}
 	}
 	set := r.cfg.Settings
-	if reading := limits.For(o.Provider, o.Limits, now); len(reading.Windows) > 0 {
+	reading := limits.For(o.Provider, o.Limits, now)
+	if len(reading.Windows) > 0 {
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Reading, At: now, Windows: reading.Windows})
 	}
 	key := conversation(o.Client, o.Conversation)
@@ -494,6 +498,13 @@ func (r *Router) Report(o front.Outcome) {
 	case o.Status == 429 && !o.Limit:
 	case o.Status == 429:
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Limited, At: now, RetryAfter: retryAfter(o.RetryAfter)})
+		if o.Subscription == "" {
+			knownReset := route.ObserveRetryLimit(&r.st, set, sub, key, reading.Windows, now)
+			if knownReset && r.pending[key] == route.RetryMove {
+				r.pending[key] = route.HardMove
+				return
+			}
+		}
 	case o.Status == 401 && o.Subscription != "":
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Unauthorized, At: now})
 	case o.Status == 403 && o.ErrorType != "":

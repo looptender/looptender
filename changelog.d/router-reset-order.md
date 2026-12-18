@@ -1,0 +1,1 @@
+- After a usage limit, a quiet conversation can return to its preferred subscription at the next cold point after reset, even when the router hears about the successful retry first.

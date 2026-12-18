@@ -827,3 +827,87 @@ func TestTheDefaultLoginsRefusalHoldOutlivesARestartAndOnlyALiftEndsIt(t *testin
 		t.Fatalf("after the lift the default login's own-limit retry: %+v", d)
 	}
 }
+
+func TestRetryResetOrder(t *testing.T) {
+	reset := func(minute int) string {
+		return strconv.FormatInt(t0.Add(time.Duration(minute)*time.Minute).Unix(), 10)
+	}
+	for _, order := range []string{"limit-first", "success-first"} {
+		for _, tc := range []struct {
+			name               string
+			primary, secondary string
+			noisy              bool
+			spareMinutes       []int
+			back               int
+		}{
+			{"short", reset(30), "", false, []int{10}, 31},
+			{"noisy", reset(30), "", true, []int{10}, 31},
+			{"warm", reset(30), "", false, []int{29, 31}, 37},
+			{"long", reset(90), "", true, []int{31, 80}, 91},
+			{"two windows", reset(30), reset(90), true, []int{31, 80}, 91},
+			{"missing reset", "", "", false, []int{31}, 64},
+		} {
+			t.Run(order+"/"+tc.name, func(t *testing.T) {
+				r, now := newRouter(&logins{})
+				ask := front.Ask{Client: "client-main", Conversation: "example", Provider: "codex"}
+				start := front.Outcome{Client: ask.Client, Conversation: ask.Conversation, Provider: ask.Provider, Status: 200}
+				if !decide(t, r, ask).Own {
+					t.Fatal("expected main at start")
+				}
+				r.Report(start)
+				*now = t0.Add(2 * time.Minute)
+				retry := ask
+				retry.Retry, retry.ExcludeOwn = true, true
+				if d := decide(t, r, retry); d.Subscription != "spare" {
+					t.Fatalf("retry chose %+v", d)
+				}
+				limit, success := start, start
+				limit.Status, limit.Limit = 429, true
+				if tc.noisy {
+					limit.RetryAfter = "60"
+				}
+				headers := func(used string) map[string]string {
+					h := map[string]string{
+						"x-codex-primary-used-percent":   used,
+						"x-codex-primary-window-minutes": "300",
+						"x-codex-primary-reset-at":       tc.primary,
+					}
+					if tc.secondary != "" {
+						h["x-codex-secondary-used-percent"] = used
+						h["x-codex-secondary-window-minutes"] = "10080"
+						h["x-codex-secondary-reset-at"] = tc.secondary
+					}
+					return h
+				}
+				limit.Limits = headers("100")
+				success.Subscription = "spare"
+				if order == "limit-first" {
+					r.Report(limit)
+					r.Report(success)
+				} else {
+					r.Report(success)
+					r.Report(limit)
+				}
+				r.SetOrder(r.Order())
+				if tc.noisy {
+					*now = t0.Add(5 * time.Minute)
+					noisy := start
+					noisy.Conversation = "another"
+					noisy.Limits = headers("87")
+					r.Report(noisy)
+				}
+				for _, minute := range tc.spareMinutes {
+					*now = t0.Add(time.Duration(minute) * time.Minute)
+					if d := decide(t, r, ask); d.Subscription != "spare" {
+						t.Fatalf("minute %d want spare, got %+v", minute, d)
+					}
+					r.Report(success)
+				}
+				*now = t0.Add(time.Duration(tc.back) * time.Minute)
+				if d := decide(t, r, ask); !d.Own || d.Expires.IsZero() {
+					t.Fatalf("minute %d want main, got %+v", tc.back, d)
+				}
+			})
+		}
+	}
+}
