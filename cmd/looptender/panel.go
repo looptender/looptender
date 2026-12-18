@@ -596,6 +596,25 @@ not do yet: connect a new account with a label, remove an account, replace a loo
 build, and add a route to a loop (each needs --allow-changes too). With --account it opens
 that account there.`
 
+const studioUsage = `Usage: looptender studio [--loop NAME | --account ID] [--studio-dir DIR] [--no-open] [--idle 30m] [--allow-changes] [--directory private-registry]
+       looptender studio status [--json]
+       looptender studio stop
+       looptender studio list [--json] [--directory private-registry]
+       looptender studio remote <status|enable|serve|pair|devices|revoke|off|forget>
+
+Open Looptender Studio, the pages about every registered loop, in your
+browser; --loop opens that loop and --account opens that account on Studio's
+Accounts page, where sign-in is offered. The background process, for this computer only, is started when
+none is running and stops by itself when unused. The page can pause, stop and resume
+loops, each after a review and a confirmation; --read-only opens one that cannot. --allow-changes
+also lets it replace a loop’s own build, edit routes and send allowances, and offer reviewed
+provider sign-in and quota reads. Opening an account page does not start sign-in. Supervision is not affected by starting,
+stopping or closing it. --studio-dir serves a directory of Studio files for a process this
+command starts (a running one keeps its own).
+
+studio remote reaches Studio from your own devices over your tailnet with passkeys.
+The old classic panel page is not offered here; while it is still kept, run looptender panel --classic.`
+
 const panelClassicNotice = "The old panel page is being retired: Studio (looptender panel) does everything else. Use this page only to connect a new account with a label, remove an account, replace a loop's own build, or add a route to a loop."
 
 const panelEarlierBuildNotice = "The running panel is from an earlier build and cannot open Studio's Accounts page directly, so this opens Studio. Run looptender panel stop, then this command again, to land on Accounts."
@@ -634,6 +653,10 @@ func studioOpeningKey(page string) string {
 }
 
 func panelCommand(e env, args []string) int {
+	return runPanelCommand(e, args, "panel", true)
+}
+
+func runPanelCommand(e env, args []string, name string, allowClassic bool) int {
 	if len(args) > 0 {
 		switch args[0] {
 		case "status":
@@ -646,15 +669,15 @@ func panelCommand(e env, args []string) int {
 			return panelNotifyCommand(e, args[1:])
 		}
 	}
-	if !panelSupported() {
-		e.errf("panel: %s", panelUnsupported)
-		return exitFailed
-	}
-	fs := flag.NewFlagSet("panel", flag.ContinueOnError)
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	loop := fs.String("loop", "", "open this loop's page: its name, registration ID or key")
 	work := fs.Bool("work", false, "with --loop, open Studio's Work page on that loop and its lanes")
-	account := fs.String("account", "", "open this account on Studio's Accounts page (on the old page with --classic); does not start sign-in")
+	accountDesc := "open this account on Studio's Accounts page; does not start sign-in"
+	if allowClassic {
+		accountDesc = "open this account on Studio's Accounts page (on the old page with --classic); does not start sign-in"
+	}
+	account := fs.String("account", "", accountDesc)
 	noOpen := fs.Bool("no-open", false, "print the opening address and do not start a browser")
 	idle := fs.Duration("idle", panelDefaultIdle, "stop the panel's background process after this long without a request (1m to 24h)")
 	directory := fs.String("directory", "", "private registry directory")
@@ -665,20 +688,36 @@ func panelCommand(e env, args []string) int {
 	changes := fs.Bool("allow-changes", false, "also let the page replace a loop's own build, edit routes and send allowances, and offer reviewed account sign-in and quota reads")
 	readOnly := fs.Bool("read-only", false, "open a panel that cannot change anything (pause, stop and resume are offered by default)")
 	studio := fs.Bool("studio", false, "open Looptender Studio (the default; kept for older callers)")
-	classic := fs.Bool("classic", false, "open the old panel page: connect an account with a label, remove an account, replace a loop's own build, add a route to a loop")
+	var classic *bool
+	if allowClassic {
+		classic = fs.Bool("classic", false, "open the old panel page: connect an account with a label, remove an account, replace a loop's own build, add a route to a loop")
+	}
 	studioDir := fs.String("studio-dir", "", "serve this directory's Studio files at studio/ in a panel this command starts")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprintln(e.stdout, panelUsage)
+			if allowClassic {
+				fmt.Fprintln(e.stdout, panelUsage)
+			} else {
+				fmt.Fprintln(e.stdout, studioUsage)
+			}
 			fs.SetOutput(e.stdout)
 			fs.PrintDefaults()
 			return exitOK
 		}
-		e.errf("panel: invalid arguments; see panel --help")
+		if !allowClassic && strings.Contains(err.Error(), "flag provided but not defined: -classic") {
+			e.errf("%s: --classic is not supported here; run looptender panel --classic while the old panel page is still kept", name)
+			return exitUsage
+		}
+		e.errf("%s: invalid arguments; see %s --help", name, name)
 		return exitUsage
 	}
+	if !panelSupported() {
+		e.errf("%s: %s", name, panelUnsupported)
+		return exitFailed
+	}
+	useClassic := classic != nil && *classic
 	if *readOnly && *changes {
-		e.errf("panel: --read-only and --allow-changes do not go together")
+		e.errf("%s: --read-only and --allow-changes do not go together", name)
 		return exitUsage
 	}
 	want := panelControlsMode
@@ -691,29 +730,33 @@ func panelCommand(e env, args []string) int {
 	if *studioDir != "" {
 		abs, err := filepath.Abs(*studioDir)
 		if st, serr := os.Stat(abs); err != nil || serr != nil || !st.IsDir() {
-			e.errf("panel: --studio-dir must name a directory")
+			e.errf("%s: --studio-dir must name a directory", name)
 			return exitUsage
 		}
 		*studioDir = abs
 	}
-	if (*studio && *classic) || (*work && (*loop == "" || *classic)) || (*account != "" && (!panelAccountID.MatchString(*account) || *loop != "")) || fs.NArg() != 0 || *idle < panelMinIdle || *idle > panelMaxIdle || *refresh < dockMinRefresh || *refresh > dockMaxRefresh || *staleAfter <= 0 {
-		e.errf("panel: idle 1m-24h, refresh 5s-10m, a positive stale-after; no positional arguments except status, stop or list")
+	if (*studio && useClassic) || (*work && (*loop == "" || useClassic)) || (*account != "" && (!panelAccountID.MatchString(*account) || *loop != "")) || fs.NArg() != 0 || *idle < panelMinIdle || *idle > panelMaxIdle || *refresh < dockMinRefresh || *refresh > dockMaxRefresh || *staleAfter <= 0 {
+		if allowClassic {
+			e.errf("panel: idle 1m-24h, refresh 5s-10m, a positive stale-after; no positional arguments except status, stop or list")
+		} else {
+			e.errf("studio: idle 1m-24h, refresh 5s-10m, a positive stale-after; no positional arguments except status, stop, list or remote")
+		}
 		return exitUsage
 	}
 	if _, err := registryDirectory(*directory); err != nil {
-		e.errf("panel: registry directory unavailable")
+		e.errf("%s: registry directory unavailable", name)
 		return exitUsage
 	}
 	dir, err := panelDirectory(*panelDir)
 	if err != nil {
-		e.errf("panel: %v", err)
+		e.errf("%s: %v", name, err)
 		return exitUsage
 	}
 	if *panelDir == "" {
 		if legacy, running := panelLegacyRunning(); running {
 			presence, old := panelFind(e.ctx, legacy)
 			if presence != panelRunning || ((old.mode() > panelReadOnly || want > panelReadOnly) && !panelReuseAllowed(old)) {
-				e.errf("panel: legacy panel build authority differs or is unknown; explicitly stop the panel before restarting it")
+				e.errf("%s: legacy panel build authority differs or is unknown; explicitly stop the panel before restarting it", name)
 				return exitFailed
 			}
 		}
@@ -727,12 +770,12 @@ func panelCommand(e env, args []string) int {
 	}
 	if *loop != "" {
 		if key, err = panelLoopKey(*directory, *loop); err != nil {
-			e.errf("panel: %v", err)
+			e.errf("%s: %v", name, err)
 			return exitFailed
 		}
 	}
 	switch {
-	case *classic:
+	case useClassic:
 		fmt.Fprintln(e.stdout, panelClassicNotice)
 	case *account != "":
 		key = studioOpeningKey(studioAccountsPage + "/" + panelAccountHandle(panelAccountsDir, *account))
@@ -747,7 +790,7 @@ func panelCommand(e env, args []string) int {
 		fmt.Fprintf(e.stdout, "Took over from the panel an agent started at %s: nothing was in flight, so it stopped and this one replaces it; a page open on it ends. Recorded in %s.\n", takeover.Replaced.StartedAt.Local().Format("15:04"), filepath.Join(dir, panelTakeoverName))
 	}
 	if err != nil {
-		e.errf("panel: %v", err)
+		e.errf("%s: %v", name, err)
 		return exitFailed
 	}
 	if restarted {
@@ -762,7 +805,7 @@ func panelCommand(e env, args []string) int {
 	}
 	opening, fellBack, err := panelOpeningOrStudio(func(k string) (string, error) { return panelRequestOpening(e.ctx, dir, rec, k, browser != nil) }, key)
 	if err != nil {
-		e.errf("panel: %v", err)
+		e.errf("%s: %v", name, err)
 		return exitFailed
 	}
 	switch fellBack {
@@ -785,7 +828,7 @@ func panelCommand(e env, args []string) int {
 	argv := browser(opening)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	if err := cmd.Start(); err != nil {
-		e.errf("panel: could not start a browser. Run looptender panel --no-open and open the address it prints.")
+		e.errf("%s: could not start a browser. Run looptender %s --no-open and open the address it prints.", name, name)
 		return exitFailed
 	}
 	go func() { _ = cmd.Wait() }()
