@@ -548,6 +548,27 @@ In `TestChildRosterCancellationKeepsPendingWithoutStartingMoreScans` (#1248), th
 
 In one read-only comparison on macOS, serial checks verified 135 of 151 lanes before the 30-second deadline. With four concurrent reads, all 151 were verified in 9.6 seconds. An installed build from #1247 also completed a scheduled check and delivered an idle wake. This observation gives no throughput guarantee on other hosts. The cancellation case above has fixture coverage only.
 
+## Looptender lane requests
+
+Run the [request queue](native-lanes.md#a-codex-coordinator-requests-the-supervisor-starts) fixtures from the checkout. The command tests require Unix and use a stand-in Codex executable.
+
+```sh
+go test -count=1 ./internal/nativelane -run Request
+go test -count=1 ./cmd/looptender -run 'Test(ACodexCoordinatorRequestsAndTheSupervisorStarts|AStoppedLoopStartsNoRequestedLane|IncompleteLaneRequestScan)$'
+```
+
+The [queue tests](../internal/nativelane/request_test.go) distinguish a bad file from an incomplete scan. The 4,096-entry limit bounds the directory scan. When [checking admission](../internal/nativelane/request.go), `lanes spawn` defers a new request if it counts 50 pending entries. Pending entries also count against both `--max-active` and `--max-per-day`. Refusals on record from the last 24 hours also count against `--max-per-day`.
+
+- `TestAmbiguousLaneRequestsNeverStart` pairs each malformed request with a valid one ending in whitespace. It checks invalid UTF-8, duplicate keys (including escaped spellings), wrong case, unknown fields, nulls, a second object and trailing garbage. Only the valid lane starts, once. The next pass finds an empty queue.
+- `TestAdmissionReservesLastRequestEntry` creates 4,095 temporary files. One writer can use the last slot. Four competing writers leave at most one request, and if none succeeds a later attempt can use the space. Temporary files count toward the scan limit only.
+- `TestRequestDirectoryOverflow` can still read the queue at 4,096 entries. At 4,097 it gets no partial list or usable count, admits no new request and leaves the original untouched. Removing one temporary file lets the original start. `TestStopRefusesVisibleRequestsOnOverflow` checks that a stop can refuse visible requests while still reporting overflow. A second pass accounts for both requests in that fixture.
+
+The [command tests](../cmd/looptender/lanes_codex_test.go) show that a request waits through a pause and starts after resume. A stop refuses it. On overflow, `TestIncompleteLaneRequestScan` checks that `lanes list` (text and JSON) and `lanes show` for a pending ID fail with empty stdout. The status line says `request count unavailable`. An idle check reports `child status unverified` without a wake or lane start.
+
+A separate local check of the [CLI](../cmd/looptender/lanes_native.go) at `b758405b` used one pending request and 4,096 temporary files. During overflow, `lanes show` still read an already recorded lane in text and JSON. Removing one temporary file restored the pending listing. These checks used fictional state and no live provider or installed supervisor.
+
+Use fictional briefs and repositories. The request file contains the brief and repository path. Processes running as the same user can write requests. Checking the JSON does not authenticate the writer. [Spawn](../internal/nativelane/spawn.go) saves the brief with handoff instructions in the lane's `prompt.md` and sends it to the lane. Pending entries in `lanes list --json` omit the brief and repository path, but include the ID, route, branch and times. Refusal reasons can include Git errors. Keep the state folder and raw output private.
+
 ## Codex sandbox checks
 
 A check of what Codex's own sandbox allows a lane is run by a lane on macOS,
