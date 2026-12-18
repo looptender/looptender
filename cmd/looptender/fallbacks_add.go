@@ -38,6 +38,7 @@ type fallbackAddOptions struct {
 	newThread                                                      bool
 	position, probeCap                                             int
 	enableHandoff, nonInteractive, dryRun, asJSON                  bool
+	confirmSecondAccount                                           bool
 	set                                                            map[string]bool
 	panelReviewed                                                  bool
 	panelScheduledDisabled                                         bool
@@ -205,6 +206,7 @@ func fallbacksAdd(e env, args []string, input io.Reader, lookPath func(string) (
 	fs.IntVar(&o.position, "position", 0, "1-based place in the handoff order (default: last)")
 	fs.IntVar(&o.probeCap, "probe-daily-cap", 2, "scheduled probes per fallback per UTC day; only when this creates the fallbacks file")
 	fs.BoolVar(&o.enableHandoff, "enable-handoff", false, "let this loop hand off automatically (default: handoff stays off)")
+	fs.BoolVar(&o.confirmSecondAccount, "confirm-second-account", false, "confirm adding a second subscription account of the same provider (may conflict with provider terms)")
 	fs.BoolVar(&o.nonInteractive, "non-interactive", false, "take every answer from flags; write without asking unless --dry-run")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "preview only; write nothing")
 	fs.BoolVar(&o.asJSON, "json", false, "print a versioned result; requires --non-interactive")
@@ -284,6 +286,13 @@ func fallbacksAdd(e env, args []string, input io.Reader, lookPath func(string) (
 	if err != nil {
 		return refuse(err)
 	}
+	secondFinding, isSecondAccount := fallbackAddSecondSubscriptionAccount(cfg, plan)
+	if isSecondAccount {
+		plan.warnings = append(plan.warnings, secondAccountWarningText([]secondAccountFinding{secondFinding}))
+		if o.nonInteractive && !o.dryRun && !o.confirmSecondAccount {
+			return refuse(errors.New(secondAccountRefusalText([]secondAccountFinding{secondFinding})))
+		}
+	}
 	if o.asJSON {
 		if !o.dryRun {
 			if code, err := writeFallbackAdd(plan); err != nil {
@@ -306,6 +315,18 @@ func fallbacksAdd(e env, args []string, input io.Reader, lookPath func(string) (
 		return exitOK
 	}
 	if !o.nonInteractive {
+		if isSecondAccount && !o.confirmSecondAccount {
+			fmt.Fprintln(e.stdout)
+			fmt.Fprintln(e.stdout, secondAccountWarningText([]secondAccountFinding{secondFinding}))
+			confirmed, err := w.askYesNo(secondAccountPromptLabel, "no")
+			if err != nil {
+				return fail(exitUsage, "%v", err)
+			}
+			if !confirmed {
+				fmt.Fprintln(e.stdout, "\nCancelled: nothing written.")
+				return exitOK
+			}
+		}
 		fmt.Fprintln(e.stdout)
 		yes, err := w.askYesNo("Write this fallback? (yes/no)", "no")
 		if err != nil {

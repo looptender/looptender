@@ -560,6 +560,21 @@ is a separate catalog entry with its own login context and its own label. The
 label is plain text you choose. looptender never derives, generates or checks
 it, and it is not evidence of which account a context is signed in to.
 
+**Confirmation when configuring a second subscription of the same provider (unreleased).**
+Using multiple subscription accounts of the same provider may conflict with
+provider terms; a metered API route (`billing: metered`) or another provider
+avoids that risk. When `init`, `fallbacks add` or `routes add` would leave a
+loop or the standard route list with two or more distinct subscription accounts
+of the same provider (different account directories, default login plus an
+explicit account directory, or different catalog account IDs), the command asks
+once interactively for explicit confirmation before writing, and non-interactive
+runs (`--non-interactive` or `routes add --yes`) refuse without
+`--confirm-second-account`. Adding another provider, another model on the same
+account, or a `metered` or `local` route does not prompt. `looptender doctor`
+also emits one advisory `routes.second_account` warning when a loop or the
+standard route list configures two or more subscription accounts of the same
+provider, without failing valid configurations.
+
 **Several Claude Code subscriptions.** Sign in to each one in its own config
 directory with the official Claude Code tool, then add one explicit_directory
 entry per directory. The directory is the CLAUDE_CONFIG_DIR that entry selects.

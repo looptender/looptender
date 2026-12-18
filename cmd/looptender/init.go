@@ -70,6 +70,7 @@ type initOptions struct {
 	stall, wake, backoff, interval                       time.Duration
 	nudges, reprompts, probeCap                          int
 	nonInteractive, dryRun, withGoal, allowShare         bool
+	confirmSecondAccount                                 bool
 	contextImport                                        string
 	advanced, terminal, short                            bool
 	goalGiven, limitsGiven                               bool
@@ -176,6 +177,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.BoolVar(&o.noIdleSpacing, "no-idle-spacing", false, "leave progress.idle_spacing out of the new configuration: an idle session is then woken at every eligible check (setup otherwise writes first 10m, max 50m)")
 	fs.BoolVar(&o.laneProgress, "lane-progress", false, "opt in: also count a lane starting or finishing a turn as progress for --no-progress-timeout, a bounded number of times without Git progress (progress.lanes; for a coordinator whose lanes do the work; with --succeeds, the continued loop's setting is carried)")
 	fs.BoolVar(&o.allowShare, "allow-second-loop", false, "set up this loop even though another enabled loop supervises the same session")
+	fs.BoolVar(&o.confirmSecondAccount, "confirm-second-account", false, "confirm configuring more than one subscription account of the same provider (may conflict with provider terms)")
 	fs.StringVar(&o.role, "role", "", "task (the default) or coordinator: with a headless --agent claude or codex, coordinator writes the coordinator profile (permissions, commands, writable folders and PATH) from a fixed template; with --agent bb it records the role and name only")
 	fs.Func("toolchain", "with --role coordinator: a toolchain the coordinator may run (go, node, cargo, python, or none); repeatable or comma-separated (default: chosen from go.mod, package.json, Cargo.toml and pyproject.toml in the project root)", func(s string) error {
 		o.toolchainsGiven = true
@@ -334,6 +336,14 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	for _, p := range successorPlans(cfg) {
 		e.errf("warning: %s", p.Text())
 	}
+	secondAccountFindings := initSecondSubscriptionAccounts(cfg, o)
+	if len(secondAccountFindings) > 0 {
+		if o.nonInteractive && !o.dryRun && !o.confirmSecondAccount {
+			e.errf("init: %s; nothing was written", secondAccountRefusalText(secondAccountFindings))
+			return exitUsage
+		}
+		e.errf("warning: %s", secondAccountWarningText(secondAccountFindings))
+	}
 	var goal *control.Goal
 	if asJSON {
 		if err := e.ctx.Err(); err != nil {
@@ -440,6 +450,23 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	if o.dryRun {
 		fmt.Fprintln(e.stdout, "Dry run: no files written.")
 		return exitOK
+	}
+	if len(secondAccountFindings) > 0 && !o.nonInteractive && !o.confirmSecondAccount {
+		fmt.Fprintln(e.stdout, secondAccountWarningText(secondAccountFindings))
+		choice, err := o.prompter.ask(secondAccountPromptLabel, "no")
+		if err != nil {
+			e.errf("init: %v; nothing was written", err)
+			return exitUsage
+		}
+		switch strings.ToLower(strings.TrimSpace(choice)) {
+		case "yes", "y":
+		case "no", "n":
+			fmt.Fprintln(e.stdout, "Cancelled: nothing written.")
+			return exitOK
+		default:
+			e.errf("init: confirmation choice must be yes or no; nothing was written")
+			return exitUsage
+		}
 	}
 	if o.short {
 		create, err := confirmShortInit(e, o.prompter, o.name)

@@ -133,11 +133,11 @@ func TestFallbacksAddCreatesFileAndKeepsHandoffOff(t *testing.T) {
 
 func TestFallbacksAddWizardMatchesFlags(t *testing.T) {
 	flags := newAddFixture(t)
-	if code, _, errOut := flags.add(t, "", "--non-interactive", "--agent", "codex", "--account-dir", flags.account("codex-b"), "--group", "pool-b", "--model", "example-model", "--enable-handoff"); code != exitOK {
+	if code, _, errOut := flags.add(t, "", "--non-interactive", "--confirm-second-account", "--agent", "codex", "--account-dir", flags.account("codex-b"), "--group", "pool-b", "--model", "example-model", "--enable-handoff"); code != exitOK {
 		t.Fatalf("flags: %d %s", code, errOut)
 	}
 	wizard := newAddFixture(t)
-	input := "codex\n" + wizard.account("codex-b") + "\npool-b\nexample-model\n\nyes\nyes\n"
+	input := "codex\n" + wizard.account("codex-b") + "\npool-b\nexample-model\n\nyes\nyes\nyes\n"
 	code, out, errOut := wizard.add(t, input)
 	if code != exitOK {
 		t.Fatalf("wizard: %d %s\n%s", code, errOut, out)
@@ -183,7 +183,7 @@ func TestFallbacksAddWritesNothingWithoutConfirmation(t *testing.T) {
 func TestFallbacksAddJSONPreviewMatchesResult(t *testing.T) {
 	f := newAddFixture(t)
 	before := f.files(t)
-	args := []string{"--non-interactive", "--json", "--agent", "codex", "--account-dir", f.account("codex-b"), "--group", "pool-b", "--enable-handoff"}
+	args := []string{"--non-interactive", "--confirm-second-account", "--json", "--agent", "codex", "--account-dir", f.account("codex-b"), "--group", "pool-b", "--enable-handoff"}
 	code, previewOut, errOut := f.add(t, "", append(args, "--dry-run")...)
 	if code != exitOK {
 		t.Fatalf("%d: %s", code, errOut)
@@ -623,7 +623,7 @@ func TestFallbacksAddSameLoginNeedsADifferentModel(t *testing.T) {
 	f := newAddFixture(t, "--model", "example-model")
 	link := filepath.Join(f.root, "accounts", "codex-b-link")
 	linked := os.Symlink(f.account("codex-b"), link) == nil
-	if code, _, stderr := f.add(t, "", "--non-interactive", "--agent", "codex", "--account-dir", f.account("codex-b"), "--group", "pool-b"); code != exitOK {
+	if code, _, stderr := f.add(t, "", "--non-interactive", "--confirm-second-account", "--agent", "codex", "--account-dir", f.account("codex-b"), "--group", "pool-b"); code != exitOK {
 		t.Fatalf("%d %s", code, stderr)
 	}
 	before := f.files(t)
@@ -678,7 +678,7 @@ func TestFallbacksAddWizardRepromptsInsteadOfStopping(t *testing.T) {
 		"two words", "example-model",
 		"--flag", "",
 		"first", "9", "1",
-		"perhaps", "yes",
+		"perhaps", "yes", "yes",
 	}, "\n") + "\n"
 	code, out, stderr := f.add(t, input)
 	if code != exitOK {
@@ -732,7 +732,7 @@ func TestFallbacksAddKeepsCommentsAndModes(t *testing.T) {
 	if err := os.Chmod(f.cfg, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, stderr := f.add(t, "", "--non-interactive", "--agent", "codex", "--account-dir", f.account("codex-b"), "--position", "2", "--enable-handoff"); code != exitOK {
+	if code, _, stderr := f.add(t, "", "--non-interactive", "--confirm-second-account", "--agent", "codex", "--account-dir", f.account("codex-b"), "--position", "2", "--enable-handoff"); code != exitOK {
 		t.Fatalf("%d %s", code, stderr)
 	}
 	got, _ := os.ReadFile(f.fallbacks)

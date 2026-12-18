@@ -132,7 +132,7 @@ func TestInitOffersTheStandardListOnlyWhenAsked(t *testing.T) {
 		t.Fatal("a script followed the list without --routes standard")
 	}
 	other := filepath.Join(f.root, "following")
-	code, out, errOut := f.run(t, append(f.args(), "--directory", other, "--routes", "standard", "--json"), "")
+	code, out, errOut := f.run(t, append(f.args(), "--directory", other, "--routes", "standard", "--confirm-second-account", "--json"), "")
 	if code != 0 {
 		t.Fatalf("--routes standard: %d %s", code, errOut)
 	}
@@ -151,7 +151,7 @@ func TestInitOffersTheStandardListOnlyWhenAsked(t *testing.T) {
 		t.Fatalf("both: %d %s", code, errOut)
 	}
 	wizard := filepath.Join(f.root, "wizard")
-	input := strings.Join([]string{"example-loop", f.project, "", "Complete and verify the fictional example task.", "no", "codex", "", "", "", "", "", "", "", "", "", "", "", wizard, ""}, "\n")
+	input := strings.Join([]string{"example-loop", f.project, "", "Complete and verify the fictional example task.", "no", "codex", "", "", "", "", "", "", "", "", "", "", "", wizard, "yes", ""}, "\n")
 	code, out, errOut = f.run(t, nil, input)
 	if code != 0 || !strings.Contains(out, "Follow your standard route list for handoffs? 1 of its 3 switched-on routes applies to this loop. (yes/no) [yes]") || strings.Contains(out, "Next fallback agent") || !strings.Contains(out, "Routes: follows your standard route list; 1 apply to this loop: codex-headless.") {
 		t.Fatalf("wizard: %d %s %s", code, out, errOut)
