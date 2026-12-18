@@ -2508,9 +2508,87 @@ Legacy turns without the key remain observable but automatic stop refuses them. 
 
 ## Replacing a loop's private build
 
-Use a person-started `keepgoing panel --allow-changes` for a per-loop copy inside its configuration directory. Shared installs and package-managed builds are updated with their installer. Older builds do not write an executable identity record, so replace the file by hand once with a build that does before using the panel feature. A running daemon or service refuses replacement; nothing is restarted. The panel does not start on Windows.
+**There is no CLI-only equivalent of the classic Versions action.** In
+unreleased source on macOS and Linux, the CLI opens the classic page. A
+person reviews and confirms the file change there. Studio shows build
+information. Only the classic page offers replacement and Undo. The CLI
+commands `client review` and `client apply` reject these actions. Windows has no change-enabled panel.
 
-The panel keeps its receipt and backups privately under `build-replacements/<key>/`, not in loop state. Undo lasts seven days, restores only the binary, and refuses if file identity, backup hash or record format changed. It preserves pause, stop, goals, sends and history. To recover manually when formats changed: stop the scheduler, checks and daemon, save the current configuration and state, then restore a compatible binary, configuration and state together from a trusted backup. This discards state changes since that backup, including send accounting, goals, holds and history; inspect and reapply needed changes before restarting. [Full guards and recovery](dock.md#changes-from-the-page-keepgoing-panel).
+**Choose the right update.** For a shared or package-managed installation,
+use its installer. [Daemon adoption](#a-running-daemon-moves-to-the-installed-build)
+lets a running supervisor switch between checks to a compatible build already
+installed at its launch path. By default it follows a moved link. It never
+copies that build into a loop's private file. The classic action copies the
+running panel's own executable over the file that ran one registered loop's
+checks. It downloads nothing and restarts nothing.
+
+1. **Check the loop first.** Substitute your configuration path and registered
+   loop name for the examples. Run `looptender status -c /private/example-loop/looptender.yaml --json`.
+   Note the controls, last check and daemon. A stopped, paused or otherwise
+   held loop can still have a running supervisor. A hold alone neither blocks
+   replacement nor makes the file safe to change. Leave holds in place.
+2. **Check who runs the file.** A responsive daemon or a daemon lock that is held
+   or cannot be checked blocks replacement, even offline. For a standalone daemon,
+   follow [supervisor shutdown](#shut-down-only-the-supervisor) and verify
+   exit before proceeding. Keep other schedulers from starting checks during
+   maintenance. `stop` targets the agent and leaves the daemon up.
+   For a [managed service](services.md), check
+   `looptender service status -c /private/example-loop/looptender.yaml`.
+   A recorded service naming this file blocks replacement even when inactive.
+   Update the installation the service uses. If adoption cannot switch to
+   it, check `buildFreshness` in the loop’s `status --json` output. It offers a launchd
+   or systemd restart only for a held loop whose supervisor appears to belong
+   to the service. A restart can interrupt a check and its commands.
+3. **Open the intended build** from your own terminal outside BB and supervised
+   sessions. The panel checks both its startup caller and the window opener.
+   Keep the window private. `--allow-changes` also permits other reviewed changes.
+
+   ```sh
+   looptender panel --classic --allow-changes --loop example-loop
+   ```
+
+   This goes straight to the loop. From **Versions**, follow the loop name.
+   Choose **Replace with this panel's build**. Check both paths and build
+   labels before choosing **Replace the file**. An existing panel can still
+   be running an earlier build. If so, cancel, use `looptender panel stop`
+   and reopen with the intended executable. If the page cannot tell which
+   build is newer, proceed only if you know which one you want. Confirmation
+   waits up to ten seconds for a check, rechecks the reviewed change under
+   the check and daemon locks, then backs up the binary, configuration and
+   state before replacing the file.
+4. **Verify the next ordinary check.** A successful swap proves only that
+   the file changed. Use the same scheduler and private executable as before
+   when supervision is due. For a held standalone loop that should keep
+   checking, run that copy as `looptender daemon -c /private/example-loop/looptender.yaml`
+   in a terminal you leave open. Avoid `start` here because it enables supervision.
+   If the loop should stay offline, skip the restart. Repeat the status command and check that
+   `state.checkedAt` advanced after replacement, `runtime.recordedBuild` shows
+   the intended build and the holds remain. `runtime.installedBuild` identifies
+   the CLI answering the query. Without a new check, execution is unverified.
+
+**If the action is missing**, check **Its file** on the loop page. The target
+must be your own regular file inside the resolved configuration directory,
+with no symlink, hard link or other registered loop sharing it. It must match
+the last check's executable record and differ from the panel's own file.
+Dirty or unknown builds and known release downgrades are refused. If the old
+build never wrote that record, a person must first replace it manually with
+a compatible build while supervision and checks are down. Let an ordinary
+check record the file. On an uncertain result inspect the file and backup
+before doing anything else.
+
+**Undo.** For seven days, return to the same loop, choose **Undo the
+replacement**, check the backup time and confirm **Restore only the file**.
+The panel keeps its receipt and backups privately under `build-replacements/<key>/`.
+Undo has the same daemon and service restrictions and refuses if file identity,
+backup hash or record format changed. It preserves pause, stop, goals, sends
+and history.
+
+**Manual recovery after a format change** requires stopping the scheduler,
+checks and daemon, saving the current configuration and state, then restoring
+a compatible binary, configuration and state together from a trusted backup.
+This discards later changes, including send accounting, goals, holds and
+history. Inspect and reapply needed changes before restarting.
+[Full guards and recovery](dock.md#changes-from-the-page-keepgoing-panel).
 
 ### Finding a saved Antigravity conversation
 
