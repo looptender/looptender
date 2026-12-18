@@ -255,7 +255,7 @@ func TestACodexCoordinatorRequestsAndTheSupervisorStarts(t *testing.T) {
 		t.Fatalf("pause: %d %s", code, errs)
 	}
 	x.cli("tick", "-c", x.cfg)
-	if nativelane.PendingCount(x.stateDir) != 1 || x.laneStarted("docs") {
+	if checkedPendingCount(t, x.stateDir) != 1 || x.laneStarted("docs") {
 		t.Fatal("a paused loop's check started a requested lane")
 	}
 	if code, _, errs := x.cli("resume", "-c", x.cfg); code != exitOK {
@@ -264,7 +264,7 @@ func TestACodexCoordinatorRequestsAndTheSupervisorStarts(t *testing.T) {
 	if code, out, errs := x.cli("tick", "-c", x.cfg); code != exitOK {
 		t.Fatalf("tick: %d %s %s", code, out, errs)
 	}
-	if nativelane.PendingCount(x.stateDir) != 0 || !x.laneStarted("docs") {
+	if checkedPendingCount(t, x.stateDir) != 0 || !x.laneStarted("docs") {
 		t.Fatal("the request was not taken")
 	}
 	waitUntil(t, "the lane's turn to end", func() bool {
@@ -306,7 +306,7 @@ func TestAStoppedLoopStartsNoRequestedLane(t *testing.T) {
 	if x.laneStarted("docs") {
 		t.Fatal("a stopped loop's check started a requested lane")
 	}
-	if nativelane.PendingCount(x.stateDir) != 0 {
+	if checkedPendingCount(t, x.stateDir) != 0 {
 		t.Fatal("a stop left the request pending")
 	}
 	if code, out, _ := x.cli("lanes", "list", "-c", x.cfg); code != exitOK || !strings.Contains(out, "docs\trefused\tthe loop was stopped") {
@@ -336,7 +336,7 @@ func TestALimitInTheSameCheckStartsNoRequestedLane(t *testing.T) {
 	if x.laneStarted("docs") {
 		t.Fatal("a check that found the coordinator at a limit started a requested lane")
 	}
-	if nativelane.PendingCount(x.stateDir) != 1 {
+	if checkedPendingCount(t, x.stateDir) != 1 {
 		t.Fatal("the request did not wait")
 	}
 }
@@ -384,7 +384,7 @@ func TestAFailedWakeSendStartsNoRequestedLane(t *testing.T) {
 	if x.laneStarted("docs") {
 		t.Fatal("a check whose wake send failed started a requested lane")
 	}
-	if nativelane.PendingCount(x.stateDir) != 1 {
+	if checkedPendingCount(t, x.stateDir) != 1 {
 		t.Fatal("the request did not wait")
 	}
 }
@@ -408,5 +408,43 @@ func TestALoopWithoutLanesGetsNoRequestFolder(t *testing.T) {
 	}
 	if _, err := os.Lstat(nativelane.RequestsDir(filepath.Join(f.dir, "coordinator-state"))); !os.IsNotExist(err) {
 		t.Fatalf("a check of a loop without lanes made a request folder: %v", err)
+	}
+}
+
+func checkedPendingCount(t *testing.T, dir string) int {
+	t.Helper()
+	n, err := nativelane.PendingCount(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestIncompleteLaneRequestScan(t *testing.T) {
+	x := newCodexRequestFixture(t)
+	x.request("docs")
+	dir := nativelane.RequestsDir(x.stateDir)
+	for i := range 4096 {
+		write(t, filepath.Join(dir, fmt.Sprintf(".tmp-example-%d", i)), "", 0600)
+	}
+	for _, args := range [][]string{{"lanes", "list", "-c", x.cfg}, {"lanes", "list", "-c", x.cfg, "--json"}, {"lanes", "show", "-c", x.cfg, "docs"}} {
+		code, out, errs := x.cli(args...)
+		if code != exitFailed || out != "" || !strings.Contains(errs, "scan incomplete") {
+			t.Fatalf("%s: %d %s %s", args, code, out, errs)
+		}
+	}
+	if line := lanesStatusLine(x.stateDir); !strings.Contains(line, "request count unavailable") {
+		t.Fatal(line)
+	}
+	code, out, errs := x.cli("tick", "-c", x.cfg)
+	var result struct{ Action, Reason string }
+	if code != exitOK || json.Unmarshal([]byte(out), &result) != nil || result.Action != "none" || result.Reason != "child status unverified" {
+		t.Fatalf("tick: %d %s %s", code, out, errs)
+	}
+	if x.laneStarted("docs") {
+		t.Fatal("started a lane from an incomplete scan")
+	}
+	if _, err := os.Stat(filepath.Join(x.fake, "parent-prompts")); !os.IsNotExist(err) {
+		t.Fatal("unexpected wake", err)
 	}
 }

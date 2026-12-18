@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"sync"
 	"syscall"
 	"time"
 
@@ -170,6 +171,30 @@ func guardianEmergency() {
 	os.Exit(2)
 }
 
+type guardianStartGate chan struct{}
+
+func (gate guardianStartGate) stop(emergency func()) {
+	select {
+	case gate <- struct{}{}:
+	case <-time.After(time.Second):
+	}
+	emergency()
+}
+
+func (gate guardianStartGate) start(end time.Time, controlOpen func() bool, start func() error) (bool, error) {
+	select {
+	case gate <- struct{}{}:
+		defer func() { <-gate }()
+	default:
+		return false, nil
+	}
+	if !controlOpen() || !time.Now().Before(end) {
+		return false, nil
+	}
+	err := start()
+	return controlOpen() && time.Now().Before(end), err
+}
+
 func runGuardian(command func(guardianDescriptor) (*exec.Cmd, error)) int {
 	started := time.Now()
 	end := started.Add(5 * time.Second)
@@ -213,27 +238,26 @@ func runGuardian(command func(guardianDescriptor) (*exec.Cmd, error)) int {
 	if guardianRead(3, goByte[:], end) != nil || goByte[0] != guardianGo || !guardianControlOpen() {
 		return 2
 	}
+	gate := make(guardianStartGate, 1)
+	emergency := sync.OnceFunc(guardianEmergency)
 	go func() {
-		for {
-			if !time.Now().Before(end) || !guardianControlOpen() {
-				guardianEmergency()
-			}
-			if guardianWaitFD(3, unix.POLLIN, end) != nil {
-				guardianEmergency()
-			}
-		}
+		_ = guardianWaitFD(3, unix.POLLIN, end)
+		gate.stop(emergency)
 	}()
 	cmd, e := command(d)
 	if e != nil {
-		guardianEmergency()
+		emergency()
 	}
 	cmd.Stdin = nil
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	startErr := cmd.Start()
+	admitted, startErr := gate.start(end, guardianControlOpen, cmd.Start)
+	if !admitted {
+		emergency()
+	}
 	a, c := os.Stdout.Close(), os.Stderr.Close()
 	if a != nil || c != nil {
-		guardianEmergency()
+		emergency()
 	}
 	terminal := guardianStatus{Type: 2, Kind: 3}
 	if startErr == nil {
@@ -242,7 +266,7 @@ func runGuardian(command func(guardianDescriptor) (*exec.Cmd, error)) int {
 	}
 	encoded, e := encodeGuardianStatus(terminal, b)
 	if e != nil || guardianWrite(4, encoded[:], end) != nil {
-		guardianEmergency()
+		emergency()
 	}
 	select {}
 }

@@ -237,18 +237,28 @@ output token counters of at most 10^15 each. Missing counters are unknown, not z
 reasoning are not accepted, so no subset is added twice. An invalid export is
 refused whole.
 
-Each attempt gets one category from those fields alone:
+To decide whether a revision was accepted when work started, consider only
+other attempts on that assignment revision that ended at or before the start.
+The last review to finish decides. If reviews share the latest end time and
+their outcomes differ, the decision stays unknown until a later review resolves
+it. If no review has finished, the first accepted work to finish decides.
+Without either, there is no decision.
+
+`retryOf` points to work listed earlier in the export, even if the attempts
+overlap. A retry uses the linked attempt's recorded outcome unless it was
+accepted, in which case the revision's decision at the retry's start applies.
+Each attempt gets the first matching category below.
 
 | Category | Structured evidence |
 | --- | --- |
 | lane startup, review, handoff | the attempt's kind |
-| retry after a rejected, failed or reopened attempt | `retryOf` an attempt that failed or was rejected, or whose acceptance a later review rejected |
-| redundant retry of accepted work | `retryOf` an attempt whose revision was accepted, and not reopened, before the retry started |
-| repeated work after acceptance | work on a revision already accepted, and not reopened, when it started |
-| duplicate assignment | work by a lane other than the recorded owner, without a parallel declaration |
+| retry after a rejected or failed attempt | the linked work failed or was rejected, or it was accepted and the revision's decision was `rejected`, `failed` or absent |
+| redundant retry of accepted work | the linked work was accepted and the revision was accepted when the retry started |
+| unresolved: retry after an unknown outcome | the linked outcome was unknown, or the linked work was accepted and the revision's review decision was unknown, including conflicting reviews |
+| repeated work after acceptance | the revision was accepted when the work started |
 | declared parallel work | work the coordinator declared parallel |
-| unresolved: retry after an unknown outcome | `retryOf` an attempt whose outcome is unknown |
-| unresolved: ownership not recorded | no recorded owner and another lane worked the same revision |
+| duplicate assignment | work by a lane other than the recorded owner |
+| unresolved: ownership not recorded | no recorded owner and another lane worked the same revision without a parallel declaration |
 | work | everything else |
 
 The three repeated-or-misassigned categories are flagged; that marks evidence
@@ -256,12 +266,19 @@ for a coordinator, not work proven avoidable at a lower cost. Unresolved
 categories are where the structured fields cannot tell duplication from useful
 work, and stay unresolved.
 
-Quality and rework sit next to the tokens for each assignment: whether its latest
-revision was accepted (by its last review when that revision was reviewed,
-otherwise by its earliest accepted work; the report says which decided it), rejected or failed outcomes, unknown outcomes, rework
-attempts and their recorded tokens (retries of rejected or failed work, and work
-on a revision after an earlier one was rejected or failed), and latency from
-the assignment's first attempt to the attempt that decided it.
+For final acceptance the report applies the same rule to the assignment's
+highest revision through the end of the export. Only an accepted decision
+gives an acceptance source (review or work) and latency from the assignment's
+first start to the deciding end time. Rejected, failed and unknown outcomes
+are counted as recorded for work and reviews. A conflict adds no extra outcome.
+
+Rework includes each `retry after a rejected or failed attempt`. Work also
+counts as rework if a rejected or failed work attempt or review on a lower
+revision of the same assignment ended at or before the work started. This
+uses the individual recorded outcomes, even when reviews disagree. A review
+still in progress when the work started cannot make that work count as rework.
+Each qualifying attempt and its recorded tokens count once, even when both
+rules apply.
 
 A comparison reports a recorded token difference only when both exports are
 valid, carry the same workload label and the same assignments, every

@@ -213,6 +213,11 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 	}
 	fmt.Fprintf(w, "Lanes for loop %s\n", cfg.Loop.Name)
 	fmt.Fprintf(w, "  Lane provider   %s, %s\n", provider, whose)
+	fmt.Fprintf(w, "  Coordinator Git Codex permission profile selector on the primary route: %s\n", coordinatorProfilePresence(cfg.Loop.Agent))
+	if cfg.Loop.Agent.Adapter == "codex" {
+		fmt.Fprintln(w, "                  Only codex.extra_args checked. Effective Git access is unknown.")
+		fmt.Fprintln(w, "                  For a recommendation, run looptender lanes codex-profile --coordinator -c CONFIG")
+	}
 	if len(routes) == 0 {
 		fmt.Fprintf(w, "  Routes          none on %s\n", provider)
 	}
@@ -407,7 +412,7 @@ func lanesListCommand(e env, args []string, show bool) int {
 		e.errf("lanes %s: %v", name, err)
 		return exitFailed
 	}
-	pending, bad, _ := nativelane.PendingRequests(cfg.Loop.StateDir, cfg.Loop.Name)
+	pending, bad, scanErr := nativelane.PendingRequests(cfg.Loop.StateDir, cfg.Loop.Name)
 	refused := nativelane.Refusals(cfg.Loop.StateDir)
 	var views []laneView
 	coordinator := lanesStudioName(cfg)
@@ -416,6 +421,10 @@ func lanesListCommand(e env, args []string, show bool) int {
 			continue
 		}
 		views = append(views, laneView{Lane: l, Announced: l.AnnouncedAt != nil, Studio: lanesStudioPlace(coordinator, l.ID)})
+	}
+	if scanErr != nil && (!show || len(views) == 0) {
+		e.errf("lanes %s: request scan unavailable: %v", name, scanErr)
+		return exitFailed
 	}
 	if show && len(views) == 0 {
 		for _, r := range pending {
@@ -534,7 +543,9 @@ func lanesStatusLine(stateDir string) string {
 	}
 	c := f.Count()
 	line := fmt.Sprintf("lanes: %d running, %d finished (%d not yet announced), %d unknown", c.Running, c.Settled, c.Unannounced, c.Unknown)
-	if n := nativelane.PendingCount(stateDir); n > 0 {
+	if n, err := nativelane.PendingCount(stateDir); err != nil {
+		line += ", request count unavailable"
+	} else if n > 0 {
 		line += fmt.Sprintf(", %d requested", n)
 	}
 	return line

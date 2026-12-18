@@ -56,6 +56,42 @@ has been issued. Early guardian exit is refusal. On parent loss or watchdog expi
 an admitted guardian may signal its own group once while it is still the live
 leader; this is emergency refusal, never a completion receipt.
 
+### Parent loss during worker start
+
+After GO the watchdog polls control through command preparation, worker start,
+wait and terminal reporting. Any further input, EOF, poll failure or expiry
+triggers refusal. The guardian checks control and the original deadline
+immediately before and after worker Start, including a failed Start. A failed
+check prevents terminal reporting. Only the launch path reads control during
+these checks so the watchdog cannot consume an unexpected byte first.
+
+The guardian delays its own emergency group signal across Start and those two
+checks. Otherwise the signal could kill the guardian before the new worker
+joins its group. If the watchdog wins before launch, the worker cannot start.
+If Start blocks, the watchdog waits at most one second before signalling anyway.
+This cleanup allowance never extends the command deadline or admits a result.
+A worker still joining the group at that point can miss the signal.
+
+### Parent refusal after GO
+
+When the parent refuses a command after sending GO and has yet to signal the
+group, it closes the control writer first. This lets the guardian handle EOF
+through its startup checks. The parent gives the existing one-shot exit watch
+up to 100 milliseconds to report guardian exit without reaping. An interrupted
+wait uses only the time left until the original cutoff. A failed close, a known
+exit or an unusable watch skips the wait. A queue error ends it immediately.
+
+The parent still attempts one final group signal before reaping, even if it
+observed exit. Observation and reaping share the existing one-second cleanup
+allowance. Nothing in cleanup can admit a result or extend the command deadline.
+Before GO there is no worker to wait for. A valid terminal record still triggers
+the immediate signal, and a failed signal is never retried.
+
+If Start is still in progress when the parent falls back to a direct signal,
+the worker can miss it. A separate synthetic fixture bypassing collection
+observed a worker survive a direct signal during launch. Closing control first
+reduces this risk without guaranteeing termination beyond the observed resources.
+
 ## Descriptor
 
 Control begins with a four-byte big-endian length followed by that many bytes of

@@ -1,0 +1,1 @@
+- The macOS guardian tests now join a single waiter during cleanup, including when a fixture times out. The three-second timeout still fails the test.

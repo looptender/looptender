@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"sort"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -151,6 +152,14 @@ func (t *tick) readLaneRoster(target string, agent config.Agent) (map[string]str
 	ctx, cancel := context.WithTimeout(t.ctx, min(20*time.Second, t.left()-2*time.Second))
 	defer cancel()
 	fresh := scan.AssignmentChildren(ctx)
+	if fresh != nil {
+		for id, child := range fresh.States {
+			if child.PendingInteraction {
+				t.awaitingChildren = append(t.awaitingChildren, id)
+			}
+		}
+		sort.Strings(t.awaitingChildren)
+	}
 	if ctx.Err() != nil {
 		return nil, false
 	}
