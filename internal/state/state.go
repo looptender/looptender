@@ -18,6 +18,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/evidence"
 	"github.com/looptender/looptender/internal/prbacklog"
 	"github.com/looptender/looptender/internal/snapshot"
 )
@@ -736,16 +737,17 @@ func Save(stateDir string, f File) error {
 }
 
 type Event struct {
-	At      time.Time      `json:"at"`
-	Loop    string         `json:"loop"`
-	Event   string         `json:"event"`
-	Action  string         `json:"action,omitempty"`
-	Reason  string         `json:"reason,omitempty"`
-	State   string         `json:"state,omitempty"`
-	Target  string         `json:"target,omitempty"`
-	Error   string         `json:"error,omitempty"`
-	Outcome string         `json:"outcome,omitempty"`
-	Extra   map[string]any `json:"extra,omitempty"`
+	At            time.Time        `json:"at"`
+	Loop          string           `json:"loop"`
+	Event         string           `json:"event"`
+	Action        string           `json:"action,omitempty"`
+	Reason        string           `json:"reason,omitempty"`
+	State         string           `json:"state,omitempty"`
+	Target        string           `json:"target,omitempty"`
+	Error         string           `json:"error,omitempty"`
+	ErrorEvidence *evidence.Detail `json:"errorEvidence,omitempty"`
+	Outcome       string           `json:"outcome,omitempty"`
+	Extra         map[string]any   `json:"extra,omitempty"`
 }
 
 func Append(stateDir string, e Event) error {

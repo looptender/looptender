@@ -338,6 +338,9 @@ func (r ClaudeResult) evidence(st Status) evidence.Detail {
 		d.Code = "refusal"
 	}
 	if evidence.Code(d.Code) == "unavailable" {
+		d.Code = r.APIError
+	}
+	if evidence.Code(d.Code) == "unavailable" {
 		d.Code = r.Subtype
 	}
 	switch v := r.APIErrorStatus.(type) {
