@@ -2508,11 +2508,8 @@ Legacy turns without the key remain observable but automatic stop refuses them. 
 
 ## Replacing a loop's private build
 
-**There is no CLI-only equivalent of the classic Versions action.** In
-unreleased source on macOS and Linux, the CLI opens the classic page. A
-person reviews and confirms the file change there. Studio shows build
-information. Only the classic page offers replacement and Undo. The CLI
-commands `client review` and `client apply` reject these actions. Windows has no change-enabled panel.
+**CLI-only replacement and Undo are available in unreleased source on macOS and Linux.**
+Run `looptender build replace --loop <name|id|key>` from your own terminal outside BB and supervised sessions to preview the change with no writes, then confirm with the `--expect` value printed in the preview. Run `looptender build undo --loop <name|id|key>` to preview Undo and confirm with its `--expect` value. Both commands support `--json`, `--directory`, and `--panel-directory`, reuse the exact guards and private `build-replacements/<key>/` backup store of the classic Versions action, and refuse BB threads, supervised sessions, agent parent processes, and Windows. Studio shows build information in its header; the classic page (`looptender panel --classic --allow-changes`) still offers the same action until retired. The CLI commands `client review` and `client apply` reject build actions. Offline and fixture tests cover preview, replacement, Undo, and refusal guards; live replacement on an active machine has not been run for this CLI path.
 
 **Choose the right update.** For a shared or package-managed installation,
 use its installer. [Daemon adoption](#a-running-daemon-moves-to-the-installed-build)
@@ -2539,23 +2536,19 @@ checks. It downloads nothing and restarts nothing.
    it, check `buildFreshness` in the loop’s `status --json` output. It offers a launchd
    or systemd restart only for a held loop whose supervisor appears to belong
    to the service. A restart can interrupt a check and its commands.
-3. **Open the intended build** from your own terminal outside BB and supervised
-   sessions. The panel checks both its startup caller and the window opener.
-   Keep the window private. `--allow-changes` also permits other reviewed changes.
+3. **Preview and confirm with the intended build** from your own terminal outside BB and supervised sessions. Both preview and confirmation refuse callers with `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP`, `KEEPGOING_SUPERVISED_LOOP`, or an agent parent process. Preview makes no writes:
 
    ```sh
-   looptender panel --classic --allow-changes --loop example-loop
+   looptender build replace --loop example-loop
    ```
 
-   This goes straight to the loop. From **Versions**, follow the loop name.
-   Choose **Replace with this panel's build**. Check both paths and build
-   labels before choosing **Replace the file**. An existing panel can still
-   be running an earlier build. If so, cancel, use `looptender panel stop`
-   and reopen with the intended executable. If the page cannot tell which
-   build is newer, proceed only if you know which one you want. Confirmation
-   waits up to ten seconds for a check, rechecks the reviewed change under
-   the check and daemon locks, then backs up the binary, configuration and
-   state before replacing the file.
+   Check both paths and build labels in the preview. If the preview cannot tell which build is newer, proceed only if you know which one you want. To confirm before the review expires (two minutes), run the exact confirmation command printed by the preview:
+
+   ```sh
+   looptender build replace --loop l0123456789ab --expect r1.<expires>.<digest>.<check>
+   ```
+
+   Confirmation waits up to ten seconds for a check (exiting 75 if a check lock remains held), rechecks the reviewed change under the check and daemon locks, then backs up the binary, configuration and state before replacing the file. The classic page (`looptender panel --classic --allow-changes --loop example-loop`) remains available until retired and shares the same private backup directory.
 4. **Verify the next ordinary check.** A successful swap proves only that
    the file changed. Use the same scheduler and private executable as before
    when supervision is due. For a held standalone loop that should keep
@@ -2576,12 +2569,7 @@ a compatible build while supervision and checks are down. Let an ordinary
 check record the file. On an uncertain result inspect the file and backup
 before doing anything else.
 
-**Undo.** For seven days, return to the same loop, choose **Undo the
-replacement**, check the backup time and confirm **Restore only the file**.
-The panel keeps its receipt and backups privately under `build-replacements/<key>/`.
-Undo has the same daemon and service restrictions and refuses if file identity,
-backup hash or record format changed. It preserves pause, stop, goals, sends
-and history.
+**Undo.** For seven days, preview Undo from your own terminal outside BB with `looptender build undo --loop example-loop`, check the backup time, and confirm with the printed `--expect` command (or use **Undo the replacement** on the classic page). Receipts and backups live privately under `build-replacements/<key>/`. Undo has the same caller, daemon, lock, and service restrictions and refuses if file identity, backup hash or record format changed. It preserves pause, stop, goals, sends and history.
 
 **Manual recovery after a format change** requires stopping the scheduler,
 checks and daemon, saving the current configuration and state, then restoring
