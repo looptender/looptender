@@ -60,6 +60,9 @@ type Subscription struct {
 	HoldSetAt   time.Time
 	LatchUntil  time.Time
 	Unavailable []string
+
+	retryKey   string
+	retryUntil time.Time
 }
 
 type Pin struct {
@@ -83,12 +86,14 @@ type Request struct {
 type Reason string
 
 const (
-	Pinned     Reason = "pinned"
-	Placed     Reason = "placed"
-	SoftMove   Reason = "soft_move"
-	HardMove   Reason = "hard_move"
-	SwitchBack Reason = "switch_back"
-	NoRoom     Reason = "no_room"
+	Pinned         Reason = "pinned"
+	Placed         Reason = "placed"
+	SoftMove       Reason = "soft_move"
+	HardMove       Reason = "hard_move"
+	RetryMove      Reason = "retry_move"
+	ConfirmedRetry Reason = "confirmed_retry"
+	SwitchBack     Reason = "switch_back"
+	NoRoom         Reason = "no_room"
 )
 
 type Decision struct {
@@ -148,7 +153,7 @@ func levelOf(s Subscription, set Settings, rq Request, placed bool) level {
 		extra = float64(s.Placed) * set.PlacedShare
 	}
 	lv := windowsLevel(s.Windows, set, rq.Model, rq.Now, extra)
-	if lv == open && s.LatchUntil.After(rq.Now) {
+	if lv == open && (s.LatchUntil.After(rq.Now) || s.retryUntil.After(rq.Now)) {
 		lv = soft
 	}
 	return lv
@@ -324,14 +329,21 @@ func Served(st *State, set Settings, conversation, id string, why Reason, now ti
 		return
 	}
 	old, had := st.Pins[conversation]
-	if had && old.Subscription != id && (why == SoftMove || why == HardMove) {
-		if s, i := find(*st, old.Subscription); i >= 0 {
-			t := latchEnd(s, set, now)
-			if t.IsZero() {
-				t = now.Add(set.MaxHold)
-			}
-			if t.After(st.Order[i].LatchUntil) {
-				st.Order[i].LatchUntil = t
+	if had && old.Subscription != id {
+		if _, i := find(*st, old.Subscription); i >= 0 {
+			s := &st.Order[i]
+			switch why {
+			case SoftMove, HardMove:
+				end := latchEnd(*s, set, now)
+				if end.IsZero() {
+					end = now.Add(set.MaxHold)
+				}
+				s.extendLatch(end)
+			case RetryMove, ConfirmedRetry:
+				if why == RetryMove {
+					s.retryKey, s.retryUntil = conversation, now.Add(set.MaxHold)
+				}
+				s.extendLatch(latchEnd(*s, set, now))
 			}
 		}
 	}
@@ -346,6 +358,12 @@ func Served(st *State, set Settings, conversation, id string, why Reason, now ti
 	}
 	st.Pins[conversation] = Pin{Subscription: id, LastUsed: now}
 	Expire(st, set, now)
+}
+
+func (s *Subscription) extendLatch(end time.Time) {
+	if end.After(s.LatchUntil) {
+		s.LatchUntil = end
+	}
 }
 
 func latchEnd(s Subscription, set Settings, now time.Time) time.Time {
@@ -427,11 +445,12 @@ const (
 )
 
 type Observation struct {
-	Kind       Kind
-	At         time.Time
-	Windows    []Window
-	RetryAfter time.Duration
-	Model      string
+	Conversation string
+	Kind         Kind
+	At           time.Time
+	Windows      []Window
+	RetryAfter   time.Duration
+	Model        string
 }
 
 func Observe(st *State, set Settings, id string, o Observation) {
@@ -457,6 +476,8 @@ func Observe(st *State, set Settings, id string, o Observation) {
 		}
 		if under {
 			s.LatchUntil = time.Time{}
+			s.retryKey = ""
+			s.retryUntil = time.Time{}
 		}
 	case Limited:
 		var nearest, latest time.Time
@@ -486,6 +507,12 @@ func Observe(st *State, set Settings, id string, o Observation) {
 		}
 		if until.After(s.HoldUntil) {
 			s.HoldUntil, s.HoldSetAt = until, o.At
+		}
+		if o.Conversation != "" && s.retryKey == o.Conversation {
+			if s.retryUntil.After(o.At) {
+				s.extendLatch(latchEnd(*s, set, o.At))
+			}
+			s.retryKey, s.retryUntil = "", time.Time{}
 		}
 	case Unauthorized:
 		if s.NeedsPerson != NeedsRestricted {

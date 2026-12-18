@@ -417,6 +417,9 @@ func (r *Router) Decide(ctx context.Context, ask front.Ask) (front.Decision, err
 			return ownDecision, nil
 		}
 		if key != "" {
+			if ask.Retry && ask.ExcludeOwn && !stated && d.Reason == route.HardMove && r.st.Pins[key].Subscription == home {
+				d.Reason = route.RetryMove
+			}
 			r.pending[key] = d.Reason
 		}
 		r.mu.Unlock()
@@ -493,7 +496,15 @@ func (r *Router) Report(o front.Outcome) {
 	switch {
 	case o.Status == 429 && !o.Limit:
 	case o.Status == 429:
-		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Limited, At: now, RetryAfter: retryAfter(o.RetryAfter)})
+		limit := route.Observation{Kind: route.Limited, At: now, RetryAfter: retryAfter(o.RetryAfter)}
+		if o.Subscription == "" {
+			limit.Conversation = key
+		}
+		route.Observe(&r.st, set, sub, limit)
+		if o.Subscription == "" && r.pending[key] == route.RetryMove {
+			r.pending[key] = route.ConfirmedRetry
+			return
+		}
 	case o.Status == 401 && o.Subscription != "":
 		route.Observe(&r.st, set, sub, route.Observation{Kind: route.Unauthorized, At: now})
 	case o.Status == 403 && o.ErrorType != "":

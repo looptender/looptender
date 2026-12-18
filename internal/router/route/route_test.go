@@ -457,3 +457,32 @@ func TestOnlyALiftEndsARestriction(t *testing.T) {
 		t.Fatalf("a lift ended a login hold: %+v", st.Order[0])
 	}
 }
+
+func TestRetryResetPreservesOtherLatches(t *testing.T) {
+	set := Defaults()
+	for _, tc := range []struct {
+		name, conversation string
+		prior              time.Duration
+	}{
+		{"another conversation", "c2", 0},
+		{"longer latch", "c1", 90 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			main := sub("main", 20)
+			main.LatchUntil = t0.Add(tc.prior)
+			st := state(pinned("main", time.Minute), main, sub("spare", 10))
+			Served(&st, set, "c1", "spare", RetryMove, t0)
+			windows := []Window{{Name: "five_hour", UsedPercent: 100, ResetsAt: t0.Add(30 * time.Minute)}}
+			Observe(&st, set, "main", Observation{Kind: Reading, At: t0, Windows: windows})
+			Observe(&st, set, "main", Observation{Kind: Limited, At: t0, Conversation: tc.conversation})
+			rq := Request{Conversation: "c1", Now: t0.Add(31 * time.Minute)}
+			if d := Choose(st, set, rq); d.Subscription != "spare" {
+				t.Fatalf("released early: %+v", d)
+			}
+			Observe(&st, set, "main", Observation{Kind: Reading, At: rq.Now, Windows: []Window{{Name: "five_hour", UsedPercent: 20}}})
+			if d := Choose(st, set, rq); d.Reason != SwitchBack {
+				t.Fatalf("fresh room: %+v", d)
+			}
+		})
+	}
+}

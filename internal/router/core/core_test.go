@@ -827,3 +827,117 @@ func TestTheDefaultLoginsRefusalHoldOutlivesARestartAndOnlyALiftEndsIt(t *testin
 		t.Fatalf("after the lift the default login's own-limit retry: %+v", d)
 	}
 }
+
+func TestRetryResetOrder(t *testing.T) {
+	for _, order := range []string{"limit-first", "success-first"} {
+		for _, tc := range []struct {
+			name         string
+			resets       []int
+			retryAfter   string
+			noisy        bool
+			holdUntil    int
+			spareMinutes []int
+			back         int
+		}{
+			{"short", []int{30}, "", false, 30, []int{10}, 31},
+			{"noisy", []int{30}, "60", true, 3, []int{10}, 31},
+			{"warm", []int{30}, "", false, 30, []int{29, 31}, 37},
+			{"long", []int{90}, "60", true, 3, []int{31, 80}, 91},
+			{"two windows", []int{30, 90}, "60", true, 3, []int{31, 80}, 91},
+			{"full without reset", []int{0}, "", false, 3, []int{31}, 64},
+			{"no headers", nil, "", false, 3, nil, 10},
+			{"retry after only", nil, "1680", false, 30, []int{10}, 31},
+			{"capped retry after", nil, "7200", false, 62, []int{31}, 64},
+		} {
+			t.Run(order+"/"+tc.name, func(t *testing.T) {
+				r, now := newRouter(&logins{})
+				ask := front.Ask{Client: "client-main", Conversation: "example", Provider: "codex"}
+				start := front.Outcome{Client: ask.Client, Conversation: ask.Conversation, Provider: ask.Provider, Status: 200}
+				if !decide(t, r, ask).Own {
+					t.Fatal("expected main at start")
+				}
+				r.Report(start)
+				*now = t0.Add(2 * time.Minute)
+				retry := ask
+				retry.Retry, retry.ExcludeOwn = true, true
+				if d := decide(t, r, retry); d.Subscription != "spare" {
+					t.Fatalf("retry chose %+v", d)
+				}
+				limit, success := start, start
+				limit.Status, limit.Limit = 429, true
+				limit.RetryAfter = tc.retryAfter
+				headers := func(used string) map[string]string {
+					if len(tc.resets) == 0 {
+						return nil
+					}
+					h := map[string]string{}
+					for i, minute := range tc.resets {
+						prefix, duration := "x-codex-primary-", "300"
+						if i == 1 {
+							prefix, duration = "x-codex-secondary-", "10080"
+						}
+						h[prefix+"used-percent"] = used
+						h[prefix+"window-minutes"] = duration
+						if minute > 0 {
+							h[prefix+"reset-at"] = strconv.FormatInt(t0.Add(time.Duration(minute)*time.Minute).Unix(), 10)
+						}
+					}
+					return h
+				}
+				limit.Limits = headers("100")
+				success.Subscription = "spare"
+				if order == "limit-first" {
+					r.Report(limit)
+					r.Report(success)
+				} else {
+					r.Report(success)
+					r.Report(limit)
+				}
+				r.SetOrder(r.Order())
+				if got := r.Standings()[0]; got.Off != "limit" || !got.Until.Equal(t0.Add(time.Duration(tc.holdUntil)*time.Minute)) {
+					t.Fatalf("main held as %s until %v, want limit until minute %d", got.Off, got.Until, tc.holdUntil)
+				}
+				if tc.noisy {
+					*now = t0.Add(5 * time.Minute)
+					noisy := start
+					noisy.Conversation = "another"
+					noisy.Limits = headers("87")
+					r.Report(noisy)
+				}
+				for _, minute := range tc.spareMinutes {
+					*now = t0.Add(time.Duration(minute) * time.Minute)
+					if d := decide(t, r, ask); d.Subscription != "spare" {
+						t.Fatalf("minute %d want spare, got %+v", minute, d)
+					}
+					r.Report(success)
+				}
+				*now = t0.Add(time.Duration(tc.back) * time.Minute)
+				if d := decide(t, r, ask); !d.Own || d.Expires.IsZero() {
+					t.Fatalf("minute %d want main, got %+v", tc.back, d)
+				}
+			})
+		}
+	}
+}
+
+func TestRetryResetAfterShortHoldExpired(t *testing.T) {
+	r, now := newRouter(&logins{})
+	ask := front.Ask{Client: "client-main", Conversation: "example"}
+	outcome := front.Outcome{Client: ask.Client, Conversation: ask.Conversation, Status: 200}
+	r.Report(outcome)
+	retry := ask
+	retry.Retry, retry.ExcludeOwn = true, true
+	if d := decide(t, r, retry); d.Subscription != "spare" {
+		t.Fatalf("retry chose %+v", d)
+	}
+	limit := outcome
+	limit.Status, limit.Limit = 429, true
+	r.Report(limit)
+	*now = t0.Add(2 * time.Minute)
+	outcome.Subscription = "spare"
+	r.Report(outcome)
+	*now = t0.Add(10 * time.Minute)
+	if d := decide(t, r, ask); !d.Own || d.Expires.IsZero() {
+		t.Fatalf("late success restarted the hold: %+v", d)
+	}
+}
