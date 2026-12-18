@@ -63,3 +63,16 @@ func TestAllowlistedProviderErrorCodesAndScrubbing(t *testing.T) {
 		}
 	}
 }
+
+func TestTOS2AccountCategoryEvidenceCodes(t *testing.T) {
+	for _, code := range []string{"account_on_hold", "oauth_org_not_allowed", "billing_error", "authentication_failed"} {
+		d := Clean(Detail{Source: "bb_provider_error", Category: code, Code: code})
+		if d.Category != code || d.Code != code {
+			t.Errorf("%s: got %+v", code, d)
+		}
+		prose := Clean(Detail{Source: "bb_provider_error", Category: code + " private note", Code: code + " private note"})
+		if prose.Category != "unavailable" || prose.Code != "unavailable" {
+			t.Errorf("%s prose leaked: %+v", code, prose)
+		}
+	}
+}

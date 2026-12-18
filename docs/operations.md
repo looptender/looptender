@@ -1431,7 +1431,7 @@ question](away-mode.md#an-urgent-question).
 
 **Fixture-tested only.** Two error classes mean that someone decided against the request, which is different from a limit or a fault:
 
-- `restricted`: the provider denied permission for the request or the account. Signals: HTTP 403, the codes `permission_denied`, `permission_error`, `forbidden` and `oauth_org_not_allowed`.
+- `restricted`: the provider denied permission for the request or the account. Signals: HTTP 403, the codes `permission_denied`, `permission_error`, `forbidden`, `oauth_org_not_allowed`, `account_on_hold` and `billing_error`.
 - `refused`: the model or the provider declined the turn itself. Signals: a headless Claude Code result whose `stop_reason` is `refusal`, BB's error category `policy`, and Codex's `cyberPolicy` and `misalignmentPolicyViolation` codes.
 
 When an error carries several structured fields, one of these in any field wins over every other class, and a restriction wins over a refusal: an account-level denial must hold at once, even when it also carries a policy signal. The [capability matrix](adapters.md#refusals-continue-restrictions-hold) says what each adapter can and cannot detect. A refusal that no structured field reports is still `unknown`, or looks like a finished turn.
