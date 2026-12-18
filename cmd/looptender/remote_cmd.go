@@ -39,11 +39,10 @@ var remoteDirFor = func() (string, error) {
 }
 
 func studioCommand(e env, args []string) int {
-	if len(args) == 0 || args[0] != "remote" {
-		e.errf("usage: looptender studio remote <status|enable|serve|pair|devices|revoke|off|forget>")
-		return exitUsage
+	if len(args) > 0 && args[0] == "remote" {
+		return remoteCommand(e, args[1:])
 	}
-	return remoteCommand(e, args[1:])
+	return runPanelCommand(e, args, "studio", false)
 }
 
 func remoteCommand(e env, args []string) int {
