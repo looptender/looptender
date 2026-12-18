@@ -159,8 +159,11 @@ savings.
   link and recorded owner, records acceptance, rework and latency beside the
   tokens, leaves ambiguous retries and ownership unresolved, and compares two
   workloads only when useful work and quality held, without a savings claim
-  ([attribution](design/usage-measurement.md#lane-overhead-attribution)). A
-  collector for these exports, installed use and live comparisons remain open.
+  ([attribution](design/usage-measurement.md#lane-overhead-attribution)).
+  Unreleased source (#1265) adds an [offline export](design/usage-measurement.md#build-a-lane-work-export-offline)
+  from a supplied BB assignment capture and coordinator bindings. Automatic
+  collection of lane attempts and counters, installed use of the export and
+  live comparisons remain open.
 - [ ] Make model/effort policy explicit and user-selected, with recorded scope and
   revisions. In v0.4.0, fixture-tested only, and visibility rather than policy:
   for a BB loop that opts in with `bb.children.record_models`, `status` counts
