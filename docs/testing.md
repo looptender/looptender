@@ -448,7 +448,7 @@ Each was run against a broken build: a command that calls the switch behind an e
 
 ## Live check: switch accounts at a limit and return
 
-The v0.6.0 journey has its own procedure: [live check: switch accounts at a limit and return](live-account-journey.md). It has been rehearsed with stand-in agents, not run live.
+The [headless account check](live-account-journey.md) exercises the loop's own handoff and return with the router off. Claude Code and Codex were rehearsed with stand-ins. Both live runs remain open. The [BB router check](design/router.md#live-check-of-subscription-switching-in-bb-to-run) switches subscriptions within a session and needs separate evidence.
 
 ## Live check: a long time offline
 
@@ -544,6 +544,8 @@ Not exercised: a service-managed daemon restart, a host reboot, power loss (the 
 
 [`TestChildInputEscalationPrecedence`](../internal/decide/children_test.go) checks the decision separately. Confirmed input still calls for a hold when a sibling is unverified. Stop and pause take precedence.
 
+[`TestShortChildEvidence`](../internal/adapter/bb/children_test.go) checks a two-lane list with malformed or conflicting evidence for one lane. Discovery stays incomplete after one listing and preserves confirmed input from the other lane. A row with just an ID still permits individual checks.
+
 [`TestChildCapacityWake`](../internal/adapter/bb/child_capacity_test.go) checks the 200-lane boundary with a stand-in BB command. A matching second list permits an ordinary wake even if the rows change order. Changed evidence or a 201st lane withholds the wake. Confirmed pending input skips both the background log reads and the second list. Even a matching full page stays incomplete for lane progress.
 
 In `TestChildRosterBackgroundScans`, cancellation during the first background log read prevents further reads. When two lanes need input, the adapter skips all background log reads, keeps both pending IDs in sorted order and leaves activity incomplete. `TestChildInputConfirmedBeforeCancellationSurvives` distinguishes input confirmed before cancellation from a reply that arrives too late.
@@ -576,6 +578,8 @@ The [command tests](../cmd/looptender/lanes_codex_test.go) show that a request w
 A separate local check of the [CLI](../cmd/looptender/lanes_native.go) at `b758405b` used one pending request and 4,096 temporary files. During overflow, `lanes show` still read an already recorded lane in text and JSON. Removing one temporary file restored the pending listing. These checks used fictional state and no live provider or installed supervisor.
 
 Use fictional briefs and repositories. The request file contains the brief and repository path. Processes running as the same user can write requests. Checking the JSON does not authenticate the writer. [Spawn](../internal/nativelane/spawn.go) saves the brief with handoff instructions in the lane's `prompt.md` and sends it to the lane. Pending entries in `lanes list --json` omit the brief and repository path, but include the ID, route, branch and times. Refusal reasons can include Git errors. Keep the state folder and raw output private.
+
+[`TestCodexLaneRouteReviewPrivacy`](../cmd/looptender/lanes_route_error_privacy_test.go) checks the refusal message for a Codex `extra_args` flag or setting. The message names the flag or category without printing joined values, profile names or paths in setting keys. The configured arguments stay unchanged.
 
 ## Codex sandbox checks
 
