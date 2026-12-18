@@ -146,19 +146,21 @@ func describeSavings(journal *incident.Journal, spaced savingsSpaced, rollup *st
 	var resets []savingsReset
 	var blocks int
 	var contextBytes int64
+	countsHistory := out.History
 	if journal == nil {
 		out.History.Availability, out.History.Reason = "unavailable", "record_unreadable"
+		countsHistory = out.History
 	} else {
-		withheld, nothing, sends, resets, blocks, contextBytes = savingsTallyWithRollup(*journal, rollup, from, now, &out.History)
+		withheld, nothing, sends, resets, blocks, contextBytes, countsHistory = savingsTallyWithRollup(*journal, rollup, from, now, &out.History)
 	}
-	out.WithheldWakes = savingsCountsOf(withheld, out.History, "the session idle and the loop not held; "+savingsBaseline)
-	out.ChecksSentNothing = savingsCountsOf(nothing, out.History, "holds included")
-	out.Sends = savingsSendsOf(sends, out.History)
+	out.WithheldWakes = savingsCountsOf(withheld, countsHistory, "the session idle and the loop not held; "+savingsBaseline)
+	out.ChecksSentNothing = savingsCountsOf(nothing, countsHistory, "holds included")
+	out.Sends = savingsSendsOf(sends, countsHistory)
 	if journal != nil {
 		out.Sends.ContextBlocks, out.Sends.ContextBytes = &blocks, &contextBytes
 	}
 	out.Resets = savingsResetsOf(resets, rec, out.History)
-	out.Estimate = savingsEstimateOf(out.WithheldWakes, out.History.Partial, rec, from, now)
+	out.Estimate = savingsEstimateOf(out.WithheldWakes, countsHistory.Partial, rec, from, now)
 	out.Lines = savingsLines(out)
 	return out
 }
@@ -249,20 +251,33 @@ func savingsSpacedOf(s savingsSpaced, from, now time.Time) savingsCounts {
 	return out
 }
 
-func savingsTallyWithRollup(j incident.Journal, rollup *state.ActivityRollup, from, now time.Time, h *savingsHistory) (withheld, nothing, sends map[string]int, resets []savingsReset, blocks int, contextBytes int64) {
+func savingsCopyHistory(h savingsHistory) savingsHistory {
+	cp := h
+	cp.PartialReasons = append([]string{}, h.PartialReasons...)
+	return cp
+}
+
+func savingsTallyWithRollup(j incident.Journal, rollup *state.ActivityRollup, from, now time.Time, h *savingsHistory) (withheld, nothing, sends map[string]int, resets []savingsReset, blocks int, contextBytes int64, countsHistory savingsHistory) {
 	withheld, nothing, sends, resets = savingsTally(j, from, now, h)
 	blocks, contextBytes = savingsContextTally(j, from, now)
+	countsHistory = savingsCopyHistory(*h)
 	if rollup == nil || rollup.Since.IsZero() || rollup.Since.After(now) || rollup.LastAt.After(now) {
-		return withheld, nothing, sends, resets, blocks, contextBytes
+		return withheld, nothing, sends, resets, blocks, contextBytes, countsHistory
 	}
 	if !containsString(h.PartialReasons, "history_pruned") && !containsString(h.PartialReasons, "collapsed_span") {
-		return withheld, nothing, sends, resets, blocks, contextBytes
+		return withheld, nothing, sends, resets, blocks, contextBytes, countsHistory
 	}
 	hasTrailingGap := savingsJournalHasTickAfter(j, rollup.LastAt, from, now)
 	if !rollup.Since.After(from) && !hasTrailingGap {
 		withheld, nothing, sends, blocks, contextBytes = savingsRollupSum(rollup, from, now)
-		savingsClearPartialReasons(h, "history_pruned", "collapsed_span")
-		return withheld, nothing, sends, resets, blocks, contextBytes
+		savingsClearPartialReasons(&countsHistory, "history_pruned", "collapsed_span")
+		keyPrunedInPeriod := j.Pruned.Key.NewestAt != nil && !j.Pruned.Key.NewestAt.Before(from)
+		if keyPrunedInPeriod {
+			savingsClearPartialReasons(h, "collapsed_span")
+		} else {
+			savingsClearPartialReasons(h, "history_pruned", "collapsed_span")
+		}
+		return withheld, nothing, sends, resets, blocks, contextBytes, countsHistory
 	}
 	withheld, nothing, sends = map[string]int{}, map[string]int{}, map[string]int{}
 	blocks, contextBytes = 0, 0
@@ -283,7 +298,8 @@ func savingsTallyWithRollup(j incident.Journal, rollup *state.ActivityRollup, fr
 	if hasTrailingGap {
 		savingsTallyJournalSlice(j, rollup.LastAt, now, false, rollup.LastAt, h, withheld, nothing, sends, &blocks, &contextBytes)
 	}
-	return withheld, nothing, sends, resets, blocks, contextBytes
+	countsHistory = savingsCopyHistory(*h)
+	return withheld, nothing, sends, resets, blocks, contextBytes, countsHistory
 }
 
 func savingsRollupSum(rollup *state.ActivityRollup, from, now time.Time) (withheld, nothing, sends map[string]int, blocks int, contextBytes int64) {

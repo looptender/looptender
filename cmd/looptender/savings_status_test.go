@@ -419,3 +419,46 @@ func TestSavingsRollupWithTrailingGapStaysPartial(t *testing.T) {
 		t.Fatalf("trailing gap counts: withheld=%d sends=%d", *got.WithheldWakes.Total, *got.Sends.Total)
 	}
 }
+
+func TestSavingsKeyTierPrunedKeepsHistoryPartialWithExactRollupCounts(t *testing.T) {
+	none := contextStatus{Availability: "unavailable", Reason: "not_recorded"}
+	prunedAt := savingsNow.Add(-24 * time.Hour)
+	j := &incident.Journal{
+		Pruned: incident.Pruned{
+			Key:     incident.TierPruned{Count: 3, NewestAt: &prunedAt},
+			Routine: incident.TierPruned{Count: 40, NewestAt: &prunedAt},
+		},
+		Records: []incident.Record{
+			savingsWith(savingsTick(savingsNow.Add(-2*time.Hour), "none", "idle"), func(r *incident.Record) {
+				r.Collapsed = &incident.Collapsed{Count: 4, FirstAt: time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC), LastAt: savingsNow.Add(-3 * time.Hour)}
+			}),
+		},
+	}
+	rollup := &state.ActivityRollup{
+		Version: state.ActivityRollupVersion,
+		Since:   time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC),
+		LastAt:  savingsNow.Add(-time.Hour),
+		Days: []state.ActivityRollupDay{
+			{
+				Day:               "2026-11-16",
+				Sends:             map[string]int{"wake": 2},
+				WithheldWakes:     map[string]int{"idle": 15},
+				ChecksSentNothing: map[string]int{"idle": 15, "paused": 1},
+			},
+		},
+	}
+
+	got := describeSavings(j, savingsSpaced{}, rollup, nil, none, savingsNow)
+	if !got.History.Partial || !reflect.DeepEqual(got.History.PartialReasons, []string{"history_pruned"}) {
+		t.Fatalf("key-tier pruning must keep history partial with history_pruned: %+v", got.History)
+	}
+	if *got.Sends.Total != 2 || *got.WithheldWakes.Total != 15 || *got.ChecksSentNothing.Total != 16 {
+		t.Fatalf("unexpected exact rollup counts: sends=%d withheld=%d nothing=%d", *got.Sends.Total, *got.WithheldWakes.Total, *got.ChecksSentNothing.Total)
+	}
+	if strings.HasPrefix(got.Sends.Text, "at least ") || strings.HasPrefix(got.WithheldWakes.Text, "at least ") || strings.HasPrefix(got.ChecksSentNothing.Text, "at least ") {
+		t.Fatalf("rollup counts should be exact without at least prefix: sends=%q withheld=%q nothing=%q", got.Sends.Text, got.WithheldWakes.Text, got.ChecksSentNothing.Text)
+	}
+	if got.Resets.Availability != "recorded" {
+		t.Fatalf("unexpected resets availability: %+v", got.Resets)
+	}
+}
