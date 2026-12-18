@@ -292,7 +292,76 @@ coverage`, and no difference is given: fewer tokens with lost work is not an
 improvement. A recorded difference is one supplied pair, not a measured
 subscription saving.
 
-Fictional pure-function and CLI tests establish source behaviour only. No
-collector writes these exports yet: building one from assignment records and
-per-lane usage, installed use and live comparisons of equivalent workloads remain
-open.
+### Build a lane work export offline
+
+The unreleased `--export` mode reads two private files on macOS and Linux.
+The following example uses the
+fictional [assignment capture](../../cmd/looptender/testdata/laneoverhead/capture.json)
+and [coordinator bindings](../../cmd/looptender/testdata/laneoverhead/bindings.json)
+from the repository. Run it in a shell where the output path is unused.
+
+```sh
+fixture=cmd/looptender/testdata/laneoverhead
+umask 077
+looptender usage-overhead --export --assignments "$fixture/capture.json" \
+  --bindings "$fixture/bindings.json" > lane-work.json &&
+looptender usage-overhead --evidence lane-work.json
+```
+
+The export has three attempts. Two have counters totalling 49 tokens,
+including 35 on a retry. The other worker differs from the recorded owner
+and has no counters. Comparison with itself withholds a difference.
+
+Supply a complete version 1 BB capture in the form of `assignment show --private`.
+The helper reads just the named files, never the paths inside the capture.
+Both inputs and the output have the 128 KiB limit above. It checks the history
+from record revision 1, requires one unchanged binding and direct-child
+coverage throughout, and refuses reintroduced assignment IDs. In every
+revision the observed list must contain fewer than 200 children and exclude
+the coordinator. A full list may be truncated. A capture can still have 200
+assignment rows when fewer than 200 children were observed. Each new row
+starts at revision 1 without a handoff. A changed assignment specification
+advances the row revision. Handoff import and acknowledgement are separate
+updates, each for one row. Each import clears the prior acknowledgement.
+
+Only the last record revision's rows can supply ownership. An attempt must
+start at or after the first `recordedAt` for that assignment's current row
+revision. Later handoffs, acknowledgements and reviews of an unchanged row
+preserve that start time. A missing row, a stale row revision or a missing
+owner alias fails the whole export.
+
+Use RFC 3339 timestamps in both files with two-digit hours, minutes and
+seconds and `Z` or a numeric offset such as `+01:00`. For fractional seconds
+use a decimal point followed by one to nine digits. The helper refuses finer
+precision so truncation cannot hide an overlap. Each instant must also fit
+in a four-digit year in UTC.
+
+In the version 1 bindings file, supply the following evidence.
+
+- Pin the capture with its `record` ID, latest `recordRevision` and
+  `captureSHA256` (lowercase hex over the exact bytes, including any final
+  newline). This also pins the private binding without repeating its paths.
+- Declare `workload`, `from` and `to`. Map assignment IDs and worker and
+  owner thread IDs one-to-one to aliases in `assignments` and `lanes`.
+  Use `workload-N`, `task-N`, `lane-N`, `attempt-N` and `usage-N` with one
+  to nine decimal digits and no leading zero. Use consistent aliases for
+  equivalent workloads and assignments across comparisons.
+- Give each actual attempt one unique alias, its assignment alias and
+  `assignmentRevision`, the executing lane alias, kind, start and end.
+  Use positive durations without overlap on a single
+  lane. Set `declaredParallel` explicitly for work. A `retryOf` link
+  must name a preceding work attempt on the same lane and assignment
+  revision that ended by the retry's start. A parent can be used once.
+  Omit an unknown verdict to get `unknown`. A handoff supplies no verdict.
+- Omit `tokens` when unmeasured. For normalized counters exclusive to one
+  attempt, give `tokens.evidence` a unique usage alias and supply the known
+  `input` and/or `output`. Missing counters remain null. Never supply
+  cumulative totals or give one measurement multiple aliases.
+
+The helper validates the result with the same classifier as `--evidence`
+before writing version 1 JSON to stdout. Invalid input gives a nonzero exit
+and no export. Keep the result private because it still contains times,
+revisions, outcomes and counters. The coordinator attests the attempt links,
+worker identities, verdicts, measurement exclusivity and coverage. A digest
+cannot establish freshness or the truth of those declarations. Automatic
+collection, installed use and live comparisons remain open.
