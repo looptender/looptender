@@ -1852,7 +1852,7 @@ without side effects on `GET`.
   1. `POST api/v2/routes/prepare` with `X-Keepgoing-Form: <Info.form>` and JSON
      body for one of:
      - `{"action": "ladder", "loop": "<optional key>", "order": [...], "disabled": [...], "switchAt": {"<id>": 0..1}, "expectedRevision": "..."}`
-     - `{"action": "add", "loop": "<optional key>", "account": "<handle>", "model": "<model>", "limit": "<group label>", "behavior": "headless"|"same_conversation"|"new_conversation", "effort": "<optional>", "newConversation": true, "at": <optional 1-based position>}` (unreleased; see below)
+     - `{"action": "add", "account": "<handle>", "model": "example-model", "limit": "example-group", "behavior": "headless", "at": 1}` (unreleased; see below)
      - `{"action": "move", "loop": "<optional key>", "id": "<route id>", "to": <1-based position>}`
      - `{"action": "off"|"on"|"remove", "loop": "<optional key>", "id": "<route id>"}`
      - `{"action": "follow_standard"|"own", "loop": "<key>"}`
@@ -1869,15 +1869,19 @@ without side effects on `GET`.
      returns `outcome: "review_again"` (or `409` `conflict` for stale
      `expectedRevision`) and changes nothing.
 - **Adding a route (unreleased).** Without `loop`, `add` adds a route to the
-  standard list exactly as `looptender routes add` does, creating the list
-  when it is missing; the review names the order before and after and how many
-  following loops gain the route. With `loop`, it adds a headless route to that
-  loop's own list as the classic panel's **+ Add route** does (a loop that
-  follows the standard list must take its own list first; a BB loop is
-  refused). The route ID is generated. Studio adds headless routes only, for
-  an inherited or existing-directory subscription account; a conversation
-  route, or a metered or local account, is refused in words that point to
-  `looptender routes add`, as is an account whose folder holds an API key.
+  standard list and creates it if missing. The review shows the order before
+  and after the addition and how many following loops gain the route.
+  With `loop`, it adds a headless route to that loop's own list as the
+  classic panel's **+ Add route** does. A loop that follows the standard
+  list must take its own list first. Studio refuses BB loops.
+  The route ID is generated. The optional `at` is a one-based
+  position. Omit it to append. On either list, set `behavior` to `headless`
+  and omit `newConversation` or set it to `false`. A value of `true` is
+  refused before preview. Only a standard Claude Code route accepts an
+  optional `effort`. Studio requires an inherited or existing-directory
+  subscription account. It refuses accounts whose folder holds an API key.
+  Use `looptender routes add` for conversation routes or metered or local
+  accounts on the standard list.
   The review names the route being added and its place, the order before and
   the order after as two lines (provider, model, effort and the route's
   account, no route IDs), and the billing the route is saved with
@@ -1885,10 +1889,8 @@ without side effects on `GET`.
   repeated. When routes already on the same account use a different limit
   label, the review's `summary` starts with "Warning:" and says so, before
   the lines: different labels record separate limits.
-  Headless Codex
-  routes take no effort, and a loop's headless add takes none either. An agent
-  session is refused, also for a loop its thread owns. Nothing runs a model or
-  probe, signs in, or reads a credential.
+  Studio refuses agent sessions even for a loop the thread owns. Nothing runs
+  a model or probe, signs in, or reads a credential.
   `confirm` refuses with `review_again` if the account, the registration, the
   list or the loop changed since `prepare`.
 - **Guards.** Both `prepare` and `confirm` return `403` with a plain-text
