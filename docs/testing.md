@@ -393,7 +393,12 @@ Not covered: cutting each external command at its time limit (the other half of 
 
 ## Standard route list
 
-Offline fixtures only; see [what is verified](routes.md#what-is-verified). Config tests resolve one fictional list for a conversation loop, a loop that allows new conversations, and headless loops, and check every reason a route is left out, file validation, and that a missing or invalid list never fails a load and is picked up when repaired. Supervisor tests cover no handoff and a single pair of reports while the list is unreadable, a dry run and a hold recording nothing, and staying on a removed or switched-off route through a stop. Command tests drive `routes list`, `validate`, `status` and real checks, and assert that the JSON carries no conversation ID or path. Not exercised: a live provider, the editing commands (not built), and two processes changing the list at once.
+The [route fixtures](routes.md#what-is-verified) cover resolution, supervisor
+behavior and CLI edits. `TestStandardRouteAddNewConversation` checks Studio and
+classic panel preparation for Claude Code and Codex. A headless standard route
+with `newConversation: true` is refused before preview and leaves the list
+unchanged. Omitting the flag or setting it to false allows review and confirmation.
+These offline checks do not exercise a live provider or two concurrent writers.
 
 ## Timing-sensitive tests
 
@@ -1367,6 +1372,17 @@ and path-disclosure regressions failed before the fixes. macOS/Linux use a nativ
 no-follow/nonblocking open plus descriptor validation; other platforms return
 unavailable until a native reader is implemented. Linux/amd64 and Windows/amd64 test binaries cross-compiled after the fixes.
 Cross-compilation is not native fixture execution or live acceptance.
+
+### Offline lane work export (unreleased)
+
+`TestUsageOverheadExportRoundTrip` runs the [fictional capture and bindings](design/usage-measurement.md#build-a-lane-work-export-offline)
+through export, attribution and comparison. Two of three attempts report 49
+tokens in total, including 35 on a retry. The third has a different worker
+from the recorded owner and unknown counters, so even comparison with itself
+withholds a difference. Refusal cases cover a mismatched digest, incomplete
+direct-child coverage, attempts before their assignment revision and timestamps
+that lose precision. These checks cannot verify the supplied measurements or
+establish live savings.
 
 ### Automatic usage collection (v0.4.0)
 
