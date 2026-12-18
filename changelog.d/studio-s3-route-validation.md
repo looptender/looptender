@@ -1,0 +1,1 @@
+- Studio's Add route form now validates model, effort, limit label and position against the core prepare rules before requesting a review, rejecting leading hyphens, spaces, slashes, control characters, oversized fields and out-of-range positions on both pointer and keyboard submission.

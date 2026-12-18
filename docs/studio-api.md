@@ -1876,7 +1876,9 @@ without side effects on `GET`.
   classic panel's **+ Add route** does. A loop that follows the standard
   list must take its own list first. Studio refuses BB loops.
   The route ID is generated. The optional `at` is a one-based
-  position. Omit it to append. On either list, set `behavior` to `headless`
+  position. Omit it to append. Embedded Studio (`01d15bd939b4`) checks model,
+  effort, limit label and `at` against core `prepare` rules before requesting
+  a review (offline and fixture-tested; live acceptance remains open). On either list, set `behavior` to `headless`
   and omit `newConversation` or set it to `false`. A value of `true` is
   refused before preview. Only a standard Claude Code route accepts an
   optional `effort`. Studio requires an inherited or existing-directory
