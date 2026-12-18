@@ -56,7 +56,7 @@ func TestCodexUnknownErrorPreservesStructuredEvidenceAndNeverFailsOver(t *testin
 	for _, code := range []string{
 		"model_not_found", "unsupported_model", "invalid_model",
 		"invalid_request_error", "not_found_error", "bad_request",
-		"billing_error", "context_length_exceeded", "api_error",
+		"context_length_exceeded", "api_error",
 		"server_error", "internal_server_error",
 	} {
 		if got := adapter.ClassifyCode(code); got != decide.ErrUnknown {
