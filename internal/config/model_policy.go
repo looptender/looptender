@@ -144,10 +144,65 @@ func (a Agent) Effort() string {
 		return a.BB.Reasoning
 	case a.Claude != nil:
 		return a.Claude.Effort
+	case a.Codex != nil:
+		return codexDeclaredEffort(a.Codex.ExtraArgs)
 	case a.Custom != nil:
 		return a.Custom.Values["effort"]
 	case a.Antigravity != nil:
 		return a.Antigravity.Effort
+	}
+	return ""
+}
+
+var codexConfigKeyRE = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*(\.[a-zA-Z0-9_-]+)*$`)
+
+func codexDeclaredEffort(args []string) string {
+	var effort string
+	for len(args) > 0 {
+		arg := args[0]
+		args = args[1:]
+		var setting string
+		switch {
+		case arg == "-c" || arg == "--config":
+			if len(args) == 0 {
+				return ""
+			}
+			setting, args = args[0], args[1:]
+		case strings.HasPrefix(arg, "--config="):
+			setting = strings.TrimPrefix(arg, "--config=")
+		case strings.HasPrefix(arg, "-c"):
+			setting = strings.TrimPrefix(arg, "-c")
+		default:
+			return ""
+		}
+		key, value, ok := strings.Cut(setting, "=")
+		key, value = strings.Trim(key, " \t"), strings.Trim(value, " \t")
+		if !ok || !codexConfigKeyRE.MatchString(key) || value == "" || strings.ContainsAny(value, "\r\n\x00") {
+			return ""
+		}
+		root, _, nested := strings.Cut(key, ".")
+		switch root {
+		case "profile", "profiles":
+			return ""
+		case "model_reasoning_effort":
+			if nested || effort != "" {
+				return ""
+			}
+			effort = codexEffortLevel(value)
+			if effort == "" {
+				return ""
+			}
+		}
+	}
+	return effort
+}
+
+func codexEffortLevel(value string) string {
+	for _, level := range []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"} {
+		switch value {
+		case level, `"` + level + `"`, "'" + level + "'":
+			return level
+		}
 	}
 	return ""
 }
