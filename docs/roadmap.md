@@ -38,7 +38,7 @@ The next CLI release aims to prove one journey on macOS for both Claude Code and
 5. **Network recovery (EV3).** The [CLI rehearsal](testing.md#live-check-a-long-time-offline) covers recovery with lane retries on and off, pause and stop. A repeatable network cut and restore in a macOS VM with a real supervised loop and lanes still needs owner approval and a live run.
 6. **API routes (P7a).** In unreleased source, headless Claude Code turns drop inherited `ANTHROPIC_API_KEY`. [Metered routes](api-routes.md#allow-a-metered-route) require daily limits per route and loop. Keep [live trials](design/api-routes.md#what-a-live-trial-needs-from-the-owner) separate and subject to owner approval.
 7. **Usage baseline.** Use the [read-only reports](availability.md#usage-records-and-measurement) on existing private records. State the period and coverage gaps. Make no savings claim.
-8. **BB account evidence.** Propose an opt-in, read-only turn hook in a `needs-decision` design PR ([section 2](#2-diagnostics-and-understandable-status)). A [directory observation](accounts.md#which-account-a-bb-route-is-observed-on) cannot prove which login was used. Read no credentials and switch no accounts.
+8. **BB account evidence.** Review the [opt-in, read-only turn hook proposal](design/bb-claude-turn-observations.md) in a `needs-decision` design PR ([section 2](#2-diagnostics-and-understandable-status)). A [directory observation](accounts.md#which-account-a-bb-route-is-observed-on) cannot prove which login was used. Read no credentials and switch no accounts.
 
 **Owner actions and decisions**
 
