@@ -158,7 +158,7 @@ Studio has in source today; each open row is a roadmap item under
 | Notification choices | Studio settings, one row each | 2 | shipped (#928) |
 | Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 | shipped: state, reason, route, lanes, wakes, last check, and limits and build freshness (#930) |
 | Loop page: assignments | the detail drawer | 2 | shipped (#930) |
-| Loop page: PR delivery (`api/v1/pr-delivery`) | dropped: the PR list lives on GitHub; Studio links to the loop's repository | — | the drawer shows the repository's path (#930); link missing |
+| Loop page: saved PR observation (`api/v1/pr-delivery`) | The PR list stays on GitHub. Studio links to the configured repository. | — | Local Studio shows a [repository link](../testing.md#studio-repository-link) for a valid `loop.pr_backlog.repo`. The link does not display the saved observation. |
 | Usage page (`api/v1/usage`): wakes withheld, messages sent, context readings | dropped from Studio: the diagnostic counts stay in `looptender status`; Studio's Accounts table carries usage | — | — |
 | Host load and disk notices | one notice line in the screen's header, from the snapshot | 2 | shipped (#928), also on the Settings page |
 | A person's panel taking over one an agent started | kept as is: the same process, renamed, keeps its takeover rule | 1 | kept |
