@@ -1584,7 +1584,8 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	} else {
 		out.UsageMeasurement = loadUsageEvidence(l.StateDir, l.Name, now)
 	}
-	out.Savings = describeSavings(journal, loadSavingsSpaced(l.StateDir), st.Context, out.ContextWindow, now)
+	activityRollup, _ := state.LoadActivityRollup(l.StateDir)
+	out.Savings = describeSavings(journal, loadSavingsSpaced(l.StateDir), activityRollup, st.Context, out.ContextWindow, now)
 	out.Refusals = describeRefusals(st.Refusals, ctl.Question, now)
 	out.Lanes = describeLanes(st.Lanes, activeBB(cfg, st.Target()))
 	out.State.Lanes = nil
