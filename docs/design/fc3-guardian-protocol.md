@@ -56,6 +56,28 @@ has been issued. Early guardian exit is refusal. On parent loss or watchdog expi
 an admitted guardian may signal its own group once while it is still the live
 leader; this is emergency refusal, never a completion receipt.
 
+### Parent loss during worker start
+
+After GO the watchdog polls control through command preparation, worker start,
+wait and terminal reporting. Any further input, EOF, poll failure or expiry
+triggers refusal. The guardian checks control and the original deadline
+immediately before and after worker Start, including a failed Start. A failed
+check prevents terminal reporting. Only the launch path reads control during
+these checks so the watchdog cannot consume an unexpected byte first.
+
+The guardian delays its own emergency group signal across Start and those two
+checks. Otherwise the signal could kill the guardian before the new worker
+joins its group. If the watchdog wins before launch, the worker cannot start.
+If Start blocks, the watchdog waits at most one second before signalling anyway.
+This cleanup allowance never extends the command deadline or admits a result.
+A worker still joining the group at that point can miss the signal.
+
+A direct group signal from the parent is independent of this coordination.
+A synthetic fixture that bypassed collection observed a worker survive such a
+signal during launch. Closing control and sending a direct signal exercise
+different paths. Neither path proves that processes beyond the observed worker,
+guardian and streams have exited.
+
 ## Descriptor
 
 Control begins with a four-byte big-endian length followed by that many bytes of
