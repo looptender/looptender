@@ -1,0 +1,1 @@
+- When BB lists exactly 200 lanes, Looptender escalates confirmed pending input without waiting for another listing. Before an ordinary wake it checks once for a 201st lane. Overflow, changed or ambiguous evidence, or a failed check keeps the coordinator waiting.

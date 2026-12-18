@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
@@ -252,7 +253,7 @@ func (c *panelChanges) serveStudioWorkNew(w http.ResponseWriter, r *http.Request
 }
 
 func studioWorkValidRef(ref string) bool {
-	if ref == "" || len(ref) > 200 || strings.HasPrefix(ref, "-") || strings.Contains(ref, "..") {
+	if ref == "" || len(ref) > 200 || !utf8.ValidString(ref) || strings.HasPrefix(ref, "-") || strings.Contains(ref, "..") {
 		return false
 	}
 	for _, r := range ref {
@@ -644,7 +645,7 @@ func (c *panelChanges) prepareStudioWorkNew(session string, req studioWorkNewPre
 		return studioWorkRefusedAt("repo", "Choose one of this coordinator's own repositories. A lane cannot work in another project's repository. Nothing was started.")
 	}
 	repo := filepath.Clean(req.Repo)
-	base := strings.TrimSpace(req.Base)
+	base := req.Base
 	if base == "" {
 		base = studioWorkRepoChoice(context.Background(), studioRunGit, repo).DefaultBase
 	}

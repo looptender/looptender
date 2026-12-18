@@ -355,8 +355,19 @@ loop's BB thread), it starts nothing.
   started. The 24 hours run from the date in the request or from when the
   supervisor first saw it, whichever is earlier; the supervisor keeps that
   first sighting in its own record, which the coordinator cannot write, and
-  refuses a request dated more than a minute in the future. A check that finds the loop stopped refuses every pending
-  request.
+  refuses a request dated more than a minute in the future. A stopped loop refuses pending requests.
+- **Incomplete scans.** The supervisor scans up to 4,096 request folder
+  entries, including temporary files. If another entry exists, the scan
+  is incomplete. Queued starts wait for a complete scan.
+  At exactly 4,096 entries the queue is readable, but a new request
+  needs a free entry. Concurrent writers may need to retry after
+  temporary files are removed.
+  An idle coordinator sees unverified child work. Status reports the count
+  as unavailable. `lanes list` and lookups of unrecorded IDs fail instead
+  of returning a partial list. You can still inspect a recorded lane.
+  A stopped loop refuses the requests it can see and warns if the scan
+  was incomplete. Inspect the folder for abandoned temporary files and
+  verify the pending list while still stopped before resuming.
 - **Refusals.** A request that cannot start (expired, another repository, a
   route no longer configured, a cap, a spent window, a failed
   `git worktree add`, or an unreadable request file) is refused on its own,
@@ -364,7 +375,9 @@ loop's BB thread), it starts nothing.
   pending requests with their expiry and refusals with the reason; refusals
   are kept for seven days, at most 50, and count toward `--max-per-day` for
   24 hours. Request files are read without following links and without
-  blocking on special files.
+  blocking on special files. Each file must contain a single UTF-8 JSON
+  object. The supervisor refuses duplicate or unknown fields, incorrectly
+  capitalized field names, null values and trailing non-whitespace data.
 - Requested lanes count as child work, so the coordinator is not woken for
   idleness while they wait or run; it is still woken when a lane finishes.
 - A person at a terminal starts the lane at once. A loop whose lanes run on

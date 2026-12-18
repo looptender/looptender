@@ -5,7 +5,6 @@ package main
 import (
 	"testing"
 
-	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/supervise"
 )
 
@@ -13,7 +12,7 @@ func TestARequestedLaneStartsWithoutAClaim(t *testing.T) {
 	x := newCodexRequestFixture(t)
 	x.request("docs")
 	x.cli("tick", "-c", x.cfg)
-	if !x.laneStarted("docs") || nativelane.PendingCount(x.stateDir) != 0 {
+	if !x.laneStarted("docs") || checkedPendingCount(t, x.stateDir) != 0 {
 		t.Fatal("without a claim the check did not start the requested lane")
 	}
 }
@@ -26,7 +25,7 @@ func TestARequestedLaneDoesNotStartUnderAClaim(t *testing.T) {
 	if x.laneStarted("docs") {
 		t.Fatal("a check under a person's claim started a requested lane")
 	}
-	if nativelane.PendingCount(x.stateDir) != 1 {
+	if checkedPendingCount(t, x.stateDir) != 1 {
 		t.Fatal("the request did not wait under the claim")
 	}
 	if code, out, errs := x.cli("claim", "session", "-c", x.cfg, "--release"); code != exitOK {
@@ -53,7 +52,7 @@ func TestAClaimSetDuringTheCheckStopsTheLaneStart(t *testing.T) {
 	if !claimed {
 		t.Fatal("the check never reached the start step")
 	}
-	if x.laneStarted("docs") || nativelane.PendingCount(x.stateDir) != 1 {
+	if x.laneStarted("docs") || checkedPendingCount(t, x.stateDir) != 1 {
 		t.Fatal("a claim set during the check did not stop the lane start")
 	}
 }

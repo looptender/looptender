@@ -1,0 +1,1 @@
+- Codex lane route refusals now name the flag or setting category in `extra_args` without showing joined flag values, profile names or paths in setting keys. The same routes remain eligible.

@@ -1,0 +1,1 @@
+- Model policy and effort ceiling checks now use the effort saved by `init --role coordinator --agent codex --effort`, including on Codex routes that inherit it. They also recognize explicit `max`, `ultra` and `persistent` in `codex.extra_args`. With a ceiling set, `validate` refuses `ultra` and `persistent` as off the scale. Omitted or ambiguous effort stays unstated.
