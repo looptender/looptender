@@ -22,12 +22,14 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/events` | server-sent events (below) |
 | `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a loop change (`pause`, `stop`, `resume`, `archive`/`ignore`, `unarchive`/`unignore`, `follow_standard`, `own`, `move`, `open_pause`, `open_session`, `open_hand_back`), or a bulk change on `<key> = all` (`pause`, `stop`); returns a review |
 | `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed loop or bulk (`all`) change, once |
-| `/s/<segment>/api/v2/accounts/prepare` | `POST`: prepare an Accounts routing, personal reserve, quota refresh, re-authentication, or catalog removal action, returns a review |
+| `/s/<segment>/api/v2/accounts/prepare` | `POST`: prepare an Accounts routing, personal reserve, quota refresh, re-authentication, new-account sign-in (`connect_another_account`), or catalog removal action, returns a review |
 | `/s/<segment>/api/v2/accounts/confirm` | `POST`: carry out a reviewed Accounts action, once |
 | `/s/<segment>/api/v2/accounts/refresh` | `POST`: one-click read-only quota refresh for one account (strictly local person-only) |
 | `/s/<segment>/api/v2/accounts/check` | `POST`: one-click sign-in check for one account: runs the provider's own status command and records which login answered (strictly local person-only) |
 | `/s/<segment>/api/v2/accounts/reauth/status` | `POST`: inspect an owned local re-authentication attempt started by `reauth` |
 | `/s/<segment>/api/v2/accounts/reauth/cancel` | `POST`: cancel an owned local re-authentication attempt started by `reauth` |
+| `/s/<segment>/api/v2/accounts/connect/status` | `POST`: inspect an owned local new-account sign-in attempt started by `connect_another_account` |
+| `/s/<segment>/api/v2/accounts/connect/cancel` | `POST`: cancel an owned local new-account sign-in attempt started by `connect_another_account` |
 | `/s/<segment>/api/v2/memory/…` | read-only memory documents ([below](#memory-read-only)) |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>` | one Looptender lane, read-only ([below](#work-read-only)) |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>/report` | the lane's own `report.md`, on request |
@@ -803,6 +805,31 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     the owned attempt with `POST api/v2/accounts/reauth/status` or `POST
     api/v2/accounts/reauth/cancel` carrying `X-Keepgoing-Form: <Info.form>` and
     `{"account": "<handle>", "attemptId": "<id>"}`.
+  - `{"action": "connect_another_account", "provider": "<codex|claude-code>", "label": "<label>"}` —
+    strictly local person-only; starts the isolated provider sign-in flow to add
+    a new `explicit_directory` account with the reviewed label. `prepare` checks
+    provider eligibility (`codex` on macOS/Linux, `claude-code` on macOS arm64;
+    `antigravity` and other providers are refused), environment isolation, label
+    validity (plain text up to 120 characters, no leading/trailing spaces,
+    case-insensitively unique, and within the catalog entry limit), and CLI
+    digest admission (reusing an eligible catalog entry for that provider as a
+    template when present, or discovering the provider CLI on `PATH` otherwise).
+    When the catalog already holds an account for that provider, `preview.lines`
+    includes a caveat noting that account identity is not verified as distinct
+    and that plan terms apply to each subscription. `confirm`
+    (`{"action": "connect_another_account"}`) re-verifies selection and label
+    availability, acquires the selection check guard, enforces the 10-minute
+    attempt lifetime and per-panel attempt cap, and returns both `result` and
+    `connect` (`id`, `accountId`, `provider`, `state`, `expiresAt`, optional
+    `authorizationUrl` for Codex, optional `signInURL`, and `connectedAccountId`
+    once `state` reaches `connected`). Poll or cancel the owned attempt with
+    `POST api/v2/accounts/connect/status` or
+    `POST api/v2/accounts/connect/cancel` carrying `X-Keepgoing-Form: <Info.form>`
+    and `{"provider": "<codex|claude-code>", "attemptId": "<id>"}`. Attempts
+    started by `reauth` cannot be inspected or cancelled through `connect/*`.
+    Snapshot exposure of eligible connect providers (for example a coordinated
+    `accounts.connectProviders` list in `docs/studio-api.schema.json` and
+    `looptender-studio`) and Studio UI wiring remain open follow-up items.
   - `{"action": "remove", "account": "<handle>"}` — strictly local person-only;
     reuses the panel's catalog-removal review and guards. `prepare` writes
     nothing, explains that only the catalog entry in `accounts.json` is removed
@@ -816,14 +843,16 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     `prepare`), removes only the catalog entry, and leaves loop configurations
     and credential files untouched. Studio UI wiring and live acceptance remain
     open.
-  - **Guards for `refresh`, `refresh_quota`, `review_selection`, `use_current_program`, `keep_usage_updated`, `check_sign_in`, `reauth`, and `remove`:** never auto-run on
-    `GET`; `refresh`, `prepare`, `confirm`, `reauth/status`, and `reauth/cancel`
+  - **Guards for `refresh`, `refresh_quota`, `review_selection`, `use_current_program`, `keep_usage_updated`, `check_sign_in`, `reauth`, `connect_another_account`, and `remove`:** never auto-run on
+    `GET`; `refresh`, `prepare`, `confirm`, `reauth/status`, `reauth/cancel`,
+    `connect/status`, and `connect/cancel`
     return `403` with an actionable plain-text explanation for any non-person
     session (BB thread, supervised loop, `--studio-dir`, read-only, or
     controls-only panel) and for any remote Studio request (`POST
     /api/v2/accounts/...` returns `403` on the remote listener). An unknown
     account returns `404`. A missing or mismatched `X-Keepgoing-Form` header on
-    `refresh`, `prepare`, `reauth/status`, or `reauth/cancel` returns `403`; a
+    `refresh`, `prepare`, `reauth/status`, `reauth/cancel`, `connect/status`,
+    or `connect/cancel` returns `403`; a
     reused, expired, cross-session, or mismatched-action token on `confirm`
     returns `outcome: "review_again"`.
 - **`POST api/v2/loops/<key>/prepare` and `confirm`:**

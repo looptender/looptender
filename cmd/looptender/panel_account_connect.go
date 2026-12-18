@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -46,6 +48,8 @@ type panelAccountConnectReview struct {
 type panelAccountConnectAttempt struct {
 	view            panelAccountConnectState
 	session, caller string
+	guardID         string
+	newAccount      bool
 	cancel          context.CancelFunc
 	done            chan struct{}
 }
@@ -267,13 +271,78 @@ func (c *panelChanges) startAccountConnect(session, id, form string) panelChange
 	}
 	return c.executeAccountConnect(session, id, f.connect)
 }
+func accountSelectionForStandalone(dir string, entry accounts.Entry, env []string) (accountQuotaSelection, error) {
+	f, err := accounts.Load(dir)
+	if err != nil {
+		return accountQuotaSelection{}, err
+	}
+	if !panelConnectSupported(entry.Provider) || entry.CLI == "" || entry.Workdir == "" {
+		return accountQuotaSelection{}, accounts.ErrChanged
+	}
+	s := accountQuotaSelection{Entry: entry, Bound: accounts.Context(f, entry, env)}
+	capture := func(path string, wantDir bool) (os.FileInfo, error) {
+		real, err := filepath.EvalSymlinks(path)
+		if err != nil || real != path {
+			return nil, accounts.ErrChanged
+		}
+		info, err := snapshot.Lstat(path)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 || info.IsDir() != wantDir || (!wantDir && !info.Mode().IsRegular()) {
+			return nil, accounts.ErrChanged
+		}
+		return info, nil
+	}
+	if s.CLI, err = capture(accounts.ProgramPath(entry), false); err != nil {
+		return s, err
+	}
+	if s.Workdir, err = capture(entry.Workdir, true); err != nil {
+		return s, err
+	}
+	return s, nil
+}
+
+func accountSelectionForConnect(dir string, entry accounts.Entry, env []string) (accountQuotaSelection, error) {
+	if entry.ID != "" {
+		return accountSelectionForReview(dir, entry.ID, env)
+	}
+	return accountSelectionForStandalone(dir, entry, env)
+}
+
+func accountConnectDiscoverStandalone(dir, provider string, env []string) (accountQuotaSelection, error) {
+	names := []string{"claude"}
+	if provider == "codex" {
+		names = []string{"codex"}
+	}
+	cli, err := accountLookPathForOS(env, runtime.GOOS == "windows", names)
+	if err != nil {
+		return accountQuotaSelection{}, err
+	}
+	wd, err := os.Getwd()
+	if err == nil {
+		wd, err = existingDirectory(wd)
+	}
+	if err != nil {
+		return accountQuotaSelection{}, err
+	}
+	entry := accounts.Entry{Provider: provider, Mode: "explicit_directory", CLI: cli, Workdir: wd}
+	return accountSelectionForStandalone(dir, entry, env)
+}
+
+func accountConnectStandaloneGuardID(provider string) string {
+	sum := sha256.Sum256([]byte("connect:" + provider))
+	return hex.EncodeToString(sum[:16])
+}
+
 func (c *panelChanges) executeAccountConnect(session, id string, review *panelAccountConnectReview) panelChangeReply {
 	dir, err := accountsDirectory(c.reader.accountsDir)
 	if err != nil || !accountConnectEnvironmentAllowed(c.quotaEnv) {
 		return connectRefused("The private selection is unavailable. No sign-in was started.")
 	}
-	c.supersedeAccountConnect(id)
-	guard, err := accounts.CheckGuard(dir, id)
+	guardID := id
+	if review.selection.Entry.ID == "" {
+		guardID = accountConnectStandaloneGuardID(review.selection.Entry.Provider)
+	}
+	c.supersedeAccountConnect(guardID)
+	guard, err := accounts.CheckGuard(dir, guardID)
 	if err != nil {
 		return connectRefused("A check, refresh or sign-in already owns this selection. No sign-in was started.")
 	}
@@ -283,9 +352,15 @@ func (c *panelChanges) executeAccountConnect(session, id string, review *panelAc
 			guard.Release()
 		}
 	}()
-	current, err := accountSelectionForReview(dir, id, c.quotaEnv)
+	current, err := accountSelectionForConnect(dir, review.selection.Entry, c.quotaEnv)
 	if err != nil || !review.selection.same(current) {
 		return connectRefused("The reviewed selection changed. No sign-in was started.")
+	}
+	if review.label != "" {
+		catalog, e := accounts.Load(dir)
+		if e != nil || !accountConnectLabelAvailable(catalog, review.label) {
+			return connectRefused("That account label is no longer available. Choose another label and review again.")
+		}
 	}
 	token := review.attemptID
 	c.mu.Lock()
@@ -301,18 +376,19 @@ func (c *panelChanges) executeAccountConnect(session, id string, review *panelAc
 		return connectRefused("This panel reached its sign-in attempt limit. Reopen it before another reviewed attempt.")
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, accountConnectLifetime)
-	a := &panelAccountConnectAttempt{view: panelAccountConnectState{ID: token, AccountID: id, Provider: current.Entry.Provider, State: "waiting", ExpiresAt: c.now().UTC().Add(accountConnectLifetime)}, session: session, caller: c.caller, cancel: cancel, done: make(chan struct{})}
+	a := &panelAccountConnectAttempt{view: panelAccountConnectState{ID: token, AccountID: review.selection.Entry.ID, Provider: current.Entry.Provider, State: "waiting", ExpiresAt: c.now().UTC().Add(accountConnectLifetime)}, session: session, caller: c.caller, guardID: guardID, newAccount: review.label != "", cancel: cancel, done: make(chan struct{})}
 	c.connectAttempts[token] = a
+	view := a.view
 	c.mu.Unlock()
 	keepGuard = true
 	go c.runAccountConnect(ctx, dir, a, review, guard)
-	return c.readAccountConnect(session, id, token, false)
+	return panelChangeReply{Connect: &view}
 }
-func (c *panelChanges) supersedeAccountConnect(id string) {
+func (c *panelChanges) supersedeAccountConnect(guardID string) {
 	c.mu.Lock()
 	var earlier []*panelAccountConnectAttempt
 	for _, a := range c.connectAttempts {
-		if a.view.AccountID == id && a.caller == c.caller && a.view.State == "waiting" {
+		if (a.guardID == guardID || (a.guardID == "" && a.view.AccountID == guardID)) && a.caller == c.caller && a.view.State == "waiting" {
 			a.view.State = "cancelled"
 			a.view.Reason = "superseded"
 			a.view.AuthorizationURL = ""
@@ -337,6 +413,24 @@ func (c *panelChanges) readAccountConnect(session, id, attempt string, cancel bo
 	defer c.mu.Unlock()
 	a := c.connectAttempts[attempt]
 	if a == nil || a.session != session || a.caller != c.caller || a.view.AccountID != id {
+		return connectRefused("This sign-in attempt is unavailable to this session.")
+	}
+	if cancel && a.view.State == "waiting" {
+		a.view.State = "cancelled"
+		a.view.Reason = "cancelled"
+		a.view.AuthorizationURL = ""
+		a.view.SignInURL = ""
+		a.cancel()
+	}
+	v := a.view
+	return panelChangeReply{Connect: &v}
+}
+
+func (c *panelChanges) readAccountConnectProvider(session, provider, attempt string, cancel bool) panelChangeReply {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a := c.connectAttempts[attempt]
+	if a == nil || a.session != session || a.caller != c.caller || !a.newAccount || a.view.Provider != provider {
 		return connectRefused("This sign-in attempt is unavailable to this session.")
 	}
 	if cancel && a.view.State == "waiting" {
@@ -399,7 +493,7 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 		return
 	}
 	entry.CLI = image
-	fresh, err := accountSelectionForReview(dir, entry.ID, c.quotaEnv)
+	fresh, err := accountSelectionForConnect(dir, review.selection.Entry, c.quotaEnv)
 	if err != nil || !review.selection.same(fresh) {
 		state = "selection_changed"
 		reason = "selection_changed"
@@ -463,7 +557,7 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 	}
 	publishedID := ""
 	err = accounts.Update(dir, func(catalog *accounts.File) error {
-		fresh, e := accountSelectionForReview(dir, entry.ID, c.quotaEnv)
+		fresh, e := accountSelectionForConnect(dir, review.selection.Entry, c.quotaEnv)
 		if e != nil || !review.selection.same(fresh) {
 			return accounts.ErrChanged
 		}
@@ -472,6 +566,29 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 		if e != nil || re != nil || real != contextDir || !os.SameFile(identity, st) || !st.IsDir() || !config.OwnedByUser(st) || st.Mode().Perm()&0077 != 0 {
 			return accounts.ErrChanged
 		}
+		if review.label != "" {
+			if review.selection.Entry.ID != "" {
+				selected := accounts.Find(catalog, review.selection.Entry.ID)
+				if selected == nil || !accounts.SameSelection(*selected, review.selection.Entry) {
+					return accounts.ErrChanged
+				}
+			}
+			if !accountConnectLabelAvailable(*catalog, review.label) {
+				return accounts.ErrChanged
+			}
+			replacement := accounts.Entry{
+				Label:     review.label,
+				Provider:  review.selection.Entry.Provider,
+				Mode:      "explicit_directory",
+				Directory: contextDir,
+				CLI:       review.selection.Entry.CLI,
+				Workdir:   review.selection.Entry.Workdir,
+			}
+			replacement = accounts.NewEntry(*catalog, replacement, c.caller, c.now().UTC(), c.quotaEnv)
+			catalog.Entries = append(catalog.Entries, replacement)
+			publishedID = replacement.ID
+			return nil
+		}
 		selected := accounts.Find(catalog, entry.ID)
 		if selected == nil || !accounts.SameSelection(*selected, review.selection.Entry) {
 			return accounts.ErrChanged
@@ -479,18 +596,8 @@ func (c *panelChanges) runAccountConnect(ctx context.Context, dir string, a *pan
 		replacement := *selected
 		replacement.Mode = "explicit_directory"
 		replacement.Directory = contextDir
-		if review.label != "" {
-			if !accountConnectLabelAvailable(*catalog, review.label) {
-				return accounts.ErrChanged
-			}
-			replacement.Label = review.label
-			replacement = accounts.NewEntry(*catalog, replacement, c.caller, c.now().UTC(), c.quotaEnv)
-			catalog.Entries = append(catalog.Entries, replacement)
-			publishedID = replacement.ID
-		} else {
-			*selected = accounts.Revise(*catalog, *selected, replacement, c.caller, c.now().UTC(), c.quotaEnv)
-			publishedID = selected.ID
-		}
+		*selected = accounts.Revise(*catalog, *selected, replacement, c.caller, c.now().UTC(), c.quotaEnv)
+		publishedID = selected.ID
 		return nil
 	})
 	if err != nil {
