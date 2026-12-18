@@ -147,7 +147,7 @@ Studio has in source today; each open row is a roadmap item under
 | Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 | partial in source: sign in again, review selection, check sign-in, order and reserves; connecting a new account with a label and removing an account missing |
 | Account usage updates on and off (`api/v1/account-usage-updates`) | a switch on each Accounts row | 2 | missing |
 | Saved-accounts snapshot (`api/v1/accounts`) | the Accounts screen reads it through the Studio API | 2 | partial: usage only, not connection or selection state |
-| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 | shipped (#932): ranked standard routes with switch thresholds, reorder, off, on and remove, and each loop's follow-standard or own list; adding a route: the Studio API `add` action is in source (unreleased), the screen is missing; not yet checked against the panel's forms |
+| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 | shipped (#932): ranked standard routes with switch thresholds, reorder, off, on and remove, and each loop's follow-standard or own list. In unreleased source, [Add route](../studio-api.md#routes) lets a person review and confirm a Claude Code or Codex subscription route for the standard list or a headless loop’s own list. Full parity with the classic forms remains unverified |
 | Route plan preview (`api/v1/routes/plan`) | the Routes screen's "what if" view, from the same planner | 2 | shipped (#932), read-only |
 | Send allowance and timing (switch, reserve) | Routes screen, per loop | 2 | shipped (#932): each loop's send allowance and timing reserve, and the device's timing switch |
 | Handoff and local claim approvals (`api/v1/handoff-requests`, `api/v1/local-enrollment`) | Needs-you list, as approvals | 2 | shipped (#936) |
@@ -167,9 +167,10 @@ Every way into the old page now leads to Studio except `looptender panel
 --classic` (and `looptender dock` on Windows, where Studio does not run yet).
 What still keeps the page's code: connecting a new account with a label,
 removing an account, replacing a loop's own build and undoing that change,
-adding a route to a loop, and a page on Windows. The "Studio now" cells were
-checked against the pinned Studio (`ad141134`) on 2026-12-14; the removal pull
-request checks each row against the panel again.
+verifying route additions against the classic forms, and a page on Windows.
+The original comparison used Studio (`ad141134`) on 2026-12-14. The route
+and repository link updates reflect `b65476ac6152`. Check every row against
+the classic page again before removal.
 
 Not panel jobs, but wanted in Studio before or soon after the removal:
 schedules (the [owned schedules](../schedules.md) and their next runs),
