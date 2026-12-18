@@ -2560,7 +2560,7 @@ func (t *tick) record(actErr error) error {
 		t.st.FailedChecks, t.st.FailedSince = 0, time.Time{}
 	}
 	t.st.LastCheck = &state.Check{At: t.now, Version: t.opts.Version,
-		Target: t.res.Target, ObservedTarget: t.observedTarget, ObservedState: t.res.State, ErrorEvidence: t.res.ErrorEvidence, AwaitingInput: t.awaitingInput, RetrySignal: t.res.RetrySignal, ErroredChildren: t.res.ErroredChildren, ErroredChildrenPartial: t.res.ErroredChildrenPartial, ChildErrorNoticeStopped: t.res.ChildErrorNoticeStopped,
+		Target: t.res.Target, ObservedTarget: t.observedTarget, ObservedState: t.res.State, AwaitingInput: t.awaitingInput, RetrySignal: t.res.RetrySignal, ErroredChildren: t.res.ErroredChildren, ErroredChildrenPartial: t.res.ErroredChildrenPartial, ChildErrorNoticeStopped: t.res.ChildErrorNoticeStopped,
 		Action: t.res.Action, Reason: t.res.Reason, Outcome: outcome, DryRun: t.opts.DryRun}
 	if at := t.opts.LastConfigReadAt; !at.IsZero() {
 		t.st.LastCheck.ConfigUnavailable = &state.ConfigUnavailable{LastReadAt: at.UTC()}
@@ -2577,6 +2577,9 @@ func (t *tick) record(actErr error) error {
 	t.saveRouteRecord()
 	if err := state.Save(t.loop.StateDir, t.st); err != nil {
 		return errors.Join(actErr, err)
+	}
+	if err := state.SaveErrorEvidence(t.loop.StateDir, t.now, t.res.ErrorEvidence); err != nil {
+		t.warn("structured error evidence could not be recorded: %v", err)
 	}
 	if !t.opts.DryRun {
 		if t.unreadNext != nil {

@@ -22,7 +22,8 @@ func TestStatusSurfacesErrorEvidenceInTextAndJSON(t *testing.T) {
 	for _, tc := range []struct {
 		name           string
 		observedState  string
-		rawStateJSON   string
+		sidecarAt      time.Time
+		rawSidecarJSON string
 		detail         *evidence.Detail
 		wantTextLine   string
 		wantNoTextLine bool
@@ -30,8 +31,9 @@ func TestStatusSurfacesErrorEvidenceInTextAndJSON(t *testing.T) {
 		wantNoJSON     bool
 	}{
 		{
-			name:          "errored check with structured codex evidence",
+			name:          "errored check with matching structured codex sidecar",
 			observedState: "error",
+			sidecarAt:     now,
 			detail:        &evidence.Detail{Source: "codex_events", Category: "invalid_request_error", Code: "model_not_found", HTTPStatus: evidence.Number(400), ExitCode: evidence.Number(1)},
 			wantTextLine:  "error evidence: source=codex_events, category=invalid_request_error, code=model_not_found, http=400, exit=1",
 			wantJSONCode:  "model_not_found",
@@ -39,21 +41,33 @@ func TestStatusSurfacesErrorEvidenceInTextAndJSON(t *testing.T) {
 		{
 			name:          "errored check with runner exit only",
 			observedState: "error",
+			sidecarAt:     now,
 			detail:        &evidence.Detail{Source: "runner_exit", Category: "unavailable", Code: "unavailable", ExitCode: evidence.Number(2)},
 			wantTextLine:  "error evidence: source=runner_exit, exit=2",
 			wantJSONCode:  "unavailable",
 		},
 		{
-			name:           "idle check omits error evidence",
-			observedState:  "idle",
+			name:           "stale mismatched sidecar checkAt is ignored",
+			observedState:  "error",
+			sidecarAt:      now.Add(-time.Minute),
+			detail:         &evidence.Detail{Source: "codex_events", Code: "model_not_found", HTTPStatus: evidence.Number(400), ExitCode: evidence.Number(1)},
 			wantNoTextLine: true,
 			wantNoJSON:     true,
 		},
 		{
-			name:         "unsanitized state.json errorEvidence is scrubbed",
-			rawStateJSON: `{"checkedAt":"2026-11-09T10:00:00Z","lastCheck":{"at":"2026-11-09T10:00:00Z","target":"primary","observedTarget":"primary","observedState":"error","errorEvidence":{"source":"codex_events","category":"SECRET_CAT","code":"SECRET_CODE","httpStatus":999,"exitCode":1},"action":"reprompt","reason":"error: unknown","outcome":"succeeded"}}` + "\n",
-			wantTextLine: "error evidence: source=codex_events, exit=1",
-			wantJSONCode: "unavailable",
+			name:           "idle check ignores sidecar even if present",
+			observedState:  "idle",
+			sidecarAt:      now,
+			detail:         &evidence.Detail{Source: "codex_events", Code: "model_not_found", ExitCode: evidence.Number(1)},
+			wantNoTextLine: true,
+			wantNoJSON:     true,
+		},
+		{
+			name:           "unsanitized sidecar error-evidence.json is scrubbed",
+			observedState:  "error",
+			rawSidecarJSON: `{"checkAt":"2026-11-09T10:00:00Z","detail":{"source":"codex_events","category":"SECRET_CAT","code":"SECRET_CODE","httpStatus":999,"exitCode":1}}` + "\n",
+			wantTextLine:   "error evidence: source=codex_events, exit=1",
+			wantJSONCode:   "unavailable",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -61,23 +75,25 @@ func TestStatusSurfacesErrorEvidenceInTextAndJSON(t *testing.T) {
 			if err := control.Save(f.state, control.File{Enabled: true}); err != nil {
 				t.Fatal(err)
 			}
-			if tc.rawStateJSON != "" {
-				if err := os.WriteFile(filepath.Join(f.state, state.FileName), []byte(tc.rawStateJSON), 0o600); err != nil {
+			check := &state.Check{
+				At:             now,
+				Version:        "example-build",
+				Target:         state.Primary,
+				ObservedTarget: state.Primary,
+				ObservedState:  tc.observedState,
+				Action:         "none",
+				Reason:         "error: unknown",
+				Outcome:        "succeeded",
+			}
+			if err := state.Save(f.state, state.File{CheckedAt: now, LastCheck: check}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.rawSidecarJSON != "" {
+				if err := os.WriteFile(filepath.Join(f.state, state.ErrorEvidenceFileName), []byte(tc.rawSidecarJSON), 0o600); err != nil {
 					t.Fatal(err)
 				}
-			} else {
-				check := &state.Check{
-					At:             now,
-					Version:        "example-build",
-					Target:         state.Primary,
-					ObservedTarget: state.Primary,
-					ObservedState:  tc.observedState,
-					ErrorEvidence:  tc.detail,
-					Action:         "none",
-					Reason:         "error: unknown",
-					Outcome:        "succeeded",
-				}
-				if err := state.Save(f.state, state.File{CheckedAt: now, LastCheck: check}); err != nil {
+			} else if tc.detail != nil {
+				if err := state.SaveErrorEvidence(f.state, tc.sidecarAt, tc.detail); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -112,17 +128,13 @@ func TestStatusSurfacesErrorEvidenceInTextAndJSON(t *testing.T) {
 				return
 			}
 			var decoded struct {
-				State struct {
-					LastCheck struct {
-						ErrorEvidence *evidence.Detail `json:"errorEvidence"`
-					} `json:"lastCheck"`
-				} `json:"state"`
+				ErrorEvidence *evidence.Detail `json:"errorEvidence"`
 			}
 			if err := json.Unmarshal(jsonOut.Bytes(), &decoded); err != nil {
 				t.Fatalf("decode json status: %v\n%s", err, jsonOut.String())
 			}
-			if decoded.State.LastCheck.ErrorEvidence == nil || decoded.State.LastCheck.ErrorEvidence.Code != tc.wantJSONCode {
-				t.Fatalf("unexpected JSON errorEvidence: %+v", decoded.State.LastCheck.ErrorEvidence)
+			if decoded.ErrorEvidence == nil || decoded.ErrorEvidence.Code != tc.wantJSONCode {
+				t.Fatalf("unexpected JSON errorEvidence: %+v", decoded.ErrorEvidence)
 			}
 		})
 	}

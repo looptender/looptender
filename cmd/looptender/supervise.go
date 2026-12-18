@@ -696,6 +696,7 @@ type statusOut struct {
 	BuildAdoption            *buildAdoptionStatus       `json:"buildAdoption,omitempty"`
 	BuildFreshness           *buildFreshness            `json:"buildFreshness,omitempty"`
 	SupervisorStartRefused   *startRefusal              `json:"supervisorStartRefused,omitempty"`
+	ErrorEvidence            *evidence.Detail           `json:"errorEvidence,omitempty"`
 	GitProgress              *state.ProgressUnavailable `json:"gitProgress,omitempty"`
 	UnreadWorktrees          []unreadWorktreeOut        `json:"unreadWorktrees,omitempty"`
 	DiskSpace                diskSpaceStatus            `json:"diskSpace"`
@@ -708,7 +709,7 @@ type statusOut struct {
 	controlUnreadable, stateUnreadable bool
 }
 
-var stateFields = []string{"state", "targetAgent", "targetSession", "newThreads", "redundancy", "promptSend",
+var stateFields = []string{"state", "errorEvidence", "targetAgent", "targetSession", "newThreads", "redundancy", "promptSend",
 	"limitWait", "turnRetry", "contextWindow", "contextWindowReset", "contextHandoff", "turnUsage", "savings", "refusals", "laneRecovery", "childErrorReport", "takeoverBriefs", "moved"}
 
 func (s statusOut) MarshalJSON() ([]byte, error) {
@@ -1268,7 +1269,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		} else {
 			fmt.Fprintf(w, "observed:  %s; target %s (historical)\n", c.ObservedState, c.ObservedTarget)
 		}
-		if line := errorEvidenceLine(c.ErrorEvidence); c.ObservedState == string(decide.Error) && line != "" {
+		if line := errorEvidenceLine(out.ErrorEvidence); c.ObservedState == string(decide.Error) && line != "" {
 			fmt.Fprintf(w, "error evidence: %s\n", line)
 		}
 		if c.RetrySignal == "declined" {
@@ -1736,6 +1737,9 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 			freshContextOf(ctl.Enabled, ctl.Paused, ctl.Stop, ctl.AwaitingUser, ctl.Completed, ctl.SupersededBy != "", freshServiceOf(l.StateDir)))
 	}
 	out.SupervisorStartRefused = currentStartRefusal(l.StateDir, st.CheckedAt, out.Daemon)
+	if !out.stateUnreadable && st.LastCheck != nil && st.LastCheck.ObservedState == string(decide.Error) {
+		out.ErrorEvidence = state.LoadErrorEvidence(l.StateDir, st.LastCheck.At)
+	}
 	out.GitProgress = state.LoadProgressUnavailable(l.StateDir, st.CheckedAt)
 	out.UnreadWorktrees, _ = loadUnreadWorktrees(l.StateDir)
 	out.DiskSpace = describeDiskSpace(l.StateDir)

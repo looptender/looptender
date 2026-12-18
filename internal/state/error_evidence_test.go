@@ -10,7 +10,7 @@ import (
 	"github.com/looptender/looptender/internal/evidence"
 )
 
-func TestStateAndEventErrorEvidenceCompatibilityAndPrivacy(t *testing.T) {
+func TestStateAndEventErrorEvidenceSidecarAndPrivacy(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 
@@ -22,44 +22,35 @@ func TestStateAndEventErrorEvidenceCompatibilityAndPrivacy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.LastCheck == nil || loaded.LastCheck.ErrorEvidence != nil {
-		t.Fatalf("legacy state unexpectedly populated errorEvidence: %+v", loaded.LastCheck)
-	}
-
-	if err := Save(dir, File{LastCheck: &Check{At: now, Target: Primary, ObservedState: "idle", Action: "none", Reason: "idle", Outcome: "succeeded"}}); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, FileName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(raw), "errorEvidence") {
-		t.Fatalf("non-error check wrote errorEvidence: %s", raw)
+	if loaded.LastCheck == nil || LoadErrorEvidence(dir, loaded.LastCheck.At) != nil {
+		t.Fatalf("missing sidecar unexpectedly loaded error evidence")
 	}
 
 	detail := evidence.Clean(evidence.Detail{Source: "codex_events", Category: "invalid_request_error", Code: "model_not_found", HTTPStatus: evidence.Number(400), ExitCode: evidence.Number(1)})
-	if err := Save(dir, File{LastCheck: &Check{At: now, Target: Primary, ObservedState: "error", ErrorEvidence: &detail, Action: "reprompt", Reason: "error: unknown", Outcome: "succeeded"}}); err != nil {
+	if err := SaveErrorEvidence(dir, now, &detail); err != nil {
 		t.Fatal(err)
 	}
-	roundTrip, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := roundTrip.LastCheck.ErrorEvidence
+	got := LoadErrorEvidence(dir, now)
 	if got == nil || got.Source != "codex_events" || got.Category != "invalid_request_error" || got.Code != "model_not_found" || got.HTTPStatus == nil || *got.HTTPStatus != 400 || got.ExitCode == nil || *got.ExitCode != 1 {
-		t.Fatalf("round-trip lost errorEvidence: %+v", got)
+		t.Fatalf("round-trip lost error evidence: %+v", got)
+	}
+	if stale := LoadErrorEvidence(dir, now.Add(time.Second)); stale != nil {
+		t.Fatalf("mismatched checkAt returned stale sidecar: %+v", stale)
 	}
 
-	tampered := `{"lastCheck":{"at":"2030-01-02T03:04:05Z","target":"primary","observedState":"error","errorEvidence":{"source":"codex_events","category":"SECRET_CAT","code":"SECRET_CODE","httpStatus":999,"exitCode":-1},"action":"reprompt","reason":"error: unknown","outcome":"succeeded"}}` + "\n"
-	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(tampered), 0o600); err != nil {
+	tampered := `{"checkAt":"2030-01-02T03:04:05Z","detail":{"source":"codex_events","category":"SECRET_CAT","code":"SECRET_CODE","httpStatus":999,"exitCode":-1}}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, ErrorEvidenceFileName), []byte(tampered), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	sanitized, err := Load(dir)
-	if err != nil {
+	if ev := LoadErrorEvidence(dir, now); ev == nil || ev.Category != "unavailable" || ev.Code != "unavailable" || ev.HTTPStatus != nil || ev.ExitCode != nil {
+		t.Fatalf("tampered error-evidence.json was not cleaned on load: %+v", ev)
+	}
+
+	if err := SaveErrorEvidence(dir, now.Add(time.Minute), nil); err != nil {
 		t.Fatal(err)
 	}
-	if ev := sanitized.LastCheck.ErrorEvidence; ev == nil || ev.Category != "unavailable" || ev.Code != "unavailable" || ev.HTTPStatus != nil || ev.ExitCode != nil {
-		t.Fatalf("tampered errorEvidence was not cleaned on load: %+v", ev)
+	if _, err := os.Stat(filepath.Join(dir, ErrorEvidenceFileName)); !os.IsNotExist(err) {
+		t.Fatalf("non-error save did not remove sidecar: %v", err)
 	}
 
 	if err := Append(dir, Event{At: now, Loop: "example-loop", Event: "tick", State: "idle", Outcome: "succeeded"}); err != nil {

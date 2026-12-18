@@ -654,7 +654,6 @@ type Check struct {
 	Target                  string             `json:"target"`
 	ObservedTarget          string             `json:"observedTarget,omitempty"`
 	ObservedState           string             `json:"observedState"`
-	ErrorEvidence           *evidence.Detail   `json:"errorEvidence,omitempty"`
 	AwaitingInput           bool               `json:"awaitingInput,omitempty"`
 	RetrySignal             string             `json:"retrySignal,omitempty"`
 	ErroredChildren         int                `json:"erroredChildren,omitempty"`
@@ -700,10 +699,6 @@ func Load(stateDir string) (File, error) {
 	}
 	if f.GoalCopy != nil && !f.GoalCopy.Valid() {
 		f.GoalCopy = nil
-	}
-	if f.LastCheck != nil && f.LastCheck.ErrorEvidence != nil {
-		cleaned := evidence.Clean(*f.LastCheck.ErrorEvidence)
-		f.LastCheck.ErrorEvidence = &cleaned
 	}
 	return f, nil
 }

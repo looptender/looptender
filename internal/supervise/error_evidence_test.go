@@ -103,21 +103,28 @@ func TestTickPersistsSanitizedErrorEvidenceWithoutWeakeningFailover(t *testing.T
 				t.Fatal(err)
 			}
 
+			if strings.Contains(string(stateBytes), "errorEvidence") {
+				t.Fatalf("state.json must not include errorEvidence (format 11): %s", stateBytes)
+			}
 			if tc.wantNoFailover && (res.Handoff != nil || st.Target() != state.Primary) {
 				t.Fatalf("unknown error unexpectedly failed over: handoff=%+v target=%q", res.Handoff, st.Target())
 			}
 			if tc.forbidSubstr != "" {
-				if strings.Contains(string(stateBytes), tc.forbidSubstr) || strings.Contains(string(runsBytes), tc.forbidSubstr) {
-					t.Fatalf("secret leaked into persisted files:\nstate=%s\nruns=%s", stateBytes, runsBytes)
+				sidecarBytes, _ := os.ReadFile(filepath.Join(w.dir, state.ErrorEvidenceFileName))
+				if strings.Contains(string(stateBytes), tc.forbidSubstr) || strings.Contains(string(runsBytes), tc.forbidSubstr) || strings.Contains(string(sidecarBytes), tc.forbidSubstr) {
+					t.Fatalf("secret leaked into persisted files:\nstate=%s\nruns=%s\nsidecar=%s", stateBytes, runsBytes, sidecarBytes)
 				}
 			}
 
 			if !tc.wantEvidence {
-				if res.ErrorEvidence != nil || st.LastCheck.ErrorEvidence != nil {
-					t.Fatalf("non-error tick recorded errorEvidence: res=%+v last=%+v", res.ErrorEvidence, st.LastCheck.ErrorEvidence)
+				if res.ErrorEvidence != nil || state.LoadErrorEvidence(w.dir, st.LastCheck.At) != nil {
+					t.Fatalf("non-error tick recorded errorEvidence: res=%+v", res.ErrorEvidence)
 				}
-				if strings.Contains(string(stateBytes), "errorEvidence") || strings.Contains(string(runsBytes), "errorEvidence") {
-					t.Fatalf("non-error tick serialized errorEvidence:\nstate=%s\nruns=%s", stateBytes, runsBytes)
+				if _, err := os.Stat(filepath.Join(w.dir, state.ErrorEvidenceFileName)); !os.IsNotExist(err) {
+					t.Fatalf("non-error tick left error-evidence.json behind: %v", err)
+				}
+				if strings.Contains(string(runsBytes), "errorEvidence") {
+					t.Fatalf("non-error tick serialized errorEvidence:\nruns=%s", runsBytes)
 				}
 				return
 			}
@@ -138,13 +145,21 @@ func TestTickPersistsSanitizedErrorEvidenceWithoutWeakeningFailover(t *testing.T
 				}
 			}
 			checkDetail("result", res.ErrorEvidence)
-			checkDetail("lastCheck", st.LastCheck.ErrorEvidence)
+			checkDetail("sidecar", state.LoadErrorEvidence(w.dir, st.LastCheck.At))
 
 			var ev state.Event
 			if err := json.Unmarshal([]byte(strings.TrimSpace(string(runsBytes))), &ev); err != nil {
 				t.Fatalf("unmarshal runs.jsonl: %v (%s)", err, runsBytes)
 			}
 			checkDetail("runs.jsonl", ev.ErrorEvidence)
+
+			w.adapters[state.Primary].obs = decide.Observation{State: decide.Active}
+			if _, err := Tick(context.Background(), w.cfg, w.opts(now.Add(time.Minute))); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(w.dir, state.ErrorEvidenceFileName)); !os.IsNotExist(err) {
+				t.Fatalf("subsequent non-error tick did not clear error-evidence.json: %v", err)
+			}
 		})
 	}
 }
