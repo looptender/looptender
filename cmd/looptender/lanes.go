@@ -99,13 +99,15 @@ func lanesCommand(e env, args []string, run, listRun doctorRun) int {
 			return lanesRecordCommand(e, args[1:])
 		case "records":
 			return lanesRecordsCommand(e, args[1:])
+		case "codex-profile":
+			return lanesCodexProfileCommand(e, args[1:])
 		case "enable":
 			return lanesEnableCommand(e, args[1:], true)
 		case "disable":
 			return lanesEnableCommand(e, args[1:], false)
 		}
 	}
-	e.errf("usage: looptender lanes inventory|cleanup|spawn|list|show|record|records|enable|disable; see lanes <command> --help")
+	e.errf("usage: looptender lanes inventory|cleanup|spawn|list|show|record|records|codex-profile|enable|disable; see lanes <command> --help")
 	return exitUsage
 }
 

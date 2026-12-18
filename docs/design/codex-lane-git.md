@@ -2,9 +2,14 @@
 
 Status: decided by the owner on 2026-12-14. Decisions 2, 3 and 4 (the
 per-lane repository, the generated profile and lane network) are in source,
-unreleased, behind `lanes enable --lane-git`
-([Looptender lanes](../native-lanes.md#git-for-codex-lanes-unreleased)); 5, 6
-and 7 are not built yet. The facts
+unreleased, behind [`lanes enable --lane-git`](../native-lanes.md#git-for-codex-lanes-unreleased).
+Decision 7 is also in source, unreleased. The read-only
+[`lanes codex-profile --coordinator` command](../native-lanes.md#git-for-a-codex-coordinator-unreleased)
+prints a recommendation for a linked worktree. The person writes and selects
+the profile. `lanes enable` reports only what the primary route declares in
+`codex.extra_args`. Neither command verifies effective Git access.
+Decisions 5 (lane-only routes) and 6 (a coordinator's `await-user` request
+file) remain pending. The facts
 in section 1 were shown on 2026-12-14 with Codex 0.177.3's own sandbox on a
 fictional repository; no model request was made and no real repository or
 loop was touched.
