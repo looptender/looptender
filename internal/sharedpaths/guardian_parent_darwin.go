@@ -55,12 +55,30 @@ func runGuardianOwned(ctx context.Context, b budget, p *guardianExecutable, d gu
 	})
 }
 
+type guardianKevent func(int, []unix.Kevent_t, []unix.Kevent_t, *unix.Timespec) (int, error)
+
 type guardianParentOps struct {
+	onGo       func()
+	kevent     guardianKevent
 	command    func(string) *exec.Cmd
 	signal     func(int, syscall.Signal) error
 	closeFile  func(*os.File) error
 	beforeReap func(int)
 	onTerminal func(int)
+}
+
+func waitForGuardianExit(kq int, kevent guardianKevent, end time.Time) {
+	var events [1]unix.Kevent_t
+	for {
+		left := time.Until(end)
+		if left <= 0 {
+			return
+		}
+		timeout := unix.NsecToTimespec(int64(left))
+		if _, err := kevent(kq, nil, events[:], &timeout); err != unix.EINTR {
+			return
+		}
+	}
 }
 
 func guardianParent(ctx context.Context, b budget, p *guardianExecutable, d guardianDescriptor, ops guardianParentOps) (res commandResult, err error) {
@@ -92,6 +110,10 @@ func guardianParent(ctx context.Context, b budget, p *guardianExecutable, d guar
 	packet := make([]byte, 4+len(raw))
 	binary.BigEndian.PutUint32(packet[:4], uint32(len(raw)))
 	copy(packet[4:], raw)
+	kevent := ops.kevent
+	if kevent == nil {
+		kevent = unix.Kevent
+	}
 	signal := ops.signal
 	if signal == nil {
 		signal = unix.Kill
@@ -171,6 +193,7 @@ func guardianParent(ctx context.Context, b budget, p *guardianExecutable, d guar
 		return res, errUnavailable
 	}
 	pid := cmd.Process.Pid
+	goSent, exitPending := false, false
 	attempted := false
 	signalOK := false
 	kill := func() {
@@ -181,12 +204,24 @@ func guardianParent(ctx context.Context, b budget, p *guardianExecutable, d guar
 		signalOK = signal(-pid, unix.SIGKILL) == nil
 	}
 	defer func() {
+		var cleanupEnd time.Time
+		if err != nil && goSent && !attempted {
+			start := time.Now()
+			cleanupEnd = start.Add(time.Second)
+			if closeFile(controlW) == nil && exitPending {
+				waitForGuardianExit(kq, kevent, start.Add(100*time.Millisecond))
+			}
+		}
 		kill()
 		if ops.beforeReap != nil {
 			ops.beforeReap(pid)
 		}
 		done := make(chan error, 1)
 		go func() { done <- cmd.Wait() }()
+		reapWait := time.Second
+		if !cleanupEnd.IsZero() {
+			reapWait = time.Until(cleanupEnd)
+		}
 		select {
 		case waitErr := <-done:
 			if cmd.ProcessState == nil {
@@ -206,7 +241,7 @@ func guardianParent(ctx context.Context, b budget, p *guardianExecutable, d guar
 				err = errUnavailable
 				res.settled = false
 			}
-		case <-time.After(time.Second):
+		case <-time.After(reapWait):
 			err = errUnavailable
 			res.settled = false
 		}
@@ -226,7 +261,7 @@ func guardianParent(ctx context.Context, b budget, p *guardianExecutable, d guar
 		}
 	}
 	change := []unix.Kevent_t{{Ident: uint64(pid), Filter: unix.EVFILT_PROC, Flags: unix.EV_ADD | unix.EV_ONESHOT, Fflags: unix.NOTE_EXIT}}
-	if _, e = unix.Kevent(kq, change, nil, nil); e != nil {
+	if _, e = kevent(kq, change, nil, nil); e != nil {
 		return res, errUnavailable
 	}
 	pg, e := unix.Getpgid(pid)
@@ -235,7 +270,8 @@ func guardianParent(ctx context.Context, b budget, p *guardianExecutable, d guar
 	}
 	var reader guardianStatusReader
 	var terminal guardianStatus
-	ready, goSent, exitSeen := false, false, false
+	ready, exitSeen := false, false
+	exitPending = true
 	open := map[int]bool{outFD: true, errFD: true, statusFD: true}
 	stderrBytes := 0
 	var chunk [8192]byte
@@ -245,11 +281,13 @@ func guardianParent(ctx context.Context, b budget, p *guardianExecutable, d guar
 			return res, errUnavailable
 		}
 		zero := unix.Timespec{}
-		n, ke := unix.Kevent(kq, nil, events[:], &zero)
+		n, ke := kevent(kq, nil, events[:], &zero)
 		if ke != nil && ke != unix.EINTR {
+			exitPending = false
 			return res, errUnavailable
 		}
 		if n > 0 {
+			exitPending = false
 			ev := events[0]
 			if ev.Flags&unix.EV_ERROR != 0 || ev.Filter != unix.EVFILT_PROC || ev.Ident != uint64(pid) || ev.Fflags&unix.NOTE_EXIT == 0 {
 				return res, errUnavailable
@@ -303,6 +341,9 @@ func guardianParent(ctx context.Context, b budget, p *guardianExecutable, d guar
 									return res, errUnavailable
 								}
 								goSent = true
+								if ops.onGo != nil {
+									ops.onGo()
+								}
 							} else {
 								if !goSent {
 									return res, errUnavailable

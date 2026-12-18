@@ -80,7 +80,7 @@ type guardianFixtureProcess struct {
 	cmd             *exec.Cmd
 	control, status *os.File
 	binding         guardianBinding
-	waited          bool
+	done            chan struct{}
 	stdout, stderr  bytes.Buffer
 }
 
@@ -117,13 +117,14 @@ func launchGuardianRaw(t *testing.T, mode string, budget uint64, mutate func([]b
 	_ = cr.Close()
 	_ = sw.Close()
 	t.Cleanup(func() {
-		if !p.waited {
-			_ = unix.Kill(-p.cmd.Process.Pid, unix.SIGKILL)
-			_ = p.cmd.Wait()
-			p.waited = true
+		if p.done == nil {
+			if err := p.killGroup(); err != nil && err != unix.ESRCH {
+				t.Error("guardian cleanup", err)
+			}
 		}
 		_ = cw.Close()
 		_ = sr.Close()
+		<-p.wait()
 	})
 	d := guardianFixture()
 	d.Scratch = t.TempDir()
@@ -164,22 +165,81 @@ func (p *guardianFixtureProcess) record(t *testing.T) guardianStatus {
 	}
 	return s
 }
+func (p *guardianFixtureProcess) killGroup() error {
+	pid := p.cmd.Process.Pid
+	if p.done != nil || pid <= 1 {
+		return unix.EINVAL
+	}
+	group, err := unix.Getpgid(pid)
+	if err != nil {
+		return err
+	}
+	if group != pid {
+		return unix.EINVAL
+	}
+	return unix.Kill(-pid, unix.SIGKILL)
+}
+
+func (p *guardianFixtureProcess) wait() <-chan struct{} {
+	if p.done == nil {
+		p.done = make(chan struct{})
+		go func() {
+			_ = p.cmd.Wait()
+			close(p.done)
+		}()
+	}
+	return p.done
+}
+
 func (p *guardianFixtureProcess) reap(t *testing.T, signal bool) {
 	t.Helper()
 	if signal {
-		if e := unix.Kill(-p.cmd.Process.Pid, unix.SIGKILL); e != nil {
+		if e := p.killGroup(); e != nil {
 			t.Fatal("owned live group kill", e)
 		}
 	}
-	done := make(chan error, 1)
-	go func() { done <- p.cmd.Wait() }()
-	select {
-	case <-done:
-		p.waited = true
-	case <-time.After(3 * time.Second):
+	if !p.settle(time.After(3 * time.Second)) {
 		t.Fatal("fixture did not settle")
 	}
 }
+
+func (p *guardianFixtureProcess) settle(timeout <-chan time.Time) bool {
+	select {
+	case <-p.wait():
+		return true
+	case <-timeout:
+		return false
+	}
+}
+
+func TestGuardianFixtureTimeoutCleanup(t *testing.T) {
+	var p *guardianFixtureProcess
+	if !t.Run("before-go", func(t *testing.T) {
+		p = launchGuardianFixture(t, "normal", 4000)
+		if p.record(t).Type != 1 {
+			t.Fatal("ready")
+		}
+		expired := make(chan time.Time)
+		close(expired)
+		if p.settle(expired) {
+			t.Fatal("timeout reported as settled")
+		}
+	}) {
+		return
+	}
+	select {
+	case <-p.done:
+	default:
+		t.Fatal("cleanup returned before Wait")
+	}
+	if p.killGroup() != unix.EINVAL {
+		t.Fatal("group signal allowed after wait")
+	}
+	if p.cmd.ProcessState == nil || p.cmd.ProcessState.ExitCode() != 2 {
+		t.Fatal("cleanup did not join guardian refusing closed control", p.cmd.ProcessState)
+	}
+}
+
 func TestGuardianNativeWorkerStatus(t *testing.T) {
 	for _, tc := range []struct {
 		mode string
