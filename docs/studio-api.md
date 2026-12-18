@@ -22,7 +22,7 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/events` | server-sent events (below) |
 | `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a loop change (`pause`, `stop`, `resume`, `archive`/`ignore`, `unarchive`/`unignore`, `follow_standard`, `own`, `move`, `open_pause`, `open_session`, `open_hand_back`), or a bulk change on `<key> = all` (`pause`, `stop`); returns a review |
 | `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed loop or bulk (`all`) change, once |
-| `/s/<segment>/api/v2/accounts/prepare` | `POST`: prepare an Accounts routing, personal reserve, quota refresh, or re-authentication action, returns a review |
+| `/s/<segment>/api/v2/accounts/prepare` | `POST`: prepare an Accounts routing, personal reserve, quota refresh, re-authentication, or catalog removal action, returns a review |
 | `/s/<segment>/api/v2/accounts/confirm` | `POST`: carry out a reviewed Accounts action, once |
 | `/s/<segment>/api/v2/accounts/refresh` | `POST`: one-click read-only quota refresh for one account (strictly local person-only) |
 | `/s/<segment>/api/v2/accounts/check` | `POST`: one-click sign-in check for one account: runs the provider's own status command and records which login answered (strictly local person-only) |
@@ -451,8 +451,9 @@ never counted. Today the caveats are the plan-terms line when turning on
 subscription switching, "Not checked: it is your statement" and "Older
 looptender builds refuse the accounts file" when marking a default login, the
 warnings of a route change, a held occurrence when enabling a schedule, a way
-to open a session that nobody has tried, and "Account identity is not verified"
-when reviewing an account selection. `Result` has `outcome` (`done`, `refused`, `review_again`,
+to open a session that nobody has tried, "Account identity is not verified"
+when reviewing an account selection, and route-reference or incomplete-registry
+warnings when removing an account from the catalog. `Result` has `outcome` (`done`, `refused`, `review_again`,
 `succeeded`, `failed`, `unavailable`, `uncertain`), `text`, and `retry` when a
 fresh review may succeed.
 
@@ -802,7 +803,20 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     the owned attempt with `POST api/v2/accounts/reauth/status` or `POST
     api/v2/accounts/reauth/cancel` carrying `X-Keepgoing-Form: <Info.form>` and
     `{"account": "<handle>", "attemptId": "<id>"}`.
-  - **Guards for `refresh`, `refresh_quota`, `review_selection`, `use_current_program`, `keep_usage_updated`, `check_sign_in`, and `reauth`:** never auto-run on
+  - `{"action": "remove", "account": "<handle>"}` — strictly local person-only;
+    reuses the panel's catalog-removal review and guards. `prepare` writes
+    nothing, explains that only the catalog entry in `accounts.json` is removed
+    while provider credentials, sign-ins, config directories, and files on disk
+    stay untouched, marks any registered loop route references (or an
+    incomplete registry read) as a caveat, and binds the 2-minute single-use
+    review token to the entry's exact revision. `confirm`
+    (`{"action": "remove"}`) acquires the account's check guard (refusing while
+    a check or quota refresh is running), verifies the revision under the
+    catalog lock (refusing with `retry: true` if the entry changed since
+    `prepare`), removes only the catalog entry, and leaves loop configurations
+    and credential files untouched. Studio UI wiring and live acceptance remain
+    open.
+  - **Guards for `refresh`, `refresh_quota`, `review_selection`, `use_current_program`, `keep_usage_updated`, `check_sign_in`, `reauth`, and `remove`:** never auto-run on
     `GET`; `refresh`, `prepare`, `confirm`, `reauth/status`, and `reauth/cancel`
     return `403` with an actionable plain-text explanation for any non-person
     session (BB thread, supervised loop, `--studio-dir`, read-only, or
