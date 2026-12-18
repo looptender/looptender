@@ -154,7 +154,7 @@ Studio has in source today; each open row is a roadmap item under
 | Enrollment grants (enroll, advance, re-enroll) | the same approvals, each with the OS presence check; withdraw never prompts | 2 | shipped (#936), with the macOS presence helper (#820); no person has confirmed the real prompt |
 | Ignoring a loop (`api/v1/loops/ignored`) | a loop action in the detail drawer | 2 | shipped (#930), labelled Archive |
 | Showing identifiers on request | a per-session switch in Studio settings | 2 | shipped (#928) |
-| Build replacement (Versions) | a CLI step; Studio shows the build in its header | 2 | header shows the build. [Replacement and Undo](../operations.md#replacing-a-loops-private-build) still require the classic page. No CLI-only equivalent yet |
+| Build replacement (Versions) | a CLI step; Studio shows the build in its header | 2 | header shows the build; CLI-only `looptender build replace` and `looptender build undo` are in unreleased source (offline/fixture-verified; live replacement unverified), sharing the same guards and private backups as the classic page ([guide](../operations.md#replacing-a-loops-private-build)) |
 | Notification choices | Studio settings, one row each | 2 | shipped (#928) |
 | Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 | shipped: state, reason, route, lanes, wakes, last check, and limits and build freshness (#930) |
 | Loop page: assignments | the detail drawer | 2 | shipped (#930) |
@@ -166,7 +166,7 @@ Studio has in source today; each open row is a roadmap item under
 Every way into the old page now leads to Studio except `looptender panel
 --classic` (and `looptender dock` on Windows, where Studio does not run yet).
 What still keeps the page's code: connecting a new account with a label,
-removing an account, replacing a loop's own build and undoing that change,
+removing an account, live verification of CLI build replacement and Undo,
 verifying route additions against the classic forms, and a page on Windows.
 The original comparison used Studio (`ad141134`) on 2026-12-14. The route
 validation and repository link updates reflect `01d15bd939b4` (offline and
