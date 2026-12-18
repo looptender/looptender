@@ -1,0 +1,1 @@
+- When a BB Claude thread uses the directory for one saved account and its route names another, `status`, the panel map and Studio now show the mismatch without guessing whose limits apply. The loop still counts toward the account named on the route.

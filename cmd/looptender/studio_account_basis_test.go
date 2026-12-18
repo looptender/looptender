@@ -12,8 +12,8 @@ func TestStudioSaysWhyALoopIsOnAnAccount(t *testing.T) {
 	r := dockReport{ReadAt: now, Complete: true,
 		Loops: []dockLoop{
 			{Key: "l000000000001", Name: "example-stated", State: "supervising", Provider: "claude-code",
-				RouteAccount: &observedAccount{State: observedDirectoryOf, Provider: "claude-code", Label: "claude-b", Configured: "claude-a", Differs: true,
-					Text: "running on the directory of claude-b, not claude-a that its route names, so its limits are claude-b's", Seen: "seen 2 h ago, in a BB thread's turn"}},
+				RouteAccount: (&observedAccount{State: observedDirectoryOf, Provider: "claude-code", Card: "b", Label: "claude-b",
+					Text: "running on the directory of claude-b · login never checked", Seen: "seen 2 h ago, in a BB thread's turn"}).againstConfigured("claude-a", nil, nil)},
 			{Key: "l000000000002", Name: "example-assumed", State: "supervising", Provider: "codex"},
 			{Key: "l000000000003", Name: "example-observed", State: "supervising", Provider: "claude-code"},
 		},
@@ -32,7 +32,7 @@ func TestStudioSaysWhyALoopIsOnAnAccount(t *testing.T) {
 	}
 	stated := byName["example-stated"]
 	if stated.Account != "claude-a" || stated.AccountBasis != "stated" ||
-		stated.AccountNote != "Its Claude thread is running on the directory of claude-b, not claude-a that its route names, so its limits are claude-b's (seen 2 h ago, in a BB thread's turn)." {
+		stated.AccountNote != "Its Claude thread is using the directory for claude-b, but its route names claude-a · unclear whose limits apply · login never checked (seen 2 h ago, in a BB thread's turn)." {
 		t.Errorf("stated: %+v", stated)
 	}
 	assumed := byName["example-assumed"]

@@ -63,7 +63,7 @@ func (o *observedAccount) againstConfigured(statedID string, catalog *accounts.F
 	o.Configured, o.Differs = label, true
 	if o.State == observedDirectoryOf {
 		_, checked, _ := strings.Cut(o.Text, " · ")
-		o.Text = "running on the directory of " + o.Label + ", not " + label + " that its route names, so its limits are " + o.Label + "'s"
+		o.Text = "using the directory for " + o.Label + ", but its route names " + label + " · unclear whose limits apply"
 		if checked != "" {
 			o.Text += " · " + checked
 		}

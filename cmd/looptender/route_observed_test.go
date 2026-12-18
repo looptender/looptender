@@ -221,8 +221,13 @@ func TestRouteAccountStatusDockAndNoteCommand(t *testing.T) {
 	onB := agent
 	onB.Account = idB
 	byB := accounts.CheckRoute(&catalog, onB)
+	b.Reset()
+	printRouteAccount(&b, describeRouteAccount(stateDir, onB, now), now)
+	if b.String() != "account (a BB Claude thread): using the directory for Example Claude A, but its route names Example Claude B · unclear whose limits apply · login never checked (seen 5 min ago, in the environment a supervisor was started with)\n" {
+		t.Errorf("%q", b.String())
+	}
 	o := dockObservedAccount(in, onB, &byB, now)
-	if o == nil || !o.Differs || o.Card != idA || o.Configured != "Example Claude B" || !strings.Contains(o.Text, "not Example Claude B that its route names") {
+	if o == nil || !o.Differs || o.Card != idA || o.Configured != "Example Claude B" || o.Text != "using the directory for Example Claude A, but its route names Example Claude B · unclear whose limits apply · login never checked" {
 		t.Fatalf("a stated route observed on another account shows no mismatch: %+v", o)
 	}
 	in.Logins = map[string]accounts.LoginEntry{idA: {ID: idA, Last: accounts.LoginMark{Fingerprint: "fp-example", At: now}}, idB: {ID: idB, Last: accounts.LoginMark{Fingerprint: "fp-example", At: now}}}
@@ -392,11 +397,11 @@ func TestObservedAccountAgainstTheRoutesAccount(t *testing.T) {
 		text         string
 	}{
 		{"the route names the observed account", idA, record(dirA), false, "running on the directory of Example A · login never checked"},
-		{"the route names another account", idA, record(dirB), true, "running on the directory of Example B, not Example A that its route names, so its limits are Example B's · login never checked"},
+		{"the route names another account", idA, record(dirB), true, "using the directory for Example B, but its route names Example A · unclear whose limits apply · login never checked"},
 		{"a directory no saved account names", idA, record(filepath.Join(root, "example-z")), true, "running on a directory no saved account names, not Example A that its route names."},
 		{"no account named on the route", "", record(dirB), false, "running on the directory of Example B · login never checked"},
 		{"nothing observed", idA, nil, false, "unknown: nothing has been observed."},
-		{"the route names an account the catalog lacks", strings.Repeat("f", 32), record(dirB), true, "running on the directory of Example B, not " + strings.Repeat("f", 32) + " that its route names"},
+		{"the route names an account the catalog lacks", strings.Repeat("f", 32), record(dirB), true, "using the directory for Example B, but its route names " + strings.Repeat("f", 32) + " · unclear whose limits apply"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got := observeRouteAccount("claude-code", c.rec, nil, catalog, nil, now).againstConfigured(c.stated, catalog, nil)
@@ -410,6 +415,12 @@ func TestObservedAccountAgainstTheRoutesAccount(t *testing.T) {
 				t.Fatal("a directory path reached the text")
 			}
 		})
+	}
+	checked := now.Add(-24 * time.Hour)
+	logins := map[string]accounts.LoginEntry{idB: {Last: accounts.LoginMark{At: checked}}}
+	got := observeRouteAccount("claude-code", record(dirB), nil, catalog, logins, now).againstConfigured(idA, catalog, logins)
+	if got.LoginCheckedAt == nil || !got.LoginCheckedAt.Equal(checked) || got.Text != "using the directory for Example B, but its route names Example A · unclear whose limits apply · login last checked 2030-01-01" {
+		t.Fatalf("previously checked login: %+v", got)
 	}
 }
 
