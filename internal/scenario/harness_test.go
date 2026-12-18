@@ -792,10 +792,6 @@ func signalTermination(s *Step) string {
 
 type Waiting string
 
-const (
-	WaitChildRecovery Waiting = "lane recovery is opt-in and off here (bb.children.retry_errored)"
-)
-
 func (w *World) Known(s *Step, waiting []Waiting, name string, err error) {
 	w.t.Helper()
 	var names []string

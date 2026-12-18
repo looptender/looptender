@@ -2,8 +2,11 @@ package scenario
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/prompt"
 )
 
 type outage struct {
@@ -11,7 +14,6 @@ type outage struct {
 	length       time.Duration
 	checks       []time.Duration
 	laneRecovery bool
-	known        map[string][]Waiting
 }
 
 const (
@@ -19,13 +21,11 @@ const (
 	expectNoHoldOffline   = "no hold is raised while the network is down"
 	expectNetworkShown    = "each check while the network is down says so"
 	expectNoReportOffline = "nothing is reported while the network is down"
-	expectRecoveredOnce   = "the first check online recovers the failed turn once, by retry, without a new prompt"
+	expectRecoveredOnce   = "the first check online re-prompts the saved session once"
 	expectWaitsAtPortal   = "behind a captive portal the loop waits: nothing sent, no hold"
 	expectNotHeldOnline   = "the loop is not held when the network returns"
 	expectNoPerson        = "the loop recovers without a person"
 	expectNoNudge         = "a turn working again after the outage is not nudged for the time the network was down"
-	expectChildRecovered  = "the child's failed turn is retried once when the network returns"
-	expectTwoSends        = "the agent receives two things in the whole journey: the wake and one retry"
 	expectOnlyComplete    = "the only report in the whole journey is the completion"
 )
 
@@ -52,12 +52,6 @@ var outages = []outage{
 	},
 }
 
-var outageKnown = map[string][]Waiting{
-	expectRecoveredOnce:  Waits(WaitChildRecovery),
-	expectChildRecovered: Waits(WaitChildRecovery),
-	expectTwoSends:       Waits(WaitChildRecovery),
-}
-
 func TestScenarioOutage(t *testing.T) {
 	t.Parallel()
 	for _, o := range outages {
@@ -67,11 +61,9 @@ func TestScenarioOutage(t *testing.T) {
 			t.Parallel()
 			runOutage(t, on)
 		})
-		off := o
-		off.known = outageKnown
 		t.Run(o.name+"/lane-recovery-off", func(t *testing.T) {
 			t.Parallel()
-			runOutage(t, off)
+			runOutage(t, o)
 		})
 	}
 }
@@ -87,14 +79,6 @@ func runOutage(t *testing.T, o outage) {
 	}
 	primary := w.Thread(primaryThread)
 	child := primary.Child(childThread)
-	expect := func(s *Step, name string, err error) {
-		t.Helper()
-		if waiting, ok := o.known[name]; ok {
-			w.Known(s, waiting, name, err)
-		} else {
-			w.Check(s, name, err)
-		}
-	}
 
 	w.Control("enable")
 	w.Advance(time.Minute)
@@ -134,10 +118,10 @@ func runOutage(t *testing.T, o outage) {
 		w.Check(s, "child left alone while offline", nothingSentTo(s, childThread))
 	}
 	last := offline[len(offline)-1]
-	expect(last, expectNoSendOffline, all(sentOffline...))
-	expect(last, expectNoHoldOffline, all(heldOffline...))
-	expect(last, expectNetworkShown, all(shownOffline...))
-	expect(last, expectNoReportOffline, all(reportedOffline...))
+	w.Check(last, expectNoSendOffline, all(sentOffline...))
+	w.Check(last, expectNoHoldOffline, all(heldOffline...))
+	w.Check(last, expectNetworkShown, all(shownOffline...))
+	w.Check(last, expectNoReportOffline, all(reportedOffline...))
 
 	w.At(drop.Add(o.length))
 	w.Net.Portal()
@@ -147,19 +131,29 @@ func runOutage(t *testing.T, o outage) {
 		s = w.Tick()
 		portal = append(portal, stepErr(s, all(nothingSent(s), holds(s))))
 	}
-	expect(s, expectWaitsAtPortal, all(portal...))
+	w.Check(s, expectWaitsAtPortal, all(portal...))
 
 	w.Advance(3 * time.Minute)
 	w.Net.Online()
 	w.Advance(time.Minute)
 	s = w.Tick()
-	expect(s, expectRecoveredOnce, sentTo(s, primaryThread, Send{Kind: "retry", Thread: primaryThread}))
-	expect(s, expectNotHeldOnline, holds(s))
-	expect(s, expectChildRecovered, sentTo(s, childThread, Send{Kind: "retry", Thread: childThread}))
-	w.Check(s, "child is never sent a message", noTellTo(s, childThread))
-	if !o.laneRecovery {
+	w.Check(s, expectNotHeldOnline, holds(s))
+	parentRetry := Send{Kind: "retry", Thread: primaryThread}
+	var recovery []Send
+	if o.laneRecovery {
+		recovery = []Send{{Kind: "retry", Thread: childThread}, parentRetry}
+	} else {
+		recovery = []Send{parentRetry, {Kind: "tell", Thread: primaryThread, Mode: "auto"}}
 		w.Check(s, "with lane recovery off the child is left alone", nothingSentTo(s, childThread))
+		w.Check(s, "one child-error notice without the task", outageNotice(s))
 	}
+	w.Check(s, "first check online", sentExactly(s, recovery...))
+	for _, send := range s.Sent {
+		if send.Kind == "retry" {
+			w.Check(s, "retry by reference", check(send.Message == "", "retry to %s carries a message", send.Thread))
+		}
+	}
+	w.Check(s, "child is never sent a message", noTellTo(s, childThread))
 
 	for i := 0; i < 6 && primary.Status() == "error"; i++ {
 		w.Advance(5 * time.Minute)
@@ -174,7 +168,7 @@ func runOutage(t *testing.T, o outage) {
 		s = w.Control("resume")
 		w.Check(s, "resume", all(exit(s, 0), holds(s), nothingSent(s)))
 	}
-	expect(s, expectNoPerson, intervened)
+	w.Check(s, expectNoPerson, intervened)
 	if primary.Status() != "active" {
 		w.Failf(s, "the session did not recover: %s", primary.Status())
 	}
@@ -182,7 +176,7 @@ func runOutage(t *testing.T, o outage) {
 	w.Advance(time.Minute)
 	s = w.Tick()
 	w.Check(s, "working after recovery", all(holds(s), noTellTo(s, childThread)))
-	expect(s, expectNoNudge, all(action(s, "none"), nothingSent(s)))
+	w.Check(s, expectNoNudge, all(action(s, "none"), nothingSent(s)))
 
 	w.Advance(10 * time.Minute)
 	w.Commit("feat: fictional work after the outage")
@@ -193,27 +187,32 @@ func runOutage(t *testing.T, o outage) {
 	s = w.Tick()
 	w.Check(s, "completed", all(action(s, "none"), reasonIs(s, "completed"), nothingSent(s), noCalls(s)))
 
-	var toPrimary []Send
+	var journey Step
 	var reports []Report
 	for _, st := range w.Journal {
 		reports = append(reports, st.Reports...)
-		for _, m := range st.Sent {
-			if m.Thread == primaryThread {
-				toPrimary = append(toPrimary, Send{Kind: m.Kind, Thread: m.Thread, Mode: m.Mode})
-			}
-		}
+		journey.Sent = append(journey.Sent, st.Sent...)
 	}
-	want := []Send{{Kind: "tell", Thread: primaryThread, Mode: "auto"}, {Kind: "retry", Thread: primaryThread}}
+	want := append([]Send{{Kind: "tell", Thread: primaryThread, Mode: "auto"}}, recovery...)
+	w.Check(s, "only the initial wake and the first online recovery sends", sentExactly(&journey, want...))
 	var err error
-	if fmt.Sprint(toPrimary) != fmt.Sprint(want) {
-		err = fmt.Errorf("the agent received %s", describeSends(toPrimary))
-	}
-	expect(s, expectTwoSends, err)
-	err = nil
 	if got := reportTypes(reports); fmt.Sprint(got) != fmt.Sprint([]string{"keepgoing.complete"}) {
 		err = fmt.Errorf("reported %v", got)
 	}
-	expect(s, expectOnlyComplete, err)
+	w.Check(s, expectOnlyComplete, err)
+}
+
+func outageNotice(s *Step) error {
+	if len(s.Sent) != 2 {
+		return fmt.Errorf("expected a retry and a notice, got %d sends", len(s.Sent))
+	}
+	body := s.Sent[1].Message
+	want := prompt.WithWakeHeader("example-loop", prompt.ChildErrorsOnly(1, 0)).Text
+	return all(
+		check(body == want, "unexpected notice body (%d bytes, want %d)", len(body), len(want)),
+		check(strings.Count(body, "[keepgoing:child-errors") == 1 && strings.Contains(body, "[keepgoing:child-errors count=1 running=0]"), "expected one failed child and none running"),
+		check(!strings.Contains(body, scenarioTask), "notice includes the task"),
+	)
 }
 
 func stepErr(s *Step, err error) error {
