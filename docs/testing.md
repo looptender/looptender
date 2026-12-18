@@ -290,7 +290,7 @@ Every step records four things: what the stand-in agents were sent (`bb thread t
 Scenarios:
 
 - `TestScenarioFirstLoop`: `init`, a disabled check that runs no `bb` command, `enable`, a wake with the task, a working agent left alone, a wake after progress, the agent's own `complete` with one `complete` report, and completed checks that query nothing.
-- `TestScenarioOutage`, at 20 minutes, 4 hours, 3 days and 3 weeks: the network drops mid-turn while a child works, BB retries and gives up, the host sleeps so checks run irregularly or not at all, the network returns behind a captive portal, the portal clears and the work completes. The first check after the portal clears retries the failed turn once, with no new prompt, and the loop recovers without a person. The child's failed turn is not retried, which is the known failure below.
+- `TestScenarioOutage`, at 20 minutes, 4 hours, 3 days and 3 weeks: the network drops mid-turn while a child works, BB retries and gives up, the host sleeps so checks run irregularly or not at all, the network returns behind a captive portal, the portal clears and the work completes. The first check after the portal clears retries the failed turn once, with no new prompt, and the loop recovers without a person. With lane recovery enabled, the child also gets one retry. The default leaves the child in error and sends the parent a notice (see known failures below).
 - `TestScenarioOutageHungTurn`: the same outage with a turn that never fails, because the host sleeps mid-request and BB still shows it active. A session that looks stalled while offline is neither nudged nor held, and once the network is back it is not nudged for the time it could not work.
 - `TestScenarioDeclinedRetryNotice`: a BB turn fails while the provider still announces a retry. With nothing saying the retry is dead the notice is waited out; with a decline recorded by BB's retry plugin the next check retries the failed turn, without a second copy of the prompt.
 - `TestScenarioLimitHandoffSwitchBack`: a limit that resets within `wait_if_reset_within` is waited out with nothing sent or probed; one that resets in five hours hands off to a BB fallback on another account after an exact probe of its model, with the model switch before the brief and one `handoff` report; the fallback works while the primary is left alone and unprobed, and redundancy is reported `degraded`; a fallback turn that finishes before the reset is woken, not switched; after the reset the loop switches back after an exact probe of the primary, then reports `recovered`.
@@ -452,7 +452,7 @@ The [headless account check](live-account-journey.md) exercises the loop's own h
 
 ## Live check: a long time offline
 
-`TestOfflineForAnyLengthThenRecoversOnce` covers this with a fake clock, a stand-in `bb` and a stand-in connectivity target. Nothing below has been run on a real machine; this is the procedure for doing so. It changes no scheduler or service: use whatever already runs your loop, and do not reconfigure it for the test.
+On Unix, run `go test ./cmd/looptender -run '^TestNetworkLaneRecovery$' -count=1` to rehearse the checks below with a stand-in `bb`, a simulated clock and injected connectivity results. It covers lane recovery on and off, two later active checks, pause and stop. `TestOfflineForAnyLengthThenRecoversOnce` in `internal/supervise` covers longer gaps. Both are offline rehearsals only. The live procedure remains unverified. Use the scheduler or service already running the loop without reconfiguring it.
 
 **The scenario.** Someone is working at home, disconnects, closes the lid, and hours later opens it on a different network that needs a sign-in, then signs in.
 
@@ -461,7 +461,7 @@ The [headless account check](live-account-journey.md) exercises the loop's own h
 1. Use a loop on a BB thread you can afford to interrupt, with the connectivity check on (`keepgoing validate` prints no `connectivity check` warning, and `keepgoing doctor` shows `network.check` as ok).
 2. Note the loop's check interval (the scheduler's, or `daemon.interval`).
 3. Save a reference: `keepgoing status > before.txt` and `keepgoing timeline --limit 20 > timeline-before.txt`.
-4. Have the thread mid-turn, ideally with a child thread working.
+4. Have the thread mid-turn, ideally with a lane working. Note whether `bb.children.retry_errored` is on. It defaults to off.
 
 **Do**
 
@@ -469,7 +469,7 @@ The [headless account check](live-account-journey.md) exercises the loop's own h
 2. Close the lid. Leave it for the length you want to test: start with 20 minutes, then try a few hours or overnight.
 3. Open the lid on a network with a captive portal if you have one (a phone hotspot with no data, a guest network before signing in). Leave it two or three check intervals. If you have no portal, skip this step.
 4. Sign in to the portal, or turn the normal network back on. Note the time.
-5. Wait two check intervals.
+5. After the first check that reports restored connectivity, wait two more check intervals.
 
 **Then look at**
 
@@ -485,13 +485,15 @@ tail -n 40 <state_dir>/runs.jsonl
 - While offline and behind the portal, every recorded check has action `none` and the reason `network down; waiting for connectivity` (or `provider is retrying the turn` for the first minutes, or `active` for a turn that hung and never failed, before the outage was noticed). None is `reprompt`, `handoff`, `nudge` or `await_user`. In `runs.jsonl`, probes in those checks are `"skipped":"network_down"`, apart from the occasional `connectivity verification` probe (after one hour offline, then after twice as long each time).
 - `status` while offline shows `network: down at the last connectivity check, failing since <time>`.
 - The loop was not held: `status` does not say `awaiting user`, and `reprompts` is what it was in `before.txt`.
-- The first check after you signed in has `"network":"restored"` with `networkDownFor`, and action `reprompt` (or `wake`, or `none` for a turn that hung and is working again). There is exactly one recovery: for a BB thread the failed turn was retried with no new prompt (`"recovery":"turn_retry"`), followed by one short `[keepgoing:child-errors count=N running=M]` message only if a child had failed; another adapter received one re-prompt, which ends with a `[keepgoing:child-errors count=N]` line. The task prompt did not arrive again.
-- `timeline` shows the waiting checks as one entry with a first and last time, then the recovery.
+- The first check after you signed in has `"network":"restored"` and `networkDownFor` in the check result. Expect `reprompt`, `wake` or, for a hung turn working again, `none`. In `runs.jsonl`, look for the `network back` warning and the outage duration.
+- For a failed BB turn, expect one retry by reference (`"recovery":"turn_retry"`) without a new task prompt. By default a newly failed lane stays in error and the parent gets one short `[keepgoing:child-errors …]` notice. With `bb.children.retry_errored` on, expect one retry per eligible lane in this check, within the configured limits. Lanes already in recovery do not trigger a notice. If other failed lanes still need attention, the notice can include the recovering count. Once the retried turns are active, later checks should repeat neither the retries nor the notice.
+- For another adapter, expect one re-prompt with a child-error line if a notice is due.
+- For repeated identical waits, `timeline` retains the first and latest checks. The latest summarizes any intermediate checks as `COLLAPSED`. A change in the recorded conditions can start a new group. Look for the recovery after the waits.
 - Recovery started within one check interval of signing in. Note how long it took.
 
 **Fail, and worth reporting with the output above**
 
-- Any re-prompt, nudge or handoff while offline or behind the portal; more than one message after recovery.
+- Any retry, re-prompt, nudge or handoff while offline or behind the portal. After recovery, report a repeated task prompt, a duplicate lane notice or another retry of a turn already active.
 - An `awaiting user` hold with a reason about re-prompts, `auth error` or `no Git progress` that appeared during the outage.
 - `network: down` still shown by `status` long after recovery.
 - No check recorded at all after the lid was opened: that is the scheduler, not keepgoing. See [external schedulers can stop on their own](operations.md#external-schedulers-can-stop-on-their-own).

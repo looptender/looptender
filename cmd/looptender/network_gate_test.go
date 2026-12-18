@@ -11,19 +11,32 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/incident"
+	"github.com/looptender/looptender/internal/state"
 )
 
 func networkConfig(t *testing.T, f *fixture, network string) {
 	t.Helper()
+	networkLaneConfig(t, f, network, false)
+}
+
+func networkLaneConfig(t *testing.T, f *fixture, network string, retry bool) {
+	t.Helper()
+	children := ""
+	if retry {
+		children = ", children: {retry_errored: true}"
+	}
 	write(t, f.cfg, fmt.Sprintf(`version: 1
 loop:
   name: network-example
   state_dir: state
   prompt: Continue the fictional loop.
   adapter: bb
-  bb: {thread: thr_primary, cli: %q}
+  bb: {thread: thr_primary, cli: %q%s}
   errors: {max_reprompts: 2, backoff: 1s}
-%s`, filepath.Join(f.dir, "bin", "bb"), network), 0600)
+%s`, filepath.Join(f.dir, "bin", "bb"), children, network), 0600)
 }
 
 func networkTick(t *testing.T, f *fixture) (int, map[string]any) {
@@ -184,5 +197,138 @@ func TestDryRunAndSmallTickTimeoutMakeNoConnectivityRequest(t *testing.T) {
 	}
 	if _, status, _ := f.run("status"); !strings.Contains(status, "network:   warning: loop.tick_timeout (2m40s) leaves no room") {
 		t.Fatalf("status:\n%s", status)
+	}
+}
+
+func TestNetworkLaneRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name, control string
+		retry         bool
+	}{
+		{"enabled", "", true},
+		{"default", "", false},
+		{"paused", "pause", true},
+		{"stop requested", "stop", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			networkLaneConfig(t, f, "  daemon: {interval: 5m}", tc.retry)
+			journeyCommand(t, f, "enable")
+			dir := filepath.Join(f.dir, "state")
+			put := func(name, body string) { write(t, filepath.Join(f.bbDir, name), body, 0600) }
+			put("thr_primary.children", `[{"id":"thr_child_a"}]`)
+			show := func(parent, child string) {
+				put("thr_primary.show", fmt.Sprintf(`{"thread":{"status":%q}}`, parent))
+				put("thr_child_a.show", fmt.Sprintf(`{"thread":{"id":"thr_child_a","parentThreadId":"thr_primary","queuedMessageCount":0,"status":%q}}`, child))
+			}
+			at := func(minute int) time.Time { return time.Date(2030, 3, 4, 9, minute, 0, 0, time.UTC) }
+			tick := func(minute int, action string) map[string]any {
+				t.Helper()
+				r := f.tickAt(at(minute).Format(time.RFC3339))
+				if r["action"] != action || r["outcome"] != "succeeded" {
+					t.Fatalf("+%dm: action %v, outcome %v, reason %v", minute, r["action"], r["outcome"], r["reason"])
+				}
+				return r
+			}
+			sends := func(parent, child, notices int) {
+				t.Helper()
+				calls := f.read("calls")
+				for op, want := range map[string]int{
+					"thread retry thr_primary ": parent,
+					"thread retry thr_child_a ": child,
+					"thread retry ":             parent + child,
+					"thread tell ":              notices,
+				} {
+					if got := strings.Count(calls, op); got != want {
+						t.Fatalf("%q called %d times, want %d", op, got, want)
+					}
+				}
+				body := f.read("thr_primary.told")
+				if strings.Count(body, "[keepgoing:child-errors ") != notices || strings.Contains(body, "Continue the fictional loop.") || f.read("thr_child_a.told") != "" {
+					t.Fatal("unexpected prompt or missing lane notice")
+				}
+			}
+
+			show("active", "active")
+			tick(0, "none")
+			show("error", "error")
+			for _, id := range []string{"thr_primary", "thr_child_a"} {
+				put(id+".log", `[{"seq":1,"type":"turn/started","data":{"providerThreadId":"example1"}},
+{"seq":2,"type":"provider/error","data":{"willRetry":false,"errorInfo":{"category":"network","providerCode":"econnreset"}}},
+{"seq":3,"type":"turn/completed","data":{"providerThreadId":"example1","status":"failed"}}]`)
+			}
+			t.Setenv("LOOPTENDER_NET_PROBE", "exit 1")
+			for _, m := range []int{5, 20, 25} {
+				if r := tick(m, "none"); r["network"] != "down" || r["erroredChildren"] != float64(1) {
+					t.Fatalf("+%dm: network %v, failed lanes %v", m, r["network"], r["erroredChildren"])
+				}
+			}
+			sends(0, 0, 0)
+			st, err := state.Load(dir)
+			if err != nil || !st.NetworkDownSince.Equal(at(5)) || st.Reprompts != 0 || st.SendsRecorded != 0 {
+				t.Fatalf("outage since %v, reprompts %d, sends %d: %v", st.NetworkDownSince, st.Reprompts, st.SendsRecorded, err)
+			}
+
+			if tc.control != "" {
+				journeyCommand(t, f, tc.control)
+				for _, m := range []int{27, 30} {
+					if m == 30 {
+						t.Setenv("LOOPTENDER_NET_PROBE", "exit 0")
+					}
+					if r := tick(m, "none"); r["control"] != tc.name || r["network"] != nil {
+						t.Fatalf("+%dm: control %v, network %v", m, r["control"], r["network"])
+					}
+				}
+				sends(0, 0, 0)
+				return
+			}
+			t.Setenv("LOOPTENDER_NET_PROBE", "exit 0")
+			r := tick(30, "reprompt")
+			if r["network"] != "restored" || r["networkDownFor"] != "25m0s" || r["recovery"] != "turn_retry" {
+				t.Fatalf("network %v for %v, recovery %v", r["network"], r["networkDownFor"], r["recovery"])
+			}
+			child, notices := 0, 1
+			if tc.retry {
+				child, notices = 1, 0
+				show("active", "active")
+			} else {
+				show("active", "error")
+			}
+			sends(1, child, notices)
+			for _, m := range []int{35, 40} {
+				if r := tick(m, "none"); r["state"] != "active" || r["network"] != nil || r["recovery"] != nil {
+					t.Fatalf("+%dm: state %v, network %v, recovery %v", m, r["state"], r["network"], r["recovery"])
+				}
+			}
+			sends(1, child, notices)
+			st, err = state.Load(dir)
+			if err != nil || !st.NetworkDownSince.IsZero() || st.Reprompts != 1 || st.SendsRecorded != 2 {
+				t.Fatalf("after recovery: outage since %v, reprompts %d, sends %d: %v", st.NetworkDownSince, st.Reprompts, st.SendsRecorded, err)
+			}
+
+			j, err := incident.Load(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var waits []incident.Record
+			var recovered int
+			for _, rec := range j.Records {
+				if rec.Cause == "network_down" {
+					waits = append(waits, rec)
+				}
+				if rec.TurnRetry == "retried" && rec.Lanes.Retried == child && rec.CheckStartedAt.Equal(at(30)) {
+					recovered++
+				}
+			}
+			if recovered != 1 {
+				t.Fatalf("got %d matching recovery records, want one", recovered)
+			}
+			if len(waits) != 2 || !waits[0].CheckStartedAt.Equal(at(5)) || !waits[1].CheckStartedAt.Equal(at(25)) {
+				t.Fatal("expected first and latest network waits")
+			}
+			if c := waits[1].Collapsed; c == nil || c.Count != 1 || !c.FirstAt.Equal(at(20)) {
+				t.Fatal("latest wait did not summarize the intermediate check")
+			}
+		})
 	}
 }
