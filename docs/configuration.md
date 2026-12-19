@@ -241,7 +241,13 @@ loop:
 | `workdir` | yes | Working directory where the agent runs. Relative paths resolve against the configuration file. |
 | `env` | no | Extra environment variables for the agent process. Key-shaped secret variable names are refused. |
 
-`adapter: acp` is primary-only in Step 1: configuration refuses `fallbacks`, `routes`, `switch_back`, `switch_at`, `timing` and `adapter: acp` fallback candidates.
+`adapter: acp` is primary-only: configuration refuses `fallbacks`, `routes`, `switch_back`, `switch_at`, `timing` and `adapter: acp` fallback candidates.
+
+Setup and diagnostics:
+
+- `looptender init --agent acp` creates a primary-only `adapter: acp` configuration with pinned `acp.command` argv and `acp.workdir`, either from explicit `--acp-command` (plus repeatable `--acp-arg`) or from a local `agent.json` / `registry.json` manifest via `--acp-registry <file> --acp-agent <id>`.
+- Local registry selection reads only the local file (zero background network fetches) and resolves `distribution.binary` for the current platform only when the executable is already installed locally. Uninstalled binary archives and `npx` / `uvx` auto-installers are refused cleanly; Looptender never downloads or auto-installs ACP agents or packages.
+- `looptender doctor` checks that `acp.command[0]` resolves to an executable and that `acp.workdir` exists and is a directory, without invoking the agent or displaying environment variable values.
 
 Protocol rules (verified against stand-in fixtures):
 

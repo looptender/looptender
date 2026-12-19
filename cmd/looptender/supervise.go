@@ -848,6 +848,8 @@ func refOf(a config.Agent) agentRef {
 		r.Workdir = a.Claude.Workdir
 	case a.Codex != nil:
 		r.Workdir = a.Codex.Workdir
+	case a.ACP != nil:
+		r.Workdir = a.ACP.Workdir
 	case a.Sessionpipe != nil:
 		r.Session = a.Sessionpipe.Session
 	}
