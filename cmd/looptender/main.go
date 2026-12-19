@@ -717,6 +717,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "complete":
 		code := completionCommand(e, cfg, *f.note, *f.reviewFile)
 		if code == exitOK {
+			printCompletionUsage(e.stdout, cfg.Loop.StateDir)
 			printDecisionsNotice(e, cfg, "the loop was marked complete")
 		}
 		return code
@@ -824,5 +825,5 @@ func reporter(e env, cfg *config.Config) report.Reporter {
 		e.errf("warning: reports disabled: %v", err)
 		return w
 	}
-	return awayBatched(w, cfg)
+	return awayBatched(withCompletionUsage(w, cfg.Loop.StateDir), cfg)
 }
