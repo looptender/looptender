@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter/capability"
 	"github.com/looptender/looptender/internal/adapter/conformance"
+	"github.com/looptender/looptender/internal/config"
 )
 
 const (
@@ -286,5 +288,40 @@ func TestAdapterCheckTextQualifiesExecutionAndCoverage(t *testing.T) {
 		} else if !strings.Contains(text, "not sandboxed") || !strings.Contains(text, "does not itself write loop state") {
 			t.Error(text)
 		}
+	}
+}
+
+func TestAdapterCheckIncludesTestedVersionsReportAndWarnings(t *testing.T) {
+	cfg, _, _ := checkLoop(t, `{"state":"idle"}`, nil)
+	code, r, raw := adapterCheck(t, "-c", cfg)
+	if code != exitOK || r.TestedVersions == nil {
+		t.Fatalf("code=%d testedVersions=%+v raw=%s", code, r.TestedVersions, raw)
+	}
+	if r.TestedVersions.Adapter != "process" || r.TestedVersions.Status != capability.TestedVersionUnpinned || !r.TestedVersions.Unpinned || !strings.Contains(r.TestedVersions.Warning, "no pinned tested version range") {
+		t.Fatalf("unexpected process testedVersions: %+v", r.TestedVersions)
+	}
+	var text, errs bytes.Buffer
+	if code := run(context.Background(), []string{"adapter", "check", "-c", cfg}, &text, &errs); code != exitOK || !strings.Contains(text.String(), "warning: process adapter has no pinned tested version range") {
+		t.Fatalf("code=%d text=%s errs=%s", code, text.String(), errs.String())
+	}
+
+	_, listReport, _ := adapterCheck(t, "--list")
+	if listReport.TestedVersions != nil {
+		t.Fatalf("--list should omit testedVersions: %+v", listReport.TestedVersions)
+	}
+
+	outsideClaude := testedVersionsForAdapter(config.Agent{Adapter: "claude", Claude: &config.Claude{}}, "2.2.0")
+	if outsideClaude == nil || outsideClaude.Status != capability.TestedVersionOutside || !strings.Contains(outsideClaude.Warning, "outside recorded tested versions") {
+		t.Fatalf("unexpected claude outside verdict: %+v", outsideClaude)
+	}
+	var out bytes.Buffer
+	printAdapterCheck(env{stdout: &out}, adapterCheckReport{Adapter: "claude", Target: "primary", TestedVersions: outsideClaude}, false, false)
+	if !strings.Contains(out.String(), "warning: claude adapter version 2.2.0 is outside recorded tested versions") {
+		t.Fatalf("missing outside warning in text output: %s", out.String())
+	}
+
+	testedBB := testedVersionsForAdapter(config.Agent{Adapter: "bb", BB: &config.BB{}}, "0.48.1")
+	if testedBB == nil || testedBB.Status != capability.TestedVersionTested || testedBB.Warning != "" {
+		t.Fatalf("unexpected bb tested verdict: %+v", testedBB)
 	}
 }

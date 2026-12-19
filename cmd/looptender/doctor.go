@@ -853,7 +853,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 	} else if v := doctorAgentVersion(a.Adapter, out); v != "" && a.Cursor != nil && !a.Cursor.ACP() {
 		doctorCursorVersion(r, prefix+".version", v)
 	} else if v != "" {
-		r.add(prefix+".version", "ok", "CLI version: "+v+". Compatibility is not inferred from the version alone.", "")
+		doctorAgentTestedVersion(r, prefix+".version", a, v)
 	} else {
 		r.add(prefix+".version", "unavailable", "CLI returned an unrecognized version format; raw output is withheld.", "Check the installed CLI version manually.")
 	}

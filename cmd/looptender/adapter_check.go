@@ -6,9 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
+	"github.com/looptender/looptender/internal/adapter/capability"
 	"github.com/looptender/looptender/internal/adapter/conformance"
 	"github.com/looptender/looptender/internal/adapter/factory"
 	"github.com/looptender/looptender/internal/adapter/runner"
@@ -16,12 +18,26 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
+type adapterTestedVersions struct {
+	Adapter    string                         `json:"adapter"`
+	Version    string                         `json:"version,omitempty"`
+	Status     capability.TestedVersionStatus `json:"status"`
+	Summary    string                         `json:"summary"`
+	Recorded   []string                       `json:"recorded,omitempty"`
+	MinVersion string                         `json:"minVersion,omitempty"`
+	Inspected  []string                       `json:"inspected,omitempty"`
+	Unpinned   bool                           `json:"unpinned,omitempty"`
+	Note       string                         `json:"note,omitempty"`
+	Warning    string                         `json:"warning,omitempty"`
+}
+
 type adapterCheckReport struct {
-	SchemaVersion int                  `json:"schemaVersion"`
-	Adapter       string               `json:"adapter,omitempty"`
-	Target        string               `json:"target,omitempty"`
-	Declared      conformance.Declared `json:"declared"`
-	Results       []conformance.Result `json:"results"`
+	SchemaVersion  int                    `json:"schemaVersion"`
+	Adapter        string                 `json:"adapter,omitempty"`
+	Target         string                 `json:"target,omitempty"`
+	Declared       conformance.Declared   `json:"declared"`
+	TestedVersions *adapterTestedVersions `json:"testedVersions,omitempty"`
+	Results        []conformance.Result   `json:"results"`
 }
 
 func adapterCommand(e env, args []string) int {
@@ -81,6 +97,7 @@ func adapterCommand(e env, args []string) int {
 	}
 	r.Adapter, r.Target = agent.Adapter, *target
 	r.Declared = declaredFor(agent)
+	r.TestedVersions = testedVersionsForAdapter(agent, "")
 	subject := conformance.Subject{Name: agent.Adapter, Declared: r.Declared, CallLimit: *limit,
 		New: func() (adapter.Adapter, error) { return factory.New(agent, cfg.Loop.StateDir, *target) }}
 	r.Results = conformance.Run(e.ctx, subject, conformance.Options{})
@@ -117,6 +134,46 @@ func declaredFor(a config.Agent) conformance.Declared {
 	return conformance.Declared{}
 }
 
+func testedVersionsForAdapter(a config.Agent, detectedVersion string) *adapterTestedVersions {
+	var rec capability.TestedVersions
+	var ok bool
+	if a.Cursor != nil && a.Cursor.ACP() {
+		rec, ok = capability.CursorACPTestedVersions(), true
+	} else {
+		rec, ok = capability.TestedVersionsFor(a.Adapter)
+	}
+	if !ok {
+		return nil
+	}
+	verdict := capability.EvaluateTestedVersionRecord(rec, detectedVersion)
+	out := &adapterTestedVersions{
+		Adapter:    rec.Adapter,
+		Version:    verdict.Version,
+		Status:     verdict.Status,
+		Summary:    verdict.Summary,
+		Recorded:   verdict.Recorded,
+		MinVersion: verdict.MinVersion,
+		Unpinned:   rec.Unpinned,
+		Note:       rec.Note,
+	}
+	if len(rec.Inspected) > 0 {
+		out.Inspected = append([]string(nil), rec.Inspected...)
+	}
+	switch verdict.Status {
+	case capability.TestedVersionOutside:
+		recorded := verdict.MinVersion
+		if recorded != "" {
+			recorded = ">= " + recorded
+		} else if len(verdict.Recorded) > 0 {
+			recorded = strings.Join(verdict.Recorded, ", ")
+		}
+		out.Warning = fmt.Sprintf("warning: %s adapter version %s is outside recorded tested versions (%s); no vendor promises compatibility for headless output. See docs/adapters.md.", rec.Adapter, verdict.Version, recorded)
+	case capability.TestedVersionUnpinned:
+		out.Warning = fmt.Sprintf("warning: %s adapter has no pinned tested version range; no vendor promises compatibility for headless output. See docs/adapters.md.", rec.Adapter)
+	}
+	return out
+}
+
 func printAdapterCheck(e env, r adapterCheckReport, asJSON, listing bool) int {
 	failed := false
 	for _, res := range r.Results {
@@ -136,6 +193,13 @@ func printAdapterCheck(e env, r adapterCheckReport, asJSON, listing bool) int {
 			fmt.Fprintln(e.stdout, "This check attempts only the configured status command; construction or launch failure can prevent execution. It never invokes resume or stop and does not itself write loop state. The status program is not sandboxed and may have its own side effects. Cases needing stand-ins run only in the test suite.")
 			fmt.Fprintf(e.stdout, "declares: exact resume %t, can be stopped %t, structured errors %t, structured waiting %t\n",
 				r.Declared.ExactResume, r.Declared.Stoppable, r.Declared.StructuredErrors, r.Declared.StructuredWaiting)
+			if r.TestedVersions != nil {
+				if r.TestedVersions.Warning != "" {
+					fmt.Fprintln(e.stdout, r.TestedVersions.Warning)
+				} else {
+					fmt.Fprintf(e.stdout, "tested versions: %s\n", r.TestedVersions.Summary)
+				}
+			}
 		}
 		for _, res := range r.Results {
 			fmt.Fprintf(e.stdout, "\n%-8s %s\n  %s\n", res.Outcome, res.ID, res.Contract)
