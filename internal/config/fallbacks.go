@@ -130,14 +130,16 @@ func (f *Fallbacks) applyDefaults() {
 		c := &f.Candidates[i]
 		c.Agent.applyDefaults()
 		if c.Probe.Kind == "" {
-			switch c.Provider {
-			case "claude-code":
+			switch {
+			case c.Adapter == "acp":
+				c.Probe.Kind = "acp"
+			case c.Provider == "claude-code":
 				c.Probe.Kind = "claude"
-			case "codex":
+			case c.Provider == "codex":
 				c.Probe.Kind = "codex"
-			case "antigravity":
+			case c.Provider == "antigravity":
 				c.Probe.Kind = "antigravity"
-			case "cursor":
+			case c.Provider == "cursor":
 				if c.Cursor != nil && c.Cursor.ACP() {
 					c.Probe.Kind = "grok"
 				}
@@ -205,8 +207,8 @@ func (f *Fallbacks) Validate() error {
 				add("%sprobe.kind must be antigravity for an Antigravity candidate: only that probe checks its login, model and quota", where)
 			}
 		}
-		if c.Adapter == "acp" {
-			add("%sthe acp adapter is primary-only in this version and cannot be a fallback candidate", where)
+		if c.Adapter == "acp" && c.Probe.Kind != "acp" {
+			add("%sprobe.kind must be acp for an ACP candidate: only that probe checks its login and quota without a model request", where)
 		}
 		if ObservedOnly(c.Adapter) {
 			add("%sa sessionpipe target is observed, never woken, so it cannot be a fallback candidate", where)
@@ -220,6 +222,10 @@ func (f *Fallbacks) Validate() error {
 		case "grok":
 			if c.Adapter != "cursor" || c.Cursor == nil || !c.Cursor.ACP() {
 				add("%sprobe.kind grok probes only a Grok Build candidate with cursor.transport: acp", where)
+			}
+		case "acp":
+			if c.Adapter != "acp" {
+				add("%sprobe.kind acp probes only an ACP candidate", where)
 			}
 		case CustomAdapter:
 			switch {
@@ -238,9 +244,9 @@ func (f *Fallbacks) Validate() error {
 				}
 			}
 		case "":
-			add("%sprobe.kind is required for provider %q (claude, codex, antigravity, grok, custom, or command)", where, c.Provider)
+			add("%sprobe.kind is required for provider %q (claude, codex, antigravity, grok, acp, custom, or command)", where, c.Provider)
 		default:
-			add("%sprobe.kind must be claude, codex, antigravity, grok, custom, or command", where)
+			add("%sprobe.kind must be claude, codex, antigravity, grok, acp, custom, or command", where)
 		}
 	}
 	return errors.Join(errs...)
@@ -283,6 +289,8 @@ func (c Candidate) ProbeWorkdir() string {
 		return c.Antigravity.Workdir
 	case c.Cursor != nil:
 		return c.Cursor.Workdir
+	case c.ACP != nil:
+		return c.ACP.Workdir
 	}
 	return ""
 }
@@ -326,6 +334,10 @@ func (c Candidate) ProbeEnv() map[string]string {
 	case "cursor":
 		if c.Cursor != nil {
 			inherited = c.Cursor.Env
+		}
+	case "acp":
+		if c.ACP != nil {
+			inherited = c.ACP.Env
 		}
 	}
 	for k, v := range inherited {

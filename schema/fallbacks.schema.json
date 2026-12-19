@@ -70,6 +70,7 @@
               "claude",
               "codex",
               "cursor",
+              "acp",
               "custom"
             ]
           },
@@ -112,7 +113,9 @@
           "antigravity": {
             "$ref": "#/$defs/antigravity"
           },
-          "acp": false,
+          "acp": {
+            "$ref": "#/$defs/acp"
+          },
           "sessionpipe": false,
           "custom": {
             "$ref": "#/$defs/custom"
@@ -143,6 +146,7 @@
                   "codex",
                   "antigravity",
                   "grok",
+                  "acp",
                   "custom",
                   "command"
                 ]
@@ -286,6 +290,30 @@
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$",
           "description": "Antigravity thinking level (ACP thought_level option), for example medium."
+        }
+      }
+    },
+    "acp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command",
+        "workdir"
+      ],
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/argv",
+          "description": "explicit executable name or path and arguments for a stdio ACP agent; run directly without a shell"
+        },
+        "workdir": {
+          "type": "string",
+          "minLength": 1
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       }
     },

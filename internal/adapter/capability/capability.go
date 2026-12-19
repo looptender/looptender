@@ -455,7 +455,7 @@ var (
 )
 
 var (
-	acpNotSupported = Cell{Status: Missing, Evidence: None, Note: "Not supported by the generic ACP adapter (primary-only in Step 1).", Refs: []Ref{d("docs/configuration.md#generic-acp-agent")}}
+	acpNotSupported = Cell{Status: Missing, Evidence: None, Note: "Not supported by the generic ACP adapter.", Refs: []Ref{d("docs/configuration.md#generic-acp-agent")}}
 	acpCells        = map[string]Cell{
 		"assignment_completion":   {NA, None, "Requires a BB primary and explicit assignment lifecycle.", nil},
 		"assignment_coordination": {NA, None, "This BB direct-child assignment contract is not supported by this adapter.", nil},
@@ -468,6 +468,11 @@ var (
 		"turn_retry":              {Missing, None, "A re-prompt is always a new turn in the resumed session.", nil},
 		"idle_spacing":            {Partial, Fixture, noTurnFact + " Each wake resumes the saved ACP session.", []Ref{t("internal/decide/idle_spacing_test.go", "TestHeadlessIdleSpacingKeepsTheMustWakeCases"), t(idleSuperTest, "TestIdleSpacingFactsWithoutATurnFactAreIncomplete"), d(idleDoc)}},
 		"turn_end":                {Yes, Fixture, "The ACP stopReason is `end_turn`, nothing waits for a person, and the exit code is 0; LastTurnEndedAt reports the worker's finish time.", []Ref{t("internal/adapter/runner/acp_generic_test.go", "TestGenericACPRunnerTurnEndReader")}},
+		"handoff_source":          {Yes, Fixture, "Hands off to a confirmed fallback when a turn fails with capability-gated ACP Quota exceeded (-32003); unadvertised -32003, -32000 auth errors and refusals never hand off. Stand-in fixtures only.", []Ref{t("internal/supervise/acp_fallback_test.go", "TestACPPrimaryQuotaExceededHandoffAndModelFreeSwitchBack"), t("internal/supervise/acp_fallback_test.go", "TestACPUnadvertisedQuotaAndAuthErrorsNeverHandOffOrProbeHealthy")}},
+		"handoff_target":          {Yes, Fixture, "Takes over in a new ACP conversation on the first handoff and resumes the saved session on a subsequent handoff; probed with the model-free acp probe. Stand-in fixtures only.", []Ref{t("internal/supervise/acp_fallback_test.go", "TestACPCandidateTakesOverAndResumesOnSubsequentHandoff")}},
+		"switch_back":             {Yes, Fixture, "Uses the model-free acp probe (initialize, optional auth/status, and quota/status when advertised) to stay on fallback while quota is exhausted and switch back once headroom returns. Stand-in fixtures only.", []Ref{t("internal/supervise/acp_fallback_test.go", "TestACPPrimaryQuotaExceededHandoffAndModelFreeSwitchBack")}},
+		"probes":                  {Partial, Fixture, "Model-free (probe.kind: acp): runs initialize, optional auth/status, and quota/status when agentCapabilities.quota is advertised; never opens a session or sends a prompt. Fails closed as unknown when quota is not advertised or no meters are reported. Stand-in fixtures only.", []Ref{d("docs/fallbacks.md#probes"), t("internal/probe/acp_test.go", "TestACPProbeIsModelFreeAndClassifiesStructuredReplies")}},
+		"new_conversation":        {Yes, Fixture, "A fallback candidate has no saved session, so the first handoff opens one with session/new and a later handoff resumes it with session/resume. Stand-in fixtures only.", []Ref{t("internal/supervise/acp_fallback_test.go", "TestACPCandidateTakesOverAndResumesOnSubsequentHandoff")}},
 		"child_awareness":         {NA, None, "A headless ACP turn has no child conversations outside its own process.", nil},
 		"child_notice":            {NA, None, "No child conversations.", nil},
 		"child_recovery":          {Missing, None, "No child conversations to recover.", nil},

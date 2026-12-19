@@ -42,7 +42,7 @@ loop:
 | --- | --- | --- |
 | `name` | yes | Lowercase letters, digits, and hyphens. It appears in every event and report. |
 | `state_dir` | yes | Where control, state, health, log, lock, and turn files live. Keep it outside any repository. |
-| `adapter` | yes | `bb`, `process`, `claude`, `codex`, or (v0.2.0) `cursor` or `custom` ([an agent defined in configuration](#an-agent-defined-in-configuration)), with the matching block below. Since v0.3.0: `sessionpipe`, an [observed target](#sessionpipe-observed) that is never woken, and `antigravity`. Unreleased: `acp`, a [generic stdio ACP agent](#generic-acp-agent) (primary-only). |
+| `adapter` | yes | `bb`, `process`, `claude`, `codex`, or (v0.2.0) `cursor` or `custom` ([an agent defined in configuration](#an-agent-defined-in-configuration)), with the matching block below. Since v0.3.0: `sessionpipe`, an [observed target](#sessionpipe-observed) that is never woken, and `antigravity`. Unreleased: `acp`, a [generic stdio ACP agent](#generic-acp-agent). |
 | `provider`, `group` | no | `group` defaults to `provider`, then to `primary`. Set `group` so a limit on this account skips fallbacks that share it. |
 | `account` | no | The [accounts catalog](accounts.md#say-which-account-a-route-uses) ID of the account you state this route uses. Your statement only: never set or derived by looptender, and it changes nothing about how the loop runs. `validate` and `doctor` compare it with the catalog. A fallback in `fallbacks.yaml` and a route in the standard list take the same field. |
 | `billing` | `subscription` | Who pays for this route's turns: `subscription` (a plan login with usage windows), `metered` (a provider API or gateway key, billed per token or from prepaid credit) or `local` (a model server on this machine). `metered` and `local` apply only to a headless Claude Code route with its own account directory (`claude.env.CLAUDE_CONFIG_DIR`); Looptender compares the declaration with that directory's `settings.json`, and a fallback that is looser than it is left out (`billing_mismatch`). A loop whose first route is `metered` is refused (`metered_not_allowed`) unless `metered` below allows it. See [API routes](api-routes.md). A fallback in `fallbacks.yaml` and a route in the standard list take the same field. |
@@ -241,11 +241,11 @@ loop:
 | `workdir` | yes | Working directory where the agent runs. Relative paths resolve against the configuration file. |
 | `env` | no | Extra environment variables for the agent process. Key-shaped secret variable names are refused. |
 
-`adapter: acp` is primary-only: configuration refuses `fallbacks`, `routes`, `switch_back`, `switch_at`, `timing` and `adapter: acp` fallback candidates.
+`adapter: acp` supports `fallbacks`, `routes`, `switch_back`, and `adapter: acp` fallback candidates using the model-free `acp` probe (`probe.kind` defaults to `acp` and is required when fallbacks, routes, or switch-back are configured). `loop.switch_at` and `loop.timing` are not supported for `acp` loops.
 
 Setup and diagnostics:
 
-- `looptender init --agent acp` creates a primary-only `adapter: acp` configuration with pinned `acp.command` argv and `acp.workdir`, either from explicit `--acp-command` (plus repeatable `--acp-arg`) or from a local `agent.json` / `registry.json` manifest via `--acp-registry <file> --acp-agent <id>`.
+- `looptender init --agent acp` creates an `adapter: acp` configuration with pinned `acp.command` argv and `acp.workdir`, either from explicit `--acp-command` (plus repeatable `--acp-arg`) or from a local `agent.json` / `registry.json` manifest via `--acp-registry <file> --acp-agent <id>`.
 - Local registry selection reads only the local file (zero background network fetches) and resolves `distribution.binary` for the current platform only when the executable is already installed locally. Uninstalled binary archives and `npx` / `uvx` auto-installers are refused cleanly; Looptender never downloads or auto-installs ACP agents or packages.
 - `looptender doctor` checks that `acp.command[0]` resolves to an executable and that `acp.workdir` exists and is a directory, without invoking the agent or displaying environment variable values.
 
