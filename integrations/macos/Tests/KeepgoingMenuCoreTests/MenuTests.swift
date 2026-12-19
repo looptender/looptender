@@ -148,7 +148,10 @@ final class MenuTests: XCTestCase {
         let key = "l0123456789ab", expect = "r1.1893499320." + String(repeating: "ab", count: 32) + "." + String(repeating: "cd", count: 16)
         XCTAssertEqual(MenuBuilder.arguments(.readList), ["panel", "list", "--json"])
         XCTAssertEqual(MenuBuilder.arguments(.readStatus), ["panel", "status", "--json"])
+        let accountID = "0123456789abcdef0123456789abcdef"
         XCTAssertEqual(MenuBuilder.arguments(.openStudio), ["panel", "--allow-changes", "--studio"])
+        XCTAssertEqual(MenuBuilder.arguments(.openAccountWithChanges(id: accountID)), ["panel", "--allow-changes", "--studio", "--account", accountID])
+        XCTAssertEqual(MenuBuilder.arguments(.connectAccount(id: accountID)), ["panel", "--studio", "--account", accountID])
         XCTAssertEqual(MenuBuilder.arguments(.openPanel), ["panel"])
         XCTAssertEqual(MenuBuilder.arguments(.openLoop(key: key)), ["panel", "--loop", key])
         XCTAssertEqual(MenuBuilder.arguments(.stopPanel), ["panel", "stop"])
