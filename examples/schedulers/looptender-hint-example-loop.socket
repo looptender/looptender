@@ -1,0 +1,21 @@
+# systemd user socket unit: runs one bounded check on a local Unix socket
+# connection without keeping a resident looptender daemon running.
+# Copy both looptender-hint-example-loop.socket and
+# looptender-hint-example-loop@.service to ~/.config/systemd/user/ (mode 0600),
+# replace /home/example and example-loop with your own paths, then enable the
+# socket unit:
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now looptender-hint-example-loop.socket
+# Keep an ordinary periodic timer or cron job running as the safety net.
+[Unit]
+Description=Looptender wake-hint socket for example-loop
+
+[Socket]
+ListenStream=%t/looptender/example-loop/wake-hint.sock
+DirectoryMode=0700
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+
+[Install]
+WantedBy=sockets.target

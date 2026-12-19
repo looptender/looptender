@@ -199,3 +199,7 @@ build too; disable it and add the sweep again.
 
 No service registration for `schedule daemon`, no `status` line,
 no retries or bounded catch-up, no import or adoption of external schedules.
+
+For running one bounded **loop** check on a wake hint via `systemd` or `launchd`
+without a resident `looptender daemon` (while keeping a periodic schedule as the
+safety net), see [without a resident daemon](wake-hints.md#without-a-resident-daemon-e7).

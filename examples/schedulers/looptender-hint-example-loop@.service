@@ -1,0 +1,17 @@
+# systemd user per-connection oneshot service for looptender-hint-example-loop.socket.
+# Because Accept=yes is set on the socket unit, systemd accepts and drains each
+# connection before starting this instance, and StandardInput=null ensures no
+# socket bytes are ever read (payload-free). "looptender hint --check" applies
+# its built-in --min-interval (15s) and hourly rate limit before running one check.
+[Unit]
+Description=Looptender wake-hint check for example-loop
+StartLimitIntervalSec=60
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/looptender hint -c /home/example/.config/agent-loops/example-loop/looptender.yaml --source hook --check
+SuccessExitStatus=75
+StandardInput=null
+StandardOutput=null
+StandardError=journal

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Socket-activated LaunchAgent: runs one bounded wake-hint check when a local
+     caller connects to the private Unix socket, without keeping a resident daemon.
+     Ensure the parent state directory exists with mode 0700 before loading:
+       mkdir -m 0700 -p /Users/example/.local/state/agent-loops/example-loop
+     Copy to ~/Library/LaunchAgents/ (mode 0600), replace the fictional paths, then:
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/looptender-hint.launchd.plist
+     Keep a periodic schedule (such as launchd.plist with StartInterval) as the safety net. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.example.looptender.hint.example-loop</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/looptender</string>
+    <string>hint</string>
+    <string>-c</string>
+    <string>/Users/example/.config/agent-loops/example-loop/looptender.yaml</string>
+    <string>--source</string>
+    <string>hook</string>
+    <string>--check</string>
+  </array>
+  <key>Sockets</key>
+  <dict>
+    <key>WakeHint</key>
+    <dict>
+      <key>SockPathName</key>
+      <string>/Users/example/.local/state/agent-loops/example-loop/wake-hint.sock</string>
+      <key>SockPathMode</key>
+      <integer>384</integer>
+    </dict>
+  </dict>
+  <key>inetdCompatibility</key>
+  <dict>
+    <key>Wait</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>15</integer>
+  <key>StandardErrorPath</key>
+  <string>/dev/null</string>
+</dict>
+</plist>

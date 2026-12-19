@@ -1,0 +1,15 @@
+# systemd user oneshot service triggered by looptender-hint@.path.
+# Invokes "looptender tick" (not "looptender hint --check") so the check
+# never rewrites wake-hint.json and cannot self-trigger PathChanged=.
+[Unit]
+Description=Looptender single wake-hint check for %i
+StartLimitIntervalSec=60
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/looptender tick -c %h/.config/agent-loops/%i/looptender.yaml
+SuccessExitStatus=75
+StandardInput=null
+StandardOutput=null
+StandardError=journal
