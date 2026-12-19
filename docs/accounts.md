@@ -558,7 +558,10 @@ a saved reading, and otherwise the card says why there is none.
 One person can keep several accounts of the same provider apart. Each account
 is a separate catalog entry with its own login context and its own label. The
 label is plain text you choose. looptender never derives, generates or checks
-it, and it is not evidence of which account a context is signed in to.
+it, and it is not evidence of which account a context is signed in to. See
+[Accounts, plans and provider terms](accounts-and-provider-terms.md) for the
+dated operational reading of credentials, refusals, restrictions and
+multi-account plan rules.
 
 **Confirmation when configuring a second subscription of the same provider (unreleased).**
 Using multiple subscription accounts of the same provider may conflict with
