@@ -13,8 +13,12 @@ func turnUsageReadDue(d decide.Decision, obs decide.Observation, sameTarget, dry
 	return obs.State == decide.Idle || obs.State == decide.Error
 }
 
-func (t *tick) settleTurnUsage(a adapter.Adapter, target string, obs decide.Observation) (int64, float64) {
-	if turnUsageReadDue(decide.Decision{}, obs, t.st.Target() == target, t.opts.DryRun) {
+func (t *tick) settleTurnUsage(a adapter.Adapter, target string, obs decide.Observation, stopRequested bool) (int64, float64) {
+	var d decide.Decision
+	if stopRequested {
+		d.Action = decide.Stop
+	}
+	if turnUsageReadDue(d, obs, t.st.Target() == target, t.opts.DryRun) {
 		var (
 			u        adapter.TurnUsage
 			hasUsage bool

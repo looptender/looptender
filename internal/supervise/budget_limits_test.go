@@ -235,3 +235,42 @@ func TestBudgetLimitsStopAndPauseStillWinWhenOverLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestBudgetLimitsStopTickDoesNotWriteUsageLedger(t *testing.T) {
+	w := newWorld(t, true, false)
+	w.cfg.Loop.Limits.MaxTokens = 100
+	if err := control.Save(w.dir, control.File{Enabled: true, Stop: true}); err != nil {
+		t.Fatal(err)
+	}
+	f := &usageFake{
+		fakeAdapter: w.primary(decide.Observation{State: decide.Idle}),
+		usage:       sampleUsage,
+		ok:          true,
+	}
+	o := w.opts(t0)
+	o.NewAdapter = func(config.Agent, string, string) (adapter.Adapter, error) { return f, nil }
+	res, err := Tick(context.Background(), w.cfg, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != string(decide.None) || res.Reason != "stop requested; session not running" {
+		t.Fatalf("stop result = (%q, %q), want (none, stop requested; session not running)", res.Action, res.Reason)
+	}
+	if f.calls != 0 {
+		t.Fatalf("stop tick called LatestTurnUsage %d times, want 0", f.calls)
+	}
+	if _, err := os.Stat(filepath.Join(w.dir, state.UsageLedgerFileName)); !os.IsNotExist(err) {
+		t.Fatalf("stop tick must not write %s: %v", state.UsageLedgerFileName, err)
+	}
+
+	tk := &tick{loop: w.cfg.Loop, now: t0}
+	if tokens, cost := tk.settleTurnUsage(f, state.Primary, decide.Observation{State: decide.Idle}, true); tokens != 0 || cost != 0 {
+		t.Fatalf("settleTurnUsage(stop=true) = (%d, %v), want (0, 0)", tokens, cost)
+	}
+	if f.calls != 0 {
+		t.Fatalf("settleTurnUsage(stop=true) called LatestTurnUsage %d times, want 0", f.calls)
+	}
+	if _, err := os.Stat(filepath.Join(w.dir, state.UsageLedgerFileName)); !os.IsNotExist(err) {
+		t.Fatalf("settleTurnUsage(stop=true) must not write %s: %v", state.UsageLedgerFileName, err)
+	}
+}

@@ -998,7 +998,7 @@ func (t *tick) run() error {
 	}
 	qsInput, qsResetsAt := t.quotaSwitchInput(target)
 	prInput, prResetsAt := t.personalReserveInput(target, obs, gate)
-	ledgerTokens, ledgerCostUSD := t.settleTurnUsage(a, target, obs)
+	ledgerTokens, ledgerCostUSD := t.settleTurnUsage(a, target, obs, gate.Stop)
 	in := decide.Input{
 		Obs: obs, Control: gate, InWindow: inWindow,
 		LedgerTokens:    ledgerTokens,
