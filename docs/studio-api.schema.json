@@ -1484,6 +1484,17 @@
             "complete": {
               "type": "boolean"
             },
+            "connectProviders": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "codex",
+                  "claude-code"
+                ]
+              },
+              "description": "Providers that Studio can connect a new account for on this device; absent or empty when unavailable."
+            },
             "defaultRouteOrder": {
               "type": "boolean",
               "description": "True when the Accounts page priority order is linked to the standard route list (routes.yaml)."
@@ -1856,6 +1867,27 @@
         "account": {
           "type": "string",
           "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+        },
+        "attemptId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "accountConnectAttemptRequest": {
+      "type": "object",
+      "required": [
+        "provider",
+        "attemptId"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": [
+            "codex",
+            "claude-code"
+          ]
         },
         "attemptId": {
           "type": "string",
