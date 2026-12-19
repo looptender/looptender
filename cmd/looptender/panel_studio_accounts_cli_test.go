@@ -375,8 +375,12 @@ func TestStudioAccountsCLIActionsNonPerson403(t *testing.T) {
 				{studioAccountsPrefix + "confirm", `{"action":"check_sign_in"}`},
 				{studioAccountsPrefix + "prepare", fmt.Sprintf(`{"action":"remove","account":%q}`, hCodex)},
 				{studioAccountsPrefix + "confirm", `{"action":"remove"}`},
+				{studioAccountsPrefix + "prepare", `{"action":"connect_another_account","provider":"codex","label":"Example non-person"}`},
+				{studioAccountsPrefix + "confirm", `{"action":"connect_another_account"}`},
 				{studioAccountsPrefix + "reauth/status", fmt.Sprintf(`{"account":%q,"attemptId":"0123456789abcdef0123456789abcdef"}`, hCodex)},
 				{studioAccountsPrefix + "reauth/cancel", fmt.Sprintf(`{"account":%q,"attemptId":"0123456789abcdef0123456789abcdef"}`, hCodex)},
+				{studioAccountsPrefix + "connect/status", `{"provider":"codex","attemptId":"0123456789abcdef0123456789abcdef"}`},
+				{studioAccountsPrefix + "connect/cancel", `{"provider":"codex","attemptId":"0123456789abcdef0123456789abcdef"}`},
 			} {
 				rec := w.request(http.MethodPost, req.path, req.body, withForm(info.Form))
 				body := rec.Body.String()
@@ -409,8 +413,12 @@ func TestStudioAccountsRemoteServerReturns403(t *testing.T) {
 		{"/api/v2/accounts/confirm", map[string]string{"action": "reauth"}},
 		{"/api/v2/accounts/prepare", map[string]string{"action": "remove", "account": "codex-b"}},
 		{"/api/v2/accounts/confirm", map[string]string{"action": "remove"}},
+		{"/api/v2/accounts/prepare", map[string]string{"action": "connect_another_account", "provider": "codex", "label": "Example remote"}},
+		{"/api/v2/accounts/confirm", map[string]string{"action": "connect_another_account"}},
 		{"/api/v2/accounts/reauth/status", map[string]string{"account": "codex-b", "attemptId": "0123456789abcdef0123456789abcdef"}},
 		{"/api/v2/accounts/reauth/cancel", map[string]string{"account": "codex-b", "attemptId": "0123456789abcdef0123456789abcdef"}},
+		{"/api/v2/accounts/connect/status", map[string]string{"provider": "codex", "attemptId": "0123456789abcdef0123456789abcdef"}},
+		{"/api/v2/accounts/connect/cancel", map[string]string{"provider": "codex", "attemptId": "0123456789abcdef0123456789abcdef"}},
 	} {
 		w := h.do(http.MethodPost, tc.path, tc.body, nil)
 		if w.Code != http.StatusForbidden {
