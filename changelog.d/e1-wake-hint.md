@@ -1,0 +1,1 @@
+- Added `internal/wakehint` and `looptender hint` (payload-free, coalesced, deduplicated, rate-limited wake hints persisted in private `0600` `wake-hint.json`, with optional `--check` running one bounded pass under normal loop locks and holds; fixture-tested only).

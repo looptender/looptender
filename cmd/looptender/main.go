@@ -37,6 +37,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   control stop --local-runtime DIR --incarnation ID  Save a restrictive stop for tagged local control
   local enroll --request|--show|--approve DIGEST|--reject DIGEST  File, show, or (a person only) approve or reject a local claim enrollment, advance, re-enrollment or withdrawal
   tick                     Run one pass and exit (cron, launchd, CI, BB automations)
+  hint                     Record a payload-free wake hint (--source; --check runs one bounded pass)
   start                    Validate, enable, and run (--foreground or --background)
   service install|remove|status|budget  Manage a macOS/Linux user service
   daemon                   Run passes on an interval; control changes act within seconds
@@ -303,6 +304,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	switch cmd {
 	case "control":
 		return localRuntimeCommand(e, rest)
+	case "hint":
+		return hintCommand(e, rest)
 	case "local":
 		return localCommand(e, rest)
 	case "legacy-retire":
