@@ -30,21 +30,23 @@ const (
 const Prompt = "Reply with exactly: OK"
 
 type Result struct {
-	TimedOut            bool       `json:"timedOut,omitempty"`
-	At                  time.Time  `json:"at"`
-	Tier                Tier       `json:"tier"`
-	Kind                string     `json:"kind"`
-	Model               string     `json:"model,omitempty"`
-	OK                  bool       `json:"ok"`
-	LatencyMs           int64      `json:"latencyMs"`
-	ExitCode            int        `json:"exitCode"`
-	ErrorClass          string     `json:"errorClass,omitempty"`
-	Detail              string     `json:"detail,omitempty"`
-	CredentialExpiresAt *time.Time `json:"credentialExpiresAt,omitempty"`
-	ResetsAt            *time.Time `json:"resetsAt,omitempty"`
-	Usage               *Usage     `json:"-"`
-	UsageIdentity       string     `json:"-"`
-	Raw                 []byte     `json:"-"`
+	TimedOut            bool               `json:"timedOut,omitempty"`
+	At                  time.Time          `json:"at"`
+	Tier                Tier               `json:"tier"`
+	Kind                string             `json:"kind"`
+	Model               string             `json:"model,omitempty"`
+	OK                  bool               `json:"ok"`
+	LatencyMs           int64              `json:"latencyMs"`
+	ExitCode            int                `json:"exitCode"`
+	ErrorClass          string             `json:"errorClass,omitempty"`
+	Detail              string             `json:"detail,omitempty"`
+	CredentialExpiresAt *time.Time         `json:"credentialExpiresAt,omitempty"`
+	ResetsAt            *time.Time         `json:"resetsAt,omitempty"`
+	Tokens              *adapter.TurnUsage `json:"-"`
+	CostUSD             *float64           `json:"-"`
+	Usage               *Usage             `json:"-"`
+	UsageIdentity       string             `json:"-"`
+	Raw                 []byte             `json:"-"`
 }
 
 const rawCap = 64 << 10
@@ -141,6 +143,7 @@ func Run(ctx context.Context, c config.Candidate, tier Tier, timeout time.Durati
 	if !v.OK {
 		res.ErrorClass = string(v.Class)
 	}
+	res.Tokens, res.CostUSD = extractProbeUsage(spec, c.Probe.Kind, res.Raw)
 	if spec.Probe.Usage != nil {
 		res.Usage = newUsage(res.At, spec.Probe.UsageSource, res.UsageIdentity, usageWindows(spec.Probe.Usage(stdout)))
 	}
@@ -167,6 +170,52 @@ func probeSpec(c config.Candidate) (*runner.Spec, bool) {
 		return spec, ok && spec.Probe.Command != nil
 	}
 	return runner.SpecFor(c.Probe.Kind)
+}
+
+func extractProbeUsage(spec *runner.Spec, kind string, raw []byte) (*adapter.TurnUsage, *float64) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	name := kind
+	if spec != nil && spec.Name != "" {
+		name = spec.Name
+	}
+	switch name {
+	case "claude":
+		r, ok := runner.ParseClaudeResult(raw)
+		if !ok {
+			return nil, nil
+		}
+		u := r.TurnUsage()
+		if u == nil {
+			return nil, nil
+		}
+		return probeTokensOnly(u), u.CostUSD
+	case "codex":
+		o := runner.ParseCodexEvents(raw)
+		if o.Usage == nil {
+			return nil, nil
+		}
+		return probeTokensOnly(o.Usage), nil
+	default:
+		return nil, nil
+	}
+}
+
+func probeTokensOnly(u *adapter.TurnUsage) *adapter.TurnUsage {
+	if u == nil {
+		return nil
+	}
+	if u.Input == nil && u.CachedInput == nil && u.CacheWriteInput == nil && u.Output == nil && u.ReasoningOutput == nil {
+		return nil
+	}
+	return &adapter.TurnUsage{
+		Input:           u.Input,
+		CachedInput:     u.CachedInput,
+		CacheWriteInput: u.CacheWriteInput,
+		Output:          u.Output,
+		ReasoningOutput: u.ReasoningOutput,
+	}
 }
 
 func probeCLI(c config.Candidate, spec *runner.Spec) string {

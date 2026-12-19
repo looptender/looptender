@@ -629,6 +629,7 @@ type statusOut struct {
 	ContextHandoff           *contextHandoff            `json:"contextHandoff,omitempty"`
 	TurnUsage                turnUsageStatus            `json:"turnUsage"`
 	UsageLedger              *usageLedgerStatus         `json:"usageLedger,omitempty"`
+	ProbeHistory             *probeHistoryStatus        `json:"probeHistory,omitempty"`
 	UnrecognizedShapes       *unrecognizedShapesStatus  `json:"unrecognizedShapes,omitempty"`
 	UsageMeasurement         usageMeasurement           `json:"usageMeasurement"`
 	Savings                  savingsStatus              `json:"savings"`
@@ -1013,6 +1014,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		}
 		printTurnUsage(w, out.TurnUsage)
 		printUsageLedger(w, out.UsageLedger)
+		printProbeHistory(w, out.ProbeHistory)
 		printUnrecognizedShapes(w, out.UnrecognizedShapes)
 		printSavings(w, out.Savings)
 	}
@@ -1601,6 +1603,9 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.TurnUsage = describeTurnUsage(st.TurnUsage, st.Target(), targetReportsTurnUsage(cfg, st), now)
 	if ledger, ok := state.LoadUsageLedger(l.StateDir); ok {
 		out.UsageLedger = describeUsageLedger(ledger)
+	}
+	if probeHist, ok := state.LoadProbeHistory(l.StateDir); ok {
+		out.ProbeHistory = describeProbeHistory(probeHist)
 	}
 	if shapes, ok := state.LoadUnrecognizedShapes(l.StateDir); ok {
 		out.UnrecognizedShapes = describeUnrecognizedShapes(shapes)
