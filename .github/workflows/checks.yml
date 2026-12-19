@@ -737,6 +737,15 @@ jobs:
       - name: Check that release files must match the signed release manifest
         if: runner.os == 'Linux'
         run: python3 -I scripts/check-release-manifest-test.py
+      - name: Check the release install script offline
+        if: steps.scope.outputs.scope != 'docs' && needs.plan.outputs.scope != 'docs' && needs.plan.outputs.scope != 'dockui'
+        run: sh scripts/install-test.sh
+      - name: Check the container recipe and entrypoint offline
+        if: runner.os == 'Linux'
+        run: sh packaging/container/container-test.sh
+      - name: Check the upstream drift canary offline
+        if: runner.os == 'Linux'
+        run: python3 -m unittest scripts/upstream-canary-test.py
       - name: Check that every Windows-only test is selected by a pinned Windows step
         if: runner.os == 'Linux'
         run: |
