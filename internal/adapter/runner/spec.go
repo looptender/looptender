@@ -49,17 +49,18 @@ const (
 )
 
 type Capabilities struct {
-	RetriesItself     bool
-	FailsOverItself   bool
-	SchedulesItself   bool
-	ChildWork         bool
-	ExactResume       bool
-	Stoppable         bool
-	StructuredErrors  bool
-	StructuredWaiting bool
-	TurnUsage         bool
-	TurnSpend         bool
-	TellsTurnEnd      bool
+	RetriesItself       bool
+	FailsOverItself     bool
+	SchedulesItself     bool
+	ChildWork           bool
+	ExactResume         bool
+	Stoppable           bool
+	StructuredErrors    bool
+	StructuredWaiting   bool
+	TurnUsage           bool
+	CumulativeTurnUsage bool
+	TurnSpend           bool
+	TellsTurnEnd        bool
 }
 
 type Settings struct {
@@ -456,6 +457,14 @@ func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) e
 		}
 		h.dir.keepSessionCost(st, h.sessionCostForNext(ctx, st, session, key))
 	}
+	if h.spec.Capabilities.CumulativeTurnUsage && session != "" {
+		if key == "" {
+			if key, err = randomStopID(); err != nil {
+				return err
+			}
+		}
+		h.dir.noteCumulativeResume(session, key)
+	}
 	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, key)
 	return err
 }
@@ -474,7 +483,11 @@ func (h *Headless) LatestTurnUsage() (adapter.TurnUsage, bool) {
 	}
 	u := *r.Usage
 	sum := sha256.Sum256([]byte(waitKey(st.Record)))
-	u.ID = hex.EncodeToString(sum[:16])
+	id := hex.EncodeToString(sum[:16])
+	if h.spec.Capabilities.CumulativeTurnUsage {
+		return h.cumulativeTurnUsageDelta(st, r, id, u)
+	}
+	u.ID = id
 	return u, true
 }
 

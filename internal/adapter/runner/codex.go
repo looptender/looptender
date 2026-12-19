@@ -23,7 +23,7 @@ var codexSpec = &Spec{
 	SettingNames: []string{"cli", "workdir", "model", "sandbox", "skip_git_repo_check", "writable_roots", "network_access", "extra_args", "env"},
 	Prompt:       PromptStdin,
 	MaxOutput:    8 << 20,
-	Capabilities: Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnUsage: true, TellsTurnEnd: true},
+	Capabilities: Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnUsage: true, CumulativeTurnUsage: true, TellsTurnEnd: true},
 	Argv:         func(set Settings, session, _ string) []string { return codexArgv(set, session) },
 	Read: func(turn Status) Reading {
 		o := ParseCodexEvents(turn.Stdout)
