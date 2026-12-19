@@ -873,7 +873,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		r.add(prefix+".login", "unavailable", "Login status skipped because extra_args may change the turn's authentication configuration.", "Verify the effective account with the provider's controls; doctor does not replay arbitrary turn arguments.")
 	} else if a.Claude != nil {
 		out, err := call("auth", "status", "--json")
-		doctorClaudeLogin(r, prefix+".login", out, err)
+		doctorClaudeLoginWithBasis(r, prefix+".login", out, err, a.BillingBasis())
 	} else if a.Cursor != nil && a.Cursor.ACP() {
 		doctorGrokACPLogin(r, prefix+".login", env, a.Cursor.Authenticate)
 	} else if a.Cursor != nil {

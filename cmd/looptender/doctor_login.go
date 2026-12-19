@@ -6,16 +6,24 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/looptender/looptender/internal/billing"
 )
 
 const loginUnverified = "Login status could not be established; the command may be unsupported, failed, timed out, or exceeded its output limit."
 const loginFix = "Inspect the selected account through the provider's own status controls (see docs/headless-signin.md for headless sign-in steps). Doctor does not sign in, sign out, or change credentials."
+const loginBasisMismatchFix = "Sign in with the intended subscription account (see docs/headless-signin.md) or configure this route as metered (see docs/api-routes.md). Doctor does not sign in, sign out, or change credentials."
 
 const doctorLoginExpiryWarnWindow = 24 * time.Hour
 
 var doctorLoginNow = time.Now
 
 func doctorClaudeLogin(r *doctorReport, id string, raw []byte, cmdErr error) {
+	doctorClaudeLoginWithBasis(r, id, raw, cmdErr, billing.Subscription)
+}
+
+func doctorClaudeLoginWithBasis(r *doctorReport, id string, raw []byte, cmdErr error, basis billing.Basis) {
+	basis = billing.Of(string(basis))
 	var result struct {
 		LoggedIn       *bool           `json:"loggedIn"`
 		AuthMethod     json.RawMessage `json:"authMethod"`
@@ -24,6 +32,7 @@ func doctorClaudeLogin(r *doctorReport, id string, raw []byte, cmdErr error) {
 		TokenExpiresAt json.RawMessage `json:"tokenExpiresAt"`
 	}
 	if json.Unmarshal(raw, &result) == nil && result.LoggedIn != nil {
+		method := sanitizeClaudeAuthMethod(parseJSONString(result.AuthMethod))
 		if *result.LoggedIn && cmdErr == nil {
 			details := claudeLoginDetails(result.AuthMethod, result.APIProvider)
 			if exp, ok := parseDoctorExpiry(result.ExpiresAt, result.TokenExpiresAt); ok {
@@ -41,16 +50,38 @@ func doctorClaudeLogin(r *doctorReport, id string, raw []byte, cmdErr error) {
 			} else {
 				details = append(details, "expiry not reported by CLI")
 			}
+			if basis == billing.Subscription {
+				if isClaudeAPIKeyAuthMethod(method) {
+					r.add(id, "warning", "This route is configured for subscription use, while claude auth status --json reports an API-key credential ("+formatLoginDetails(details)+"). Credential validity, model access, and quota were not tested.", loginBasisMismatchFix)
+					return
+				}
+				if method == "none" {
+					r.add(id, "warning", "Claude Code reports logged in with credential source: none for this subscription route ("+formatLoginDetails(details)+"). Headless claude -p requires a signed-in subscription (or explicit metered configuration if -p defaults to --bare). Credential validity, model access, and quota were not tested.", loginBasisMismatchFix)
+					return
+				}
+			}
 			r.add(id, "ok", "Claude Code reports logged in for this environment and working directory ("+formatLoginDetails(details)+"). Credential validity, model access, and quota were not tested.", "")
 			return
 		}
 		var exitErr *exec.ExitError
 		if !*result.LoggedIn && (cmdErr == nil || (errors.As(cmdErr, &exitErr) && exitErr.ExitCode() == 1)) {
-			r.add(id, "warning", "Claude Code reports not logged in for this environment and working directory.", loginFix)
+			msg := "Claude Code reports not logged in for this environment and working directory."
+			if basis == billing.Subscription {
+				msg += " Headless claude -p requires a signed-in subscription (or explicit metered configuration if -p defaults to --bare)."
+			}
+			r.add(id, "warning", msg, loginFix)
 			return
 		}
 	}
 	r.add(id, "unavailable", loginUnverified, loginFix)
+}
+
+func isClaudeAPIKeyAuthMethod(method string) bool {
+	switch method {
+	case "api_key", "console", "bedrock", "vertex", "foundry":
+		return true
+	}
+	return false
 }
 
 func doctorCodexLogin(r *doctorReport, id string, cmdErr error) {
