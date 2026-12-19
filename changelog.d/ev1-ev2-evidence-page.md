@@ -1,0 +1,1 @@
+- Added EV2 support tier definitions (`tier-1` through `tier-4`), machine-checked evidence source `docs/evidence-matrix.json`, generated evidence page `docs/evidence.md`, and drift/invariant enforcement tests in `internal/evidence/support_matrix_test.go`.
