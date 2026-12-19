@@ -152,6 +152,9 @@ type Input struct {
 
 	PersonClaim PersonClaim
 
+	ProviderRestricted            bool
+	ProviderRestrictionUnreadable bool
+
 	MeteredTurn *SpendGate
 	MeteredMove *SpendGate
 
@@ -351,6 +354,7 @@ type Decision struct {
 	ReserveSwitch       bool
 	ReplyWake           bool
 	SpendHold           bool
+	ProviderRestricted  bool
 }
 
 const SendLimitReason = "loop send limit reached; resume from Needs you in Looptender Studio to renew the allowance, or raise loop.limits.max_sends"
@@ -509,6 +513,12 @@ func decideRules(in Input) Decision {
 	}
 	if in.ObservedOnly {
 		return none(observedReason(o))
+	}
+	if in.ProviderRestrictionUnreadable {
+		return Decision{Action: AwaitUser, Reason: ProviderRestrictionUnreadableReason, ProviderRestricted: true}
+	}
+	if in.ProviderRestricted {
+		return Decision{Action: AwaitUser, Reason: ProviderRestrictedReason, ProviderRestricted: true}
 	}
 	if len(o.AwaitingChildren) > 0 {
 		return Decision{Action: AwaitUser, Reason: "children waiting on a person (pending interaction): " + strings.Join(o.AwaitingChildren, ", ")}
@@ -711,12 +721,14 @@ func addSat(a, b time.Duration) time.Duration {
 func Declined(c ErrorClass) bool { return c == ErrRestricted || c == ErrRefused }
 
 const (
-	RestrictedReason          = "provider denied permission for this request or account; not a limit, so no handoff"
-	RefusedContinueReason     = "the model or provider declined this turn; continuing in the same session"
-	RefusalWaitReason         = "the model or provider declined this turn; waiting before continuing"
-	RefusalAskReason          = "refusal streak: how should this loop proceed?"
-	DeclineAcknowledgedReason = "resumed by a person after a restriction; one re-prompt"
-	UnknownResetHoldReason    = "rate limited with no reported reset time and no confirmed fallback; one re-prompt did not clear it, so waiting for a person"
+	RestrictedReason                    = "provider denied permission for this request or account; not a limit, so no handoff"
+	ProviderRestrictedReason            = "provider restricted — held for a person"
+	ProviderRestrictionUnreadableReason = "provider-restrictions.json could not be read, so nothing is sent to the session; inspect or fix it from a terminal, then resume"
+	RefusedContinueReason               = "the model or provider declined this turn; continuing in the same session"
+	RefusalWaitReason                   = "the model or provider declined this turn; waiting before continuing"
+	RefusalAskReason                    = "refusal streak: how should this loop proceed?"
+	DeclineAcknowledgedReason           = "resumed by a person after a restriction; one re-prompt"
+	UnknownResetHoldReason              = "rate limited with no reported reset time and no confirmed fallback; one re-prompt did not clear it, so waiting for a person"
 )
 
 func RefusalSpacing(streak int) time.Duration {

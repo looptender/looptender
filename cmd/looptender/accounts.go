@@ -33,7 +33,7 @@ func accountsDirectory(path string) (string, error) {
 }
 func accountsCommand(e env, args []string, run accountRun) int {
 	if len(args) == 0 {
-		e.errf("usage: accounts list|add|update|remove|check|usage|use|usage-polling|connect|disconnect|order|default-login [flags]")
+		e.errf("usage: accounts list|add|update|remove|check|usage|use|usage-polling|connect|disconnect|order|default-login|clear-restriction [flags]")
 		return exitUsage
 	}
 	op := args[0]
@@ -82,19 +82,23 @@ func accountsCommand(e env, args []string, run accountRun) int {
 			(op == "connect" && (k == "label" || k == "provider" || k == "cli" || k == "workdir" || k == "like")) ||
 			(op == "disconnect" && (k == "label" || k == "id" || k == "force")) ||
 			(op == "order" && (k == "id" || k == "set" || k == "move" || k == "reset")) ||
-			(op == "default-login" && k == "clear")
+			(op == "default-login" && k == "clear") ||
+			(op == "clear-restriction" && k == "provider")
 		if !allowed {
 			e.errf("accounts: flag not allowed for this operation")
 			return exitUsage
 		}
 	}
-	if op != "list" && op != "add" && op != "update" && op != "remove" && op != "check" && op != "usage" && op != "use" && op != "usage-polling" && op != "connect" && op != "disconnect" && op != "order" && op != "default-login" {
+	if op != "list" && op != "add" && op != "update" && op != "remove" && op != "check" && op != "usage" && op != "use" && op != "usage-polling" && op != "connect" && op != "disconnect" && op != "order" && op != "default-login" && op != "clear-restriction" {
 		return exitUsage
 	}
 	path, err := accountsDirectory(*dir)
 	if err != nil {
 		e.errf("accounts: private catalog directory unavailable")
 		return exitFailed
+	}
+	if op == "clear-restriction" {
+		return accountsClearRestrictionCommand(e, path, *provider, *asJSON)
 	}
 	if op == "use" {
 		return accountsUseCommand(e, path, *regDir, *asJSON, time.Now().UTC())

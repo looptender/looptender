@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/adapter/factory"
 	"github.com/looptender/looptender/internal/billing"
@@ -46,41 +47,42 @@ type ProbeFunc func(ctx context.Context, c config.Candidate, tier probe.Tier, ti
 var ErrLastConfigNotStop = errors.New("only a stop may be carried out from the last configuration read")
 
 type Options struct {
-	Version          string
-	Executable       string
-	ExecutableImage  *state.ExecutableImage
-	StopOnly         bool
-	LastConfigReadAt time.Time
-	Deadline         time.Time
-	CallerThread     string
-	SessionDir       string
-	Now              time.Time
-	DryRun           bool
-	BacklogQuery     prbacklog.Query
-	UsageRead        UsageReadFunc
-	AccountQuota     func(accountID string) (probe.Usage, bool)
-	AccountReserve   func(accountID string) (int, bool)
-	AccountCheck     func(ctx context.Context, account string)
-	Fingerprint      func([]string) (string, error)
-	ReadProgress     func(repositories []string, plan state.ReadPlan) (state.ProgressRead, error)
-	NewAdapter       factory.Func
-	Probe            ProbeFunc
-	Reporter         report.Reporter
-	Busy             func(ctx context.Context, y config.Yield) (bool, error)
-	Online           func(ctx context.Context) bool
-	HostLoad         func() string
-	LoadReading      func() hostcheck.Load
-	HostSession      func(ctx context.Context) bool
-	Clock            func() time.Time
-	Routine          rd.RoutineRef
-	RoutineIgnored   bool
-	Daemon           DaemonInfo
-	Threads          func(cli string) ThreadCreator
-	Successors       func(cli, coordinator string) ChildSuccessorMaker
-	CommandPrefix    string
-	RegistryDir      string
-	InboxDir         string
-	MessagesDir      string
+	Version                 string
+	Executable              string
+	ExecutableImage         *state.ExecutableImage
+	StopOnly                bool
+	LastConfigReadAt        time.Time
+	Deadline                time.Time
+	CallerThread            string
+	SessionDir              string
+	Now                     time.Time
+	DryRun                  bool
+	BacklogQuery            prbacklog.Query
+	UsageRead               UsageReadFunc
+	AccountQuota            func(accountID string) (probe.Usage, bool)
+	AccountReserve          func(accountID string) (int, bool)
+	AccountCheck            func(ctx context.Context, account string)
+	Fingerprint             func([]string) (string, error)
+	ReadProgress            func(repositories []string, plan state.ReadPlan) (state.ProgressRead, error)
+	NewAdapter              factory.Func
+	Probe                   ProbeFunc
+	Reporter                report.Reporter
+	Busy                    func(ctx context.Context, y config.Yield) (bool, error)
+	Online                  func(ctx context.Context) bool
+	HostLoad                func() string
+	LoadReading             func() hostcheck.Load
+	HostSession             func(ctx context.Context) bool
+	Clock                   func() time.Time
+	Routine                 rd.RoutineRef
+	RoutineIgnored          bool
+	Daemon                  DaemonInfo
+	Threads                 func(cli string) ThreadCreator
+	Successors              func(cli, coordinator string) ChildSuccessorMaker
+	CommandPrefix           string
+	RegistryDir             string
+	InboxDir                string
+	MessagesDir             string
+	ProviderRestrictionsDir string
 }
 
 type ProbeNote struct {
@@ -305,6 +307,9 @@ type tick struct {
 	moveSettled              bool
 	moveNotIssued            bool
 	moveGrantExpired         bool
+	providerRestrictions     accounts.ProviderRestrictionsFile
+	providerRestrictionsErr  error
+	providerRestrictedName   string
 }
 
 func (t *tick) warn(format string, a ...any) {
@@ -890,6 +895,7 @@ func (t *tick) run() error {
 		return t.record(err)
 	}
 
+	t.loadProviderRestrictions()
 	var summary health.Summary
 	handoffFirst := false
 	if t.fb != nil {
@@ -898,7 +904,7 @@ func (t *tick) run() error {
 			res.Reason = "could not read fallback health; no action taken"
 			return t.record(err)
 		}
-		if ready := health.Evaluate(t.fb, t.reg, t.now, target, agent.Group); ready.Meets && t.meteredMove(ready) == nil {
+		if ready := t.filterRestrictedSummary(health.Evaluate(t.fb, t.reg, t.now, target, agent.Group)); ready.Meets && t.meteredMove(ready) == nil {
 			handoffFirst = obs.State == decide.Error && contains(loop.Errors.FailoverOn, string(obs.ErrorClass))
 		}
 		if inWindow && !t.opts.DryRun && !handoffFirst {
@@ -1031,6 +1037,13 @@ func (t *tick) run() error {
 	}
 	in.AfterDecline = !t.st.DeclineHeldAt.IsZero()
 	in.DeclineAcknowledged = restricted && t.st.DeclineHeldTarget == target
+	in.ProviderRestrictionUnreadable = t.providerRestrictionsErr != nil
+	currentProv := routeProvider(agent)
+	in.ProviderRestricted = t.providerRestrictionsErr == nil && t.providerRestricted(currentProv)
+	if in.ProviderRestricted {
+		t.providerRestrictedName = currentProv
+	}
+	t.recordProviderRestriction(agent, obs)
 	if ctl.Question != nil && !t.opts.DryRun {
 		t.withdrawQuestion(ctl.Question.ID)
 	}
@@ -1482,7 +1495,7 @@ func (t *tick) scheduledProbes(active, activeGroup string) (ran int) {
 		return 0
 	}
 	for _, c := range t.fb.Candidates {
-		if c.ID == active || (activeGroup != "" && c.Group == activeGroup) || probeSpends(c) {
+		if c.ID == active || (activeGroup != "" && c.Group == activeGroup) || probeSpends(c) || t.providerRestricted(routeProvider(c.Agent)) {
 			continue
 		}
 		due, _ := t.reg.Due(c, t.fb.Probe, t.now)
@@ -1569,6 +1582,10 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 				continue
 			}
 			c, _ := t.fb.Find(id)
+			if t.providerRestricted(routeProvider(c.Agent)) {
+				note.Skipped = append(note.Skipped, id+": provider restricted")
+				continue
+			}
 			if g := t.meteredGate(id); g != nil && g.Hold {
 				note.Skipped = append(note.Skipped, id+": "+g.Reason)
 				continue
@@ -1606,6 +1623,10 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 			continue
 		}
 		c, _ := t.fb.Find(id)
+		if t.providerRestricted(routeProvider(c.Agent)) {
+			note.Skipped = append(note.Skipped, id+": provider restricted")
+			continue
+		}
 		if g := t.meteredGate(id); g != nil && g.Hold {
 			note.Skipped = append(note.Skipped, id+": "+g.Reason)
 			continue
@@ -1912,7 +1933,10 @@ func (t *tick) switchBackReady(target string) bool {
 
 func (t *tick) routesAbove(target string) []decide.ReturnRoute {
 	first := t.returnRoute(state.Primary)
-	if probeSpends(t.loop.PrimaryCandidate()) {
+	switch {
+	case t.providerRestricted(routeProvider(t.loop.Agent)):
+		first.Skip = "provider restricted"
+	case probeSpends(t.loop.PrimaryCandidate()):
 		first.Skip = MeteredNoProbe
 	}
 	routes := []decide.ReturnRoute{first}
@@ -1932,6 +1956,8 @@ func (t *tick) routesAbove(target string) []decide.ReturnRoute {
 		switch {
 		case c.Disabled:
 			r.Skip = "disabled"
+		case t.providerRestricted(routeProvider(c.Agent)):
+			r.Skip = "provider restricted"
 		case isNewThread(c):
 			r.Skip = "starts a new conversation"
 		case probeSpends(c):
@@ -2362,6 +2388,15 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		}
 		if d.SpendHold {
 			data["hold"] = "spend"
+		}
+		if d.Reason == decide.ProviderRestrictedReason {
+			data["hold"] = "provider_restricted"
+			if t.providerRestrictedName != "" {
+				data["provider"] = t.providerRestrictedName
+			}
+		}
+		if d.Reason == decide.ProviderRestrictionUnreadableReason {
+			data["hold"] = "provider_restriction_unreadable"
 		}
 		if kind != "" {
 			data["hold"] = kind
@@ -3428,7 +3463,7 @@ func (t *tick) reportContext(typ, text string) (context.Context, context.CancelF
 }
 
 func (t *tick) noteRedundancy(target, group string) health.Summary {
-	summary := health.Evaluate(t.fb, t.reg, t.now, target, group)
+	summary := t.filterRestrictedSummary(health.Evaluate(t.fb, t.reg, t.now, target, group))
 	t.res.Redundancy = &summary
 	key := "recovered"
 	if !summary.Meets {

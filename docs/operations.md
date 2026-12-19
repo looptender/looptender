@@ -1475,6 +1475,17 @@ Starting a turn in the session by hand also works: once the target no longer sho
 
 When the loop is on a fallback and the primary's switch-back probe is refused or restricted, switch-back stops after that one probe, with one `switch_back` report, until `resume`, `retarget` or the next handoff. It is not probed again every `retry_every`.
 
+#### A restriction holds the whole provider
+
+**Fixture-tested only.** An account restriction is about the person, not a single login. When any non-dry-run check observes `restricted` on a route with a known provider, looptender atomically records that canonical provider (for example `claude` and `claude-code` map to `claude-code`, `codex` to `codex`, `antigravity` to `antigravity`, `cursor` to `cursor`) in `provider-restrictions.json` (`0600`, metadata-only) inside the accounts directory alongside `accounts.json`.
+
+- **Every route on that provider holds:** on their next check, other loops on the same canonical provider (even on a different login) hold for a person (`await_user`, reason `provider restricted — held for a person`) without waking, re-prompting, retrying, or handing off.
+- **Other providers stay unaffected, and never move onto the restricted provider:** loops on a different provider keep running normally, while fallback selection, switch-back, scheduled probes, and person moves skip any route on a restricted provider.
+- **Controls still win:** `stop` and `pause` win over a provider-wide restriction hold on the next check.
+- **Fail-closed on corruption and dry-run safe:** dry-run checks never write `provider-restrictions.json`. If `provider-restrictions.json` is corrupt or unreadable, checks fail closed (`await_user`) and warn rather than silently clearing the hold.
+- **Person-only clear:** after resolving the restriction with the provider, a person clears it from an ordinary terminal outside BB and supervised sessions with `looptender accounts clear-restriction --provider <provider>` (BB threads and supervised sessions are refused), then resumes held loops with `looptender resume`.
+- **Visibility:** `looptender status` prints a `provider:` line and `status --json` includes `providerRestriction` whenever the active route's provider is restricted or `provider-restrictions.json` is unreadable.
+
 #### The question
 
 A question is the loop's record that it needs a person's decision. It is saved in `control.json` as `question` (version 1), one per loop at most, and holds only that loop. It stores no words: an ID (`q_` and 32 hex digits), a fixed `kind`, when it was raised and by which build, what it holds (`loop`), a `basis` (a SHA-256 over the kind, the evidence and the control fields it depends on, including the target and the stop and pause flags), the `evidence` as typed facts, the `options` in order, and who may answer (`person`; a thread or an automatic answer is never allowed for these kinds). The panel renders the words.
