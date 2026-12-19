@@ -309,6 +309,7 @@ func awayBuildSummary(ctx context.Context, r away.Record, directory string, now 
 	}
 	queued, readable := awayQueued(r.ID)
 	s := away.Build(r, loops, awayApprovals(refs, r), now).WithQuestions(queued, readable)
+	s.Progress = awayLoadProgressBar(r)
 	if err != nil {
 		s.Unread = append(s.Unread, "the loop registry")
 		s.UnreadLoops = -1
@@ -540,6 +541,9 @@ func awaySummaryText(s away.Summary) string {
 		sends = fmt.Sprintf("%d sent (caps %d)", s.Counts.Sends, s.Counts.SendsCap)
 	}
 	fmt.Fprintf(&b, "%s · %s · %s · %d decided · %s · %d failed\n", awayLoopCount(s.Loops), awayCount(s.Counts.Checks, "check", "checks"), sends, s.Counts.Decided, awayCount(s.Counts.Lanes, "lane", "lanes"), s.Counts.Failed)
+	if s.Progress != nil {
+		fmt.Fprintf(&b, "Progress: %s\n", awayOneLine(s.Progress.AltText))
+	}
 	if s.ForwardsFailed > 0 {
 		b.WriteString(awayForwardsFailedText(s.ForwardsFailed, s.ForwardFailedAt) + "\n")
 	}
@@ -684,4 +688,16 @@ func awayUnrecordedText(n int, at time.Time) string {
 		notices = "notices were"
 	}
 	return fmt.Sprintf("At least %d Telegram %s sent although the away record could not be written (last at %s), so the limit on immediate notices may not have held", n, notices, at.Local().Format("2006-01-02 15:04"))
+}
+
+func awayLoadProgressBar(r away.Record) *away.ProgressBar {
+	dir, err := awayDir()
+	if err != nil {
+		return nil
+	}
+	rec, err := away.LoadProgress(dir, r.ID)
+	if err != nil || rec == nil {
+		return nil
+	}
+	return away.BuildProgressFromRecord(*rec, r.Since)
 }

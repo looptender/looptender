@@ -371,10 +371,12 @@ func awayStatusCommand(e env, args []string) int {
 		meaning = away.Meaning(r.Level, r.Extras...)
 	}
 	var channels []awayChannelView
+	var progress *away.ProgressBar
 	if active {
 		if loops, err := awayLoops(""); err == nil {
 			channels = awayChannelViews(awayChannels(loops, *r))
 		}
+		progress = awayLoadProgressBar(*r)
 	}
 	var phone *away.PhoneScope
 	phoneErr := error(nil)
@@ -393,7 +395,8 @@ func awayStatusCommand(e env, args []string) int {
 			PhoneBad   bool              `json:"phoneScopeUnreadable,omitempty"`
 			Poller     string            `json:"telegramPoller,omitempty"`
 			Restart    string            `json:"telegramPollerRestart,omitempty"`
-		}{active, unreadable, meaning, r, channels, phone, phoneErr != nil, poller.State, poller.Restart})
+			Progress   *away.ProgressBar `json:"progress,omitempty"`
+		}{active, unreadable, meaning, r, channels, phone, phoneErr != nil, poller.State, poller.Restart, progress})
 	}
 	defer func() {
 		switch {
@@ -445,6 +448,9 @@ func awayStatusCommand(e env, args []string) int {
 		}
 		if notes, loops := r.NotesSent(); notes > 0 {
 			fmt.Fprintln(e.stdout, awayNotesText(notes, loops))
+		}
+		if progress != nil {
+			fmt.Fprintf(e.stdout, "progress: %s\n", awayOneLine(progress.AltText))
 		}
 		if dir, err := awayDir(); err == nil {
 			if n, at := away.Unrecorded(dir, r.ID); n > 0 {

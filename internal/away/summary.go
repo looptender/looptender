@@ -171,9 +171,10 @@ type Summary struct {
 
 	LevelChanges []LevelChange `json:"levelChanges,omitempty"`
 
-	ForwardsFailed  int       `json:"forwardsFailed,omitempty"`
-	ForwardFailedAt time.Time `json:"forwardFailedAt,omitzero"`
-	ForwardsFolded  int       `json:"forwardsFolded,omitempty"`
+	ForwardsFailed  int          `json:"forwardsFailed,omitempty"`
+	ForwardFailedAt time.Time    `json:"forwardFailedAt,omitzero"`
+	ForwardsFolded  int          `json:"forwardsFolded,omitempty"`
+	Progress        *ProgressBar `json:"progress,omitempty"`
 
 	UnreadLoops int `json:"-"`
 }
