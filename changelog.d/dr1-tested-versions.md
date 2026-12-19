@@ -1,0 +1,1 @@
+- Added an adapter tested-versions record covering every registered adapter in `internal/adapter/capability/tested_versions.go`, warned in `looptender doctor` when a detected CLI version falls outside the recorded tested versions, and included additive `testedVersions` metadata and warnings in `looptender adapter check` reports.
