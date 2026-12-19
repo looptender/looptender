@@ -45,6 +45,8 @@ looptender version
 
 [Installation guide](docs/install.md) · [BB plugin](integrations/bb-plugin-keepgoing/README.md#install) · [Upgrades and rollback](docs/operations.md#upgrading-and-rolling-back)
 
+On `main` (ahead of `v0.5.0`, offline-tested only): `scripts/install.sh` provides a checksum-verifying POSIX release installer, and [packaging/container/README.md](packaging/container/README.md) documents the non-root multi-architecture (`linux/amd64`, `linux/arm64`) container recipe with `tini` init. Live GitHub release downloads and native `docker buildx`/container runtime execution remain unverified.
+
 ## Quick start
 
 Choose an existing BB thread or sign in to a supported CLI (Claude Code, Codex, Grok Build or Antigravity). Make sure the tool's command is on your `PATH`. In your own terminal, run setup from a Git project with at least one commit.

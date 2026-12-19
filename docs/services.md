@@ -130,6 +130,38 @@ An interrupted install/removal returns failure and retains its private record fo
 
 Offline fixtures cover manager failures, recovery, identity checks, control preservation, and quoting; Linux tests validate the generated unit with systemd-analyze without starting it. **No live systemd user service has been installed or removed for this implementation.** Login/logout/reboot, manager environment, detached-turn survival, and prolonged service operation remain unverified.
 
+### Boot-time start detection and system unit template (unreleased source)
+
+On Linux, `looptender service status` performs a read-only boot-start check when a managed systemd user service is recorded or loaded. It inspects the unit's `UnitFileState` and probes whether login lingering is enabled for the current Linux user by checking `/var/lib/systemd/linger/<user>` and falling back to `loginctl show-user <user> --property=Linger --value`.
+
+- JSON output adds `bootStart` (`ok`, `no`, or `unknown`) and an optional `bootStartFix` string.
+- Text output adds a `boot start: <status>; <message>` line and, when action is needed, `Next: <command>` with the exact manual command to run (`sudo loginctl enable-linger <user>`, `systemctl --user enable <label>`, or `looptender service print-system-unit --user <user> -c <config>`).
+- `looptender doctor` exposes the same read-only assessment as [`service.boot_start`](diagnostics.md#linux-boot-start-and-lingering-unreleased-source).
+
+Looptender never enables lingering, writes system unit files, or calls `systemctl` or `loginctl` to change host boot configuration.
+
+For headless Linux hosts without a user login session and for image builders, `looptender service print-system-unit` prints a hardened systemd system unit to stdout without writing files or contacting `systemd`:
+
+```sh
+looptender service print-system-unit \
+  --user looptender \
+  --group looptender \
+  -c /private/example-loop/looptender.yaml \
+  --binary /usr/local/bin/looptender \
+  --workdir /private/example-loop
+```
+
+- `--user` is required and must be an unprivileged Linux account name matching `^[a-z_][a-z0-9_-]{0,31}$`; `root` is refused.
+- `--group` defaults to `--user`, follows the same naming rule, and refuses `root`.
+- `-c` selects the loop configuration file; `--binary` defaults to `/usr/local/bin/looptender` (must be absolute); `--workdir` defaults to the configuration directory (must be absolute when set). Control characters and invalid UTF-8 are refused in all paths.
+- The rendered unit runs `looptender daemon -c <config>` with `Type=exec`, `After=network-online.target`, `Wants=network-online.target`, `Environment="BB_THREAD_ID="`, `UMask=0077`, `NoNewPrivileges=yes`, `Restart=on-failure`, `RestartSec=30s`, `TimeoutStopSec=10s`, `KillMode=process`, `StandardOutput=null`, `StandardError=journal`, and `WantedBy=multi-user.target`.
+
+Fixture tests and `linux/arm64` cross-compilation cover unit rendering, `root`/control-character refusals, and boot-start/lingering assessment. Live Linux ARM64 hardware execution and reboot verification remain open.
+
+## Container image (unreleased source)
+
+For container deployments, [packaging/container/README.md](../packaging/container/README.md) documents the non-root (`10001:10001`), multi-architecture (`linux/amd64`, `linux/arm64`) image recipe (`packaging/container/Containerfile`) with `tini` PID-1 init and a `umask 077` fail-closed POSIX entrypoint (`packaging/container/entrypoint.sh`). Static `Containerfile` checks, `CGO_ENABLED=0` cross-builds, and offline POSIX entrypoint fixtures are verified (including in Ubuntu Linux CI); native `docker buildx` builds and live container runtime execution remain unverified.
+
 ## macOS LaunchAgents
 
 The following sections describe the macOS backend.
