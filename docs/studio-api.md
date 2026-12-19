@@ -6,9 +6,9 @@ Studio's remote path all use. Bodies are JSON and described by
 surface gets a resource, field or word the others cannot get. The core
 produces every label and value; surfaces lay them out.
 
-Status: version 2, schema 2. Served by the panel process (`looptender panel`)
-on `127.0.0.1` only. The older `api/v1/*` endpoints and `panel list --json`
-are unchanged.
+Status: version 2, schema 2. Served by the panel process (`looptender panel`,
+or `looptender studio` in unreleased source) on `127.0.0.1` only. The older
+`api/v1/*` endpoints and `panel list --json` are unchanged.
 
 ## Where it is served
 
@@ -22,7 +22,7 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/events` | server-sent events (below) |
 | `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a loop change (`pause`, `stop`, `resume`, `archive`/`ignore`, `unarchive`/`unignore`, `follow_standard`, `own`, `move`, `open_pause`, `open_session`, `open_hand_back`), or a bulk change on `<key> = all` (`pause`, `stop`); returns a review |
 | `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed loop or bulk (`all`) change, once |
-| `/s/<segment>/api/v2/accounts/prepare` | `POST`: prepare an Accounts routing, personal reserve, quota refresh, re-authentication, new-account sign-in (`connect_another_account`), or catalog removal action, returns a review |
+| `/s/<segment>/api/v2/accounts/prepare` | `POST`: prepare an Accounts routing, personal reserve, quota refresh, usage-update toggle (`pause_usage_updates`, `keep_usage_updated`), re-authentication, new-account sign-in (`connect_another_account`), or catalog removal (`remove`) action, returns a review |
 | `/s/<segment>/api/v2/accounts/confirm` | `POST`: carry out a reviewed Accounts action, once |
 | `/s/<segment>/api/v2/accounts/refresh` | `POST`: one-click read-only quota refresh for one account (strictly local person-only) |
 | `/s/<segment>/api/v2/accounts/check` | `POST`: one-click sign-in check for one account: runs the provider's own status command and records which login answered (strictly local person-only) |
@@ -783,7 +783,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     (`{"action": "pause_usage_updates"}`) updates private polling state to
     pause automatic updates for the account while leaving saved quota evidence
     and timestamps intact; re-enabling via `keep_usage_updated` continues to
-    work cleanly.
+    work cleanly. Studio UI wiring is adopted in unreleased source
+    (fixture/E2E-tested); live browser click-through acceptance remains open.
   - `{"action": "check_sign_in", "account": "<handle>"}` — strictly local
     person-only; runs the provider's own status command once (the panel's
     check), recording whether it reports a login.
@@ -840,8 +841,9 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     `GET api/v2/snapshot` exposes `accounts.connectProviders` with the
     providers eligible on this device (`codex` on macOS/Linux, `claude-code` on
     macOS arm64; omitted when unavailable), which Studio uses to offer the
-    **Connect account…** action. Live acceptance against a real provider
-    sign-in remains open.
+    **Connect account…** action. Studio UI wiring is adopted in unreleased
+    source (fixture/E2E-tested); live browser click-through and live acceptance
+    against a real provider sign-in remain open.
   - `{"action": "remove", "account": "<handle>"}` — strictly local person-only;
     reuses the panel's catalog-removal review and guards. `prepare` writes
     nothing, explains that only the catalog entry in `accounts.json` is removed
@@ -853,7 +855,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     a check or quota refresh is running), verifies the revision under the
     catalog lock (refusing with `retry: true` if the entry changed since
     `prepare`), removes only the catalog entry, and leaves loop configurations
-    and credential files untouched. Studio UI wiring and live acceptance remain
+    and credential files untouched. Studio UI wiring is adopted in unreleased
+    source (fixture/E2E-tested); live browser click-through acceptance remains
     open.
   - **Guards for `refresh`, `refresh_quota`, `review_selection`, `use_current_program`, `keep_usage_updated`, `pause_usage_updates`, `check_sign_in`, `reauth`, `connect_another_account`, and `remove`:** never auto-run on
     `GET`; `refresh`, `prepare`, `confirm`, `reauth/status`, `reauth/cancel`,
@@ -2158,10 +2161,12 @@ The panel listens on `127.0.0.1` only. Reaching Studio from another device is
 off by default and served separately by `looptender studio remote` over a
 private tailnet with WebAuthn passkeys ([Studio from your phone](studio-remote.md)).
 
-`looptender panel` opens a session that lands on `studio/` (and
-`looptender panel --loop NAME` on `studio/?loop=KEY`); the single-use
-opening page in between is what sets the session cookie, as the security
-review requires, and it is not a redirect from the panel root.
+`looptender panel` (and `looptender studio` in unreleased source, which opens
+and controls Studio directly and refuses `--classic`) opens a session that
+lands on `studio/` (and `looptender panel --loop NAME` or
+`looptender studio --loop NAME` on `studio/?loop=KEY`); the single-use opening
+page in between is what sets the session cookie, as the security review
+requires, and it is not a redirect from the panel root.
 `looptender panel --account ID` lands on `studio/accounts?account=HANDLE`
 (the row of that account's login, scrolled to and marked; a value the catalog
 does not know shows the whole page with a "No such account" line, and an
