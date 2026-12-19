@@ -142,12 +142,12 @@ Studio has in source today; each open row is a roadmap item under
 | Pause, stop, resume (and pause/stop all) | Needs-you and loop actions through `api/v2` prepare/confirm | 1 | shipped, with Pause all… and Stop all… on the Overview (#930) |
 | Lanes of each loop | lane rows under each loop with a reason, finished and failed lanes folded behind a count; titles only once identifiers can be shown (S6) | 1 | shipped without titles |
 | Account quotas and usage | the Accounts screen with usage burn; every account listed with its provider, "no reading" when there is none | 1 | shipped |
-| Opening from the menu | the menu's sole panel item, **Open Studio** (`--allow-changes --studio`) | 1 | shipped (**Open Classic Panel** removed from menu); in source, **Open Account in Studio…** opens that account on Studio's Accounts page and **Manage Account in Classic Panel…** keeps the old page for connect and remove |
-| Opening from the CLI (`looptender panel`) | `looptender panel --studio`, later `looptender studio` | 1 | in unreleased source: `looptender studio` (including `status`, `stop`, `list` and `remote`) opens and controls Studio directly and refuses `--classic` (pointing to `looptender panel --classic`); `looptender panel`, `--loop` and `--account` remain as a compatible alias, `--classic` is the only way to the old page while classic panel retirement remains open, and `dock` refuses where `panel` runs (Windows keeps it) |
-| Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 | partial in source: sign in again, review selection, check sign-in, order and reserves; connecting a new account with a label and removing an account missing |
-| Account usage updates on and off (`api/v1/account-usage-updates`) | a switch on each Accounts row | 2 | missing |
+| Opening from the menu | the menu's sole panel item, **Open Studio** (`--allow-changes --studio`) | 1 | shipped (**Open Classic Panel** removed from menu); in unreleased source, **Open Account in Studio…** and **Manage Account in Studio…** (`--allow-changes --studio --account`, replacing **Manage Account in Classic Panel…**) open that account on Studio's Accounts page (unit/fixture-tested; live macOS menu UI and VoiceOver verification remain open) |
+| Opening from the CLI (`looptender panel`) | `looptender panel --studio`, later `looptender studio` | 1 | in unreleased source: `looptender studio` (including `status`, `stop`, `list` and `remote`) opens and controls Studio directly and refuses `--classic` (pointing to `looptender panel --classic`); `looptender panel`, `--loop` and `--account` remain as a compatible alias, `--classic` is the only way to the old page while classic panel retirement remains open, and `dock` refuses where `panel` runs (Windows keeps it; native Windows runtime execution of `TestStudioCLI*` remains open) |
+| Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 | in unreleased source (Studio `a05ab086` adopted in core): sign in again, review selection, check sign-in, order, reserves, **Connect account…** (`connect_another_account` + `accounts.connectProviders`), and **Remove…** (`remove`), all fixture/E2E-tested; live browser click-through and live provider sign-in acceptance remain open |
+| Account usage updates on and off (`api/v1/account-usage-updates`) | a switch on each Accounts row | 2 | in unreleased source (Studio `a05ab086` adopted in core): **Pause polling** (`pause_usage_updates`) and **Keep usage updated** (`keep_usage_updated`), fixture/E2E-tested; live browser click-through acceptance remains open |
 | Saved-accounts snapshot (`api/v1/accounts`) | the Accounts screen reads it through the Studio API | 2 | partial: usage only, not connection or selection state |
-| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 | shipped (#932): ranked standard routes with switch thresholds, reorder, off, on and remove, and each loop's follow-standard or own list. In unreleased source, [Add route](../studio-api.md#routes) lets a person review and confirm a Claude Code or Codex subscription route for the standard list or a headless loop’s own list. Full parity with the classic forms remains unverified |
+| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 | shipped (#932): ranked standard routes with switch thresholds, reorder, off, on and remove, and each loop's follow-standard or own list. In unreleased source, [Add route](../studio-api.md#routes) lets a person review and confirm a Claude Code or Codex subscription route for the standard list or a headless loop’s own list, with client-side route validation aligned to core `prepare` rules (fixture-tested). Side-by-side S3/S5 classic panel parity tests on identical fixtures and live browser acceptance remain open |
 | Route plan preview (`api/v1/routes/plan`) | the Routes screen's "what if" view, from the same planner | 2 | shipped (#932), read-only |
 | Send allowance and timing (switch, reserve) | Routes screen, per loop | 2 | shipped (#932): each loop's send allowance and timing reserve, and the device's timing switch |
 | Handoff and local claim approvals (`api/v1/handoff-requests`, `api/v1/local-enrollment`) | Needs-you list, as approvals | 2 | shipped (#936) |
@@ -165,14 +165,18 @@ Studio has in source today; each open row is a roadmap item under
 
 Every way into the old page now leads to Studio except `looptender panel
 --classic` (and `looptender dock` on Windows, where Studio does not run yet).
-What still keeps the page's code: connecting a new account with a label,
-removing an account, live verification of CLI build replacement and Undo,
-verifying route additions against the classic forms, and a page on Windows.
-The original comparison used Studio (`ad141134`) on 2026-12-14. The route
-validation and repository link updates reflect `01d15bd939b4` (offline and
-fixture-tested; panel comparison on identical fixtures and live acceptance
-remain unverified). Check every row against the classic page again before
-removal.
+In unreleased source (Studio `a05ab086` adopted in core), Studio and the CLI
+cover connecting a new account with a label, removing an account, pausing and
+resuming usage updates, route validation parity on Add route, `looptender
+studio`, `looptender build replace`/`undo`, and the macOS menu's **Manage
+Account in Studio…** — all offline/fixture-tested. What still keeps the classic
+panel's code before removal: side-by-side S3/S5 classic panel parity tests on
+identical fixtures (in progress), live browser click-through and live provider
+sign-in acceptance, live macOS menu UI and VoiceOver verification, native
+Windows runtime execution of `TestStudioCLI*` (and a Windows page), live
+private-build replacement and Undo on an active loop, and classic panel
+retirement itself. The original comparison used Studio (`ad141134`) on
+2026-12-14. Check every row against the classic page again before removal.
 
 Not panel jobs, but wanted in Studio before or soon after the removal:
 schedules (the [owned schedules](../schedules.md) and their next runs),

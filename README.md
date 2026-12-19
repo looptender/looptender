@@ -58,7 +58,7 @@ looptender init
 3. **Check the setup.** Review the task and configuration, then run the `doctor` command that setup prints. Fix any errors and read the warnings before you continue.
 4. **Start supervision.** Run the printed `start --foreground` command. Keep the quotes around the configuration path, especially on macOS.
 
-In a second terminal, check your loop with `looptender status -c "/path/to/looptender.yaml"` using the path from setup. On macOS and Linux, `looptender panel` opens **Looptender Studio**. On Windows, use `looptender dock` for the read-only view.
+In a second terminal, check your loop with `looptender status -c "/path/to/looptender.yaml"` using the path from setup. On macOS and Linux, `looptender panel` (and `looptender studio` on `main`) opens **Looptender Studio**. On Windows, use `looptender dock` for the read-only view.
 
 The [setup guide](docs/setup.md#first-loop) covers scripted setup, custom limits and the shorter wizard on `main`. For a Windows console running a build of `main`, use `looptender init --advanced`.
 
