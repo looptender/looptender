@@ -205,6 +205,9 @@ func standInClaude(dir string, situation Situation, args []string, generation st
 	switch situation {
 	case MissingTerminal:
 		fmt.Println(`{"type":"system","subtype":"init","session_id":"` + standInSession + `"}`)
+	case RateLimitedSuccess:
+		fmt.Println(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1900000000}}`)
+		fmt.Println(ok)
 	case Idle:
 		fmt.Println(ok)
 	case FailedCoded:

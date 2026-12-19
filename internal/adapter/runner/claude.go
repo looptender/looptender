@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
@@ -32,10 +33,16 @@ var claudeSpec = &Spec{
 		if !ok {
 			return Reading{Class: decide.ErrUnknown}
 		}
-		class := r.Class()
+		stream := parseClaudeStreamError(turn.Stdout)
+		class := adapter.Prefer(r.Class(), stream.class)
 		turnTokens, sessionTokens := r.tokens()
 		completed := !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0
-		return Reading{Session: r.SessionID, Completed: completed, EndedNormally: r.endedNormally(), Class: class, Evidence: r.evidence(turn), CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed), UnrecognizedShapes: r.UnrecognizedShapes()}
+		ev := r.evidence(turn)
+		if r.Class() == decide.ErrUnknown && stream.code != "" && ev.Code == "unavailable" {
+			ev.Code = stream.code
+			ev = evidence.Clean(ev)
+		}
+		return Reading{Session: r.SessionID, Completed: completed, EndedNormally: r.endedNormally() && completed, Class: class, Evidence: ev, CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed), UnrecognizedShapes: r.UnrecognizedShapes()}
 	},
 	ReadLedgerUsage: func(turn Status) *adapter.TurnUsage {
 		r, ok := ParseClaudeResult(turn.Stdout)
@@ -347,15 +354,11 @@ func ClaudeUsageReadings(stdout []byte) []UsageReading {
 				ResetsAt    json.RawMessage `json:"resetsAt"`
 				Status      json.RawMessage `json:"status"`
 			}
-			var used, resets float64
+			var used float64
 			if json.Unmarshal(raw, &w) != nil || json.Unmarshal(w.Utilization, &used) != nil || string(w.Utilization) == "null" {
 				continue
 			}
-			window := UsageReading{Key: key, Used: used}
-			if json.Unmarshal(w.ResetsAt, &resets) == nil && resets > 0 && resets < 1e11 {
-				t := time.Unix(int64(resets), 0).UTC()
-				window.ResetsAt = &t
-			}
+			window := UsageReading{Key: key, Used: used, ResetsAt: parseClaudeUnixSeconds(w.ResetsAt)}
 			var status string
 			if json.Unmarshal(w.Status, &status) == nil {
 				window.Status = status
@@ -364,6 +367,101 @@ func ClaudeUsageReadings(stdout []byte) []UsageReading {
 		}
 	}
 	return windows
+}
+
+type claudeStreamError struct {
+	class    decide.ErrorClass
+	code     string
+	detail   string
+	resetsAt *time.Time
+}
+
+func (e *claudeStreamError) merge(class decide.ErrorClass, code, detail string, resetsAt *time.Time) {
+	prev := e.class
+	next := adapter.Prefer(prev, class)
+	if next != prev || (e.code == "" && code != "") {
+		e.class = next
+		if next == class {
+			e.code = code
+			e.detail = detail
+		}
+	}
+	if resetsAt != nil && (e.resetsAt == nil || resetsAt.After(*e.resetsAt)) {
+		t := *resetsAt
+		e.resetsAt = &t
+	}
+}
+
+func parseClaudeUnixSeconds(raw json.RawMessage) *time.Time {
+	var resets float64
+	if json.Unmarshal(raw, &resets) == nil && resets > 0 && resets < 1e11 {
+		t := time.Unix(int64(resets), 0).UTC()
+		return &t
+	}
+	return nil
+}
+
+func parseClaudeStreamError(stdout []byte) claudeStreamError {
+	out := claudeStreamError{class: decide.ErrUnknown}
+	parsed := false
+	for _, line := range bytes.Split(bytes.TrimSpace(stdout), []byte("\n")) {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 || line[0] != '{' {
+			continue
+		}
+		if parseClaudeStreamObject(line, &out) {
+			parsed = true
+		}
+	}
+	if !parsed {
+		if whole := bytes.TrimSpace(stdout); len(whole) > 0 && whole[0] == '{' {
+			parseClaudeStreamObject(whole, &out)
+		}
+	}
+	return out
+}
+
+func parseClaudeStreamObject(raw []byte, out *claudeStreamError) bool {
+	var ev struct {
+		Type          string          `json:"type"`
+		Error         json.RawMessage `json:"error"`
+		RateLimitInfo struct {
+			Status         string                     `json:"status"`
+			ResetsAt       json.RawMessage            `json:"resetsAt"`
+			UnifiedWindows map[string]json.RawMessage `json:"unifiedWindows"`
+		} `json:"rate_limit_info"`
+	}
+	if json.Unmarshal(raw, &ev) != nil || ev.Type == "" {
+		return false
+	}
+	switch ev.Type {
+	case "rate_limit_event":
+		if strings.TrimSpace(ev.RateLimitInfo.Status) == "rejected" {
+			out.merge(decide.ErrRateLimit, "rate_limit", "rate_limit_event=rejected", parseClaudeUnixSeconds(ev.RateLimitInfo.ResetsAt))
+		}
+		for _, wraw := range ev.RateLimitInfo.UnifiedWindows {
+			var w struct {
+				Status   json.RawMessage `json:"status"`
+				ResetsAt json.RawMessage `json:"resetsAt"`
+			}
+			var status string
+			if json.Unmarshal(wraw, &w) != nil || json.Unmarshal(w.Status, &status) != nil {
+				continue
+			}
+			if strings.TrimSpace(status) == "rejected" {
+				out.merge(decide.ErrRateLimit, "rate_limit", "rate_limit_event=rejected", parseClaudeUnixSeconds(w.ResetsAt))
+			}
+		}
+	case "assistant":
+		var errCode string
+		if json.Unmarshal(ev.Error, &errCode) == nil {
+			if cl := adapter.ClassifyCode(errCode); cl != decide.ErrUnknown {
+				trimmed := strings.TrimSpace(errCode)
+				out.merge(cl, strings.ToLower(trimmed), "assistant_error="+trimmed, nil)
+			}
+		}
+	}
+	return true
 }
 
 func judgeClaudeProbe(stdout []byte, code int) ProbeVerdict {
@@ -376,17 +474,27 @@ func judgeClaudeProbe(stdout []byte, code int) ProbeVerdict {
 		t := extra.CredentialExpiresAt
 		v.CredentialExpiresAt = &t
 	}
+	stream := parseClaudeStreamError(stdout)
+	class := adapter.Prefer(r.Class(), stream.class)
 	switch {
 	case !ok:
 		v.Class, v.Detail = decide.ErrUnknown, "no result object"
+	case class == decide.ErrRestricted:
+		v.Class, v.Detail = class, "subtype="+r.Subtype
+		if r.Class() == decide.ErrUnknown && stream.detail != "" {
+			v.Detail += " " + stream.detail
+		}
 	case r.Refused():
 		v.Class, v.Detail = decide.ErrRefused, "stop_reason=refusal"
-	case r.Class() != decide.ErrUnknown:
-		v.Class, v.Detail = r.Class(), "subtype="+r.Subtype
+	case class != decide.ErrUnknown:
+		v.Class, v.Detail = class, "subtype="+r.Subtype
+		if r.Class() == decide.ErrUnknown && stream.detail != "" {
+			v.Detail += " " + stream.detail
+		}
 	case !r.IsError && code == 0:
 		v.OK, v.Detail = true, "subtype="+r.Subtype
 	default:
-		v.Class, v.Detail = r.Class(), "subtype="+r.Subtype
+		v.Class, v.Detail = class, "subtype="+r.Subtype
 	}
 	if !v.OK && r.APIError != "" {
 		v.Detail += " api_error=" + r.APIError

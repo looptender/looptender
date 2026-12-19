@@ -300,6 +300,7 @@ func subject(t *testing.T, kind string) Subject {
 		agent = config.Agent{Adapter: "bb", BB: &config.BB{Thread: "thr_example_conformance", CLI: os.Args[0]}}
 	case "claude":
 		r.turns = true
+		all[RateLimitedSuccess] = true
 		agent = config.Agent{Adapter: "claude", Claude: &config.Claude{CLI: os.Args[0], Workdir: project, Env: env}}
 	case "codex":
 		r.turns = true
