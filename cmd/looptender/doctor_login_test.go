@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/control"
 	"gopkg.in/yaml.v3"
 )
@@ -294,4 +295,57 @@ func TestDoctorCodexLoginPresenceAndGuideLink(t *testing.T) {
 	if cFail.Status != "unavailable" || strings.Contains(cFail.Message+cFail.Fix, doctorPrivate) || !strings.Contains(cFail.Fix, "docs/headless-signin.md") {
 		t.Fatalf("unexpected unavailable report: %+v", cFail)
 	}
+}
+
+func TestDoctorClaudeLoginBillingBasisCrossCheck(t *testing.T) {
+	for _, method := range []string{"api_key", "console", "bedrock", "vertex", "foundry"} {
+		t.Run("subscription_warns_on_"+method, func(t *testing.T) {
+			r := doctorReport{}
+			doctorClaudeLoginWithBasis(&r, "login", []byte(`{"loggedIn":true,"authMethod":"`+method+`"}`), nil, billing.Subscription)
+			c := doctorCheckByID(t, r, "login")
+			if c.Status != "warning" {
+				t.Fatalf("status=%q want warning: %+v", c.Status, c)
+			}
+			for _, sub := range []string{"subscription", "credential source: " + method} {
+				if !strings.Contains(c.Message, sub) {
+					t.Fatalf("message %q missing %q", c.Message, sub)
+				}
+			}
+			for _, sub := range []string{"docs/headless-signin.md", "docs/api-routes.md"} {
+				if !strings.Contains(c.Fix, sub) {
+					t.Fatalf("fix %q missing %q", c.Fix, sub)
+				}
+			}
+		})
+	}
+
+	t.Run("subscription_warns_on_authMethod_none", func(t *testing.T) {
+		r := doctorReport{}
+		doctorClaudeLoginWithBasis(&r, "login", []byte(`{"loggedIn":true,"authMethod":"none"}`), nil, billing.Subscription)
+		c := doctorCheckByID(t, r, "login")
+		if c.Status != "warning" || !strings.Contains(c.Message, "credential source: none") || !strings.Contains(c.Message, "--bare") {
+			t.Fatalf("unexpected report: %+v", c)
+		}
+		if !strings.Contains(c.Fix, "docs/headless-signin.md") || !strings.Contains(c.Fix, "docs/api-routes.md") {
+			t.Fatalf("unexpected fix: %q", c.Fix)
+		}
+	})
+
+	t.Run("subscription_logged_out_mentions_bare", func(t *testing.T) {
+		r := doctorReport{}
+		doctorClaudeLoginWithBasis(&r, "login", []byte(`{"loggedIn":false}`), nil, billing.Subscription)
+		c := doctorCheckByID(t, r, "login")
+		if c.Status != "warning" || !strings.Contains(c.Message, "--bare") || !strings.Contains(c.Message, "signed-in subscription") {
+			t.Fatalf("unexpected report: %+v", c)
+		}
+	})
+
+	t.Run("metered_allows_api_key", func(t *testing.T) {
+		r := doctorReport{}
+		doctorClaudeLoginWithBasis(&r, "login", []byte(`{"loggedIn":true,"authMethod":"api_key"}`), nil, billing.Metered)
+		c := doctorCheckByID(t, r, "login")
+		if c.Status != "ok" || !strings.Contains(c.Message, "credential source: api_key") || c.Fix != "" {
+			t.Fatalf("unexpected report: %+v", c)
+		}
+	})
 }
