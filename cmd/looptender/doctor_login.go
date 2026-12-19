@@ -4,18 +4,44 @@ import (
 	"encoding/json"
 	"errors"
 	"os/exec"
+	"strings"
+	"time"
 )
 
 const loginUnverified = "Login status could not be established; the command may be unsupported, failed, timed out, or exceeded its output limit."
-const loginFix = "Inspect the selected account through the provider's own status controls. Doctor does not sign in, sign out, or change credentials."
+const loginFix = "Inspect the selected account through the provider's own status controls (see docs/headless-signin.md for headless sign-in steps). Doctor does not sign in, sign out, or change credentials."
+
+const doctorLoginExpiryWarnWindow = 24 * time.Hour
+
+var doctorLoginNow = time.Now
 
 func doctorClaudeLogin(r *doctorReport, id string, raw []byte, cmdErr error) {
 	var result struct {
-		LoggedIn *bool `json:"loggedIn"`
+		LoggedIn       *bool           `json:"loggedIn"`
+		AuthMethod     json.RawMessage `json:"authMethod"`
+		APIProvider    json.RawMessage `json:"apiProvider"`
+		ExpiresAt      json.RawMessage `json:"expiresAt"`
+		TokenExpiresAt json.RawMessage `json:"tokenExpiresAt"`
 	}
 	if json.Unmarshal(raw, &result) == nil && result.LoggedIn != nil {
 		if *result.LoggedIn && cmdErr == nil {
-			r.add(id, "ok", "Claude Code reports logged in for this environment and working directory. Credential validity, model access, and quota were not tested.", "")
+			details := claudeLoginDetails(result.AuthMethod, result.APIProvider)
+			if exp, ok := parseDoctorExpiry(result.ExpiresAt, result.TokenExpiresAt); ok {
+				expText := exp.UTC().Format(time.RFC3339)
+				now := doctorLoginNow()
+				if !exp.After(now) {
+					r.add(id, "warning", "Claude Code reports logged in, but the reported credential expiry has passed ("+formatLoginDetails(append([]string{expText}, details...))+"). Credential validity, model access, and quota were not tested.", loginFix)
+					return
+				}
+				if !exp.After(now.Add(doctorLoginExpiryWarnWindow)) {
+					r.add(id, "warning", "Claude Code reports logged in, but the reported credential expires soon ("+formatLoginDetails(append([]string{expText}, details...))+"). Credential validity, model access, and quota were not tested.", loginFix)
+					return
+				}
+				details = append(details, "credential expires: "+expText)
+			} else {
+				details = append(details, "expiry not reported by CLI")
+			}
+			r.add(id, "ok", "Claude Code reports logged in for this environment and working directory ("+formatLoginDetails(details)+"). Credential validity, model access, and quota were not tested.", "")
 			return
 		}
 		var exitErr *exec.ExitError
@@ -29,8 +55,97 @@ func doctorClaudeLogin(r *doctorReport, id string, raw []byte, cmdErr error) {
 
 func doctorCodexLogin(r *doctorReport, id string, cmdErr error) {
 	if cmdErr == nil {
-		r.add(id, "ok", "Codex reports credentials present for this environment and working directory. Credential validity, model access, and quota were not tested.", "")
+		r.add(id, "ok", "Codex reports credentials present for this environment and working directory (credential source and expiry are not reported by codex login status). Credential validity, model access, and quota were not tested.", "")
 		return
 	}
 	r.add(id, "unavailable", loginUnverified, loginFix)
+}
+
+func claudeLoginDetails(authMethodRaw, apiProviderRaw json.RawMessage) []string {
+	var details []string
+	if method := sanitizeClaudeAuthMethod(parseJSONString(authMethodRaw)); method != "" {
+		details = append(details, "credential source: "+method)
+	}
+	if provider := sanitizeClaudeAPIProvider(parseJSONString(apiProviderRaw)); provider != "" {
+		details = append(details, "provider: "+provider)
+	}
+	return details
+}
+
+func formatLoginDetails(details []string) string {
+	return strings.Join(details, "; ")
+}
+
+func parseJSONString(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) != nil {
+		return ""
+	}
+	return strings.TrimSpace(s)
+}
+
+func sanitizeClaudeAuthMethod(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "claudeai":
+		return "claudeai"
+	case "console":
+		return "console"
+	case "oauth":
+		return "oauth"
+	case "oauth_token", "oauthtoken":
+		return "oauth_token"
+	case "api_key", "apikey":
+		return "api_key"
+	case "third_party", "thirdparty":
+		return "third_party"
+	case "bedrock":
+		return "bedrock"
+	case "vertex":
+		return "vertex"
+	case "foundry":
+		return "foundry"
+	case "none":
+		return "none"
+	default:
+		return ""
+	}
+}
+
+func sanitizeClaudeAPIProvider(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "firstparty", "first_party":
+		return "firstParty"
+	case "anthropic":
+		return "anthropic"
+	case "bedrock":
+		return "bedrock"
+	case "vertex":
+		return "vertex"
+	case "foundry":
+		return "foundry"
+	case "anthropic_aws":
+		return "anthropic_aws"
+	case "anthropic_google_cloud":
+		return "anthropic_google_cloud"
+	case "mantle":
+		return "mantle"
+	default:
+		return ""
+	}
+}
+
+func parseDoctorExpiry(fields ...json.RawMessage) (time.Time, bool) {
+	for _, raw := range fields {
+		s := parseJSONString(raw)
+		if s == "" {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+			return t.UTC(), true
+		}
+	}
+	return time.Time{}, false
 }
