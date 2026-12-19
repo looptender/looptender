@@ -745,11 +745,11 @@ jobs:
         run: sh packaging/container/container-test.sh
       - name: Check Windows Scoop and Winget manifest rendering offline
         if: runner.os == 'Linux'
-        run: python3 -m unittest packaging/windows/render-manifests-test.py
+        run: python3 packaging/windows/render-manifests-test.py
       - name: Check Linux deb and rpm packaging offline and verify deb with dpkg-deb
         if: runner.os == 'Linux'
         run: |
-          python3 -m unittest packaging/linux/render-packages-test.py
+          python3 packaging/linux/render-packages-test.py
           smoke_dir="$RUNNER_TEMP/deb-smoke"
           rm -rf "$smoke_dir"
           trap 'rm -rf "$smoke_dir"' EXIT
