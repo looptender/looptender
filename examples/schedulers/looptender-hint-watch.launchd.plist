@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Path-watching LaunchAgent: runs one bounded "looptender tick" when
+     wake-hint.json is updated (for example by headless turn exit or a hook).
+     Invokes "looptender tick" (not "looptender hint --check") so the check never
+     rewrites wake-hint.json and cannot self-trigger WatchPaths.
+     Copy to ~/Library/LaunchAgents/ (mode 0600), replace the fictional paths, then:
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/looptender-hint-watch.launchd.plist
+     Keep a periodic schedule (such as launchd.plist with StartInterval) as the safety net. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.example.looptender.hint-watch.example-loop</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/looptender</string>
+    <string>tick</string>
+    <string>-c</string>
+    <string>/Users/example/.config/agent-loops/example-loop/looptender.yaml</string>
+  </array>
+  <key>WatchPaths</key>
+  <array>
+    <string>/Users/example/.local/state/agent-loops/example-loop/wake-hint.json</string>
+  </array>
+  <key>ThrottleInterval</key>
+  <integer>15</integer>
+  <key>StandardOutPath</key>
+  <string>/dev/null</string>
+  <key>StandardErrorPath</key>
+  <string>/dev/null</string>
+</dict>
+</plist>

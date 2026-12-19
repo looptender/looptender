@@ -1,0 +1,15 @@
+# systemd user path unit: runs one bounded check when wake-hint.json changes.
+# Copy both looptender-hint@.path and looptender-hint@.service to
+# ~/.config/systemd/user/ (mode 0600), then enable the path unit only:
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now looptender-hint@example-loop.path
+# Keep an ordinary periodic timer or cron job running as the safety net.
+[Unit]
+Description=Looptender wake-hint watcher for %i
+
+[Path]
+PathChanged=%h/.local/state/agent-loops/%i/wake-hint.json
+Unit=looptender-hint@%i.service
+
+[Install]
+WantedBy=default.target
