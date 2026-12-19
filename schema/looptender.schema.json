@@ -580,6 +580,25 @@
           "maximum": 1,
           "description": "share of any reported quota window in (0, 1] at or above which the loop switches to a confirmed fallback at turn end; 0 disables it"
         },
+        "hold_at": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["share"],
+          "properties": {
+            "window": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+              "description": "optional quota window key to watch; when omitted, the highest active window is used"
+            },
+            "share": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "description": "share of the quota window in (0, 1] at or above which a loop with no available fallback holds for a person at an idle turn boundary"
+            }
+          },
+          "description": "hold for a person at an idle turn boundary when a fresh quota reading reaches share and no fallback is available"
+        },
         "refusal": {
           "type": "object",
           "additionalProperties": false,

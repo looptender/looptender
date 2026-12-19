@@ -151,6 +151,7 @@ type Input struct {
 
 	QuotaSwitch     QuotaSwitch
 	PersonalReserve PersonalReserve
+	HoldAt          QuotaHold
 
 	RepliesPending int
 
@@ -602,6 +603,9 @@ func decideRules(in Input) Decision {
 		}
 		if rs, ok := decideReserveSwitch(in); ok {
 			return rs
+		}
+		if qh, ok := decideQuotaHold(in); ok {
+			return qh
 		}
 		if o.ActiveChildren == 0 && laneSettledWake(in) {
 			return Decision{Action: Wake, Reason: LaneSettledWakeReason, LaneSettledWake: true}
