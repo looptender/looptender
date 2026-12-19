@@ -774,6 +774,16 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     selection. It also restarts updates that stopped after failed reads,
     unless the stop is one that cannot heal; then it is not offered. Any
     usage read for the account that works clears a stop of either kind.
+  - `{"action": "pause_usage_updates", "account": "<handle>"}` — strictly local
+    person-only; reuses the panel's **Pause polling…** review and guards.
+    `prepare` writes nothing, explains that automatic usage updates (including
+    default-on updates) are turned off until re-enabled while saved evidence
+    retains its original timestamps, and returns a single-use 2-minute review
+    token (`confirm: "Pause usage updates"`). `confirm`
+    (`{"action": "pause_usage_updates"}`) updates private polling state to
+    pause automatic updates for the account while leaving saved quota evidence
+    and timestamps intact; re-enabling via `keep_usage_updated` continues to
+    work cleanly.
   - `{"action": "check_sign_in", "account": "<handle>"}` — strictly local
     person-only; runs the provider's own status command once (the panel's
     check), recording whether it reports a login.
@@ -843,7 +853,7 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     `prepare`), removes only the catalog entry, and leaves loop configurations
     and credential files untouched. Studio UI wiring and live acceptance remain
     open.
-  - **Guards for `refresh`, `refresh_quota`, `review_selection`, `use_current_program`, `keep_usage_updated`, `check_sign_in`, `reauth`, `connect_another_account`, and `remove`:** never auto-run on
+  - **Guards for `refresh`, `refresh_quota`, `review_selection`, `use_current_program`, `keep_usage_updated`, `pause_usage_updates`, `check_sign_in`, `reauth`, `connect_another_account`, and `remove`:** never auto-run on
     `GET`; `refresh`, `prepare`, `confirm`, `reauth/status`, `reauth/cancel`,
     `connect/status`, and `connect/cancel`
     return `403` with an actionable plain-text explanation for any non-person
