@@ -91,6 +91,7 @@ type Reading struct {
 	TurnTokens         float64
 	SessionTokens      float64
 	NoUsage            string
+	CredentialSource   string
 	UnrecognizedShapes []adapter.UnrecognizedShape
 }
 
@@ -216,24 +217,31 @@ type unrecognizedShapesBox struct {
 	items []adapter.UnrecognizedShape
 }
 
+type credentialSourceBox struct {
+	mu    sync.Mutex
+	value string
+}
+
 type Headless struct {
 	spec *Spec
 	set  Settings
 	dir  Dir
 
-	capped        bool
-	turnEndedNano int64
-	shapes        *unrecognizedShapesBox
+	capped           bool
+	turnEndedNano    int64
+	shapes           *unrecognizedShapesBox
+	credentialSource *credentialSourceBox
 }
 
 var _ adapter.UnrecognizedShapeReader = (*Headless)(nil)
+var _ adapter.CredentialSourceReader = (*Headless)(nil)
 
 func New(a config.Agent, dir string) (h *Headless, ok bool) {
 	spec, set, ok := Resolve(a)
 	if !ok || (spec.Prompt != PromptStdin && spec.Prompt != PromptFile) {
 		return nil, false
 	}
-	return &Headless{spec: spec, set: set, dir: Dir(dir), shapes: &unrecognizedShapesBox{}}, true
+	return &Headless{spec: spec, set: set, dir: Dir(dir), shapes: &unrecognizedShapesBox{}, credentialSource: &credentialSourceBox{}}, true
 }
 
 func Resolve(a config.Agent) (*Spec, Settings, bool) {
@@ -337,6 +345,7 @@ var errSessionLost = errors.New("the saved session is not usable; refusing to st
 func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err error) {
 	h.setTurnEndedAt(time.Time{})
 	h.setUnrecognizedShapes(nil)
+	h.setCredentialSource("")
 	var guard *lock.Lock
 	st, err := h.dir.sampleStatusRetained(h.spec.MaxOutput, nil, &guard)
 	defer func() { guard.Release() }()
@@ -382,6 +391,7 @@ func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err err
 		return decide.Observation{State: decide.Unknown}, err
 	}
 	h.setUnrecognizedShapes(r.UnrecognizedShapes)
+	h.setCredentialSource(r.CredentialSource)
 	if !reset {
 		id, err := admitTurnIdentity(h.spec, h.dir, r)
 		if err != nil {
@@ -622,6 +632,24 @@ func (h *Headless) UnrecognizedShapes() []adapter.UnrecognizedShape {
 		return nil
 	}
 	return append([]adapter.UnrecognizedShape(nil), h.shapes.items...)
+}
+
+func (h *Headless) setCredentialSource(source string) {
+	if h.credentialSource == nil {
+		return
+	}
+	h.credentialSource.mu.Lock()
+	h.credentialSource.value = source
+	h.credentialSource.mu.Unlock()
+}
+
+func (h *Headless) LastCredentialSource() string {
+	if h.credentialSource == nil {
+		return ""
+	}
+	h.credentialSource.mu.Lock()
+	defer h.credentialSource.mu.Unlock()
+	return h.credentialSource.value
 }
 
 func (h *Headless) LastTurn() (string, bool) {

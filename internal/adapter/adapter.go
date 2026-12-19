@@ -116,6 +116,10 @@ type UnrecognizedShapeReader interface {
 	UnrecognizedShapes() []UnrecognizedShape
 }
 
+type CredentialSourceReader interface {
+	LastCredentialSource() string
+}
+
 type TurnUsage struct {
 	ID              string   `json:"id,omitempty"`
 	Input           *int64   `json:"input,omitempty"`

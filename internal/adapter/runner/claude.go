@@ -29,12 +29,16 @@ var claudeSpec = &Spec{
 	SessionTotalVersions: claudeSessionTotalVersions,
 	Argv:                 func(set Settings, session, _ string) []string { return claudeArgv(set, session) },
 	Read: func(turn Status) Reading {
+		credSource := ParseClaudeCredentialSource(turn.Stdout)
 		r, ok := ParseClaudeResult(turn.Stdout)
 		if !ok {
-			return Reading{Class: decide.ErrUnknown}
+			return Reading{Class: decide.ErrUnknown, CredentialSource: credSource}
 		}
 		stream := parseClaudeStreamError(turn.Stdout)
 		class := adapter.Prefer(r.Class(), stream.class)
+		if r.IsError && class == decide.ErrUnknown && credSource == "none" {
+			class = decide.ErrAuth
+		}
 		turnTokens, sessionTokens := r.tokens()
 		completed := !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0
 		ev := r.evidence(turn)
@@ -47,7 +51,7 @@ var claudeSpec = &Spec{
 			t := stream.resetsAt.UTC()
 			resetsAt = &t
 		}
-		return Reading{Session: r.SessionID, Completed: completed, EndedNormally: r.endedNormally() && completed, Class: class, ResetsAt: resetsAt, Evidence: ev, CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed), UnrecognizedShapes: r.UnrecognizedShapes()}
+		return Reading{Session: r.SessionID, Completed: completed, EndedNormally: r.endedNormally() && completed, Class: class, ResetsAt: resetsAt, Evidence: ev, CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed), CredentialSource: credSource, UnrecognizedShapes: r.UnrecognizedShapes()}
 	},
 	ReadLedgerUsage: func(turn Status) *adapter.TurnUsage {
 		r, ok := ParseClaudeResult(turn.Stdout)
@@ -252,6 +256,76 @@ func knownClaudeTerminalReason(v string) bool {
 		return true
 	}
 	return false
+}
+
+func ParseClaudeCredentialSource(stdout []byte) string {
+	source := ""
+	parsed := false
+	for _, line := range bytes.Split(bytes.TrimSpace(stdout), []byte("\n")) {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 || line[0] != '{' {
+			continue
+		}
+		if s, ok := parseClaudeInitCredentialSource(line); ok {
+			source = s
+			parsed = true
+		}
+	}
+	if !parsed {
+		if whole := bytes.TrimSpace(stdout); len(whole) > 0 && whole[0] == '{' {
+			if s, ok := parseClaudeInitCredentialSource(whole); ok {
+				source = s
+			}
+		}
+	}
+	return source
+}
+
+func parseClaudeInitCredentialSource(raw []byte) (string, bool) {
+	var ev struct {
+		Type         string          `json:"type"`
+		Subtype      string          `json:"subtype"`
+		APIKeySource json.RawMessage `json:"apiKeySource"`
+	}
+	if json.Unmarshal(raw, &ev) != nil || ev.Type != "system" || ev.Subtype != "init" {
+		return "", false
+	}
+	var s string
+	if json.Unmarshal(ev.APIKeySource, &s) != nil {
+		return "", true
+	}
+	return sanitizeClaudeCredentialSource(s), true
+}
+
+func sanitizeClaudeCredentialSource(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "none":
+		return "none"
+	case "user":
+		return "user"
+	case "project":
+		return "project"
+	case "org":
+		return "org"
+	case "temporary":
+		return "temporary"
+	case "oauth":
+		return "oauth"
+	case "apikeyhelper":
+		return "apiKeyHelper"
+	case "anthropic_api_key":
+		return "ANTHROPIC_API_KEY"
+	case "env":
+		return "env"
+	case "bedrock":
+		return "bedrock"
+	case "vertex":
+		return "vertex"
+	case "foundry":
+		return "foundry"
+	default:
+		return ""
+	}
 }
 
 func ParseClaudeResult(stdout []byte) (ClaudeResult, bool) {
