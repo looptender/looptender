@@ -24,6 +24,7 @@ type Agent struct {
 	Codex       *Codex       `yaml:"codex,omitempty"`
 	Cursor      *Cursor      `yaml:"cursor,omitempty"`
 	Antigravity *Antigravity `yaml:"antigravity,omitempty"`
+	ACP         *ACPConfig   `yaml:"acp,omitempty"`
 	Sessionpipe *Sessionpipe `yaml:"sessionpipe,omitempty"`
 	Custom      *Custom      `yaml:"custom,omitempty"`
 }
@@ -184,6 +185,12 @@ type Antigravity struct {
 	Effort  string            `yaml:"effort,omitempty"`
 }
 
+type ACPConfig struct {
+	Command []string          `yaml:"command"`
+	Workdir string            `yaml:"workdir"`
+	Env     map[string]string `yaml:"env,omitempty"`
+}
+
 type Sessionpipe struct {
 	Session    string   `yaml:"session"`
 	EventsFile string   `yaml:"events_file"`
@@ -214,7 +221,7 @@ func SplitSessionpipeRef(s string) (harness, id string, ok bool) {
 
 func ObservedOnly(adapter string) bool { return adapter == SessionpipeAdapter }
 
-var Adapters = []string{"bb", "process", "claude", "codex", "cursor", "antigravity", SessionpipeAdapter, CustomAdapter}
+var Adapters = []string{"bb", "process", "claude", "codex", "cursor", "antigravity", "acp", SessionpipeAdapter, CustomAdapter}
 
 func (a *Agent) applyDefaults() {
 	if a.Cursor != nil && a.Cursor.CLI == "" {
@@ -244,6 +251,8 @@ func (a *Agent) applyDefaults() {
 			a.Provider = "cursor"
 		case "antigravity":
 			a.Provider = "antigravity"
+		case "acp":
+			a.Provider = "acp"
 		case SessionpipeAdapter:
 			a.Provider = SessionpipeAdapter
 		case CustomAdapter:
@@ -281,7 +290,7 @@ func (a Agent) validate(where string) []error {
 	add := func(format string, args ...any) {
 		errs = append(errs, fmt.Errorf(where+format, args...))
 	}
-	set := map[string]bool{"bb": a.BB != nil, "process": a.Process != nil, "claude": a.Claude != nil, "codex": a.Codex != nil, "cursor": a.Cursor != nil, "antigravity": a.Antigravity != nil, SessionpipeAdapter: a.Sessionpipe != nil, CustomAdapter: a.Custom != nil}
+	set := map[string]bool{"bb": a.BB != nil, "process": a.Process != nil, "claude": a.Claude != nil, "codex": a.Codex != nil, "cursor": a.Cursor != nil, "antigravity": a.Antigravity != nil, "acp": a.ACP != nil, SessionpipeAdapter: a.Sessionpipe != nil, CustomAdapter: a.Custom != nil}
 	known := false
 	for _, n := range Adapters {
 		if a.Adapter == n {
@@ -404,6 +413,41 @@ func (a Agent) validate(where string) []error {
 		if e := a.Antigravity.Effort; e != "" && !ValidAntigravityOption(e) {
 			add("antigravity.effort must be an Antigravity thinking level such as medium")
 		}
+	case a.Adapter == "acp" && a.ACP != nil:
+		if len(a.ACP.Command) == 0 {
+			add("acp.command is required: a non-empty argv list starting with the executable name or path")
+		} else {
+			if strings.TrimSpace(a.ACP.Command[0]) == "" {
+				add("acp.command[0] must be a non-empty executable name or path")
+			}
+			for i, arg := range a.ACP.Command {
+				if arg == "" {
+					if i > 0 {
+						add("acp.command[%d] must be non-empty", i)
+					}
+					break
+				}
+				if !utf8.ValidString(arg) || strings.IndexFunc(arg, unicode.IsControl) >= 0 {
+					add("acp.command[%d] must be valid UTF-8 with no control characters", i)
+					break
+				}
+			}
+		}
+		if strings.TrimSpace(a.ACP.Workdir) == "" {
+			add("acp.workdir is required")
+		} else if !utf8.ValidString(a.ACP.Workdir) || strings.IndexFunc(a.ACP.Workdir, unicode.IsControl) >= 0 {
+			add("acp.workdir must be valid UTF-8 with no control characters")
+		}
+		for k, v := range a.ACP.Env {
+			if strings.TrimSpace(k) == "" || strings.Contains(k, "=") || !utf8.ValidString(k) || strings.IndexFunc(k, unicode.IsControl) >= 0 {
+				add("acp.env: invalid environment variable name %q", k)
+				break
+			}
+			if !utf8.ValidString(v) || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+				add("acp.env[%q] must be valid UTF-8 with no control characters", k)
+				break
+			}
+		}
 	case a.Adapter == SessionpipeAdapter && a.Sessionpipe != nil:
 		if _, _, ok := SplitSessionpipeRef(a.Sessionpipe.Session); !ok {
 			add("sessionpipe.session must be <harness>:<id> as sessionpipe names the session, for example claude-code:8c132906-8c3f-4814-870a-afc3d05e1d2e")
@@ -521,6 +565,8 @@ func (a Agent) Describe() string {
 		s += " " + a.Cursor.Workdir
 	case a.Antigravity != nil:
 		s += " " + a.Antigravity.Workdir
+	case a.ACP != nil:
+		s += " " + a.ACP.Workdir
 	case a.Sessionpipe != nil:
 		s += " " + a.Sessionpipe.Session + " (observed)"
 	case a.Claude != nil:
@@ -558,6 +604,10 @@ func (a *Agent) resolvePaths(base string) {
 		for i, d := range a.Antigravity.AddDirs {
 			a.Antigravity.AddDirs[i] = resolve(base, d)
 		}
+	}
+	if a.ACP != nil {
+		a.ACP.Workdir = resolve(base, a.ACP.Workdir)
+		resolveArgv(base, a.ACP.Command)
 	}
 	if a.Sessionpipe != nil {
 		a.Sessionpipe.EventsFile = resolve(base, a.Sessionpipe.EventsFile)

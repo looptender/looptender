@@ -112,6 +112,7 @@
           "antigravity": {
             "$ref": "#/$defs/antigravity"
           },
+          "acp": false,
           "sessionpipe": false,
           "custom": {
             "$ref": "#/$defs/custom"

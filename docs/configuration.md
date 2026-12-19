@@ -42,7 +42,7 @@ loop:
 | --- | --- | --- |
 | `name` | yes | Lowercase letters, digits, and hyphens. It appears in every event and report. |
 | `state_dir` | yes | Where control, state, health, log, lock, and turn files live. Keep it outside any repository. |
-| `adapter` | yes | `bb`, `process`, `claude`, `codex`, or (v0.2.0) `cursor` or `custom` ([an agent defined in configuration](#an-agent-defined-in-configuration)), with the matching block below. Since v0.3.0: `sessionpipe`, an [observed target](#sessionpipe-observed) that is never woken, and `antigravity`. |
+| `adapter` | yes | `bb`, `process`, `claude`, `codex`, or (v0.2.0) `cursor` or `custom` ([an agent defined in configuration](#an-agent-defined-in-configuration)), with the matching block below. Since v0.3.0: `sessionpipe`, an [observed target](#sessionpipe-observed) that is never woken, and `antigravity`. Unreleased: `acp`, a [generic stdio ACP agent](#generic-acp-agent) (primary-only). |
 | `provider`, `group` | no | `group` defaults to `provider`, then to `primary`. Set `group` so a limit on this account skips fallbacks that share it. |
 | `account` | no | The [accounts catalog](accounts.md#say-which-account-a-route-uses) ID of the account you state this route uses. Your statement only: never set or derived by looptender, and it changes nothing about how the loop runs. `validate` and `doctor` compare it with the catalog. A fallback in `fallbacks.yaml` and a route in the standard list take the same field. |
 | `billing` | `subscription` | Who pays for this route's turns: `subscription` (a plan login with usage windows), `metered` (a provider API or gateway key, billed per token or from prepaid credit) or `local` (a model server on this machine). `metered` and `local` apply only to a headless Claude Code route with its own account directory (`claude.env.CLAUDE_CONFIG_DIR`); Looptender compares the declaration with that directory's `settings.json`, and a fallback that is looser than it is left out (`billing_mismatch`). A loop whose first route is `metered` is refused (`metered_not_allowed`) unless `metered` below allows it. See [API routes](api-routes.md). A fallback in `fallbacks.yaml` and a route in the standard list take the same field. |
@@ -212,6 +212,43 @@ Omitted, unrecognized, repeated or malformed declarations, profile settings and 
 The Grok Build CLI adapter is in v0.2.0, not v0.1.5. It accepts `transport` (`print`, the default, or `acp`), `cli` (default `agent`, or `grok` with `transport: acp`), required `workdir`, optional `model`, optional `env`, and optional `fresh_start_versions` (print transport only): up to 16 further CLI versions, written as the CLI prints them, for which you have confirmed that it writes its first stream records before submitting a prompt. That list only widens [when a new conversation may follow a turn that failed before starting](cursor.md#turns-identity-and-controls); leave it out unless you have checked. There is no `extra_args` or automatic approval flag. Use guided `init --agent cursor` or write the YAML directly.
 
 Only standalone primary loops are accepted: no `fallbacks`, enabled `switch_back`, or Grok Build fallback candidates. In print mode failures remain unknown because the reviewed print schema lacks structured error classes/reset times. With `transport: acp`, Grok Build runs through ACP and a rate limit and a refusal are classified; see [the ACP transport](cursor.md#the-acp-transport). See [Grok Build supervision](cursor.md) for stdin transport, exact identity, output bounds, permission behavior and unverified live acceptance.
+
+<a id="generic-acp-agent"></a>
+
+## Generic ACP agent
+
+Unreleased; **fixture-tested with stand-in agents only, no live third-party ACP agent has been verified end to end**. `adapter: acp` supervises any stdio Agent Client Protocol (ACP) agent through Looptender's detached ACP worker, without bespoke per-agent transport glue.
+
+```yaml
+version: 1
+loop:
+  name: example-acp-loop
+  state_dir: state
+  prompt: Continue the example task.
+  adapter: acp
+  acp:
+    command:
+      - example-acp-agent
+      - --stdio
+    workdir: /example/project
+    env:
+      EXAMPLE_PROFILE: local
+```
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `command` | yes | Non-empty argv list whose first element is an explicit executable name or path. Looptender runs it directly with no shell wrapper and refuses empty arguments or control characters. |
+| `workdir` | yes | Working directory where the agent runs. Relative paths resolve against the configuration file. |
+| `env` | no | Extra environment variables for the agent process. Key-shaped secret variable names are refused. |
+
+`adapter: acp` is primary-only in Step 1: configuration refuses `fallbacks`, `routes`, `switch_back`, `switch_at`, `timing` and `adapter: acp` fallback candidates.
+
+Protocol rules (verified against stand-in fixtures):
+
+- **Session resume:** turn 1 opens with `session/new` and saves `sessionId`; later turns resume with `session/resume`. If `session/resume` answers `-32002` (session discarded/not found), Looptender reports `SessionLost` and holds for a person; it never falls back to `session/new`.
+- **Quota limits (`-32003`):** classified as `rate_limit` (reading a future RFC 3339 `data.resetsAt` at most 35 days ahead) only when `initialize` advertised `agentCapabilities.quota`; an unadvertised `-32003` stays `unknown`.
+- **Auth (`-32000`), refusals (`stopReason: "refusal"`), and unclassified errors:** `-32000` classifies as `auth`; `stopReason: "refusal"` classifies as `refused` (distinct from limits); `-32603` and non-JSON noise stay `unknown`.
+- **Permission prompts and owned stop:** `session/request_permission` cancels the turn and saves a durable `DeferredInteraction` hold across restarts until adopted; `stop` terminates only Looptender's owned worker process group.
 
 <a id="sessionpipe-observed"></a>
 

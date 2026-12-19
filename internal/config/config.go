@@ -1014,6 +1014,9 @@ func (c *Config) Validate() error {
 			add("loop.probe.kind must be antigravity for an Antigravity primary: only that probe checks its login, model and quota")
 		}
 	}
+	if l.Adapter == "acp" && (l.HasRouteList() || l.SwitchBack.Enabled) {
+		add("the acp adapter is primary-only in this version and does not support fallbacks, routes or switch-back")
+	}
 	if ObservedOnly(l.Adapter) {
 		if l.HasRouteList() || l.SwitchBack.Enabled {
 			add("a sessionpipe target is observed: it cannot have fallbacks, routes or switch-back")
@@ -1028,7 +1031,7 @@ func (c *Config) Validate() error {
 	if err := validSwitchAt(l.SwitchAt); err != nil {
 		add("loop.switch_at %v", err)
 	} else if l.SwitchAt != 0 {
-		if ObservedOnly(l.Adapter) || l.Adapter == "cursor" || l.Adapter == "antigravity" {
+		if ObservedOnly(l.Adapter) || l.Adapter == "cursor" || l.Adapter == "antigravity" || l.Adapter == "acp" {
 			add("loop.switch_at is not supported for %s loops", l.Adapter)
 		} else if !l.HasRouteList() {
 			add("loop.switch_at needs loop.fallbacks or loop.routes: standard")
@@ -1071,6 +1074,9 @@ func (c *Config) Validate() error {
 		}
 		if l.Adapter == "antigravity" {
 			add("loop.timing is not supported for Antigravity loops")
+		}
+		if l.Adapter == "acp" {
+			add("loop.timing is not supported for ACP loops")
 		}
 		switch l.Probe.Kind {
 		case "claude", "codex":

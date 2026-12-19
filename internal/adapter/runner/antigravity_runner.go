@@ -47,10 +47,21 @@ func NewAntigravity(cfg AntigravityConfig, dir string) *Antigravity {
 }
 
 func (a *Antigravity) Name() string {
-	if a.cfg.Profile == ACPProfileGrok {
+	switch a.cfg.Profile {
+	case ACPProfileGrok:
 		return "cursor"
+	case ACPProfileGeneric:
+		return "acp"
+	default:
+		return "antigravity"
 	}
-	return "antigravity"
+}
+
+func (a *Antigravity) evidenceSource() string {
+	if a.cfg.Profile == ACPProfileGeneric {
+		return "acp"
+	}
+	return "antigravity_acp"
 }
 
 const (
@@ -446,7 +457,7 @@ func (a *Antigravity) Observe(ctx context.Context) (decide.Observation, error) {
 		return failed, nil
 	}
 	if v.cleared {
-		detail.Source = "antigravity_acp"
+		detail.Source = a.evidenceSource()
 		detail = evidence.Clean(detail)
 		failed.Evidence = detail
 		if v.hasHold && v.hold.Deferred() {
@@ -464,7 +475,7 @@ func (a *Antigravity) Observe(ctx context.Context) (decide.Observation, error) {
 		failed.SessionLost = true
 		return failed, nil
 	}
-	detail.Source = "antigravity_acp"
+	detail.Source = a.evidenceSource()
 	detail = evidence.Clean(detail)
 	failed.Evidence = detail
 	if v.hasHold && v.hold.Deferred() {

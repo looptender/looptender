@@ -40,6 +40,15 @@ func New(a config.Agent, stateDir, target string) (adapter.Adapter, error) {
 			return nil, fmt.Errorf("the sessionpipe adapter needs its sessionpipe settings, and the agent definition has none")
 		}
 		return sessionpipe.New(*a.Sessionpipe, dir), nil
+	case "acp":
+		if a.ACP == nil {
+			return nil, fmt.Errorf("the acp adapter needs its acp settings, and the agent definition has none")
+		}
+		return runner.NewGenericACP(runner.AntigravityConfig{
+			Command: append([]string(nil), a.ACP.Command...),
+			Workdir: a.ACP.Workdir,
+			Env:     a.ACP.Env,
+		}, dir), nil
 	case "antigravity":
 		cli := a.Antigravity.CLI
 		if cli == "" {

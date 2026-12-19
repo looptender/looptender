@@ -206,10 +206,13 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	var result AntigravityACPOutcome
 	var exErr error
 	var grok GrokACPOutcome
-	if spec.Profile == ACPProfileGrok {
+	switch spec.Profile {
+	case ACPProfileGrok:
 		grok, exErr = ExchangeGrokACP(context.Background(), fromAgent, writer, saved, cwd, string(prompt), GrokACPSettings{Model: spec.Model, Authenticate: spec.SignedIn && !d.GrokAuthLatched(), Latch: d.latchGrokAuth, Release: d.releaseGrokAuth}, checkpoint)
 		result = grok.AntigravityACPOutcome
-	} else {
+	case ACPProfileGeneric:
+		result, exErr = ExchangeGenericACP(context.Background(), fromAgent, writer, saved, cwd, string(prompt), checkpoint)
+	default:
 		result, exErr = ExchangeAntigravityACPWith(context.Background(), fromAgent, writer, saved, cwd, string(prompt), AntigravityACPSettings{Model: spec.Model, Effort: spec.Effort}, checkpoint)
 	}
 	close(exchangeDone)
@@ -220,9 +223,12 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	if !acpIdentifier(out.session) {
 		out.session = ""
 	}
-	if spec.Profile == ACPProfileGrok {
+	switch spec.Profile {
+	case ACPProfileGrok:
 		_ = turnDir.saveGrokFacts(grokFacts{turn: spec.Turn, rateLimited: grok.RateLimited, resetsAt: grok.QuotaReset, signInNeeded: grok.SignInNeeded, modelMismatch: grok.ModelMismatch, refused: grok.Refused})
-	} else {
+	case ACPProfileGeneric:
+		_ = turnDir.saveGenericACPFacts(genericACPFacts{turn: spec.Turn, refused: result.Refused, authRequired: result.AuthRequired, sessionNotFound: result.SessionNotFound, quotaExceeded: result.QuotaExceeded, quotaResetsAt: result.QuotaResetsAt})
+	default:
 		_ = turnDir.saveAntigravityFacts(antigravityFacts{turn: spec.Turn, model: result.Model, refused: result.Refused, modelBlocked: result.ModelBlocked, promptError: result.PromptError, errorCode: result.ErrorCode, endedAt: time.Now(), quotaExceeded: result.QuotaExceeded, quotaResetsAt: result.QuotaResetsAt})
 	}
 	saveErr := turnDir.saveAntigravityOutcome(out)

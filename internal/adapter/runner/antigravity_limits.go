@@ -173,8 +173,11 @@ func (d Dir) antigravityUsageCheck(name, turn string) (antigravityUsageCheck, bo
 }
 
 func (a *Antigravity) classifyFailed(ctx context.Context, v antigravityView, failed decide.Observation) decide.Observation {
-	if a.cfg.Profile == ACPProfileGrok {
+	switch a.cfg.Profile {
+	case ACPProfileGrok:
 		return a.classifyGrok(v, failed)
+	case ACPProfileGeneric:
+		return a.classifyGenericACP(v, failed)
 	}
 	if !v.hasTurn || (v.hasHold && v.hold.NeedsUser) {
 		return failed

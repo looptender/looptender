@@ -41,6 +41,7 @@
             "codex",
             "cursor",
             "antigravity",
+            "acp",
             "sessionpipe",
             "custom"
           ]
@@ -731,6 +732,9 @@
         "antigravity": {
           "$ref": "#/$defs/antigravity"
         },
+        "acp": {
+          "$ref": "#/$defs/acp"
+        },
         "sessionpipe": {
           "$ref": "#/$defs/sessionpipe"
         },
@@ -1191,6 +1195,30 @@
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$",
           "description": "Antigravity thinking level (ACP thought_level option), for example medium."
+        }
+      }
+    },
+    "acp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command",
+        "workdir"
+      ],
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/argv",
+          "description": "explicit executable name or path and arguments for a stdio ACP agent; run directly without a shell"
+        },
+        "workdir": {
+          "type": "string",
+          "minLength": 1
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       }
     },

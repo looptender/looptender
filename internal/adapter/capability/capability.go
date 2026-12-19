@@ -74,6 +74,9 @@ var Adapters = []Adapter{
 		Files: []string{"internal/adapter/runner/antigravity_protocol.go", "internal/adapter/runner/antigravity_acp_protocol.go", "internal/adapter/runner/antigravity_acp_exchange.go", "internal/adapter/runner/antigravity_acp_hold.go",
 			"internal/adapter/runner/antigravity_runner.go", "internal/adapter/runner/antigravity_worker.go", "internal/adapter/runner/antigravity_limits.go", "internal/adapter/runner/antigravity_usage_limit.go"},
 		Inputs: []string{"AwaitingInput", "Background", "DeferredInteraction", "ErrorClass", "Evidence", "IdleUsageLimit", "LimitWindow", "ResetUnknown", "ResetsAt", "SessionLost", "State", "Turn", "TurnCompletedAt"}},
+	{ID: "acp", Title: "Generic ACP", Registered: true,
+		Files:  []string{"internal/adapter/runner/acp_generic.go", "internal/adapter/runner/antigravity_runner.go"},
+		Inputs: []string{"DeferredInteraction", "ErrorClass", "Evidence", "ResetUnknown", "ResetsAt", "SessionLost", "State", "Turn", "TurnCompletedAt"}},
 	{ID: "process", Title: "Generic process", Registered: true,
 		Files:  []string{"internal/adapter/process/process.go"},
 		Inputs: []string{"AwaitingInput", "Background", "ErrorClass", "Evidence", "Gone", "Queued", "State"}},
@@ -451,18 +454,47 @@ var (
 	}
 )
 
+var (
+	acpNotSupported = Cell{Status: Missing, Evidence: None, Note: "Not supported by the generic ACP adapter (primary-only in Step 1).", Refs: []Ref{d("docs/configuration.md#generic-acp-agent")}}
+	acpCells        = map[string]Cell{
+		"assignment_completion":   {NA, None, "Requires a BB primary and explicit assignment lifecycle.", nil},
+		"assignment_coordination": {NA, None, "This BB direct-child assignment contract is not supported by this adapter.", nil},
+		"observe":                 {Yes, Fixture, "The owned worker's phase, exit and the session/prompt reply's stopReason; the adapter conformance suite runs it against a stand-in stdio ACP agent.", []Ref{d("docs/configuration.md#generic-acp-agent"), t("internal/adapter/conformance/acp_generic_test.go", "TestGenericACPRunnerKeepsTheContract")}},
+		"error_classes":           {Partial, Fixture, "From structured ACP replies only: stopReason refusal is refused; -32000 is auth; -32003 answering session/prompt is rate_limit only when initialize advertised quota (with reset read from a future RFC 3339 data.resetsAt at most 35 days ahead, else reset unknown); unadvertised -32003, -32603 and non-JSON output stay unknown. Stand-in fixtures only.", []Ref{t("internal/adapter/runner/acp_generic_test.go", "TestGenericACPRunnerQuotaExceededRequiresCapability"), t("internal/adapter/runner/acp_generic_test.go", "TestGenericACPRunnerClassifiesErrorsAndRefusals")}},
+		"restricted":              {Partial, Fixture, "Refused: the ACP stopReason \"refusal\" stays distinct from rate limits. Restricted is not reported in a structured form. Stand-in fixtures only.", []Ref{t("internal/adapter/runner/acp_generic_test.go", "TestGenericACPRunnerClassifiesErrorsAndRefusals")}},
+		"retry_expiry":            {NA, None, "A headless ACP turn is one detached worker exchange; it reports no retry notice that could go stale.", nil},
+		"reprompt":                {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestErrorRepromptsThenAwaitsUser")}},
+		"session_resume":          {Yes, Fixture, "session/resume with the saved ACP session ID across restarts; -32002 (session discarded/not found) reports SessionLost and holds for a person instead of falling back to session/new. Stand-in fixtures only.", []Ref{t("internal/adapter/runner/acp_generic_test.go", "TestGenericACPRunnerSessionNewThenResumeAcrossRestart"), t("internal/adapter/runner/acp_generic_test.go", "TestGenericACPRunnerDiscardedSessionFailsClosed"), t("internal/adapter/conformance/acp_generic_test.go", "TestGenericACPRunnerKeepsTheContract")}},
+		"turn_retry":              {Missing, None, "A re-prompt is always a new turn in the resumed session.", nil},
+		"idle_spacing":            {Partial, Fixture, noTurnFact + " Each wake resumes the saved ACP session.", []Ref{t("internal/decide/idle_spacing_test.go", "TestHeadlessIdleSpacingKeepsTheMustWakeCases"), t(idleSuperTest, "TestIdleSpacingFactsWithoutATurnFactAreIncomplete"), d(idleDoc)}},
+		"turn_end":                {Yes, Fixture, "The ACP stopReason is `end_turn`, nothing waits for a person, and the exit code is 0; LastTurnEndedAt reports the worker's finish time.", []Ref{t("internal/adapter/runner/acp_generic_test.go", "TestGenericACPRunnerTurnEndReader")}},
+		"child_awareness":         {NA, None, "A headless ACP turn has no child conversations outside its own process.", nil},
+		"child_notice":            {NA, None, "No child conversations.", nil},
+		"child_recovery":          {Missing, None, "No child conversations to recover.", nil},
+		"stop":                    {Yes, Fixture, "The owned worker stops its own process group; a saved PID never authorizes a signal. The adapter conformance suite checks it against a stand-in.", []Ref{t("internal/adapter/conformance/acp_generic_test.go", "TestGenericACPRunnerKeepsTheContract")}},
+		"stop_lanes":              {NA, None, "Not applicable: a headless ACP turn has no child conversations outside its own process.", nil},
+		"permissions":             {Yes, Fixture, "ACP gate cancels session/request_permission requests and saves a durable DeferredInteraction hold adopted via AdoptInteraction across restarts (stand-in fixtures).", []Ref{t("internal/adapter/runner/acp_generic_test.go", "TestGenericACPRunnerPermissionHoldAndAdopt"), t("internal/adapter/conformance/acp_generic_test.go", "TestGenericACPRunnerKeepsTheContract")}},
+	}
+)
+
 var Overwritten []string
 
 func init() {
 	for i := range Matrix {
 		_, custom := customCells[Matrix[i].ID]
-		for id, replaced := range map[string]bool{"custom": custom, "sessionpipe": true} {
+		_, acp := acpCells[Matrix[i].ID]
+		for id, replaced := range map[string]bool{"custom": custom, "acp": acp, "sessionpipe": true} {
 			if _, set := Matrix[i].Cells[id]; set && replaced {
 				Overwritten = append(Overwritten, Matrix[i].ID+"/"+id)
 			}
 		}
 		if c, ok := customCells[Matrix[i].ID]; ok {
 			Matrix[i].Cells["custom"] = c
+		}
+		if c, ok := acpCells[Matrix[i].ID]; ok {
+			Matrix[i].Cells["acp"] = c
+		} else {
+			Matrix[i].Cells["acp"] = acpNotSupported
 		}
 		if c, ok := sessionpipeCells[Matrix[i].ID]; ok {
 			Matrix[i].Cells["sessionpipe"] = c

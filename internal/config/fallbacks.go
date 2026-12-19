@@ -205,6 +205,9 @@ func (f *Fallbacks) Validate() error {
 				add("%sprobe.kind must be antigravity for an Antigravity candidate: only that probe checks its login, model and quota", where)
 			}
 		}
+		if c.Adapter == "acp" {
+			add("%sthe acp adapter is primary-only in this version and cannot be a fallback candidate", where)
+		}
 		if ObservedOnly(c.Adapter) {
 			add("%sa sessionpipe target is observed, never woken, so it cannot be a fallback candidate", where)
 		}
