@@ -21,6 +21,7 @@ Text output starts with a verdict line after the header: `verdict: ready to star
 - Explicit headless account-directory overrides for existence and absolute paths. Account directory values and all other environment values are withheld. Directory existence does not verify credentials, subscription identity, or independent quota. Inherited account selection is reported as unverified.
 - Billing variables a headless Claude Code or Codex turn would inherit: `agent.<target>.environment.<name>`, an `ok` notice for a Claude Code variable Looptender removes, a warning for a Codex key, and a routing notice for `ANTHROPIC_BASE_URL`, from the running supervisor's recorded names when it answers, names only ([details](#billing-variables-a-headless-turn-would-inherit)).
 - The recorded active target and quota group, current control state, and last completed tick. A missing or disabled active fallback is an error. Status history is not read from agent transcripts.
+- On Linux hosts with a recorded systemd user service (unreleased source), `service.boot_start` checks whether the unit is enabled and login lingering is on ([details](#linux-boot-start-and-lingering-unreleased-source)).
 
 Checks have stable IDs and one of four statuses:
 
@@ -200,6 +201,16 @@ A responding daemon is not necessarily making progress: it can be stuck in a che
 The query is capped at one second (a shorter doctor `--timeout` applies). Endpoint records and responses have size limits; the endpoint binds only to `127.0.0.1`. The record is private runtime state and contains a random verification key, which is neither sent in requests nor printed in reports. Clean daemon shutdown removes its record. Failures remain unavailable, and `--offline` skips the query entirely.
 
 Older daemons and external schedulers, including BB automations, launchd, systemd, cron, and Task Scheduler, are **not inspected** by this interface. No endpoint does not mean no supervisor. Service installation is also unverified. The configured daemon interval is never used to invent an external scheduler's next-run time.
+
+## Linux boot-start and lingering (unreleased source)
+
+On Linux hosts, when a recorded systemd user service plan exists for the loop's state directory, `doctor` adds a read-only `service.boot_start` check using the same inspection as [`looptender service status`](services.md#boot-time-start-detection-and-system-unit-template-unreleased-source):
+
+- `ok`: the systemd user unit is enabled and login lingering is on for the current Linux user, so systemd can start it at boot without a login session.
+- `warning`: the user unit is absent or disabled, or login lingering is off. The check's `fix` prints the exact manual command to run (`sudo loginctl enable-linger <user>`, `systemctl --user enable <label>`, or `looptender service print-system-unit --user <user> -c <config>`).
+- `unavailable`: unit registration, enablement, or login lingering could not be determined, or the recorded service plan could not be validated.
+
+The check is skipped under `--offline`, on non-Linux hosts, and when no systemd user service record exists. It never enables lingering, writes files, or calls mutating `systemctl` or `loginctl` commands. Live Linux ARM64 hardware and reboot verification remain open.
 
 Live headless session identity is **not implemented**. Doctor does not start an app-server or resume a session to infer it. Use [`fallbacks check --dry-run`](fallbacks.md#preview-manual-probes) to preview selected models, timeouts, and the scheduled cap without model calls or state changes. Dollar cost is explicitly unknown; monetary estimation and spending limits are not implemented. Removing `--dry-run` makes this a separate explicit operation outside the scheduled daily cap. Doctor never runs it automatically.
 

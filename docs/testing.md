@@ -2109,6 +2109,28 @@ versions in `claudeSessionTotalVersions`
 `LOOPTENDER_DEVICE_CLAUDE` at that version's program, run every `TestDevice`
 test, and add the version only if they all pass.
 
+## Offline packaging and upstream canary checks in CI (unreleased)
+
+The `Other checks` job in `.github/workflows/checks.yml` runs three offline
+script test suites in addition to the Go and continuity suites:
+
+- `sh scripts/install-test.sh` runs natively on Ubuntu Linux (`dash`,
+  `sha256sum`, GNU `tar`) and macOS for non-`docs` and non-`dockui` scopes,
+  covering 12 offline loopback HTTP fixtures for `scripts/install.sh`
+  (SHA-256 checksum verification, exact archive inventory matching
+  `scripts/build-release.sh`, `--dry-run`, `--verify-only`, HTTPS enforcement,
+  and atomic binary installation).
+- `sh packaging/container/container-test.sh` runs on Ubuntu Linux, verifying
+  static `packaging/container/Containerfile` invariants and offline POSIX
+  `packaging/container/entrypoint.sh` fixtures (`umask 077`, fail-closed
+  missing-config exit, and subcommand forwarding).
+- `python3 -m unittest scripts/upstream-canary-test.py` runs on Ubuntu Linux,
+  verifying the upstream drift canary offline.
+
+Live GitHub release URL downloads, native `docker buildx` builds, live
+container runtime execution, and live upstream network probes remain separate
+from these offline CI checks.
+
 ## Fixture provenance
 
 Every checked-in fixture data file is indexed in
