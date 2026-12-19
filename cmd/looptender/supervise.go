@@ -624,6 +624,7 @@ type statusOut struct {
 	ContextWindowReset       contextWindowWould         `json:"contextWindowReset"`
 	ContextHandoff           *contextHandoff            `json:"contextHandoff,omitempty"`
 	TurnUsage                turnUsageStatus            `json:"turnUsage"`
+	UsageLedger              *usageLedgerStatus         `json:"usageLedger,omitempty"`
 	UsageMeasurement         usageMeasurement           `json:"usageMeasurement"`
 	Savings                  savingsStatus              `json:"savings"`
 	IdleSpacing              idleSpacingStatus          `json:"idleSpacing"`
@@ -1006,6 +1007,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			printContextHandoff(w, *out.ContextHandoff)
 		}
 		printTurnUsage(w, out.TurnUsage)
+		printUsageLedger(w, out.UsageLedger)
 		printSavings(w, out.Savings)
 	}
 	if out.Refusals.Text != "" && !out.stateUnreadable {
@@ -1591,6 +1593,9 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.ContextHandoff = &h
 	}
 	out.TurnUsage = describeTurnUsage(st.TurnUsage, st.Target(), targetReportsTurnUsage(cfg, st), now)
+	if ledger, ok := state.LoadUsageLedger(l.StateDir); ok {
+		out.UsageLedger = describeUsageLedger(ledger)
+	}
 	if l.UsageCollection {
 		out.UsageMeasurement = automaticUsageMeasurement(cfg, now)
 	} else {

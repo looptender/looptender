@@ -527,10 +527,11 @@ When a check observes a target in `error`, the supervisor writes the sanitized `
 
 ### Private diagnostic sidecars and privacy bounds
 
-The three private sidecars added alongside `state.json` are local-only diagnostic records. None of them persists transcript text, prompt text, or secrets, and none is read by or exported to Studio API or Studio cloud payloads:
+The four private sidecars added alongside `state.json` are local-only diagnostic records. None of them persists transcript text, prompt text, paths, raw identifiers, or secrets, and none is read by or exported to Studio API or Studio cloud payloads:
 
 | Sidecar | Path & mode | Retention & cleanup | Stored fields |
 | --- | --- | --- | --- |
 | `error-evidence.json` | `<loop state dir>/error-evidence.json` (`0600`, atomic) | Removed on every non-error check; ignored by `status` unless `checkAt` matches `lastCheck.at` (4096-byte read cap) | `checkAt` (UTC) and allowlist-cleaned `detail` (`source`, `category`, `code`, `httpStatus`, `exitCode`) |
 | `activity-rollup.json` | `<loop state dir>/activity-rollup.json` (`0600`, atomic) | Rolling 31 UTC days, oldest days dropped first with `since` advanced; 256 KiB cap; dry runs omitted | `version`, `since`, `lastAt`, and per-UTC-day fixed-key counts (`sends`, `withheldWakes`, `checksSentNothing`, `contextBlocks`, `contextBytes`) |
 | `codex-turn-usage.json` | `<target runner dir>/codex-turn-usage.json` (`0600`, atomic) | Single overwritten watermark per runner directory; resets on a new `session_id`; seeds baseline on upgrade without emitting prior cumulative totals | `version`, `sessionId`, `lastTurnId` (run-record digest), `lastRaw`/`lastDelta` integer token counts (`0`–`10,000,000,000`), `hasDelta`, `pendingSessionId`, `pendingTurnKey` |
+| `usage-ledger.json` | `<loop state dir>/usage-ledger.json` (`0600`, atomic) | Cumulative `totals` since `since` plus rolling 31 UTC days (oldest day dropped first) and bounded 64-entry hashed turn-key dedupe ring; 256 KiB cap; dry runs omitted; fixture-tested only | `version`, `since`, `lastAt`, hashed `lastTurnKey`/`recentTurnKeys`, `totals` and per-UTC-day `days` (`input`, `cachedInput`, `cacheWriteInput`, `output`, `reasoningOutput`, runner-reported `costUsd`, `turnsWithTokens`, `turnsWithoutTokens`, `turnsWithCost`, `turnsWithoutCost`) |

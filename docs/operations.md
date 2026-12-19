@@ -441,6 +441,14 @@ For a Codex target, a check records the token counts Codex reports for each fini
 
 Claude Code is not covered: no Claude Code result object with usage fields has been captured, so its turns read `not_supported`, as do BB, Grok Build, process and defined agents; see the [capability matrix](adapters.md#turn-usage-reading). Tested with fixtures only; the Codex shape is the one in the repository's fixtures, and no live turn was run for this.
 
+### Per-loop usage ledger
+
+Alongside `state.json` (which stays at state format 11), each non-dry-run check that observes a settled finished turn records structured token classes and runner-reported cost into `<loop state dir>/usage-ledger.json` (written atomically at mode `0600`, 256 KiB read cap, strict JSON decoding). It is a local-only diagnostic record: no supervision decision reads it, write errors warn without changing the check's outcome, and it is never exported to Studio API or Studio cloud payloads.
+
+- **Structured fields only.** Token counts (`input`, `cachedInput`, `cacheWriteInput`, `output`, `reasoningOutput`) are accepted only as plain non-negative integers up to `10,000,000,000`. Cost (`costUsd`) is accepted only when the runner emits a finite non-negative structured cost field up to `1,000,000` (such as Claude Code's `total_cost_usd`); `NaN`, `Inf`, negative, or over-bound values are ignored as unavailable. Looptender never fabricates token counts or price tables when a runner omits them (for example, Codex turns record token deltas from `codex-turn-usage.json` with no cost).
+- **Partial coverage and deduplication.** Turns are deduplicated by a SHA-256 digest of `(target, turnID)` stored in `lastTurnKey` and a bounded 64-entry `recentTurnKeys` ring, so repeated checks on the same finished turn never double-count and no raw target names, paths, transcripts, prompts, or secrets are written. Settled turns without structured token counts or cost still increment `turnsWithoutTokens` and `turnsWithoutCost` once per turn so coverage gaps remain explicit.
+- **Retention and status.** `usage-ledger.json` (`version` 1) keeps cumulative `totals` since `since` and rolling 31 UTC `days` (`YYYY-MM-DD`, oldest day dropped first). When the ledger exists, `looptender status` prints a compact `usage ledger:` summary (showing runner-reported cost only when `turnsWithCost > 0`, and noting partial coverage whenever `turnsWithoutTokens > 0` or `turnsWithoutCost > 0`) and includes `usageLedger` in `looptender status --json` without internal dedupe keys. Fixture-tested only.
+
 ### Withheld-check and send counts
 
 <a id="savings-figures"></a>
