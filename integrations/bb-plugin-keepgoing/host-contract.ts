@@ -9,6 +9,7 @@ import { transferHostInput } from "./transfer-contract.ts";
 import { attachHostInput, attachHostResult } from "./attach-contract.ts";
 import { worktreeHostInput, worktreeHostResult } from "./handoff-workflow-contract.ts";
 import { boundsSchema } from "./new-thread-contract.ts";
+import { wakeHintHostInput, wakeHintHostOutput } from "./wake-hint-contract.ts";
 const text = z.string().min(1).max(4096);
 export const hostContract = defineRpcContract({
   sharedPathsDescribe: { input: sharedPathsDescribeRequest, output: sharedPathsDescribeResponse },
@@ -75,4 +76,5 @@ export const hostContract = defineRpcContract({
     input: z.object({ bin: text, record: recordSchema, operation: z.enum(["status", "doctor", "start", "startChecks", "pause", "resume", "stop"]), json: z.literal(true).optional() }),
     output: z.object({ code: z.number().int(), data: z.unknown(), registration: publicationSchema.optional(), method: z.enum(["service", "background"]).optional() }),
   },
+  wakeHint: { input: wakeHintHostInput, output: wakeHintHostOutput },
 });
