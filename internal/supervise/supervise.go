@@ -998,6 +998,7 @@ func (t *tick) run() error {
 	}
 	qsInput, qsResetsAt := t.quotaSwitchInput(target)
 	prInput, prResetsAt := t.personalReserveInput(target, obs, gate)
+	qhInput := t.quotaHoldInput(target)
 	ledgerTokens, ledgerCostUSD := t.settleTurnUsage(a, target, obs, gate.Stop)
 	t.recordUnrecognizedShapes(a, target, obs, gate.Stop)
 	in := decide.Input{
@@ -1017,6 +1018,7 @@ func (t *tick) run() error {
 		SwitchBackReady: t.switchBackReady(target),
 		QuotaSwitch:     qsInput,
 		PersonalReserve: prInput,
+		HoldAt:          qhInput,
 		ObservedOnly:    t.observedOnly(),
 		ObservedWake:    t.observedWake(),
 	}

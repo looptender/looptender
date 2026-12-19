@@ -86,11 +86,17 @@ type Loop struct {
 
 	SwitchBack    SwitchBack     `yaml:"switch_back"`
 	SwitchAt      float64        `yaml:"switch_at,omitempty"`
+	HoldAt        *HoldAtConfig  `yaml:"hold_at,omitempty"`
 	Probe         Probe          `yaml:"probe"`
 	Timing        *Timing        `yaml:"timing,omitempty"`
 	ContextWindow *ContextWindow `yaml:"context_window,omitempty"`
 	ModelPolicy   *ModelPolicy   `yaml:"model_policy,omitempty"`
 	OwnerTiming   OwnerTiming    `yaml:"-"`
+}
+
+type HoldAtConfig struct {
+	Window string  `yaml:"window,omitempty"`
+	Share  float64 `yaml:"share"`
 }
 
 type Timing struct {
@@ -440,10 +446,11 @@ var ReportEvents = []string{"wake", "nudge", "reprompt", "handoff", "degraded", 
 var DefaultReportEvents = []string{"handoff", "switch_back", "timing", "degraded", "recovered", "await_user", "limit_wait", "network_wait", "child_error", "child_recovery", "refusal_streak", "peer_overdue", "complete", "stop", "error"}
 
 var (
-	nameRE      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
-	timeRE      = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
-	windowKeyRE = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
-	days        = map[string]bool{"Mon": true, "Tue": true, "Wed": true, "Thu": true, "Fri": true, "Sat": true, "Sun": true}
+	nameRE         = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+	timeRE         = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+	windowKeyRE    = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+	holdAtWindowRE = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
+	days           = map[string]bool{"Mon": true, "Tue": true, "Wed": true, "Thu": true, "Fri": true, "Sat": true, "Sun": true}
 )
 
 func Load(path string) (*Config, error) {
@@ -1053,6 +1060,14 @@ func (c *Config) Validate() error {
 			add("loop.switch_at is not supported for %s loops", l.Adapter)
 		} else if !l.HasRouteList() {
 			add("loop.switch_at needs loop.fallbacks or loop.routes: standard")
+		}
+	}
+	if h := l.HoldAt; h != nil {
+		if math.IsNaN(h.Share) || math.IsInf(h.Share, 0) || h.Share <= 0 || h.Share > 1 {
+			add("loop.hold_at.share must be finite and in (0, 1]")
+		}
+		if h.Window != "" && !holdAtWindowRE.MatchString(h.Window) {
+			add("loop.hold_at.window %q must be 1 to 64 letters, digits, '.', '_', ':' or '-'", h.Window)
 		}
 	}
 	if l.SwitchBack.Enabled {
