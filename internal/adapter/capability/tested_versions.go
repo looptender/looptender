@@ -3,11 +3,8 @@ package capability
 import (
 	"fmt"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/looptender/looptender/internal/adapter/runner"
 )
 
 type TestedVersionStatus string
@@ -40,24 +37,6 @@ type TestedVersionVerdict struct {
 
 var semverPattern = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)`)
 
-func sortedMapKeys(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k, ok := range m {
-		if ok {
-			out = append(out, k)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-func claudeTestedVersions() []string {
-	if spec, ok := runner.SpecFor("claude"); ok && len(spec.SessionTotalVersions) > 0 {
-		return append([]string(nil), spec.SessionTotalVersions...)
-	}
-	return []string{"2.1.337", "2.1.341", "2.1.346"}
-}
-
 var AdapterTestedVersions = []TestedVersions{
 	{
 		Adapter:    "bb",
@@ -67,7 +46,7 @@ var AdapterTestedVersions = []TestedVersions{
 	},
 	{
 		Adapter: "claude",
-		Exact:   claudeTestedVersions(),
+		Exact:   []string{"2.1.337", "2.1.341", "2.1.346"},
 		Note:    "Recorded against Claude Code CLI versions 2.1.337, 2.1.341, and 2.1.346 (minimum documented usage reader 2.1.326).",
 	},
 	{
@@ -77,7 +56,7 @@ var AdapterTestedVersions = []TestedVersions{
 	},
 	{
 		Adapter: "cursor",
-		Exact:   sortedMapKeys(runner.CursorInspectedVersions),
+		Exact:   []string{"2026.09.18-9a7762b"},
 		Note:    "Print-mode status and stream formats were inspected against Grok Build (formerly Cursor) 2026.09.18-9a7762b on macOS; ACP transport has no pinned CLI version range and negotiates protocol capabilities.",
 	},
 	{
