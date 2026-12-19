@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -259,6 +260,7 @@ type studioRouterView struct {
 type studioAccounts struct {
 	State               string               `json:"state"`
 	Complete            bool                 `json:"complete"`
+	ConnectProviders    []string             `json:"connectProviders,omitempty"`
 	DefaultRouteOrder   bool                 `json:"defaultRouteOrder,omitempty"`
 	RouteOrderLoops     *int                 `json:"routeOrderLoops,omitempty"`
 	DefaultRoutes       []studioDefaultRoute `json:"defaultRoutes,omitempty"`
@@ -531,6 +533,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out := studioSnapshot{SchemaVersion: studioSchemaVersion, ReadAt: r.ReadAt, Complete: r.Complete, Build: build,
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}}
 	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth, r.accountUpdating, r.claudeLauncher, r.ReadAt, r.accountLogins, r.accountSignInChecks)
+	out.Accounts.ConnectProviders = panelConnectProvidersFor(runtime.GOOS, runtime.GOARCH)
 	out.Accounts.Switching = r.routerSwitching
 	studioPlaceAccounts(&out.Accounts, r.AccountUse, studioLoopsRead{unknown: r.accountUnknown, all: r.accountLoopsRead}, r.routerSwitching, r.ReadAt)
 	accountOf := map[string]string{}

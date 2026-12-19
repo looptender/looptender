@@ -837,9 +837,11 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     `POST api/v2/accounts/connect/cancel` carrying `X-Keepgoing-Form: <Info.form>`
     and `{"provider": "<codex|claude-code>", "attemptId": "<id>"}`. Attempts
     started by `reauth` cannot be inspected or cancelled through `connect/*`.
-    Snapshot exposure of eligible connect providers (for example a coordinated
-    `accounts.connectProviders` list in `docs/studio-api.schema.json` and
-    `looptender-studio`) and Studio UI wiring remain open follow-up items.
+    `GET api/v2/snapshot` exposes `accounts.connectProviders` with the
+    providers eligible on this device (`codex` on macOS/Linux, `claude-code` on
+    macOS arm64; omitted when unavailable), which Studio uses to offer the
+    **Connect account…** action. Live acceptance against a real provider
+    sign-in remains open.
   - `{"action": "remove", "account": "<handle>"}` — strictly local person-only;
     reuses the panel's catalog-removal review and guards. `prepare` writes
     nothing, explains that only the catalog entry in `accounts.json` is removed
