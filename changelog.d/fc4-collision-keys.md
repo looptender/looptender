@@ -1,0 +1,1 @@
+- Add opt-in FC4 collision-key evaluation in `internal/sharedpaths`, allowing owner-configured RE2 path patterns to extract collision keys across lanes with POSIX path normalization, per-lane deduplication, strict validation bounds, and deterministic reporting.
