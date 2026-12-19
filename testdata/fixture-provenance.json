@@ -1,0 +1,333 @@
+{
+  "version": 1,
+  "fixtures": [
+    {
+      "path": "cmd/looptender/testdata/dock_page_variant_keys.json",
+      "upstream": "looptender-panel",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-06",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-panel-and-studio-ui-fixtures"
+    },
+    {
+      "path": "cmd/looptender/testdata/dock_pr_delivery_retained_invalid.json",
+      "upstream": "looptender-panel",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-04",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-panel-and-studio-ui-fixtures"
+    },
+    {
+      "path": "cmd/looptender/testdata/laneoverhead/baseline.json",
+      "upstream": "looptender-usage",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-06",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-lane-overhead-fixtures"
+    },
+    {
+      "path": "cmd/looptender/testdata/laneoverhead/bindings.json",
+      "upstream": "looptender-usage",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-18",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-lane-overhead-fixtures"
+    },
+    {
+      "path": "cmd/looptender/testdata/laneoverhead/candidate.json",
+      "upstream": "looptender-usage",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-06",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-lane-overhead-fixtures"
+    },
+    {
+      "path": "cmd/looptender/testdata/laneoverhead/capture.json",
+      "upstream": "looptender-usage",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-18",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-lane-overhead-fixtures"
+    },
+    {
+      "path": "cmd/looptender/testdata/quota_provenance_588_cards.json",
+      "upstream": "looptender-panel",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-11",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-panel-and-studio-ui-fixtures"
+    },
+    {
+      "path": "cmd/looptender/testdata/quota_provenance_588_fixture.json",
+      "upstream": "looptender-panel",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-11-27",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-panel-and-studio-ui-fixtures"
+    },
+    {
+      "path": "cmd/looptender/testdata/studio-memory/MEMORY.md",
+      "upstream": "looptender-studio",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-07",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-panel-and-studio-ui-fixtures"
+    },
+    {
+      "path": "cmd/looptender/testdata/studio-memory/calm-by-default.md",
+      "upstream": "looptender-studio",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-07",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-panel-and-studio-ui-fixtures"
+    },
+    {
+      "path": "cmd/looptender/testdata/studio-memory/notes/preferred-routes.md",
+      "upstream": "looptender-studio",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-07",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-panel-and-studio-ui-fixtures"
+    },
+    {
+      "path": "cmd/looptender/testdata/studio-memory/records.md",
+      "upstream": "looptender-studio",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-07",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-panel-and-studio-ui-fixtures"
+    },
+    {
+      "path": "integrations/bb-plugin-keepgoing/coordinator-names.fixture.json",
+      "upstream": "bb-plugin",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-15",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-bb-plugin-fixtures"
+    },
+    {
+      "path": "internal/ask/testdata/snapshot.json",
+      "upstream": "looptender-ask",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-07",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-ask-and-cloud-snapshot-fixtures"
+    },
+    {
+      "path": "internal/cloud/testdata/full-snapshot.json",
+      "upstream": "looptender-cloud",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-15",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-ask-and-cloud-snapshot-fixtures"
+    },
+    {
+      "path": "internal/cortexrecords/testdata/artifact.md",
+      "upstream": "looptender-cortex",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-03",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-cortex-and-turn-audit-fixtures"
+    },
+    {
+      "path": "internal/cortexrecords/testdata/conflict.md",
+      "upstream": "looptender-cortex",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-03",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-cortex-and-turn-audit-fixtures"
+    },
+    {
+      "path": "internal/cortexrecords/testdata/coordinator.md",
+      "upstream": "looptender-cortex",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-03",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-cortex-and-turn-audit-fixtures"
+    },
+    {
+      "path": "internal/cortexrecords/testdata/feedback.md",
+      "upstream": "looptender-cortex",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-05",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-cortex-and-turn-audit-fixtures"
+    },
+    {
+      "path": "internal/cortexrecords/testdata/hold.md",
+      "upstream": "looptender-cortex",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-03",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-cortex-and-turn-audit-fixtures"
+    },
+    {
+      "path": "internal/cortexrecords/testdata/obligation.md",
+      "upstream": "looptender-cortex",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-03",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-cortex-and-turn-audit-fixtures"
+    },
+    {
+      "path": "internal/cortexref/testdata/conflict.json",
+      "upstream": "looptender-cortex",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-06",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-cortex-and-turn-audit-fixtures"
+    },
+    {
+      "path": "internal/cortexref/testdata/expired.json",
+      "upstream": "looptender-cortex",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-06",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-cortex-and-turn-audit-fixtures"
+    },
+    {
+      "path": "internal/cortexref/testdata/mandatory-omission.json",
+      "upstream": "looptender-cortex",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-06",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-cortex-and-turn-audit-fixtures"
+    },
+    {
+      "path": "internal/cortexref/testdata/revoked.json",
+      "upstream": "looptender-cortex",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-06",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-cortex-and-turn-audit-fixtures"
+    },
+    {
+      "path": "internal/cortexref/testdata/supersession-chain.json",
+      "upstream": "looptender-cortex",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-06",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-cortex-and-turn-audit-fixtures"
+    },
+    {
+      "path": "internal/prready/testdata/delivery/head-checks.json",
+      "upstream": "github-api",
+      "upstreamVersion": "github-rest-2022-11-28",
+      "capturedDate": "2026-12-04",
+      "captureMethod": "synthetic_from_docs",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-github-api-delivery-fixtures"
+    },
+    {
+      "path": "internal/prready/testdata/delivery/head-statuses.json",
+      "upstream": "github-api",
+      "upstreamVersion": "github-rest-2022-11-28",
+      "capturedDate": "2026-12-04",
+      "captureMethod": "synthetic_from_docs",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-github-api-delivery-fixtures"
+    },
+    {
+      "path": "internal/prready/testdata/delivery/merge-checks.json",
+      "upstream": "github-api",
+      "upstreamVersion": "github-rest-2022-11-28",
+      "capturedDate": "2026-12-04",
+      "captureMethod": "synthetic_from_docs",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-github-api-delivery-fixtures"
+    },
+    {
+      "path": "internal/prready/testdata/delivery/merge-statuses.json",
+      "upstream": "github-api",
+      "upstreamVersion": "github-rest-2022-11-28",
+      "capturedDate": "2026-12-04",
+      "captureMethod": "synthetic_from_docs",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-github-api-delivery-fixtures"
+    },
+    {
+      "path": "internal/prready/testdata/delivery/pr.json",
+      "upstream": "github-api",
+      "upstreamVersion": "github-graphql-v4",
+      "capturedDate": "2026-12-04",
+      "captureMethod": "synthetic_from_docs",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-github-api-delivery-fixtures"
+    },
+    {
+      "path": "internal/prready/testdata/delivery/rules.json",
+      "upstream": "github-api",
+      "upstreamVersion": "github-rest-2022-11-28",
+      "capturedDate": "2026-12-04",
+      "captureMethod": "synthetic_from_docs",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-github-api-delivery-fixtures"
+    },
+    {
+      "path": "internal/relay/testdata/noise-vectors.json",
+      "upstream": "noise-protocol",
+      "upstreamVersion": "Noise_IK_25519_AESGCM_SHA256+Noise_IKpsk2_25519_AESGCM_SHA256",
+      "capturedDate": "2026-12-14",
+      "captureMethod": "spec_vector",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-noise-protocol-vectors"
+    },
+    {
+      "path": "internal/supervise/testdata/sent_bytes_main.golden",
+      "upstream": "looptender-supervise",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-11-22",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-supervisor-golden-fixtures"
+    },
+    {
+      "path": "internal/turnaudit/testdata/turn_audit_day.json",
+      "upstream": "looptender-cortex",
+      "upstreamVersion": "internal",
+      "capturedDate": "2026-12-07",
+      "captureMethod": "synthetic_internal",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-cortex-and-turn-audit-fixtures"
+    },
+    {
+      "path": "testdata/fc3-contract/encoding-vectors.json",
+      "upstream": "looptender-fc3",
+      "upstreamVersion": "fc3-contract-v1",
+      "capturedDate": "2026-12-05",
+      "captureMethod": "spec_vector",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-fc3-contract-fixtures"
+    },
+    {
+      "path": "testdata/fc3-contract/membership-vectors.json",
+      "upstream": "looptender-fc3",
+      "upstreamVersion": "fc3-contract-v1",
+      "capturedDate": "2026-12-05",
+      "captureMethod": "spec_vector",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-fc3-contract-fixtures"
+    },
+    {
+      "path": "testdata/fc3-contract/operations.json",
+      "upstream": "looptender-fc3",
+      "upstreamVersion": "fc3-contract-v1",
+      "capturedDate": "2026-12-05",
+      "captureMethod": "spec_vector",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-fc3-contract-fixtures"
+    },
+    {
+      "path": "testdata/fc3-contract/raw-vectors.json",
+      "upstream": "looptender-fc3",
+      "upstreamVersion": "fc3-contract-v1",
+      "capturedDate": "2026-12-05",
+      "captureMethod": "spec_vector",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-fc3-contract-fixtures"
+    },
+    {
+      "path": "testdata/fc3-contract/schema-vectors.json",
+      "upstream": "looptender-fc3",
+      "upstreamVersion": "fc3-contract-v1",
+      "capturedDate": "2026-12-05",
+      "captureMethod": "spec_vector",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-fc3-contract-fixtures"
+    },
+    {
+      "path": "testdata/fc3-contract/schema.json",
+      "upstream": "looptender-fc3",
+      "upstreamVersion": "fc3-contract-v1",
+      "capturedDate": "2026-12-05",
+      "captureMethod": "spec_vector",
+      "rerecordProcedure": "docs/fixture-provenance.md#re-recording-fc3-contract-fixtures"
+    }
+  ]
+}

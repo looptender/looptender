@@ -2104,3 +2104,15 @@ versions in `claudeSessionTotalVersions`
 (`internal/adapter/runner/claude.go`). To add one, point
 `LOOPTENDER_DEVICE_CLAUDE` at that version's program, run every `TestDevice`
 test, and add the version only if they all pass.
+
+## Fixture provenance
+
+Every checked-in fixture data file is indexed in
+[`testdata/fixture-provenance.json`](../testdata/fixture-provenance.json) with
+its upstream source, version or contract identifier, capture date, capture
+method, and re-recording procedure. `TestFixtureProvenance` in
+`internal/adapter/conformance/fixture_provenance_test.go` fails when a tracked
+fixture file is added or removed without updating the manifest. See
+[fixture provenance and re-recording](fixture-provenance.md) for the schema,
+deterministic inclusion rules, public-repository sanitization checklist, and
+per-family re-record procedures.
