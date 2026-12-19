@@ -1,0 +1,1 @@
+- Reject Claude Code exit-0 turns and probes that report `subtype: "success"` after a structured `rate_limit_event` rejection (`status: "rejected"` on `rate_limit_info` or any `unifiedWindows` entry) or structured `assistant` error code, while preserving P8 (`refused`/`restricted`) precedence and adding the `RateLimitedSuccess` conformance contract case.

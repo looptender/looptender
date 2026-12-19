@@ -20,19 +20,20 @@ import (
 type Situation string
 
 const (
-	Idle            Situation = "idle"
-	Active          Situation = "active"
-	Waiting         Situation = "waiting"
-	FailedCoded     Situation = "failed_coded"
-	FailedProse     Situation = "failed_prose"
-	Garbage         Situation = "garbage"
-	Hanging         Situation = "hanging"
-	Oversized       Situation = "oversized"
-	ExitNonZero     Situation = "exit_nonzero"
-	MissingTerminal Situation = "missing_terminal"
-	Crashed         Situation = "crashed"
-	FailedUnmapped  Situation = "failed_unmapped"
-	FailedStderr    Situation = "failed_stderr"
+	Idle               Situation = "idle"
+	Active             Situation = "active"
+	Waiting            Situation = "waiting"
+	FailedCoded        Situation = "failed_coded"
+	FailedProse        Situation = "failed_prose"
+	Garbage            Situation = "garbage"
+	Hanging            Situation = "hanging"
+	Oversized          Situation = "oversized"
+	ExitNonZero        Situation = "exit_nonzero"
+	MissingTerminal    Situation = "missing_terminal"
+	RateLimitedSuccess Situation = "rate_limited_success"
+	Crashed            Situation = "crashed"
+	FailedUnmapped     Situation = "failed_unmapped"
+	FailedStderr       Situation = "failed_stderr"
 )
 
 const Token = "conformance-token-7f3a"
@@ -129,7 +130,7 @@ var cases = []caseDef{
 	{id: "never-guess", contract: "Output that is not the agent's status format reads as unknown, or as an error of class unknown. It is never read as idle, active or a specific error class.", needsRig: true, needs: []Situation{Garbage}, run: caseGarbage},
 	{id: "waiting-on-person", contract: "An agent that is blocked on a person is reported as awaiting input, or, for an agent whose turn ended waiting on one, as an interaction for a person, so the supervisor holds and does not send to it.", needsRig: true, needs: []Situation{Waiting}, run: caseWaiting},
 	{id: "structured-errors-only", contract: "A failure is classified from a machine-readable code. A failure whose only evidence is prose, on standard output or standard error, even prose that names a limit, is unknown, and so is a code that maps to no class. Neither can ever cause a handoff.", needsRig: true, needs: []Situation{FailedCoded, FailedProse}, run: caseErrors},
-	{id: "failed-is-not-healthy", contract: "A command that exits with a failure, or a turn that ends without leaving a result, is a failure of class unknown, whatever it printed. It is never read as idle or working, and never given a specific class.", needsRig: true, run: caseNotHealthy},
+	{id: "failed-is-not-healthy", contract: "A command that exits with a failure, a turn that ends without leaving a result, or a turn that reports success after a structured rate-limit rejection is a failure. It is never read as idle or working.", needsRig: true, run: caseNotHealthy},
 	{id: "send-once", contract: "One send delivers the prompt to the agent exactly once, unchanged, on standard input or in a file only the owner can read. The prompt never appears in a command's arguments or environment, and reading status again or restarting the supervisor does not deliver it again.", needsRig: true, needs: []Situation{Idle}, sends: true, run: caseSendOnce},
 	{id: "send-while-working", contract: "A send while the agent is working is refused or reaches that same agent. It never starts a second agent beside the first.", needsRig: true, needs: []Situation{Active}, sends: true, run: caseSendWorking},
 	{id: "observe-during-send", contract: "Status can be read while a send is in progress: every read is one valid state, and the prompt is still delivered exactly once.", needsRig: true, needs: []Situation{Idle}, sends: true, run: caseObserveDuringSend},
@@ -461,6 +462,20 @@ func caseNotHealthy(r *run) error {
 		}
 		if obs.State != decide.Error || obs.ErrorClass != decide.ErrUnknown {
 			return fmt.Errorf("%s was read as state %q, class %q; want error, class unknown. Check the exit code before the output, and treat a turn with no result as failed.", what, obs.State, obs.ErrorClass)
+		}
+	}
+	if r.s.Rig.Supports(RateLimitedSuccess) {
+		ran = true
+		obs, err := r.staged(RateLimitedSuccess)
+		if err != nil {
+			return err
+		}
+		wantClass := decide.ErrUnknown
+		if r.s.Declared.StructuredErrors {
+			wantClass = decide.ErrRateLimit
+		}
+		if obs.State != decide.Error || obs.ErrorClass != wantClass {
+			return fmt.Errorf("a turn that reported success after a structured rate-limit rejection was read as state %q, class %q; want error, class %q. Never read a rejected turn as healthy.", obs.State, obs.ErrorClass, wantClass)
 		}
 	}
 	if !ran {
