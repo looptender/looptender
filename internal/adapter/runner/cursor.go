@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
@@ -27,6 +28,7 @@ type Cursor struct {
 	spec          Spec
 	operationTest func(string, Status)
 	coordination  *cursorCoordination
+	turnEndedNano int64
 }
 
 func NewCursor(cfg config.Cursor, dir string) *Cursor {
@@ -242,6 +244,7 @@ var publishCursorVersion = func(path string, b []byte) error {
 }
 
 func (c *Cursor) Observe(ctx context.Context) (decide.Observation, error) {
+	c.setTurnEndedAt(time.Time{})
 	return c.observeCoordinated(ctx)
 }
 func (c *Cursor) observeOwned(ctx context.Context) (decide.Observation, error) {
@@ -267,6 +270,11 @@ func (c *Cursor) observeOwned(ctx context.Context) (decide.Observation, error) {
 	}
 	if _, err := c.remember(r); err != nil {
 		return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown, Evidence: detail}, err
+	}
+	if st.Phase == Finished && st.ExitCodeKnown && !st.Incomplete && !st.Record.Abandoned && !st.Record.StartedAt.IsZero() {
+		if at, ok := c.dir.FinishedAt(); ok && !at.IsZero() {
+			c.setTurnEndedAt(at)
+		}
 	}
 	if r.Completed {
 		return decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: r.Evidence}, nil
@@ -396,6 +404,26 @@ func (c *Cursor) version(ctx context.Context) string {
 		return ""
 	}
 	return v
+}
+
+func (c *Cursor) setTurnEndedAt(at time.Time) {
+	if at.IsZero() {
+		atomic.StoreInt64(&c.turnEndedNano, 0)
+		return
+	}
+	if ns := at.UTC().UnixNano(); ns > 0 {
+		atomic.StoreInt64(&c.turnEndedNano, ns)
+		return
+	}
+	atomic.StoreInt64(&c.turnEndedNano, 0)
+}
+
+func (c *Cursor) LastTurnEndedAt() (time.Time, bool) {
+	ns := atomic.LoadInt64(&c.turnEndedNano)
+	if ns <= 0 {
+		return time.Time{}, false
+	}
+	return time.Unix(0, ns).UTC(), true
 }
 
 func (c *Cursor) Stop(ctx context.Context) error {

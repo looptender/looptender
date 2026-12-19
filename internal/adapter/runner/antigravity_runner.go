@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
@@ -36,8 +37,9 @@ type AntigravityConfig struct {
 }
 
 type Antigravity struct {
-	cfg AntigravityConfig
-	dir Dir
+	cfg           AntigravityConfig
+	dir           Dir
+	turnEndedNano int64
 }
 
 func NewAntigravity(cfg AntigravityConfig, dir string) *Antigravity {
@@ -422,6 +424,7 @@ func (a *Antigravity) readView(sending bool, settled string) (antigravityView, e
 }
 
 func (a *Antigravity) Observe(ctx context.Context) (decide.Observation, error) {
+	a.setTurnEndedAt(time.Time{})
 	unknown := decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown}
 	if err := ctx.Err(); err != nil {
 		return unknown, err
@@ -467,6 +470,11 @@ func (a *Antigravity) Observe(ctx context.Context) (decide.Observation, error) {
 	if v.hasHold && v.hold.Deferred() {
 		failed.DeferredInteraction = true
 		return failed, nil
+	}
+	if v.st.Phase == Finished && v.st.ExitCodeKnown && !v.st.Incomplete && !v.st.Record.Abandoned && !v.st.Record.StartedAt.IsZero() {
+		if at, ok := a.dir.FinishedAt(); ok && !at.IsZero() {
+			a.setTurnEndedAt(at)
+		}
 	}
 	returned := v.st.Phase == Finished && v.st.ExitCodeKnown && v.st.ExitCode == 0 &&
 		v.hasHold && !v.hold.NeedsUser && v.hasOut && v.out.returned
@@ -749,3 +757,23 @@ func (a *Antigravity) AdoptInteraction(ctx context.Context) error {
 }
 
 func (a *Antigravity) TellsTurnEnd() bool { return true }
+
+func (a *Antigravity) setTurnEndedAt(at time.Time) {
+	if at.IsZero() {
+		atomic.StoreInt64(&a.turnEndedNano, 0)
+		return
+	}
+	if ns := at.UTC().UnixNano(); ns > 0 {
+		atomic.StoreInt64(&a.turnEndedNano, ns)
+		return
+	}
+	atomic.StoreInt64(&a.turnEndedNano, 0)
+}
+
+func (a *Antigravity) LastTurnEndedAt() (time.Time, bool) {
+	ns := atomic.LoadInt64(&a.turnEndedNano)
+	if ns <= 0 {
+		return time.Time{}, false
+	}
+	return time.Unix(0, ns).UTC(), true
+}
