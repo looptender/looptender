@@ -32,6 +32,7 @@ const (
 	studioActionAccountReauth       = "reauth"
 	studioActionAccountConnect      = panelAccountConnectAnotherAction
 	studioActionAccountReview       = panelAccountSelectionAction
+	studioActionAccountPauseUpdates = "pause_usage_updates"
 	studioActionAccountRemove       = "remove"
 	studioActionSwitching           = "set_subscription_switching"
 	studioActionAddDefaultLogin     = "add_default_login"
@@ -182,7 +183,7 @@ func decodeStudioAccountRequest(body io.Reader, prepare bool) (studioAccountActi
 			}
 		}
 		return req, true
-	case studioActionAccountRefreshQuota, studioActionAccountReauth, studioActionAccountReview, studioActionAccountUseLauncher, studioActionAccountKeepUpdated, studioActionAccountCheck, studioActionAccountRemove:
+	case studioActionAccountRefreshQuota, studioActionAccountReauth, studioActionAccountReview, studioActionAccountUseLauncher, studioActionAccountKeepUpdated, studioActionAccountPauseUpdates, studioActionAccountCheck, studioActionAccountRemove:
 		if prepare {
 			if !studioAccountTokenPattern.MatchString(req.Account) || req.Enabled != nil || len(req.IDs) > 0 || req.ReservePercent != nil {
 				return studioAccountActionRequest{}, false
@@ -520,6 +521,25 @@ func (c *panelChanges) prepareStudioAccountConnect(session, provider, label stri
 	}}
 }
 
+func (c *panelChanges) prepareStudioAccountPauseUpdates(session, accountID, handle string, entry accounts.Entry) panelChangeReply {
+	inner := c.prepareAccountUsageUpdates(session, accountID, panelAccountUsageDisable)
+	if inner.Preview == nil {
+		return inner
+	}
+	f, ok := c.take(inner.Preview.Form)
+	if !ok {
+		return studioAccountRefused("A review could not be created. Usage update settings were not changed.")
+	}
+	f.key = "studio-accounts"
+	f.action = studioActionAccountPauseUpdates
+	f.studioAccounts = &panelStudioAccountReview{action: studioActionAccountPauseUpdates, who: c.studioAccountWho(session), accountID: accountID, accountLabel: entry.Label}
+	c.keep(inner.Preview.Form, f)
+	inner.Preview.Action = studioActionAccountPauseUpdates
+	inner.Preview.Key = handle
+	inner.Preview.Summary = fmt.Sprintf("Pause automatic usage updates for %s (%s).", entry.Label, studioProviderName(entry.Provider))
+	return inner
+}
+
 func (c *panelChanges) prepareStudioAccountRemove(session, accountID, handle string, entry accounts.Entry) panelChangeReply {
 	inner := c.prepareAccountRemove(session, accountID)
 	if inner.Preview == nil {
@@ -648,8 +668,11 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	strictPersonAction := req.Action == studioActionAccountRefreshQuota || req.Action == studioActionAccountReauth || req.Action == studioActionAccountConnect || req.Action == studioActionAccountReview ||
-		req.Action == studioActionAccountUseLauncher || req.Action == studioActionAccountKeepUpdated || req.Action == studioActionAccountCheck || req.Action == studioActionAccountRemove
+		req.Action == studioActionAccountUseLauncher || req.Action == studioActionAccountKeepUpdated || req.Action == studioActionAccountPauseUpdates || req.Action == studioActionAccountCheck || req.Action == studioActionAccountRemove
 	strictPersonDetail := "Only a person's local Studio session can refresh account quota, review a selection or re-authenticate an account."
+	if req.Action == studioActionAccountPauseUpdates {
+		strictPersonDetail = "Only a person's local Studio session can pause automatic usage updates. Usage update settings were not changed."
+	}
 	if req.Action == studioActionAccountRemove {
 		strictPersonDetail = "Only a person's local Studio session can remove an account from the catalog. Nothing was removed."
 	}
@@ -683,6 +706,8 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 					reply = c.prepareStudioLauncher(session, accountID, handle, entry)
 				case req.Action == studioActionAccountKeepUpdated:
 					reply = c.prepareStudioKeepUpdated(session, accountID, handle, entry)
+				case req.Action == studioActionAccountPauseUpdates:
+					reply = c.prepareStudioAccountPauseUpdates(session, accountID, handle, entry)
 				case req.Action == studioActionAccountCheck:
 					reply = c.prepareStudioCheck(session, accountID, handle, entry)
 				case req.Action == studioActionAccountRemove:
@@ -1176,6 +1201,14 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 			return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This review expired, changed, or was already used. Review again.", Retry: true}}
 		}
 		return c.confirmStudioKeepUpdated(session, value, f)
+
+	case studioActionAccountPauseUpdates:
+		if !person {
+			return c.studioNonPersonRefused(session, "Only a person's local Studio session can pause automatic usage updates. Usage update settings were not changed.")
+		}
+		f.key, f.action = review.accountID, panelAccountUsageDisable
+		c.keep(value, f)
+		return c.confirmAccountUsageUpdates(session, review.accountID, panelAccountUsageDisable, value)
 
 	case studioActionAccountCheck:
 		if !person {
