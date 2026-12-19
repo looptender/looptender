@@ -376,6 +376,7 @@ func doctor(e env, args []string, run doctorRun) int {
 	if r.Archived == nil {
 		doctorBillingLeftOut(&r, cfg)
 		doctorMetered(&r, cfg, time.Now())
+		doctorMeteredProviderCap(&r, cfg)
 		doctorSecondAccounts(&r, cfg)
 	}
 	if home, err := os.UserHomeDir(); err == nil {

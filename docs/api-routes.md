@@ -167,14 +167,55 @@ as before, with a warning in `validate` and `doctor`; a declared `metered` or
    gateway.example.com: declared billing subscription, but the account
    directory is metered`. A metered route no loop allows is left out with
    `metered_not_allowed`.
-6. **Set a cap with the provider** (a per-key limit or a workspace limit). It is
-   the real stop; Looptender's own ceilings are estimates.
+6. **[Set a hard spend cap with the provider](#set-a-provider-side-spend-cap)**
+   (a per-key limit or a workspace limit). It is the real stop; Looptender's
+   own ceilings are local estimates.
 7. **Allow it in the loop**, as below.
 
 A local model server is the same with `billing: local` and a loopback
 `ANTHROPIC_BASE_URL`, and is used today; `validate` prints
 `billing (example-local): local via localhost, matching its account
 directory`.
+
+## Set a provider-side spend cap
+
+Set a hard spend cap directly with every metered provider (for example, a
+per-key limit, a workspace budget cap, or a prepaid credit balance without
+auto-recharge) before running a loop on a metered route.
+
+Looptender's `loop.metered` daily ceilings and per-turn `--max-budget-usd`
+flags are local estimates and **cannot stop a provider bill**:
+
+- **Mid-turn spend:** Looptender checks ceilings before a turn starts and
+  records reported spend after it ends. A single turn can cross
+  `--max-budget-usd` before the CLI stops, and Looptender cannot cancel an
+  in-flight bill at the provider.
+- **Other loops, devices and tools:** ceilings are per loop on one device.
+  Another loop, another device, or another tool sharing the same API key or
+  billing account spends outside this loop's count.
+- **Unpriced models and gateways:** when a gateway or custom model reports a
+  guessed price or partial usage, the provider's invoice can exceed the local
+  estimate.
+- **Manual probes and local files:** `looptender fallbacks check --id` runs
+  outside the daily ceilings, and an agent with write access to your files
+  could alter local state. A cap enforced by the provider cannot be bypassed
+  from the device.
+
+### `doctor` advisory warning (`routes.metered_provider_cap`)
+
+*Unreleased on `main`; fixture-tested only.* Whenever a loop configures one or
+more `billing: metered` routes — on its primary route, in its fallback
+candidates, or in the standard route list when `loop.routes: standard` is used
+— `looptender doctor` emits one advisory check:
+
+- **Check ID:** `routes.metered_provider_cap`
+- **Status:** `warning` (never `error`, so valid metered configurations still
+  exit `0`)
+- **Content:** names only the count and route IDs of the configured metered
+  routes (never API keys, environment variables or account directory paths) and
+  reminds you to set a hard spend cap directly with each metered provider.
+- **Zero noise without metered routes:** loops configured only with
+  `subscription` or `local` routes do not emit `routes.metered_provider_cap`.
 
 ## Allow a metered route
 
@@ -344,9 +385,11 @@ looptender metered show                # today's estimated spend and any hold
   (`position`, 0 for the first route) and the reason's code (`holdCode`, or the code alone in
   `billingLeftOut` and `firstRouteBilling`). A loop held over spend or a missing
   approval says so in Studio, with what to do.
-- **`doctor`** reports each metered route, warns when one is held, and repeats
-  that the provider's own cap is the real stop. A route is never `ok` while a
-  turn's cost is unknown.
+- **`doctor`** emits one advisory `routes.metered_provider_cap` warning
+  whenever a loop configures one or more metered routes (primary, fallbacks, or
+  standard routes when `loop.routes: standard` is used), reports each metered
+  route, warns when one is held, and repeats that the provider's own cap is the
+  real stop. A route is never `ok` while a turn's cost is unknown.
 
 All of them only read. A turn that has ended is counted from its own output,
 even before the next check records it. The amounts are estimates.
