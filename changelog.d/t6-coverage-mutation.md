@@ -1,0 +1,1 @@
+- Add a zero-dependency T6 coverage and safety-invariant mutation evidence script (`scripts/t6-coverage-mutation.py`) with offline unit tests (`scripts/t6-coverage-mutation-test.py`) covering `internal/decide` and each adapter package (`internal/adapter/bb`, `internal/adapter/runner`, `internal/adapter/process`, `internal/adapter/sessionpipe`) without modifying the working tree.
