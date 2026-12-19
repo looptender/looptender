@@ -460,4 +460,91 @@ func TestSymlinkWakeHintFailsClosed(t *testing.T) {
 	if _, err := Load(dir); err == nil {
 		t.Fatal("Load(symlink) = nil, want error")
 	}
+	if _, _, err := ConsumePending(dir, Policy{}, time.Now().UTC()); err == nil {
+		t.Fatal("ConsumePending(symlink) = nil, want error")
+	}
+}
+
+func TestConsumePending(t *testing.T) {
+	t.Run("missing file fast path creates no lock or file", func(t *testing.T) {
+		dir := t.TempDir()
+		t0 := time.Date(2026, 12, 19, 15, 0, 0, 0, time.UTC)
+		consumed, res, err := ConsumePending(dir, Policy{}, t0)
+		if err != nil || consumed || res.Pending || res.Triggered {
+			t.Fatalf("ConsumePending(missing) = (%v, %+v, %v), want false/nil", consumed, res, err)
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 0 {
+			t.Fatalf("missing file fast path created files: %v", entries)
+		}
+	})
+
+	t.Run("consumes pending hint then enforces cooldown and hourly cap", func(t *testing.T) {
+		dir := t.TempDir()
+		t0 := time.Date(2026, 12, 19, 15, 0, 0, 0, time.UTC)
+		pol := Policy{MinInterval: 10 * time.Second, MaxPerHour: 2}
+
+		if _, err := Record(dir, Hint{Source: SourceHeadlessExit, EventID: "headless-exit:1", ReceivedAt: t0}, pol, t0); err != nil {
+			t.Fatalf("Record 1: %v", err)
+		}
+		consumed, res, err := ConsumePending(dir, pol, t0.Add(time.Second))
+		if err != nil || !consumed || res.Verdict != VerdictRun || res.Pending || !res.Triggered {
+			t.Fatalf("ConsumePending 1 = (%v, %+v, %v), want consumed/run", consumed, res, err)
+		}
+		if runtime.GOOS != "windows" {
+			info, err := os.Stat(filepath.Join(dir, FileName))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode := info.Mode().Perm(); mode != 0o600 {
+				t.Fatalf("file mode = %04o, want 0600", mode)
+			}
+		}
+
+		consumed, res, err = ConsumePending(dir, pol, t0.Add(2*time.Second))
+		if err != nil || consumed || res.Pending {
+			t.Fatalf("ConsumePending(not pending) = (%v, %+v, %v), want false", consumed, res, err)
+		}
+
+		if _, err := Record(dir, Hint{Source: SourceHeadlessExit, EventID: "headless-exit:2", ReceivedAt: t0.Add(5 * time.Second)}, pol, t0.Add(5*time.Second)); err != nil {
+			t.Fatalf("Record 2: %v", err)
+		}
+		consumed, res, err = ConsumePending(dir, pol, t0.Add(6*time.Second))
+		if err != nil || consumed || res.Verdict != VerdictRateLimited || !res.Pending || res.RetryAfter <= 0 {
+			t.Fatalf("ConsumePending(cooldown) = (%v, %+v, %v), want false/rate_limited/pending", consumed, res, err)
+		}
+
+		consumed, res, err = ConsumePending(dir, pol, t0.Add(11*time.Second))
+		if err != nil || !consumed || res.Verdict != VerdictRun || res.Pending {
+			t.Fatalf("ConsumePending(after cooldown) = (%v, %+v, %v), want consumed/run", consumed, res, err)
+		}
+
+		if _, err := Record(dir, Hint{Source: SourceHeadlessExit, EventID: "headless-exit:3", ReceivedAt: t0.Add(30 * time.Second)}, pol, t0.Add(30*time.Second)); err != nil {
+			t.Fatalf("Record 3: %v", err)
+		}
+		consumed, res, err = ConsumePending(dir, pol, t0.Add(31*time.Second))
+		if err != nil || consumed || res.Verdict != VerdictRateLimited || !res.Pending || res.RetryAfter <= 0 {
+			t.Fatalf("ConsumePending(hourly cap) = (%v, %+v, %v), want false/rate_limited/pending", consumed, res, err)
+		}
+
+		afterHour := t0.Add(time.Hour + 2*time.Second)
+		consumed, res, err = ConsumePending(dir, pol, afterHour)
+		if err != nil || !consumed || res.Verdict != VerdictRun || res.Pending {
+			t.Fatalf("ConsumePending(after hour) = (%v, %+v, %v), want consumed/run", consumed, res, err)
+		}
+	})
+
+	t.Run("corrupt file returns error", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, FileName), []byte("{corrupt"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		consumed, _, err := ConsumePending(dir, Policy{}, time.Date(2026, 12, 19, 15, 0, 0, 0, time.UTC))
+		if err == nil || consumed {
+			t.Fatalf("ConsumePending(corrupt) = (%v, %v), want false/error", consumed, err)
+		}
+	})
 }
