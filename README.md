@@ -131,6 +131,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 - **Your accounts.** You sign in and choose the routes. Studio can read login files to check expiry. The optional [account router](docs/design/router.md#the-boundary-with-its-evidence) reads access tokens from connected provider tools and keeps them only in memory.
 - **Provider safeguards.** Refusals, policy blocks, account restrictions and unclassified errors never trigger a route change. After a [refused turn](docs/operations.md#a-refused-or-restricted-turn), Looptender can send the usual continue prompt in the same session. An account restriction puts the loop on hold. See [accounts, plans and provider terms](docs/accounts-and-provider-terms.md) for the dated operational reading.
 - **Your connections.** Studio opens locally. [Phone access](docs/studio-remote.md), [alerts](docs/integrations.md) and the [unreleased hosted prototype](docs/cloud-protocol.md) require separate setup.
+- **One loop, not a fleet.** Looptender's supervision guarantees apply to one loop at a time. Across a fleet of loops and lanes, a coordinator or person still owns work decomposition, file ownership, code review, merging, cross-loop priority, shared host resources and release gates. See [One loop vs. a fleet](docs/fleet.md).
 
 ## Documentation
 
@@ -139,7 +140,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 | Understand a loop | [Tour](docs/overview.md) · [Glossary](docs/glossary.md) · [Architecture](docs/architecture.md) |
 | Run unattended | [Configuration](docs/configuration.md) · [Services](docs/services.md) · [Schedules](docs/schedules.md) · [Diagnostics](docs/diagnostics.md) |
 | Choose where work runs | [Accounts](docs/accounts.md) · [Routes](docs/fallbacks.md) · [Accounts, plans and provider terms](docs/accounts-and-provider-terms.md) |
-| Coordinate a project | [Goals](docs/goals.md) · [Lanes](docs/coordinating-lanes.md) · [Project memory](docs/project-work.md) · [Shared engineering workflow](integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md) |
+| Coordinate a project | [One loop vs. a fleet](docs/fleet.md) · [Goals](docs/goals.md) · [Lanes](docs/coordinating-lanes.md) · [Project memory](docs/project-work.md) · [Shared engineering workflow](integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md) |
 | Use Studio | [Panel](docs/dock.md) · [Ask](docs/ask.md) · [Studio API](docs/studio-api.md) |
 | Preview work on `main` | [Answer a loop](docs/operations.md#answering-a-waiting-loop) · [Open a session](docs/open-session.md) · [Away mode](docs/away-mode.md) · [Context import](docs/cortex-import.md) · [API routes](docs/api-routes.md) |
 | Track releases | [Roadmap](docs/roadmap.md) · [Changelog](CHANGELOG.md) · [Release notes](docs/releases/) · [Signing records from the next release](docs/release-signing.md) |
