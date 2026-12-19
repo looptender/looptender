@@ -489,12 +489,14 @@ Not verified: a live provider, whether a subscription allowance counts a cached 
 
 ## limits
 
-These three optional fields are the only loop-wide bounds on repeated automatic work. None has a default: with all three omitted, an idle session is woken on every eligible ordinary check for as long as the loop stays enabled and no control hold applies. The `progress` and `errors` caps bound one stalled turn or one error episode and reset afterwards. See [bounds on repeated work](operations.md#bounds-on-repeated-work). In v0.2.0, `validate` and `status` warn when all three are unset; the warning changes no behavior or exit code.
+These optional fields are the loop-wide bounds on repeated automatic work. None has a default: with all omitted, an idle session is woken on every eligible ordinary check for as long as the loop stays enabled and no control hold applies. The `progress` and `errors` caps bound one stalled turn or one error episode and reset afterwards. See [bounds on repeated work](operations.md#bounds-on-repeated-work). In v0.2.0, `validate` and `status` warn when all are unset; the warning changes no behavior or exit code.
 
 | Field | Default | Holds the loop when |
 | --- | --- | --- |
 | `deadline` | none | A check starts at or after this absolute time. |
 | `max_sends` | none (`0` disables) | This many automatic send attempts have been reserved in the state directory since the allowance last renewed. |
+| `max_tokens` | none (`0` disables) | Unreleased, fixture-tested only. Cumulative tokens in `usage-ledger.json` across all five token classes (`input`, `cachedInput`, `cacheWriteInput`, `output`, `reasoningOutput`)—including cache read and cache write tokens—reach or exceed this cap at turn end. |
+| `max_cost_estimate` | none (`0` disables) | Unreleased, fixture-tested only. Cumulative runner-reported USD cost estimates in `usage-ledger.json` reach or exceed this cap at turn end (up to `1000000`). Based on runner-reported estimates only; not a substitute for provider-side spend caps. |
 | `no_progress_timeout` | none (`0` disables) | The Git fingerprint of `progress.repositories` has not changed for this long. With `progress.lanes`, a lane starting or finishing a turn within the last timeout extends it, at most `progress.lane_extensions` times without Git progress. |
 
 A person's [reply](operations.md#answering-a-waiting-loop) is not an automatic send: delivering one does not count toward `max_sends` and does not renew it. Replies have their own fixed caps, not configurable: at most 4 waiting and 8 KiB each per loop, and at most 20 delivered per loop per UTC day.
@@ -505,7 +507,7 @@ A person's [reply](operations.md#answering-a-waiting-loop) is not an automatic s
 
 A [message from another loop](operations.md#messages-between-loops-unreleased) is never a send: it rides a wake the loop sends anyway, so it reserves nothing against `max_sends`, never renews the allowance, and is withheld with that wake when the allowance withholds it.
 
-A reached limit persists an awaiting-user hold; it does not cancel a running or queued turn. Stop, pause and the other control holds take precedence over all three. When several are reached at once the hold names the first of `deadline`, `max_sends`, `no_progress_timeout`. The `await_user` report for a `max_sends` hold carries `"hold": "send_limit"` in its data, and one for a hold over a metered route's spend `"hold": "spend"` (both unreleased), so a receiver, and [away mode](away-mode.md#digests-while-away), can tell them apart without reading text.
+A reached limit persists an awaiting-user hold; it does not cancel a running or queued turn. Stop, pause and the other control holds take precedence over all loop-wide limits. When several are reached at once the hold names the first of `deadline`, `max_sends`, `no_progress_timeout`, `max_tokens`, `max_cost_estimate`. `max_tokens` and `max_cost_estimate` are evaluated at turn end (idle or error) after settling `usage-ledger.json` for that check, so a turn whose completion crosses either cap holds immediately without waking another turn; active turns are never cancelled. `max_tokens` counts all token classes including cache read and cache write tokens so cached-prompt spend cannot bypass the cap; `max_cost_estimate` relies solely on runner-reported cost estimates (not provider billing) and is not a substitute for provider-side spend caps. Both are opt-in (`0` or omitted disables each independently) and fixture-tested only. The `await_user` report for a `max_sends` hold carries `"hold": "send_limit"` in its data, and one for a hold over a metered route's spend `"hold": "spend"` (both unreleased), so a receiver, and [away mode](away-mode.md#digests-while-away), can tell them apart without reading text.
 
 Optional `loop.limits.deadline` is an absolute RFC3339 timestamp including a timezone, for example:
 

@@ -998,9 +998,14 @@ func (t *tick) run() error {
 	}
 	qsInput, qsResetsAt := t.quotaSwitchInput(target)
 	prInput, prResetsAt := t.personalReserveInput(target, obs, gate)
+	ledgerTokens, ledgerCostUSD := t.settleTurnUsage(a, target, obs, gate.Stop)
 	in := decide.Input{
 		Obs: obs, Control: gate, InWindow: inWindow,
-		UnchangedFor: unchangedFor, SinceWake: sinceWake,
+		LedgerTokens:    ledgerTokens,
+		LedgerCostUSD:   ledgerCostUSD,
+		MaxTokens:       loop.Limits.MaxTokens,
+		MaxCostEstimate: loop.Limits.MaxCostEstimate,
+		UnchangedFor:    unchangedFor, SinceWake: sinceWake,
 		ProgressTracked: len(loop.Progress.Repositories) > 0, RetrySilentFor: t.retrySilentFor(obs, target),
 		QueuedErrorFor: t.queuedErrorFor(obs, target),
 		StallAfter:     loop.Progress.StallAfter.Duration, MinWakeInterval: loop.Progress.MinWakeInterval.Duration,
@@ -1314,7 +1319,6 @@ func (t *tick) run() error {
 		}
 	}
 	t.readContext(a, target, d, obs, t.st.LastState)
-	t.readTurnUsage(a, target, d, obs)
 	t.readLaneModels(a, target, obs)
 	if res.Action == string(d.Action) {
 		t.noteIdleSpacing(t.decisionInput, d)

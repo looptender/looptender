@@ -203,3 +203,32 @@ func TestUsageLedgerCorruptAndOversizedHandling(t *testing.T) {
 		})
 	}
 }
+
+func TestUsageLedgerSumsTotalTokens(t *testing.T) {
+	s := UsageLedgerSums{
+		Input:           1000,
+		CachedInput:     50000,
+		CacheWriteInput: 2500,
+		Output:          300,
+		ReasoningOutput: 700,
+	}
+	if got := s.TotalTokens(); got != 54500 {
+		t.Fatalf("TotalTokens() = %d, want 54500", got)
+	}
+
+	cacheOnly := UsageLedgerSums{CachedInput: 10000, CacheWriteInput: 2000}
+	if got := cacheOnly.TotalTokens(); got != 12000 {
+		t.Fatalf("cache-only TotalTokens() = %d, want 12000", got)
+	}
+
+	overflow := UsageLedgerSums{
+		Input:           1<<63 - 10,
+		CachedInput:     100,
+		CacheWriteInput: 100,
+		Output:          100,
+		ReasoningOutput: 100,
+	}
+	if got := overflow.TotalTokens(); got != 1<<63-1 {
+		t.Fatalf("overflow TotalTokens() = %d, want MaxInt64", got)
+	}
+}
