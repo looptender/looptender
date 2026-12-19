@@ -316,7 +316,7 @@ func TestSetupWritesWhatValidateAccepts(t *testing.T) {
 	if code, _, errOut := f.add(t, "", "--non-interactive", "--agent", "claude", "--account", claude); code != exitOK {
 		t.Fatalf("%d %s", code, errOut)
 	}
-	if code, _, errOut := f.add(t, "", "--non-interactive", "--agent", "codex", "--account", codex); code != exitOK {
+	if code, _, errOut := f.add(t, "", "--non-interactive", "--confirm-second-account", "--agent", "codex", "--account", codex); code != exitOK {
 		t.Fatalf("%d %s", code, errOut)
 	}
 	out := validatesAs(t, f.cfg)

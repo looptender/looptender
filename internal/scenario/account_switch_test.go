@@ -57,7 +57,7 @@ func accountLoop(t *testing.T, cli string, switchBack bool) (*World, string) {
 		"--project", w.Project, "--directory", dir, "--task", scenarioTask)
 	w.Config = initConfig(dir)
 	w.Headless = cli
-	w.Must("fallbacks", "add", "-c", w.Config, "--non-interactive", "--agent", cli, "--account", second, "--enable-handoff")
+	w.Must("fallbacks", "add", "-c", w.Config, "--non-interactive", "--confirm-second-account", "--agent", cli, "--account", second, "--enable-handoff")
 	w.EditConfig(func(loop map[string]any) {
 		loop["report"] = map[string]any{"events": []string{"handoff", "switch_back", "await_user", "stop"}, "timeout": "5s"}
 		if switchBack {

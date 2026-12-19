@@ -173,7 +173,7 @@ func TestInitOrderedAccountsAndTaskFile(t *testing.T) {
 	if err := os.WriteFile(taskFile, []byte("Fictional task from a file.\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	args := append(f.args(), "--task", "", "--task-file", taskFile, "--agent", "claude", "--account-dir", accounts[0], "--group", "pool-a", "--model", "example-model", "--fallback", "codex:pool-b="+accounts[1], "--fallback", "claude:pool-c="+accounts[2], "--wake-every", "2h", "--probe-daily-cap", "3")
+	args := append(f.args(), "--task", "", "--task-file", taskFile, "--agent", "claude", "--account-dir", accounts[0], "--group", "pool-a", "--model", "example-model", "--fallback", "codex:pool-b="+accounts[1], "--fallback", "claude:pool-c="+accounts[2], "--confirm-second-account", "--wake-every", "2h", "--probe-daily-cap", "3")
 	code, _, errOut := f.run(t, args, "")
 	if code != 0 {
 		t.Fatalf("%d %s", code, errOut)

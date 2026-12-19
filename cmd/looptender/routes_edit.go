@@ -51,6 +51,7 @@ type routeChangeOut struct {
 	Reason         string             `json:"reason,omitempty"`
 	Refusal        *routeRefusal      `json:"refusal,omitempty"`
 	FailoverOn     *failoverChange    `json:"-"`
+	secondAccount  bool               `json:"-"`
 }
 
 type routeChangeLoop struct {
@@ -81,23 +82,24 @@ func refuseRoute(code, format string, a ...any) *routeRefusal {
 }
 
 type routeChangeRequest struct {
-	dryRun   bool
-	op       string
-	id       string
-	to       int
-	at       int
-	route    config.Route
-	like     string
-	handoff  bool
-	loop     string
-	order    []string
-	disabled []string
-	switchAt map[string]float64
-	expect   string
-	caller   string
-	source   string
-	registry string
-	now      time.Time
+	dryRun               bool
+	op                   string
+	id                   string
+	to                   int
+	at                   int
+	route                config.Route
+	like                 string
+	handoff              bool
+	loop                 string
+	order                []string
+	disabled             []string
+	switchAt             map[string]float64
+	expect               string
+	caller               string
+	source               string
+	registry             string
+	now                  time.Time
+	confirmSecondAccount bool
 }
 
 const routesEditUsage = `Show, change or check route lists without editing YAML.
@@ -157,6 +159,7 @@ func routesEdit(e env, op string, args []string, input io.Reader) int {
 	fs.StringVar(&rt.AccountDir, "account-dir", "", "add: an existing login directory, for a headless route")
 	fs.StringVar(&rt.Probe.Model, "probe-model", "", "add: a cheaper model for scheduled checks")
 	fs.StringVar(&rt.Probe.AccountDir, "probe-account-dir", "", "add: an existing login for scheduled checks")
+	confirmSecondAccount := fs.Bool("confirm-second-account", false, "add: confirm adding a second subscription account of the same provider (may conflict with provider terms)")
 	if err := fs.Parse(rest); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return exitOK
@@ -173,7 +176,7 @@ func routesEdit(e env, op string, args []string, input io.Reader) int {
 		"off":    "usage: looptender routes off ID [--loop NAME]",
 		"on":     "usage: looptender routes on ID [--loop NAME]",
 	}[op]
-	addFlags := []string{"at", "like", "id", "provider", "model", "effort", "group", "account", "billing", "enter", "permission-mode", "account-dir", "probe-model", "probe-account-dir"}
+	addFlags := []string{"at", "like", "id", "provider", "model", "effort", "group", "account", "billing", "enter", "permission-mode", "account-dir", "probe-model", "probe-account-dir", "confirm-second-account"}
 	switch {
 	case op == "add" && len(positional) != 0, op != "add" && len(positional) != 1:
 		e.errf("%s", usage)
@@ -202,7 +205,7 @@ func routesEdit(e env, op string, args []string, input io.Reader) int {
 			}
 		}
 	}
-	req := routeChangeRequest{op: op, to: *to, at: *at, loop: *loopName, expect: *expect, caller: os.Getenv("BB_THREAD_ID"), source: "cli", registry: *directory, now: time.Now().UTC()}
+	req := routeChangeRequest{op: op, to: *to, at: *at, loop: *loopName, expect: *expect, caller: os.Getenv("BB_THREAD_ID"), source: "cli", registry: *directory, now: time.Now().UTC(), confirmSecondAccount: *confirmSecondAccount}
 	if op != "add" {
 		req.id = positional[0]
 	}
@@ -269,8 +272,21 @@ func routesEdit(e env, op string, args []string, input io.Reader) int {
 
 func confirmRouteChange(e env, preview routeChangeOut, input io.Reader, req *routeChangeRequest) (int, bool) {
 	printRouteChange(e, preview)
-	fmt.Fprintln(e.stdout)
 	w := &fallbackAddWizard{e: e, r: bufio.NewReader(input)}
+	if preview.secondAccount && !req.confirmSecondAccount {
+		fmt.Fprintln(e.stdout)
+		confirmed, err := w.askYesNo(secondAccountPromptLabel, "no")
+		if err != nil {
+			e.errf("routes %s: %v; nothing written", req.op, err)
+			return exitUsage, false
+		}
+		if !confirmed {
+			fmt.Fprintln(e.stdout, "\nCancelled: nothing written.")
+			return exitOK, false
+		}
+		req.confirmSecondAccount = true
+	}
+	fmt.Fprintln(e.stdout)
 	ok, err := w.askYesNo("Write this change? (yes/no)", "no")
 	if err != nil {
 		e.errf("routes %s: %v; nothing written", req.op, err)
@@ -308,7 +324,7 @@ func routeChange(req routeChangeRequest, apply bool) (routeChangeOut, int) {
 		return routeChangeRefused(req, refuseRoute(code, "The standard route list cannot be used: %s.", routesProblemText(code))), exitUsage
 	}
 	if !apply {
-		p, ref := planStandardChange(req, path)
+		p, ref := planStandardChange(req, path, false)
 		if ref != nil {
 			return routeChangeRefused(req, ref), exitUsage
 		}
@@ -325,9 +341,9 @@ func routeChange(req routeChangeRequest, apply bool) (routeChangeOut, int) {
 		return routeChangeRefused(req, refuseRoute("unreadable", "The standard route list's lock could not be taken.")), exitFailed
 	}
 	defer l.Release()
-	p, ref := planStandardChange(req, path)
+	p, ref := planStandardChange(req, path, true)
 	if ref != nil {
-		if req.expect != "" {
+		if req.expect != "" && ref.Code != "second_account_confirmation_required" {
 			return routeReviewAgain(newRouteChangeOut(req)), exitSkipped
 		}
 		return routeChangeRefused(req, ref), exitUsage
@@ -379,7 +395,7 @@ type standardPlan struct {
 	out  routeChangeOut
 }
 
-func planStandardChange(req routeChangeRequest, path string) (*standardPlan, *routeRefusal) {
+func planStandardChange(req routeChangeRequest, path string, apply bool) (*standardPlan, *routeRefusal) {
 	raw, err := config.ReadRoutesFile(path)
 	absent := errors.Is(err, os.ErrNotExist)
 	if err != nil && !absent {
@@ -456,6 +472,13 @@ func planStandardChange(req routeChangeRequest, path string) (*standardPlan, *ro
 		}
 		if r, ok := config.CheckRouteBilling(req.route); ok && r.Refused() {
 			return nil, refuseRoute(config.BillingMismatch, "The route's billing does not match its account directory: %s. Only names and the base URL's host were read.", r.Check.Problem)
+		}
+		if finding, isSecond := routeAddSecondSubscriptionAccount(cur.Routes, req.route); isSecond {
+			o.secondAccount = true
+			o.Warnings = append(o.Warnings, secondAccountWarningText([]secondAccountFinding{finding}))
+			if apply && req.source != "panel" && !req.confirmSecondAccount {
+				return nil, refuseRoute("second_account_confirmation_required", "%s", secondAccountRefusalText([]secondAccountFinding{finding}))
+			}
 		}
 		place := len(want)
 		if req.at > 0 {
