@@ -1,0 +1,1 @@
+- Add `scripts/install.sh`, a POSIX `sh` release installer that downloads a pinned release archive and `checksums.txt`, verifies SHA-256 and the exact archive inventory before extraction, and installs `looptender` atomically without escalating privileges, editing shell profiles, or managing services, along with offline loopback tests in `scripts/install-test.sh`.
