@@ -142,7 +142,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 | Choose where work runs | [Accounts](docs/accounts.md) · [Routes](docs/fallbacks.md) · [Accounts, plans and provider terms](docs/accounts-and-provider-terms.md) |
 | Coordinate a project | [One loop vs. a fleet](docs/fleet.md) · [Goals](docs/goals.md) · [Lanes](docs/coordinating-lanes.md) · [Project memory](docs/project-work.md) · [Shared engineering workflow](integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md) |
 | Use Studio | [Panel](docs/dock.md) · [Ask](docs/ask.md) · [Studio API](docs/studio-api.md) |
-| Preview work on `main` | [Answer a loop](docs/operations.md#answering-a-waiting-loop) · [Open a session](docs/open-session.md) · [Away mode](docs/away-mode.md) · [Context import](docs/cortex-import.md) · [API routes](docs/api-routes.md) |
+| Preview work on `main` | [Answer a loop](docs/operations.md#answering-a-waiting-loop) · [Open a session](docs/open-session.md) · [Away mode](docs/away-mode.md) · [Context import](docs/cortex-import.md) · [API routes](docs/api-routes.md) · [Wake hints](docs/wake-hints.md) |
 | Track releases | [Roadmap](docs/roadmap.md) · [Changelog](CHANGELOG.md) · [Release notes](docs/releases/) · [Signing records from the next release](docs/release-signing.md) |
 
 ## Contributing
