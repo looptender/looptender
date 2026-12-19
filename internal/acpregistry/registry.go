@@ -26,19 +26,24 @@ type Catalog struct {
 }
 
 type Entry struct {
-	Schema       string       `json:"$schema,omitempty"`
-	ID           string       `json:"id"`
-	Name         string       `json:"name"`
+	Schema       string          `json:"$schema,omitempty"`
+	ID           string          `json:"id"`
+	Name         string          `json:"name"`
+	Version      string          `json:"version"`
+	Description  string          `json:"description,omitempty"`
+	Repository   string          `json:"repository,omitempty"`
+	Website      string          `json:"website,omitempty"`
+	Authors      []string        `json:"authors,omitempty"`
+	License      string          `json:"license,omitempty"`
+	LicenseURL   string          `json:"license_url,omitempty"`
+	Icon         string          `json:"icon,omitempty"`
+	Distribution Distribution    `json:"distribution"`
+	Preview      *PreviewChannel `json:"preview,omitempty"`
+}
+
+type PreviewChannel struct {
 	Version      string       `json:"version"`
-	Description  string       `json:"description,omitempty"`
-	Repository   string       `json:"repository,omitempty"`
-	Website      string       `json:"website,omitempty"`
-	Authors      []string     `json:"authors,omitempty"`
-	License      string       `json:"license,omitempty"`
-	LicenseURL   string       `json:"license_url,omitempty"`
-	Icon         string       `json:"icon,omitempty"`
 	Distribution Distribution `json:"distribution"`
-	Preview      bool         `json:"preview,omitempty"`
 }
 
 type Distribution struct {
@@ -189,6 +194,17 @@ func validateCatalog(cat Catalog) error {
 	return nil
 }
 
+var validBinaryTargets = map[string]bool{
+	"darwin-aarch64":     true,
+	"darwin-x86_64":      true,
+	"linux-x86_64":       true,
+	"linux-aarch64":      true,
+	"linux-x86_64-musl":  true,
+	"linux-aarch64-musl": true,
+	"windows-x86_64":     true,
+	"windows-aarch64":    true,
+}
+
 func validateEntry(a Entry) error {
 	if strings.TrimSpace(a.ID) == "" || hasControl(a.ID) {
 		return errors.New("id must be a non-empty string with no control characters")
@@ -198,6 +214,26 @@ func validateEntry(a Entry) error {
 	}
 	if strings.TrimSpace(a.Version) == "" || hasControl(a.Version) {
 		return fmt.Errorf("agent %q: version must be a non-empty string with no control characters", a.ID)
+	}
+	if err := validateDistributionTargets(a.ID, "distribution", a.Distribution); err != nil {
+		return err
+	}
+	if a.Preview != nil {
+		if strings.TrimSpace(a.Preview.Version) == "" || hasControl(a.Preview.Version) {
+			return fmt.Errorf("agent %q: preview.version must be a non-empty string with no control characters", a.ID)
+		}
+		if err := validateDistributionTargets(a.ID, "preview.distribution", a.Preview.Distribution); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateDistributionTargets(agentID, field string, d Distribution) error {
+	for target := range d.Binary {
+		if !validBinaryTargets[target] {
+			return fmt.Errorf("agent %q: %s.binary contains unsupported platform key %q", agentID, field, target)
+		}
 	}
 	return nil
 }

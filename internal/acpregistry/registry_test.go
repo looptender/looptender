@@ -21,7 +21,18 @@ func TestParseSingleAgentAndCatalog(t *testing.T) {
 		"authors": ["Example Maintainer"],
 		"license": "Apache-2.0",
 		"license_url": "https://example.com/example-acp-agent/LICENSE",
-		"preview": true,
+		"preview": {
+			"version": "1.3.0-preview.1",
+			"distribution": {
+				"binary": {
+					"linux-x86_64-musl": {
+						"archive": "https://example.com/releases/example-acp-agent-1.3.0-preview.1-linux-x86_64-musl.tar.gz",
+						"cmd": "./example-acp-agent",
+						"args": ["--acp", "--stdio"]
+					}
+				}
+			}
+		},
 		"distribution": {
 			"binary": {
 				"darwin-aarch64": {
@@ -51,8 +62,11 @@ func TestParseSingleAgentAndCatalog(t *testing.T) {
 	if !ok {
 		t.Fatal("Find(example-acp-agent) returned false")
 	}
-	if entry.Name != "Example ACP Agent" || entry.Version != "1.2.3" || !entry.Preview || entry.License != "Apache-2.0" {
+	if entry.Name != "Example ACP Agent" || entry.Version != "1.2.3" || entry.Preview == nil || entry.Preview.Version != "1.3.0-preview.1" || entry.License != "Apache-2.0" {
 		t.Fatalf("unexpected entry metadata: %+v", entry)
+	}
+	if _, ok := entry.Preview.Distribution.Binary["linux-x86_64-musl"]; !ok {
+		t.Fatalf("expected linux-x86_64-musl in preview distribution: %+v", entry.Preview.Distribution)
 	}
 	if entry.Distribution.Npx == nil || entry.Distribution.Uvx == nil || len(entry.Distribution.Binary) != 1 {
 		t.Fatalf("unexpected distribution: %+v", entry.Distribution)
@@ -96,6 +110,61 @@ func TestParseSingleAgentAndCatalog(t *testing.T) {
 	}
 	if _, ok := cat2.Find("missing-agent"); ok {
 		t.Fatal("unexpected match for missing-agent")
+	}
+}
+
+func TestParsePreviewChannelAndLinuxMuslTargets(t *testing.T) {
+	raw := []byte(`{
+		"id": "example-musl-agent",
+		"name": "Example Musl Agent",
+		"version": "2.1.0",
+		"distribution": {
+			"binary": {
+				"linux-x86_64-musl": {
+					"archive": "https://example.com/example-musl-agent-2.1.0-linux-x86_64-musl.tar.gz",
+					"cmd": "./example-musl-agent",
+					"args": ["--stdio"]
+				},
+				"linux-aarch64-musl": {
+					"archive": "https://example.com/example-musl-agent-2.1.0-linux-aarch64-musl.tar.gz",
+					"cmd": "./example-musl-agent",
+					"args": ["--stdio"]
+				}
+			}
+		},
+		"preview": {
+			"version": "2.2.0-rc.1",
+			"distribution": {
+				"binary": {
+					"darwin-aarch64": {
+						"cmd": "example-musl-preview",
+						"args": ["--stdio"]
+					}
+				},
+				"npx": {
+					"package": "@example/musl-agent@2.2.0-rc.1"
+				}
+			}
+		}
+	}`)
+	cat, err := Parse(raw)
+	if err != nil {
+		t.Fatalf("Parse preview+musl manifest: %v", err)
+	}
+	entry, ok := cat.Find("example-musl-agent")
+	if !ok {
+		t.Fatal("missing example-musl-agent")
+	}
+	if entry.Preview == nil || entry.Preview.Version != "2.2.0-rc.1" || entry.Preview.Distribution.Npx == nil {
+		t.Fatalf("unexpected preview channel: %+v", entry.Preview)
+	}
+	found := func(name string) (string, error) { return "/example/bin/" + name, nil }
+	_, err = ResolveInstalled(entry, "darwin", "arm64", found)
+	if !errors.Is(err, ErrNotInstalled) {
+		t.Fatalf("ResolveInstalled must resolve from stable distribution only, got err=%v", err)
+	}
+	if !strings.Contains(err.Error(), "linux-x86_64-musl") {
+		t.Fatalf("expected musl targets listed in refusal error, got %q", err.Error())
 	}
 }
 
