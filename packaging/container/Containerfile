@@ -1,0 +1,44 @@
+FROM --platform=$BUILDPLATFORM golang:1.26.11-bookworm AS builder
+
+ARG TARGETOS=linux
+ARG TARGETARCH
+ARG VERSION=dev
+
+WORKDIR /src
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY cmd ./cmd
+COPY internal ./internal
+COPY schema ./schema
+
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
+    -trimpath \
+    -ldflags "-s -w -X main.version=${VERSION}" \
+    -o /out/looptender \
+    ./cmd/looptender
+
+FROM debian:bookworm-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git tini \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 --system looptender \
+    && useradd --uid 10001 --gid 10001 --system --home-dir /var/lib/looptender --shell /usr/sbin/nologin --no-create-home looptender \
+    && install -d -m 0700 -o 10001 -g 10001 \
+        /var/lib/looptender \
+        /var/lib/looptender/config \
+        /var/lib/looptender/state \
+        /var/lib/looptender/work
+
+COPY --from=builder --chmod=0755 /out/looptender /usr/local/bin/looptender
+COPY --chmod=0755 packaging/container/entrypoint.sh /usr/local/bin/looptender-entrypoint
+
+ENV HOME=/var/lib/looptender \
+    LOOPTENDER_CONFIG=/var/lib/looptender/config/looptender.yaml
+
+WORKDIR /var/lib/looptender/work
+USER 10001:10001
+
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/looptender-entrypoint"]
