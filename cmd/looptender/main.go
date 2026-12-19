@@ -39,7 +39,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   tick                     Run one pass and exit (cron, launchd, CI, BB automations)
   hint                     Record a payload-free wake hint (--source; --check runs one bounded pass)
   start                    Validate, enable, and run (--foreground or --background)
-  service install|remove|status|budget  Manage a macOS/Linux user service
+  service install|remove|status|budget|print-system-unit  Manage a macOS/Linux user service or print a Linux system unit
   daemon                   Run passes on an interval; control changes act within seconds
   daemon-shutdown          Shut down only the owned supervisor; preserve loop controls
   schedule add|list|show|enable|disable|run-now|history|reconcile

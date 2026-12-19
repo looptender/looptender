@@ -125,6 +125,15 @@ func inspectSystemd(ctx context.Context, h serviceHost, p servicePlan) systemdSt
 	return systemdState{"loaded", props["ActiveState"], props["UnitFileState"]}
 }
 
+func inspectSystemdBootStart(ctx context.Context, p servicePlan, ss systemdState) systemdBootStart {
+	username := currentLinuxUsername()
+	linger := "unknown"
+	if ss.registration == "loaded" {
+		linger = probeLinuxLinger(ctx, username)
+	}
+	return assessSystemdBootStart(ss.registration, ss.unitFile, p.Label, p.Config, username, linger)
+}
+
 func systemdFilesMatch(h serviceHost, p servicePlan) bool {
 	current, exists, err := readServicePlan(h, p.StateDir)
 	if err != nil || !exists || current != p {
