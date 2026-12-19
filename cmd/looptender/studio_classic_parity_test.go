@@ -807,7 +807,10 @@ func TestStudioClassicParityS3LoopOwnListRouteAdd(t *testing.T) {
 				if cCode != http.StatusOK || cConf.Outcome != "changed" {
 					t.Fatalf("classic confirm = %d %s", cCode, cRaw)
 				}
-				cCfg := loadFixture(t, fxClassic.headlessOwnCfg)
+				cCfg, err := config.Load(fxClassic.headlessOwnCfg)
+				if err != nil {
+					t.Fatal(err)
+				}
 
 				fxStudio := setupStudioClassicParityFixture(t)
 				sBody := fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":%q,"limit":"grp-added","behavior":"headless","at":%d}`, fxStudio.headlessOwnKey, fxStudio.codexHandle, tc.model, tc.at)
@@ -819,7 +822,10 @@ func TestStudioClassicParityS3LoopOwnListRouteAdd(t *testing.T) {
 				if sCode != http.StatusOK || sConf.Result == nil || sConf.Result.Outcome != "done" {
 					t.Fatalf("studio confirm = %d %s", sCode, sRaw)
 				}
-				sCfg := loadFixture(t, fxStudio.headlessOwnCfg)
+				sCfg, err := config.Load(fxStudio.headlessOwnCfg)
+				if err != nil {
+					t.Fatal(err)
+				}
 
 				if cCfg.FallbackSet == nil || sCfg.FallbackSet == nil || len(cCfg.FallbackSet.Candidates) != 2 || len(sCfg.FallbackSet.Candidates) != 2 {
 					t.Fatalf("fallback counts diverged: classic=%+v studio=%+v", cCfg.FallbackSet, sCfg.FallbackSet)
