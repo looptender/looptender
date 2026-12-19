@@ -35,6 +35,9 @@ loop:
 	if a.Adapter != "acp" || a.Provider != "acp" || a.Group != "acp" {
 		t.Fatalf("agent identity = %+v", a)
 	}
+	if cfg.Loop.Probe.Kind != "acp" {
+		t.Fatalf("probe.kind = %q, want acp", cfg.Loop.Probe.Kind)
+	}
 	if a.ACP == nil {
 		t.Fatal("ACP config is nil")
 	}
@@ -47,8 +50,44 @@ loop:
 	if a.ACP.Env["EXAMPLE_PROFILE"] != "local" {
 		t.Fatalf("env = %v", a.ACP.Env)
 	}
+	primary := cfg.Loop.PrimaryCandidate()
+	if primary.ProbeWorkdir() != filepath.Join(root, "project") {
+		t.Fatalf("ProbeWorkdir = %q", primary.ProbeWorkdir())
+	}
+	if primary.ProbeEnv()["EXAMPLE_PROFILE"] != "local" {
+		t.Fatalf("ProbeEnv = %v", primary.ProbeEnv())
+	}
 	if got := a.Describe(); !strings.Contains(got, "acp ") {
 		t.Fatalf("Describe = %q", got)
+	}
+}
+
+func TestACPPrimaryWithFallbacksAndSwitchBack(t *testing.T) {
+	body := `version: 1
+loop:
+  name: example-acp-loop
+  state_dir: state
+  prompt: Continue the example task.
+  adapter: acp
+  provider: acp-example
+  acp:
+    command: [example-acp-agent, --stdio]
+    workdir: /example/project
+    env:
+      EXAMPLE_PROFILE: primary
+  fallbacks: fallbacks.yaml
+  switch_back:
+    enabled: true
+`
+	cfg, err := Parse([]byte(body))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if cfg.Loop.Probe.Kind != "acp" {
+		t.Fatalf("probe.kind = %q, want acp", cfg.Loop.Probe.Kind)
+	}
+	if !cfg.Loop.SwitchBack.Enabled || cfg.Loop.Fallbacks != "fallbacks.yaml" {
+		t.Fatalf("switch_back/fallbacks = %+v %q", cfg.Loop.SwitchBack, cfg.Loop.Fallbacks)
 	}
 }
 
@@ -117,28 +156,28 @@ func TestACPConfigValidation(t *testing.T) {
 			want: "field shell not found",
 		},
 		{
-			name: "fallbacks refused in step 1",
-			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n", "  fallbacks: fallbacks.yaml\n"),
-			want: "primary-only",
+			name: "wrong probe kind with fallbacks",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n", "  fallbacks: fallbacks.yaml\n  probe:\n    kind: command\n    command: [example-probe]\n"),
+			want: "loop.probe.kind must be acp for an ACP primary",
 		},
 		{
-			name: "routes refused in step 1",
-			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n", "  routes: standard\n"),
-			want: "primary-only",
+			name: "wrong probe kind with switch_back",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n", "  fallbacks: fallbacks.yaml\n  switch_back:\n    enabled: true\n  probe:\n    kind: claude\n"),
+			want: "loop.probe.kind must be acp for an ACP primary",
 		},
 		{
-			name: "switch_back refused in step 1",
-			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n", "  switch_back:\n    enabled: true\n"),
-			want: "primary-only",
+			name: "acp probe on non-acp primary",
+			yaml: "version: 1\nloop:\n  name: example-codex-loop\n  state_dir: state\n  prompt: Continue.\n  adapter: codex\n  codex:\n    workdir: /example/project\n  fallbacks: fallbacks.yaml\n  switch_back:\n    enabled: true\n  probe:\n    kind: acp\n",
+			want: "loop.probe.kind acp probes only an ACP primary",
 		},
 		{
-			name: "switch_at refused in step 1",
-			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n", "  switch_at: 0.8\n"),
+			name: "switch_at refused",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n", "  fallbacks: fallbacks.yaml\n  switch_at: 0.8\n"),
 			want: "loop.switch_at is not supported for acp loops",
 		},
 		{
-			name: "timing refused in step 1",
-			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n", "  timing:\n    enabled: true\n"),
+			name: "timing refused",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n", "  fallbacks: fallbacks.yaml\n  timing:\n    enabled: true\n    windows: [seven_day]\n"),
 			want: "loop.timing is not supported for ACP loops",
 		},
 	}
@@ -152,8 +191,36 @@ func TestACPConfigValidation(t *testing.T) {
 	}
 }
 
-func TestACPCandidateRefusedInFallbacks(t *testing.T) {
+func TestACPCandidateInFallbacks(t *testing.T) {
 	raw := []byte(`version: 1
+candidates:
+  - id: acp-backup
+    adapter: acp
+    provider: example-acp
+    acp:
+      command: [example-acp-agent, --stdio]
+      workdir: /example/project
+      env:
+        EXAMPLE_PROFILE: backup
+`)
+	fb, err := ParseFallbacks(raw)
+	if err != nil {
+		t.Fatalf("ParseFallbacks: %v", err)
+	}
+	c := fb.Candidates[0]
+	if c.Probe.Kind != "acp" {
+		t.Fatalf("probe.kind = %q, want acp", c.Probe.Kind)
+	}
+	if c.ProbeWorkdir() != "/example/project" || c.ProbeEnv()["EXAMPLE_PROFILE"] != "backup" {
+		t.Fatalf("ProbeWorkdir=%q ProbeEnv=%v", c.ProbeWorkdir(), c.ProbeEnv())
+	}
+
+	for name, tc := range map[string]struct {
+		yaml string
+		want string
+	}{
+		"command probe on acp candidate": {
+			yaml: `version: 1
 candidates:
   - id: acp-backup
     adapter: acp
@@ -163,9 +230,41 @@ candidates:
     probe:
       kind: command
       command: [example-acp-agent, --version]
-`)
-	_, err := ParseFallbacks(raw)
-	if err == nil || !strings.Contains(err.Error(), "primary-only") {
-		t.Fatalf("ParseFallbacks error = %v, want primary-only refusal", err)
+`,
+			want: "probe.kind must be acp for an ACP candidate",
+		},
+		"claude probe on acp candidate": {
+			yaml: `version: 1
+candidates:
+  - id: acp-backup
+    adapter: acp
+    acp:
+      command: [example-acp-agent, --stdio]
+      workdir: /example/project
+    probe:
+      kind: claude
+`,
+			want: "probe.kind must be acp for an ACP candidate",
+		},
+		"acp probe on codex candidate": {
+			yaml: `version: 1
+candidates:
+  - id: codex-example
+    adapter: codex
+    provider: codex
+    codex:
+      workdir: /example/project
+    probe:
+      kind: acp
+`,
+			want: "probe.kind acp probes only an ACP candidate",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := ParseFallbacks([]byte(tc.yaml))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("ParseFallbacks error = %v, want substring %q", err, tc.want)
+			}
+		})
 	}
 }

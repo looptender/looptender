@@ -626,14 +626,16 @@ func (c *Config) applyDefaults() {
 		}
 	}
 	if l.Probe.Kind == "" {
-		switch l.Provider {
-		case "claude-code":
+		switch {
+		case l.Adapter == "acp":
+			l.Probe.Kind = "acp"
+		case l.Provider == "claude-code":
 			l.Probe.Kind = "claude"
-		case "codex":
+		case l.Provider == "codex":
 			l.Probe.Kind = "codex"
-		case "antigravity":
+		case l.Provider == "antigravity":
 			l.Probe.Kind = "antigravity"
-		case "cursor":
+		case l.Provider == "cursor":
 			if l.Cursor != nil && l.Cursor.ACP() {
 				l.Probe.Kind = "grok"
 			}
@@ -1014,8 +1016,8 @@ func (c *Config) Validate() error {
 			add("loop.probe.kind must be antigravity for an Antigravity primary: only that probe checks its login, model and quota")
 		}
 	}
-	if l.Adapter == "acp" && (l.HasRouteList() || l.SwitchBack.Enabled) {
-		add("the acp adapter is primary-only in this version and does not support fallbacks, routes or switch-back")
+	if l.Adapter == "acp" && (l.HasRouteList() || l.SwitchBack.Enabled) && l.Probe.Kind != "acp" {
+		add("loop.probe.kind must be acp for an ACP primary: only that probe checks its login and quota without a model request")
 	}
 	if ObservedOnly(l.Adapter) {
 		if l.HasRouteList() || l.SwitchBack.Enabled {
@@ -1048,14 +1050,18 @@ func (c *Config) Validate() error {
 			if l.Adapter != "cursor" || l.Cursor == nil || !l.Cursor.ACP() {
 				add("loop.probe.kind grok probes only a Grok Build primary with cursor.transport: acp")
 			}
+		case "acp":
+			if l.Adapter != "acp" {
+				add("loop.probe.kind acp probes only an ACP primary")
+			}
 		case "command":
 			if len(l.Probe.Command) == 0 {
 				add("loop.probe.command is required for a command probe")
 			}
 		case "":
-			add("loop.switch_back needs a way to probe the primary: set loop.provider to claude-code, codex, antigravity or cursor (with cursor.transport: acp), or set loop.probe")
+			add("loop.switch_back needs a way to probe the primary: set loop.provider to claude-code, codex, antigravity, acp or cursor (with cursor.transport: acp), or set loop.probe")
 		default:
-			add("loop.probe.kind must be claude, codex, antigravity, grok, or command")
+			add("loop.probe.kind must be claude, codex, antigravity, grok, acp, or command")
 		}
 		if !l.HasRouteList() {
 			add("loop.switch_back needs loop.fallbacks; without fallbacks the loop never leaves the primary")

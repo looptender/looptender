@@ -202,6 +202,20 @@ candidates:
 
 A takeover starts a new ACP conversation with the brief. A print-mode (`transport: print`) Grok Build candidate is refused. See [the ACP transport](cursor.md#the-acp-transport).
 
+In unreleased source a candidate may also be a [generic stdio ACP agent](configuration.md#generic-acp-agent) (`adapter: acp`, fixture-tested with stand-in agents only). It must use `probe.kind: acp` (the default):
+
+```yaml
+candidates:
+  - id: acp-backup
+    adapter: acp
+    provider: example-acp            # probe.kind defaults to acp
+    acp:
+      command: [example-acp-agent, --stdio]
+      workdir: /private/example-project
+```
+
+The first takeover opens a new ACP conversation with `session/new`, and a later takeover resumes it with `session/resume`.
+
 Also in v0.2.0, a candidate may be an [agent defined in configuration](configuration.md#an-agent-defined-in-configuration) (`adapter: custom`). It needs a `probe` in its definition, or a `command` probe, and is written by hand: guided setup does not create it.
 
 ## Probes
@@ -214,9 +228,10 @@ A probe is one tiny real request: "Reply with exactly: OK", with no tools, one t
 | `codex` | `codex exec --json --ephemeral` in a read-only sandbox | exit 0 and a `turn.completed` event. On failure without a recognized code, the Codex app-server's `account/rateLimits/read` decides whether it was a usage limit, and when it resets. |
 | `antigravity` | `agy login --status`, `agy models` and the `/usage` reading; nothing is sent to the model (unreleased) | signed in, the model listed, and no spent window in the model's family. A spent window fails as `rate_limit` with its reset. |
 | `grok` | `grok agent --no-leader stdio`: `initialize` only, in its `GROK_HOME`; never `authenticate`, no session is opened and nothing is sent to the model (unreleased) | the handshake completes and the model is in the `initialize` model list. It cannot see whether sign-in is needed; a turn finds that out. |
+| `acp` | the route's `acp.command` argv directly (no shell): `initialize`, optional `auth/status` when advertised, and `quota/status` when `agentCapabilities.quota` is advertised; never opens a session or sends a prompt (unreleased, fixture-tested only) | `initialize` succeeds (and `auth/status`, if checked, is authenticated), `agentCapabilities.quota` is advertised, and `quota/status` reports available headroom. Fails closed as `unknown` when `quota` is not advertised or no meters are reported; exhausted meters or `-32003` fail as `rate_limit` with the earliest valid future RFC 3339 `resetsAt`; `-32000` or unauthenticated status fails as `auth`. |
 | `command` | your `probe.command` | exit 0, unless stdout says `{"ok": false}` |
 
-The kind defaults from the provider: `claude-code` uses `claude`, `codex` uses `codex`, `antigravity` uses `antigravity`, and `cursor` with `cursor.transport: acp` uses `grok`. Other providers need `kind: command`. The `antigravity` probe proves the login, the model and the quota, not that the model answers. The `grok` probe proves the sign-in handshake and that the model is offered, not that the model answers or that a limit has lifted: Grok Build has no usage reading.
+The kind defaults from the adapter or provider: `adapter: acp` uses `acp`, `claude-code` uses `claude`, `codex` uses `codex`, `antigravity` uses `antigravity`, and `cursor` with `cursor.transport: acp` uses `grok`. Other providers need `kind: command`. The `antigravity` probe proves the login, the model and the quota, not that the model answers. The `grok` probe proves the sign-in handshake and that the model is offered, not that the model answers or that a limit has lifted: Grok Build has no usage reading. The `acp` probe checks handshake, optional `auth/status`, and advertised `quota/status` headroom without sending a model request; an ACP agent that does not advertise `quota` never reports healthy for switch-back.
 
 Other probe settings:
 
@@ -632,6 +647,8 @@ loop:
 An Antigravity primary (`provider: antigravity`, with `antigravity.model`) is probed with the model-free `antigravity` probe, so a return to it waits until `/usage` shows room in the model's family. An Antigravity primary leaves only at a limit read from `/usage` before a send, never because a turn failed; see [Antigravity routes and probes](antigravity.md#routes-and-probes).
 
 A Grok Build primary through ACP is probed with the model-free `grok` probe, which cannot see whether its limit has lifted, and Grok Build reports no reset time. So a return happens on `min_after` and the growing `retry_every` spacing alone; if the primary is still limited, the first turn there ends in another rate limit (a `-32003` after Grok Build's own retries, marked `rate_limited` in its retry state) and the loop moves on again; a `-32003` without that mark is `unknown` and does not move the loop. Leave switch-back off for such a primary unless returning on that schedule is what you want.
+
+A generic ACP primary (`adapter: acp`, unreleased, fixture-tested only) is probed with the model-free `acp` probe (`initialize`, optional `auth/status`, and `quota/status` when `agentCapabilities.quota` is advertised). While `quota/status` reports exhausted meters or `-32003`, the loop stays on its fallback; once `quota/status` reports available headroom, switch-back returns to the primary. If the agent does not advertise `quota`, the probe fails closed as `unknown` so switch-back never fabricates quota headroom.
 
 Switch-back returns the loop to the **most preferred route available**: the primary, or a fallback listed before the one the loop is on. On a check it probes at most one route, the most preferred one that is due, and moves only when all of these hold:
 

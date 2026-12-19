@@ -28,6 +28,10 @@ func TestMain(m *testing.M) {
 		runSuperviseAntigravityStandIn()
 		os.Exit(0)
 	}
+	if os.Getenv("KEEPGOING_SUPERVISE_ACP_HELPER") == "1" {
+		runSuperviseACPStandIn()
+		os.Exit(0)
+	}
 	private, err := os.MkdirTemp("", "keepgoing-supervise-sessions")
 	if err != nil {
 		panic(err)
