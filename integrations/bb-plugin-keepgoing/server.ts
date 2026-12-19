@@ -32,6 +32,8 @@ import { lstat } from "node:fs/promises";
 import { withClientFlag } from "./client-flag.ts";
 import { AGENT_ADD_DESCRIPTION, AGENT_ADD_INSTRUCTIONS, AGENT_ADD_TOOL, agentAddParams, createAgentAdd } from "./agent-add.ts";
 import { configuredProgram, execProgram } from "./executable.ts";
+import { createWakeHintForwarder, type WakeHintTarget } from "./wake-hint-forwarder.ts";
+import { wakeHintOnHost } from "./wake-hint-host.ts";
 
 const agentRef = z.object({
   adapter: z.string(),
@@ -348,8 +350,10 @@ export default async function plugin(bb: BbPluginApi) {
   const intents = async () => z.array(moveIntentSchema).max(32).parse(await bb.storage.kv.get("moves.v1") ?? []);
   const host = bb.hosts.experimental_client({ contract: hostContract });
   let agentAddOn = false;
+  const LOCAL_LOOP_THREADS_TTL_MS = 30_000;
+  const localLoopThreads = new Map<string, { threads: Set<string>; at: number }>();
   void settings.get().then(v => { agentAddOn = v.agentAdd === true; }, () => {});
-  settings.onChange(next => { agentAddOn = next.agentAdd === true; });
+  settings.onChange(next => { agentAddOn = next.agentAdd === true; localLoopThreads.clear(); });
   let agentAddCall: ((ctx: { threadId: string; projectId: string }, params: z.infer<typeof agentAddParams>) => Promise<{ outcome: string; text: string }>) | undefined;
   bb.agents.registerTool({
     name: AGENT_ADD_TOOL,
@@ -432,6 +436,10 @@ export default async function plugin(bb: BbPluginApi) {
       const old = typeof raw === "object" && raw !== null && !("primaryAgent" in raw);
       throw new Error(old ? `${configPath}: this looptender is too old for the plugin; it needs a build with primaryAgent in status --json (after 0.1.0)` : `${configPath}: unexpected looptender status JSON`);
     }
+    const threads = new Set<string>();
+    if (parsed.data.primaryAgent.bbThread) threads.add(parsed.data.primaryAgent.bbThread);
+    if (parsed.data.targetAgent?.bbThread) threads.add(parsed.data.targetAgent.bbThread);
+    localLoopThreads.set(configPath, { threads, at: Date.now() });
     return parsed.data;
   };
 
@@ -925,9 +933,54 @@ export default async function plugin(bb: BbPluginApi) {
     });
     hookAvailable = true;
   } catch { hookAvailable = false; }
+  const wakeHints = createWakeHintForwarder({
+    resolveTargets: async threadId => {
+      const seen = new Set<string>();
+      const targets: WakeHintTarget[] = [];
+      const [saved, moving] = await Promise.all([records(), intents()]);
+      for (const record of saved) {
+        const move = moving.find(i => i.record.id === record.id);
+        if (record.threadId !== threadId && move?.destination.threadId !== threadId) continue;
+        if (seen.has(record.configPath)) continue;
+        seen.add(record.configPath);
+        targets.push({ kind: "host", hostId: record.hostId, configPath: record.configPath });
+      }
+      const { bin, paths } = await configured();
+      if (paths.length > 0) {
+        const now = Date.now();
+        for (const configPath of paths) {
+          if (seen.has(configPath)) continue;
+          let entry = localLoopThreads.get(configPath);
+          if (!entry || now - entry.at >= LOCAL_LOOP_THREADS_TTL_MS) {
+            try {
+              await status(bin, configPath, AbortSignal.timeout(5_000));
+              entry = localLoopThreads.get(configPath);
+            } catch {
+              continue;
+            }
+          }
+          if (entry?.threads.has(threadId)) {
+            seen.add(configPath);
+            targets.push({ kind: "local", configPath });
+          }
+        }
+      }
+      return targets;
+    },
+    sendHost: async (hostId, configPath, eventId, signal) => {
+      const { bin } = await configured();
+      await host.call("wakeHint", { bin, configPath, eventId }, { hostId, signal });
+    },
+    sendLocal: async (configPath, eventId, signal) => {
+      const { bin } = await configured();
+      await wakeHintOnHost({ bin, configPath, eventId }, signal);
+    },
+  });
   bb.events.on("thread.active", ({ thread }) => { void newThread.advance(thread.id); });
-  bb.events.on("thread.idle", ({ thread }) => { void newThread.advance(thread.id); });
-  bb.events.on("thread.failed", ({ thread }) => { void newThread.advance(thread.id); });
+  bb.events.on("thread.idle", ({ thread }) => { void newThread.advance(thread.id); void wakeHints.notify("thread.idle", thread.id); });
+  bb.events.on("thread.failed", ({ thread }) => { void newThread.advance(thread.id); void wakeHints.notify("thread.failed", thread.id); });
+  bb.events.on("turn.failed", ({ threadId }) => { void wakeHints.notify("turn.failed", threadId); });
+  bb.events.on("interaction.pending", ({ thread }) => { void wakeHints.notify("interaction.pending", thread.id); });
   bb.events.on("thread.archived", ({ thread }) => { newThread.forget(thread.id); });
   bb.events.on("thread.deleted", ({ thread }) => { newThread.forget(thread.id); });
   const successionStatusShape = z.object({
@@ -1074,7 +1127,7 @@ export default async function plugin(bb: BbPluginApi) {
     id: () => randomUUID(),
   });
   agentAddCall = (ctx, params) => agentAdd.call(ctx, params);
-  bb.onDispose(() => { attachScans.clear(); setup.dispose(); transfer.dispose(); attachment.dispose(); newThread.dispose(); handoffWorkflow.dispose(); });
+  bb.onDispose(() => { attachScans.clear(); localLoopThreads.clear(); wakeHints.dispose(); setup.dispose(); transfer.dispose(); attachment.dispose(); newThread.dispose(); handoffWorkflow.dispose(); });
   bb.rpc.register(rpcContract, {
     attachment: input => serialize(() => attachment.call(input)),
     transfer: input => serialize(() => transfer.call(input)),
