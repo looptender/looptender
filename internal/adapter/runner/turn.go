@@ -113,7 +113,9 @@ func runTurn(dir string, argv []string) int {
 	stderr.Close()
 	tmp := filepath.Join(dir, "exit.tmp")
 	if os.WriteFile(tmp, []byte(strconv.Itoa(code)+"\n"), 0o600) == nil {
-		publishExit(dir, tmp)
+		if publishExit(dir, tmp) == nil {
+			emitHeadlessExitWakeHint(dir)
+		}
 	}
 	return code
 }

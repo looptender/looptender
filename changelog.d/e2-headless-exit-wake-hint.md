@@ -1,0 +1,1 @@
+- Headless Claude Code and Codex turns now emit a best-effort, payload-free `headless_exit` wake hint immediately after publishing their `exit` file, and the daemon consumes pending wake hints during its inter-tick wait to run the next check early while preserving stop, pause, hold, and rate-limit rules.

@@ -473,6 +473,7 @@ func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, mo
 	}
 	plan := planWait(cfg, time.Now())
 	monitor.Update("waiting", &plan.deadline)
+	hints := newDaemonWakeHintPoller(cfg.Loop.StateDir, daemonWakeHintWarn)
 	t := time.NewTicker(cfg.Loop.Daemon.ControlPoll.Duration)
 	defer t.Stop()
 	for {
@@ -485,6 +486,9 @@ func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, mo
 			}
 			if now.After(plan.deadline) || waitSignature(cfg.Loop.StateDir) != sig {
 				return true
+			}
+			if hints.check(now) {
+				return ctx.Err() == nil
 			}
 			if plan.online != nil && !now.Before(plan.nextNetwork) {
 				plan.nextNetwork = now.Add(plan.networkEvery)

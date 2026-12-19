@@ -405,6 +405,67 @@ func Consume(stateDir string, now time.Time) (File, bool, error) {
 	return next, true, nil
 }
 
+func ConsumePending(stateDir string, policy Policy, now time.Time) (bool, Result, error) {
+	pol, err := NormalizePolicy(policy)
+	if err != nil {
+		return false, Result{}, err
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
+	}
+	path := filepath.Join(stateDir, FileName)
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return false, Result{}, nil
+	} else if err != nil {
+		return false, Result{}, fmt.Errorf("%s: %w", FileName, err)
+	}
+	l, err := lock.AcquireNamed(stateDir, LockName)
+	if err != nil {
+		return false, Result{}, err
+	}
+	defer l.Release()
+
+	prev, err := Load(stateDir)
+	if err != nil {
+		return false, Result{}, err
+	}
+	if !prev.Pending {
+		return false, Result{
+			Source:         prev.LastSource,
+			Pending:        false,
+			CoalescedCount: prev.CoalescedCount,
+			State:          prev,
+		}, nil
+	}
+	pruned := cloneFile(prev)
+	pruned.RecentTriggers = pruneTriggers(pruned.RecentTriggers, now)
+	if retryAfter := rateLimitRetryAfter(pruned, pol, now); retryAfter > 0 {
+		return false, Result{
+			Verdict:        VerdictRateLimited,
+			Source:         prev.LastSource,
+			Pending:        true,
+			CoalescedCount: prev.CoalescedCount,
+			RetryAfter:     retryAfter,
+			State:          prev,
+		}, nil
+	}
+	next := MarkTriggered(prev, now)
+	if err := Save(stateDir, next); err != nil {
+		return false, Result{}, err
+	}
+	return true, Result{
+		Verdict:        VerdictRun,
+		Source:         next.LastSource,
+		Pending:        next.Pending,
+		CoalescedCount: next.CoalescedCount,
+		Recorded:       true,
+		Triggered:      true,
+		State:          next,
+	}, nil
+}
+
 func validateTrailingJSON(dec *json.Decoder) error {
 	var extra any
 	if err := dec.Decode(&extra); err != io.EOF {
