@@ -1,0 +1,1 @@
+- Added bounded wake-hint per-source counters and recent hint-to-check delay metrics (`recentDelays`, max 32 entries) to `wake-hint.json`, read-only `looptender hint --stats [--json]` reporting, and adversarial/latency-gain fixtures covering lost, duplicated, forged, and stormed hints (fixture-tested only).

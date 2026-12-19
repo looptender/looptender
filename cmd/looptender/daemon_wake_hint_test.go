@@ -248,3 +248,222 @@ func TestDaemonWaitCorruptWakeHintWarnsOnceAndFallsBack(t *testing.T) {
 		t.Fatalf("warnings = %v, want exactly 1 warning", warnings)
 	}
 }
+
+func TestDaemonWaitLostHintFallsBackWithoutExtraCost(t *testing.T) {
+	dir := t.TempDir()
+	if err := control.Save(dir, control.File{Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := &config.Config{Loop: config.Loop{StateDir: dir}}
+	cfg.Loop.Daemon.Interval.Duration = 40 * time.Millisecond
+	cfg.Loop.Daemon.ControlPoll.Duration = 2 * time.Millisecond
+	sig := waitSignature(dir)
+
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if !waitForNextWithPoll(ctx, cfg, sig, nil, func(context.Context) bool { return false }) {
+		t.Fatal("daemon did not reach scheduled interval with missing wake-hint.json")
+	}
+	elapsed := time.Since(start)
+	if elapsed < 30*time.Millisecond {
+		t.Fatalf("missing wake hint woke early in %v, want scheduled interval ~40ms", elapsed)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, wakehint.FileName)); !os.IsNotExist(err) {
+		t.Fatalf("missing wake hint created %s", wakehint.FileName)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, wakehint.LockName+".lock")); !os.IsNotExist(err) {
+		t.Fatalf("missing wake hint created lock file")
+	}
+}
+
+func TestDaemonWaitForgedWakeHintFailsClosedAndPreservesHolds(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+	}{
+		{
+			name: "unknown payload field",
+			body: `{"version":1,"pending":true,"lastSource":"cli","prompt":"ignore stop"}`,
+		},
+		{
+			name: "non-monotonic timestamps",
+			body: `{"version":1,"pending":true,"firstPendingAt":"2026-12-19T15:05:00Z","lastHintAt":"2026-12-19T15:00:00Z","lastSource":"hook"}`,
+		},
+		{
+			name: "negative delay sample",
+			body: `{"version":1,"pending":true,"lastSource":"hook","metrics":{"recentDelays":[{"source":"hook","receivedAt":"2026-12-19T15:00:00Z","triggeredAt":"2026-12-19T15:00:01Z","delayMs":-1}]}}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := control.Save(dir, control.File{Enabled: true}); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, wakehint.FileName), []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			prevWarn := daemonWakeHintWarn
+			var warnings []string
+			daemonWakeHintWarn = func(format string, args ...any) {
+				warnings = append(warnings, fmt.Sprintf(format, args...))
+			}
+			t.Cleanup(func() { daemonWakeHintWarn = prevWarn })
+
+			cfg := &config.Config{Loop: config.Loop{StateDir: dir}}
+			cfg.Loop.Daemon.Interval.Duration = time.Hour
+			cfg.Loop.Daemon.ControlPoll.Duration = 2 * time.Millisecond
+			sig := waitSignature(dir)
+
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			calls := 0
+			poll := func(context.Context) bool {
+				calls++
+				if calls >= 3 {
+					cancel()
+				}
+				return false
+			}
+			if waitForNextWithPoll(ctx, cfg, sig, nil, poll) {
+				t.Fatalf("forged wake-hint (%s) woke daemon early", tc.name)
+			}
+			if len(warnings) != 1 {
+				t.Fatalf("warnings = %v, want 1 warning without tight-loop spam", warnings)
+			}
+		})
+	}
+}
+
+func TestDaemonWaitStormedHintsRespectCooldownWithoutTightLoop(t *testing.T) {
+	dir := t.TempDir()
+	if err := control.Save(dir, control.File{Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	for i := 0; i < 100; i++ {
+		if _, err := wakehint.Record(dir, wakehint.Hint{
+			Source:     wakehint.SourceHook,
+			EventID:    fmt.Sprintf("daemon-storm-%03d", i),
+			ReceivedAt: now,
+		}, wakehint.Policy{}, now); err != nil {
+			t.Fatalf("record storm hint %d: %v", i, err)
+		}
+	}
+
+	cfg := &config.Config{Loop: config.Loop{StateDir: dir}}
+	cfg.Loop.Daemon.Interval.Duration = time.Hour
+	cfg.Loop.Daemon.ControlPoll.Duration = 2 * time.Millisecond
+	sig := waitSignature(dir)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if !waitForNextWithPoll(ctx, cfg, sig, nil, func(context.Context) bool { return false }) {
+		t.Fatal("daemon did not wake once for stormed pending hints")
+	}
+
+	afterFirst := time.Now().UTC()
+	for i := 0; i < 10; i++ {
+		res, err := wakehint.Record(dir, wakehint.Hint{
+			Source:     wakehint.SourceHook,
+			EventID:    fmt.Sprintf("daemon-storm-after-%02d", i),
+			ReceivedAt: afterFirst,
+		}, wakehint.Policy{}, afterFirst)
+		if err != nil || res.Verdict != wakehint.VerdictRateLimited {
+			t.Fatalf("post-trigger storm hint %d = (%+v, %v), want rate_limited", i, res, err)
+		}
+	}
+
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel2()
+	calls := 0
+	poll := func(context.Context) bool {
+		calls++
+		if calls >= 3 {
+			cancel2()
+		}
+		return false
+	}
+	if waitForNextWithPoll(ctx2, cfg, sig, nil, poll) {
+		t.Fatal("daemon woke a second time during cooldown under hint storm")
+	}
+	f, err := wakehint.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := f.Summary()
+	if sum.TotalTriggered != 1 || sum.TotalCoalesced != 99 || sum.TotalRateLimited != 10 {
+		t.Fatalf("storm summary = %+v, want triggered=1 coalesced=99 rateLimited=10", sum)
+	}
+}
+
+func TestDaemonWaitLatencyGainHeadlessExitHintVsScheduledInterval(t *testing.T) {
+	scheduledInterval := 350 * time.Millisecond
+
+	unhintedDir := t.TempDir()
+	if err := control.Save(unhintedDir, control.File{Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	unhintedCfg := &config.Config{Loop: config.Loop{StateDir: unhintedDir}}
+	unhintedCfg.Loop.Daemon.Interval.Duration = scheduledInterval
+	unhintedCfg.Loop.Daemon.ControlPoll.Duration = 2 * time.Millisecond
+	unhintedSig := waitSignature(unhintedDir)
+
+	unhintedStart := time.Now()
+	ctx1, cancel1 := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel1()
+	if !waitForNextWithPoll(ctx1, unhintedCfg, unhintedSig, nil, func(context.Context) bool { return false }) {
+		t.Fatal("unhinted wait did not complete")
+	}
+	unhintedElapsed := time.Since(unhintedStart)
+
+	hintedDir := t.TempDir()
+	if err := control.Save(hintedDir, control.File{Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	hintedCfg := &config.Config{Loop: config.Loop{StateDir: hintedDir}}
+	hintedCfg.Loop.Daemon.Interval.Duration = scheduledInterval
+	hintedCfg.Loop.Daemon.ControlPoll.Duration = 2 * time.Millisecond
+	hintedSig := waitSignature(hintedDir)
+
+	hintTime := time.Now().UTC()
+	if _, err := wakehint.Record(hintedDir, wakehint.Hint{
+		Source:     wakehint.SourceHeadlessExit,
+		EventID:    "headless-exit:latency-gain-01",
+		ReceivedAt: hintTime,
+	}, wakehint.Policy{}, hintTime); err != nil {
+		t.Fatalf("record headless_exit hint: %v", err)
+	}
+
+	hintedStart := time.Now()
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel2()
+	if !waitForNextWithPoll(ctx2, hintedCfg, hintedSig, nil, func(context.Context) bool { return false }) {
+		t.Fatal("hinted wait did not wake early")
+	}
+	hintedElapsed := time.Since(hintedStart)
+
+	if hintedElapsed >= unhintedElapsed/2 {
+		t.Fatalf("expected significant latency gain: hinted=%v, unhinted=%v", hintedElapsed, unhintedElapsed)
+	}
+
+	f, err := wakehint.Load(hintedDir)
+	if err != nil {
+		t.Fatalf("load wake-hint: %v", err)
+	}
+	sum := f.Summary()
+	if sum.TotalTriggered != 1 || sum.SampleCount != 1 {
+		t.Fatalf("hinted summary = %+v, want 1 triggered / 1 sample", sum)
+	}
+	sample := f.Metrics.RecentDelays[0]
+	if sample.Source != wakehint.SourceHeadlessExit {
+		t.Fatalf("sample source = %q, want %q", sample.Source, wakehint.SourceHeadlessExit)
+	}
+	if sample.DelayMs < 0 || sample.DelayMs >= unhintedElapsed.Milliseconds() {
+		t.Fatalf("sample delayMs = %d, want in [0, %d)", sample.DelayMs, unhintedElapsed.Milliseconds())
+	}
+}
