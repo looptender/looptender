@@ -390,7 +390,11 @@ Mutations that fail these: a hold saved after its report instead of before, a da
 
 **Setup checks.** A fault scenario's setup relies on its first check to wake the session, and confirms it did (`setupWake`): action `wake` and one message to the session. A check that found the provider retry state unverified could not read what the stand-in `bb` serves (a `thread log` that failed gives exactly that), which is the host or the harness and not the step under test: it is run again a minute later, up to three checks in all, and then fails as `ENVIRONMENT FAILURE`. Any other answer fails the setup at once as `SETUP FAILURE`, with what the check said. The stand-in's `fail.<command>` file makes the next N calls of `bb thread <command>` fail, which is how `TestSetupWakeRunsAgainAfterAFailedRead` proves the retry.
 
-Not covered: cutting each external command at its time limit (the other half of T3 on the roadmap), a kill inside a write, and power loss (nothing here cuts the power, so a flush is never tested).
+**External-command timeouts** (`TestCommandTimeoutFaults` in `internal/scenario/command_timeout_faults_test.go`, [#1326](https://github.com/looptender/looptender/pull/1326)). Runs the built binary against stand-in fixtures that hang each external command past its time limit: BB observe (`bb thread show`, including preserving a stop hold), BB send (`bb thread tell`), fallback probes, Git progress fingerprinting and webhook reporting, asserting bounded completion, preserved holds and no duplicate sends or reports.
+
+Not covered: a kill inside a write, power loss (nothing here cuts the power, so a flush is never tested), live timeout runs against real external commands, and stopping a loop whose `control.json` is damaged.
+
+For zero-spend nightly upstream CLI and ACP drift checks in project CI (DR2), `.github/workflows/upstream-canary.yml` runs `scripts/upstream-canary.py` with offline unit tests in `scripts/upstream-canary-test.py` ([#1324](https://github.com/looptender/looptender/pull/1324)); live scheduled GitHub Actions execution remains open.
 
 ## Standard route list
 
