@@ -43,24 +43,28 @@ func (t *tick) takeMove() {
 func (t *tick) personMoveVerdict(target string, obs decide.Observation, in decide.Input, d decide.Decision, skipOnce bool) (config.Candidate, decide.MoveVerdict) {
 	req := t.move
 	mi := decide.MoveInput{
-		Control:          in.Control,
-		NotIssued:        t.moveNotIssued,
-		GrantExpired:     t.moveGrantExpired,
-		RequestAge:       t.now.Sub(req.RequestedAt),
-		Route:            req.Route,
-		From:             req.From,
-		Current:          target,
-		ObservedOnly:     t.observedOnly(),
-		Decided:          d.Action,
-		SkipHandoffOnce:  skipOnce,
-		Obs:              obs,
-		RefusalStreak:    in.RefusalStreak,
-		DeclineHeld:      in.DeclineAcknowledged,
-		NewThreadPending: t.st.NewThreadIntent != nil,
-		NetworkDown:      in.NetworkDown,
-		AdmissionDefer:   t.admission.Defer,
+		Control:            in.Control,
+		NotIssued:          t.moveNotIssued,
+		GrantExpired:       t.moveGrantExpired,
+		RequestAge:         t.now.Sub(req.RequestedAt),
+		Route:              req.Route,
+		From:               req.From,
+		Current:            target,
+		ObservedOnly:       t.observedOnly(),
+		Decided:            d.Action,
+		SkipHandoffOnce:    skipOnce,
+		Obs:                obs,
+		RefusalStreak:      in.RefusalStreak,
+		DeclineHeld:        in.DeclineAcknowledged,
+		ProviderRestricted: in.ProviderRestricted || in.ProviderRestrictionUnreadable,
+		NewThreadPending:   t.st.NewThreadIntent != nil,
+		NetworkDown:        in.NetworkDown,
+		AdmissionDefer:     t.admission.Defer,
 	}
 	c := moveCandidate(&mi, t.fb, t.st, t.loop, t.now)
+	if mi.Configured && t.providerRestricted(routeProvider(c.Agent)) {
+		mi.TargetProviderRestricted = true
+	}
 	v := decide.PersonMove(mi)
 	if v == decide.MoveAllowed && t.networkDown() {
 		mi.NetworkDown = true

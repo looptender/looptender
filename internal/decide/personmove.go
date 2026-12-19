@@ -7,47 +7,50 @@ const PersonMoveTTL = 30 * time.Minute
 type MoveVerdict string
 
 const (
-	MoveAllowed          MoveVerdict = "allowed"
-	MoveStopped          MoveVerdict = "stopped"
-	MoveHeld             MoveVerdict = "held"
-	MoveExpired          MoveVerdict = "expired"
-	MoveObservedOnly     MoveVerdict = "observed_only"
-	MoveUnknownRoute     MoveVerdict = "unknown_route"
-	MoveAlreadyThere     MoveVerdict = "already_there"
-	MoveMovedAway        MoveVerdict = "moved_away"
-	MoveCheckHeld        MoveVerdict = "check_held"
-	MoveSkipOnce         MoveVerdict = "skip_once"
-	MoveDeclined         MoveVerdict = "declined"
-	MoveNewThreadPending MoveVerdict = "new_thread_pending"
-	MoveNewThreadCap     MoveVerdict = "new_thread_cap"
-	MoveNewThreadSpacing MoveVerdict = "new_thread_spacing"
-	MoveNetworkDown      MoveVerdict = "network_down"
-	MoveAdmission        MoveVerdict = "admission"
-	MoveNotIssued        MoveVerdict = "not_issued"
-	MovePersonCountBad   MoveVerdict = "person_count_unreadable"
+	MoveAllowed            MoveVerdict = "allowed"
+	MoveStopped            MoveVerdict = "stopped"
+	MoveHeld               MoveVerdict = "held"
+	MoveExpired            MoveVerdict = "expired"
+	MoveObservedOnly       MoveVerdict = "observed_only"
+	MoveUnknownRoute       MoveVerdict = "unknown_route"
+	MoveAlreadyThere       MoveVerdict = "already_there"
+	MoveMovedAway          MoveVerdict = "moved_away"
+	MoveCheckHeld          MoveVerdict = "check_held"
+	MoveSkipOnce           MoveVerdict = "skip_once"
+	MoveDeclined           MoveVerdict = "declined"
+	MoveProviderRestricted MoveVerdict = "provider_restricted"
+	MoveNewThreadPending   MoveVerdict = "new_thread_pending"
+	MoveNewThreadCap       MoveVerdict = "new_thread_cap"
+	MoveNewThreadSpacing   MoveVerdict = "new_thread_spacing"
+	MoveNetworkDown        MoveVerdict = "network_down"
+	MoveAdmission          MoveVerdict = "admission"
+	MoveNotIssued          MoveVerdict = "not_issued"
+	MovePersonCountBad     MoveVerdict = "person_count_unreadable"
 )
 
 type MoveInput struct {
-	Control          Control
-	NotIssued        bool
-	GrantExpired     bool
-	RequestAge       time.Duration
-	Route            string
-	From             string
-	Current          string
-	ObservedOnly     bool
-	Decided          Action
-	SkipHandoffOnce  bool
-	Configured       bool
-	Disabled         bool
-	Obs              Observation
-	RefusalStreak    int
-	DeclineHeld      bool
-	NewThread        bool
-	NewThreadPending bool
-	NewThreadGate    NewThreadVerdict
-	NetworkDown      bool
-	AdmissionDefer   bool
+	Control                  Control
+	NotIssued                bool
+	GrantExpired             bool
+	RequestAge               time.Duration
+	Route                    string
+	From                     string
+	Current                  string
+	ObservedOnly             bool
+	Decided                  Action
+	SkipHandoffOnce          bool
+	Configured               bool
+	Disabled                 bool
+	Obs                      Observation
+	RefusalStreak            int
+	DeclineHeld              bool
+	ProviderRestricted       bool
+	TargetProviderRestricted bool
+	NewThread                bool
+	NewThreadPending         bool
+	NewThreadGate            NewThreadVerdict
+	NetworkDown              bool
+	AdmissionDefer           bool
 }
 
 func PersonMove(in MoveInput) MoveVerdict {
@@ -70,6 +73,8 @@ func PersonMove(in MoveInput) MoveVerdict {
 		return MoveMovedAway
 	case (in.Obs.State == Error && Declined(in.Obs.ErrorClass)) || in.RefusalStreak > 0 || in.DeclineHeld:
 		return MoveDeclined
+	case in.ProviderRestricted || in.TargetProviderRestricted:
+		return MoveProviderRestricted
 	case in.Decided != None && in.Decided != Wake && in.Decided != Nudge:
 		return MoveCheckHeld
 	case in.SkipHandoffOnce:
@@ -114,6 +119,8 @@ func (v MoveVerdict) Reason(route string) string {
 		return "a person resumed after a brief that may have been delivered, so no route is briefed on this check and the move to " + route + " was dropped"
 	case MoveDeclined:
 		return "the provider refused or restricted this loop, which a move never works around; nothing moved"
+	case MoveProviderRestricted:
+		return "that route's provider is under a provider-wide restriction, which a move never works around; nothing moved"
 	case MoveNewThreadPending:
 		return "a BB thread creation with an unknown outcome is on record; nothing moved"
 	case MoveNotIssued:

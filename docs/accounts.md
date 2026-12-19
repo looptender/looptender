@@ -1225,6 +1225,20 @@ No new Windows ACL policy is claimed.
 The display order chosen with `accounts order` is display-order.json in the
 same directory (0600, at most 64 KiB, IDs only), written by its own lock.
 
+Active provider-wide restriction holds are stored in `provider-restrictions.json`
+in the same directory (`0600`, at most 64 KiB, written atomically under its own
+lock `provider-restrictions.lock`). It records only the canonical provider key
+(such as `claude-code`, `codex`, `antigravity`, `cursor`), the UTC timestamp
+when the restriction was first seen, the loop name, and sanitized structured
+`evidence.Detail` fields — never transcripts, prompts, secrets, or filesystem
+paths. Any loop observing `restricted` on a non-dry-run check records its
+canonical provider there so every route on that provider holds for a person;
+corrupt or unreadable files fail closed rather than silently clearing holds.
+Only a person from an ordinary terminal outside BB and supervised sessions may
+clear a recorded provider restriction with
+`looptender accounts clear-restriction --provider <provider>` (fixture-tested
+only).
+
 Optional --directory selects another private location outside a Git checkout.
 Reads create nothing. Writers serialize with a nonwaiting lock and flush an
 atomic replacement; corruption is refused rather than repaired or truncated.

@@ -187,7 +187,8 @@ func daemonOf(ctx context.Context) supervise.DaemonInfo {
 func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
 		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
-		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck}
+		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
+		ProviderRestrictionsDir: providerRestrictionsDir()}
 }
 
 var processExecutableImage = state.CaptureExecutableImage()
@@ -697,6 +698,7 @@ type statusOut struct {
 	BuildFreshness           *buildFreshness            `json:"buildFreshness,omitempty"`
 	SupervisorStartRefused   *startRefusal              `json:"supervisorStartRefused,omitempty"`
 	ErrorEvidence            *evidence.Detail           `json:"errorEvidence,omitempty"`
+	ProviderRestriction      *providerRestrictionStatus `json:"providerRestriction,omitempty"`
 	GitProgress              *state.ProgressUnavailable `json:"gitProgress,omitempty"`
 	UnreadWorktrees          []unreadWorktreeOut        `json:"unreadWorktrees,omitempty"`
 	DiskSpace                diskSpaceStatus            `json:"diskSpace"`
@@ -1009,6 +1011,13 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if out.Refusals.Question != "" {
 		fmt.Fprintf(w, "question:  %s\n", out.Refusals.Question)
+	}
+	if pr := out.ProviderRestriction; pr != nil {
+		if pr.Unreadable {
+			fmt.Fprintf(w, "provider:  restriction record unreadable (%s)\n", pr.Error)
+		} else if pr.Active {
+			fmt.Fprintf(w, "provider:  %s restricted since %s (held for a person; clear with looptender accounts clear-restriction --provider %s)\n", pr.Provider, pr.RecordedAt.UTC().Format(time.RFC3339), pr.Provider)
+		}
 	}
 	if !out.stateUnreadable {
 		printLanes(w, out.Lanes)
@@ -1562,6 +1571,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		routeAgent = activeAgentForLoop(cfg, st.Target())
 	}
 	out.RouteAccount = describeRouteAccount(l.StateDir, routeAgent, now)
+	out.ProviderRestriction = describeProviderRestriction(routeAgent)
 	out.IdleSpacing = describeIdleSpacing(st, l.Progress, loadIdleRepeatRead(l.StateDir))
 	wakeCache, wakeCacheErr := state.LoadWakeCache(l.StateDir)
 	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)
