@@ -147,7 +147,7 @@ Studio has in source today; each open row is a roadmap item under
 | Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 | in unreleased source (Studio `a05ab086` adopted in core): sign in again, review selection, check sign-in, order, reserves, **Connect account…** (`connect_another_account` + `accounts.connectProviders`), and **Remove…** (`remove`), all fixture/E2E-tested; live browser click-through and live provider sign-in acceptance remain open |
 | Account usage updates on and off (`api/v1/account-usage-updates`) | a switch on each Accounts row | 2 | in unreleased source (Studio `a05ab086` adopted in core): **Pause polling** (`pause_usage_updates`) and **Keep usage updated** (`keep_usage_updated`), fixture/E2E-tested; live browser click-through acceptance remains open |
 | Saved-accounts snapshot (`api/v1/accounts`) | the Accounts screen reads it through the Studio API | 2 | partial: usage only, not connection or selection state |
-| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 | shipped (#932): ranked standard routes with switch thresholds, reorder, off, on and remove, and each loop's follow-standard or own list. In unreleased source, [Add route](../studio-api.md#routes) lets a person review and confirm a Claude Code or Codex subscription route for the standard list or a headless loop’s own list, with client-side route validation aligned to core `prepare` rules (fixture-tested). Side-by-side S3/S5 classic panel parity tests on identical fixtures and live browser acceptance remain open |
+| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 | shipped (#932): ranked standard routes with switch thresholds, reorder, off, on and remove, and each loop's follow-standard or own list. In unreleased source, [Add route](../studio-api.md#routes) lets a person review and confirm a Claude Code or Codex subscription route for the standard list or a headless loop’s own list, with client-side route validation aligned to core `prepare` rules and side-by-side S3/S5 classic panel parity tests on identical fixtures (`#1297`, `cmd/looptender/studio_classic_parity_test.go`, documenting that both classic and Studio APIs accept `/` in a model name while Studio JS validates it client-side). Live browser click-through acceptance remains open |
 | Route plan preview (`api/v1/routes/plan`) | the Routes screen's "what if" view, from the same planner | 2 | shipped (#932), read-only |
 | Send allowance and timing (switch, reserve) | Routes screen, per loop | 2 | shipped (#932): each loop's send allowance and timing reserve, and the device's timing switch |
 | Handoff and local claim approvals (`api/v1/handoff-requests`, `api/v1/local-enrollment`) | Needs-you list, as approvals | 2 | shipped (#936) |
@@ -167,16 +167,18 @@ Every way into the old page now leads to Studio except `looptender panel
 --classic` (and `looptender dock` on Windows, where Studio does not run yet).
 In unreleased source (Studio `a05ab086` adopted in core), Studio and the CLI
 cover connecting a new account with a label, removing an account, pausing and
-resuming usage updates, route validation parity on Add route, `looptender
-studio`, `looptender build replace`/`undo`, and the macOS menu's **Manage
-Account in Studio…** — all offline/fixture-tested. What still keeps the classic
-panel's code before removal: side-by-side S3/S5 classic panel parity tests on
-identical fixtures (in progress), live browser click-through and live provider
-sign-in acceptance, live macOS menu UI and VoiceOver verification, native
-Windows runtime execution of `TestStudioCLI*` (and a Windows page), live
-private-build replacement and Undo on an active loop, and classic panel
-retirement itself. The original comparison used Studio (`ad141134`) on
-2026-12-14. Check every row against the classic page again before removal.
+resuming usage updates, route validation parity on Add route, side-by-side
+S3/S5 classic panel parity tests on identical fixtures (`#1297`,
+`cmd/looptender/studio_classic_parity_test.go`, including the documented `/` in
+model name API-vs-Studio-JS difference), `looptender studio`, `looptender build
+replace`/`undo`, and the macOS menu's **Manage Account in Studio…** — all
+offline/fixture-tested. What still keeps the classic panel's code before
+removal: live browser click-through and live provider sign-in acceptance, live
+macOS menu UI and VoiceOver verification, native Windows runtime execution of
+`TestStudioCLI*` (and a Windows page), live private-build replacement and Undo
+on an active loop, and classic panel retirement itself. The original comparison
+used Studio (`ad141134`) on 2026-12-14. Check every row against the classic
+page again before removal.
 
 Not panel jobs, but wanted in Studio before or soon after the removal:
 schedules (the [owned schedules](../schedules.md) and their next runs),

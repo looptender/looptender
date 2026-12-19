@@ -2009,7 +2009,7 @@ terminal instead of a review.
 | Codex | `codex app-server` `account/rateLimits/read`, model-free, every platform | On once a sign-in check says **Signed in** |
 | Claude Code | isolated native usage exchange, model-free, macOS arm64 only | On once **Signed in** on macOS arm64; elsewhere not read, labelled "Not read · only a paid probe here": the only reading there is a fallback or timing probe, a small paid request, never made by this |
 | Antigravity | read-only `agy --print /usage --mode plan`, model-free, after `--version` and `--help` pre-flight | On once bound and verified |
-| Grok Build (formerly Cursor) | `grok usage --json` with the `grok` on PATH, after a `--version` check, run from the home directory with the account's environment (its `GROK_HOME` for a directory entry), at most 15 s and 64 KiB of output; a reading only where Grok answers on its background-service route ([what it returns](cursor.md#grok-usage-reader)) | On once bound and `grok` is found; the `agent` sign-in check does not gate it. Where Grok answers on its shell route there is no reading: the reply is not the JSON answer, so the read is a failure of unknown cause and backs off like any other |
+| Grok Build (formerly Cursor) | `grok usage --json` with the `grok` on PATH, after a `--version` check, run from the home directory with the account's environment (its `GROK_HOME` for a directory entry), at most 15 s and 64 KiB of output; a reading only where Grok answers on its background-service route ([what it returns](cursor.md#the-grok-build-usage-reader)) | On once bound and `grok` is found; the `agent` sign-in check does not gate it. Where Grok answers on its shell route there is no reading: the reply is not the JSON answer, so the read is a failure of unknown cause and backs off like any other |
 | BB, other | none | Never; labelled the same way |
 
 A missing or stale reading stays unknown, with its reason and the age of what was saved;
@@ -2064,7 +2064,7 @@ empty reset time once its window is untouched did this), and after looptender is
 the next read must be allowed to show it works. Provider text is discarded by the readers:
 only an exit code, a JSON field or an HTTP status classifies a read. Output that is not
 the provider's structured answer, such as the sentence `grok` prints on its shell route
-([what it returns](cursor.md#grok-usage-reader)), is a failure of unknown cause, so a
+([what it returns](cursor.md#the-grok-build-usage-reader)), is a failure of unknown cause, so a
 refusal cannot be told from another failed status read; that is why the rule is a budget,
 and why no failure of any kind is retried without a bound. A failed usage read never
 moves work to another route.
