@@ -102,6 +102,7 @@ func fallbacksCheck(e env, cfg *config.Config, now time.Time, only string, exact
 		r := probe.Run(ctx, c, plan.Tier, fb.Probe.Timeout.Duration)
 		cancel()
 		reg.Record(c.ID, r)
+		recordManualProbeHistory(e, cfg.Loop.StateDir, c, plan.Tier, r)
 		history.Probes.Add(c.ID, string(r.Tier), r.OK, r.ErrorClass)
 		if err := probe.KeepFailure(cfg.Loop.StateDir, c.ID, r); err != nil {
 			e.errf("warning: could not keep failed probe output for %s: %v", c.ID, err)

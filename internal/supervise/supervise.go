@@ -1515,7 +1515,7 @@ func (t *tick) scheduledProbes(active, activeGroup string) (ran int) {
 			t.skipProbe(c.ID, probe.Scheduled, "tick_timeout")
 			continue
 		}
-		r := t.opts.Probe(t.ctx, c, probe.Scheduled, t.fb.Probe.Timeout.Duration)
+		r := t.runProbe(c, probe.Scheduled, t.fb.Probe.Timeout.Duration)
 		r.At, r.Tier = t.now, probe.Scheduled
 		t.reg.Record(c.ID, r)
 		t.probeSucceeded = t.probeSucceeded || r.OK
@@ -1553,7 +1553,7 @@ func (t *tick) timingProbe() bool {
 		t.skipProbe(c.ID, probe.Scheduled, "tick_timeout")
 		return false
 	}
-	r := t.opts.Probe(t.ctx, c, probe.Scheduled, t.fb.Probe.Timeout.Duration)
+	r := t.runProbe(c, probe.Scheduled, t.fb.Probe.Timeout.Duration)
 	r.At, r.Tier = t.now, probe.Scheduled
 	t.reg.Record(c.ID, r)
 	t.probeSucceeded = t.probeSucceeded || r.OK
@@ -1755,7 +1755,7 @@ func (t *tick) confirmTarget(id, from, reason string, c config.Candidate, note *
 		t.probesDeferred = true
 		return false, true
 	}
-	r := t.opts.Probe(t.ctx, c, probe.Exact, timeout)
+	r := t.runProbe(c, probe.Exact, timeout)
 	if r.TimedOut && timeout < t.fb.Probe.Timeout.Duration && t.st.ExactCut[id]+1 < t.deferralCap() {
 		if t.st.ExactCut == nil {
 			t.st.ExactCut = map[string]int{}
@@ -2026,7 +2026,7 @@ func (t *tick) switchBack(from string) (bool, error) {
 		t.switchBackDeferred = true
 		return false, nil
 	}
-	r := t.opts.Probe(t.ctx, c, probe.Exact, configured)
+	r := t.runProbe(c, probe.Exact, configured)
 	if to == state.Primary {
 		t.st.LastSwitchBackTry = t.now
 	}
@@ -3316,7 +3316,7 @@ func (t *tick) verifyOutage() {
 		if !ok {
 			return
 		}
-		r := t.opts.Probe(t.ctx, c, probe.Exact, timeout)
+		r := t.runProbe(c, probe.Exact, timeout)
 		if r.TimedOut && timeout < configured {
 			return
 		}
