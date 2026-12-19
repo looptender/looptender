@@ -743,6 +743,31 @@ jobs:
       - name: Check the container recipe and entrypoint offline
         if: runner.os == 'Linux'
         run: sh packaging/container/container-test.sh
+      - name: Check Windows Scoop and Winget manifest rendering offline
+        if: runner.os == 'Linux'
+        run: python3 -m unittest packaging/windows/render-manifests-test.py
+      - name: Check Linux deb and rpm packaging offline and verify deb with dpkg-deb
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m unittest packaging/linux/render-packages-test.py
+          smoke_dir="$RUNNER_TEMP/deb-smoke"
+          rm -rf "$smoke_dir"
+          trap 'rm -rf "$smoke_dir"' EXIT
+          mkdir -p "$smoke_dir/out" "$smoke_dir/extract" "$smoke_dir/control"
+          printf '#!/bin/sh\nexit 0\n' > "$smoke_dir/looptender"
+          python3 packaging/linux/render-packages.py --version v0.5.0 --arch amd64 --binary "$smoke_dir/looptender" --out-dir "$smoke_dir/out"
+          deb_path="$smoke_dir/out/looptender_0.5.0_amd64.deb"
+          dpkg-deb --info "$deb_path"
+          dpkg-deb --contents "$deb_path"
+          dpkg-deb --control "$deb_path" "$smoke_dir/control"
+          for script in preinst postinst prerm postrm; do
+            test ! -e "$smoke_dir/control/$script"
+          done
+          dpkg-deb --extract "$deb_path" "$smoke_dir/extract"
+          test -f "$smoke_dir/extract/usr/bin/looptender"
+          test "$(stat -c '%04a' "$smoke_dir/extract/usr/bin/looptender")" = "0755"
+          test -f "$smoke_dir/extract/usr/share/doc/looptender/LICENSE"
+          rm -rf "$smoke_dir"
       - name: Check the upstream drift canary offline
         if: runner.os == 'Linux'
         run: python3 -m unittest scripts/upstream-canary-test.py
