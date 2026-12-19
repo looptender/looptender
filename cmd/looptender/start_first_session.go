@@ -23,7 +23,7 @@ func startReadsProcessAncestry(goos string) bool { return goos == "darwin" || go
 func startSessionKind(cfg *config.Config) (covered, acp bool) {
 	a := cfg.Loop.Agent
 	switch a.Adapter {
-	case "antigravity":
+	case "antigravity", "acp":
 		return true, true
 	case "cursor":
 		return true, a.Cursor.ACP()

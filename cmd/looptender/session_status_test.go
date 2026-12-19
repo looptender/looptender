@@ -100,6 +100,62 @@ func TestHeadlessSavedSessionStatusAndDoctor(t *testing.T) {
 	}
 }
 
+func TestSessionStatusGenericACP(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		content   string
+		wantState string
+		wantID    string
+	}{
+		{name: "missing", content: "missing", wantState: "missing"},
+		{name: "saved", content: savedExampleID, wantState: "saved", wantID: savedExampleID},
+		{name: "unrecognized", content: doctorPrivate, wantState: "unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newDoctorFixture(t)
+			delete(f.loop, "bb")
+			f.loop["adapter"] = "acp"
+			f.loop["acp"] = map[string]any{"command": []string{f.executable, "--stdio"}, "workdir": f.root}
+			f.save(t)
+			if err := control.Save(f.state, control.File{Enabled: true, Paused: true}); err != nil {
+				t.Fatal(err)
+			}
+			sessionFile := filepath.Join(f.state, "targets", "primary", "acp-session.json")
+			if tc.content != "missing" {
+				b, err := json.Marshal(map[string]any{"version": 1, "sessionId": tc.content})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(filepath.Dir(sessionFile), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(sessionFile, b, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var out, errOut bytes.Buffer
+			code := run(context.Background(), []string{"status", "-c", f.config, "--json"}, &out, &errOut)
+			var result statusOut
+			if code != 0 || json.Unmarshal(out.Bytes(), &result) != nil {
+				t.Fatalf("%d %s %s", code, &out, &errOut)
+			}
+			s := result.TargetSession
+			if s == nil || s.State != tc.wantState || s.ID != tc.wantID || s.LiveVerified || s.Source != "acp_session_file" {
+				t.Fatalf("TargetSession = %+v", s)
+			}
+			if tc.wantState == "saved" {
+				const wantMsg = "Saved resume ID only; live session identity and resumability are not verified."
+				if s.Message != wantMsg {
+					t.Fatalf("Message = %q, want %q", s.Message, wantMsg)
+				}
+			}
+			if strings.Contains(out.String(), doctorPrivate) {
+				t.Fatal("private session bytes exposed")
+			}
+		})
+	}
+}
+
 func TestSavedSessionIsTargetScoped(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "targets", "fallback-a", "session")

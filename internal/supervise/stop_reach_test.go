@@ -19,6 +19,7 @@ func TestStopReachFollowsEachAdapter(t *testing.T) {
 		"codex":                     {config.Agent{Adapter: "codex"}, StopCutsTurn},
 		"cursor":                    {config.Agent{Adapter: "cursor"}, StopCutsTurn},
 		"antigravity":               {config.Agent{Adapter: "antigravity"}, StopCutsTurn},
+		"acp":                       {config.Agent{Adapter: "acp"}, StopCutsTurn},
 		"process":                   {config.Agent{Adapter: "process", Process: &config.Process{}}, StopOnlyNextSend},
 		"process with stop command": {config.Agent{Adapter: "process", Process: &config.Process{StopCommand: []string{"example-stop"}}}, StopCutsTurn},
 		"defined":                   {config.Agent{Adapter: config.CustomAdapter, Custom: &config.Custom{}}, StopOnlyNextSend},
