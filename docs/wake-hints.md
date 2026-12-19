@@ -69,6 +69,16 @@ When Looptender's detached turn wrapper finishes a headless Claude Code or Codex
 - Any error writing `wake-hint.json` is ignored so the wrapper's exit code, `exit` file, and turn outcome are never altered.
 - If the runner directory is not inside a loop state directory, no wake hint is written.
 
+## BB plugin event forwarding (E3)
+
+The BB plugin (`integrations/bb-plugin-keepgoing/server.ts`, `wake-hint-forwarder.ts`, `wake-hint-host.ts`) listens for four BB lifecycle events and forwards payload-free wake hints to matching supervised loops:
+
+- Forwarded events: `turn.failed`, `thread.failed`, `thread.idle`, and `interaction.pending`.
+- Command shape: runs `looptender hint -c <configPath> --source bb_plugin --event-id <safeId> --json` (never `--check`, 5-second timeout, 64 KiB output cap) locally or through the BB host RPC.
+- Payload-free and hashed IDs: all event payload text is dropped; `<safeId>` is `bb:<event>:<16-hex>` (a truncated SHA-256 of the event name, thread ID, and per-event nonce, matching `^[A-Za-z0-9._:-]{1,64}$`).
+- Coalescing and quiet failure: concurrent bursts are coalesced per thread during target resolution and per loop config path while a hint call is in flight, in-flight calls abort on plugin disposal, and host errors, timeouts, or older `looptender` binaries without `hint` fail quietly without altering BB thread state or loop controls.
+- Verification status: fixture-tested only; live BB host and E2 daemon verification remains open.
+
 ## Daemon early wakeup on pending hints
 
 During its inter-tick wait loop, the daemon checks for a pending wake hint via `wakehint.ConsumePending` strictly **after** checking context cancellation, scheduled deadline, and control/reply/claim changes:
@@ -199,4 +209,4 @@ Two LaunchAgent plists are provided under `examples/schedulers/`:
 
 ## Verification status
 
-This capability is **fixture-tested only** (unit table tests in `internal/wakehint/wakehint_test.go`, E6 metrics and adversarial fixtures for lost, duplicated, forged/malformed, and 100-hint stormed inputs in `internal/wakehint/e6_metrics_test.go`, CLI and `--stats` tests in `cmd/looptender/hint_test.go`, detached stand-in runner tests in `internal/adapter/runner/wake_hint_test.go`, and daemon wait + latency-gain fixtures in `cmd/looptender/daemon_wake_hint_test.go`). The non-resident systemd and launchd examples (E7) are **syntax/lint-verified only** (`plutil -lint` on macOS and static unit/link checks); live systemd and launchd activation across login, logout, and reboot, as well as live BB plugin emitters and provider sessions, remain unverified.
+This capability is **fixture-tested only** (unit table tests in `internal/wakehint/wakehint_test.go`, E6 metrics and adversarial fixtures for lost, duplicated, forged/malformed, and 100-hint stormed inputs in `internal/wakehint/e6_metrics_test.go`, CLI and `--stats` tests in `cmd/looptender/hint_test.go`, detached stand-in runner tests in `internal/adapter/runner/wake_hint_test.go`, BB plugin forwarder/host unit fixtures in `integrations/bb-plugin-keepgoing/`, and daemon wait + latency-gain fixtures in `cmd/looptender/daemon_wake_hint_test.go`). The non-resident systemd and launchd examples (E7) are **syntax/lint-verified only** (`plutil -lint` on macOS and static unit/link checks); live systemd and launchd activation across login, logout, and reboot, as well as live BB plugin emitters and provider sessions, remain unverified.
