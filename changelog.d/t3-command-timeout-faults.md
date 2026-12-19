@@ -1,0 +1,1 @@
+- Added a built-binary T3 fault-injection scenario suite covering external command timeouts across BB observe, BB send, fallback probes, Git progress fingerprinting, and webhook reporting.
