@@ -14,16 +14,21 @@ func turnUsageReadDue(d decide.Decision, obs decide.Observation, sameTarget, dry
 }
 
 func (t *tick) readTurnUsage(a adapter.Adapter, target string, d decide.Decision, obs decide.Observation) {
-	r, ok := a.(adapter.TurnUsageReader)
-	if !ok || !turnUsageReadDue(d, obs, t.st.Target() == target, t.opts.DryRun) {
+	if !turnUsageReadDue(d, obs, t.st.Target() == target, t.opts.DryRun) {
 		return
 	}
-	u, ok := r.LatestTurnUsage()
-	if !ok {
-		return
+	var (
+		u        adapter.TurnUsage
+		hasUsage bool
+	)
+	if r, ok := a.(adapter.TurnUsageReader); ok {
+		u, hasUsage = r.LatestTurnUsage()
+		if hasUsage {
+			if t.st.NoteTurnUsage(target, state.TurnUsageReading{Turn: u.ID, At: t.now, Input: u.Input, CachedInput: u.CachedInput,
+				CacheWriteInput: u.CacheWriteInput, Output: u.Output, ReasoningOutput: u.ReasoningOutput}) {
+				t.relabelWakeCache(u)
+			}
+		}
 	}
-	if t.st.NoteTurnUsage(target, state.TurnUsageReading{Turn: u.ID, At: t.now, Input: u.Input, CachedInput: u.CachedInput,
-		CacheWriteInput: u.CacheWriteInput, Output: u.Output, ReasoningOutput: u.ReasoningOutput}) {
-		t.relabelWakeCache(u)
-	}
+	t.recordUsageLedger(a, target, obs, u, hasUsage)
 }

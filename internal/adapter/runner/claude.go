@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"strconv"
 	"time"
 
@@ -35,6 +36,13 @@ var claudeSpec = &Spec{
 		turnTokens, sessionTokens := r.tokens()
 		completed := !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0
 		return Reading{Session: r.SessionID, Completed: completed, EndedNormally: r.endedNormally(), Class: class, Evidence: r.evidence(turn), CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed)}
+	},
+	ReadLedgerUsage: func(turn Status) *adapter.TurnUsage {
+		r, ok := ParseClaudeResult(turn.Stdout)
+		if !ok {
+			return nil
+		}
+		return r.TurnUsage()
 	},
 	Probe: ProbeSpec{
 		Command: func(p ProbeRequest) ([]string, string) {
@@ -126,12 +134,42 @@ func (r ClaudeResult) tokens() (turn, session float64) {
 	return u.sum(), session
 }
 
-func (r ClaudeResult) cost() *float64 {
-	var v *float64
-	if json.Unmarshal(r.TotalCostUSD, &v) != nil || v == nil || *v < 0 {
+const MaxTurnCostUSD = 1_000_000.0
+
+func SanitizeCostUSD(v *float64) *float64 {
+	if v == nil || math.IsNaN(*v) || math.IsInf(*v, 0) || *v < 0 || *v > MaxTurnCostUSD {
 		return nil
 	}
-	return v
+	c := *v
+	return &c
+}
+
+func (r ClaudeResult) cost() *float64 {
+	var v *float64
+	if json.Unmarshal(r.TotalCostUSD, &v) != nil {
+		return nil
+	}
+	return SanitizeCostUSD(v)
+}
+
+func (r ClaudeResult) TurnUsage() *adapter.TurnUsage {
+	var out adapter.TurnUsage
+	var u map[string]json.RawMessage
+	if json.Unmarshal(r.Usage, &u) == nil {
+		for key, dst := range map[string]**int64{
+			"input_tokens":                &out.Input,
+			"cache_read_input_tokens":     &out.CachedInput,
+			"cache_creation_input_tokens": &out.CacheWriteInput,
+			"output_tokens":               &out.Output,
+		} {
+			*dst = tokenCount(u[key])
+		}
+	}
+	out.CostUSD = r.cost()
+	if out.Input == nil && out.CachedInput == nil && out.CacheWriteInput == nil && out.Output == nil && out.ReasoningOutput == nil && out.CostUSD == nil {
+		return nil
+	}
+	return &out
 }
 
 func (r ClaudeResult) endedNormally() bool {

@@ -30,15 +30,16 @@ type Spec struct {
 
 	SessionTotalVersions []string
 
-	MaxOutput      int64
-	ValidSession   func(session string) bool
-	Argv           func(set Settings, session, promptFile string) []string
-	Read           func(turn Status) Reading
-	ReadCrashed    bool
-	identity       *identityPolicy
-	missingSession func(Status) error
-	Limits         *LimitLookup
-	Probe          ProbeSpec
+	MaxOutput       int64
+	ValidSession    func(session string) bool
+	Argv            func(set Settings, session, promptFile string) []string
+	Read            func(turn Status) Reading
+	ReadLedgerUsage func(turn Status) *adapter.TurnUsage
+	ReadCrashed     bool
+	identity        *identityPolicy
+	missingSession  func(Status) error
+	Limits          *LimitLookup
+	Probe           ProbeSpec
 }
 
 type PromptVia string
@@ -489,6 +490,27 @@ func (h *Headless) LatestTurnUsage() (adapter.TurnUsage, bool) {
 	}
 	u.ID = id
 	return u, true
+}
+
+func (h *Headless) LatestLedgerTurnUsage() (adapter.TurnUsage, bool) {
+	if h.spec.Capabilities.TurnUsage {
+		return h.LatestTurnUsage()
+	}
+	if h.spec.ReadLedgerUsage == nil {
+		return adapter.TurnUsage{}, false
+	}
+	st, unread, err := h.status()
+	if err != nil || unread || st.Phase != Finished || st.Incomplete || st.Record.StartedAt.IsZero() {
+		return adapter.TurnUsage{}, false
+	}
+	u := h.spec.ReadLedgerUsage(st)
+	if u == nil {
+		return adapter.TurnUsage{}, false
+	}
+	out := *u
+	sum := sha256.Sum256([]byte(waitKey(st.Record)))
+	out.ID = hex.EncodeToString(sum[:16])
+	return out, true
 }
 
 func (h *Headless) LatestTurnSpend() (adapter.TurnSpend, bool) {

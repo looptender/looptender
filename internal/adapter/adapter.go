@@ -102,13 +102,18 @@ type TurnUsageReader interface {
 	LatestTurnUsage() (u TurnUsage, ok bool)
 }
 
+type UsageLedgerReader interface {
+	LatestLedgerTurnUsage() (u TurnUsage, ok bool)
+}
+
 type TurnUsage struct {
-	ID              string
-	Input           *int64
-	CachedInput     *int64
-	CacheWriteInput *int64
-	Output          *int64
-	ReasoningOutput *int64
+	ID              string   `json:"id,omitempty"`
+	Input           *int64   `json:"input,omitempty"`
+	CachedInput     *int64   `json:"cachedInput,omitempty"`
+	CacheWriteInput *int64   `json:"cacheWriteInput,omitempty"`
+	Output          *int64   `json:"output,omitempty"`
+	ReasoningOutput *int64   `json:"reasoningOutput,omitempty"`
+	CostUSD         *float64 `json:"costUsd,omitempty"`
 }
 
 type TurnSpendReader interface {
