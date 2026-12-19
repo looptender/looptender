@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/control"
 	"gopkg.in/yaml.v3"
@@ -164,5 +165,133 @@ func TestDoctorLoginKeepsFallbackAccountsSeparate(t *testing.T) {
 		doctorCheckByID(t, r, "agent.account-a.login").Status != "ok" ||
 		doctorCheckByID(t, r, "agent.account-b.login").Status != "unavailable" {
 		t.Fatalf("accounts=%v report=%+v", accounts, r)
+	}
+}
+
+func TestDoctorClaudeLoginSourceAndExpiry(t *testing.T) {
+	fixedNow := time.Date(2030, 1, 10, 12, 0, 0, 0, time.UTC)
+	prevNow := doctorLoginNow
+	doctorLoginNow = func() time.Time { return fixedNow }
+	t.Cleanup(func() { doctorLoginNow = prevNow })
+
+	for _, tc := range []struct {
+		name           string
+		raw            string
+		wantStatus     string
+		wantContains   []string
+		wantNotContain []string
+		wantFix        bool
+	}{
+		{
+			name:         "source and provider without expiry",
+			raw:          `{"loggedIn":true,"authMethod":"claudeai","apiProvider":"firstParty","email":"` + doctorPrivate + `","orgName":"` + doctorPrivate + `","orgId":"` + doctorPrivate + `","subscriptionType":"` + doctorPrivate + `"}`,
+			wantStatus:   "ok",
+			wantContains: []string{"credential source: claudeai", "provider: firstParty", "expiry not reported by CLI"},
+			wantFix:      false,
+		},
+		{
+			name:         "valid expiry beyond 24h",
+			raw:          `{"loggedIn":true,"authMethod":"oauth","apiProvider":"bedrock","expiresAt":"2030-01-12T12:00:00Z"}`,
+			wantStatus:   "ok",
+			wantContains: []string{"credential source: oauth", "provider: bedrock", "credential expires: 2030-01-12T12:00:00Z"},
+			wantFix:      false,
+		},
+		{
+			name:         "expiring within 24h via tokenExpiresAt with offset",
+			raw:          `{"loggedIn":true,"authMethod":"console","tokenExpiresAt":"2030-01-10T20:00:00+02:00"}`,
+			wantStatus:   "warning",
+			wantContains: []string{"expires soon", "2030-01-10T18:00:00Z", "credential source: console"},
+			wantFix:      true,
+		},
+		{
+			name:         "expiring at exact 24h boundary",
+			raw:          `{"loggedIn":true,"expiresAt":"2030-01-11T12:00:00Z"}`,
+			wantStatus:   "warning",
+			wantContains: []string{"expires soon", "2030-01-11T12:00:00Z"},
+			wantFix:      true,
+		},
+		{
+			name:         "expired timestamp",
+			raw:          `{"loggedIn":true,"authMethod":"api_key","apiProvider":"vertex","expiresAt":"2030-01-10T11:59:59Z"}`,
+			wantStatus:   "warning",
+			wantContains: []string{"expiry has passed", "2030-01-10T11:59:59Z", "credential source: api_key", "provider: vertex"},
+			wantFix:      true,
+		},
+		{
+			name:         "expired at exact now",
+			raw:          `{"loggedIn":true,"expiresAt":"2030-01-10T12:00:00Z"}`,
+			wantStatus:   "warning",
+			wantContains: []string{"expiry has passed", "2030-01-10T12:00:00Z"},
+			wantFix:      true,
+		},
+		{
+			name:           "drops unrecognized or unsafe source and provider",
+			raw:            `{"loggedIn":true,"authMethod":"person@example.com","apiProvider":"/home/example/secret","expiresAt":"not-a-timestamp"}`,
+			wantStatus:     "ok",
+			wantContains:   []string{"expiry not reported by CLI"},
+			wantNotContain: []string{"person@example.com", "/home/example/secret", "not-a-timestamp", "credential source:", "provider:"},
+			wantFix:        false,
+		},
+		{
+			name:           "drops private values in source provider and expiry",
+			raw:            `{"loggedIn":true,"authMethod":"` + doctorPrivate + `","apiProvider":"` + doctorPrivate + `","expiresAt":"` + doctorPrivate + `"}`,
+			wantStatus:     "ok",
+			wantContains:   []string{"expiry not reported by CLI"},
+			wantNotContain: []string{doctorPrivate, "credential source:", "provider:"},
+			wantFix:        false,
+		},
+		{
+			name:         "ignores non-string optional metadata fields",
+			raw:          `{"loggedIn":true,"authMethod":123,"apiProvider":{"host":"example.com"},"expiresAt":1894276800,"tokenExpiresAt":null}`,
+			wantStatus:   "ok",
+			wantContains: []string{"expiry not reported by CLI"},
+			wantFix:      false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := doctorReport{}
+			doctorClaudeLogin(&r, "login", []byte(tc.raw), nil)
+			c := doctorCheckByID(t, r, "login")
+			b, _ := json.Marshal(r)
+			if c.Status != tc.wantStatus {
+				t.Fatalf("status=%q want %q report=%s", c.Status, tc.wantStatus, b)
+			}
+			if strings.Contains(string(b), doctorPrivate) {
+				t.Fatalf("private value leaked: %s", b)
+			}
+			for _, sub := range tc.wantContains {
+				if !strings.Contains(c.Message, sub) {
+					t.Fatalf("message %q missing %q", c.Message, sub)
+				}
+			}
+			for _, sub := range tc.wantNotContain {
+				if strings.Contains(c.Message, sub) {
+					t.Fatalf("message %q unexpectedly contains %q", c.Message, sub)
+				}
+			}
+			if tc.wantFix {
+				if !strings.Contains(c.Fix, "docs/headless-signin.md") {
+					t.Fatalf("expected fix pointing to docs/headless-signin.md, got %q", c.Fix)
+				}
+			} else if c.Fix != "" {
+				t.Fatalf("expected empty fix, got %q", c.Fix)
+			}
+		})
+	}
+}
+
+func TestDoctorCodexLoginPresenceAndGuideLink(t *testing.T) {
+	r := doctorReport{}
+	doctorCodexLogin(&r, "login", nil)
+	c := doctorCheckByID(t, r, "login")
+	if c.Status != "ok" || !strings.Contains(c.Message, "credential source and expiry are not reported by codex login status") || !strings.Contains(c.Message, "Credential validity, model access, and quota were not tested.") || c.Fix != "" {
+		t.Fatalf("unexpected ok report: %+v", c)
+	}
+
+	rFail := doctorReport{}
+	doctorCodexLogin(&rFail, "login", errors.New(doctorPrivate))
+	cFail := doctorCheckByID(t, rFail, "login")
+	if cFail.Status != "unavailable" || strings.Contains(cFail.Message+cFail.Fix, doctorPrivate) || !strings.Contains(cFail.Fix, "docs/headless-signin.md") {
+		t.Fatalf("unexpected unavailable report: %+v", cFail)
 	}
 }
