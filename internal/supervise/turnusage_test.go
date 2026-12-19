@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
+	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/wakecache"
 )
 
 type usageFake struct {
@@ -162,5 +164,116 @@ func TestDecisionPackagesDoNotReadTurnUsage(t *testing.T) {
 				t.Errorf("%s refers to turn usage", file)
 			}
 		}
+	}
+}
+
+type codexNoSend struct {
+	*runner.Headless
+	t       *testing.T
+	dir     string
+	nextKey string
+	nextAt  time.Time
+}
+
+func (c *codexNoSend) Send(context.Context, string, adapter.Mode) error {
+	if err := os.MkdirAll(c.dir, 0o700); err != nil {
+		c.t.Fatal(err)
+	}
+	_ = os.Remove(filepath.Join(c.dir, "exit"))
+	_ = os.Remove(filepath.Join(c.dir, "stdout"))
+	runJSON := `{"stopKey":"` + c.nextKey + `","pid":1,"startedAt":"` + c.nextAt.UTC().Format(time.RFC3339) + `","argv0":"absent","liveness":"lock"}`
+	if err := os.WriteFile(filepath.Join(c.dir, "run.json"), []byte(runJSON), 0o600); err != nil {
+		c.t.Fatal(err)
+	}
+	return nil
+}
+
+func finishCodexTurn(t *testing.T, dir, sessionID, usageJSON string) {
+	t.Helper()
+	stdout := `{"type":"thread.started","thread_id":"` + sessionID + `"}` + "\n" +
+		`{"type":"turn.started"}` + "\n" +
+		`{"type":"turn.completed","usage":` + usageJSON + `}` + "\n"
+	for name, content := range map[string]string{"exit": "0\n", "stdout": stdout} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSuperviseCodexCumulativeTurnUsageAndWakeCache(t *testing.T) {
+	w := newWorld(t, true, false)
+	w.cfg.Loop.Progress.IdleSpacing = &config.IdleSpacing{
+		First: config.Duration{Duration: 15 * time.Minute},
+		Max:   config.Duration{Duration: 15 * time.Minute},
+	}
+	dir := filepath.Join(t.TempDir(), "codex-target")
+	const sess = "00000000-0000-7000-8000-0000000000e5"
+	c := &codexNoSend{
+		Headless: runner.NewCodex(config.Codex{CLI: "absent"}, dir),
+		t:        t,
+		dir:      dir,
+	}
+
+	tickAt := func(at time.Time, dryRun bool) Result {
+		o := w.opts(at)
+		o.DryRun = dryRun
+		o.NewAdapter = func(config.Agent, string, string) (adapter.Adapter, error) { return c, nil }
+		res, err := Tick(context.Background(), w.cfg, o)
+		if err != nil {
+			t.Fatalf("tick at %s: %v", at, err)
+		}
+		return res
+	}
+
+	c.nextKey, c.nextAt = "exampleturn1", t0
+	if res := tickAt(t0, false); res.Action != string(decide.Wake) {
+		t.Fatalf("tick 1 action = %q, want wake", res.Action)
+	}
+	finishCodexTurn(t, dir, sess, `{"input_tokens":100000,"cached_input_tokens":90000,"output_tokens":100,"reasoning_output_tokens":46052}`)
+	if res := tickAt(t0.Add(time.Minute), true); res.Action != string(decide.None) {
+		t.Fatalf("dry-run tick action = %q, want none", res.Action)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "codex-turn-usage.json")); !os.IsNotExist(err) {
+		t.Fatalf("dry-run should not write watermark, stat err=%v", err)
+	}
+	if res := tickAt(t0.Add(time.Minute), false); res.Action != string(decide.None) {
+		t.Fatalf("tick 2 action = %q, want none", res.Action)
+	}
+	wc := readWakeCache(t, w)
+	if wc == nil || wc.Last == nil || wc.Last.Label != wakecache.Warm || wc.Last.Source != wakecache.FromTokens {
+		t.Fatalf("wake 1 should relabel warm from turn 1 tokens, got %+v", wc)
+	}
+
+	c.nextKey, c.nextAt = "exampleturn2", t0.Add(40*time.Minute)
+	if res := tickAt(t0.Add(40*time.Minute), false); res.Action != string(decide.Wake) {
+		t.Fatalf("tick 3 action = %q, want wake", res.Action)
+	}
+	finishCodexTurn(t, dir, sess, `{"input_tokens":150000,"cached_input_tokens":90000,"output_tokens":200,"reasoning_output_tokens":46052}`)
+	if res := tickAt(t0.Add(41*time.Minute), false); res.Action != string(decide.None) {
+		t.Fatalf("tick 4 action = %q, want none", res.Action)
+	}
+	if res := tickAt(t0.Add(42*time.Minute), false); res.Action != string(decide.None) {
+		t.Fatalf("tick 5 action = %q, want none", res.Action)
+	}
+
+	got := loadState(t, w).TurnUsage
+	if got == nil || len(got.Days) != 1 {
+		t.Fatalf("unexpected turnUsage: %+v", got)
+	}
+	day := got.Days[0]
+	if day.Turns != 2 ||
+		day.Input != (state.TurnUsageSum{Tokens: 150_000, Turns: 2}) ||
+		day.CachedInput != (state.TurnUsageSum{Tokens: 90_000, Turns: 2}) ||
+		day.Output != (state.TurnUsageSum{Tokens: 200, Turns: 2}) ||
+		day.ReasoningOutput != (state.TurnUsageSum{Tokens: 46_052, Turns: 2}) {
+		t.Fatalf("daily sums double-counted cumulative totals: %+v", day)
+	}
+
+	wc = readWakeCache(t, w)
+	if wc == nil || wc.Last == nil || wc.Last.Label != wakecache.Cold || wc.Last.Source != wakecache.FromTokens {
+		t.Fatalf("wake 2 should relabel cold from turn 2 delta (50k input, 0 cached), got %+v", wc)
+	}
+	if len(wc.Days) != 1 || wc.Days[0].Warm != 1 || wc.Days[0].Cold != 1 {
+		t.Fatalf("expected 1 warm and 1 cold wake, got %+v", wc.Days)
 	}
 }
