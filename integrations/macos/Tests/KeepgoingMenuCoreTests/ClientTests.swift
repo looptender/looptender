@@ -105,6 +105,11 @@ final class ClientTests: XCTestCase {
         try client.open(.openStudio)
         XCTAssertEqual(Array(try args().prefix(6)), ["panel", "--allow-changes", "--studio", "--panel-directory", "/private/example panel", "--directory"])
         XCTAssertEqual(try args().count, 7)
+        let accountID = "0123456789abcdef0123456789abcdef"
+        try client.open(.openAccountWithChanges(id: accountID))
+        XCTAssertEqual(Array(try args().prefix(8)), ["panel", "--allow-changes", "--studio", "--account", accountID, "--panel-directory", "/private/example panel", "--directory"])
+        XCTAssertEqual(try args().count, 9)
+        XCTAssertThrowsError(try client.open(.connectAccount(id: accountID)))
         try client.open(.openPanel)
         XCTAssertEqual(Array(try args().prefix(4)), ["panel", "--panel-directory", "/private/example panel", "--directory"])
         XCTAssertEqual(try args().count, 5)
