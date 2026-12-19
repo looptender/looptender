@@ -56,6 +56,8 @@ type initOptions struct {
 	predecessorLocked                                    bool
 	deadline                                             string
 	agent, thread, provider, account, group, model       string
+	acpCommand, acpRegistry, acpAgent                    string
+	acpArgs                                              []string
 	modelPolicyPath                                      string
 	noModelPolicy                                        bool
 	routeProfile, routeProfileFrom                       string
@@ -139,7 +141,14 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.DurationVar(&o.noProgressTimeout, "no-progress-timeout", 0, "hold after this time without verified Git changes; zero disables")
 	fs.Int64Var(&o.maxSends, "max-sends", 0, "total automatic send attempts while this limit is enabled; zero disables")
 	fs.StringVar(&o.deadline, "deadline", "", "RFC3339 cutoff for future supervision; does not cancel running turns")
-	fs.StringVar(&o.agent, "agent", "", "bb, claude, codex, cursor, antigravity, or sessionpipe (an observed session, never woken); detects installed CLIs")
+	fs.StringVar(&o.agent, "agent", "", "bb, claude, codex, cursor, antigravity, acp, or sessionpipe (an observed session, never woken); detects installed CLIs")
+	fs.StringVar(&o.acpCommand, "acp-command", "", "acp: explicit locally installed ACP agent executable name or path (never downloaded or auto-installed)")
+	fs.Func("acp-arg", "acp: argument passed to --acp-command; repeatable", func(s string) error {
+		o.acpArgs = append(o.acpArgs, s)
+		return nil
+	})
+	fs.StringVar(&o.acpRegistry, "acp-registry", "", "acp: local agent.json or registry.json manifest file path (used with --acp-agent; never fetched over the network)")
+	fs.StringVar(&o.acpAgent, "acp-agent", "", "acp: agent ID to select from --acp-registry")
 	var spSession, spEventsFile string
 	fs.StringVar(&spSession, "session", "", "sessionpipe: the session to observe, as <harness>:<id>")
 	fs.StringVar(&spEventsFile, "events-file", "", "sessionpipe: the tier-0 events file sessionpipe writes (default: inside the new setup directory)")
@@ -245,6 +254,12 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: %v; nothing was written", err)
 		return exitUsage
 	}
+	if o.agent != "" {
+		if err := validateInitACPFlags(o, visited); err != nil {
+			e.errf("init: %v; nothing was written", err)
+			return exitUsage
+		}
+	}
 	if o.agent == config.SessionpipeAdapter && o.contextImport == initContextImportCurrent {
 		e.errf("init: --context-import current: %v; nothing was created", contextimport.ErrNoConversation)
 		return exitUsage
@@ -268,6 +283,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		return exitUsage
 	}
 	if err := initRoleAdmission(o, visited); err != nil {
+		e.errf("init: %v; nothing was written", err)
+		return exitUsage
+	}
+	if err := validateInitACPFlags(o, visited); err != nil {
 		e.errf("init: %v; nothing was written", err)
 		return exitUsage
 	}
@@ -388,6 +407,9 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	}
 	if o.agent == "antigravity" {
 		fmt.Fprintln(e.stdout, initAntigravityNotice)
+	}
+	if o.agent == "acp" {
+		fmt.Fprintln(e.stdout, initACPNotice)
 	}
 	printInitAccount(e.stdout, cfg.Loop.Agent)
 	fmt.Fprintf(e.stdout, "Limits: stall nudge spacing >= %s; stall %s; %d nudges; %d error re-prompts with %s backoff; check every %s\n", o.wake, o.stall, o.nudges, o.reprompts, o.backoff, o.interval)
@@ -892,7 +914,12 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	if strings.TrimSpace(o.group) == "" && o.accountEntry != nil {
 		o.group = setupGroupFromLabel(o.accountEntry.Label)
 	}
-	primary, err := initAgent(o.agent, o.account, o.group, o.model, o.project, lookPath)
+	var primary config.Agent
+	if o.agent == "acp" {
+		primary, err = initACPAgent(*o, lookPath)
+	} else {
+		primary, err = initAgent(o.agent, o.account, o.group, o.model, o.project, lookPath)
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -1008,6 +1035,8 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 		loop["cursor"] = primary.Cursor
 	case primary.Antigravity != nil:
 		loop["antigravity"] = primary.Antigravity
+	case primary.ACP != nil:
+		loop["acp"] = primary.ACP
 	}
 	files := map[string][]byte{}
 	if len(fallbacks.Candidates) > 0 {

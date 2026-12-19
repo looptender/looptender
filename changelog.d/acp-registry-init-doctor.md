@@ -1,0 +1,1 @@
+- Added local ACP Registry manifest parser (`internal/acpregistry`), `looptender init --agent acp` (`--acp-command` / `--acp-arg` and local `--acp-registry` / `--acp-agent`, never downloading or auto-installing binaries or packages), and non-executing `looptender doctor` checks for `adapter: acp` loops (fixture-tested only).

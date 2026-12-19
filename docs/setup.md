@@ -204,6 +204,32 @@ Setup resolves `agent` on `PATH` and saves that executable, the project director
 
 This starts a separate CLI conversation on the first wake. Existing IDE chats, interactive permission bridging, quota/reset detection and automatic fallback recovery are unavailable. Text/JSON previews and doctor disclose these limits; reading a version string does not establish a supported version range. Review [Grok Build evidence and remaining live checks](cursor.md) before starting. Creation stays disabled, including with an optional goal.
 
+<a id="acp-setup"></a>
+
+## Generic ACP setup (unreleased)
+
+Fixture-tested with stand-in agents only; no live third-party ACP agent has been verified end to end. `looptender init --agent acp` creates a primary-only `adapter: acp` loop with pinned `acp.command` argv and `acp.workdir`, using either an explicit local executable or a local `agentclientprotocol/registry` manifest file (`agent.json` or `registry.json`):
+
+```sh
+looptender init --non-interactive --agent acp \
+  --acp-command example-acp-agent --acp-arg --acp --acp-arg --stdio \
+  --name example-acp --project /projects/example-app \
+  --task-file /private/example-task.md
+```
+
+Or select an already-installed binary entry from a local registry file (zero background network fetches):
+
+```sh
+looptender init --non-interactive --agent acp \
+  --acp-registry /private/registry.json --acp-agent example-acp-agent \
+  --name example-acp --project /projects/example-app \
+  --task-file /private/example-task.md
+```
+
+Looptender **never downloads or auto-installs** agent binaries or packages. If a registry entry points to an uninstalled binary archive or only offers `npx` / `uvx` auto-installers, `init` refuses cleanly without writing files and directs you to install the agent yourself and pass `--acp-command <executable>` (plus optional `--acp-arg`). Incompatible options (`--fallback`, `--routes standard`, `--account-dir`, `--account`, `--model`, `--role coordinator`, or combining `--acp-command` with `--acp-registry`) are refused without writing files.
+
+Run `looptender doctor -c <config>` afterwards to verify that `acp.command[0]` resolves to an executable and `acp.workdir` exists and is a directory; `doctor` never invokes the ACP agent and never prints environment variable values.
+
 ## Structured setup for integrations
 
 `init --non-interactive --json` prints one versioned JSON result on success. Add `--dry-run` for a preview; omit it to create the private setup. Both use the same validation and configuration generation as the wizard. The ordinary text output remains the default. JSON requires noninteractive mode so wizard questions cannot corrupt stdout.
