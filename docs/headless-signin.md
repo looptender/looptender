@@ -26,7 +26,7 @@ looptender doctor -c /private/example-loop/looptender.yaml --json
 
 | Provider | Command `doctor` runs | What `doctor` reports | What `doctor` does not claim |
 | --- | --- | --- | --- |
-| **Claude Code** | `claude auth status --json` | Login presence (`loggedIn`), allowlisted `authMethod` (`credential source: ...`), allowlisted `apiProvider` (`provider: ...`), and optional RFC 3339 `expiresAt` or `tokenExpiresAt`. Warns when logged out, when expiry has passed, or when expiry is within 24 hours; notes `expiry not reported by CLI` when absent. | Does not test server-side token validity, model access, or quota. Never prints `email`, `orgName`, `orgId`, `subscriptionType`, tokens, paths, or raw JSON. |
+| **Claude Code** | `claude auth status --json` | Login presence (`loggedIn`), allowlisted `authMethod` (`credential source: ...`), allowlisted `apiProvider` (`provider: ...`), and optional RFC 3339 `expiresAt` or `tokenExpiresAt`. Warns when logged out, when expiry has passed, or when expiry is within 24 hours; notes `expiry not reported by CLI` when absent. On subscription routes, also warns if `authMethod` is an API-key credential (`api_key`, `console`, `bedrock`, `vertex`, `foundry`) or `"none"`, and notes on `"none"` or logged-out states that headless `claude -p` requires a signed-in subscription (or explicit metered configuration if `-p` defaults to `--bare`). | Does not test server-side token validity, model access, or quota. Never prints `email`, `orgName`, `orgId`, `subscriptionType`, tokens, paths, or raw JSON. |
 | **Codex** | `codex login status` | Credential presence only: exit `0` is `ok` and notes that `codex login status` does not report credential source or expiry; any nonzero exit or error is `unavailable`. | Never parses stdout/stderr prose, never reads `auth.json`, and does not distinguish missing login from an unsupported or failing command. |
 | **ACP agents** (`adapter: acp`) | None (no generic login-status command) | Checks executable resolution and version/configuration; login verification depends on the underlying agent CLI. | Does not sign in or query provider login state. |
 | **BB** (`adapter: bb`) | None (`agent.<id>.login` is `unavailable`) | Reports that BB-managed provider authentication is not queried by `doctor`. | Does not inspect or change BB's provider login. |
@@ -51,6 +51,8 @@ Use only the provider's own official CLI commands. Command flags and authenticat
    claude auth status --json
    looptender doctor -c /private/example-loop/looptender.yaml
    ```
+
+   For subscription routes, `looptender doctor` (`doctorClaudeLoginWithBasis`) cross-checks `claude auth status --json` against declared subscription billing: it warns if `authMethod` reports an API-key credential (`api_key`, `console`, `bedrock`, `vertex`, `foundry`), and warns on `authMethod: "none"` or a logged-out state with a note that headless `claude -p` requires a signed-in subscription (or explicit metered configuration if `-p` defaults to `--bare`). During supervision, a subscription Claude route also holds if a headless turn reports auth drift or a metered `apiKeySource`.
 
 ### Codex
 
