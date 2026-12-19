@@ -416,10 +416,16 @@ func Tick(ctx context.Context, cfg *config.Config, opts Options) (Result, error)
 	err := t.run()
 	t.releaseClaims()
 	t.graphClose()
-	if journalErr := t.recordIncident(err != nil); journalErr != nil {
+	rec, journalErr := t.recordIncident(err != nil)
+	if journalErr != nil {
 		t.warn("incident history write failed; diagnostic evidence is incomplete")
 		err = errors.Join(err, journalErr)
 		res.Recorded = false
+	}
+	if !t.opts.DryRun {
+		if rollupErr := state.RecordActivityRollup(t.loop.StateDir, activityCheckFromIncident(rec)); rollupErr != nil {
+			t.warn("daily activity rollup could not be recorded: %v", rollupErr)
+		}
 	}
 	return res, err
 }

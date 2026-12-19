@@ -93,7 +93,7 @@ func TestSavingsCountsFromTheirRecords(t *testing.T) {
 		return m
 	}
 	for _, c := range cases {
-		got := describeSavings(&incident.Journal{Records: []incident.Record{c.r}}, savingsSpaced{}, nil, contextStatus{Availability: "unavailable"}, savingsNow)
+		got := describeSavings(&incident.Journal{Records: []incident.Record{c.r}}, savingsSpaced{}, nil, nil, contextStatus{Availability: "unavailable"}, savingsNow)
 		if !reflect.DeepEqual(reasons(got.WithheldWakes), orEmpty(c.withheld)) || !reflect.DeepEqual(reasons(got.ChecksSentNothing), orEmpty(c.nothing)) || !reflect.DeepEqual(kinds(got.Sends), orEmpty(c.sends)) {
 			t.Errorf("%s: withheld %v, nothing %v, sends %v", c.name, reasons(got.WithheldWakes), reasons(got.ChecksSentNothing), kinds(got.Sends))
 		}
@@ -124,7 +124,7 @@ func TestSavingsPhrasesFromTheirRecords(t *testing.T) {
 		savingsTick(in.Add(-10*time.Minute), "nudge", "stall"),
 	}}
 	ctx := describeContext(f.Context, "primary", true, savingsNow)
-	got := describeSavings(journal, savingsSpaced{}, f.Context, ctx, savingsNow)
+	got := describeSavings(journal, savingsSpaced{}, nil, f.Context, ctx, savingsNow)
 	want := []string{
 		"counts:    last 7 UTC days, from looptender's records; not measured savings; diagnostic only, no decision uses it",
 		"  withheld wakes: 2 checks (the session idle and the loop not held; compared with a timer that sends at every check): 1 child_busy, 1 idle",
@@ -157,7 +157,7 @@ func TestSavingsPhrasesFromTheirRecords(t *testing.T) {
 func TestSavingsAbsentWhenNotRecorded(t *testing.T) {
 	none := contextStatus{Availability: "unavailable", Reason: "not_recorded", Text: "unavailable; BB has not given a reading for this thread at a check yet"}
 
-	unreadable := describeSavings(nil, savingsSpaced{}, nil, none, savingsNow)
+	unreadable := describeSavings(nil, savingsSpaced{}, nil, nil, none, savingsNow)
 	for name, c := range map[string]savingsCounts{"withheld": unreadable.WithheldWakes, "nothing": unreadable.ChecksSentNothing} {
 		if c.Availability != "unavailable" || c.Reason != "record_unreadable" || c.Total != nil {
 			t.Errorf("unreadable history, %s: %+v", name, c)
@@ -170,7 +170,7 @@ func TestSavingsAbsentWhenNotRecorded(t *testing.T) {
 	var f state.File
 	f.NoteContext("primary", state.ContextReading{UsedTokens: 50_000, WindowTokens: 200_000, Estimated: true, At: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)})
 	j := &incident.Journal{Records: []incident.Record{savingsTick(savingsNow.Add(-time.Hour), "none", "idle")}}
-	old := describeSavings(j, savingsSpaced{}, f.Context, none, savingsNow)
+	old := describeSavings(j, savingsSpaced{}, nil, f.Context, none, savingsNow)
 	if e := old.Estimate; e.Availability != "unavailable" || e.Reason != "no_readings" || e.LowTokens != nil || e.HighTokens != nil || e.WithheldWakes != nil {
 		t.Fatalf("estimate without a reading in the period: %+v", e)
 	}
@@ -183,13 +183,13 @@ func TestSavingsAbsentWhenNotRecorded(t *testing.T) {
 
 	pruned := savingsNow.Add(-24 * time.Hour)
 	j.Pruned.Routine = incident.TierPruned{Count: 5, NewestAt: &pruned}
-	floor := describeSavings(j, savingsSpaced{}, nil, none, savingsNow)
+	floor := describeSavings(j, savingsSpaced{}, nil, nil, none, savingsNow)
 	if !floor.History.Partial || !reflect.DeepEqual(floor.History.PartialReasons, []string{"history_pruned"}) || !strings.HasPrefix(floor.WithheldWakes.Text, "at least 1 check ") {
 		t.Fatalf("pruned: %+v %q", floor.History, floor.WithheldWakes.Text)
 	}
 	j.Pruned.Routine = incident.TierPruned{}
 	j.Dropped = 2
-	if d := describeSavings(j, savingsSpaced{}, nil, none, savingsNow); !reflect.DeepEqual(d.History.PartialReasons, []string{"history_dropped"}) {
+	if d := describeSavings(j, savingsSpaced{}, nil, nil, none, savingsNow); !reflect.DeepEqual(d.History.PartialReasons, []string{"history_dropped"}) {
 		t.Fatalf("dropped: %+v", d.History)
 	}
 }
@@ -198,7 +198,7 @@ func TestSavingsWordsStayHonest(t *testing.T) {
 	var f state.File
 	f.NoteContext("primary", state.ContextReading{UsedTokens: 40_000, WindowTokens: 200_000, At: savingsNow.Add(-time.Hour)})
 	j := &incident.Journal{Records: []incident.Record{savingsTick(savingsNow.Add(-time.Hour), "none", "idle")}}
-	s := describeSavings(j, savingsSpaced{}, f.Context, describeContext(f.Context, "primary", true, savingsNow), savingsNow)
+	s := describeSavings(j, savingsSpaced{}, nil, f.Context, describeContext(f.Context, "primary", true, savingsNow), savingsNow)
 	b, _ := json.Marshal(s)
 	all := strings.ToLower(string(b))
 	for _, banned := range []string{"$", "usd", "cost", "money", "dollar", "chat", "saved", "headline", "tokens not spent", "tokens not re-read", "lowtokens", "hightokens"} {
@@ -229,7 +229,7 @@ func TestSavingsSpacedWakesFromTheirRecord(t *testing.T) {
 		{"recorded, none in the period", `{"idleSpacedDays":[]}`, "recorded", "", 0, "0 checks (checks at which an idle wake was spaced; compared with a timer that sends at every check)"},
 	}
 	for _, c := range cases {
-		got := describeSavings(&incident.Journal{}, parseSavingsSpaced([]byte(c.json)), nil, contextStatus{}, savingsNow).SpacedWakes
+		got := describeSavings(&incident.Journal{}, parseSavingsSpaced([]byte(c.json)), nil, nil, contextStatus{}, savingsNow).SpacedWakes
 		total := 0
 		if got.Total != nil {
 			total = *got.Total
@@ -238,7 +238,7 @@ func TestSavingsSpacedWakesFromTheirRecord(t *testing.T) {
 			t.Errorf("%s: %+v", c.name, got)
 		}
 	}
-	got := describeSavings(&incident.Journal{}, parseSavingsSpaced([]byte(`{"idleSpacedDays":[{"day":"2026-11-16","counts":{"idle_unchanged":2}}]}`)), nil, contextStatus{}, savingsNow)
+	got := describeSavings(&incident.Journal{}, parseSavingsSpaced([]byte(`{"idleSpacedDays":[{"day":"2026-11-16","counts":{"idle_unchanged":2}}]}`)), nil, nil, contextStatus{}, savingsNow)
 	if r := got.SpacedWakes.ByReason; len(r) != 1 || r[0].Text != "the session was idle and nothing had changed" {
 		t.Fatalf("wording: %+v", r)
 	}
@@ -268,5 +268,197 @@ func TestSavingsNeverInfersConsumptionFromContext(t *testing.T) {
 				t.Fatalf("lost independent diagnostics: %+v", got)
 			}
 		}
+	}
+}
+
+func TestSavingsUsesDurableRollupWhenHistoryPruned(t *testing.T) {
+	none := contextStatus{Availability: "unavailable", Reason: "not_recorded"}
+	prunedAt := savingsNow.Add(-24 * time.Hour)
+	j := &incident.Journal{
+		Pruned: incident.Pruned{Routine: incident.TierPruned{Count: 40, NewestAt: &prunedAt}},
+		Records: []incident.Record{
+			savingsWith(savingsTick(savingsNow.Add(-2*time.Hour), "none", "idle"), func(r *incident.Record) {
+				r.Collapsed = &incident.Collapsed{Count: 5, FirstAt: time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC), LastAt: savingsNow.Add(-3 * time.Hour)}
+			}),
+		},
+	}
+	rollup := &state.ActivityRollup{
+		Version: state.ActivityRollupVersion,
+		Since:   time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC),
+		LastAt:  savingsNow.Add(-time.Hour),
+		Days: []state.ActivityRollupDay{
+			{
+				Day:               "2026-11-09",
+				Sends:             map[string]int{"wake": 99},
+				WithheldWakes:     map[string]int{"idle": 99},
+				ChecksSentNothing: map[string]int{"idle": 99},
+				ContextBlocks:     9,
+				ContextBytes:      9000,
+			},
+			{
+				Day:               "2026-11-10",
+				Sends:             map[string]int{"wake": 2},
+				WithheldWakes:     map[string]int{"idle": 30},
+				ChecksSentNothing: map[string]int{"idle": 30, "paused": 4},
+				ContextBlocks:     2,
+				ContextBytes:      1024,
+			},
+			{
+				Day:               "2026-11-16",
+				Sends:             map[string]int{"turn_retry": 1},
+				WithheldWakes:     map[string]int{"child_busy": 12},
+				ChecksSentNothing: map[string]int{"child_busy": 12},
+				ContextBlocks:     1,
+				ContextBytes:      512,
+			},
+		},
+	}
+
+	got := describeSavings(j, savingsSpaced{}, rollup, nil, none, savingsNow)
+	if got.History.Partial || len(got.History.PartialReasons) != 0 {
+		t.Fatalf("expected full rollup to clear pruned/collapsed partialness: %+v", got.History)
+	}
+	if *got.WithheldWakes.Total != 42 || *got.ChecksSentNothing.Total != 46 || *got.Sends.Total != 3 {
+		t.Fatalf("unexpected totals: withheld=%d nothing=%d sends=%d", *got.WithheldWakes.Total, *got.ChecksSentNothing.Total, *got.Sends.Total)
+	}
+	if *got.Sends.ContextBlocks != 3 || *got.Sends.ContextBytes != 1536 {
+		t.Fatalf("unexpected context totals: blocks=%d bytes=%d", *got.Sends.ContextBlocks, *got.Sends.ContextBytes)
+	}
+	if strings.HasPrefix(got.WithheldWakes.Text, "at least ") || strings.HasPrefix(got.Sends.Text, "at least ") {
+		t.Fatalf("exact rollup should not say at least: %q %q", got.WithheldWakes.Text, got.Sends.Text)
+	}
+
+	jDropped := *j
+	jDropped.Dropped = 45
+	dropped := describeSavings(&jDropped, savingsSpaced{}, rollup, nil, none, savingsNow)
+	if !dropped.History.Partial || !reflect.DeepEqual(dropped.History.PartialReasons, []string{"history_dropped"}) {
+		t.Fatalf("history_dropped must remain partial: %+v", dropped.History)
+	}
+}
+
+func TestSavingsMidWindowRollupCombinesWithoutDoubleCounting(t *testing.T) {
+	none := contextStatus{Availability: "unavailable", Reason: "not_recorded"}
+	since := time.Date(2026, 11, 13, 14, 0, 0, 0, time.UTC)
+	prunedAt := time.Date(2026, 11, 14, 18, 0, 0, 0, time.UTC)
+	j := &incident.Journal{
+		Pruned: incident.Pruned{Routine: incident.TierPruned{Count: 25, NewestAt: &prunedAt}},
+		Records: []incident.Record{
+			savingsWith(savingsTick(time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC), "wake", "idle"), func(r *incident.Record) {
+				r.ContextBytes = 200
+			}),
+			savingsTick(time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC), "none", "idle"),
+			savingsWith(savingsTick(time.Date(2026, 11, 13, 15, 0, 0, 0, time.UTC), "wake", "idle"), func(r *incident.Record) {
+				r.ContextBytes = 300
+			}),
+			savingsTick(time.Date(2026, 11, 15, 11, 0, 0, 0, time.UTC), "none", "idle"),
+		},
+	}
+	rollup := &state.ActivityRollup{
+		Version: state.ActivityRollupVersion,
+		Since:   since,
+		LastAt:  time.Date(2026, 11, 15, 11, 0, 0, 0, time.UTC),
+		Days: []state.ActivityRollupDay{
+			{
+				Day:           "2026-11-13",
+				Sends:         map[string]int{"wake": 1},
+				ContextBlocks: 1,
+				ContextBytes:  300,
+			},
+			{
+				Day:               "2026-11-15",
+				WithheldWakes:     map[string]int{"idle": 10},
+				ChecksSentNothing: map[string]int{"idle": 10},
+			},
+		},
+	}
+
+	got := describeSavings(j, savingsSpaced{}, rollup, nil, none, savingsNow)
+	if !got.History.Partial || !reflect.DeepEqual(got.History.PartialReasons, []string{"history_pruned"}) {
+		t.Fatalf("mid-window rollup must stay partial: %+v", got.History)
+	}
+	if *got.Sends.Total != 2 || *got.WithheldWakes.Total != 11 || *got.ChecksSentNothing.Total != 11 {
+		t.Fatalf("mid-window counts double-counted or dropped: sends=%d withheld=%d nothing=%d", *got.Sends.Total, *got.WithheldWakes.Total, *got.ChecksSentNothing.Total)
+	}
+	if *got.Sends.ContextBlocks != 2 || *got.Sends.ContextBytes != 500 {
+		t.Fatalf("mid-window context counts: blocks=%d bytes=%d", *got.Sends.ContextBlocks, *got.Sends.ContextBytes)
+	}
+	if !strings.HasPrefix(got.WithheldWakes.Text, "at least 11 checks ") {
+		t.Fatalf("mid-window text should stay at least: %q", got.WithheldWakes.Text)
+	}
+}
+
+func TestSavingsRollupWithTrailingGapStaysPartial(t *testing.T) {
+	none := contextStatus{Availability: "unavailable", Reason: "not_recorded"}
+	prunedAt := savingsNow.Add(-48 * time.Hour)
+	rollupLast := savingsNow.Add(-2 * time.Hour)
+	j := &incident.Journal{
+		Pruned: incident.Pruned{Routine: incident.TierPruned{Count: 10, NewestAt: &prunedAt}},
+		Records: []incident.Record{
+			savingsTick(rollupLast, "none", "idle"),
+			savingsTick(savingsNow.Add(-30*time.Minute), "wake", "idle"),
+		},
+	}
+	rollup := &state.ActivityRollup{
+		Version: state.ActivityRollupVersion,
+		Since:   time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC),
+		LastAt:  rollupLast,
+		Days: []state.ActivityRollupDay{
+			{
+				Day:               "2026-11-16",
+				WithheldWakes:     map[string]int{"idle": 5},
+				ChecksSentNothing: map[string]int{"idle": 5},
+			},
+		},
+	}
+
+	got := describeSavings(j, savingsSpaced{}, rollup, nil, none, savingsNow)
+	if !got.History.Partial || !reflect.DeepEqual(got.History.PartialReasons, []string{"history_pruned"}) {
+		t.Fatalf("trailing gap must stay partial: %+v", got.History)
+	}
+	if *got.WithheldWakes.Total != 5 || *got.Sends.Total != 1 {
+		t.Fatalf("trailing gap counts: withheld=%d sends=%d", *got.WithheldWakes.Total, *got.Sends.Total)
+	}
+}
+
+func TestSavingsKeyTierPrunedKeepsHistoryPartialWithExactRollupCounts(t *testing.T) {
+	none := contextStatus{Availability: "unavailable", Reason: "not_recorded"}
+	prunedAt := savingsNow.Add(-24 * time.Hour)
+	j := &incident.Journal{
+		Pruned: incident.Pruned{
+			Key:     incident.TierPruned{Count: 3, NewestAt: &prunedAt},
+			Routine: incident.TierPruned{Count: 40, NewestAt: &prunedAt},
+		},
+		Records: []incident.Record{
+			savingsWith(savingsTick(savingsNow.Add(-2*time.Hour), "none", "idle"), func(r *incident.Record) {
+				r.Collapsed = &incident.Collapsed{Count: 4, FirstAt: time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC), LastAt: savingsNow.Add(-3 * time.Hour)}
+			}),
+		},
+	}
+	rollup := &state.ActivityRollup{
+		Version: state.ActivityRollupVersion,
+		Since:   time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC),
+		LastAt:  savingsNow.Add(-time.Hour),
+		Days: []state.ActivityRollupDay{
+			{
+				Day:               "2026-11-16",
+				Sends:             map[string]int{"wake": 2},
+				WithheldWakes:     map[string]int{"idle": 15},
+				ChecksSentNothing: map[string]int{"idle": 15, "paused": 1},
+			},
+		},
+	}
+
+	got := describeSavings(j, savingsSpaced{}, rollup, nil, none, savingsNow)
+	if !got.History.Partial || !reflect.DeepEqual(got.History.PartialReasons, []string{"history_pruned"}) {
+		t.Fatalf("key-tier pruning must keep history partial with history_pruned: %+v", got.History)
+	}
+	if *got.Sends.Total != 2 || *got.WithheldWakes.Total != 15 || *got.ChecksSentNothing.Total != 16 {
+		t.Fatalf("unexpected exact rollup counts: sends=%d withheld=%d nothing=%d", *got.Sends.Total, *got.WithheldWakes.Total, *got.ChecksSentNothing.Total)
+	}
+	if strings.HasPrefix(got.Sends.Text, "at least ") || strings.HasPrefix(got.WithheldWakes.Text, "at least ") || strings.HasPrefix(got.ChecksSentNothing.Text, "at least ") {
+		t.Fatalf("rollup counts should be exact without at least prefix: sends=%q withheld=%q nothing=%q", got.Sends.Text, got.WithheldWakes.Text, got.ChecksSentNothing.Text)
+	}
+	if got.Resets.Availability != "recorded" {
+		t.Fatalf("unexpected resets availability: %+v", got.Resets)
 	}
 }

@@ -9,9 +9,10 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/incident"
+	"github.com/looptender/looptender/internal/state"
 )
 
-func (t *tick) recordIncident(failed bool) error {
+func (t *tick) recordIncident(failed bool) (incident.Record, error) {
 	outcome := "succeeded"
 	if t.opts.DryRun {
 		outcome = "dry_run"
@@ -44,7 +45,24 @@ func (t *tick) recordIncident(failed bool) error {
 		at := s.ResumedAt
 		r.LastActiveRecoveryAt = &at
 	}
-	return incident.Append(t.loop.StateDir, r)
+	return r, incident.Append(t.loop.StateDir, r)
+}
+
+func activityCheckFromIncident(r incident.Record) state.ActivityCheck {
+	c := r.ControlBefore
+	controlEnabled := c != nil && c.Enabled && !c.Stop && !c.Paused && !c.AwaitingUser && !c.Completed
+	observedIdle := r.Observation.Availability == "observed" && r.Observation.State == "idle"
+	return state.ActivityCheck{
+		At:             r.CheckStartedAt,
+		Action:         r.Action,
+		Cause:          r.Cause,
+		Outcome:        r.Outcome,
+		TurnRetry:      r.TurnRetry,
+		DryRun:         r.DryRun,
+		ControlEnabled: controlEnabled,
+		ObservedIdle:   observedIdle,
+		ContextBytes:   r.ContextBytes,
+	}
 }
 
 func (t *tick) observedOnly() bool {
