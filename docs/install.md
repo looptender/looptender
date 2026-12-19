@@ -39,6 +39,15 @@ The [Homebrew formula](https://github.com/looptender/homebrew-tap) installs a pr
 
 [CLI v0.5.0 and BB plugin v0.6.0](releases/v0.5.0.md) are released from one tag. The plugin has a separate [pinned installation path](../integrations/bb-plugin-keepgoing/README.md#install). Homebrew does not install it.
 
+## Unreleased packaging tooling on `main` (ahead of `v0.5.0`)
+
+The following installers, recipes and manifest generators live on `main` ahead of `v0.5.0`. None of them are live-verified on native release installs yet; treat them as source-only previews until their native install checks pass.
+
+- [POSIX release installer (`scripts/install.sh`)](../scripts/install.sh) — checksum-verifying POSIX release installer; offline loopback fixtures are verified on Ubuntu Linux and macOS in CI, while live GitHub release URL download remains unverified.
+- [Multi-architecture container recipe (`packaging/container/README.md`)](../packaging/container/README.md) — non-root `linux/amd64` and `linux/arm64` container recipe with `tini` init; static and entrypoint tests are verified on Ubuntu Linux CI, while live `docker buildx` builds and container runtime execution remain unverified.
+- [Windows Scoop and Winget manifest generator (`packaging/windows/README.md`)](../packaging/windows/README.md) — renders checksum-pinned Scoop `looptender.json` and Winget `1.6.0` manifests; offline unit-tested only, while native Windows `scoop` and `winget` installs remain unverified.
+- [Linux `.deb` and `.rpm` packaging (`packaging/linux/README.md`)](../packaging/linux/README.md) — reproducible `.deb` builder and `.rpm` `.spec` generator with no service-enabling maintainer scripts; offline unit-tested only, while native `dpkg`/`apt` and `rpmbuild`/`dnf` installs remain unverified.
+
 ## Development build
 
 On macOS/Linux, keep a source build separate from the installed release:
