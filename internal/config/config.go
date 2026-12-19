@@ -169,10 +169,14 @@ type Limits struct {
 	NoProgressTimeout  Duration `yaml:"no_progress_timeout,omitempty"`
 	Deadline           string   `yaml:"deadline,omitempty"`
 	MaxSends           int64    `yaml:"max_sends,omitempty"`
+	MaxTokens          int64    `yaml:"max_tokens,omitempty"`
+	MaxCostEstimate    float64  `yaml:"max_cost_estimate,omitempty"`
 	MaxNewThreads      int      `yaml:"max_new_threads,omitempty"`
 	MaxPersonThreads   int      `yaml:"max_person_threads,omitempty"`
 	MaxChildSuccessors int      `yaml:"max_child_successors,omitempty"`
 }
+
+const MaxCostEstimateCeiling = 1_000_000.0
 
 func (l Limits) DeadlineReached(now time.Time) bool {
 	deadline, err := time.Parse(time.RFC3339, l.Deadline)
@@ -193,6 +197,12 @@ func (l Limits) Configured() []string {
 	}
 	if l.MaxSends > 0 {
 		names = append(names, "max_sends")
+	}
+	if l.MaxTokens > 0 {
+		names = append(names, "max_tokens")
+	}
+	if l.MaxCostEstimate > 0 {
+		names = append(names, "max_cost_estimate")
 	}
 	if l.NoProgressTimeout.Duration > 0 {
 		names = append(names, "no_progress_timeout")
@@ -787,6 +797,12 @@ func (c *Config) Validate() error {
 	}
 	if l.Limits.MaxSends < 0 {
 		add("loop.limits.max_sends must be nonnegative")
+	}
+	if l.Limits.MaxTokens < 0 {
+		add("loop.limits.max_tokens must be nonnegative")
+	}
+	if math.IsNaN(l.Limits.MaxCostEstimate) || math.IsInf(l.Limits.MaxCostEstimate, 0) || l.Limits.MaxCostEstimate < 0 || l.Limits.MaxCostEstimate > MaxCostEstimateCeiling {
+		add("loop.limits.max_cost_estimate must be finite and between 0 and %.0f", MaxCostEstimateCeiling)
 	}
 	if l.Limits.MaxChildSuccessors < 0 || l.Limits.MaxChildSuccessors > MaxChildSuccessorsCeiling {
 		add("loop.limits.max_child_successors must be between 0 and %d (zero means the default)", MaxChildSuccessorsCeiling)

@@ -90,6 +90,26 @@ func sanitizeLedgerCost(v *float64) *float64 {
 	return &c
 }
 
+func addTokensSat(a, b int64) int64 {
+	if b <= 0 {
+		return a
+	}
+	if a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
+}
+
+func (s UsageLedgerSums) TotalTokens() int64 {
+	var total int64
+	total = addTokensSat(total, s.Input)
+	total = addTokensSat(total, s.CachedInput)
+	total = addTokensSat(total, s.CacheWriteInput)
+	total = addTokensSat(total, s.Output)
+	total = addTokensSat(total, s.ReasoningOutput)
+	return total
+}
+
 func (s *UsageLedgerSums) add(in, cached, cacheWrite, out, reasoning *int64, cost *float64) {
 	if in != nil || cached != nil || cacheWrite != nil || out != nil || reasoning != nil {
 		s.TurnsWithTokens++

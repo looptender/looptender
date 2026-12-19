@@ -101,6 +101,10 @@ type Input struct {
 	SendsNearCap           bool
 	IdleUnchanged          bool
 	DeadlineReached        bool
+	LedgerTokens           int64
+	LedgerCostUSD          float64
+	MaxTokens              int64
+	MaxCostEstimate        float64
 
 	UnchangedFor    time.Duration
 	ProgressTracked bool
@@ -354,10 +358,15 @@ type Decision struct {
 	ReserveSwitch       bool
 	ReplyWake           bool
 	SpendHold           bool
+	BudgetLimitHold     bool
 	ProviderRestricted  bool
 }
 
 const SendLimitReason = "loop send limit reached; resume from Needs you in Looptender Studio to renew the allowance, or raise loop.limits.max_sends"
+
+const TokenLimitReason = "loop token limit reached (counting all token classes including cache tokens); raise loop.limits.max_tokens or reset the loop before resuming"
+
+const CostLimitReason = "loop cost estimate limit reached (based on runner-reported cost estimates); raise loop.limits.max_cost_estimate or reset the loop before resuming"
 
 const SendReserveReason = "idle; the send allowance is nearly spent and the previous idle wake changed nothing looptender can see, so this idle wake is withheld to keep the last sends for useful wakes"
 
@@ -513,6 +522,14 @@ func decideRules(in Input) Decision {
 	}
 	if in.ObservedOnly {
 		return none(observedReason(o))
+	}
+	if o.State == Idle || o.State == Error {
+		if in.MaxTokens > 0 && in.LedgerTokens >= in.MaxTokens {
+			return Decision{Action: AwaitUser, Reason: TokenLimitReason, BudgetLimitHold: true}
+		}
+		if in.MaxCostEstimate > 0 && in.LedgerCostUSD >= in.MaxCostEstimate {
+			return Decision{Action: AwaitUser, Reason: CostLimitReason, BudgetLimitHold: true}
+		}
 	}
 	if in.ProviderRestrictionUnreadable {
 		return Decision{Action: AwaitUser, Reason: ProviderRestrictionUnreadableReason, ProviderRestricted: true}

@@ -95,6 +95,18 @@
           "properties": {
             "no_progress_timeout": {"$ref": "#/$defs/duration"},
             "max_sends": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807},
+            "max_tokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807,
+              "description": "maximum cumulative tokens across all classes (including cache read and cache write tokens) in usage-ledger.json before holding for a person at turn end; 0 or absent disables"
+            },
+            "max_cost_estimate": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000,
+              "description": "maximum cumulative runner-reported cost estimate in USD in usage-ledger.json before holding for a person at turn end; 0 or absent disables"
+            },
             "max_new_threads": {
               "type": "integer",
               "minimum": 0,
