@@ -180,6 +180,15 @@ func TestClaudeExitZeroStreamRejection(t *testing.T) {
 			if tc.wantEvidence != "" && (reading.Evidence.Source != "claude_result" || reading.Evidence.Code != tc.wantEvidence) {
 				t.Fatalf("Read evidence: %+v, want source=claude_result code=%q", reading.Evidence, tc.wantEvidence)
 			}
+			wantPropagatedResets := !tc.wantCompleted && tc.wantClass == decide.ErrRateLimit && tc.wantResetsUnix > 0
+			wantTime := time.Unix(tc.wantResetsUnix, 0).UTC()
+			if wantPropagatedResets {
+				if reading.ResetsAt == nil || !reading.ResetsAt.Equal(wantTime) || reading.ResetsAt.Location() != time.UTC {
+					t.Fatalf("Read ResetsAt=%v, want %v (UTC)", reading.ResetsAt, wantTime)
+				}
+			} else if reading.ResetsAt != nil {
+				t.Fatalf("Read ResetsAt=%v, want nil", reading.ResetsAt)
+			}
 
 			dir := t.TempDir()
 			for name, value := range map[string]string{
@@ -203,6 +212,13 @@ func TestClaudeExitZeroStreamRejection(t *testing.T) {
 			if obs.State != tc.wantState || obs.ErrorClass != wantObsClass {
 				t.Fatalf("Observe: state=%q class=%q, want state=%q class=%q", obs.State, obs.ErrorClass, tc.wantState, wantObsClass)
 			}
+			if wantPropagatedResets {
+				if !obs.ResetsAt.Equal(wantTime) || obs.ResetsAt.Location() != time.UTC {
+					t.Fatalf("Observe ResetsAt=%v, want %v (UTC)", obs.ResetsAt, wantTime)
+				}
+			} else if !obs.ResetsAt.IsZero() {
+				t.Fatalf("Observe ResetsAt=%v, want zero", obs.ResetsAt)
+			}
 
 			probe := judgeClaudeProbe(raw, 0)
 			if probe.OK != tc.wantProbeOK {
@@ -211,10 +227,16 @@ func TestClaudeExitZeroStreamRejection(t *testing.T) {
 			if !tc.wantProbeOK && probe.Class != tc.wantClass {
 				t.Fatalf("judgeClaudeProbe: class=%q (verdict=%+v), want class=%q", probe.Class, probe, tc.wantClass)
 			}
+			if wantPropagatedResets {
+				if probe.ResetsAt == nil || !probe.ResetsAt.Equal(wantTime) || probe.ResetsAt.Location() != time.UTC {
+					t.Fatalf("judgeClaudeProbe ResetsAt=%v, want %v (UTC)", probe.ResetsAt, wantTime)
+				}
+			} else if probe.ResetsAt != nil {
+				t.Fatalf("judgeClaudeProbe ResetsAt=%v, want nil", probe.ResetsAt)
+			}
 
 			if tc.wantResetsUnix > 0 {
 				stream := parseClaudeStreamError(raw)
-				wantTime := time.Unix(tc.wantResetsUnix, 0).UTC()
 				if stream.resetsAt == nil || !stream.resetsAt.Equal(wantTime) {
 					t.Fatalf("parseClaudeStreamError resetsAt=%v, want %v", stream.resetsAt, wantTime)
 				}

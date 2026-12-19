@@ -42,7 +42,12 @@ var claudeSpec = &Spec{
 			ev.Code = stream.code
 			ev = evidence.Clean(ev)
 		}
-		return Reading{Session: r.SessionID, Completed: completed, EndedNormally: r.endedNormally() && completed, Class: class, Evidence: ev, CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed), UnrecognizedShapes: r.UnrecognizedShapes()}
+		var resetsAt *time.Time
+		if !completed && class == decide.ErrRateLimit && stream.resetsAt != nil {
+			t := stream.resetsAt.UTC()
+			resetsAt = &t
+		}
+		return Reading{Session: r.SessionID, Completed: completed, EndedNormally: r.endedNormally() && completed, Class: class, ResetsAt: resetsAt, Evidence: ev, CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed), UnrecognizedShapes: r.UnrecognizedShapes()}
 	},
 	ReadLedgerUsage: func(turn Status) *adapter.TurnUsage {
 		r, ok := ParseClaudeResult(turn.Stdout)
@@ -498,6 +503,10 @@ func judgeClaudeProbe(stdout []byte, code int) ProbeVerdict {
 	}
 	if !v.OK && r.APIError != "" {
 		v.Detail += " api_error=" + r.APIError
+	}
+	if !v.OK && v.Class == decide.ErrRateLimit && stream.resetsAt != nil {
+		t := stream.resetsAt.UTC()
+		v.ResetsAt = &t
 	}
 	return v
 }

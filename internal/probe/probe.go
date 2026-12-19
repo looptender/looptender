@@ -142,6 +142,10 @@ func Run(ctx context.Context, c config.Candidate, tier Tier, timeout time.Durati
 	res.OK, res.Detail, res.CredentialExpiresAt = v.OK, v.Detail, v.CredentialExpiresAt
 	if !v.OK {
 		res.ErrorClass = string(v.Class)
+		if v.Class == decide.ErrRateLimit && v.ResetsAt != nil && !v.ResetsAt.IsZero() {
+			t := v.ResetsAt.UTC()
+			res.ResetsAt = &t
+		}
 	}
 	res.Tokens, res.CostUSD = extractProbeUsage(spec, c.Probe.Kind, res.Raw)
 	if spec.Probe.Usage != nil {

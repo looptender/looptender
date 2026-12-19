@@ -332,3 +332,79 @@ func TestCodexClassifiedProbeDoesNotConsultUsage(t *testing.T) {
 		})
 	}
 }
+
+func TestClaudeProbeRateLimitEventResetsAt(t *testing.T) {
+	successResult := `{"type":"result","subtype":"success","is_error":false,"session_id":"s","result":"OK"}`
+	refusalResult := `{"type":"result","subtype":"success","is_error":false,"session_id":"s","stop_reason":"refusal"}`
+	restrictedResult := `{"type":"result","subtype":"success","is_error":false,"session_id":"s","api_error_status":403}`
+
+	for _, tc := range []struct {
+		name           string
+		event          string
+		result         string
+		wantOK         bool
+		wantClass      string
+		wantResetsUnix int64
+	}{
+		{
+			name:           "rejected top-level rate_limit_event sets resetsAt",
+			event:          `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1900000000}}`,
+			result:         successResult,
+			wantOK:         false,
+			wantClass:      "rate_limit",
+			wantResetsUnix: 1900000000,
+		},
+		{
+			name:           "rejected unifiedWindows rate_limit_event sets resetsAt",
+			event:          `{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":1.0,"resetsAt":1900003600,"status":"rejected"}}}}`,
+			result:         successResult,
+			wantOK:         false,
+			wantClass:      "rate_limit",
+			wantResetsUnix: 1900003600,
+		},
+		{
+			name:      "allowed rate_limit_event stays healthy with nil resetsAt",
+			event:     `{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1900000000,"unifiedWindows":{"seven_day":{"utilization":0.22,"resetsAt":1900000000,"status":"allowed"}}}}`,
+			result:    successResult,
+			wantOK:    true,
+			wantClass: "",
+		},
+		{
+			name:      "allowed_warning rate_limit_event stays healthy with nil resetsAt",
+			event:     `{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","unifiedWindows":{"seven_day":{"utilization":0.85,"resetsAt":1900000000,"status":"allowed_warning"}}}}`,
+			result:    successResult,
+			wantOK:    true,
+			wantClass: "",
+		},
+		{
+			name:      "P8 refusal keeps resetsAt nil",
+			event:     `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1900000000}}`,
+			result:    refusalResult,
+			wantOK:    false,
+			wantClass: "refused",
+		},
+		{
+			name:      "P8 restricted keeps resetsAt nil",
+			event:     `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1900000000}}`,
+			result:    restrictedResult,
+			wantOK:    false,
+			wantClass: "restricted",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cli := fake(t, `printf '%s\n' '`+tc.event+`' '`+tc.result+`'`)
+			r := Run(context.Background(), cand("claude", cli), Scheduled, 10*time.Second)
+			if r.OK != tc.wantOK || r.ErrorClass != tc.wantClass {
+				t.Fatalf("got OK=%v ErrorClass=%q, want OK=%v ErrorClass=%q (full: %+v)", r.OK, r.ErrorClass, tc.wantOK, tc.wantClass, r)
+			}
+			if tc.wantResetsUnix > 0 {
+				want := time.Unix(tc.wantResetsUnix, 0).UTC()
+				if r.ResetsAt == nil || !r.ResetsAt.Equal(want) || r.ResetsAt.Location() != time.UTC {
+					t.Fatalf("got ResetsAt=%v, want %v (UTC)", r.ResetsAt, want)
+				}
+			} else if r.ResetsAt != nil {
+				t.Fatalf("got ResetsAt=%v, want nil", r.ResetsAt)
+			}
+		})
+	}
+}

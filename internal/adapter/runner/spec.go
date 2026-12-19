@@ -83,6 +83,7 @@ type Reading struct {
 	EndedNormally      bool
 	Waiting            bool
 	Class              decide.ErrorClass
+	ResetsAt           *time.Time
 	Evidence           evidence.Detail
 	Usage              *adapter.TurnUsage
 	CostUSD            *float64
@@ -140,6 +141,7 @@ type ProbeVerdict struct {
 	Class               decide.ErrorClass
 	Detail              string
 	CredentialExpiresAt *time.Time
+	ResetsAt            *time.Time
 }
 
 func (s *Spec) ObservationInputs() []string {
@@ -406,6 +408,9 @@ func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err err
 		return obs, nil
 	}
 	obs = decide.Observation{State: decide.Error, ErrorClass: r.Class, DeferredInteraction: waiting, Evidence: r.Evidence}
+	if r.Class == decide.ErrRateLimit && r.ResetsAt != nil && !r.ResetsAt.IsZero() {
+		obs.ResetsAt = r.ResetsAt.UTC()
+	}
 	if l := h.spec.Limits; l != nil && obs.ErrorClass == decide.ErrUnknown && !sessionLost {
 		if limits, err := l.Read(ctx, h.set.CLI, envList(h.set.Env)); err == nil && limits.Blocked {
 			obs.ErrorClass, obs.ResetsAt = decide.ErrRateLimit, limits.ResetsAt
