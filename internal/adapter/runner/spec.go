@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"sort"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
@@ -209,7 +210,8 @@ type Headless struct {
 	set  Settings
 	dir  Dir
 
-	capped bool
+	capped        bool
+	turnEndedNano int64
 }
 
 func New(a config.Agent, dir string) (h *Headless, ok bool) {
@@ -319,6 +321,7 @@ var ErrTurnRunning = errors.New("a turn is running or its state is busy")
 var errSessionLost = errors.New("the saved session is not usable; refusing to start a new conversation in its place")
 
 func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err error) {
+	h.setTurnEndedAt(time.Time{})
 	var guard *lock.Lock
 	st, err := h.dir.sampleStatusRetained(h.spec.MaxOutput, nil, &guard)
 	defer func() { guard.Release() }()
@@ -373,6 +376,11 @@ func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err err
 		}
 	}
 	sessionLost = h.needsSessionRecovery(st, reset)
+	if st.ExitCodeKnown && !st.Incomplete && !st.Record.Abandoned && !st.Record.StartedAt.IsZero() {
+		if at, ok := h.dir.FinishedAt(); ok && !at.IsZero() {
+			h.setTurnEndedAt(at)
+		}
+	}
 	guard.Release()
 	guard = nil
 	waiting := h.waiting(r) && !h.dir.waitAdopted(st.Record)
@@ -518,6 +526,26 @@ func turnID(rec Record) string {
 }
 
 func (h *Headless) TellsTurnEnd() bool { return h.spec.Capabilities.TellsTurnEnd }
+
+func (h *Headless) setTurnEndedAt(at time.Time) {
+	if at.IsZero() {
+		atomic.StoreInt64(&h.turnEndedNano, 0)
+		return
+	}
+	if ns := at.UTC().UnixNano(); ns > 0 {
+		atomic.StoreInt64(&h.turnEndedNano, ns)
+		return
+	}
+	atomic.StoreInt64(&h.turnEndedNano, 0)
+}
+
+func (h *Headless) LastTurnEndedAt() (time.Time, bool) {
+	ns := atomic.LoadInt64(&h.turnEndedNano)
+	if ns <= 0 {
+		return time.Time{}, false
+	}
+	return time.Unix(0, ns).UTC(), true
+}
 
 func (h *Headless) LastTurn() (string, bool) {
 	rec, err := h.dir.record()
