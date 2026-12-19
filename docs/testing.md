@@ -560,7 +560,7 @@ Not exercised: a service-managed daemon restart, a host reboot, power loss (the 
 
 ### Large BB lane lists
 
-[BB lane discovery](operations.md#bb-child-awareness) uses up to four concurrent reads once four distinct valid lane IDs remain. In [`TestLargeRosterBoundedDiscovery`](../internal/adapter/bb/child_roster_test.go), a stand-in forces two reads to overlap. The test checks a peak of two to four calls, 151 interaction queries and pending input on the last lane. When the preceding lane returns `null`, discovery stays unverified and the pending ID still reaches the caller. `TestChildRosterCancellation` checks that cancellation leaves the list incomplete.
+[BB lane discovery](operations.md#bb-lane-awareness) uses up to four concurrent reads once four distinct valid lane IDs remain. In [`TestLargeRosterBoundedDiscovery`](../internal/adapter/bb/child_roster_test.go), a stand-in forces two reads to overlap. The test checks a peak of two to four calls, 151 interaction queries and pending input on the last lane. When the preceding lane returns `null`, discovery stays unverified and the pending ID still reaches the caller. `TestChildRosterCancellation` checks that cancellation leaves the list incomplete.
 
 [`TestChildInputEscalationPrecedence`](../internal/decide/children_test.go) checks the decision separately. Confirmed input still calls for a hold when a sibling is unverified. Stop and pause take precedence.
 
