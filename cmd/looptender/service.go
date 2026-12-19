@@ -34,24 +34,30 @@ type serviceReport struct {
 	Message           string               `json:"message"`
 	ActiveState       string               `json:"activeState,omitempty"`
 	UnitFileState     string               `json:"unitFileState,omitempty"`
-	Execution         *serviceExecution    `json:"execution,omitempty"`
-	Binding           *serviceBinding      `json:"binding,omitempty"`
-	Executable        *serviceBinary       `json:"executable,omitempty"`
-	Health            *serviceHealth       `json:"health,omitempty"`
-	Daemon            *daemonStatus        `json:"daemon,omitempty"`
+	BootStart         string               `json:"bootStart,omitempty"`
+	BootStartFix      string               `json:"bootStartFix,omitempty"`
+	bootStartMessage  string
+	Execution         *serviceExecution `json:"execution,omitempty"`
+	Binding           *serviceBinding   `json:"binding,omitempty"`
+	Executable        *serviceBinary    `json:"executable,omitempty"`
+	Health            *serviceHealth    `json:"health,omitempty"`
+	Daemon            *daemonStatus     `json:"daemon,omitempty"`
 }
 
 func serviceCommand(e env, args []string, h serviceHost) int {
 	if len(args) == 0 {
-		e.errf("usage: looptender service install|remove|status|budget [-c config] [--dry-run] [--json]")
+		e.errf("usage: looptender service install|remove|status|budget|print-system-unit [-c config] [--dry-run] [--json]")
 		return exitUsage
 	}
 	op, args := args[0], args[1:]
 	if op == "budget" {
 		return serviceBudgetCommand(e, args, h)
 	}
+	if op == "print-system-unit" {
+		return servicePrintSystemUnitCommand(e, args)
+	}
 	if op != "install" && op != "remove" && op != "status" {
-		e.errf("service: expected install, remove, status, or budget")
+		e.errf("service: expected install, remove, status, budget, or print-system-unit")
 		return exitUsage
 	}
 	fs := flag.NewFlagSet("service "+op, flag.ContinueOnError)
@@ -197,6 +203,10 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 		if p.Backend == "systemd" {
 			ss := inspectSystemd(e.ctx, h, p)
 			r.Registration, r.ActiveState, r.UnitFileState = ss.registration, ss.active, ss.unitFile
+			if exists || ss.registration == "loaded" {
+				bs := inspectSystemdBootStart(e.ctx, p, ss)
+				r.BootStart, r.BootStartFix, r.bootStartMessage = bs.Status, bs.Fix, bs.Message
+			}
 			if exists && ss.registration == "loaded" {
 				x := inspectSystemdExecution(e.ctx, h, p, ss.active)
 				r.Execution = &x
@@ -399,6 +409,12 @@ func printService(e env, r serviceReport, asJSON bool, code int) int {
 		}
 		if r.ActiveState != "" {
 			fmt.Fprintf(e.stdout, "unit: active %s; enablement %s\n", r.ActiveState, r.UnitFileState)
+		}
+		if r.BootStart != "" {
+			fmt.Fprintf(e.stdout, "boot start: %s; %s\n", r.BootStart, r.bootStartMessage)
+			if r.BootStartFix != "" {
+				fmt.Fprintf(e.stdout, "  Next: %s\n", r.BootStartFix)
+			}
 		}
 		if r.Health != nil {
 			fmt.Fprintf(e.stdout, "service health: %s\n", r.Health.Status)
