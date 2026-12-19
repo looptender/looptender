@@ -284,3 +284,135 @@ func TestHintCorruptFileFailsClosed(t *testing.T) {
 		t.Fatalf("corrupt wake-hint.json must not run check, calls = %q", h.bbCalls())
 	}
 }
+
+func TestHintStatsMissingFileIsReadOnly(t *testing.T) {
+	h := newHintTestEnv(t)
+
+	code, out, errs := h.run("-c", h.cfgPath, "--stats")
+	if code != exitOK {
+		t.Fatalf("stats text code = %d, stderr = %s", code, errs)
+	}
+	if !strings.Contains(out, "present=false") || !strings.Contains(out, "loop=hint-example") {
+		t.Fatalf("unexpected stats text output: %q", out)
+	}
+
+	code, jsonOut, errs := h.run("-c", h.cfgPath, "--stats", "--json")
+	if code != exitOK {
+		t.Fatalf("stats json code = %d, stderr = %s", code, errs)
+	}
+	var parsed hintStatsOutput
+	if err := json.Unmarshal([]byte(jsonOut), &parsed); err != nil {
+		t.Fatalf("unmarshal stats json: %v\nstdout: %s", err, jsonOut)
+	}
+	if parsed.Present || parsed.Loop != "hint-example" || parsed.Summary.TotalTriggered != 0 {
+		t.Fatalf("unexpected missing stats output: %+v", parsed)
+	}
+	if _, err := os.Lstat(h.stateDir); !os.IsNotExist(err) {
+		t.Fatalf("--stats created stateDir when wake-hint.json was missing")
+	}
+}
+
+func TestHintStatsRejectsInvalidCombinationsAndArgs(t *testing.T) {
+	h := newHintTestEnv(t)
+
+	cases := []struct {
+		name string
+		args []string
+	}{
+		{name: "stats with positional arg", args: []string{"-c", h.cfgPath, "--stats", "extra"}},
+		{name: "stats with unknown flag", args: []string{"-c", h.cfgPath, "--stats", "--bogus"}},
+		{name: "stats with source", args: []string{"-c", h.cfgPath, "--stats", "--source", "cli"}},
+		{name: "stats with event-id", args: []string{"-c", h.cfgPath, "--stats", "--event-id", "ev-1"}},
+		{name: "stats with check", args: []string{"-c", h.cfgPath, "--stats", "--check"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, _, _ := h.run(tc.args...)
+			if code != exitUsage {
+				t.Fatalf("code = %d, want %d", code, exitUsage)
+			}
+		})
+	}
+}
+
+func TestHintStatsReportsCountsAndDelays(t *testing.T) {
+	h := newHintTestEnv(t)
+	pol := wakehint.Policy{MinInterval: 15 * time.Second, MaxPerHour: 60}
+
+	if _, err := wakehint.Record(h.stateDir, wakehint.Hint{
+		Source:     wakehint.SourceHeadlessExit,
+		EventID:    "stats-evt-1",
+		ReceivedAt: h.now,
+	}, pol, h.now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wakehint.Record(h.stateDir, wakehint.Hint{
+		Source:     wakehint.SourceHeadlessExit,
+		EventID:    "stats-evt-1",
+		ReceivedAt: h.now.Add(100 * time.Millisecond),
+	}, pol, h.now.Add(100*time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := wakehint.ConsumePending(h.stateDir, pol, h.now.Add(250*time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wakehint.Record(h.stateDir, wakehint.Hint{
+		Source:     wakehint.SourceHook,
+		EventID:    "stats-evt-2",
+		ReceivedAt: h.now.Add(5 * time.Second),
+	}, pol, h.now.Add(5*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	code, textOut, errs := h.run("-c", h.cfgPath, "--stats")
+	if code != exitOK {
+		t.Fatalf("stats text code = %d, stderr = %s", code, errs)
+	}
+	for _, want := range []string{
+		"present=true",
+		"recorded=2",
+		"triggered=1",
+		"duplicated=1",
+		"rate_limited=1",
+		"samples=1",
+		"delay_ms=250/250/250",
+		"source=headless_exit",
+		"source=hook",
+	} {
+		if !strings.Contains(textOut, want) {
+			t.Fatalf("stats text missing %q:\n%s", want, textOut)
+		}
+	}
+
+	code, jsonOut, errs := h.run("-c", h.cfgPath, "--stats", "--json")
+	if code != exitOK {
+		t.Fatalf("stats json code = %d, stderr = %s", code, errs)
+	}
+	var parsed hintStatsOutput
+	if err := json.Unmarshal([]byte(jsonOut), &parsed); err != nil {
+		t.Fatalf("unmarshal stats json: %v\nstdout: %s", err, jsonOut)
+	}
+	if !parsed.Present || !parsed.Pending || parsed.Summary.TotalTriggered != 1 || parsed.Summary.TotalDuplicated != 1 || parsed.Summary.TotalRateLimited != 1 {
+		t.Fatalf("unexpected stats json: %+v", parsed)
+	}
+	if len(parsed.RecentDelays) != 1 || parsed.RecentDelays[0].DelayMs != 250 || parsed.RecentDelays[0].Source != wakehint.SourceHeadlessExit {
+		t.Fatalf("unexpected recentDelays: %+v", parsed.RecentDelays)
+	}
+	if strings.Contains(jsonOut, "stats-evt-1") || strings.Contains(jsonOut, "stats-evt-2") {
+		t.Fatalf("stats json leaked raw event id: %s", jsonOut)
+	}
+}
+
+func TestHintStatsCorruptFileFailsClosed(t *testing.T) {
+	h := newHintTestEnv(t)
+	if err := os.MkdirAll(h.stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.stateDir, wakehint.FileName), []byte("{corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, _ := h.run("-c", h.cfgPath, "--stats")
+	if code != exitFailed {
+		t.Fatalf("corrupt --stats code = %d, want %d", code, exitFailed)
+	}
+}

@@ -25,6 +25,7 @@ const (
 	MaxPerHourCeiling  = 240
 	MaxEventIDLen      = 64
 	MaxSeenEventIDs    = 64
+	MaxRecentDelays    = 32
 	RateWindow         = time.Hour
 	maxRecordBytes     = 256 * 1024
 )
@@ -87,6 +88,41 @@ type Policy struct {
 	MaxPerHour  int
 }
 
+type SourceMetrics struct {
+	Recorded    int `json:"recorded,omitempty"`
+	Triggered   int `json:"triggered,omitempty"`
+	Coalesced   int `json:"coalesced,omitempty"`
+	Duplicated  int `json:"duplicated,omitempty"`
+	RateLimited int `json:"rateLimited,omitempty"`
+	Expired     int `json:"expired,omitempty"`
+}
+
+type DelaySample struct {
+	Source      Source    `json:"source"`
+	ReceivedAt  time.Time `json:"receivedAt"`
+	TriggeredAt time.Time `json:"triggeredAt"`
+	DelayMs     int64     `json:"delayMs"`
+}
+
+type Metrics struct {
+	BySource     map[Source]SourceMetrics `json:"bySource,omitempty"`
+	RecentDelays []DelaySample            `json:"recentDelays,omitempty"`
+}
+
+type MetricsSummary struct {
+	TotalRecorded    int                      `json:"totalRecorded"`
+	TotalTriggered   int                      `json:"totalTriggered"`
+	TotalCoalesced   int                      `json:"totalCoalesced"`
+	TotalDuplicated  int                      `json:"totalDuplicated"`
+	TotalRateLimited int                      `json:"totalRateLimited"`
+	TotalExpired     int                      `json:"totalExpired"`
+	SampleCount      int                      `json:"sampleCount"`
+	MinDelayMs       *int64                   `json:"minDelayMs,omitempty"`
+	MedianDelayMs    *int64                   `json:"medianDelayMs,omitempty"`
+	MaxDelayMs       *int64                   `json:"maxDelayMs,omitempty"`
+	BySource         map[Source]SourceMetrics `json:"bySource,omitempty"`
+}
+
 type File struct {
 	Version         int         `json:"version"`
 	Pending         bool        `json:"pending"`
@@ -97,6 +133,55 @@ type File struct {
 	LastTriggeredAt time.Time   `json:"lastTriggeredAt,omitempty"`
 	RecentTriggers  []time.Time `json:"recentTriggers,omitempty"`
 	SeenEventIDs    []string    `json:"seenEventIds,omitempty"`
+	Metrics         *Metrics    `json:"metrics,omitempty"`
+}
+
+func (f File) Summary() MetricsSummary {
+	return f.Metrics.Summary()
+}
+
+func (m *Metrics) Summary() MetricsSummary {
+	var out MetricsSummary
+	if m == nil {
+		return out
+	}
+	if len(m.BySource) > 0 {
+		out.BySource = make(map[Source]SourceMetrics, len(m.BySource))
+		for src, sm := range m.BySource {
+			out.BySource[src] = sm
+			out.TotalRecorded += sm.Recorded
+			out.TotalTriggered += sm.Triggered
+			out.TotalCoalesced += sm.Coalesced
+			out.TotalDuplicated += sm.Duplicated
+			out.TotalRateLimited += sm.RateLimited
+			out.TotalExpired += sm.Expired
+		}
+	}
+	if len(m.RecentDelays) > 0 {
+		delays := make([]int64, len(m.RecentDelays))
+		for i, d := range m.RecentDelays {
+			v := d.DelayMs
+			if v < 0 {
+				v = 0
+			}
+			delays[i] = v
+		}
+		slices.Sort(delays)
+		n := len(delays)
+		minVal := delays[0]
+		maxVal := delays[n-1]
+		var medVal int64
+		if n%2 == 1 {
+			medVal = delays[n/2]
+		} else {
+			medVal = (delays[n/2-1] + delays[n/2]) / 2
+		}
+		out.SampleCount = n
+		out.MinDelayMs = &minVal
+		out.MedianDelayMs = &medVal
+		out.MaxDelayMs = &maxVal
+	}
+	return out
 }
 
 type Result struct {
@@ -170,28 +255,43 @@ func Evaluate(prev File, hint Hint, policy Policy, now time.Time) (File, Result,
 		return prev, Result{}, errors.New("evaluation time is required")
 	}
 	now = now.UTC()
+	if now.Unix() < 0 {
+		return prev, Result{}, errors.New("evaluation time must not be negative")
+	}
+	if !hint.ReceivedAt.IsZero() && hint.ReceivedAt.UTC().Unix() < 0 {
+		return prev, Result{}, errors.New("hint receivedAt must not be negative")
+	}
+	if !hint.ExpiresAt.IsZero() && hint.ExpiresAt.UTC().Unix() < 0 {
+		return prev, Result{}, errors.New("hint expiresAt must not be negative")
+	}
 
 	if !hint.ExpiresAt.IsZero() && !now.Before(hint.ExpiresAt.UTC()) {
-		return prev, Result{
+		next := cloneFile(prev)
+		next.Version = Version
+		recordSourceVerdict(&next, hint.Source, VerdictExpired)
+		return next, Result{
 			Verdict:        VerdictExpired,
 			Source:         hint.Source,
 			EventID:        hint.EventID,
 			Pending:        prev.Pending,
 			CoalescedCount: prev.CoalescedCount,
 			Recorded:       false,
-			State:          prev,
+			State:          next,
 		}, nil
 	}
 
 	if hint.EventID != "" && slices.Contains(prev.SeenEventIDs, hint.EventID) {
-		return prev, Result{
+		next := cloneFile(prev)
+		next.Version = Version
+		recordSourceVerdict(&next, hint.Source, VerdictDuplicate)
+		return next, Result{
 			Verdict:        VerdictDuplicate,
 			Source:         hint.Source,
 			EventID:        hint.EventID,
 			Pending:        prev.Pending,
 			CoalescedCount: prev.CoalescedCount,
 			Recorded:       false,
-			State:          prev,
+			State:          next,
 		}, nil
 	}
 
@@ -201,16 +301,24 @@ func Evaluate(prev File, hint Hint, policy Policy, now time.Time) (File, Result,
 	if hint.EventID != "" {
 		next.SeenEventIDs = appendEventID(next.SeenEventIDs, hint.EventID)
 	}
+	receivedAt := now
+	if !hint.ReceivedAt.IsZero() && !hint.ReceivedAt.UTC().After(now) {
+		receivedAt = hint.ReceivedAt.UTC()
+	}
 	next.LastHintAt = now
+	if next.Pending && !next.FirstPendingAt.IsZero() && next.LastHintAt.Before(next.FirstPendingAt) {
+		next.LastHintAt = next.FirstPendingAt
+	}
 	next.LastSource = hint.Source
 
 	retryAfter := rateLimitRetryAfter(next, pol, now)
 	if retryAfter > 0 {
 		if !next.Pending {
 			next.Pending = true
-			next.FirstPendingAt = now
+			next.FirstPendingAt = receivedAt
 		}
 		next.CoalescedCount++
+		recordSourceVerdict(&next, hint.Source, VerdictRateLimited)
 		return next, Result{
 			Verdict:        VerdictRateLimited,
 			Source:         hint.Source,
@@ -226,6 +334,7 @@ func Evaluate(prev File, hint Hint, policy Policy, now time.Time) (File, Result,
 	if prev.Pending {
 		next.Pending = true
 		next.CoalescedCount++
+		recordSourceVerdict(&next, hint.Source, VerdictCoalesced)
 		return next, Result{
 			Verdict:        VerdictCoalesced,
 			Source:         hint.Source,
@@ -238,8 +347,9 @@ func Evaluate(prev File, hint Hint, policy Policy, now time.Time) (File, Result,
 	}
 
 	next.Pending = true
-	next.FirstPendingAt = now
+	next.FirstPendingAt = receivedAt
 	next.CoalescedCount = 0
+	recordSourceVerdict(&next, hint.Source, VerdictRun)
 	return next, Result{
 		Verdict:        VerdictRun,
 		Source:         hint.Source,
@@ -255,6 +365,31 @@ func MarkTriggered(prev File, now time.Time) File {
 	now = now.UTC()
 	next := cloneFile(prev)
 	next.Version = Version
+	receivedAt := prev.FirstPendingAt
+	if receivedAt.IsZero() {
+		receivedAt = prev.LastHintAt
+	}
+	if receivedAt.IsZero() {
+		receivedAt = now
+	}
+	receivedAt = receivedAt.UTC()
+	delayMs := now.Sub(receivedAt).Milliseconds()
+	if delayMs < 0 || now.Before(receivedAt) {
+		delayMs = 0
+		receivedAt = now
+	}
+	if prev.LastSource.Valid() {
+		m := ensureMetrics(&next)
+		sm := m.BySource[prev.LastSource]
+		sm.Triggered++
+		m.BySource[prev.LastSource] = sm
+		m.RecentDelays = appendDelaySample(m.RecentDelays, DelaySample{
+			Source:      prev.LastSource,
+			ReceivedAt:  receivedAt,
+			TriggeredAt: now,
+			DelayMs:     delayMs,
+		})
+	}
 	next.Pending = false
 	next.CoalescedCount = 0
 	next.FirstPendingAt = time.Time{}
@@ -355,6 +490,9 @@ func record(stateDir string, hint Hint, policy Policy, now time.Time, consumeOnR
 	}
 	defer l.Release()
 
+	_, statErr := os.Lstat(filepath.Join(stateDir, FileName))
+	existed := statErr == nil
+
 	prev, err := Load(stateDir)
 	if err != nil {
 		return Result{}, err
@@ -364,6 +502,11 @@ func record(stateDir string, hint Hint, policy Policy, now time.Time, consumeOnR
 		return Result{}, err
 	}
 	if !res.Recorded {
+		if existed {
+			if err := Save(stateDir, next); err != nil {
+				return Result{}, err
+			}
+		}
 		return res, nil
 	}
 	if consumeOnRun && res.Verdict == VerdictRun {
@@ -498,7 +641,109 @@ func validateFile(f File) error {
 			return err
 		}
 	}
+	if err := validateTimestamp("firstPendingAt", f.FirstPendingAt); err != nil {
+		return err
+	}
+	if err := validateTimestamp("lastHintAt", f.LastHintAt); err != nil {
+		return err
+	}
+	if err := validateTimestamp("lastTriggeredAt", f.LastTriggeredAt); err != nil {
+		return err
+	}
+	if !f.FirstPendingAt.IsZero() && !f.LastHintAt.IsZero() && f.LastHintAt.Before(f.FirstPendingAt) {
+		return errors.New("lastHintAt must not precede firstPendingAt")
+	}
+	for _, ts := range f.RecentTriggers {
+		if ts.IsZero() || ts.Unix() < 0 {
+			return errors.New("recentTriggers contains invalid timestamp")
+		}
+	}
+	if f.Metrics != nil {
+		if err := validateMetrics(f.Metrics); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func validateTimestamp(name string, t time.Time) error {
+	if !t.IsZero() && t.Unix() < 0 {
+		return fmt.Errorf("%s must not be negative", name)
+	}
+	return nil
+}
+
+func validateMetrics(m *Metrics) error {
+	for src, sm := range m.BySource {
+		if !src.Valid() {
+			return fmt.Errorf("metrics.bySource contains invalid source %q", src)
+		}
+		if sm.Recorded < 0 || sm.Triggered < 0 || sm.Coalesced < 0 || sm.Duplicated < 0 || sm.RateLimited < 0 || sm.Expired < 0 {
+			return fmt.Errorf("metrics.bySource[%q] contains negative counter", src)
+		}
+	}
+	if len(m.RecentDelays) > MaxRecentDelays {
+		return fmt.Errorf("metrics.recentDelays exceeds %d entries", MaxRecentDelays)
+	}
+	for _, d := range m.RecentDelays {
+		if !d.Source.Valid() {
+			return fmt.Errorf("metrics.recentDelays contains invalid source %q", d.Source)
+		}
+		if d.ReceivedAt.IsZero() || d.ReceivedAt.Unix() < 0 {
+			return errors.New("metrics.recentDelays contains invalid receivedAt")
+		}
+		if d.TriggeredAt.IsZero() || d.TriggeredAt.Unix() < 0 {
+			return errors.New("metrics.recentDelays contains invalid triggeredAt")
+		}
+		if d.TriggeredAt.Before(d.ReceivedAt) {
+			return errors.New("metrics.recentDelays triggeredAt must not precede receivedAt")
+		}
+		if d.DelayMs < 0 {
+			return errors.New("metrics.recentDelays delayMs must not be negative")
+		}
+	}
+	return nil
+}
+
+func ensureMetrics(f *File) *Metrics {
+	if f.Metrics == nil {
+		f.Metrics = &Metrics{}
+	}
+	if f.Metrics.BySource == nil {
+		f.Metrics.BySource = make(map[Source]SourceMetrics)
+	}
+	return f.Metrics
+}
+
+func recordSourceVerdict(f *File, src Source, v Verdict) {
+	if !src.Valid() {
+		return
+	}
+	m := ensureMetrics(f)
+	sm := m.BySource[src]
+	switch v {
+	case VerdictRun:
+		sm.Recorded++
+	case VerdictCoalesced:
+		sm.Recorded++
+		sm.Coalesced++
+	case VerdictRateLimited:
+		sm.Recorded++
+		sm.RateLimited++
+	case VerdictDuplicate:
+		sm.Duplicated++
+	case VerdictExpired:
+		sm.Expired++
+	}
+	m.BySource[src] = sm
+}
+
+func appendDelaySample(samples []DelaySample, s DelaySample) []DelaySample {
+	out := append(samples, s)
+	if len(out) > MaxRecentDelays {
+		out = out[len(out)-MaxRecentDelays:]
+	}
+	return out
 }
 
 func cloneFile(f File) File {
@@ -510,6 +755,20 @@ func cloneFile(f File) File {
 	if len(f.SeenEventIDs) > 0 {
 		out.SeenEventIDs = make([]string, len(f.SeenEventIDs))
 		copy(out.SeenEventIDs, f.SeenEventIDs)
+	}
+	if f.Metrics != nil {
+		m := &Metrics{}
+		if len(f.Metrics.BySource) > 0 {
+			m.BySource = make(map[Source]SourceMetrics, len(f.Metrics.BySource))
+			for k, v := range f.Metrics.BySource {
+				m.BySource[k] = v
+			}
+		}
+		if len(f.Metrics.RecentDelays) > 0 {
+			m.RecentDelays = make([]DelaySample, len(f.Metrics.RecentDelays))
+			copy(m.RecentDelays, f.Metrics.RecentDelays)
+		}
+		out.Metrics = m
 	}
 	return out
 }
