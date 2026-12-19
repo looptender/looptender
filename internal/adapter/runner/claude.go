@@ -35,7 +35,7 @@ var claudeSpec = &Spec{
 		class := r.Class()
 		turnTokens, sessionTokens := r.tokens()
 		completed := !r.IsError && class == decide.ErrUnknown && turn.ExitCode == 0
-		return Reading{Session: r.SessionID, Completed: completed, EndedNormally: r.endedNormally(), Class: class, Evidence: r.evidence(turn), CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed)}
+		return Reading{Session: r.SessionID, Completed: completed, EndedNormally: r.endedNormally(), Class: class, Evidence: r.evidence(turn), CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed), UnrecognizedShapes: r.UnrecognizedShapes()}
 	},
 	ReadLedgerUsage: func(turn Status) *adapter.TurnUsage {
 		r, ok := ParseClaudeResult(turn.Stdout)
@@ -200,6 +200,47 @@ func (r ClaudeResult) models() map[string]ModelCost {
 }
 
 func (r ClaudeResult) Refused() bool { return r.StopReason == "refusal" }
+
+func (r ClaudeResult) UnrecognizedShapes() []adapter.UnrecognizedShape {
+	var out []adapter.UnrecognizedShape
+	if r.Subtype != "" && !knownClaudeSubtype(r.Subtype) && adapter.ClassifyCode(r.Subtype) == decide.ErrUnknown {
+		out = append(out, adapter.UnrecognizedShape{Source: "claude_result", Kind: "enum_value", Key: "subtype:" + r.Subtype})
+	}
+	if r.StopReason != "" && !knownClaudeStopReason(r.StopReason) {
+		out = append(out, adapter.UnrecognizedShape{Source: "claude_result", Kind: "enum_value", Key: "stop_reason:" + r.StopReason})
+	}
+	if r.TerminalReason != "" && !knownClaudeTerminalReason(r.TerminalReason) && adapter.ClassifyCode(r.TerminalReason) == decide.ErrUnknown {
+		out = append(out, adapter.UnrecognizedShape{Source: "claude_result", Kind: "enum_value", Key: "terminal_reason:" + r.TerminalReason})
+	}
+	if r.APIError != "" && adapter.ClassifyCode(r.APIError) == decide.ErrUnknown {
+		out = append(out, adapter.UnrecognizedShape{Source: "claude_result", Kind: "error_code", Key: "api_error:" + r.APIError})
+	}
+	return out
+}
+
+func knownClaudeSubtype(v string) bool {
+	switch v {
+	case "success", "error_during_execution", "error_max_turns", "error_max_budget_usd", "error_max_structured_output_retries":
+		return true
+	}
+	return false
+}
+
+func knownClaudeStopReason(v string) bool {
+	switch v {
+	case "end_turn", "max_tokens", "stop_sequence", "tool_use", "pause_turn", "refusal", "model_context_window_exceeded":
+		return true
+	}
+	return false
+}
+
+func knownClaudeTerminalReason(v string) bool {
+	switch v {
+	case "completed", "aborted_streaming", "aborted_tools", "max_turns", "blocking_limit", "rapid_refill_breaker", "prompt_too_long", "image_error", "model_error", "stop_hook_prevented", "hook_stopped", "tool_deferred", "api_error":
+		return true
+	}
+	return false
+}
 
 func ParseClaudeResult(stdout []byte) (ClaudeResult, bool) {
 	r, _, ok := claudeResult(stdout)

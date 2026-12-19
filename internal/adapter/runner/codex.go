@@ -30,7 +30,7 @@ var codexSpec = &Spec{
 		if o.Evidence.Source != "" {
 			o.Evidence.ExitCode = runnerEvidence(turn).ExitCode
 		}
-		return Reading{Session: o.ThreadID, Completed: o.Completed && !o.Failed && turn.ExitCode == 0, EndedNormally: !decide.Declined(o.Class), Class: o.Class, Evidence: o.Evidence, Usage: o.Usage}
+		return Reading{Session: o.ThreadID, Completed: o.Completed && !o.Failed && turn.ExitCode == 0, EndedNormally: !decide.Declined(o.Class), Class: o.Class, Evidence: o.Evidence, Usage: o.Usage, UnrecognizedShapes: o.UnrecognizedShapes}
 	},
 	Limits: &LimitLookup{
 		UsageSource: "codex_rate_limits_read",
@@ -67,16 +67,29 @@ func NewCodex(cfg config.Codex, dir string) *Headless {
 }
 
 type CodexOutcome struct {
-	Evidence  evidence.Detail
-	ThreadID  string
-	Completed bool
-	Failed    bool
-	Class     decide.ErrorClass
-	Usage     *adapter.TurnUsage
+	Evidence           evidence.Detail
+	ThreadID           string
+	Completed          bool
+	Failed             bool
+	Class              decide.ErrorClass
+	Usage              *adapter.TurnUsage
+	UnrecognizedShapes []adapter.UnrecognizedShape
 }
 
 func ParseCodexEvents(stdout []byte) CodexOutcome {
 	out := CodexOutcome{Class: decide.ErrUnknown}
+	seenShapes := make(map[adapter.UnrecognizedShape]struct{})
+	addShape := func(kind, key string) {
+		if key == "" {
+			return
+		}
+		s := adapter.UnrecognizedShape{Source: "codex_events", Kind: kind, Key: key}
+		if _, dup := seenShapes[s]; dup {
+			return
+		}
+		seenShapes[s] = struct{}{}
+		out.UnrecognizedShapes = append(out.UnrecognizedShapes, s)
+	}
 	sc := bufio.NewScanner(bytes.NewReader(stdout))
 	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	for sc.Scan() {
@@ -98,15 +111,25 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 		switch e.Type {
 		case "thread.started":
 			out.ThreadID = e.ThreadID
+		case "turn.started", "item.started", "item.updated", "item.completed":
 		case "turn.completed":
 			out.Completed, out.Failed = true, false
 			out.Usage = codexUsage(e.Usage)
 			out.Evidence = evidence.Clean(evidence.Detail{Source: "codex_events"})
 		case "turn.failed", "error":
 			out.Failed = true
+			if e.Code != "" && adapter.ClassifyCode(e.Code) == decide.ErrUnknown {
+				addShape("error_code", "code:"+e.Code)
+			}
 			codes := []string{e.Code}
 			detail := evidence.Detail{Source: "codex_events", Code: e.Code, HTTPStatus: e.Status}
 			if e.Error != nil {
+				if e.Error.Code != "" && adapter.ClassifyCode(e.Error.Code) == decide.ErrUnknown {
+					addShape("error_code", "code:"+e.Error.Code)
+				}
+				if e.Error.Type != "" && adapter.ClassifyCode(e.Error.Type) == decide.ErrUnknown {
+					addShape("error_code", "type:"+e.Error.Type)
+				}
 				detail.Category = e.Error.Type
 				if e.Error.Status != nil {
 					detail.HTTPStatus = e.Error.Status
@@ -129,6 +152,10 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 			if cl := adapter.Classify(codes...); cl != decide.ErrUnknown && (!decide.Declined(out.Class) || cl != out.Class && adapter.Prefer(out.Class, cl) == cl) {
 				out.Class = cl
 				out.Evidence = cleaned
+			}
+		default:
+			if e.Type != "" {
+				addShape("event_type", e.Type)
 			}
 		}
 	}
