@@ -506,6 +506,43 @@ check and the open. Comparing the opened file with the checked one catches a
 file swapped for another regular file in that gap. A summary that takes more
 than 20 seconds is cancelled and left out, not left running.
 
+## Progress bar
+
+When a structured local progress record (`away/progress.json`) exists for the
+absence, Looptender builds a segmented progress bar from it without network
+calls or transcript reads:
+
+- **Modes.** When the record names a `release`, each segment represents an item
+  on that release's list (for example, `6 of 11 v0.6.0 items · +3`). Without a
+  release list, each segment represents a pull request merged while away in
+  merge order (`3 shipped`, or `1 shipped`). The bar is full only when every
+  item is `verified_live`.
+- **Four honest stages.** Each segment is `verified_live` (solid brand blue),
+  `installed` (lighter blue), `merged` (diagonal blue hatching) or `todo`
+  (neutral track):
+  - `installed` is kept only for Looptender's own repository when the item's
+    merge commit is verified present in the loops' running build; otherwise it
+    downgrades to `merged`.
+  - `verified_live` is kept only when a recorded live-evidence entry names a
+    non-empty writer; agent writers are labelled explicitly (`agent: <writer>`),
+    and a missing writer downgrades cleanly so nothing unverified claims
+    `verified_live`.
+- **Accessible and reduced-motion safe.** The plain-text `altText` and SVG
+  legend carry the exact stage counts so meaning never relies on colour, with a
+  vertical start-time divider separating pre-away items from items moved while
+  away. Moved-while-away segments use a 360 ms fill with a 60 ms stagger that
+  turns off completely under `prefers-reduced-motion` or when rendered with
+  reduced motion enabled.
+- **CLI and API.** `looptender away status`, `looptender away summary`, and
+  `looptender back` print a compact `progress:` / `Progress:` line when
+  progress data is present for the absence, and include `progress` in `--json`
+  output. `GET api/v2/away` attaches optional `progress` when present,
+  withholding item ids, labels, commits and writer names unless `?identifiers=1`
+  is requested.
+
+Status: fixture- and unit-tested only; live visual acceptance in Studio and
+`--confetti` / `--demo` remain open.
+
 ## Studio
 
 Studio's Away page and its "I'm back" button use the same steps through the
@@ -523,7 +560,8 @@ absence.
 The away state lives in Looptender's user state folder under `away/`, in a
 private directory: `state.json` holds the current or latest absence,
 `history.jsonl` keeps every version of every absence, `digests.jsonl` keeps
-the digests sent, and `queue.jsonl` keeps one line per queued question (the
+the digests sent, `progress.json` holds optional structured progress items for
+an absence, and `queue.jsonl` keeps one line per queued question (the
 away id, the loop, the time, the size and the digest of its text). The text is a
 file of its own under `questions/`, private like the rest, removed by a later
 question once its absence has been over for 30 days. All are plain files

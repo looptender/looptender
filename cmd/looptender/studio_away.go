@@ -73,6 +73,7 @@ type studioAwayDoc struct {
 	Levels        []studioAwayLevel `json:"levels"`
 	Projects      []string          `json:"projects"`
 	Summary       *away.Summary     `json:"summary,omitempty"`
+	Progress      *away.ProgressBar `json:"progress,omitempty"`
 
 	Digests []studioAwayDigestEntry `json:"digests,omitempty"`
 }
@@ -158,6 +159,29 @@ func studioAwayMask(s *away.Summary) {
 	for i := range s.Decisions {
 		s.Decisions[i].File = studioWithheld
 	}
+	s.Progress = studioAwayMaskProgress(s.Progress)
+}
+
+func studioAwayMaskProgress(p *away.ProgressBar) *away.ProgressBar {
+	if p == nil {
+		return nil
+	}
+	out := *p
+	out.Items = make([]away.ProgressItem, len(p.Items))
+	for i, item := range p.Items {
+		item.ID = studioWithheld
+		item.Label = studioWithheld
+		item.Commit = ""
+		if item.EvidenceWriter != "" {
+			if item.WriterKind == away.WriterAgent {
+				item.EvidenceWriter = away.WriterAgent
+			} else {
+				item.EvidenceWriter = studioWithheld
+			}
+		}
+		out.Items[i] = item
+	}
+	return &out
 }
 
 func studioAwayCanStart(c *panelChanges, session string) bool {
@@ -184,6 +208,12 @@ func (s *studioAPI) serveAway(w http.ResponseWriter, r *http.Request, h *panelHa
 	}
 	if rec != nil {
 		doc.Digests = studioAwayDigests(rec.ID)
+		if bar := awayLoadProgressBar(*rec); bar != nil {
+			if !identifiers {
+				bar = studioAwayMaskProgress(bar)
+			}
+			doc.Progress = bar
+		}
 		if sum, ok := awayBuildSummaryWithin(r.Context(), *rec, s.reader.directory, awayNow().UTC()); ok {
 			sum = studioAwayQuestions(rec.ID, sum, studioAwayQuestionGuard(doc.CanStart, identifiers))
 			if !identifiers {
