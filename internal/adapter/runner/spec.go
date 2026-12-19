@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"sort"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -76,19 +77,20 @@ type Settings struct {
 }
 
 type Reading struct {
-	Session       string
-	UnsafeSession bool
-	Completed     bool
-	EndedNormally bool
-	Waiting       bool
-	Class         decide.ErrorClass
-	Evidence      evidence.Detail
-	Usage         *adapter.TurnUsage
-	CostUSD       *float64
-	Models        map[string]ModelCost
-	TurnTokens    float64
-	SessionTokens float64
-	NoUsage       string
+	Session            string
+	UnsafeSession      bool
+	Completed          bool
+	EndedNormally      bool
+	Waiting            bool
+	Class              decide.ErrorClass
+	Evidence           evidence.Detail
+	Usage              *adapter.TurnUsage
+	CostUSD            *float64
+	Models             map[string]ModelCost
+	TurnTokens         float64
+	SessionTokens      float64
+	NoUsage            string
+	UnrecognizedShapes []adapter.UnrecognizedShape
 }
 
 type Limits struct {
@@ -207,6 +209,11 @@ func KeepsSessionFile(adapterName string) bool {
 	return ok || adapterName == "cursor"
 }
 
+type unrecognizedShapesBox struct {
+	mu    sync.Mutex
+	items []adapter.UnrecognizedShape
+}
+
 type Headless struct {
 	spec *Spec
 	set  Settings
@@ -214,14 +221,17 @@ type Headless struct {
 
 	capped        bool
 	turnEndedNano int64
+	shapes        *unrecognizedShapesBox
 }
+
+var _ adapter.UnrecognizedShapeReader = (*Headless)(nil)
 
 func New(a config.Agent, dir string) (h *Headless, ok bool) {
 	spec, set, ok := Resolve(a)
 	if !ok || (spec.Prompt != PromptStdin && spec.Prompt != PromptFile) {
 		return nil, false
 	}
-	return &Headless{spec: spec, set: set, dir: Dir(dir)}, true
+	return &Headless{spec: spec, set: set, dir: Dir(dir), shapes: &unrecognizedShapesBox{}}, true
 }
 
 func Resolve(a config.Agent) (*Spec, Settings, bool) {
@@ -324,6 +334,7 @@ var errSessionLost = errors.New("the saved session is not usable; refusing to st
 
 func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err error) {
 	h.setTurnEndedAt(time.Time{})
+	h.setUnrecognizedShapes(nil)
 	var guard *lock.Lock
 	st, err := h.dir.sampleStatusRetained(h.spec.MaxOutput, nil, &guard)
 	defer func() { guard.Release() }()
@@ -368,6 +379,7 @@ func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err err
 	if err := h.dir.sameGeneration(st); err != nil {
 		return decide.Observation{State: decide.Unknown}, err
 	}
+	h.setUnrecognizedShapes(r.UnrecognizedShapes)
 	if !reset {
 		id, err := admitTurnIdentity(h.spec, h.dir, r)
 		if err != nil {
@@ -580,6 +592,31 @@ func (h *Headless) LastTurnEndedAt() (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return time.Unix(0, ns).UTC(), true
+}
+
+func (h *Headless) setUnrecognizedShapes(shapes []adapter.UnrecognizedShape) {
+	if h.shapes == nil {
+		return
+	}
+	h.shapes.mu.Lock()
+	if len(shapes) == 0 {
+		h.shapes.items = nil
+	} else {
+		h.shapes.items = append([]adapter.UnrecognizedShape(nil), shapes...)
+	}
+	h.shapes.mu.Unlock()
+}
+
+func (h *Headless) UnrecognizedShapes() []adapter.UnrecognizedShape {
+	if h.shapes == nil {
+		return nil
+	}
+	h.shapes.mu.Lock()
+	defer h.shapes.mu.Unlock()
+	if len(h.shapes.items) == 0 {
+		return nil
+	}
+	return append([]adapter.UnrecognizedShape(nil), h.shapes.items...)
 }
 
 func (h *Headless) LastTurn() (string, bool) {
