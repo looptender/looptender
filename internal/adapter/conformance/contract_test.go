@@ -11,7 +11,7 @@ import (
 
 var builtInSubjects = []string{"process", "claude", "codex", "cursor", "bb", "custom"}
 
-var suiteRuns = append([]string{"antigravity"}, builtInSubjects...)
+var suiteRuns = append([]string{"antigravity", "acp"}, builtInSubjects...)
 
 func declaredBy(t *testing.T, kind string) Declared {
 	t.Helper()
@@ -125,8 +125,8 @@ func TestContractsMatchTheCapabilityMatrix(t *testing.T) {
 		c, _ := contract.For(id)
 		defined := c.Resume == contract.ResumeDeclared
 		if !defined {
-			if c.Waiting.Structured != has(inputs[id], "AwaitingInput") {
-				t.Errorf("%s: structured waiting %v, but the adapter sets AwaitingInput: %v", id, c.Waiting.Structured, has(inputs[id], "AwaitingInput"))
+			if c.Waiting.Structured != (has(inputs[id], "AwaitingInput") || has(inputs[id], "DeferredInteraction")) {
+				t.Errorf("%s: structured waiting %v, but the adapter sets AwaitingInput/DeferredInteraction: %v", id, c.Waiting.Structured, has(inputs[id], "AwaitingInput") || has(inputs[id], "DeferredInteraction"))
 			}
 			if c.Limits.Structured != has(inputs[id], "ResetsAt") {
 				t.Errorf("%s: structured limits %v, but the adapter sets ResetsAt: %v", id, c.Limits.Structured, has(inputs[id], "ResetsAt"))

@@ -92,7 +92,7 @@ func standIn(part, dir string, args []string) int {
 		return standInProcess(dir, situation, args)
 	case "bb":
 		return standInBB(dir, situation, args)
-	case "claude", "codex", "antigravity", "cursor", "example-agent":
+	case "claude", "codex", "antigravity", "acp", "cursor", "example-agent":
 		if part == "cursor" && len(args) == 1 && args[0] == "--version" {
 			fmt.Println(cursorFixtureVersion)
 			return 0
@@ -119,6 +119,8 @@ func standIn(part, dir string, args []string) int {
 			play = standInCursor
 		case "antigravity":
 			play = standInAntigravity
+		case "acp":
+			play = standInGenericACP
 		case "example-agent":
 			play = standInExampleAgent
 		}

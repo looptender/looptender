@@ -43,7 +43,7 @@ func targetSessionOf(stateDir string, t openTarget, personOpen bool) *sessionSta
 			s.Message = "Saved resume ID only; live session identity and resumability are not verified."
 		}
 	}
-	if s.State == "saved" && t.agent.Adapter != "antigravity" {
+	if s.State == "saved" && t.agent.Adapter != "antigravity" && t.agent.Adapter != "acp" {
 		s.Message += " looptender open shows how to open it."
 	}
 	s.Turn = string(openTurn(runner.Dir(filepath.Join(stateDir, "targets", t.id))))
@@ -52,17 +52,21 @@ func targetSessionOf(stateDir string, t openTarget, personOpen bool) *sessionSta
 }
 
 func savedSession(stateDir, target, adapter string) *sessionStatus {
-	if adapter != "antigravity" && !runner.KeepsSessionFile(adapter) {
+	if adapter != "antigravity" && adapter != "acp" && !runner.KeepsSessionFile(adapter) {
 		return nil
 	}
 	s := &sessionStatus{State: "missing", Source: "runner_session_file", Message: "No saved resume ID is recorded; this does not establish whether a turn is running."}
 	dir := runner.Dir(filepath.Join(stateDir, "targets", target))
 	var id string
 	var err error
-	if adapter == "antigravity" {
+	switch adapter {
+	case "antigravity":
 		s.Source = "antigravity_acp_session_file"
 		id, err = dir.InspectAntigravitySession()
-	} else {
+	case "acp":
+		s.Source = "acp_session_file"
+		id, err = dir.InspectAntigravitySession()
+	default:
 		id, err = dir.InspectSession()
 	}
 	if err != nil {

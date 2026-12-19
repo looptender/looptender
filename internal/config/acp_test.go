@@ -1,0 +1,171 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestACPConfigLoadsAndResolvesPaths(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "looptender.yaml")
+	body := `version: 1
+loop:
+  name: example-acp-loop
+  state_dir: state
+  prompt: Continue the example task.
+  adapter: acp
+  acp:
+    command:
+      - ./bin/example-acp-agent
+      - --stdio
+    workdir: project
+    env:
+      EXAMPLE_PROFILE: local
+`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	a := cfg.Loop.Agent
+	if a.Adapter != "acp" || a.Provider != "acp" || a.Group != "acp" {
+		t.Fatalf("agent identity = %+v", a)
+	}
+	if a.ACP == nil {
+		t.Fatal("ACP config is nil")
+	}
+	if len(a.ACP.Command) != 2 || a.ACP.Command[0] != filepath.Join(root, "bin", "example-acp-agent") || a.ACP.Command[1] != "--stdio" {
+		t.Fatalf("command = %v", a.ACP.Command)
+	}
+	if a.ACP.Workdir != filepath.Join(root, "project") {
+		t.Fatalf("workdir = %q", a.ACP.Workdir)
+	}
+	if a.ACP.Env["EXAMPLE_PROFILE"] != "local" {
+		t.Fatalf("env = %v", a.ACP.Env)
+	}
+	if got := a.Describe(); !strings.Contains(got, "acp ") {
+		t.Fatalf("Describe = %q", got)
+	}
+}
+
+func TestACPConfigValidation(t *testing.T) {
+	base := func(acpBlock, extraLoop string) string {
+		return "version: 1\nloop:\n  name: example-acp-loop\n  state_dir: state\n  prompt: Continue.\n  adapter: acp\n" + acpBlock + extraLoop
+	}
+	cases := []struct {
+		name string
+		yaml string
+		want string
+	}{
+		{
+			name: "missing acp block",
+			yaml: base("", ""),
+			want: "acp is required for the acp adapter",
+		},
+		{
+			name: "missing command",
+			yaml: base("  acp:\n    workdir: /example/project\n", ""),
+			want: "acp.command is required",
+		},
+		{
+			name: "empty command list",
+			yaml: base("  acp:\n    command: []\n    workdir: /example/project\n", ""),
+			want: "acp.command is required",
+		},
+		{
+			name: "blank executable",
+			yaml: base("  acp:\n    command: [\"   \", \"--stdio\"]\n    workdir: /example/project\n", ""),
+			want: "acp.command[0] must be a non-empty executable name or path",
+		},
+		{
+			name: "empty argument",
+			yaml: base("  acp:\n    command: [example-acp-agent, \"\"]\n    workdir: /example/project\n", ""),
+			want: "acp.command[1] must be non-empty",
+		},
+		{
+			name: "control character in command",
+			yaml: base("  acp:\n    command: [example-acp-agent, \"--flag\\nvalue\"]\n    workdir: /example/project\n", ""),
+			want: "acp.command[1] must be valid UTF-8 with no control characters",
+		},
+		{
+			name: "missing workdir",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n", ""),
+			want: "acp.workdir is required",
+		},
+		{
+			name: "control character in workdir",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: \"/example/\\nproject\"\n", ""),
+			want: "acp.workdir must be valid UTF-8 with no control characters",
+		},
+		{
+			name: "invalid env name",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n    env:\n      \"BAD=NAME\": value\n", ""),
+			want: "acp.env: invalid environment variable name",
+		},
+		{
+			name: "control character in env value",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n    env:\n      EXAMPLE_VAR: \"bad\\nvalue\"\n", ""),
+			want: "acp.env[\"EXAMPLE_VAR\"] must be valid UTF-8 with no control characters",
+		},
+		{
+			name: "unknown field under acp",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n    shell: true\n", ""),
+			want: "field shell not found",
+		},
+		{
+			name: "fallbacks refused in step 1",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n", "  fallbacks: fallbacks.yaml\n"),
+			want: "primary-only",
+		},
+		{
+			name: "routes refused in step 1",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n", "  routes: standard\n"),
+			want: "primary-only",
+		},
+		{
+			name: "switch_back refused in step 1",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n", "  switch_back:\n    enabled: true\n"),
+			want: "primary-only",
+		},
+		{
+			name: "switch_at refused in step 1",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n", "  switch_at: 0.8\n"),
+			want: "loop.switch_at is not supported for acp loops",
+		},
+		{
+			name: "timing refused in step 1",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n", "  timing:\n    enabled: true\n"),
+			want: "loop.timing is not supported for ACP loops",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse([]byte(tc.yaml))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Parse error = %v, want substring %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestACPCandidateRefusedInFallbacks(t *testing.T) {
+	raw := []byte(`version: 1
+candidates:
+  - id: acp-backup
+    adapter: acp
+    acp:
+      command: [example-acp-agent, --stdio]
+      workdir: /example/project
+    probe:
+      kind: command
+      command: [example-acp-agent, --version]
+`)
+	_, err := ParseFallbacks(raw)
+	if err == nil || !strings.Contains(err.Error(), "primary-only") {
+		t.Fatalf("ParseFallbacks error = %v, want primary-only refusal", err)
+	}
+}

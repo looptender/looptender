@@ -189,6 +189,7 @@ func byID(id string) Behaviour {
 func TestOptionalInterfacesMatchTheAdapters(t *testing.T) {
 	dir := t.TempDir()
 	built := map[string]adapter.Adapter{
+		"acp":         runner.NewGenericACP(runner.AntigravityConfig{Command: []string{"absent"}}, dir),
 		"antigravity": runner.NewAntigravity(runner.AntigravityConfig{Command: []string{"absent"}}, dir),
 		"bb":          bb.New(config.BB{Thread: "thr_example"}),
 		"claude":      runner.NewClaude(config.Claude{CLI: "absent"}, dir),

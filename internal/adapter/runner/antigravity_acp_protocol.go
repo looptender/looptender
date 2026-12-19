@@ -20,6 +20,7 @@ const (
 	antigravityACPCancelFrameLimit = 1024
 	antigravityACPConfigLimit      = 64
 	antigravityACPQuotaUpdateLimit = 256
+	acpSessionNotFoundCode         = -32002
 )
 
 type AntigravityACPSettings struct {
@@ -28,17 +29,19 @@ type AntigravityACPSettings struct {
 }
 
 type AntigravityACPOutcome struct {
-	SessionID     string
-	NeedsUser     bool
-	TurnReturned  bool
-	Failed        bool
-	Refused       bool
-	Model         string
-	ModelBlocked  bool
-	PromptError   bool
-	ErrorCode     int
-	QuotaExceeded bool
-	QuotaResetsAt time.Time
+	SessionID       string
+	NeedsUser       bool
+	TurnReturned    bool
+	Failed          bool
+	Refused         bool
+	Model           string
+	ModelBlocked    bool
+	PromptError     bool
+	ErrorCode       int
+	QuotaExceeded   bool
+	QuotaResetsAt   time.Time
+	AuthRequired    bool
+	SessionNotFound bool
 }
 
 type AntigravityACPGate struct {
@@ -53,6 +56,14 @@ type AntigravityACPGate struct {
 	wantModel    string
 	quota        bool
 	quotaUpdates int
+	generic      bool
+}
+
+func NewGenericACPGate(saved string) (*AntigravityACPGate, error) {
+	if saved != "" && !acpIdentifier(saved) {
+		return nil, errors.New("acp: invalid saved session identity")
+	}
+	return &AntigravityACPGate{phase: "new", saved: saved, permissions: map[string]bool{}, generic: true}, nil
 }
 
 func NewAntigravityACPGate(saved string) (*AntigravityACPGate, error) {
@@ -302,7 +313,25 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		return nil, g.fail()
 	}
 	if rpcError {
-		if g.phase == "prompting" && len(g.permissions) == 0 {
+		if g.generic && len(g.permissions) == 0 {
+			ok, code := acpErrorCode(fields["error"])
+			if ok {
+				switch {
+				case g.phase == "opening" && g.saved != "" && code == acpSessionNotFoundCode:
+					g.out.SessionNotFound = true
+				case code == acpAuthRequiredCode && (g.phase == "initializing" || g.phase == "opening" || g.phase == "prompting"):
+					g.out.AuthRequired = true
+				case g.phase == "prompting":
+					g.out.PromptError, g.out.ErrorCode = true, code
+					if g.quota && code == acpQuotaExceededCode {
+						g.out.QuotaExceeded = true
+						if body, err := cursorObject(fields["error"]); err == nil {
+							g.out.QuotaResetsAt, _ = acpQuotaReset(body)
+						}
+					}
+				}
+			}
+		} else if g.phase == "prompting" && len(g.permissions) == 0 {
 			g.out.PromptError, g.out.ErrorCode = acpErrorCode(fields["error"])
 			if g.quota && g.out.PromptError && g.out.ErrorCode == acpQuotaExceededCode {
 				g.out.QuotaExceeded = true
@@ -345,6 +374,11 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 			}
 		} else if _, ok := payload["sessionId"]; ok && !acpStringEquals(payload, "sessionId", session) {
 			return nil, g.fail()
+		}
+		if g.generic {
+			g.out.SessionID = session
+			g.phase = "ready"
+			break
 		}
 		options, ok := acpConfigOptions(payload)
 		if !ok {
@@ -392,12 +426,16 @@ func (g *AntigravityACPGate) quotaUpdate(hasID bool, params json.RawMessage) err
 
 func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id json.RawMessage, hasID bool) ([][]byte, error) {
 	var method string
-	setup := g.phase == "ready" || g.phase == "configuring" || g.phase == "setting"
+	setup := g.phase == "ready" || g.phase == "configuring" || g.phase == "setting" || (g.generic && g.phase == "opening" && g.saved != "")
 	if !acpString(fields, "method", &method) || (!setup && g.phase != "prompting" && g.phase != "cancelling") {
 		return nil, g.fail()
 	}
+	wantSession := g.out.SessionID
+	if wantSession == "" && g.generic && g.phase == "opening" {
+		wantSession = g.saved
+	}
 	params, err := cursorObject(fields["params"])
-	if err != nil || !acpStringEquals(params, "sessionId", g.out.SessionID) {
+	if err != nil || !acpStringEquals(params, "sessionId", wantSession) {
 		return nil, g.fail()
 	}
 	switch method {
@@ -420,6 +458,9 @@ func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id
 			return nil, g.fail()
 		}
 		if kind == "config_option_update" {
+			if g.generic {
+				return nil, nil
+			}
 			return nil, g.modelUpdate(update)
 		}
 		switch kind {
