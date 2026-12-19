@@ -192,6 +192,56 @@ func TestClaudeCredentialPrecedenceStopPauseAndDryRun(t *testing.T) {
 		}
 	})
 
+	t.Run("completed wins over credential mismatch", func(t *testing.T) {
+		w, ca := newClaudeSubWorld(t, "", decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone}, "ANTHROPIC_API_KEY")
+		if _, err := control.Update(w.dir, func(f *control.File) { f.Completed = true }); err != nil {
+			t.Fatal(err)
+		}
+		res := runClaudeCredTick(t, w, ca, t0, false)
+		if res.Action != "none" || res.Reason != "completed" {
+			t.Fatalf("got %+v, want none/completed", res)
+		}
+	})
+
+	t.Run("awaiting user wins over credential mismatch", func(t *testing.T) {
+		w, ca := newClaudeSubWorld(t, "", decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone}, "ANTHROPIC_API_KEY")
+		if _, err := control.Update(w.dir, func(f *control.File) { f.AwaitingUser = true; f.Note = "earlier hold" }); err != nil {
+			t.Fatal(err)
+		}
+		res := runClaudeCredTick(t, w, ca, t0, false)
+		if res.Action != "none" || res.Reason != "awaiting user" {
+			t.Fatalf("got %+v, want none/awaiting user", res)
+		}
+	})
+
+	t.Run("direct guard preserves control gates stop and higher-priority holds", func(t *testing.T) {
+		agent := config.Agent{Adapter: "claude", Claude: &config.Claude{CLI: "claude"}}
+		obs := decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone}
+		ca := &credSourceAdapter{fakeAdapter: &fakeAdapter{name: "claude", obs: obs}, source: "ANTHROPIC_API_KEY"}
+		tk := &tick{}
+
+		for _, tc := range []struct {
+			name string
+			ctrl decide.Control
+			in   decide.Decision
+		}{
+			{"stop control", decide.Control{Enabled: true, Stop: true}, decide.Decision{Action: decide.Stop, Reason: "stop requested"}},
+			{"paused control", decide.Control{Enabled: true, Paused: true}, decide.Decision{Action: decide.None, Reason: "paused"}},
+			{"disabled control", decide.Control{Enabled: false}, decide.Decision{Action: decide.None, Reason: "disabled"}},
+			{"completed control", decide.Control{Enabled: true, Completed: true}, decide.Decision{Action: decide.None, Reason: "completed"}},
+			{"awaiting_user control", decide.Control{Enabled: true, AwaitingUser: true}, decide.Decision{Action: decide.None, Reason: "awaiting user"}},
+			{"stop decision", decide.Control{Enabled: true}, decide.Decision{Action: decide.Stop, Reason: "hung turn"}},
+			{"existing await_user hold", decide.Control{Enabled: true}, decide.Decision{Action: decide.AwaitUser, Reason: "token budget reached"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got := tk.claudeCredentialDecision(ca, agent, obs, tc.ctrl, tc.in)
+				if got != tc.in {
+					t.Fatalf("claudeCredentialDecision() = %+v, want unchanged %+v", got, tc.in)
+				}
+			})
+		}
+	})
+
 	t.Run("dry run reports hold without mutating control", func(t *testing.T) {
 		w, ca := newClaudeSubWorld(t, "", decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone}, "ANTHROPIC_API_KEY")
 		res := runClaudeCredTick(t, w, ca, t0, true)

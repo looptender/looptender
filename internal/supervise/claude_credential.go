@@ -9,7 +9,10 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-func (t *tick) claudeCredentialDecision(a adapter.Adapter, agent config.Agent, obs decide.Observation, d decide.Decision) decide.Decision {
+func (t *tick) claudeCredentialDecision(a adapter.Adapter, agent config.Agent, obs decide.Observation, ctrl decide.Control, d decide.Decision) decide.Decision {
+	if ctrl.Stop || ctrl.Paused || !ctrl.Enabled || ctrl.Completed || ctrl.AwaitingUser || d.Action == decide.Stop {
+		return d
+	}
 	if agent.Adapter != "claude" || billing.Of(agent.Billing) != billing.Subscription {
 		return d
 	}
@@ -18,7 +21,7 @@ func (t *tick) claudeCredentialDecision(a adapter.Adapter, agent config.Agent, o
 		credSource = reader.LastCredentialSource()
 	}
 	if obs.State != decide.Active && isClaudeMeteredCredentialSource(credSource) {
-		if !(obs.State == decide.Error && decide.Declined(obs.ErrorClass)) {
+		if d.Action != decide.AwaitUser && !(obs.State == decide.Error && decide.Declined(obs.ErrorClass)) {
 			return decide.Decision{
 				Action: decide.AwaitUser,
 				Reason: claudeMeteredSourceHoldReason(credSource),
