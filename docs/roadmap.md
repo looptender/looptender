@@ -419,7 +419,7 @@ corrections missed, measured by the daily audit. Nothing is installed.
 
 The project is source-available under the **Sustainable Use License 1.0**. See the [licensing guide](../LICENSING.md). Personal and internal-company use of the local supervisor stays free of charge; optional paid products or support remain business hypotheses, not prerequisites for it.
 
-- [ ] **Decision for the owner: a permissively licensed specification.** Publish the agent definition format and the adapter conformance suite as a separately and permissively licensed specification, so any agent can make itself supervisable without touching the restricted code. Not decided and not started. Proposed design: [ACP adoption and conformance design](design/acp-adoption-and-conformance.md).
+- [ ] **Decision for the owner: a permissively licensed specification.** Publish the agent definition format and the adapter conformance suite as a separately and permissively licensed specification, so any agent can make itself supervisable without touching the restricted code. Not decided and not started. Design (decided 2026-12-19, implementation not started): [ACP adoption and conformance design](design/acp-adoption-and-conformance.md).
 
 Reliability of supervision comes before new features: a day of live supervision stopped the loop four separate ways. Most of that list has since landed in v0.2.0, so priority 0 lists what landed, what is still open and what has to be proven. Each item states its evidence: **implemented** (in v0.2.0 unless a release is named), **fixture-tested** (offline tests and stand-ins), or **live** (observed with a real agent or provider, with what was observed).
 

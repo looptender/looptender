@@ -1,12 +1,17 @@
-# ACP adoption strategy, Apache-2.0 conformance suite, and universal ACP Registry client
+# ACP adoption strategy, Apache-2.0 conformance profile, and universal ACP Registry client
 
-**Status: proposed — needs owner decision**
+**Status: decided 2026-12-19**
 
-Owner decisions required before any implementation, repository creation, or upstream publication begins:
+## Decided (2026-12-19)
 
-1. **Apache-2.0 conformance path (`acp-tck` vs. companion repo):** choose whether to (a) contribute an unattended-supervision profile directly to the existing Apache-2.0 `agentclientprotocol/acp-tck`, or (b) create a separate Apache-2.0 supervisor-grade conformance CLI repository layered on top of `acp-tck` (zero dependency on SUL-1.0 Looptender core, never duplicating basic `acp-tck` checks).
-2. **Upstream ACP publication:** approve coordinating and submitting upstream ACP RFD/extension proposals (Tracks A, B1, B2, and C below) through the `acp-focused-contributions` coordinator. Nothing is published upstream until the owner gives explicit approval.
-3. **Release phasing:** confirm whether Phase 1 (unattended conformance profile / CLI) and Phase 2 (Universal ACP Registry supervisor client under [K4](../roadmap.md#runner-kit-one-contract-for-every-command-line-agent)) target `v0.7.0` / `v0.8.0`, with Phase 3 (optional supervising proxy/sidecar aligned with `docs/rfds/proxy-chains.mdx`) deferred until after Phase 1–2 and ACP v2 stabilization.
+The owner approved all six decisions on 2026-12-19:
+
+1. **Apache-2.0 conformance path (Option 1A):** Contribute an opt-in unattended-supervision profile upstream to the existing Apache-2.0 `agentclientprotocol/acp-tck` (no separate rival conformance repository; `LICENSING.md` for Looptender core stays unchanged).
+2. **Private-first / opt-in badge policy:** Conformance runs produce local private reports by default with zero telemetry; any compatibility badge is strictly opt-in and self-published by agent maintainers.
+3. **Phase 1 phasing (`v0.7.0`):** Build Phase 1 (supervisor-grade unattended-supervision profile in `acp-tck` + mock stand-in + CI/DR2 canary integration) as a parallel track targeting `v0.7.0`.
+4. **Phase 2 phasing (`v0.7.0` / `v0.8.0`):** Build Phase 2 (Universal ACP Registry supervisor client in Looptender core under [K4](../roadmap.md#runner-kit-one-contract-for-every-command-line-agent) consuming `agentclientprotocol/registry`, `-32003` + RFC 3339 `resetsAt`, and `-32000` + `auth/status`, with explicit person selection, pinned launch commands, no auto-installing binaries, and fail-closed handling on `-32002` and `-32603`) targeting `v0.7.0` / `v0.8.0`.
+5. **Phase 3 deferral:** Keep Phase 3 (optional supervising ACP proxy/sidecar aligned with `docs/rfds/proxy-chains.mdx`) deferred until after Phase 1–2 ship and ACP v2 stabilizes; changing the out-of-scope proxy boundary in `docs/roadmap.md` requires a separate owner decision.
+6. **Upstream ACP publication (Tracks A, B1, B2, C):** Coordinate upstream drafts through `acp-focused-contributions`, with explicit per-post owner approval required before anything is published upstream.
 
 > **Source grounding note:** Statements in this document about Looptender's current ACP runner, conformance suite, capability matrix, roadmap, and licensing are grounded in this repository (`internal/adapter/conformance/`, `internal/adapter/runner/`, `internal/adapter/capability/`, `docs/adapters.md`, `docs/antigravity.md`, `docs/cursor.md`, `docs/roadmap.md`, and `LICENSING.md`). Upstream ACP references were checked against `agentclientprotocol/agent-client-protocol` `main` at `0514d64f` on `2026-12-19T02:38Z` (plus `agentclientprotocol/acp-tck` active as of `2026-12-17` and `agentclientprotocol/registry`); open RFDs and v2 drafts remain subject to upstream change and must be re-verified before implementation or submission.
 
@@ -42,9 +47,7 @@ The cleanest boundary is a strict two-part split, matching the existing [owner d
 
 ### Part A — Apache-2.0 (supervisor-grade unattended profile & conformance checks)
 
-- **Relationship to `agentclientprotocol/acp-tck`:** `agentclientprotocol/acp-tck` (Apache-2.0, Python, active as of `2026-12-17`) already tests basic stdio ACP `initialize`, session lifecycle, prompts, cancellation, error handling, and transport hygiene. **We do not duplicate basic `acp-tck`.** Instead, the owner chooses between:
-  - **Option 1A (upstream profile in `acp-tck`):** contribute an opt-in unattended-supervision profile directly to `agentclientprotocol/acp-tck` under its existing Apache-2.0 license, or
-  - **Option 1B (companion Apache-2.0 CLI):** publish a standalone Apache-2.0 supervisor-grade conformance CLI (separate repository, zero dependency on SUL-1.0 Looptender core) that assumes basic `acp-tck` compliance and tests only the unattended-supervision contract.
+- **Relationship to `agentclientprotocol/acp-tck` (Option 1A decided 2026-12-19):** `agentclientprotocol/acp-tck` (Apache-2.0, Python, active as of `2026-12-17`) already tests basic stdio ACP `initialize`, session lifecycle, prompts, cancellation, error handling, and transport hygiene. **We do not duplicate basic `acp-tck` and do not create a separate rival conformance repository.** Instead, we contribute an opt-in unattended-supervision profile directly upstream to `agentclientprotocol/acp-tck` under its existing Apache-2.0 license, with zero dependency on SUL-1.0 Looptender core and no change to `LICENSING.md`.
 - **Privacy & ecosystem posture:** Diagnostic reports are **private and local by default** (stdout or local JSON file). Compatibility badges are **opt-in and self-published** by agent maintainers who choose to run the suite in their own CI — never a public vendor-shaming leaderboard.
 - **Direct mapping from existing repository conformance checks (`internal/adapter/conformance/`) to supervisor-grade ACP checks:**
 
@@ -77,11 +80,11 @@ Delivery follows a strict three-phase sequence: **Supervisor-Grade Conformance �
 
 ### Phase 1: Apache-2.0 Supervisor-Grade Unattended Conformance (aligned with `acp-tck`)
 
-*Proposed target: parallel track during `v0.7.0`, unlocked by Owner Decisions 1 and 2.*
+*Target: parallel track during `v0.7.0` (decided 2026-12-19, Option 1A).*
 
 1. **Non-duplicating scope relative to `acp-tck`:**
    - Basic stdio ACP `initialize`, session creation, prompt streaming, cancellation, and transport framing remain owned by `agentclientprotocol/acp-tck`.
-   - Phase 1 implements only the 8 supervisor-grade checks in Section 2 (`dr5-no-silent-failure`, `fail-closed-resume-and-config`, `quota-32003-and-auth-32000`, `policy-refusal-fail-closed`, `permission-cancel-and-hold`, `idempotency-across-retry`, `bounded-framing-and-timeout`, `capability-honesty-and-hygiene`), either as an upstream profile PR to `acp-tck` (Option 1A) or as a companion Apache-2.0 Go CLI (Option 1B).
+   - Phase 1 implements only the 8 supervisor-grade checks in Section 2 (`dr5-no-silent-failure`, `fail-closed-resume-and-config`, `quota-32003-and-auth-32000`, `policy-refusal-fail-closed`, `permission-cancel-and-hold`, `idempotency-across-retry`, `bounded-framing-and-timeout`, `capability-honesty-and-hygiene`) as an opt-in unattended-supervision profile contributed upstream to Apache-2.0 `agentclientprotocol/acp-tck` (subject to per-post owner approval before submission).
 2. **Stand-in fixtures:**
    - Includes a deterministic mock ACP agent (mirroring `internal/adapter/conformance/antigravity_test.go` and the fault-injection controls in `internal/adapter/conformance/faults_test.go`) so self-tests prove every check catches the exact unattended fault it guards against (including `-32003` with/without `resetsAt`, `-32002` discarded session, `-32000` auth required, `-32603` unclassified error, `stopReason: "refusal"`, and exit-0 truncated stream).
    - Example fictional agent command in docs/tests: `example-agent acp --stdio` running in `/tmp/example-scratch` with fictional accounts like `operator@example.com`.
@@ -98,7 +101,7 @@ Delivery follows a strict three-phase sequence: **Supervisor-Grade Conformance �
 
 ### Phase 2: Universal ACP Registry Supervisor Client (in Looptender core)
 
-*Proposed target: `v0.7.0` / `v0.8.0` under [K4](../roadmap.md#runner-kit-one-contract-for-every-command-line-agent), [DR7](../roadmap.md#upstream-drift), and [DR8](../roadmap.md#upstream-drift).*
+*Target: `v0.7.0` / `v0.8.0` under [K4](../roadmap.md#runner-kit-one-contract-for-every-command-line-agent), [DR7](../roadmap.md#upstream-drift), and [DR8](../roadmap.md#upstream-drift) (decided 2026-12-19).*
 
 1. **Generalize the existing ACP runner (K4):**
    - Extract the shared ACP worker, checkpointed interaction hold (`antigravity_acp_hold.go`), framing bounds (`antigravity_acp_protocol.go`), and `-32003` RFC 3339 `resetsAt` parser (`acp_quota.go`) out of `Antigravity` / `ACPProfileGrok` into a named shared ACP transport runner while preserving existing `antigravity` and `cursor` (`cursor.transport: acp`) configurations and fixtures.
@@ -117,7 +120,7 @@ Delivery follows a strict three-phase sequence: **Supervisor-Grade Conformance �
 
 ### Phase 3: Optional Supervising ACP Proxy / Sidecar (deferred)
 
-*Proposed target: post-`v0.8.0`, deferred until after Phase 1–2 ship and ACP v2 stabilizes. Requires a separate owner decision because `docs/roadmap.md` currently lists any proxy outside the account router as [deliberately out of scope](../roadmap.md#deliberately-out-of-scope).*
+*Status: deferred post-`v0.8.0` (decided 2026-12-19), until after Phase 1–2 ship and ACP v2 stabilizes. Requires a separate owner decision because `docs/roadmap.md` currently lists any proxy outside the account router as [deliberately out of scope](../roadmap.md#deliberately-out-of-scope).*
 
 Upstream ACP already has a merged proxy architecture in **`docs/rfds/proxy-chains.mdx`** (with ecosystem implementations such as `acpr` and `symposium-acp`). Any future optional Looptender supervising sidecar must conform to `docs/rfds/proxy-chains.mdx` and enforce four strict invariants:
 
@@ -172,13 +175,13 @@ Contribute or publish the Apache-2.0 supervisor-grade unattended conformance pro
 
 ---
 
-## 6. Concrete owner decision checklist
+## 6. Owner decision record (2026-12-19)
 
-Reply yes/no (or choose an option) on each item to unlock Phase 1 and set the guardrails for Phase 2–3 and upstream alignment:
-
-1. **Apache-2.0 conformance path (`acp-tck` vs. companion repo):** Choose **Option 1A** (contribute an unattended-supervision profile upstream to Apache-2.0 `agentclientprotocol/acp-tck`) or **Option 1B** (create a separate Apache-2.0 supervisor-grade conformance CLI repo layered on top of `acp-tck`, zero dependency on SUL-1.0 Looptender core, keeping `LICENSING.md` unchanged)?
-2. **Private-first / opt-in badge policy:** Confirm that conformance runs produce local private reports by default with zero telemetry, and that any compatibility badge is strictly opt-in and self-published by agent maintainers?
-3. **Phase 1 phasing (`v0.7.0`):** Approve building Phase 1 (supervisor-grade unattended conformance + mock stand-in + CI/DR2 canary integration) as a parallel track targeting `v0.7.0`?
-4. **Phase 2 phasing (`v0.7.0` / `v0.8.0`):** Approve building the Universal ACP Registry supervisor client in Looptender core under [K4](../roadmap.md#runner-kit-one-contract-for-every-command-line-agent) consuming `agentclientprotocol/registry`, `-32003` (`QuotaExceeded` + `resetsAt`), and `-32000` + `auth/status` (explicit person selection, no auto-installing binaries, fail-closed on `-32002` and `-32603`)?
-5. **Phase 3 deferral:** Confirm that the optional supervising ACP proxy/sidecar (aligned with `docs/rfds/proxy-chains.mdx`) remains deferred until after Phase 1–2 ship and ACP v2 stabilizes, requiring a separate owner decision before changing the out-of-scope proxy boundary in `docs/roadmap.md`?
-6. **Upstream ACP publication (Tracks A, B1, B2, C):** Approve coordinating upstream drafts with the `acp-focused-contributions` coordinator (PR `#2755`/`#2756` typed error codes, `#1233` pause/park, separate v2 durable-approvals RFD, and `acp-tck` unattended profile), with per-post owner review before anything is published?
+| # | Topic | Decision (2026-12-19) |
+| --- | --- | --- |
+| 1 | Apache-2.0 conformance path | **Option 1A:** contribute an opt-in unattended-supervision profile upstream to Apache-2.0 `agentclientprotocol/acp-tck` (no separate rival repo; `LICENSING.md` unchanged). |
+| 2 | Private-first / opt-in badge policy | **Approved:** local private reports by default, zero telemetry, strictly opt-in self-published badges only. |
+| 3 | Phase 1 phasing | **Approved:** parallel track targeting `v0.7.0`. |
+| 4 | Phase 2 phasing | **Approved:** Universal ACP Registry supervisor client in core under [K4](../roadmap.md#runner-kit-one-contract-for-every-command-line-agent) targeting `v0.7.0` / `v0.8.0`. |
+| 5 | Phase 3 deferral | **Approved:** optional proxy/sidecar (`docs/rfds/proxy-chains.mdx`) stays deferred post-`v0.8.0` and requires a separate owner decision before changing `docs/roadmap.md`'s out-of-scope proxy boundary. |
+| 6 | Upstream ACP publication (Tracks A, B1, B2, C) | **Approved for drafting:** coordinated through `acp-focused-contributions`, with explicit **per-post owner approval** required before publishing anything upstream. |
