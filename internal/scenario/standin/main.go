@@ -7,6 +7,7 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -64,6 +65,9 @@ func play(world, name string, args []string) int {
 	if name == "example-agent" {
 		return exampleAgent(world, args)
 	}
+	if name == "git" {
+		return gitProxy(world, args)
+	}
 	if len(args) > 1 && args[0] == "thread" && os.Remove(filepath.Join(world, "killbefore."+args[1])) == nil {
 		mark(world, "standin.ended")
 		killParent()
@@ -90,6 +94,9 @@ func play(world, name string, args []string) int {
 
 func run(world string, args []string) int {
 	appendLine(filepath.Join(world, "calls.jsonl"), args)
+	if len(args) > 1 && args[0] == "thread" {
+		hangOnce(world, "bb."+args[1])
+	}
 	if _, err := os.Stat(filepath.Join(world, "bb.down")); err == nil {
 		fmt.Fprintln(os.Stderr, "fictional: bb is unavailable")
 		return 1
@@ -290,6 +297,7 @@ func nextMode(path string) string {
 
 func claude(world string, args []string) int {
 	appendLine(filepath.Join(world, "probes.jsonl"), args)
+	hangOnce(world, "probe")
 	model := flagValue(args, "--model")
 	if model == "" {
 		model = "default"
@@ -448,6 +456,7 @@ func isCodexProbe(args []string) bool {
 
 func codexProbe(world string, args []string) int {
 	appendLine(filepath.Join(world, "probes.jsonl"), args)
+	hangOnce(world, "probe")
 	account := accountOf("codex")
 	appendLine(filepath.Join(world, "probe-accounts.jsonl"), account)
 	if readMode(filepath.Join(world, "net.mode"), "online") != "online" {
@@ -589,6 +598,33 @@ func unwritable(path string) {
 	}
 	os.Remove(path)
 	os.Chmod(strings.TrimSpace(string(b)), 0o500)
+}
+
+func hangOnce(world, key string) {
+	if os.Remove(filepath.Join(world, "hang."+key)) != nil {
+		return
+	}
+	time.Sleep(10 * time.Minute)
+}
+
+func gitProxy(world string, args []string) int {
+	appendLine(filepath.Join(world, "git-calls.jsonl"), args)
+	hangOnce(world, "git")
+	realGit := os.Getenv("SCENARIO_REAL_GIT")
+	if realGit == "" {
+		fmt.Fprintln(os.Stderr, "standin: SCENARIO_REAL_GIT is not set")
+		return 1
+	}
+	cmd := exec.Command(realGit, args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		if exit, ok := err.(*exec.ExitError); ok {
+			return exit.ExitCode()
+		}
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
 }
 
 func holdUntilReleased(world, command string) {
