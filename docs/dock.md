@@ -4,7 +4,7 @@
 
 **Display name (v0.3.0).** The panel and dock label themselves as looptender, including browser titles and expired-link pages. Commands use `looptender panel` and `looptender dock` (alongside `keepgoing panel` and `keepgoing dock`). To see a newer build's page, use an updated executable; an older running panel continues serving its own page until restarted. Restarting the panel leaves supervision running.
 
-The page this document describes is the old panel page, being retired in favour of [Looptender Studio](design/own-interface.md). In unreleased source after #1075 it opens with `keepgoing panel --classic`, and `keepgoing dock` serves it only on Windows; the examples below that use `dock` are for Windows and for released builds. `keepgoing dock` serves one read-only page, the looptender panel, to this computer only. It shows every [registered](local-clients.md) loop: which ones need you, and for each loop its state, the routes it prefers and the one its records name as current, its lanes, its last check and its limits. It is v0.2.0, tested with fixtures only. "Dock" is the working name of the command and of the page plus a later menu-bar or tray item; the name is not settled. Words such as loop, lane and route are defined in the [glossary](glossary.md); where a configuration key is named (`primary`, a fallback's `id`), the configuration word is kept.
+This guide describes the classic panel, being retired in favour of [Looptender Studio](design/own-interface.md#retiring-the-panel). On unreleased main, use `looptender panel --classic` on macOS and Linux. The `keepgoing dock` examples below apply to Windows and to released builds through v0.5.0. That command serves a read-only page on this computer only. It shows every [registered](local-clients.md) loop: which ones need you, and for each loop its state, the routes it prefers and the one its records name as current, its lanes, its last check and its limits. Words such as loop, lane and route are defined in the [glossary](glossary.md); where a configuration key is named (`primary`, a fallback's `id`), the configuration word is kept.
 
 ```sh
 keepgoing registry add -c /private/example-loop/keepgoing.yaml   # once per loop
@@ -114,21 +114,34 @@ session path, `api/v2/`: `api/v2/` (what this session may do), `api/v2/snapshot`
 (loops, lanes, accounts with usage burn, and what needs you), `api/v2/events`
 (the snapshot as server-sent events, first at once and then on each change) and
 `api/v2/loops/<key>/prepare|confirm` for pause, stop and resume. It is the same
-guard, session, review and person-only rule as the page's own changes; nothing
-new can be changed through it. Tested with fictional fixtures only.
+guard and session. Each action has its own review and permission checks.
+Studio also offers [Work](studio-api.md#work-read-only) and, on unreleased
+main, [personal skill documents](studio-api.md#personal-skill-documents).
+The Skills inventory never includes file bodies. Opening a document requires
+a separate request from a person's local session with full changes enabled
+on macOS or Linux.
 
 ## Opening it with one command: `keepgoing panel`
 
-`keepgoing panel` (or `looptender studio` in unreleased source, which opens and controls Studio directly and refuses `--classic`) is the way in: it opens Looptender Studio in your browser with nothing to copy. The old panel page described on this page is being retired (unreleased source after #1075): `--classic` is the only way to it on macOS and Linux, kept until Studio parity checks, live acceptance (including connecting/removing accounts, pausing polling, adding routes, and CLI `looptender build replace`/`undo`), and classic panel retirement finish, and it prints a line saying so. `keepgoing dock`, which runs in the foreground and prints an address to copy, now refuses wherever `panel` runs and serves the old page on Windows only. Released in v0.2.0; tested with fixtures, real processes and a real browser on macOS. The same tests are meant to run on Linux in CI and have not yet.
+In **v0.5.0**, `looptender panel` and `panel --loop NAME` open Studio.
+`panel --account ID` and the macOS menu's **Open Account in Panel…** and
+**Manage Account in Panel…** open the classic page. The `studio` command
+only accepts the `remote` subcommand.
 
-**Windows: unverified, so it refuses.** `keepgoing panel`, `panel status` and `panel stop` have never been run on Windows. Until they have, they stop there with a message that says so and points to `keepgoing dock`, which works there as before; Studio is not available on Windows yet. `keepgoing panel list` starts nothing and works on every platform.
+On **unreleased main**, `looptender studio` and `looptender panel` open
+Studio, including for accounts. Only `panel` accepts `--classic`.
+`dock` refuses where `panel` runs.
+
+**Windows remains unverified.** Local Studio and panel opening, status and
+stop refuse there and point to the read-only `looptender dock`. The `list`
+subcommand starts nothing and remains available. The examples below use main.
 
 ```sh
 keepgoing panel                  # start the panel if needed, and open Looptender Studio
 keepgoing panel --loop NAME      # open one loop in Studio (a name, registration ID or key)
 keepgoing panel --loop NAME --work  # open Studio's Work page on that loop and its lanes
 keepgoing panel --account ID     # open that account in Studio's Accounts page
-keepgoing panel --classic        # open the old panel page, only for the jobs Studio does not do yet
+keepgoing panel --classic        # open the classic page
 keepgoing panel --no-open        # print a single-use address and start no browser
 keepgoing panel status           # running or not, since when, the port, the idle limit
 keepgoing panel stop             # stop the panel's background process
@@ -158,8 +171,9 @@ Two panel processes cannot persist. Each removes only the socket and the record 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--loop NAME` | none | Open that loop in Studio (`studio/?loop=KEY`), or its classic page with `--classic`. A name shared by two loops is refused; pass the registration ID. |
-| `--account ID` | none | Open that account on Studio's Accounts page (`studio/accounts?account=HANDLE`), which scrolls to the account's row, marks it and offers sign-in again for it. Studio shows one row per login: entries connected to the same login share the row of the first of them, so an ID or handle of any of those entries opens that row. A value the catalog does not know opens the whole page with "No such account. Showing all accounts."; when Studio lists only the first 32 accounts and the account is past them, the line says it is not among those shown. With `--classic`, that account on the old page (retained until Studio live acceptance and classic panel retirement complete). A running panel from an earlier build cannot open one account: the command then opens Studio's Accounts page, or Studio's Overview on a build older still, and prints that `keepgoing panel stop` and the same command land on the account. |
-| `--classic` | off | Open the old panel page instead of Studio (retained until Studio parity tests, live acceptance, and classic panel retirement finish; `looptender studio` refuses `--classic`). `--help` lists the remaining retirement scope; the command prints a line saying the page is being retired. |
+| `--work` | off | With `--loop NAME`, open `studio/work?loop=KEY`. Incompatible with `--classic`. An older running panel that rejects the Work opening key falls back to that loop in Studio. |
+| `--account ID` | none | Open that account on Studio's Accounts page (`studio/accounts?account=HANDLE`), which scrolls to the account's row, marks it and offers sign-in again when available. Studio shows one row per login: entries connected to the same login share the row of the first of them, so an ID or handle of any of those entries opens that row. A value the catalog does not know opens the whole page with "No such account. Showing all accounts."; when Studio lists only the first 32 accounts and the account is past them, the line says it is not among those shown. With `--classic`, that account on the old page (retained until Studio live acceptance and classic panel retirement complete). A running panel from an earlier build cannot open one account: the command then opens Studio's Accounts page, or Studio's Overview on a build older still, and prints that `keepgoing panel stop` and the same command land on the account. |
+| `--classic` | off | Open the classic page with `panel`. Its retirement notice still lists account connection, removal and route additions, which Studio on main also offers. See [remaining differences](design/own-interface.md#retiring-the-panel). |
 | `--studio` | off | Open Looptender Studio at `studio/` under the session path. It is the default now; the flag is kept so older callers, such as the menu, keep working. It cannot be combined with `--classic`. |
 | `--studio-dir DIR` | none | Serve this directory's Studio files at `studio/` in a panel this command starts, in place of the Studio built into the binary; a running panel keeps its own. Files are read through a root that no path or link can leave; names starting with a dot are not served. Because anything that can write to that directory runs its script in your session, no session on such a panel counts as opened by a person: pause and stop work, resume and other person-only changes are refused. |
 | `--no-open` | off | Print the opening address. It still works once, within 30 seconds. |
@@ -175,6 +189,13 @@ Two panel processes cannot persist. Each removes only the socket and the record 
 **`keepgoing panel list --json`** returns `schemaVersion: 1`, `readAt`, `registry`, `complete`, `allClear`, `needsYou`, `unread`, `omitted`, `accountQuotas` (saved quota summaries of the selected accounts: per account an `id` that is the account's handle, not its catalog ID (`panel --account` accepts it), the `label`, `provider` and `summary`; see [accounts](accounts.md#read-selected-context-subscription-quota); private to the computer), `installedBuild` (absent when it has no version) and `loops`, each with `key`, `name`, `state`, `phrase`, `needsYou`, `reason` (the row's one line, in fixed words and never the hold's note), `waiting` (while it waits on something other than its own work: `kind` `asked`, `held`, `limit`, `checks` or `unknown`; `by` `agent`, `person`, `other_thread`, `check` or `unknown`; `since`, and `atLeast` when that is the last control change rather than the hold's own start), `checkedAt` (when its last check ran: the row's facts are as old as that), `supervisor` (`answering`, `not_answering`, `none_recorded` or `not_asked`), `usageBurn` (with the [usage watch](operations.md#warning-before-the-weekly-window-runs-out) on: "At this rate the weekly window is used up in about N h, before it resets." while that holds), `usageLimit` (at a provider usage limit, in codes: `window`, `windowKey`, `model`, `words`, `resetsAt`, `resetPassed`, `observedAt`, `held`, `account` with `handle` (as in `accountQuotas`), `provider` and `match` (`route_account` or `supervisor_directory`), or `accountUnknown` (`bb_directory_unknown` or `no_match`), `otherAccounts` (a count), and `actions` (each a `kind`: `login_bb_directory` or `arm_takeover`); the words behind the codes are said once per list in the top-level `usageLimitWords` (`match`, `accountUnknown`, and `actions` with `text` and a placeholder `command`); see [operations](operations.md#which-limit-which-account-and-what-you-can-do)) and `can` (the changes that fit its control flags, as the page offers them), and `provider` and `model` (the configured labels of its current target), `moved` (`held`, `text`: set while a moved loop has not been checked on its new target; see [operations](operations.md)), `recordedBuild` (the build its last check ran, shortened; absent when unknown) and `buildDiffers` (set when that is not the build answering the list), `lanesRunning` (its Looptender lanes running plus its BB lanes working at its last check; absent at zero), `overdueSince` (the time of its last check) for a loop that needs a person because its [checks have stopped](operations.md#external-schedulers-can-stop-on-their-own); a new value is a new gap. It is built by the code that builds the page, so the words match, and it carries no registration ID, thread ID, path or note. `key` is what `panel --loop` accepts. It exists so that another local program, such as the menu-bar item, can list loops without a second copy of the wording. `panel status --json` carries the footer's `exposure` statement for the same reason, and [`client review` and `client apply`](local-clients.md#reviewed-pause-stop-and-resume-client-review-client-apply) give such a program the page's reviews and changes.
 
 ### Access through `keepgoing panel`
+
+The authenticated local session root
+`/s/<segment>/` still serves the classic page. Older openings with
+`#/loop/KEY` or `#/accounts/ID` still work there. A request for
+`/s/<segment>/studio` redirects to `/s/<segment>/studio/`. The read-only
+`dock` root `/<token>/` serves classic. The authenticated
+[remote](studio-remote.md) root `/` redirects to `/studio/`.
 
 Everything under [Access](#access) holds for the panel's process too, with a session in place of the token in the address. Each line is a claim the tests check:
 
@@ -517,7 +538,7 @@ Nothing is retried by itself; a new attempt is a new review. A saved hold is not
 
 **Caller parity (since v0.3.0):** the panel retains the exact `BB_THREAD_ID` that started the background panel, or no thread when started outside BB. Pause and stop may still place a hold on any registered loop without taking over ownership. Resume checks that retained caller before offering a review and again under the resume locks: an agent cannot resume a loop owned by another conversation; the owning conversation and a person outside BB retain the CLI behavior. The private resume ticket binds the same caller. A stop carried out immediately stops that caller last when it is included, and Stop Every Loop carries out that caller’s own loop last. Later openings of the same caller class reuse the original startup identity, even when another BB thread opens the page; they do not adopt the opener’s thread. Stop the panel and start a new process to change that identity. This is environment-based CLI parity, not human authentication. A resume of a hold looptender raised for a spent allowance starts a new error episode, as `client resume` does. The resume ticket never leaves the server. The history records each change as `panel_pause`, `panel_stop` or `panel_resume`, and the page words it "from the panel". The origin is part of the operation's value, not a separate field, because the history is decoded strictly: a binary from before such a field would refuse the whole history. **An older binary reads these values as "unavailable", and overwrites them on its next write to the history**: it saves the record back with the operation "unavailable" and without a resume's new-episode marker, so that record no longer says the change came from the panel or started an episode; its holds before and after are kept. After upgrading, restart any looptender daemon or scheduled check that still runs an older binary.
 
-**Replacing the build that runs a loop's checks.** A panel started with `--allow-changes` by a person (in unreleased source after #1075, `looptender panel --classic --allow-changes`, since Studio does not do this yet) can replace a loop's own copy of looptender, after a review and confirmation. The file must be inside the directory containing that loop's configuration, after resolving symlinks. Shared installs (`~/go/bin`, `~/.local/bin`, GOBIN, asdf, mise and package trees) are updated with the tool that installed them. A file named by another registered loop is refused, with those loops named. The selected registry and relevant default registries are all checked, with duplicate references collapsed and unreadable registries refused.
+**Replacing the build that runs a loop's checks.** A person using the classic page with `--allow-changes` or, on unreleased main, the [build CLI](operations.md#replacing-a-loops-private-build) can replace a loop's own copy of looptender, after a review and confirmation. The file must be inside the directory containing that loop's configuration, after resolving symlinks. Shared installs (`~/go/bin`, `~/.local/bin`, GOBIN, asdf, mise and package trees) are updated with the tool that installed them. A file named by another registered loop is refused, with those loops named. The selected registry and relevant default registries are all checked, with duplicate references collapsed and unreadable registries refused.
 
 - At startup the panel opens its running executable and retains that handle, its SHA-256 and its build label. It copies only from that handle, checking the hash again. Renaming another build over the source path or re-pointing a source symlink cannot change what it installs. If opening or hashing fails, this feature is unavailable.
 - Each check privately records its startup-bound executable's path, build label, size, modification time, device, inode and link count in `check-executable.json`. The process retains its executing image and SHA-256 from initialization, verifies that image and pathname before recording, and omits a mismatched record rather than labeling a newly installed file with old running code. Unchanged identity and label cause no rewrite. The offer requires the file still to match that identity. If it changed since its last check, the page says its build is unknown until another check. Dirty or unversioned builds and downgrades are refused.
@@ -630,9 +651,7 @@ keepgoing dock --directory /private/example-scratch/registry
 Unreadiness, sign-in, and mode limits appear before click on `#/accounts`:
 Accounts clarity cleanup (v0.4.0) shows a pre-click mode bar (`Full mode`,
 `Controls mode`, `Read-only mode`, or `Read-only dock`), replaces non-full-mode
-dead-end sign-in buttons with management-mode guidance (**Manage Account in
-Panel…** in an account's macOS menu submenu and copyable terminal restart
-commands), renders mode/device-appropriate sign-in actions independently alongside
+dead-end sign-in buttons with management-mode guidance and copyable terminal restart commands, renders mode/device-appropriate sign-in actions independently alongside
 retained active, ended, or rejected historical quota without discarding cached
 readings or provenance, folds top help and manual CLI footnotes into disclosures, keeps
 secondary card identity/model/another-account forms inside nested card details,
@@ -766,7 +785,7 @@ prior login/plan observations. Earlier quota is invalidated. Authentication may
 differ from a terminal; identity is not verified. No provider call, login,
 default change, route or loop-control write is part of this action. Quota read
 remains a separate review afterward; the review's result offers **Refresh
-quota now…** as that next step. The native menu opens Studio with changes allowed via **Open Studio**, and an account submenu's **Manage Account in Classic Panel…** opens that account on this page with changes allowed (`panel --allow-changes --classic --account ID`); from a terminal, reviewing a selection on this page needs a panel started with `looptender panel --classic --allow-changes`.
+quota now…** as that next step. On unreleased main, **Manage Account in Studio…** opens that account in Studio with changes allowed (`panel --allow-changes --studio --account ID`). Opening it starts no sign-in. To review a selection on the classic page, run `looptender panel --classic --allow-changes --account ID` from a terminal.
 
 The additive `accountSelectionReview` served capability advertises this action.
 Session/origin-protected `api/v1/account-selections/ID/prepare` and `/confirm`

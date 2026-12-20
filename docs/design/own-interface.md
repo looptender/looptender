@@ -4,7 +4,7 @@ Status: the owner approved building Looptender Studio on 2026-12-07. This page
 records the audit behind it, the first slice, the panel's retirement and the
 order for remote access. The API is specified in [Studio API](../studio-api.md).
 The owner also approved retiring the panel; nothing is removed by this page,
-and the removal is one final pull request once Studio covers every panel job.
+and the removal is one final pull request after the [retirement checks](#retiring-the-panel).
 
 Direction (owner, 2026-12-07): Looptender has its own interface, separate from
 every coding harness. Harness adapters stay, above all because they are how
@@ -54,10 +54,9 @@ the records `status` reads. Studio takes every label and number from the core.
    BB threads · Claude Code · Codex · Grok Build · Antigravity/ACP · sessionpipe
 ```
 
-- **One local server.** The core has a daemon per loop and no shared one;
-  the panel process (`looptender panel`) is the one local server, on
-  `127.0.0.1`, and it serves the Studio API and Studio. When the panel page is
-  retired, the same process stays and is renamed `looptender studio`.
+- **One local process for both pages.** The panel process serves Studio,
+  the Studio API and the classic page on `127.0.0.1`. On unreleased main,
+  `looptender studio` uses that same process and takeover rule.
 - **Studio is Go.** `looptender/looptender-studio` is a Go module exporting an
   `http.Handler` with embedded templates and assets. The core imports it and
   mounts it at `/s/<segment>/studio/`, behind the panel's guard and session.
@@ -115,24 +114,19 @@ it once.
 **Core side (this repository):** the Studio API v2 on the panel process
 (info, snapshot, event stream, prepare and confirm through the existing
 review and person-only checks), Studio mounted at `/s/<segment>/studio/`, and
-`--studio-dir` to serve a directory of static files there until the Studio
-module is imported. No `state.json` change. Tests use fictional fixtures.
+`--studio-dir` to serve static files there in place of embedded Studio. No `state.json` change. Tests use fictional fixtures.
 
 **Studio side** (`looptender/looptender-studio`): the screen, built against
 the contract and recorded fixtures.
-
-Next, as above: slice 2, Accounts and Routes. Maybe later, not planned: an ask-Looptender box in Studio (backed by a
-configured route with Looptender's MCP tools; it can prepare reviews, only the
-person confirms), a route ladder editor, Cortex and `cortex due`,
-evaluations, handoffs, schedules, IDE add-ons, a desktop shell.
 
 ## Retiring the panel
 
 The owner approved retiring the panel on 2026-12-07. From now on the panel
 gets no new features; fixes only. It is removed in one final pull request
-once every row below has a shipped Studio replacement, checked against the
-panel on the same fictional fixtures. The "Studio now" column says what
-Studio has in source today; each open row is a roadmap item under
+after checking each replacement or deliberate omission against the panel
+on the same fictional fixtures. The comparison below distinguishes v0.5.0
+(Studio `1406698971b7`) from unreleased main at `404f1f41` (Studio
+`4e50a5e3888f`). See the open checks under
 [Looptender Studio](../roadmap.md#looptender-studio-replacing-the-panel-planned).
 
 | Panel job today | Studio replacement | Slice | Studio now |
@@ -140,54 +134,61 @@ Studio has in source today; each open row is a roadmap item under
 | Overview: loops, states, counts | the Overview screen's counts and Loops table | 1 | shipped |
 | Needs you | the Needs-you list | 1 | shipped |
 | Pause, stop, resume (and pause/stop all) | Needs-you and loop actions through `api/v2` prepare/confirm | 1 | shipped, with Pause all… and Stop all… on the Overview (#930) |
-| Lanes of each loop | lane rows under each loop with a reason, finished and failed lanes folded behind a count; titles only once identifiers can be shown (S6) | 1 | shipped without titles |
+| Lanes of each loop | Overview and Work | 1 | v0.5.0: embedded local Studio shows recorded BB lane titles. The API withholds them by default. |
 | Account quotas and usage | the Accounts screen with usage burn; every account listed with its provider, "no reading" when there is none | 1 | shipped |
-| Opening from the menu | the menu's sole panel item, **Open Studio** (`--allow-changes --studio`) | 1 | shipped (**Open Classic Panel** removed from menu); in unreleased source, **Open Account in Studio…** and **Manage Account in Studio…** (`--allow-changes --studio --account`, replacing **Manage Account in Classic Panel…**) open that account on Studio's Accounts page (unit/fixture-tested; live macOS menu UI and VoiceOver verification remain open) |
-| Opening from the CLI (`looptender panel`) | `looptender panel --studio`, later `looptender studio` | 1 | in unreleased source: `looptender studio` (including `status`, `stop`, `list` and `remote`) opens and controls Studio directly and refuses `--classic` (pointing to `looptender panel --classic`); `looptender panel`, `--loop` and `--account` remain as a compatible alias, `--classic` is the only way to the old page while classic panel retirement remains open, and `dock` refuses where `panel` runs (Windows keeps it; native Windows runtime execution of `TestStudioCLI*` remains open) |
-| Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 | in unreleased source (Studio `a05ab086` adopted in core): sign in again, review selection, check sign-in, order, reserves, **Connect account…** (`connect_another_account` + `accounts.connectProviders`), and **Remove…** (`remove`), all fixture/E2E-tested; live browser click-through and live provider sign-in acceptance remain open |
-| Account usage updates on and off (`api/v1/account-usage-updates`) | a switch on each Accounts row | 2 | in unreleased source (Studio `a05ab086` adopted in core): **Pause polling** (`pause_usage_updates`) and **Keep usage updated** (`keep_usage_updated`), fixture/E2E-tested; live browser click-through acceptance remains open |
-| Saved-accounts snapshot (`api/v1/accounts`) | the Accounts screen reads it through the Studio API | 2 | partial: usage only, not connection or selection state |
-| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 | shipped (#932): ranked standard routes with switch thresholds, reorder, off, on and remove, and each loop's follow-standard or own list. In unreleased source, [Add route](../studio-api.md#routes) lets a person review and confirm a Claude Code or Codex subscription route for the standard list or a headless loop’s own list, with client-side route validation aligned to core `prepare` rules and side-by-side S3/S5 classic panel parity tests on identical fixtures (`#1297`, `cmd/looptender/studio_classic_parity_test.go`, documenting that both classic and Studio APIs accept `/` in a model name while Studio JS validates it client-side). Live browser click-through acceptance remains open |
+| Opening from the menu | **Open Studio** (`--allow-changes --studio`) | 1 | v0.5.0 opens Studio, but its two account items open classic. On main, **Open Account in Studio…** and **Manage Account in Studio…** open Accounts. Manage adds `--allow-changes`. The running-lane count opens Work for that loop. |
+| Opening from the CLI | [Opening the panel](../dock.md#opening-it-with-one-command-keepgoing-panel) | 1 | v0.5.0 opens Studio for `panel` and `panel --loop`, classic for `panel --account`. Only `studio remote` exists under `studio`. Main adds local `studio`, `status`, `stop` and `list`. Both commands open Studio for accounts and accept `--loop NAME --work`. |
+| Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 | v0.5.0 includes reauthentication, quota refresh, ordering and reserves. Main adds **Connect account…** and **Remove…**. Opening Accounts starts no sign-in. |
+| Account usage updates on and off (`api/v1/account-usage-updates`) | Accounts row | 2 | Main adds **Pause polling** and **Keep usage updated**. |
+| Saved-accounts snapshot (`api/v1/accounts`) | Studio snapshot | 2 | Studio shows usage and placement. Main also reports login and sign-in checks when available. This is a separate view of the catalog. |
+| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 | shipped (#932): ranked standard routes with switch thresholds, reorder, off, on and remove, and each loop's follow-standard or own list. In unreleased source, [Add route](../studio-api.md#routes) lets a person review and confirm a Claude Code or Codex subscription route for the standard list or a headless loop’s own list, with a stricter form than either API. Both APIs accept `/` in a model name. Studio's form rejects it before review. Live browser click-through acceptance remains open |
 | Route plan preview (`api/v1/routes/plan`) | the Routes screen's "what if" view, from the same planner | 2 | shipped (#932), read-only |
 | Send allowance and timing (switch, reserve) | Routes screen, per loop | 2 | shipped (#932): each loop's send allowance and timing reserve, and the device's timing switch |
 | Handoff and local claim approvals (`api/v1/handoff-requests`, `api/v1/local-enrollment`) | Needs-you list, as approvals | 2 | shipped (#936) |
 | Enrollment grants (enroll, advance, re-enroll) | the same approvals, each with the OS presence check; withdraw never prompts | 2 | shipped (#936), with the macOS presence helper (#820); no person has confirmed the real prompt |
 | Ignoring a loop (`api/v1/loops/ignored`) | a loop action in the detail drawer | 2 | shipped (#930), labelled Archive |
 | Showing identifiers on request | a per-session switch in Studio settings | 2 | shipped (#928) |
-| Build replacement (Versions) | a CLI step; Studio shows the build in its header | 2 | header shows the build; CLI-only `looptender build replace` and `looptender build undo` are in unreleased source (offline/fixture-verified; live replacement unverified), sharing the same guards and private backups as the classic page ([guide](../operations.md#replacing-a-loops-private-build)) |
+| Build replacement (Versions) | [CLI replacement and Undo](../operations.md#replacing-a-loops-private-build) | 2 | The classic page retains reviewed replacement. Main adds `looptender build replace` and `looptender build undo` with the same guards and private backups. Studio shows the build. |
 | Notification choices | Studio settings, one row each | 2 | shipped (#928) |
 | Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 | shipped: state, reason, route, lanes, wakes, last check, and limits and build freshness (#930) |
 | Loop page: assignments | the detail drawer | 2 | shipped (#930) |
 | Loop page: saved PR observation (`api/v1/pr-delivery`) | The PR list stays on GitHub. Studio links to the configured repository. | — | Local Studio shows a [repository link](../testing.md#studio-repository-link) for a valid `loop.pr_backlog.repo`. The link does not display the saved observation. |
 | Usage page (`api/v1/usage`): wakes withheld, messages sent, context readings | dropped from Studio: the diagnostic counts stay in `looptender status`; Studio's Accounts table carries usage | — | — |
 | Host load and disk notices | one notice line in the screen's header, from the snapshot | 2 | shipped (#928), also on the Settings page |
-| A person's panel taking over one an agent started | kept as is: the same process, renamed, keeps its takeover rule | 1 | kept |
+| A person's panel taking over one an agent started | the same process keeps its takeover rule | 1 | kept |
 
-Every way into the old page now leads to Studio except `looptender panel
---classic` (and `looptender dock` on Windows, where Studio does not run yet).
-In unreleased source (Studio `a05ab086` adopted in core), Studio and the CLI
-cover connecting a new account with a label, removing an account, pausing and
-resuming usage updates, route validation parity on Add route, side-by-side
-S3/S5 classic panel parity tests on identical fixtures (`#1297`,
-`cmd/looptender/studio_classic_parity_test.go`, including the documented `/` in
-model name API-vs-Studio-JS difference), `looptender studio`, `looptender build
-replace`/`undo`, and the macOS menu's **Manage Account in Studio…** — all
-offline/fixture-tested. What still keeps the classic panel's code before
-removal: live browser click-through and live provider sign-in acceptance, live
-macOS menu UI and VoiceOver verification, native Windows runtime execution of
-`TestStudioCLI*` (and a Windows page), live private-build replacement and Undo
-on an active loop, and classic panel retirement itself. The original comparison
-used Studio (`ad141134`) on 2026-12-14. Check every row against the classic
-page again before removal.
+On main, `looptender studio` refuses `--classic`. Use
+`looptender panel --classic` for the old page and `looptender dock` for read-only access on
+Windows. The [authenticated local root](../dock.md#access-through-keepgoing-panel)
+still serves classic, including older loop and account links. Removing the
+page must account for those links and the saved PR observation and Usage
+diagnostics above. The plan is to remove the menu's per-loop controls and
+keep the Needs you count and **Open Studio**.
 
-Not panel jobs, but wanted in Studio before or soon after the removal:
-schedules (the [owned schedules](../schedules.md) and their next runs),
-Cortex memory (the Memory screen, shipped read-only) and a read-only Skills
-inventory.
+The S3/S5 tests in [studio_classic_parity_test.go](../../cmd/looptender/studio_classic_parity_test.go)
+compare standard and per-loop route additions, loop detail and repository
+links on matched fixtures. They leave browser interaction, provider sign-in,
+installed builds, macOS menu and VoiceOver, native execution of the
+applicable `TestStudioCLI*` cases on Windows, Windows Studio support,
+and replacement and Undo on an active loop unverified. Recheck the table before the final removal pull request.
 
-**Slice 2 is Accounts and Routes**, the configuration the panel does today.
-The macOS menu-bar app becomes presence (a needs-you count) plus one **Open
-Studio** item; its pause, stop and resume menus go with the panel.
+Beyond classic, v0.5.0 includes Schedules, Cortex memory and a Skills
+inventory without file bodies. On main, [Work](../studio-api.md#snapshot)
+lets you hide or restore settled or failed lanes in All, move coordinators
+within a group and reorder lanes within a coordinator. Pending decisions stay visible. The browser saves opaque preferences
+for this origin only. They never change supervision. For BB lanes, local embedded Studio
+and local snapshots with `?identifiers=1` use `organizeKey` to follow a child
+across list changes. Links still use the positional ID. Invalid or duplicate
+child references get no key. Redacted, remote and cloud snapshots omit it.
+
+[Personal skill documents](../studio-api.md#personal-skill-documents) on
+main require a person's local session with full changes on macOS or Linux.
+Agent, remote and cloud sessions cannot read or save documents.
+A read must match one visible, regular, singly linked personal file.
+Creating or editing a direct personal
+`SKILL.md` in the Agents, Codex or Claude Code folders requires review and
+confirmation. Nested copies, including synced copies, are read-only.
+Project and route copies and paths through symlinks are unavailable.
 
 ## Remote access
 
