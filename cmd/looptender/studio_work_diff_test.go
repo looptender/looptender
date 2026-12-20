@@ -459,8 +459,13 @@ func TestRemoteWorkDiffAuthenticatedAndUnauthenticated(t *testing.T) {
 	if err := json.Unmarshal(wAuthed.Body.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.Branch != "lt/"+laneID || !strings.Contains(doc.Diff, "v2-lane-secret-diff-marker") {
-		t.Fatalf("unexpected remote diff doc: %+v", doc)
+	if doc.Header.Route != "primary" || doc.Branch != "lt/"+laneID || !strings.Contains(doc.Diff, "v2-lane-secret-diff-marker") {
+		t.Fatal("expected the lane route, branch and change in the authenticated diff")
+	}
+	detail := h.do(http.MethodGet, "/api/v2/work/"+key+"/lanes/"+laneID+"?identifiers=1", nil, nil)
+	var lane studioLaneDoc
+	if detail.Code != http.StatusOK || json.Unmarshal(detail.Body.Bytes(), &lane) != nil || lane.Lane.ID != laneID || lane.Lane.Route != "" {
+		t.Fatal("remote lane detail must withhold the route even though the diff includes it")
 	}
 }
 

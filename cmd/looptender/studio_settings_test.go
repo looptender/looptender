@@ -174,12 +174,16 @@ loop:
 	if doc.Identifiers.Shown || doc.Identifiers.DefaultShown || !doc.Identifiers.CanRequest || doc.Identifiers.QueryParam != "identifiers=1" {
 		t.Fatalf("unexpected identifiers metadata: %+v", doc.Identifiers)
 	}
-	for _, path := range []string{"api/v2/work/<key>/diagnostics", "api/v2/schedules", "api/v2/routes", "api/v2/approvals", "api/v2/away"} {
+	for _, path := range []string{
+		"api/v2/snapshot", "api/v2/events", "api/v2/skills", "api/v2/schedules", "api/v2/routes",
+		"api/v2/routes/preview", "api/v2/approvals", "api/v2/away", "api/v2/work/<key>/diagnostics",
+		"api/v2/work/<key>/lanes/<lane>",
+	} {
 		if !slices.Contains(doc.Identifiers.AppliesTo, path) {
 			t.Errorf("missing identifier scope %q", path)
 		}
 	}
-	for _, detail := range []string{"saved PR", "prompt file paths", "account IDs", "handoff", "question text", "person", "already shows"} {
+	for _, detail := range []string{"saved PR", "prompt file paths", "account IDs even with identifiers hidden", "handoff", "question text", "person who can start Away", "already shows", "recorded transcript", "code changes", "route and account details", "personal session"} {
 		if !strings.Contains(doc.Identifiers.WithheldSummary, detail) {
 			t.Errorf("local Settings must disclose %q before identifiers are enabled", detail)
 		}
@@ -205,6 +209,9 @@ loop:
 	studioValidateServed(t, "settingsDoc", recIDs.Body.Bytes())
 	if err := json.Unmarshal(recIDs.Body.Bytes(), &docIDs); err != nil {
 		t.Fatal(err)
+	}
+	if docIDs.Identifiers.WithheldSummary != doc.Identifiers.WithheldSummary {
+		t.Error("showing identifiers lost the disclosure")
 	}
 	if !docIDs.Identifiers.Shown || !docIDs.Identifiers.CanRequest {
 		t.Fatalf("expected identifiers shown=true on ?identifiers=1, got %+v", docIDs.Identifiers)
@@ -405,6 +412,15 @@ func TestStudioSettingsRemoteReadOnlyAndRedacted(t *testing.T) {
 	var docIDs studioSettingsDocument
 	if err := json.Unmarshal(wGetIDs.Body.Bytes(), &docIDs); err != nil {
 		t.Fatal(err)
+	}
+	summary := doc.Identifiers.WithheldSummary
+	for _, detail := range []string{"recorded transcript", "code changes", "route and account details", "identifiers hidden"} {
+		if !strings.Contains(summary, detail) {
+			t.Errorf("remote Settings must disclose %q", detail)
+		}
+	}
+	if strings.Contains(summary, "transcripts are never returned") || docIDs.Identifiers.WithheldSummary != summary {
+		t.Errorf("remote Settings must disclose transcript access with either query: %q", summary)
 	}
 	if docIDs.Identifiers.Shown || docIDs.Identifiers.CanRequest {
 		t.Fatalf("remote session must keep identifiers withheld and canRequest=false, got %+v", docIDs.Identifiers)
