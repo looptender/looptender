@@ -101,7 +101,12 @@ func standIn(part, dir string, args []string) int {
 		time.Sleep(10 * time.Minute)
 		return 0
 	case "process":
-		return standInProcess(dir, situation, args)
+		if situation == Waiting && len(args) == 1 && args[0] == "status" {
+			if _, err := os.Stat(filepath.Join(dir, "hide-waiting")); err == nil {
+				situation = Idle
+			}
+		}
+		return exampleProcessWrapper(dir, situation, args)
 	case "bb":
 		return standInBB(dir, situation, args)
 	case "claude", "codex", "antigravity", "acp", "cursor", "example-agent":
@@ -152,6 +157,14 @@ func standIn(part, dir string, args []string) int {
 	return 97
 }
 
+func exampleProcessWrapper(dir string, situation Situation, args []string) int {
+	if len(args) == 1 && args[0] == "status" && situation == Waiting {
+		fmt.Println(`{"state":"idle","awaitingInput":true}`)
+		return 0
+	}
+	return standInProcess(dir, situation, args)
+}
+
 func standInProcess(dir string, situation Situation, args []string) int {
 	if len(args) == 0 {
 		return 97
@@ -173,8 +186,6 @@ func standInProcess(dir string, situation Situation, args []string) int {
 		fmt.Println(`{"state":"idle"}`)
 	case Active:
 		fmt.Println(`{"state":"active"}`)
-	case Waiting:
-		fmt.Println(`{"state":"idle","awaitingInput":true}`)
 	case FailedCoded:
 		fmt.Println(`{"state":"error","errorClass":"rate_limit"}`)
 	case FailedProse:

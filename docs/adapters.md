@@ -593,11 +593,28 @@ Use the generated configuration path with `-c`. Without `-c`, the command uses t
 
 For a loop on the process adapter this attempts one invocation of the configured status command and reports its observation, so a wrapper that always answers unknown is visible. Construction or launch failure can prevent execution. It fails when the read takes longer than `--limit` (default 30s) or returns something that is not one valid state. It invokes no resume or stop command, takes no lock and does not itself write loop state. The configured status program is not sandboxed: its writes and other external behavior belong to that program. `--target ID` checks a fallback candidate. `--json` prints a versioned report (`schemaVersion` 1). The exit code is 1 when a case fails. The report never prints the task prompt, a command, a path or the wrapper's output.
 
-The cases that need the agent put into a situation are listed as skipped: they cannot be staged against a real agent, and the kit is not yet something a wrapper's author can run against their own stand-in.
+Only `one-state` runs against the configured process. The other 15 results are skipped. For fictional situations, use the [checkout example](#staging-a-fictional-process-in-a-checkout).
 
 It is refused for every other adapter, before anything is built or started, because their status reads are not free of side effects: a BB read advances the loop's saved position in the thread's log and takes notices a check is waiting for, a Codex read of a failed turn starts the Codex app-server, and a Claude Code, Codex or Grok Build read saves the session a finished turn reported. The [offline suite](#offline-coverage-by-adapter) stages BB cases with a fictional `bb` CLI. Offline coverage leaves the process-only restriction in place.
 
 The command never invokes the configured resume or stop program. Recognizing `restricted` or `refused` does not authorize failover; the existing decision rules keep both on the current route. Prose alone remains unknown. A way to send one test prompt to a real agent would have to pass the same ownership, pause and stop rules as a check, count against the send limit and appear in the timeline; that is a [roadmap](roadmap.md) item, not part of this command.
+
+### Staging a fictional process in a checkout
+
+From the repository root, run the example unchanged first.
+
+```sh
+go test -mod=readonly ./internal/adapter/conformance -run '^TestBuiltInAdaptersKeepTheContract$/^process$' -count=1 -v
+```
+
+1. In [standin_test.go](../internal/adapter/conformance/standin_test.go), edit the body of `exampleProcessWrapper` locally. Keep it in package `conformance`. The example answers a `status` request for `Waiting` with `{"state":"idle","awaitingInput":true}` and delegates everything else to `standInProcess`. Substitute your reviewed fictional Go logic for the cases you want to exercise. Delegated cases still test the repository fixture.
+2. Leave the [factory and fresh subjects](../internal/adapter/conformance/builtin_test.go), declarations, timeouts and command vectors intact. Each eligible case gets a fresh subject. Changing only the initial subject's `New` misses those calls. Each verb re-executes the test binary. The child reads the staged situation from `dir` and passes it to the example alongside the verb (`args[0]`). The first `one-state` read has no staged situation and can return unknown.
+3. Preserve the receipts. For `status`, write the fictional response to stdout and return the exit code. For each `resume` delivery, read stdin unchanged and call `record(dir, Sent{Prompt: string(prompt), Argv: args})` before returning. It appends to `sent.jsonl` and flags the test token in the environment. Keep duplicate deliveries visible. For `stop`, append to `stops` and write `Idle` to `situation`, including on cleanup. The process fixture waits for no background work.
+4. Repeat the command. The test checks all 16 results internally. Verbose output lists skips and failures. Expect 15 passes and only `exact-resume` skipped because the wrapper owns session continuity. On Windows or as root, also expect `state-unwritable` to skip, leaving 14 passes.
+
+The [idle-instead-of-waiting control](../internal/adapter/conformance/process_staging_test.go) must also pass. It checks normal waiting on another fresh subject, then uses a marker in that subject's temporary directory to substitute plain idle for waiting status. It verifies the idle observation and requires `waiting-on-person` to reject it. With that failure and the other original verdicts, `declared-matches` must reject structured waiting. To see both failures in the full run, temporarily remove `,"awaitingInput":true` from the example response, repeat the command, then restore the field and rerun.
+
+Use only trusted test code, synthetic prompts and temporary fixture files. Receipts are self-reported. The child inherits the working directory and a filtered environment. The redirected home and temporary paths and the checks on three directories provide no sandbox. Keep credentials, live agents, external services, shell commands and executable selection out of the example. This checkout exercise exposes no public API and cannot certify an installed wrapper, count independent agents or prove that stop spares unrelated work.
 
 ## Chats already open in an IDE
 
