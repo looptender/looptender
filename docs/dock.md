@@ -846,6 +846,23 @@ and native projections each have a 1 MiB cap. See the
 - Additive keys on each loop in `api/v1/dock`: `checkedBy` (`kind`, `text`: how it is checked), `wakePolicy` (a warning about the standing wake policy, absent when there is none), `limitWait.afterDeadline` and `limitWait.note` (the reset falls after the deadline; a held loop's wait predates the hold), and `alsoWaiting` (why a paused loop still waits for a person). An older page ignores them, and the page shows nothing for a server that sends none.
 - A paused loop that is still waiting for a person reads as one that needs a person wherever the page and the menu draw state: the picker dot and the loop page's pill use the attention tone, the menu row uses the needs-you symbol, and a failed lane on it is not listed again under "Worth knowing" (it is under "Needs you" already).
 
+### Check one loop's diagnostics outside classic
+
+Studio's **Accounts** page shows account usage. To check how often a loop
+withheld a wake or sent a message, use that loop's configuration file.
+
+```sh
+looptender status -c example.yaml --json
+```
+
+Look for `savings.withheldWakes.total` and `savings.sends.total` over the
+[reported period](operations.md#savings-figures). Check `availability` and
+`text` alongside each total. A missing total does not mean zero. When
+`savings.history.partial` is true, a daily rollup may still cover some
+counts. Treat a count described as “at least” as a lower bound.
+`contextWindow` gives the latest available context reading. These figures
+do not measure subscription savings. Keep the full report private.
+
 ### Usage measurement exports
 
 The Usage page separates measured provider-counter trends, observed identity-based
@@ -888,3 +905,17 @@ leaving the loop clears the ephemeral display; history remains separate from
 run evidence. This is diagnostic-only and works without change permissions.
 Older endpoint versions show unsupported. Source fixtures do not establish
 installed/live or rendered browser acceptance.
+
+Studio's repository link opens GitHub. To see what Looptender saved for
+one loop without contacting GitHub, use the same loop's configuration.
+
+```sh
+looptender runs -c example.yaml --delivery --json
+```
+
+Read `loops[0].currentDelivery`. A fresh capture with a matching local
+binding appears under `latest`. Older evidence can appear under
+`historical`. A loop with no saved record reports `not_recorded`.
+Keep the output private. It can identify the repository and PR. The
+[capture](pr-delivery.md#reservation-publication-and-cached-status) belongs
+to the loop and cannot establish the current remote state or authorize a merge.
