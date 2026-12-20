@@ -98,7 +98,7 @@ type showResponse struct {
 
 func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	unknown := decide.Observation{State: decide.Unknown}
-	out, err := a.run(ctx, "", "thread", "show", a.cfg.Thread, "--json")
+	out, err := a.showThread(ctx, a.cfg.Thread)
 	if code, ok := envelopeError(out); ok {
 		if code == "thread_not_found" {
 			return decide.Observation{State: decide.Unknown, Gone: true}, nil
@@ -396,7 +396,7 @@ func (a *Adapter) retryThread(ctx context.Context, thread string) (adapter.TurnR
 }
 
 func (a *Adapter) StillFailed(ctx context.Context) (bool, error) {
-	out, err := a.run(ctx, "", "thread", "show", a.cfg.Thread, "--json")
+	out, err := a.showThread(ctx, a.cfg.Thread)
 	if code, ok := envelopeError(out); ok {
 		return false, fmt.Errorf("bb thread show: %s", codeToken(code))
 	}
@@ -461,6 +461,32 @@ func envelopeError(out []byte) (string, bool) {
 	return env.Error.Code, true
 }
 
+const maxShowOutput = 8 << 20
+
+var errShowOverflow = errors.New("response exceeds 8 MiB")
+
+func (a *Adapter) showThread(ctx context.Context, id string) ([]byte, error) {
+	out, err := a.run(ctx, "", "thread", "show", id, "--json")
+	if len(out) > maxShowOutput {
+		return nil, errShowOverflow
+	}
+	return out, err
+}
+
+type showOutput struct {
+	buf      bytes.Buffer
+	overflow bool
+}
+
+func (s *showOutput) Write(p []byte) (int, error) {
+	if s.overflow || len(p) > maxShowOutput-s.buf.Len() {
+		s.overflow = true
+		s.buf = bytes.Buffer{}
+		return len(p), nil
+	}
+	return s.buf.Write(p)
+}
+
 func (a *Adapter) exec(ctx context.Context, stdin string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, a.Timeout)
 	defer cancel()
@@ -478,8 +504,11 @@ func (a *Adapter) exec(ctx context.Context, stdin string, args ...string) ([]byt
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
-	var stdout bytes.Buffer
-	cmd.Stdout = &stdout
+	var stdout showOutput
+	cmd.Stdout = &stdout.buf
+	if len(args) >= 2 && args[0] == "thread" && args[1] == "show" {
+		cmd.Stdout = &stdout
+	}
 	cmd.WaitDelay = 2 * time.Second
 	err := cmd.Run()
 	if cmd.Process != nil {
@@ -498,7 +527,10 @@ func (a *Adapter) exec(ctx context.Context, stdin string, args ...string) ([]byt
 	if err != nil && ctx.Err() != nil {
 		err = fmt.Errorf("%w: %w", errStopped, err)
 	}
-	return stdout.Bytes(), err
+	if stdout.overflow && !errors.Is(err, errStopped) {
+		return nil, errShowOverflow
+	}
+	return stdout.buf.Bytes(), err
 }
 
 const threadIdentityVar = "BB_THREAD_ID"

@@ -25,7 +25,7 @@ type optionsResponse struct {
 }
 
 func (a *Adapter) threadOptions(ctx context.Context) decide.ThreadOptions {
-	out, err := a.run(ctx, "", "thread", "show", a.cfg.Thread, "--json")
+	out, err := a.showThread(ctx, a.cfg.Thread)
 	if err != nil {
 		return decide.ThreadOptions{}
 	}

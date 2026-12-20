@@ -342,7 +342,6 @@ type gap struct{ why, says string }
 var known = map[string]map[string]gap{
 	"bb": {
 		"failed-is-not-healthy": {why: "a failed bb command reads as unknown state, not as an error of class unknown", says: `was read as state "unknown", class ""`},
-		"bounded-output":        {why: "bb command output is read without a size bound", says: `was read as state "idle"`},
 	},
 }
 

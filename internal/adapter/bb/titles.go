@@ -14,7 +14,7 @@ func (a *Adapter) ContinuationTitle(ctx context.Context, source, fallback string
 	if !childIDPattern.MatchString(source) {
 		return fallback
 	}
-	out, err := a.run(ctx, "", "thread", "show", source, "--json")
+	out, err := a.showThread(ctx, source)
 	if _, failed := envelopeError(out); failed || err != nil {
 		return fallback
 	}

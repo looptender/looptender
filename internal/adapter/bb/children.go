@@ -451,7 +451,7 @@ func (a *Adapter) readChild(ctx context.Context, id string) childRead {
 	if ctx.Err() != nil {
 		return childRead{unknown: true}
 	}
-	out, err := a.run(ctx, "", "thread", "show", id, "--json")
+	out, err := a.showThread(ctx, id)
 	if ctx.Err() != nil {
 		return childRead{unknown: true}
 	}
