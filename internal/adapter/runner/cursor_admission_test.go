@@ -537,7 +537,23 @@ func TestCursorAdmissionDirectStopDoesNotCancelPendingLaunch(t *testing.T) {
 	if e := c.Send(context.Background(), "fictional first turn", adapter.ModeAuto); e != nil {
 		t.Fatal(e)
 	}
-	_ = readCursorCapture(t, capture)
+	checkDelivery := func(want int, prompt string) {
+		t.Helper()
+		until := time.Now().Add(5 * time.Second)
+		for deliveryCount(t, deliveries) < want && time.Now().Before(until) {
+			time.Sleep(time.Millisecond)
+		}
+		if count := deliveryCount(t, deliveries); count != want {
+			t.Fatalf("got %d deliveries, want %d", count, want)
+		}
+		if got := readCursorCapture(t, capture); got.Prompt != prompt {
+			t.Fatalf("unexpected prompt for delivery %d", want)
+		}
+		if count := deliveryCount(t, deliveries); count != want {
+			t.Fatalf("after reading prompt got %d deliveries, want %d", count, want)
+		}
+	}
+	checkDelivery(1, "fictional first turn")
 	owner := NewCursor(c.cfg, string(c.dir))
 	reached, resume := make(chan struct{}), make(chan struct{})
 	var once sync.Once
@@ -588,14 +604,7 @@ func TestCursorAdmissionDirectStopDoesNotCancelPendingLaunch(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	until := time.Now().Add(5 * time.Second)
-	for deliveryCount(t, deliveries) != 2 && time.Now().Before(until) {
-		time.Sleep(time.Millisecond)
-	}
-	got := readCursorCapture(t, capture)
-	if got.Prompt != "fictional future turn" || deliveryCount(t, deliveries) != 2 {
-		t.Fatal("Stop pretended to cancel future launch", got.Prompt)
-	}
+	checkDelivery(2, "fictional future turn")
 }
 
 func TestCursorAdmissionObserveCleanupRetainsEvidence(t *testing.T) {
