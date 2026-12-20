@@ -52,7 +52,14 @@ WINDOWS_SCENARIOS = {
 }
 
 
-def scenario_guard(names):
+WINDOWS_STUDIO_CLI = (
+    'TestStudioCLIHelpDocumentsStudioAndRemote', 'TestStudioCLIRemoteUntouched',
+    'TestStudioCLIRefusesClassicAndBadPositional', 'TestStudioCLIDelegatesOfflineList',
+    'TestStudioCLIWindowsUnsupported', 'TestStudioCLIClassicGuidance',
+)
+
+
+def pass_guard(names):
     return '        env:\n          CI_GO_EXPECT_PASS: |\n' + ''.join(f'            {name}\n' for name in names)
 
 
@@ -61,7 +68,7 @@ def validate_windows_scenarios(steps):
         command = f"        run: python scripts/ci-go-test-ran.py go test -v ./internal/scenario -run '{selector}' -count=1 -timeout=8m"
         selected = [step for step in steps if command in step.splitlines()]
         assert len(selected) == 1, f'missing or duplicate Windows scenario selection: {selector}'
-        guard = scenario_guard(names)
+        guard = pass_guard(names)
         assert guard + command in selected[0], f'missing Windows scenario guard: {selector}'
 
 
@@ -217,6 +224,12 @@ def validate(text):
         match = re.search(r'^  ' + job + r':\n(.*?)(?=^  [a-z][a-z-]*:|\Z)', text, re.M | re.S)
         assert match, f'missing {job}'
         steps = re.split(r'^      - ', match[1], flags=re.M)[1:]
+        if job == 'windows-acl':
+            selector = '^(' + '|'.join(WINDOWS_STUDIO_CLI) + ')$'
+            command = f"        run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '{selector}' -count=1"
+            selected = [step for step in steps if command in step.splitlines()]
+            assert len(selected) == 1, 'missing or duplicate Windows Studio CLI selection'
+            assert pass_guard(WINDOWS_STUDIO_CLI) + command in selected[0], 'missing Windows Studio CLI guard'
         if job == 'windows-processes':
             validate_windows_scenarios(steps)
         native = [step for step in steps if re.search(r'go (test|vet) ', step)]
@@ -331,11 +344,17 @@ class WorkflowTests(unittest.TestCase):
             validate_continue_on_error(WORKFLOW.replace(step, step + '        continue-on-error: true\n', 1))
 
     def test_every_windows_scenario_guard_is_required(self):
-        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS))
+        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS) + 1)
         for names in WINDOWS_SCENARIOS.values():
-            guard = scenario_guard(names)
+            guard = pass_guard(names)
             with self.subTest(name=names[0]), self.assertRaisesRegex(AssertionError, 'missing Windows scenario guard'):
                 validate(WORKFLOW.replace(guard, '', 1))
+
+    def test_windows_studio_cli_requires_all_passes(self):
+        with self.assertRaisesRegex(AssertionError, 'missing or duplicate Windows Studio CLI selection'):
+            validate(WORKFLOW.replace('|TestStudioCLIWindowsUnsupported', '', 1))
+        with self.assertRaisesRegex(AssertionError, 'missing Windows Studio CLI guard'):
+            validate(WORKFLOW.replace(pass_guard(WINDOWS_STUDIO_CLI), '', 1))
 
     def test_windows_lifecycle_selector_cannot_drop_a_journey(self):
         with self.assertRaisesRegex(AssertionError, 'missing or duplicate Windows scenario selection'):
