@@ -3,6 +3,7 @@ package control
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,5 +72,64 @@ func TestLocalControlWire(t *testing.T) {
 		if err != nil || string(got) != s {
 			t.Fatal("refusal replaced control")
 		}
+	}
+}
+
+func TestLoadInvalidLegacyControl(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw string
+	}{
+		{"empty", ""},
+		{"truncated", `{"enabled":true,`},
+		{"garbage Z", "Z-fictional-control"},
+		{"garbage Q", "Q-fictional-control"},
+		{"timestamp", `{"enabled":true,"updatedAt":"fictional-time-sentinel"}`},
+		{"shape", `{"enabled":"fictional-value"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, FileName)
+			if err := os.WriteFile(path, []byte(tc.raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f, err := Load(dir)
+			if err == nil || err.Error() != "control.json: invalid control record" || f.Enabled {
+				t.Errorf("enabled %t, error %v", f.Enabled, err)
+			}
+			var syntax *json.SyntaxError
+			var shape *json.UnmarshalTypeError
+			switch tc.name {
+			case "timestamp":
+				var parse *time.ParseError
+				if errors.As(err, &parse) {
+					t.Error("retained raw timestamp error")
+				}
+			case "shape":
+				if !errors.As(err, &shape) || shape.Offset != int64(len(tc.raw)-1) {
+					t.Error("lost type error or offset")
+				}
+			default:
+				wantOffset := int64(len(tc.raw))
+				if strings.HasPrefix(tc.name, "garbage") {
+					wantOffset = 1
+				}
+				if !errors.As(err, &syntax) || syntax.Offset != wantOffset || syntax.Error() != "" {
+					t.Error("expected only the syntax error class and offset")
+				}
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != tc.raw {
+				t.Error("load changed damaged evidence")
+			}
+		})
+	}
+}
+
+func TestLoadLegacyLocalBindingRefused(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(`{"ownership":{"kind":"local"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(dir); !errors.Is(err, ErrLocalControl) {
+		t.Fatalf("expected local control refusal, got %v", err)
 	}
 }

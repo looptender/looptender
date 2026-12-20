@@ -287,6 +287,52 @@ func bbCommands(s *Step, command string) int {
 	return n
 }
 
+func TestFaultStopDamagedControl(t *testing.T) {
+	t.Parallel()
+	for name, damaged := range map[string]string{
+		"empty":     "",
+		"truncated": `{"enabled":true,"paused":`,
+		"garbage Z": "Z-fictional-control",
+		"garbage Q": "Q-fictional-control",
+		"timestamp": `{"enabled":true,"updatedAt":"fictional-time-sentinel"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := NewWorld(t, scenarioStart)
+			w.Init("stop")
+			w.Control("enable")
+			w.Advance(time.Minute)
+			w.setupWake(primaryThread)
+
+			path := filepath.Join(w.runtimeDir(), "control.json")
+			if err := os.WriteFile(path, []byte(damaged), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			calls := filepath.Join(w.world, "calls.jsonl")
+			sends := filepath.Join(w.runtimeDir(), "sends.json")
+			beforeCalls, beforeSends := readFile(w, calls), readFile(w, sends)
+			r := w.Run("stop", "-c", w.Config)
+			if r.Code != 1 || r.Stdout != "" || r.Stderr != "control.json: invalid control record\n" {
+				t.Errorf("expected only the fixed control refusal, got exit %d, stdout %q, stderr %q", r.Code, r.Stdout, r.Stderr)
+			}
+			if readFile(w, path) != damaged {
+				t.Error("stop changed the damaged control record")
+			}
+			if readFile(w, calls) != beforeCalls {
+				t.Error("stop called BB")
+			}
+			if w.sendsSince() != 0 || readFile(w, sends) != beforeSends {
+				t.Error("stop sent work or changed the send record")
+			}
+			var probes [][]string
+			readLines(t, filepath.Join(w.world, "probes.jsonl"), &probes)
+			if len(probes) != w.probesSeen || w.Net.take() != 0 || len(w.Hooks.Events()) != w.hooksSeen {
+				t.Error("stop probed a provider, checked connectivity or sent a report")
+			}
+		})
+	}
+}
+
 func TestFaultDamagedRecord(t *testing.T) {
 	t.Parallel()
 	type expect struct {
