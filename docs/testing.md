@@ -374,17 +374,19 @@ Before (v0.2.0) the turn retry and the report were repeated, because a check sav
 
 In-process, `snapshot.InjectWriteFaults` (test binaries only) makes chosen writes fail with `ENOSPC` after a short write: `TestFullDisk*` in `internal/supervise` covers the record of a send, `state.json` after a send, a hold the check raises, a move of child threads, and that every record is left whole or old; `internal/snapshot`, `internal/adapter/runner` and `cmd/looptender` cover the write helpers (including a failed append while another appender arrives: its line is never cut), the saved session ID, `pause`/`stop`/`await-user`, the disk-space warnings, the daemon's once-per-episode report with free space hovering at each threshold, and build adoption waiting for room.
 
-**Damaged records** (`TestFaultDamagedRecord`). Each record is emptied, cut in half or overwritten with bytes that are not JSON, then a check, `status` and `pause` run. No damaged record is rewritten by any of them.
+**Damaged records** (`TestFaultDamagedRecord`). Each record is emptied, cut in half or overwritten with bytes that are not JSON, then a check, `status` and `pause` run. The fixture checks that the damaged bytes are unchanged immediately after the check.
 
 | Record | The check | `status` | `pause` |
 | --- | --- | --- | --- |
-| `control.json` | exits 1, sends nothing, names the file | exits 1, names the file and what to do, and prints what it can | exits 1: nothing keepgoing offers can hold the loop (known failure) |
+| `control.json` | exits 1, sends nothing, names the file | exits 1, names the file and what to do, and prints what it can | exits 0 and persists a restrictive freeze on macOS and Linux. Windows and other platforms refuse it without changing the file |
 | `state.json` | exits 1, sends nothing, names the file | exits 1, names the file and what to do, and prints what it can | works |
 | `sends.json`, `progress.json`, `health.json` | exits 0 with outcome `failed`, sends nothing, names the file | works | works |
 | `incidents.json` | does its work, then exits 1: `incident history unavailable` (documented in [diagnostics](diagnostics.md)) | works | saves the change, warns, exits 1 |
 | `deliveries.json`, `graph.json` | does its work, exits 0 | works | works |
 
-A loop whose `control.json` is damaged cannot be paused or stopped through keepgoing; its checks send nothing, so it is held in effect, but a daemon or scheduler keeps running. That is marked `stop with a damaged control.json, unassigned`.
+On macOS and Linux, CLI `pause` replaces the eligible malformed `control.json` with a freeze that retains the exact original bytes privately. Ordinary output omits those bytes. Ownership and prior holds remain unknown. Repeating `pause` leaves the freeze byte-identical. After the freeze, `status` and `doctor --offline` exit nonzero and report no supported repair, release or resume. Neither suggests restoring a backup.
+
+The historical marker `stop with a damaged control.json, unassigned` covers the `pause` assertion on platforms without freeze support. The damaged-record scenario never issues `stop`. A freeze neither saves an ordinary Pause nor stops the target, its lanes or the supervisor. See the [eligibility and limits](operations.md#damaged-control-pause-freeze) and [freeze fixtures](#damaged-control-freeze-fixtures-v040).
 
 Mutations that fail these: a hold saved after its report instead of before, a damaged `state.json` read as a new loop, and a damaged `health.json` read as empty.
 
@@ -1349,10 +1351,7 @@ before planning rollout; a new binary cannot change an old running process.
 
 ## Damaged-control freeze fixtures (v0.4.0)
 
-The original empty/truncated/garbage `TestFaultDamagedRecord/control.json` journey
-now requires CLI Pause success and exact embedded evidence on macOS/Linux;
-Windows retains its explicit known failure. This narrows acceptance to a
-restrictive freeze, not Stop, recovery, readable status or resume. The dedicated
+Beyond the [damaged-record scenario](#fault-injection-t3), the dedicated
 `TestControlFreeze` cases check any-thread restrictive policy, unchanged caller,
 strict canonical repeat, malformed envelopes, copied bindings, raw/native file
 and directory replacement, stale source, nonregular/unreadable/oversized input,
