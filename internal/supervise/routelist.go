@@ -14,6 +14,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/textfile"
 )
 
 type RouteNote struct {
@@ -56,6 +57,10 @@ func LoadCurrentRoute(stateDir string) (config.Route, bool) {
 	if err != nil || len(raw) > currentRouteLimit {
 		return config.Route{}, false
 	}
+	return decodeCurrentRoute(raw)
+}
+
+func decodeCurrentRoute(raw []byte) (config.Route, bool) {
 	var rec currentRoute
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
@@ -102,6 +107,21 @@ func saveCurrentRoute(stateDir string, rt config.Route) error {
 }
 
 func EffectiveRoutes(cfg *config.Config, st state.File) (*config.Fallbacks, bool) {
+	return effectiveRoutesWith(cfg, st, LoadCurrentRoute)
+}
+
+func DiagnosticRoutes(cfg *config.Config, st state.File) *config.Fallbacks {
+	fb, _ := effectiveRoutesWith(cfg, st, func(dir string) (config.Route, bool) {
+		raw, _, err := textfile.ReadRegularNoFollow(filepath.Join(dir, CurrentRouteName), currentRouteLimit)
+		if err != nil {
+			return config.Route{}, false
+		}
+		return decodeCurrentRoute(raw)
+	})
+	return fb
+}
+
+func effectiveRoutesWith(cfg *config.Config, st state.File, load func(string) (config.Route, bool)) (*config.Fallbacks, bool) {
 	fb := cfg.FallbackSet
 	target := st.Target()
 	if !cfg.Loop.FollowsStandard() || target == state.Primary {
@@ -110,7 +130,7 @@ func EffectiveRoutes(cfg *config.Config, st state.File) (*config.Fallbacks, bool
 	if c, ok := fb.Find(target); ok && !c.Disabled {
 		return fb, false
 	}
-	rt, ok := LoadCurrentRoute(cfg.Loop.StateDir)
+	rt, ok := load(cfg.Loop.StateDir)
 	if !ok || rt.ID != target {
 		return fb, false
 	}

@@ -1170,7 +1170,11 @@ and a selection. They are separate reads of local records.
   withheld (`withheld`), messages sent (`sent`), the context reading and a
   history note. Keep the qualifiers on each count. Occupancy alone cannot
   establish consumption or savings. The response excludes usage exports,
-  other loops, account details and prompt text.
+  other loops, account details and prompt text. The usage reader accepts
+  only regular files and refuses final links. It limits state to 1 MiB,
+  recorded history to 512 KiB, activity totals to 256 KiB and the saved
+  route to 64 KiB. Missing history gives unavailable counts. A recorded
+  empty history gives zeros.
 - `pr` summarizes the [saved observation](pr-delivery.md#explicit-selected-loop-panel-read-unreleased).
   The repository and decimal PR number come from the saved binding,
   independently of the loop's repository link. Keep `number` as a string.
@@ -1178,7 +1182,9 @@ and a selection. They are separate reads of local records.
   (`unavailable`). Only `cached` has a `latest` capture. Keep up to two
   `historical` captures separate even when their freshness at read was
   `fresh`. Each summary gives the capture time, freshness at read, short
-  head ID when known, head checks and review evidence. This request
+  head ID when known, head checks and review evidence. The saved decision
+  and the count of latest reviews requesting changes can differ when a
+  reviewer comments again after requesting changes. This request
   neither contacts GitHub nor determines readiness or permission to merge.
 
 The local handler requires exactly `identifiers=1` and shares the classic

@@ -1,11 +1,15 @@
 package main
 
 import (
+	"encoding/json"
+	"path/filepath"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/supervise"
+	"github.com/looptender/looptender/internal/textfile"
 )
 
 type studioLoopUsage struct {
@@ -29,11 +33,13 @@ func studioLoopUsageOf(cfg *config.Config, now time.Time) studioLoopUsage {
 		return out
 	}
 	dir := cfg.Loop.StateDir
-	if st, err := state.Load(dir); err == nil && st.Context != nil {
+	var st state.File
+	raw, _, err := textfile.ReadRegularNoFollow(filepath.Join(dir, state.FileName), 1<<20)
+	if err == nil && json.Unmarshal(raw, &st) == nil && st.Context != nil {
 		target := st.Target()
 		isBB := cfg.Loop.Agent.BB != nil
 		if target != state.Primary {
-			candidate, ok := effectiveRoutes(cfg, st).Find(target)
+			candidate, ok := supervise.DiagnosticRoutes(cfg, st).Find(target)
 			isBB = ok && candidate.Agent.BB != nil
 		}
 		ctx := describeContext(st.Context, target, isBB, now)
@@ -48,7 +54,7 @@ func studioLoopUsageOf(cfg *config.Config, now time.Time) studioLoopUsage {
 	}
 	var rollup *state.ActivityRollup
 	if journal.Dropped > 0 || journal.Collapsed > 0 {
-		rollup, _ = state.LoadActivityRollup(dir)
+		rollup, _ = state.LoadRecordedActivityRollup(dir)
 	}
 	history := savingsHistory{Availability: "recorded"}
 	withheld, silent, sends, _, _, _, counts := savingsTallyWithRollup(journal, rollup, from, now, &history)
