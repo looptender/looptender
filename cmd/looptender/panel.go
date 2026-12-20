@@ -576,7 +576,7 @@ func panelLoopKey(registryDir, value string) (string, error) {
 	return "", errors.New("more than one registered loop has that name; pass its registration ID from looptender registry list")
 }
 
-const panelUsage = `Usage: looptender panel [--loop NAME | --account ID] [--classic] [--studio-dir DIR] [--no-open] [--idle 30m] [--allow-changes] [--directory private-registry]
+const panelUsage = `Usage: looptender panel [--loop NAME [--work] | --account ID] [--classic] [--studio-dir DIR] [--no-open] [--idle 30m] [--allow-changes] [--directory private-registry]
        looptender panel status [--json]
        looptender panel stop
        looptender panel list [--json] [--directory private-registry]
@@ -586,17 +586,20 @@ browser; --loop opens that loop and --account opens that account on Studio's
 Accounts page, where sign-in is offered. The panel's background process, for this computer only, is started when
 none is running and stops by itself when unused. The page can pause, stop and resume
 loops, each after a review and a confirmation; --read-only opens one that cannot. --allow-changes
-also lets it replace a loop’s own build, edit routes and send allowances, and offer reviewed
-provider sign-in and quota reads. Opening an account page does not start sign-in. Supervision is not affected by starting,
-stopping or closing it. --studio-dir serves a directory of Studio files for a panel this
-command starts (a running panel keeps its own).
+also enables reviewed changes to accounts, routes and send allowances, and offers
+provider sign-in and quota reads. Opening an account page does not start sign-in.
+Use --work with --loop to see that loop and its lanes in Work. To change a loop's
+private build, use looptender build replace or looptender build undo from your own
+terminal. Starting or closing Studio leaves supervision unchanged.
+--studio-dir serves a directory of Studio files for a panel this command starts
+(a running panel keeps its own).
 
---classic opens the old panel page instead. It is kept, being retired, for what Studio does
-not do yet: connect a new account with a label, remove an account, replace a loop's own
-build, and add a route to a loop (each needs --allow-changes too). With --account it opens
-that account there.`
+--classic opens the old panel page, which is being retired. With --account it
+opens that account there. Versions still offers build replacement and Undo
+with --allow-changes. To edit accounts or routes in Studio, run
+looptender studio --allow-changes from your own terminal.`
 
-const studioUsage = `Usage: looptender studio [--loop NAME | --account ID] [--studio-dir DIR] [--no-open] [--idle 30m] [--allow-changes] [--directory private-registry]
+const studioUsage = `Usage: looptender studio [--loop NAME [--work] | --account ID] [--studio-dir DIR] [--no-open] [--idle 30m] [--allow-changes] [--directory private-registry]
        looptender studio status [--json]
        looptender studio stop
        looptender studio list [--json] [--directory private-registry]
@@ -607,15 +610,20 @@ browser; --loop opens that loop and --account opens that account on Studio's
 Accounts page, where sign-in is offered. The background process, for this computer only, is started when
 none is running and stops by itself when unused. The page can pause, stop and resume
 loops, each after a review and a confirmation; --read-only opens one that cannot. --allow-changes
-also lets it replace a loop’s own build, edit routes and send allowances, and offer reviewed
-provider sign-in and quota reads. Opening an account page does not start sign-in. Supervision is not affected by starting,
-stopping or closing it. --studio-dir serves a directory of Studio files for a process this
-command starts (a running one keeps its own).
+also enables reviewed changes to accounts, routes and send allowances, and offers
+provider sign-in and quota reads. Opening an account page does not start sign-in.
+Use --work with --loop to see that loop and its lanes in Work. To change a loop's
+private build, use looptender build replace or looptender build undo from your own
+terminal. Starting or closing Studio leaves supervision unchanged.
+--studio-dir serves a directory of Studio files for a process this command starts
+(a running one keeps its own).
 
 studio remote reaches Studio from your own devices over your tailnet with passkeys.
 The old classic panel page is not offered here; while it is still kept, run looptender panel --classic.`
 
-const panelClassicNotice = "The old panel page is being retired: Studio (looptender panel) does everything else. Use this page only to connect a new account with a label, remove an account, replace a loop's own build, or add a route to a loop."
+const panelFullModeNotice = "Pause, stop and resume each require review. The classic Versions page also offers reviewed build replacement and Undo."
+
+const panelClassicNotice = "The classic panel is being retired. To edit accounts or routes, run looptender studio --allow-changes from your own terminal. Versions still offers build replacement and Undo with --allow-changes."
 
 const panelEarlierBuildNotice = "The running panel is from an earlier build and cannot open Studio's Accounts page directly, so this opens Studio. Run looptender panel stop, then this command again, to land on Accounts."
 
@@ -685,12 +693,12 @@ func runPanelCommand(e env, args []string, name string, allowClassic bool) int {
 	refresh := fs.Duration("refresh", dockDefaultRefresh, "how often the page reads again (5s to 10m)")
 	staleAfter := fs.Duration("stale-after", defaultStaleAfter, "age at which a check or child listing is shown as stale")
 	offline := fs.Bool("offline", false, "read saved evidence without daemon or quota provider queries")
-	changes := fs.Bool("allow-changes", false, "also let the page replace a loop's own build, edit routes and send allowances, and offer reviewed account sign-in and quota reads")
+	changes := fs.Bool("allow-changes", false, "offer reviewed changes to accounts, routes and send allowances, provider sign-in and quota reads")
 	readOnly := fs.Bool("read-only", false, "open a panel that cannot change anything (pause, stop and resume are offered by default)")
 	studio := fs.Bool("studio", false, "open Looptender Studio (the default; kept for older callers)")
 	var classic *bool
 	if allowClassic {
-		classic = fs.Bool("classic", false, "open the old panel page: connect an account with a label, remove an account, replace a loop's own build, add a route to a loop")
+		classic = fs.Bool("classic", false, "open the classic panel, including Versions")
 	}
 	studioDir := fs.String("studio-dir", "", "serve this directory's Studio files at studio/ in a panel this command starts")
 	if err := fs.Parse(args); err != nil {
@@ -817,7 +825,7 @@ func runPanelCommand(e env, args []string, name string, allowClassic bool) int {
 	mode := ""
 	switch rec.mode() {
 	case panelFullMode:
-		mode = " Changes are allowed from the page: pause, stop, resume and replace a loop’s own build, each after a review. " + panelExposure + " looptender panel stop turns them off."
+		mode = " Changes are allowed from the page. " + panelFullModeNotice + " " + panelExposure + " looptender panel stop turns them off."
 	case panelControlsMode:
 		mode = " The page can pause, stop and resume loops, each after a review. " + panelControlsExposure + " looptender panel --read-only opens a panel that cannot."
 	}
@@ -915,7 +923,7 @@ func panelStatusCommand(e env, args []string) int {
 		}
 		switch {
 		case st.Mode == "all":
-			fmt.Fprintf(e.stdout, "Changes allowed for %s: the page can pause, stop and resume loops, and replace a loop's own build, each after a review. %s looptender panel stop turns them off.\n", dockSpan(time.Duration(*st.ChangesAllowedSeconds)*time.Second), panelExposure)
+			fmt.Fprintf(e.stdout, "Changes allowed for %s. %s %s looptender panel stop turns them off.\n", dockSpan(time.Duration(*st.ChangesAllowedSeconds)*time.Second), panelFullModeNotice, panelExposure)
 		case st.ChangesAllowed:
 			fmt.Fprintf(e.stdout, "Pause, stop and resume allowed for %s, each after a review. %s\n", dockSpan(time.Duration(*st.ChangesAllowedSeconds)*time.Second), panelControlsExposure)
 		default:

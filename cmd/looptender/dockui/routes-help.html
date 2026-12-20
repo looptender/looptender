@@ -15,7 +15,9 @@
 <h1>Configure preferred routes</h1>
 <p>Preferred routes can be edited in two places when full panel mode is active: on a loop's own page for that loop, or on the Routes page for the standard list followed by standard-list loops. Each change shows a preview before it is saved. Existing holds, budgets, ownership, handoff settings and permission to create conversations stay in place.</p>
 <h2>Panel modes and full-mode entry</h2>
-<p>This page opens with <code>looptender panel --classic</code> (plain <code>looptender panel</code> opens Studio). It starts in one of three modes: read-only (<code>--read-only</code>, or <code>looptender dock</code> on Windows), Controls mode (the default, for pause, stop and resume only), or Full mode (<code>looptender panel --classic --allow-changes</code>) needed for route and account edits. On macOS, a specific account's <strong>Manage Account in Classic Panel...</strong> item in the looptender menu bar opens that account here in Full mode. Run these commands in an ordinary terminal outside BB. A running panel keeps its startup caller and mode; reopening a window cannot turn a BB-started panel or Controls panel into a person-started Full-mode panel.</p>
+<p>To edit accounts or routes in Studio, run <code>looptender studio --allow-changes</code> from your own terminal. On macOS, open an account in the Looptender menu and choose <strong>Manage Account in Studio…</strong>.</p>
+<p>For this classic page, use <code>looptender panel --classic</code>. Controls mode allows pause, stop and resume by default. Use <code>--read-only</code> to prevent changes. Windows offers only the read-only <code>looptender dock</code>.</p>
+<p>Account and route edits here require Full mode. To replace a running panel with one you start in Full mode, use the commands below. Run these commands in an ordinary terminal outside BB.</p>
 <pre><code>looptender panel stop
 looptender panel --classic --allow-changes</code></pre>
 <p>The first command stops the panel, not supervision. Closing this page leaves supervision running. This is the existing environment-based caller rule, not human authentication.</p>

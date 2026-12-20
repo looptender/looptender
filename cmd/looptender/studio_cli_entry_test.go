@@ -247,3 +247,28 @@ func TestStudioCLIWindowsUnsupported(t *testing.T) {
 		t.Fatalf("studio list on unsupported platform: code=%d err=%q", code, errs.String())
 	}
 }
+
+func TestStudioCLIClassicGuidance(t *testing.T) {
+	for _, name := range []string{"studio", "panel"} {
+		var out, errs strings.Builder
+		if code := run(context.Background(), []string{name, "--help"}, &out, &errs); code != exitOK || errs.Len() != 0 {
+			t.Fatalf("%s --help: code=%d err=%q", name, code, errs.String())
+		}
+		help := out.String()
+		for _, want := range []string{"--loop NAME [--work]", "looptender build replace", "looptender build undo", "Studio's Accounts"} {
+			if !strings.Contains(help, want) {
+				t.Errorf("%s --help missing %q", name, want)
+			}
+		}
+		for _, stale := range []string{"connect a new account with a label", "connect an account with a label", "replace a loop’s own build", "replace a loop's own build"} {
+			if strings.Contains(help, stale) || strings.Contains(panelClassicNotice, stale) {
+				t.Errorf("%s still gives outdated guidance about %q", name, stale)
+			}
+		}
+	}
+	for _, want := range []string{"being retired", "looptender studio --allow-changes", "your own terminal", "Versions"} {
+		if !strings.Contains(panelClassicNotice, want) {
+			t.Errorf("classic notice missing %q", want)
+		}
+	}
+}

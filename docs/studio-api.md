@@ -1994,9 +1994,11 @@ without side effects on `GET`.
   classic panel's **+ Add route** does. A loop that follows the standard
   list must take its own list first. Studio refuses BB loops.
   The route ID is generated. The optional `at` is a one-based
-  position. Omit it to append. Embedded Studio (`01d15bd939b4`) checks model,
-  effort, limit label and `at` against core `prepare` rules before requesting
-  a review (offline and fixture-tested; live acceptance remains open). On either list, set `behavior` to `headless`
+  position. Omit it to append. Embedded Studio checks model, effort, limit
+  label and `at` before requesting a review. The form rejects a slash in a
+  model name. Matched API fixtures for the standard list accept
+  `example-org/example-model` in both Studio and classic. Live acceptance
+  remains open. On either list, set `behavior` to `headless`
   and omit `newConversation` or set it to `false`. A value of `true` is
   refused before preview. Only a standard Claude Code route accepts an
   optional `effort`. Studio requires an inherited or existing-directory
@@ -2227,12 +2229,14 @@ lands on `studio/` (and `looptender panel --loop NAME` or
 `looptender studio --loop NAME` on `studio/?loop=KEY`); the single-use opening
 page in between is what sets the session cookie, as the security review
 requires, and it is not a redirect from the panel root.
-`looptender panel --account ID` lands on `studio/accounts?account=HANDLE`
+In v0.5.0, `looptender panel --account ID` opens that account on the classic
+page. On unreleased main, both `looptender panel --account ID` and
+`looptender studio --account ID` land on `studio/accounts?account=HANDLE`
 (the row of that account's login, scrolled to and marked; a value the catalog
 does not know shows the whole page with a "No such account" line, and an
-account past the listed ones says it is not among those shown), and
-`looptender panel --classic` lands on the old panel page, which stays only for
-the jobs Studio does not do yet and is retired in S8. The
+account past the listed ones says it is not among those shown).
+`looptender panel --classic` still opens the old page, including when combined
+with `--account ID`. Retirement is tracked under S8. The
 `studio` to `studio/` redirect stays only for old links.
 `looptender panel --studio-dir DIR` still serves a directory of static files
 at the same path instead of the embedded Studio, for development and
