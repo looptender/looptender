@@ -849,7 +849,12 @@ and native projections each have a 1 MiB cap. See the
 ### Check one loop's diagnostics outside classic
 
 In unreleased local Studio, open **Settings → Identifiers** and choose
-**Show identifiers in this session**. In **Overview** select a loop, or in
+**Show identifiers in this session**. This affects other pages in this tab.
+Schedules can show work folders and prompt file paths, Routes can request
+route and account IDs and Approvals can include handoff details. Away can show file
+names and, for a person who can start Away, question text.
+
+In **Overview** select a loop, or in
 **Work** select its coordinator. Under **Activity and saved PR**, choose
 **Read diagnostics**. This also works with changes off.
 

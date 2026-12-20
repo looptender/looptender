@@ -174,8 +174,15 @@ loop:
 	if doc.Identifiers.Shown || doc.Identifiers.DefaultShown || !doc.Identifiers.CanRequest || doc.Identifiers.QueryParam != "identifiers=1" {
 		t.Fatalf("unexpected identifiers metadata: %+v", doc.Identifiers)
 	}
-	if !slices.Contains(doc.Identifiers.AppliesTo, "api/v2/work/<key>/diagnostics") || !strings.Contains(doc.Identifiers.WithheldSummary, "saved PR") {
-		t.Fatal("local Settings must disclose the selected loop read before identifiers are enabled")
+	for _, path := range []string{"api/v2/work/<key>/diagnostics", "api/v2/schedules", "api/v2/routes", "api/v2/approvals", "api/v2/away"} {
+		if !slices.Contains(doc.Identifiers.AppliesTo, path) {
+			t.Errorf("missing identifier scope %q", path)
+		}
+	}
+	for _, detail := range []string{"saved PR", "prompt file paths", "account IDs", "handoff", "question text", "person", "already shows"} {
+		if !strings.Contains(doc.Identifiers.WithheldSummary, detail) {
+			t.Errorf("local Settings must disclose %q before identifiers are enabled", detail)
+		}
 	}
 	if len(doc.Notifications.Kinds) != len(noticeKinds) {
 		t.Fatalf("expected %d notice kinds, got %d", len(noticeKinds), len(doc.Notifications.Kinds))

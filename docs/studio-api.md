@@ -1878,13 +1878,19 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   `defaultShown` (`false` for API and remote reads), `canRequest` (`true`
   locally, `false` on remote Studio sessions where identifiers are always
   withheld), `queryParam` (`"identifiers=1"` locally, omitted remotely),
-  `appliesTo` (locally `api/v2/snapshot`, `api/v2/events`, `api/v2/skills`
-  and `api/v2/work/<key>/diagnostics`, empty remotely), and a
-  `withheldSummary`. Local Studio already shows lane titles and hold notes.
-  The switch governs optional reads such as [loop diagnostics](#loop-diagnostics).
+  `appliesTo` (locally `api/v2/snapshot`, `api/v2/events`, `api/v2/skills`,
+  `api/v2/schedules`, `api/v2/routes`, `api/v2/approvals`, `api/v2/away` and
+  `api/v2/work/<key>/diagnostics`, empty remotely), and a `withheldSummary`.
+  The list describes API support. Local Studio already requests identifiers
+  for its snapshot and events. Its Skills inventory omits full file paths.
+  Turning on the switch allows [loop diagnostics](#loop-diagnostics) on
+  request. It also affects Schedules (work and prompt paths), Routes
+  (account and route IDs), Approvals (handoff details) and Away (file names
+  and, for a person who can start Away, question text). Editable Routes
+  already requests identifiers for changes.
   Studio stores a digest of the API path in tab session storage when enabled.
-  A new session path or an old unscoped preference starts withheld. Secrets, tokens, webhook URLs, and transcripts are never returned
-  even with `?identifiers=1`.
+  A new session path or an old unscoped preference starts withheld.
+  Secrets, tokens, webhook URLs, and transcripts are never returned even with `?identifiers=1`.
 - **Reviewed local notification updates (`POST api/v2/settings/prepare` and
   `confirm`).**
   - `{"action": "set_notification_kind", "kind": "<kind>", "enabled": true|false}`
