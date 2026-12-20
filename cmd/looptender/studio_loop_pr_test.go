@@ -62,7 +62,7 @@ func TestStudioLoopPRCaptures(t *testing.T) {
 	record.Settled = capture(query)
 	got := selectedPRFixture(t, deliveryViewOf(record, now, true))
 	b, err := json.Marshal(got.Latest)
-	if err != nil || got.State != "cached" || string(b) != `{"finishedAt":"2026-01-01T00:00:01.123456789Z","freshness":"fresh","head":"aaaaaaaaaaaa","checks":"Head checks · 1 observed, 1 failed","reviews":"Changes requested: 0 · Unresolved threads: 1"}` {
+	if err != nil || got.State != "cached" || string(b) != `{"finishedAt":"2026-01-01T00:00:01.123456789Z","freshness":"fresh","head":"aaaaaaaaaaaa","checks":"Head checks · 1 observed, 1 failed","reviews":"Saved decision: approved · Change requests in latest observed review per author: 0 · Unresolved threads: 1"}` {
 		t.Fatalf("%s %s %v", got.State, b, err)
 	}
 	record.Historical = record.Settled
@@ -72,7 +72,7 @@ func TestStudioLoopPRCaptures(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	b, err = json.Marshal(got.Historical[0])
-	if err != nil || string(b) != `{"finishedAt":"2026-01-01T00:00:01.123456789Z","freshness":"stale","head":"","checks":"Head checks unavailable","reviews":"Reviews unavailable · Threads unavailable"}` {
+	if err != nil || string(b) != `{"finishedAt":"2026-01-01T00:00:01.123456789Z","freshness":"stale","head":"","checks":"Head checks unavailable","reviews":"Saved decision: unavailable · Reviews unavailable · Threads unavailable"}` {
 		t.Fatalf("%s %v", b, err)
 	}
 	got = selectedPRFixture(t, deliveryViewOf(record, now.Add(-time.Nanosecond), true))
@@ -115,8 +115,43 @@ func TestStudioLoopPRHeadChecks(t *testing.T) {
 			o := prready.CaptureObservation(t.Context(), q, "example-org/example-app", 42, deliveryNow)
 			v := &deliveryView{State: "cached", Repo: "example-org/example-app", PR: 42, Revision: 1, Attribution: "local_binding_matches_remote_uncompared", Freshness: "fresh", CallerKind: "manual", Latest: &o}
 			got := selectedPRFixture(t, v).Latest
-			if got.Checks != tc.want || tc.partial && got.Reviews != "Changes requested: 1 (incomplete) · Unresolved threads: 1 (incomplete)" {
+			if got.Checks != tc.want || tc.partial && got.Reviews != "Saved decision: changes requested · Change requests in latest observed review per author: 1 (incomplete) · Unresolved threads: 1 (incomplete)" {
 				t.Fatalf("%+v", got)
+			}
+		})
+	}
+}
+
+func TestStudioLoopPRReviewDecision(t *testing.T) {
+	isolateRoutePlanEnv(t)
+	for _, tc := range []struct {
+		decision, want string
+		approvals      int
+	}{
+		{"CHANGES_REQUESTED", "Saved decision: changes requested", 0},
+		{"APPROVED", "Saved decision: approved", 1},
+	} {
+		t.Run(tc.decision, func(t *testing.T) {
+			query := deliveryQuery(t, new(int))
+			q := func(ctx context.Context, args ...string) ([]byte, error) {
+				b, err := query(ctx, args...)
+				if tc.decision == "CHANGES_REQUESTED" {
+					b = bytes.ReplaceAll(b, []byte(`"reviewDecision":"APPROVED"`), []byte(`"reviewDecision":"CHANGES_REQUESTED"`))
+					b = bytes.ReplaceAll(b, []byte(`"state":"APPROVED"`), []byte(`"state":"COMMENTED"`))
+				}
+				b = bytes.ReplaceAll(b, []byte(`"reviews":{"totalCount":1`), []byte(`"reviews":{"totalCount":2`))
+				b = bytes.ReplaceAll(b, []byte(`{"id":"review_example"`), []byte(`{"id":"earlier","state":"CHANGES_REQUESTED","submittedAt":"2025-12-31T23:59:59Z","author":{"login":"example-reviewer"}},{"id":"review_example"`))
+				return b, err
+			}
+			o := prready.CaptureObservation(t.Context(), q, "example-org/example-app", 42, deliveryNow)
+			r := o.PR.Reviews
+			if o.PR.ReviewDecision != tc.decision || r.Completeness != "complete" || r.Count != 2 || r.ChangesRequested != 0 || r.CurrentApprovals != tc.approvals || r.Unstructured != 1-tc.approvals {
+				t.Fatalf("decision %q, reviews %+v", o.PR.ReviewDecision, r)
+			}
+			v := &deliveryView{State: "cached", Repo: "example-org/example-app", PR: 42, Revision: 1, Attribution: "local_binding_matches_remote_uncompared", Freshness: "fresh", CallerKind: "manual", Latest: &o}
+			got := selectedPRFixture(t, v).Latest.Reviews
+			if len(got) > 256 || got != tc.want+" · Change requests in latest observed review per author: 0 · Unresolved threads: 1" {
+				t.Fatalf("reviews %q", got)
 			}
 		})
 	}

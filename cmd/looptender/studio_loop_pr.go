@@ -40,7 +40,7 @@ func studioLoopPRCaptureOf(c dockPRDeliveryCapture) studioLoopPRCapture {
 	out := studioLoopPRCapture{
 		FinishedAt: c.FinishedAt, Freshness: c.FreshnessAtRead,
 		Checks:  studioLoopPRChecks(c.HeadChecks),
-		Reviews: studioLoopPRReviews(c.Pr.Reviews, c.Pr.Threads),
+		Reviews: studioLoopPRReviews(c.Pr),
 	}
 	if c.Pr.Head != nil {
 		out.Head = shortCommit(*c.Pr.Head)
@@ -80,8 +80,18 @@ func studioLoopPRChecks(c dockPRDeliveryChecks) string {
 	return strings.Join(parts, ", ")
 }
 
-func studioLoopPRReviews(r dockPRDeliveryReviews, t dockPRDeliveryThreads) string {
-	requests := fmt.Sprintf("Changes requested: %d", r.ChangesRequested)
+func studioLoopPRReviews(pr dockPRDeliveryPR) string {
+	decision := "unavailable"
+	switch pr.ReviewDecision {
+	case "CHANGES_REQUESTED":
+		decision = "changes requested"
+	case "APPROVED":
+		decision = "approved"
+	case "REVIEW_REQUIRED":
+		decision = "review required"
+	}
+	r, t := pr.Reviews, pr.Threads
+	requests := fmt.Sprintf("Change requests in latest observed review per author: %d", r.ChangesRequested)
 	threads := fmt.Sprintf("Unresolved threads: %d", t.Unresolved)
 	if r.Completeness == "unknown" && r.ChangesRequested == 0 {
 		requests = "Reviews unavailable"
@@ -93,5 +103,5 @@ func studioLoopPRReviews(r dockPRDeliveryReviews, t dockPRDeliveryThreads) strin
 	} else if t.Completeness != "complete" {
 		threads += " (incomplete)"
 	}
-	return requests + " · " + threads
+	return "Saved decision: " + decision + " · " + requests + " · " + threads
 }
