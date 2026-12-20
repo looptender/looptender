@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
+import contextlib
 import importlib.util
+import io
 import json
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("t6-coverage-mutation.py")
@@ -83,46 +86,116 @@ class SnippetMatcherTests(unittest.TestCase):
             mod.apply_unique_snippet("abc", "abc", "abc")
 
 
+def events(*actions, package="example.com/fake/internal/decide"):
+    lines = []
+    for action in actions:
+        event = {"Action": action, "Package": package}
+        if action.startswith("test_"):
+            event.update(Action=action[5:], Test="TestPrivate")
+        if action == "output":
+            event["Output"] = "private diagnostic"
+        lines.append(json.dumps(event))
+    return "\n".join(lines) + "\n"
+
+
+PASS = events("start", "test_run", "test_pass", "pass")
+FAIL = events("start", "test_run", "output", "test_fail", "fail")
+BUILD = (
+    '{"Action":"build-output","ImportPath":"example.com/fake","Output":"private diagnostic"}\n'
+    '{"Action":"build-fail","ImportPath":"example.com/fake"}\n'
+    + events("start", "fail")
+)
+
+
 class ClassificationAndExitCodeTests(unittest.TestCase):
-    def test_classify_mutant_run(self):
-        self.assertEqual(mod.classify_mutant_run(1, False, None), "killed")
-        self.assertEqual(mod.classify_mutant_run(2, False, None), "killed")
-        self.assertEqual(mod.classify_mutant_run(0, False, None), "survived")
-        self.assertEqual(mod.classify_mutant_run(None, True, None), "timeout")
-        self.assertEqual(mod.classify_mutant_run(None, False, "missing"), "apply_error")
+    def run_cli(self, baseline, mutant=None, strict=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spec = mod.CURATED_MUTANTS[0]
+            target = root / spec.rel_path
+            target.parent.mkdir(parents=True)
+            target.write_text(spec.target)
+            report = root / "report.md"
+            args = ["--mode", "mutation", "--repo-root", tmp, "--mutants", spec.id,
+                    "--json", "--markdown-out", str(report)]
+            if strict:
+                args.append("--fail-on-survivor")
+            calls = []
 
-    def test_exit_codes_for_fail_on_survivor(self):
-        base = {
-            "mode": "mutation",
-            "mutation": {
-                "summary": {
-                    "total": 2,
-                    "killed": 2,
-                    "survived": 0,
-                    "timeout": 0,
-                    "apply_error": 0,
-                    "kill_rate_percent": 100.0,
-                }
-            },
-        }
-        self.assertEqual(mod.determine_exit_code(base, fail_on_survivor=True), 0)
+            def runner(cmd, cwd, **kwargs):
+                if cmd[0] == "git":
+                    return FakeCompletedProcess()
+                self.assertEqual(cmd, ["go", "test", "-json", "-count=1", "./internal/decide/..."])
+                calls.append((Path(cwd) / spec.rel_path).read_text())
+                result = baseline if len(calls) == 1 else mutant
+                if isinstance(result, Exception):
+                    raise result
+                return FakeCompletedProcess(*result, stderr="private diagnostic")
 
-        for bad_field in ("survived", "apply_error", "timeout"):
-            report = {
-                "mode": "mutation",
-                "mutation": {
-                    "summary": {
-                        "total": 2,
-                        "killed": 1,
-                        "survived": 1 if bad_field == "survived" else 0,
-                        "timeout": 1 if bad_field == "timeout" else 0,
-                        "apply_error": 1 if bad_field == "apply_error" else 0,
-                        "kill_rate_percent": 50.0,
-                    }
-                },
-            }
-            self.assertEqual(mod.determine_exit_code(report, fail_on_survivor=True), 1)
-            self.assertEqual(mod.determine_exit_code(report, fail_on_survivor=False), 0)
+            output = io.StringIO()
+            with mock.patch.object(subprocess, "run", runner), contextlib.redirect_stdout(output):
+                code = mod.main(args)
+            self.assertEqual(calls, [spec.target] + ([spec.replacement] if mutant else []))
+            self.assertEqual(target.read_text(), spec.target)
+            md = report.read_text()
+            for token in ("private diagnostic", "TestPrivate", tmp):
+                self.assertNotIn(token, output.getvalue() + md)
+            mutation = json.loads(output.getvalue())["mutation"]
+            self.assertIn(mutation["baseline"], md)
+            return code, mutation, md
+
+    def test_cli_outcomes(self):
+        for result, status, default, strict in [
+            ((1, FAIL), "killed", 0, 0),
+            ((1, BUILD), "build_error", 1, 1),
+            ((0, PASS), "survived", 0, 1),
+            (subprocess.TimeoutExpired("go", 5), "timeout", 0, 1),
+            (OSError("private diagnostic"), "evidence_error", 1, 1),
+        ]:
+            for flag, expected in [(False, default), (True, strict)]:
+                with self.subTest(status=status, strict=flag):
+                    code, mutation, md = self.run_cli((0, PASS), result, flag)
+                    self.assertEqual(code, expected)
+                    self.assertEqual(mutation["baseline"], "passed")
+                    self.assertEqual(mutation["results"][0]["status"], status)
+                    self.assertEqual(mutation["summary"][status], 1)
+                    self.assertEqual(mutation["summary"]["killed"], int(status == "killed"))
+                    self.assertIn(status, md)
+                    if default:
+                        self.assertIsNone(mutation["summary"]["kill_rate_percent"])
+                        self.assertIn("unavailable", md)
+
+    def test_no_mutants_after_bad_baseline(self):
+        for result in [(1, FAIL), (1, BUILD), (0, ""), (0, "invalid"), (0, FAIL),
+                       (0, events("start", "pass")), subprocess.TimeoutExpired("go", 5)]:
+            with self.subTest(result=result):
+                code, mutation, md = self.run_cli(result)
+                self.assertEqual(code, 1)
+                self.assertNotEqual(mutation["baseline"], "passed")
+                self.assertEqual(mutation["results"], [])
+                self.assertIn("unavailable", md)
+
+    def test_inconsistent_or_missing_mutant_evidence(self):
+        for result in [(1, ""), (0, ""), (1, FAIL + "bad"), (1, FAIL + BUILD),
+                       (1, events("start", "fail")), (1, events("start", "test_fail", "fail")),
+                       (1, events("start", "test_run", "test_fail")), (2, FAIL),
+                       (0, FAIL), (1, PASS), (0, events("start", "test_run", "test_skip", "pass")),
+                       (1, FAIL + events("start", "fail", package="other")),
+                       (0, PASS.replace("fake", "other")), (1, FAIL.replace("TestPrivate", "TestOther")),
+                       (1, FAIL.replace('"Action": "fail"', '"Action": "pass", "Action": "fail"')),
+                       (1, FAIL.replace('"Action": "fail"', '"FailedBuild": "other", "Action": "fail"')),
+                       (1, FAIL.replace('"Action": "fail"', '"Elapsed": NaN, "Action": "fail"')),
+                       (1, FAIL.replace("TestPrivate", " ")), (0, PASS + "[]")]:
+            with self.subTest(result=result):
+                code, mutation, md = self.run_cli((0, PASS), result)
+                self.assertEqual(code, 1)
+                self.assertEqual(mutation["summary"]["killed"], 0)
+                self.assertIn("unavailable", md)
+
+    def test_empty_or_missing_mutation_report_fails(self):
+        for mutation in [None, {}, {"baseline": "passed", "results": []}]:
+            report = {"mode": "mutation", "mutation": mutation}
+            self.assertEqual(mod.determine_exit_code(report, False), 1)
 
     def test_coverage_error_exits_nonzero(self):
         report = {
@@ -161,29 +234,34 @@ class IsolatedMutationRunnerTests(unittest.TestCase):
                 content = (cwd_path / "internal" / "decide" / "decide.go").read_text(encoding="utf-8")
                 seen_contents.append(content)
                 if "if false && s {" in content:
-                    return FakeCompletedProcess(returncode=1, stdout="--- FAIL: TestStop")
-                if "\treturn true\n}\n" in content:
-                    return FakeCompletedProcess(returncode=0, stdout="ok")
+                    return FakeCompletedProcess(returncode=1, stdout=FAIL)
+                if content == original or "\treturn true\n}\n" in content:
+                    return FakeCompletedProcess(returncode=0, stdout=PASS)
                 raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout)
 
-            results, worktree_check = mod.run_mutation_suite(
+            baseline, results, worktree_check = mod.run_mutation_suite(
                 repo,
                 mutants=mutants,
                 timeout=5,
                 runner=fake_runner,
             )
 
+            self.assertEqual(baseline, "passed")
+            self.assertEqual(seen_contents[0], original)
             self.assertEqual([r.status for r in results], ["killed", "survived", "timeout", "apply_error"])
+            summary = mod.summarize_mutations(results)
+            self.assertEqual(summary["killed"], 1)
+            self.assertIsNone(summary["kill_rate_percent"])
             self.assertEqual(target.read_text(encoding="utf-8"), original)
             self.assertTrue(worktree_check["files_unchanged"])
             self.assertTrue(worktree_check["git_status_checked"])
             self.assertTrue(worktree_check["git_status_unchanged"])
-            self.assertEqual(len(seen_cwds), 3)
+            self.assertEqual(len(seen_cwds), 4)
             for run_cwd in seen_cwds:
                 self.assertNotEqual(run_cwd.resolve(), repo.resolve())
                 self.assertFalse(run_cwd.exists())
-            self.assertIn("if false && s {", seen_contents[0])
-            self.assertNotIn("if false && s {", seen_contents[1])
+            self.assertIn("if false && s {", seen_contents[1])
+            self.assertNotIn("if false && s {", seen_contents[2])
 
     def test_verify_worktree_unchanged_detects_drift(self):
         before = {"file_hashes": {"a.go": "111"}, "git_available": True, "git_porcelain": ""}
@@ -202,7 +280,7 @@ class CoverageRunnerAndReportTests(unittest.TestCase):
 
             def ok_runner(cmd, cwd, capture_output, text, timeout):
                 if cmd[:2] == ["go", "test"]:
-                    return FakeCompletedProcess(returncode=0, stdout="ok")
+                    return FakeCompletedProcess(returncode=0, stdout=PASS)
                 return FakeCompletedProcess(
                     returncode=0,
                     stdout="example.com/p/a.go:10:\tFoo\t100.0%\nexample.com/p/a.go:20:\tBar\t0.0%\ntotal:\t(statements)\t75.5%\n",
@@ -239,7 +317,10 @@ class CoverageRunnerAndReportTests(unittest.TestCase):
             ],
             "mutation": {
                 "target": "./internal/decide/...",
+                "baseline": "passed",
                 "summary": {
+                    "build_error": 0,
+                    "evidence_error": 0,
                     "total": 1,
                     "killed": 1,
                     "survived": 0,

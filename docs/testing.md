@@ -574,17 +574,28 @@ On 2026-12-20 all five packages passed locally on macOS with
 to `145e93c1`). Statement coverage was 95.7% for `decide`, 94.2% for `bb`,
 87.8% for `runner`, 87.9% for `process` and 90.8% for `sessionpipe`.
 
-With `--mode mutation` the script changes one decision rule at a time in a
-temporary copy of the module files and `internal/`
-and runs `go test -count=1 ./internal/decide/...`. The copy follows symlinks.
-Omitting `--mode` runs both stages.
+With `--mode mutation` the script copies the module files and `internal/`
+to a temporary directory, following symlinks. It runs
+`go test -json -count=1 ./internal/decide/...` on the unmodified copy first.
+Only a passing baseline with named tests lets mutations start. The script
+then changes one decision rule at a time and repeats the same command.
+Omitting `--mode` runs both coverage and mutation.
 
-Check a passing baseline and inspect each failure. Any nonzero test exit
-counts as `killed`, even a build failure. Use `--fail-on-survivor` to make
-survivors, timeouts and failures to apply a mutation fail the command.
-The script prints Markdown by default. `--markdown-out` writes that report
-to the chosen path. Keep `--json` output private until reviewed because it
-can include file paths and excerpts from test output.
+A kill requires exit 1, a named test that ran and failed, and a matching
+package failure. A survivor requires exit 0 and passing tests. Both require
+complete results for the same packages and non-skipped top-level tests as
+the baseline. Build failures (`build_error`), setup failures without a named
+test failure, and missing or inconsistent results (`evidence_error`) fail
+the command even without `--fail-on-survivor`. A baseline failure or timeout
+also fails the command. Use `--fail-on-survivor` to fail on survivors,
+mutant timeouts and snippet application errors too. Inspect failures for
+flaky tests. A named failure alone cannot prove its cause.
+
+Markdown and `--json` show the baseline and mutation outcomes. The score
+is unavailable (`null` in JSON) unless every selected mutation was killed
+or survived. Mutation reports omit test names and command output.
+`--markdown-out` writes the Markdown report to the chosen path. Keep coverage
+JSON private until reviewed because it can include paths and test output.
 
 ## Adapter capability checks
 

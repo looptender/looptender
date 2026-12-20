@@ -190,14 +190,103 @@ def apply_unique_snippet(source: str, target: str, replacement: str) -> str:
     return source.replace(target, replacement, 1)
 
 
-def classify_mutant_run(returncode: int | None, timed_out: bool, apply_error: str | None) -> str:
-    if apply_error:
-        return "apply_error"
-    if timed_out:
-        return "timeout"
-    if returncode == 0:
-        return "survived"
-    return "killed"
+@dataclasses.dataclass(frozen=True)
+class TestRun:
+    status: str
+    exit_code: int | None
+    tests: frozenset[tuple[str, str]] = frozenset()
+
+
+def reject_nonfinite_number(value: str):
+    raise ValueError("invalid JSON number")
+
+
+def unique_fields(pairs: list[tuple]) -> dict:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate event field")
+    return fields
+
+
+def classify_test_run(returncode: int, stdout: str) -> TestRun:
+    invalid = TestRun("evidence_error", returncode)
+    packages = {}
+    running = set()
+    finished = {}
+    failed_packages = set()
+    for line in stdout.split("\n"):
+        if not line:
+            continue
+        event = json.loads(line, object_pairs_hook=unique_fields, parse_constant=reject_nonfinite_number)
+        if not isinstance(event, dict):
+            return invalid
+        action = event.get("Action")
+        if action == "build-fail" or "FailedBuild" in event:
+            return TestRun("build_error", returncode)
+        if action == "build-output" and isinstance(event.get("Output"), str):
+            continue
+        package = event.get("Package")
+        test = event.get("Test", "")
+        if not isinstance(package, str) or not package.strip() or not isinstance(test, str):
+            return invalid
+        if "Test" in event and not test.strip():
+            return invalid
+        if action == "start" and not test and package not in packages:
+            packages[package] = "running"
+            continue
+        if packages.get(package) != "running":
+            return invalid
+        key = (package, test)
+        if action == "output" and isinstance(event.get("Output"), str):
+            continue
+        if action == "run" and test:
+            if key in running or key in finished:
+                return invalid
+            running.add(key)
+        elif action in ("pause", "cont") and key in running:
+            continue
+        elif action in ("pass", "fail", "skip") and key in running:
+            running.remove(key)
+            finished[key] = action
+            if action == "fail":
+                failed_packages.add(package)
+        elif action in ("pass", "fail") and not test:
+            if (action == "fail") != (package in failed_packages):
+                return invalid
+            packages[package] = action
+        else:
+            return invalid
+    if running or "running" in packages.values() or returncode != int(bool(failed_packages)):
+        return invalid
+    tests = frozenset(key for key, outcome in finished.items() if outcome != "skip" and "/" not in key[1])
+    if {pkg for pkg, _ in tests} != set(packages):
+        return invalid
+    for (pkg, name), outcome in finished.items():
+        parent = finished.get((pkg, name.split("/", 1)[0]))
+        if not parent or (outcome == "fail" and parent != "fail"):
+            return invalid
+    if not tests:
+        return invalid
+    return TestRun("failed" if failed_packages else "passed", returncode, tests)
+
+
+def run_go_tests(directory: Path, target: str, timeout: int, runner) -> TestRun:
+    try:
+        proc = runner(
+            ["go", "test", "-json", "-count=1", target],
+            cwd=str(directory),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return TestRun("timeout", None)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return TestRun("evidence_error", None)
+    try:
+        return classify_test_run(proc.returncode, proc.stdout or "")
+    except (ValueError, RecursionError):
+        return TestRun("evidence_error", proc.returncode)
 
 
 def tail_text(text: str, max_lines: int = 8) -> str:
@@ -352,100 +441,75 @@ def stage_isolated_workspace(repo_root: Path, dest_dir: Path) -> None:
     shutil.copytree(src_internal, dest_dir / "internal", symlinks=False)
 
 
+def run_mutant(
+    directory: Path, mutant: MutantSpec, baseline: TestRun, target: str, timeout: int, runner
+) -> MutantResult:
+    start = time.monotonic()
+    path = directory / mutant.rel_path
+    try:
+        original = path.read_text(encoding="utf-8")
+        mutated = apply_unique_snippet(original, mutant.target, mutant.replacement)
+    except SnippetError:
+        status, exit_code = "apply_error", None
+    except (OSError, UnicodeError):
+        status, exit_code = "evidence_error", None
+    else:
+        try:
+            path.write_text(mutated, encoding="utf-8")
+            run = run_go_tests(directory, target, timeout, runner)
+        finally:
+            path.write_text(original, encoding="utf-8")
+        status, exit_code = run.status, run.exit_code
+        if status in ("passed", "failed"):
+            if run.tests != baseline.tests:
+                status = "evidence_error"
+            else:
+                status = "killed" if status == "failed" else "survived"
+    return MutantResult(
+        mutant.id, mutant.invariant, mutant.rel_path, status, exit_code, round(time.monotonic() - start, 3)
+    )
+
+
 def run_mutation_suite(
     repo_root: Path,
     mutants: tuple[MutantSpec, ...] | list[MutantSpec] = CURATED_MUTANTS,
     timeout: int = 60,
     test_target: str = DEFAULT_MUTATION_TARGET,
-    runner=subprocess.run,
-) -> tuple[list[MutantResult], dict]:
+    runner=None,
+) -> tuple[str, list[MutantResult], dict]:
+    if runner is None:
+        runner = subprocess.run
     rel_paths = [m.rel_path for m in mutants]
     before = capture_worktree_snapshot(repo_root, rel_paths, runner=runner)
-    results: list[MutantResult] = []
-    with tempfile.TemporaryDirectory(prefix="t6-mutate-") as tmp_str:
-        tmp_dir = Path(tmp_str)
-        stage_isolated_workspace(repo_root, tmp_dir)
-        for mutant in mutants:
-            start = time.monotonic()
-            target_file = tmp_dir / mutant.rel_path
-            try:
-                original_text = target_file.read_text(encoding="utf-8")
-                mutated_text = apply_unique_snippet(original_text, mutant.target, mutant.replacement)
-            except (OSError, SnippetError) as err:
-                status = classify_mutant_run(None, False, str(err))
-                results.append(
-                    MutantResult(
-                        id=mutant.id,
-                        invariant=mutant.invariant,
-                        rel_path=mutant.rel_path,
-                        status=status,
-                        exit_code=None,
-                        duration_seconds=round(time.monotonic() - start, 3),
-                        detail=str(err),
-                    )
-                )
-                continue
-            try:
-                target_file.write_text(mutated_text, encoding="utf-8")
-                try:
-                    proc = runner(
-                        ["go", "test", "-count=1", test_target],
-                        cwd=str(tmp_dir),
-                        capture_output=True,
-                        text=True,
-                        timeout=timeout,
-                    )
-                    status = classify_mutant_run(proc.returncode, False, None)
-                    detail = ""
-                    if status == "survived":
-                        detail = "go test exited 0 with safety mutant applied"
-                    elif status == "killed":
-                        detail = tail_text((proc.stdout or "") + "\n" + (proc.stderr or ""), max_lines=4)
-                    results.append(
-                        MutantResult(
-                            id=mutant.id,
-                            invariant=mutant.invariant,
-                            rel_path=mutant.rel_path,
-                            status=status,
-                            exit_code=proc.returncode,
-                            duration_seconds=round(time.monotonic() - start, 3),
-                            detail=detail,
-                        )
-                    )
-                except subprocess.TimeoutExpired:
-                    status = classify_mutant_run(None, True, None)
-                    results.append(
-                        MutantResult(
-                            id=mutant.id,
-                            invariant=mutant.invariant,
-                            rel_path=mutant.rel_path,
-                            status=status,
-                            exit_code=None,
-                            duration_seconds=round(time.monotonic() - start, 3),
-                            detail=f"go test timed out after {timeout}s",
-                        )
-                    )
-            finally:
-                target_file.write_text(original_text, encoding="utf-8")
+    results = []
+    try:
+        with tempfile.TemporaryDirectory(prefix="t6-mutate-") as tmp_str:
+            directory = Path(tmp_str)
+            stage_isolated_workspace(repo_root, directory)
+            baseline = run_go_tests(directory, test_target, timeout, runner)
+            if baseline.status == "passed":
+                results = [
+                    run_mutant(directory, mutant, baseline, test_target, timeout, runner)
+                    for mutant in mutants
+                ]
+    except OSError:
+        baseline = TestRun("evidence_error", None)
+        results = []
     after = capture_worktree_snapshot(repo_root, rel_paths, runner=runner)
-    worktree_check = verify_worktree_unchanged(before, after)
-    return results, worktree_check
+    return baseline.status, results, verify_worktree_unchanged(before, after)
 
 
 def summarize_mutations(results: list[MutantResult]) -> dict:
+    counts = {
+        status: sum(r.status == status for r in results)
+        for status in ("killed", "survived", "timeout", "apply_error", "build_error", "evidence_error")
+    }
     total = len(results)
-    killed = sum(1 for r in results if r.status == "killed")
-    survived = sum(1 for r in results if r.status == "survived")
-    timed_out = sum(1 for r in results if r.status == "timeout")
-    apply_errors = sum(1 for r in results if r.status == "apply_error")
-    kill_rate = round((killed / total) * 100.0, 1) if total > 0 else 0.0
+    complete = total and counts["killed"] + counts["survived"] == total
     return {
         "total": total,
-        "killed": killed,
-        "survived": survived,
-        "timeout": timed_out,
-        "apply_error": apply_errors,
-        "kill_rate_percent": kill_rate,
+        **counts,
+        "kill_rate_percent": round(counts["killed"] / total * 100, 1) if complete else None,
     }
 
 
@@ -494,12 +558,16 @@ def render_markdown(report: dict) -> str:
     mutation = report.get("mutation")
     if mutation is not None:
         summary = mutation["summary"]
+        rate = summary["kill_rate_percent"]
+        score = "unavailable" if rate is None else f"{summary['killed']}/{summary['total']} ({rate:.1f}%)"
         lines.extend(
             [
                 "## Safety-Invariant Mutation Evidence (`internal/decide`)",
                 "",
-                f"- Kill score: **{summary['killed']}/{summary['total']} ({summary['kill_rate_percent']:.1f}%)**",
-                f"- Survived: `{summary['survived']}` | Timeout: `{summary['timeout']}` | Apply error: `{summary['apply_error']}`",
+                f"- Baseline: `{mutation['baseline']}`",
+                f"- Kill score: **{score}**",
+                f"- Killed: `{summary['killed']}` | Survived: `{summary['survived']}` | Timeout: `{summary['timeout']}`",
+                f"- Apply error: `{summary['apply_error']}` | Build error: `{summary['build_error']}` | Evidence error: `{summary['evidence_error']}`",
                 "",
                 "| Mutant | Invariant | Target File | Status | Duration (s) |",
                 "| --- | --- | --- | --- | ---: |",
@@ -520,9 +588,11 @@ def determine_exit_code(report: dict, fail_on_survivor: bool) -> int:
         if any(item["status"] != "ok" for item in coverage):
             return 1
     mutation = report.get("mutation")
-    if fail_on_survivor and mutation is not None:
-        summary = mutation["summary"]
-        if summary["survived"] > 0 or summary["apply_error"] > 0 or summary["timeout"] > 0:
+    if report["mode"] in ("mutation", "all"):
+        if not mutation or mutation.get("baseline") != "passed" or not mutation.get("results"):
+            return 1
+        allowed = ("killed",) if fail_on_survivor else ("killed", "survived", "timeout", "apply_error")
+        if any(item["status"] not in allowed for item in mutation["results"]):
             return 1
     return 0
 
@@ -625,13 +695,14 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as err:
             print(f"t6-coverage-mutation: {err}", file=sys.stderr)
             return 2
-        mut_results, worktree_check = run_mutation_suite(
+        baseline, mut_results, worktree_check = run_mutation_suite(
             repo_root,
             mutants=mutants,
             timeout=args.timeout,
         )
         report["mutation"] = {
             "target": DEFAULT_MUTATION_TARGET,
+            "baseline": baseline,
             "summary": summarize_mutations(mut_results),
             "worktree_check": worktree_check,
             "results": [dataclasses.asdict(item) for item in mut_results],
