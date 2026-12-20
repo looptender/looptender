@@ -790,6 +790,8 @@ unsafe/saved-session conflict fences are weakened.
 
 `go test ./internal/adapter/conformance` runs the [adapter contract](adapters.md#the-adapter-contract) against the process, Claude Code, Codex, Cursor, Antigravity, generic ACP and BB adapters and a fictional agent defined in configuration. Declarations come from each [runner contract](architecture.md#runner-contract) or, for a configured agent, from the fixture definition. `TestAnOverclaimingContractFailsDeclaredMatches` is the failing control: a BB contract that claims exact resume must fail `exact-resume` and `declared-matches`. The test binary is its own stand-in agent: it is started again as the status command, the wrapper, the CLI or the Codex app-server, and a file in a temporary directory tells it which situation to act out. No provider is contacted. The home and temporary directories are pointed at watched directories for the run.
 
+The [process example](adapters.md#staging-a-fictional-process-in-a-checkout) exercises the same cases with a test wrapper in the checkout. Its negative control substitutes ordinary idle for structured waiting on a fresh subject. Both the waiting case and the check of the declaration must reject the substitution. The CLI remains limited to checking status.
+
 [Sessionpipe observation](../internal/adapter/conformance/sessionpipe_test.go) runs four shared cases and checks the structured waiting declaration against private fictional tier-0 events. The negative control replaces permission attention with idle attention and requires the waiting case to fail. The observation fixture skips eleven other cases.
 
 Run `go test ./internal/adapter/conformance -run '^TestSessionpipeWakeOnly' -count=1`

@@ -281,7 +281,7 @@ func TestAdapterCheckTextQualifiesExecutionAndCoverage(t *testing.T) {
 			}
 		}
 		if listing {
-			const coverage = "Adapter contract cases. --list runs no checks. See docs/adapters.md#offline-coverage-by-adapter for fixture results. Grok Build (formerly Cursor, adapter `cursor`) skips typed-error and waiting cases. Integrators cannot stage cases with their own stand-ins yet."
+			const coverage = "Adapter contract cases. --list runs no checks. See docs/adapters.md#offline-coverage-by-adapter for fixture results. Grok Build (formerly Cursor, adapter `cursor`) skips typed-error and waiting cases. To stage a fictional process in a checkout, see docs/adapters.md#staging-a-fictional-process-in-a-checkout. The CLI only checks status."
 			if preamble, _, _ := strings.Cut(text, "\n\n"); preamble != coverage {
 				t.Error(text)
 			}
