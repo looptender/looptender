@@ -564,6 +564,30 @@ With a fictional `loop.pr_backlog.repo` of `example-org/example-rehearsal`, chec
 
 A local run of `TestStudioEmbeddedInThePanelEndToEnd` with a temporary fixture and assertions for those three responses passed with Studio `b65476ac6152`. The checked-in `TestStudioS5LoopDetailFieldsAndRedaction` covers valid and invalid slugs and redaction. `TestStudioS5BulkAndRedactionRemote` checks that remote snapshots and streamed updates omit the repository. Checked-in Studio S2/S8 E2E and CLI fixture suites (`TestStudioAccountRemove*`, `TestStudioAccountConnect*`, `TestStudioAccountPauseUsage*`, `TestStudioCLI*`) cover account removal, new-account sign-in (`accounts.connectProviders`), pausing/resuming usage updates, and `looptender studio` entrypoints with Studio `a05ab086` adopted in core. Checked-in side-by-side S3/S5 classic panel parity fixtures (`#1297`, `cmd/looptender/studio_classic_parity_test.go`: `TestStudioClassicParityS3StandardRouteAdd`, `TestStudioClassicParityS3LoopOwnListRouteAdd`, `TestStudioClassicParityS5LoopDetailAndRepositoryLink`) compare classic panel and Studio responses on identical fixtures and document that both APIs accept `/` in a model name while Studio's client-side JS rejects it. Live browser click-through, live provider sign-in, live macOS menu UI / VoiceOver verification, live private-build replacement/Undo on an active loop, classic panel retirement, and installed/live access remain unverified.
 
+## Classic diagnostics outside Studio
+
+Run the two comparisons on fictional local records.
+
+```sh
+go test -count=1 ./cmd/looptender -run '^TestClassic(SavedPRAndRunsDelivery|UsageParity)$'
+```
+
+- `TestClassicSavedPRAndRunsDelivery` compares the selected classic loop's
+  [saved observation](dock.md#saved-pr-observations-unreleased-source) with
+  `runs --delivery --json`. One failed head check belongs to the latest
+  capture at five minutes and to history a nanosecond later. A second loop
+  has no capture. Ordinary `runs` omits the field. The reads leave the
+  fixture unchanged.
+- `TestClassicUsageParity` compares the classic Usage response with
+  [one loop's status](dock.md#check-one-loops-diagnostics-outside-classic).
+  Three checks sent nothing, including one limit wait. Only two count as
+  withheld wakes. Both views show one wake sent and context readings
+  rising from 12,000 to 48,000 tokens. Neither exposes the fictional prompt
+  or treats context occupancy alone as measured consumption.
+
+These checks cover selected values. They do not test browser rendering,
+totals across loops, imported measurements, installed builds or live providers.
+
 ## Router retry and return
 
 Run `go test ./internal/router/core ./internal/router/route -run '^TestRetryReset' -count=1` for the unreleased change in [#1272](https://github.com/looptender/looptender/pull/1272). For one conversation, `TestRetryResetOrder` reports a usage-limit 429 on the preferred subscription and a successful retry on the spare in both orders. It checks the same hold deadline and subsequent subscription choices in each order, including multiple usage windows, a retry delay alone and missing headers. A quiet conversation can return when the hold ends and the windows allow it.
