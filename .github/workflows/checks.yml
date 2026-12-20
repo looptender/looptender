@@ -771,6 +771,9 @@ jobs:
       - name: Check the upstream drift canary offline
         if: runner.os == 'Linux'
         run: python3 -m unittest scripts/upstream-canary-test.py
+      - name: Check the T6 coverage and mutation harness offline
+        if: runner.os == 'Linux'
+        run: python3 -B scripts/t6-coverage-mutation-test.py
       - name: Check that every Windows-only test is selected by a pinned Windows step
         if: runner.os == 'Linux'
         run: |
