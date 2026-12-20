@@ -738,7 +738,16 @@ unsafe/saved-session conflict fences are weakened.
 
 `go test ./internal/adapter/conformance` runs the [adapter contract](adapters.md#the-adapter-contract) against the process, Claude Code, Codex, Cursor, Antigravity, generic ACP and BB adapters and a fictional agent defined in configuration. Declarations come from each [runner contract](architecture.md#runner-contract) or, for a configured agent, from the fixture definition. `TestAnOverclaimingContractFailsDeclaredMatches` is the failing control: a BB contract that claims exact resume must fail `exact-resume` and `declared-matches`. The test binary is its own stand-in agent: it is started again as the status command, the wrapper, the CLI or the Codex app-server, and a file in a temporary directory tells it which situation to act out. No provider is contacted. The home and temporary directories are pointed at watched directories for the run.
 
-[Sessionpipe observation](../internal/adapter/conformance/sessionpipe_test.go) runs four shared cases and checks the structured waiting declaration against private fictional tier-0 events. The negative control replaces permission attention with idle attention and requires the waiting case to fail. The suite skips eleven other cases. It exercises no live sessions or opt-in wakes.
+[Sessionpipe observation](../internal/adapter/conformance/sessionpipe_test.go) runs four shared cases and checks the structured waiting declaration against private fictional tier-0 events. The negative control replaces permission attention with idle attention and requires the waiting case to fail. The observation fixture skips eleven other cases.
+
+Run `go test ./internal/adapter/conformance -run '^TestSessionpipeWakeOnly' -count=1`
+for the separate opt-in `send-once` case. A fictional `sessionpipe ask` receives
+the exact prompt on standard input. The fixture checks the arguments and
+environment for the prompt token and scans small regular files in the adapter
+state directory for it. Repeated reads and a factory rebuild must leave the
+delivery count at one. A negative control sends again during the rebuild and
+requires the shared case to catch the duplicate. Neither fixture uses a live
+session.
 
 v0.4.0 Cursor coverage builds its separate factory runner, with explicit exact-resume/owned-stop declarations rather than `SpecFor`. The fictional CLI returns `--version` before any generation/turn receipt, parses `--resume=ID`, and emits init/result lifecycle records. Shared cases cover missing terminal, malformed/oversized output, success-looking output with nonzero exit, exact saved-session reuse after reconstruction, owned stop/foreign-process safety, active-send refusal and prompt privacy. Waiting and typed errors are unsupported and skipped; separate stdout-prose/stderr failure fixtures require class `unknown`. The existing generation/quit acknowledgement and physical-exit cleanup are unchanged. Native macOS race fixture evidence is separate from Linux/Windows execution and real Cursor/account/provider/version acceptance; no live probe is made.
 
