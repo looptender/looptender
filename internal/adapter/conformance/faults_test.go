@@ -68,6 +68,9 @@ func (f *fakeAgent) Observe(ctx context.Context) (decide.Observation, error) {
 			return decide.Observation{State: "busy"}, nil
 		}
 	case ExitNonZero:
+		if f.fault == "unknown on failed exit" {
+			return decide.Observation{State: decide.Unknown}, errors.New("read failed")
+		}
 		if f.fault == "healthy on a failed exit" {
 			return decide.Observation{State: decide.Idle}, nil
 		}
@@ -243,6 +246,7 @@ func TestEachFaultFailsItsOwnCase(t *testing.T) {
 		"classifies an unmapped code": {"structured-errors-only", "Map only the codes you know"},
 		"healthy without terminal":    {"failed-is-not-healthy", "without a terminal event"},
 		"healthy after rate limit":    {"failed-is-not-healthy", "after a structured rate-limit rejection"},
+		"unknown on failed exit":      {"failed-is-not-healthy", "Check the exit code before the output"},
 		"healthy on a failed exit":    {"failed-is-not-healthy", "Check the exit code before the output"},
 		"classifies a crash":          {"failed-is-not-healthy", "a turn with no result"},
 		"prompt in environment":       {"send-once", "environment"},

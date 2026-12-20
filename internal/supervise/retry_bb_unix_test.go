@@ -4,8 +4,10 @@ package supervise
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -210,5 +212,40 @@ func TestIncidentRetrySeriesAfterFailedCompletion(t *testing.T) {
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("checks\n got %v\nwant %v", got, want)
+	}
+}
+
+func TestFailedBBStatusReadTakesNoAction(t *testing.T) {
+	for _, status := range []string{"idle", "active", "error"} {
+		t.Run(status, func(t *testing.T) {
+			w := newWorld(t, true, true)
+			dir := t.TempDir()
+			t.Setenv("FAKE_BB_DIR", dir)
+			t.Setenv("FAKE_BB_STATUS", status)
+			cli := filepath.Join(dir, "bb")
+			testexec.Shared(t, cli, `#!/bin/sh
+echo "$*" >> "$FAKE_BB_DIR/calls"
+printf '{"thread":{"id":"thr_primary","status":"%s","queuedMessageCount":0}}\n' "$FAKE_BB_STATUS"
+exit 3
+`)
+			w.cfg.Loop.BB.CLI = cli
+			for i := range w.cfg.FallbackSet.Candidates {
+				w.cfg.FallbackSet.Candidates[i].BB.CLI = cli
+			}
+			opts := w.opts(t0)
+			opts.NewAdapter = factory.New
+			got, err := Tick(context.Background(), w.cfg, opts)
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 3 {
+				t.Fatalf("want status exit 3, got %v", err)
+			}
+			calls, err := os.ReadFile(filepath.Join(dir, "calls"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(calls) != "thread show thr_primary --json\n" || got.State != "unknown" || got.Action != "none" || got.Handoff != nil || len(w.probes) != 0 {
+				t.Fatalf("calls %q, probes %v, result %+v", calls, w.probes, got)
+			}
+		})
 	}
 }
