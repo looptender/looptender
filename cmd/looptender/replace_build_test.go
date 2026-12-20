@@ -52,6 +52,9 @@ func newBuildWorld(t *testing.T, dirName string) *buildWorld {
 	if err := os.WriteFile(w.target, []byte("#!/bin/sh\n# fictional build v0.2.1\n"), 0o750); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(w.target, 0o750); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(w.source, []byte("#!/bin/sh\n# fictional build v0.2.2, a little longer\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
