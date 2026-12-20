@@ -122,12 +122,14 @@ func studioLocalRequest(h *panelHandler, sess, method, subPath string, body any)
 func TestStudioWorkEventsReadStreamAndExcludedFromSnapshot(t *testing.T) {
 	h, sess, key, laneID, _ := setupStudioWorkTestPanel(t, true)
 
-	snap := studioLocalRequest(h, sess, http.MethodGet, studioSnapshotPath, nil)
-	if snap.Code != http.StatusOK {
-		t.Fatalf("snapshot %d: %s", snap.Code, snap.Body.String())
-	}
-	if strings.Contains(snap.Body.String(), "Ready to run tests.") || strings.Contains(snap.Body.String(), "perm-1") {
-		t.Fatalf("snapshot leaked event log contents: %s", snap.Body.String())
+	for _, path := range []string{studioSnapshotPath, studioSnapshotPath + "?identifiers=1"} {
+		snap := studioLocalRequest(h, sess, http.MethodGet, path, nil)
+		if snap.Code != http.StatusOK {
+			t.Fatalf("%s returned %d", path, snap.Code)
+		}
+		if strings.Contains(snap.Body.String(), "Ready to run tests.") || strings.Contains(snap.Body.String(), "perm-1") {
+			t.Fatalf("%s leaked event log contents", path)
+		}
 	}
 
 	evResp := studioLocalRequest(h, sess, http.MethodGet, "api/v2/work/"+key+"/lanes/"+laneID+"/events", nil)
@@ -139,7 +141,7 @@ func TestStudioWorkEventsReadStreamAndExcludedFromSnapshot(t *testing.T) {
 	if err := json.Unmarshal(evResp.Body.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.EventsVersion != worklog.Version || len(doc.Events) != 2 || len(doc.Pending) != 1 || doc.Pending[0].RequestID != "perm-1" {
+	if doc.EventsVersion != worklog.Version || len(doc.Events) != 2 || doc.Events[0].Text != "Ready to run tests." || len(doc.Pending) != 1 || doc.Pending[0].RequestID != "perm-1" {
 		t.Fatalf("events doc: %+v", doc)
 	}
 
@@ -562,7 +564,7 @@ func TestStudioWorkRefusesActionsForALaneWithNoTranscript(t *testing.T) {
 		}
 	}
 	wConf := studioLocalRequest(h, sess, http.MethodPost, "api/v2/work/"+key+"/lanes/"+laneID+"/confirm", studioWorkConfirmRequest{Action: worklog.ActionReply, Form: prepReply.Form})
-	if wConf.Code == http.StatusOK || !strings.Contains(wConf.Body.String(), "no recorded transcript") {
+	if wConf.Code != http.StatusInternalServerError || !strings.Contains(wConf.Body.String(), "no recorded transcript") {
 		t.Errorf("confirm after the transcript went: %d %s", wConf.Code, wConf.Body.String())
 	}
 	for _, name := range []string{store.Path(), store.ActionsPath()} {

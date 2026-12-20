@@ -487,9 +487,10 @@ func (s *studioAPI) settingsDoc(ctx context.Context, remoteMode, canEdit, identi
 		QueryParam:   "identifiers=1",
 		AppliesTo: []string{
 			studioSnapshotPath, studioEventsPath, studioSkillsPath, studioSchedulesPath,
-			studioRoutesPath, studioApprovalsPath, studioAwayPath, studioWorkPrefix + "<key>/diagnostics",
+			studioRoutesPath, studioRoutesPreviewPath, studioApprovalsPath, studioAwayPath,
+			studioWorkPrefix + "<key>/diagnostics", studioWorkPrefix + "<key>/lanes/<lane>",
 		},
-		WithheldSummary: "This choice applies across this tab. You can read activity and saved PR details for one loop. Schedules can show work folders and prompt file paths, Routes can request route and account IDs, and Approvals can include handoff details. Away can show file names and, only for a person who can start Away, question text. Local Studio already shows lane titles and hold notes.",
+		WithheldSummary: "Opening a Looptender lane can show its recorded transcript with either setting. Local Studio already shows lane titles and hold notes. If you can edit routes, Studio requests route and account IDs even with identifiers hidden. Showing identifiers in this tab lets you read loop activity and saved PR details on request. It can reveal work folders, prompt file paths, route IDs, limit labels, handoff details and Away file names. Only a person who can start Away can see question text.",
 	}
 	if remoteMode {
 		identifiers = studioIdentifiersSettings{
@@ -497,7 +498,7 @@ func (s *studioAPI) settingsDoc(ctx context.Context, remoteMode, canEdit, identi
 			DefaultShown:    false,
 			CanRequest:      false,
 			AppliesTo:       []string{},
-			WithheldSummary: "Identifiers (lane titles, native lane route names, hold notes, and skill file paths) are always withheld on remote Studio sessions; secrets, tokens, webhook URLs, and transcripts are never returned.",
+			WithheldSummary: "The option to show identifiers is unavailable in remote Studio sessions. Opening a Looptender lane can still show its recorded transcript. BB transcripts stay in BB.",
 		}
 	}
 

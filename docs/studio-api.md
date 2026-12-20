@@ -1318,23 +1318,22 @@ Build stream verification remain open):
   events as server-sent events, counting against the open-stream limit.
 - `POST api/v2/work/<key>/lanes/<lane>/prepare` and `confirm` carry out
   two-step reviewed lane actions (`approve`, `deny`, `reply`, `queue`, or
-  `interrupt`) and append each confirmed action to
-  `native-lanes/<lane>/actions.jsonl`. Locally, every action requires a
-  writable panel session (not `--read-only`) and matching `X-Keepgoing-Form`
-  token; `approve`, `reply`, and `queue` additionally require a person's own
+  `interrupt`) with a preview and a single-use form.
+  Every local action requires a writable panel session and a matching
+  `X-Keepgoing-Form` token. `approve`, `reply` and `queue` also require a person's own
   Studio session, while `deny` and `interrupt` are permitted from any writable
   local session. Remotely, `deny` and `interrupt` require an authenticated
   remote session while `approve`, `reply`, and `queue` require a fresh WebAuthn
   passkey assertion bound to the action digest and target, with one
   metadata-only entry written to `remote-audit.jsonl`. `internal/decide` and
   `internal/supervise` never import `internal/worklog` or `internal/workdiff`.
-- Nothing in this build writes a lane's `events.jsonl` or delivers a recorded
-  action to the lane's session: `lanes spawn` runs Claude Code with
-  `--output-format json` and Codex with `exec --json`, and neither output is
-  copied into the event log. A lane with no `events.jsonl` therefore shows an
-  empty transcript, and `prepare` and `confirm` refuse every action for it
-  with `400` ("This lane has no recorded transcript, so nothing sent from
-  Studio would reach its session. Nothing was recorded."), writing nothing.
+- When you confirm one of these actions, Studio records the action in
+  `actions.jsonl` and adds the corresponding event to the lane’s existing
+  `events.jsonl`. Recording an action does not deliver it to the lane’s
+  session. `lanes spawn` does not copy runner output into the event log.
+  If the transcript file is missing, Studio shows an empty transcript and
+  refuses to prepare the action (`400`). If the file disappears after review,
+  confirmation fails (`500`). Neither request creates a transcript.
 
 ### Starting a lane from Work
 
@@ -1876,21 +1875,27 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
 - **Identifiers preference metadata (`identifiers`).** Reports whether
   identifiers are currently `shown` for the request (`?identifiers=1`),
   `defaultShown` (`false` for API and remote reads), `canRequest` (`true`
-  locally, `false` on remote Studio sessions where identifiers are always
-  withheld), `queryParam` (`"identifiers=1"` locally, omitted remotely),
+  locally, `false` on remote Studio sessions), `queryParam` (`"identifiers=1"`
+  locally, omitted remotely),
   `appliesTo` (locally `api/v2/snapshot`, `api/v2/events`, `api/v2/skills`,
-  `api/v2/schedules`, `api/v2/routes`, `api/v2/approvals`, `api/v2/away` and
-  `api/v2/work/<key>/diagnostics`, empty remotely), and a `withheldSummary`.
+  `api/v2/schedules`, `api/v2/routes`, `api/v2/routes/preview`, `api/v2/approvals`,
+  `api/v2/away`, `api/v2/work/<key>/diagnostics` and
+  [lane detail](#a-lanes-session) (`api/v2/work/<key>/lanes/<lane>`), empty
+  remotely), and a `withheldSummary`.
   The list describes API support. Local Studio already requests identifiers
   for its snapshot and events. Its Skills inventory omits full file paths.
   Turning on the switch allows [loop diagnostics](#loop-diagnostics) on
   request. It also affects Schedules (work and prompt paths), Routes
   (account and route IDs), Approvals (handoff details) and Away (file names
-  and, for a person who can start Away, question text). Editable Routes
-  already requests identifiers for changes.
+  and, for a person who can start Away, question text). When you can edit
+  routes, Studio requests route and account IDs even with identifiers hidden.
   Studio stores a digest of the API path in tab session storage when enabled.
   A new session path or an old unscoped preference starts withheld.
-  Secrets, tokens, webhook URLs, and transcripts are never returned even with `?identifiers=1`.
+  Settings omits secrets, tokens and webhook URLs. Neither the snapshot nor
+  `api/v2/events` includes lane transcript text, even with `?identifiers=1`.
+  Separate [native lane event requests](#lane-events-and-actions) can return
+  recorded text by page or stream in local and authenticated remote sessions
+  without that parameter. BB transcripts stay in BB.
 - **Reviewed local notification updates (`POST api/v2/settings/prepare` and
   `confirm`).**
   - `{"action": "set_notification_kind", "kind": "<kind>", "enabled": true|false}`

@@ -69,9 +69,11 @@ the records `status` reads. Studio takes every label and number from the core.
   session; resume and approvals only from a person's session, with the OS
   presence check for grants; agents (MCP, CLI) can confirm only pause and
   stop, and can prepare any other review for a person to confirm.
-- **Minimal by design.** No chat or thread views, no file browser, terminals
+- **Original scope.** No chat or thread views, no file browser, terminals
   or worktrees, no in-process plugin system, no mobile app, no component kit.
-  Studio shows no session transcript.
+  Work now shows [recorded events](../studio-api.md#lane-events-and-actions)
+  in a native lane’s Transcript tab when available. BB briefs, reports and
+  transcripts stay in BB.
 
 ## Slice 1: one screen
 

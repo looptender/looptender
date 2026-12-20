@@ -273,3 +273,83 @@ func TestRemoteStudioInfoFormToken(t *testing.T) {
 		t.Fatalf("unauthenticated GET /api/v2/ unknown peer: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestRemoteWorkLaneEventsAndSnapshotPrivacy(t *testing.T) {
+	h, key, laneID, stateDir, _ := setupRemoteWorkHarness(t)
+	h.rs.reader.accountsDir = t.TempDir()
+	h.rs.reader.routerDir = t.TempDir()
+	h.rs.reader.routerOffline = true
+	h.rs.reader.query = func(ctx context.Context, dir, current string, _ bool) daemonStatus {
+		return inspectDaemon(ctx, dir, current, true)
+	}
+
+	const prose = "Fictional orchard checks passed."
+	const token = "fictionalOrchardToken"
+	store := worklog.NewStore(nativelane.LaneDir(stateDir, laneID), time.Now)
+	if _, err := store.Append(worklog.Event{
+		Provider: "acp",
+		Kind:     worklog.KindAssistantMessage,
+		Text:     prose + " Bearer " + token,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	path := "/api/v2/work/" + key + "/lanes/" + laneID + "/events"
+	signedOut := h.do(http.MethodGet, path, nil, map[string]string{"Cookie": ""})
+	if signedOut.Code != http.StatusSeeOther || signedOut.Header().Get("Location") != "/sign-in" || strings.Contains(signedOut.Body.String(), prose) {
+		t.Fatal("lane events must require sign-in")
+	}
+
+	resp := h.do(http.MethodGet, path, nil, nil)
+	if resp.Code != http.StatusOK || strings.Contains(resp.Body.String(), token) || strings.Contains(resp.Body.String(), "/private/example/wt") {
+		t.Fatalf("expected redacted lane events, status %d", resp.Code)
+	}
+	var doc studioLaneEventsDoc
+	if err := json.Unmarshal(resp.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Loop != key || doc.Lane != laneID || len(doc.Events) != 2 || len(doc.Pending) != 1 {
+		t.Fatal("expected the selected lane's two events and pending permission")
+	}
+	if ev := doc.Events[0]; ev.Kind != worklog.KindPermissionRequested || ev.RequestID != "perm-remote-1" || ev.Summary != "execute: make deploy" || doc.Pending[0].RequestID != ev.RequestID {
+		t.Error("remote permission details missing")
+	}
+	if ev := doc.Events[1]; ev.Kind != worklog.KindAssistantMessage || ev.Text != prose+" Bearer [REDACTED]" {
+		t.Error("expected assistant prose with the bearer token redacted")
+	}
+
+	page := h.do(http.MethodGet, "/studio/work", nil, nil)
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), laneID) {
+		t.Fatalf("expected remote Work page with the selected lane, status %d", page.Code)
+	}
+	raw, err := (remoteStudioBackend{api: h.rs.studio}).Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot studioSnapshot
+	if err := json.Unmarshal(raw, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, item := range snapshot.Work.Items {
+		if item.Loop != key {
+			continue
+		}
+		for _, lane := range item.Lanes {
+			if lane.ID == laneID && lane.Kind == "native" {
+				found = true
+				if lane.Route != "" {
+					t.Error("snapshot exposed the lane route")
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatal("selected lane missing from snapshot")
+	}
+	for _, value := range []string{prose, token, "perm-remote-1", "execute: make deploy", "Run deploy", "tc-9", "/private/example/wt"} {
+		if strings.Contains(string(raw), value) || strings.Contains(page.Body.String(), value) {
+			t.Errorf("snapshot or Work page exposed %q", value)
+		}
+	}
+}
