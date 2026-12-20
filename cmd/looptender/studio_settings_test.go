@@ -183,7 +183,7 @@ loop:
 			t.Errorf("missing identifier scope %q", path)
 		}
 	}
-	for _, detail := range []string{"saved PR", "prompt file paths", "account IDs even with identifiers hidden", "handoff", "question text", "person who can start Away", "already shows", "recorded transcript"} {
+	for _, detail := range []string{"saved PR", "prompt file paths", "account IDs even with identifiers hidden", "handoff", "question text", "person who can start Away", "already shows", "recorded transcript", "code changes", "route and account details", "personal session"} {
 		if !strings.Contains(doc.Identifiers.WithheldSummary, detail) {
 			t.Errorf("local Settings must disclose %q before identifiers are enabled", detail)
 		}
@@ -414,7 +414,12 @@ func TestStudioSettingsRemoteReadOnlyAndRedacted(t *testing.T) {
 		t.Fatal(err)
 	}
 	summary := doc.Identifiers.WithheldSummary
-	if !strings.Contains(summary, "recorded transcript") || strings.Contains(summary, "transcripts are never returned") || docIDs.Identifiers.WithheldSummary != summary {
+	for _, detail := range []string{"recorded transcript", "code changes", "route and account details", "identifiers hidden"} {
+		if !strings.Contains(summary, detail) {
+			t.Errorf("remote Settings must disclose %q", detail)
+		}
+	}
+	if strings.Contains(summary, "transcripts are never returned") || docIDs.Identifiers.WithheldSummary != summary {
 		t.Errorf("remote Settings must disclose transcript access with either query: %q", summary)
 	}
 	if docIDs.Identifiers.Shown || docIDs.Identifiers.CanRequest {

@@ -1217,14 +1217,19 @@ reported in its structured output; `sessionHome`, where it is saved
 with a session, `resume` (`command`, a terminal command that resumes it in its
 worktree, and `note` when the session is not in the default folder). They come
 from the lane record ([Looptender lanes](native-lanes.md#a-lanes-session)).
-They are never in `api/v2/snapshot`, and a remote request never gets them,
-with or without `identifiers`, the same as the lane's route. `transcript` is
+The snapshot omits these session fields. Remote lane detail withholds them
+and the lane’s route even with `?identifiers=1`. `transcript` is
 in every lane document: `missing` means nothing records this lane's
 transcript, and Studio then offers no reply, queue or interrupt.
 
-The report and diff are shown only when a person asks for them. Neither is ever
-in `api/v2/snapshot`, and Looptender never decides anything from them (Work
-design, decision 5; Slice 2).
+Studio fetches the report on request. Opening a Looptender lane automatically
+requests the diff, even with identifiers hidden or the transcript missing.
+In a person’s eligible local session or an authenticated remote session,
+the browser can receive code changes, branch and cached PR details, the
+lane’s route and a matched account’s ID and label before **Diff & PR** is
+selected. The route and quota header can appear above the transcript.
+Neither the diff nor the report is in `api/v2/snapshot`. Supervision uses
+neither to make decisions.
 
 Rules for `work/<key>/lanes/<lane>/diff`:
 
@@ -1331,9 +1336,10 @@ Build stream verification remain open):
   `actions.jsonl` and adds the corresponding event to the lane’s existing
   `events.jsonl`. Recording an action does not deliver it to the lane’s
   session. `lanes spawn` does not copy runner output into the event log.
-  If the transcript file is missing, Studio shows an empty transcript and
-  refuses to prepare the action (`400`). If the file disappears after review,
-  confirmation fails (`500`). Neither request creates a transcript.
+  If preparation finds no regular transcript file, it refuses the action
+  (`400`). If confirmation finds none when it checks again, it fails
+  (`500`). Both checks happen before recording. The check and the write
+  are separate, so a concurrent removal can still race the write.
 
 ### Starting a lane from Work
 
@@ -1883,7 +1889,8 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   [lane detail](#a-lanes-session) (`api/v2/work/<key>/lanes/<lane>`), empty
   remotely), and a `withheldSummary`.
   The list describes API support. Local Studio already requests identifiers
-  for its snapshot and events. Its Skills inventory omits full file paths.
+  for its snapshot, events and lane detail. Its Skills inventory omits full
+  file paths.
   Turning on the switch allows [loop diagnostics](#loop-diagnostics) on
   request. It also affects Schedules (work and prompt paths), Routes
   (account and route IDs), Approvals (handoff details) and Away (file names
@@ -1895,7 +1902,8 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   `api/v2/events` includes lane transcript text, even with `?identifiers=1`.
   Separate [native lane event requests](#lane-events-and-actions) can return
   recorded text by page or stream in local and authenticated remote sessions
-  without that parameter. BB transcripts stay in BB.
+  without that parameter. [Opening the lane](#a-lanes-session) also requests
+  its diff independently of this switch. BB transcripts stay in BB.
 - **Reviewed local notification updates (`POST api/v2/settings/prepare` and
   `confirm`).**
   - `{"action": "set_notification_kind", "kind": "<kind>", "enabled": true|false}`
