@@ -834,7 +834,7 @@ The following is historical phone research, not a current upstream capability as
 
 ### 7. Release and recovery verification
 
-- [ ] Damaged-control recovery remains incomplete. Since v0.4.0, macOS and Linux CLI Pause can [freeze eligible damaged control records](operations.md#damaged-control-pause-freeze) after tick drain. The [Windows helper fixture](testing.md#damaged-control-freeze-fixtures-v040) verifies refusal with unchanged bytes. Pausing damaged control on Windows, stopping a loop with damaged control, repair, release and readable control status remain open. The fixtures establish no installed or live restart or restore safety.
+- [ ] Damaged-control recovery remains incomplete. Since v0.3.0, macOS and Linux CLI Pause can [freeze eligible damaged control records](operations.md#damaged-control-pause-freeze) after tick drain. The [Windows helper fixture](testing.md#damaged-control-freeze-fixtures-v040) verifies refusal with unchanged bytes. Pausing damaged control on Windows, stopping a loop with damaged control, repair, release and readable control status remain open. The fixtures establish no installed or live restart or restore safety.
 
 - [x] Separate child-completion behavior from timer-budget tests after a native CI timeout: exercise completed/failed/interrupted notices and persisted no-replay behavior through the real fixture adapter with an ordinary test deadline, and verify early timer returns with an injected poll result. Slow-poll cancellation, runtime locks, holds and child-input precedence remain separately tested. Production intervals/timeouts and notification semantics are unchanged. Offline fixtures only; not a live latency guarantee.
 
