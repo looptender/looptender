@@ -162,3 +162,52 @@ func TestStudioLoopUsageMissingAndCorrupt(t *testing.T) {
 	}
 	checkStudioUsage(t, cfg, missing)
 }
+
+func TestStudioLoopUsageStaleRollup(t *testing.T) {
+	from := time.Date(2030, 2, 26, 0, 0, 0, 0, time.UTC)
+	yesterday := usageAt(24)
+	for _, tc := range []struct {
+		name  string
+		last  time.Time
+		ticks []time.Time
+		sent  string
+	}{
+		{"before period", usageAt(10 * 24), []time.Time{from, usageAt(1)}, "At least 2"},
+		{"no trailing tick", usageAt(10 * 24), nil, "At least 0"},
+		{"unknown last check", time.Time{}, []time.Time{from, usageAt(1)}, "At least 2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := studioUsageFixture(t)
+			dir := cfg.Loop.StateDir
+			appendTimelineRecord(t, dir, savingsTick(usageAt(8*24), "wake", "idle"))
+			for _, at := range tc.ticks {
+				appendTimelineRecord(t, dir, savingsTick(at, "wake", "idle"))
+			}
+			j, err := incident.Load(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			j.Pruned.Routine = incident.TierPruned{Count: 1, NewestAt: &yesterday}
+			j.Dropped++
+			j.NextSequence++
+			if len(tc.ticks) > 0 {
+				j.Records[len(j.Records)-1].Sequence++
+			}
+			raw, err := json.Marshal(j)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, incident.FileName), raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			r := &state.ActivityRollup{Version: state.ActivityRollupVersion, Since: usageAt(11 * 24), LastAt: tc.last}
+			if tc.last.IsZero() {
+				r.Days = []state.ActivityRollupDay{{Day: from.Format(time.DateOnly), Sends: map[string]int{"wake": 1}}}
+			}
+			if err := state.SaveActivityRollup(dir, r); err != nil {
+				t.Fatal(err)
+			}
+			checkStudioUsage(t, cfg, studioLoopUsage{Silent: "At least 0", Withheld: "At least 0", Sent: tc.sent, Context: "Unavailable", History: "Some check history is missing."})
+		})
+	}
+}

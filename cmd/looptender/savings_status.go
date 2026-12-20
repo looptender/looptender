@@ -261,7 +261,7 @@ func savingsTallyWithRollup(j incident.Journal, rollup *state.ActivityRollup, fr
 	withheld, nothing, sends, resets = savingsTally(j, from, now, h)
 	blocks, contextBytes = savingsContextTally(j, from, now)
 	countsHistory = savingsCopyHistory(*h)
-	if rollup == nil || rollup.Since.IsZero() || rollup.Since.After(now) || rollup.LastAt.After(now) {
+	if rollup == nil || rollup.Since.IsZero() || rollup.Since.After(now) || rollup.LastAt.Before(from) || rollup.LastAt.After(now) {
 		return withheld, nothing, sends, resets, blocks, contextBytes, countsHistory
 	}
 	if !containsString(h.PartialReasons, "history_pruned") && !containsString(h.PartialReasons, "collapsed_span") {
