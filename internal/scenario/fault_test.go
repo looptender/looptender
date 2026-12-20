@@ -443,6 +443,12 @@ func TestFaultDamagedRecord(t *testing.T) {
 				} else if c.file == "incidents.json" {
 					w.Check(s, "pause is saved, with a warning", check(p.Code == 1 && strings.Contains(p.Stderr, "warning: control saved"), "pause: exit %d %s", p.Code, p.Stderr))
 				} else {
+					if c.file == "control.json" {
+						const refusal = "control.json freeze unsupported on this platform; evidence unchanged; Pause not acknowledged\n"
+						w.Check(s, "pause refuses an unsupported freeze", check(p.Code == 1 && p.Stdout == "" && p.Stderr == refusal, "pause: exit %d, stdout %q, stderr %q", p.Code, p.Stdout, p.Stderr))
+						after, err := os.ReadFile(path)
+						w.Check(s, "pause preserves the damaged control record", check(err == nil && bytes.Equal(after, damaged), "control.json changed or could not be read: %v", err))
+					}
 					expectFor(s, pauseStillWorks, check(p.Code == 0, "pause: exit %d %s", p.Code, strings.TrimSpace(p.Stderr)))
 				}
 			})
