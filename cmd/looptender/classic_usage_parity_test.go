@@ -13,6 +13,7 @@ import (
 )
 
 func TestClassicUsageParity(t *testing.T) {
+	_, _, accountsDir, _ := isolateRoutePlanEnv(t)
 	dir, entry := clientFixture(t)
 	const private = "fictional-private-goal"
 	if err := os.WriteFile(filepath.Join(filepath.Dir(entry.ConfigPath), "private-missing-task.txt"), []byte(private), 0600); err != nil {
@@ -29,7 +30,7 @@ func TestClassicUsageParity(t *testing.T) {
 	appendTimelineRecord(t, entry.StateDir, savingsSeen(savingsTick(usageAt(2), "none", "limit_wait"), "limited"))
 	appendTimelineRecord(t, entry.StateDir, savingsTick(usageAt(1), "wake", "idle"))
 
-	d := dockReader{directory: dir, staleAfter: defaultStaleAfter, query: noDaemon, now: func() time.Time { return dockNow }, routerDir: t.TempDir()}
+	d := dockReader{directory: dir, accountsDir: accountsDir, staleAfter: defaultStaleAfter, query: noDaemon, now: func() time.Time { return dockNow }, routerDir: t.TempDir()}
 	raw, err := d.usageJSON()
 	if err != nil {
 		t.Fatal(err)

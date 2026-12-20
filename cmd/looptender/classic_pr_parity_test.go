@@ -9,6 +9,7 @@ import (
 )
 
 func TestClassicSavedPRAndRunsDelivery(t *testing.T) {
+	isolateRoutePlanEnv(t)
 	fx := setupStudioClassicParityFixture(t)
 	before := snapshotTree(t, fx.root)
 	for _, tc := range []struct {

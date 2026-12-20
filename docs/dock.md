@@ -856,8 +856,10 @@ looptender status -c example.yaml --json
 ```
 
 Look for `savings.withheldWakes.total` and `savings.sends.total` over the
-[reported period](operations.md#savings-figures). Check each field's
-`availability` before using a count. A missing total does not mean zero.
+[reported period](operations.md#savings-figures). Check `availability` and
+`text` alongside each total. A missing total does not mean zero. When
+`savings.history.partial` is true, a daily rollup may still cover some
+counts. Treat a count described as “at least” as a lower bound.
 `contextWindow` gives the latest available context reading. These figures
 do not measure subscription savings. Keep the full report private.
 
