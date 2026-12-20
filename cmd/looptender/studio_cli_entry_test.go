@@ -110,7 +110,7 @@ func TestStudioCLIRefusesClassicAndBadPositional(t *testing.T) {
 	}
 }
 
-func TestStudioCLIDelegatesStatusStopList(t *testing.T) {
+func TestStudioCLIDelegatesOfflineList(t *testing.T) {
 	d, _ := dockFixtureReader(t)
 	var sOut, sErr, pOut, pErr strings.Builder
 	if code := studioCommand(env{context.Background(), &sOut, &sErr}, []string{"list", "--json", "--directory", d.directory, "--offline"}); code != exitOK {
@@ -129,14 +129,15 @@ func TestStudioCLIDelegatesStatusStopList(t *testing.T) {
 	if len(sList.Loops) == 0 || len(sList.Loops) != len(pList.Loops) || sList.Loops[0].Key != pList.Loops[0].Key {
 		t.Fatalf("studio list diverged from panel list: %+v vs %+v", sList.Loops, pList.Loops)
 	}
+}
 
+func TestStudioCLIDelegatesStatusStop(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("status/stop socket delegation runs on Unix")
 	}
 
 	dir := filepath.Join(panelShortDir(t), "panel")
-	sOut.Reset()
-	sErr.Reset()
+	var sOut, sErr strings.Builder
 	if code := studioCommand(env{context.Background(), &sOut, &sErr}, []string{"status", "--json", "--panel-directory", dir}); code != exitOK {
 		t.Fatalf("studio status: code=%d err=%q", code, sErr.String())
 	}
@@ -223,9 +224,14 @@ func TestStudioCLICallerIdentityAndStudioModePreserved(t *testing.T) {
 }
 
 func TestStudioCLIWindowsUnsupported(t *testing.T) {
-	prev := panelSupported
-	panelSupported = func() bool { return false }
-	t.Cleanup(func() { panelSupported = prev })
+	if runtime.GOOS != "windows" {
+		prev := panelSupported
+		panelSupported = func() bool { return false }
+		t.Cleanup(func() { panelSupported = prev })
+	}
+	if panelSupported() {
+		t.Fatal("expected local Studio to be unavailable on Windows")
+	}
 
 	for _, args := range [][]string{{}, {"--no-open"}, {"status"}, {"stop"}} {
 		var out, errs strings.Builder
