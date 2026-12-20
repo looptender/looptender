@@ -476,7 +476,7 @@ whether the CLI accepts or enforces it. Keep the turn limit in place.
 The registry schema and offline contracts passed. The [ACP fixture](../internal/adapter/conformance/acp_generic_test.go)
 exchanges `initialize` with a stand-in. The upstream checks used help for
 login commands and did not sign in, call a model or contact a live ACP agent.
-Automatic issue closure still needs a clean scheduled run after drift.
+A clean scheduled run would verify automatic closure after drift. Manual runs can also sync the issue when `sync_issue` is enabled.
 
 ## Standard route list
 
