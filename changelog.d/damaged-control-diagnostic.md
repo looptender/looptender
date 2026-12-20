@@ -1,0 +1,1 @@
+- When `stop` or another command cannot decode a damaged legacy `control.json`, it reports an invalid control record without printing bytes or timestamps from the file. Stop still refuses to change the damaged record.

@@ -130,9 +130,28 @@ func (r *LocalControl) Restrict(gate string, now time.Time) ([]byte, error) {
 	return append(raw, '\n'), nil
 }
 
+type invalidLegacyControl struct {
+	class error
+}
+
+func (invalidLegacyControl) Error() string { return "invalid control record" }
+
+func (e invalidLegacyControl) Unwrap() error { return e.class }
+
+func legacyDecodeError(err error) error {
+	switch e := err.(type) {
+	case *json.SyntaxError:
+		return invalidLegacyControl{&json.SyntaxError{Offset: e.Offset}}
+	case *json.UnmarshalTypeError:
+		return invalidLegacyControl{&json.UnmarshalTypeError{Type: e.Type, Offset: e.Offset}}
+	default:
+		return invalidLegacyControl{}
+	}
+}
+
 func decodeLegacyControl(raw []byte, f *File) error {
 	if err := json.Unmarshal(raw, f); err != nil {
-		return err
+		return legacyDecodeError(err)
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	if t, _ := d.Token(); t != json.Delim('{') {
@@ -141,11 +160,11 @@ func decodeLegacyControl(raw []byte, f *File) error {
 	for d.More() {
 		k, err := d.Token()
 		if err != nil {
-			return err
+			return legacyDecodeError(err)
 		}
 		var v json.RawMessage
 		if err := d.Decode(&v); err != nil {
-			return err
+			return legacyDecodeError(err)
 		}
 		if !strings.EqualFold(k.(string), "ownership") {
 			continue
