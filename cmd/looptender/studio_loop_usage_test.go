@@ -127,6 +127,11 @@ func TestStudioLoopUsageMissingAndCorrupt(t *testing.T) {
 	dir := cfg.Loop.StateDir
 	missing := studioLoopUsage{Silent: "Unavailable", Withheld: "Unavailable", Sent: "Unavailable", Context: "Unavailable", History: "Check history unavailable."}
 	checkStudioUsage(t, cfg, missing)
+	appendTimelineRecord(t, dir, savingsTick(usageAt(1), "wake", "idle"))
+	checkStudioUsage(t, cfg, studioLoopUsage{Silent: "0", Withheld: "0", Sent: "1", Context: "Unavailable"})
+	if err := os.Remove(filepath.Join(dir, incident.FileName)); err != nil {
+		t.Fatal(err)
+	}
 	var st state.File
 	st.NoteContext(st.Target(), state.ContextReading{At: usageAt(1), UsedTokens: 48000, WindowTokens: 200000})
 	if err := state.Save(dir, st); err != nil {

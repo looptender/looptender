@@ -1,12 +1,10 @@
 package main
 
 import (
-	"path/filepath"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/incident"
-	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -44,14 +42,9 @@ func studioLoopUsageOf(cfg *config.Config, now time.Time) studioLoopUsage {
 		}
 	}
 
-	journal, err := incident.Load(dir)
+	journal, err := incident.LoadRecorded(dir)
 	if err != nil {
 		return out
-	}
-	if journal.NextSequence == 1 {
-		if _, err := snapshot.LstatRecord(filepath.Join(dir, incident.FileName)); err != nil {
-			return out
-		}
 	}
 	var rollup *state.ActivityRollup
 	if journal.Dropped > 0 || journal.Collapsed > 0 {

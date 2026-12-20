@@ -21,6 +21,36 @@ func sample() Record {
 		Observation: Observed(decide.Observation{State: decide.Active, ErrorClass: decide.ErrNetwork, Retrying: true}, "bb", false)}
 }
 
+func TestLoadRecordedJournalPresence(t *testing.T) {
+	dir := t.TempDir()
+	empty, err := Load(dir)
+	if err != nil || empty.NextSequence != 1 || len(empty.Records) != 0 {
+		t.Fatalf("initial journal: %+v, %v", empty, err)
+	}
+	missing, err := LoadRecorded(dir)
+	if !errors.Is(err, ErrUnavailable) || missing.NextSequence != 0 {
+		t.Fatalf("missing journal: %+v, %v", missing, err)
+	}
+	if err := Append(dir, sample()); err != nil {
+		t.Fatal(err)
+	}
+	populated, err := LoadRecorded(dir)
+	if err != nil || populated.NextSequence != 2 || len(populated.Records) != 1 || populated.Records[0].Sequence != 1 {
+		t.Fatalf("populated journal: %+v, %v", populated, err)
+	}
+	raw, err := json.Marshal(empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, FileName), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	recorded, err := LoadRecorded(dir)
+	if err != nil || recorded.NextSequence != 1 || len(recorded.Records) != 0 {
+		t.Fatalf("recorded empty journal: %+v, %v", recorded, err)
+	}
+}
+
 func TestJournalRetentionRestartAndPrivacy(t *testing.T) {
 	dir := t.TempDir()
 	for i := 0; i < MaxRecords+4; i++ {
@@ -82,6 +112,9 @@ func TestJournalRefusesInvalidHistoryWithoutReplacement(t *testing.T) {
 			dir := t.TempDir()
 			p := filepath.Join(dir, FileName)
 			if err := os.WriteFile(p, []byte(input), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadRecorded(dir); !errors.Is(err, ErrUnavailable) {
 				t.Fatal(err)
 			}
 			if err := Append(dir, sample()); !errors.Is(err, ErrUnavailable) {
