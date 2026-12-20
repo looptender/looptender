@@ -520,7 +520,7 @@ func TestStudioClassicParityS3StandardRouteAdd(t *testing.T) {
 		}
 	})
 
-	t.Run("slash_in_model_api_parity_both_accept_while_studio_js_validates_client_side", func(t *testing.T) {
+	t.Run("slash_in_model_survives_review_and_confirmation", func(t *testing.T) {
 		fxClassic := setupStudioClassicParityFixture(t)
 		cForm := parityFormValue(t, fxClassic)
 		cCode, cPrep, cRaw := parityClassicRoutesPost(fxClassic, "prepare",
@@ -795,6 +795,7 @@ func TestStudioClassicParityS3LoopOwnListRouteAdd(t *testing.T) {
 		}{
 			{"insert_at_1_with_128_byte_model", 1, 0, maxModel},
 			{"append_default_at_0", 0, 1, "gpt-5-codex-added"},
+			{"append_model_with_slash", 0, 1, "example-org/example-model"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				fxClassic := setupStudioClassicParityFixture(t)

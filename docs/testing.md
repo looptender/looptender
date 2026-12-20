@@ -485,6 +485,13 @@ behavior and CLI edits. `TestStandardRouteAddNewConversation` checks Studio and
 classic panel preparation for Claude Code and Codex. A headless standard route
 with `newConversation: true` is refused before preview and leaves the list
 unchanged. Omitting the flag or setting it to false allows review and confirmation.
+
+The [matched API tests](../cmd/looptender/studio_classic_parity_test.go)
+compare the saved model name after review and confirmation in Studio and
+classic, including `example-org/example-model` on the standard list and a
+loop’s own list. On each list, [Studio’s browser tests](https://github.com/looptender/looptender-studio/pull/101)
+check that cancelling sends no confirmation. Reviewing the same model
+again and confirming sends one confirmation request and displays a matching row.
 These offline checks do not exercise a live provider or two concurrent writers.
 
 ## Timing-sensitive tests
@@ -560,9 +567,11 @@ checks do not start a live loop, open a browser or verify a remote connection.
 
 ## Studio repository link
 
-With a fictional `loop.pr_backlog.repo` of `example-org/example-rehearsal`, check three responses from the same local loop. The default [snapshot](studio-api.md#snapshot) omits `repository`. With `?identifiers=1`, `repository.url` is `https://github.com/example-org/example-rehearsal`. Embedded local Studio requests identifiers and renders the slug as a link to that URL in loop detail. With a missing or invalid slug, Studio can still show paths without a link. Ask uses the default snapshot.
+With a fictional `loop.pr_backlog.repo` of `example-org/example-rehearsal`, check three responses from the same local loop. The default [snapshot](studio-api.md#snapshot) omits `repository`. With `?identifiers=1`, `repository.url` is `https://github.com/example-org/example-rehearsal`. With identifiers enabled, local Studio renders the slug as a link to that URL in loop detail. With a missing or invalid slug, Studio can still show paths without a link. Ask uses the default snapshot.
 
-A local run of `TestStudioEmbeddedInThePanelEndToEnd` with a temporary fixture and assertions for those three responses passed with Studio `b65476ac6152`. The checked-in `TestStudioS5LoopDetailFieldsAndRedaction` covers valid and invalid slugs and redaction. `TestStudioS5BulkAndRedactionRemote` checks that remote snapshots and streamed updates omit the repository. Checked-in Studio S2/S8 E2E and CLI fixture suites (`TestStudioAccountRemove*`, `TestStudioAccountConnect*`, `TestStudioAccountPauseUsage*`, `TestStudioCLI*`) cover account removal, new-account sign-in (`accounts.connectProviders`), pausing/resuming usage updates, and `looptender studio` entrypoints with Studio `a05ab086` adopted in core. Checked-in side-by-side S3/S5 classic panel parity fixtures (`#1297`, `cmd/looptender/studio_classic_parity_test.go`: `TestStudioClassicParityS3StandardRouteAdd`, `TestStudioClassicParityS3LoopOwnListRouteAdd`, `TestStudioClassicParityS5LoopDetailAndRepositoryLink`) compare classic panel and Studio responses on identical fixtures and document that both APIs accept `/` in a model name while Studio's client-side JS rejects it. Live browser click-through, live provider sign-in, live macOS menu UI / VoiceOver verification, live private-build replacement/Undo on an active loop, classic panel retirement, and installed/live access remain unverified.
+A local run of `TestStudioEmbeddedInThePanelEndToEnd` with a temporary fixture and assertions for those three responses passed with Studio `b65476ac6152`. The checked-in `TestStudioS5LoopDetailFieldsAndRedaction` covers valid and invalid slugs and redaction. `TestStudioS5BulkAndRedactionRemote` checks that remote snapshots and streamed updates omit the repository. Checked-in Studio S2/S8 E2E and CLI fixture suites (`TestStudioAccountRemove*`, `TestStudioAccountConnect*`, `TestStudioAccountPauseUsage*`, `TestStudioCLI*`) cover account removal, new-account sign-in (`accounts.connectProviders`), pausing/resuming usage updates, and `looptender studio` entrypoints with fictional accounts.
+
+The S3/S5 classic panel parity fixtures (`#1297`, `cmd/looptender/studio_classic_parity_test.go`: `TestStudioClassicParityS3StandardRouteAdd`, `TestStudioClassicParityS3LoopOwnListRouteAdd`, `TestStudioClassicParityS5LoopDetailAndRepositoryLink`) compare classic panel and Studio responses on identical fixtures. See the [route checks](#standard-route-list) for model names containing a slash. Live browser click-through, live provider sign-in, live macOS menu UI / VoiceOver verification, live private-build replacement/Undo on an active loop, classic panel retirement, and installed/live access remain unverified.
 
 ## Classic diagnostics outside Studio
 
