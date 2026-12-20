@@ -168,9 +168,10 @@ keep the Needs you count and **Open Studio**.
 The S3/S5 tests in [studio_classic_parity_test.go](../../cmd/looptender/studio_classic_parity_test.go)
 compare standard and per-loop route additions, loop detail and repository
 links on matched fixtures. They leave browser interaction, provider sign-in,
-installed builds, macOS menu and VoiceOver, native execution of the
-applicable `TestStudioCLI*` cases on Windows, Windows Studio support,
-and replacement and Undo on an active loop unverified. Recheck the table before the final removal pull request.
+installed builds, macOS menu and VoiceOver, and replacement and Undo on
+an active loop unverified. [Windows command tests](../testing.md#studio-commands-on-windows)
+cover offline listing and the refusal to open local Studio. Windows Studio
+support remains open. Recheck the table before the final removal pull request.
 
 Beyond classic, v0.5.0 includes Schedules, Cortex memory and a Skills
 inventory without file bodies. On main, [Work](../studio-api.md#snapshot)

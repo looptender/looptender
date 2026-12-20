@@ -132,9 +132,9 @@ On **unreleased main**, `looptender studio` and `looptender panel` open
 Studio, including for accounts. Only `panel` accepts `--classic`.
 `dock` refuses where `panel` runs.
 
-**Windows remains unverified.** Local Studio and panel opening, status and
+**Windows uses the read-only dock.** Local Studio and panel opening, status and
 stop refuse there and point to the read-only `looptender dock`. The `list`
-subcommand starts nothing and remains available. The examples below use main.
+subcommand starts nothing and remains available. See the [Windows command tests](testing.md#studio-commands-on-windows). The examples below use main.
 
 ```sh
 keepgoing panel                  # start the panel if needed, and open Looptender Studio
