@@ -11,7 +11,7 @@ import (
 
 var builtInSubjects = []string{"process", "claude", "codex", "cursor", "bb", "custom"}
 
-var suiteRuns = append([]string{"antigravity", "acp"}, builtInSubjects...)
+var suiteRuns = append([]string{"antigravity", "acp", "sessionpipe"}, builtInSubjects...)
 
 func declaredBy(t *testing.T, kind string) Declared {
 	t.Helper()

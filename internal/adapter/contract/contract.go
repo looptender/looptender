@@ -232,7 +232,7 @@ var contracts = map[string]Contract{
 		Limits:     Source{From: "usage limits appear only above tier 0"},
 		Stop:       StopNone,
 		Continuity: Continuity{SameSession: Unsupported, AttachExisting: Supported, ExplicitTransfer: Unsupported, SuccessorLink: Unsupported, HostCoordination: NotEstablished},
-		Suite:      Conformance{Why: "an observed target is never sent to or stopped; its reader has its own fixtures in internal/adapter/sessionpipe"},
+		Suite:      Conformance{Runs: true, Why: "observation only with tier-0 event files, excluding wake_only and stop"},
 	},
 	"custom": {
 		Adapter:    "custom",
