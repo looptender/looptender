@@ -490,7 +490,9 @@ func (s *studioAPI) settingsDoc(ctx context.Context, remoteMode, canEdit, identi
 			studioRoutesPath, studioRoutesPreviewPath, studioApprovalsPath, studioAwayPath,
 			studioWorkPrefix + "<key>/diagnostics", studioWorkPrefix + "<key>/lanes/<lane>",
 		},
-		WithheldSummary: "Opening a Looptender lane can load its recorded transcript even with identifiers hidden. In a personal session it can also load code changes and route and account details before you select Diff & PR. Local Studio already shows lane titles and hold notes. If you can edit routes, Studio requests route and account IDs even with identifiers hidden. Showing identifiers in this tab enables loop activity and saved PR details on request. It can reveal work folders, prompt file paths, route IDs, limit labels, handoff details and Away file names. Only a person who can start Away can see question text.",
+		WithheldSummary: "Showing identifiers in this tab lets you request loop activity and saved PR details. It can reveal work folders, prompt file paths, route and account IDs, limit labels, handoff details and Away file names. Only a person who can start Away can see question text.\n\n" +
+			"Local Studio already shows lane titles and hold notes. If you can edit routes, it requests route and account IDs even with identifiers hidden.\n\n" +
+			"Opening a Looptender lane can load its recorded transcript with either setting. In a personal session, it can also load code changes and route and account details before you select Diff & PR.",
 	}
 	if remoteMode {
 		identifiers = studioIdentifiersSettings{

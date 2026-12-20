@@ -848,11 +848,13 @@ and native projections each have a 1 MiB cap. See the
 
 ### Check one loop's diagnostics outside classic
 
-In unreleased local Studio, open **Settings → Identifiers** and choose
-**Show identifiers in this session**. This affects other pages in this tab.
+In unreleased local Studio, open **Settings → Identifiers** and turn on
+**Show identifiers in this tab**. Expand **Affected API endpoints** to see
+[which requests support identifiers](studio-api.md#settings-and-notices).
 Schedules can show work folders and prompt file paths, Routes can request
 route and account IDs and Approvals can include handoff details. Away can show file
-names and, for a person who can start Away, question text.
+names and, for a person who can start Away, question text. If you can edit
+routes, Studio requests route and account IDs even when the switch is off.
 
 In **Overview** select a loop, or in
 **Work** select its coordinator. Under **Activity and saved PR**, choose
