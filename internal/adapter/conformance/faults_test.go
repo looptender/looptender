@@ -126,16 +126,17 @@ func (f *fakeAgent) Send(_ context.Context, prompt string, _ adapter.Mode) error
 	if f.situation == Active && f.fault != "second agent" {
 		return adapter.ErrUnsupported{Op: "sending to a working agent"}
 	}
-	mode := os.FileMode(0o600)
-	if f.fault == "readable prompt file" {
-		mode = 0o644
-	}
 	promptFile := filepath.Join(f.stateDir, "prompt")
 	os.Remove(promptFile)
-	if err := os.WriteFile(promptFile, []byte(prompt), mode); err != nil && f.fault != "success without delivery" {
+	if err := os.WriteFile(promptFile, []byte(prompt), 0o600); err != nil && f.fault != "success without delivery" {
 		return err
 	} else if err != nil {
 		return nil
+	}
+	if f.fault == "readable prompt file" {
+		if err := os.Chmod(promptFile, 0o644); err != nil {
+			return err
+		}
 	}
 	saved := f.session()
 	if f.fault == "session in memory" {
