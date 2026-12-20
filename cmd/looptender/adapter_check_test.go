@@ -281,8 +281,8 @@ func TestAdapterCheckTextQualifiesExecutionAndCoverage(t *testing.T) {
 			}
 		}
 		if listing {
-			const coverage = "The adapter contract. Offline stand-ins cover process, Claude Code, Codex and Grok Build (formerly Cursor, adapter `cursor`); Grok Build typed-error and waiting cases, other adapters and integrator staging are not covered.\n"
-			if !strings.HasPrefix(text, coverage) {
+			const coverage = "Adapter contract cases. --list runs no checks. See docs/adapters.md#offline-coverage-by-adapter for fixture results. Grok Build (formerly Cursor, adapter `cursor`) skips typed-error and waiting cases. Integrators cannot stage cases with their own stand-ins yet."
+			if preamble, _, _ := strings.Cut(text, "\n\n"); preamble != coverage {
 				t.Error(text)
 			}
 		} else if !strings.Contains(text, "not sandboxed") || !strings.Contains(text, "does not itself write loop state") {
