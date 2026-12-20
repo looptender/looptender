@@ -8,7 +8,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -75,7 +77,7 @@ func holdFromAnotherProcess(t *testing.T, path string) func() {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	release := func() { stdin.Close(); cmd.Wait() }
+	release := sync.OnceFunc(func() { stdin.Close(); cmd.Wait() })
 	t.Cleanup(release)
 	if line, _ := bufio.NewReader(stdout).ReadString('\n'); strings.TrimSpace(line) != "locked" {
 		t.Fatalf("helper: %q", line)
@@ -122,33 +124,38 @@ func TestAStuckHolderCostsOneWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	release := holdFromAnotherProcess(t, path)
-	shortLockWait(t, 400*time.Millisecond, 2*time.Second)
-	timed := func(n int) time.Duration {
-		start := time.Now()
-		if err := AppendLine(path, []byte(fmt.Sprintf(`{"n":%d}`, n)), 0o600); err != nil {
-			t.Fatal(err)
+	const wait = 400 * time.Millisecond
+	const skip = 2 * time.Second
+	shortLockWait(t, wait, skip)
+	synctest.Test(t, func(t *testing.T) {
+		checkAppend := func(n int, wantWait time.Duration, wantLocked bool) {
+			t.Helper()
+			var called, sawLocked bool
+			start := time.Now()
+			err := AppendLineNoting(path, func(locked bool) []byte {
+				called, sawLocked = true, locked
+				return []byte(fmt.Sprintf(`{"n":%d}`, n))
+			}, 0o600)
+			if err != nil {
+				t.Fatalf("append %d: %v", n, err)
+			}
+			if !called || sawLocked != wantLocked {
+				t.Fatalf("append %d: callback called = %t, locked = %t, want %t", n, called, sawLocked, wantLocked)
+			}
+			if elapsed := time.Since(start); elapsed != wantWait {
+				t.Fatalf("append %d waited %s, want %s", n, elapsed, wantWait)
+			}
 		}
-		return time.Since(start)
-	}
-	if d := timed(1); d < 400*time.Millisecond {
-		t.Fatalf("the first append did not wait: %s", d)
-	}
-	for i := 2; i < 6; i++ {
-		if d := timed(i); d > 200*time.Millisecond {
-			t.Fatalf("append %d waited again: %s", i, d)
+		checkAppend(1, wait, false)
+		for i := 2; i < 5; i++ {
+			checkAppend(i, 0, false)
 		}
-	}
-	time.Sleep(2100 * time.Millisecond)
-	if d := timed(6); d < 400*time.Millisecond {
-		t.Fatalf("waited no more after the while: %s", d)
-	}
-	release()
-	if d := timed(7); d > 200*time.Millisecond {
-		t.Fatalf("a free lock was waited for: %s", d)
-	}
-	var sawLocked bool
-	AppendLineNoting(path, func(locked bool) []byte { sawLocked = locked; return []byte(`{"n":8}`) }, 0o600)
-	if !sawLocked {
-		t.Fatal("the lock was not taken once free")
-	}
+		time.Sleep(skip - time.Nanosecond)
+		checkAppend(5, 0, false)
+		time.Sleep(time.Nanosecond)
+		checkAppend(6, wait, false)
+		release()
+		checkAppend(7, 0, true)
+		checkAppend(8, 0, true)
+	})
 }
