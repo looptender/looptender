@@ -3102,16 +3102,12 @@ func (t *tick) observeProgress() (state.Progress, error) {
 	t.progressExisted = previous != nil
 	if previous != nil {
 		t.progressPrevObserved = previous.ObservedAt
-		t.progressCounted = t.now.Sub(previous.ObservedAt)
-		if missed := t.missedTime(); missed > 0 {
-			credited := *previous
-			credited.ChangedAt = credited.ChangedAt.Add(min(missed, t.progressCounted))
-			if credited.ChangedAt.After(t.now) {
-				credited.ChangedAt = t.now
-			}
-			previous = &credited
-			t.progressCounted -= min(missed, t.progressCounted)
-		}
+		elapsed := t.now.Sub(previous.ObservedAt)
+		missed := min(t.missedTime(), elapsed)
+		held := t.ctl.ProgressHeld(t.loop.StateDir, previous.ObservedAt, t.now.Add(-missed))
+		previous.ChangedAt = previous.ChangedAt.Add(missed)
+		previous.Held += held
+		t.progressCounted = elapsed - missed - held
 	}
 	repositories := state.ProgressRepositories(t.loop.Progress.Repositories)
 	carried := ""

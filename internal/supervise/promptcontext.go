@@ -18,6 +18,14 @@ import (
 
 const DefaultCommandPrefix = "looptender"
 
+func ProgressAt(dir string, ctl *control.File, now time.Time) (*state.Progress, error) {
+	p, err := state.LoadProgress(dir)
+	if p != nil && ctl != nil {
+		p.Held += ctl.ProgressHeld(dir, p.ObservedAt, now)
+	}
+	return p, err
+}
+
 func ContextInput(cfg *config.Config, prefix, cfgArg string, ctl *control.File, st *state.File, now time.Time) loopcontext.Input {
 	l := cfg.Loop
 	in := loopcontext.Input{Loop: l, CommandPrefix: prefix, ConfigArg: cfgArg, Control: ctl, State: st, Now: now}
@@ -44,7 +52,7 @@ func ContextInput(cfg *config.Config, prefix, cfgArg string, ctl *control.File, 
 		}
 	}
 	if timeout := l.Limits.NoProgressTimeout.Duration; timeout > 0 {
-		p, err := state.LoadProgress(l.StateDir)
+		p, err := ProgressAt(l.StateDir, ctl, now)
 		switch {
 		case err != nil:
 			in.ProgressError = "progress.json could not be read"

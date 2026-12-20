@@ -169,7 +169,7 @@ func NoteGitProgress(dir string, now time.Time, dryRun bool) error {
 
 func ExtendProgressForLanes(dir string, p Progress, lanes LaneProgress, e ProgressEvidence, timeout time.Duration, max int, now time.Time, dryRun bool) (Progress, LaneProgress, bool, error) {
 	used := LaneExtensionsUsed(&lanes)
-	at, ok := decide.ExtendForLanes(decide.LaneExtension{ChangedAt: p.ChangedAt, EvidenceAt: e.At, Now: now, Timeout: timeout, Used: used, Max: max})
+	at, ok := decide.ExtendForLanes(decide.LaneExtension{ChangedAt: p.TimeoutStart(), EvidenceAt: e.At, Now: now, Timeout: timeout, Used: used, Max: max})
 	if !ok {
 		return p, lanes, false, nil
 	}
@@ -179,7 +179,7 @@ func ExtendProgressForLanes(dir string, p Progress, lanes LaneProgress, e Progre
 	if used == 0 {
 		lanes.GitChangedAt = p.ChangedAt
 	}
-	p.ChangedAt = at
+	p.ChangedAt, p.Held = at, 0
 	lanes.Extensions, lanes.ExtendedAt = used+1, now
 	lanes.Counted = &ProgressEvidence{Kind: e.Kind, At: at}
 	if !dryRun {

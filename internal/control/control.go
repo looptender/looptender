@@ -166,7 +166,9 @@ func updateCheckedValidated(stateDir string, maxBytes int64, validate func([]byt
 	if err := archiveGuard(stateDir, before, f); err != nil {
 		return before, err
 	}
-	saved, err := saveRet(stateDir, f, time.Now().UTC())
+	now := time.Now().UTC()
+	before.recordProgressHold(stateDir, now)
+	saved, err := saveRet(stateDir, f, now)
 	if err != nil {
 		return f, err
 	}

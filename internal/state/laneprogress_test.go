@@ -204,3 +204,28 @@ func TestLoadLaneProgressRefusesMalformed(t *testing.T) {
 		})
 	}
 }
+
+func TestProgressHoldsDoNotRenewLaneExtensions(t *testing.T) {
+	dir := t.TempDir()
+	now := lt0.Add(3 * time.Hour)
+	p := Progress{Version: 1, Sources: "s", Fingerprint: "f", ChangedAt: lt0, ObservedAt: now, Held: 2 * time.Hour}
+	lanes := LaneProgress{Version: 1, Identity: "id-a", Since: lt0, ObservedAt: now}
+	e := ProgressEvidence{Kind: decide.LaneFinished, At: now.Add(-5 * time.Minute)}
+	if _, _, ok, err := ExtendProgressForLanes(dir, p, lanes, e, time.Hour, 1, now.Add(-time.Second), true); err != nil || ok {
+		t.Fatalf("early extension: %t %v", ok, err)
+	}
+	_, lanes, ok, err := ExtendProgressForLanes(dir, p, lanes, e, time.Hour, 1, now, false)
+	if err != nil || !ok || LaneExtensionsUsed(&lanes) != 1 {
+		t.Fatalf("extension at timeout: %+v %t %v", lanes, ok, err)
+	}
+	saved, err := LoadProgress(dir)
+	if err != nil || saved == nil || saved.Held != 0 || !saved.ChangedAt.Equal(e.At) || !GitProgressTime(*saved, &lanes).Equal(lt0) {
+		t.Fatalf("wrong baseline after extension: %+v %v", saved, err)
+	}
+	saved.Held = time.Hour
+	saved.ObservedAt = now.Add(2 * time.Hour)
+	e.At = saved.ObservedAt
+	if _, _, ok, err := ExtendProgressForLanes(dir, *saved, lanes, e, time.Hour, 1, saved.ObservedAt, false); err != nil || ok {
+		t.Fatalf("hold renewed spent extension: %t %v", ok, err)
+	}
+}

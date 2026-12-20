@@ -28,8 +28,8 @@ func PollWake(ctx context.Context, cfg *config.Config, newAdapter factory.Func) 
 		}
 	}
 	if timeout := cfg.Loop.Limits.NoProgressTimeout.Duration; timeout > 0 {
-		p, err := state.LoadProgress(cfg.Loop.StateDir)
 		now := time.Now()
+		p, err := ProgressAt(cfg.Loop.StateDir, &ctl, now)
 		if err != nil || p == nil || now.Before(p.ObservedAt) || p.Reached(now, timeout) || p.Sources != state.ProgressSources(cfg.Loop.Progress.Repositories) {
 			return false
 		}
