@@ -9,7 +9,7 @@ type studioLoopPR struct {
 	State      string                `json:"state"`
 	Repo       string                `json:"repo"`
 	Number     string                `json:"number"`
-	Latest     *studioLoopPRCapture  `json:"latest"`
+	Latest     *studioLoopPRCapture  `json:"latest,omitempty"`
 	Historical []studioLoopPRCapture `json:"historical"`
 }
 

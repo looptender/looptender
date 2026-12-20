@@ -1005,6 +1005,7 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 	case isStudioAskPath(rest):
 		s.ask.serveGet(w, r, h, rest, session)
 	case s.serveMemory(w, r, rest):
+	case h.page.serveStudioLoopDiagnostics(w, r, rest):
 	case s.serveWork(w, r, h, session, rest, false):
 	case s.serveSkills(w, r, rest, h, session):
 	case rest == studioSchedulesPath:

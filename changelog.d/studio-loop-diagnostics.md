@@ -1,0 +1,1 @@
+- Local Studio can show one loop’s check counts, context reading and saved PR summary on request with identifiers shown. Reading diagnostics does not contact GitHub or change the loop.

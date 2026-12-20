@@ -61,6 +61,11 @@ func (s *dockServer) servePRDelivery(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, "saved_observation_selection_required")
 		return
 	}
+	s.serveSelectedLoopRead(w, r, q.Get("loop"), false)
+}
+
+func (s *dockServer) serveSelectedLoopRead(w http.ResponseWriter, r *http.Request, key string, diagnostics bool) {
+	fail := func(status int, code string) { http.Error(w, code, status) }
 	if !s.prDeliveryGate.TryLock() {
 		fail(http.StatusConflict, "saved_observation_busy")
 		return
@@ -76,7 +81,7 @@ func (s *dockServer) servePRDelivery(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusServiceUnavailable, "saved_observation_unavailable")
 		return
 	}
-	entry, ok := dockPRDeliveryEntry(first, q.Get("loop"), ops.key)
+	entry, ok := dockPRDeliveryEntry(first, key, ops.key)
 	if !ok {
 		fail(http.StatusConflict, "saved_observation_binding_changed")
 		return
@@ -88,8 +93,12 @@ func (s *dockServer) servePRDelivery(w http.ResponseWriter, r *http.Request) {
 	}
 	at := s.reader.clock()
 	view := ops.read(cfg, at)
+	var usage studioLoopUsage
+	if diagnostics {
+		usage = studioLoopUsageOf(cfg, at)
+	}
 	second, err := ops.load()
-	current, unique := dockPRDeliveryEntry(second, q.Get("loop"), ops.key)
+	current, unique := dockPRDeliveryEntry(second, key, ops.key)
 	if err != nil || !unique || current != entry || cfg.CheckSources() != nil {
 		fail(http.StatusConflict, "saved_observation_binding_changed")
 		return
@@ -107,7 +116,18 @@ func (s *dockServer) servePRDelivery(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusServiceUnavailable, "saved_observation_unavailable")
 		return
 	}
-	body, err := dockPRDeliveryJSON(dockPRDeliveryResponse{1, q.Get("loop"), stamp, projected}, dockPRDeliveryMax, true)
+	var body []byte
+	if diagnostics {
+		body, err = dockPRDeliveryJSON(studioLoopDiagnostics{
+			SchemaVersion: studioSchemaVersion,
+			Loop:          key,
+			ReadAt:        stamp,
+			Usage:         usage,
+			PR:            studioLoopPROf(projected),
+		}, 16<<10, true)
+	} else {
+		body, err = dockPRDeliveryJSON(dockPRDeliveryResponse{1, key, stamp, projected}, dockPRDeliveryMax, true)
+	}
 	if err != nil {
 		fail(http.StatusServiceUnavailable, "saved_observation_unavailable")
 		return

@@ -35,7 +35,7 @@ func studioLoopUsageOf(cfg *config.Config, now time.Time) studioLoopUsage {
 		target := st.Target()
 		isBB := cfg.Loop.Agent.BB != nil
 		if target != state.Primary {
-			candidate, ok := cfg.FallbackSet.Find(target)
+			candidate, ok := effectiveRoutes(cfg, st).Find(target)
 			isBB = ok && candidate.Agent.BB != nil
 		}
 		ctx := describeContext(st.Context, target, isBB, now)

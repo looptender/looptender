@@ -29,7 +29,7 @@ func TestStudioLoopPRBindings(t *testing.T) {
 		"cleared":      {State: "cleared", Attribution: "not_captured", Revision: 2},
 	} {
 		b, err := json.Marshal(selectedPRFixture(t, v))
-		if err != nil || string(b) != `{"state":"`+state+`","repo":"","number":"","latest":null,"historical":[]}` {
+		if err != nil || string(b) != `{"state":"`+state+`","repo":"","number":"","historical":[]}` {
 			t.Fatalf("%s: %s %v", state, b, err)
 		}
 	}
@@ -43,7 +43,7 @@ func TestStudioLoopPRBindings(t *testing.T) {
 	}
 	v := &deliveryView{State: "tracked", Repo: "example-org/example-app", PR: number, Revision: 1, Attribution: "not_captured"}
 	b, err := json.Marshal(selectedPRFixture(t, v))
-	if err != nil || string(b) != `{"state":"tracked","repo":"example-org/example-app","number":"`+n+`","latest":null,"historical":[]}` {
+	if err != nil || string(b) != `{"state":"tracked","repo":"example-org/example-app","number":"`+n+`","historical":[]}` {
 		t.Fatalf("%s %v", b, err)
 	}
 }
