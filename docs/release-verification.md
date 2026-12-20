@@ -491,6 +491,39 @@ Publish the accumulated maintenance release separately from claims that the usab
 
 The guided quick start requires v0.1.2 or newer. Check `keepgoing version` after installation; if a package mirror or tap still provides v0.1.1, use the matching release archive or a [development build](install.md#development-build). Neither publication nor this checklist establishes a live provider walkthrough. The release workflow verifies archive checksums and smoke-checks the unpacked Linux amd64 executable before publishing; native macOS checks also run in ordinary CI.
 
+### T6 evidence for a release
+
+Before tagging, use the [T6 testing guidance](testing.md#t6-coverage-and-mutation-evidence)
+to draft a private record for the intended version. This manual checklist adds
+no release gate or score threshold.
+
+1. Record the full commit and tree IDs, harness revision, UTC date, OS and
+   architecture, Go version, mode and selection. Verify the same clean checkout
+   before and after each run, including untracked files. Unchanged status can
+   still be dirty. Match each report’s `git_head` to the chosen commit. Leave
+   dirty, missing, mixed or mismatched source evidence unverified.
+2. Compare the selection and results with the defaults at that revision
+   (currently five packages and 11 decision mutations). Check each expected
+   package and mutation ID exactly once. Flag missing, duplicate or unexpected
+   entries even when counts match. Record a status for each package. Give a
+   statement percentage only for a successful measurement. Shared package
+   coverage cannot establish behavior for each adapter.
+3. For each mutation target record the baseline, selected and expected counts,
+   kills, survivors, timeouts and apply, build and evidence errors. Check the
+   totals against individual results. Report a kill rate only for a verified,
+   nonempty set of unique IDs with a passing baseline and exactly one result
+   (killed or survived) per ID. Otherwise mark the score unavailable. Label
+   any scored subset partial. Exit status alone is insufficient. Distinguish
+   failed, unrun and unimplemented work. Adapter mutations remain unimplemented.
+4. Compare the tag’s peeled commit with the full tested commit. Label results
+   tagged only on an exact match. Otherwise keep them candidate-only, even for
+   identical trees. Record the gap or remeasure the tagged source when authorized.
+5. In a later reviewed release record, transcribe only validated identifiers,
+   fixed labels and statuses, dates, counts and percentages from these fields.
+   Check them against the originals. Keep invocations, report identities, raw
+   JSON, generated Markdown, paths, diagnostics and free text private outside
+   the checkout and release assets.
+
 ## Embedded memory resources
 
 Before building, run `python3 -B scripts/generate-memory-resources.py --check`.
