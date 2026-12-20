@@ -204,14 +204,12 @@ func sessionpipeWakeRun(t *testing.T) *run {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Link(exe, cli); err != nil {
-		data, err := os.ReadFile(exe)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(cli, data, 0o700); err != nil {
-			t.Fatal(err)
-		}
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cli, data, 0o700); err != nil {
+		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
 	t.Setenv("SESSIONPIPE_STATE", dir)
