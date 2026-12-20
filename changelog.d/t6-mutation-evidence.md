@@ -1,0 +1,1 @@
+- Require a passing isolated baseline and a named Go test failure for a T6 mutation kill. Build failures and missing test evidence now fail the command and leave the score unavailable.
