@@ -358,6 +358,9 @@ on `a4d1302e`.
 
 The Windows harness sets `APPDATA` and `LOCALAPPDATA` under its temporary home.
 These journeys need no check termination, unwritable directory or daemon.
+The Windows processes job selects the [damaged record scenarios](#fault-injection-t3)
+in separate steps for Stop and Pause. The Pause step selects only the empty,
+truncated and garbage `control.json` cases of `TestFaultDamagedRecord`.
 The [Windows freeze refusal](#damaged-control-freeze-fixtures-v040) runs separately.
 
 ## Fault injection (T3)
@@ -405,7 +408,11 @@ On macOS and Linux, `pause` preserves the exact damaged bytes in a private
 Repeating it leaves the freeze byte-identical. Both `status` and `doctor --offline`
 exit nonzero and report no supported repair, release or resume. The historical
 marker `stop with a damaged control.json, unassigned` applies only to the
-`pause` assertion on other platforms. This scenario never calls `stop`.
+missing ability to pause on other platforms. An unexpected success fails
+the test. On those platforms the test also requires exit 1, empty stdout
+and exactly one stderr line, `control.json freeze unsupported on this platform; evidence unchanged; Pause not acknowledged`.
+It must reread the original damaged bytes even for the empty file.
+This scenario never calls `stop`.
 
 **Stop before any freeze.** In unreleased source (#1349),
 [`TestFaultStopDamagedControl`](../internal/scenario/fault_test.go) runs the
@@ -418,7 +425,7 @@ probe, connectivity check or report.
 The [legacy control decoder](../internal/control/local_wire.go) replaces
 JSON decoding errors with fixed text. It retains the syntax or type error
 class and offset where applicable, plus the expected Go type for a type
-error. It discards the timestamp parse error. The exact output assertion
+error. It discards the timestamp parse error. The exact decoder diagnostic assertion
 above covers these `stop` cases only. It gives no guarantee for other record
 decoders or commands. See the [frozen case](#damaged-control-freeze-fixtures-v040).
 
