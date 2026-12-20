@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sort"
 	"strings"
@@ -52,6 +54,10 @@ type Rig interface {
 	Settle(ctx context.Context, a adapter.Adapter) error
 	CodedClass() decide.ErrorClass
 	ReportedSession() string
+}
+
+type statusObserver interface {
+	observerExitCode() int
 }
 
 type ForeignWork interface {
@@ -130,7 +136,7 @@ var cases = []caseDef{
 	{id: "never-guess", contract: "Output that is not the agent's status format reads as unknown, or as an error of class unknown. It is never read as idle, active or a specific error class.", needsRig: true, needs: []Situation{Garbage}, run: caseGarbage},
 	{id: "waiting-on-person", contract: "An agent that is blocked on a person is reported as awaiting input, or, for an agent whose turn ended waiting on one, as an interaction for a person, so the supervisor holds and does not send to it.", needsRig: true, needs: []Situation{Waiting}, run: caseWaiting},
 	{id: "structured-errors-only", contract: "A failure is classified from a machine-readable code. A failure whose only evidence is prose, on standard output or standard error, even prose that names a limit, is unknown, and so is a code that maps to no class. Neither can ever cause a handoff.", needsRig: true, needs: []Situation{FailedCoded, FailedProse}, run: caseErrors},
-	{id: "failed-is-not-healthy", contract: "A command that exits with a failure, a turn that ends without leaving a result, or a turn that reports success after a structured rate-limit rejection is a failure. It is never read as idle or working.", needsRig: true, run: caseNotHealthy},
+	{id: "failed-is-not-healthy", contract: "A failed BB status read with healthy-looking output returns unknown with a read error and no other facts. A failed process command or a turn with a failed exit or missing result reports error of class unknown. A structured rate-limit rejection overrides apparent success.", needsRig: true, run: caseNotHealthy},
 	{id: "send-once", contract: "One send delivers the prompt to the agent exactly once, unchanged, on standard input or in a file only the owner can read. The prompt never appears in a command's arguments or environment, and reading status again or restarting the supervisor does not deliver it again.", needsRig: true, needs: []Situation{Idle}, sends: true, run: caseSendOnce},
 	{id: "send-while-working", contract: "A send while the agent is working is refused or reaches that same agent. It never starts a second agent beside the first.", needsRig: true, needs: []Situation{Active}, sends: true, run: caseSendWorking},
 	{id: "observe-during-send", contract: "Status can be read while a send is in progress: every read is one valid state, and the prompt is still delivered exactly once.", needsRig: true, needs: []Situation{Idle}, sends: true, run: caseObserveDuringSend},
@@ -352,14 +358,19 @@ func caseOneState(r *run) error {
 }
 
 func (r *run) staged(s Situation) (decide.Observation, error) {
+	obs, _, err := r.stagedRead(s)
+	return obs, err
+}
+
+func (r *run) stagedRead(s Situation) (decide.Observation, error, error) {
 	if err := r.s.Rig.Stage(r.ctx, r.a, s); err != nil {
-		return decide.Observation{}, fmt.Errorf("the stand-in could not be put in the %q situation: %v", s, err)
+		return decide.Observation{}, nil, fmt.Errorf("the stand-in could not be put in the %q situation: %v", s, err)
 	}
-	obs, _, slow := r.observe()
+	obs, readErr, slow := r.observe()
 	if slow != nil {
-		return obs, slow
+		return obs, readErr, slow
 	}
-	return obs, valid(obs)
+	return obs, readErr, valid(obs)
 }
 
 func caseKnown(r *run) error {
@@ -456,9 +467,20 @@ func caseNotHealthy(r *run) error {
 			continue
 		}
 		ran = true
-		obs, err := r.staged(situation)
+		obs, readErr, err := r.stagedRead(situation)
 		if err != nil {
 			return err
+		}
+		if observer, ok := r.s.Rig.(statusObserver); ok && situation == ExitNonZero {
+			var exit *exec.ExitError
+			code := observer.observerExitCode()
+			if code <= 0 || !errors.As(readErr, &exit) || exit == nil || exit.ExitCode() != code {
+				return fmt.Errorf("the failed status read must return the observer's exit error for code %d", code)
+			}
+			if !reflect.DeepEqual(obs, decide.Observation{State: decide.Unknown}) {
+				return errors.New("the failed status read must return unknown without any other facts")
+			}
+			continue
 		}
 		if obs.State != decide.Error || obs.ErrorClass != decide.ErrUnknown {
 			return fmt.Errorf("%s was read as state %q, class %q; want error, class unknown. Check the exit code before the output, and treat a turn with no result as failed.", what, obs.State, obs.ErrorClass)

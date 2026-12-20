@@ -293,6 +293,7 @@ func subject(t *testing.T, kind string) Subject {
 			StatusCommand: []string{self, "status"}, ResumeCommand: []string{self, "resume"}, StopCommand: []string{self, "stop"},
 			Env: env, Timeout: config.Duration{Duration: 2 * time.Second}}}
 	case "bb":
+		s.Rig = bbRig{r}
 		all[Waiting] = true
 		t.Setenv(envPart, kind)
 		t.Setenv(envDir, r.dir)
@@ -337,14 +338,6 @@ func subject(t *testing.T, kind string) Subject {
 	return s
 }
 
-type gap struct{ why, says string }
-
-var known = map[string]map[string]gap{
-	"bb": {
-		"failed-is-not-healthy": {why: "a failed bb command reads as unknown state, not as an error of class unknown", says: `was read as state "unknown", class ""`},
-	},
-}
-
 func TestBuiltInAdaptersKeepTheContract(t *testing.T) {
 	for _, kind := range builtInSubjects {
 		t.Run(kind, func(t *testing.T) {
@@ -352,16 +345,11 @@ func TestBuiltInAdaptersKeepTheContract(t *testing.T) {
 			seen := map[string]bool{}
 			for _, r := range results {
 				seen[r.ID] = true
-				gap, isKnown := known[kind][r.ID]
 				switch {
-				case r.Outcome == Fail && isKnown && strings.Contains(r.Detail, gap.says):
-					t.Logf("KNOWN GAP [%s] %s: %s (%s)", kind, r.ID, gap.why, r.Detail)
-				case r.Outcome == Fail && isKnown:
-					t.Errorf("%s: %s is a known gap, but it now fails differently; fix it or update its entry\n  expected: %s\n  got: %s", kind, r.ID, gap.says, r.Detail)
 				case r.Outcome == Fail:
 					t.Errorf("%s: %s\n  contract: %s\n  %s", kind, r.ID, r.Contract, r.Detail)
-				case isKnown:
-					t.Errorf("FIXED KNOWN GAP [%s] %s no longer fails (%s); remove its entry from known", kind, r.ID, r.Outcome)
+				case r.ID == "failed-is-not-healthy" && r.Outcome != Pass:
+					t.Errorf("%s must pass: %s", r.ID, r.Detail)
 				case r.Outcome == Skipped:
 					t.Logf("skipped [%s] %s: %s", kind, r.ID, r.Detail)
 				}
@@ -371,10 +359,54 @@ func TestBuiltInAdaptersKeepTheContract(t *testing.T) {
 					t.Errorf("%s: case %s produced no result", kind, c.ID)
 				}
 			}
-			for id := range known[kind] {
-				if !seen[id] {
-					t.Errorf("known gap %s names a case that does not exist", id)
-				}
+		})
+	}
+}
+
+type bbRig struct{ *rig }
+
+func (bbRig) observerExitCode() int { return 3 }
+
+type faultyObserver struct {
+	adapter.Adapter
+	obs       decide.Observation
+	dropError bool
+}
+
+func (a faultyObserver) Observe(ctx context.Context) (decide.Observation, error) {
+	_, err := a.Adapter.Observe(ctx)
+	if a.dropError {
+		err = nil
+	}
+	return a.obs, err
+}
+
+func TestFailedStatusReadRejectsTrustedFactsAndMissingError(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		obs       decide.Observation
+		dropError bool
+	}{
+		{"healthy output", decide.Observation{State: decide.Idle}, false},
+		{"missing error", decide.Observation{State: decide.Unknown}, true},
+		{"failed turn", decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown}, false},
+		{"gone", decide.Observation{State: decide.Unknown, Gone: true}, false},
+		{"classified", decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown}, false},
+		{"queued", decide.Observation{State: decide.Unknown, Queued: 1}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := subject(t, "bb")
+			a, err := s.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "unknown without any other facts"
+			if tc.dropError {
+				want = "observer's exit error"
+			}
+			err = caseNotHealthy(&run{ctx: context.Background(), s: s, a: faultyObserver{a, tc.obs, tc.dropError}})
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("want failure containing %q, got %v", want, err)
 			}
 		})
 	}
