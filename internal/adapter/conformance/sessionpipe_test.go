@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +40,10 @@ func (r sessionpipeRig) Stage(_ context.Context, _ adapter.Adapter, s Situation)
 }
 
 func sessionpipeRun(t *testing.T, waitingKind string) *run {
+	return newSessionpipeRun(t, waitingKind, "")
+}
+
+func newSessionpipeRun(t *testing.T, waitingKind, cli string) *run {
 	t.Helper()
 	dir := t.TempDir()
 	const id = "12345678-1234-4123-8123-123456789abc"
@@ -56,12 +61,24 @@ func sessionpipeRun(t *testing.T, waitingKind string) *run {
 		Garbage: "{broken\n",
 	}}
 	agent := config.Agent{Adapter: "sessionpipe", Sessionpipe: &config.Sessionpipe{Session: "claude-code:" + id, EventsFile: rig.file}}
-	a, err := factory.New(agent, filepath.Join(dir, "state"), "primary")
+	state := filepath.Join(dir, "state")
+	s := Subject{Name: agent.Adapter, Declared: declaredBy(t, agent.Adapter), Rig: rig, CallLimit: 2 * time.Second, StateDir: state}
+	if cli != "" {
+		agent.Sessionpipe.CLI = cli
+		agent.Sessionpipe.Send = config.SessionpipeSendWakeOnly
+		s.Rig = wakeRig{rig, filepath.Dir(cli), state}
+	}
+	s.New = func() (adapter.Adapter, error) {
+		a, err := factory.New(agent, state, "primary")
+		if err == nil {
+			a.(adapter.CheckTimer).CheckAt(at)
+		}
+		return a, err
+	}
+	a, err := s.New()
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.(adapter.CheckTimer).CheckAt(at)
-	s := Subject{Name: agent.Adapter, Declared: declaredBy(t, agent.Adapter), Rig: rig, CallLimit: 2 * time.Second}
 	return &run{ctx: t.Context(), s: s, a: a}
 }
 
@@ -113,5 +130,87 @@ func TestSessionpipeMissingPermissionFailsWaiting(t *testing.T) {
 	err := caseWaiting(r)
 	if _, skipped := err.(skip); skipped || err == nil || !strings.Contains(err.Error(), "was not reported as awaiting input") {
 		t.Fatalf("want missing waiting signal, got %v", err)
+	}
+}
+
+const sessionpipeStandIn = "fictional-conformance-ask.exe"
+
+type wakeRig struct {
+	sessionpipeRig
+	dir   string
+	state string
+}
+
+func (w wakeRig) Sent() ([]Sent, error) {
+	if savedUnder(w.state, Token) {
+		return nil, fmt.Errorf("the adapter saved the wake prompt")
+	}
+	return (&rig{dir: w.dir}).Sent()
+}
+
+func (w wakeRig) Stage(ctx context.Context, a adapter.Adapter, s Situation) error {
+	if err := w.sessionpipeRig.Stage(ctx, a, s); err != nil {
+		return err
+	}
+	obs, err := a.Observe(ctx)
+	if err != nil || obs.State != decide.Idle || obs.Gone {
+		return fmt.Errorf("expected an idle session before wake, got %s (gone %t), error %v", obs.State, obs.Gone, err)
+	}
+	return nil
+}
+
+func sessionpipeWakeRun(t *testing.T) *run {
+	t.Helper()
+	dir, err := filepath.Abs(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := filepath.Join(dir, sessionpipeStandIn)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(exe, cli); err != nil {
+		data, err := os.ReadFile(exe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cli, data, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("SESSIONPIPE_STATE", dir)
+	return newSessionpipeRun(t, "permission", cli)
+}
+
+func TestSessionpipeWakeOnlySendOnce(t *testing.T) {
+	r := sessionpipeWakeRun(t)
+	if err := caseSendOnce(r); err != nil {
+		t.Fatal(err)
+	}
+	sent, err := r.sent()
+	if err != nil || len(sent) != 1 {
+		t.Fatalf("want one ask, got %d, error %v", len(sent), err)
+	}
+	want := []string{"ask", "claude-code:12345678-1234-4123-8123-123456789abc", "--quiet", "--text", "-"}
+	if !slices.Equal(sent[0].Argv, want) {
+		t.Fatalf("unexpected ask arguments %q", sent[0].Argv)
+	}
+}
+
+func TestSessionpipeWakeOnlyReplayFailsSendOnce(t *testing.T) {
+	r := sessionpipeWakeRun(t)
+	rebuild := r.s.New
+	r.s.New = func() (adapter.Adapter, error) {
+		a, err := rebuild()
+		if err != nil {
+			return nil, err
+		}
+		return a, a.Send(r.ctx, CheckPrompt, adapter.ModeAuto)
+	}
+	err := caseSendOnce(r)
+	if err == nil || !strings.Contains(err.Error(), "delivered again without a new send (2 deliveries, want 1)") {
+		t.Fatalf("want replay detected after rebuild, got %v", err)
 	}
 }

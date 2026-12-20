@@ -23,6 +23,18 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	if filepath.Base(os.Args[0]) == sessionpipeStandIn {
+		dir := filepath.Dir(os.Args[0])
+		if !filepath.IsAbs(dir) || os.Getenv("SESSIONPIPE_STATE") != dir {
+			os.Exit(95)
+		}
+		prompt, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			os.Exit(96)
+		}
+		record(dir, Sent{Prompt: string(prompt), Argv: os.Args[1:]})
+		os.Exit(0)
+	}
 	runner.SetCursorAdmissionBudgetForTest(time.Hour)
 	runner.MaybeRunTurn()
 	if part := os.Getenv(envPart); part != "" {
