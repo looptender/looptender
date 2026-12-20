@@ -489,10 +489,10 @@ unchanged. Omitting the flag or setting it to false allows review and confirmati
 The [matched API tests](../cmd/looptender/studio_classic_parity_test.go)
 compare the saved model name after review and confirmation in Studio and
 classic, including `example-org/example-model` on the standard list and a
-loop’s own list. [Studio’s browser tests](https://github.com/looptender/looptender-studio/pull/101)
-check that cancelling sends no confirmation and that the next review saves
-the model once on each list. These offline checks do not exercise a live
-provider or two concurrent writers.
+loop’s own list. On each list, [Studio’s browser tests](https://github.com/looptender/looptender-studio/pull/101)
+check that cancelling sends no confirmation. Reviewing the same model
+again and confirming sends one confirmation request and displays a matching row.
+These offline checks do not exercise a live provider or two concurrent writers.
 
 ## Timing-sensitive tests
 
