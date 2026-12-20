@@ -556,6 +556,14 @@ jobs:
             TestScenarioArmedIncidentOldLimitResets
             TestScenarioTransferWithMixedChildren
         run: python scripts/ci-go-test-ran.py go test -v ./internal/scenario -run '^(TestScenarioIncidentTakeover|TestScenarioIncidentNoFallback|TestScenarioIncidentWakePolicy|TestScenarioArmedIncidentReplacesBlockedLanes|TestScenarioArmedIncidentOldLimitResets|TestScenarioTransferWithMixedChildren)$' -count=1 -timeout=8m
+      - name: Run loop lifecycle scenarios on Windows
+        if: steps.scope.outputs.scope != 'docs'
+        env:
+          CI_GO_EXPECT_PASS: |
+            TestScenarioFirstLoop
+            TestScenarioSchedulerStops
+            TestScenarioStopLanesNow
+        run: python scripts/ci-go-test-ran.py go test -v ./internal/scenario -run '^(TestScenarioFirstLoop|TestScenarioSchedulerStops|TestScenarioStopLanesNow)$' -count=1 -timeout=8m
       - name: Verify Stop refuses a damaged control record on Windows
         if: steps.scope.outputs.scope != 'docs'
         env:

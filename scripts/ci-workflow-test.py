@@ -41,7 +41,9 @@ TAKEOVER = (
     'TestScenarioArmedIncidentReplacesBlockedLanes', 'TestScenarioArmedIncidentOldLimitResets',
     'TestScenarioTransferWithMixedChildren',
 )
+LIFECYCLE = ('TestScenarioFirstLoop', 'TestScenarioSchedulerStops', 'TestScenarioStopLanesNow')
 WINDOWS_SCENARIOS = {
+    '^(' + '|'.join(LIFECYCLE) + ')$': LIFECYCLE,
     '^(' + '|'.join(TAKEOVER) + ')$': TAKEOVER,
     '^TestFaultStopDamagedControl$': [
         'TestFaultStopDamagedControl/' + case for case in ('empty', 'truncated', 'garbage_Q', 'garbage_Z', 'timestamp')],
@@ -329,11 +331,15 @@ class WorkflowTests(unittest.TestCase):
             validate_continue_on_error(WORKFLOW.replace(step, step + '        continue-on-error: true\n', 1))
 
     def test_every_windows_scenario_guard_is_required(self):
-        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), 3)
+        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS))
         for names in WINDOWS_SCENARIOS.values():
             guard = scenario_guard(names)
             with self.subTest(name=names[0]), self.assertRaisesRegex(AssertionError, 'missing Windows scenario guard'):
                 validate(WORKFLOW.replace(guard, '', 1))
+
+    def test_windows_lifecycle_selector_cannot_drop_a_journey(self):
+        with self.assertRaisesRegex(AssertionError, 'missing or duplicate Windows scenario selection'):
+            validate(WORKFLOW.replace('|TestScenarioStopLanesNow', '', 1))
 
     def test_cursor_cleanup_selection_negative_control(self):
         validate_cursor_supervisor_selection(WORKFLOW)
