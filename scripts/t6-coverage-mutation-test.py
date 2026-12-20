@@ -108,16 +108,24 @@ BUILD = (
 
 
 class ClassificationAndExitCodeTests(unittest.TestCase):
-    def run_cli(self, baseline, mutant=None, strict=False):
+    def run_cli(self, baseline, mutant=None, strict=False, *, adapter=None, select=True, timeout=None):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            spec = mod.CURATED_MUTANTS[0]
+            spec = mod.ADAPTER_PROBES[adapter] if adapter else mod.CURATED_MUTANTS[0]
+            package = f"internal/adapter/{adapter}" if adapter else "internal/decide"
+            test_target = f"./{package}" if adapter else "./internal/decide/..."
             target = root / spec.rel_path
             target.parent.mkdir(parents=True)
             target.write_text(spec.target)
             report = root / "report.md"
-            args = ["--mode", "mutation", "--repo-root", tmp, "--mutants", spec.id,
+            args = ["--mode", "mutation", "--repo-root", tmp,
                     "--json", "--markdown-out", str(report)]
+            if adapter:
+                args.extend(["--mutation-target", adapter])
+            if select:
+                args.extend(["--mutants", spec.id])
+            if timeout is not None:
+                args.extend(["--timeout", str(timeout)])
             if strict:
                 args.append("--fail-on-survivor")
             calls = []
@@ -125,12 +133,16 @@ class ClassificationAndExitCodeTests(unittest.TestCase):
             def runner(cmd, cwd, **kwargs):
                 if cmd[0] == "git":
                     return FakeCompletedProcess()
-                self.assertEqual(cmd, ["go", "test", "-json", "-count=1", "./internal/decide/..."])
+                self.assertEqual(cmd, ["go", "test", "-json", "-count=1", test_target])
+                self.assertEqual(kwargs["timeout"], timeout or (300 if adapter == "runner" else 60))
+                self.assertNotEqual(Path(cwd).resolve(), root.resolve())
+                self.assertEqual(target.read_text(), spec.target)
                 calls.append((Path(cwd) / spec.rel_path).read_text())
                 result = baseline if len(calls) == 1 else mutant
                 if isinstance(result, Exception):
                     raise result
-                return FakeCompletedProcess(*result, stderr="private diagnostic")
+                status, stdout = result
+                return FakeCompletedProcess(status, stdout.replace("internal/decide", package), "private diagnostic")
 
             output = io.StringIO()
             with mock.patch.object(subprocess, "run", runner), contextlib.redirect_stdout(output):
@@ -141,8 +153,74 @@ class ClassificationAndExitCodeTests(unittest.TestCase):
             for token in ("private diagnostic", "TestPrivate", tmp):
                 self.assertNotIn(token, output.getvalue() + md)
             mutation = json.loads(output.getvalue())["mutation"]
+            self.assertEqual(mutation["target"], test_target)
+            self.assertTrue(mutation["worktree_check"]["files_unchanged"])
+            self.assertIn(f"Mutation Evidence (`{package}`)", md)
             self.assertIn(mutation["baseline"], md)
             return code, mutation, md
+
+    def test_adapter_campaigns(self):
+        for adapter, expected_id in [
+            ("process", "process_unknown_exit"),
+            ("sessionpipe", "sessionpipe_future_start"),
+            ("bb", "bb_unique_connected_host"),
+            ("runner", "runner_checked_version"),
+        ]:
+            for select in (False, True):
+                with self.subTest(adapter=adapter, select=select):
+                    code, mutation, md = self.run_cli(
+                        (0, PASS), (1, FAIL), adapter=adapter, select=select, timeout=7 if select else None
+                    )
+                    self.assertEqual(code, 0)
+                    self.assertEqual([r["id"] for r in mutation["results"]], [expected_id])
+                    self.assertEqual(mutation["summary"]["kill_rate_percent"], 100.0)
+                    self.assertIn("**1/1 (100.0%)**", md)
+
+    def test_adapter_incomplete_evidence(self):
+        for baseline, mutant, status in [
+            ((1, FAIL), None, "failed"),
+            ((0, PASS), (1, BUILD), "build_error"),
+            ((0, PASS), (1, FAIL.replace("TestPrivate", "TestOther")), "evidence_error"),
+            ((0, PASS), subprocess.TimeoutExpired("go", 7), "timeout"),
+        ]:
+            with self.subTest(status=status):
+                code, mutation, md = self.run_cli(baseline, mutant, True, adapter="runner")
+                self.assertEqual(code, 1)
+                self.assertEqual(mutation["baseline"], "passed" if mutant else "failed")
+                self.assertEqual([r["status"] for r in mutation["results"]], [status] if mutant else [])
+                self.assertIsNone(mutation["summary"]["kill_rate_percent"])
+                self.assertIn("unavailable", md)
+
+    def test_invalid_selection_before_any_command(self):
+        for args in [
+            ["--mutation-target", "../process"],
+            ["--mutation-target", "bb,runner"],
+            ["--mutation-target=-exec=example"],
+            ["--mutation-target", "process", "--mutation-target", "bb"],
+            ["--mutation-target", "process", "--mutants", "runner_checked_version"],
+            ["--mutation-target", "bb", "--mutants", "bb_unique_connected_host", "stop_precedence"],
+            ["--mutants", "process_unknown_exit"],
+            ["--mutation-target", "bb", "--mutants", "stop_precedence", "--mutants", "bb_unique_connected_host"],
+            ["--mutation-target", "runner", "--mutants", "runner_checked_version", "runner_checked_version"],
+            ["--mode", "coverage", "--mutation-target", "bb"],
+            ["--mutation-target", "runner", "--timeout", "0"],
+            ["--packages=./internal/decide,-exec=example"],
+        ]:
+            with self.subTest(args=args), mock.patch.object(subprocess, "run") as run:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    try:
+                        code = mod.main(args)
+                    except SystemExit as err:
+                        code = err.code
+                self.assertEqual(code, 2)
+                run.assert_not_called()
+
+    def test_default_selection_and_order(self):
+        args = mod.parse_args(["--mutants", "stop_precedence", "--mutants", "pause_precedence"])
+        self.assertEqual(args.mutants, ["pause_precedence"])
+        self.assertEqual(mod.select_mutants(None, args.campaign), list(mod.CURATED_MUTANTS))
+        self.assertEqual(mod.select_mutants(["pause_precedence", "stop_precedence"]),
+                         [mod.CURATED_MUTANTS[1], mod.CURATED_MUTANTS[0]])
 
     def test_cli_outcomes(self):
         for result, status, default, strict in [
@@ -357,11 +435,12 @@ class CoverageRunnerAndReportTests(unittest.TestCase):
 
 
 class LiveCuratedMutantsDryCheckTests(unittest.TestCase):
-    def test_all_curated_mutants_match_uniquely_in_current_decide_source(self):
+    def test_all_curated_mutants_match_uniquely_in_current_source(self):
         self.assertGreaterEqual(len(mod.CURATED_MUTANTS), 8)
-        ids = [m.id for m in mod.CURATED_MUTANTS]
+        mutants = [m for campaign in mod.CAMPAIGNS.values() for m in campaign.mutants]
+        ids = [m.id for m in mutants]
         self.assertEqual(len(ids), len(set(ids)))
-        for mutant in mod.CURATED_MUTANTS:
+        for mutant in mutants:
             full_path = REPO_ROOT / mutant.rel_path
             self.assertTrue(full_path.is_file(), f"missing target file {mutant.rel_path}")
             source = full_path.read_text(encoding="utf-8")

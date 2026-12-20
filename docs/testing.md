@@ -579,7 +579,34 @@ to a temporary directory, following symlinks. It runs
 `go test -json -count=1 ./internal/decide/...` on the unmodified copy first.
 Only a passing baseline with named tests lets mutations start. The script
 then changes one decision rule at a time and repeats the same command.
-Omitting `--mode` runs both coverage and mutation.
+This default campaign is also available as `--mutation-target decide`.
+Omitting `--mode` runs both coverage and mutation. The mutation target has
+no effect on coverage package selection.
+
+This unreleased example tests the process adapter without measuring coverage.
+
+```sh
+python3 -B scripts/t6-coverage-mutation.py --mode mutation --mutation-target process --fail-on-survivor
+```
+
+Choose one target per invocation. Each adapter runs the same baseline and
+mutation checks against just `./internal/adapter/<target>`. Use `--mutants`
+to select IDs from that campaign only. Each adapter currently has one probe.
+
+| Target | Probe ID | Fault introduced |
+| --- | --- | --- |
+| `process` | `process_unknown_exit` | Treat an unmapped nonzero status exit as having no error class |
+| `sessionpipe` | `sessionpipe_future_start` | Allow a future start time to hold a wake |
+| `bb` | `bb_unique_connected_host` | Select a host even when several are connected |
+| `runner` | `runner_checked_version` | Allow a session cost difference for an unchecked version |
+
+Each adapter costs two uncached package test runs when the baseline passes
+and the probe applies. A local macOS runner test run took about 116 seconds.
+The timeout per command defaults to 300 seconds for `runner` and 60 for the
+others. Override it with `--timeout` in seconds. A 1/1 score covers only
+that fault on the platform tested. Broader mutation coverage, other platforms
+and live provider behavior remain unverified. Hosted checks run the offline
+tests only for this harness. T6 remains open.
 
 A kill requires exit 1, a named test that ran and failed, and a matching
 package failure. A survivor requires exit 0 and passing tests. Both require

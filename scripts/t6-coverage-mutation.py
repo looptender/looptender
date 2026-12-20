@@ -148,6 +148,54 @@ CURATED_MUTANTS = (
 )
 
 
+ADAPTER_PROBES = {
+    "process": MutantSpec(
+        id="process_unknown_exit",
+        invariant="Unmapped nonzero status exits default to ErrUnknown",
+        rel_path="internal/adapter/process/process.go",
+        target="class := decide.ErrUnknown",
+        replacement="class := decide.ErrNone",
+    ),
+    "sessionpipe": MutantSpec(
+        id="sessionpipe_future_start",
+        invariant="A future start time cannot hold a wake",
+        rel_path="internal/adapter/sessionpipe/send.go",
+        target="if r.StartedAt.After(now) || !now.Before(until) {",
+        replacement="if !now.Before(until) {",
+    ),
+    "bb": MutantSpec(
+        id="bb_unique_connected_host",
+        invariant="Choosing by connection requires exactly one connected host",
+        rel_path="internal/adapter/bb/concurrency.go",
+        target="if connected == 1 {",
+        replacement="if connected >= 1 {",
+    ),
+    "runner": MutantSpec(
+        id="runner_checked_version",
+        invariant="Session cost differences require a checked version",
+        rel_path="internal/adapter/runner/session_cost.go",
+        target="case !slices.Contains(checked, c.Version):",
+        replacement="case false && !slices.Contains(checked, c.Version):",
+    ),
+}
+
+
+@dataclasses.dataclass(frozen=True)
+class Campaign:
+    target: str
+    mutants: tuple[MutantSpec, ...]
+    timeout: int = 60
+
+
+CAMPAIGNS = {
+    "decide": Campaign(DEFAULT_MUTATION_TARGET, CURATED_MUTANTS),
+    **{
+        name: Campaign(f"./internal/adapter/{name}", (probe,), 300 if name == "runner" else 60)
+        for name, probe in ADAPTER_PROBES.items()
+    },
+}
+
+
 def parse_cover_func_output(output: str) -> tuple[float, list[CoverageFunc]]:
     funcs: list[CoverageFunc] = []
     total_percent: float | None = None
@@ -557,12 +605,13 @@ def render_markdown(report: dict) -> str:
 
     mutation = report.get("mutation")
     if mutation is not None:
+        package = mutation["target"].removeprefix("./").removesuffix("/...")
         summary = mutation["summary"]
         rate = summary["kill_rate_percent"]
         score = "unavailable" if rate is None else f"{summary['killed']}/{summary['total']} ({rate:.1f}%)"
         lines.extend(
             [
-                "## Safety-Invariant Mutation Evidence (`internal/decide`)",
+                f"## Safety-Invariant Mutation Evidence (`{package}`)",
                 "",
                 f"- Baseline: `{mutation['baseline']}`",
                 f"- Kill score: **{score}**",
@@ -609,10 +658,10 @@ def expand_packages(raw_packages: list[str] | None) -> list[str]:
     return out or list(DEFAULT_PACKAGES)
 
 
-def select_mutants(mutant_ids: list[str] | None) -> list[MutantSpec]:
+def select_mutants(mutant_ids: list[str] | None, campaign: Campaign = CAMPAIGNS["decide"]) -> list[MutantSpec]:
     if not mutant_ids:
-        return list(CURATED_MUTANTS)
-    by_id = {m.id: m for m in CURATED_MUTANTS}
+        return list(campaign.mutants)
+    by_id = {m.id: m for m in campaign.mutants}
     selected: list[MutantSpec] = []
     unknown: list[str] = []
     for mutant_id in mutant_ids:
@@ -641,7 +690,15 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=None,
     )
     parser.add_argument(
+        "--mutation-target",
+        action="append",
+        choices=CAMPAIGNS,
+        help="Choose one mutation campaign (default: decide). Does not select coverage packages.",
+    )
+    parser.add_argument(
         "--mutants",
+        action="append",
+        help="Select IDs from the chosen campaign only (default: all in that campaign).",
         nargs="+",
         default=None,
     )
@@ -652,7 +709,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--timeout",
         type=int,
-        default=60,
+        help="Seconds per mutation test command including baseline (default: 60, runner: 300).",
     )
     parser.add_argument(
         "--coverage-timeout",
@@ -672,11 +729,35 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "--fail-on-survivor",
         action="store_true",
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.mode == "coverage" and (args.mutation_target or args.mutants):
+        parser.error("--mutation-target and --mutants require mutation or all mode")
+    if args.mutation_target and len(args.mutation_target) != 1:
+        parser.error("choose only one --mutation-target")
+    args.campaign = CAMPAIGNS[args.mutation_target[0] if args.mutation_target else "decide"]
+    if args.mutants:
+        selected = args.mutants[-1]
+        if args.campaign.target != DEFAULT_MUTATION_TARGET:
+            if len(args.mutants) > 1 or len(set(selected)) != len(selected):
+                parser.error("select adapter probes once in a single --mutants list")
+        args.mutants = selected
+    if args.timeout is None:
+        args.timeout = args.campaign.timeout
+    if args.timeout <= 0 or args.coverage_timeout <= 0:
+        parser.error("timeouts must be positive")
+    if any(pkg.startswith("-") for pkg in expand_packages(args.packages)):
+        parser.error("--packages cannot include Go flags")
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
+    if args.mode in ("mutation", "all"):
+        try:
+            mutants = select_mutants(args.mutants, args.campaign)
+        except ValueError as err:
+            print(f"t6-coverage-mutation: {err}", file=sys.stderr)
+            return 2
     repo_root = Path(args.repo_root).resolve()
     report: dict = {
         "mode": args.mode,
@@ -690,18 +771,14 @@ def main(argv: list[str] | None = None) -> int:
         ]
         report["coverage"] = cov_results
     if args.mode in ("mutation", "all"):
-        try:
-            mutants = select_mutants(args.mutants)
-        except ValueError as err:
-            print(f"t6-coverage-mutation: {err}", file=sys.stderr)
-            return 2
         baseline, mut_results, worktree_check = run_mutation_suite(
             repo_root,
             mutants=mutants,
+            test_target=args.campaign.target,
             timeout=args.timeout,
         )
         report["mutation"] = {
-            "target": DEFAULT_MUTATION_TARGET,
+            "target": args.campaign.target,
             "baseline": baseline,
             "summary": summarize_mutations(mut_results),
             "worktree_check": worktree_check,
