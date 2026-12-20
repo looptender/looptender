@@ -2045,11 +2045,12 @@ without side effects on `GET`.
   list must take its own list first. Studio refuses BB loops.
   The route ID is generated. The optional `at` is a one-based
   position. Omit it to append. Embedded Studio checks model, effort, limit
-  label and `at` before requesting a review. The form rejects a slash in a
-  model name. Matched API fixtures for the standard list accept
-  `example-org/example-model` in both Studio and classic. Live acceptance
-  remains open. On either list, set `behavior` to `headless`
-  and omit `newConversation` or set it to `false`. A value of `true` is
+  label and `at` before requesting a review. Both forms accept model names
+  containing a slash, such as `example-org/example-model`, up to 128 UTF-8
+  bytes. The forms still reject slashes in effort and limit labels.
+  Review does not verify model access with the provider.
+  On either list, set `behavior` to `headless` and omit `newConversation`
+  or set it to `false`. A value of `true` is
   refused before preview. Only a standard Claude Code route accepts an
   optional `effort`. Studio requires an inherited or existing-directory
   subscription account. It refuses accounts whose folder holds an API key.
