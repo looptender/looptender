@@ -485,8 +485,8 @@ func (s *studioAPI) settingsDoc(ctx context.Context, remoteMode, canEdit, identi
 		DefaultShown:    false,
 		CanRequest:      true,
 		QueryParam:      "identifiers=1",
-		AppliesTo:       []string{studioSnapshotPath, studioEventsPath, studioSkillsPath},
-		WithheldSummary: "Lane titles, native lane route names, hold notes, and skill file paths are withheld by default; secrets, tokens, webhook URLs, and transcripts are never returned.",
+		AppliesTo:       []string{studioSnapshotPath, studioEventsPath, studioSkillsPath, studioWorkPrefix + "<key>/diagnostics"},
+		WithheldSummary: "Show identifiers to read activity and saved PR details for a loop you select. Local Studio already shows lane titles and hold notes. This setting also allows optional reads such as skill file paths.",
 	}
 	if remoteMode {
 		identifiers = studioIdentifiersSettings{

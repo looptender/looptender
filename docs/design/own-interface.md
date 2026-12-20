@@ -125,8 +125,9 @@ The owner approved retiring the panel on 2026-12-07. From now on the panel
 gets no new features; fixes only. It is removed in one final pull request
 after checking each replacement or deliberate omission against the panel
 on the same fictional fixtures. The comparison below distinguishes v0.5.0
-(Studio `1406698971b7`) from unreleased main at `404f1f41` (Studio
-`4e50a5e3888f`). See the open checks under
+(Studio `1406698971b7`) from unreleased source. The selected loop diagnostics
+use [Studio #100](https://github.com/looptender/looptender-studio/pull/100)
+at `4fff5152`. See the open checks under
 [Looptender Studio](../roadmap.md#looptender-studio-replacing-the-panel-planned).
 
 | Panel job today | Studio replacement | Slice | Studio now |
@@ -152,8 +153,8 @@ on the same fictional fixtures. The comparison below distinguishes v0.5.0
 | Notification choices | Studio settings, one row each | 2 | shipped (#928) |
 | Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 | shipped: state, reason, route, lanes, wakes, last check, and limits and build freshness (#930) |
 | Loop page: assignments | the detail drawer | 2 | shipped (#930) |
-| Loop page: saved PR observation (`api/v1/pr-delivery`) | The PR list stays on GitHub. Use [runs --delivery](../dock.md#saved-pr-observations-unreleased-source) for the local capture. | — | Local Studio shows a [repository link](../testing.md#studio-repository-link) for a valid `loop.pr_backlog.repo`. The link does not display the saved observation. |
-| Usage page (`api/v1/usage`): wakes withheld, messages sent, context readings | Use [status](../dock.md#check-one-loops-diagnostics-outside-classic) for one loop's counts and context readings. | — | Studio's Accounts table shows account usage. It does not reproduce the classic Usage page. |
+| Loop page: saved PR observation (`api/v1/pr-delivery`) | **Activity and saved PR** in Overview or Work | S8 | Shows saved check and review summaries with freshness at read time, even without a [repository link](../testing.md#studio-repository-link). Reading again checks local records without contacting GitHub. |
+| Usage page (`api/v1/usage`): wakes withheld, messages sent, context readings | The same selected loop's activity | S8 | Separates checks that sent nothing from withheld wakes. Shows sends and the latest available context reading. Counts can be lower bounds or unavailable. |
 | Host load and disk notices | one notice line in the screen's header, from the snapshot | 2 | shipped (#928), also on the Settings page |
 | A person's panel taking over one an agent started | the same process keeps its takeover rule | 1 | kept |
 
@@ -163,10 +164,17 @@ Windows. The [authenticated local root](../dock.md#access-through-keepgoing-pane
 still serves classic, including older loop and account links. Its **Open Studio**
 link keeps the current session and can carry a known loop into the detail
 drawer. Accounts and Routes open their lists without a row selection.
-The [diagnostic comparisons](../testing.md#classic-diagnostics-outside-studio)
-cover selected fields on one loop at a time. Removing the page must still
-account for old links and the loss of the browser views, including totals
-across loops. The plan is to remove the menu's per-loop controls and
+
+In local Studio, show identifiers in Settings, then choose
+[Read diagnostics](../dock.md#check-one-loops-diagnostics-outside-classic)
+for one loop. Showing identifiers alone does not fetch the report. It can
+include the repository, PR number and short commit ID. Studio keeps it out
+of browser storage and clears it when you hide identifiers or change loops.
+
+The [CLI comparisons](../testing.md#classic-diagnostics-outside-studio)
+cover selected fields on one loop at a time. Before removal, verify the
+Studio views against classic and account for old links, totals across
+loops and the rest of the Usage page. The plan is to remove the menu's per-loop controls and
 keep the Needs you count and **Open Studio**.
 
 The S3/S5 tests in [studio_classic_parity_test.go](../../cmd/looptender/studio_classic_parity_test.go)

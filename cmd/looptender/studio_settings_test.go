@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -172,6 +173,9 @@ loop:
 	}
 	if doc.Identifiers.Shown || doc.Identifiers.DefaultShown || !doc.Identifiers.CanRequest || doc.Identifiers.QueryParam != "identifiers=1" {
 		t.Fatalf("unexpected identifiers metadata: %+v", doc.Identifiers)
+	}
+	if !slices.Contains(doc.Identifiers.AppliesTo, "api/v2/work/<key>/diagnostics") || !strings.Contains(doc.Identifiers.WithheldSummary, "saved PR") {
+		t.Fatal("local Settings must disclose the selected loop read before identifiers are enabled")
 	}
 	if len(doc.Notifications.Kinds) != len(noticeKinds) {
 		t.Fatalf("expected %d notice kinds, got %d", len(noticeKinds), len(doc.Notifications.Kinds))

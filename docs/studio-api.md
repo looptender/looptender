@@ -1878,9 +1878,12 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   `defaultShown` (`false` for API and remote reads), `canRequest` (`true`
   locally, `false` on remote Studio sessions where identifiers are always
   withheld), `queryParam` (`"identifiers=1"` locally, omitted remotely),
-  `appliesTo` (`api/v2/snapshot`, `api/v2/events`, `api/v2/skills` locally;
-  empty remotely), and a `withheldSummary` explaining what stays withheld by
-  default. Secrets, tokens, webhook URLs, and transcripts are never returned
+  `appliesTo` (locally `api/v2/snapshot`, `api/v2/events`, `api/v2/skills`
+  and `api/v2/work/<key>/diagnostics`, empty remotely), and a
+  `withheldSummary`. Local Studio already shows lane titles and hold notes.
+  The switch governs optional reads such as [loop diagnostics](#loop-diagnostics).
+  Studio stores a digest of the API path in tab session storage when enabled.
+  A new session path or an old unscoped preference starts withheld. Secrets, tokens, webhook URLs, and transcripts are never returned
   even with `?identifiers=1`.
 - **Reviewed local notification updates (`POST api/v2/settings/prepare` and
   `confirm`).**

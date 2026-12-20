@@ -121,6 +121,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 
 **Stop and pause take priority at the next check.** Use Studio or the [command line](docs/operations.md) to manage the loop.
 
+- **Read diagnostics** on `main`. In local Studio, [check one loop’s activity and saved PR](docs/dock.md#check-one-loops-diagnostics-outside-classic) from Overview or Work.
 - **Pause** supervision to review work. Check the reason for each hold before using `resume`, which also clears stop and completion.
 - **Stop** the supervised session. The background daemon keeps running until you archive the loop or [shut down the supervisor](docs/operations.md#shut-down-only-the-supervisor).
 - **Complete** a loop once the whole task is verified. An agent can also mark its loop complete.
