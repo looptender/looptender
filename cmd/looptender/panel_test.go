@@ -545,6 +545,9 @@ func TestPanelRefusesAnOpeningThatIsNotItsOwn(t *testing.T) {
 	if err := os.WriteFile(open, []byte("fixture"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(open, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	var reply panelReply
 	var mu sync.Mutex
 	l, err := net.Listen("unix", filepath.Join(dir, panelSocketName))
