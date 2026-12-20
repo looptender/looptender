@@ -132,6 +132,14 @@ On **unreleased main**, `looptender studio` and `looptender panel` open
 Studio, including for accounts. Only `panel` accepts `--classic`.
 `dock` refuses where `panel` runs.
 
+In classic, choose **Open Studio** in the header to switch in the same tab
+with the same permissions. Back returns to classic. A loop in the current
+list opens in Studio’s detail drawer. Accounts and Routes open their lists.
+Studio can group several account entries under one login, so the link leaves
+the row selection to you. Other pages open Overview. The link requires
+JavaScript and the built-in Studio. It is absent with `--studio-dir` and
+in the standalone dock.
+
 **Windows uses the read-only dock.** Local Studio and panel opening, status and
 stop refuse there and point to the read-only `looptender dock`. The `list`
 subcommand starts nothing and remains available. See the [Windows command tests](testing.md#studio-commands-on-windows). The examples below use main.

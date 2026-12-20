@@ -336,6 +336,17 @@ func TestStudioEventsSendTheSnapshotFirst(t *testing.T) {
 	}
 }
 
+func TestStudioClassicLinkOnlyForEmbeddedPages(t *testing.T) {
+	for _, dir := range []string{"", t.TempDir()} {
+		w, _ := newStudioWorld(t, dir)
+		rec := w.request(http.MethodGet, dockServerPath, "", nil)
+		var served dockServed
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &served) != nil || served.EmbeddedStudio != (dir == "") {
+			t.Fatalf("directory mode %v: unexpected Studio availability (status %d)", dir != "", rec.Code)
+		}
+	}
+}
+
 func TestStudioFilesFromADirectoryNeverActAsAPerson(t *testing.T) {
 	prepareResume := func(w studioWorld) (studioInfo, int) {
 		rec := w.request(http.MethodGet, studioAPIPrefix, "", nil)

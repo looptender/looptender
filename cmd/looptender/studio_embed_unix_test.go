@@ -130,6 +130,16 @@ func TestStudioEmbeddedInThePanelEndToEnd(t *testing.T) {
 	if resp, _ := dockRequest(t, http.MethodGet, page+"studio/", nil); resp.StatusCode != http.StatusForbidden {
 		t.Errorf("Studio without a session: %d", resp.StatusCode)
 	}
+	for path, marker := range map[string]string{
+		"studio/?loop=" + laneKey: `class="loop-detail" aria-labelledby="loop-title" data-key="` + laneKey + `"`,
+		"studio/accounts":         "<h1>Accounts</h1>",
+		"studio/routes":           "<h1>Routes</h1>",
+	} {
+		resp, body := get(path, nil)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(body, marker) || len(resp.Cookies()) != 0 {
+			t.Errorf("Studio destination %s: wrong page or session changed (status %d)", path, resp.StatusCode)
+		}
+	}
 	if resp, body := get("studio/memory?q=codex", nil); resp.StatusCode != http.StatusOK || !strings.Contains(body, "Keep codex-a as the last route") {
 		t.Errorf("Studio memory page: %d", resp.StatusCode)
 	}

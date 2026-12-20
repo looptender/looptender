@@ -160,7 +160,10 @@ on the same fictional fixtures. The comparison below distinguishes v0.5.0
 On main, `looptender studio` refuses `--classic`. Use
 `looptender panel --classic` for the old page and `looptender dock` for read-only access on
 Windows. The [authenticated local root](../dock.md#access-through-keepgoing-panel)
-still serves classic, including older loop and account links. Removing the
+still serves classic, including older loop and account links. Its **Open Studio**
+link keeps the current session and can carry a known loop into the detail
+drawer. Accounts and Routes open their lists without a row selection.
+Removing the
 page must account for those links and the saved PR observation and Usage
 diagnostics above. The plan is to remove the menu's per-loop controls and
 keep the Needs you count and **Open Studio**.

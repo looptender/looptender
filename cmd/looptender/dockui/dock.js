@@ -9586,7 +9586,22 @@
     pane.appendChild(advFold);
   }
 
+  function renderStudioLink() {
+    var a = $("open-studio");
+    if (!a) return;
+    if (served() !== "panel" || state.server.embeddedStudio !== true || panelGone()) {
+      a.hidden = true;
+      a.removeAttribute("href");
+      return;
+    }
+    var r = route(), path = "studio/";
+    if (r.view === "accounts" || r.view === "routes") path += r.view;
+    if (r.view === "loop" && /^l[0-9a-f]{12}$/.test(r.key) && state.data && loopByKey(r.key)) path += "?loop=" + r.key;
+    a.href = path;
+    a.hidden = false;
+  }
   function renderReadline() {
+    renderStudioLink();
     var r = $("readline");
     if (!state.lastOk) { r.textContent = state.failed ? "Could not read yet" : "Reading…"; return; }
     var every = refreshSeconds();
@@ -9729,6 +9744,7 @@
   }
 
   function renderServed() {
+    renderStudioLink();
     var m = $("changes");
     if (!m || !state.server) return;
     if (m.getAttribute("data-base") === null) m.setAttribute("data-base", m.textContent);

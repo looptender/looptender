@@ -170,6 +170,7 @@ type dockServer struct {
 }
 
 type dockServed struct {
+	EmbeddedStudio          bool       `json:"embeddedStudio,omitempty"`
 	AccountUsageUpdating    bool       `json:"accountUsageUpdating,omitempty"`
 	SchemaVersion           int        `json:"schemaVersion"`
 	ServedBy                string     `json:"servedBy"`
