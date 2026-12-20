@@ -549,6 +549,9 @@ func TestCursorAdmissionDirectStopDoesNotCancelPendingLaunch(t *testing.T) {
 		if got := readCursorCapture(t, capture); got.Prompt != prompt {
 			t.Fatalf("unexpected prompt for delivery %d", want)
 		}
+		if count := deliveryCount(t, deliveries); count != want {
+			t.Fatalf("after reading prompt got %d deliveries, want %d", count, want)
+		}
 	}
 	checkDelivery(1, "fictional first turn")
 	owner := NewCursor(c.cfg, string(c.dir))
