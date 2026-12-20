@@ -566,8 +566,16 @@ Passing them gives no coverage percentage or mutation score.
 The [manual script](../scripts/t6-coverage-mutation.py) runs Go tests from a
 trusted checkout. With `--mode coverage` it measures statement coverage for
 `internal/decide` and the `bb`, `runner`, `process` and `sessionpipe` packages
-under `internal/adapter` by default. With `--mode mutation` it changes one
-decision rule at a time in a temporary copy of the module files and `internal/`
+under `internal/adapter` by default.
+
+On 2026-12-20 all five packages passed locally on macOS with
+`python3 -B scripts/t6-coverage-mutation.py --mode coverage --json` at
+`d981f13c541a62f23b691c94563a0f1a04d43cb0` (`scripts/` and `internal/` identical
+to `145e93c1`). Statement coverage was 95.7% for `decide`, 94.2% for `bb`,
+87.8% for `runner`, 87.9% for `process` and 90.8% for `sessionpipe`.
+
+With `--mode mutation` the script changes one decision rule at a time in a
+temporary copy of the module files and `internal/`
 and runs `go test -count=1 ./internal/decide/...`. The copy follows symlinks.
 Omitting `--mode` runs both stages.
 
