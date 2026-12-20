@@ -500,11 +500,13 @@ no release gate or score threshold.
 1. Record the full commit and tree IDs, harness revision, UTC date, OS and
    architecture, Go version, mode and selection. Verify the same clean checkout
    before and after each run, including untracked files. Unchanged status can
-   still be dirty. Match each report’s `git_head` to the chosen commit. Leave
-   dirty, missing, mixed or mismatched source evidence unverified.
-2. Compare the selection and results with the defaults at that revision
-   (currently five packages and 11 decision mutations). Check each expected
-   package and mutation ID exactly once. Flag missing, duplicate or unexpected
+   still be dirty. Resolve each report’s abbreviated `git_head`
+   to the full chosen commit. Leave ambiguous, dirty, missing, mixed or
+   mismatched source evidence unverified.
+2. Compare the selection and results with the inventory at that revision,
+   including any opt-in targets. At `49a00e85` the harness lists five packages
+   and 11 decision mutations. Check each expected package and mutation ID
+   exactly once. Flag missing, duplicate or unexpected
    entries even when counts match. Record a status for each package. Give a
    statement percentage only for a successful measurement. Shared package
    coverage cannot establish behavior for each adapter.
@@ -514,7 +516,8 @@ no release gate or score threshold.
    nonempty set of unique IDs with a passing baseline and exactly one result
    (killed or survived) per ID. Otherwise mark the score unavailable. Label
    any scored subset partial. Exit status alone is insufficient. Distinguish
-   failed, unrun and unimplemented work. Adapter mutations remain unimplemented.
+   failed, unrun and unimplemented work. At `49a00e85`, only the decision
+   engine has a mutation campaign.
 4. Compare the tag’s peeled commit with the full tested commit. Label results
    tagged only on an exact match. Otherwise keep them candidate-only, even for
    identical trees. Record the gap or remeasure the tagged source when authorized.
