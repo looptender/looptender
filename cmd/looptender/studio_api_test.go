@@ -636,8 +636,8 @@ func TestStudioLocalWorkShowsLaneTitlesWhileRedactedOmitsThem(t *testing.T) {
 	if redactedRec.Code != http.StatusOK {
 		t.Fatalf("redacted snapshot: %d %s", redactedRec.Code, redactedRec.Body)
 	}
-	if strings.Contains(redactedRec.Body.String(), "Fix quota bucket display") {
-		t.Fatalf("redacted snapshot leaked lane title: %s", redactedRec.Body)
+	if strings.Contains(redactedRec.Body.String(), "Fix quota bucket display") || strings.Contains(redactedRec.Body.String(), "organizeKey") {
+		t.Fatal("redacted snapshot exposed a lane title or display key")
 	}
 	var redacted studioSnapshot
 	if err := json.Unmarshal(redactedRec.Body.Bytes(), &redacted); err != nil {
@@ -669,22 +669,41 @@ func TestStudioLocalWorkShowsLaneTitlesWhileRedactedOmitsThem(t *testing.T) {
 	if err := json.Unmarshal(localRec.Body.Bytes(), &local); err != nil {
 		t.Fatal(err)
 	}
-	foundLocal := false
+	if strings.Contains(localRec.Body.String(), childKey) {
+		t.Fatal("local snapshot exposed a child reference")
+	}
+	remote, err := (remoteStudioBackend{api: w.h.studio}).Snapshot(context.Background())
+	if err != nil || strings.Contains(string(remote), "organizeKey") {
+		t.Fatalf("remote snapshot exposed a key or failed: %v", err)
+	}
+	cloud, err := cloudSnapshotJSON(d.read(context.Background(), false))
+	if err != nil || strings.Contains(string(cloud), "organizeKey") {
+		t.Fatalf("cloud snapshot exposed a key or failed: %v", err)
+	}
+	var selected studioWorkLane
 	for _, it := range local.Work.Items {
 		if it.Loop == key {
 			for _, ln := range it.Lanes {
 				if ln.Name == "Fix quota bucket display" {
-					foundLocal = true
+					selected = ln
 				}
 			}
 		}
 	}
-	if !foundLocal {
-		t.Fatalf("local work items for %s missing lane title: %+v", key, local.Work.Items)
+	if selected.OrganizeKey == "" || !strings.HasPrefix(selected.ID, "bb-") {
+		t.Fatalf("missing titled BB lane with positional id and display key for %s", key)
 	}
 
 	pageRec := w.request(http.MethodGet, "studio/work", "", nil)
 	if pageRec.Code != http.StatusOK || !strings.Contains(pageRec.Body.String(), "Fix quota bucket display") {
 		t.Fatalf("local embedded /studio/work page (%d) did not render real lane title", pageRec.Code)
+	}
+	overview := w.request(http.MethodGet, "studio/", "", nil)
+	if overview.Code != http.StatusOK || !strings.Contains(overview.Body.String(), "work?lane="+selected.ID+"&amp;loop="+key) {
+		t.Fatalf("overview missing positional link to %s (%d)", selected.ID, overview.Code)
+	}
+	detail := w.request(http.MethodGet, "studio/work?lane="+selected.ID+"&loop="+key, "", nil)
+	if detail.Code != http.StatusOK || !strings.Contains(detail.Body.String(), "stay in BB") {
+		t.Fatalf("missing BB detail for %s (%d)", selected.ID, detail.Code)
 	}
 }

@@ -387,6 +387,17 @@ Rules:
   read and `unavailable` when the registry could not. `usage` stays
   `not_reported` and `pullRequests` stays `not_looked_up` until later schemas
   add structured figures; surfaces show a dash, never a zero.
+- **Local BB display preferences.** Embedded local Studio and local snapshots
+  with `?identifiers=1` may include `work.items[].lanes[].organizeKey` on BB
+  lanes. The opaque key is `bb-` followed by 24 lowercase hexadecimal digits
+  derived from a domain-separated SHA-256 hash of the loop key and child
+  reference. It follows the child through reordering, title and state changes.
+  A stale listing keeps its stale status. A different child at the same
+  position gets a different key. Keep using the positional `id` for selection
+  and links. If the key is absent, skip saving preferences for that row.
+  It is omitted for missing, invalid or duplicate child references, invalid
+  loop keys, native lanes, redacted reads, remote Studio and cloud snapshots.
+  It grants no control over a lane.
 - **Work order and recency.** Each work item carries `group` (`live`,
   `paused` or `handed_off`) and its `groupLabel` ("Live", "Paused or idle",
   "Handed off"). `handed_off` is a loop whose control record says it was superseded,
