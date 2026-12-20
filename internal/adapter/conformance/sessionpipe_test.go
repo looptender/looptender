@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/adapter/factory"
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 )
@@ -139,6 +141,38 @@ type wakeRig struct {
 	sessionpipeRig
 	dir   string
 	state string
+}
+
+func (w wakeRig) Settle(ctx context.Context, _ adapter.Adapter) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	path := filepath.Join(w.state, "targets", "primary", sessionpipe.AskRecordFile)
+	for {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("waiting for sessionpipe ask: %w", err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var rec struct {
+			Outcome string `json:"outcome"`
+		}
+		if err := json.Unmarshal(data, &rec); err != nil {
+			return err
+		}
+		switch rec.Outcome {
+		case "answered":
+			return nil
+		case "delivering":
+			select {
+			case <-ctx.Done():
+			case <-time.After(10 * time.Millisecond):
+			}
+		default:
+			return fmt.Errorf("expected sessionpipe ask to be answered, got %q", rec.Outcome)
+		}
+	}
 }
 
 func (w wakeRig) Sent() ([]Sent, error) {
