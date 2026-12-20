@@ -104,8 +104,12 @@ func TestStudioCLIRefusesClassicAndBadPositional(t *testing.T) {
 		}
 	}
 
+	wantCode, wantMessage := exitUsage, "status, stop, list or remote"
+	if !panelSupported() {
+		wantCode, wantMessage = exitFailed, "studio: "+panelUnsupported
+	}
 	var out, errs strings.Builder
-	if code := studioCommand(env{context.Background(), &out, &errs}, []string{"bogus"}); code != exitUsage || !strings.Contains(errs.String(), "status, stop, list or remote") {
+	if code := studioCommand(env{context.Background(), &out, &errs}, []string{"bogus"}); code != wantCode || out.Len() != 0 || !strings.Contains(errs.String(), wantMessage) {
 		t.Fatalf("studio bogus: code=%d out=%q err=%q", code, out.String(), errs.String())
 	}
 }
