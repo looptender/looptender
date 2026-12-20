@@ -36,6 +36,33 @@ def validate_admission_native_selection(text):
     assert not re.search(r'^        continue-on-error: true', step, re.M), 'admission failure cannot be optional'
 
 
+TAKEOVER = (
+    'TestScenarioIncidentTakeover', 'TestScenarioIncidentNoFallback', 'TestScenarioIncidentWakePolicy',
+    'TestScenarioArmedIncidentReplacesBlockedLanes', 'TestScenarioArmedIncidentOldLimitResets',
+    'TestScenarioTransferWithMixedChildren',
+)
+WINDOWS_SCENARIOS = {
+    '^(' + '|'.join(TAKEOVER) + ')$': TAKEOVER,
+    '^TestFaultStopDamagedControl$': [
+        'TestFaultStopDamagedControl/' + case for case in ('empty', 'truncated', 'garbage_Q', 'garbage_Z', 'timestamp')],
+    '^TestFaultDamagedRecord$/^control[.]json$/^(empty|truncated|garbage)$': [
+        'TestFaultDamagedRecord/control.json/' + case for case in ('empty', 'truncated', 'garbage')],
+}
+
+
+def scenario_guard(names):
+    return '        env:\n          CI_GO_EXPECT_PASS: |\n' + ''.join(f'            {name}\n' for name in names)
+
+
+def validate_windows_scenarios(steps):
+    for selector, names in WINDOWS_SCENARIOS.items():
+        command = f"        run: python scripts/ci-go-test-ran.py go test -v ./internal/scenario -run '{selector}' -count=1 -timeout=8m"
+        selected = [step for step in steps if command in step.splitlines()]
+        assert len(selected) == 1, f'missing or duplicate Windows scenario selection: {selector}'
+        guard = scenario_guard(names)
+        assert guard + command in selected[0], f'missing Windows scenario guard: {selector}'
+
+
 def validate_cursor_supervisor_selection(text):
     command = "python scripts/ci-go-test-ran.py go test -race -v ./internal/supervise -run '^TestCursor' -count=1"
     assert command in text, 'native Cursor selection must include cleanup/accounting and Stop recovery'
@@ -188,6 +215,8 @@ def validate(text):
         match = re.search(r'^  ' + job + r':\n(.*?)(?=^  [a-z][a-z-]*:|\Z)', text, re.M | re.S)
         assert match, f'missing {job}'
         steps = re.split(r'^      - ', match[1], flags=re.M)[1:]
+        if job == 'windows-processes':
+            validate_windows_scenarios(steps)
         native = [step for step in steps if re.search(r'go (test|vet) ', step)]
         assert native, f'no native steps in {job}'
         for step in native:
@@ -298,6 +327,13 @@ class WorkflowTests(unittest.TestCase):
         assert step in WORKFLOW
         with self.assertRaisesRegex(AssertionError, 'only a cache save step may continue on error'):
             validate_continue_on_error(WORKFLOW.replace(step, step + '        continue-on-error: true\n', 1))
+
+    def test_every_windows_scenario_guard_is_required(self):
+        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), 3)
+        for names in WINDOWS_SCENARIOS.values():
+            guard = scenario_guard(names)
+            with self.subTest(name=names[0]), self.assertRaisesRegex(AssertionError, 'missing Windows scenario guard'):
+                validate(WORKFLOW.replace(guard, '', 1))
 
     def test_cursor_cleanup_selection_negative_control(self):
         validate_cursor_supervisor_selection(WORKFLOW)
