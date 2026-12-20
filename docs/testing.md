@@ -345,7 +345,7 @@ Deliberately broken builds exercise selected assertions. For the handoff scenari
 In a full [Checks run](../.github/workflows/checks.yml), Ubuntu runs the
 scenario suite across three [race partitions](../scripts/ci-race.py).
 The [macOS runner](../scripts/ci-macos-race.py) selects platform tests and
-omits the scenario package. The Windows processes job runs three scenario steps
+omits the scenario package. The Windows processes job selects four scenario steps
 against the built CLI. [All six takeover journeys passed](https://github.com/looptender/looptender/actions/runs/50594809499/job/156116435917)
 on `a4d1302e`.
 
@@ -358,6 +358,13 @@ on `a4d1302e`.
 
 The Windows harness sets `APPDATA` and `LOCALAPPDATA` under its temporary home.
 These journeys need no check termination, unwritable directory or daemon.
+
+A separate step selects three loop lifecycle journeys with the same stand-ins.
+Hosted Windows results for these journeys are still pending.
+
+- `TestScenarioFirstLoop` follows a disabled loop through enablement, wakes and completion.
+- `TestScenarioSchedulerStops` checks the status warning and one report after a gap in checks.
+- `TestScenarioStopLanesNow` stops the coordinator and active lanes immediately and leaves idle lanes alone.
 
 The other two steps select [damaged-record scenarios](#fault-injection-t3).
 [Windows access diagnostics (processes)](https://github.com/looptender/looptender/actions/runs/50606416798/job/156152679761)
