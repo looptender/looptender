@@ -266,7 +266,7 @@ func TestStudioCLIClassicGuidance(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"being retired", "looptender studio", "Versions"} {
+	for _, want := range []string{"being retired", "looptender studio --allow-changes", "your own terminal", "Versions"} {
 		if !strings.Contains(panelClassicNotice, want) {
 			t.Errorf("classic notice missing %q", want)
 		}

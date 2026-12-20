@@ -596,7 +596,8 @@ terminal. Starting or closing Studio leaves supervision unchanged.
 
 --classic opens the old panel page, which is being retired. With --account it
 opens that account there. Versions still offers build replacement and Undo
-with --allow-changes. Use Studio for accounts and routes.`
+with --allow-changes. To edit accounts or routes in Studio, run
+looptender studio --allow-changes from your own terminal.`
 
 const studioUsage = `Usage: looptender studio [--loop NAME [--work] | --account ID] [--studio-dir DIR] [--no-open] [--idle 30m] [--allow-changes] [--directory private-registry]
        looptender studio status [--json]
@@ -622,7 +623,7 @@ The old classic panel page is not offered here; while it is still kept, run loop
 
 const panelFullModeNotice = "Pause, stop and resume each require review. The classic Versions page also offers reviewed build replacement and Undo."
 
-const panelClassicNotice = "The classic panel is being retired. Run looptender studio for accounts and routes. Versions still offers build replacement and Undo with --allow-changes."
+const panelClassicNotice = "The classic panel is being retired. To edit accounts or routes, run looptender studio --allow-changes from your own terminal. Versions still offers build replacement and Undo with --allow-changes."
 
 const panelEarlierBuildNotice = "The running panel is from an earlier build and cannot open Studio's Accounts page directly, so this opens Studio. Run looptender panel stop, then this command again, to land on Accounts."
 

@@ -4560,15 +4560,11 @@
     var macPath = el("div", "acct-mgmt-path");
     macPath.appendChild(el("h4", null, "macOS menu bar"));
     var macDesc = el("p", "sub");
-    if (targetCard) {
-      macDesc.appendChild(document.createTextNode("In the looptender menu bar icon, open this account's submenu and choose "));
-      macDesc.appendChild(el("strong", null, "Manage Account in Classic Panel\u2026"));
-      macDesc.appendChild(document.createTextNode("."));
-    } else {
-      macDesc.appendChild(document.createTextNode("In the looptender menu bar icon, open an account's submenu under Accounts and choose "));
-      macDesc.appendChild(el("strong", null, "Manage Account in Classic Panel\u2026"));
-      macDesc.appendChild(document.createTextNode("."));
-    }
+    macDesc.appendChild(document.createTextNode(targetCard
+      ? "Open this account in the Looptender menu and choose "
+      : "Open Accounts in the Looptender menu, select an account and choose "));
+    macDesc.appendChild(el("strong", null, "Manage Account in Studio\u2026"));
+    macDesc.appendChild(document.createTextNode(" to review changes in Studio."));
     macPath.appendChild(macDesc);
     grid.appendChild(macPath);
     var termPath = el("div", "acct-mgmt-path");
