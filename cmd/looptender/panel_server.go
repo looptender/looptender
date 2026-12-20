@@ -536,6 +536,7 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *panelHandler) served(w http.ResponseWriter) func(session string) {
 	return func(session string) {
 		out := h.page.served
+		out.EmbeddedStudio = h.studio != nil && h.studio.root == nil && h.studio.pages != nil
 		out.NotifyForm = notifyFormValue(h.notifySecret, session)
 		now := h.state.now().UTC()
 		if h.changes == nil {

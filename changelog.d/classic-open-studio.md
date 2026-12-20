@@ -1,0 +1,1 @@
+- The classic panel now links to the built-in Studio in the same session. Open a loop’s details directly or switch to the Accounts or Routes list.

@@ -545,6 +545,9 @@ func TestPanelRefusesAnOpeningThatIsNotItsOwn(t *testing.T) {
 	if err := os.WriteFile(open, []byte("fixture"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(open, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	var reply panelReply
 	var mu sync.Mutex
 	l, err := net.Listen("unix", filepath.Join(dir, panelSocketName))
@@ -1404,7 +1407,7 @@ func TestPanelAndDockSayWhichCommandServesThePage(t *testing.T) {
 	page, c := panelSession(t, dir, rec)
 	resp, body := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(c))
 	var got dockServed
-	if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &got) != nil || got.SchemaVersion != 1 || got.ServedBy != "panel" || got.IdleSeconds != 2700 ||
+	if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &got) != nil || got.SchemaVersion != 1 || got.ServedBy != "panel" || !got.EmbeddedStudio || got.IdleSeconds != 2700 ||
 		got.Changes != "off" || got.Form != "" || got.ChangesSince != nil || !strings.HasPrefix(got.ChangesText.render(time.Now()), "Read-only: this page cannot change loops or accounts. Separately authorized automatic usage reads may still run.") {
 		t.Fatalf("panel: %d %s", resp.StatusCode, body)
 	}
@@ -1414,7 +1417,7 @@ func TestPanelAndDockSayWhichCommandServesThePage(t *testing.T) {
 	base, _, _ := dockServe(t)
 	resp, body = dockRequest(t, http.MethodGet, base+dockServerPath, nil)
 	got = dockServed{}
-	if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &got) != nil || got.ServedBy != "dock" || got.Changes != "" || got.Form != "" ||
+	if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &got) != nil || got.ServedBy != "dock" || got.EmbeddedStudio || got.Changes != "" || got.Form != "" ||
 		!strings.HasPrefix(got.ChangesText.render(time.Now()), "Read-only: this page cannot change loops or accounts. Separately authorized automatic usage reads may still run.") {
 		t.Fatalf("dock: %d %s", resp.StatusCode, body)
 	}

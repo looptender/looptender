@@ -164,6 +164,7 @@ details.work-older[open] > .work-older-summary::before { transform: rotate(45deg
 .brand .mark path:nth-of-type(2) { stroke-width: 2.2; }
 .brand .mark rect { fill: var(--good); stroke: none; }
 .status { flex: 1 1 0; min-width: 0; display: flex; align-items: center; min-height: 2.25rem; }
+#open-studio:not([hidden]) { flex: none; display: inline-flex; align-items: center; min-height: 2.25rem; margin-inline-end: 1rem; color: var(--good); font-size: 0.875rem; font-weight: 600; text-underline-offset: 0.2em; }
 .readline { margin: 0; max-height: 2.25rem; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--ink-2); font-size: 0.8125rem; line-height: 1.125rem; overflow-wrap: anywhere; }
 .readline.is-stale { color: var(--warn); }
 .tools { display: flex; gap: 0.375rem; flex: none; margin-inline-start: auto; }

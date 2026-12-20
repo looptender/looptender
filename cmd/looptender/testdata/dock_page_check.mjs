@@ -116,7 +116,7 @@ scenarios.push(["no needs", (d) => { d.needsYou = []; d.needsLine = "Nothing nee
 
 const routes = ["#/", "#/versions", "#/usage", "#/routes", "#/accounts"];
 
-async function render(name, data, checks = [], server = fixture.server) {
+async function render(name, data, checks = [], server = fixture.server, pages = routes) {
   const errors = [];
   const vc = new VirtualConsole();
   vc.on("jsdomError", (e) => errors.push(String(e.detail && e.detail.stack || e.message || e)));
@@ -139,7 +139,7 @@ async function render(name, data, checks = [], server = fixture.server) {
   const tick = () => new Promise((r) => setTimeout(r, 15));
   await tick(); await tick();
   const keys = (data.loops || []).map((l) => l.key);
-  for (const hash of [...routes, ...keys.map((k) => "#/loop/" + k)]) {
+  for (const hash of [...pages, ...keys.map((k) => "#/loop/" + k)]) {
     w.__renderError = null;
     w.location.hash = hash;
     w.dispatchEvent(new w.Event("hashchange"));
@@ -156,6 +156,32 @@ async function render(name, data, checks = [], server = fixture.server) {
   }
   w.close();
   for (const e of new Set(errors)) failures.push(`${name}: ${e.split("\n").slice(0, 3).join(" | ")}`);
+}
+
+const studioKey = fixture.dock.loops[0].key;
+const studioLinks = new Map([
+  ["#/", "studio/"],
+  ["#/loop/" + studioKey, "studio/?loop=" + studioKey],
+  ["#loop/" + studioKey, "studio/?loop=" + studioKey],
+  ["#/loop/l000000000000", "studio/"],
+  ["#/loop/" + studioKey + "?action=stop", "studio/"],
+  ["#/accounts/" + "a".repeat(32), "studio/accounts"],
+  ["#/accounts", "studio/accounts"],
+  ["#/routes/r0123456789ab", "studio/routes"],
+  ["#/versions", "studio/"],
+  ["#/usage", "studio/"],
+  ["#//example.com", "studio/"],
+]);
+const studioData = scenario(d => { d.loops = d.loops.slice(0, 1); });
+await render("embedded Studio", studioData, [...studioLinks].map(([hash, path]) => ({hash, fn(w) {
+  const a = w.document.querySelector("header a#open-studio");
+  if (!a || a.hidden || a.href !== "http://127.0.0.1:1/s/token/" + path || a.target) return "incorrect Studio link";
+}})), {...fixture.server, servedBy: "panel", embeddedStudio: true}, [...studioLinks.keys()]);
+for (const server of [{servedBy: "dock"}, {servedBy: "panel"}, {servedBy: "dock", embeddedStudio: true}]) {
+  await render("without embedded Studio", studioData, [{hash:"#/", fn(w) {
+    const a = w.document.querySelector("#open-studio");
+    if (a && (!a.hidden || a.hasAttribute("href"))) return "unexpected Studio link";
+  }}], {...fixture.server, ...server}, ["#/"]);
 }
 
 for (const [name, fn] of scenarios) await render(name, scenario(fn));
