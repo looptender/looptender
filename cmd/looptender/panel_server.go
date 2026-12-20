@@ -402,6 +402,8 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		maxBody := int64(panelMaxBody)
 		if isStudioWorkNewRequestPath(r.URL.Path) {
 			maxBody = studioWorkNewMaxBody
+		} else if r.URL.Path == h.state.pagePath()+studioSkillsPath+"/prepare" || r.URL.Path == h.state.pagePath()+studioSkillsPath+"/confirm" {
+			maxBody = skillDocumentMaxBody
 		}
 		if !panelAllowPostLimit(r, h.state.port, maxBody) {
 			http.Error(w, "refused", http.StatusForbidden)
@@ -489,6 +491,10 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer h.state.inFlight.Add(-1)
+		if h.studio != nil && strings.HasPrefix(rest, studioSkillsPath+"/") {
+			h.serveSkillDocument(w, r, strings.TrimPrefix(rest, studioSkillsPath+"/"), h.state.sessionOf(r))
+			return
+		}
 		h.changes.serve(w, r, rest, h.state.sessionOf(r))
 		if h.studio != nil {
 			h.studio.forget()
