@@ -2937,6 +2937,125 @@
         }
       }
     },
+    "skillDocumentRead": {
+      "type": "object",
+      "required": [
+        "name",
+        "location",
+        "digest"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "[\\s\\S]"
+        },
+        "location": {
+          "type": "string",
+          "pattern": "[\\s\\S]"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "[\\s\\S]"
+        }
+      },
+      "additionalProperties": false
+    },
+    "skillDocument": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "content",
+        "revision",
+        "editable"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "content": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "editable": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "[\\s\\S]"
+        }
+      },
+      "additionalProperties": false
+    },
+    "skillDocumentCreate": {
+      "type": "object",
+      "required": [
+        "action",
+        "name",
+        "folder",
+        "content"
+      ],
+      "properties": {
+        "action": {
+          "const": "create"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "[\\s\\S]"
+        },
+        "folder": {
+          "enum": [
+            "~/.agents/skills",
+            "~/.codex/skills",
+            "~/.claude/skills"
+          ]
+        },
+        "content": {
+          "type": "string",
+          "pattern": "[\\s\\S]"
+        }
+      },
+      "additionalProperties": false
+    },
+    "skillDocumentEdit": {
+      "type": "object",
+      "required": [
+        "action",
+        "name",
+        "location",
+        "digest",
+        "revision",
+        "content"
+      ],
+      "properties": {
+        "action": {
+          "const": "edit"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "[\\s\\S]"
+        },
+        "location": {
+          "type": "string",
+          "pattern": "[\\s\\S]"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "[\\s\\S]"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "content": {
+          "type": "string",
+          "pattern": "[\\s\\S]"
+        }
+      },
+      "additionalProperties": false
+    },
     "skills": {
       "type": "object",
       "description": "GET skills: the read-only skill inventory, grouped by name; no skill bodies.",
@@ -2953,6 +3072,10 @@
         "omitted"
       ],
       "properties": {
+        "documents": {
+          "const": true,
+          "description": "Personal skill documents are available to this local session."
+        },
         "schemaVersion": {
           "const": 2
         },

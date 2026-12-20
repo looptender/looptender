@@ -398,6 +398,11 @@ Rules:
   It is omitted for missing, invalid or duplicate child references, invalid
   loop keys, native lanes, redacted reads, remote Studio and cloud snapshots.
   It grants no control over a lane.
+- **Organizing Work.** In All, hide failed or settled lanes or restore them.
+  Pending decisions stay visible and Needs you still lists every match.
+  Move a coordinator within its group or a lane within its coordinator.
+  These preferences use opaque keys in browser storage for this origin.
+  Changing the order leaves execution, routing and supervision unchanged.
 - **Work order and recency.** Each work item carries `group` (`live`,
   `paused` or `handed_off`) and its `groupLabel` ("Live", "Paused or idle",
   "Handed off"). `handed_off` is a loop whose control record says it was superseded,

@@ -40,6 +40,7 @@ func (w skillWorld) post(t *testing.T, step, token string, q map[string]string) 
 	t.Helper()
 	b, _ := json.Marshal(q)
 	rec := w.request("POST", studioSkillsPath+"/"+step, string(b), func(r *http.Request) { r.Header.Set(panelFormHeader, token) })
+	studioValidateServed(t, "changeReply", rec.Body.Bytes())
 	var reply panelChangeReply
 	if rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" || strings.Contains(rec.Body.String(), "Private example") || json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.SchemaVersion != 2 || (reply.Result == nil) == (reply.Preview == nil) {
 		t.Fatalf("%s unexpected reply %d %s", step, rec.Code, rec.Body)
@@ -51,6 +52,8 @@ func (w skillWorld) read(t *testing.T, location, content string) skillDocument {
 	t.Helper()
 	b, _ := json.Marshal(map[string]string{"name": "review", "location": location, "digest": studioSkillDigest([]byte(content))})
 	rec := w.request("POST", studioSkillsPath+"/read", string(b), func(r *http.Request) { r.Header.Set(panelFormHeader, w.form) })
+	studioValidateServed(t, "skillDocumentRead", b)
+	studioValidateServed(t, "skillDocument", rec.Body.Bytes())
 	var doc skillDocument
 	if rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(rec.Body.Bytes(), &doc) != nil || doc.SchemaVersion != 1 || doc.Content != content || len(doc.Revision) != 71 {
 		t.Fatalf("read %d %s", rec.Code, rec.Body)
@@ -72,6 +75,9 @@ func (w skillWorld) prepare(t *testing.T, q map[string]string) string {
 	if p.Preview == nil || p.Preview.Form == "" {
 		t.Fatalf("no preview: %+v", p.Result)
 	}
+	if want := map[string]string{"create": "Create skill", "edit": "Save changes"}[q["action"]]; p.Preview.Confirm != want {
+		t.Fatalf("confirmation says %q, want %q", p.Preview.Confirm, want)
+	}
 	return p.Preview.Form
 }
 
@@ -81,6 +87,7 @@ func TestStudioSkillDocumentsPersonal(t *testing.T) {
 		t.Helper()
 		for _, suffix := range []string{"", "?identifiers=1"} {
 			rec := w.request("GET", studioSkillsPath+suffix, "", nil)
+			studioValidateServed(t, "skills", rec.Body.Bytes())
 			var out studioSkills
 			if json.Unmarshal(rec.Body.Bytes(), &out) != nil || !out.Documents || len(out.Skills) != count || strings.Contains(rec.Body.String(), "Private example") {
 				t.Fatalf("inventory %s", rec.Body)
@@ -90,12 +97,21 @@ func TestStudioSkillDocumentsPersonal(t *testing.T) {
 	checkList(0)
 	q := exampleCreate()
 	q["content"] += strings.Repeat("x", cortexskills.MaxFileBytes-len(q["content"]))
+	createBody, err := json.Marshal(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	studioValidateServed(t, "skillDocumentCreate", createBody)
 	token := w.prepare(t, q)
 	if _, err := os.Lstat(filepath.Join(w.home, ".agents")); !os.IsNotExist(err) {
 		t.Fatal("prepare created folders")
 	}
 	if r := w.post(t, "confirm", token, q); r.Result.Outcome != "done" {
 		t.Fatal(r.Result)
+	}
+	page := w.request("GET", "studio/skills?skill=review", "", nil)
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "data-skill-open") || strings.Contains(page.Body.String(), "Private example instructions.") {
+		t.Fatalf("embedded Skills inventory did not offer a private on-demand read (status %d)", page.Code)
 	}
 	checkList(1)
 	if w.post(t, "confirm", token, q).Result.Outcome != "review_again" || w.post(t, "prepare", w.form, q).Preview != nil {
@@ -106,6 +122,11 @@ func TestStudioSkillDocumentsPersonal(t *testing.T) {
 		t.Fatal("personal skill not editable")
 	}
 	edit := exampleEdit(doc, exampleFolder)
+	editBody, err := json.Marshal(edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	studioValidateServed(t, "skillDocumentEdit", editBody)
 	if r := w.post(t, "confirm", w.prepare(t, edit), edit); r.Result.Outcome != "done" {
 		t.Fatal(r.Result)
 	}

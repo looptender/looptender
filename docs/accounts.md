@@ -349,6 +349,12 @@ The catalog holds at most 64 entries.
 
 ## Remove an account from the catalog
 
+In unreleased Studio, open **Accounts**, choose the provider and select
+**Remove…** under the account name. Review the references before confirming.
+This requires a local session with changes enabled. In a build without the
+button, use `looptender accounts list` to find the connection ID, then run
+the command below.
+
     looptender accounts remove --id CONNECTION_ID [--revision REVISION] [--json]
 
 Removes only the catalog entry from `accounts.json` (and requires `--revision`

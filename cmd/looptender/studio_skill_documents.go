@@ -191,9 +191,9 @@ func (s *studioSkillSource) document(c *panelChanges, session, step string, q sk
 	}
 	expires := c.now().Add(panelHoldFormTTL)
 	c.keep(token, panelForm{key: "studio-skill-document", session: session, action: q.Action, digest: digest, expires: expires})
-	label, folder := "Create", q.Folder
+	label, confirm, folder := "Create", "Create skill", q.Folder
 	if q.Action == "edit" {
-		label, folder = "Edit", m.install.Folder
+		label, confirm, folder = "Edit", "Save changes", m.install.Folder
 	}
 	return panelChangeReply{
 		SchemaVersion: studioSchemaVersion,
@@ -201,9 +201,9 @@ func (s *studioSkillSource) document(c *panelChanges, session, step string, q sk
 			Action: q.Action, Key: "skills", Title: label + " " + q.Name,
 			Lines: []dockText{
 				txt(folder + "/" + q.Name + "/SKILL.md"),
-				txt(fmt.Sprintf("Save %d bytes. A harness may load these instructions.", len(q.Content))),
+				txt(fmt.Sprintf("Save %d bytes. Your agent may load these instructions.", len(q.Content))),
 			},
-			Confirm: label, Form: token, ExpiresAt: expires,
+			Confirm: confirm, Form: token, ExpiresAt: expires,
 			Lost:    "Refresh Skills to check whether the file was saved.",
 			Refused: "Review the skill again.",
 		},
