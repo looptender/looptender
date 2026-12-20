@@ -68,7 +68,7 @@ func (a *Adapter) PlaceOf(ctx context.Context, thread string) (Place, error) {
 	if !childIDPattern.MatchString(thread) {
 		return Place{}, errors.New("bb thread show: invalid thread id")
 	}
-	out, err := a.run(ctx, "", "thread", "show", thread, "--json")
+	out, err := a.showThread(ctx, thread)
 	if code, ok := envelopeError(out); ok {
 		return Place{}, errors.New("bb thread show: " + code)
 	}
@@ -99,7 +99,7 @@ func (a *Adapter) InfoOf(ctx context.Context, thread string) (ThreadInfo, error)
 	if !childIDPattern.MatchString(thread) {
 		return ThreadInfo{}, errors.New("bb thread show: invalid thread id")
 	}
-	out, err := a.run(ctx, "", "thread", "show", thread, "--json")
+	out, err := a.showThread(ctx, thread)
 	if code, ok := envelopeError(out); ok {
 		return ThreadInfo{}, errors.New("bb thread show: " + code)
 	}

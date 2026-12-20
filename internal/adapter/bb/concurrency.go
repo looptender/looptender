@@ -49,7 +49,7 @@ func (a *Adapter) ReadThreadHostID(ctx context.Context, thread string) (string, 
 	if thread == "" {
 		return "", errConcurrencyLimitUnavailable
 	}
-	out, err := a.run(ctx, "", "thread", "show", thread, "--json")
+	out, err := a.showThread(ctx, thread)
 	if err != nil || len(out) == 0 || len(out) > concurrencyLimitMaxOutput {
 		return "", errConcurrencyLimitUnavailable
 	}

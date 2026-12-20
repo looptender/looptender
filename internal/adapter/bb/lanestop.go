@@ -51,7 +51,7 @@ func (a *Adapter) showLane(ctx context.Context, id, parent string) (info adapter
 	if !childIDPattern.MatchString(id) {
 		return info, false
 	}
-	out, err := a.run(ctx, "", "thread", "show", id, "--json")
+	out, err := a.showThread(ctx, id)
 	if code, bad := envelopeError(out); bad {
 		return info, code == "thread_not_found"
 	}

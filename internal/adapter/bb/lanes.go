@@ -267,7 +267,7 @@ func (a *Adapter) InspectLane(ctx context.Context, id string) decide.LaneFacts {
 	if !childIDPattern.MatchString(id) || id == a.cfg.Thread {
 		return f
 	}
-	out, err := a.run(ctx, "", "thread", "show", id, "--json")
+	out, err := a.showThread(ctx, id)
 	if err != nil || ctx.Err() != nil {
 		return f
 	}
