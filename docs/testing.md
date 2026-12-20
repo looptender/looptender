@@ -345,8 +345,8 @@ Deliberately broken builds exercise selected assertions. For the handoff scenari
 In a full [Checks run](../.github/workflows/checks.yml), Ubuntu runs the
 scenario suite across three [race partitions](../scripts/ci-race.py).
 The [macOS runner](../scripts/ci-macos-race.py) selects platform tests and
-omits the scenario package. The Windows processes job runs a separate
-takeover step. [All six takeover journeys passed](https://github.com/looptender/looptender/actions/runs/50594809499/job/156116435917)
+omits the scenario package. The Windows processes job runs three scenario steps
+against the built CLI. [All six takeover journeys passed](https://github.com/looptender/looptender/actions/runs/50594809499/job/156116435917)
 on `a4d1302e`.
 
 - `TestScenarioIncidentTakeover`
@@ -358,10 +358,19 @@ on `a4d1302e`.
 
 The Windows harness sets `APPDATA` and `LOCALAPPDATA` under its temporary home.
 These journeys need no check termination, unwritable directory or daemon.
-The Windows processes job selects the [damaged record scenarios](#fault-injection-t3)
-in separate steps for Stop and Pause. The Pause step selects only the empty,
-truncated and garbage `control.json` cases of `TestFaultDamagedRecord`.
-The [Windows freeze refusal](#damaged-control-freeze-fixtures-v040) runs separately.
+
+The other two steps select [damaged-record scenarios](#fault-injection-t3).
+[Windows access diagnostics (processes)](https://github.com/looptender/looptender/actions/runs/50606416798/job/156152679761)
+ran and passed all eight refusal cases on `0316b779`.
+
+- Stop (#1352) runs all five cases of `TestFaultStopDamagedControl`.
+- Pause (#1355) runs only the empty, truncated and garbage `control.json`
+  cases of `TestFaultDamagedRecord`.
+
+Both commands exited 1 and left the damaged bytes unchanged. Neither Stop
+nor Pause took effect. The three `KNOWN FAILURE` markers on Pause track
+only the missing Windows freeze. The [direct helper test](#damaged-control-freeze-fixtures-v040)
+runs in a separate job. Full macOS and Windows scenario runs remain open.
 
 ## Fault injection (T3)
 
@@ -416,8 +425,8 @@ This scenario never calls `stop`.
 
 **Stop before any freeze.** In unreleased source (#1349),
 [`TestFaultStopDamagedControl`](../internal/scenario/fault_test.go) runs the
-built binary's `stop` directly on empty, truncated or invalid JSON and on a
-record with an invalid timestamp. It requires exit 1, empty stdout and only
+built binary's `stop` directly on an empty file, truncated JSON, two garbage
+inputs and a record with an invalid timestamp. It requires exit 1, empty stdout and only
 `control.json: invalid control record` on stderr. The original bytes, BB call
 log and send record stay unchanged. The fixture observes no send, provider
 probe, connectivity check or report.
@@ -850,7 +859,7 @@ These results come from runs of the full bundle. A VM result covers that configu
 | Ubuntu 26.04 LTS ARM64 | test bundle in a Parallels VM, run as an ordinary user | all 18 test packages pass, including end-to-end, headless runner, and lock tests | x86-64 |
 | Windows 11 Arm (build 26300) | test bundle in a Parallels VM | all 18 test packages pass, including the Windows lock and the headless runner's lifecycle, error, and stop tests | the end-to-end CLI tests (POSIX only), x64 |
 
-The full workflow runs the Go suite on Ubuntu x86-64, selects native macOS tests, cross-compiles for Windows and runs selected diagnostics, control/storage, transfer and startup tests plus [six takeover journeys](#native-scenario-coverage-t4) on Windows, in four jobs: `Windows access diagnostics (storage and controls)`, `Windows access diagnostics (tasks and setup)`, `Windows access diagnostics (adapters, accounts and runs)` and `Windows access diagnostics (processes)`. None of them is the full POSIX CLI suite. Cite the specific Actions run and jobs when reporting results.
+The full workflow runs the Go suite on Ubuntu x86-64, selects native macOS tests, cross-compiles for Windows and runs selected diagnostics, control/storage, transfer and startup tests plus [takeover and damaged-control scenarios](#native-scenario-coverage-t4) on Windows, in four jobs: `Windows access diagnostics (storage and controls)`, `Windows access diagnostics (tasks and setup)`, `Windows access diagnostics (adapters, accounts and runs)` and `Windows access diagnostics (processes)`. None of them is the full POSIX CLI suite. Cite the specific Actions run and jobs when reporting results.
 
 Two required-check workflows produce the six checks on a pull request. The separate panel web-guidance workflow is advisory and is described below. `checks.yml` runs the build, test, four Windows and plugin jobs when a pull request is opened, pushed to or reopened, on pushes to `main`, and on manual dispatch. `contributions.yml` runs only `Contribution metadata`, the one check that reads the title and description, and also runs when those are edited. The same check refuses a pull request that adds or changes a file which is larger than 1 MB or begins like a compiled executable (Mach-O, ELF or PE), naming the path and its size, unless the path is listed in `scripts/contribution-file-allowlist.txt`. That list is empty: when the rule was added nothing on `main` was over 1 MB (the largest file was 140 KB) or began like an executable. It also refuses a text file the change adds or changes that has git conflict markers (a line beginning `<<<<<<< ` or `>>>>>>> `, or exactly `=======`), naming the lines, unless the path is in `scripts/conflict-marker-allowlist.txt`, which is empty too. A merge committed with its conflicts unresolved had put markers in `docs/roadmap.md` on `main` (#162) without any check noticing. It also refuses a title or description that names a BB thread ID (`thr_` and exactly ten lowercase letters or digits, unless it contains `example`) or an absolute home path (`/Users/<name>` or `/home/<name>`, with or without a trailing slash, except `example`, `runner`, `linuxbrew` and `Shared`), giving the line but not the match. It reads the literal `\n` with which the workflow joins title and body as a line break, so the body's first line is checked like any other, attribution credits included. No rule tries to recognise a description pasted from another repository's pull request: no signal in the text says reliably where it came from, and links to other repositories' pull requests are legitimate citations. It fails closed if either revision is unavailable or the revisions have no common ancestor. It also refuses removal or alteration of the exact `## Unreleased` heading, a line added under it in `CHANGELOG.md`, and a `changelog.d/` fragment that is empty, has a Markdown ATX heading, is not a regular file with Git mode `100644`, or is not a lower-case `.md` file directly in that directory: entries go in fragments so pull requests stop conflicting on the top of one file (see [changelog.d/README.md](../changelog.d/README.md)). `scripts/check-contributions.sh --scan-tree <commit>` applies the rule to every file of a commit, and `scripts/check-contributions-test.sh` is its table test, run by the Ubuntu job. Editing a description therefore re-runs that one job and leaves the other five results on the head commit untouched; it does not start or cancel a build. The two results come from different runs, so cite both run links when the metadata check matters. Changing a pull request's base branch does not by itself re-run the build jobs: merge the new base into the branch, which branch protection requires anyway, or close and reopen the pull request.
 
