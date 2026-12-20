@@ -236,6 +236,9 @@ jobs:
       - name: Verify explicit saved PR observation reads on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -race -v ./cmd/looptender -run '^TestDockPRDelivery' -count=1
+      - name: Verify Pause refuses to freeze damaged control records on Windows
+        if: steps.scope.outputs.scope != 'docs'
+        run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^TestControlFreezeUnsupported$' -count=1
       - name: Verify registered client status and controls on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test ./cmd/looptender -run '^TestClient' -count=1
