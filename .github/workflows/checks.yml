@@ -547,12 +547,32 @@ jobs:
         run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^TestStartBackgroundProcess$' -count=20 -timeout=6m
       - name: Run the takeover scenarios that need no Unix-only hook on Windows
         if: steps.scope.outputs.scope != 'docs'
+        env:
+          CI_GO_EXPECT_PASS: |
+            TestScenarioIncidentTakeover
+            TestScenarioIncidentNoFallback
+            TestScenarioIncidentWakePolicy
+            TestScenarioArmedIncidentReplacesBlockedLanes
+            TestScenarioArmedIncidentOldLimitResets
+            TestScenarioTransferWithMixedChildren
         run: python scripts/ci-go-test-ran.py go test -v ./internal/scenario -run '^(TestScenarioIncidentTakeover|TestScenarioIncidentNoFallback|TestScenarioIncidentWakePolicy|TestScenarioArmedIncidentReplacesBlockedLanes|TestScenarioArmedIncidentOldLimitResets|TestScenarioTransferWithMixedChildren)$' -count=1 -timeout=8m
       - name: Verify Stop refuses a damaged control record on Windows
         if: steps.scope.outputs.scope != 'docs'
+        env:
+          CI_GO_EXPECT_PASS: |
+            TestFaultStopDamagedControl/empty
+            TestFaultStopDamagedControl/truncated
+            TestFaultStopDamagedControl/garbage_Q
+            TestFaultStopDamagedControl/garbage_Z
+            TestFaultStopDamagedControl/timestamp
         run: python scripts/ci-go-test-ran.py go test -v ./internal/scenario -run '^TestFaultStopDamagedControl$' -count=1 -timeout=8m
       - name: Verify Pause refuses a damaged control record on Windows
         if: steps.scope.outputs.scope != 'docs'
+        env:
+          CI_GO_EXPECT_PASS: |
+            TestFaultDamagedRecord/control.json/empty
+            TestFaultDamagedRecord/control.json/truncated
+            TestFaultDamagedRecord/control.json/garbage
         run: python scripts/ci-go-test-ran.py go test -v ./internal/scenario -run '^TestFaultDamagedRecord$/^control[.]json$/^(empty|truncated|garbage)$' -count=1 -timeout=8m
       - name: Work skipped for a documentation-only change
         if: steps.scope.outputs.scope == 'docs'
