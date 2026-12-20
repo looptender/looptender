@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,6 +44,8 @@ var studioGroupLabels = map[string]string{
 	studioGroupHandedOff: "Handed off",
 }
 
+var studioBBChildKey = regexp.MustCompile(`^[0-9a-f]{24}$`)
+
 var studioLaneNeedsPerson = map[string]bool{"error": true, "unknown": true, "no_handoff": true, "failed": true}
 
 var studioGroupOrder = map[string]int{studioGroupLive: 0, studioGroupPaused: 1, studioGroupHandedOff: 2}
@@ -61,6 +64,7 @@ var studioNativePhrases = map[string]string{
 }
 
 type studioWorkLane struct {
+	OrganizeKey string             `json:"organizeKey,omitempty"`
 	ID          string             `json:"id"`
 	Kind        string             `json:"kind"`
 	Name        string             `json:"name"`
@@ -218,6 +222,25 @@ func studioChildLane(ln dockLane, identifiers bool) studioWorkLane {
 	return studioWorkLane{ID: "bb-" + strconv.Itoa(ln.Number), Kind: "bb", Name: name, Harness: "bb", State: ln.State, Phrase: ln.Phrase}
 }
 
+func studioBBOrganizeKeys(loop string, lanes []dockLane) map[string]string {
+	if !panelKeyPattern.MatchString(loop) {
+		return nil
+	}
+	keys := make(map[string]string, len(lanes))
+	for _, lane := range lanes {
+		if !studioBBChildKey.MatchString(lane.Key) {
+			continue
+		}
+		if _, seen := keys[lane.Key]; seen {
+			keys[lane.Key] = ""
+			continue
+		}
+		sum := sha256.Sum256([]byte("looptender-studio-work-bb-v1\x00" + loop + "\x00" + lane.Key))
+		keys[lane.Key] = "bb-" + hex.EncodeToString(sum[:12])
+	}
+	return keys
+}
+
 func buildStudioWork(r dockReport, native studioNativeLanes) studioWork {
 	out := studioWork{Availability: "available", Usage: "not_reported", PullRequests: "not_looked_up",
 		QuietAfterSeconds: int64(studioQuietAfter / time.Second), Items: []studioWorkItem{}}
@@ -266,8 +289,13 @@ func buildStudioWork(r dockReport, native studioNativeLanes) studioWork {
 			add(studioNativeLane(ln, r.Identifiers))
 		}
 		availability := studioLaneAvailability(l.Lanes.Availability)
+		var organizeKeys map[string]string
+		if r.Identifiers {
+			organizeKeys = studioBBOrganizeKeys(l.Key, l.Lanes.Lanes)
+		}
 		for _, ln := range l.Lanes.Lanes {
 			lane := studioChildLane(ln, r.Identifiers)
+			lane.OrganizeKey = organizeKeys[ln.Key]
 			lane.Stale = availability == "stale"
 			lane.Reason = studioLaneReason(ln.State, availability)
 			if at := l.Children.CheckedAt; at != nil {

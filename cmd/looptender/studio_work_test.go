@@ -175,6 +175,9 @@ func TestStudioWorkLocalIdentifiersAndRedaction(t *testing.T) {
 	if len(localWork.Items) != 1 || len(localWork.Items[0].Lanes) != 3 {
 		t.Fatalf("local work: %+v", localWork)
 	}
+	if localWork.Items[0].Lanes[0].OrganizeKey != "" {
+		t.Fatal("native lane has a BB display key")
+	}
 	if got := localWork.Items[0].Lanes[0].Route; got != "claude-b" {
 		t.Errorf("local native route=%q, want claude-b", got)
 	}
@@ -295,5 +298,80 @@ func TestStudioChildLaneIsNamedByItsTitle(t *testing.T) {
 				t.Errorf("id = %q, want the lane number", got.ID)
 			}
 		})
+	}
+}
+
+func TestStudioWorkOrganizeKeyFollowsChild(t *testing.T) {
+	const loop = "l000000000001"
+	const child = "0123456789abcdef01234567"
+	const other = "abcdef0123456789abcdef01"
+	const hidden = "bb-50800c04cb9fd8249a5a4192"
+	rows := func(key, availability string, children ...runsChild) []studioWorkLane {
+		r := runsLoop{Blocker: runsBlocker{Availability: availability, Children: children}}
+		lanes := dockLaneList(r, true, true, true, nil, dockNow)
+		for i := range lanes.Lanes {
+			lanes.Lanes[i].Title = "Review"
+			if availability == blockerBeforeHold {
+				lanes.Lanes[i].Title = "Revised"
+			}
+		}
+		report := dockReport{Identifiers: true, Loops: []dockLoop{{Key: key, Lanes: lanes}}}
+		return buildStudioWork(report, studioNativeLanes{}).Items[0].Lanes
+	}
+	a := runsChild{Ref: "child:" + child, Status: "error"}
+	b := runsChild{Ref: "child:" + other, Status: "error"}
+	first := rows(loop, blockerListed, a)
+	if first[0].ID != "bb-1" || first[0].OrganizeKey != hidden || first[0].State != "failed" {
+		t.Fatalf("first listing: %+v", first)
+	}
+	inserted := rows(loop, blockerListed, b, a)
+	replacement := inserted[0].OrganizeKey
+	if inserted[1].OrganizeKey != hidden || inserted[1].ID != "bb-2" || replacement == "" || replacement == hidden {
+		t.Fatalf("insertion: %+v", inserted)
+	}
+	reordered := rows(loop, blockerListed, a, b)
+	if reordered[0].OrganizeKey != hidden || reordered[1].OrganizeKey != replacement {
+		t.Fatalf("reorder: %+v", reordered)
+	}
+	a.Status = "active"
+	changed := rows(loop, blockerBeforeHold, a, b)
+	if changed[0].OrganizeKey != replacement || changed[1].OrganizeKey != hidden || !changed[1].Stale || changed[1].State != "working" || changed[1].Name != "Revised" {
+		t.Fatalf("changed listing: %+v", changed)
+	}
+	if got := rows(loop, blockerListed, b)[0]; got.ID != "bb-1" || got.OrganizeKey != replacement {
+		t.Fatalf("replacement: %+v", got)
+	}
+	if got := rows("l000000000002", blockerListed, a)[0].OrganizeKey; got == hidden || got == "" {
+		t.Fatalf("other loop: %q", got)
+	}
+}
+
+func TestStudioWorkOmitsUnsafeOrganizeKeys(t *testing.T) {
+	const child = "0123456789abcdef01234567"
+	for _, tc := range []struct {
+		loop        string
+		identifiers bool
+		keys        []string
+	}{
+		{"l000000000001", false, []string{child}},
+		{"", true, []string{child}},
+		{"not-a-loop", true, []string{child}},
+		{"l000000000001", true, []string{child, child, "", "thr_example", strings.ToUpper(child), child[:23], child + "0", "child:" + child}},
+	} {
+		l := dockLoop{Key: tc.loop}
+		for i, key := range tc.keys {
+			l.Lanes.Lanes = append(l.Lanes.Lanes, dockLane{Number: i + 1, Key: key})
+		}
+		work := buildStudioWork(dockReport{Identifiers: tc.identifiers, Loops: []dockLoop{l}}, studioNativeLanes{})
+		body, err := json.Marshal(work)
+		if err != nil || strings.Contains(string(body), "organizeKey") || strings.Contains(string(body), child) || strings.Contains(string(body), "thr_example") {
+			t.Fatalf("unsafe work: %s, %v", body, err)
+		}
+		for i, row := range work.Items[0].Lanes {
+			n := strconv.Itoa(i + 1)
+			if row.ID != "bb-"+n || row.Name != "Lane "+n {
+				t.Fatalf("fallback: %+v", row)
+			}
+		}
 	}
 }

@@ -95,7 +95,10 @@ segments shortened), its `modifiedAt`, and each root's `skipped` and
 `stoppedAt`; this command shows names, `skipped` and `stoppedAt` only with
 `--private`. Full paths and link
 targets are identifiers there and are sent only when the reader asks for
-them. It is read-only like this command.
+them. The inventory remains read-only. A separate unreleased
+[personal skill document API](studio-api.md#personal-skill-documents) lets a
+person read instructions on demand and review creating or editing a direct
+personal copy in their local Studio session.
 
 ## Acquisition boundary
 

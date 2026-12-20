@@ -90,6 +90,7 @@ type studioSkillGroup struct {
 }
 
 type studioSkills struct {
+	Documents     bool               `json:"documents,omitempty"`
 	SchemaVersion int                `json:"schemaVersion"`
 	ReadAt        time.Time          `json:"readAt"`
 	Coverage      string             `json:"coverage"`
@@ -182,15 +183,15 @@ func studioSkillRouteFolders(accountsDir string) studioSkillRouteRead {
 
 var studioSkillRouteLayouts = map[string]string{"claude-code": "claude", "codex": "codex"}
 
-func studioSkillInsideAccounts(accountsDir, dir string) bool {
-	rel, err := filepath.Rel(accountsDir, dir)
+func skillPathWithin(parent, dir string) bool {
+	rel, err := filepath.Rel(parent, dir)
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
 func studioSkillAccountFolders(accountsDir string, catalog accounts.File) []string {
 	out := []string{}
 	for _, e := range catalog.Entries {
-		if dir := filepath.Clean(e.Directory); e.Mode == "explicit_directory" && studioSkillInsideAccounts(accountsDir, dir) && !slices.Contains(out, dir) {
+		if dir := filepath.Clean(e.Directory); e.Mode == "explicit_directory" && skillPathWithin(accountsDir, dir) && !slices.Contains(out, dir) {
 			out = append(out, dir)
 		}
 	}
@@ -204,7 +205,7 @@ func studioSkillRouteFoldersFrom(accountsDir string, catalog accounts.File, rout
 		if e.Mode != "explicit_directory" || studioSkillRouteLayouts[e.Provider] == "" {
 			continue
 		}
-		if dir := filepath.Clean(e.Directory); studioSkillInsideAccounts(accountsDir, dir) {
+		if dir := filepath.Clean(e.Directory); skillPathWithin(accountsDir, dir) {
 			folders[e.Provider+"\x00"+dir] = true
 		}
 	}
@@ -290,6 +291,10 @@ func (s *studioSkillSource) read(identifiers bool) ([]byte, error) {
 }
 
 func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
+	return s.inventory(identifiers, nil)
+}
+
+func (s *studioSkillSource) inventory(identifiers bool, match *skillDocumentMatch) (studioSkills, error) {
 	home, _ := s.home()
 	shown := func(p string) string {
 		if !identifiers {
@@ -362,6 +367,9 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 		}
 		return shown(p)
 	}
+	if match != nil {
+		match.home, match.routes, match.roots = home, read, roots
+	}
 	scanned, obs := s.scan(roots)
 	report := cortexskills.Build(scanned, obs, true)
 	out := studioSkills{SchemaVersion: studioSchemaVersion, ReadAt: s.now().UTC(), Coverage: report.Coverage, Discovery: report.Discovery,
@@ -431,6 +439,11 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 		if sk.State == "broken_link" {
 			g.Broken++
 		}
+		if match != nil && name == match.name && in.Location == match.location && in.Digest == match.digest {
+			match.count++
+			match.group = g
+			match.install, match.observation = in, obs[i]
+		}
 		g.Installations = append(g.Installations, in)
 	}
 	sort.SliceStable(order, func(i, j int) bool {
@@ -443,6 +456,9 @@ func (s *studioSkillSource) build(identifiers bool) (studioSkills, error) {
 		if len(out.Skills) >= studioSkillsMaxGroups {
 			out.Omitted++
 			continue
+		}
+		if match != nil && match.group == g {
+			match.visible = true
 		}
 		out.Skills = append(out.Skills, *g)
 	}
@@ -524,7 +540,7 @@ func firstNonEmptyText(values ...string) string {
 	return ""
 }
 
-func (s *studioAPI) serveSkills(w http.ResponseWriter, r *http.Request, rest string) bool {
+func (s *studioAPI) serveSkills(w http.ResponseWriter, r *http.Request, rest string, h *panelHandler, session string) bool {
 	if rest != studioSkillsPath {
 		return false
 	}
@@ -535,7 +551,17 @@ func (s *studioAPI) serveSkills(w http.ResponseWriter, r *http.Request, rest str
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(body)
+	if h.skillDocumentsAllowed(session) {
+		var report studioSkills
+		if json.Unmarshal(body, &report) != nil {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return true
+		}
+		report.Documents = true
+		_ = json.NewEncoder(w).Encode(report)
+	} else {
+		_, _ = w.Write(body)
+	}
 	return true
 }
 

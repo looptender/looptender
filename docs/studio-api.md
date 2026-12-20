@@ -50,6 +50,7 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/work/new/coordinator/names/rename` | `POST`: show one coordinator under its proposed name |
 | `/s/<segment>/api/v2/work/new/coordinator/names/undo` | `POST`: put back the name a rename replaced |
 | `/s/<segment>/api/v2/skills` | read-only installed skills inventory ([below](#skills-read-only)) |
+| `/s/<segment>/api/v2/skills/{read,prepare,confirm}` | [Personal skill documents](#personal-skill-documents), local POST only |
 | `/s/<segment>/api/v2/schedules` | owned schedules with computed next runs, last run, caps and hold status ([below](#schedules)) |
 | `/s/<segment>/api/v2/schedules/prepare` | `POST`: prepare enabling or disabling an existing owned schedule, returns a review ([below](#schedules)) |
 | `/s/<segment>/api/v2/schedules/confirm` | `POST`: carry out a reviewed schedule enable or disable, once ([below](#schedules)) |
@@ -386,6 +387,22 @@ Rules:
   read and `unavailable` when the registry could not. `usage` stays
   `not_reported` and `pullRequests` stays `not_looked_up` until later schemas
   add structured figures; surfaces show a dash, never a zero.
+- **Local BB display preferences.** Embedded local Studio and local snapshots
+  with `?identifiers=1` may include `work.items[].lanes[].organizeKey` on BB
+  lanes. The opaque key is `bb-` followed by 24 lowercase hexadecimal digits
+  derived from a domain-separated SHA-256 hash of the loop key and child
+  reference. It follows the child through reordering, title and state changes.
+  A stale listing keeps its stale status. A different child at the same
+  position gets a different key. Keep using the positional `id` for selection
+  and links. If the key is absent, skip saving preferences for that row.
+  It is omitted for missing, invalid or duplicate child references, invalid
+  loop keys, native lanes, redacted reads, remote Studio and cloud snapshots.
+  It grants no control over a lane.
+- **Organizing Work.** In All, hide failed or settled lanes or restore them.
+  Pending decisions stay visible and Needs you still lists every match.
+  Move a coordinator within its group or a lane within its coordinator.
+  These preferences use opaque keys in browser storage for this origin.
+  Changing the order leaves execution, routing and supervision unchanged.
 - **Work order and recency.** Each work item carries `group` (`live`,
   `paused` or `handed_off`) and its `groupLabel` ("Live", "Paused or idle",
   "Handed off"). `handed_off` is a loop whose control record says it was superseded,
@@ -1747,7 +1764,50 @@ document adds one root per such folder, after the user and project roots:
 
 In-process, a core that serves this also implements Studio's optional
 `SkillsBackend` interface, `Skills(ctx, identifiers bool)`, returning the
-same JSON.
+same inventory without the session-specific `documents` flag.
+
+### Personal skill documents
+
+Unreleased core API, tested with fictional files only. On macOS and Linux,
+local `GET api/v2/skills` adds `documents: true` for a person's session with
+`changes: "all"`. Treat an absent flag as unavailable. The inventory stays
+body-free. The three POSTs below require the same local session, origin and
+JSON headers as other panel changes. Agent, remote and cloud sessions have
+no access. Use `X-Keepgoing-Form` with the form from Info for read and prepare.
+
+- `api/v2/skills/read` takes `name` from the group and `location` and `digest`
+  exactly as displayed for one installation. A fresh inventory must match
+  one visible copy. Success returns `schemaVersion: 1`, `content` (the full
+  file), `revision` (an opaque SHA-256 revision), `editable` and an optional
+  `reason`. Render content as untrusted text. Keep it out of logs and storage.
+  Only regular, singly linked personal files can be read. Nested copies,
+  including synced copies, are read-only. Project and route copies and
+  paths through symbolic links are unavailable.
+- `api/v2/skills/prepare` takes `action`, `name` and the full new `content`.
+  For `create`, also send `folder`, one of `~/.agents/skills`,
+  `~/.codex/skills` or `~/.claude/skills`. The skill directory must be new.
+  For `edit`, instead send the original `location`, `digest` and `revision`.
+  Only direct `<name>/SKILL.md` copies in those three folders are editable.
+  The preview identifies the destination and size. Show the proposed text
+  alongside it for review.
+- `api/v2/skills/confirm` takes the same fields and values as prepare, with
+  `preview.form` in the header. The single-use review binds the session,
+  destination, current revision and proposed bytes. Core rechecks the target
+  before publishing a private file in the same directory. Creation never
+  replaces an existing file. A failed creation may leave empty directories.
+  Editing uses atomic rename. Avoid concurrent external writes between the
+  final check and rename. Refresh the inventory after saving.
+
+Saves require UTF-8 Markdown up to 64 KiB with scanner-valid YAML frontmatter
+(up to 16 KiB), a matching `name`, a nonempty string `description` and
+instructions after the closing delimiter. Use up to 64 lowercase ASCII
+letters or digits with single hyphens between words. The names `synced` and
+`managed` are reserved. Requests reject NUL and the replacement character.
+Read requests allow 4 KiB. Prepare and confirm allow 392 KiB of JSON for
+escaped text. Reviews and results use the standard schema 2 change reply,
+including result errors for unavailable copies and stale reviews. Malformed
+requests and failed access checks can return HTTP errors. Responses use
+`no-store`. These operations never run, install, sync, delete or enable skills.
 
 ## Settings and notices
 

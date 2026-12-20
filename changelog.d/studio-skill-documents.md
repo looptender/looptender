@@ -1,0 +1,1 @@
+- Added local Studio API support for reading skill instructions on demand and reviewing changes before creating or editing a personal `SKILL.md` on macOS and Linux. Synced copies remain read-only.
