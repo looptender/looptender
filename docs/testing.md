@@ -455,7 +455,24 @@ Coverage remains partial for records and command timeouts. The suite omits
 kills inside writes, power loss, live timeout runs and a successful Stop on
 damaged control.
 
-For zero-spend nightly upstream CLI and ACP drift checks in project CI (DR2), `.github/workflows/upstream-canary.yml` runs `scripts/upstream-canary.py` with offline unit tests in `scripts/upstream-canary-test.py` ([#1324](https://github.com/looptender/looptender/pull/1324)); live scheduled GitHub Actions execution remains open.
+## Nightly upstream canary (DR2)
+
+The [nightly workflow](../.github/workflows/upstream-canary.yml) runs the
+[canary](../scripts/upstream-canary.py) in project CI. It checks published
+versions, CLI help, the ACP registry schema and offline contracts. Run
+`python3 -B -m unittest scripts/upstream-canary-test.py` to exercise the
+[offline fixtures](../scripts/upstream-canary-test.py).
+
+On 2026-12-20 the scheduled [Nightly upstream CLI and ACP canary](https://github.com/looptender/looptender/actions/runs/50624945323)
+job succeeded on `cdd4d532` and opened [#1360](https://github.com/looptender/looptender/issues/1360)
+for drift. Claude Code 2.1.353 was outside the recorded versions and its help
+omitted `--max-turns`. The [Claude probe](../internal/adapter/runner/claude.go)
+requests one turn with that option. Help output alone cannot establish
+whether the CLI accepts or enforces it. Keep the turn limit in place.
+
+The registry schema and offline contracts passed. The check used help for
+login commands and did not sign in, call a model or perform an ACP handshake.
+Automatic issue closure still needs a clean scheduled run after drift.
 
 ## Standard route list
 
