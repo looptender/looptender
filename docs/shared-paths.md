@@ -3,7 +3,8 @@
 This feature is in development. The command and collector described here are
 not yet qualified for installed or live use. FC3 remains unchecked on the
 [roadmap](roadmap.md). The [implementation contract](design/fc3-shared-paths-contract.md)
-defines the source acceptance requirements.
+defines the source acceptance requirements. See also the
+[FC4 manual count proposal](design/fc4-manual-count.md).
 
 Shared-path counts help a coordinator notice when two conversations have changed
 some of the same tracked paths. They do not establish a semantic conflict,
