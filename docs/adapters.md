@@ -523,7 +523,7 @@ Unless a row says otherwise, none of these is fixed. Each needs a decision or is
 
 ## The adapter contract
 
-The matrix says what each adapter supports. The contract says what every adapter must do, whichever agent it drives, and is written as cases that run against any of them. `looptender adapter check --list` prints it:
+`looptender adapter check --list` lists the contract cases without running them. See [offline coverage by adapter](#offline-coverage-by-adapter) for the cases the test suite exercises and skips.
 
 | Case | Contract |
 | --- | --- |
@@ -544,7 +544,7 @@ The matrix says what each adapter supports. The contract says what every adapter
 | `writes-stay-inside` | Nothing is created, changed or removed in the project, the home directory or the temporary directory. |
 | `declared-matches` | Every capability the adapter declares (exact resume, can be stopped, structured errors, structured waiting) passed its case. |
 
-The cases live in `internal/adapter/conformance`. The test suite runs applicable cases against the process adapter, the headless Claude Code, Codex and Grok Build adapters and an agent defined in configuration, each built by the real factory and driven by a stand-in executable that is put into each situation in turn. The Codex stand-in fails the way the recorded Codex limit does: the turn's output carries only prose, and the limit is told from any other failure by what the stand-in's app-server answers. A second test breaks an in-memory adapter in twenty-seven ways and requires each fault to fail its own case with a message that says what to change.
+The cases live in `internal/adapter/conformance`. The [offline suite](testing.md#adapter-contract-suite-t1) uses stand-ins and fictional event files to exercise applicable cases. The Codex stand-in fails the way the recorded Codex limit does: the turn's output carries only prose, and the limit is told from any other failure by what the stand-in's app-server answers. [Fault tests](../internal/adapter/conformance/faults_test.go) break an in-memory adapter and require each injected fault to fail its own case with a useful diagnostic. The two file permission cases skip on Windows and when running as root.
 
 Grok Build-specific factory fixtures also reconstruct the adapter after an initialized
 turn without a terminal result, then verify exact resume and unchanged private
@@ -556,7 +556,7 @@ new provider support or a port to `runner.Spec`; see
 [`TestCursorConformanceInitializedFailureResumesExactly`](../internal/adapter/conformance/cursor_test.go)
 and `TestCursorConformanceUnsafeLifecycleNeverReplays`.
 
-These offline results use stand-ins and fictional event files.
+### Offline coverage by adapter
 
 | Adapter | Result |
 | --- | --- |
@@ -564,6 +564,7 @@ These offline results use stand-ins and fictional event files.
 | Headless Claude Code | Passes the staged cases, including `bounded-output` (8 MiB observation limit; private output files are not capped). `waiting-on-person` does not apply: it has no such state. |
 | Headless Codex | The same as Claude Code. |
 | Grok Build | Passes applicable shared cases through the real factory with a fictional CLI (v0.4.0). Declares exact resume and owned stop; waiting and typed errors are unsupported/skipped. Separate prose/stderr checks require unknown classification. No real CLI/account/version is queried. |
+| Generic ACP | [`TestGenericACPRunnerKeepsTheContract`](../internal/adapter/conformance/acp_generic_test.go) exercises the runner against a fictional agent over standard input and output. It reports skipped cases separately. |
 | Antigravity ACP | Passes the staged cases with a stand-in ACP agent (`TestAntigravityRunnerKeepsTheContract`). Its contract declares structured waiting (permission requests become a saved interaction hold), which the stand-in cannot stage yet, so `declared-matches` reports it as declared but unchecked. |
 | Agent defined in configuration | A definition written only from a fictional agent's documented interface (start, resume with a session field, exit codes and result fields for finished, waiting and errors, a limits command) passes every staged case (`TestBuiltInAdaptersKeepTheContract/custom`). Its declarations come from the definition's capabilities. A turn that ends on the waiting rule is reported once as a deferred interaction. Failing controls: the same definition with the documented limit code unmapped fails `structured-errors-only`, and with a wrong waiting exit code fails `waiting-on-person`; both fail `declared-matches` (`TestAMisstatedDefinitionFailsTheSuite`). No real agent has been run from a definition. |
 | Sessionpipe (observation only) | [`TestSessionpipeObservation`](../internal/adapter/conformance/sessionpipe_test.go) builds the adapter through the factory with private fictional tier-0 event files. It passes `one-state`, `known-situations`, `never-guess` (malformed input with no prior state), `waiting-on-person` and `declared-matches`. Replacing a permission request with idle attention makes the waiting case fail. The other eleven cases are skipped. This covers observation only. |
@@ -594,7 +595,7 @@ For a loop on the process adapter this attempts one invocation of the configured
 
 The cases that need the agent put into a situation are listed as skipped: they cannot be staged against a real agent, and the kit is not yet something a wrapper's author can run against their own stand-in.
 
-It is refused for every other adapter, before anything is built or started, because their status reads are not free of side effects: a BB read advances the loop's saved position in the thread's log and takes notices a check is waiting for, a Codex read of a failed turn starts the Codex app-server, and a Claude Code, Codex or Grok Build read saves the session a finished turn reported. The conformance suite covers Claude Code, Codex and Grok Build with stand-ins; BB relies on its separate adapter fixtures. Grok Build remains refused by the status-only command: offline conformance does not authorize live staging.
+It is refused for every other adapter, before anything is built or started, because their status reads are not free of side effects: a BB read advances the loop's saved position in the thread's log and takes notices a check is waiting for, a Codex read of a failed turn starts the Codex app-server, and a Claude Code, Codex or Grok Build read saves the session a finished turn reported. The [offline suite](#offline-coverage-by-adapter) stages BB cases with a fictional `bb` CLI. Offline coverage leaves the process-only restriction in place.
 
 The command never invokes the configured resume or stop program. Recognizing `restricted` or `refused` does not authorize failover; the existing decision rules keep both on the current route. Prose alone remains unknown. A way to send one test prompt to a real agent would have to pass the same ownership, pause and stop rules as a check, count against the send limit and appear in the timeline; that is a [roadmap](roadmap.md) item, not part of this command.
 

@@ -1,0 +1,1 @@
+- `looptender adapter check --list` now points to offline coverage by adapter and makes clear that listing cases runs no checks.

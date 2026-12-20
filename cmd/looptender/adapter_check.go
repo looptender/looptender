@@ -187,7 +187,7 @@ func printAdapterCheck(e env, r adapterCheckReport, asJSON, listing bool) int {
 		}
 	} else {
 		if listing {
-			fmt.Fprintln(e.stdout, "The adapter contract. Offline stand-ins cover process, Claude Code, Codex and Grok Build (formerly Cursor, adapter `cursor`); Grok Build typed-error and waiting cases, other adapters and integrator staging are not covered.")
+			fmt.Fprintln(e.stdout, "Adapter contract cases. --list runs no checks. See docs/adapters.md#offline-coverage-by-adapter for fixture results. Grok Build (formerly Cursor, adapter `cursor`) skips typed-error and waiting cases. Integrators cannot stage cases with their own stand-ins yet.")
 		} else {
 			fmt.Fprintf(e.stdout, "Adapter contract check: %s adapter, target %s.\n", r.Adapter, r.Target)
 			fmt.Fprintln(e.stdout, "This check attempts only the configured status command; construction or launch failure can prevent execution. It never invokes resume or stop and does not itself write loop state. The status program is not sandboxed and may have its own side effects. Cases needing stand-ins run only in the test suite.")
