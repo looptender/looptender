@@ -272,6 +272,8 @@ Unreleased source includes an explicit BB [shared-path observation](shared-paths
 for saved references: bounded tracked-path intersection counts on a selected device,
 with anonymous defaults and opt-in identifiers. The initial native profile is
 Darwin-only; counts are not semantic conflicts, ownership or merge readiness.
+The separate [collision-key evaluator](testing.md#fc4-collision-keys) is internal.
+The BB command accepts no collision rules and reports no collision keys.
 
 - [Explicit duplicate-goal comparison](goal-duplicates.md) (unreleased, selected local metadata only; no semantic work inference or automatic controls).
 - [Shared agent engineering workflow](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md) connects the source skill and coding handoffs; installed distribution, agent compliance and outcome improvements remain unverified.

@@ -556,6 +556,36 @@ Blockers are covered at each layer: the waiting record and its schema upgrade in
 
 Not exercised: a service-managed daemon restart, a host reboot, power loss (the flush before replacement is not tested), a real provider session, a real scheduler supplying a routine identity (only the flag was exercised), and any GUI reader. `keepgoing runs` has one [live check](run-discovery.md#live-check) on a BB target and one of [what a loop is waiting on](run-discovery.md#live-check-waiting-on), which showed a working child and the owner but not a failed, stuck or registered child; its headless, duplicate-name, registry and send traversal paths are fixture-only. Those need D4–D6 fixtures and live evidence where applicable. README artwork stays deferred.
 
+## T6 coverage and mutation evidence
+
+Run the [offline tests](../scripts/t6-coverage-mutation-test.py) with
+`python3 -B scripts/t6-coverage-mutation-test.py`. They use stand-ins for Go
+commands and check that each mutation matches the current source exactly once.
+Passing them gives no coverage percentage or mutation score.
+
+The [manual script](../scripts/t6-coverage-mutation.py) runs Go tests from a
+trusted checkout. With `--mode coverage` it measures statement coverage for
+`internal/decide` and the `bb`, `runner`, `process` and `sessionpipe` packages
+under `internal/adapter` by default.
+
+On 2026-12-20 all five packages passed locally on macOS with
+`python3 -B scripts/t6-coverage-mutation.py --mode coverage --json` at
+`d981f13c541a62f23b691c94563a0f1a04d43cb0` (`scripts/` and `internal/` identical
+to `145e93c1`). Statement coverage was 95.7% for `decide`, 94.2% for `bb`,
+87.8% for `runner`, 87.9% for `process` and 90.8% for `sessionpipe`.
+
+With `--mode mutation` the script changes one decision rule at a time in a
+temporary copy of the module files and `internal/`
+and runs `go test -count=1 ./internal/decide/...`. The copy follows symlinks.
+Omitting `--mode` runs both stages.
+
+Check a passing baseline and inspect each failure. Any nonzero test exit
+counts as `killed`, even a build failure. Use `--fail-on-survivor` to make
+survivors, timeouts and failures to apply a mutation fail the command.
+The script prints Markdown by default. `--markdown-out` writes that report
+to the chosen path. Keep `--json` output private until reviewed because it
+can include file paths and excerpts from test output.
+
 ## Adapter capability checks
 
 `go test ./internal/adapter/capability` compares the [adapter capability matrix](adapters.md) with the code: the decision inputs each adapter's source refers to, the adapters the factory builds, the optional interfaces each implements, which adapters a check records a session for, and that every reference in the matrix names a file and test that exist. It also fails when `docs/adapters.md` differs from the table it is generated from. It reads source files and runs no provider.
@@ -1999,6 +2029,22 @@ checks actual main-source dispatch placement/argument guard; it is not an
 installed-command or SDK test. Portable compilation is not native execution.
 Retain failed development runs and distinguish these fixtures from full external
 operation binding, installed/live acceptance and hosted checks.
+
+## FC4 collision keys
+
+Run `go test ./internal/sharedpaths -run '^TestCollision' -count=1` for the
+[collision fixtures](../internal/sharedpaths/collision_keys_test.go).
+[FindCollisions](../internal/sharedpaths/collision_keys.go) takes rules and
+lane paths in memory. With no rules it returns an empty report. Otherwise it
+normalizes and deduplicates paths per lane and reports a rule and key only
+when at least two distinct lanes match. For example, `^migrations/([0-9]+)_`
+groups different filenames by migration number. The fixtures also check key
+templates, stable ordering and invalid inputs.
+
+The evaluator reads no repository and writes or sends nothing. Its return
+value includes rule names, keys, lane IDs and matching paths. Validation
+errors can quote inputs, including raw paths. Keep both private. The
+[shared-paths command](shared-paths.md) does not call the evaluator.
 
 ## Connected shared-paths command
 
