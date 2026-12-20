@@ -481,12 +481,15 @@ func (s *studioAPI) settingsDoc(ctx context.Context, remoteMode, canEdit, identi
 	channels, omitted := readStudioNotificationChannels(registryDir, s.telegramDir)
 
 	identifiers := studioIdentifiersSettings{
-		Shown:           identifiersShown,
-		DefaultShown:    false,
-		CanRequest:      true,
-		QueryParam:      "identifiers=1",
-		AppliesTo:       []string{studioSnapshotPath, studioEventsPath, studioSkillsPath},
-		WithheldSummary: "Lane titles, native lane route names, hold notes, and skill file paths are withheld by default; secrets, tokens, webhook URLs, and transcripts are never returned.",
+		Shown:        identifiersShown,
+		DefaultShown: false,
+		CanRequest:   true,
+		QueryParam:   "identifiers=1",
+		AppliesTo: []string{
+			studioSnapshotPath, studioEventsPath, studioSkillsPath, studioSchedulesPath,
+			studioRoutesPath, studioApprovalsPath, studioAwayPath, studioWorkPrefix + "<key>/diagnostics",
+		},
+		WithheldSummary: "This choice applies across this tab. You can read activity and saved PR details for one loop. Schedules can show work folders and prompt file paths, Routes can request route and account IDs, and Approvals can include handoff details. Away can show file names and, only for a person who can start Away, question text. Local Studio already shows lane titles and hold notes.",
 	}
 	if remoteMode {
 		identifiers = studioIdentifiersSettings{

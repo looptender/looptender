@@ -1,0 +1,2 @@
+- Local Studio can show one loop’s check counts, context reading and saved PR summary on request with identifiers shown. Reading diagnostics does not contact GitHub or change the loop.
+- Seven-day activity counts exclude older checks when a saved daily summary ends before the period. Missing coverage keeps the counts marked as lower bounds.

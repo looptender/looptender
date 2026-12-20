@@ -588,6 +588,26 @@ go test -count=1 ./cmd/looptender -run '^TestClassic(SavedPRAndRunsDelivery|Usag
 These checks cover selected values. They do not test browser rendering,
 totals across loops, imported measurements, installed builds or live providers.
 
+## Studio diagnostics for one loop
+
+Run the local [diagnostics](studio-api.md#loop-diagnostics) fixtures.
+
+```sh
+go test -count=1 ./cmd/looptender -run '^TestStudio(Loop(Diagnostics|PR|Usage).*|SchemaCopiesAgree|SettingsGetAndSecretRedaction)$'
+```
+
+Compare the results with the [classic checks](#classic-diagnostics-outside-studio).
+Check the saved decision separately from the latest observed review by
+each author. Missing history must give unavailable counts, recorded empty
+history gives zeros and incomplete counts carry a lower bound.
+
+In a local fictional session, follow [Read diagnostics](dock.md#check-one-loops-diagnostics-outside-classic)
+in both Work and Overview. Check that only the button requests the report.
+Scroll to an earlier review and refresh the board. The reading position
+and keyboard focus should stay put. Change loops before a read finishes
+and check that the old reply stays hidden. Verify that another session
+path in the same tab starts with identifiers withheld.
+
 ## Router retry and return
 
 Run `go test ./internal/router/core ./internal/router/route -run '^TestRetryReset' -count=1` for the unreleased change in [#1272](https://github.com/looptender/looptender/pull/1272). For one conversation, `TestRetryResetOrder` reports a usage-limit 429 on the preferred subscription and a successful retry on the spare in both orders. It checks the same hold deadline and subsequent subscription choices in each order, including multiple usage windows, a retry delay alone and missing headers. A quiet conversation can return when the hold ends and the windows allow it.

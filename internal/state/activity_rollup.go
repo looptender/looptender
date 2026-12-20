@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/snapshot"
+	"github.com/looptender/looptender/internal/textfile"
 )
 
 const (
@@ -244,6 +245,18 @@ func LoadActivityRollup(stateDir string) (*ActivityRollup, bool) {
 	if err != nil || len(b) > maxActivityRollupBytes {
 		return nil, false
 	}
+	return decodeActivityRollup(b)
+}
+
+func LoadRecordedActivityRollup(dir string) (*ActivityRollup, bool) {
+	b, _, err := textfile.ReadRegularNoFollow(filepath.Join(dir, ActivityRollupFileName), maxActivityRollupBytes)
+	if err != nil {
+		return nil, false
+	}
+	return decodeActivityRollup(b)
+}
+
+func decodeActivityRollup(b []byte) (*ActivityRollup, bool) {
 	var r ActivityRollup
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()

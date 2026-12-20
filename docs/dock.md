@@ -848,8 +848,26 @@ and native projections each have a 1 MiB cap. See the
 
 ### Check one loop's diagnostics outside classic
 
-Studio's **Accounts** page shows account usage. To check how often a loop
-withheld a wake or sent a message, use that loop's configuration file.
+In unreleased local Studio, open **Settings → Identifiers** and choose
+**Show identifiers in this session**. This affects other pages in this tab.
+Schedules can show work folders and prompt file paths, Routes can request
+route and account IDs and Approvals can include handoff details. Away can show file
+names and, for a person who can start Away, question text.
+
+In **Overview** select a loop, or in
+**Work** select its coordinator. Under **Activity and saved PR**, choose
+**Read diagnostics**. This also works with changes off.
+
+The drawer separates checks that sent nothing from withheld wakes and
+messages sent over seven UTC dates. It shows the latest available context
+reading and a [saved PR summary](#saved-pr-observations-unreleased-source).
+**Refresh diagnostics** reads the local records again. **Hide** clears
+the report. Changing loops or withholding identifiers clears it too.
+Studio keeps the report out of browser storage. The identifier choice
+lasts for the local session in that tab. Remote Studio omits this read.
+
+**Accounts** shows account usage. To check one loop from the command line,
+use that loop's configuration file.
 
 ```sh
 looptender status -c example.yaml --json
@@ -897,7 +915,7 @@ contract](accounts.md#automatic-selected-context-usage).
 
 ## Saved PR observations (unreleased source)
 
-A selected loop's “Checks and diagnostics” includes an explicit
+In classic, a selected loop's “Checks and diagnostics” includes an explicit
 [read of saved PR evidence](pr-delivery.md#explicit-selected-loop-panel-read-unreleased).
 Identifiers must be shown, and only the read button calls its local endpoint.
 The ordinary aggregate does not read delivery caches. Hiding identifiers or
@@ -906,8 +924,10 @@ run evidence. This is diagnostic-only and works without change permissions.
 Older endpoint versions show unsupported. Source fixtures do not establish
 installed/live or rendered browser acceptance.
 
-Studio's repository link opens GitHub. To see what Looptender saved for
-one loop without contacting GitHub, use the same loop's configuration.
+Studio's [Read diagnostics](#check-one-loops-diagnostics-outside-classic)
+shows saved checks, the review decision and unresolved threads. It works
+even without a repository link. The link itself opens GitHub. To check
+the local capture from the command line, use the same loop's configuration.
 
 ```sh
 looptender runs -c example.yaml --delivery --json

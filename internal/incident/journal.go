@@ -11,6 +11,7 @@ import (
 
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/snapshot"
+	"github.com/looptender/looptender/internal/textfile"
 )
 
 const FileName = "incidents.json"
@@ -102,6 +103,18 @@ func Load(dir string) (Journal, error) {
 	if err != nil || len(b) > MaxBytes {
 		return Journal{}, ErrUnavailable
 	}
+	return decodeJournal(b)
+}
+
+func LoadRecorded(dir string) (Journal, error) {
+	b, _, err := textfile.ReadRegularNoFollow(filepath.Join(dir, FileName), MaxBytes)
+	if err != nil {
+		return Journal{}, ErrUnavailable
+	}
+	return decodeJournal(b)
+}
+
+func decodeJournal(b []byte) (Journal, error) {
 	var j Journal
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()

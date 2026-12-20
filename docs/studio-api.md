@@ -31,6 +31,7 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/accounts/connect/status` | `POST`: inspect an owned local new-account sign-in attempt started by `connect_another_account` |
 | `/s/<segment>/api/v2/accounts/connect/cancel` | `POST`: cancel an owned local new-account sign-in attempt started by `connect_another_account` |
 | `/s/<segment>/api/v2/memory/…` | read-only memory documents ([below](#memory-read-only)) |
+| `/s/<segment>/api/v2/work/<key>/diagnostics?identifiers=1` | selected loop’s [local diagnostics](#loop-diagnostics) on request |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>` | one Looptender lane, read-only ([below](#work-read-only)) |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>/report` | the lane's own `report.md`, on request |
 | `/s/<segment>/api/v2/work/<key>/lanes/<lane>/diff` | bounded read-only lane diff, file list, cached PR status, and lane quota/reserve header ([below](#work-read-only)) |
@@ -1152,6 +1153,46 @@ In-process, a core that serves these also implements Studio's optional
 `MemoryDecisions`, `MemoryRecord(id)`) and `MemorySharedBackend`
 (`MemoryShared`), each returning the document's JSON.
 
+## Loop diagnostics
+
+`GET api/v2/work/<key>/diagnostics?identifiers=1` reads one registered
+loop in a local session, including a read-only session. The key is the
+snapshot's opaque loop key. Request this only when the person chooses to
+read diagnostics with identifiers shown. Clear the result when the
+selection or identifier setting changes. Discard late replies. No
+diagnostic body goes into the snapshot, event stream or browser storage.
+
+The `loopDiagnostics` response contains `schemaVersion` 2, `loop`, `readAt`,
+`usage` and `pr`. It is limited to 16 KiB. The two readings share a clock
+and a selection. They are separate reads of local records.
+
+- `usage` gives the UTC period, checks that sent nothing (`silent`), wakes
+  withheld (`withheld`), messages sent (`sent`), the context reading and a
+  history note. Keep the qualifiers on each count. Occupancy alone cannot
+  establish consumption or savings. The response excludes usage exports,
+  other loops, account details and prompt text. The usage reader accepts
+  only regular files and refuses final links. It limits state to 1 MiB,
+  recorded history to 512 KiB, activity totals to 256 KiB and the saved
+  route to 64 KiB. Missing history gives unavailable counts. A recorded
+  empty history gives zeros.
+- `pr` summarizes the [saved observation](pr-delivery.md#explicit-selected-loop-panel-read-unreleased).
+  The repository and decimal PR number come from the saved binding,
+  independently of the loop's repository link. Keep `number` as a string.
+  An absent record (`not_recorded`) differs from an unreadable record
+  (`unavailable`). Only `cached` has a `latest` capture. Keep up to two
+  `historical` captures separate even when their freshness at read was
+  `fresh`. Each summary gives the capture time, freshness at read, short
+  head ID when known, head checks and review evidence. The saved decision
+  and the count of latest reviews requesting changes can differ when a
+  reviewer comments again after requesting changes. This request
+  neither contacts GitHub nor determines readiness or permission to merge.
+
+The local handler requires exactly `identifiers=1` and shares the classic
+saved PR reader's single-request limit. A busy reader, missing or ambiguous
+key, or changed binding returns 409. Unavailable inputs can return 503.
+No partial response is returned on a failed binding recheck. An older
+core may return 404. Remote sessions have no such route.
+
 ## Work (read-only)
 
 The documents behind a lane's detail on Studio's Work page. The read endpoints
@@ -1837,10 +1878,19 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   `defaultShown` (`false` for API and remote reads), `canRequest` (`true`
   locally, `false` on remote Studio sessions where identifiers are always
   withheld), `queryParam` (`"identifiers=1"` locally, omitted remotely),
-  `appliesTo` (`api/v2/snapshot`, `api/v2/events`, `api/v2/skills` locally;
-  empty remotely), and a `withheldSummary` explaining what stays withheld by
-  default. Secrets, tokens, webhook URLs, and transcripts are never returned
-  even with `?identifiers=1`.
+  `appliesTo` (locally `api/v2/snapshot`, `api/v2/events`, `api/v2/skills`,
+  `api/v2/schedules`, `api/v2/routes`, `api/v2/approvals`, `api/v2/away` and
+  `api/v2/work/<key>/diagnostics`, empty remotely), and a `withheldSummary`.
+  The list describes API support. Local Studio already requests identifiers
+  for its snapshot and events. Its Skills inventory omits full file paths.
+  Turning on the switch allows [loop diagnostics](#loop-diagnostics) on
+  request. It also affects Schedules (work and prompt paths), Routes
+  (account and route IDs), Approvals (handoff details) and Away (file names
+  and, for a person who can start Away, question text). Editable Routes
+  already requests identifiers for changes.
+  Studio stores a digest of the API path in tab session storage when enabled.
+  A new session path or an old unscoped preference starts withheld.
+  Secrets, tokens, webhook URLs, and transcripts are never returned even with `?identifiers=1`.
 - **Reviewed local notification updates (`POST api/v2/settings/prepare` and
   `confirm`).**
   - `{"action": "set_notification_kind", "kind": "<kind>", "enabled": true|false}`
