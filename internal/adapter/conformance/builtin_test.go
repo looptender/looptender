@@ -341,7 +341,11 @@ func subject(t *testing.T, kind string) Subject {
 func TestBuiltInAdaptersKeepTheContract(t *testing.T) {
 	for _, kind := range builtInSubjects {
 		t.Run(kind, func(t *testing.T) {
-			results := Run(context.Background(), subject(t, kind), Options{Fresh: func() (Subject, error) { return subject(t, kind), nil }})
+			opt := Options{Fresh: func() (Subject, error) { return subject(t, kind), nil }}
+			results := Run(context.Background(), subject(t, kind), opt)
+			if kind == "process" {
+				checkProcessStaging(t, opt, results)
+			}
 			seen := map[string]bool{}
 			for _, r := range results {
 				seen[r.ID] = true
