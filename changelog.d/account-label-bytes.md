@@ -1,0 +1,1 @@
+- When connecting another account, Studio keeps overlong labels editable and checks the 120-byte UTF-8 limit before review. The `accounts add`, `accounts update` and `accounts connect` commands now report the same limit.

@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-- When connecting another account, Studio keeps overlong labels editable and checks the 120-byte UTF-8 limit before review. The `accounts add`, `accounts update` and `accounts connect` commands now report the same limit.
-
 ## 0.5.0 (2026-12-13)
 
 - Fix: `looptender accounts add --provider cursor` (and `bb` or `other`) no longer fails with only "catalog or selected operation unavailable". These providers can only be stored as `externally_managed`, which `add` and `update` now choose when `--selection` is not given. A wrong selection, a missing or unusable label or provider, and a full catalog are each refused with a message that names what to change, before anything is written.
