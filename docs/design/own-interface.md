@@ -127,9 +127,10 @@ The owner approved retiring the panel on 2026-12-07. From now on the panel
 gets no new features; fixes only. It is removed in one final pull request
 after checking each replacement or deliberate omission against the panel
 on the same fictional fixtures. The comparison below distinguishes v0.5.0
-(Studio `1406698971b7`) from unreleased source. The selected loop diagnostics
-use [Studio #100](https://github.com/looptender/looptender-studio/pull/100)
-at `4fff5152`. See the open checks under
+(Studio `1406698971b7`) from unreleased source. Selected loop diagnostics
+first appeared in [Studio #100](https://github.com/looptender/looptender-studio/pull/100)
+at `4fff5152`. The [embedded Studio](../../go.mod) also shows
+device activity and daily BB context readings. See the open checks under
 [Looptender Studio](../roadmap.md#looptender-studio-replacing-the-panel-planned).
 
 | Panel job today | Studio replacement | Slice | Studio now |
