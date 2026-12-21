@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,4 +124,66 @@ func TestSavingsRollupWithheldSubset(t *testing.T) {
 	r.Days[0].WithheldWakes["outside_window"] = 2
 	r.Days[0].ChecksSentNothing["paused"] = 3
 	check(4, 1, true)
+}
+
+func TestSavingsRollupUnrecognizedSend(t *testing.T) {
+	now := savingsNow
+	from := now.Truncate(24*time.Hour).AddDate(0, 0, 1-savingsDays)
+	at := now.Add(-time.Hour)
+	for _, tc := range []struct {
+		name         string
+		unrecognized int
+		recognized   int
+		journalWake  bool
+		previous     bool
+		want         int
+		partial      bool
+	}{
+		{"only unknown", 1, 0, false, false, 0, true},
+		{"matched", 1, 2, true, false, 2, true},
+		{"retained", 1, 0, true, false, 1, true},
+		{"zero unknown", 0, 2, true, false, 2, false},
+		{"outside period", 1, 2, true, true, 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			j := incident.Journal{SchemaVersion: incident.SchemaVersion, Dropped: 1, Pruned: incident.Pruned{Condition: incident.TierPruned{Count: 1, NewestAt: &at}}}
+			if tc.journalWake {
+				j.Records = []incident.Record{savingsTick(at, "wake", "idle")}
+			}
+			days := []state.ActivityRollupDay{
+				{Day: from.AddDate(0, 0, -1).Format(time.DateOnly), Sends: map[string]int{}},
+				{Day: now.Format(time.DateOnly), Sends: map[string]int{"wake": tc.recognized}},
+			}
+			day := 1
+			if tc.previous {
+				day = 0
+			}
+			days[day].Sends["private-kind"] = tc.unrecognized
+			r := &state.ActivityRollup{Since: from.AddDate(0, 0, -1), LastAt: now, Days: days}
+			s := describeSavings(&j, savingsSpaced{}, r, nil, contextStatus{}, now)
+			if s.Sends.Total == nil || *s.Sends.Total != tc.want || s.activityHistory().Partial != tc.partial || s.resetHistoryPartial() {
+				t.Errorf("sends %+v history %+v", s.Sends, s.History)
+			}
+			if s.History.Partial != tc.partial || strings.HasPrefix(s.Sends.Text, "at least ") != tc.partial {
+				t.Errorf("status %q history %+v", s.Sends.Text, s.History)
+			}
+			if tc.partial {
+				text := dockUsageSends(s)
+				if tc.want == 0 && text != "This week's available history shows no messages of a recognized type." || tc.want > 0 && !strings.HasPrefix(text, "At least ") {
+					t.Errorf("classic %q", text)
+				}
+			}
+			var c studioActivityCounts
+			if !c.include(j, r, from, now) || c.Sent != tc.want || c.ActivityPartial != tc.partial || c.ResetsPartial {
+				t.Errorf("device %+v", c)
+			}
+			raw, err := json.Marshal(s)
+			if err != nil || strings.Contains(string(raw), "private-kind") {
+				t.Fatal("unrecognized key in status or unreadable result")
+			}
+			if value, ok := days[day].Sends["private-kind"]; !ok || value != tc.unrecognized || days[1].Sends["wake"] != tc.recognized {
+				t.Fatal("mutated source counts")
+			}
+		})
+	}
 }

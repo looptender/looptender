@@ -73,7 +73,7 @@ func TestDockUsageResetCoverage(t *testing.T) {
 			st := &statusOut{Savings: describeSavings(&journal, savingsSpaced{}, nil, nil, contextStatus{}, dockNow)}
 			inputs := []dockUsageInput{{Status: st}}
 			total := dockUsageTotals(inputs)
-			if dockUsagePicker(inputs) != "No withheld wakes in the available history this week" || !strings.HasPrefix(total[0], "Across 1 loop this week: 0 silent checks recorded, 0 withheld wakes recorded, 0 messages recorded and ") {
+			if dockUsagePicker(inputs) != "No withheld wakes in the available history this week" || !strings.HasPrefix(total[0], "Across 1 loop this week: 0 silent checks recorded, 0 withheld wakes recorded, 0 messages of a recognized type and ") {
 				t.Errorf("partial zeros %q, picker %q", total, dockUsagePicker(inputs))
 			}
 			line := dockUsageResets(st.Savings)

@@ -344,7 +344,17 @@ It records one report per client name, the newest, and no path. The rules:
 
 **Known limits.** Reports are recorded in the default panel directory. A panel started with `--panel-directory X` reads `X/clients.json`, so it does not see them. The plugin and the menu report only on the calls named above, and appear only once `keepgoing panel` has run once on this computer, since a report is never what creates the panel's directory.
 
-**Usage.** The picker's Usage row, after Versions, opens a page about what looptender did for each loop, in counted sentences; its first sentence says so, and points to the Routes page for allowance readings, which are a different thing. The row's second line is a plain count of the week's withheld wakes across loops ("42 wakes withheld this week", "Nothing withheld this week"), with a neutral dot. Nothing on the page is a warning.
+**Usage.** Choose **Usage** after **Versions** in the classic picker.
+The second line counts this week’s withheld wakes across loops with
+readable history. On unreleased main, incomplete activity records give
+a lower bound or “No withheld wakes in the available history this week”.
+A gap in session reset records alone leaves that count unchanged.
+For allowance readings, open **Routes**.
+
+The page opens with weekly totals for checks that sent nothing, withheld
+wakes, messages sent and session resets. With incomplete activity records,
+zero recognized messages can mean the available summary contains only
+message types this version cannot count.
 
 The page words the `savings` and `contextWindow` values of `status --json` (see [Withheld-check and send counts](operations.md#withheld-check-and-send-counts) and [Context window reading](operations.md#context-window-reading)); it computes no figure of its own. "This week" is their period, the last 7 UTC days, today included. For each loop it says:
 
@@ -375,7 +385,16 @@ history without control details can also leave resets uncertain.
 If a total across loops exceeds the range the device can display, classic
 marks that count unavailable and still shows the other totals.
 
-The page opens with the plain total across loops (checks that sent nothing, wakes withheld, messages sent, session resets), the baseline for withheld checks (a timer that sends at every check), without inferring how many turns or tokens another timer would use, and what looptender does and does not do about context today: withholding a wake starts no turn at that check, and whether the conversation then grows more slowly is not measured; `prompt_goal_on_change` can send an unchanged goal as one line; a session reset is something a person runs; the reset at a threshold is a preview only, and this build never resets or compacts by itself. One sentence says that in an ordinary chat nobody is woken, so looptender adds messages there. There is no headline number, no money and no percentage of savings.
+A timer that sends at every check provides the baseline for withheld
+wakes. Withholding a wake starts no turn at that check. The page does
+not measure how much more slowly context grows or how many tokens a
+different timer would use. In an ordinary chat nobody is woken, so
+looptender adds messages there. There is no headline savings figure,
+money amount or percentage.
+
+With `prompt_goal_on_change`, an unchanged goal can take just one line.
+A person runs a session reset. The threshold preview never resets or
+compacts a session automatically.
 
 Each loop's page ends with a short block of that loop's three or four sentences (withheld wakes, messages sent, unavailable token savings, the latest context reading) and a link to the Usage page.
 

@@ -131,6 +131,21 @@ func TestStudioLoopUsageRollupCoverage(t *testing.T) {
 	}
 	want.Silent, want.Withheld, want.Sent = "6", "5", "2"
 	checkStudioUsage(t, cfg, want)
+	for _, unknown := range []int{1, 0} {
+		r.Days[0].Sends["private-kind"] = unknown
+		if err := state.SaveActivityRollup(dir, r); err != nil {
+			t.Fatal(err)
+		}
+		expected := want
+		if unknown > 0 {
+			expected.Silent, expected.Withheld, expected.Sent = "At least 6", "At least 5", "At least 2"
+		}
+		checkStudioUsage(t, cfg, expected)
+		var device studioActivityCounts
+		if !device.include(j, r, dockNow.Truncate(24*time.Hour).AddDate(0, 0, 1-savingsDays), dockNow) || device.Sent != 2 || device.ActivityPartial != (unknown > 0) {
+			t.Errorf("unknown sends %d: %+v", unknown, device)
+		}
+	}
 	r.Days = []state.ActivityRollupDay{{Day: dockNow.Format(time.DateOnly), Sends: map[string]int{"wake": math.MaxInt}}}
 	if err := state.SaveActivityRollup(dir, r); err != nil {
 		t.Fatal(err)

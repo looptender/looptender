@@ -113,7 +113,7 @@ func TestDockUsageLoopSentences(t *testing.T) {
 		}, []string{
 			"0 checks sent nothing in the history that remains for this week.",
 			"No wakes were withheld in the history that remains for this week.",
-			"No messages were sent in the history that remains for this week.",
+			"This week's available history shows no messages of a recognized type.",
 			"(an older build removed records)",
 		}, nil, 4},
 		{"singular", func() *statusOut {
