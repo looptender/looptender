@@ -59,6 +59,17 @@ func TestStudioLoopDiagnosticsActivityParity(t *testing.T) {
 		!slices.Equal(u.Breakdown.Sent, []studioUsageRow{{"reprompt", "1"}, {"turn_retry", "2"}}) {
 		t.Errorf("Studio activity %+v with rows %+v", u, u.Breakdown)
 	}
+	code, raw, errs := setupCommand(t, "status", "-c", fx.bbOwnCfg, "--json", "--now", fx.now.Format(time.RFC3339))
+	var status statusOut
+	if code != 0 || json.Unmarshal([]byte(raw), &status) != nil {
+		t.Fatalf("status unavailable (%d): %s", code, errs)
+	}
+	want := savingsReason{Reason: "idle_unchanged", Count: 2, Text: "the session was idle and nothing had changed"}
+	for _, counts := range []savingsCounts{status.Savings.ChecksSentNothing, status.Savings.WithheldWakes} {
+		if !slices.Contains(counts.ByReason, want) {
+			t.Errorf("status missing %+v in %+v", want, counts.ByReason)
+		}
+	}
 	if before != snapshotTree(t, fx.root) {
 		t.Error("read changed fixture files")
 	}
