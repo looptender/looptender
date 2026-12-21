@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -19,13 +20,14 @@ import (
 const maxOtherLoops = 192
 
 type otherLoop struct {
-	Loop     string
-	Config   string
-	StateDir string
-	Primary  bool
-	Shares   []string
-	Held     string
-	Archived bool
+	Loop       string
+	Config     string
+	StateDir   string
+	Primary    bool
+	Shares     []string
+	Held       string
+	Archived   bool
+	Unreadable bool
 }
 
 func loopSessions(cfg *config.Config) (primary session.Identity, havePrimary bool, all map[session.Identity]string) {
@@ -65,29 +67,49 @@ func activeAgent(cfg *config.Config) config.Agent {
 	return c.Agent
 }
 
+func transferredRegistration(entry registry.Entry, primary session.Identity) (otherLoop, bool) {
+	if entry.ID == "" || primary.Kind != "bb" || !transferThreadID.MatchString(primary.ID) {
+		return otherLoop{}, false
+	}
+	dir, err := filepath.EvalSymlinks(entry.StateDir)
+	if err != nil || dir != entry.StateDir {
+		return otherLoop{}, false
+	}
+	var ctl control.File
+	if readTransferRecord(dir, control.FileName, &ctl) != nil || !ctl.Enabled || ctl.BBTarget != primary.ID ||
+		ctl.Ownership == nil || control.CheckOwner(ctl, "", false) != nil || control.CheckTransferReady(ctl) != nil {
+		return otherLoop{}, false
+	}
+	archived, _ := loopArchive(dir, ctl)
+	return otherLoop{Loop: entry.Loop, Config: entry.ConfigPath, StateDir: dir, Primary: true, Unreadable: true, Held: loopHeld(ctl, false), Archived: archived != nil}, true
+}
+
 func findOtherLoops(cfg *config.Config) []otherLoop {
 	self := session.CleanPath(cfg.Loop.StateDir)
-	type found struct{ loop, config, stateDir string }
+	type found struct {
+		entry    registry.Entry
+		stateDir string
+	}
 	var candidates []found
 	seen := map[string]bool{self: true}
-	add := func(loop, configPath, stateDir string) {
-		key := session.CleanPath(stateDir)
+	add := func(entry registry.Entry) {
+		key := session.CleanPath(entry.StateDir)
 		if key == "" || seen[key] || len(candidates) >= maxOtherLoops {
 			return
 		}
 		seen[key] = true
-		candidates = append(candidates, found{loop, configPath, key})
+		candidates = append(candidates, found{entry, key})
 	}
 	for _, dir := range registriesUnderBothNames() {
 		if f, err := registry.Load(dir); err == nil {
 			for _, e := range f.Entries {
-				add(e.Loop, e.ConfigPath, e.StateDir)
+				add(e)
 			}
 		}
 	}
 	if dir, _, err := session.Dir(); err == nil {
 		for _, s := range session.All(dir, maxOtherLoops) {
-			add(s.Loop, s.Config, s.StateDir)
+			add(registry.Entry{Loop: s.Loop, ConfigPath: s.Config, StateDir: s.StateDir})
 		}
 	}
 	primary, havePrimary, mine := loopSessions(cfg)
@@ -100,8 +122,14 @@ func findOtherLoops(cfg *config.Config) []otherLoop {
 	}
 	var out []otherLoop
 	for _, c := range candidates {
-		other, err := config.Load(c.config)
-		if err != nil || session.CleanPath(other.Loop.StateDir) != c.stateDir {
+		other, err := config.Load(c.entry.ConfigPath)
+		if err != nil {
+			if o, ok := transferredRegistration(c.entry, primary); ok {
+				out = append(out, o)
+			}
+			continue
+		}
+		if session.CleanPath(other.Loop.StateDir) != c.stateDir {
 			continue
 		}
 		ctl, err := control.Load(c.stateDir)
@@ -153,10 +181,24 @@ func secondLoopConflict(cfg *config.Config, others []otherLoop) *otherLoop {
 	return nil
 }
 
+func unreadableRegistrationText(o otherLoop) string {
+	status := "enabled"
+	if o.Held != "" {
+		status += ", held: " + o.Held
+	}
+	if o.Archived {
+		status += ", archived"
+	}
+	return fmt.Sprintf("loop %s (%s) is bound to this BB thread by a transfer (%s). Its configuration cannot be read. This registration does not prove current activity. A person should restore and inspect the transferred loop before setting up another", o.Loop, o.Config, status)
+}
+
 func refuseSecondLoop(cfg *config.Config, others []otherLoop, command string) string {
 	o := secondLoopConflict(cfg, others)
 	if o == nil {
 		return ""
+	}
+	if o.Unreadable {
+		return command + ": " + unreadableRegistrationText(*o) + ". --allow-second-loop explicitly permits dual registrations"
 	}
 	primary, _ := session.Of(cfg.Loop.Agent)
 	status := "registered and enabled with no recorded hold"
@@ -195,6 +237,10 @@ func sharedLoopWarnings(cfg *config.Config, others []otherLoop) []string {
 	primary, _ := session.Of(cfg.Loop.Agent)
 	var out []string
 	for _, o := range others {
+		if o.Unreadable {
+			out = append(out, unreadableRegistrationText(o))
+			continue
+		}
 		state := "is enabled and supervising"
 		if o.Held != "" {
 			until := "it sends nothing while it is " + o.Held
