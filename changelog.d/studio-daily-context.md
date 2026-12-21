@@ -1,0 +1,2 @@
+- View daily BB context window readings for a selected loop in local Studio. The report includes up to seven UTC dates and marks days with estimated readings.
+- Large token counts keep the correct context window percentage in Studio, classic and command-line diagnostics.

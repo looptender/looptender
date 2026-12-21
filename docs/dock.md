@@ -914,6 +914,23 @@ the report. Changing loops or withholding identifiers clears it too.
 Studio keeps the report out of browser storage. The identifier choice
 lasts for the local session in that tab. Remote Studio omits this read.
 
+**Daily context readings (unreleased).** With identifiers shown,
+**Read diagnostics** also shows daily readings already recorded on
+this device for the selected loop’s current BB target. Showing identifiers
+alone does not fetch the report. The rows stay out of routine
+snapshots, remote Studio and browser storage.
+
+Look for one row per recorded UTC date, oldest first, from six days ago
+through today. Studio skips dates without readings. When the columns
+do not fit, Studio labels each count under its date.
+The latest reading can predate those seven dates. Each row gives the date
+and the lowest, highest and last token counts in context. The window
+size in tokens comes from the last reading. If the window shrank,
+the high can exceed that last window. A day is marked estimated if BB
+estimated any reading that day, even if it reported the last one.
+These readings show how full the context window was. Adding them up
+cannot tell you how many tokens the loop consumed or saved.
+
 **Accounts** shows account usage. To check one loop from the command line,
 use that loop's configuration file.
 

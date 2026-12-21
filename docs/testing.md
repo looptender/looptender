@@ -613,6 +613,13 @@ Check the saved decision separately from the latest observed review by
 each author. Missing history must give unavailable counts, recorded empty
 history gives zeros and incomplete counts carry a lower bound.
 
+Compare [daily readings](../cmd/looptender/studio_loop_days_test.go) with
+classic on the same BB loop. A missing date has no row. A recorded zero
+stays visible. Check that the day stays marked estimated when only its
+first reading was estimated, and that the high can exceed the final
+window size. Repeat with identifiers withheld and verify that Studio
+does not request the report.
+
 In a local fictional session, follow [Read diagnostics](dock.md#check-one-loops-diagnostics-outside-classic)
 in both Work and Overview. Check that only the button requests the report.
 Scroll to an earlier review and refresh the board. The reading position

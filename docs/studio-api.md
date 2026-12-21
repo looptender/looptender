@@ -1215,6 +1215,24 @@ and a selection. They are separate reads of local records.
   recorded history to 512 KiB, activity totals to 256 KiB and the saved
   route to 64 KiB. Missing history gives unavailable counts. A recorded
   empty history gives zeros.
+- Optional `usage.days` gives context occupancy for the current BB target.
+  Keep the latest reading even when it predates the period. If the latest
+  reading lacks its token count, window size, timestamp or estimate flag,
+  show context as unavailable and omit daily rows. An explicit zero token
+  count and a false estimate flag are valid. A missing array can also
+  mean an older core. Display up to seven recorded UTC
+  dates, oldest first, with no rows for gaps. Core skips duplicate dates,
+  dates outside the period, incomplete readings and inconsistent ranges.
+  Each `day` label (such as `Mon 4 Mar`) accompanies four comma-grouped
+  token counts as strings. The `grouped-token-count` format caps each
+  count at `9,223,372,036,854,775,807`, the signed 64-bit maximum.
+  The shared contract checker enforces this limit. Clients whose validators
+  ignore custom formats must check the range using exact integers.
+  The `lowest`, `highest` and `last` readings can be zero. The positive
+  `window` gives the last reading’s window size and can be smaller than
+  an earlier high. A true `estimated` means at least one reading that day
+  was estimated. Otherwise this flag is absent. Check history gaps do
+  not qualify these readings.
 - `pr` summarizes the [saved observation](pr-delivery.md#explicit-selected-loop-panel-read-unreleased).
   The repository and decimal PR number come from the saved binding,
   independently of the loop's repository link. Keep `number` as a string.

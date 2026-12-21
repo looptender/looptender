@@ -48,13 +48,13 @@ func TestStudioLoopDiagnosticsRejectsSpecialRecords(t *testing.T) {
 		}
 		return report.Usage
 	}
-	if read(t).Context == "Unavailable" {
+	if got := read(t); got.Context == "Unavailable" || len(got.Days) != 1 {
 		t.Fatal("fixture has no context")
 	}
 	path := filepath.Join(dir, state.FileName)
 	raw := string(mustRead(t, path))
 	write(t, path, raw+strings.Repeat(" ", 1<<20), 0600)
-	if read(t).Context != "Unavailable" {
+	if got := read(t); got.Context != "Unavailable" || len(got.Days) != 0 {
 		t.Error("used oversized state")
 	}
 	if err := os.Remove(path); err != nil {
@@ -64,7 +64,7 @@ func TestStudioLoopDiagnosticsRejectsSpecialRecords(t *testing.T) {
 	if err := os.Symlink(path+".old", path); err != nil {
 		t.Fatal(err)
 	}
-	if read(t).Context != "Unavailable" {
+	if got := read(t); got.Context != "Unavailable" || len(got.Days) != 0 {
 		t.Error("followed state link")
 	}
 	if err := os.Remove(path); err != nil {
@@ -94,7 +94,7 @@ func TestStudioLoopDiagnosticsRejectsSpecialRecords(t *testing.T) {
 				defer os.Remove(path)
 				current := filepath.Join(dir, name)
 				write(t, current, "version: 1\nroute: {id: removed, provider: claude-code, model: example-large, group: example-large, enter: same_conversation}\n", 0600)
-				if read(t).Context == "Unavailable" {
+				if got := read(t); got.Context == "Unavailable" || len(got.Days) != 1 {
 					t.Fatal("missing context for the saved route")
 				}
 				if err := os.Remove(current); err != nil {
@@ -113,7 +113,7 @@ func TestStudioLoopDiagnosticsRejectsSpecialRecords(t *testing.T) {
 			})
 			t.Cleanup(func() { timer.Stop() })
 			got := read(t)
-			if !timer.Stop() || got.Context != "Unavailable" || got.History == "" {
+			if !timer.Stop() || got.Context != "Unavailable" || len(got.Days) != 0 || got.History == "" {
 				t.Fatalf("blocked or used a pipe: %+v", got)
 			}
 		})
