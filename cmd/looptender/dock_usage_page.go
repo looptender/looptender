@@ -113,7 +113,7 @@ func dockUsagePicker(loops []dockUsageInput) string {
 	any, partial := false, false
 	for _, in := range loops {
 		if !dockUsageReadable(in.Status) {
-			if in.Status != nil && in.Status.Savings.activityHistory().outOfRange {
+			if in.Status != nil && in.Status.Savings.activityHistory().Reason == savingsRangeReason {
 				return "Withheld wake count unavailable"
 			}
 			continue
@@ -144,7 +144,7 @@ func dockUsageTotals(loops []dockUsageInput) []string {
 	partial, partialResets := false, false
 	for _, in := range loops {
 		if !dockUsageReadable(in.Status) {
-			if in.Status != nil && in.Status.Savings.activityHistory().outOfRange {
+			if in.Status != nil && in.Status.Savings.activityHistory().Reason == savingsRangeReason {
 				outOfRange++
 			} else {
 				unread++
@@ -224,7 +224,7 @@ func dockUsageLoopOf(in dockUsageInput) dockUsageLoop {
 	s := st.Savings
 	if !dockUsageReadable(st) {
 		line := "This loop's check history could not be read, so what looptender did this week cannot be counted."
-		if s.activityHistory().outOfRange {
+		if s.activityHistory().Reason == savingsRangeReason {
 			line = savingsRangeText
 		} else if st.journalMissing {
 			line = "No check history is recorded for this loop. Weekly activity counts are unavailable."

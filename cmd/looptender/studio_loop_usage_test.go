@@ -321,6 +321,34 @@ func TestStudioLoopUsageFoldedBudget(t *testing.T) {
 	if !strings.Contains(unread.Estimate.Text, "could not be read") || !strings.Contains(unread.Sends.Text, "could not be read") {
 		t.Fatal("lost the read failure")
 	}
+	checkStatus := func(t *testing.T, s savingsStatus, reason, history string) {
+		t.Helper()
+		raw, err := json.Marshal(statusOut{Savings: s})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var status struct{ Savings map[string]json.RawMessage }
+		if err := json.Unmarshal(raw, &status); err != nil {
+			t.Fatal(err)
+		}
+		var record savingsHistory
+		if err := json.Unmarshal(status.Savings["history"], &record); err != nil || record.Availability != history {
+			t.Fatalf("history %v: %v", record, err)
+		}
+		for _, key := range []string{"withheldWakes", "checksSentNothing", "sends", "estimate"} {
+			var field struct {
+				Availability, Reason string
+				Total, WithheldWakes json.RawMessage
+			}
+			if err := json.Unmarshal(status.Savings[key], &field); err != nil {
+				t.Fatal(err)
+			}
+			if field.Availability != "unavailable" || field.Reason != reason || field.Total != nil || field.WithheldWakes != nil {
+				t.Errorf("%s got %+v, want unavailable with reason %s and no counts", key, field, reason)
+			}
+		}
+	}
+	checkStatus(t, unread, "record_unreadable", "unavailable")
 	cfg := studioUsageFixture(t)
 	dir := cfg.Loop.StateDir
 	var st state.File
@@ -329,19 +357,24 @@ func TestStudioLoopUsageFoldedBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name  string
-		folds []uint64
-		valid bool
+		name   string
+		folds  []uint64
+		valid  bool
+		failed bool
 	}{
-		{"limit with separate wake", []uint64{math.MaxInt - 1}, true},
-		{"representative over limit", []uint64{math.MaxInt}, false},
-		{"combined over limit", []uint64{math.MaxInt / 2, math.MaxInt / 2}, false},
+		{"limit with separate wake", []uint64{math.MaxInt - 1}, true, false},
+		{"failed checks do not contribute", []uint64{math.MaxInt}, true, true},
+		{"representative over limit", []uint64{math.MaxInt}, false, false},
+		{"combined over limit", []uint64{math.MaxInt / 2, math.MaxInt / 2}, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			j := incident.Journal{SchemaVersion: incident.SchemaVersion, NextSequence: 1}
 			for i, count := range tc.folds {
 				r := savingsTick(usageAt(3-i), "none", []string{"idle", "child_busy"}[i])
 				r.LimitWaitReport = "none"
+				if tc.failed {
+					r.Outcome = "failed"
+				}
 				r.Collapsed = &incident.Collapsed{Count: count, FirstAt: usageAt(5), LastAt: usageAt(4)}
 				j.Collapsed += count
 				r.Sequence = j.NextSequence + count
@@ -368,7 +401,16 @@ func TestStudioLoopUsageFoldedBudget(t *testing.T) {
 			if len(u.Days) != 1 {
 				t.Fatal("lost independent context")
 			}
+			if tc.failed {
+				if u.Silent != "0" || u.Withheld != "0" || u.Sent != "1" || !reflect.DeepEqual(u.Breakdown, studioWakeFixture("1")) ||
+					classic.WithheldWakes.Total == nil || *classic.WithheldWakes.Total != 0 || classic.ChecksSentNothing.Total == nil || *classic.ChecksSentNothing.Total != 0 ||
+					classic.Sends.Total == nil || *classic.Sends.Total != 1 {
+					t.Fatalf("failed checks hid a wake: %+v, %s", u, classic.Sends.Text)
+				}
+				return
+			}
 			if !tc.valid {
+				checkStatus(t, classic, "count_out_of_range", "recorded")
 				if classic.WithheldWakes.Total != nil || classic.ChecksSentNothing.Total != nil || classic.Sends.Total != nil || u.Breakdown != nil || u.Silent != "Unavailable" || u.Withheld != "Unavailable" || u.Sent != "Unavailable" {
 					t.Fatalf("unsafe activity: %+v, %s", u, classic.ChecksSentNothing.Text)
 				}

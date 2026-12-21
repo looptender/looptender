@@ -20,6 +20,8 @@ const savingsVersion = 1
 
 const savingsDays = 7
 
+const savingsRangeReason = "count_out_of_range"
+
 const savingsRangeText = "Activity counts exceed the supported range."
 
 const savingsBaseline = "compared with a timer that sends at every check"
@@ -60,7 +62,6 @@ type savingsPeriod struct {
 }
 
 type savingsHistory struct {
-	outOfRange     bool
 	Availability   string   `json:"availability"`
 	Reason         string   `json:"reason,omitempty"`
 	Partial        bool     `json:"partial"`
@@ -184,7 +185,7 @@ func describeSavings(journal *incident.Journal, spaced savingsSpaced, rollup *st
 	}
 	out.Resets = savingsResetsOf(resets, rec, out.History)
 	out.Estimate = savingsEstimateOf(out.WithheldWakes, countsHistory.Partial, rec, from, now)
-	if countsHistory.outOfRange {
+	if countsHistory.Reason == savingsRangeReason {
 		out.WithheldWakes.Text = savingsRangeText
 		out.ChecksSentNothing.Text = savingsRangeText
 		out.Sends.Text = savingsRangeText
@@ -291,8 +292,7 @@ func savingsTallyWithRollup(j incident.Journal, rollup *state.ActivityRollup, fr
 	blocks, contextBytes = savingsContextTally(j, from, now)
 	countsHistory = savingsCopyHistory(*h)
 	if !fit {
-		countsHistory.outOfRange = true
-		countsHistory.Availability, countsHistory.Reason = "unavailable", "record_unreadable"
+		countsHistory.Availability, countsHistory.Reason = "unavailable", savingsRangeReason
 		return nil, nil, nil, resets, blocks, contextBytes, countsHistory
 	}
 	if rollup == nil || rollup.Since.IsZero() || rollup.Since.After(now) || rollup.LastAt.Before(from) || rollup.LastAt.After(now) {
@@ -372,7 +372,7 @@ func savingsReconcileDays(j incident.Journal, rollup *state.ActivityRollup, from
 			}
 		}
 		c, _ := savingsFoldedChecks(r.Collapsed, from, now)
-		if c.Count == 0 {
+		if c.Count == 0 || (cls.NothingReason == "" && cls.SendKind == "") {
 			continue
 		}
 		n := int(c.Count)
@@ -489,21 +489,6 @@ func savingsFoldedChecks(c *incident.Collapsed, from, through time.Time) (incide
 	return incident.Collapsed{}, true
 }
 
-func savingsTickMultiplicity(r incident.Record, from, through time.Time, h *savingsHistory, remaining int) (int, bool) {
-	c, partial := savingsFoldedChecks(r.Collapsed, from, through)
-	if partial {
-		savingsPartial(h, "collapsed_span")
-	}
-	current := 0
-	if !r.CheckStartedAt.Before(from) && !r.CheckStartedAt.After(through) {
-		current = 1
-	}
-	if current > remaining || c.Count > uint64(remaining-current) {
-		return 0, false
-	}
-	return int(c.Count) + current, true
-}
-
 func savingsClearPartialReasons(h *savingsHistory, drop ...string) {
 	kept := make([]string, 0, len(h.PartialReasons))
 	for _, reason := range h.PartialReasons {
@@ -560,17 +545,25 @@ func savingsTally(j incident.Journal, from, now time.Time, h *savingsHistory) (w
 			continue
 		}
 		cls := savingsClassifyTick(r)
-		remaining := math.MaxInt
-		if cls.NothingReason != "" {
-			remaining = remainingSilent
-		} else if cls.SendKind != "" {
-			remaining = remainingSent
+		c, partial := savingsFoldedChecks(r.Collapsed, from, now)
+		if partial {
+			savingsPartial(h, "collapsed_span")
 		}
-		n, ok := savingsTickMultiplicity(r, from, now, h, remaining)
-		if !ok {
+		remaining := remainingSilent
+		if cls.SendKind != "" {
+			remaining = remainingSent
+		} else if cls.NothingReason == "" {
+			continue
+		}
+		current := 0
+		if inPeriod(r.CheckStartedAt) {
+			current = 1
+		}
+		if current > remaining || c.Count > uint64(remaining-current) {
 			fit = false
 			continue
 		}
+		n := int(c.Count) + current
 		if n == 0 {
 			continue
 		}
@@ -735,7 +728,7 @@ func savingsReading(r *state.ContextReading) string {
 func savingsEstimateOf(w savingsCounts, _ bool, rec *state.ContextRecord, from, now time.Time) savingsEstimate {
 	out := savingsEstimate{Label: "estimate", Availability: "unavailable", Baseline: savingsBaseline}
 	if w.Total == nil {
-		out.Reason, out.Text = "record_unreadable", "estimate unavailable; incidents.json could not be read"
+		out.Reason, out.Text = w.Reason, "estimate unavailable; incidents.json could not be read"
 		return out
 	}
 	first, last := from.Format(time.DateOnly), now.UTC().Format(time.DateOnly)

@@ -88,7 +88,7 @@ func studioLoopUsageOf(cfg *config.Config, now time.Time) studioLoopUsage {
 	}
 	history := savingsHistory{Availability: "recorded"}
 	withheld, silent, sends, _, _, _, counts := savingsTallyWithRollup(journal, rollup, from, now, &history)
-	if counts.outOfRange {
+	if counts.Reason == savingsRangeReason {
 		out.History = savingsRangeText
 		return out
 	}
