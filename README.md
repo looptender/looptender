@@ -122,7 +122,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 **Stop and pause take priority at the next check.** Use Studio or the [command line](docs/operations.md) to manage the loop.
 
 - **Read activity** in unreleased local Studio. In Overview, [see seven days of device activity](docs/dock.md#read-device-activity-in-overview) across registered loops with identifiers hidden.
-- **Read diagnostics** on `main`. In local Studio, show identifiers and select a loop in Overview or Work to [check its activity, daily BB context readings and saved PR](docs/dock.md#check-one-loops-diagnostics-outside-classic).
+- **Read diagnostics** on `main`. In local Studio, show identifiers and select a loop in Overview or Work to [see why wakes were withheld, what types of messages were sent, daily BB context readings and the saved PR](docs/dock.md#check-one-loops-diagnostics-outside-classic).
 - **Pause** supervision to review work. Check the reason for each hold before using `resume`, which also clears stop and completion.
 - **Stop** the supervised session. The background daemon keeps running until you archive the loop or [shut down the supervisor](docs/operations.md#shut-down-only-the-supervisor).
 - **Complete** a loop once the whole task is verified. An agent can also mark its loop complete.
