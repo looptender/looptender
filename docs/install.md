@@ -24,6 +24,17 @@ go install github.com/looptender/looptender/cmd/looptender@v0.5.0
 
 The Go command above installs the released v0.5.0 source as `looptender`; `@main` installs the current source the same way, and `@latest` selects the newest tagged release. v0.3.0 and later declare the module path `github.com/looptender/looptender`; v0.2.0 and earlier declared `github.com/connorburgess/keepgoing-agents`, which this command does not install.
 
+**Before using `@main` with existing loops**, stop supervision and back up
+each loop’s state directory and the accounts directory. Unreleased Core
+writes state format 12 to remember how many stall nudges it skipped for
+queued input and when it last skipped one. A running format 12 daemon
+refuses to adopt v0.5.0 (format 11). To [roll back](operations.md#upgrading-and-rolling-back),
+stop supervision and record any holds and sends since the backup. Restore
+the matching backups and the older executable. The backup omits later
+sends and holds. Reapply those holds and verify the remaining send
+allowance before restarting. If you cannot account for the changes,
+leave supervision stopped.
+
 Go builds report `dev` because they lack the release build label. Check the module version with `go version -m /path/to/looptender`. Existing schedulers need the executable named by their saved command, and a source install creates no `keepgoing` alias.
 
 ### Homebrew on macOS or Linux

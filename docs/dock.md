@@ -365,6 +365,14 @@ The page words the `savings` and `contextWindow` values of `status --json` (see 
 - under **Estimated token difference against a stated baseline** (formerly "Estimated savings against a baseline"), only an estimate from a supplied [measurement export](#usage-measurement-exports), with its baseline, otherwise unavailable; token savings explicitly unavailable: context size and withheld-check counts do not measure consumption or subscription allowance, and cache reuse/provider accounting are unknown; even an older status producer's numeric estimate is not displayed;
 - under **Context window** (BB threads only): the latest reading and its age, the week's lowest and highest, the last readings, each session reset with the size before and after where recorded, and a table of the week's readings by UTC day.
 
+In unreleased Core, a [stall nudge skipped because input is queued](operations.md#bounds-on-repeated-work)
+counts toward `max_nudges`. Classic Usage and Studio loop diagnostics
+count each skip and the resulting stall hold as checks that sent nothing.
+Neither adds a withheld wake or a message. For example, one sent nudge,
+two skips and a hold give one message, three silent checks and zero
+withheld wakes. Classic can show the reasons for the silent checks.
+Studio’s activity breakdown lists only withheld wakes and sends.
+
 An idle check where nothing changed has its own reason. Classic combines
 reasons with the same wording and lists up to six groups. Additional
 groups count toward “other reasons”. A missing label alone cannot tell
