@@ -102,11 +102,13 @@ func dockUsagePicker(loops []dockUsageInput) string {
 		}
 		any = true
 		n += *in.Status.Savings.WithheldWakes.Total
-		partial = partial || in.Status.Savings.History.Partial
+		partial = partial || in.Status.Savings.activityHistory().Partial
 	}
 	switch {
 	case !any:
 		return "Nothing recorded"
+	case n == 0 && partial:
+		return "No withheld wakes in the available history this week"
 	case n == 0:
 		return "Nothing withheld this week"
 	}
@@ -118,7 +120,7 @@ func dockUsageTotals(loops []dockUsageInput) []string {
 		return []string{"No loops are registered, so there is nothing to count."}
 	}
 	var nothing, withheld, sends, resets, counted, unread int
-	partial := false
+	partial, partialResets := false, false
 	for _, in := range loops {
 		if !dockUsageReadable(in.Status) {
 			unread++
@@ -126,7 +128,8 @@ func dockUsageTotals(loops []dockUsageInput) []string {
 		}
 		s := in.Status.Savings
 		counted++
-		partial = partial || s.History.Partial
+		partial = partial || s.activityHistory().Partial
+		partialResets = partialResets || s.resetHistoryPartial()
 		withheld += *s.WithheldWakes.Total
 		if s.ChecksSentNothing.Total != nil {
 			nothing += *s.ChecksSentNothing.Total
@@ -140,18 +143,27 @@ func dockUsageTotals(loops []dockUsageInput) []string {
 	if counted == 0 {
 		return append(out, "No loop's check history could be read, so nothing can be counted this week.")
 	}
-	least := dockUsageAtLeast(partial, false)
-	out = append(out, fmt.Sprintf("Across %s this week: %s%s sent nothing, %s%s withheld, %s%s sent and %s%s.",
+	count := func(n int, one, many, action, zero string, incomplete bool) string {
+		if incomplete && n == 0 {
+			return zero
+		}
+		return dockUsageAtLeast(incomplete, false) + dockUsageCount(n, one, many) + action
+	}
+	out = append(out, fmt.Sprintf("Across %s this week: %s, %s, %s and %s.",
 		dockUsageCount(counted, "loop", "loops"),
-		least, dockUsageCount(nothing, "check", "checks"),
-		least, dockUsageCount(withheld, "wake", "wakes"),
-		least, dockUsageCount(sends, "message", "messages"),
-		least, dockUsageCount(resets, "session reset", "session resets")))
+		count(nothing, "check", "checks", " sent nothing", "0 silent checks recorded", partial),
+		count(withheld, "wake", "wakes", " withheld", "0 withheld wakes recorded", partial),
+		count(sends, "message", "messages", " sent", "0 messages recorded", partial),
+		count(resets, "session reset", "session resets", "", "0 session resets recorded", partialResets)))
 	if unread > 0 {
 		out = append(out, fmt.Sprintf("%s could not be read and %s not counted.", dockUsageCountOf(unread, "loop's history", "loops' histories"), dockUsageIsAre(unread)))
 	}
-	if partial {
+	if partial && !partialResets {
+		out = append(out, "Some check history is missing. The activity counts may be higher.")
+	} else if partial {
 		out = append(out, "Some of this week's history is missing for at least one loop, so these totals are at least the figures shown.")
+	} else if partialResets {
+		out = append(out, "Some session reset records may be missing.")
 	}
 	return out
 }
@@ -194,7 +206,7 @@ func dockUsageLoopOf(in dockUsageInput) dockUsageLoop {
 			out.Did = append(out.Did, c)
 		}
 		out.Did = append(out.Did, dockUsageSpaced(s.SpacedWakes), estimate)
-		if h := dockUsageHistory(s.History); h != "" {
+		if h := dockUsageHistory(s.activityHistory()); h != "" {
 			out.Did = append(out.Did, h)
 		}
 		out.Brief = []string{withheld, sends, estimate}
@@ -211,7 +223,7 @@ func dockUsageNothing(s savingsStatus) string {
 	if c.Total == nil {
 		return "Checks that sent nothing: unavailable."
 	}
-	least := dockUsageAtLeast(s.History.Partial, true)
+	least := dockUsageAtLeast(s.activityHistory().Partial, true)
 	if *c.Total == 0 {
 		if least != "" {
 			return "0 checks sent nothing in the history that remains for this week."
@@ -224,12 +236,12 @@ func dockUsageNothing(s savingsStatus) string {
 func dockUsageWithheld(s savingsStatus) string {
 	w := s.WithheldWakes
 	if *w.Total == 0 {
-		if s.History.Partial {
+		if s.activityHistory().Partial {
 			return "No wakes were withheld in the history that remains for this week."
 		}
 		return "No wakes were withheld this week."
 	}
-	return dockUsageAtLeast(s.History.Partial, true) + dockUsageCount(*w.Total, "wake", "wakes") + " withheld" + dockUsageBreakdown(w.ByReason, *w.Total) + "."
+	return dockUsageAtLeast(s.activityHistory().Partial, true) + dockUsageCount(*w.Total, "wake", "wakes") + " withheld" + dockUsageBreakdown(w.ByReason, *w.Total) + "."
 }
 
 func dockUsageBreakdown(rs []savingsReason, total int) string {
@@ -290,7 +302,7 @@ func dockUsageSends(s savingsStatus) string {
 		return "Messages sent: unavailable."
 	}
 	if *m.Total == 0 {
-		if s.History.Partial {
+		if s.activityHistory().Partial {
 			return "No messages were sent in the history that remains for this week."
 		}
 		return "No messages were sent this week, so looptender added no turns."
@@ -310,7 +322,7 @@ func dockUsageSends(s savingsStatus) string {
 	if *m.Total == 1 {
 		added = "It is a turn looptender added to the conversation."
 	}
-	text := dockUsageAtLeast(s.History.Partial, true) + dockUsageCount(*m.Total, "message", "messages") + " sent"
+	text := dockUsageAtLeast(s.activityHistory().Partial, true) + dockUsageCount(*m.Total, "message", "messages") + " sent"
 	if len(words) > 0 {
 		text += ": " + strings.Join(words, ", ")
 	}
@@ -428,6 +440,9 @@ func dockUsageResets(s savingsStatus) string {
 		return ""
 	}
 	if len(r.Items) == 0 {
+		if s.resetHistoryPartial() {
+			return "No session resets appear in the available history this week."
+		}
 		return "No session resets this week."
 	}
 	parts := []string{}
@@ -442,7 +457,7 @@ func dockUsageResets(s savingsStatus) string {
 		}
 		parts = append(parts, fmt.Sprintf("%s, run %s, %s", x.At.UTC().Format("Mon 2 Jan 15:04 UTC"), by, dockUsageBeforeAfter(x.Before, x.After)))
 	}
-	return dockUsageCount(len(r.Items), "session reset", "session resets") + ": " + strings.Join(parts, "; ") + "."
+	return dockUsageAtLeast(s.resetHistoryPartial(), true) + dockUsageCount(len(r.Items), "session reset", "session resets") + ": " + strings.Join(parts, "; ") + "."
 }
 
 func dockUsageBeforeAfter(before, after *state.ContextReading) string {

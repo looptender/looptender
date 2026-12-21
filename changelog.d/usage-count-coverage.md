@@ -1,0 +1,1 @@
+- Classic Panel keeps recovered weekly activity counts exact and flags possible gaps in session reset records separately.
