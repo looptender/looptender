@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Studio keeps overlong account labels editable and checks the 120-byte UTF-8 limit before review. The `accounts add` and `accounts connect` messages now give the same limit.
+- When connecting another account, Studio keeps overlong labels editable and checks the 120-byte UTF-8 limit before review. The `accounts add`, `accounts update` and `accounts connect` commands now report the same limit.
 
 ## 0.5.0 (2026-12-13)
 
