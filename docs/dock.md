@@ -355,7 +355,15 @@ The page words the `savings` and `contextWindow` values of `status --json` (see 
 - under **Estimated token difference against a stated baseline** (formerly "Estimated savings against a baseline"), only an estimate from a supplied [measurement export](#usage-measurement-exports), with its baseline, otherwise unavailable; token savings explicitly unavailable: context size and withheld-check counts do not measure consumption or subscription allowance, and cache reuse/provider accounting are unknown; even an older status producer's numeric estimate is not displayed;
 - under **Context window** (BB threads only): the latest reading and its age, the week's lowest and highest, the last readings, each session reset with the size before and after where recorded, and a table of the week's readings by UTC day.
 
-A reason left out of a breakdown has a count of zero; a total sentence keeps its zero. When retention removed records from inside the week, every count says "at least" and one sentence says why. A loop whose history cannot be read, or whose status cannot be read, says so instead of counting. A loop on another agent says it reports no context window size.
+A reason left out of a breakdown has a count of zero. When retention removed
+records from inside the week, the page qualifies the affected counts and
+explains why. A loop on another agent says it reports no context window size.
+
+In unreleased classic, device totals count only loops with readable check
+history. An empty history counts as zero activity. If the history file is
+missing, the page leaves the loop out of the total and shows no reset count.
+It can still show context readings and spaced wakes recorded separately.
+A complete list of loops can include loops with missing or unreadable history.
 
 The page opens with the plain total across loops (checks that sent nothing, wakes withheld, messages sent, session resets), the baseline for withheld checks (a timer that sends at every check), without inferring how many turns or tokens another timer would use, and what looptender does and does not do about context today: withholding a wake starts no turn at that check, and whether the conversation then grows more slowly is not measured; `prompt_goal_on_change` can send an unchanged goal as one line; a session reset is something a person runs; the reset at a threshold is a preview only, and this build never resets or compacts by itself. One sentence says that in an ordinary chat nobody is woken, so looptender adds messages there. There is no headline number, no money and no percentage of savings.
 

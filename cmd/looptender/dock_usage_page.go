@@ -91,7 +91,7 @@ func dockUsagePeriod(loops []dockUsageInput, now time.Time) string {
 }
 
 func dockUsageReadable(st *statusOut) bool {
-	return st != nil && st.Savings.Version != 0 && st.Savings.History.Availability == "recorded" && st.Savings.WithheldWakes.Total != nil
+	return st != nil && !st.journalMissing && st.Savings.Version != 0 && st.Savings.History.Availability == "recorded" && st.Savings.WithheldWakes.Total != nil
 }
 
 func dockUsagePicker(loops []dockUsageInput) string {
@@ -176,9 +176,15 @@ func dockUsageLoopOf(in dockUsageInput) dockUsageLoop {
 		return out
 	}
 	s := st.Savings
-	if s.History.Availability != "recorded" || s.WithheldWakes.Total == nil {
+	if !dockUsageReadable(st) {
 		line := "This loop's check history could not be read, so what looptender did this week cannot be counted."
+		if st.journalMissing {
+			line = "No check history is recorded for this loop. Weekly activity counts are unavailable."
+		}
 		out.Brief, out.Did = []string{line}, []string{line}
+		if st.journalMissing || s.SpacedWakes.Total != nil {
+			out.Did = append(out.Did, dockUsageSpaced(s.SpacedWakes), dockUsageEstimate(s))
+		}
 	} else {
 		withheld := dockUsageWithheld(s)
 		sends := dockUsageSends(s)
@@ -402,7 +408,7 @@ func dockUsageContextOf(st *statusOut) ([]string, []dockUsageDay) {
 			out = append(out, fmt.Sprintf("The last %s, oldest first: %s tokens.", dockUsageCountOf(n, "reading", "readings"), strings.Join(vals, ", ")))
 		}
 	}
-	if r := dockUsageResets(s); r != "" {
+	if r := dockUsageResets(s); !st.journalMissing && r != "" {
 		out = append(out, r)
 	}
 	return out, days
