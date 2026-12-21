@@ -137,7 +137,7 @@ func TestDeviceTotalsMixedEvidence(t *testing.T) {
 			}
 			u := studioLoopUsageOf(cfg, fx.now)
 			got := studioLoopUsage{Silent: u.Silent, Withheld: u.Withheld, Sent: u.Sent, History: u.History}
-			if got != tc.studio {
+			if !reflect.DeepEqual(got, tc.studio) {
 				t.Errorf("Studio counts and history = %+v, want %+v", got, tc.studio)
 			}
 			brief := []string{unread, tc.contextLine}

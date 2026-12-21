@@ -43,14 +43,14 @@ func TestStudioLoopDiagnosticsSelectedRead(t *testing.T) {
 			SchemaVersion int
 			Loop          string
 			ReadAt        time.Time
-			Usage         map[string]string
+			Usage         studioLoopUsage
 			PR            struct {
 				State, Repo, Number string
 				Latest              map[string]string
 				Historical          []map[string]string
 			}
 		}
-		if err := json.Unmarshal(r.Body.Bytes(), &report); err != nil || report.SchemaVersion != 2 || report.Loop != key || !report.ReadAt.Equal(fx.now) || report.Usage["period"] == "" || report.PR.Historical == nil {
+		if err := json.Unmarshal(r.Body.Bytes(), &report); err != nil || report.SchemaVersion != 2 || report.Loop != key || !report.ReadAt.Equal(fx.now) || report.Usage.Period == "" || len(report.Usage.Days) != 0 || report.PR.Historical == nil {
 			t.Fatalf("invalid diagnostic response for %s: %v", key, err)
 		}
 		if i == 0 && (report.PR.Repo != "example-org/example-rehearsal" || report.PR.Number != "42" || report.PR.State != "cached" || report.PR.Latest["freshness"] != "fresh") {

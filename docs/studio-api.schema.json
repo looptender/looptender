@@ -2847,6 +2847,46 @@
             "history": {
               "type": "string",
               "pattern": "^.{0,256}$"
+            },
+            "days": {
+              "type": "array",
+              "maxItems": 7,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "day": {
+                    "type": "string",
+                    "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([1-9]|[12][0-9]|3[01]) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$"
+                  },
+                  "lowest": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,2}(,[0-9]{3}){0,5}|[1-9](,[0-9]{3}){6})$"
+                  },
+                  "highest": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,2}(,[0-9]{3}){0,5}|[1-9](,[0-9]{3}){6})$"
+                  },
+                  "last": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,2}(,[0-9]{3}){0,5}|[1-9](,[0-9]{3}){6})$"
+                  },
+                  "window": {
+                    "type": "string",
+                    "pattern": "^([1-9][0-9]{0,2}(,[0-9]{3}){0,5}|[1-9](,[0-9]{3}){6})$"
+                  },
+                  "estimated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "day",
+                  "lowest",
+                  "highest",
+                  "last",
+                  "window"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [

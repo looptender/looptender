@@ -13,12 +13,13 @@ import (
 )
 
 type studioLoopUsage struct {
-	Period   string `json:"period"`
-	Silent   string `json:"silent"`
-	Withheld string `json:"withheld"`
-	Sent     string `json:"sent"`
-	Context  string `json:"context"`
-	History  string `json:"history"`
+	Days     []dockUsageDay `json:"days,omitempty"`
+	Period   string         `json:"period"`
+	Silent   string         `json:"silent"`
+	Withheld string         `json:"withheld"`
+	Sent     string         `json:"sent"`
+	Context  string         `json:"context"`
+	History  string         `json:"history"`
 }
 
 func studioLoopUsageOf(cfg *config.Config, now time.Time) studioLoopUsage {
@@ -45,6 +46,7 @@ func studioLoopUsageOf(cfg *config.Config, now time.Time) studioLoopUsage {
 		ctx := describeContext(st.Context, target, isBB, now)
 		if ctx.Availability == "recorded" && *ctx.UsedTokens >= 0 {
 			out.Context = savingsContextOf(ctx).Text
+			out.Days = studioContextDays(ctx.Days, from)
 		}
 	}
 
@@ -72,4 +74,27 @@ func studioLoopUsageOf(cfg *config.Config, now time.Time) studioLoopUsage {
 		out.History = "Some check history is missing."
 	}
 	return out
+}
+
+func studioContextDays(days []state.ContextDay, from time.Time) []dockUsageDay {
+	var rows []dockUsageDay
+	for i := range savingsDays {
+		key := from.AddDate(0, 0, i).Format(time.DateOnly)
+		var day state.ContextDay
+		matches := 0
+		for _, d := range days {
+			if d.Day == key {
+				day = d
+				matches++
+			}
+		}
+		if matches != 1 || day.Count <= 0 || day.WindowTokens <= 0 {
+			continue
+		}
+		if day.Lowest < 0 || day.Last < day.Lowest || day.Last > day.Highest {
+			continue
+		}
+		rows = append(rows, dockUsageDayOf(day))
+	}
+	return rows
 }

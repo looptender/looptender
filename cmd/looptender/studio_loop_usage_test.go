@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -33,19 +34,27 @@ func checkStudioUsage(t *testing.T, cfg *config.Config, want studioLoopUsage) {
 		t.Fatal("usage changed the loop's files")
 	}
 	want.Period = "2030-02-26 – 2030-03-04 UTC"
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
 	raw, err := json.Marshal(got)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var fields map[string]string
-	if err := json.Unmarshal(raw, &fields); err != nil || len(fields) != 6 {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
 		t.Fatalf("unexpected usage JSON %s", raw)
 	}
+	if _, present := fields["days"]; present != (len(want.Days) > 0) {
+		t.Fatalf("unexpected daily field in %s", raw)
+	}
+	delete(fields, "days")
+	if len(fields) != 6 {
+		t.Fatalf("unexpected usage fields in %s", raw)
+	}
 	for _, key := range []string{"period", "silent", "withheld", "sent", "context", "history"} {
-		if value, ok := fields[key]; !ok || len(value) >= 256 || (value == "" && key != "history") {
+		var value string
+		if err := json.Unmarshal(fields[key], &value); err != nil || len(value) >= 256 || (value == "" && key != "history") {
 			t.Errorf("invalid %s in %s", key, raw)
 		}
 	}
@@ -67,7 +76,11 @@ func TestStudioLoopUsageClassicParity(t *testing.T) {
 	appendTimelineRecord(t, dir, savingsTick(usageAt(3), "none", "child_busy"))
 	appendTimelineRecord(t, dir, savingsSeen(savingsTick(usageAt(2), "none", "limit_wait"), "limited"))
 	appendTimelineRecord(t, dir, savingsTick(usageAt(1), "wake", "idle"))
-	want := studioLoopUsage{Silent: "3", Withheld: "2", Sent: "1", Context: "48,000 of 200,000 tokens (24%), reported by BB, read 1 h ago"}
+	want := studioLoopUsage{
+		Silent: "3", Withheld: "2", Sent: "1",
+		Context: "48,000 of 200,000 tokens (24%), reported by BB, read 1 h ago",
+		Days:    []dockUsageDay{{Day: "Mon 4 Mar", Lowest: "12,000", Highest: "48,000", Last: "48,000", Window: "200,000"}},
+	}
 	checkStudioUsage(t, cfg, want)
 	st.Context.Latest.Estimated = true
 	if err := state.Save(dir, st); err != nil {
@@ -80,6 +93,7 @@ func TestStudioLoopUsageClassicParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	want.Context = "Unavailable"
+	want.Days = nil
 	checkStudioUsage(t, cfg, want)
 }
 
@@ -151,6 +165,7 @@ func TestStudioLoopUsageMissingAndCorrupt(t *testing.T) {
 		t.Fatal(err)
 	}
 	contextOnly := missing
+	contextOnly.Days = []dockUsageDay{{Day: "Mon 4 Mar", Lowest: "48,000", Highest: "48,000", Last: "48,000", Window: "200,000"}}
 	contextOnly.Context = "48,000 of 200,000 tokens (24%), reported by BB, read 1 h ago"
 	checkStudioUsage(t, cfg, contextOnly)
 	empty, err := incident.Load(dir)
@@ -164,7 +179,7 @@ func TestStudioLoopUsageMissingAndCorrupt(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, incident.FileName), raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	checkStudioUsage(t, cfg, studioLoopUsage{Silent: "0", Withheld: "0", Sent: "0", Context: contextOnly.Context})
+	checkStudioUsage(t, cfg, studioLoopUsage{Silent: "0", Withheld: "0", Sent: "0", Context: contextOnly.Context, Days: contextOnly.Days})
 	appendTimelineRecord(t, dir, savingsTick(usageAt(1), "wake", "idle"))
 	if err := os.WriteFile(filepath.Join(dir, state.FileName), []byte("private-invalid"), 0600); err != nil {
 		t.Fatal(err)

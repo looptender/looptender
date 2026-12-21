@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -48,7 +49,9 @@ func describeContext(r *state.ContextRecord, target string, isBB bool, now time.
 }
 
 func contextFigures(used, window int64, estimated bool) string {
-	return fmt.Sprintf("%s of %s tokens (%d%%), %s", groupDigits(used), groupDigits(window), used*100/window, contextSource(estimated))
+	percent := new(big.Int).Mul(big.NewInt(used), big.NewInt(100))
+	percent.Quo(percent, big.NewInt(window))
+	return fmt.Sprintf("%s of %s tokens (%d%%), %s", groupDigits(used), groupDigits(window), percent, contextSource(estimated))
 }
 
 func contextSource(estimated bool) string {

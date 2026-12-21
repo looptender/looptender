@@ -1215,6 +1215,17 @@ and a selection. They are separate reads of local records.
   recorded history to 512 KiB, activity totals to 256 KiB and the saved
   route to 64 KiB. Missing history gives unavailable counts. A recorded
   empty history gives zeros.
+- Optional `usage.days` gives context occupancy for the current BB target.
+  Keep the latest reading even when it predates the period. A missing
+  array can also mean an older core. Display up to seven recorded UTC
+  dates, oldest first, with no rows for gaps. Core skips duplicate dates,
+  dates outside the period and inconsistent ranges. Each `day` label
+  (such as `Mon 4 Mar`) accompanies four comma-grouped token counts as
+  strings. The `lowest`, `highest` and `last` readings describe that date.
+  The `window` is the last reading’s window size and can be smaller than
+  an earlier high. A true `estimated` means at least one reading that day
+  was estimated. Otherwise this flag is absent. Check history gaps do
+  not qualify these readings.
 - `pr` summarizes the [saved observation](pr-delivery.md#explicit-selected-loop-panel-read-unreleased).
   The repository and decimal PR number come from the saved binding,
   independently of the loop's repository link. Keep `number` as a string.
