@@ -1214,7 +1214,24 @@ and a selection. They are separate reads of local records.
   only regular files and refuses final links. It limits state to 1 MiB,
   recorded history to 512 KiB, activity totals to 256 KiB and the saved
   route to 64 KiB. Missing history gives unavailable counts. A recorded
-  empty history gives zeros.
+  empty history gives zeros. If the retained check counts exceed the
+  native integer range, activity is unavailable. Context stays independent.
+- Optional `usage.breakdown` explains positive totals. Its `withheld` and
+  `sent` arrays each add up to the matching count. A withheld wake is
+  already included in `silent`. Each row has a unique `kind` within its
+  array and a positive `count` formatted like a daily token count.
+  Keep the matching total’s “At least” qualifier on every row, even when
+  the history note is empty. A note alone does not imply partial counts.
+  Use exact integers when adding rows.
+  - Show up to six named reasons in decreasing count order, breaking
+    ties by ascending kind. A final `other` row combines remaining
+    reasons and those outside the schema’s fixed list.
+  - Sends follow this order when present — `wake`, `nudge`, `reprompt`,
+    `turn_retry`, `handoff`, `switch_back`. Queued and retried re-prompts
+    count as retries only. The counts do not establish completed turns.
+  - An empty array means that total is zero in the available records.
+    Omit the object when both totals are zero or activity is unavailable.
+    Older versions omit it even for positive totals.
 - Optional `usage.days` gives context occupancy for the current BB target.
   Keep the latest reading even when it predates the period. If the latest
   reading lacks its token count, window size, timestamp or estimate flag,

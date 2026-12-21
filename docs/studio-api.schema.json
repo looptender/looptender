@@ -2891,6 +2891,81 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "breakdown": {
+              "type": "object",
+              "properties": {
+                "withheld": {
+                  "type": "array",
+                  "maxItems": 7,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "idle_unchanged",
+                          "idle",
+                          "child_busy",
+                          "child_input",
+                          "child_error",
+                          "child_unverified",
+                          "limit_wait",
+                          "limit_no_fallback",
+                          "network_down",
+                          "nudge_held",
+                          "retrying",
+                          "input",
+                          "other"
+                        ]
+                      },
+                      "count": {
+                        "type": "string",
+                        "format": "grouped-token-count",
+                        "pattern": "^([1-9][0-9]{0,2}(,[0-9]{3}){0,5}|[1-9](,[0-9]{3}){6})$"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "count"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "sent": {
+                  "type": "array",
+                  "maxItems": 6,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "wake",
+                          "nudge",
+                          "reprompt",
+                          "turn_retry",
+                          "handoff",
+                          "switch_back"
+                        ]
+                      },
+                      "count": {
+                        "type": "string",
+                        "format": "grouped-token-count",
+                        "pattern": "^([1-9][0-9]{0,2}(,[0-9]{3}){0,5}|[1-9](,[0-9]{3}){6})$"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "count"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "withheld",
+                "sent"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [

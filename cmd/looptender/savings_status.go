@@ -278,9 +278,13 @@ func savingsCopyHistory(h savingsHistory) savingsHistory {
 }
 
 func savingsTallyWithRollup(j incident.Journal, rollup *state.ActivityRollup, from, now time.Time, h *savingsHistory) (withheld, nothing, sends map[string]int, resets []savingsReset, blocks int, contextBytes int64, countsHistory savingsHistory) {
-	withheld, nothing, sends, resets = savingsTally(j, from, now, h)
+	withheld, nothing, sends, resets, fit := savingsTally(j, from, now, h)
 	blocks, contextBytes = savingsContextTally(j, from, now)
 	countsHistory = savingsCopyHistory(*h)
+	if !fit {
+		countsHistory.Availability, countsHistory.Reason = "unavailable", "record_unreadable"
+		return nil, nil, nil, resets, blocks, contextBytes, countsHistory
+	}
 	if rollup == nil || rollup.Since.IsZero() || rollup.Since.After(now) || rollup.LastAt.Before(from) || rollup.LastAt.After(now) {
 		return withheld, nothing, sends, resets, blocks, contextBytes, countsHistory
 	}
@@ -475,16 +479,19 @@ func savingsFoldedChecks(c *incident.Collapsed, from, through time.Time) (incide
 	return incident.Collapsed{}, true
 }
 
-func savingsTickMultiplicity(r incident.Record, from, through time.Time, h *savingsHistory) int {
+func savingsTickMultiplicity(r incident.Record, from, through time.Time, h *savingsHistory, remaining int) (int, bool) {
 	c, partial := savingsFoldedChecks(r.Collapsed, from, through)
 	if partial {
 		savingsPartial(h, "collapsed_span")
 	}
-	n := int(c.Count)
+	current := 0
 	if !r.CheckStartedAt.Before(from) && !r.CheckStartedAt.After(through) {
-		n++
+		current = 1
 	}
-	return n
+	if current > remaining || c.Count > uint64(remaining-current) {
+		return 0, false
+	}
+	return int(c.Count) + current, true
 }
 
 func savingsClearPartialReasons(h *savingsHistory, drop ...string) {
@@ -512,7 +519,9 @@ func savingsClassifyTick(r incident.Record) state.ActivityClass {
 	})
 }
 
-func savingsTally(j incident.Journal, from, now time.Time, h *savingsHistory) (withheld, nothing, sends map[string]int, resets []savingsReset) {
+func savingsTally(j incident.Journal, from, now time.Time, h *savingsHistory) (withheld, nothing, sends map[string]int, resets []savingsReset, fit bool) {
+	remainingSilent, remainingSent := math.MaxInt, math.MaxInt
+	fit = true
 	withheld, nothing, sends = map[string]int{}, map[string]int{}, map[string]int{}
 	inPeriod := func(t time.Time) bool { return !t.Before(from) && !t.After(now) }
 	var tiered uint64
@@ -540,22 +549,34 @@ func savingsTally(j incident.Journal, from, now time.Time, h *savingsHistory) (w
 		if r.Kind != "tick" || r.DryRun || r.Outcome == "dry_run" {
 			continue
 		}
-		n := savingsTickMultiplicity(r, from, now, h)
+		cls := savingsClassifyTick(r)
+		remaining := math.MaxInt
+		if cls.NothingReason != "" {
+			remaining = remainingSilent
+		} else if cls.SendKind != "" {
+			remaining = remainingSent
+		}
+		n, ok := savingsTickMultiplicity(r, from, now, h, remaining)
+		if !ok {
+			fit = false
+			continue
+		}
 		if n == 0 {
 			continue
 		}
-		cls := savingsClassifyTick(r)
 		if cls.NothingReason != "" {
+			remainingSilent -= n
 			nothing[cls.NothingReason] += n
 			if cls.WithheldWake {
 				withheld[cls.NothingReason] += n
 			}
 		} else if cls.SendKind != "" {
+			remainingSent -= n
 			sends[cls.SendKind] += n
 		}
 	}
 	sort.SliceStable(resets, func(a, b int) bool { return resets[a].At.Before(resets[b].At) })
-	return withheld, nothing, sends, resets
+	return withheld, nothing, sends, resets, fit
 }
 
 func savingsContextTally(j incident.Journal, from, now time.Time) (checks int, bytes int64) {
