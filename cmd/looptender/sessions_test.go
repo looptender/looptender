@@ -635,3 +635,37 @@ func TestTransferredRegistrationSurvivesStaleAlias(t *testing.T) {
 		})
 	}
 }
+
+func TestDanglingArchiveDoesNotRequireUnarchive(t *testing.T) {
+	f := newFixture(t)
+	if code, _, errs := f.run("enable"); code != exitOK {
+		t.Fatal(errs)
+	}
+	dir := archiveFixtureDir(t, f)
+	other := secondLoop(t, f, "example-loop-b", nil)
+	ctl := control.File{Enabled: true, Paused: true}
+	if err := control.BindBBTarget(&ctl, "thr_primary"); err != nil {
+		t.Fatal(err)
+	}
+	if err := control.Save(dir, ctl); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing-archive", filepath.Join(dir, control.ArchiveFileName)); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := loopArchive(dir, ctl); a != nil {
+		t.Fatal("fixture is archived")
+	}
+	for _, state := range []string{"readable", "missing"} {
+		if state == "missing" {
+			if err := os.Remove(f.cfg); err != nil {
+				t.Fatal(err)
+			}
+		}
+		code, out, errs := runWith("start", "--background", "--json", "-c", other)
+		var got refusedResult
+		if code != exitFailed || json.Unmarshal([]byte(out), &got) != nil || got.Refusal.Code != refusalSecondLoop || got.Refusal.Held != "paused" || got.Refusal.Archived || strings.Contains(errs, "must unarchive") {
+			t.Errorf("%s: %d %s %s", state, code, out, errs)
+		}
+	}
+}

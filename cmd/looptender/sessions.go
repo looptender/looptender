@@ -71,7 +71,7 @@ func registrationArchived(dir string, ctl control.File) bool {
 	if ctl.Supervising() {
 		return false
 	}
-	_, err := os.Lstat(filepath.Join(dir, control.ArchiveFileName))
+	_, err := os.Stat(filepath.Join(dir, control.ArchiveFileName))
 	return !errors.Is(err, os.ErrNotExist)
 }
 
