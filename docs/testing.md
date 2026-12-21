@@ -576,6 +576,25 @@ A local run of `TestStudioEmbeddedInThePanelEndToEnd` with a temporary fixture a
 
 The S3/S5 classic panel parity fixtures (`#1297`, `cmd/looptender/studio_classic_parity_test.go`: `TestStudioClassicParityS3StandardRouteAdd`, `TestStudioClassicParityS3LoopOwnListRouteAdd`, `TestStudioClassicParityS5LoopDetailAndRepositoryLink`) compare classic panel and Studio responses on identical fixtures. See the [route checks](#standard-route-list) for model names containing a slash. Live browser click-through, live provider sign-in, live macOS menu UI / VoiceOver verification, live private-build replacement/Undo on an active loop, classic panel retirement, and installed/live access remain unverified.
 
+## Studio and classic account removal
+
+`TestMatchedCatalogRemoval` compares classic and Studio using the same
+fictional two-account catalog. It checks review titles, lines and expiry times
+when a loop references the account, the registry is empty or the registry
+cannot be read. An unreadable registry must warn that the check was
+incomplete and must never report that no loop references the account.
+
+Preparing with an invalid form returns HTTP 403. If the account is busy,
+its revision changes or the review expires, confirmation leaves the current
+catalog intact. Removal succeeds after a fresh review once the account is free.
+Reusing a successful confirmation cannot remove another account.
+
+Both APIs produce byte-identical catalogs with the other account unchanged.
+The fixture also checks that the registry, routes file, loop configuration
+and a file in the removed account’s directory stay byte-for-byte unchanged.
+It checks that POST replies omit selected paths and the file’s contents. These
+API checks leave browser, installed and live acceptance open.
+
 ## Classic diagnostics outside Studio
 
 Run the two comparisons on fictional local records.
