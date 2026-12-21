@@ -378,7 +378,7 @@ func TestStudioLoopUsageFoldedBudget(t *testing.T) {
 						t.Errorf("misleading count explanation %q", text)
 					}
 				}
-				empty := describeSavings(&incident.Journal{}, savingsSpaced{}, nil, nil, contextStatus{}, dockNow)
+				empty := describeSavings(&incident.Journal{SchemaVersion: incident.SchemaVersion, NextSequence: 1}, savingsSpaced{}, nil, nil, contextStatus{}, dockNow)
 				mixed := dockUsageTotals([]dockUsageInput{input, {Status: &statusOut{Savings: empty}}, {Status: &statusOut{Savings: unread}}})
 				if len(mixed) != 3 || !strings.Contains(mixed[0], "Across 1 loop this week") || !strings.Contains(mixed[1], "Excluded 1 loop") || !strings.Contains(mixed[2], "1 loop's history could not be read") {
 					t.Errorf("mixed coverage %q", mixed)
