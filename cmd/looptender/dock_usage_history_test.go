@@ -107,6 +107,11 @@ func TestDeviceTotalsMixedEvidence(t *testing.T) {
 	if !slices.Equal(page.Total, wantTotal) {
 		t.Errorf("device totals = %q, want %q", page.Total, wantTotal)
 	}
+	var activity studioDeviceActivity
+	get(studioActivityPath, &activity)
+	if activity.Registered != len(cases) || activity.Counted != 2 || activity.Counts == nil || *activity.Counts != (studioActivityCounts{Sent: 1}) {
+		t.Errorf("Studio read %d of %d, totals %+v", activity.Counted, activity.Registered, activity.Counts)
+	}
 	var report dockReport
 	get(dockAPIPath, &report)
 	if !report.ReadOnly || !report.Complete || report.UsagePicker != "Nothing withheld this week" {

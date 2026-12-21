@@ -1,0 +1,1 @@
+- Read seven days of recorded activity across registered loops in local Studio, with separate warnings for missing check and session reset history.

@@ -494,6 +494,10 @@ func Load(path string) (*Config, error) {
 	return cfg, nil
 }
 
+func (l *Loop) ResolvedStateDir(configPath string) string {
+	return resolve(filepath.Dir(configPath), l.StateDir)
+}
+
 func parseResolvedConfig(path string, raw []byte) (*Config, error) {
 	cfg, err := Parse(raw)
 	if err != nil {
@@ -503,7 +507,7 @@ func parseResolvedConfig(path string, raw []byte) (*Config, error) {
 	cfg.readAt = time.Now().UTC()
 	base := filepath.Dir(path)
 	l := &cfg.Loop
-	l.StateDir = resolve(base, l.StateDir)
+	l.StateDir = l.ResolvedStateDir(path)
 	if err := l.Memory.resolve(base); err != nil {
 		return nil, err
 	}
