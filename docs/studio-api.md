@@ -1219,9 +1219,9 @@ and a selection. They are separate reads of local records.
   Keep the latest reading even when it predates the period. A missing
   array can also mean an older core. Display up to seven recorded UTC
   dates, oldest first, with no rows for gaps. Core skips duplicate dates,
-  dates outside the period and inconsistent ranges. Each `day` label
-  (such as `Mon 4 Mar`) accompanies four comma-grouped token counts as
-  strings. The `lowest`, `highest` and `last` readings describe that date.
+  dates outside the period, incomplete readings and inconsistent ranges.
+  Each `day` label (such as `Mon 4 Mar`) accompanies four comma-grouped
+  token counts as strings. The `lowest`, `highest` and `last` readings describe that date.
   The `window` is the last reading’s window size and can be smaller than
   an earlier high. A true `estimated` means at least one reading that day
   was estimated. Otherwise this flag is absent. Check history gaps do

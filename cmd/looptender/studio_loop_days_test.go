@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"math"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -76,6 +77,16 @@ func TestStudioLoopUsageDailyEligibility(t *testing.T) {
 		}
 	}
 	st.Context.Latest = latest
+	cfg.FallbackSet = &config.Fallbacks{Candidates: []config.Candidate{{ID: "other", Agent: cfg.Loop.Agent}}}
+	st.ActiveTarget = "other"
+	if u := read(); len(u.Days) != 0 || u.Context != "Unavailable" {
+		t.Fatalf("other BB target exposed context: %+v", u)
+	}
+	st.Context.Target = st.ActiveTarget
+	if u := read(); len(u.Days) != 1 || u.Days[0].Last != "0" {
+		t.Fatalf("matching BB route lost context: %+v", u)
+	}
+	st.ActiveTarget, st.Context.Target = state.Primary, state.Primary
 	cfg.Loop.Agent.BB = nil
 	if u := read(); len(u.Days) != 0 || u.Context != "Unavailable" {
 		t.Fatalf("non-BB target exposed context: %+v", u)
@@ -145,22 +156,26 @@ func TestStudioLoopDiagnosticsDailyParity(t *testing.T) {
 
 func TestStudioLoopUsageDailySelection(t *testing.T) {
 	from := time.Date(2028, 2, 24, 0, 0, 0, 0, time.UTC)
-	var days []state.ContextDay
+	var days []studioContextDay
 	for n := 9; n >= -21; n-- {
-		days = append(days, state.ContextDay{Day: from.AddDate(0, 0, n).Format(time.DateOnly), Count: 2, Lowest: 0, Highest: 150000, Last: 0, WindowTokens: 100000, Estimated: true})
+		days = append(days, studioContextDay{
+			Day: from.AddDate(0, 0, n).Format(time.DateOnly), Count: 2,
+			Lowest: new(int64(0)), Highest: new(int64(150000)), Last: new(int64(0)),
+			WindowTokens: 100000, Estimated: new(true),
+		})
 	}
 	got := studioContextDays(days, from)
 	if len(got) != 7 || got[0].Day != "Thu 24 Feb" || got[6].Day != "Wed 1 Mar" || !got[5].Estimated || got[5].Highest != "150,000" || got[5].Window != "100,000" {
 		t.Fatalf("range %#v", got)
 	}
 	want := slices.Delete(slices.Clone(got), 4, 5)
-	for i, bad := range []func(*state.ContextDay){
-		func(d *state.ContextDay) { d.Day = "private-example" },
-		func(d *state.ContextDay) { d.Count = 0 },
-		func(d *state.ContextDay) { d.Last = 150001 },
-		func(d *state.ContextDay) { d.Lowest = -1 },
-		func(d *state.ContextDay) { d.Lowest = 1 },
-		func(d *state.ContextDay) { d.WindowTokens = 0 },
+	for i, bad := range []func(*studioContextDay){
+		func(d *studioContextDay) { d.Day = "private-example" },
+		func(d *studioContextDay) { d.Count = 0 },
+		func(d *studioContextDay) { d.Last = new(int64(150001)) },
+		func(d *studioContextDay) { d.Lowest = new(int64(-1)) },
+		func(d *studioContextDay) { d.Lowest = new(int64(1)) },
+		func(d *studioContextDay) { d.WindowTokens = 0 },
 	} {
 		input := slices.Clone(days)
 		bad(&input[5])
@@ -202,4 +217,43 @@ func TestStudioLoopDiagnosticsDailyContract(t *testing.T) {
 	check(false)
 	doc.Usage.Days = nil
 	check(true)
+}
+
+func TestStudioLoopUsageIncompleteDays(t *testing.T) {
+	cfg := studioUsageFixture(t)
+	dir := cfg.Loop.StateDir
+	appendTimelineRecord(t, dir, savingsTick(usageAt(1), "wake", "idle"))
+	var rows []map[string]any
+	var all []dockUsageDay
+	for i := 2; i >= 0; i-- {
+		date := dockNow.AddDate(0, 0, -i).Format(time.DateOnly)
+		rows = append(rows, map[string]any{"day": date, "count": 1, "lowest": 0, "highest": 0, "last": 0, "windowTokens": 100, "estimated": false})
+		all = append(all, dockUsageDayOf(state.ContextDay{Day: date, WindowTokens: 100, Count: 1}))
+	}
+	check := func(label string, want []dockUsageDay) {
+		t.Helper()
+		data, err := json.Marshal(map[string]any{"context": map[string]any{
+			"target": state.Primary, "latest": state.ContextReading{At: dockNow, WindowTokens: 100}, "days": rows,
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(dir, state.FileName), string(data), 0600)
+		got := studioLoopUsageOf(cfg, dockNow)
+		if got.Sent != "1" || !strings.Contains(got.Context, "0 of 100") || !slices.Equal(got.Days, want) {
+			t.Errorf("%s: %+v", label, got)
+		}
+	}
+	check("explicit zeros", all)
+	neighbors := []dockUsageDay{all[0], all[2]}
+	for _, field := range []string{"lowest", "highest", "last", "estimated"} {
+		value := rows[1][field]
+		delete(rows[1], field)
+		check("missing "+field, neighbors)
+		rows[1][field] = nil
+		check("null "+field, neighbors)
+		rows[1][field] = value
+	}
+	rows = append(rows, map[string]any{"day": rows[1]["day"]})
+	check("incomplete duplicate", neighbors)
 }
