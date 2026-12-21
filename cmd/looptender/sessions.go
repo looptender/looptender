@@ -67,6 +67,14 @@ func activeAgent(cfg *config.Config) config.Agent {
 	return c.Agent
 }
 
+func registrationArchived(dir string, ctl control.File) bool {
+	if ctl.Supervising() {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(dir, control.ArchiveFileName))
+	return !errors.Is(err, os.ErrNotExist)
+}
+
 func transferredRegistration(entry registry.Entry, primary session.Identity) (otherLoop, bool) {
 	if entry.ID == "" || primary.Kind != "bb" || !transferThreadID.MatchString(primary.ID) {
 		return otherLoop{}, false
@@ -80,8 +88,10 @@ func transferredRegistration(entry registry.Entry, primary session.Identity) (ot
 		ctl.Ownership == nil || control.CheckOwner(ctl, "", false) != nil || control.CheckTransferReady(ctl) != nil {
 		return otherLoop{}, false
 	}
-	archived, _ := loopArchive(dir, ctl)
-	return otherLoop{Loop: entry.Loop, Config: entry.ConfigPath, StateDir: dir, Primary: true, Unreadable: true, Held: loopHeld(ctl, false), Archived: archived != nil}, true
+	return otherLoop{
+		Loop: entry.Loop, Config: entry.ConfigPath, StateDir: dir,
+		Primary: true, Unreadable: true, Held: loopHeld(ctl, false), Archived: registrationArchived(dir, ctl),
+	}, true
 }
 
 func findOtherLoops(cfg *config.Config) []otherLoop {
@@ -91,13 +101,22 @@ func findOtherLoops(cfg *config.Config) []otherLoop {
 		stateDir string
 	}
 	var candidates []found
-	seen := map[string]bool{self: true}
+	seen := make(map[string]int)
 	add := func(entry registry.Entry) {
 		key := session.CleanPath(entry.StateDir)
-		if key == "" || seen[key] || len(candidates) >= maxOtherLoops {
+		if key == "" || key == self {
 			return
 		}
-		seen[key] = true
+		if i, ok := seen[key]; ok {
+			if entry.ID != "" && entry.StateDir == key && candidates[i].entry.StateDir != key {
+				candidates[i].entry = entry
+			}
+			return
+		}
+		if len(candidates) >= maxOtherLoops {
+			return
+		}
+		seen[key] = len(candidates)
 		candidates = append(candidates, found{entry, key})
 	}
 	for _, dir := range registriesUnderBothNames() {
@@ -137,9 +156,7 @@ func findOtherLoops(cfg *config.Config) []otherLoop {
 			continue
 		}
 		o := otherLoop{Loop: other.Loop.Name, Config: other.Path(), StateDir: c.stateDir, Held: loopHeld(ctl, false)}
-		if a, _ := loopArchive(c.stateDir, ctl); a != nil {
-			o.Archived = true
-		}
+		o.Archived = registrationArchived(c.stateDir, ctl)
 		theirPrimary, theirHave, theirs := loopSessions(other)
 		if havePrimary && theirHave && theirPrimary == primary {
 			o.Primary = true

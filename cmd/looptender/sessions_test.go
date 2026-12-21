@@ -6,15 +6,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/looptender/looptender/internal/session"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/session"
 )
 
 func secondLoop(t *testing.T, f *fixture, name string, edit func(string) string) string {
@@ -410,8 +413,19 @@ func TestHeldRegistrationRefusalExplainsReuseWithoutChangingHolds(t *testing.T) 
 }
 
 func TestUnreadableTransferredRegistration(t *testing.T) {
-	for _, damage := range []string{"missing", "invalid", "archived"} {
+	for _, damage := range []string{"missing", "invalid", "archived", "archive pipe"} {
 		t.Run(damage, func(t *testing.T) {
+			if damage == "archive pipe" && os.Getenv("TEST_ARCHIVE_PIPE_CHILD") != "1" {
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestUnreadableTransferredRegistration$/^archive_pipe$")
+				cmd.Env = append(os.Environ(), "TEST_ARCHIVE_PIPE_CHILD=1")
+				out, err := cmd.CombinedOutput()
+				if err != nil || ctx.Err() != nil {
+					t.Fatalf("archive pipe: %v %v %s", err, ctx.Err(), out)
+				}
+				return
+			}
 			f := newFixture(t)
 			if code, _, errs := f.run("enable"); code != exitOK {
 				t.Fatal(errs)
@@ -428,6 +442,11 @@ func TestUnreadableTransferredRegistration(t *testing.T) {
 			if damage == "archived" {
 				if code, _, errs := f.run("archive"); code != exitOK {
 					t.Fatal(errs)
+				}
+			}
+			if damage == "archive pipe" {
+				if err := syscall.Mkfifo(filepath.Join(dir, control.ArchiveFileName), 0600); err != nil {
+					t.Fatal(err)
 				}
 			}
 			if err := os.RemoveAll(os.Getenv(session.DirEnv)); err != nil {
@@ -449,7 +468,7 @@ func TestUnreadableTransferredRegistration(t *testing.T) {
 			}
 			code, out, errs := runWith("start", "--background", "--json", "-c", other)
 			var got refusedResult
-			if code != exitFailed || json.Unmarshal([]byte(out), &got) != nil || got.Refusal.Code != refusalSecondLoop || got.Refusal.OtherLoop != "example-loop" || got.Refusal.Held != "completed" || got.Refusal.Archived != (damage == "archived") {
+			if code != exitFailed || json.Unmarshal([]byte(out), &got) != nil || got.Refusal.Code != refusalSecondLoop || got.Refusal.OtherLoop != "example-loop" || got.Refusal.Held != "completed" || got.Refusal.Archived != (damage == "archived" || damage == "archive pipe") {
 				t.Fatalf("start: %d %s %s", code, out, errs)
 			}
 			if strings.Contains(out, f.dir) || strings.Contains(out, "thr_primary") || strings.Contains(out+errs, "private-note") {
@@ -562,6 +581,11 @@ func TestInitChecksTransferredThreadWithoutConfiguration(t *testing.T) {
 	}
 	try("thr_source", false)
 	try("thr_destination", true)
+	if _, err := control.UpdateChecked(dir, func(c *control.File) error { return control.ClaimOwner(c, "thr_next", true) }); err != nil {
+		t.Fatal(err)
+	}
+	try("thr_next", false)
+	try("thr_destination", true)
 	if err := os.Rename(dir, dir+".moved"); err != nil {
 		t.Fatal(err)
 	}
@@ -570,4 +594,44 @@ func TestInitChecksTransferredThreadWithoutConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	try("thr_destination", false)
+}
+
+func TestTransferredRegistrationSurvivesStaleAlias(t *testing.T) {
+	for _, first := range []string{"alias", "original"} {
+		t.Run(first, func(t *testing.T) {
+			f := newFixture(t)
+			cfg, err := config.Load(f.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root, err := filepath.EvalSymlinks(f.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(root, "original")
+			alias := filepath.Join(root, "alias")
+			names := []string{"alias", "original"}
+			if first == "original" {
+				names[0], names[1] = names[1], names[0]
+			}
+			for _, name := range names {
+				if _, err := registry.Add(os.Getenv(registryDirEnv), name, filepath.Join(root, name+".yaml"), filepath.Join(root, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctl := control.File{Enabled: true}
+			if err := control.BindBBTarget(&ctl, "thr_primary"); err != nil {
+				t.Fatal(err)
+			}
+			if err := control.Save(dir, ctl); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(dir, alias); err != nil {
+				t.Fatal(err)
+			}
+			if got := findOtherLoops(cfg); len(got) != 1 || got[0].Loop != "original" || !got[0].Primary {
+				t.Fatalf("conflicts: %+v", got)
+			}
+		})
+	}
 }
