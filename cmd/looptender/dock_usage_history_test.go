@@ -206,16 +206,23 @@ func TestDeviceMissingHistoryKeepsIndependentRecords(t *testing.T) {
 		return out
 	}
 	absent := read()
-	loop := dockUsageLoopOf(dockUsageInput{Status: &absent})
-	if len(loop.Days) != 1 || loop.Days[0].Last != "12,000" || !strings.Contains(strings.Join(loop.Window, " "), "12,000") || strings.Contains(strings.Join(loop.Window, " "), "No session resets") {
-		t.Errorf("context = %+v, window = %q", loop.Days, loop.Window)
+	checkIndependent := func(status statusOut, explanation string) {
+		t.Helper()
+		loop := dockUsageLoopOf(dockUsageInput{Status: &status})
+		if len(loop.Days) != 1 || loop.Days[0].Last != "12,000" || !strings.Contains(strings.Join(loop.Window, " "), "12,000") || strings.Contains(strings.Join(loop.Window, " "), "No session resets") {
+			t.Errorf("context = %+v, window = %q", loop.Days, loop.Window)
+		}
+		if !slices.Contains(loop.Did, dockUsageSpaced(status.Savings.SpacedWakes)) || !strings.Contains(strings.Join(loop.Did, " "), "1 wake spaced") || !slices.Contains(loop.Did, dockUsageEstimate(status.Savings)) {
+			t.Errorf("activity = %q", loop.Did)
+		}
+		if got := dockUsageTotals([]dockUsageInput{{Status: &status}}); !slices.Equal(got, []string{"No loop's check history could be read, so nothing can be counted this week."}) {
+			t.Errorf("unavailable totals = %q", got)
+		}
+		if len(loop.Did) == 0 || loop.Did[0] != explanation {
+			t.Errorf("activity = %q, want %q", loop.Did, explanation)
+		}
 	}
-	if !slices.Contains(loop.Did, dockUsageSpaced(absent.Savings.SpacedWakes)) || !strings.Contains(strings.Join(loop.Did, " "), "1 wake spaced") || !slices.Contains(loop.Did, dockUsageEstimate(absent.Savings)) {
-		t.Errorf("activity = %q", loop.Did)
-	}
-	if got := dockUsageTotals([]dockUsageInput{{Status: &absent}}); !slices.Equal(got, []string{"No loop's check history could be read, so nothing can be counted this week."}) {
-		t.Errorf("absent totals = %q", got)
-	}
+	checkIndependent(absent, "No check history is recorded for this loop. Weekly activity counts are unavailable.")
 	recordEmptyUsageJournal(t, dir)
 	recorded := read()
 	if !slices.Contains(dockUsageLoopOf(dockUsageInput{Status: &recorded}).Window, "No session resets this week.") {
@@ -224,4 +231,8 @@ func TestDeviceMissingHistoryKeepsIndependentRecords(t *testing.T) {
 	if !reflect.DeepEqual(absent.Savings, recorded.Savings) || !reflect.DeepEqual(absent.NoProgress, recorded.NoProgress) {
 		t.Error("missing history changed status semantics")
 	}
+	if err := os.WriteFile(filepath.Join(dir, incident.FileName), []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	checkIndependent(read(), "This loop's check history could not be read, so what looptender did this week cannot be counted.")
 }
