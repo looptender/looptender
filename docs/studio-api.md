@@ -19,6 +19,7 @@ browser session opened through `looptender panel` can reach:
 | --- | --- |
 | `/s/<segment>/api/v2/` | `Info` |
 | `/s/<segment>/api/v2/snapshot` | `Snapshot` |
+| `/s/<segment>/api/v2/activity` | [Device activity](#device-activity) on request in local Studio |
 | `/s/<segment>/api/v2/events` | server-sent events (below) |
 | `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a loop change (`pause`, `stop`, `resume`, `archive`/`ignore`, `unarchive`/`unignore`, `follow_standard`, `own`, `move`, `open_pause`, `open_session`, `open_hand_back`), or a bulk change on `<key> = all` (`pause`, `stop`); returns a review |
 | `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed loop or bulk (`all`) change, once |
@@ -1152,6 +1153,45 @@ In-process, a core that serves these also implements Studio's optional
 `MemoryBackend` interface (`MemoryIndex`, `MemoryRecall(q)`, `MemoryDue`,
 `MemoryDecisions`, `MemoryRecord(id)`) and `MemorySharedBackend`
 (`MemoryShared`), each returning the document's JSON.
+
+## Device activity
+
+In unreleased source, `GET api/v2/activity` reads the current device's
+registered loops on request in a local Studio session, including read-only
+sessions. It takes no query parameters. Identifiers can stay hidden.
+Remote Studio, shared snapshots, events and cloud reports omit this read.
+Do not poll the endpoint or save its result in browser storage.
+
+The `deviceActivity` response (schema 2, at most 512 bytes) covers the
+seven UTC dates from midnight at `from` through `readAt`. Show both
+`counted` and `registered`. Paused, inactive and archived loops remain in
+scope while registered. An absent or unreadable history contributes
+nothing to either `counted` or the totals. A valid empty history counts.
+Zero registrations means an empty inventory. When `counted` is zero,
+`counts` is absent and totals are unavailable.
+
+Otherwise `counts` contains checks that sent nothing (`silent`), wakes
+withheld (`withheld`, a subset of silent checks), messages sent (`sent`)
+and session resets (`resets`). With `activityPartial`, the first three
+counts are lower bounds. With `resetsPartial`, the reset count is a lower
+bound. Describe partial zeros as zero recorded. A saved daily summary can
+restore activity counts even when some reset records are missing. These
+figures cannot establish token use, cost or savings.
+
+The read checks the registered name and resolved state folder against
+the loop configuration. It skips invalid bindings, unreadable control
+records, pending transfers and mismatched BB targets. It reads recorded
+history independently of whether a route can currently run. It never
+needs to load a fallback list or contact a provider. The response contains
+no individual loop, account, route, prompt or context details.
+
+One scan runs at a time. A busy scan, a registry that changes or cannot be
+reconfirmed, or a changed contributing binding returns 409. An
+unavailable initial inventory, expired
+scan or unsafe count returns 503. Offer a manual retry. Checks before
+and after reading are point-in-time observations. Files can change
+between checks. The 20-second budget is checked between entries and phases
+and cannot interrupt a filesystem call already in progress.
 
 ## Loop diagnostics
 

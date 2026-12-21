@@ -2733,6 +2733,81 @@
       ],
       "additionalProperties": false
     },
+    "deviceActivity": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "readAt": {
+          "$ref": "#/$defs/time",
+          "pattern": "Z$"
+        },
+        "from": {
+          "$ref": "#/$defs/time",
+          "pattern": "Z$"
+        },
+        "registered": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 128
+        },
+        "counted": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 128
+        },
+        "counts": {
+          "type": "object",
+          "description": "Present only when at least one history was counted.",
+          "properties": {
+            "silent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "withheld": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "sent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "resets": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "activityPartial": {
+              "type": "boolean"
+            },
+            "resetsPartial": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "silent",
+            "withheld",
+            "sent",
+            "resets",
+            "activityPartial",
+            "resetsPartial"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "readAt",
+        "from",
+        "registered",
+        "counted"
+      ],
+      "additionalProperties": false
+    },
     "loopDiagnostics": {
       "type": "object",
       "properties": {

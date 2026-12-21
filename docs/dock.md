@@ -372,6 +372,8 @@ qualifies positive counts with “at least”. Pruning routine checks alone
 leaves reset counts intact. When key records have been pruned, even an
 older start time cannot rule out a reset saved inside the week. Older
 history without control details can also leave resets uncertain.
+If a total across loops exceeds the range the device can display, classic
+marks that count unavailable and still shows the other totals.
 
 The page opens with the plain total across loops (checks that sent nothing, wakes withheld, messages sent, session resets), the baseline for withheld checks (a timer that sends at every check), without inferring how many turns or tokens another timer would use, and what looptender does and does not do about context today: withholding a wake starts no turn at that check, and whether the conversation then grows more slowly is not measured; `prompt_goal_on_change` can send an unchanged goal as one line; a session reset is something a person runs; the reset at a threshold is a preview only, and this build never resets or compacts by itself. One sentence says that in an ordinary chat nobody is woken, so looptender adds messages there. There is no headline number, no money and no percentage of savings.
 
@@ -861,6 +863,31 @@ and native projections each have a 1 MiB cap. See the
 - Every loop page, and the loop's row in the Overview, says how the loop is checked, whatever its holds, as information and never a need: by its looptender daemon, by its daemon run as a service, by ticks from a scheduler not on record, by nothing because its daemon stopped when the loop's owner changed (`stopped`, with a `supervisor_gone` notice), by nothing because its service was refused for good and stopped (`service_stopped`, with the reason and what to do, and a `supervisor_gone` notice), by nothing on record ("Not checked yet" while no check is recorded and the unsupervised alarm has not fired), or unknown (the loop could not be read, its scheduler was not asked, or it did not answer). "Ticks" is decided by the rule `status` uses (`schedule.checkedBy`): no daemon answers, a cadence is known (three or more recorded gaps) and the last check is within the longer of 15 minutes and three times the usual interval; one tick by hand, or a scheduler that stopped, reads "nothing". Each tick runs the build at the path that scheduler calls, and a hold does not stop them; they only observe.
 - Additive keys on each loop in `api/v1/dock`: `checkedBy` (`kind`, `text`: how it is checked), `wakePolicy` (a warning about the standing wake policy, absent when there is none), `limitWait.afterDeadline` and `limitWait.note` (the reset falls after the deadline; a held loop's wait predates the hold), and `alsoWaiting` (why a paused loop still waits for a person). An older page ignores them, and the page shows nothing for a server that sends none.
 - A paused loop that is still waiting for a person reads as one that needs a person wherever the page and the menu draw state: the picker dot and the loop page's pill use the attention tone, the menu row uses the needs-you symbol, and a failed lane on it is not listed again under "Worth knowing" (it is under "Needs you" already).
+
+### Read device activity in Overview
+
+In unreleased local Studio, choose **Overview → Device activity → Read activity**.
+You can leave identifiers hidden and changes off. Studio requests this report
+only when you ask. **Refresh** updates the report, **Cancel** stops waiting
+and **Hide** clears the report. Studio keeps the report out of browser
+storage. Remote Studio and routine snapshots omit it.
+
+The [device report](studio-api.md#device-activity) covers the previous six
+UTC dates and today up to the time shown. It counts checks that sent
+nothing, wakes withheld, messages sent and session resets. Withheld wakes
+already count among checks that sent nothing. These totals do not
+measure token use, cost or subscription savings. For provider readings,
+see **Account usage**.
+
+Check how many registered loops contributed. Paused, inactive and archived
+loops remain eligible while registered. A readable empty history counts
+as zero activity. Studio skips loops it cannot verify and histories it
+cannot read. If no loop contributes, there are no totals.
+
+Even a counted loop can have gaps. Studio marks affected totals with
+“At least” or “0 recorded”. A daily summary can fill gaps in checks and
+sends without restoring missing resets, so the reset count can still be
+a lower bound.
 
 ### Check one loop's diagnostics outside classic
 

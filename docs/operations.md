@@ -465,7 +465,23 @@ Alongside `state.json` (which stays at state format 11), each non-dry-run check 
 - **Session resets.** Each `session reset` in the period, who ran it (`thread` or `terminal`), and the nearest of the last 8 context readings before and after it, or "not recorded".
 - **Token savings unavailable.** Context window occupancy and withheld-check counts do not measure consumption or subscription allowance. Prompt-cache reuse, output/thinking work and provider accounting are not established by these records. The former multiplication of checks by context size is no longer emitted, even for zero checks. The period's lowest/highest context readings remain independent diagnostics.
 
-When retention removed records from inside the period (`history_pruned`), or a summary of folded checks began before it (`collapsed_span`), `status` uses `activity-rollup.json` if its recorded span (`since` through `lastAt`) covers the full 7-day period without gaps, clearing those two partial reasons (any `history_dropped` remains partial). When a loop begins recording the rollup mid-window (`since` after the period's start) or has checks after `lastAt`, `status` combines journal entries outside the rollup's span with the rollup's counts without double-counting and keeps the counts marked as a floor ("at least" and the history line naming why). A missing or unreadable `activity-rollup.json` falls back to `incidents.json`.
+When retention removed records from inside the period (`history_pruned`), or a run of folded checks crosses the period boundary (`collapsed_span`), `status` uses `activity-rollup.json` if its recorded span (`since` through `lastAt`) covers the full 7-day period without gaps, clearing those two partial reasons (any `history_dropped` remains partial). When a loop begins recording the rollup mid-window (`since` after the period's start) or has checks after `lastAt`, `status` combines journal entries outside the rollup's span with the rollup's counts without double-counting and keeps the counts marked as a floor ("at least" and the history line naming why). A missing or unreadable `activity-rollup.json` falls back to `incidents.json`.
+
+A single record can represent earlier checks and one later check. The earlier
+checks count if their full time range falls inside the period, even when the
+later check began after the read time. For a group crossing a boundary,
+only an endpoint known to fall inside the period counts from the group.
+The journal and summary can overlap.
+Each recorded check or message matches at most one summary entry of the same
+reason or kind on its UTC date. Checks that withheld a wake match only
+other checks that withheld a wake. If the summary has more withheld wakes
+than silent checks for a reason on a given day, only the journal counts for
+that reason on that day and the result stays partial. Groups that span several dates can match
+entries within their recorded range. Unmatched journal counts inside the
+summary period still count and keep the result partial.
+If combining the counts would overflow a weekly total, the loop keeps its
+journal counts and marks them as lower bounds. A summary’s start and end
+times alone cannot prove that every write succeeded.
 
 `status --json` has the object `savings`, `version` 1: `period` (`from`, the start of the first UTC day, and `days`; it ends at status's `readAt`); `history` (`availability`, `reason` `record_unreadable`, `partial`, `partialReasons` from `history_pruned`, `history_dropped` and `collapsed_span`); `withheldWakes`, `spacedWakes` and `checksSentNothing`, each with `availability`, `reason`, `total`, `byReason` (`reason`, `count`, `text`) and `text`; `sends` (`availability`, `total`, `byKind` of `kind` and `count`, `text`, `contextBlocks`, `contextBytes`); `contextNow` (`availability`, `reason`, `usedTokens`, `windowTokens`, `estimated`, `readAt`, `ageSeconds`, `text`); `resets` (`availability`, `items` of `at`, `by`, `before` and `after` readings, `text`); `estimate` (`label` always `estimate`, `availability`, `reason` `consumption_not_measured`, `no_readings` or `record_unreadable`, `baseline`, `withheldWakes`, `lowestReading`, `highestReading`, `estimated`, `text`); and `lines`, the text status prints. The version-1 `estimate` object remains compatible but its availability is always `unavailable`; deprecated optional `lowTokens` and `highTokens` are omitted. Context ranges and withheld counts in that object remain occupancy/count metadata, not a savings estimate. A total that could not be counted is absent, not zero. The panel's Usage page words it in counted sentences ([Usage](dock.md#what-the-page-shows)) and computes nothing of its own.
 

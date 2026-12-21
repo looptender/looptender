@@ -29,6 +29,7 @@ import (
 const (
 	studioAPIPrefix         = "api/v2/"
 	studioSnapshotPath      = "api/v2/snapshot"
+	studioActivityPath      = "api/v2/activity"
 	studioEventsPath        = "api/v2/events"
 	studioLoopsPrefix       = "api/v2/loops/"
 	studioAccountsPrefix    = "api/v2/accounts/"
@@ -840,10 +841,11 @@ type studioSnapshotCached struct {
 }
 
 type studioAPI struct {
-	reader  *dockReader
-	refresh time.Duration
-	dir     string
-	root    *os.Root
+	activityGate sync.Mutex
+	reader       *dockReader
+	refresh      time.Duration
+	dir          string
+	root         *os.Root
 
 	memory          *studioMemory
 	ask             *studioAsk
@@ -988,6 +990,8 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(body)
+	case rest == studioActivityPath:
+		s.serveDeviceActivity(w, r, h.page.deliveryOps().load)
 	case rest == studioEventsPath:
 		s.serveEvents(w, r, h.state.touch)
 	case rest == studioSettingsPath:

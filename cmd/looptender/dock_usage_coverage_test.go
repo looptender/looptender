@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -123,5 +124,32 @@ func TestDockUsageOutsideResetPeriod(t *testing.T) {
 		if len(total) != 1 || !strings.HasSuffix(total[0], "and 0 session resets.") || dockUsageResets(st.Savings) != "No session resets this week." {
 			t.Errorf("unavailable operation outside the week at %v affected resets: %q", at, total)
 		}
+	}
+}
+
+func TestDockUsageDeviceCountLimits(t *testing.T) {
+	at := usageAt(24)
+	journal := incident.Journal{SchemaVersion: incident.SchemaVersion, Dropped: 1, Pruned: incident.Pruned{Condition: incident.TierPruned{Count: 1, NewestAt: &at}}, Records: []incident.Record{savingsTick(usageAt(2), "wake", "idle"), savingsTick(usageAt(1), "none", "idle")}}
+	makeLoop := func(n int) *statusOut {
+		day := state.ActivityRollupDay{Day: at.Format(time.DateOnly), Sends: map[string]int{"wake": n}, ChecksSentNothing: map[string]int{"idle": n}, WithheldWakes: map[string]int{"idle": n}}
+		r := &state.ActivityRollup{Since: usageAt(168), LastAt: usageAt(1), Days: []state.ActivityRollupDay{day}}
+		return &statusOut{Savings: describeSavings(&journal, savingsSpaced{}, r, nil, contextStatus{}, dockNow)}
+	}
+	inputs := []dockUsageInput{{Status: makeLoop(math.MaxInt - 2)}, {Status: makeLoop(0)}}
+	maximum := groupDigits(math.MaxInt)
+	if got := dockUsageTotals(inputs); strings.Count(got[0], "at least "+maximum) != 3 || dockUsagePicker(inputs) != "At least "+maximum+" wakes withheld this week" {
+		t.Fatalf("exact limit %q, picker %q", got, dockUsagePicker(inputs))
+	}
+	inputs[0].Status = makeLoop(math.MaxInt - 1)
+	for _, i := range []int{0, 1} {
+		got := dockUsageTotals(inputs)
+		if got[0] != "Across 2 loops this week: silent check count unavailable, withheld wake count unavailable, message count unavailable and 0 session resets." || dockUsagePicker(inputs) != "Withheld wake count unavailable" {
+			t.Errorf("overflow order %d %q, picker %q", i, got, dockUsagePicker(inputs))
+		}
+		slices.Reverse(inputs)
+	}
+	*inputs[0].Status.Savings.Sends.Total = 0
+	if got := dockUsageTotals(inputs); !strings.Contains(got[0], "at least 1 message sent and 0 session resets.") {
+		t.Fatalf("other totals lost %q", got)
 	}
 }

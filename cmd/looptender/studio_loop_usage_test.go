@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -102,7 +104,7 @@ func TestStudioLoopUsageRollupCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &state.ActivityRollup{Version: state.ActivityRollupVersion, Since: usageAt(168), LastAt: usageAt(2),
-		Days: []state.ActivityRollupDay{{Day: dockNow.Format(time.DateOnly), ChecksSentNothing: map[string]int{"private-reason": 6}, WithheldWakes: map[string]int{"idle": 5}}}}
+		Days: []state.ActivityRollupDay{{Day: dockNow.Format(time.DateOnly), ChecksSentNothing: map[string]int{"private-reason": 1, "idle": 5}, WithheldWakes: map[string]int{"idle": 5}}}}
 	if err := state.SaveActivityRollup(dir, r); err != nil {
 		t.Fatal(err)
 	}
@@ -115,10 +117,21 @@ func TestStudioLoopUsageRollupCoverage(t *testing.T) {
 	}
 	want.Silent, want.Withheld, want.Sent = "6", "5", "2"
 	checkStudioUsage(t, cfg, want)
-	if err := os.WriteFile(filepath.Join(dir, state.ActivityRollupFileName), []byte("private-invalid"), 0600); err != nil {
+	r.Days = []state.ActivityRollupDay{{Day: dockNow.Format(time.DateOnly), Sends: map[string]int{"wake": math.MaxInt}}}
+	if err := state.SaveActivityRollup(dir, r); err != nil {
+		t.Fatal(err)
+	}
+	want.Silent, want.Withheld, want.Sent = "0", "0", groupDigits(math.MaxInt)
+	checkStudioUsage(t, cfg, want)
+	r.Days[0].Day = at.Format(time.DateOnly)
+	if err := state.SaveActivityRollup(dir, r); err != nil {
 		t.Fatal(err)
 	}
 	want.Silent, want.Withheld, want.Sent = "At least 0", "At least 0", "At least 1"
+	checkStudioUsage(t, cfg, want)
+	if err := os.WriteFile(filepath.Join(dir, state.ActivityRollupFileName), []byte("private-invalid"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	checkStudioUsage(t, cfg, want)
 }
 
@@ -208,6 +221,31 @@ func TestStudioLoopUsageStaleRollup(t *testing.T) {
 				t.Fatal(err)
 			}
 			checkStudioUsage(t, cfg, studioLoopUsage{Silent: "At least 0", Withheld: "At least 0", Sent: tc.sent, Context: "Unavailable", History: "Some check history is missing."})
+		})
+	}
+}
+
+func TestStudioLoopUsageOverflowKeepsJournal(t *testing.T) {
+	at := usageAt(24)
+	j := incident.Journal{SchemaVersion: incident.SchemaVersion, Dropped: 1, Pruned: incident.Pruned{Condition: incident.TierPruned{Count: 1, NewestAt: &at}}, Records: []incident.Record{savingsTick(usageAt(1), "wake", "idle")}}
+	for _, tc := range []struct {
+		name             string
+		yesterday, today state.ActivityRollupDay
+	}{
+		{"same kind", state.ActivityRollupDay{Sends: map[string]int{"wake": math.MaxInt}}, state.ActivityRollupDay{}},
+		{"different kinds", state.ActivityRollupDay{Sends: map[string]int{"handoff": math.MaxInt}}, state.ActivityRollupDay{}},
+		{"several dates", state.ActivityRollupDay{Sends: map[string]int{"wake": math.MaxInt - 1}}, state.ActivityRollupDay{Sends: map[string]int{"handoff": 1}}},
+		{"several reasons", state.ActivityRollupDay{ChecksSentNothing: map[string]int{"idle": math.MaxInt, "paused": 1}}, state.ActivityRollupDay{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.yesterday.Day = at.Format(time.DateOnly)
+			tc.today.Day = dockNow.Format(time.DateOnly)
+			r := &state.ActivityRollup{Since: usageAt(168), LastAt: usageAt(1), Days: []state.ActivityRollupDay{tc.yesterday, tc.today}}
+			s := describeSavings(&j, savingsSpaced{}, r, nil, contextStatus{}, dockNow)
+			total := dockUsageTotals([]dockUsageInput{{Status: &statusOut{Savings: s}}})
+			if *s.Sends.Total != 1 || *s.ChecksSentNothing.Total != 0 || !s.activityHistory().Partial || !strings.Contains(total[0], "at least 1 message sent") {
+				t.Errorf("unrepresentable summary changed the journal count: %q", total)
+			}
 		})
 	}
 }
