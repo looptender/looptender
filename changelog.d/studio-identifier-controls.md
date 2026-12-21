@@ -1,0 +1,1 @@
+- Studio Settings keeps the privacy explanation beside **Show identifiers in this tab**. Expand **Affected API endpoints** for the technical list. Changing the switch keeps keyboard focus and leaves the list open if you expanded it. Delayed replies no longer override the saved choice. If Studio cannot verify it, you can choose **Withhold identifiers**.
