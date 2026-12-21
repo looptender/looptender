@@ -131,9 +131,10 @@ type Input struct {
 	LaneNoticeAttempts int
 	MaxLaneNotices     int
 
-	Nudges     int
-	HeldNudges int
-	MaxNudges  int
+	Nudges         int
+	QueueDeferrals int
+	HeldNudges     int
+	MaxNudges      int
 
 	Reprompts         int
 	MaxReprompts      int
@@ -349,6 +350,7 @@ type Decision struct {
 	DeferredInteraction bool
 	EpisodeSpent        bool
 	StallHold           bool
+	QueueDeferred       bool
 	HeldNudge           bool
 	StopHungTurn        bool
 	IdleWake            bool
@@ -428,7 +430,11 @@ const NetworkDownReason = "network down; waiting for connectivity"
 const HandoffDeferredReason = "handoff deferred: no fallback could be confirmed in this check; the next check retries"
 
 func Decide(in Input) Decision {
-	return gateSpend(in, decideUngated(in))
+	d := gateSpend(in, decideUngated(in))
+	if d.Action == Nudge && in.Obs.Queued > 0 {
+		return Decision{Action: None, Reason: QueueDeferredReason, QueueDeferred: true}
+	}
+	return d
 }
 
 func decideUngated(in Input) Decision {
@@ -460,6 +466,8 @@ func observedWake(in Input) Decision {
 }
 
 const IdleWakeReason = "idle"
+const QueueDeferredReason = "nudge skipped because input is queued"
+const QueueDeferredClause = " skipped because input was queued"
 
 func OrdinaryIdleWake(d Decision) bool {
 	if d.Action != Wake || !d.IdleWake || d.Reason != IdleWakeReason {
@@ -630,7 +638,7 @@ func decideRules(in Input) Decision {
 		}
 		return Decision{Action: Wake, Reason: IdleWakeReason, IdleWake: true}
 	case Active:
-		if in.HungTurn {
+		if in.HungTurn && o.Queued == 0 {
 			return heldBack(decideActive(in), in.HungStop)
 		}
 		return decideActive(in)
@@ -672,6 +680,9 @@ func decideActive(in Input) Decision {
 		}
 		if in.MaxNudges > 0 && in.Nudges >= in.MaxNudges {
 			reason := "no progress after " + itoa(in.Nudges) + " nudges"
+			if in.QueueDeferrals > 0 {
+				reason = "no progress after " + itoa(in.Nudges) + " nudge intervals (" + itoa(min(in.QueueDeferrals, in.Nudges)) + QueueDeferredClause + ")"
+			}
 			if in.HeldNudges > 0 {
 				reason += " (" + itoa(min(in.HeldNudges, in.Nudges)) + HeldNudgesClause + ")"
 			}

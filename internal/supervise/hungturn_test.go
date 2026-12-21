@@ -171,7 +171,7 @@ func TestHungTurnNeedsEverySign(t *testing.T) {
 		{name: "activity unknown", change: func(o *decide.Observation) { o.Turn, o.TurnUnknown, o.RetryUnverified = nil, true, true }, reason: "provider retry state unverified"},
 		{name: "background agents", change: func(o *decide.Observation) { o.Background = 1 }, reason: "no progress for"},
 		{name: "a tool is running", change: func(o *decide.Observation) { o.Turn.ToolsRunning = true }, reason: "no progress for"},
-		{name: "something queued", change: func(o *decide.Observation) { o.Queued = 1 }, reason: "no progress for"},
+		{name: "something queued", change: func(o *decide.Observation) { o.Queued = 1 }, reason: "nudge skipped because input is queued"},
 		{name: "children running", change: func(o *decide.Observation) { o.ActiveChildren = 1 }, reason: "child work running"},
 		{name: "a person is asked", change: func(o *decide.Observation) { o.AwaitingInput = true }, reason: "waiting on a person"},
 		{name: "a provider retry", change: func(o *decide.Observation) { o.Retrying = true }, reason: "provider is retrying the turn"},
@@ -204,6 +204,12 @@ func TestHungTurnNeedsEverySign(t *testing.T) {
 			}
 			if (tc.reason == decide.HungTurnNudgeReason) != strings.Contains(w.reportTypes(), "hung_turn") {
 				t.Fatalf("reports %s", w.reportTypes())
+			}
+			if p.obs.Queued > 0 {
+				st, err := state.Load(w.dir)
+				if err != nil || r.Action != "none" || len(p.sent) != 0 || st.QueueDeferrals != 1 || st.HeldNudges != 0 || !st.LastSendAttemptAt.IsZero() {
+					t.Fatal("queued input should defer this interval without a send or hung nudge")
+				}
 			}
 			if tc.online && (len(p.modes) != 1 || p.modes[0] != "queue") {
 				t.Fatalf("not nudged as usual: %v", p.modes)

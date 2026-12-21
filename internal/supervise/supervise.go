@@ -941,7 +941,7 @@ func (t *tick) run() error {
 		t.st.Fingerprint = state.Remember(previousFingerprint, f)
 		if previousFingerprint == "" || changed || t.st.LastProgressAt.IsZero() {
 			t.st.LastProgressAt = t.now
-			t.st.Nudges = 0
+			t.st.ResetNudges()
 		}
 		switch {
 		case previousFingerprint != "" && changed:
@@ -981,13 +981,11 @@ func (t *tick) run() error {
 	if obs.State == decide.Error {
 		t.turnWorked(obs)
 	}
-	if obs.State != decide.Active {
-		t.st.Nudges = 0
+	if obs.State != decide.Active || t.st.Nudges == 0 {
+		t.st.ResetNudges()
+	} else if t.st.QueueDeferrals > 0 && !t.st.LastQueueDeferral.IsZero() {
+		sinceWake = min(sinceWake, t.now.Sub(t.st.LastQueueDeferral))
 	}
-	if t.st.Nudges == 0 {
-		t.st.HeldNudges = 0
-	}
-
 	failover := decide.Failover{
 		Eligible:          contains(loop.Errors.FailoverOn, string(obs.ErrorClass)),
 		Available:         t.fb != nil && summary.Meets,
@@ -1012,7 +1010,7 @@ func (t *tick) run() error {
 		QueuedErrorFor: t.queuedErrorFor(obs, target),
 		StallAfter:     loop.Progress.StallAfter.Duration, MinWakeInterval: loop.Progress.MinWakeInterval.Duration,
 		Failover: failover,
-		Nudges:   t.st.Nudges, HeldNudges: t.st.HeldNudges, MaxNudges: loop.Progress.MaxNudges,
+		Nudges:   t.st.Nudges, HeldNudges: t.st.HeldNudges, QueueDeferrals: t.st.QueueDeferrals, MaxNudges: loop.Progress.MaxNudges,
 		Reprompts: t.st.Reprompts, MaxReprompts: loop.Errors.MaxReprompts, BackoffKept: t.st.Reprompts == 0 && !t.st.LastRepromptAt.IsZero(),
 		SinceLastReprompt: sinceReprompt, Backoff: loop.Errors.Backoff.Duration,
 		SwitchBackReady: t.switchBackReady(target),
@@ -1121,7 +1119,7 @@ func (t *tick) run() error {
 		d.Reason = fmt.Sprintf("error persisted after re-prompts; %d of them were recorded but could not be confirmed as sent", t.st.UnconfirmedReprompts)
 	}
 	recovering := obs.State == decide.Error || obs.State == decide.Active
-	needsNetwork := d.HeldNudge || d.Action == decide.Reprompt || d.Action == decide.Handoff || d.Action == decide.Nudge || (recovering && d.Action == decide.AwaitUser)
+	needsNetwork := d.QueueDeferred || d.HeldNudge || d.Action == decide.Reprompt || d.Action == decide.Handoff || d.Action == decide.Nudge || (recovering && d.Action == decide.AwaitUser)
 	sendsAnyway := d.Action == decide.Wake || d.Action == decide.SwitchBack || obs.State == decide.Active
 	if (needsNetwork && t.networkDown()) || (sendsAnyway && t.networkGated) {
 		in.NetworkDown = true
@@ -2144,7 +2142,8 @@ func (t *tick) switchBack(from string) (bool, error) {
 	t.clearReturnsFrom(to)
 	t.st.ClearBriefs()
 	t.st.ClearChildErrors()
-	t.st.Reprompts, t.st.LastRepromptAt, t.st.Nudges = 0, time.Time{}, 0
+	t.st.ResetNudges()
+	t.st.Reprompts, t.st.LastRepromptAt = 0, time.Time{}
 	t.reserve = reserveReports + t.reserveNetwork
 	what := "the primary"
 	if to != state.Primary {
@@ -2191,6 +2190,12 @@ func (t *tick) keepFailure(id string, r probe.Result) {
 
 func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 	loop := t.loop
+	if d.QueueDeferred {
+		t.st.Nudges++
+		t.st.QueueDeferrals++
+		t.st.LastQueueDeferral = t.now
+		return nil
+	}
 	if d.HeldNudge {
 		c := decide.Attempted(decide.Nudge, decide.Counters{
 			Nudges: t.st.Nudges, Reprompts: t.st.Reprompts, LastSendAt: t.st.LastSendAttemptAt, LastRepromptAt: t.st.LastRepromptAt,

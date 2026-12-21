@@ -59,3 +59,34 @@ func TestDockHoldAdviceFollowsNote(t *testing.T) {
 		}
 	}
 }
+
+func TestQueuedNudgeStatus(t *testing.T) {
+	f := newFixture(t)
+	cfg, err := config.Load(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)
+	skipped := sent.Add(time.Hour)
+	held := skipped.Add(time.Hour)
+	st := state.File{CheckedAt: held, LastSendAttemptAt: held, LastSentAt: sent, LastHeldNudgeAt: held, LastQueueDeferral: skipped, Nudges: 3, HeldNudges: 1, QueueDeferrals: 1}
+	if err := state.Save(cfg.Loop.StateDir, st); err != nil {
+		t.Fatal(err)
+	}
+	_, out, _ := f.run("status")
+	for _, want := range []string{"last send attempt: " + sent.Format(time.RFC3339), "last nudge skipped: " + skipped.Format(time.RFC3339) + " (input was queued, 1 of 3 nudge intervals skipped)", "last nudge held back: " + held.Format(time.RFC3339)} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in %s", want, out)
+		}
+	}
+	view := &statusOut{}
+	view.State.Nudges, view.State.HeldNudges, view.State.QueueDeferrals = 3, 1, 1
+	n := dockHoldNeed(view, &dockHold{Cause: incident.QueueStallCause}, false)
+	if n.Reason != "No progress after 3 nudge intervals. Skipped 1 because input was queued. Held back 1 because the turn looked hung." || !strings.Contains(n.Action, "queue") {
+		t.Fatalf("%+v", n)
+	}
+	st.NewEpisode(held.Add(time.Minute))
+	if st.Nudges != 0 || st.HeldNudges != 0 || st.QueueDeferrals != 0 || !st.LastQueueDeferral.IsZero() {
+		t.Fatal("a new episode carried over the stall countdown")
+	}
+}

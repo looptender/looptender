@@ -1,0 +1,1 @@
+- Looptender skips a stall nudge when an active session already has input queued. Each skip counts toward the usual stall hold without using a send. Status distinguishes these skips from nudges held back when a turn looks hung.

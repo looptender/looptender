@@ -816,7 +816,7 @@ func describeIncident(r incident.Record) string {
 	}
 	if r.Action == "await_user" && len(r.Decisions.Evaluations) > 0 {
 		in := r.Decisions.Evaluations[len(r.Decisions.Evaluations)-1].Input
-		text += fmt.Sprintf("; recorded decision inputs: re-prompts %d/%d, nudges %d/%d, deadline reached %t, send limit reached %t, no-progress limit reached %t", in.Reprompts, in.MaxReprompts, in.Nudges, in.MaxNudges, in.DeadlineReached, in.SendLimitReached, in.NoProgressReached)
+		text += fmt.Sprintf("; recorded decision inputs: re-prompts %d/%d, nudge intervals %d/%d, deadline reached %t, send limit reached %t, no-progress limit reached %t", in.Reprompts, in.MaxReprompts, in.Nudges, in.MaxNudges, in.DeadlineReached, in.SendLimitReached, in.NoProgressReached)
 	}
 	return text
 }

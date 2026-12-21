@@ -1894,6 +1894,16 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	case "restricted":
 		n.Waiting, n.By = "limit", "check"
 		n.Reason, n.Action = "The provider denied permission for this request or account.", "Fix the account's access, then resume for one more try, or pause or stop it."
+	case incident.QueueStallCause:
+		n.Waiting, n.By = "limit", "check"
+		n.Reason = "No progress. Looptender skipped nudges while input was queued."
+		n.Action = "Check the conversation and its queue, then resume or mark the loop finished."
+		if st != nil && st.State.QueueDeferrals > 0 {
+			n.Reason = fmt.Sprintf("No progress after %d nudge intervals. Skipped %d because input was queued.", st.State.Nudges, st.State.QueueDeferrals)
+			if st.State.HeldNudges > 0 {
+				n.Reason += fmt.Sprintf(" Held back %d because the turn looked hung.", st.State.HeldNudges)
+			}
+		}
 	case "stall_limit_held":
 		n.Waiting, n.By = "limit", "check"
 		n.Reason, n.Action = "No progress after nudges that were held back because the turn looked hung.", "Retry the turn in BB, or stop the loop and resume it."

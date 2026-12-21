@@ -102,7 +102,7 @@ func StartsProviderWork(a Action) bool {
 }
 
 func GateAdmission(a Admission, d Decision) Decision {
-	if !a.Defer || !StartsProviderWork(d.Action) || d.HostOverloadWake {
+	if !a.Defer || (!StartsProviderWork(d.Action) && !d.QueueDeferred) || d.HostOverloadWake {
 		return d
 	}
 	return none(strings.TrimSuffix(a.Reason, ".") + AdmissionSuffix)
