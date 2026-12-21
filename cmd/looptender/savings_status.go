@@ -139,9 +139,10 @@ type savingsEstimate struct {
 var savingsSendKinds = state.ActivitySendKinds
 
 var savingsReasonTexts = map[string]string{
-	"network_down": "the network was down",
-	"unavailable":  "no reason was recorded",
-	"other":        "a reason outside the fixed vocabulary",
+	"idle_unchanged": "the session was idle and nothing had changed",
+	"network_down":   "the network was down",
+	"unavailable":    "no reason was recorded",
+	"other":          "a reason outside the fixed vocabulary",
 }
 
 func savingsReasonText(cause string) string {
@@ -247,10 +248,6 @@ func parseSavingsSpaced(b []byte) savingsSpaced {
 	return savingsSpaced{Availability: "recorded", Days: days}
 }
 
-var savingsSpacedTexts = map[string]string{
-	"idle_unchanged": "the session was idle and nothing had changed",
-}
-
 func savingsSpacedOf(s savingsSpaced, from, now time.Time) savingsCounts {
 	out := savingsCounts{Availability: "unavailable", ByReason: []savingsReason{}}
 	switch s.Availability {
@@ -272,13 +269,7 @@ func savingsSpacedOf(s savingsSpaced, from, now time.Time) savingsCounts {
 			m[code] += n
 		}
 	}
-	out = savingsCountsOf(m, savingsHistory{Availability: "recorded"}, "checks at which an idle wake was spaced; "+savingsBaseline)
-	for i, r := range out.ByReason {
-		if t, ok := savingsSpacedTexts[r.Reason]; ok {
-			out.ByReason[i].Text = t
-		}
-	}
-	return out
+	return savingsCountsOf(m, savingsHistory{Availability: "recorded"}, "checks at which an idle wake was spaced; "+savingsBaseline)
 }
 
 func savingsCopyHistory(h savingsHistory) savingsHistory {
