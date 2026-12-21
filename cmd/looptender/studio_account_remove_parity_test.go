@@ -37,6 +37,24 @@ func TestMatchedCatalogRemoval(t *testing.T) {
 	}
 }
 
+func (api removalAPI) sessionForm(t *testing.T) string {
+	t.Helper()
+	if api.action == panelAccountRemoveAction {
+		var served dockServed
+		rec := api.world.request(http.MethodGet, dockServerPath, "", nil)
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &served) != nil || served.Changes != "on" || !served.AccountRemove || served.Form == "" {
+			t.Fatal("classic removal unavailable")
+		}
+		return served.Form
+	}
+	var info studioInfo
+	rec := api.world.request(http.MethodGet, studioAPIPrefix, "", nil)
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &info) != nil || info.Changes != "all" || !info.Person || info.Form == "" {
+		t.Fatal("Studio removal unavailable")
+	}
+	return info.Form
+}
+
 func (api removalAPI) post(t *testing.T, step, body, form string, code int) panelChangeReply {
 	t.Helper()
 	rec := api.world.request(http.MethodPost, api.prefix+step, body, func(r *http.Request) { r.Header.Set(panelFormHeader, form) })
@@ -50,7 +68,11 @@ func (api removalAPI) post(t *testing.T, step, body, form string, code int) pane
 		}
 	}
 	var reply panelChangeReply
-	if code == http.StatusOK && json.Unmarshal(rec.Body.Bytes(), &reply) != nil {
+	if code != http.StatusOK {
+		return reply
+	}
+	if json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.SchemaVersion != 1 ||
+		(reply.Preview != nil) != (step == "prepare") || (reply.Result != nil) != (step == "confirm") {
 		t.Fatalf("invalid %s reply", step)
 	}
 	return reply
@@ -60,7 +82,7 @@ func (api removalAPI) preview(t *testing.T, form, warning string, now time.Time)
 	t.Helper()
 	got := api.post(t, "prepare", api.prepare, form, http.StatusOK)
 	p := got.Preview
-	if p == nil || got.Result != nil || p.Form == "" || p.Action != api.action || p.Key != api.key || p.Confirm != "Remove from catalog" || !strings.Contains(p.Title, "codex-b") || !p.ExpiresAt.After(now) {
+	if p.Form == "" || p.Lost == "" || p.Refused == "" || p.Action != api.action || p.Key != api.key || p.Confirm != "Remove from catalog" || !strings.Contains(p.Title, "codex-b") || !p.ExpiresAt.After(now) {
 		t.Fatal("unexpected removal review")
 	}
 	lines := strings.Join(reviewTexts(p.Lines), "\n")
@@ -78,7 +100,7 @@ func (api removalAPI) preview(t *testing.T, form, warning string, now time.Time)
 func (api removalAPI) confirmReview(t *testing.T, p *panelPreview, outcome string) *panelResult {
 	t.Helper()
 	r := api.post(t, "confirm", api.confirm, p.Form, http.StatusOK).Result
-	if r == nil || r.Outcome != outcome || r.Retry != (outcome != "done") {
+	if strings.TrimSpace(r.Text) == "" || r.Outcome != outcome || r.Retry != (outcome != "done") {
 		t.Fatalf("want %s, got %+v", outcome, r)
 	}
 	return r
@@ -127,32 +149,32 @@ func compareCatalogRemoval(t *testing.T, mode string) {
 	for _, path := range []string{reg, routes, cfg, sentinel} {
 		unchanged[path] = mustRead(t, path)
 	}
-	check := func(expected []byte) {
+	checkCompanions := func() {
 		t.Helper()
-		if !bytes.Equal(mustRead(t, catalog), expected) {
-			t.Fatal("unexpected catalog change")
-		}
 		for path, data := range unchanged {
 			if !bytes.Equal(mustRead(t, path), data) {
 				t.Fatalf("%s changed", filepath.Base(path))
 			}
 		}
 	}
+	check := func(expected []byte) {
+		t.Helper()
+		if !bytes.Equal(mustRead(t, catalog), expected) {
+			t.Fatal("unexpected catalog change")
+		}
+		checkCompanions()
+	}
 	run := func(api removalAPI) removalEvidence {
 		t.Helper()
 		t.Logf("testing %s", api.action)
 		now := dockNow
 		w.h.changes.now = func() time.Time { return now }
-		var info studioInfo
-		rec := w.request(http.MethodGet, studioAPIPrefix, "", nil)
-		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &info) != nil || !info.Person || info.Form == "" {
-			t.Fatal("missing local session form")
-		}
 		api.world = w
 		api.private = []string{dir, entry.Directory, entry.Workdir, entry.CLI, "fictional-preserved-file"}
+		form := api.sessionForm(t)
 		api.post(t, "prepare", api.prepare, "wrong", http.StatusForbidden)
 		check(seed)
-		p := api.preview(t, info.Form, warning, now)
+		p := api.preview(t, form, warning, now)
 		check(seed)
 		evidence := removalEvidence{title: p.Title, lines: p.Lines, expires: p.ExpiresAt}
 		prior := seed
@@ -186,7 +208,7 @@ func compareCatalogRemoval(t *testing.T, mode string) {
 		}
 		if mode == "busy" || mode == "expired" || mode == "drift" {
 			check(prior)
-			p = api.preview(t, info.Form, warning, now)
+			p = api.preview(t, form, warning, now)
 			check(prior)
 		}
 		done := api.confirmReview(t, p, "done")
@@ -198,7 +220,7 @@ func compareCatalogRemoval(t *testing.T, mode string) {
 			t.Fatal("wrong survivor")
 		}
 		evidence.catalog = mustRead(t, catalog)
-		check(evidence.catalog)
+		checkCompanions()
 		api.confirmReview(t, p, "review_again")
 		check(evidence.catalog)
 		return evidence
