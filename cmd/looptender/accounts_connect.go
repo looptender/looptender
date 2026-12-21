@@ -209,7 +209,7 @@ func accountsConnect(e env, dir string, o accountConnectOptions, d accountConnec
 	}
 	switch {
 	case !accounts.Text(o.label, 120) || strings.TrimSpace(o.label) != o.label:
-		return refuse("label_invalid", "Give the subscription a --label: plain text of at most 120 characters, with no space at either end.")
+		return refuse("label_invalid", "Use plain text of at most 120 UTF-8 bytes for --label, with no space at either end.")
 	case len(catalog.Entries) >= accounts.MaxEntries:
 		return refuse("catalog_full", "The account catalog is full.")
 	case !accountConnectLabelAvailable(catalog, o.label):

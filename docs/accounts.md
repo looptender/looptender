@@ -343,7 +343,8 @@ Grok Build build is pinned, so the check runs whatever `agent` is on PATH.
       --selection externally_managed --json
 
 No credentials, email or provider account identifiers are accepted as fields.
-Labels are owner-selected plain text up to 120 bytes, not identity evidence.
+Choose a plain-text label of up to 120 UTF-8 bytes. For example, 40 copies
+of the Thai letter `ก` use all 120 bytes. A label does not prove account identity.
 The catalog holds at most 64 entries.
 
 ## Remove an account from the catalog
@@ -1738,9 +1739,9 @@ What it does, in order:
   another entry to take them from, and `--cli` and `--workdir` name them
   directly, which is how the first entry of a provider is connected.
 - **It refuses, before any sign-in:**
-  - a label that is empty, has a space at either end, a control character or
-    more than 120 characters, and, with its own message, a label another
-    account has;
+  - an empty label, a label longer than 120 UTF-8 bytes, or a label containing
+    a control character or spaces at either end
+  - a label another account already uses
   - a shell that sets a provider's authentication variable (run it from a plain
     terminal);
   - a provider executable it cannot admit. For Claude Code that is any build

@@ -411,7 +411,7 @@ func (c *panelChanges) prepareStudioAccountConnect(session, provider, label stri
 		return connectRefused("The accounts catalog could not be read. No sign-in was started.")
 	}
 	if !accounts.Text(label, 120) || strings.TrimSpace(label) != label {
-		return connectRefused("Choose a label of plain text up to 120 characters, with no space at either end. No sign-in was started.")
+		return connectRefused("Choose a label of plain text up to 120 UTF-8 bytes, with no space at either end. No sign-in was started.")
 	}
 	if len(catalog.Entries) >= accounts.MaxEntries {
 		return connectRefused("The accounts catalog is full. No sign-in was started.")

@@ -516,3 +516,41 @@ func TestStudioAccountConnectIsolatesFromReauthAttempts(t *testing.T) {
 	}
 	close(release)
 }
+
+func TestAccountLabelByteLimit(t *testing.T) {
+	label := strings.Repeat("ก", 40)
+	mode := "explicit_directory"
+	if msg := accountSelectionProblem("codex", label, &mode, true); msg != "" {
+		t.Errorf("120-byte label rejected: %s", msg)
+	}
+	if msg := accountSelectionProblem("codex", label+"a", &mode, true); !strings.Contains(msg, "120 UTF-8 bytes") {
+		t.Errorf("121-byte label explanation: %s", msg)
+	}
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		return
+	}
+	w, _, _, _, _, admits, runs := setupStudioAccountCLIFixture(t, true, true)
+	var info studioInfo
+	rec := w.request(http.MethodGet, studioAPIPrefix, "", nil)
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &info) != nil || !info.Person || info.Form == "" {
+		t.Fatal("missing Studio session form")
+	}
+	prepare := func(value string) panelChangeReply {
+		t.Helper()
+		body := fmt.Sprintf(`{"action":"connect_another_account","provider":"codex","label":%q}`, value)
+		rec := w.request(http.MethodPost, studioAccountsPrefix+"prepare", body, func(r *http.Request) { r.Header.Set(panelFormHeader, info.Form) })
+		var reply panelChangeReply
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.SchemaVersion != 1 {
+			t.Fatalf("unexpected prepare reply, status %d", rec.Code)
+		}
+		return reply
+	}
+	bad := prepare(label + "a")
+	if bad.Preview != nil || bad.Result == nil || bad.Result.Outcome != "refused" || !strings.Contains(bad.Result.Text, "120 UTF-8 bytes") || admits.Load() != 0 || runs.Load() != 0 {
+		t.Errorf("121-byte prepare: %+v", bad.Result)
+	}
+	ok := prepare(label)
+	if ok.Result != nil || ok.Preview == nil || !strings.Contains(ok.Preview.Summary, label) || admits.Load() != 1 || runs.Load() != 0 {
+		t.Fatal("expected a review without a sign-in for 120 bytes")
+	}
+}
