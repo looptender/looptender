@@ -175,7 +175,7 @@ func dockUsageTotals(loops []dockUsageInput) []string {
 		dockUsageCount(counted, "loop", "loops"),
 		count(nothing, "check", "checks", " sent nothing", "0 silent checks recorded", "silent check", partial),
 		count(withheld, "wake", "wakes", " withheld", "0 withheld wakes recorded", "withheld wake", partial),
-		count(sends, "message", "messages", " sent", "0 messages recorded", "message", partial),
+		count(sends, "message", "messages", " sent", "0 messages of a recognized type", "message", partial),
 		count(resets, "session reset", "session resets", "", "0 session resets recorded", "session reset", partialResets)))
 	if unread > 0 {
 		out = append(out, fmt.Sprintf("%s could not be read and %s not counted.", dockUsageCountOf(unread, "loop's history", "loops' histories"), dockUsageIsAre(unread)))
@@ -325,7 +325,7 @@ func dockUsageSends(s savingsStatus) string {
 	}
 	if *m.Total == 0 {
 		if s.activityHistory().Partial {
-			return "No messages were sent in the history that remains for this week."
+			return "This week's available history shows no messages of a recognized type."
 		}
 		return "No messages were sent this week, so looptender added no turns."
 	}

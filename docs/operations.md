@@ -468,8 +468,8 @@ Alongside `state.json` (which stays at state format 11), each non-dry-run check 
 When retention removed records from inside the period (`history_pruned`), or a run of folded checks crosses the period boundary (`collapsed_span`), `status` uses `activity-rollup.json` if its recorded span (`since` through `lastAt`) covers the full 7-day period without gaps, clearing those two partial reasons (any `history_dropped` remains partial). When a loop begins recording the rollup mid-window (`since` after the period's start) or has checks after `lastAt`, `status` combines journal entries outside the rollup's span with the rollup's counts without double-counting and keeps the counts marked as a floor ("at least" and the history line naming why). A missing or unreadable `activity-rollup.json` falls back to `incidents.json`.
 
 If a daily summary used to recover missing checks contains a positive
-count for an unrecognized message type, the activity totals stay marked
-“at least”. Only recognized messages contribute to the send count.
+count for an unrecognized message type, the activity totals remain lower
+bounds. Only recognized messages contribute to the send count.
 A zero for an unknown type or a day outside the reporting period does
 not change coverage. Session reset coverage is separate.
 

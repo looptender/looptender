@@ -164,9 +164,12 @@ func TestSavingsRollupUnrecognizedSend(t *testing.T) {
 			if s.Sends.Total == nil || *s.Sends.Total != tc.want || s.activityHistory().Partial != tc.partial || s.resetHistoryPartial() {
 				t.Errorf("sends %+v history %+v", s.Sends, s.History)
 			}
+			if s.History.Partial != tc.partial || strings.HasPrefix(s.Sends.Text, "at least ") != tc.partial {
+				t.Errorf("status %q history %+v", s.Sends.Text, s.History)
+			}
 			if tc.partial {
 				text := dockUsageSends(s)
-				if tc.want == 0 && !strings.Contains(text, "history that remains") || tc.want > 0 && !strings.HasPrefix(text, "At least ") {
+				if tc.want == 0 && text != "This week's available history shows no messages of a recognized type." || tc.want > 0 && !strings.HasPrefix(text, "At least ") {
 					t.Errorf("classic %q", text)
 				}
 			}
