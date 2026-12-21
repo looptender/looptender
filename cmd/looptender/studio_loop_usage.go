@@ -12,14 +12,25 @@ import (
 	"github.com/looptender/looptender/internal/textfile"
 )
 
+type studioUsageRow struct {
+	Kind  string `json:"kind"`
+	Count string `json:"count"`
+}
+
+type studioUsageBreakdown struct {
+	Withheld []studioUsageRow `json:"withheld"`
+	Sent     []studioUsageRow `json:"sent"`
+}
+
 type studioLoopUsage struct {
-	Days     []dockUsageDay `json:"days,omitempty"`
-	Period   string         `json:"period"`
-	Silent   string         `json:"silent"`
-	Withheld string         `json:"withheld"`
-	Sent     string         `json:"sent"`
-	Context  string         `json:"context"`
-	History  string         `json:"history"`
+	Breakdown *studioUsageBreakdown `json:"breakdown,omitempty"`
+	Days      []dockUsageDay        `json:"days,omitempty"`
+	Period    string                `json:"period"`
+	Silent    string                `json:"silent"`
+	Withheld  string                `json:"withheld"`
+	Sent      string                `json:"sent"`
+	Context   string                `json:"context"`
+	History   string                `json:"history"`
 }
 
 func studioLoopUsageOf(cfg *config.Config, now time.Time) studioLoopUsage {
@@ -77,6 +88,10 @@ func studioLoopUsageOf(cfg *config.Config, now time.Time) studioLoopUsage {
 	}
 	history := savingsHistory{Availability: "recorded"}
 	withheld, silent, sends, _, _, _, counts := savingsTallyWithRollup(journal, rollup, from, now, &history)
+	if counts.Reason == savingsRangeReason {
+		out.History = savingsRangeText
+		return out
+	}
 	format := func(total *int) string {
 		if total == nil || *total < 0 {
 			return "Unavailable"
@@ -84,11 +99,40 @@ func studioLoopUsageOf(cfg *config.Config, now time.Time) studioLoopUsage {
 		return dockUsageAtLeast(counts.Partial, true) + groupDigits(int64(*total))
 	}
 	out.Silent = format(savingsCountsOf(silent, counts, "").Total)
-	out.Withheld = format(savingsCountsOf(withheld, counts, "").Total)
-	out.Sent = format(savingsSendsOf(sends, counts).Total)
+	reasons := savingsCountsOf(withheld, counts, "")
+	messages := savingsSendsOf(sends, counts)
+	out.Withheld = format(reasons.Total)
+	out.Sent = format(messages.Total)
+	out.Breakdown = studioUsageBreakdownOf(reasons, messages)
 	out.History = ""
 	if history.Partial {
 		out.History = "Some check history is missing."
+	}
+	return out
+}
+
+func studioUsageBreakdownOf(reasons savingsCounts, messages savingsSends) *studioUsageBreakdown {
+	if reasons.Total == nil || messages.Total == nil || (*reasons.Total == 0 && *messages.Total == 0) {
+		return nil
+	}
+	out := &studioUsageBreakdown{Withheld: []studioUsageRow{}, Sent: []studioUsageRow{}}
+	other := *reasons.Total
+	for _, r := range reasons.ByReason {
+		if len(out.Withheld) == dockUsageMaxReasons || r.Count <= 0 {
+			break
+		}
+		switch r.Reason {
+		case "idle_unchanged", "idle", "child_busy", "child_input", "child_error", "child_unverified",
+			"limit_wait", "limit_no_fallback", "network_down", "nudge_held", "retrying", "input":
+			out.Withheld = append(out.Withheld, studioUsageRow{Kind: r.Reason, Count: groupDigits(int64(r.Count))})
+			other -= r.Count
+		}
+	}
+	if other > 0 {
+		out.Withheld = append(out.Withheld, studioUsageRow{Kind: "other", Count: groupDigits(int64(other))})
+	}
+	for _, m := range messages.ByKind {
+		out.Sent = append(out.Sent, studioUsageRow{Kind: m.Kind, Count: groupDigits(int64(m.Count))})
 	}
 	return out
 }

@@ -20,6 +20,10 @@ const savingsVersion = 1
 
 const savingsDays = 7
 
+const savingsRangeReason = "count_out_of_range"
+
+const savingsRangeText = "Activity counts exceed the supported range."
+
 const savingsBaseline = "compared with a timer that sends at every check"
 
 type savingsStatus struct {
@@ -181,6 +185,12 @@ func describeSavings(journal *incident.Journal, spaced savingsSpaced, rollup *st
 	}
 	out.Resets = savingsResetsOf(resets, rec, out.History)
 	out.Estimate = savingsEstimateOf(out.WithheldWakes, countsHistory.Partial, rec, from, now)
+	if countsHistory.Reason == savingsRangeReason {
+		out.WithheldWakes.Text = savingsRangeText
+		out.ChecksSentNothing.Text = savingsRangeText
+		out.Sends.Text = savingsRangeText
+		out.Estimate.Text = "Estimate unavailable. " + savingsRangeText
+	}
 	out.Lines = savingsLines(out)
 	return out
 }
@@ -278,9 +288,13 @@ func savingsCopyHistory(h savingsHistory) savingsHistory {
 }
 
 func savingsTallyWithRollup(j incident.Journal, rollup *state.ActivityRollup, from, now time.Time, h *savingsHistory) (withheld, nothing, sends map[string]int, resets []savingsReset, blocks int, contextBytes int64, countsHistory savingsHistory) {
-	withheld, nothing, sends, resets = savingsTally(j, from, now, h)
+	withheld, nothing, sends, resets, fit := savingsTally(j, from, now, h)
 	blocks, contextBytes = savingsContextTally(j, from, now)
 	countsHistory = savingsCopyHistory(*h)
+	if !fit {
+		countsHistory.Availability, countsHistory.Reason = "unavailable", savingsRangeReason
+		return nil, nil, nil, resets, blocks, contextBytes, countsHistory
+	}
 	if rollup == nil || rollup.Since.IsZero() || rollup.Since.After(now) || rollup.LastAt.Before(from) || rollup.LastAt.After(now) {
 		return withheld, nothing, sends, resets, blocks, contextBytes, countsHistory
 	}
@@ -358,7 +372,7 @@ func savingsReconcileDays(j incident.Journal, rollup *state.ActivityRollup, from
 			}
 		}
 		c, _ := savingsFoldedChecks(r.Collapsed, from, now)
-		if c.Count == 0 {
+		if c.Count == 0 || (cls.NothingReason == "" && cls.SendKind == "") {
 			continue
 		}
 		n := int(c.Count)
@@ -475,18 +489,6 @@ func savingsFoldedChecks(c *incident.Collapsed, from, through time.Time) (incide
 	return incident.Collapsed{}, true
 }
 
-func savingsTickMultiplicity(r incident.Record, from, through time.Time, h *savingsHistory) int {
-	c, partial := savingsFoldedChecks(r.Collapsed, from, through)
-	if partial {
-		savingsPartial(h, "collapsed_span")
-	}
-	n := int(c.Count)
-	if !r.CheckStartedAt.Before(from) && !r.CheckStartedAt.After(through) {
-		n++
-	}
-	return n
-}
-
 func savingsClearPartialReasons(h *savingsHistory, drop ...string) {
 	kept := make([]string, 0, len(h.PartialReasons))
 	for _, reason := range h.PartialReasons {
@@ -512,7 +514,9 @@ func savingsClassifyTick(r incident.Record) state.ActivityClass {
 	})
 }
 
-func savingsTally(j incident.Journal, from, now time.Time, h *savingsHistory) (withheld, nothing, sends map[string]int, resets []savingsReset) {
+func savingsTally(j incident.Journal, from, now time.Time, h *savingsHistory) (withheld, nothing, sends map[string]int, resets []savingsReset, fit bool) {
+	remainingSilent, remainingSent := math.MaxInt, math.MaxInt
+	fit = true
 	withheld, nothing, sends = map[string]int{}, map[string]int{}, map[string]int{}
 	inPeriod := func(t time.Time) bool { return !t.Before(from) && !t.After(now) }
 	var tiered uint64
@@ -540,22 +544,42 @@ func savingsTally(j incident.Journal, from, now time.Time, h *savingsHistory) (w
 		if r.Kind != "tick" || r.DryRun || r.Outcome == "dry_run" {
 			continue
 		}
-		n := savingsTickMultiplicity(r, from, now, h)
+		cls := savingsClassifyTick(r)
+		c, partial := savingsFoldedChecks(r.Collapsed, from, now)
+		if partial {
+			savingsPartial(h, "collapsed_span")
+		}
+		remaining := remainingSilent
+		if cls.SendKind != "" {
+			remaining = remainingSent
+		} else if cls.NothingReason == "" {
+			continue
+		}
+		current := 0
+		if inPeriod(r.CheckStartedAt) {
+			current = 1
+		}
+		if current > remaining || c.Count > uint64(remaining-current) {
+			fit = false
+			continue
+		}
+		n := int(c.Count) + current
 		if n == 0 {
 			continue
 		}
-		cls := savingsClassifyTick(r)
 		if cls.NothingReason != "" {
+			remainingSilent -= n
 			nothing[cls.NothingReason] += n
 			if cls.WithheldWake {
 				withheld[cls.NothingReason] += n
 			}
 		} else if cls.SendKind != "" {
+			remainingSent -= n
 			sends[cls.SendKind] += n
 		}
 	}
 	sort.SliceStable(resets, func(a, b int) bool { return resets[a].At.Before(resets[b].At) })
-	return withheld, nothing, sends, resets
+	return withheld, nothing, sends, resets, fit
 }
 
 func savingsContextTally(j incident.Journal, from, now time.Time) (checks int, bytes int64) {
@@ -704,7 +728,7 @@ func savingsReading(r *state.ContextReading) string {
 func savingsEstimateOf(w savingsCounts, _ bool, rec *state.ContextRecord, from, now time.Time) savingsEstimate {
 	out := savingsEstimate{Label: "estimate", Availability: "unavailable", Baseline: savingsBaseline}
 	if w.Total == nil {
-		out.Reason, out.Text = "record_unreadable", "estimate unavailable; incidents.json could not be read"
+		out.Reason, out.Text = w.Reason, "estimate unavailable; incidents.json could not be read"
 		return out
 	}
 	first, last := from.Format(time.DateOnly), now.UTC().Format(time.DateOnly)

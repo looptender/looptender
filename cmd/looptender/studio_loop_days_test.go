@@ -32,6 +32,24 @@ func TestStudioLoopUsageFullWindow(t *testing.T) {
 	if len(usage.Days) != 7 || usage.Days[6].Last != "9,223,372,036,854,775,807" {
 		t.Fatalf("truncated readings: %+v", usage.Days)
 	}
+	reasons := map[string]int{}
+	sends := map[string]int{}
+	for _, kind := range []string{"child_unverified", "limit_no_fallback", "idle_unchanged", "network_down", "child_busy", "child_input", "private-detail"} {
+		reasons[kind] = math.MaxInt / 7
+	}
+	for _, kind := range savingsSendKinds {
+		sends[kind] = math.MaxInt / 6
+	}
+	h := savingsHistory{Availability: "recorded", Partial: true}
+	w, m := savingsCountsOf(reasons, h, ""), savingsSendsOf(sends, h)
+	usage.Breakdown = studioUsageBreakdownOf(w, m)
+	usage.Withheld = "At least " + groupDigits(int64(*w.Total))
+	usage.Silent = usage.Withheld
+	usage.Sent = "At least " + groupDigits(int64(*m.Total))
+	usage.History = "Some check history is missing."
+	if len(usage.Breakdown.Withheld) != 7 || len(usage.Breakdown.Sent) != 6 {
+		t.Fatal("incomplete breakdown")
+	}
 	capture := studioLoopPRCapture{
 		FinishedAt: dockNow.Format(time.RFC3339), Freshness: "fresh", Head: "aaaaaaaaaaaa",
 		Checks: strings.Repeat("x", 256), Reviews: strings.Repeat("y", 256),
@@ -39,12 +57,16 @@ func TestStudioLoopUsageFullWindow(t *testing.T) {
 	doc := studioLoopDiagnostics{
 		SchemaVersion: 2, Loop: "l000000000001", ReadAt: dockNow.Format(time.RFC3339), Usage: usage,
 		PR: studioLoopPR{State: "cached", Repo: strings.Repeat("a", 100) + "/" + strings.Repeat("b", 100), Number: "9223372036854775807",
-			Latest: &capture, Historical: []studioLoopPRCapture{capture}},
+			Latest: &capture, Historical: []studioLoopPRCapture{capture, capture}},
 	}
 	raw, err := dockPRDeliveryJSON(doc, 16<<10, true)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if strings.Contains(string(raw), "private-detail") {
+		t.Fatal("raw reason escaped into diagnostics")
+	}
+	t.Logf("combined response %d of 16384 bytes", len(raw))
 	studioValidateServed(t, "loopDiagnostics", raw)
 }
 

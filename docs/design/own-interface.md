@@ -158,7 +158,7 @@ device activity and daily BB context readings. See the open checks under
 | Loop page: assignments | the detail drawer | 2 | shipped (#930) |
 | Loop page: saved PR observation (`api/v1/pr-delivery`) | **Activity and saved PR** in Overview or Work | S8 | Shows saved check and review summaries with freshness at read time, even without a [repository link](../testing.md#studio-repository-link). Reading again checks local records without contacting GitHub. |
 | Usage page (`api/v1/usage`) device totals | [Device activity](../dock.md#read-device-activity-in-overview) in local Overview | S8 | Unreleased. With identifiers hidden, **Read activity** shows coverage and seven UTC dates of totals. Checks that sent nothing include withheld wakes. Studio flags gaps in check and send records separately from gaps in reset records. |
-| Usage page per loop | The same selected loop's activity | S8 | Shows checks that sent nothing and how many were withheld wakes. Shows sends and the latest available context reading. Counts can be lower bounds or unavailable. The same report shows daily BB context readings when recorded for the current target. |
+| Usage page per loop | The same selected loop's activity | S8 | Shows checks that sent nothing and how many were withheld wakes. In unreleased source, the optional **Activity breakdown** groups withheld wakes by reason and messages by type. The drawer also shows total sends and the latest available context reading. Counts can be lower bounds or unavailable. The same report shows daily BB context readings when recorded for the current target. |
 | Host load and disk notices | one notice line in the screen's header, from the snapshot | 2 | shipped (#928), also on the Settings page |
 | A person's panel taking over one an agent started | the same process keeps its takeover rule | 1 | kept |
 
@@ -182,9 +182,11 @@ missing histories and incomplete reset records. Compare the selected loop too.
 For daily context, check the seven UTC dates through today against classic.
 Verify that missing dates have no row, that the window belongs to the last
 reading and that any estimate marks the whole day.
-Account for old links and the remaining Usage details, including reasons
-for withheld wakes, sends by kind, spaced wakes,
-individual resets and estimates from measurement exports. The plan is to remove the menu's per-loop controls and
+Compare withheld wakes by reason and sends by kind on the same records.
+Check grouped reasons, queued re-prompts counted as retries and the
+“At least” labels on totals and rows with and without a history warning.
+Account for old links and the remaining Usage details, including spaced
+wakes, individual resets and estimates from measurement exports. The plan is to remove the menu's per-loop controls and
 keep the Needs you count and **Open Studio**.
 
 The S3/S5 tests in [studio_classic_parity_test.go](../../cmd/looptender/studio_classic_parity_test.go)

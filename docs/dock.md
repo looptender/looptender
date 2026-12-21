@@ -925,13 +925,30 @@ In **Overview** select a loop, or in
 **Work** select its coordinator. Under **Activity and saved PR**, choose
 **Read diagnostics**. This also works with changes off.
 
-The drawer separates checks that sent nothing from withheld wakes and
-messages sent over seven UTC dates. It shows the latest available context
+The drawer shows checks that sent nothing, wakes withheld and messages
+sent over seven UTC dates. Withheld wakes already count toward checks
+that sent nothing. The drawer also shows the latest available context
 reading and a [saved PR summary](#saved-pr-observations-unreleased-source).
 **Refresh diagnostics** reads the local records again. **Hide** clears
 the report. Changing loops or withholding identifiers clears it too.
 Studio keeps the report out of browser storage. The identifier choice
 lasts for the local session in that tab. Remote Studio omits this read.
+
+**Activity breakdown (unreleased).** Expand this section under **Activity** to see
+why wakes were withheld and which types of messages were sent. Opening it
+makes no further request. The rows come with the selected loop’s local
+report and stay out of routine snapshots, remote Studio and browser storage.
+
+Each group adds up to its total. Studio names up to six reasons for
+withholding wakes and groups the rest, including unrecognized reasons,
+under **Other reasons**. Queued and retried re-prompts count only under
+**Retries**. A send does not tell you whether a turn finished.
+
+Read “At least” on a total and its rows as a lower bound, even without
+a history warning. A warning alone can appear when daily summaries
+cover the missing checks. Only positive counts have rows. If both totals
+are zero or activity is unavailable, the drawer omits the breakdown.
+Older versions can show positive totals without rows.
 
 **Daily context readings (unreleased).** With identifiers shown,
 **Read diagnostics** also shows daily readings already recorded on

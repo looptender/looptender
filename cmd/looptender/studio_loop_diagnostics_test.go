@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -177,4 +178,55 @@ func TestStudioLoopDiagnosticsWithoutRepositoryLink(t *testing.T) {
 		t.Fatal("lost independently tracked PR")
 	}
 	studioValidateServed(t, "loopDiagnostics", r.Body.Bytes())
+}
+
+func TestStudioLoopDiagnosticsBreakdown(t *testing.T) {
+	isolateRoutePlanEnv(t)
+	fx := setupStudioClassicParityFixture(t)
+	fx.w.h.changes = nil
+	cfg, err := config.Load(fx.bbOwnCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := fx.now.Add(-time.Hour)
+	for _, cause := range []string{"idle_unchanged", "child_busy", "idle_unchanged", "paused"} {
+		appendTimelineRecord(t, cfg.Loop.StateDir, savingsTick(at, "none", cause))
+	}
+	for _, action := range []string{"switch_back", "reprompt", "handoff", "nudge", "wake"} {
+		appendTimelineRecord(t, cfg.Loop.StateDir, savingsTick(at, action, "idle"))
+	}
+	for _, retry := range []string{"queued", "retried"} {
+		r := savingsTick(at, "reprompt", "idle")
+		r.TurnRetry = retry
+		appendTimelineRecord(t, cfg.Loop.StateDir, r)
+	}
+	dry := savingsTick(at, "wake", "idle")
+	dry.DryRun = true
+	appendTimelineRecord(t, cfg.Loop.StateDir, dry)
+	failed := savingsTick(at, "wake", "idle")
+	failed.Outcome = "failed"
+	appendTimelineRecord(t, cfg.Loop.StateDir, failed)
+	before := snapshotTree(t, fx.root)
+	r := fx.w.request("GET", studioWorkPrefix+fx.bbOwnKey+"/diagnostics?identifiers=1", "", nil)
+	var doc studioLoopDiagnostics
+	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &doc) != nil || doc.Usage.Silent != "4" || doc.Usage.Withheld != "3" || doc.Usage.Sent != "7" {
+		t.Fatalf("unexpected activity %d %+v", r.Code, doc.Usage)
+	}
+	want := &studioUsageBreakdown{
+		Withheld: []studioUsageRow{{"idle_unchanged", "2"}, {"child_busy", "1"}},
+		Sent:     []studioUsageRow{{"wake", "1"}, {"nudge", "1"}, {"reprompt", "1"}, {"turn_retry", "2"}, {"handoff", "1"}, {"switch_back", "1"}},
+	}
+	if !reflect.DeepEqual(doc.Usage.Breakdown, want) {
+		t.Fatalf("wrong breakdown %+v", doc.Usage.Breakdown)
+	}
+	studioValidateServed(t, "loopDiagnostics", r.Body.Bytes())
+	if snapshotTree(t, fx.root) != before || !strings.Contains(r.Header().Get("Cache-Control"), "no-store") {
+		t.Fatal("diagnostics must be read-only and uncached")
+	}
+	for _, path := range []string{studioSnapshotPath, studioSnapshotPath + "?identifiers=1"} {
+		snap := fx.w.request("GET", path, "", nil)
+		if snap.Code != 200 || strings.Contains(snap.Body.String(), `"breakdown"`) {
+			t.Fatal("unexpected snapshot response")
+		}
+	}
 }
