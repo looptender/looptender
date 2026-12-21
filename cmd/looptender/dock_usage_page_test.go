@@ -104,7 +104,7 @@ func TestDockUsageLoopSentences(t *testing.T) {
 			"At least 150 wakes withheld",
 			"At least 6 messages sent",
 			"Token savings unavailable: context size and withheld checks do not measure token consumption or subscription allowance. Cache reuse and provider accounting are unknown.",
-			"Some of this week's history is missing (older records were pruned; a run of repeated checks began before the week), so these counts are at least the figures shown.",
+			"Some of this week's history is missing (older records were pruned; a run of repeated checks crossed the period boundary), so these counts are at least the figures shown.",
 		}, nil, 4},
 		{"pruned and nothing found", func() *statusOut {
 			st := usageStatus()

@@ -44,14 +44,16 @@ func activityCountLimit() uint64 {
 func activityInputsFit(j incident.Journal, rollup *state.ActivityRollup, from, now time.Time) bool {
 	remaining := activityCountLimit()
 	for _, r := range j.Records {
-		if r.Kind != "tick" || r.DryRun || r.Outcome == "dry_run" || r.CheckStartedAt.Before(from) || r.CheckStartedAt.After(now) {
+		if r.Kind != "tick" || r.DryRun || r.Outcome == "dry_run" {
 			continue
 		}
-		if remaining == 0 {
-			return false
+		if !r.CheckStartedAt.Before(from) && !r.CheckStartedAt.After(now) {
+			if remaining == 0 {
+				return false
+			}
+			remaining--
 		}
-		remaining--
-		if r.Collapsed != nil {
+		if r.Collapsed != nil && !r.Collapsed.FirstAt.Before(from) && !r.Collapsed.LastAt.After(now) {
 			if r.Collapsed.Count > remaining {
 				return false
 			}
@@ -154,7 +156,7 @@ func (s *studioAPI) serveDeviceActivity(w http.ResponseWriter, r *http.Request, 
 		http.Error(w, "activity_get_required", http.StatusMethodNotAllowed)
 		return
 	}
-	if r.URL.RawQuery != "" {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
 		http.Error(w, "activity_query_refused", http.StatusBadRequest)
 		return
 	}

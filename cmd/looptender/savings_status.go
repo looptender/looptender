@@ -286,38 +286,41 @@ func savingsTallyWithRollup(j incident.Journal, rollup *state.ActivityRollup, fr
 		return withheld, nothing, sends, resets, blocks, contextBytes, countsHistory
 	}
 	hasTrailingGap := savingsJournalHasTickAfter(j, rollup.LastAt, from, now)
-	if !rollup.Since.After(from) && !hasTrailingGap {
-		withheld, nothing, sends, blocks, contextBytes = savingsRollupSum(rollup, from, now)
+	rollupStart := from
+	if rollup.Since.After(from) {
+		rollupStart = rollup.Since
+	}
+	rw, rn, rs, blocks, contextBytes := savingsRollupSum(rollup, rollupStart, now)
+	if rollup.Since.After(from) {
+		savingsTallyJournalSlice(j, from, rollup.Since.Add(-time.Nanosecond), h, rw, rn, rs, &blocks, &contextBytes)
+	}
+	if hasTrailingGap {
+		savingsTallyJournalSlice(j, rollup.LastAt.Add(time.Nanosecond), now, h, rw, rn, rs, &blocks, &contextBytes)
+	}
+	restoredWithheld := savingsRestoreCounts(rw, withheld)
+	restoredSilent := savingsRestoreCounts(rn, nothing)
+	restoredSends := savingsRestoreCounts(rs, sends)
+	countsHistory = savingsCopyHistory(*h)
+	if !rollup.Since.After(from) && !hasTrailingGap && !restoredWithheld && !restoredSilent && !restoredSends {
 		savingsClearPartialReasons(&countsHistory, "history_pruned", "collapsed_span")
-		keyPrunedInPeriod := j.Pruned.Key.NewestAt != nil && !j.Pruned.Key.NewestAt.Before(from)
-		if keyPrunedInPeriod {
+		if j.Pruned.Key.NewestAt != nil && !j.Pruned.Key.NewestAt.Before(from) {
 			savingsClearPartialReasons(h, "collapsed_span")
 		} else {
 			savingsClearPartialReasons(h, "history_pruned", "collapsed_span")
 		}
-		return withheld, nothing, sends, resets, blocks, contextBytes, countsHistory
 	}
-	withheld, nothing, sends = map[string]int{}, map[string]int{}, map[string]int{}
-	blocks, contextBytes = 0, 0
-	rollupStart := from
-	if rollup.Since.After(rollupStart) {
-		rollupStart = rollup.Since
-	}
-	rw, rn, rs, rb, rc := savingsRollupSum(rollup, rollupStart, now)
-	savingsMergeCounts(withheld, rw)
-	savingsMergeCounts(nothing, rn)
-	savingsMergeCounts(sends, rs)
-	blocks += rb
-	contextBytes += rc
+	return rw, rn, rs, resets, blocks, contextBytes, countsHistory
+}
 
-	if rollup.Since.After(from) {
-		savingsTallyJournalSlice(j, from, rollup.Since, true, from, h, withheld, nothing, sends, &blocks, &contextBytes)
+func savingsRestoreCounts(totals, recorded map[string]int) bool {
+	restored := false
+	for key, n := range recorded {
+		if totals[key] < n {
+			totals[key] = n
+			restored = true
+		}
 	}
-	if hasTrailingGap {
-		savingsTallyJournalSlice(j, rollup.LastAt, now, false, rollup.LastAt, h, withheld, nothing, sends, &blocks, &contextBytes)
-	}
-	countsHistory = savingsCopyHistory(*h)
-	return withheld, nothing, sends, resets, blocks, contextBytes, countsHistory
+	return restored
 }
 
 func savingsRollupSum(rollup *state.ActivityRollup, from, now time.Time) (withheld, nothing, sends map[string]int, blocks int, contextBytes int64) {
@@ -348,6 +351,9 @@ func savingsJournalHasTickAfter(j incident.Journal, cutoff, from, now time.Time)
 		if r.Kind != "tick" || r.DryRun || r.Outcome == "dry_run" {
 			continue
 		}
+		if c := r.Collapsed; c != nil && c.Count > 0 && c.LastAt.After(cutoff) && !c.FirstAt.After(now) {
+			return true
+		}
 		if r.CheckStartedAt.Before(from) || r.CheckStartedAt.After(now) {
 			continue
 		}
@@ -358,35 +364,29 @@ func savingsJournalHasTickAfter(j incident.Journal, cutoff, from, now time.Time)
 	return false
 }
 
-func savingsTallyJournalSlice(j incident.Journal, start, end time.Time, inclusiveStart bool, collapseFloor time.Time, h *savingsHistory, withheld, nothing, sends map[string]int, blocks *int, contextBytes *int64) {
+func savingsTickMultiplicity(r incident.Record, from, through time.Time, h *savingsHistory) int {
+	n := 0
+	if !r.CheckStartedAt.Before(from) && !r.CheckStartedAt.After(through) {
+		n = 1
+	}
+	if c := r.Collapsed; c != nil && c.Count > 0 && !c.FirstAt.After(through) && !c.LastAt.Before(from) {
+		if c.FirstAt.Before(from) || c.LastAt.After(through) {
+			savingsPartial(h, "collapsed_span")
+		} else {
+			n += int(c.Count)
+		}
+	}
+	return n
+}
+
+func savingsTallyJournalSlice(j incident.Journal, start, end time.Time, h *savingsHistory, withheld, nothing, sends map[string]int, blocks *int, contextBytes *int64) {
 	for _, r := range j.Records {
 		if r.Kind != "tick" || r.DryRun || r.Outcome == "dry_run" {
 			continue
 		}
-		if inclusiveStart {
-			if r.CheckStartedAt.Before(start) || !r.CheckStartedAt.Before(end) {
-				continue
-			}
-		} else {
-			if !r.CheckStartedAt.After(start) || r.CheckStartedAt.After(end) {
-				continue
-			}
-		}
-		n := 1
-		if c := r.Collapsed; c != nil && c.Count > 0 {
-			if inclusiveStart {
-				if c.FirstAt.Before(collapseFloor) {
-					savingsPartial(h, "collapsed_span")
-				} else {
-					n += int(c.Count)
-				}
-			} else {
-				if !c.FirstAt.After(collapseFloor) {
-					savingsPartial(h, "collapsed_span")
-				} else {
-					n += int(c.Count)
-				}
-			}
+		n := savingsTickMultiplicity(r, start, end, h)
+		if n == 0 {
+			continue
 		}
 		cls := savingsClassifyTick(r)
 		if cls.NothingReason != "" {
@@ -397,7 +397,7 @@ func savingsTallyJournalSlice(j incident.Journal, start, end time.Time, inclusiv
 		} else if cls.SendKind != "" {
 			sends[cls.SendKind] += n
 		}
-		if cls.ContextBytes > 0 {
+		if cls.ContextBytes > 0 && !r.CheckStartedAt.Before(start) && !r.CheckStartedAt.After(end) {
 			*blocks++
 			*contextBytes += int64(cls.ContextBytes)
 		}
@@ -454,16 +454,12 @@ func savingsTally(j incident.Journal, from, now time.Time, h *savingsHistory) (w
 			}
 			continue
 		}
-		if r.Kind != "tick" || r.DryRun || r.Outcome == "dry_run" || !inPeriod(r.CheckStartedAt) {
+		if r.Kind != "tick" || r.DryRun || r.Outcome == "dry_run" {
 			continue
 		}
-		n := 1
-		if c := r.Collapsed; c != nil && c.Count > 0 {
-			if c.FirstAt.Before(from) {
-				savingsPartial(h, "collapsed_span")
-			} else {
-				n += int(c.Count)
-			}
+		n := savingsTickMultiplicity(r, from, now, h)
+		if n == 0 {
+			continue
 		}
 		cls := savingsClassifyTick(r)
 		if cls.NothingReason != "" {

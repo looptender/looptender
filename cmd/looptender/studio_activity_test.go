@@ -46,7 +46,7 @@ func TestStudioDeviceActivity(t *testing.T) {
 	if busy.Code != 409 {
 		t.Fatalf("busy status %d", busy.Code)
 	}
-	for _, request := range []string{path + "?identifiers=1", path + "?identifiers=0", path + "?extra=x", path + "?extra=x&extra=y"} {
+	for _, request := range []string{path + "?", path + "?identifiers=1", path + "?identifiers=0", path + "?extra=x", path + "?extra=x&extra=y"} {
 		if w.request("GET", request, "", nil).Code < 400 {
 			t.Error("accepted query parameters")
 		}
@@ -284,7 +284,7 @@ func TestStudioDeviceActivityBounds(t *testing.T) {
 func TestStudioDeviceActivityCollapsed(t *testing.T) {
 	from := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
 	at := from.Add(time.Hour)
-	j := incident.Journal{Records: []incident.Record{{Kind: "tick", CheckStartedAt: at, Collapsed: &incident.Collapsed{Count: ^uint64(0), FirstAt: from}}}}
+	j := incident.Journal{Records: []incident.Record{{Kind: "tick", CheckStartedAt: at, Collapsed: &incident.Collapsed{Count: ^uint64(0), FirstAt: from, LastAt: at}}}}
 	if activityInputsFit(j, nil, from, at) {
 		t.Fatal("oversized collapsed count accepted")
 	}

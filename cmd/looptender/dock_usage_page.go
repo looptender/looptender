@@ -375,7 +375,7 @@ func dockUsageHistory(h savingsHistory) string {
 		case "history_dropped":
 			why = append(why, "an older build removed records")
 		case "collapsed_span":
-			why = append(why, "a run of repeated checks began before the week")
+			why = append(why, "a run of repeated checks crossed the period boundary")
 		}
 	}
 	text := "Some of this week's history is missing"

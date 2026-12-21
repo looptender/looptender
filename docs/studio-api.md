@@ -1185,11 +1185,12 @@ history independently of whether a route can currently run. It never
 needs to load a fallback list or contact a provider. The response contains
 no individual loop, account, route, prompt or context details.
 
-One scan runs at a time. A busy scan, a changed registry or a changed
-contributing binding returns 409. An unavailable inventory, expired
+One scan runs at a time. A busy scan, a registry that changes or cannot be
+reconfirmed, or a changed contributing binding returns 409. An
+unavailable initial inventory, expired
 scan or unsafe count returns 503. Offer a manual retry. Checks before
 and after reading are point-in-time observations. Files can change
-between checks. The 20-second budget is checked between operations
+between checks. The 20-second budget is checked between entries and phases
 and cannot interrupt a filesystem call already in progress.
 
 ## Loop diagnostics
