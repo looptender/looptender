@@ -589,8 +589,17 @@ trimming. The browser fixture checks that 121-byte ASCII and multibyte
 labels stay intact and regain focus without a prepare request. At 120 bytes
 it checks one prepare request and cancels the review without confirming.
 The embedded Studio test checks that Core serves the Accounts page.
-A browser test of that page against Core, a matched classic comparison,
-installed behavior and live provider sign-in remain open.
+
+On macOS and Linux, `TestMatchedAccountConnect` submits the same fictional
+Codex label through classic and Studio. Each uses its own session form and
+review. Both refuse a duplicate and a 121-byte label before sign-in. A
+120-byte label reaches a simulated sign-in and appears once in the saved
+catalog. A lost start reply can be recovered by checking the reviewed
+attempt without starting again. Cancellation and runner failure leave the
+catalog unchanged.
+
+The comparison covers the HTTP handlers with a stand-in runner. Browser
+interaction with Core, installed behavior and live sign-in remain open.
 
 ## Studio and classic account removal
 
