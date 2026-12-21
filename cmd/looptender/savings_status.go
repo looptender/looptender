@@ -317,6 +317,12 @@ func savingsReconcileDays(j incident.Journal, rollup *state.ActivityRollup, from
 		d.WithheldWakes = maps.Clone(d.WithheldWakes)
 		d.ChecksSentNothing = maps.Clone(d.ChecksSentNothing)
 		d.Sends = maps.Clone(d.Sends)
+		for kind, count := range d.Sends {
+			if count > 0 && !containsString(savingsSendKinds, kind) {
+				missing = true
+				delete(d.Sends, kind)
+			}
+		}
 		for reason, count := range d.WithheldWakes {
 			if count > d.ChecksSentNothing[reason] {
 				missing = true
