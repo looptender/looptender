@@ -6,15 +6,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/looptender/looptender/internal/session"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/session"
 )
 
 func secondLoop(t *testing.T, f *fixture, name string, edit func(string) string) string {
@@ -406,5 +409,263 @@ func TestHeldRegistrationRefusalExplainsReuseWithoutChangingHolds(t *testing.T) 
 				t.Fatalf("disabled registration still conflicts: %+v", conflict)
 			}
 		})
+	}
+}
+
+func TestUnreadableTransferredRegistration(t *testing.T) {
+	for _, damage := range []string{"missing", "invalid", "archived", "archive pipe"} {
+		t.Run(damage, func(t *testing.T) {
+			if damage == "archive pipe" && os.Getenv("TEST_ARCHIVE_PIPE_CHILD") != "1" {
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestUnreadableTransferredRegistration$/^archive_pipe$")
+				cmd.Env = append(os.Environ(), "TEST_ARCHIVE_PIPE_CHILD=1")
+				out, err := cmd.CombinedOutput()
+				if err != nil || ctx.Err() != nil {
+					t.Fatalf("archive pipe: %v %v %s", err, ctx.Err(), out)
+				}
+				return
+			}
+			f := newFixture(t)
+			if code, _, errs := f.run("enable"); code != exitOK {
+				t.Fatal(errs)
+			}
+			other := secondLoop(t, f, "example-loop-b", nil)
+			dir := archiveFixtureDir(t, f)
+			ctl := control.File{Enabled: true, Completed: true, Note: "private-note"}
+			if err := control.BindBBTarget(&ctl, "thr_primary"); err != nil {
+				t.Fatal(err)
+			}
+			if err := control.Save(dir, ctl); err != nil {
+				t.Fatal(err)
+			}
+			if damage == "archived" {
+				if code, _, errs := f.run("archive"); code != exitOK {
+					t.Fatal(errs)
+				}
+			}
+			if damage == "archive pipe" {
+				if err := syscall.Mkfifo(filepath.Join(dir, control.ArchiveFileName), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.RemoveAll(os.Getenv(session.DirEnv)); err != nil {
+				t.Fatal(err)
+			}
+			if damage == "invalid" {
+				write(t, f.cfg, "version: [broken\n", 0600)
+			} else if err := os.Rename(f.cfg, f.cfg+".moved"); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, control.FileName)
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, _, errs := runWith("enable", "-c", other)
+			if code != exitFailed || !strings.Contains(errs, "configuration cannot be read") || !strings.Contains(errs, "transferred") {
+				t.Fatalf("enable: %d %s", code, errs)
+			}
+			code, out, errs := runWith("start", "--background", "--json", "-c", other)
+			var got refusedResult
+			if code != exitFailed || json.Unmarshal([]byte(out), &got) != nil || got.Refusal.Code != refusalSecondLoop || got.Refusal.OtherLoop != "example-loop" || got.Refusal.Held != "completed" || got.Refusal.Archived != (damage == "archived" || damage == "archive pipe") {
+				t.Fatalf("start: %d %s %s", code, out, errs)
+			}
+			if strings.Contains(out, f.dir) || strings.Contains(out, "thr_primary") || strings.Contains(out+errs, "private-note") {
+				t.Fatal("private detail in refusal")
+			}
+			after, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatal("original control changed")
+			}
+			candidate, err := config.Load(other)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c, err := control.Load(candidate.Loop.StateDir); err != nil || c.Enabled {
+				t.Fatal("second loop enabled")
+			}
+			code, _, errs = runWith("enable", "-c", other, "--allow-second-loop")
+			if code != exitOK || !strings.Contains(errs, "configuration cannot be read") || strings.Contains(errs, "also supervises") {
+				t.Fatalf("explicit sharing: %d %s", code, errs)
+			}
+		})
+	}
+}
+
+func TestUnreadableRegistrationRequiresSettledBinding(t *testing.T) {
+	f := newFixture(t)
+	if code, _, errs := f.run("enable"); code != exitOK {
+		t.Fatal(errs)
+	}
+	dir := archiveFixtureDir(t, f)
+	other, err := config.Load(secondLoop(t, f, "example-loop-b", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(f.cfg); err != nil {
+		t.Fatal(err)
+	}
+	bound := control.File{Enabled: true}
+	if err := control.BindBBTarget(&bound, "thr_primary"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*control.File)
+	}{
+		{"owner and session history only", func(c *control.File) { c.BBTarget = "" }},
+		{"changed target", func(c *control.File) {
+			if err := control.BindBBTarget(c, "thr_other"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"disabled", func(c *control.File) { c.Enabled = false }},
+		{"superseded", func(c *control.File) { c.SupersededBy = "example-loop-c" }},
+		{"pending", func(c *control.File) {
+			c.PendingTransfer = &control.PendingBBTransfer{From: "thr_primary", To: "thr_other"}
+		}},
+		{"invalid ownership", func(c *control.File) { c.Ownership = &control.Ownership{ThreadID: "thr_primary"} }},
+		{"missing owner", func(c *control.File) { c.Ownership = nil }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctl := bound
+			tc.edit(&ctl)
+			if err := control.Save(dir, ctl); err != nil {
+				t.Fatal(err)
+			}
+			if conflict := secondLoopConflict(other, findOtherLoops(other)); conflict != nil {
+				t.Fatalf("unexpected conflict: %+v", conflict)
+			}
+		})
+	}
+	if err := control.Save(dir, bound); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(os.Getenv(registryDirEnv)); err != nil {
+		t.Fatal(err)
+	}
+	if conflict := secondLoopConflict(other, findOtherLoops(other)); conflict != nil {
+		t.Fatalf("session history only: %+v", conflict)
+	}
+}
+
+func TestInitChecksTransferredThreadWithoutConfiguration(t *testing.T) {
+	sf := newSetupFixture(t)
+	t.Setenv(registryDirEnv, filepath.Join(sf.root, "registry"))
+	t.Setenv(session.DirEnv, filepath.Join(sf.root, "sessions"))
+	path, dir := transferApplyFixture(t)
+	if code, _, errs := runWith("registry", "add", "-c", path); code != exitOK {
+		t.Fatal(errs)
+	}
+	if code, out := callTransferApply(t, path, func(string) error { return nil }, "apply", "--from", "thr_source", "--thread", "thr_destination"); code != exitOK {
+		t.Fatalf("transfer: %d %s", code, out)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	try := func(thread string, refused bool) {
+		t.Helper()
+		var out, errs bytes.Buffer
+		code := setupLoop(env{context.Background(), &out, &errs}, []string{"--non-interactive", "--dry-run", "--json", "--name", "example-loop-b", "--agent", "bb", "--thread", thread, "--provider", "codex", "--project", sf.project, "--task", "Fictional task", "--directory", sf.destination}, strings.NewReader(""), sf.lookPath)
+		if !refused {
+			if code != exitOK {
+				t.Fatalf("unexpected refusal: %d %s", code, errs.String())
+			}
+			return
+		}
+		var got refusedResult
+		if code != exitFailed || json.Unmarshal(out.Bytes(), &got) != nil || got.Refusal.Code != refusalSecondLoop || got.Refusal.OtherLoop != "fixture" || strings.Contains(out.String(), thread) || strings.Contains(out.String(), path) {
+			t.Fatalf("init: %d %s %s", code, out.String(), errs.String())
+		}
+	}
+	try("thr_source", false)
+	try("thr_destination", true)
+	if _, err := control.UpdateChecked(dir, func(c *control.File) error { return control.ClaimOwner(c, "thr_next", true) }); err != nil {
+		t.Fatal(err)
+	}
+	try("thr_next", false)
+	try("thr_destination", true)
+	if err := os.Rename(dir, dir+".moved"); err != nil {
+		t.Fatal(err)
+	}
+	try("thr_destination", false)
+	if err := os.Symlink(dir+".moved", dir); err != nil {
+		t.Fatal(err)
+	}
+	try("thr_destination", false)
+}
+
+func TestTransferredRegistrationSurvivesStaleAlias(t *testing.T) {
+	for _, first := range []string{"alias", "original"} {
+		t.Run(first, func(t *testing.T) {
+			f := newFixture(t)
+			cfg, err := config.Load(f.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root, err := filepath.EvalSymlinks(f.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(root, "original")
+			alias := filepath.Join(root, "alias")
+			names := []string{"alias", "original"}
+			if first == "original" {
+				names[0], names[1] = names[1], names[0]
+			}
+			for _, name := range names {
+				if _, err := registry.Add(os.Getenv(registryDirEnv), name, filepath.Join(root, name+".yaml"), filepath.Join(root, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctl := control.File{Enabled: true}
+			if err := control.BindBBTarget(&ctl, "thr_primary"); err != nil {
+				t.Fatal(err)
+			}
+			if err := control.Save(dir, ctl); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(dir, alias); err != nil {
+				t.Fatal(err)
+			}
+			if got := findOtherLoops(cfg); len(got) != 1 || got[0].Loop != "original" || !got[0].Primary {
+				t.Fatalf("conflicts: %+v", got)
+			}
+		})
+	}
+}
+
+func TestDanglingArchiveDoesNotRequireUnarchive(t *testing.T) {
+	f := newFixture(t)
+	if code, _, errs := f.run("enable"); code != exitOK {
+		t.Fatal(errs)
+	}
+	dir := archiveFixtureDir(t, f)
+	other := secondLoop(t, f, "example-loop-b", nil)
+	ctl := control.File{Enabled: true, Paused: true}
+	if err := control.BindBBTarget(&ctl, "thr_primary"); err != nil {
+		t.Fatal(err)
+	}
+	if err := control.Save(dir, ctl); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing-archive", filepath.Join(dir, control.ArchiveFileName)); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := loopArchive(dir, ctl); a != nil {
+		t.Fatal("fixture is archived")
+	}
+	for _, state := range []string{"readable", "missing"} {
+		if state == "missing" {
+			if err := os.Remove(f.cfg); err != nil {
+				t.Fatal(err)
+			}
+		}
+		code, out, errs := runWith("start", "--background", "--json", "-c", other)
+		var got refusedResult
+		if code != exitFailed || json.Unmarshal([]byte(out), &got) != nil || got.Refusal.Code != refusalSecondLoop || got.Refusal.Held != "paused" || got.Refusal.Archived || strings.Contains(errs, "must unarchive") {
+			t.Errorf("%s: %d %s %s", state, code, out, errs)
+		}
 	}
 }
