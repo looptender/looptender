@@ -182,7 +182,7 @@ For daily context, check the seven UTC dates through today against classic.
 Verify that missing dates have no row, that the window belongs to the last
 reading and that any estimate marks the whole day.
 Account for old links and the remaining Usage details, including reasons
-for withheld wakes, sends by kind, spaced wakes, daily context readings,
+for withheld wakes, sends by kind, spaced wakes,
 individual resets and estimates from measurement exports. The plan is to remove the menu's per-loop controls and
 keep the Needs you count and **Open Studio**.
 

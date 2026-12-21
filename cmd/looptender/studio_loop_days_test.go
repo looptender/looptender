@@ -213,6 +213,17 @@ func TestStudioLoopDiagnosticsDailyContract(t *testing.T) {
 	check(true)
 	doc.Usage.Days[0].Window = "0"
 	check(false)
+	const max = "9,223,372,036,854,775,807"
+	const over = "9,223,372,036,854,775,808"
+	limit := dockUsageDay{Day: row.Day, Lowest: max, Highest: max, Last: max, Window: max}
+	doc.Usage.Days[0] = limit
+	check(true)
+	for _, field := range []*string{&limit.Lowest, &limit.Highest, &limit.Last, &limit.Window} {
+		*field = over
+		doc.Usage.Days[0] = limit
+		check(false)
+		*field = max
+	}
 	doc.Usage.Days = []dockUsageDay{row, row, row, row, row, row, row, row}
 	check(false)
 	doc.Usage.Days = nil

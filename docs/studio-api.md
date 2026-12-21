@@ -1221,8 +1221,12 @@ and a selection. They are separate reads of local records.
   dates, oldest first, with no rows for gaps. Core skips duplicate dates,
   dates outside the period, incomplete readings and inconsistent ranges.
   Each `day` label (such as `Mon 4 Mar`) accompanies four comma-grouped
-  token counts as strings. The `lowest`, `highest` and `last` readings describe that date.
-  The `window` is the last reading’s window size and can be smaller than
+  token counts as strings. The `grouped-token-count` format caps each
+  count at `9,223,372,036,854,775,807`, the signed 64-bit maximum.
+  The shared contract checker enforces this limit. Clients whose validators
+  ignore custom formats must check the range using exact integers.
+  The `lowest`, `highest` and `last` readings can be zero. The positive
+  `window` gives the last reading’s window size and can be smaller than
   an earlier high. A true `estimated` means at least one reading that day
   was estimated. Otherwise this flag is absent. Check history gaps do
   not qualify these readings.
