@@ -156,7 +156,8 @@ at `4fff5152`. See the open checks under
 | Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 | shipped: state, reason, route, lanes, wakes, last check, and limits and build freshness (#930) |
 | Loop page: assignments | the detail drawer | 2 | shipped (#930) |
 | Loop page: saved PR observation (`api/v1/pr-delivery`) | **Activity and saved PR** in Overview or Work | S8 | Shows saved check and review summaries with freshness at read time, even without a [repository link](../testing.md#studio-repository-link). Reading again checks local records without contacting GitHub. |
-| Usage page (`api/v1/usage`): wakes withheld, messages sent, context readings | The same selected loop's activity | S8 | Separates checks that sent nothing from withheld wakes. Shows sends and the latest available context reading. Counts can be lower bounds or unavailable. |
+| Usage page (`api/v1/usage`) device totals | [Device activity](../dock.md#read-device-activity-in-overview) in local Overview | S8 | Unreleased. With identifiers hidden, **Read activity** shows coverage and seven UTC dates of totals. Checks that sent nothing include withheld wakes. Studio flags gaps in check and send records separately from gaps in reset records. |
+| Usage page per loop | The same selected loop's activity | S8 | Shows checks that sent nothing and how many were withheld wakes. Shows sends and the latest available context reading. Counts can be lower bounds or unavailable. |
 | Host load and disk notices | one notice line in the screen's header, from the snapshot | 2 | shipped (#928), also on the Settings page |
 | A person's panel taking over one an agent started | the same process keeps its takeover rule | 1 | kept |
 
@@ -175,8 +176,11 @@ of browser storage and clears it when you hide identifiers or change loops.
 
 The [CLI comparisons](../testing.md#classic-diagnostics-outside-studio)
 cover selected fields on one loop at a time. Before removal, verify the
-Studio views against classic and account for old links, totals across
-loops and the rest of the Usage page. The plan is to remove the menu's per-loop controls and
+device totals and loop counts against classic on the same records, including
+missing histories and incomplete reset records. Compare the selected loop too.
+Account for old links and the remaining Usage details, including reasons
+for withheld wakes, sends by kind, spaced wakes, daily context readings,
+individual resets and estimates from measurement exports. The plan is to remove the menu's per-loop controls and
 keep the Needs you count and **Open Studio**.
 
 The S3/S5 tests in [studio_classic_parity_test.go](../../cmd/looptender/studio_classic_parity_test.go)

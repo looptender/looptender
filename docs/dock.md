@@ -862,6 +862,31 @@ and native projections each have a 1 MiB cap. See the
 - Additive keys on each loop in `api/v1/dock`: `checkedBy` (`kind`, `text`: how it is checked), `wakePolicy` (a warning about the standing wake policy, absent when there is none), `limitWait.afterDeadline` and `limitWait.note` (the reset falls after the deadline; a held loop's wait predates the hold), and `alsoWaiting` (why a paused loop still waits for a person). An older page ignores them, and the page shows nothing for a server that sends none.
 - A paused loop that is still waiting for a person reads as one that needs a person wherever the page and the menu draw state: the picker dot and the loop page's pill use the attention tone, the menu row uses the needs-you symbol, and a failed lane on it is not listed again under "Worth knowing" (it is under "Needs you" already).
 
+### Read device activity in Overview
+
+In unreleased local Studio, choose **Overview → Device activity → Read activity**.
+You can leave identifiers hidden and changes off. Studio requests this report
+only when you ask. **Refresh** updates the report, **Cancel** stops waiting
+and **Hide** clears the report. Studio keeps the report out of browser
+storage. Remote Studio and routine snapshots omit it.
+
+The [device report](studio-api.md#device-activity) covers the previous six
+UTC dates and today up to the time shown. It counts checks that sent
+nothing, wakes withheld, messages sent and session resets. Withheld wakes
+already count among checks that sent nothing. These totals do not
+measure token use, cost or subscription savings. For provider readings,
+see **Account usage**.
+
+Check how many registered loops contributed. Paused, inactive and archived
+loops remain eligible while registered. A readable empty history counts
+as zero activity. Studio skips loops it cannot verify and histories it
+cannot read. If no loop contributes, there are no totals.
+
+Even a counted loop can have gaps. Studio marks affected totals with
+“At least” or “0 recorded”. A daily summary can fill gaps in checks and
+sends without restoring missing resets, so the reset count can still be
+a lower bound.
+
 ### Check one loop's diagnostics outside classic
 
 In unreleased local Studio, open **Settings → Identifiers** and turn on
