@@ -45,7 +45,7 @@ func TestSavingsCollapsedAcrossRead(t *testing.T) {
 	j.Records[1].Collapsed = nil
 	check(1, false)
 	j.Records[1].Collapsed = &incident.Collapsed{Count: 3, FirstAt: now.Add(-time.Hour), LastAt: now.Add(time.Second)}
-	check(1, true)
+	check(2, true)
 	j.Records[1].Collapsed.FirstAt = now.Add(time.Second)
 	check(1, false)
 }
@@ -98,4 +98,28 @@ func TestSavingsRollupDistinctUTCDays(t *testing.T) {
 	r.Days[1].ChecksSentNothing["idle"] = 2
 	r.Days[1].WithheldWakes["idle"] = 2
 	check(2, 6, false)
+}
+
+func TestSavingsRollupWithheldSubset(t *testing.T) {
+	now := savingsNow
+	at := now.Add(-time.Hour)
+	j := incident.Journal{Dropped: 1, Pruned: incident.Pruned{Condition: incident.TierPruned{Count: 1, NewestAt: &at}}, Records: []incident.Record{
+		savingsSeen(savingsTick(at, "none", "outside_window"), "active"),
+	}}
+	r := &state.ActivityRollup{Since: now.Add(-8 * 24 * time.Hour), LastAt: now, Days: []state.ActivityRollupDay{
+		{Day: now.Format(time.DateOnly), ChecksSentNothing: map[string]int{"outside_window": 1}, WithheldWakes: map[string]int{"outside_window": 1}},
+	}}
+	check := func(silent, held int, partial bool) {
+		t.Helper()
+		s := describeSavings(&j, savingsSpaced{}, r, nil, contextStatus{}, now)
+		if *s.WithheldWakes.Total != held || *s.ChecksSentNothing.Total != silent || s.activityHistory().Partial != partial {
+			t.Errorf("withheld %d silent %d partial %t, want %d/%d partial %t", *s.WithheldWakes.Total, *s.ChecksSentNothing.Total, s.activityHistory().Partial, held, silent, partial)
+		}
+	}
+	check(2, 1, true)
+	j.Records[0].Observation.State = "idle"
+	check(1, 1, false)
+	r.Days[0].WithheldWakes["outside_window"] = 2
+	r.Days[0].ChecksSentNothing["paused"] = 3
+	check(4, 1, true)
 }

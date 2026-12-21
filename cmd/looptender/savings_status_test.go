@@ -69,7 +69,7 @@ func TestSavingsCountsFromTheirRecords(t *testing.T) {
 		}), map[string]int{"idle": 4}, map[string]int{"idle": 4}, nil, nil},
 		{"folded checks that began before the period", savingsWith(savingsTick(in, "none", "idle"), func(r *incident.Record) {
 			r.Collapsed = &incident.Collapsed{Count: 3, FirstAt: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), LastAt: in.Add(-time.Hour)}
-		}), map[string]int{"idle": 1}, map[string]int{"idle": 1}, nil, []string{"collapsed_span"}},
+		}), map[string]int{"idle": 2}, map[string]int{"idle": 2}, nil, []string{"collapsed_span"}},
 		{"a control save is not a check", incident.Record{Kind: "control", ControlChange: &incident.ControlChange{Operation: "pause", SaveObservedAt: in}}, nil, nil, nil, nil},
 	}
 	reasons := func(c savingsCounts) map[string]int {
@@ -314,6 +314,13 @@ func TestSavingsUsesDurableRollupWhenHistoryPruned(t *testing.T) {
 		},
 	}
 
+	conflict := describeSavings(j, savingsSpaced{}, rollup, nil, none, savingsNow)
+	if !conflict.activityHistory().Partial || *conflict.WithheldWakes.Total != 43 || *conflict.ChecksSentNothing.Total != 47 {
+		t.Errorf("missing endpoint in daily summary: %+v", conflict.WithheldWakes)
+	}
+	for _, m := range []map[string]int{rollup.Days[2].ChecksSentNothing, rollup.Days[2].WithheldWakes} {
+		m["idle"], m["child_busy"] = 2, 10
+	}
 	got := describeSavings(j, savingsSpaced{}, rollup, nil, none, savingsNow)
 	if got.History.Partial || len(got.History.PartialReasons) != 0 {
 		t.Fatalf("expected full rollup to clear pruned/collapsed partialness: %+v", got.History)

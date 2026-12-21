@@ -53,12 +53,11 @@ func activityInputsFit(j incident.Journal, rollup *state.ActivityRollup, from, n
 			}
 			remaining--
 		}
-		if r.Collapsed != nil && !r.Collapsed.FirstAt.Before(from) && !r.Collapsed.LastAt.After(now) {
-			if r.Collapsed.Count > remaining {
-				return false
-			}
-			remaining -= r.Collapsed.Count
+		c, _ := savingsFoldedChecks(r.Collapsed, from, now)
+		if c.Count > remaining {
+			return false
 		}
+		remaining -= c.Count
 	}
 	if rollup == nil {
 		return true

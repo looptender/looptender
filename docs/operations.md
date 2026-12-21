@@ -469,9 +469,14 @@ When retention removed records from inside the period (`history_pruned`), or a r
 
 A single record can represent earlier checks and one later check. The earlier
 checks count if their full time range falls inside the period, even when the
-later check began after the read time. The journal and summary can overlap.
+later check began after the read time. For a group crossing a boundary,
+only an endpoint known to fall inside the period counts from the group.
+The journal and summary can overlap.
 Each recorded check or message matches at most one summary entry of the same
-reason or kind on its UTC date. Groups that span several dates can match
+reason or kind on its UTC date. Checks that withheld a wake match only
+other checks that withheld a wake. If the summary has more withheld wakes
+than silent checks for a reason on a given day, only the journal counts for
+that reason on that day and the result stays partial. Groups that span several dates can match
 entries within their recorded range. Unmatched journal counts inside the
 summary period still count and keep the result partial.
 A summary’s start and end times alone cannot prove that every write succeeded.

@@ -316,6 +316,17 @@ func savingsReconcileDays(j incident.Journal, rollup *state.ActivityRollup, from
 		d.WithheldWakes = maps.Clone(d.WithheldWakes)
 		d.ChecksSentNothing = maps.Clone(d.ChecksSentNothing)
 		d.Sends = maps.Clone(d.Sends)
+		for reason, count := range d.WithheldWakes {
+			if count > d.ChecksSentNothing[reason] {
+				missing = true
+				delete(d.WithheldWakes, reason)
+				delete(d.ChecksSentNothing, reason)
+				continue
+			}
+			if count > 0 {
+				d.ChecksSentNothing[reason] -= count
+			}
+		}
 		days = append(days, d)
 		blocks += d.ContextBlocks
 		contextBytes += d.ContextBytes
@@ -339,8 +350,8 @@ func savingsReconcileDays(j incident.Journal, rollup *state.ActivityRollup, from
 				contextBytes += int64(cls.ContextBytes)
 			}
 		}
-		c := r.Collapsed
-		if c == nil || c.Count == 0 || c.FirstAt.Before(from) || c.LastAt.After(now) {
+		c, _ := savingsFoldedChecks(r.Collapsed, from, now)
+		if c.Count == 0 {
 			continue
 		}
 		n := int(c.Count)
@@ -359,6 +370,7 @@ func savingsReconcileDays(j incident.Journal, rollup *state.ActivityRollup, from
 	}
 	for _, d := range days {
 		savingsMergeCounts(withheld, d.WithheldWakes)
+		savingsMergeCounts(nothing, d.WithheldWakes)
 		savingsMergeCounts(nothing, d.ChecksSentNothing)
 		savingsMergeCounts(sends, d.Sends)
 	}
@@ -367,32 +379,26 @@ func savingsReconcileDays(j incident.Journal, rollup *state.ActivityRollup, from
 
 func (r savingsRecordedRange) match(days []state.ActivityRollupDay) bool {
 	start, end := r.first.UTC().Format(time.DateOnly), r.last.UTC().Format(time.DateOnly)
-	silent, held, sent := 0, 0, 0
-	if r.class.NothingReason != "" {
-		silent = r.count
-		if r.class.WithheldWake {
-			held = r.count
-		}
-	} else if r.class.SendKind != "" {
-		sent = r.count
-	}
+	remaining := r.count
 	for _, d := range days {
 		if d.Day < start || d.Day > end {
 			continue
 		}
-		silent = savingsMatchCounts(d.ChecksSentNothing, r.class.NothingReason, silent)
-		held = savingsMatchCounts(d.WithheldWakes, r.class.NothingReason, held)
-		sent = savingsMatchCounts(d.Sends, r.class.SendKind, sent)
+		key, pool := r.class.NothingReason, d.ChecksSentNothing
+		if r.class.WithheldWake {
+			pool = d.WithheldWakes
+		} else if r.class.SendKind != "" {
+			key, pool = r.class.SendKind, d.Sends
+		}
+		if matched := min(pool[key], remaining); matched > 0 {
+			pool[key] -= matched
+			remaining -= matched
+		}
+		if remaining == 0 {
+			return true
+		}
 	}
-	return silent == 0 && held == 0 && sent == 0
-}
-
-func savingsMatchCounts(counts map[string]int, key string, n int) int {
-	if matched := min(counts[key], n); matched > 0 {
-		counts[key] -= matched
-		return n - matched
-	}
-	return n
+	return r.class.NothingReason == "" && r.class.SendKind == ""
 }
 
 func savingsMergeCounts(dst, src map[string]int) {
@@ -419,17 +425,31 @@ func savingsJournalHasTickAfter(j incident.Journal, cutoff, from, now time.Time)
 	return false
 }
 
-func savingsTickMultiplicity(r incident.Record, from, through time.Time, h *savingsHistory) int {
-	n := 0
-	if !r.CheckStartedAt.Before(from) && !r.CheckStartedAt.After(through) {
-		n = 1
+func savingsFoldedChecks(c *incident.Collapsed, from, through time.Time) (incident.Collapsed, bool) {
+	if c == nil || c.Count == 0 || c.FirstAt.After(through) || c.LastAt.Before(from) {
+		return incident.Collapsed{}, false
 	}
-	if c := r.Collapsed; c != nil && c.Count > 0 && !c.FirstAt.After(through) && !c.LastAt.Before(from) {
-		if c.FirstAt.Before(from) || c.LastAt.After(through) {
-			savingsPartial(h, "collapsed_span")
-		} else {
-			n += int(c.Count)
+	if !c.FirstAt.Before(from) && !c.LastAt.After(through) {
+		return *c, false
+	}
+	if c.Count >= 2 {
+		for _, at := range []time.Time{c.FirstAt, c.LastAt} {
+			if !at.Before(from) && !at.After(through) {
+				return incident.Collapsed{Count: 1, FirstAt: at, LastAt: at}, true
+			}
 		}
+	}
+	return incident.Collapsed{}, true
+}
+
+func savingsTickMultiplicity(r incident.Record, from, through time.Time, h *savingsHistory) int {
+	c, partial := savingsFoldedChecks(r.Collapsed, from, through)
+	if partial {
+		savingsPartial(h, "collapsed_span")
+	}
+	n := int(c.Count)
+	if !r.CheckStartedAt.Before(from) && !r.CheckStartedAt.After(through) {
+		n++
 	}
 	return n
 }

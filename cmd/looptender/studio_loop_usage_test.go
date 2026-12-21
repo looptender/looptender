@@ -102,7 +102,7 @@ func TestStudioLoopUsageRollupCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &state.ActivityRollup{Version: state.ActivityRollupVersion, Since: usageAt(168), LastAt: usageAt(2),
-		Days: []state.ActivityRollupDay{{Day: dockNow.Format(time.DateOnly), ChecksSentNothing: map[string]int{"private-reason": 6}, WithheldWakes: map[string]int{"idle": 5}}}}
+		Days: []state.ActivityRollupDay{{Day: dockNow.Format(time.DateOnly), ChecksSentNothing: map[string]int{"private-reason": 1, "idle": 5}, WithheldWakes: map[string]int{"idle": 5}}}}
 	if err := state.SaveActivityRollup(dir, r); err != nil {
 		t.Fatal(err)
 	}

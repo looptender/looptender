@@ -295,6 +295,10 @@ func TestStudioDeviceActivityCollapsed(t *testing.T) {
 	if activityInputsFit(j, &state.ActivityRollup{Days: []state.ActivityRollupDay{{Day: at.Format(time.DateOnly), ChecksSentNothing: map[string]int{"idle": 1}}}}, from, at) {
 		t.Fatal("combined sources")
 	}
+	j.Records = append(j.Records, incident.Record{Kind: "tick", CheckStartedAt: at.Add(time.Minute), Collapsed: &incident.Collapsed{Count: 3, FirstAt: at, LastAt: at.Add(time.Second)}})
+	if activityInputsFit(j, nil, from, at) {
+		t.Fatal("missed in-range endpoint")
+	}
 }
 
 func TestStudioDeviceActivityBinding(t *testing.T) {
