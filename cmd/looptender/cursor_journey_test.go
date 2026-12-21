@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -123,6 +127,9 @@ func newCursorJourney(t *testing.T) *cursorJourney {
 	if err := os.WriteFile(j.cfg, body, 0600); err != nil {
 		t.Fatal(err)
 	}
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		trackCursorWrappers(t, root)
+	}
 	t.Cleanup(func() {
 		st, err := j.target.Status()
 		if err == nil && st.Phase == runner.Running {
@@ -135,6 +142,40 @@ func newCursorJourney(t *testing.T) *cursorJourney {
 	})
 	j.command("enable")
 	return j
+}
+
+func trackCursorWrappers(t *testing.T, root string) {
+	t.Helper()
+	var mu sync.Mutex
+	var wrappers []*os.Process
+	remove := runner.ObserveSpawnsForTest(func(p *os.Process, workdir string) {
+		if workdir == root {
+			mu.Lock()
+			wrappers = append(wrappers, p)
+			mu.Unlock()
+		}
+	})
+	t.Cleanup(func() {
+		remove()
+		deadline := time.Now().Add(15 * time.Second)
+		for _, p := range wrappers {
+			for {
+				err := p.Signal(syscall.Signal(0))
+				if errors.Is(err, os.ErrProcessDone) {
+					break
+				}
+				if err != nil {
+					t.Errorf("checking Cursor fixture wrapper %d: %v", p.Pid, err)
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Errorf("Cursor fixture wrapper %d still running at cleanup", p.Pid)
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+	})
 }
 
 func (j *cursorJourney) command(command string, extra ...string) []byte {
