@@ -112,3 +112,16 @@ func TestDockUsageUnknownResets(t *testing.T) {
 		})
 	}
 }
+
+func TestDockUsageOutsideResetPeriod(t *testing.T) {
+	from := dockNow.Truncate(24*time.Hour).AddDate(0, 0, 1-savingsDays)
+	for _, at := range []time.Time{from.Add(-time.Nanosecond), dockNow.Add(time.Nanosecond)} {
+		unknown := incident.Record{Kind: "control", CheckStartedAt: at, ControlChange: &incident.ControlChange{Operation: "unavailable", SaveObservedAt: at}}
+		journal := incident.Journal{SchemaVersion: incident.SchemaVersion, Records: []incident.Record{unknown}}
+		st := &statusOut{Savings: describeSavings(&journal, savingsSpaced{}, nil, nil, contextStatus{}, dockNow)}
+		total := dockUsageTotals([]dockUsageInput{{Status: st}})
+		if len(total) != 1 || !strings.HasSuffix(total[0], "and 0 session resets.") || dockUsageResets(st.Savings) != "No session resets this week." {
+			t.Errorf("unavailable operation outside the week at %v affected resets: %q", at, total)
+		}
+	}
+}
