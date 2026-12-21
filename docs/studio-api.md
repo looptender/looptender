@@ -1216,8 +1216,11 @@ and a selection. They are separate reads of local records.
   route to 64 KiB. Missing history gives unavailable counts. A recorded
   empty history gives zeros.
 - Optional `usage.days` gives context occupancy for the current BB target.
-  Keep the latest reading even when it predates the period. A missing
-  array can also mean an older core. Display up to seven recorded UTC
+  Keep the latest reading even when it predates the period. If the latest
+  reading lacks its token count, window size, timestamp or estimate flag,
+  show context as unavailable and omit daily rows. An explicit zero token
+  count and a false estimate flag are valid. A missing array can also
+  mean an older core. Display up to seven recorded UTC
   dates, oldest first, with no rows for gaps. Core skips duplicate dates,
   dates outside the period, incomplete readings and inconsistent ranges.
   Each `day` label (such as `Mon 4 Mar`) accompanies four comma-grouped

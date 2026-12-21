@@ -38,18 +38,29 @@ func studioLoopUsageOf(cfg *config.Config, now time.Time) studioLoopUsage {
 		state.File
 		Context *struct {
 			state.ContextRecord
+			Latest struct {
+				state.ContextReading
+				UsedTokens *int64 `json:"usedTokens"`
+				Estimated  *bool  `json:"estimated"`
+			} `json:"latest"`
 			Days []studioContextDay `json:"days"`
 		} `json:"context"`
 	}
 	raw, _, err := textfile.ReadRegularNoFollow(filepath.Join(dir, state.FileName), 1<<20)
-	if err == nil && json.Unmarshal(raw, &st) == nil && st.Context != nil {
+	if err == nil && json.Unmarshal(raw, &st) == nil && st.Context != nil &&
+		st.Context.Latest.UsedTokens != nil && st.Context.Latest.Estimated != nil {
+		latest := st.Context.Latest
+		record := &st.Context.ContextRecord
+		record.Latest = latest.ContextReading
+		record.Latest.UsedTokens = *latest.UsedTokens
+		record.Latest.Estimated = *latest.Estimated
 		target := st.Target()
 		isBB := cfg.Loop.Agent.BB != nil
 		if target != state.Primary {
 			candidate, ok := supervise.DiagnosticRoutes(cfg, st.File).Find(target)
 			isBB = ok && candidate.Agent.BB != nil
 		}
-		ctx := describeContext(&st.Context.ContextRecord, target, isBB, now)
+		ctx := describeContext(record, target, isBB, now)
 		if ctx.Availability == "recorded" && *ctx.UsedTokens >= 0 {
 			out.Context = savingsContextOf(ctx).Text
 			out.Days = studioContextDays(st.Context.Days, from)

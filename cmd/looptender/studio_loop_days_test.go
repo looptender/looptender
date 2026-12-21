@@ -268,3 +268,41 @@ func TestStudioLoopUsageIncompleteDays(t *testing.T) {
 	rows = append(rows, map[string]any{"day": rows[1]["day"]})
 	check("incomplete duplicate", neighbors)
 }
+
+func TestStudioLoopUsageIncompleteLatest(t *testing.T) {
+	cfg := studioUsageFixture(t)
+	dir := cfg.Loop.StateDir
+	appendTimelineRecord(t, dir, savingsTick(usageAt(1), "wake", "idle"))
+	latest := map[string]any{"usedTokens": 0, "windowTokens": 100, "estimated": false, "at": dockNow}
+	day := state.ContextDay{Day: dockNow.Format(time.DateOnly), WindowTokens: 100, Count: 1}
+	check := func(label string, recorded bool) {
+		t.Helper()
+		data, err := json.Marshal(map[string]any{"context": map[string]any{
+			"target": state.Primary, "latest": latest, "days": []state.ContextDay{day},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(dir, state.FileName), string(data), 0600)
+		got := studioLoopUsageOf(cfg, dockNow)
+		if got.Sent != "1" {
+			t.Fatalf("%s lost activity: %+v", label, got)
+		}
+		if recorded {
+			if !strings.Contains(got.Context, "0 of 100 tokens (0%), reported by BB") || len(got.Days) != 1 {
+				t.Errorf("%s lost zero: %+v", label, got)
+			}
+		} else if got.Context != "Unavailable" || len(got.Days) != 0 {
+			t.Errorf("%s exposed context: %+v", label, got)
+		}
+	}
+	check("explicit zero", true)
+	for _, field := range []string{"usedTokens", "estimated", "windowTokens", "at"} {
+		value := latest[field]
+		delete(latest, field)
+		check("missing "+field, false)
+		latest[field] = nil
+		check("null "+field, false)
+		latest[field] = value
+	}
+}
