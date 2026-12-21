@@ -15,6 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/accountuse"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/probe"
@@ -1857,6 +1858,7 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	case st != nil && st.State.LastCheck != nil && st.State.LastCheck.Action == "await_user":
 		cause = incident.Cause(st.State.LastCheck.Reason)
 	}
+	const hungAction = "Retry the turn in BB, or stop the loop and resume it."
 	switch cause {
 	case "child_input":
 		n.Waiting, n.By = "asked", "check"
@@ -1894,9 +1896,22 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	case "restricted":
 		n.Waiting, n.By = "limit", "check"
 		n.Reason, n.Action = "The provider denied permission for this request or account.", "Fix the account's access, then resume for one more try, or pause or stop it."
+	case incident.QueueStallCause:
+		n.Waiting, n.By = "limit", "check"
+		n.Reason = "No progress. Looptender skipped nudges while input was queued."
+		n.Action = "Check the conversation and its queue, then resume or mark the loop finished."
+		if st != nil && (strings.HasSuffix(st.Control.Note, decide.HungTurnHoldReason) || strings.HasSuffix(st.Control.Note, decide.HungTurnStoppedHoldReason)) {
+			n.Action = hungAction
+		}
+		if st != nil && st.State.QueueDeferrals > 0 {
+			n.Reason = fmt.Sprintf("No progress after %d nudge intervals. Skipped %d because input was queued.", st.State.Nudges, st.State.QueueDeferrals)
+			if st.State.HeldNudges > 0 {
+				n.Reason += fmt.Sprintf(" Held back %d because the turn looked hung.", st.State.HeldNudges)
+			}
+		}
 	case "stall_limit_held":
 		n.Waiting, n.By = "limit", "check"
-		n.Reason, n.Action = "No progress after nudges that were held back because the turn looked hung.", "Retry the turn in BB, or stop the loop and resume it."
+		n.Reason, n.Action = "No progress after nudges that were held back because the turn looked hung.", hungAction
 		if st != nil && st.State.Nudges > 0 {
 			held := "all held back"
 			if st.State.HeldNudges < st.State.Nudges {

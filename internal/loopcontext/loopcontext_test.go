@@ -376,7 +376,7 @@ holds:     paused
   loop.limits.no_progress_timeout: unset
   loop.limits.max_new_threads: 0 of 3 BB thread creations for handoffs used; 3 remaining
   loop.errors.max_reprompts: 0 of 3 re-prompts in this error episode used; 3 remaining
-  loop.progress.max_nudges: 0 of 3 nudges since progress or the last turn end used; 3 remaining
+  loop.progress.max_nudges: 0 of 3 nudge intervals since progress or the last turn end used; 3 remaining
 window:    no window configured
 permission: not set by looptender
 sandbox:   not set by looptender

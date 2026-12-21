@@ -102,6 +102,8 @@ var dockReasons = map[string]string{
 	"git_limit":                 "no progress within its time limit (Git, and lanes where they count)",
 	"stall_limit":               "no progress after repeated nudges",
 	incident.IdleHoldCause:      "idle wakes in a row changed nothing looptender watches",
+	incident.QueueDeferredCause: "input was already queued when a nudge was due",
+	incident.QueueStallCause:    "the stall countdown ended after skips for queued input",
 	"stall_limit_held":          "no progress after nudges held back because the turn looked hung",
 	"nudge_held":                "a nudge held back because the turn looked hung",
 	"hung_wait":                 "the turn looked hung; nudges are held back",

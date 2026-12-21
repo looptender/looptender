@@ -65,6 +65,8 @@ type File struct {
 	LastCheck            *Check           `json:"lastCheck,omitempty"`
 	Reprompts            int              `json:"reprompts,omitempty"`
 	Nudges               int              `json:"nudges,omitempty"`
+	QueueDeferrals       int              `json:"queueDeferrals,omitempty"`
+	LastQueueDeferral    time.Time        `json:"lastQueueDeferral,omitzero"`
 	HeldNudges           int              `json:"heldNudges,omitempty"`
 	LastHeldNudgeAt      time.Time        `json:"lastHeldNudgeAt,omitempty"`
 	LastSentAt           time.Time        `json:"lastSentAt,omitempty"`
@@ -620,8 +622,14 @@ func (f *File) RetryRepaired() {
 	}
 }
 
+func (f *File) ResetNudges() {
+	f.Nudges, f.HeldNudges, f.QueueDeferrals = 0, 0, 0
+	f.LastQueueDeferral = time.Time{}
+}
+
 func (f *File) NewEpisode(at time.Time) {
-	f.Reprompts, f.LastRepromptAt, f.Nudges = 0, time.Time{}, 0
+	f.ResetNudges()
+	f.Reprompts, f.LastRepromptAt = 0, time.Time{}
 	f.SilentRetry, f.QueuedError = nil, nil
 	f.RetryRepaired()
 	f.ResumeEpisodes++

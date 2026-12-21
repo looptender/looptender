@@ -15,6 +15,7 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter/factory"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/testexec"
 )
@@ -103,6 +104,9 @@ func TestIncidentRepromptedTurnGoesSilentWhileActive(t *testing.T) {
 				if (sends() > before) != (r.Action == "reprompt" || r.Action == "nudge") {
 					t.Fatalf("+%dm: %+v sends=%d", minute, r, sends())
 				}
+				if tracked && (minute == 120 || minute == 180) && (r.Reason != decide.QueueDeferredReason || queued != 1) {
+					t.Fatalf("+%dm: expected a skipped nudge behind one queued prompt: %+v", minute, r)
+				}
 				if minute == 10 && r.Reason != "provider is retrying the turn" {
 					t.Fatalf("fresh notice in the re-prompted turn not honored: %+v", r)
 				}
@@ -110,8 +114,8 @@ func TestIncidentRepromptedTurnGoesSilentWhileActive(t *testing.T) {
 					t.Fatalf("silent notice still honored: %+v", r)
 				}
 			}
-			want := map[int]string{0: "reprompt", 60: "nudge", 120: "nudge", 180: "nudge", 240: "await_user"}
-			note := "no progress after 3 nudges"
+			want := map[int]string{0: "reprompt", 60: "nudge", 240: "await_user"}
+			note := "no progress after 3 nudge intervals (2 skipped because input was queued)"
 			if !tracked {
 				want = map[int]string{0: "reprompt", 230: "await_user"}
 				note = "provider retry went silent on an active session for 3h30m0s"

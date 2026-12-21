@@ -102,6 +102,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 | When this happens | What Looptender does |
 | --- | --- |
 | A session goes idle or a turn fails | Wakes the session or retries within your limits. You can set a deadline, cap sends and limit time without progress. |
+| An active session stalls with input already queued | Unreleased Core [skips the extra nudge](docs/operations.md#bounds-on-repeated-work). The usual countdown to a hold continues. |
 | A provider reports a usage limit | Waits for a reset or moves to the next of your [preferred routes](docs/fallbacks.md) after checking it. A route is a model on an account at an effort level. A check can send a real model request. |
 | The network drops | Waits for connectivity before trying to recover. Existing holds remain in place. |
 | A person needs to decide | Puts the loop on **hold**. Supervision sends nothing until a person acts. |

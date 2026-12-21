@@ -108,3 +108,34 @@ func TestTurnRetryRecordLoadsFromOlderStateAndRoundTrips(t *testing.T) {
 		t.Fatalf("%+v %v", got.LastTurnRetry, err)
 	}
 }
+
+func TestQueuedNudgeEpisodeReset(t *testing.T) {
+	at := time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)
+	st := File{LastSendAttemptAt: at, LastQueueDeferral: at.Add(time.Hour), Nudges: 3, HeldNudges: 1, QueueDeferrals: 1}
+	st.NewEpisode(at.Add(2 * time.Hour))
+	if st.Nudges != 0 || st.HeldNudges != 0 || st.QueueDeferrals != 0 || !st.LastQueueDeferral.IsZero() || !st.LastSendAttemptAt.Equal(at) {
+		t.Fatal("a new episode should reset the stall countdown and keep the last send attempt")
+	}
+}
+
+func TestQueuedNudgeLoadsOlderCountdownAndPersistsSkip(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(`{"nudges":2,"heldNudges":1,"lastWakeAt":"2030-01-01T09:00:00Z"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)
+	st, err := Load(dir)
+	if err != nil || st.Nudges != 2 || st.HeldNudges != 1 || st.QueueDeferrals != 0 || !st.LastQueueDeferral.IsZero() || !st.LastSendAttemptAt.Equal(at) {
+		t.Fatalf("older countdown: intervals=%d held=%d skips=%d skipAt=%v sendAt=%v error=%v", st.Nudges, st.HeldNudges, st.QueueDeferrals, st.LastQueueDeferral, st.LastSendAttemptAt, err)
+	}
+	st.Nudges++
+	st.QueueDeferrals++
+	st.LastQueueDeferral = at.Add(time.Hour)
+	if err := Save(dir, st); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(dir)
+	if err != nil || got.Nudges != 3 || got.HeldNudges != 1 || got.QueueDeferrals != 1 || !got.LastQueueDeferral.Equal(st.LastQueueDeferral) || !got.LastSendAttemptAt.Equal(at) {
+		t.Fatalf("saved countdown: intervals=%d held=%d skips=%d skipAt=%v sendAt=%v error=%v", got.Nudges, got.HeldNudges, got.QueueDeferrals, got.LastQueueDeferral, got.LastSendAttemptAt, err)
+	}
+}

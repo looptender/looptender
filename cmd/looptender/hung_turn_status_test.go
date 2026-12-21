@@ -59,3 +59,24 @@ func TestDockHoldAdviceFollowsNote(t *testing.T) {
 		}
 	}
 }
+
+func TestQueuedNudgeStatus(t *testing.T) {
+	f := newFixture(t)
+	cfg, err := config.Load(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)
+	skipped := sent.Add(time.Hour)
+	held := skipped.Add(time.Hour)
+	st := state.File{CheckedAt: held, LastSendAttemptAt: held, LastSentAt: sent, LastHeldNudgeAt: held, LastQueueDeferral: skipped, Nudges: 3, HeldNudges: 1, QueueDeferrals: 1}
+	if err := state.Save(cfg.Loop.StateDir, st); err != nil {
+		t.Fatal(err)
+	}
+	_, out, _ := f.run("status")
+	for _, want := range []string{"last send attempt: " + sent.Format(time.RFC3339), "last nudge skipped: " + skipped.Format(time.RFC3339) + " (input was queued, 1 of 3 nudge intervals skipped)", "last nudge held back: " + held.Format(time.RFC3339)} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in %s", want, out)
+		}
+	}
+}

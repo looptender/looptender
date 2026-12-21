@@ -1403,6 +1403,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		}
 		fmt.Fprintf(w, "last send attempt: %s\n", when(lastSent))
 	}
+	if st.QueueDeferrals > 0 {
+		fmt.Fprintf(w, "last nudge skipped: %s (input was queued, %d of %d nudge intervals skipped)\n", when(st.LastQueueDeferral), st.QueueDeferrals, st.Nudges)
+	}
 	if st.HeldNudges > 0 {
 		fmt.Fprintf(w, "last nudge held back: %s (the turn looked hung; %d of %d nudges held back, not sent)\n", when(st.LastHeldNudgeAt), st.HeldNudges, st.Nudges)
 	}

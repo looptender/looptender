@@ -356,7 +356,7 @@ func bounds(in Input) Bounds {
 	b.Limits = append(b.Limits,
 		countBound("loop.limits.max_new_threads", ScopeLoop, int64(lim.MaxNewThreads), newThreads, st != nil, stateGone, "BB thread creations for handoffs"),
 		countBound("loop.errors.max_reprompts", ScopeEpisode, int64(l.Errors.MaxReprompts), reprompts, st != nil, stateGone, "re-prompts in this error episode"),
-		countBound("loop.progress.max_nudges", ScopeStall, int64(l.Progress.MaxNudges), nudges, st != nil, stateGone, "nudges since progress or the last turn end"),
+		countBound("loop.progress.max_nudges", ScopeStall, int64(l.Progress.MaxNudges), nudges, st != nil, stateGone, "nudge intervals since progress or the last turn end"),
 	)
 	return b
 }

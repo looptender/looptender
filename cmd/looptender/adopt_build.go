@@ -25,7 +25,7 @@ import (
 const (
 	adoptCommandName = "__adopt-build"
 	adoptProtocol    = 1
-	adoptStateFormat = 11
+	adoptStateFormat = 12
 	adoptRecordName  = "build-adoption.json"
 	adoptProbeLimit  = 10 * time.Second
 	adoptCheckLimit  = 60 * time.Second

@@ -56,7 +56,7 @@ Rate-limit trigger timestamps are pruned to a rolling 1-hour window. Once a trig
 ## Storage and fail-closed behavior
 
 - State is persisted in `<loop state dir>/wake-hint.json` (`version: 1`) with private `0600` permissions using atomic file replacement, serialized by `<loop state dir>/wake-hint.lock`.
-- Storing wake-hint state in its own sidecar keeps `state.json` (`adoptStateFormat = 11`) unchanged.
+- Storing wake-hint state in its own sidecar keeps the build-adoption state format unchanged.
 - If `wake-hint.json` is unreadable, symlinked, has an unsupported version, or contains corrupt/unknown JSON, `looptender hint` fails closed with exit code `1` and does not run a check.
 - A wake hint never weakens any hold or control: `stop`, `pause`, `disable`, `complete`, `await-user`, and send limits retain full precedence during `--check`.
 
