@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -94,32 +95,49 @@ func dockUsageReadable(st *statusOut) bool {
 	return st != nil && !st.journalMissing && st.Savings.Version != 0 && st.Savings.History.Availability == "recorded" && st.Savings.WithheldWakes.Total != nil
 }
 
+type dockUsageSum struct {
+	n           int
+	unavailable bool
+}
+
+func (s *dockUsageSum) add(n int) {
+	if n < 0 || n > math.MaxInt-s.n {
+		s.unavailable = true
+		return
+	}
+	s.n += n
+}
+
 func dockUsagePicker(loops []dockUsageInput) string {
-	n, any, partial := 0, false, false
+	var withheld dockUsageSum
+	any, partial := false, false
 	for _, in := range loops {
 		if !dockUsageReadable(in.Status) {
 			continue
 		}
 		any = true
-		n += *in.Status.Savings.WithheldWakes.Total
+		withheld.add(*in.Status.Savings.WithheldWakes.Total)
 		partial = partial || in.Status.Savings.activityHistory().Partial
 	}
 	switch {
 	case !any:
 		return "Nothing recorded"
-	case n == 0 && partial:
+	case withheld.unavailable:
+		return "Withheld wake count unavailable"
+	case withheld.n == 0 && partial:
 		return "No withheld wakes in the available history this week"
-	case n == 0:
+	case withheld.n == 0:
 		return "Nothing withheld this week"
 	}
-	return dockUsageAtLeast(partial, true) + dockUsageCount(n, "wake", "wakes") + " withheld this week"
+	return dockUsageAtLeast(partial, true) + dockUsageCount(withheld.n, "wake", "wakes") + " withheld this week"
 }
 
 func dockUsageTotals(loops []dockUsageInput) []string {
 	if len(loops) == 0 {
 		return []string{"No loops are registered, so there is nothing to count."}
 	}
-	var nothing, withheld, sends, resets, counted, unread int
+	var nothing, withheld, sends, resets dockUsageSum
+	var counted, unread int
 	partial, partialResets := false, false
 	for _, in := range loops {
 		if !dockUsageReadable(in.Status) {
@@ -130,20 +148,24 @@ func dockUsageTotals(loops []dockUsageInput) []string {
 		counted++
 		partial = partial || s.activityHistory().Partial
 		partialResets = partialResets || s.resetHistoryPartial()
-		withheld += *s.WithheldWakes.Total
+		withheld.add(*s.WithheldWakes.Total)
 		if s.ChecksSentNothing.Total != nil {
-			nothing += *s.ChecksSentNothing.Total
+			nothing.add(*s.ChecksSentNothing.Total)
 		}
 		if s.Sends.Total != nil {
-			sends += *s.Sends.Total
+			sends.add(*s.Sends.Total)
 		}
-		resets += len(s.Resets.Items)
+		resets.add(len(s.Resets.Items))
 	}
 	out := []string{}
 	if counted == 0 {
 		return append(out, "No loop's check history could be read, so nothing can be counted this week.")
 	}
-	count := func(n int, one, many, action, zero string, incomplete bool) string {
+	count := func(sum dockUsageSum, one, many, action, zero, label string, incomplete bool) string {
+		if sum.unavailable {
+			return label + " count unavailable"
+		}
+		n := sum.n
 		if incomplete && n == 0 {
 			return zero
 		}
@@ -151,10 +173,10 @@ func dockUsageTotals(loops []dockUsageInput) []string {
 	}
 	out = append(out, fmt.Sprintf("Across %s this week: %s, %s, %s and %s.",
 		dockUsageCount(counted, "loop", "loops"),
-		count(nothing, "check", "checks", " sent nothing", "0 silent checks recorded", partial),
-		count(withheld, "wake", "wakes", " withheld", "0 withheld wakes recorded", partial),
-		count(sends, "message", "messages", " sent", "0 messages recorded", partial),
-		count(resets, "session reset", "session resets", "", "0 session resets recorded", partialResets)))
+		count(nothing, "check", "checks", " sent nothing", "0 silent checks recorded", "silent check", partial),
+		count(withheld, "wake", "wakes", " withheld", "0 withheld wakes recorded", "withheld wake", partial),
+		count(sends, "message", "messages", " sent", "0 messages recorded", "message", partial),
+		count(resets, "session reset", "session resets", "", "0 session resets recorded", "session reset", partialResets)))
 	if unread > 0 {
 		out = append(out, fmt.Sprintf("%s could not be read and %s not counted.", dockUsageCountOf(unread, "loop's history", "loops' histories"), dockUsageIsAre(unread)))
 	}

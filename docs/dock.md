@@ -372,6 +372,8 @@ qualifies positive counts with “at least”. Pruning routine checks alone
 leaves reset counts intact. When key records have been pruned, even an
 older start time cannot rule out a reset saved inside the week. Older
 history without control details can also leave resets uncertain.
+If a total across loops exceeds the range the device can display, classic
+marks that count unavailable and still shows the other totals.
 
 The page opens with the plain total across loops (checks that sent nothing, wakes withheld, messages sent, session resets), the baseline for withheld checks (a timer that sends at every check), without inferring how many turns or tokens another timer would use, and what looptender does and does not do about context today: withholding a wake starts no turn at that check, and whether the conversation then grows more slowly is not measured; `prompt_goal_on_change` can send an unchanged goal as one line; a session reset is something a person runs; the reset at a threshold is a preview only, and this build never resets or compacts by itself. One sentence says that in an ordinary chat nobody is woken, so looptender adds messages there. There is no headline number, no money and no percentage of savings.
 
