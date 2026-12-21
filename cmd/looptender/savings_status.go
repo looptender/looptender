@@ -21,6 +21,8 @@ const savingsDays = 7
 const savingsBaseline = "compared with a timer that sends at every check"
 
 type savingsStatus struct {
+	resetsPartial     bool
+	countsHistory     savingsHistory
 	Version           int             `json:"version"`
 	Period            savingsPeriod   `json:"period"`
 	History           savingsHistory  `json:"history"`
@@ -32,6 +34,20 @@ type savingsStatus struct {
 	Resets            savingsResets   `json:"resets"`
 	Estimate          savingsEstimate `json:"estimate"`
 	Lines             []string        `json:"lines"`
+}
+
+func (s savingsStatus) activityHistory() savingsHistory {
+	if s.countsHistory.Availability != "" {
+		return s.countsHistory
+	}
+	return s.History
+}
+
+func (s savingsStatus) resetHistoryPartial() bool {
+	if s.countsHistory.Availability == "" {
+		return s.History.Partial
+	}
+	return s.resetsPartial
 }
 
 type savingsPeriod struct {
@@ -152,7 +168,9 @@ func describeSavings(journal *incident.Journal, spaced savingsSpaced, rollup *st
 		countsHistory = out.History
 	} else {
 		withheld, nothing, sends, resets, blocks, contextBytes, countsHistory = savingsTallyWithRollup(*journal, rollup, from, now, &out.History)
+		out.resetsPartial = savingsResetHistoryPartial(journal, from, now)
 	}
+	out.countsHistory = countsHistory
 	out.WithheldWakes = savingsCountsOf(withheld, countsHistory, "the session idle and the loop not held; "+savingsBaseline)
 	out.ChecksSentNothing = savingsCountsOf(nothing, countsHistory, "holds included")
 	out.Sends = savingsSendsOf(sends, countsHistory)
@@ -547,6 +565,23 @@ func savingsContextOf(c contextStatus) savingsContext {
 		out.Text = c.Text + ", read " + c.Age
 	}
 	return out
+}
+
+func savingsResetHistoryPartial(j *incident.Journal, from, now time.Time) bool {
+	if j.SchemaVersion < 4 || j.Dropped > j.Pruned.Total() || j.Pruned.Key.Count != 0 || j.Pruned.Key.NewestAt != nil {
+		return true
+	}
+	for i := range j.Records {
+		r := &j.Records[i]
+		if r.Kind != "control" || r.ControlChange == nil {
+			continue
+		}
+		c := r.ControlChange
+		if c.Operation == "unavailable" && !c.SaveObservedAt.Before(from) && !c.SaveObservedAt.After(now) {
+			return true
+		}
+	}
+	return false
 }
 
 func savingsResetsOf(resets []savingsReset, rec *state.ContextRecord, h savingsHistory) savingsResets {
