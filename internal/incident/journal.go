@@ -86,24 +86,30 @@ func Reserved(tier string) int {
 }
 
 func Load(dir string) (Journal, error) {
+	j, _, err := LoadWithPresence(dir)
+	return j, err
+}
+
+func LoadWithPresence(dir string) (Journal, bool, error) {
 	path := filepath.Join(dir, FileName)
 	info, err := snapshot.LstatRecord(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return Journal{SchemaVersion: SchemaVersion, NextSequence: 1, Records: []Record{}}, nil
+		return Journal{SchemaVersion: SchemaVersion, NextSequence: 1, Records: []Record{}}, false, nil
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Size() > MaxBytes {
-		return Journal{}, ErrUnavailable
+		return Journal{}, false, ErrUnavailable
 	}
 	f, err := snapshot.OpenRecord(path)
 	if err != nil {
-		return Journal{}, ErrUnavailable
+		return Journal{}, false, ErrUnavailable
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, MaxBytes+1))
 	if err != nil || len(b) > MaxBytes {
-		return Journal{}, ErrUnavailable
+		return Journal{}, false, ErrUnavailable
 	}
-	return decodeJournal(b)
+	j, err := decodeJournal(b)
+	return j, err == nil, err
 }
 
 func LoadRecorded(dir string) (Journal, error) {

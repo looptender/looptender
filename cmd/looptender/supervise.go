@@ -716,6 +716,7 @@ type statusOut struct {
 	followsText              string
 
 	controlUnreadable, stateUnreadable bool
+	journalMissing                     bool
 }
 
 var stateFields = []string{"state", "errorEvidence", "targetAgent", "targetSession", "newThreads", "redundancy", "promptSend",
@@ -1521,8 +1522,9 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		graph = &g
 	}
 	var journal *incident.Journal
-	if j, err := incident.Load(l.StateDir); err == nil {
+	if j, present, err := incident.LoadWithPresence(l.StateDir); err == nil {
 		journal = &j
+		out.journalMissing = !present
 	}
 	flagState := st
 	if latest, err := state.Load(l.StateDir); err == nil {

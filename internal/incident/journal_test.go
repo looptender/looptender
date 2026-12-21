@@ -27,6 +27,9 @@ func TestLoadRecordedJournalPresence(t *testing.T) {
 	if err != nil || empty.NextSequence != 1 || len(empty.Records) != 0 {
 		t.Fatalf("initial journal: %+v, %v", empty, err)
 	}
+	if initial, present, err := LoadWithPresence(dir); err != nil || present || initial.NextSequence != 1 {
+		t.Fatalf("absent journal: %+v, present %t, %v", initial, present, err)
+	}
 	missing, err := LoadRecorded(dir)
 	if !errors.Is(err, ErrUnavailable) || missing.NextSequence != 0 {
 		t.Fatalf("missing journal: %+v, %v", missing, err)
@@ -44,6 +47,9 @@ func TestLoadRecordedJournalPresence(t *testing.T) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, FileName), raw, 0600); err != nil {
 		t.Fatal(err)
+	}
+	if initial, present, err := LoadWithPresence(dir); err != nil || !present || initial.NextSequence != 1 {
+		t.Fatalf("empty journal: %+v, present %t, %v", initial, present, err)
 	}
 	recorded, err := LoadRecorded(dir)
 	if err != nil || recorded.NextSequence != 1 || len(recorded.Records) != 0 {
