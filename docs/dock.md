@@ -921,7 +921,8 @@ alone does not fetch the report. The rows stay out of routine
 snapshots, remote Studio and browser storage.
 
 Look for one row per recorded UTC date, oldest first, from six days ago
-through today. Studio skips dates without readings.
+through today. Studio skips dates without readings. When the columns
+do not fit, Studio labels each count under its date.
 The latest reading can predate those seven dates. Each row gives the date
 and the lowest, highest and last token counts in context. The window
 size in tokens comes from the last reading. If the window shrank,
