@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -368,6 +369,10 @@ func savingsReconcileDays(j incident.Journal, rollup *state.ActivityRollup, from
 			missing = true
 		}
 	}
+	if !savingsCombinedCountsFit(nothing, sends, days) {
+		blocks, contextBytes = savingsContextTally(j, from, now)
+		return blocks, contextBytes, true
+	}
 	for _, d := range days {
 		savingsMergeCounts(withheld, d.WithheldWakes)
 		savingsMergeCounts(nothing, d.WithheldWakes)
@@ -375,6 +380,28 @@ func savingsReconcileDays(j incident.Journal, rollup *state.ActivityRollup, from
 		savingsMergeCounts(sends, d.Sends)
 	}
 	return blocks, contextBytes, missing
+}
+
+func savingsCombinedCountsFit(nothing, sends map[string]int, days []state.ActivityRollupDay) bool {
+	remainingSilent, remainingSent := math.MaxInt, math.MaxInt
+	fits := func(remaining *int, counts map[string]int) bool {
+		for _, n := range counts {
+			if n < 0 || n > *remaining {
+				return false
+			}
+			*remaining -= n
+		}
+		return true
+	}
+	if !fits(&remainingSilent, nothing) || !fits(&remainingSent, sends) {
+		return false
+	}
+	for _, d := range days {
+		if !fits(&remainingSilent, d.WithheldWakes) || !fits(&remainingSilent, d.ChecksSentNothing) || !fits(&remainingSent, d.Sends) {
+			return false
+		}
+	}
+	return true
 }
 
 func (r savingsRecordedRange) match(days []state.ActivityRollupDay) bool {
