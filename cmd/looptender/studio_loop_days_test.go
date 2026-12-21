@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -249,7 +250,9 @@ func TestStudioLoopUsageIncompleteDays(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		write(t, filepath.Join(dir, state.FileName), string(data), 0600)
+		if err := os.WriteFile(filepath.Join(dir, state.FileName), data, 0600); err != nil {
+			t.Fatal(err)
+		}
 		got := studioLoopUsageOf(cfg, dockNow)
 		if got.Sent != "1" || !strings.Contains(got.Context, "0 of 100") || !slices.Equal(got.Days, want) {
 			t.Errorf("%s: %+v", label, got)
@@ -283,7 +286,9 @@ func TestStudioLoopUsageIncompleteLatest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		write(t, filepath.Join(dir, state.FileName), string(data), 0600)
+		if err := os.WriteFile(filepath.Join(dir, state.FileName), data, 0600); err != nil {
+			t.Fatal(err)
+		}
 		got := studioLoopUsageOf(cfg, dockNow)
 		if got.Sent != "1" {
 			t.Fatalf("%s lost activity: %+v", label, got)
