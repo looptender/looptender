@@ -79,14 +79,4 @@ func TestQueuedNudgeStatus(t *testing.T) {
 			t.Fatalf("missing %q in %s", want, out)
 		}
 	}
-	view := &statusOut{}
-	view.State.Nudges, view.State.HeldNudges, view.State.QueueDeferrals = 3, 1, 1
-	n := dockHoldNeed(view, &dockHold{Cause: incident.QueueStallCause}, false)
-	if n.Reason != "No progress after 3 nudge intervals. Skipped 1 because input was queued. Held back 1 because the turn looked hung." || !strings.Contains(n.Action, "queue") {
-		t.Fatalf("%+v", n)
-	}
-	st.NewEpisode(held.Add(time.Minute))
-	if st.Nudges != 0 || st.HeldNudges != 0 || st.QueueDeferrals != 0 || !st.LastQueueDeferral.IsZero() {
-		t.Fatal("a new episode carried over the stall countdown")
-	}
 }

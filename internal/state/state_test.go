@@ -108,3 +108,12 @@ func TestTurnRetryRecordLoadsFromOlderStateAndRoundTrips(t *testing.T) {
 		t.Fatalf("%+v %v", got.LastTurnRetry, err)
 	}
 }
+
+func TestQueuedNudgeEpisodeReset(t *testing.T) {
+	at := time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)
+	st := File{LastSendAttemptAt: at, LastQueueDeferral: at.Add(time.Hour), Nudges: 3, HeldNudges: 1, QueueDeferrals: 1}
+	st.NewEpisode(at.Add(2 * time.Hour))
+	if st.Nudges != 0 || st.HeldNudges != 0 || st.QueueDeferrals != 0 || !st.LastQueueDeferral.IsZero() || !st.LastSendAttemptAt.Equal(at) {
+		t.Fatal("a new episode should reset the stall countdown and keep the last send attempt")
+	}
+}
