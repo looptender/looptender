@@ -69,3 +69,33 @@ func TestSavingsRollupCannotEraseRecordedActivity(t *testing.T) {
 	delete(r.Days[0].Sends, "wake")
 	check(true)
 }
+
+func TestSavingsRollupDistinctUTCDays(t *testing.T) {
+	now := savingsNow
+	yesterday := now.Add(-24 * time.Hour)
+	j := incident.Journal{SchemaVersion: incident.SchemaVersion, Dropped: 1, Pruned: incident.Pruned{Condition: incident.TierPruned{Count: 1, NewestAt: &yesterday}}, Records: []incident.Record{
+		savingsTick(now.Add(-time.Hour), "wake", "idle"),
+		savingsTick(now, "none", "idle"),
+	}}
+	r := &state.ActivityRollup{Since: now.Add(-8 * 24 * time.Hour), LastAt: now, Days: []state.ActivityRollupDay{
+		{Day: yesterday.Format(time.DateOnly), Sends: map[string]int{"wake": 1}, ChecksSentNothing: map[string]int{"idle": 2}, WithheldWakes: map[string]int{"idle": 2}},
+	}}
+	check := func(sent, idle int, partial bool) {
+		t.Helper()
+		s := describeSavings(&j, savingsSpaced{}, r, nil, contextStatus{}, now)
+		if *s.Sends.Total != sent || *s.WithheldWakes.Total != idle || *s.ChecksSentNothing.Total != idle || s.activityHistory().Partial != partial {
+			t.Errorf("sends %d withheld %d silent %d partial %t, want %d/%d/%d partial %t", *s.Sends.Total, *s.WithheldWakes.Total, *s.ChecksSentNothing.Total, s.activityHistory().Partial, sent, idle, idle, partial)
+		}
+	}
+	check(2, 3, true)
+	r.Days = append(r.Days, state.ActivityRollupDay{Day: now.Format(time.DateOnly), Sends: map[string]int{"wake": 1}, ChecksSentNothing: map[string]int{"idle": 1}, WithheldWakes: map[string]int{"idle": 1}})
+	check(2, 3, false)
+	j.Records[1].Collapsed = &incident.Collapsed{Count: 4, FirstAt: yesterday, LastAt: now.Add(-time.Minute)}
+	check(2, 5, true)
+	r.Days[0].ChecksSentNothing["idle"] = 4
+	r.Days[0].WithheldWakes["idle"] = 4
+	check(2, 6, true)
+	r.Days[1].ChecksSentNothing["idle"] = 2
+	r.Days[1].WithheldWakes["idle"] = 2
+	check(2, 6, false)
+}

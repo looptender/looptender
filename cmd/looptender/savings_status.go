@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -286,22 +287,8 @@ func savingsTallyWithRollup(j incident.Journal, rollup *state.ActivityRollup, fr
 		return withheld, nothing, sends, resets, blocks, contextBytes, countsHistory
 	}
 	hasTrailingGap := savingsJournalHasTickAfter(j, rollup.LastAt, from, now)
-	rollupStart := from
-	if rollup.Since.After(from) {
-		rollupStart = rollup.Since
-	}
-	rw, rn, rs, blocks, contextBytes := savingsRollupSum(rollup, rollupStart, now)
-	if rollup.Since.After(from) {
-		savingsTallyJournalSlice(j, from, rollup.Since.Add(-time.Nanosecond), h, rw, rn, rs, &blocks, &contextBytes)
-	}
-	if hasTrailingGap {
-		savingsTallyJournalSlice(j, rollup.LastAt.Add(time.Nanosecond), now, h, rw, rn, rs, &blocks, &contextBytes)
-	}
-	restoredWithheld := savingsRestoreCounts(rw, withheld)
-	restoredSilent := savingsRestoreCounts(rn, nothing)
-	restoredSends := savingsRestoreCounts(rs, sends)
-	countsHistory = savingsCopyHistory(*h)
-	if !rollup.Since.After(from) && !hasTrailingGap && !restoredWithheld && !restoredSilent && !restoredSends {
+	blocks, contextBytes, missing := savingsReconcileDays(j, rollup, from, now, withheld, nothing, sends)
+	if !rollup.Since.After(from) && !hasTrailingGap && !missing {
 		savingsClearPartialReasons(&countsHistory, "history_pruned", "collapsed_span")
 		if j.Pruned.Key.NewestAt != nil && !j.Pruned.Key.NewestAt.Before(from) {
 			savingsClearPartialReasons(h, "collapsed_span")
@@ -309,35 +296,103 @@ func savingsTallyWithRollup(j incident.Journal, rollup *state.ActivityRollup, fr
 			savingsClearPartialReasons(h, "history_pruned", "collapsed_span")
 		}
 	}
-	return rw, rn, rs, resets, blocks, contextBytes, countsHistory
+	return withheld, nothing, sends, resets, blocks, contextBytes, countsHistory
 }
 
-func savingsRestoreCounts(totals, recorded map[string]int) bool {
-	restored := false
-	for key, n := range recorded {
-		if totals[key] < n {
-			totals[key] = n
-			restored = true
-		}
-	}
-	return restored
+type savingsRecordedRange struct {
+	first, last time.Time
+	count       int
+	class       state.ActivityClass
 }
 
-func savingsRollupSum(rollup *state.ActivityRollup, from, now time.Time) (withheld, nothing, sends map[string]int, blocks int, contextBytes int64) {
-	withheld, nothing, sends = map[string]int{}, map[string]int{}, map[string]int{}
+func savingsReconcileDays(j incident.Journal, rollup *state.ActivityRollup, from, now time.Time, withheld, nothing, sends map[string]int) (blocks int, contextBytes int64, missing bool) {
 	first := from.UTC().Format(time.DateOnly)
-	last := now.UTC().Format(time.DateOnly)
+	last := rollup.LastAt.UTC().Format(time.DateOnly)
+	var days []state.ActivityRollupDay
 	for _, d := range rollup.Days {
 		if d.Day < first || d.Day > last {
 			continue
 		}
-		savingsMergeCounts(withheld, d.WithheldWakes)
-		savingsMergeCounts(nothing, d.ChecksSentNothing)
-		savingsMergeCounts(sends, d.Sends)
+		d.WithheldWakes = maps.Clone(d.WithheldWakes)
+		d.ChecksSentNothing = maps.Clone(d.ChecksSentNothing)
+		d.Sends = maps.Clone(d.Sends)
+		days = append(days, d)
 		blocks += d.ContextBlocks
 		contextBytes += d.ContextBytes
 	}
-	return withheld, nothing, sends, blocks, contextBytes
+	var ranges []savingsRecordedRange
+	add := func(first, last time.Time, count int, cls state.ActivityClass) {
+		if count > 0 && !last.Before(rollup.Since) && !first.After(rollup.LastAt) {
+			ranges = append(ranges, savingsRecordedRange{first, last, count, cls})
+		}
+	}
+	for _, r := range j.Records {
+		if r.Kind != "tick" || r.DryRun || r.Outcome == "dry_run" {
+			continue
+		}
+		cls := savingsClassifyTick(r)
+		at := r.CheckStartedAt
+		if !at.Before(from) && !at.After(now) {
+			add(at, at, 1, cls)
+			if cls.ContextBytes > 0 && (at.Before(rollup.Since) || at.After(rollup.LastAt)) {
+				blocks++
+				contextBytes += int64(cls.ContextBytes)
+			}
+		}
+		c := r.Collapsed
+		if c == nil || c.Count == 0 || c.FirstAt.Before(from) || c.LastAt.After(now) {
+			continue
+		}
+		n := int(c.Count)
+		if n >= 2 && c.FirstAt.Before(c.LastAt) {
+			add(c.FirstAt, c.FirstAt, 1, cls)
+			add(c.LastAt, c.LastAt, 1, cls)
+			n -= 2
+		}
+		add(c.FirstAt, c.LastAt, n, cls)
+	}
+	sort.Slice(ranges, func(i, k int) bool { return ranges[i].last.Before(ranges[k].last) })
+	for _, r := range ranges {
+		if !r.match(days) {
+			missing = true
+		}
+	}
+	for _, d := range days {
+		savingsMergeCounts(withheld, d.WithheldWakes)
+		savingsMergeCounts(nothing, d.ChecksSentNothing)
+		savingsMergeCounts(sends, d.Sends)
+	}
+	return blocks, contextBytes, missing
+}
+
+func (r savingsRecordedRange) match(days []state.ActivityRollupDay) bool {
+	start, end := r.first.UTC().Format(time.DateOnly), r.last.UTC().Format(time.DateOnly)
+	silent, held, sent := 0, 0, 0
+	if r.class.NothingReason != "" {
+		silent = r.count
+		if r.class.WithheldWake {
+			held = r.count
+		}
+	} else if r.class.SendKind != "" {
+		sent = r.count
+	}
+	for _, d := range days {
+		if d.Day < start || d.Day > end {
+			continue
+		}
+		silent = savingsMatchCounts(d.ChecksSentNothing, r.class.NothingReason, silent)
+		held = savingsMatchCounts(d.WithheldWakes, r.class.NothingReason, held)
+		sent = savingsMatchCounts(d.Sends, r.class.SendKind, sent)
+	}
+	return silent == 0 && held == 0 && sent == 0
+}
+
+func savingsMatchCounts(counts map[string]int, key string, n int) int {
+	if matched := min(counts[key], n); matched > 0 {
+		counts[key] -= matched
+		return n - matched
+	}
+	return n
 }
 
 func savingsMergeCounts(dst, src map[string]int) {
@@ -377,31 +432,6 @@ func savingsTickMultiplicity(r incident.Record, from, through time.Time, h *savi
 		}
 	}
 	return n
-}
-
-func savingsTallyJournalSlice(j incident.Journal, start, end time.Time, h *savingsHistory, withheld, nothing, sends map[string]int, blocks *int, contextBytes *int64) {
-	for _, r := range j.Records {
-		if r.Kind != "tick" || r.DryRun || r.Outcome == "dry_run" {
-			continue
-		}
-		n := savingsTickMultiplicity(r, start, end, h)
-		if n == 0 {
-			continue
-		}
-		cls := savingsClassifyTick(r)
-		if cls.NothingReason != "" {
-			nothing[cls.NothingReason] += n
-			if cls.WithheldWake {
-				withheld[cls.NothingReason] += n
-			}
-		} else if cls.SendKind != "" {
-			sends[cls.SendKind] += n
-		}
-		if cls.ContextBytes > 0 && !r.CheckStartedAt.Before(start) && !r.CheckStartedAt.After(end) {
-			*blocks++
-			*contextBytes += int64(cls.ContextBytes)
-		}
-	}
 }
 
 func savingsClearPartialReasons(h *savingsHistory, drop ...string) {

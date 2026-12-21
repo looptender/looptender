@@ -306,8 +306,8 @@ func TestSavingsUsesDurableRollupWhenHistoryPruned(t *testing.T) {
 			{
 				Day:               "2026-11-16",
 				Sends:             map[string]int{"turn_retry": 1},
-				WithheldWakes:     map[string]int{"child_busy": 12},
-				ChecksSentNothing: map[string]int{"child_busy": 12},
+				WithheldWakes:     map[string]int{"child_busy": 11, "idle": 1},
+				ChecksSentNothing: map[string]int{"child_busy": 11, "idle": 1},
 				ContextBlocks:     1,
 				ContextBytes:      512,
 			},

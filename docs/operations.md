@@ -469,9 +469,11 @@ When retention removed records from inside the period (`history_pruned`), or a r
 
 A single record can represent earlier checks and one later check. The earlier
 checks count if their full time range falls inside the period, even when the
-later check began after the read time. If the summary shows fewer checks or
-messages for a reason or kind than the journal still records, the higher
-count stands and the result stays partial. The two sources can overlap.
+later check began after the read time. The journal and summary can overlap.
+Each recorded check or message matches at most one summary entry of the same
+reason or kind on its UTC date. Groups that span several dates can match
+entries within their recorded range. Unmatched journal counts inside the
+summary period still count and keep the result partial.
 A summary’s start and end times alone cannot prove that every write succeeded.
 
 `status --json` has the object `savings`, `version` 1: `period` (`from`, the start of the first UTC day, and `days`; it ends at status's `readAt`); `history` (`availability`, `reason` `record_unreadable`, `partial`, `partialReasons` from `history_pruned`, `history_dropped` and `collapsed_span`); `withheldWakes`, `spacedWakes` and `checksSentNothing`, each with `availability`, `reason`, `total`, `byReason` (`reason`, `count`, `text`) and `text`; `sends` (`availability`, `total`, `byKind` of `kind` and `count`, `text`, `contextBlocks`, `contextBytes`); `contextNow` (`availability`, `reason`, `usedTokens`, `windowTokens`, `estimated`, `readAt`, `ageSeconds`, `text`); `resets` (`availability`, `items` of `at`, `by`, `before` and `after` readings, `text`); `estimate` (`label` always `estimate`, `availability`, `reason` `consumption_not_measured`, `no_readings` or `record_unreadable`, `baseline`, `withheldWakes`, `lowestReading`, `highestReading`, `estimated`, `text`); and `lines`, the text status prints. The version-1 `estimate` object remains compatible but its availability is always `unavailable`; deprecated optional `lowTokens` and `highTokens` are omitted. Context ranges and withheld counts in that object remain occupancy/count metadata, not a savings estimate. A total that could not be counted is absent, not zero. The panel's Usage page words it in counted sentences ([Usage](dock.md#what-the-page-shows)) and computes nothing of its own.
