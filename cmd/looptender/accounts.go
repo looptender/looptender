@@ -701,7 +701,7 @@ func accountSelectionProblem(provider, label string, mode *string, selectionGive
 		return "--provider must be claude-code, codex, antigravity, cursor, bb or other"
 	}
 	if !accounts.Text(label, 120) {
-		return "--label is required: at most 120 characters, with no control characters"
+		return "--label is required. Use up to 120 UTF-8 bytes without control characters."
 	}
 	switch *mode {
 	case "inherited", "explicit_directory", "externally_managed":

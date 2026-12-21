@@ -840,10 +840,13 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     a new `explicit_directory` account with the reviewed label. `prepare` checks
     provider eligibility (`codex` on macOS/Linux, `claude-code` on macOS arm64;
     `antigravity` and other providers are refused), environment isolation, label
-    validity (plain text up to 120 characters, no leading/trailing spaces,
+    validity (plain text up to 120 UTF-8 bytes, no leading/trailing spaces,
     case-insensitively unique, and within the catalog entry limit), and CLI
     digest admission (reusing an eligible catalog entry for that provider as a
     template when present, or discovering the provider CLI on `PATH` otherwise).
+    The Studio form trims the label before measuring its UTF-8 length. If it
+    exceeds 120 bytes, the form keeps the input for editing and sends no
+    prepare request. Direct API callers must supply the trimmed label.
     When the catalog already holds an account for that provider, `preview.lines`
     includes a caveat noting that account identity is not verified as distinct
     and that plan terms apply to each subscription. `confirm`

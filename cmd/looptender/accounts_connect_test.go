@@ -152,9 +152,10 @@ func TestAccountsConnectRefusals(t *testing.T) {
 	}{
 		{name: "a second Antigravity account", o: accountConnectOptions{provider: "antigravity", label: "Example spare"}, want: accountConnectAntigravity},
 		{name: "another provider", o: accountConnectOptions{provider: "cursor", label: "Example spare"}, want: "--provider claude-code or --provider codex"},
-		{name: "no label", o: accountConnectOptions{provider: "codex"}, want: "plain text of at most 120 characters"},
-		{name: "a label with a space at the end", o: accountConnectOptions{provider: "codex", label: "Example spare "}, want: "plain text of at most 120 characters"},
-		{name: "a label with a control character", o: accountConnectOptions{provider: "codex", label: "Example\x1b[2Jspare"}, want: "plain text of at most 120 characters"},
+		{name: "no label", o: accountConnectOptions{provider: "codex"}, want: "plain text of at most 120 UTF-8 bytes"},
+		{name: "a label with a space at the end", o: accountConnectOptions{provider: "codex", label: "Example spare "}, want: "plain text of at most 120 UTF-8 bytes"},
+		{name: "a label with a control character", o: accountConnectOptions{provider: "codex", label: "Example\x1b[2Jspare"}, want: "plain text of at most 120 UTF-8 bytes"},
+		{name: "121 UTF-8 bytes", o: accountConnectOptions{provider: "codex", label: strings.Repeat("ก", 40) + "a"}, want: "120 UTF-8 bytes"},
 		{name: "a label in use", o: accountConnectOptions{provider: "codex", label: "example WORKSHOP"}, want: `Another account is already labelled "example WORKSHOP"`},
 		{name: "a supervisor's session", o: accountConnectOptions{provider: "codex", label: "Example spare"}, change: func(g *connectRig) { g.deps.environ = append(g.deps.environ, "BB_THREAD_ID=thr_example123") }, want: accountConnectPerson},
 		{name: "a Codex agent's shell", o: accountConnectOptions{provider: "codex", label: "Example spare"}, change: func(g *connectRig) { g.deps.environ = append(g.deps.environ, "CODEX_SANDBOX=seatbelt") }, want: accountConnectPerson},

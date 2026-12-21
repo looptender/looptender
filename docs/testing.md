@@ -576,6 +576,22 @@ A local run of `TestStudioEmbeddedInThePanelEndToEnd` with a temporary fixture a
 
 The S3/S5 classic panel parity fixtures (`#1297`, `cmd/looptender/studio_classic_parity_test.go`: `TestStudioClassicParityS3StandardRouteAdd`, `TestStudioClassicParityS3LoopOwnListRouteAdd`, `TestStudioClassicParityS5LoopDetailAndRepositoryLink`) compare classic panel and Studio responses on identical fixtures. See the [route checks](#standard-route-list) for model names containing a slash. Live browser click-through, live provider sign-in, live macOS menu UI / VoiceOver verification, live private-build replacement/Undo on an active loop, classic panel retirement, and installed/live access remain unverified.
 
+## Account connection labels
+
+`TestAccountLabelByteLimit` checks a fictional Codex label at 120 and 121
+UTF-8 bytes in the account selection validator. On macOS and Linux it also
+checks Studio’s prepare endpoint. The 120-byte label reaches review and
+the 121-byte label is refused before CLI admission. Neither starts sign-in.
+`TestAccountsConnectRefusals` covers the 121-byte case in `accounts connect`.
+
+In Studio `2871b5b9400a`, the JavaScript fixture checks the limit after
+trimming. The browser fixture checks that 121-byte ASCII and multibyte
+labels stay intact and regain focus without a prepare request. At 120 bytes
+it checks one prepare request and cancels the review without confirming.
+The embedded Studio test checks that Core serves the Accounts page.
+A browser test of that page against Core, a matched classic comparison,
+installed behavior and live provider sign-in remain open.
+
 ## Studio and classic account removal
 
 `TestMatchedCatalogRemoval` compares classic and Studio using the same
