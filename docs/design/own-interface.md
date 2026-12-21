@@ -150,7 +150,7 @@ at `4fff5152`. See the open checks under
 | Handoff and local claim approvals (`api/v1/handoff-requests`, `api/v1/local-enrollment`) | Needs-you list, as approvals | 2 | shipped (#936) |
 | Enrollment grants (enroll, advance, re-enroll) | the same approvals, each with the OS presence check; withdraw never prompts | 2 | shipped (#936), with the macOS presence helper (#820); no person has confirmed the real prompt |
 | Ignoring a loop (`api/v1/loops/ignored`) | a loop action in the detail drawer | 2 | shipped (#930), labelled Archive |
-| Showing identifiers on request | a per-session switch in Studio settings | 2 | shipped (#928) |
+| Showing identifiers on request | a switch in local [Settings](../studio-api.md#settings-and-notices) | 2 | shipped (#928). Unreleased source explains what can load with identifiers hidden and lists affected API endpoints on request |
 | Build replacement (Versions) | [CLI replacement and Undo](../operations.md#replacing-a-loops-private-build) | 2 | The classic page retains reviewed replacement. Main adds `looptender build replace` and `looptender build undo` with the same guards and private backups. Studio shows the build. |
 | Notification choices | Studio settings, one row each | 2 | shipped (#928) |
 | Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 | shipped: state, reason, route, lanes, wakes, last check, and limits and build freshness (#930) |
