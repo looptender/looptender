@@ -1214,8 +1214,9 @@ and a selection. They are separate reads of local records.
   only regular files and refuses final links. It limits state to 1 MiB,
   recorded history to 512 KiB, activity totals to 256 KiB and the saved
   route to 64 KiB. Missing history gives unavailable counts. A recorded
-  empty history gives zeros. If the retained check counts exceed the
-  native integer range, activity is unavailable. Context stays independent.
+  empty history gives zeros. If either the silent check total or the
+  message total from retained checks exceeds the native integer range,
+  activity is unavailable. Context stays independent.
 - Optional `usage.breakdown` explains positive totals. Its `withheld` and
   `sent` arrays each add up to the matching count. A withheld wake is
   already included in `silent`. Each row has a unique `kind` within its

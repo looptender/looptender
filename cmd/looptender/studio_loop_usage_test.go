@@ -317,6 +317,10 @@ func studioWakeFixture(count string) *studioUsageBreakdown {
 }
 
 func TestStudioLoopUsageFoldedBudget(t *testing.T) {
+	unread := describeSavings(nil, savingsSpaced{}, nil, nil, contextStatus{}, dockNow)
+	if !strings.Contains(unread.Estimate.Text, "could not be read") || !strings.Contains(unread.Sends.Text, "could not be read") {
+		t.Fatal("lost the read failure")
+	}
 	cfg := studioUsageFixture(t)
 	dir := cfg.Loop.StateDir
 	var st state.File
@@ -367,6 +371,20 @@ func TestStudioLoopUsageFoldedBudget(t *testing.T) {
 			if !tc.valid {
 				if classic.WithheldWakes.Total != nil || classic.ChecksSentNothing.Total != nil || classic.Sends.Total != nil || u.Breakdown != nil || u.Silent != "Unavailable" || u.Withheld != "Unavailable" || u.Sent != "Unavailable" {
 					t.Fatalf("unsafe activity: %+v, %s", u, classic.ChecksSentNothing.Text)
+				}
+				input := dockUsageInput{Status: &statusOut{Savings: classic}}
+				for _, text := range []string{classic.Sends.Text, classic.WithheldWakes.Text, classic.ChecksSentNothing.Text, classic.Estimate.Text, u.History, dockUsageLoopOf(input).Did[0], dockUsageTotals([]dockUsageInput{input})[0]} {
+					if !strings.Contains(text, "exceed the supported range") || strings.Contains(text, "could not be read") {
+						t.Errorf("misleading count explanation %q", text)
+					}
+				}
+				empty := describeSavings(&incident.Journal{}, savingsSpaced{}, nil, nil, contextStatus{}, dockNow)
+				mixed := dockUsageTotals([]dockUsageInput{input, {Status: &statusOut{Savings: empty}}, {Status: &statusOut{Savings: unread}}})
+				if len(mixed) != 3 || !strings.Contains(mixed[0], "Across 1 loop this week") || !strings.Contains(mixed[1], "Excluded 1 loop") || !strings.Contains(mixed[2], "1 loop's history could not be read") {
+					t.Errorf("mixed coverage %q", mixed)
+				}
+				if got := dockUsagePicker([]dockUsageInput{input}); got != "Withheld wake count unavailable" {
+					t.Errorf("picker %q", got)
 				}
 				return
 			}

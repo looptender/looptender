@@ -113,6 +113,9 @@ func dockUsagePicker(loops []dockUsageInput) string {
 	any, partial := false, false
 	for _, in := range loops {
 		if !dockUsageReadable(in.Status) {
+			if in.Status != nil && in.Status.Savings.activityHistory().outOfRange {
+				return "Withheld wake count unavailable"
+			}
 			continue
 		}
 		any = true
@@ -137,11 +140,15 @@ func dockUsageTotals(loops []dockUsageInput) []string {
 		return []string{"No loops are registered, so there is nothing to count."}
 	}
 	var nothing, withheld, sends, resets dockUsageSum
-	var counted, unread int
+	var counted, unread, outOfRange int
 	partial, partialResets := false, false
 	for _, in := range loops {
 		if !dockUsageReadable(in.Status) {
-			unread++
+			if in.Status != nil && in.Status.Savings.activityHistory().outOfRange {
+				outOfRange++
+			} else {
+				unread++
+			}
 			continue
 		}
 		s := in.Status.Savings
@@ -158,7 +165,7 @@ func dockUsageTotals(loops []dockUsageInput) []string {
 		resets.add(len(s.Resets.Items))
 	}
 	out := []string{}
-	if counted == 0 {
+	if counted == 0 && outOfRange == 0 {
 		return append(out, "No loop's check history could be read, so nothing can be counted this week.")
 	}
 	count := func(sum dockUsageSum, one, many, action, zero, label string, incomplete bool) string {
@@ -171,12 +178,17 @@ func dockUsageTotals(loops []dockUsageInput) []string {
 		}
 		return dockUsageAtLeast(incomplete, false) + dockUsageCount(n, one, many) + action
 	}
-	out = append(out, fmt.Sprintf("Across %s this week: %s, %s, %s and %s.",
-		dockUsageCount(counted, "loop", "loops"),
-		count(nothing, "check", "checks", " sent nothing", "0 silent checks recorded", "silent check", partial),
-		count(withheld, "wake", "wakes", " withheld", "0 withheld wakes recorded", "withheld wake", partial),
-		count(sends, "message", "messages", " sent", "0 messages of a recognized type", "message", partial),
-		count(resets, "session reset", "session resets", "", "0 session resets recorded", "session reset", partialResets)))
+	if counted > 0 {
+		out = append(out, fmt.Sprintf("Across %s this week: %s, %s, %s and %s.",
+			dockUsageCount(counted, "loop", "loops"),
+			count(nothing, "check", "checks", " sent nothing", "0 silent checks recorded", "silent check", partial),
+			count(withheld, "wake", "wakes", " withheld", "0 withheld wakes recorded", "withheld wake", partial),
+			count(sends, "message", "messages", " sent", "0 messages of a recognized type", "message", partial),
+			count(resets, "session reset", "session resets", "", "0 session resets recorded", "session reset", partialResets)))
+	}
+	if outOfRange > 0 {
+		out = append(out, savingsRangeText+" Excluded "+dockUsageCount(outOfRange, "loop", "loops")+" from weekly totals.")
+	}
 	if unread > 0 {
 		out = append(out, fmt.Sprintf("%s could not be read and %s not counted.", dockUsageCountOf(unread, "loop's history", "loops' histories"), dockUsageIsAre(unread)))
 	}
@@ -212,7 +224,9 @@ func dockUsageLoopOf(in dockUsageInput) dockUsageLoop {
 	s := st.Savings
 	if !dockUsageReadable(st) {
 		line := "This loop's check history could not be read, so what looptender did this week cannot be counted."
-		if st.journalMissing {
+		if s.activityHistory().outOfRange {
+			line = savingsRangeText
+		} else if st.journalMissing {
 			line = "No check history is recorded for this loop. Weekly activity counts are unavailable."
 		}
 		out.Brief, out.Did = []string{line}, []string{line}

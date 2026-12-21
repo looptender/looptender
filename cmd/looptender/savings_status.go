@@ -20,6 +20,8 @@ const savingsVersion = 1
 
 const savingsDays = 7
 
+const savingsRangeText = "Activity counts exceed the supported range."
+
 const savingsBaseline = "compared with a timer that sends at every check"
 
 type savingsStatus struct {
@@ -58,6 +60,7 @@ type savingsPeriod struct {
 }
 
 type savingsHistory struct {
+	outOfRange     bool
 	Availability   string   `json:"availability"`
 	Reason         string   `json:"reason,omitempty"`
 	Partial        bool     `json:"partial"`
@@ -181,6 +184,12 @@ func describeSavings(journal *incident.Journal, spaced savingsSpaced, rollup *st
 	}
 	out.Resets = savingsResetsOf(resets, rec, out.History)
 	out.Estimate = savingsEstimateOf(out.WithheldWakes, countsHistory.Partial, rec, from, now)
+	if countsHistory.outOfRange {
+		out.WithheldWakes.Text = savingsRangeText
+		out.ChecksSentNothing.Text = savingsRangeText
+		out.Sends.Text = savingsRangeText
+		out.Estimate.Text = "Estimate unavailable. " + savingsRangeText
+	}
 	out.Lines = savingsLines(out)
 	return out
 }
@@ -282,6 +291,7 @@ func savingsTallyWithRollup(j incident.Journal, rollup *state.ActivityRollup, fr
 	blocks, contextBytes = savingsContextTally(j, from, now)
 	countsHistory = savingsCopyHistory(*h)
 	if !fit {
+		countsHistory.outOfRange = true
 		countsHistory.Availability, countsHistory.Reason = "unavailable", "record_unreadable"
 		return nil, nil, nil, resets, blocks, contextBytes, countsHistory
 	}
