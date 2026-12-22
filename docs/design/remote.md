@@ -134,6 +134,14 @@ needed on the machine (the phone still needs it).
   the environment: the core sets the coordination address and key itself and
   refuses to start the node while a `TS_` login or control variable is set,
   so nothing outside Studio can join it to another tailnet.
+- **Library defaults Looptender fixes.** Before starting the node the core sets
+  two of the library's own variables for its process:
+  `TS_USE_CACHED_NETMAP=false`, so the tailnet's network map is never written to
+  disk or used from there while the coordination service is unreachable, and
+  `TS_DEBUG_MAX_QUEUES=1`, so the node binds one UDP socket per address family.
+  Only those exact values are accepted when already set. What the node still
+  stores and sends is in
+  [Studio from your phone](../studio-remote.md#what-the-node-stores-and-sends).
 - **Name and certificate.** The node's MagicDNS name,
   `<node>.<tailnet>.ts.net`, is the public host name and the passkey relying
   party. Its certificate comes from the tailnet's HTTPS certificates, fetched

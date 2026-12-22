@@ -106,6 +106,29 @@ your account, which can delete or rewrite it. A pause, stop or resume made
 from a phone shows in the loop's history as `studio_remote_pause`,
 `studio_remote_stop` or `studio_remote_resume`.
 
+## What the node stores and sends
+
+This covers Looptender's own tailnet node, the default transport.
+
+- **Stored.** The node's keys, login, certificate and a small buffer of its own
+  log lines, in Looptender's private `remote-node-v1` directory. The Tailscale
+  library can also keep a copy of your tailnet's network map there (your other
+  machines, their addresses and owners); Looptender turns that off.
+- **Listening.** HTTPS on the node's tailnet address, and one UDP port on this
+  computer per address family for encrypted tailnet traffic. Newer Tailscale
+  versions can open up to 16 sockets on that port on Linux; Looptender keeps
+  one.
+- **Sent to Tailscale.** Besides what the node needs to join and reach your
+  tailnet, the Tailscale library uploads the node's own diagnostic log to
+  Tailscale's log service, as it did in earlier Looptender builds. Since
+  Tailscale 1.106, Tailscale can give the node a token that ties those uploads
+  to the node in your tailnet. The library has no switch for the token alone,
+  and Looptender has no setting that turns the uploads off. Looptender does not
+  write to that log.
+
+An older Looptender build can go on using a node that a newer build has run: it
+stays signed in as the same machine.
+
 ## Using `tailscale serve` instead
 
 If you prefer the Tailscale app on the computer to serve Studio:
