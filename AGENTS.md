@@ -18,7 +18,7 @@
 
 The owner has authorized the agent working in this repository to merge its own pull requests. keepgoing itself never merges: the decision belongs to the agent keepgoing keeps alive. Merge only when all of these hold:
 
-1. Every check has passed on the pull request's current head commit, against the base it merges into. A run on an older commit or an older base does not count.
+1. Every check has passed on the pull request's current head commit, against the base it merges into. A run on an older commit or an older base does not count. When GitHub had no macOS runner for a first try, which ran no step, a later try in the same run that ran every step and passed counts, provided every required check is green on that head.
 2. No review finding is unresolved, and no reviewer has requested changes.
 3. The pull request is open, not a draft, and GitHub reports it mergeable.
 4. Use a merge commit, so each signed-off commit survives. Never squash.
