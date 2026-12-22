@@ -2390,9 +2390,9 @@ absence, and left out when every notice arrived. Each entry has:
 - **Reading only.** The list sends, retries and answers nothing, and does not
   change `allClear` or `counts`.
 
-An older core leaves both fields out, and an older Studio ignores them. The
-[schema](studio-api.schema.json) gains them when core pins the Studio build
-that uses them, because the two schema copies must match.
+Studio's away summary shows them under **Permission notices**, and the
+[schema](studio-api.schema.json) has both fields. An older core leaves them
+out, and an older Studio ignores them.
 
 ## Approvals
 
