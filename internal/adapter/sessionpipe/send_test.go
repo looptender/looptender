@@ -13,13 +13,14 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/testhome"
 )
 
 func TestMain(m *testing.M) {
 	if mode := os.Getenv("FAKE_SESSIONPIPE"); mode != "" {
 		os.Exit(fakeSessionpipe(mode))
 	}
-	os.Exit(m.Run())
+	testhome.Main(m)
 }
 
 func fakeSessionpipe(mode string) int {

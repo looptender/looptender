@@ -168,6 +168,7 @@ type studioCoordinatorPlan struct {
 	Project      string
 	Route        studioCoordinatorRoute
 	Account      studioCoordinatorAccountChoice
+	RouteAccount string
 	AccountDir   string
 	Base         string
 	BaseCommit   string
@@ -1020,7 +1021,7 @@ func studioCoordinatorLines(p studioCoordinatorPlan, today int) []dockText {
 	if p.Report == initReportTelegram {
 		report = "Reports: to the Telegram chat paired on this device, from its first turn."
 	}
-	starts := []dockText{txt(fmt.Sprintf("Starts one headless Claude Code session on route %s%s, handed to this device's service manager so it outlives Studio.", p.Route.ID, studioCoordinatorRouteLabel(p.Route)))}
+	starts := []dockText{txt(fmt.Sprintf("Starts one headless Claude Code session on route %s%s%s, handed to this device's service manager so it outlives Studio.", p.Route.ID, studioCoordinatorRouteLabel(p.Route), studioCoordinatorRouteAccountLabel(p.RouteAccount)))}
 	if p.Account.ID != "" {
 		starts = []dockText{
 			txt(fmt.Sprintf("Starts one headless Claude Code session on %s (%s, %s), for this coordinator only. The standard routes stay as they are.", p.Account.Name, p.Route.Model, p.Route.Effort)),
@@ -1057,6 +1058,13 @@ func studioCoordinatorRouteLabel(r studioCoordinatorRoute) string {
 		return ""
 	}
 	return " (" + strings.Join(parts, " · ") + ")"
+}
+
+func studioCoordinatorRouteAccountLabel(name string) string {
+	if name == "" {
+		return ""
+	}
+	return " on " + name
 }
 
 func (c *panelChanges) studioCoordinatorAdmission() (string, int, error) {
@@ -1239,21 +1247,21 @@ func (c *panelChanges) runStudioCoordinatorLaunch(plan studioCoordinatorPlan, en
 			return failed("Allowing messages", err)
 		}
 	}
-	code, msg := studioCoordinatorStart(ctx, rep.ConfigPath)
-	if code != exitOK {
-		hold := "The coordinator launch from Studio did not confirm its start; check the session before resuming."
-		_, herr := control.Update(cfg.Loop.StateDir, func(f *control.File) {
-			f.AwaitingUser, f.Note = true, hold
-		})
-		detail := strings.TrimSpace(clip(msg, 300))
-		text := "The start of " + plan.Name + " could not be confirmed. The loop is held for you, nothing is retried, and the launch counts against today's cap."
-		if herr != nil {
-			detail += "; the hold could not be written: " + herr.Error()
-			text = "The start of " + plan.Name + " could not be confirmed, and the hold could not be written, so the loop is not held. Stop it with looptender stop -c " + commandQuote(rep.ConfigPath) + " before anything else. Nothing is retried, and the launch counts against today's cap."
-		}
+	if err := holdCoordinatorStart(cfg.Loop.StateDir); err != nil {
+		step("start", err, "")
+		return failed("Holding the loop until its start is confirmed", err)
+	}
+	uncertain := func(detail, text string) *studioCoordinatorResult {
 		step("start", errors.New(detail), "")
 		entry.Outcome, entry.Detail = coordinatorLaunchUncertain, detail
 		return &studioCoordinatorResult{Outcome: "uncertain", Loop: plan.Loop, Text: text}
+	}
+	code, msg := studioCoordinatorStart(ctx, rep.ConfigPath)
+	if code != exitOK {
+		return uncertain(strings.TrimSpace(clip(msg, 300)), "The start of "+plan.Name+" could not be confirmed. The loop is held for you, nothing is retried, and the launch counts against today's cap.")
+	}
+	if err := liftCoordinatorStartHold(cfg.Loop.StateDir); err != nil {
+		return uncertain("the start was acknowledged, but its hold could not be lifted: "+err.Error(), "The supervisor of "+plan.Name+" acknowledged starting, but its hold could not be lifted. The loop is held for you, nothing is retried, and the launch counts against today's cap.")
 	}
 	step("start", nil, "service manager acknowledged the supervisor")
 	entry.Outcome = coordinatorLaunchDone

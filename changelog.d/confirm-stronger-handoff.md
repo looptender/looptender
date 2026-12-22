@@ -1,0 +1,1 @@
+- Fix: handing a lane's checkpoint to a successor in Studio, locally or remotely, now needs the same confirmation as a new lane when the successor's route is stronger than the parent loop's or its Claude model is not recognised (unreleased). Until Studio shows that confirmation, such a handoff is refused with nothing recorded or started; New lane can start the lane instead.

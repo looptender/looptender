@@ -404,6 +404,8 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			maxBody = studioWorkNewMaxBody
 		} else if r.URL.Path == h.state.pagePath()+studioSkillsPath+"/prepare" || r.URL.Path == h.state.pagePath()+studioSkillsPath+"/confirm" {
 			maxBody = skillDocumentMaxBody
+		} else if r.URL.Path == h.state.pagePath()+studioScheduleAddPrepare {
+			maxBody = studioScheduleAddMaxBody
 		}
 		if !panelAllowPostLimit(r, h.state.port, maxBody) {
 			http.Error(w, "refused", http.StatusForbidden)
@@ -447,6 +449,11 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if rest == studioSchedulesPath {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "refused: schedules list is read-only; use api/v2/schedules/prepare and confirm", http.StatusMethodNotAllowed)
+			return
+		}
+		if rest == studioScheduleAddOptions {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "refused: the choices for a new schedule are read-only; use api/v2/schedules/add/prepare and confirm", http.StatusMethodNotAllowed)
 			return
 		}
 		if rest == studioRoutesPath || rest == studioRoutesPreviewPath {

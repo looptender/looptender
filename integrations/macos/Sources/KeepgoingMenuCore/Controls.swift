@@ -228,6 +228,27 @@ public enum ConfirmationBuilder {
 
     public static func current(_ review: Review, now: Date) -> Bool { now < review.expiresAt }
 
+    static func runningAccess(_ status: PanelStatus) -> String {
+        switch status.mode {
+        case "controls": return "The running panel has loop controls only, without account or route management."
+        case "read_only": return "The running panel is read-only."
+        default: return "The access of the running panel is unknown."
+        }
+    }
+
+    public static func replaceWeakerPanel(_ status: PanelStatus?, opening: MenuCommand) -> Confirmation? {
+        if let status, !status.requiresManagementRestart { return nil }
+        let access = status.map(runningAccess) ?? "The panel's status could not be read. One with less access may be running."
+        let authority = status?.exposure.flatMap(Contract.panelAuthority)
+            ?? "Full management adds account and route changes to pause, stop and resume. Anyone using that browser window can make them, each after its own review."
+        let stops = status == nil ? "If so, it is stopped first; pages open on it will disconnect." : "It is stopped first; pages open on it will disconnect."
+        return Confirmation(
+            messageText: status == nil ? "Open Studio for management?" : "Restart the panel for management?",
+            informativeText: [access, stops, authority, "Opening does not sign in or run a model probe. Stop the Panel Page turns management off."].joined(separator: " "),
+            buttons: [ConfirmButton(title: "Cancel", destructive: false, command: nil),
+                      ConfirmButton(title: status == nil ? "Open Studio for Management" : "Restart for Management", destructive: false, command: opening)])
+    }
+
     public static func openWithControls(_ status: PanelStatus, accountID: String) -> Confirmation? {
         guard let raw = status.exposure, let exposure = Contract.panelAuthority(raw) else { return nil }
         guard MenuBuilder.arguments(.openAccountWithChanges(id: accountID)) != nil else { return nil }

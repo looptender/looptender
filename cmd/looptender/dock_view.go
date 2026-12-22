@@ -7,6 +7,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -875,6 +876,7 @@ type dockInput struct {
 	NativeLanes       []nativelane.Lane
 	NativeLanesUnread bool
 	AtLimit           *atLimitFacts
+	Start             *coordinatorStart
 }
 
 type dockHold struct {
@@ -1438,7 +1440,19 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		if word == "awaiting user" && snap.Controls.Completed {
 			word = "completed"
 		}
+		if in.Start != nil && (word == "disabled" || word == "awaiting user") {
+			word = "start"
+		}
 		switch word {
+		case "start":
+			l.State, l.Phrase, l.Detail = "not_checked_recently", coordinatorStarting, in.Start.Text
+			if in.Start.unclear() {
+				l.State, l.Phrase = "waiting_for_you", coordinatorStartUnclear
+				need = in.Start.need(st, identifiers)
+				if !in.Start.TurnedOn {
+					l.Can = slices.DeleteFunc(l.Can, func(a string) bool { return a == "resume" })
+				}
+			}
 		case "superseded":
 			l.State, l.Phrase, l.Detail = "off", "Superseded", "Another loop continues this work; this loop is retired and sends nothing."
 		case "disabled":
@@ -1451,6 +1465,9 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 				need = dockHoldNeed(st, in.Hold, identifiers)
 				if snap.Moved != nil && snap.Moved.Held {
 					need.Reason, need.Action = snap.Moved.Text, "Resume the loop; that is the one action needed."
+				}
+				if in.Start.unclear() {
+					need = in.Start.need(st, identifiers)
 				}
 				l.Phrase = "Paused \u00B7 also waiting for you"
 				l.AlsoWaiting = need.Reason
@@ -1683,7 +1700,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			need = nil
 		}
 	}
-	if dockLoopCheckInactive(l, snap, need, now) {
+	if !(need != nil && in.Start.unclear()) && dockLoopCheckInactive(l, snap, need, now) {
 		l.Inactive = true
 		need = nil
 	}

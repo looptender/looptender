@@ -333,6 +333,8 @@ func (s *remoteServer) get(w http.ResponseWriter, r *http.Request, sess *remote.
 		s.getWork(w, r, sess, strings.TrimPrefix(path, "/"))
 	case path == "/api/v2/schedules":
 		s.studio.serveSchedules(w, r, false)
+	case path == "/"+studioScheduleAddOptions:
+		remoteRefuse(w, http.StatusForbidden, "Schedules are added only in Studio on this device, not from a remote device.")
 	case path == "/api/v2/routes":
 		s.studio.serveRoutes(w, r, false)
 	case path == "/api/v2/routes/preview":

@@ -295,7 +295,7 @@ coordinator worktree above.
 | Reviewed | Yes: two-step `prepare` and `confirm`, two-minute single-use form, refused on any change since the review (route, caps, agreement digest, folder state). |
 | Presence | None for the Standard or Local only presets, matching Resume and Start a lane. OS presence (Touch ID or password) when the review loosens anything: the Hands-off preset, extra permissions, or a lane route stronger than the coordinator's. That follows the rule that granting authority needs presence. |
 | An agent session can never | prepare or confirm a launch; start a loop's first session; enable lanes; allow a message pair; widen a profile; start Studio itself. |
-| Unknown outcome | The session start cannot be confirmed: the loop holds as `unknown`, the launch counts against the day's cap, nothing is retried, and Needs you shows it with **Open session** and the existing **Reset session…**. |
+| Unknown outcome | The session start cannot be confirmed: the loop holds as `unknown`, the launch counts against the day's cap, nothing is retried, and Needs you shows it with **Open session** and the existing **Reset session…**. As built, the loop is held before the start is asked for and Needs you shows it as **Start unclear** with the safe next steps ([API](../studio-api.md#starting-a-coordinator-from-work)). |
 | Partial setup | Each step is idempotent and recorded in the launch record. If a step before the start fails, nothing is started, the loop stays disabled, and Work offers **Finish setup**, which reviews only the steps left. |
 | Stop | Pause and Stop work from any session, as today. Stop never deletes the worktree, memory or loop. |
 

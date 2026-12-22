@@ -232,7 +232,11 @@ never opens the files behind them:
 
 The lane runs on its route's model and effort. A route stronger than the
 parent's is allowed only when the person confirms it on the review screen
-([decision 6](#decisions-for-the-owner)).
+([decision 6](#decisions-for-the-owner)). The review asks for the same
+confirmation when it cannot compare the two because it does not recognise a
+Claude model's name. A successor started from a lane's checkpoint is a lane of
+the same parent, so its review asks by the same comparison with the parent's
+route.
 
 ## Decisions for the owner
 
