@@ -107,6 +107,7 @@ type fakeSpawn struct {
 	startErr   error
 	started    []config.Agent
 	startedDir []string
+	prompts    []string
 }
 
 func (f *fakeSpawn) deps(now time.Time) Deps {
@@ -118,6 +119,7 @@ func (f *fakeSpawn) deps(now time.Time) Deps {
 		},
 		Start: func(_ context.Context, a config.Agent, turnDir, prompt string) error {
 			f.started, f.startedDir = append(f.started, a), append(f.startedDir, turnDir)
+			f.prompts = append(f.prompts, prompt)
 			return f.startErr
 		},
 	}

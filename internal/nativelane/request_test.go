@@ -91,8 +91,13 @@ func TestStartRequestedStartsEachRequestAtMostOnce(t *testing.T) {
 	dir := t.TempDir()
 	enableCodex(t, dir, 3, 10)
 	want := []string{"docs", "tests"}
+	briefs := map[string]string{"docs": "Update the example guide.", "tests": "Check the example output."}
 	for _, id := range want {
-		if _, err := RequestSpawn(codexRequest(t, dir, id), now); err != nil {
+		req := codexRequest(t, dir, id)
+		if err := os.WriteFile(req.PromptFile, []byte(briefs[id]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := RequestSpawn(req, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -112,6 +117,9 @@ func TestStartRequestedStartsEachRequestAtMostOnce(t *testing.T) {
 		id := c.Env[EnvLaneID]
 		if id != want[i] {
 			t.Fatalf("start %d used lane %q, want %q", i, id, want[i])
+		}
+		if f.prompts[i] != briefs[id]+HandoffInstructions(id) {
+			t.Fatalf("incorrect brief or handoff instructions for %q", id)
 		}
 		if f.startedDir[i] != TurnDir(dir, id) || c.Workdir != filepath.Join(LaneDir(dir, id), worktreeName) ||
 			c.Env[EnvHandoff] != HandoffPath(dir, id) || len(c.AddDirs) != 1 || c.AddDirs[0] != OutDir(dir, id) {
