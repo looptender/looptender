@@ -612,7 +612,8 @@ a signed-out account, an account changed after the review and an unclear start.
 On 2026-12-22 the page in Studio `42f0d2fdc3bd` was also run in Chromium
 against Core's handlers, at desktop and phone sizes, with the same kind of
 fixture. It covered those cases, opening the started coordinator from Work,
-and a dropped read of a loop's page. That browser run is not in CI. A real
+and a dropped read of a loop's page. The Schedules page hid **Add schedule**,
+because this Core does not serve its API. That browser run is not in CI. A real
 service-manager start, a first turn on a live account and an installed build
 remain open.
 
