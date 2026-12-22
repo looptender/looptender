@@ -2454,7 +2454,10 @@ retries a 401 and a 403 for that long. Looptender subtracts a resumed session's 
 versions in `claudeSessionTotalVersions`
 (`internal/adapter/runner/claude.go`). To add one, point
 `LOOPTENDER_DEVICE_CLAUDE` at that version's program, run every `TestDevice`
-test, and add the version only if they all pass.
+test, and add the version only if they all pass. While they run, the tests that
+depend on the list treat the version under test as listed, so a new version can
+pass. One then takes it off again and checks that a resumed turn is counted in
+full.
 
 ## Offline packaging and upstream canary checks in CI (unreleased)
 

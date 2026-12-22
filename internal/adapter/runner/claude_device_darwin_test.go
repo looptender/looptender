@@ -240,6 +240,17 @@ func deviceVersion(t *testing.T, d deviceClaude) string {
 	return m[1]
 }
 
+func deviceCountsAs(t *testing.T, version string, listed bool) {
+	t.Helper()
+	before := claudeSpec.SessionTotalVersions
+	t.Cleanup(func() { claudeSpec.SessionTotalVersions = before })
+	during := slices.DeleteFunc(slices.Clone(before), func(v string) bool { return v == version })
+	if listed {
+		during = append(during, version)
+	}
+	claudeSpec.SessionTotalVersions = during
+}
+
 func TestDeviceSandboxRefusesEverythingButTheEndpoint(t *testing.T) {
 	e, d := deviceSetup(t)
 	connect := func(addr string) string {
@@ -260,14 +271,9 @@ func TestDeviceSandboxRefusesEverythingButTheEndpoint(t *testing.T) {
 
 func TestDeviceEachTurnOfAResumedSessionHasItsOwnCostAndCap(t *testing.T) {
 	e, d := deviceSetup(t)
-	version, checked := deviceVersion(t, d), claudeSpec.SessionTotalVersions
-	claudeSpec.SessionTotalVersions = append(append([]string(nil), checked...), version)
-	t.Cleanup(func() {
-		claudeSpec.SessionTotalVersions = checked
-		if !t.Failed() && !slices.Contains(checked, version) {
-			t.Logf("claude %s reports a running total; it may be added to claudeSessionTotalVersions", version)
-		}
-	})
+	version := deviceVersion(t, d)
+	t.Logf("claude %s, recorded: %v", version, slices.Contains(claudeSpec.SessionTotalVersions, version))
+	deviceCountsAs(t, version, true)
 	e.set(deviceAnswer{stop: "end_turn", input: 100000, output: 1000})
 	session := ""
 	for i := 1; i <= 3; i++ {
@@ -322,6 +328,8 @@ func TestDeviceEachTurnOfAResumedSessionHasItsOwnCostAndCap(t *testing.T) {
 
 func TestDeviceAModelWithoutAKnownPriceStillReportsAnAmount(t *testing.T) {
 	e, d := deviceSetup(t)
+	version := deviceVersion(t, d)
+	deviceCountsAs(t, version, true)
 	local := newDeviceClaude(t, e, fmt.Sprintf(`{"env":{"ANTHROPIC_BASE_URL":%q,"ANTHROPIC_AUTH_TOKEN":"example-local"}}`, e.URL))
 	e.set(deviceAnswer{stop: "end_turn", input: 100000, output: 1000})
 	for name, c := range map[string]deviceClaude{"a gateway": d, "a local endpoint": local} {
@@ -355,6 +363,11 @@ func TestDeviceAModelWithoutAKnownPriceStillReportsAnAmount(t *testing.T) {
 	}
 	if own := deviceTurnCost(t, h); own != 0.21 || deviceMarks(h) != decide.PriceListed+" "+decide.CountedDifference {
 		t.Errorf("after a model switch: own cost %v, %s", own, deviceMarks(h))
+	}
+	deviceCountsAs(t, version, false)
+	h = d.turn(t, "claude-sonnet-5-5", 0.30)
+	if own := deviceTurnCost(t, h); own != 0.84 || deviceMarks(h) != decide.PriceGuessed+" "+decide.CountedVersionNotChecked {
+		t.Errorf("a version not on the list: own cost %v, %s", own, deviceMarks(h))
 	}
 }
 
