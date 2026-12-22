@@ -2108,7 +2108,13 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
      JSON body `{"action": "enable"|"disable", "id": "<schedule id>"}` (plus
      optional `"revision"` on `enable`). Returns `{"schemaVersion": 2,
      "preview": ...}` or `{"schemaVersion": 2, "result": ...}` (`unchanged`,
-     `refused`, or `review_again`). An unknown schedule returns `404`.
+     `refused`, or `review_again`). An unknown schedule returns `404`. When
+     the executor state is not `recent`, an `enable` preview says in `lines`
+     that the schedule will not fire until an executor runs (or, while a run is
+     recorded as going, that it fires only while one runs), and adds a line,
+     marked in `caveats`, with the executor sentence and command that
+     [adding](#adding-a-schedule) reports. The `done` result's `text` says the
+     same, read again at confirm.
   2. `POST api/v2/schedules/confirm` with `X-Keepgoing-Form: <Preview.form>`
      and the same `{"action": ..., "id": ...}` body. The single-use token is
      bound to schedule ID, action, session, and a 2-minute expiry; any

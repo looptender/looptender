@@ -38,6 +38,11 @@ and the route's provider, model, effort and account directory. If any of them
 changes, the schedule stops running (`revision_changed`) until you enable it
 again at its new revision.
 
+Enabling works whether or not an [executor](#run-the-executor) runs. When none
+has made a pass in the last few minutes, `enable` says that the schedule will
+not fire until one runs and names the command that starts one. If a run is
+recorded as going, the executor may only be busy, and it says that instead.
+
 ### Add one in Studio
 
 The core side of adding an agent schedule in Studio is in unreleased source;
@@ -95,8 +100,10 @@ the process exited 0. It is not a judgement that the work was useful.
 
 Studio's **Schedules** page shows the same list: each schedule's state,
 cadence, next and last run, caps and any hold. From a person's local Studio
-session it enables or disables an agent schedule after a review; a command
-schedule is enabled from the terminal. The classic panel has no schedules card.
+session it enables or disables an agent schedule after a review; the review and
+the result for enabling say the same about a missing executor as the terminal
+does. A command schedule is enabled from the terminal. The classic panel has no
+schedules card.
 
 ## Command schedules
 
