@@ -14,6 +14,7 @@ const (
 	progressHoldsName    = "progress-holds.json"
 	maxProgressHolds     = 64
 	maxProgressHoldBytes = 8 << 10
+	progressClockSlack   = time.Minute
 )
 
 type progressHold struct {
@@ -45,9 +46,12 @@ func progressHolds(dir string, through time.Time) []progressHold {
 		return nil
 	}
 	var last time.Time
-	for _, s := range spans {
-		if s.From.IsZero() || s.From.Before(last) || !s.Until.After(s.From) || s.Until.After(through) {
+	for i, s := range spans {
+		if s.From.IsZero() || s.From.Before(last) || !s.Until.After(s.From) {
 			return nil
+		}
+		if s.Until.After(through) {
+			return spans[:i]
 		}
 		last = s.Until
 	}
@@ -70,8 +74,8 @@ func (f File) recordProgressHold(dir string, until time.Time) {
 	}
 }
 
-func (f File) ProgressHeld(dir string, since, until time.Time) time.Duration {
-	if !until.After(since) || f.UpdatedAt.IsZero() {
+func (f File) ProgressHeld(dir string, since, until, now time.Time) time.Duration {
+	if !until.After(since) || f.UpdatedAt.IsZero() || f.UpdatedAt.After(now.Add(progressClockSlack)) {
 		return 0
 	}
 	var held time.Duration

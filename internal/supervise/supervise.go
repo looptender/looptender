@@ -3104,7 +3104,7 @@ func (t *tick) observeProgress() (state.Progress, error) {
 		t.progressPrevObserved = previous.ObservedAt
 		elapsed := t.now.Sub(previous.ObservedAt)
 		missed := min(t.missedTime(), elapsed)
-		held := t.ctl.ProgressHeld(t.loop.StateDir, previous.ObservedAt, t.now.Add(-missed))
+		held := t.ctl.ProgressHeld(t.loop.StateDir, previous.ObservedAt, t.now.Add(-missed), t.now)
 		previous.ChangedAt = previous.ChangedAt.Add(missed)
 		previous.Held += held
 		t.progressCounted = elapsed - missed - held

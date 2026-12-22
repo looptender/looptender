@@ -16,8 +16,9 @@ const LaneProgressName = "lane-progress.json"
 var ErrLaneProgress = errors.New("lane progress record unavailable; inspect private lane-progress.json, runtime access and host clock")
 
 type ProgressEvidence struct {
-	Kind string    `json:"kind"`
-	At   time.Time `json:"at"`
+	Kind string        `json:"kind"`
+	At   time.Time     `json:"at"`
+	Held time.Duration `json:"-"`
 }
 
 type LaneProgress struct {
@@ -169,17 +170,20 @@ func NoteGitProgress(dir string, now time.Time, dryRun bool) error {
 
 func ExtendProgressForLanes(dir string, p Progress, lanes LaneProgress, e ProgressEvidence, timeout time.Duration, max int, now time.Time, dryRun bool) (Progress, LaneProgress, bool, error) {
 	used := LaneExtensionsUsed(&lanes)
-	at, ok := decide.ExtendForLanes(decide.LaneExtension{ChangedAt: p.TimeoutStart(), EvidenceAt: e.At, Now: now, Timeout: timeout, Used: used, Max: max})
+	held := min(e.Held, p.Held)
+	_, ok := decide.ExtendForLanes(decide.LaneExtension{ChangedAt: p.TimeoutStart(), EvidenceAt: e.At.Add(held), Now: now, Timeout: timeout, Used: used, Max: max})
 	if !ok {
 		return p, lanes, false, nil
 	}
+	at := e.At
 	if at.After(p.ObservedAt) {
 		at = p.ObservedAt
 	}
+	held = min(held, p.ObservedAt.Sub(at))
 	if used == 0 {
 		lanes.GitChangedAt = p.ChangedAt
 	}
-	p.ChangedAt, p.Held = at, 0
+	p.ChangedAt, p.Held = at, held
 	lanes.Extensions, lanes.ExtendedAt = used+1, now
 	lanes.Counted = &ProgressEvidence{Kind: e.Kind, At: at}
 	if !dryRun {

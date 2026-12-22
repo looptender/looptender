@@ -100,3 +100,21 @@ func TestNoProgressHoldCannotRenewExpiredTime(t *testing.T) {
 		t.Fatalf("resume granted time after expiry: %+v", got)
 	}
 }
+
+func TestNoProgressTimeoutSurvivesCorrectedClockJump(t *testing.T) {
+	w := newWorld(t, true, false)
+	start := time.Now().UTC().Add(-48 * time.Hour)
+	progressTick(t, w, start, "same")
+	setProgressHold(t, w.dir, control.File{Enabled: true, Paused: true, UpdatedAt: start.Add(5 * time.Minute)})
+	if _, err := control.Update(w.dir, func(f *control.File) { f.Paused = false }); err != nil {
+		t.Fatal(err)
+	}
+	for m := 10; m < 60; m += 10 {
+		if got := progressTick(t, w, start.Add(time.Duration(m)*time.Minute), "same"); got.Action == "await_user" {
+			t.Fatalf("held early at %d minutes: %s", m, got.Reason)
+		}
+	}
+	if got := progressTick(t, w, start.Add(time.Hour), "same"); got.Action != "await_user" {
+		t.Fatalf("a corrected clock jump stopped the timeout: %+v", got)
+	}
+}
