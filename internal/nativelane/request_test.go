@@ -90,8 +90,8 @@ func TestStartRequestedStartsEachRequestAtMostOnce(t *testing.T) {
 	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	dir := t.TempDir()
 	enableCodex(t, dir, 3, 10)
-	want := map[string]bool{"docs": true, "tests": true}
-	for id := range want {
+	want := []string{"docs", "tests"}
+	for _, id := range want {
 		if _, err := RequestSpawn(codexRequest(t, dir, id), now); err != nil {
 			t.Fatal(err)
 		}
@@ -110,10 +110,9 @@ func TestStartRequestedStartsEachRequestAtMostOnce(t *testing.T) {
 			t.Fatalf("start %d did not use Codex", i)
 		}
 		id := c.Env[EnvLaneID]
-		if !want[id] {
-			t.Fatalf("unexpected or repeated start for %q", id)
+		if id != want[i] {
+			t.Fatalf("start %d used lane %q, want %q", i, id, want[i])
 		}
-		want[id] = false
 		if f.startedDir[i] != TurnDir(dir, id) || c.Workdir != filepath.Join(LaneDir(dir, id), worktreeName) ||
 			c.Env[EnvHandoff] != HandoffPath(dir, id) || len(c.AddDirs) != 1 || c.AddDirs[0] != OutDir(dir, id) {
 			t.Fatalf("incorrect turn, worktree or handoff paths for %q", id)
@@ -127,7 +126,7 @@ func TestStartRequestedStartsEachRequestAtMostOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for id := range want {
+	for _, id := range want {
 		if l, ok := rec.Find(id); !ok || l.State != Running {
 			t.Fatalf("expected %q running, got %+v", id, l)
 		}
