@@ -1,6 +1,6 @@
 # Tell an idle coordinator that lane slots are free
 
-**Decided on 2026-12-22. Not built yet.** The owner approved all three recommendations, [listed at the end](#decided-2026-12-22).
+**Decided on 2026-12-22.** In unreleased source, opt-in and fixture-tested only: [free lane slots](../operations.md#free-lane-slots) describes what is built. Setup in Studio does not propose the number yet. The owner approved all three recommendations, [listed at the end](#decided-2026-12-22).
 
 ## The gap
 

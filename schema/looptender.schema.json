@@ -216,6 +216,10 @@
               "minimum": 0,
               "maximum": 20
             },
+            "lane_slots": {
+              "type": "integer",
+              "anyOf": [{ "const": 0 }, { "minimum": 2, "maximum": 50 }]
+            },
             "unread_worktree_checks": {
               "type": "integer",
               "minimum": 0,
