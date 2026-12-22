@@ -97,7 +97,7 @@ It is off by default. Existing configurations behave exactly as before: a no-pro
 
 - **The hold reason** reads `no Git progress within loop.limits.no_progress_timeout, and no lane started or finished a turn; …`, or `…, and the lane extensions allowed without Git progress (progress.lane_extensions) are spent; …`. Both keep the `no Git progress within` prefix that history classifies by.
 - **`status`** prints `last Git progress <time>; extended by lane activity until <time> (a lane finished a turn); lane extensions 1 of 3 used since the last Git progress`.
-- **`status --json`** adds `lanes`, `changedBy`, `laneExtensions` (`used`, `max`), `gitChangedAt` and, while an extension is in force, `extendedUntil` to `progressAllowance`. the limit counts from `changedAt` plus any excluded time on hold (`heldNs`, unreleased). `changedBy` is one of:
+- **`status --json`** adds `lanes`, `changedBy`, `laneExtensions` (`used`, `max`), `gitChangedAt` and, while an extension is in force, `extendedUntil` to `progressAllowance`. The limit counts from `changedAt` plus any excluded time on hold (`heldNs`, unreleased). `changedBy` is one of:
   - `git`: a Git change or the start of the count;
   - `lane_started` or `lane_finished`;
   - `looptender_lane_started` or `looptender_lane_finished`;
