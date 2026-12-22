@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -166,6 +167,27 @@ func TestStudioAskSuggestsMostWeeklyRoom(t *testing.T) {
 	}
 	if studioAskSuggestion([]studioAskChoice{{Account: "x", Provider: "antigravity"}}) != nil {
 		t.Fatal("suggested an account Ask cannot answer on")
+	}
+}
+
+func TestStudioAskOffersTheCurrentClaudeModels(t *testing.T) {
+	w, _ := studioAskWorld(t, true)
+	rec := w.request(http.MethodGet, studioAskPrefix+"settings", "", nil)
+	var got studioAskSettings
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || len(got.Choices) == 0 {
+		t.Fatalf("settings: %d %s", rec.Code, rec.Body)
+	}
+	models := got.Choices[0].Models
+	for _, id := range []string{"claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-fable-5-2", "claude-opus-5-5", "claude-opus-5-6"} {
+		if !slices.Contains(models, id) {
+			t.Errorf("%s is not offered: %v", id, models)
+		}
+	}
+	if got.Suggested == nil || got.Suggested.Model != "claude-haiku-5-5" || got.Suggested.Effort != "low" || models[0] != got.Suggested.Model {
+		t.Errorf("suggested %+v, first model %s", got.Suggested, models[0])
+	}
+	if last := models[len(models)-1]; last != "claude-opus-5-6" {
+		t.Errorf("last model = %s", last)
 	}
 }
 

@@ -166,7 +166,7 @@ Model names and families are hardcoded in these places [repo]:
 
 | Place | What | Used for |
 |---|---|---|
-| `cmd/looptender/studio_ask.go:29-35` | Ask's three Claude model IDs and its suggested route | Which models Ask offers |
+| `cmd/looptender/studio_ask.go:29-35` | Ask's Claude model IDs and its suggested route | Which models Ask offers |
 | `cmd/looptender/cortex_audit.go:21` | `claude-haiku-5-5` as the audit default | A default |
 | `cmd/looptender/studio_work_new.go:540-572` | Family and tier by substring: `opus` > `sonnet` > `haiku`; Gemini by code name (`carbon`, `neon`, `argon`, `hydrogen`, `flash`); OpenAI by `gpt-`, `codex`, `mini`, `nano`, `pro` | The "lane uses a stronger model than its parent" confirmation |
 | `internal/config/antigravity_model.go:14-29` | Opus refusal; Antigravity quota family by prefix (`gemini-` or `claude-`/`gpt-` = `3p`) | A limit decision (`internal/adapter/runner/antigravity_limits.go:177`, `195`) |
