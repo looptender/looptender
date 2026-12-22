@@ -77,6 +77,26 @@ looptender schedule daemon    # evaluate about once a minute until stopped
   `schedule daemon` with launchd, systemd or Windows services is a later,
   optional helper, as for the loop daemon.
 
+### Which routes a schedule may be added on
+
+`schedule add` in a terminal and Studio use one check. Adding an agent
+schedule is refused, and nothing is saved, when its route:
+
+- is not in the standard route list, or the list cannot be read;
+- is switched off in that list;
+- is metered, because an owned schedule has no spending limit;
+- declares a billing basis that does not match its account folder.
+
+An account folder whose settings cannot be read does not refuse the route: its
+declared billing stands. A command job has no route and is not checked.
+
+The check applies when a schedule is added, and only then. `enable`, `run-now`
+and the executor do not look at a route's billing or whether it is switched
+off, and neither is part of the revision. A schedule whose route is switched
+off or becomes metered later, or that was added before this check, keeps
+running, can still be enabled, and is never disabled, moved or deleted for it.
+A person stops it with `schedule disable`.
+
 ## Adding from Studio
 
 Studio can add an agent schedule. It is the same `add`: the same validation,
@@ -101,10 +121,9 @@ importing are not offered there.
 - **Unclear saves.** If saving reports an error, Studio reads the store back.
   Absent means not saved. Present, or unreadable, is reported as unclear, with
   the `id` to look for; nothing is retried.
-- **Stricter about routes than the terminal.** Studio does not offer a route
-  that is switched off, one that is metered (an owned schedule has no spending
-  limit) or one whose declared billing does not match its account folder.
-  `schedule add` in a terminal checks only that the provider is supported.
+- **The same routes as the terminal.** Studio does not offer a route that
+  `schedule add` [would refuse](#which-routes-a-schedule-may-be-added-on), and
+  gives the reason.
 - **No executor.** The choices, the review and the result all say when no
   executor has run recently, and name the command a person runs. Studio
   installs and starts nothing.
