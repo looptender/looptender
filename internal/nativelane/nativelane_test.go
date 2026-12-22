@@ -26,12 +26,46 @@ func TestClassifyNeverTreatsATurnEndAsCompletion(t *testing.T) {
 		{"clean, handoff waiting", Turn{Read: true, Clean: true}, Handoff{Valid: true, Outcome: "waiting"}, Settled, "waiting", ""},
 		{"clean, no handoff", Turn{Read: true, Clean: true}, Handoff{}, NoHandoff, "", ""},
 		{"error with class", Turn{Read: true, Class: decide.ErrRateLimit}, Handoff{Valid: true, Outcome: "complete"}, Errored, "", string(decide.ErrRateLimit)},
+		{"refusal", Turn{Read: true, Class: decide.ErrRefused}, Handoff{Valid: true, Outcome: "complete"}, Errored, "", string(decide.ErrRefused)},
 		{"error without class", Turn{Read: true}, Handoff{}, Errored, "", string(decide.ErrUnknown)},
 	} {
 		s, o, cl := Classify(c.turn, c.handoff)
 		if s != c.state || o != c.outcome || cl != c.class {
 			t.Errorf("%s: got %s/%s/%s, want %s/%s/%s", c.name, s, o, cl, c.state, c.outcome, c.class)
 		}
+	}
+}
+
+func TestSettleCodexRefusalOverridesCompleteHandoff(t *testing.T) {
+	dir := t.TempDir()
+	writeLanes(t, dir, Lane{ID: "docs", Route: "primary", Adapter: "codex", State: Running})
+	turn := TurnDir(dir, "docs")
+	valid := `{"assignment":"docs","assignmentRevision":1,"declaredBy":"docs","declaredAt":"2030-01-02T03:04:05Z","outcome":"complete","availability":"available","blocker":"none","evidenceRefs":["example/evidence.md"],"remainingRefs":[],"dependencyRefs":[],"nextOwner":"coordinator"}`
+	for path, body := range map[string]string{
+		filepath.Join(turn, "run.json"): "{}",
+		filepath.Join(turn, "stdout"):   `{"type":"turn.failed","error":{"code":"cyberPolicy"}}`,
+		filepath.Join(turn, "exit"):     "1",
+		HandoffPath(dir, "docs"):        valid,
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if h := readHandoff(dir, "docs"); !h.Valid || h.Outcome != "complete" {
+		t.Fatalf("completion handoff: %+v", h)
+	}
+	if _, err := Settle(context.Background(), dir, codexResolver, exampleObserved, true); err != nil {
+		t.Fatal(err)
+	}
+	f, _, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l, ok := f.Find("docs"); !ok || l.State != Errored || l.Outcome != "" || l.ErrorClass != string(decide.ErrRefused) {
+		t.Fatalf("persisted lane: %+v", l)
 	}
 }
 

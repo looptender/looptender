@@ -90,35 +90,55 @@ func TestStartRequestedStartsEachRequestAtMostOnce(t *testing.T) {
 	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	dir := t.TempDir()
 	enableCodex(t, dir, 3, 10)
-	for _, id := range []string{"docs", "tests"} {
+	want := map[string]bool{"docs": true, "tests": true}
+	for id := range want {
 		if _, err := RequestSpawn(codexRequest(t, dir, id), now); err != nil {
 			t.Fatal(err)
 		}
 	}
 	f := &fakeSpawn{}
-	if res, err := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, false)); err != nil || len(res) != 0 || len(f.started) != 0 || checkedPendingCount(t, dir) != 2 {
+	if res, err := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, false)); err != nil || len(res) != 0 || len(f.started) != 0 || checkedPendingCount(t, dir) != len(want) {
 		t.Fatalf("started under load: %+v %v", res, err)
 	}
 	res, err := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
-	if err != nil || len(res) != 2 || len(f.started) != 2 || checkedPendingCount(t, dir) != 0 {
+	if err != nil || len(res) != len(want) || len(f.started) != len(want) || checkedPendingCount(t, dir) != 0 {
 		t.Fatalf("start: %+v %v started %d", res, err, len(f.started))
 	}
-	if c := f.started[0].Codex; c.Workdir == "" || c.AddDirs[0] != OutDir(dir, "docs") {
-		t.Fatalf("lane agent %+v", c)
+	for i, agent := range f.started {
+		c := agent.Codex
+		if agent.Adapter != "codex" || c == nil {
+			t.Fatalf("start %d did not use Codex", i)
+		}
+		id := c.Env[EnvLaneID]
+		if !want[id] {
+			t.Fatalf("unexpected or repeated start for %q", id)
+		}
+		want[id] = false
+		if f.startedDir[i] != TurnDir(dir, id) || c.Workdir != filepath.Join(LaneDir(dir, id), worktreeName) ||
+			c.Env[EnvHandoff] != HandoffPath(dir, id) || len(c.AddDirs) != 1 || c.AddDirs[0] != OutDir(dir, id) {
+			t.Fatalf("incorrect turn, worktree or handoff paths for %q", id)
+		}
 	}
-	StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
-	if len(f.started) != 2 {
-		t.Fatalf("started %d times", len(f.started))
+	res, err = StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
+	if err != nil || len(res) != 0 || len(f.started) != len(want) {
+		t.Fatalf("second check: %+v %v started %d times", res, err, len(f.started))
 	}
-	rec, _, _ := Load(dir)
-	if l, _ := rec.Find("docs"); l.State != Running {
-		t.Fatalf("lane %+v", l)
+	rec, _, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id := range want {
+		if l, ok := rec.Find(id); !ok || l.State != Running {
+			t.Fatalf("expected %q running, got %+v", id, l)
+		}
 	}
 
-	os.WriteFile(requestPath(dir, "docs"), []byte(`{"version":1,"id":"docs","loop":"example-loop","route":"primary","repo":"/example/repo","base":"origin/main","branch":"lt/docs","requestedAt":"2030-01-02T03:04:05Z","prompt":"again"}`), 0o600)
-	res, _ = StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
-	if len(f.started) != 2 || len(res) != 1 || !strings.Contains(res[0].Refused, "already exists") || checkedPendingCount(t, dir) != 0 {
-		t.Fatalf("a request left behind for a recorded lane: %+v started %d", res, len(f.started))
+	if err := os.WriteFile(requestPath(dir, "docs"), []byte(`{"version":1,"id":"docs","loop":"example-loop","route":"primary","repo":"/example/repo","base":"origin/main","branch":"lt/docs","requestedAt":"2030-01-02T03:04:05Z","prompt":"again"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err = StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
+	if err != nil || len(f.started) != len(want) || len(res) != 1 || !strings.Contains(res[0].Refused, "already exists") || checkedPendingCount(t, dir) != 0 {
+		t.Fatalf("a request left behind for a recorded lane: %+v %v started %d", res, err, len(f.started))
 	}
 }
 
