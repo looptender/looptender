@@ -1,7 +1,13 @@
 # Route-order profiles and an Accounts page that says what it governs (design)
 
-Status: **decided 2026-12-14** ([below](#decided-2026-12-14)). Nothing here is
-built. Owner direction, 2026-12-13: different coordinators should be able to
+Status: **decided 2026-12-14** ([below](#decided-2026-12-14)). On main: slice
+1a, adding routes in Studio (slice 1b, #1163), and loops reading a profile from
+the list ([routes](../routes.md#profiles-unreleased)). Still open: the add
+review does not show each loop's new at-limit line, no command or Studio
+control writes a profile, and a profile cannot be assigned to a project. The
+sections after the decision describe the state when they were written.
+
+Owner direction, 2026-12-13: different coordinators should be able to
 follow different orders, set in Studio, "becasue soemtimes we dont want them
 falling back. to claude code if theyre already on codex", and "like project
 level account profles". Line numbers below are for `origin/main` at 993355b1.

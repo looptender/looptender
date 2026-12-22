@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -209,17 +211,17 @@ func TestPanelAccountByIDOrHandle(t *testing.T) {
 	}
 }
 
-func TestPanelAccountHandleIsTheRowStudioShows(t *testing.T) {
+func sharedLoginCatalog(t *testing.T) (dir string, first, second, alone accounts.Entry) {
+	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(root, "catalog")
+	dir = filepath.Join(root, "catalog")
 	cli := filepath.Join(root, "fixture-cli")
 	if err := os.WriteFile(cli, []byte("fictional stand-in"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	var first, second, alone accounts.Entry
 	if err := accounts.Update(dir, func(f *accounts.File) error {
 		now := time.Now().UTC()
 		first = accounts.NewEntry(*f, accounts.Entry{Label: "example-codex-1", Provider: "codex", Mode: "inherited", CLI: cli, Workdir: root}, "", now, os.Environ())
@@ -242,6 +244,15 @@ func TestPanelAccountHandleIsTheRowStudioShows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return dir, first, second, alone
+}
+
+func TestPanelAccountHandleIsTheRowStudioShows(t *testing.T) {
+	dir, first, second, alone := sharedLoginCatalog(t)
+	f, err := accounts.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	logins, err := accounts.LoadLogins(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -258,6 +269,62 @@ func TestPanelAccountHandleIsTheRowStudioShows(t *testing.T) {
 		got := panelAccountHandle(dir, value)
 		if got != want || !rows[got] {
 			t.Errorf("%q opens Studio on %q, want the row %q", value, got, want)
+		}
+	}
+}
+
+func TestSavedStudioAccountAddress(t *testing.T) {
+	dir, first, second, alone := sharedLoginCatalog(t)
+	f, err := accounts.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, d := newStudioWorld(t, "")
+	d.accountsDir = dir
+	selected := regexp.MustCompile(`<tr [^>]*data-account-id="([^"]*)"[^>]*data-account-selected`)
+	const missing = "No such account. Showing all accounts."
+	open := func(query string) (string, []string) {
+		t.Helper()
+		rec := w.request(http.MethodGet, "studio/"+query, "", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d", query, rec.Code)
+		}
+		ids := []string{}
+		for _, m := range selected.FindAllStringSubmatch(rec.Body.String(), -1) {
+			ids = append(ids, m[1])
+		}
+		return rec.Body.String(), ids
+	}
+	pages := []string{"accounts?account=", "board?view=accounts&account="}
+	for _, page := range pages {
+		for handle, row := range map[string]string{
+			f.Handle(first.ID):  f.Handle(first.ID),
+			f.Handle(second.ID): f.Handle(first.ID),
+			f.Handle(alone.ID):  f.Handle(alone.ID),
+		} {
+			body, ids := open(page + handle)
+			if !slices.Equal(ids, []string{row}) || strings.Contains(body, missing) {
+				t.Errorf("%s%s marks %q, want the row %q and no missing notice", page, handle, ids, row)
+			}
+		}
+		if body, ids := open(page); len(ids) != 0 || strings.Contains(body, missing) {
+			t.Errorf("%s without an account marks %q", page, ids)
+		}
+	}
+
+	if err := accounts.Update(dir, func(f *accounts.File) error {
+		f.Entries = slices.DeleteFunc(f.Entries, func(e accounts.Entry) bool { return e.ID == alone.ID })
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.h.studio.forget()
+	for _, page := range pages {
+		for _, handle := range []string{f.Handle(alone.ID), strings.Repeat("c", 32), "%3Cb%3E"} {
+			body, ids := open(page + handle)
+			if len(ids) != 0 || !strings.Contains(body, missing) || !strings.Contains(body, `data-account-id="`+f.Handle(first.ID)+`"`) {
+				t.Errorf("%s%s marks %q, want the missing notice above the other accounts", page, handle, ids)
+			}
 		}
 	}
 }
