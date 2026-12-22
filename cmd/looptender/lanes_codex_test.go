@@ -420,6 +420,18 @@ func checkedPendingCount(t *testing.T, dir string) int {
 	return n
 }
 
+func TestMigrateKnowsTheLaneRequestLock(t *testing.T) {
+	x := newCodexRequestFixture(t)
+	x.request("docs")
+	name := nativelane.RequestLockName + ".lock"
+	if _, err := os.Lstat(filepath.Join(nativelane.RequestsDir(x.stateDir), name)); err != nil {
+		t.Fatal(err)
+	}
+	if !migrateIsLock(name) {
+		t.Fatalf("%s must be registered in migrateLockNames", name)
+	}
+}
+
 func TestIncompleteLaneRequestScan(t *testing.T) {
 	x := newCodexRequestFixture(t)
 	x.request("docs")

@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/lock"
 )
 
 func codexRequest(t *testing.T, dir, id string) Request {
@@ -553,5 +555,131 @@ func TestAdmissionReservesLastRequestEntry(t *testing.T) {
 		if _, err := RequestSpawn(codexRequest(t, dir, "retry"), now); err != nil {
 			t.Fatal("capacity did not recover", err)
 		}
+	}
+}
+
+func TestAdmissionSurvivesAScanInterruptedByAnotherRequest(t *testing.T) {
+	dir := t.TempDir()
+	enableCodex(t, dir, 10, 20)
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	for i := range maxDirEntries - 1 {
+		if err := os.WriteFile(filepath.Join(RequestsDir(dir), fmt.Sprintf(".tmp-full-%04d", i)), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	firstRequest, secondRequest := codexRequest(t, dir, "first"), codexRequest(t, dir, "second")
+	staged, contended := make(chan struct{}), make(chan struct{})
+	link, secondDone, firstDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var firstErr error
+	firstReads := 0
+	first := requestSteps{
+		read: func(f *os.File, limit int) ([]string, error) {
+			names, err := f.Readdirnames(limit)
+			if firstReads++; firstReads == 2 {
+				close(staged)
+				<-link
+			}
+			return names, err
+		},
+		wait: func() bool {
+			close(contended)
+			<-secondDone
+			return true
+		},
+	}
+	overlapped := false
+	secondReads := 0
+	second := requestSteps{
+		read: func(f *os.File, limit int) ([]string, error) {
+			names, err := f.Readdirnames(limit)
+			secondReads++
+			if secondReads == 1 {
+				go func() {
+					defer close(firstDone)
+					_, firstErr = requestSpawn(firstRequest, now, first)
+				}()
+				select {
+				case <-staged:
+					overlapped = true
+				case <-contended:
+				}
+				return names, err
+			}
+			if !overlapped {
+				return names, err
+			}
+			close(link)
+			<-firstDone
+			after, readErr := os.ReadDir(f.Name())
+			if readErr != nil {
+				return nil, readErr
+			}
+			present := make(map[string]bool, len(after))
+			for _, e := range after {
+				present[e.Name()] = true
+			}
+			return slices.DeleteFunc(names, func(n string) bool { return !present[n] }), err
+		},
+		wait: func() bool { return false },
+	}
+	_, secondErr := requestSpawn(secondRequest, now, second)
+	close(secondDone)
+	<-firstDone
+	if n, err := PendingCount(dir); err != nil || n != 1 {
+		t.Fatalf("%d pending, scan %v; first %v, second %v", n, err, firstErr, secondErr)
+	}
+	if secondErr != nil || !errors.Is(firstErr, ErrCap) {
+		t.Fatalf("first %v, second %v", firstErr, secondErr)
+	}
+}
+
+func TestHeldRequestLockDoesNotHangTheCaller(t *testing.T) {
+	dir := t.TempDir()
+	enableCodex(t, dir, 2, 4)
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	held, err := lock.AcquireNamed(RequestsDir(dir), RequestLockName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Release()
+	steps := requestSteps{read: (*os.File).Readdirnames, wait: waitUpTo(2 * requestLockRetry)}
+	if _, err := requestSpawn(codexRequest(t, dir, "docs"), now, steps); !errors.Is(err, ErrRequestBusy) {
+		t.Fatal(err)
+	}
+	if n := checkedPendingCount(t, dir); n != 0 {
+		t.Fatal("a busy call wrote a request", n)
+	}
+	if err := held.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RequestSpawn(codexRequest(t, dir, "docs"), now); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRequestLockIsNeverARequest(t *testing.T) {
+	dir := t.TempDir()
+	enableCodex(t, dir, 2, 4)
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	if _, err := RequestSpawn(codexRequest(t, dir, "docs"), now); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeSpawn{}
+	res, err := StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
+	if err != nil || len(res) != 1 || len(f.started) != 1 || len(Refusals(dir)) != 0 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	path := filepath.Join(RequestsDir(dir), requestLockFile)
+	if _, err := os.Lstat(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RequestSpawn(codexRequest(t, dir, "tests"), now); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatal(err)
 	}
 }

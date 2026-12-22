@@ -360,8 +360,15 @@ loop's BB thread), it starts nothing.
   entries, including temporary files. If another entry exists, the scan
   is incomplete. Queued starts wait for a complete scan.
   At exactly 4,096 entries the queue is readable, but a new request
-  needs a free entry. Concurrent writers may need to retry after
-  temporary files are removed.
+  needs a free entry. `lanes spawn` checks the caps and the free entry and
+  writes its request while holding `.tmp-admission.lock` in the request
+  folder, the only folder a sandboxed coordinator can write there, so two
+  requests cannot take the same last place. The lock file stays in the
+  folder, is not a request and does not count as an entry; leave it there.
+  The operating system releases the lock when its holder exits. If another
+  process keeps it for 10 seconds, `lanes spawn` requests nothing, says so
+  and exits as deferred, so the caller can try again. The supervisor never
+  waits for this lock.
   An idle coordinator sees unverified child work. Status reports the count
   as unavailable. `lanes list` and lookups of unrecorded IDs fail instead
   of returning a partial list. You can still inspect a recorded lane.

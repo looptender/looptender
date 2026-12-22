@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/textfile"
 )
@@ -37,7 +39,14 @@ const (
 	refusalKept     = 7 * 24 * time.Hour
 	RequestSkew     = time.Minute
 	seenName        = "request-seen.json"
+
+	RequestLockName  = ".tmp-admission"
+	requestLockFile  = RequestLockName + ".lock"
+	requestLockWait  = 10 * time.Second
+	requestLockRetry = 25 * time.Millisecond
 )
+
+var ErrRequestBusy = errors.New("native lanes: another lane request is still being written; try again")
 
 var ErrNoRequestFolder = errors.New("native lanes: the lane request folder is missing; a person runs `looptender lanes enable`, or the loop's supervisor creates it at its next check")
 
@@ -107,7 +116,13 @@ type entry struct {
 
 var errRequestOverflow = errors.New("native lanes: request folder exceeds 4096 entries, including temporary files; scan incomplete")
 
+type readNames func(*os.File, int) ([]string, error)
+
 func listEntries(dir string, checkLimit bool) ([]entry, int, error) {
+	return scanEntries(dir, checkLimit, (*os.File).Readdirnames)
+}
+
+func scanEntries(dir string, checkLimit bool, read readNames) ([]entry, int, error) {
 	f, err := os.Open(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, 0, nil
@@ -118,12 +133,13 @@ func listEntries(dir string, checkLimit bool) ([]entry, int, error) {
 	defer f.Close()
 	limit := maxDirEntries
 	if checkLimit {
-		limit++
+		limit += 2
 	}
-	names, err := f.Readdirnames(limit)
+	names, err := read(f, limit)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, 0, err
 	}
+	names = slices.DeleteFunc(names, func(n string) bool { return n == requestLockFile })
 	var scanErr error
 	if len(names) > maxDirEntries {
 		names = names[:maxDirEntries]
@@ -258,7 +274,46 @@ func writeExclusive(dir, name string, b []byte, beforeLink func() error) error {
 	return os.Link(tmp.Name(), filepath.Join(dir, name))
 }
 
+func acquireRequestLock(dir string, wait func() bool) (*lock.Lock, error) {
+	fi, err := os.Lstat(filepath.Join(dir, requestLockFile))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	if err == nil && !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", requestLockFile)
+	}
+	for {
+		l, err := lock.AcquireNamed(dir, RequestLockName)
+		if !errors.Is(err, lock.ErrHeld) {
+			return l, err
+		}
+		if !wait() {
+			return nil, ErrRequestBusy
+		}
+	}
+}
+
+func waitUpTo(limit time.Duration) func() bool {
+	deadline := time.Now().Add(limit)
+	return func() bool {
+		if !time.Now().Before(deadline) {
+			return false
+		}
+		time.Sleep(requestLockRetry)
+		return true
+	}
+}
+
+type requestSteps struct {
+	read readNames
+	wait func() bool
+}
+
 func RequestSpawn(r Request, now time.Time) (SpawnRequest, error) {
+	return requestSpawn(r, now, requestSteps{read: (*os.File).Readdirnames, wait: waitUpTo(requestLockWait)})
+}
+
+func requestSpawn(r Request, now time.Time, steps requestSteps) (SpawnRequest, error) {
 	if !ValidID(r.ID) || ReservedID(r.ID) {
 		return SpawnRequest{}, errors.New("native lanes: --id must be 1-40 lowercase letters, digits or dashes, and not requests or refused")
 	}
@@ -298,7 +353,15 @@ func RequestSpawn(r Request, now time.Time) (SpawnRequest, error) {
 	if err != nil || !fi.IsDir() {
 		return SpawnRequest{}, ErrNoRequestFolder
 	}
-	entries, total, err := listEntries(RequestsDir(r.StateDir), true)
+	held, err := acquireRequestLock(RequestsDir(r.StateDir), steps.wait)
+	if errors.Is(err, ErrRequestBusy) {
+		return SpawnRequest{}, err
+	}
+	if err != nil {
+		return SpawnRequest{}, fmt.Errorf("native lanes: the request folder could not be locked: %w", err)
+	}
+	defer held.Release()
+	entries, total, err := scanEntries(RequestsDir(r.StateDir), true, steps.read)
 	if err != nil {
 		return SpawnRequest{}, err
 	}
@@ -325,7 +388,7 @@ func RequestSpawn(r Request, now time.Time) (SpawnRequest, error) {
 		return SpawnRequest{}, err
 	}
 	checkStaged := func() error {
-		_, _, err := listEntries(RequestsDir(r.StateDir), true)
+		_, _, err := scanEntries(RequestsDir(r.StateDir), true, steps.read)
 		return err
 	}
 	if err := writeExclusive(RequestsDir(r.StateDir), r.ID+requestSuffix, append(b, '\n'), checkStaged); err != nil {

@@ -351,7 +351,7 @@ func lanesSpawnCommand(e env, args []string) int {
 	if lanesSpawnRequests(cfg) {
 		_, err := nativelane.RequestSpawn(req, lanesNativeDeps.Now())
 		switch {
-		case errors.Is(err, nativelane.ErrCap), errors.Is(err, nativelane.ErrWindowSpent):
+		case errors.Is(err, nativelane.ErrCap), errors.Is(err, nativelane.ErrWindowSpent), errors.Is(err, nativelane.ErrRequestBusy):
 			e.errf("lanes spawn deferred, nothing requested: %v", err)
 			return exitSkipped
 		case err != nil:
