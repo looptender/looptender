@@ -1,0 +1,1 @@
+- Fix: starting a lane from Studio on Fable under an Opus, Sonnet or Haiku loop now asks for the same confirmation as any other stronger model (unreleased). A Claude model name Looptender does not recognise asks too, unless the lane and its loop use the same model, and the review says it cannot tell which is stronger.

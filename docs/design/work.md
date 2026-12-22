@@ -232,7 +232,9 @@ never opens the files behind them:
 
 The lane runs on its route's model and effort. A route stronger than the
 parent's is allowed only when the person confirms it on the review screen
-([decision 6](#decisions-for-the-owner)).
+([decision 6](#decisions-for-the-owner)). The review asks for the same
+confirmation when it cannot compare the two because it does not recognise a
+Claude model's name.
 
 ## Decisions for the owner
 
@@ -249,6 +251,9 @@ items except decision 6, which they changed as written below.
      like owned schedules, so that there is one place to configure an
      account, a model and an effort. This means `lanes spawn` learns to accept
      a route-list id beside `primary` and the loop's fallbacks.
+   - (Since 2026-12-22, owner direction, a coordinator can also start on
+     [an account](studio-new-coordinator.md#an-account-instead-of-a-route) with
+     a listed model, for that coordinator only.)
    - There is no free model picker, in keeping with the 2026-12-01 decision
      to park model choice in the menu.
 3. **What "supervision off" means for a coordinator.**

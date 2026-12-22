@@ -168,7 +168,7 @@ Model names and families are hardcoded in these places [repo]:
 |---|---|---|
 | `cmd/looptender/studio_ask.go:29-35` | Ask's three Claude model IDs and its suggested route | Which models Ask offers |
 | `cmd/looptender/cortex_audit.go:21` | `claude-haiku-5-5` as the audit default | A default |
-| `cmd/looptender/studio_work_new.go:540-572` | Family and tier by substring: `opus` > `sonnet` > `haiku`; Gemini by code name (`carbon`, `neon`, `argon`, `hydrogen`, `flash`); OpenAI by `gpt-`, `codex`, `mini`, `nano`, `pro` | The "lane uses a stronger model than its parent" confirmation |
+| `cmd/looptender/studio_work_new.go:546-623` | Family and tier by substring: `fable` > `opus` > `sonnet` > `haiku`, and a different Claude name it does not recognise also asks; Gemini by code name (`carbon`, `neon`, `argon`, `hydrogen`, `flash`); OpenAI by `gpt-`, `codex`, `mini`, `nano`, `pro` | The "lane uses a stronger model than its parent" confirmation |
 | `internal/config/antigravity_model.go:14-29` | Opus refusal; Antigravity quota family by prefix (`gemini-` or `claude-`/`gpt-` = `3p`) | A limit decision (`internal/adapter/runner/antigravity_limits.go:177`, `195`) |
 | `cmd/looptender/dock_route_plan.go:353-375` | A second Antigravity family rule, by substring, that also counts `oss` as `3p` | The dock's route plan |
 | `internal/state/modelstep.go:39` | `ModelFamily` by token parsing | Model-step bookkeeping |

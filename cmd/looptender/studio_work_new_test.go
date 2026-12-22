@@ -381,6 +381,53 @@ routes:
 	}
 }
 
+func TestStudioWorkNewFableAndUnrecognisedLanesAsk(t *testing.T) {
+	for _, tc := range []struct {
+		name, model, parent, warning string
+	}{
+		{"fable_under_opus", "claude-fable-5-2", "claude-opus-5-6", "stronger model"},
+		{"fable_under_sonnet", "claude-fable-5-2", "claude-sonnet-5-6", "stronger model"},
+		{"fable_under_haiku", "claude-fable-5-2", "claude-haiku-5-5", "stronger model"},
+		{"unrecognised_under_opus", "claude-example-9", "claude-opus-5-6", "does not recognise claude-example-9"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newStudioWorkTestEnv(t, tc.parent, "high", 2, 6)
+			raw, err := os.ReadFile(env.routesPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			routes := strings.Replace(string(raw), "model: claude-opus-5-5", "model: "+tc.model, 1)
+			if err := os.WriteFile(env.routesPath, []byte(routes), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for _, confirmed := range []bool{false, true} {
+				w := env.post(studioWorkNewPrepare, studioWorkNewPrepareRequest{
+					Parent: env.parentKey, ID: "example-lane", Repo: env.repo, Branch: "cb/example-lane", Route: "claude-opus-b", Brief: "Fictional brief.",
+				}, env.formToken(), env.session)
+				var prep studioWorkNewReply
+				if err := json.Unmarshal(w.Body.Bytes(), &prep); err != nil || prep.Preview == nil {
+					t.Fatalf("prepare: %v %s", err, w.Body.String())
+				}
+				if !prep.Preview.StrongerRoute || !strings.Contains(prep.Preview.StrongerRouteWarning, tc.warning) {
+					t.Fatalf("expected a warning containing %q, got %+v", tc.warning, prep.Preview)
+				}
+				w = env.post(studioWorkNewConfirm, studioWorkNewConfirmRequest{Action: studioWorkNewAction, ConfirmStrongerRoute: confirmed}, prep.Preview.Form, env.session)
+				var reply studioWorkNewReply
+				if err := json.Unmarshal(w.Body.Bytes(), &reply); err != nil || reply.Result == nil {
+					t.Fatalf("confirm: %v %s", err, w.Body.String())
+				}
+				want, starts := "refused", 0
+				if confirmed {
+					want, starts = "done", 1
+				}
+				if reply.Result.Outcome != want || env.startCalls != starts {
+					t.Fatalf("confirmed=%v: outcome %q with %d starts, want %q with %d", confirmed, reply.Result.Outcome, env.startCalls, want, starts)
+				}
+			}
+		})
+	}
+}
+
 func TestStudioWorkNewStrongerRouteWarningAndExplicitConfirm(t *testing.T) {
 	env := newStudioWorkTestEnv(t, "claude-sonnet-5-5", "medium", 2, 6)
 
@@ -706,6 +753,20 @@ func TestStudioRouteStrongerThan(t *testing.T) {
 		{"same_model_equal_effort", studioRouteSpec{Model: "claude-sonnet-5-5", Effort: "medium"}, studioRouteSpec{Model: "claude-sonnet-5-5", Effort: "medium"}, false},
 		{"same_model_lower_effort", studioRouteSpec{Model: "claude-sonnet-5-5", Effort: "low"}, studioRouteSpec{Model: "claude-sonnet-5-5", Effort: "medium"}, false},
 		{"haiku_under_sonnet", studioRouteSpec{Model: "claude-haiku-5-5", Effort: "high"}, studioRouteSpec{Model: "claude-sonnet-5-5", Effort: "low"}, false},
+		{"fable_over_opus", studioRouteSpec{Model: "claude-fable-5-2", Effort: "low"}, studioRouteSpec{Model: "claude-opus-5-6", Effort: "high"}, true},
+		{"fable_over_sonnet", studioRouteSpec{Model: "claude-fable-5-2", Effort: "medium"}, studioRouteSpec{Model: "claude-sonnet-5-6", Effort: "medium"}, true},
+		{"fable_over_haiku", studioRouteSpec{Model: "fable", Effort: "medium"}, studioRouteSpec{Model: "haiku", Effort: "medium"}, true},
+		{"opus_under_fable", studioRouteSpec{Model: "claude-opus-5-6", Effort: "high"}, studioRouteSpec{Model: "claude-fable-5-2", Effort: "low"}, false},
+		{"fable_under_fable", studioRouteSpec{Model: "claude-fable-5-2", Effort: "medium"}, studioRouteSpec{Model: "claude-fable-5-1", Effort: "medium"}, false},
+		{"fable_higher_effort", studioRouteSpec{Model: "claude-fable-5-2", Effort: "high"}, studioRouteSpec{Model: "claude-fable-5-2", Effort: "medium"}, true},
+		{"unrecognised_lane", studioRouteSpec{Model: "claude-example-9", Effort: "low"}, studioRouteSpec{Model: "claude-opus-5-6", Effort: "high"}, true},
+		{"unrecognised_lane_by_provider", studioRouteSpec{Provider: "claude-code", Model: "example-9"}, studioRouteSpec{Provider: "claude-code", Model: "claude-opus-5-6"}, true},
+		{"unrecognised_lane_with_another_family_word", studioRouteSpec{Model: "claude-mini-9"}, studioRouteSpec{Model: "claude-haiku-5-5"}, true},
+		{"unrecognised_parent", studioRouteSpec{Model: "claude-opus-5-6"}, studioRouteSpec{Model: "claude-example-9"}, true},
+		{"unrecognised_equal", studioRouteSpec{Model: "claude-example-9", Effort: "medium"}, studioRouteSpec{Model: "Claude-Example-9", Effort: "medium"}, false},
+		{"unrecognised_equal_higher_effort", studioRouteSpec{Model: "claude-example-9", Effort: "high"}, studioRouteSpec{Model: "claude-example-9", Effort: "medium"}, true},
+		{"unnamed_lane_model", studioRouteSpec{Provider: "claude-code"}, studioRouteSpec{Provider: "claude-code", Model: "claude-opus-5-6"}, false},
+		{"other_provider_parent", studioRouteSpec{Model: "claude-example-9"}, studioRouteSpec{Provider: "codex", Model: "gpt-example"}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

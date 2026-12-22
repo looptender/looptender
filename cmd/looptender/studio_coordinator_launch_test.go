@@ -32,6 +32,9 @@ type coordinatorLaunchTest struct {
 	startCtx []bool
 	startOut int
 	telegram bool
+
+	models    []bbModel
+	modelsErr error
 }
 
 func newCoordinatorLaunchTest(t *testing.T) *coordinatorLaunchTest {
@@ -75,6 +78,9 @@ func newCoordinatorLaunchTest(t *testing.T) *coordinatorLaunchTest {
 		return realGit(ctx, repo, args...)
 	}
 	studioCoordinatorTelegram = func() bool { return x.telegram }
+	oldModels := studioCoordinatorListModels
+	t.Cleanup(func() { studioCoordinatorListModels = oldModels })
+	studioCoordinatorListModels = func(context.Context) ([]bbModel, error) { return x.models, x.modelsErr }
 	studioCoordinatorStart = func(ctx context.Context, cfgPath string) (int, string) {
 		x.mu.Lock()
 		defer x.mu.Unlock()
