@@ -55,6 +55,25 @@ func studioPageTools(t *testing.T) (string, string) {
 	return node, abs
 }
 
+func (s studioAwayWorld) servedLoopTitle(t *testing.T, name string) string {
+	t.Helper()
+	rec := s.w.request(http.MethodGet, studioPagePrefix+"loops", "", nil)
+	var list struct {
+		Loops []struct{ Name, Title string }
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("loops = %d %v", rec.Code, err)
+	}
+	for _, l := range list.Loops {
+		if l.Name == name && l.Title != "" && l.Title != name {
+			t.Logf("%s is titled %q", name, l.Title)
+			return l.Title
+		}
+	}
+	t.Fatalf("no title for %s: %s", name, rec.Body.String())
+	return ""
+}
+
 func (s studioAwayWorld) shownSummary(t *testing.T, node, jsdom string) studioAwayShown {
 	t.Helper()
 	get := func(path string) []byte {
@@ -128,12 +147,13 @@ func TestPinnedStudioShowsPermissionNoticesThatDidNotArrive(t *testing.T) {
 	}
 	retry(away.NoticeFailed, minute(2))
 
+	title := s.servedLoopTitle(t, "example-loop")
 	const again = " It is sent again only if the prompt still waits. It is not in the Telegram count yet. Loop name: example-loop"
 	const ended = " It is already in the Telegram count. If the prompt still waits, answer it in BB. Loop name: example-loop"
 	want := []studioAwayRow{
-		{"Example loop", "Not delivered · tries again from 09:04", "The notice did not reach Telegram. Sent 1 time, last at 09:03." + again},
-		{"Example loop", "Delivery unknown · tries again from 09:04", "Telegram did not confirm the notice, so it may or may not have arrived. Sent 1 time, last at 09:03." + again},
-		{"Example loop", "Not delivered · tries again from 09:07", "The notice did not reach Telegram. Sent 2 times, last at 09:02." + again},
+		{title, "Not delivered · tries again from 09:04", "The notice did not reach Telegram. Sent 1 time, last at 09:03." + again},
+		{title, "Delivery unknown · tries again from 09:04", "Telegram did not confirm the notice, so it may or may not have arrived. Sent 1 time, last at 09:03." + again},
+		{title, "Not delivered · tries again from 09:07", "The notice did not reach Telegram. Sent 2 times, last at 09:02." + again},
 	}
 	shown := s.shownSummary(t, node, jsdom)
 	if shown.Heading != "Permission notices" || !reflect.DeepEqual(shown.Notices, want) || len(shown.Telegram) != 0 {
@@ -150,8 +170,8 @@ func TestPinnedStudioShowsPermissionNoticesThatDidNotArrive(t *testing.T) {
 		t.Fatalf("back = %d %s", code, errs)
 	}
 	want = []studioAwayRow{
-		{"Example loop", "Not delivered · not sent again", "The notice did not reach Telegram. Sent 1 time, last at 09:03." + ended},
-		{"Example loop", "Delivery unknown · not sent again", "Telegram did not confirm the notice, so it may or may not have arrived. Sent 1 time, last at 09:03." + ended},
+		{title, "Not delivered · not sent again", "The notice did not reach Telegram. Sent 1 time, last at 09:03." + ended},
+		{title, "Delivery unknown · not sent again", "Telegram did not confirm the notice, so it may or may not have arrived. Sent 1 time, last at 09:03." + ended},
 	}
 	shown = s.shownSummary(t, node, jsdom)
 	if shown.Title != "While you were away" || !reflect.DeepEqual(shown.Notices, want) {
