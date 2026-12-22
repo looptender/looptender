@@ -1,6 +1,6 @@
 # Tell an idle coordinator that lane slots are free
 
-**Proposed. Nothing here is built.** Three decisions are [listed at the end](#decisions-needed).
+**Decided on 2026-12-22. Not built yet.** The owner approved all three recommendations, [listed at the end](#decided-2026-12-22).
 
 ## The gap
 
@@ -21,7 +21,7 @@ Nothing else catches the case. Stall nudges are for a session in a turn, and [id
 
 A coordinator that forgets its list would also forget to declare it. A fix that depends on a fresh declaration would miss the case above.
 
-## Recommendation
+## The design
 
 A person says how many lanes the loop is expected to keep busy:
 
@@ -82,8 +82,8 @@ One pull request in Core: the key and its validation, one rule in the decision e
 
 Older builds refuse a configuration with an unknown key, so every device that reads the loop's configuration is updated before the key is added.
 
-## Decisions needed
+## Decided 2026-12-22
 
-1. **Send this notice at all?** Recommended: yes, as described, at most once per change in the working lanes.
-2. **Which loops get it?** Recommended: only loops with `lane_slots` set. Setup for a new coordinator proposes it and shows it for review. An existing coordinator gets it when a person adds the key. The alternative is on by default for every loop that has lanes, which would change loops nobody reviewed.
-3. **What number should setup propose?** Recommended: 4, or the `lanes enable` running cap when that is lower.
+1. **Send the notice.** At most once per change in the set of working lanes.
+2. **Only loops with `lane_slots` set get it.** Setup for a new coordinator proposes it and shows it for review. An existing coordinator gets it when a person adds the key.
+3. **Setup proposes 4**, or the `lanes enable` running cap when that is lower.
