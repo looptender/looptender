@@ -617,6 +617,25 @@ catalog unchanged.
 The comparison covers the HTTP handlers with a stand-in runner. Browser
 interaction with Core, installed behavior and live sign-in remain open.
 
+## Adding a schedule from Studio
+
+`TestStudioScheduleAddMatchesThePinnedStudioAndTheTerminal` adds a schedule
+through Core's panel handler with fictional routes. It checks each request and
+reply against the pinned Studio's schema: the options, a refused switched-off
+route, a refused metered route, the review, the save, the schedule list and the
+enable review. After the save and again after enabling, it compares the schedule
+with `looptender schedule list --json`: same id, name and revision, disabled and
+then enabled.
+
+On 2026-12-22 the page in Studio `42f0d2fdc3bd` was also run in Chromium
+against Core `4c35834a469a`, at desktop and phone sizes, with the built command
+as the terminal and a stand-in for the agent. A requested run started the
+stand-in once, with the typed prompt, folder, model and effort. A changed route,
+an expired review, another schedule's review and a made-up review were each
+refused, and nothing was saved. Read-only and agent sessions were not offered
+the button. That browser run is not in CI. An installed build, a live agent
+session and a slot started on time by `looptender schedule daemon` remain open.
+
 ## New coordinator on an account
 
 `TestStudioCoordinatorRepliesMatchThePinnedStudio` sends the options, review
