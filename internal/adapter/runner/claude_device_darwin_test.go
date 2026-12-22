@@ -5,12 +5,14 @@ import (
 	"errors"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 )
 
@@ -22,6 +24,78 @@ func deviceSetup(t *testing.T) (*deviceBench, deviceClaude) {
 		t.Skip("set " + deviceClaudeEnv + " to the path of a real claude to run this check")
 	}
 	return benchFor(t, os.Getenv(deviceClaudeEnv))
+}
+
+const deviceKeychainQuery = `ObjC.import("Security");
+const query = $.NSMutableDictionary.dictionary;
+query.setObjectForKey($("genp"), $("class"));
+query.setObjectForKey($("looptender-example-missing"), $("svce"));
+query.setObjectForKey($(DATA_PROTECTION), $("nleg"));
+String($.SecItemCopyMatching(query, null));`
+
+func keychainCase(t *testing.T, b *deviceBench) {
+	t.Helper()
+	without := func(rules, part string) string {
+		out := strings.Replace(rules, part, "", 1)
+		if out == rules {
+			t.Fatalf("the profile has no %s", part)
+		}
+		return out
+	}
+	blocked := without(b.profile(), ` (literal "/usr/bin/osascript")`)
+	open := without(blocked, keychainDenied)
+	const notFound = "-25300"
+	for _, dataProtection := range []string{"false", "true"} {
+		ask := func(rules string) string {
+			script := strings.Replace(deviceKeychainQuery, "DATA_PROTECTION", dataProtection, 1)
+			out, err := exec.Command("/usr/bin/sandbox-exec", "-p", rules, "/usr/bin/osascript", "-l", "JavaScript", "-e", script).CombinedOutput()
+			if err != nil {
+				t.Fatalf("the keychain question did not run: %v %s", err, out)
+			}
+			return strings.TrimSpace(string(out))
+		}
+		if got := ask(open); got != notFound {
+			t.Fatalf("data protection %s: without the rule the keychain answered %s", dataProtection, got)
+		}
+		if got := ask(blocked); got != "-50" && got != "-25291" {
+			t.Errorf("data protection %s: with the rule the keychain answered %s", dataProtection, got)
+		}
+	}
+}
+
+func outsideTheCheckCase(t *testing.T, b *deviceBench, d deviceClaude, total float64) {
+	t.Helper()
+	version, err := d.version(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := recordedVersions(t)
+	before := claudeSpec.SessionTotalVersions
+	t.Cleanup(func() { claudeSpec.SessionTotalVersions = before })
+	claudeSpec.SessionTotalVersions = slices.DeleteFunc(slices.Clone(before), func(v string) bool { return v == version })
+	turn := func(name string, want float64, basis, counted string) {
+		t.Helper()
+		h := d.headless(deviceModel)
+		if err := runDeviceTurn(context.Background(), h, 0.30); err != nil {
+			t.Fatal(err)
+		}
+		if why := (deviceTurn{Headless: h}).costs(want, basis, counted); why != "" {
+			t.Errorf("%s: %s", name, why)
+		}
+	}
+	turn("a version not on the list", total, decide.PriceGuessed, decide.CountedVersionNotChecked)
+	sum, err := fileSHA256(b.program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.RecordClaudeVersion(path, config.ClaudeVersion{Version: version, SHA256: sum, At: time.Now(), Looptender: "example", Revision: config.ClaudeCheckRevision, Passed: true}); err != nil {
+		t.Fatal(err)
+	}
+	h := d.headless(deviceModel)
+	h.set.CLI = b.program
+	if got := h.deviceRecord(version); got != devicePassed {
+		t.Errorf("a recorded pass of this program reads %q", got)
+	}
 }
 
 func benchFor(t *testing.T, program string) (*deviceBench, deviceClaude) {
@@ -62,6 +136,7 @@ func sandboxCase(t *testing.T, b *deviceBench, d deviceClaude) {
 func TestDeviceSandboxRefusesEverythingButTheEndpoint(t *testing.T) {
 	b, d := deviceSetup(t)
 	sandboxCase(t, b, d)
+	keychainCase(t, b)
 }
 
 func TestDeviceEachTurnOfAResumedSessionHasItsOwnCostAndCap(t *testing.T) {
@@ -91,10 +166,11 @@ func TestDeviceEachTurnOfAResumedSessionHasItsOwnCostAndCap(t *testing.T) {
 }
 
 func TestDeviceAModelWithoutAKnownPriceStillReportsAnAmount(t *testing.T) {
-	b, _ := deviceSetup(t)
-	if err := b.unpricedModel(context.Background()); err != nil {
+	b, d := deviceSetup(t)
+	if err := b.unpricedModel(context.Background(), d); err != nil {
 		t.Fatal(err)
 	}
+	outsideTheCheckCase(t, b, d, 0.84)
 }
 
 func TestDeviceWhatClaudeReportsForEachFailure(t *testing.T) {

@@ -74,6 +74,14 @@ func TestTheCheckPassesARunningTotalAndNamesTheCaseThatFails(t *testing.T) {
 	}
 }
 
+func TestAVersionPassesOnlyInsideItsOwnCheck(t *testing.T) {
+	b, d := benchFor(t, checkStandIn(t, "good"))
+	if err := b.unpricedModel(context.Background(), d); err != nil {
+		t.Fatal(err)
+	}
+	outsideTheCheckCase(t, b, d, 0.63)
+}
+
 func TestTheCheckedProgramReachesOnlyTheFakeEndpoint(t *testing.T) {
 	program := checkStandIn(t, "reaches-out")
 	outside, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -112,17 +120,7 @@ func TestTheCheckSandbox(t *testing.T) {
 			t.Errorf("%s: %v %s", program, err, out)
 		}
 	}
-	lookUp := func(profile string) string {
-		path := filepath.Join(t.TempDir(), "keychain.sb")
-		if err := os.WriteFile(path, []byte(strings.Replace(profile, `(literal "/usr/bin/security") `, "", 1)), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		out, _ := exec.Command("/usr/bin/sandbox-exec", "-f", path, "/usr/bin/security", "find-generic-password", "-s", "looptender-example-no-such-item").CombinedOutput()
-		return string(out)
-	}
-	if direct, allowed := lookUp(b.profile()), lookUp(strings.Replace(b.profile(), keychainDenied, "", 1)); direct == allowed || strings.Contains(direct, sandboxRefusal) {
-		t.Errorf("a direct keychain call is not refused: %q, and %q when allowed", direct, allowed)
-	}
+	keychainCase(t, b)
 	open := filepath.Join(t.TempDir(), "open.sb")
 	if err := os.WriteFile(open, []byte("(version 1)\n(allow default)\n"), 0o600); err != nil {
 		t.Fatal(err)

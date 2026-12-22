@@ -97,7 +97,11 @@ func CheckClaude(ctx context.Context, program string, say func(string)) (ClaudeC
 			return err
 		}
 		say("a model without a known price")
-		return b.unpricedModel(ctx)
+		gateway, err := b.claude(b.helperSettings())
+		if err != nil {
+			return err
+		}
+		return b.unpricedModel(ctx, gateway)
 	})
 	if stopped := ctx.Err(); stopped != nil {
 		return ClaudeCheck{}, errors.Join(errors.New("the check was stopped"), leftBehind(err))
@@ -472,14 +476,22 @@ type deviceTurn struct {
 	result ClaudeResult
 }
 
+func (d deviceClaude) headless(model string) *Headless {
+	return NewClaude(config.Claude{CLI: d.cli, Workdir: d.work, Model: model, Env: map[string]string{"CLAUDE_CONFIG_DIR": d.account}, ExtraArgs: []string{"--strict-mcp-config", "--tools", "Read"}}, d.state)
+}
+
 func (d deviceClaude) send(ctx context.Context, model string, budget float64) (*Headless, error) {
-	h := NewClaude(config.Claude{CLI: d.cli, Workdir: d.work, Model: model, Env: map[string]string{"CLAUDE_CONFIG_DIR": d.account}, ExtraArgs: []string{"--strict-mcp-config", "--tools", "Read"}}, d.state)
+	h := d.headless(model)
 	h.underCheck = true
+	return h, runDeviceTurn(ctx, h, budget)
+}
+
+func runDeviceTurn(ctx context.Context, h *Headless, budget float64) error {
 	if budget > 0 {
 		h.CapTurn(budget)
 	}
 	if err := h.Send(ctx, "example prompt", adapter.ModeAuto); err != nil {
-		return nil, errors.New("a turn could not be started")
+		return errors.New("a turn could not be started")
 	}
 	ended := func() bool {
 		running, err := h.TurnRunning()
@@ -494,15 +506,15 @@ func (d deviceClaude) send(ctx context.Context, model string, budget float64) (*
 		h.Stop(context.Background())
 		for until := time.Now().Add(deviceStopLimit); !ended(); time.Sleep(50 * time.Millisecond) {
 			if time.Now().After(until) {
-				return nil, errors.New("a turn did not finish and could not be stopped")
+				return errors.New("a turn did not finish and could not be stopped")
 			}
 		}
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
-		return nil, errors.New("a turn did not finish in time")
+		return errors.New("a turn did not finish in time")
 	}
-	return h, nil
+	return nil
 }
 
 func (b *deviceBench) turn(ctx context.Context, d deviceClaude, model string, budget float64) (deviceTurn, error) {
@@ -612,7 +624,7 @@ func (b *deviceBench) capStopsATurn(ctx context.Context, d deviceClaude) error {
 	return b.onlyTheFictionalKey()
 }
 
-func (b *deviceBench) unpricedModel(ctx context.Context) error {
+func (b *deviceBench) unpricedModel(ctx context.Context, gateway deviceClaude) error {
 	fail := func(when, why string) error { return &caseFailure{CaseUnpricedModel, when + ": " + why} }
 	turn := func(settings, model string) (deviceTurn, error) {
 		d, err := b.claude(settings)
@@ -633,10 +645,6 @@ func (b *deviceBench) unpricedModel(ctx context.Context) error {
 		return nil
 	}
 	b.set(deviceAnswer{stop: "end_turn", input: 100000, output: 1000})
-	gateway, err := b.claude(b.helperSettings())
-	if err != nil {
-		return err
-	}
 	t, err := b.turn(ctx, gateway, deviceOtherModel, 0)
 	if err != nil {
 		return err
