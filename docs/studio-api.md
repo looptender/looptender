@@ -979,10 +979,12 @@ account and route changes, and launching new lanes are refused remotely. See
 ## Memory (read-only)
 
 The documents behind the Memory page of Looptender Studio. The panel serves
-them from the existing Cortex code: the files are read as `cortex recall`
-reads them, search ranks files as `cortex recall --query` does, typed records
-are evaluated as `cortex records` evaluates them, and `due` uses `cortex due`
-at a wake. Nothing here adds search or writes.
+them from the existing Cortex code: search reads and ranks files as
+`cortex recall --query` does, typed records are read from files of up to 2 MiB
+and evaluated as `cortex records` evaluates them, and `due` uses `cortex due`
+at a wake. What could not be read is
+[said, not left out silently](#records-that-could-not-be-read). Nothing here
+adds search or writes.
 
 All six are `GET` only, behind the same guard and session as the rest of
 `api/v2`; a `POST` to any of them is a `405`. None writes, and none returns transcript text or prompt
@@ -1057,6 +1059,55 @@ Example `memory/index`:
   is no `POST` for them. Until the core has a person-confirmed action for a
   memory change, Studio shows them as "confirm on your device" and changes
   nothing.
+
+### Records that could not be read
+
+`memory/index`, `memory/recall` and `memory/decisions` carry `unread` when
+something was left out, and omit it when everything was read:
+
+```json
+{
+  "unread": [
+    {
+      "code": "unsupported_schema",
+      "project": "example-invoices",
+      "files": 3,
+      "refusedFiles": 1,
+      "file": "later.md",
+      "recordsLeftOut": true,
+      "text": "Records in example-invoices are not shown: 1 of its 3 record files cannot be read, \"later.md\" (unsupported_schema: a record uses a record version this build does not read; a newer Looptender may read it). Decisions, due items, search and the record count leave out all of this project's records, because an unread record could replace one of them."
+    }
+  ]
+}
+```
+
+| `code` | When | Effect |
+| --- | --- | --- |
+| a [record refusal code](cortex-records.md), such as `unsupported_schema` or `malformed_json` | the record check refuses a record, or the records as one set (more than 32 record files, for example) | `recordsLeftOut` is `true` |
+| `memory_scan_incomplete` | a file or folder could not be read, a file is over 2 MiB, or there are more than 512 memory files | `recordsLeftOut` is `true` |
+| `byte_limit` | files over 256 KiB, or past the 8 MiB that search reads in total | `recordsLeftOut` is `false`: their typed records are still read and counted, but `recall` does not search the files, and `index` does not count or list the plain notes among them |
+
+- With `recordsLeftOut`, every typed record of the project is left out, not
+  only the unread one. The unread record may supersede or conflict with any
+  other, so showing the rest could present a superseded decision as current.
+  Plain notes are still listed, searched and counted, so `store.records` is
+  then a count of notes only.
+- `files` is how many files are affected: all the project's record files when
+  a refusal leaves them out, otherwise the files that were not read. It is
+  absent when unknown. `refusedFiles` is how many of them are refused on their
+  own for this code, and `file` names the first, inside the store; both are
+  absent when each file is valid alone. The number of unread records is not
+  given, because reading stops at the first one refused.
+- `text` is a complete sentence to show as it is.
+- `memory/due` answers `404` with the same text when records are left out, and
+  so does `memory/record/<id>` for an id that is no note. The pinned Studio
+  shows the due text at the top of the Memory page ("Can't read due items.").
+  It does not show `unread` yet, so it says nothing there about `byte_limit`.
+- `unread` is not in the [schema](studio-api.schema.json) yet: that file must
+  match the pinned Studio's copy, so the field joins both when Studio reads it.
+  The schema allows additional fields, and the documents still validate.
+
+The `cortex` commands are unchanged: they refuse the whole input.
 
 ### Imported memory
 
