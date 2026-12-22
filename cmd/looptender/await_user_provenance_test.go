@@ -34,7 +34,7 @@ func TestAwaitUserWarnsWhenCallerIsNotVerifiedAsOwner(t *testing.T) {
 				t.Fatal(err)
 			}
 			code, out, errs := f.run("await-user", "--note", "fictional question")
-			if code != exitOK || out != "example-loop: awaiting user\n" || !ctlOf(t, f).AwaitingUser {
+			if code != exitOK || out != "example-loop: awaiting user\nThis loop stays on hold after the question is answered. It continues when the hold is cleared.\n" || !ctlOf(t, f).AwaitingUser {
 				t.Fatalf("await-user: %d %q %q", code, out, errs)
 			}
 			want := ""
