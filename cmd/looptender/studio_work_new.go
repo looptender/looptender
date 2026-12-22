@@ -57,6 +57,11 @@ type studioWorkNewConfirmRequest struct {
 	ConfirmStrongerRoute bool   `json:"confirmStrongerRoute,omitempty"`
 }
 
+const (
+	studioWorkStrongerUnconfirmed = "This lane uses a stronger route than its parent loop, or one Looptender cannot compare with it, and requires explicit confirmation (confirmStrongerRoute: true). Review again; nothing was started."
+	studioWorkStrongerSinceReview = "The parent loop's route changed since this review so the lane route is now stronger or cannot be compared. Review again; nothing was started."
+)
+
 type studioWorkCaps struct {
 	Running   int `json:"running"`
 	MaxActive int `json:"maxActive"`
@@ -809,7 +814,7 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 			SchemaVersion: studioSchemaVersion,
 			Result: &studioWorkNewResult{
 				Outcome: "refused",
-				Text:    "This lane uses a stronger route than its parent loop, or one Looptender cannot compare with it, and requires explicit confirmation (confirmStrongerRoute: true). Review again; nothing was started.",
+				Text:    studioWorkStrongerUnconfirmed,
 				Retry:   true,
 			},
 		}
@@ -845,7 +850,7 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 		return studioWorkReviewAgain("The chosen route changed since this review. Review again; nothing was started.")
 	}
 	if strongerNow, _ := studioRouteStrongerThan(studioWorkAgentSpec(resolvedAgent), studioWorkAgentSpec(cfg.Loop.Agent)); strongerNow && !rv.strongerRoute {
-		return studioWorkReviewAgain("The parent loop's route changed since this review so the lane route is now stronger or cannot be compared. Review again; nothing was started.")
+		return studioWorkReviewAgain(studioWorkStrongerSinceReview)
 	}
 	if admitted, reason := lanesAdmitted(); !admitted {
 		return studioWorkRefused("Deferred by machine load admission: " + strings.TrimPrefix(reason, "deferred: ") + ". Nothing was started.")

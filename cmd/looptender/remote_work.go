@@ -239,6 +239,7 @@ func (s *remoteServer) prepareWorkCheckpoint(w http.ResponseWriter, r *http.Requ
 		successorAgent:  prep.successorAgent,
 		maxActive:       prep.maxActive,
 		maxPerDay:       prep.maxPerDay,
+		strongerRoute:   prep.strongerRoute,
 		digest:          prep.digest,
 		challenge:       cid,
 		expires:         expires,
@@ -246,18 +247,20 @@ func (s *remoteServer) prepareWorkCheckpoint(w http.ResponseWriter, r *http.Requ
 	remoteJSON(w, http.StatusOK, studioWorkCheckpointReply{
 		SchemaVersion: studioSchemaVersion,
 		Preview: &studioWorkCheckpointPreview{
-			Action:          studioWorkCheckpointAction,
-			Loop:            loopKey,
-			Lane:            laneID,
-			Elevated:        true,
-			Summary:         prep.summary,
-			Digest:          prep.digest,
-			Form:            token,
-			ExpiresAt:       expires,
-			SpawnSuccessor:  prep.spawnSuccessor,
-			SuccessorID:     prep.successorID,
-			SuccessorBranch: prep.successorBranch,
-			Packet:          prep.packet,
+			Action:               studioWorkCheckpointAction,
+			Loop:                 loopKey,
+			Lane:                 laneID,
+			Elevated:             true,
+			Summary:              prep.summary,
+			Digest:               prep.digest,
+			Form:                 token,
+			ExpiresAt:            expires,
+			SpawnSuccessor:       prep.spawnSuccessor,
+			SuccessorID:          prep.successorID,
+			SuccessorBranch:      prep.successorBranch,
+			StrongerRoute:        prep.strongerRoute,
+			StrongerRouteWarning: prep.strongerWarning,
+			Packet:               prep.packet,
 		},
 		Form:      token,
 		Passkey:   true,
@@ -307,7 +310,7 @@ func (s *remoteServer) confirmWorkCheckpoint(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	audit.Key = got.Key
-	res, err := s.studio.confirmWorkCheckpoint(r.Context(), loopKey, laneID, f, remoteOrigin, device)
+	res, err := s.studio.confirmWorkCheckpoint(r.Context(), loopKey, laneID, f, req.ConfirmStrongerRoute, remoteOrigin, device)
 	if err != nil {
 		audit.Outcome, audit.Reason = "failed", "checkpoint confirm failed"
 		s.svc.Record(audit)

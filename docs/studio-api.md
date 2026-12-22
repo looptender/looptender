@@ -1352,9 +1352,12 @@ Two-step, person-confirmed checkpoint and handoff at a clean turn boundary
    the bounded `packet` (recent redacted `worklog` event summaries, bounded
    `workdiff` Git status/file stats, Cortex memory pointer without host paths,
    destination route/account, and explicit `carryOver` lines).
+   `preview.strongerRoute` and `preview.strongerRouteWarning` are present when
+   the successor needs the stronger route confirmation below.
 2. `POST api/v2/work/<key>/lanes/<lane>/checkpoint/confirm` with
    `X-Keepgoing-Form: <Info.form>` (locally) and JSON body
-   `{"form": "<Preview.form>"}` (plus `challenge` and WebAuthn `credential`
+   `{"form": "<Preview.form>"}` (plus `confirmStrongerRoute: true` when the
+   review asked for it, and `challenge` and WebAuthn `credential`
    remotely). Records the mode-`0600` checkpoint artifact in
    `native-lanes/<lane>/checkpoints.jsonl` and a `"checkpoint"` action record in
    `actions.jsonl`, and when `spawnSuccessor: true`, spawns one bounded
@@ -1379,6 +1382,20 @@ Rules:
   `work-checkpoint` (`403` without a valid assertion). Every remote checkpoint
   attempt appends one metadata-only entry to `remote-audit.jsonl` with no
   transcript prose, note prose, or secrets.
+- **Stronger route confirmation (Work decision 6).** With `spawnSuccessor: true`
+  the successor's route is compared with the parent loop's route, not the
+  source lane's, by the same rule as [a new lane](#starting-a-lane-from-work).
+  When it is stronger, or that rule asks because it does not recognise a model,
+  `prepare` sets `preview.strongerRoute: true` with
+  `preview.strongerRouteWarning`, and `confirm` refuses, locally and remotely,
+  unless `confirmStrongerRoute: true` is sent; nothing is recorded or started.
+  If the parent's route changed since the review so that the successor now needs
+  it, `confirm` returns `review_again`. A checkpoint without a successor starts
+  nothing and does not ask. Studio's page does not show this confirmation yet,
+  so it cannot hand off to such a route until core pins a Studio build that
+  does; **New lane** can start a lane on it. The
+  [schema](studio-api.schema.json) gains the three fields then, because the two
+  schema copies must match.
 - **Bounded handoff and unknown outcomes.** Destination routes must be enabled
   routes configured on the loop or in `routes.yaml`. When `spawnSuccessor` is
   enabled, parent loop holds, `lanes enable`, `max-active`, `max-per-day`,
