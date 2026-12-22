@@ -23,7 +23,7 @@ func TestPromptCapturedFallback(t *testing.T) {
 			}
 			return raw, nil
 		}, func(string) (*PolicyRecord, error) { records++; return nil, recordErr })
-		got, e := capturedWakeText(st, b, e)
+		got, e := capturedWakeText(st, b, e, WakeFacts{})
 		if e != nil || got != strings.TrimSpace(string(raw)) || reads != 1 || records != 1 || st.Source != PolicyCustom {
 			t.Fatal("fallback changed", e)
 		}
@@ -33,7 +33,7 @@ func TestPromptCapturedFallback(t *testing.T) {
 	}
 	for _, err := range []error{textfile.ErrRead, textfile.ErrTooLarge, config.ErrPromptUTF8, config.ErrPromptEmpty} {
 		st, b, e := readPolicy(config.Loop{PromptFile: "fictional"}, func(string) ([]byte, error) { return nil, err }, func(string) (*PolicyRecord, error) { t.Fatal("record read after refusal"); return nil, nil })
-		got, e := capturedWakeText(st, b, e)
+		got, e := capturedWakeText(st, b, e, WakeFacts{})
 		if got != "" || !errors.Is(e, err) || st.Source != PolicyUnavailable || st.RecordState != "not_checked" {
 			t.Fatal("prompt failure bypass")
 		}

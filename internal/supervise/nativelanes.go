@@ -106,6 +106,16 @@ func (t *tick) observeNativeLanes(ctx context.Context, obs decide.Observation) d
 	return obs
 }
 
+func (t *tick) wakeFacts() prompt.WakeFacts {
+	obs := t.decisionInput.Obs
+	children := obs.ActiveChildren + len(obs.AwaitingChildren) + len(obs.ErroredChildren) + len(obs.HealthyChildren)
+	if obs.DirectChildren != nil {
+		children += len(obs.DirectChildren.States)
+	}
+	assignments := t.loop.AssignmentCoordination != nil && t.loop.AssignmentCoordination.Enabled
+	return prompt.WakeFacts{NoChildren: children == 0 && !obs.ChildrenUnverified && !t.nativeLanes.Exists && !assignments}
+}
+
 func (t *tick) laneNoticeText(d decide.Decision, text prompt.Message) (prompt.Message, []string) {
 	in := t.decisionInput
 	if d.Action != decide.Wake || len(t.nativeLanes.Unannounced) == 0 || in.LaneNoticeAttempts >= in.MaxLaneNotices {
