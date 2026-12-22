@@ -8,11 +8,11 @@ import {
   useRealtime,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
-import { createStatusCache, watchStatusReturn, statusAge, compactStatusFreshness } from "./status-cache";
+import { createStatusCache, watchStatusReturn, outOfDateNote, statusAge, compactStatusFreshness } from "./status-cache";
 import { freshnessCommandGuidance } from "./freshness-command";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { LoopView, rpcContract } from "./server";
-import { diagnosticLines, diskChip, diskLine, diskSummary, checkFailureChip, checkFailureLine, checkFailureSummary, isCheckFailing, dateLabel, buildSummary, reasonLines, boundedTitle, recordsUnreadable, freshnessToShow, lastLabel, archivedLine, listingState, firstSentenceOf, observedRoleLabel } from "./status-details";
+import { ARCHIVE_UNREADABLE, diagnosticLines, diskChip, diskLine, diskSummary, checkFailureChip, checkFailureLine, checkFailureSummary, isCheckFailing, dateLabel, buildSummary, reasonLines, boundedTitle, recordsUnreadable, freshnessToShow, lastLabel, archivedLine, listingState, firstSentenceOf, observedRoleLabel } from "./status-details";
 import { lineageDue, type LineageEntry } from "./lineage";
 import type { Predecessor } from "./predecessor";
 import { heldSentence, isWait, isObserved, waitFor, resumeCommand, PhoneResumeLink } from "./held-card";
@@ -270,7 +270,7 @@ function useLoops(threadId: string) {
     return () => clearInterval(timer);
   }, [rpc, threadId, hasStarting]);
   useRealtime("changed", changed);
-  return { loops: entry?.loops ?? [], references: entry?.references ?? new Map<string, number>(), warnings: entry?.warnings ?? [], attachable: entry?.attachable, starting, refresh, failed: entry?.failed ?? false, loaded: entry?.attempted ?? false, freshness: statusAge(entry?.at ?? 0, entry?.failed ?? false, entry?.inflight ?? false), compactFreshness: compactStatusFreshness(entry?.at ?? 0, entry?.failed ?? false, entry?.inflight ?? false) };
+  return { loops: entry?.loops ?? [], references: entry?.references ?? new Map<string, number>(), warnings: entry?.warnings ?? [], attachable: entry?.attachable, starting, refresh, failed: entry?.failed ?? false, loaded: entry?.attempted ?? false, completeAt: entry?.at ?? 0, freshness: statusAge(entry?.at ?? 0, entry?.failed ?? false, entry?.inflight ?? false), compactFreshness: compactStatusFreshness(entry?.at ?? 0, entry?.failed ?? false, entry?.inflight ?? false) };
 }
 
 function buildSuffix(loop: LoopView): string {
@@ -281,6 +281,11 @@ function buildSuffix(loop: LoopView): string {
 function label(loop: LoopView, starting = false): string {
   const base = stateLabel(loop, starting);
   return base === `looptender: ${loop.controlState}` || base === "looptender: enabled" ? base + buildSuffix(loop) : base;
+}
+
+function cardLabel(loop: LoopView, starting = false): string {
+  const base = stateLabel(loop, starting);
+  return label(loop, starting) !== base && buildSummary(loop.details?.runtime).differs ? `${base} · build differs` : base;
 }
 
 function stateLabel(loop: LoopView, starting = false): string {
@@ -525,6 +530,17 @@ function useThreadOutcome(threadId: string, loops: LoopView[]) {
 const READY_NOT_STARTED = "looptender: ready, not started";
 const KEEPING_GOING = "looptender: keeping this going";
 
+function OutOfDate({ at, failed = false }: { at: number; failed?: boolean }) {
+  const text = outOfDateNote(at, failed);
+  return text ? <div role="status" aria-live="off" aria-label="Status freshness" className="kg-t" style={{ fontSize: 12 }}>{text}</div> : null;
+}
+
+const readAtOf = (loop: LoopView) => Date.parse(loop.details?.readAt ?? "") || 0;
+
+function LoopOutOfDate({ loop, completeAt, failed }: { loop: LoopView; completeAt: number; failed: boolean }) {
+  return failed || outOfDateNote(completeAt, false) ? null : <OutOfDate at={readAtOf(loop)} />;
+}
+
 function observationAge(loop: LoopView): string {
   const at = Date.parse(loop.details?.readAt ?? "");
   const now = Date.now();
@@ -554,10 +570,19 @@ function detailLines(l: LoopView, reasons: string[]): string[] {
 
 const TECHNICAL = ["Reference", "Last explicit CLI menu publication", "CLI menu publication", "Status read:", "Check evidence:", "Daemon answered:", "Plugin build:", "Last check state:", "Build note:"];
 
-function splitDetails(l: LoopView, reasons: string[]) {
-  const all = detailLines(l, reasons);
+function needsPerson(l: LoopView, line: string): boolean {
+  const d = l.details;
+  if (line === ARCHIVE_UNREADABLE) return true;
+  if (line.startsWith("Current target: ")) return d?.targetConfigured === false;
+  if (line.startsWith("Daemon: ")) return l.controlState === "enabled" && !!d?.daemon && d.daemon.checkedBy !== "ticks" && d.schedule?.checkedBy !== "ticks" && !d.schedule?.overdue;
+  return false;
+}
+
+function splitDetails(l: LoopView, reasons: string[], freshness: string) {
+  const every = detailLines(l, reasons);
+  const all = every.filter(x => !needsPerson(l, x));
   const command = needsResume(l) && l.details?.deadline?.reached !== true && !isWait(l) && heldSentence(l) ? resumeCommand(l) : undefined;
-  return { lines: all.filter(x => !TECHNICAL.some(p => x.startsWith(p))), technical: all.filter(x => TECHNICAL.some(p => x.startsWith(p))), command };
+  return { attention: every.filter(x => needsPerson(l, x)), lines: all.filter(x => !TECHNICAL.some(p => x.startsWith(p))), technical: [freshness, observationAge(l), ...all.filter(x => TECHNICAL.some(p => x.startsWith(p)))], command };
 }
 
 function BuildFreshness({ loop }: { loop: LoopView }) {
@@ -580,11 +605,23 @@ function Reasons({ loop, failed = false }: { loop: LoopView; failed?: boolean })
   return lines.length ? <ul aria-label="Why" className="kg-t" style={{ margin: 0, padding: "0 12px 4px 28px", fontSize: 12, opacity: 0.85, overflowWrap: "anywhere" }}>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul> : null;
 }
 
-function LoopDetails({ lines, technical = [], command, padding = "0 12px 6px" }: { lines: string[]; technical?: string[]; command?: string; padding?: string }) {
-  const [open, setOpen] = useState(() => !isPhone());
-  return <details open={open} onToggle={e => setOpen(e.currentTarget.open)} className="kg-t" style={{ padding, fontSize: 12 }}><summary {...kg}>Details</summary>
+function Attention({ attention, command, padding = "0 12px 4px" }: { attention: string[]; command?: string; padding?: string }) {
+  return attention.length || command ? <ul aria-label="Needs you" className="kg-t" style={{ ...plainList, padding, fontSize: 12, overflowWrap: "anywhere" }}>
+    {attention.map((line, i) => <li key={i}>{line}</li>)}
+    {command && <li>To resume: Needs you in Looptender Studio, or from a terminal outside BB: <code>{command}</code></li>}
+  </ul> : null;
+}
+
+const openedDetails = new Set<string>();
+
+function LoopDetails({ id, lines, technical, padding = "0 12px 6px" }: { id: string; lines: string[]; technical: string[]; padding?: string }) {
+  const [open, setOpen] = useState(() => openedDetails.has(id));
+  const toggled = (next: boolean) => {
+    if (next) openedDetails.add(id); else openedDetails.delete(id);
+    setOpen(next);
+  };
+  return <details open={open} onToggle={e => toggled(e.currentTarget.open)} className="kg-t" style={{ padding, fontSize: 12 }}><summary {...kg}>Details</summary>
     <ul aria-label="Details" style={{ ...plainList, overflowWrap: "anywhere" }}>
-      {command && <li>To resume: Needs you in Looptender Studio, or from a terminal outside BB: <code>{command}</code></li>}
       {lines.map((line, i) => <li key={i}>{line}</li>)}
     </ul>
     {technical.length > 0 && <details style={{ paddingTop: 4 }}><summary {...kg}>Technical details</summary>
@@ -599,25 +636,27 @@ function ObservedRole({ loop }: { loop: LoopView }) {
   return <div className="kg-t" style={{ margin: 0, padding: "0 12px 4px 12px", fontSize: 12, opacity: 0.85, overflowWrap: "anywhere" }}>{role}</div>;
 }
 
-function CardLoop({ loop, name, threadId, starting, refresh, failed, created, showName }: { loop: LoopView; name: string; threadId: string; starting: boolean; refresh(): void; failed: boolean; created: string | null; showName: boolean }) {
+function CardLoop({ loop, name, threadId, starting, refresh, failed, created, showName, freshness, completeAt }: { loop: LoopView; name: string; threadId: string; starting: boolean; refresh(): void; failed: boolean; created: string | null; showName: boolean; freshness: string; completeAt: number }) {
+  const split = splitDetails(loop, reasonLines(loop.controlState, loop.note, loop.details, failed, loop.imported), freshness);
   return <section aria-label={`Loop ${name}`} style={{ overflowWrap: "anywhere", minWidth: 0 }}>
     {(showName || loop.displayName) && <strong style={{ fontSize: 12 }}>{name}<Slug loop={loop} /></strong>}
     <ReferenceDetails loop={loop} name={name} />
-    <ContextRow icon="Repeat" label={failed ? "looptender: status unavailable (previous snapshot)" : created ?? label(loop, starting)}
+    <ContextRow icon="Repeat" label={failed ? "looptender: status unavailable (previous snapshot)" : created ?? cardLabel(loop, starting)}
       title={boundedTitle(describe(loop).filter(line => !line.startsWith("Note: ")).join("\n"), 800)} trailing={loop.handoffs > 0 ? `${loop.handoffs} handoffs` : undefined}
       action={<>{!failed && created !== KEEPING_GOING && <><StartChecksButton loop={loop} threadId={threadId} starting={starting} onDone={refresh} /><ToggleButton loop={loop} threadId={threadId} onDone={refresh} /></>}</>} />
     {!failed && <ObservedRole loop={loop} />}
     {!failed && <BuildFreshness loop={loop} />}
-    <div style={{ fontSize: 12 }}>{observationAge(loop)}</div>
+    <LoopOutOfDate loop={loop} completeAt={completeAt} failed={failed} />
     <Reasons loop={loop} failed={failed} />
-    <LoopDetails {...splitDetails(loop, reasonLines(loop.controlState, loop.note, loop.details, failed, loop.imported))} />
+    <Attention attention={split.attention} command={split.command} />
+    <LoopDetails id={`card:${threadId}:${loopKey(loop)}`} lines={split.lines} technical={split.technical} />
   </section>;
 }
 
 function CardRow({ threadId }: { threadId: string }) {
   const rpc = useRpc<typeof rpcContract>();
   const callAttach = useCallback((input: Parameters<typeof rpc.call<"attachment">>[1]) => rpc.call("attachment", input), [rpc]);
-  const { loops, references, warnings, attachable, starting, refresh, failed, loaded, freshness } = useLoops(threadId);
+  const { loops, references, warnings, attachable, starting, refresh, failed, loaded, freshness, completeAt } = useLoops(threadId);
   const { outcome, start, control, loop } = useThreadOutcome(threadId, loops);
   const created = outcomeLabel(outcome, loop?.controlState, loop?.supervising);
   const [open, setOpen] = useState(false);
@@ -662,12 +701,12 @@ function CardRow({ threadId }: { threadId: string }) {
   return <div>
     <SetupStyles />
     <FocusStyle />
-    {(!loaded || failed || loops.length > 0) && <div role="status" aria-live="off" aria-label="Status freshness" style={{ fontSize: 12 }}>{freshness}</div>}
+    {loaded && (failed || loops.length > 0) && <OutOfDate at={completeAt} failed={failed} />}
     {failed && <StatusWarning refresh={refresh} />}
     {warnings.length > 0 && <StaleConfigNotice warnings={warnings} />}
     {loaded && !failed && <NewThreadOutcome threadId={threadId} outcome={outcome} controlState={loop?.controlState} supervising={loop?.supervising} start={start} control={control} onChanged={refresh} showLabel={false} />}
     {loaded && !failed && !loops.length && <RegisteredNotice threadId={threadId} recognition={discovered.settled ? discovered.recognition : undefined} attachable={attachableLoop} call={callAttach} recheck={discovered.recheck} onAttached={() => { attachableCache.delete(threadId); refresh(); }} />}
-    {!loaded ? <ContextRow icon="Repeat" label="looptender: checking status" /> : !loops.length ? <ContextRow icon="Repeat" label="looptender" action={!failed && <button type="button" className="kgs-chip" {...kg} style={buttonStyle} onClick={() => setOpen(!open)} aria-expanded={open}>Add to Looptender</button>} /> : loops.map(l => <CardLoop key={loopKey(l)} loop={l} name={referenceName(l, loops, references)} threadId={threadId} starting={!!starting?.has(loopKey(l))} refresh={refresh} failed={failed} created={l === loop ? created : null} showName={loops.length > 1} />)}
+    {!loaded ? <ContextRow icon="Repeat" label="looptender: checking status" /> : !loops.length ? <ContextRow icon="Repeat" label="looptender" action={!failed && <button type="button" className="kgs-chip" {...kg} style={buttonStyle} onClick={() => setOpen(!open)} aria-expanded={open}>Add to Looptender</button>} /> : loops.map(l => <CardLoop key={loopKey(l)} freshness={freshness} completeAt={completeAt} loop={l} name={referenceName(l, loops, references)} threadId={threadId} starting={!!starting?.has(loopKey(l))} refresh={refresh} failed={failed} created={l === loop ? created : null} showName={loops.length > 1} />)}
     {!failed && loops.some(l => l.managedId) && <button type="button" className="kgs-chip" {...kg} style={buttonStyle} onClick={() => setOpen(!open)} aria-expanded={open}>{loops.length > 1 ? "Thread setup" : "Setup"}</button>}
     {open && <div hidden={failed}><ThreadSetup key={threadId} threadId={threadId} onChanged={refresh} onClose={() => setOpen(false)} hideStart={created === READY_NOT_STARTED} /></div>}
   </div>;
@@ -775,7 +814,7 @@ function BannerSummary({ threadId, isExpanded, onToggle }: { threadId: string; i
 function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; isExpanded: boolean; onToggle(): void }) {
   const rpc = useRpc<typeof rpcContract>();
   const callAttach = useCallback((input: Parameters<typeof rpc.call<"attachment">>[1]) => rpc.call("attachment", input), [rpc]);
-  const { loops, references, warnings, attachable, starting, refresh, failed, loaded, freshness } = useLoops(threadId);
+  const { loops, references, warnings, attachable, starting, refresh, failed, loaded, freshness, completeAt } = useLoops(threadId);
   const { outcome, start, control, loop } = useThreadOutcome(threadId, loops);
   const created = outcomeLabel(outcome, loop?.controlState, loop?.supervising);
   const lineage = useLineage(threadId, loops.map(l => `${loopKey(l)}:${l.controlState}`).join(","));
@@ -813,7 +852,7 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
   return <div className="kg-banner-body">
     <FocusStyle />
     <SetupStyles />
-    {(!loaded || failed || loops.length > 0) && <div role="status" aria-live="off" aria-label="Status freshness" style={{ fontSize: 12 }}>{freshness}</div>}
+    {loaded && (failed || loops.length > 0) && <OutOfDate at={completeAt} failed={failed} />}
     {failed && <StatusWarning refresh={refresh} />}
     {warnings.length > 0 && <StaleConfigNotice warnings={warnings} />}
     {loaded && !failed && <NewThreadOutcome threadId={threadId} outcome={outcome} controlState={loop?.controlState} supervising={loop?.supervising} start={start} control={control} onChanged={refresh} showLabel={false} />}
@@ -822,19 +861,20 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
       const name = referenceName(l, loops, references);
       const isStarting = !!starting?.has(loopKey(l));
       const reasons = reasonLines(l.controlState, l.note, l.details, failed, l.imported);
-      const split = splitDetails(l, reasons);
+      const split = splitDetails(l, reasons, freshness);
       return <section key={loopKey(l)} aria-label={`Loop ${name}`} style={{ display: "grid", gap: 8, padding: "4px 12px 8px", fontSize: 12, overflowWrap: "anywhere", minWidth: 0 }}>
         <div className="kg-t" style={{ minWidth: 0, opacity: 0.9 }}>
           {failed && <div>Previous snapshot</div>}
           <div><strong>Loop {name}</strong><Slug loop={l} />{loops.length > 1 || failed ? <>: {l === loop ? created ?? label(l, isStarting) : label(l, isStarting)}</> : null}</div>
           {!failed && observedRoleLabel(l.details) && <div>{observedRoleLabel(l.details)}</div>}
-          <div>{observationAge(l)}</div>
+          <LoopOutOfDate loop={l} completeAt={completeAt} failed={failed} />
           <ReferenceDetails loop={l} name={name} />
           <BuildFreshness loop={l} />
           {reasons.length > 0 && <ul aria-label="Why" style={{ ...plainList, paddingTop: 4 }}>{reasons.map((line, i) => <li key={i}>{line}</li>)}</ul>}
+          <Attention attention={split.attention} command={split.command} padding="4px 0 0" />
         </div>
         {!failed && !(l === loop && created === KEEPING_GOING) && <div className="kg-actions" style={actionsStyle}><StartChecksButton loop={l} threadId={threadId} starting={isStarting} onDone={refresh} /><ToggleButton loop={l} threadId={threadId} onDone={refresh} /></div>}
-        <LoopDetails {...split} padding="0" />
+        <LoopDetails id={`banner:${threadId}:${loopKey(l)}`} lines={split.lines} technical={split.technical} padding="0" />
       </section>;
     })}
     {loaded && (!loops.length || loops.some(l => l.managedId) || handoffActive) && <div hidden={failed}><ThreadSetup key={threadId} threadId={threadId} onChanged={refresh} onClose={() => { setHandoffActive(false); onToggle(); }} onHandoffActiveChange={setHandoffActive} hideStart={created === READY_NOT_STARTED} /></div>}
