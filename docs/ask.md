@@ -18,6 +18,11 @@ never picks an account by itself. Routes, caps and history settings are
 changed only from a person's own local Studio session, never by Ask and never
 by an agent.
 
+On a Claude Code account the choices are Haiku 5.5, Sonnet 5.5 and 5.6,
+Fable 5.2, and Opus 5.5 and 5.6. The list is built in and needs no BB; it does
+not check that the account can use a model. An earlier model stays on the list
+so a saved route keeps showing the model it uses.
+
 Each answer shows the model and the account that answered, for example
 "Haiku 5.5 · Example A". **Ask a larger model** reruns that one question on
 the next route in the person's list. Ask never escalates by itself.

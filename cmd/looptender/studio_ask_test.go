@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,18 +29,19 @@ func (studioAskStub) Run(context.Context, ask.EngineTurn) ask.EngineResult {
 
 func studioAskWorld(t *testing.T, person bool) (studioWorld, string) {
 	t.Helper()
+	accountsDir, _ := isolateAccountUseTestUserDir(t, t.TempDir())
 	w, _ := newStudioWorld(t, "")
 	if person {
 		w.session, _ = w.h.state.newSessionFor(true)
 	}
 	dir := filepath.Join(t.TempDir(), "ask")
-	accounts := func(id string) (ask.Account, error) {
+	resolve := func(id string) (ask.Account, error) {
 		if id != "acct-example" {
 			return ask.Account{}, errors.New("no such account")
 		}
 		return ask.Account{ID: id, Label: "Example A", Provider: "claude-code"}, nil
 	}
-	w.h.studio.ask = &studioAsk{resolve: accounts, svc: ask.NewService(dir, ask.Engines{"claude-code": studioAskStub{}}, studioAskReader{api: w.h.studio}, accounts, "/example/looptender", func() time.Time { return dockNow })}
+	w.h.studio.ask = &studioAsk{accountsDir: accountsDir, resolve: resolve, svc: ask.NewService(dir, ask.Engines{"claude-code": studioAskStub{}}, studioAskReader{api: w.h.studio}, resolve, "/example/looptender", func() time.Time { return dockNow })}
 	return w, dir
 }
 
@@ -166,6 +168,34 @@ func TestStudioAskSuggestsMostWeeklyRoom(t *testing.T) {
 	}
 	if studioAskSuggestion([]studioAskChoice{{Account: "x", Provider: "antigravity"}}) != nil {
 		t.Fatal("suggested an account Ask cannot answer on")
+	}
+}
+
+func TestStudioAskOffersTheCurrentClaudeModels(t *testing.T) {
+	w, _ := studioAskWorld(t, true)
+	if err := accounts.Update(w.h.studio.ask.accountsDir, func(f *accounts.File) error {
+		e := accounts.Entry{Label: "Example A", Provider: "claude-code", Mode: "inherited", CLI: "/example/bin/claude", Workdir: "/example/work"}
+		f.Entries = append(f.Entries, accounts.NewEntry(*f, e, "test", dockNow, nil))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec := w.request(http.MethodGet, studioAskPrefix+"settings", "", nil)
+	var got studioAskSettings
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || len(got.Choices) != 1 || got.Choices[0].Label != "Example A" {
+		t.Fatalf("settings: %d %s", rec.Code, rec.Body)
+	}
+	models := got.Choices[0].Models
+	for _, id := range []string{"claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-fable-5-2", "claude-opus-5-5", "claude-opus-5-6"} {
+		if !slices.Contains(models, id) {
+			t.Errorf("%s is not offered: %v", id, models)
+		}
+	}
+	if got.Suggested == nil || got.Suggested.Model != "claude-haiku-5-5" || got.Suggested.Effort != "low" || models[0] != got.Suggested.Model {
+		t.Errorf("suggested %+v, first model %s", got.Suggested, models[0])
+	}
+	if last := models[len(models)-1]; last != "claude-opus-5-6" {
+		t.Errorf("last model = %s", last)
 	}
 }
 
