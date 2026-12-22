@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"io"
@@ -180,6 +181,27 @@ func panelReadRoute(body io.Reader) (panelRouteInput, bool) {
 	return in, true
 }
 
+func panelProviderModels(ctx context.Context, provider string) ([]bbModel, error) {
+	models, err := bbModels(ctx, runBBLookup, "bb", provider)
+	if err != nil {
+		return nil, err
+	}
+	if len(models) > 128 {
+		models = models[:128]
+	}
+	for i := range models {
+		models[i].DisplayName = bbLabel(models[i].DisplayName, 100)
+		levels := models[i].Efforts[:0]
+		for _, e := range models[i].Efforts {
+			if len(levels) < 16 && len(e.Level) <= 64 && fallbackAddModelName("effort", e.Level) == nil {
+				levels = append(levels, e)
+			}
+		}
+		models[i].Efforts = levels
+	}
+	return models, nil
+}
+
 func (c *panelChanges) serveRoutes(w http.ResponseWriter, r *http.Request, rest, session string) {
 	step := strings.TrimPrefix(rest, panelRoutesPrefix)
 	if !slices.Contains([]string{"read", "models", "prepare", "confirm"}, step) {
@@ -235,23 +257,10 @@ func (c *panelChanges) serveRoutes(w http.ResponseWriter, r *http.Request, rest,
 			http.Error(w, "refused", http.StatusBadRequest)
 			return
 		}
-		models, err := bbModels(c.ctx, runBBLookup, "bb", in.Provider)
+		models, err := panelProviderModels(c.ctx, in.Provider)
 		if err != nil {
 			reply.Text = "The model list is unavailable. Enter a model and effort from your provider's supported settings; access has not been checked."
 		} else {
-			if len(models) > 128 {
-				models = models[:128]
-			}
-			for i := range models {
-				models[i].DisplayName = bbLabel(models[i].DisplayName, 100)
-				levels := models[i].Efforts[:0]
-				for _, e := range models[i].Efforts {
-					if len(levels) < 16 && len(e.Level) <= 64 && fallbackAddModelName("effort", e.Level) == nil {
-						levels = append(levels, e)
-					}
-				}
-				models[i].Efforts = levels
-			}
 			reply.Models = models
 			reply.Text = "Models reported by BB. This does not check this account's model access or quota."
 		}

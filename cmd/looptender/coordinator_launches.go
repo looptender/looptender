@@ -43,6 +43,7 @@ type coordinatorLaunchEntry struct {
 	Loop        string                  `json:"loop"`
 	Project     string                  `json:"project"`
 	Route       string                  `json:"route"`
+	Account     string                  `json:"account,omitempty"`
 	ConfirmedBy string                  `json:"confirmedBy"`
 	Via         string                  `json:"via"`
 	Session     string                  `json:"session"`
