@@ -26,6 +26,15 @@ import (
 
 const deviceClaudeEnv = "LOOPTENDER_DEVICE_CLAUDE"
 
+const keychainDenied = `(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd") (global-name "com.apple.securityd.xpc") (global-name "com.apple.secd"))`
+
+const deviceKeychainQuery = `ObjC.import("Security");
+const query = $.NSMutableDictionary.dictionary;
+query.setObjectForKey($("genp"), $("class"));
+query.setObjectForKey($("looptender-example-missing"), $("svce"));
+query.setObjectForKey($(DATA_PROTECTION), $("nleg"));
+String($.SecItemCopyMatching(query, null));`
+
 const deviceKey = "example-anthropic-key-fictional-0001"
 
 type deviceAnswer struct {
@@ -159,7 +168,8 @@ func newDeviceClaude(t *testing.T, e *deviceEndpoint, settings string) deviceCla
 (deny file-read-data file-write* (subpath %q))
 (allow file-read-data (literal %q))
 (deny process-exec (literal "/usr/bin/security"))
-`, u.Port(), me.HomeDir, real)
+%s
+`, u.Port(), me.HomeDir, real, keychainDenied)
 	if err := os.WriteFile(d.profile, []byte(profile), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -265,6 +275,31 @@ func TestDeviceSandboxRefusesEverythingButTheEndpoint(t *testing.T) {
 	for _, addr := range []string{"192.0.2.1:443", strings.TrimPrefix(other.URL, "http://")} {
 		if got := connect(addr); got != "Operation not permitted" {
 			t.Errorf("%s: %q", addr, got)
+		}
+	}
+	profile, err := os.ReadFile(d.profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := strings.Replace(string(profile), keychainDenied, "", 1)
+	if open == string(profile) {
+		t.Fatal("the profile has no keychain rule")
+	}
+	const notFound = "-25300"
+	for _, dataProtection := range []string{"false", "true"} {
+		ask := func(rules string) string {
+			script := strings.Replace(deviceKeychainQuery, "DATA_PROTECTION", dataProtection, 1)
+			out, err := exec.Command("/usr/bin/sandbox-exec", "-p", rules, "/usr/bin/osascript", "-l", "JavaScript", "-e", script).CombinedOutput()
+			if err != nil {
+				t.Fatalf("the keychain question did not run: %v %s", err, out)
+			}
+			return strings.TrimSpace(string(out))
+		}
+		if got := ask(open); got != notFound {
+			t.Fatalf("data protection %s: without the rule the keychain answered %s", dataProtection, got)
+		}
+		if got := ask(string(profile)); got != "-50" && got != "-25291" {
+			t.Errorf("data protection %s: with the rule the keychain answered %s", dataProtection, got)
 		}
 	}
 }
