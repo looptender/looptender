@@ -27,6 +27,7 @@ var frozenPolicyHeads = []string{
 	"f6b8d2895df06b9aebe9329f7a86064c635ff434a16d6c2a29d41b8faedce30d",
 	"c0ea0fa33ad00098f5822baa93b410cfac35146b9e8d14aefb696f5f6f85596e",
 	"f6915787e82dfd4e2de5f396f30cdaeab7789371e6376cac1fbf543e25a5c35f",
+	"127b83a7ada7b4cc8a1bf407d298bdec3d9673d5bd7928cf773afa7907fc2014",
 }
 
 func TestDecisionRecordGuidanceReachesOnlyFollowingPrompts(t *testing.T) {
@@ -641,7 +642,7 @@ func TestVersion14ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 		if raw, _ := os.ReadFile(loop.PromptFile); string(raw) != old {
 			t.Fatal("following wake rewrote the saved prompt", v)
 		}
-		if got := sent(t, writePrompt(t, old, false)); strings.Contains(got, "Cortex first") {
+		if got := sent(t, writePrompt(t, old, false)); v < 14 && strings.Contains(got, "Cortex first") {
 			t.Fatal("unrecorded prompt upgraded", v)
 		}
 	}
@@ -656,5 +657,61 @@ func TestVersion14ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 	}
 	if got := GeneratedPrompt(unixPrefix, quotedCfg, task); strings.Count(got, cortexFirst) != 1 {
 		t.Fatal("new setup prompt lacks Cortex first")
+	}
+}
+
+const laneTrigger = "Where delegation is authorized and you are busy, open a lane straight away for a separate, already authorized item that is ready to start instead of leaving it on a list. Hold back if it overlaps open work, it needs a person's decision, or finished work is already waiting for review. "
+
+func TestVersion15AddsOnlyLaneTrigger(t *testing.T) {
+	if CurrentPolicyVersion() < 15 {
+		t.Fatal("expected policy version 15 or later")
+	}
+	old, current := policyHeads[13], policyHeads[14]
+	if strings.Count(current, laneTrigger) != 1 || strings.Replace(current, laneTrigger, "", 1) != old {
+		t.Fatal("version 15 changed more than the lane trigger")
+	}
+	at := strings.Index(current, laneTrigger)
+	if !strings.HasSuffix(current[:at], "instead of doing every task serially. ") {
+		t.Fatal("lane trigger out of place")
+	}
+	paragraph := current[at : at+strings.Index(current[at:], "\n\n")]
+	for _, limit := range []string{
+		"Respect configured concurrency and spending bounds;",
+		"never duplicate an assignment.",
+		"Do not manufacture parallel work when the task is small, dependent or lacks authorization.",
+	} {
+		if !strings.Contains(paragraph, limit) {
+			t.Errorf("lane trigger paragraph lacks %q", limit)
+		}
+	}
+	if strings.Contains(laneTrigger, "roadmap") {
+		t.Error("lane trigger treats a roadmap as authorization")
+	}
+}
+
+func TestVersion15ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
+	task := "Fictional coordinator task.\nTask:\nKeep this line."
+	if got := GeneratedPrompt(unixPrefix, quotedCfg, task); strings.Count(got, laneTrigger) != 1 {
+		t.Fatal("new setup prompt lacks the lane trigger")
+	}
+	for v := 1; v < 15; v++ {
+		old := GeneratedPromptVersion(v, unixPrefix, quotedCfg, task)
+		loop := writePrompt(t, old, true)
+		if got := sent(t, loop); strings.Count(got, laneTrigger) != 1 || !strings.HasSuffix(got, "Task:\n"+task) {
+			t.Fatal("recorded prompt did not follow version 15", v)
+		}
+		if raw, _ := os.ReadFile(loop.PromptFile); string(raw) != old {
+			t.Fatal("following wake rewrote the saved prompt", v)
+		}
+		if got := sent(t, writePrompt(t, old, false)); got != strings.TrimSpace(old) {
+			t.Fatal("unrecorded prompt upgraded", v)
+		}
+		edited := old + "Extra fictional line.\n"
+		if err := os.WriteFile(loop.PromptFile, []byte(edited), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := sent(t, loop); got != strings.TrimSpace(edited) {
+			t.Fatal("edited prompt upgraded", v)
+		}
 	}
 }

@@ -75,6 +75,8 @@ create per-project policies or new supervisor authority.
   fixture-tested and in the build installed from main at `89dc46d7`; version 14
   (Cortex first, with the read-only [`cortex recall`](cortex-recall.md)
   command, #833) is in source, fixture-tested and installed from main at `a4aad826`.
+  Version 15 (when a busy coordinator opens a lane) is in source and
+  fixture-tested only.
   The [Cortex-first line](cortex-recall.md#cortex-first-in-wakes) on wakes
   without `prompt_goal` and on short goal wakes, in replaced child lanes'
   first prompts and after briefs dispatched by the coordinator workflow is in
