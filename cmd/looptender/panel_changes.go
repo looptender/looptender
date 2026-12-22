@@ -648,6 +648,9 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 			if line := spentSendAllowanceLine(entry.StateDir, cfg.Loop.Limits.MaxSends); line != "" {
 				p.Lines = append(p.Lines, txt(line))
 			}
+			if line := progressRenewalLine(cfg, ctl); line != "" {
+				p.Lines = append(p.Lines, txt(line))
+			}
 		}
 	}
 	return panelReviewed{preview: p, studio: studioHoldReview(p, loop, ctl, reach, stopNow, now), stopNow: stopNow, entry: entry, loop: loop.Name, digest: controlDigest(ctl)}, nil
@@ -1052,6 +1055,8 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 			why = resumeDeadlineMessage
 		case "resume_evidence_unavailable":
 			why = "Its records could not be read and checked the way a resume requires."
+		case "progress_limit_unrenewed":
+			why = "Its time limit without Git progress could not be renewed."
 		case "supervised_session":
 			why = panelSupervisedSession
 		case "archived":

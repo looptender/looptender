@@ -21,7 +21,11 @@ const DefaultCommandPrefix = "looptender"
 func ProgressAt(dir string, ctl *control.File, now time.Time) (*state.Progress, error) {
 	p, err := state.LoadProgress(dir)
 	if p != nil && ctl != nil {
-		p.Held += ctl.ProgressHeld(dir, p.ObservedAt, now, now)
+		if (ctl.Stop || ctl.Completed) && p.RenewalUnused() && now.After(p.ObservedAt) {
+			p.Held += now.Sub(p.ObservedAt)
+		} else {
+			p.Held += ctl.ProgressHeld(dir, p.ObservedAt, now, now)
+		}
 	}
 	return p, err
 }

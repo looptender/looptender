@@ -326,6 +326,9 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			if renewSends && renewSpentSendAllowance(entry.StateDir, cfg.Loop.Limits.MaxSends, *f, at) != nil {
 				return fail("send_allowance_unrenewed")
 			}
+			if _, err := renewProgressLimit(cfg, *f, clientResumeByPerson(origin, caller), at); err != nil {
+				return fail("progress_limit_unrenewed")
+			}
 			if f.Question != nil {
 				endedQuestion = f.Question.ID
 			}

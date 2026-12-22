@@ -35,9 +35,9 @@ func awaitOnlyResume(e env, cfg *config.Config, note, since string) int {
 	awaitOnlyChecked(dir)
 	var cleared control.AwaitClear
 	var held string
-	newEpisode, endedQuestion := false, ""
+	newEpisode, endedQuestion, renewal := false, "", ""
 	f, err := updateControlAnnotated(dir, "resume_await_user", func(f *control.File) error {
-		cleared, held, newEpisode, endedQuestion = control.AwaitClear{}, "", false, ""
+		cleared, held, newEpisode, endedQuestion, renewal = control.AwaitClear{}, "", false, "", ""
 		if err := archivedRefusal(cfg, "resume", *f); err != nil {
 			return err
 		}
@@ -62,6 +62,10 @@ func awaitOnlyResume(e env, cfg *config.Config, note, since string) int {
 		}
 		if err := resumeEpisode(dir, f.EpisodeHold, now, cfg.Loop.Errors.MaxReprompts, f.BriefHold...); err != nil {
 			return fmt.Errorf("%w, so nothing was changed and the loop is still %s: %v", errEpisodeState, f.Summary(), err)
+		}
+		var err error
+		if renewal, err = renewProgressLimit(cfg, *f, replyByPerson, now); err != nil {
+			return fmt.Errorf("resume --await-user-only refused: %w; the loop is still %s", err, f.Summary())
 		}
 		if f.Question != nil {
 			endedQuestion = f.Question.ID
@@ -95,6 +99,9 @@ func awaitOnlyResume(e env, cfg *config.Config, note, since string) int {
 	fmt.Fprintf(e.stdout, "%s: %s\n", cfg.Loop.Name, f.Summary())
 	for _, line := range awaitClearedLines(held, cleared) {
 		fmt.Fprintln(e.stdout, line)
+	}
+	if renewal != "" {
+		fmt.Fprintln(e.stdout, renewal)
 	}
 	if historyFailed {
 		return exitFailed
