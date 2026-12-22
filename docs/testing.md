@@ -617,6 +617,22 @@ catalog unchanged.
 The comparison covers the HTTP handlers with a stand-in runner. Browser
 interaction with Core, installed behavior and live sign-in remain open.
 
+## New coordinator on an account
+
+`TestStudioCoordinatorRepliesMatchThePinnedStudio` sends the options, review
+and confirm requests through Core's panel handler with fictional accounts and
+a stand-in for the start step. It checks every reply against the pinned
+Studio's schema for an account launch without standard routes, a route launch,
+a signed-out account, an account changed after the review and an unclear start.
+
+On 2026-12-22 the page in Studio `42f0d2fdc3bd` was also run in Chromium
+against Core's handlers, at desktop and phone sizes, with the same kind of
+fixture. It covered those cases, opening the started coordinator from Work,
+and a dropped read of a loop's page. The Schedules page hid **Add schedule**,
+because this Core does not serve its API. That browser run is not in CI. A real
+service-manager start, a first turn on a live account and an installed build
+remain open.
+
 ## Studio and classic account removal
 
 `TestMatchedCatalogRemoval` compares classic and Studio using the same
