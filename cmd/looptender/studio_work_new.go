@@ -22,6 +22,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
@@ -875,6 +876,7 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 		PromptText: rv.brief,
 		SpentUntil: spentUntil,
 		OwnFolders: cfg.Loop.LanesOwnFoldersOnly,
+		Agreement:  prompt.WorkingAgreementObserver(cfg.Loop.StateDir),
 	}, deps)
 	sessHash := studioWorkSessionRef(session)
 	if err != nil {

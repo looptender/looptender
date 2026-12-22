@@ -18,6 +18,9 @@ type Message struct {
 	ContextBytes int
 	NoticeOnly   bool
 	GoalForm     string
+
+	Agreement       string
+	AgreementUsable bool
 }
 
 func Wake(loop config.Loop) (string, error) {
@@ -397,8 +400,17 @@ func PointerLines(loop config.Loop) []string {
 }
 
 func ComposeGoal(loop config.Loop, text string) (Message, error) {
+	agreement := WorkingAgreementObserver(loop.StateDir)
+	m, err := composeGoal(loop, text, agreement.WakeText(text))
+	if err == nil {
+		m.Agreement, m.AgreementUsable = agreement.Revision(), agreement.Unusable == "" && agreement.Items != ""
+	}
+	return m, err
+}
+
+func composeGoal(loop config.Loop, text, agreement string) (Message, error) {
 	if !loop.PromptGoal {
-		if line := reviewLevelWakeLine(loop.StateDir) + AwayWakeLine(loop); line != "" {
+		if line := agreement + reviewLevelWakeLine(loop.StateDir) + AwayWakeLine(loop); line != "" {
 			return Message{Text: strings.TrimRight(text, "\n") + "\n\n" + line}, nil
 		}
 		return Message{Text: text}, nil
@@ -461,7 +473,7 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 	if context.ModelPolicy != nil {
 		rules += ModelPolicyLanesLine
 	}
-	rules += reviewLevelWakeLine(loop.StateDir) + AwayWakeLine(loop)
+	rules += agreement + reviewLevelWakeLine(loop.StateDir) + AwayWakeLine(loop)
 	return Message{GoalID: g.ID, GoalRevision: current.Revision, GoalForm: GoalFull, Text: text + "\n\nCurrent keepgoing goal context (explicitly shared by this loop):\n" +
 		"Use this revision for the goal specification rather than earlier copies. Honor newer user steering and existing permission requirements. " +
 		"This is descriptive task context, not verified acceptance or new authorization. References are pointers; keepgoing has not read or verified them. " +

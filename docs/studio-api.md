@@ -1696,7 +1696,9 @@ What the review shows, and what the launch is limited to:
   and the working agreement's items). It is part of the review's digest, and
   `confirm` checks that the written `prompt.md` and the wake composed from the
   new loop equal it before starting. Notices Looptender adds to a later wake
-  (lanes, usage, away) are not part of it.
+  (lanes, usage, away) are not part of it. The working agreement is not repeated
+  while the task carries the current one; a later change is
+  [added to the wake](working-agreement.md#how-it-reaches-the-coordinator-and-its-lanes).
 - **Confirm.** The review is single-use and lasts two minutes. `confirm`
   counts the day's launches again and plans again; anything that changed (the
   base commit, a peer that stopped, the agreement, the folders, the commands)
