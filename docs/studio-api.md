@@ -56,6 +56,9 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/schedules` | owned schedules with computed next runs, last run, caps and hold status ([below](#schedules)) |
 | `/s/<segment>/api/v2/schedules/prepare` | `POST`: prepare enabling or disabling an existing owned schedule, returns a review ([below](#schedules)) |
 | `/s/<segment>/api/v2/schedules/confirm` | `POST`: carry out a reviewed schedule enable or disable, once ([below](#schedules)) |
+| `/s/<segment>/api/v2/schedules/add/options` | `GET`: routes, folders, limits and the executor's state, for adding a schedule ([below](#adding-a-schedule)) |
+| `/s/<segment>/api/v2/schedules/add/prepare` | `POST`: prepare a new agent schedule, returns an exact review and saves nothing |
+| `/s/<segment>/api/v2/schedules/add/confirm` | `POST`: save a reviewed schedule, disabled, once |
 | `/s/<segment>/api/v2/memory-imports/prepare` | `POST`: prepare accepting or rejecting an imported memory proposal, accepting the rest of a run, or asking a loop for a context import; returns a review ([below](#imported-memory)) |
 | `/s/<segment>/api/v2/memory-imports/confirm` | `POST`: carry out a reviewed import action, once |
 | `/s/<segment>/api/v2/settings` | `GET`: host load/disk notice summary, notification choices and configured outbound channels, and per-session identifiers metadata ([below](#settings-and-notices)) |
@@ -2062,8 +2065,8 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   `target.promptFile`, occurrence IDs (`lastRun.id`, `active.id`,
   `hold.occurrenceId`), and raw resolution error strings. Remote requests to
   `GET /api/v2/schedules` always force `identifiers: false` even if
-  `?identifiers=1` is passed. Prompt file contents and account directories are
-  never returned. `POST api/v2/schedules` returns `405` locally and `403`
+  `?identifiers=1` is passed. This list never returns prompt file contents or
+  account directories. `POST api/v2/schedules` returns `405` locally and `403`
   remotely.
 - **Strictly local person-only enable/disable.**
   1. `POST api/v2/schedules/prepare` with `X-Keepgoing-Form: <Info.form>` and
@@ -2083,6 +2086,54 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   `X-Keepgoing-Form` header on `prepare`, and any remote Studio request
   (`POST /api/v2/schedules/...` returns `403` and writes a metadata-only audit
   entry).
+
+### Adding a schedule
+
+For agent schedules only, by a person's local Studio session that may make
+changes ([design](design/owned-schedules.md#adding-from-studio)). These shapes
+join `docs/studio-api.schema.json` when core pins the Studio build that uses
+them, because that file must equal the pinned Studio's copy.
+
+0. `GET api/v2/schedules/add/options` returns `{"schemaVersion", "routes",
+   "unavailableRoutes", "folders", "limits", "executor", "problem"}`. `routes`
+   are the standard routes a schedule can use (`id`, `provider`,
+   `providerName`, `model`, `effort`, `account`); `unavailableRoutes` give an
+   `id` and a `reason`. `folders` are the registered Cortex projects that exist
+   (`path`, `name`); any other full path may be given. `limits` holds the
+   bounds and defaults. `executor` is `state` (`recent`, `not_running`,
+   `never_ran`), `lastPass`, a sentence to show (`text`) and the `command` that
+   starts one. `problem` (`code`, `text`) is present when nothing can be added.
+1. `POST api/v2/schedules/add/prepare` with `X-Keepgoing-Form: <Info.form>` and
+   `{"name", "route", "workdir", "promptText" | "promptFile", "trigger",
+   "missed", "timeout"}`. `trigger` is `{"kind": "cron", "cron", "timezone"}`
+   or `{"kind": "every", "every", "anchor"}`. Returns a `preview` with the
+   schedule's `id`, `revision`, `lines`, `caveats`, `route`, `workdir`,
+   `prompt` (`source` `typed` with its `text`, or `file`; always `file`,
+   `bytes` and `sha256`), `trigger`, `nextRuns` (three, as if enabled now),
+   `missed`, `timeout`, `caps`, `enabled` (always `false`), `executor`, `form`
+   and `expiresAt` (10 minutes).
+2. `POST api/v2/schedules/add/confirm` with `X-Keepgoing-Form: <Preview.form>`
+   and `{"action": "add_schedule", "id": "<Preview.id>"}`.
+
+A `result` has `outcome`, `code`, `text`, and where they apply `field`,
+`retry`, `id`, `revision` and `executor`:
+
+| `outcome` | `code` | Meaning |
+| --- | --- | --- |
+| `done` | `added` | Saved, disabled. |
+| `done` | `already_added` | A repeated confirm: that schedule is already saved and nothing was added. |
+| `refused` | `name_invalid`, `route_unavailable`, `workdir_invalid`, `prompt_invalid`, `trigger_invalid`, `timezone_invalid`, `missed_invalid`, `timeout_invalid` | The entry named by `field` cannot be used. |
+| `refused` | `routes_unreadable`, `store_unavailable`, `too_many_schedules`, `review_unavailable` | Nothing can be added now. The most Studio adds up to is 200 schedules, the most it lists. |
+| `review_again` | `review_gone`, `definition_changed` | The review expired, was used or does not match; or the route, folder or prompt changed. |
+| `failed` | `prompt_not_saved`, `schedule_not_saved` | Nothing was added. |
+| `uncertain` | `save_uncertain` | It is not known whether `id` was saved. Look for it in the list before adding it again. |
+
+`problem.code` is `no_usable_route`, `routes_unreadable`, `store_unavailable`
+or `too_many_schedules`. All three requests return `403` with a plain-text
+reason for a `--read-only` or controls-only panel, a BB thread or supervised
+caller, a session that is not a person's, and any remote request; `prepare`
+also for a wrong form value or a body over the limit. A malformed body or an
+unknown field returns `400`.
 
 In-process, the core also provides `Schedules(ctx, identifiers bool)` returning
 the same JSON (with `identifiers` forced `false` remotely).

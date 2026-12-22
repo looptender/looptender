@@ -474,6 +474,10 @@ func (c *panelChanges) scheduleRouteLookup() schedule.RouteLookup {
 }
 
 func (c *panelChanges) serveStudioSchedules(w http.ResponseWriter, r *http.Request, rest, session string) {
+	if rest == studioScheduleAddPrepare || rest == studioScheduleAddConfirm {
+		c.serveStudioScheduleAdd(w, r, rest, session)
+		return
+	}
 	step := strings.TrimPrefix(rest, studioSchedulesPrefix)
 	if (step != "prepare" && step != "confirm") || r.Method != http.MethodPost {
 		http.NotFound(w, r)
