@@ -1323,7 +1323,7 @@ When `await-user` saves a question on an owned loop, check stderr for a warning.
 
 If the caller is the owner but Looptender cannot save or read back the withdrawal record, it warns about that failure instead. Check `looptender status` and ask a person for help. Withdrawal needs a readable record. [Owner self-resume](#the-owning-thread-can-clear-its-own-hold) checks the hold's origin separately.
 
-If permission to open the control lock is denied, the request failed. Check `looptender status` before assuming a hold or retrying.
+If permission to open the control lock is denied, no hold was set. In a Codex session with a lane request folder, the command [requests the hold](native-lanes.md#a-codex-coordinator-asks-for-a-person-unreleased) and the supervisor sets it at its next check; the session cannot withdraw a hold set that way. Otherwise the request failed. Check `looptender status` before assuming a hold or retrying.
 
 Only a person can lift a stop, a pause or a hold set by a person, a terminal, a client or another thread. The owning thread may take back its own question with `looptender await-user --withdraw -c CONFIG --note WHY` only when
 

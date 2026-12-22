@@ -238,6 +238,13 @@ func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, l
 	if code, stop := guardSuccessionBeforeTick(e, cfg, dryRun, time.Now()); stop {
 		return code
 	}
+	if !dryRun {
+		at := now
+		if at.IsZero() {
+			at = time.Now()
+		}
+		settleAwaitRequest(e, cfg, at)
+	}
 	opts := tickOptions(e, cfg, dryRun)
 	if fixedNow {
 		opts.Now = now
@@ -660,6 +667,7 @@ type statusOut struct {
 	Archived                 *archiveView               `json:"archived,omitempty"`
 	Wait                     *waitView                  `json:"wait,omitempty"`
 	Withdrawn                *withdrawnView             `json:"withdrawn,omitempty"`
+	AwaitRequest             *awaitRequestView          `json:"awaitRequest,omitempty"`
 	ArchiveLapsed            *archiveView               `json:"archiveLapsed,omitempty"`
 	Naming                   loopNaming                 `json:"naming"`
 	ContinuedFrom            *continuedFromView         `json:"continuedFrom,omitempty"`
@@ -1121,6 +1129,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if wd := out.Withdrawn; wd != nil {
 		fmt.Fprintf(w, "question:  %s (%s)\n", wd.Text, when(wd.At))
+	}
+	if r := out.AwaitRequest; r != nil {
+		fmt.Fprintf(w, "request:   %s\n", r.Text)
 	}
 	if r := ctl.SelfResumed; r != nil {
 		fmt.Fprintf(w, "self-resumed: %s\n", selfResumeText(*r))
@@ -1712,6 +1723,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.Archived, out.ArchiveLapsed = loopArchive(l.StateDir, out.Control)
 		out.Wait = waitOf(l.StateDir, out.Control)
 		out.Withdrawn = withdrawnOf(l.StateDir)
+		out.AwaitRequest = awaitRequestOf(cfg, out.Control)
 	}
 	targetProvider := ""
 	if out.TargetConfigured {
@@ -1970,9 +1982,13 @@ var stopDaemonAnswers = func(ctx context.Context, stateDir string) bool {
 const stopDaemonNote = "Its daemon keeps running and sends nothing while the loop is stopped. When you are done with the loop, archive it: that also ends the daemon at its next check (daemon-shutdown ends it now)."
 
 func controlLockOpenDenied(dir string, err error) bool {
+	return lockOpenDenied(dir, lock.Control, err)
+}
+
+func lockOpenDenied(dir, name string, err error) bool {
 	var pathErr *fs.PathError
 	return errors.As(err, &pathErr) && pathErr.Op == "open" &&
-		pathErr.Path == filepath.Join(dir, lock.Control+".lock") && errors.Is(pathErr.Err, fs.ErrPermission)
+		pathErr.Path == filepath.Join(dir, name+".lock") && errors.Is(pathErr.Err, fs.ErrPermission)
 }
 
 func controlCmd(e env, cfg *config.Config, cmd, note string, takeOver ...bool) int {
@@ -2002,6 +2018,11 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		if takingOver && errors.Is(err, lock.ErrHeld) {
 			e.errf("enable --take-over: the old owner's supervisor held this loop's check lock for all of %s, so nothing was taken over. It is busy with a check; run enable --take-over again.", takeoverLockWait)
 			return exitSkipped
+		}
+		if cmd == "await-user" && lockOpenDenied(cfg.Loop.StateDir, lock.Tick, err) {
+			if code, handled := requestAwaitUser(e, cfg, note); handled {
+				return code
+			}
 		}
 		if err != nil {
 			return ownershipError(e, err)
@@ -2125,15 +2146,8 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			}
 			newEpisode, settledBriefs = f.EpisodeHold, f.BriefHold
 		}
-		if cmd == "await-user" && cfg.Loop.AssignmentLifecycle {
-			if err := control.CheckOwner(*f, os.Getenv("BB_THREAD_ID"), false); err != nil {
-				return err
-			}
-			b, err := assignmentBinding(cfg, *f)
-			if err != nil {
-				return control.ErrAssignment
-			}
-			if err := control.CheckAssignmentAwaitUser(cfg.Loop.StateDir, b); err != nil {
+		if cmd == "await-user" {
+			if err := checkAwaitAssignment(cfg, *f); err != nil {
 				return err
 			}
 		}
@@ -2186,6 +2200,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	}
 	if err != nil && !historyFailed {
 		if cmd == "await-user" && controlLockOpenDenied(cfg.Loop.StateDir, err) {
+			if code, handled := requestAwaitUser(e, cfg, note); handled {
+				return code
+			}
 			e.errf("await-user request failed (permission denied opening the control lock). Check looptender status for this loop before assuming a hold or retrying. Report the failure to the person. Never grant write access to the state folder.")
 			return exitFailed
 		}
@@ -2218,14 +2235,8 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			e.errf("warning: completion hold saved; report delivery unconfirmed (no automatic retry): %v", err)
 		}
 	}
-	if cmd == "await-user" && (cfg.Loop.Report == nil || cfg.Loop.Report.Format != "bb-push" || bbPushAwaitTransition) {
-		text := cfg.Loop.Name + ": needs a person"
-		if f.Note != "" {
-			text += ": " + f.Note
-		}
-		if err := reporter(e, cfg).Report(e.ctx, report.Event{Type: "await_user", Loop: cfg.Loop.Name, Text: text, At: time.Now(), Data: map[string]any{"note": f.Note}}); err != nil {
-			e.errf("warning: report not delivered: %v", err)
-		}
+	if cmd == "await-user" {
+		reportAwaitUser(e, cfg, f.Note, bbPushAwaitTransition)
 	}
 	fmt.Fprintf(e.stdout, "%s: %s\n", cfg.Loop.Name, f.Summary())
 	if cmd == "stop" && f.Stop && stopDaemonAnswers(e.ctx, cfg.Loop.StateDir) {

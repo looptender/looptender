@@ -133,13 +133,13 @@ func scanEntries(dir string, checkLimit bool, read readNames) ([]entry, int, err
 	defer f.Close()
 	limit := maxDirEntries
 	if checkLimit {
-		limit += 2
+		limit += 3
 	}
 	names, err := read(f, limit)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, 0, err
 	}
-	names = slices.DeleteFunc(names, func(n string) bool { return n == requestLockFile })
+	names = slices.DeleteFunc(names, func(n string) bool { return n == requestLockFile || n == AwaitRequestName })
 	var scanErr error
 	if len(names) > maxDirEntries {
 		names = names[:maxDirEntries]

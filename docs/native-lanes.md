@@ -390,6 +390,50 @@ loop's BB thread), it starts nothing.
 - A person at a terminal starts the lane at once. A loop whose lanes run on
   Claude Code takes the direct path, whatever its coordinator's provider.
 
+## A Codex coordinator asks for a person (unreleased)
+
+A sandboxed Codex coordinator cannot open its loop's control lock, so
+`looptender await-user` cannot set the hold. When that permission is denied
+in the loop's own session, the command writes a request to
+`<state_dir>/native-lanes/requests/await-user.request` instead. This is the
+request folder the session may already write, and the state folder stays
+closed to it.
+
+- **Requested is not held.** The command prints
+  `hold requested, not set yet` and exits 0. The loop's supervisor sets the
+  hold at its next check, before that check decides anything or sends. Until
+  then nothing holds the loop for the question. Check `looptender status`
+  before relying on the hold.
+- **What it can ask for.** One await-user hold on this loop, with its note.
+  The request cannot clear, resume or withdraw a hold, change a control or a
+  route, or name another loop. Any process running as the same user could
+  write the file, so the hold is not recorded as the owning thread's: only a
+  person lifts it.
+- **What wins.** A stopped loop refuses the request. A loop already waiting
+  for a person also refuses it and keeps its hold and note. The request waits
+  while the loop is paused, off, completed or in a `looptender wait`. With
+  `assignment_lifecycle`, the same assignment review as the direct command
+  must pass.
+- **Bounds.** One request can be pending. The note is at most 8 KiB of UTF-8
+  text and is refused, not shortened, when longer. A request not applied
+  within 24 hours expires. The supervisor does not follow symbolic links, and
+  refuses malformed files, files over the size limit and requests dated more
+  than a minute in the future.
+- **Applied at most once.** The supervisor removes the file before it saves
+  the hold, and sets no hold if it cannot remove it. If the save then fails,
+  the request is refused and not retried.
+- **Where it shows.** `status` has a `request:` line (`awaitRequest` in
+  JSON) with the state `pending`, `applied` or `unreadable`. The history
+  records the hold as `await-user_requested`. A refusal prints a warning and
+  is recorded in `runs.jsonl` as `await-user_request_refused` with the reason;
+  after it `status` shows neither a hold from the request nor a pending one.
+
+The folder exists only for a loop with a lanes record, and the supervisor
+adds it to Codex sessions while lanes are enabled on Codex, from the
+session's first turn. Elsewhere `await-user` fails as before and says so. A
+supervisor on a build without this feature refuses the file as an unknown
+lane request and sets no hold.
+
 ## Watch and finish
 
 ```sh

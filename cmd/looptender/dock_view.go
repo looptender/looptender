@@ -880,10 +880,11 @@ type dockInput struct {
 }
 
 type dockHold struct {
-	At     time.Time
-	Cause  string
-	Marked bool
-	Caller string
+	At        time.Time
+	Cause     string
+	Marked    bool
+	Requested bool
+	Caller    string
 }
 
 type dockWaiting struct {
@@ -1857,6 +1858,8 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	n := &dockNeed{Kind: "held", Waiting: "unknown", By: "unknown", Reason: "It is held for a person.", Action: dockHoldAdvice, Resume: dockResumeCommand}
 	cause := ""
 	switch {
+	case hold != nil && hold.Requested:
+		n.Waiting, n.Reason = "asked", "A request file in the loop's own folder asked for a person; its note says what for. An answer in the conversation does not lift the hold: a person resumes it."
 	case hold != nil && hold.Marked:
 		switch n.By = dockBy(hold.Caller); n.By {
 		case "owner_thread":
