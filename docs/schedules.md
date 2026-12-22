@@ -23,9 +23,8 @@ looptender schedule enable sch_0123456789ab --revision r0123456789abcdef
 - `--route` names a route in the standard list. A route that is switched off,
   metered (an owned schedule has no spending limit) or whose declared billing
   does not match its account folder is refused with the reason, and nothing is
-  saved. This is checked only when you add: switching a route off, or making it
-  metered, does not stop a schedule that already uses it. Use
-  `schedule disable` for that.
+  saved. The same check runs again when you enable, when you use `run-now` and
+  before each run; see [when a route is refused](#when-a-route-is-refused).
 - `--cron` takes five fields (minute hour day-of-month month day-of-week) and
   needs `--timezone`, an IANA name such as `Europe/Berlin` or `UTC`. A wall
   time skipped by a daylight-saving change does not fire that day; a time that
@@ -43,6 +42,20 @@ The revision covers the whole definition, including the prompt file's contents
 and the route's provider, model, effort and account directory. If any of them
 changes, the schedule stops running (`revision_changed`) until you enable it
 again at its new revision.
+
+### When a route is refused
+
+If a schedule's route is switched off, becomes metered, leaves the route list
+or cannot be read, the schedule starts no session on it. `enable` and `run-now`
+are refused with the reason. An enabled schedule stays enabled, and each run
+that falls due is recorded `skipped` with a reason such as `route_off` or
+`route_metered`. Nothing moves to another route and there is nothing to
+reconcile. `schedule list` and `schedule history` show the reason.
+
+Make the route usable again and the next slot runs; the skipped ones do not. If
+you want the schedule to stay off, use `schedule disable`. Command schedules use
+no route and are not affected. The reason codes are in
+[the design](design/owned-schedules.md#which-routes-a-schedule-may-use).
 
 ### Add one in Studio
 

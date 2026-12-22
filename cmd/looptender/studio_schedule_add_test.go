@@ -223,10 +223,10 @@ func TestStudioScheduleAddSavesExactlyTheReviewedScheduleDisabled(t *testing.T) 
 			}
 		}
 	}
-	if rev, err := s.CurrentRevision(schedule.StandardRoutes); err != nil || rev != p.Revision {
+	if rev, err := s.CurrentRevision(scheduleCheckedRoute); err != nil || rev != p.Revision {
 		t.Fatalf("the terminal resolves revision %s, not the reviewed %s (%v)", rev, p.Revision, err)
 	}
-	if err := x.store.Enable(s.ID, p.Revision, x.now, schedule.StandardRoutes); err != nil {
+	if err := x.store.Enable(s.ID, p.Revision, x.now, scheduleCheckedRoute); err != nil {
 		t.Fatalf("the reviewed revision cannot be enabled: %v", err)
 	}
 }
@@ -500,5 +500,80 @@ func TestStudioScheduleAddIsAPersonsLocalStep(t *testing.T) {
 		if rec := h.do(method, "/"+path, body, nil); rec.Code != http.StatusForbidden {
 			t.Errorf("remote %s: %d %s", path, rec.Code, rec.Body)
 		}
+	}
+}
+
+func TestStudioRefusesToEnableAScheduleOnARefusedRoute(t *testing.T) {
+	const on = "version: 1\nroutes:\n  - {id: example-large, provider: claude-code, model: example-model, group: example-a, enter: headless}\n"
+	off := strings.Replace(on, "}", ", disabled: true}", 1)
+	x := newScheduleAddTest(t)
+	x.w.h.studio.schedules.routes = scheduleCheckedRoute
+	x.w.h.changes.scheduleRoutes = nil
+	x.writeRoutes(t, on)
+	s, err := schedule.New(schedule.Draft{Name: "Example", Route: "example-large", PromptFile: x.promptFile, Workdir: x.workDir,
+		Trigger: schedule.Trigger{Kind: schedule.KindEvery, Every: "6h"}}, x.now, scheduleCheckedRoute)
+	if err == nil {
+		err = x.store.Add(s)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(step, form string) panelChangeReply {
+		t.Helper()
+		rec := x.w.request(http.MethodPost, studioSchedulesPrefix+step, fmt.Sprintf(`{"action":"enable","id":%q}`, s.ID), func(r *http.Request) { r.Header.Set(panelFormHeader, form) })
+		var reply panelChangeReply
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &reply) != nil {
+			t.Fatalf("%s: %d %s", step, rec.Code, rec.Body)
+		}
+		return reply
+	}
+	item := func() studioScheduleItem {
+		t.Helper()
+		rec := x.w.request(http.MethodGet, studioSchedulesPath, "", nil)
+		studioValidateServed(t, "schedulesDoc", rec.Body.Bytes())
+		var doc studioSchedules
+		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+			t.Fatal(err)
+		}
+		return doc.Schedules[len(doc.Schedules)-1]
+	}
+	const refusal = "This route is switched off in the standard route list."
+	refused := func(where string, reply panelChangeReply) {
+		t.Helper()
+		if r := reply.Result; r == nil || r.Outcome != "refused" || r.Text != "The schedule cannot be enabled. "+refusal+" Nothing was changed." {
+			t.Fatalf("%s: %+v", where, reply)
+		}
+		if item().Enabled {
+			t.Fatalf("%s enabled the schedule", where)
+		}
+	}
+
+	review := post("prepare", x.form).Preview
+	if review == nil {
+		t.Fatal("no review")
+	}
+	x.writeRoutes(t, off)
+	refused("confirm", post("confirm", review.Form))
+	refused("prepare", post("prepare", x.form))
+	if it := item(); it.State != "disabled" || it.DefinitionError != refusal || len(it.Can) != 0 {
+		t.Fatalf("disabled item %+v", it)
+	}
+
+	x.writeRoutes(t, on)
+	if r := post("confirm", post("prepare", x.form).Preview.Form).Result; r == nil || r.Outcome != "done" {
+		t.Fatalf("enable: %+v", r)
+	}
+	x.writeRoutes(t, off)
+	if _, err := schedule.Pass(t.Context(), x.store, func() time.Time { return x.now.Add(6 * time.Hour) }, &scheduleFakeRunner{}, scheduleCheckedRoute); err != nil {
+		t.Fatal(err)
+	}
+	it := item()
+	if it.State != "enabled" || it.RevisionChanged || it.CurrentRevision != s.Revision || it.NextRunBasis != "unavailable" || it.NextRunAt != nil || it.DefinitionError != refusal ||
+		it.Hold != nil || it.Caps.RunsLast24h != 0 || it.LastRun == nil || it.LastRun.State != schedule.StateSkipped || it.LastRun.Reason != schedule.ReasonRouteOff || len(it.Can) != 1 || it.Can[0] != "disable" {
+		t.Fatalf("enabled item %+v last %+v", it, it.LastRun)
+	}
+	x.writeRoutes(t, on)
+	if it := item(); it.State != "enabled" || it.DefinitionError != "" || it.NextRunAt == nil {
+		t.Fatalf("restored item %+v", it)
 	}
 }

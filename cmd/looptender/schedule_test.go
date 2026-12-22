@@ -241,38 +241,135 @@ func TestScheduleAddAllowsUnreadableAccountSettingsAsStudioDoes(t *testing.T) {
 	c.run(exitOK, c.addArgs("example-account")...)
 }
 
-func TestAnExistingScheduleKeepsRunningWhenItsRouteIsMeteredOrOff(t *testing.T) {
-	for name, field := range map[string]string{"metered": "billing: metered", "switched off": "disabled: true"} {
+func (c *scheduleCLI) addExample(route string) schedule.Schedule {
+	c.t.Helper()
+	var added struct {
+		Schedule schedule.Schedule `json:"schedule"`
+	}
+	if err := json.Unmarshal([]byte(c.run(exitOK, append(c.addArgs(route), "--json")...)), &added); err != nil {
+		c.t.Fatal(err)
+	}
+	return added.Schedule
+}
+
+func (c *scheduleCLI) only() scheduleView {
+	c.t.Helper()
+	var list scheduleListOut
+	if err := json.Unmarshal([]byte(c.run(exitOK, "list", "--json")), &list); err != nil || len(list.Items) != 1 {
+		c.t.Fatalf("list %+v %v", list, err)
+	}
+	return list.Items[0]
+}
+
+func (c *scheduleCLI) runs(id string) []schedule.Occurrence {
+	c.t.Helper()
+	var hist []schedule.Occurrence
+	if err := json.Unmarshal([]byte(c.run(exitOK, "history", id, "--json")), &hist); err != nil {
+		c.t.Fatal(err)
+	}
+	return hist
+}
+
+var scheduleRouteRefusals = map[string]struct {
+	refuse       func(c *scheduleCLI)
+	reason, text string
+	unresolved   bool
+}{
+	"metered": {func(c *scheduleCLI) {
+		c.writeRoutes(strings.Replace(scheduleCLIAccount, "}", ", billing: metered}", 1))
+	}, schedule.ReasonRouteMetered, "This route is metered.", false},
+	"switched off": {func(c *scheduleCLI) {
+		c.writeRoutes(strings.Replace(scheduleCLIAccount, "}", ", disabled: true}", 1))
+	}, schedule.ReasonRouteOff, "This route is switched off", false},
+	"billing mismatch": {func(c *scheduleCLI) {
+		c.writeAccountSettings(`{"apiKeyHelper":"example-helper"}`)
+	}, schedule.ReasonRouteBillingMismatch, "declared billing does not match", false},
+	"not listed":      {func(c *scheduleCLI) { c.writeRoutes(scheduleCLIRoute) }, schedule.ReasonRouteNotListed, "not in the standard route list", true},
+	"unreadable list": {func(c *scheduleCLI) { c.writeRoutes("  - [\n") }, schedule.ReasonRouteListUnreadable, "cannot be read", true},
+}
+
+func TestARefusedRouteCannotBeEnabledOrRunFromATerminal(t *testing.T) {
+	for name, tc := range scheduleRouteRefusals {
 		t.Run(name, func(t *testing.T) {
 			c := newScheduleCLI(t)
 			c.writeRoutes(scheduleCLIAccount)
-			var added struct {
-				Schedule schedule.Schedule `json:"schedule"`
+			s := c.addExample("example-account")
+			tc.refuse(c)
+			for sub, unchanged := range map[string]string{"enable": "Nothing was changed.", "run-now": "No run was requested."} {
+				out := c.run(exitFailed, sub, s.ID, "--revision", s.Revision)
+				if strings.Count(out, "\n") != 1 || !strings.HasPrefix(out, "schedule "+sub+`: route "example-account" cannot be used. `) ||
+					!strings.Contains(out, tc.text) || !strings.HasSuffix(out, unchanged+"\n") {
+					t.Fatalf("%s: %q", sub, out)
+				}
 			}
-			if err := json.Unmarshal([]byte(c.run(exitOK, append(c.addArgs("example-account"), "--json")...)), &added); err != nil {
-				t.Fatal(err)
+			if v := c.only(); v.Enabled || v.Last != nil || !strings.Contains(v.DefinitionError, tc.text) || (v.CurrentRevision == "") != tc.unresolved {
+				t.Fatalf("view %+v", v)
 			}
-			id, rev := added.Schedule.ID, added.Schedule.Revision
-			c.writeRoutes(strings.Replace(scheduleCLIAccount, "}", ", "+field+"}", 1))
-			c.run(exitFailed, c.addArgs("example-account")...)
-			c.run(exitOK, "enable", id, "--revision", rev)
-			c.run(exitOK, "run-now", id, "--revision", rev, "--key", "example-1")
 			c.run(exitOK, "tick")
-			if c.runner.jobs != 1 {
-				t.Fatalf("a requested run started %d times", c.runner.jobs)
+			if c.runner.jobs != 0 {
+				t.Fatal("a session started")
+			}
+		})
+	}
+}
+
+func TestTheExecutorRefusesARouteThatChangedAfterEnabling(t *testing.T) {
+	for name, tc := range scheduleRouteRefusals {
+		t.Run(name, func(t *testing.T) {
+			c := newScheduleCLI(t)
+			c.writeRoutes(scheduleCLIAccount)
+			s := c.addExample("example-account")
+			c.run(exitOK, "enable", s.ID, "--revision", s.Revision)
+			c.run(exitOK, "run-now", s.ID, "--revision", s.Revision, "--key", "example-1")
+			tc.refuse(c)
+			c.now = c.now.Add(time.Hour)
+			c.run(exitOK, "tick")
+			hist := c.runs(s.ID)
+			if c.runner.jobs != 0 || len(hist) != 2 {
+				t.Fatalf("%d sessions, history %+v", c.runner.jobs, hist)
+			}
+			for _, o := range hist {
+				if o.State != schedule.StateSkipped || o.Reason != tc.reason || o.Attempt != "" || !o.Started.IsZero() || o.PID != 0 {
+					t.Fatalf("occurrence %+v", o)
+				}
+			}
+			if out := c.run(exitOK, "history", s.ID); strings.Count(out, "skipped ("+tc.reason+")") != 2 {
+				t.Fatalf("history %q", out)
+			}
+			v := c.only()
+			if !v.Enabled || v.EnabledRevision != s.Revision || v.Route != "example-account" || v.Hold != nil || v.NextFire != nil || v.NextFireBasis != tc.reason ||
+				!strings.Contains(v.Action, tc.text) || !strings.Contains(v.Action, "schedule disable "+s.ID) {
+				t.Fatalf("view %+v", v)
+			}
+			if out := c.run(exitOK, "show", s.ID); !strings.Contains(out, tc.text) || strings.Contains(out, "Current revision: unavailable") != tc.unresolved {
+				t.Fatalf("show %q", out)
+			}
+
+			c.writeRoutes(scheduleCLIAccount)
+			c.writeAccountSettings("{}")
+			c.run(exitOK, "tick")
+			if c.runner.jobs != 0 {
+				t.Fatal("a refused occurrence ran later")
 			}
 			c.now = c.now.Add(time.Hour)
 			c.run(exitOK, "tick")
-			if c.runner.jobs != 2 {
-				t.Fatalf("requested and due runs started %d times", c.runner.jobs)
-			}
-			var list scheduleListOut
-			if err := json.Unmarshal([]byte(c.run(exitOK, "list", "--json")), &list); err != nil {
-				t.Fatal(err)
-			}
-			if len(list.Items) != 1 || !list.Items[0].Enabled || list.Items[0].Route != "example-account" || list.Items[0].EnabledRevision != rev {
-				t.Fatalf("the schedule changed: %+v", list.Items)
+			if hist := c.runs(s.ID); c.runner.jobs != 1 || len(hist) != 3 || hist[0].State != schedule.StateSucceeded {
+				t.Fatalf("after the route came back: %d sessions, %+v", c.runner.jobs, hist)
 			}
 		})
+	}
+}
+
+func TestCommandSchedulesNeedNoRoute(t *testing.T) {
+	c := newScheduleCLI(t)
+	scheduleFakeProjects(t)
+	scheduleAsPerson(t)
+	c.writeRoutes("  - [\n")
+	s := c.addSweep(exitOK)
+	c.run(exitOK, "enable", s.ID, "--revision", s.Revision)
+	c.run(exitOK, "run-now", s.ID, "--revision", s.Revision)
+	c.run(exitOK, "tick")
+	if hist := c.runs(s.ID); c.runner.jobs != 1 || len(hist) != 1 || hist[0].State != schedule.StateSucceeded {
+		t.Fatalf("%d runs, %+v", c.runner.jobs, hist)
 	}
 }

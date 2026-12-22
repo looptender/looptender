@@ -20,7 +20,7 @@ const (
 
 var (
 	scheduleNow      = func() time.Time { return time.Now().UTC() }
-	scheduleRoutes   = schedule.RouteLookup(schedule.StandardRoutes)
+	scheduleRoutes   = schedule.RouteLookup(scheduleCheckedRoute)
 	scheduleExecutor = func(dir string) schedule.Executor {
 		return schedule.ProcessExecutor{Dir: filepath.Join(dir, "run")}
 	}
@@ -140,16 +140,23 @@ func printJSON(e env, v any) int {
 	return exitOK
 }
 
-func scheduleTerminalRoute(id string) (schedule.Route, error) {
-	rt, code, why := scheduleUsableRoute(id)
-	switch code {
-	case "":
-		return scheduleLookupOf(rt)(id)
-	case scheduleAddRoutesUnreadable:
-		return schedule.Route{}, fmt.Errorf("route %q cannot be used. %s Run looptender routes list to see why.%s", id, why, studioScheduleNotAdded)
+func scheduleRefuse(e env, sub string, err error, next, unchanged string) int {
+	refused, ok := schedule.RefusedRoute(err)
+	if !ok {
+		e.errf("schedule %s: %v", sub, err)
+		return exitFailed
 	}
-	return schedule.Route{}, fmt.Errorf("route %q cannot be used. %s To choose another, run looptender routes list.%s", id, why, studioScheduleNotAdded)
+	if refused.Reason == schedule.ReasonRouteListUnreadable {
+		next = "Run looptender routes list to see why."
+	}
+	e.errf("schedule %s: route %q cannot be used. %s %s %s", sub, refused.Route, refused.Text, next, unchanged)
+	return exitFailed
 }
+
+const (
+	scheduleFixRoute  = "Run looptender routes list to see the route as it is now."
+	scheduleUnchanged = "Nothing was changed."
+)
 
 func scheduleAdd(e env, st schedule.Store, args []string) int {
 	fs := scheduleFlags("add")
@@ -221,10 +228,9 @@ func scheduleAdd(e env, st schedule.Store, args []string) int {
 		}
 	}
 	now := scheduleNow()
-	s, err := schedule.New(d, now, scheduleTerminalRoute)
+	s, err := schedule.New(d, now, scheduleRoutes)
 	if err != nil {
-		e.errf("schedule add: %v", err)
-		return exitFailed
+		return scheduleRefuse(e, "add", err, "To choose another, run looptender routes list.", strings.TrimSpace(studioScheduleNotAdded))
 	}
 	if err := st.Add(s); err != nil {
 		e.errf("schedule add: %v", err)
@@ -278,11 +284,14 @@ type scheduleListOut struct {
 
 func viewOf(f *schedule.File, s schedule.Schedule, now time.Time) scheduleView {
 	v := scheduleView{Schedule: s, Enabled: s.Enabled()}
-	if res, err := s.Resolve(scheduleRoutes); err != nil {
+	res, err := s.Resolve(scheduleRoutes)
+	if err != nil {
 		v.DefinitionError = err.Error()
-	} else {
+	}
+	if res.Revision != "" {
 		v.CurrentRevision, v.Resolved = res.Revision, &res
 	}
+	refused, routeRefused := schedule.RefusedRoute(err)
 	if h := f.History(s.ID); len(h) > 0 {
 		v.Last = &h[0]
 	}
@@ -298,6 +307,9 @@ func viewOf(f *schedule.File, s schedule.Schedule, now time.Time) scheduleView {
 		v.NextFireBasis = "disabled"
 	case v.Hold != nil:
 		v.NextFireBasis = "held"
+	case routeRefused:
+		v.NextFireBasis = refused.Reason
+		v.Action = fmt.Sprintf("%s Change route %s in the standard route list (looptender routes list), or run looptender schedule disable %s", refused.Text, s.Route, s.ID)
 	case v.CurrentRevision != s.EnabledRevision:
 		v.NextFireBasis = "revision_changed"
 		v.Action = fmt.Sprintf("review with looptender schedule show %s, then enable the current revision", s.ID)
@@ -415,7 +427,7 @@ func scheduleShow(e env, st schedule.Store, args []string) int {
 		fmt.Fprintf(e.stdout, "Route: %s\nPrompt file: %s\nWorking directory: %s\nWhen: %s\nMissed runs: %s\nTimeout: %s\n", s.Route, s.PromptFile, s.Workdir, when, s.Missed, s.Timeout)
 	}
 	switch {
-	case v.DefinitionError != "":
+	case v.Resolved == nil:
 		fmt.Fprintf(e.stdout, "Current revision: unavailable (%s)\n", v.DefinitionError)
 	case s.IsCommand():
 		fmt.Fprintf(e.stdout, "Memory directory: %s\n", v.Resolved.Project.MemoryDir)
@@ -433,6 +445,9 @@ func scheduleShow(e env, st schedule.Store, args []string) int {
 		fmt.Fprintf(e.stdout, "Runs: %s, model %s, effort %s, account directory %s\n", r.Route.Provider, r.Route.Model, effort, account)
 		fmt.Fprintf(e.stdout, "Prompt: %d bytes, SHA-256 %s\n", r.PromptBytes, r.PromptSHA256)
 		fmt.Fprintf(e.stdout, "Current revision: %s (covers all of the above)\n", v.CurrentRevision)
+		if v.DefinitionError != "" {
+			fmt.Fprintf(e.stdout, "Route refused: %s No run starts on it.\n", v.DefinitionError)
+		}
 	}
 	if s.Enabled() {
 		fmt.Fprintf(e.stdout, "Enabled at revision %s since %s\n", s.EnabledRevision, s.EnabledAt.Format(time.RFC3339))
@@ -473,8 +488,7 @@ func scheduleToggle(e env, st schedule.Store, sub string, args []string) int {
 		return code
 	}
 	if err := st.Enable(id, *revision, scheduleNow(), scheduleRoutes); err != nil {
-		e.errf("schedule enable: %v", err)
-		return exitFailed
+		return scheduleRefuse(e, "enable", err, scheduleFixRoute, scheduleUnchanged)
 	}
 	fmt.Fprintf(e.stdout, "Enabled %s at revision %s. Fires from now on; earlier slots are not run.\n", id, *revision)
 	return exitOK
@@ -497,8 +511,7 @@ func scheduleRunNow(e env, st schedule.Store, args []string) int {
 	}
 	occ, err := st.RunNow(id, *revision, *key, scheduleNow(), scheduleRoutes)
 	if err != nil {
-		e.errf("schedule run-now: %v", err)
-		return exitFailed
+		return scheduleRefuse(e, "run-now", err, scheduleFixRoute, "No run was requested.")
 	}
 	fmt.Fprintf(e.stdout, "Requested %s. The executor runs it at its next pass.\n", occ)
 	return exitOK
