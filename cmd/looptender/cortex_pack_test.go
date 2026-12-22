@@ -99,6 +99,7 @@ func TestCortexPackApplyWithoutAChoiceWritesNothing(t *testing.T) {
 		"the write not confirmed":     {true, "\n\n\n\n\n\n", nil, exitOK},
 		"input ends at the question":  {true, "", nil, exitOK},
 		"input ends before the write": {true, "\n\n\n\n\n", nil, exitOK},
+		"input ends inside an answer": {true, "\n\n\n\n\ny", nil, exitOK},
 		"an unclear answer":           {true, "maybe\n", nil, exitUsage},
 	} {
 		t.Run(name, func(t *testing.T) {
