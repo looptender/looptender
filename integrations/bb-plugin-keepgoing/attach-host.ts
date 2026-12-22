@@ -45,10 +45,15 @@ const fallbackStatus = z.object({
   archived: z.unknown().optional(), naming: z.unknown().optional(),
 }).passthrough();
 const controlRecord = z.object({
-  enabled: z.boolean(), supersededBy: z.string().optional(), bbTarget: z.string().optional(),
+  enabled: z.boolean(), paused: z.boolean().optional(), stop: z.boolean().optional(), awaitingUser: z.boolean().optional(), completed: z.boolean().optional(), supersededBy: z.string().optional(), bbTarget: z.string().optional(),
   ownership: z.object({ threadId: z.string().optional() }).passthrough().optional(),
   pendingTransfer: z.object({ from: z.string().optional(), to: z.string().optional() }).passthrough().optional(),
 }).passthrough();
+function recordedState(c: z.infer<typeof controlRecord>): UnreadableLoop["state"] | undefined {
+  if (c.supersededBy || (c.completed && !c.enabled)) return undefined;
+  if (!c.enabled) return "disabled";
+  return c.completed ? "completed" : c.stop ? "stopped" : c.awaitingUser ? "awaiting" : c.paused ? "paused" : "enabled";
+}
 async function missing(path: string) {
   try { await lstat(path); return false; } catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT"; }
 }
@@ -60,7 +65,8 @@ async function unreadableEntry(entry: z.infer<typeof registryEntry>, threadId: s
     if (info.isFile() && info.size <= 1 << 20) {
       const c = controlRecord.parse(JSON.parse(await readFile(path, "utf8")));
       const threads = [c.bbTarget, c.ownership?.threadId, c.pendingTransfer?.from, c.pendingTransfer?.to];
-      if (c.enabled && !c.supersededBy && threads.includes(threadId)) return { registryId: entry.id, kind: "named", loop: entry.loop };
+      const state = recordedState(c);
+      if (state && threads.includes(threadId)) return { registryId: entry.id, kind: "named", loop: entry.loop, state };
     }
   } catch { return { registryId: entry.id, kind: "unknown" }; }
   return { registryId: entry.id, kind: "unknown" };

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
-import { attachInput, blockingLoops, missingText, notAttachableText, supervises, uncheckedText, unknownText, unreadableLoops, type AttachResult, type AttachableLoop, type Recognition, type RecognizedLoop, type UnreadableLoop } from "./attach-contract.ts";
+import { attachInput, blockingLoops, missingText, notAttachableText, recordedText, supervises, uncheckedText, unknownText, unreadableLoops, type AttachResult, type AttachableLoop, type Recognition, type RecognizedLoop, type UnreadableLoop } from "./attach-contract.ts";
 import { SetupStyles } from "./setup-style.tsx";
 
 type Call = (input: z.infer<typeof attachInput>) => Promise<AttachResult>;
@@ -138,7 +138,7 @@ export function NamedUnreadable({ recognition }: { recognition: Recognition | un
     <SetupStyles />
     {named.map(l => <div key={l.registryId} className="card">
       <h4>A loop for this thread could not be read</h4>
-      <p><strong>{l.loop ?? l.registryId}</strong> may still supervise this thread. Find out why before you add another loop.</p>
+      <p><strong>{l.loop ?? l.registryId}</strong> {recordedText(l.state)}. Find out why it cannot be read before you add another loop.</p>
       <details><summary>How to check it</summary>
         <p><code>looptender client status --id {l.registryId}</code> says why it cannot be read.</p>
         <p className="help">Nothing here removes or changes it.</p>

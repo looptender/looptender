@@ -49,6 +49,7 @@ export type RecognizedLoop = z.infer<typeof recognizedLoopSchema>;
 export const unreadableLoopSchema = z.object({
   registryId,
   kind: z.enum(["named", "missing", "unknown"]),
+  state: z.enum(["enabled", "paused", "stopped", "awaiting", "disabled", "completed"]).optional(),
   loop: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).optional(),
 });
 export type UnreadableLoop = z.infer<typeof unreadableLoopSchema>;
@@ -75,7 +76,15 @@ export function uncheckedText(u: Recognition["unchecked"]): string {
 }
 export function unreadableLoops(r: Recognition | undefined): { named: UnreadableLoop[]; unknown: UnreadableLoop[]; missing: UnreadableLoop[] } {
   const all = r?.unreadable ?? [];
-  return { named: all.filter(l => l.kind === "named"), unknown: all.filter(l => l.kind === "unknown"), missing: all.filter(l => l.kind === "missing") };
+  const finished = (l: UnreadableLoop) => l.kind === "named" && l.state === "completed";
+  return { named: all.filter(l => l.kind === "named" && !finished(l)), unknown: all.filter(l => l.kind === "unknown" || finished(l)), missing: all.filter(l => l.kind === "missing") };
+}
+export function blocksSecondLoop(l: UnreadableLoop): boolean {
+  return l.kind === "named" && l.state !== "disabled";
+}
+export function recordedText(state: UnreadableLoop["state"]): string {
+  const held = { paused: "is paused", stopped: "is stopped", awaiting: "is waiting for a person", disabled: "is switched off", completed: "is completed" };
+  return !state || state === "enabled" ? "may still supervise this thread" : `${held[state]}, so it is not supervising this thread now`;
 }
 export function unknownText(n: number): string {
   return n === 1 ? "1 registered loop on this device could not be read. It could be for this thread." : `${n} registered loops on this device could not be read. One of them could be for this thread.`;

@@ -107,6 +107,23 @@ test("an unreadable loop recorded for this thread is named in the open on every 
   }
 });
 
+test("a held loop recorded for this thread says how it is held, not that it may supervise; a completed one stays in the count", async () => {
+  const show = (state: "paused" | "stopped" | "awaiting" | "disabled" | "completed") => card({ recognized: [], complete: false, unreadable: [{ registryId: coordinator.registryId, kind: "named", loop: "example-coordinator", state }] });
+  for (const [state, words] of [["paused", "is paused"], ["stopped", "is stopped"], ["awaiting", "is waiting for a person"], ["disabled", "is switched off"]] as const) {
+    const ui = show(state);
+    try {
+      const line = (await ui.findByText("example-coordinator")).parentElement!;
+      assert.equal(line.textContent, `example-coordinator ${words}, so it is not supervising this thread now. Find out why it cannot be read before you add another loop.`);
+      assert.equal(line.closest("details"), null);
+    } finally { ui.lifecycle.unmount(); cleanup(); }
+  }
+  const done = show("completed");
+  try {
+    await done.findByText("1 registered loop on this device could not be read. It could be for this thread.");
+    assert.equal(done.queryByText("A loop for this thread could not be read"), null);
+  } finally { done.lifecycle.unmount(); cleanup(); }
+});
+
 test("a registry that cannot be listed says one of its loops could be for this thread", async () => {
   const ui = card({ recognized: [], complete: false });
   try {
