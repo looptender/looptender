@@ -1526,7 +1526,9 @@ Studio build that uses them, because the two schema copies must match.
    "telegram", "report", "presets", "launches", "hold"}`. `projects` are the repositories registered in Cortex, each with
    `path`, `slug`, `agreement` (the working agreement's status), `preset` and
    the names of its live `coordinators`. `routes` are the enabled headless
-   Claude Code routes. `accounts` is always an array, in catalog order, of the
+   Claude Code routes; a route's `account` is a catalog ID, and that account's
+   name is the `name` beside the same `id` in `accounts` or
+   `unavailableAccounts`. `accounts` is always an array, in catalog order, of the
    accounts a headless Claude Code session can start on now, each
    `{"id", "name", "provider", "models": [{"id", "name"}], "defaultModel",
    "efforts", "defaultEffort"}`; an older core omits the field. A Claude Code
@@ -1567,6 +1569,8 @@ What the review shows, and what the launch is limited to:
   and `effort` set; for a route launch those three are empty. Its review says
   "Starts one headless Claude Code session on ACCOUNT NAME (MODEL, EFFORT),
   for this coordinator only. The standard routes stay as they are."
+  A route launch's review names the route and, when the route is tied to an
+  account in the accounts list, that account.
   The new loop gets exactly that account's folder (none for an account that
   uses the inherited login), model and effort, and the standard route list and
   other loops are not written. `confirm` reads the account again: one that was
@@ -1688,11 +1692,25 @@ What the review shows, and what the launch is limited to:
   thread does. Unlike that path, a Studio launch never falls back to a
   detached process: no service manager, or a dispatch whose outcome is
   unclear, ends the start. A failed step returns `failed`, starts nothing and
-  keeps the steps done. A start whose outcome is unknown holds the loop for a
-  person (`uncertain`) and is never retried; if the hold itself cannot be
-  written, the result says so and gives the stop command. `done` means the
-  service manager took the supervisor and it acknowledged starting, not that
-  the first turn has run.
+  keeps the steps done. The loop is held for a person just before the start is
+  asked for, and only an acknowledged start lifts that hold, so a panel that
+  stops in between leaves the loop held. If the hold cannot be written,
+  nothing is started (`failed`). A start whose outcome is unknown, or whose
+  hold cannot be lifted, keeps the hold (`uncertain`) and is never retried.
+  `done` means the service manager took the supervisor and it acknowledged
+  starting, not that the first turn has run.
+- **An unclear start stays listed.** The snapshot shows such a loop as
+  `waiting_for_you` with the phrase `Start unclear`, an entry in `needsYou`
+  and the group `live` on Work, never as off, supervising or inactive. It is
+  read from the launch record, the hold and the control record, so it is the
+  same after the panel restarts, and also covers a launch that was cut short
+  after the loop was listed. The reason says whether supervision was ever
+  turned on and what is safe to do. If it was not, `resume` is not offered,
+  because a resume starts nothing: a person runs `looptender start` from an
+  ordinary terminal, then resumes the loop if it is held. It ends when a person
+  resumes a loop that is on, or stops, finishes, turns off or archives it.
+  While the launch is still running the phrase is `Starting` and nothing is
+  asked of the person.
 - **Person-only.** All three endpoints return `403` for a read-only panel, a
   panel started by a BB thread or supervised loop, a session not opened by a
   person and every remote Studio request; `prepare` also needs the form token.
