@@ -96,8 +96,6 @@ type WakeFacts struct {
 	NoChildren bool
 }
 
-const reconcileChildrenParagraph = "For a coordinator, reconcile existing direct children before concluding work is finished or only person-blocked. Separate idle-but-complete, idle-with-unfinished-work, execution errors, superseded or archived lanes, and pending person gates using structured status and explicit handoffs. A newer owner instruction can reactivate previously parked work; review that assignment against the current instruction rather than treating the old park as permanent. An actual runtime hold still wins. Where assignment lifecycle is enabled, use assignment inventory/review and exact-revision handoff acknowledgements; never infer completion or authority from status or transcript wording.\n\n"
-
 func CurrentWakeText(raw string, facts WakeFacts) string {
 	text, m, ok := CurrentWording(raw)
 	if !ok || !facts.NoChildren {
