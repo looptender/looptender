@@ -287,7 +287,8 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   `looptender assignment handoff --draft --file "$LOOPTENDER_LANE_HANDOFF"`.
   Inside the lane, where `LOOPTENDER_LANE_ID` is set, or with `--lane ID`,
   that check applies the rule settlement applies and, on a refusal, prints the
-  same reason `lanes show` gives.
+  same reason `lanes show` gives. The added text also tells the lane to stop
+  only processes it started, by their recorded process or task ID.
   Only the schema's fields are accepted; anything else goes in `report.md`.
 - A lane may also write a free-text `report.md` beside the handoff document,
   in the same folder. Looptender never reads it to decide anything. Studio's

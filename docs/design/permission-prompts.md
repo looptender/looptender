@@ -444,9 +444,17 @@ All answered yes, as recommended, by the owner on 2026-12-15.
 - The argument order `bb thread interactions show|approve|deny <interactionId> [thread]`
   is from `bb thread interactions <command> --help` of bb 0.51.0, and a test pins
   the exact argv Looptender builds.
-- A prompt is recorded before its notice is sent; a notice Telegram rejects is
-  not sent again and counts against the 24. One check reads at most 5 new
-  prompts within 30 seconds; the rest wait for the next check.
+- A prompt is recorded before its notice is sent, and the outcome of the send
+  after it, as further lines in `away/permissions.jsonl` whose events older
+  builds skip: an older build sees the prompt as asked and does not send it
+  again. A certain failure is sent again at growing intervals, at most 6 tries.
+  An unconfirmed send is repeated once with the same reference, so two copies
+  still answer one prompt once. What has not reached the phone is in
+  `away status` and `away summary`; prompts not yet read or sent are kept in
+  `away/permission-gaps.json`, which older builds ignore
+  ([details](../away-mode.md#permission-prompts-from-the-phone)).
+- One check reads at most 5 prompts within 30 seconds and sends each notice
+  before it reads the next prompt; the rest wait for the next check.
 
 ## Not verified
 

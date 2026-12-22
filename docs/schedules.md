@@ -40,9 +40,8 @@ again at its new revision.
 
 ### Add one in Studio
 
-The core side of adding an agent schedule in Studio is in unreleased source;
-Studio's page for it follows separately. In a person's local Studio session
-that may make changes, you choose a route, a folder, a trigger and either type
+**Add schedule** on Studio's Schedules page is in unreleased source. In a
+person's local Studio session that may make changes, you choose a route, a folder, a trigger and either type
 the prompt or name a prompt file, then review and confirm. The schedule is
 saved disabled, as from the terminal; enabling it is a separate review. Sessions
 opened from a BB thread or a supervised session, read-only sessions and remote
