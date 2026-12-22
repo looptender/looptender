@@ -549,12 +549,16 @@ func studioWorkModelTier(model string) (family string, tier int, ok bool) {
 		return "", 0, false
 	}
 	switch {
+	case strings.Contains(m, "fable"):
+		return "claude", 4, true
 	case strings.Contains(m, "opus"):
 		return "claude", 3, true
 	case strings.Contains(m, "sonnet"):
 		return "claude", 2, true
 	case strings.Contains(m, "haiku"):
 		return "claude", 1, true
+	case strings.Contains(m, "claude"):
+		return "", 0, false
 	case strings.Contains(m, "carbon"):
 		return "gemini", 4, true
 	case strings.Contains(m, "neon"), strings.Contains(m, "argon"):
@@ -578,6 +582,13 @@ func studioWorkModelTier(model string) (family string, tier int, ok bool) {
 	return "", 0, false
 }
 
+func studioWorkClaudeModel(spec studioRouteSpec) (named, recognised bool) {
+	family, _, _ := studioWorkModelTier(spec.Model)
+	recognised = family == "claude"
+	named = strings.TrimSpace(spec.Model) != "" && (recognised || spec.Provider == "claude-code" || strings.Contains(strings.ToLower(spec.Model), "claude"))
+	return named, recognised
+}
+
 func studioRouteStrongerThan(lane, parent studioRouteSpec) (bool, string) {
 	lf, lt, lok := studioWorkModelTier(lane.Model)
 	pf, pt, pok := studioWorkModelTier(parent.Model)
@@ -597,6 +608,16 @@ func studioRouteStrongerThan(lane, parent studioRouteSpec) (bool, string) {
 		if lr >= 0 && pr >= 0 && lr > pr {
 			return true, fmt.Sprintf("Selected lane route (%s) uses higher effort than the parent loop (%s). Explicit confirmation is required.", studioWorkSpecLabel(lane), studioWorkSpecLabel(parent))
 		}
+		return false, ""
+	}
+	laneNamed, laneRecognised := studioWorkClaudeModel(lane)
+	parentNamed, parentRecognised := studioWorkClaudeModel(parent)
+	if laneNamed && parentNamed && (!laneRecognised || !parentRecognised) {
+		unknown := lane.Model
+		if laneRecognised {
+			unknown = parent.Model
+		}
+		return true, fmt.Sprintf("Looptender does not recognise %s, so it cannot tell whether the selected lane route (%s) is stronger than the parent loop (%s). Explicit confirmation is required.", unknown, studioWorkSpecLabel(lane), studioWorkSpecLabel(parent))
 	}
 	return false, ""
 }
@@ -788,7 +809,7 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 			SchemaVersion: studioSchemaVersion,
 			Result: &studioWorkNewResult{
 				Outcome: "refused",
-				Text:    "This lane uses a stronger route than its parent loop and requires explicit confirmation (confirmStrongerRoute: true). Review again; nothing was started.",
+				Text:    "This lane uses a stronger route than its parent loop, or one Looptender cannot compare with it, and requires explicit confirmation (confirmStrongerRoute: true). Review again; nothing was started.",
 				Retry:   true,
 			},
 		}
@@ -824,7 +845,7 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 		return studioWorkReviewAgain("The chosen route changed since this review. Review again; nothing was started.")
 	}
 	if strongerNow, _ := studioRouteStrongerThan(studioWorkAgentSpec(resolvedAgent), studioWorkAgentSpec(cfg.Loop.Agent)); strongerNow && !rv.strongerRoute {
-		return studioWorkReviewAgain("The parent loop's route changed since this review so the lane route is now stronger. Review again; nothing was started.")
+		return studioWorkReviewAgain("The parent loop's route changed since this review so the lane route is now stronger or cannot be compared. Review again; nothing was started.")
 	}
 	if admitted, reason := lanesAdmitted(); !admitted {
 		return studioWorkRefused("Deferred by machine load admission: " + strings.TrimPrefix(reason, "deferred: ") + ". Nothing was started.")

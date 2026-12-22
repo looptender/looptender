@@ -1493,6 +1493,10 @@ Rules:
   uses a stronger model tier or higher effort than the parent loop, `prepare`
   sets `preview.strongerRoute: true` with `preview.strongerRouteWarning` and a
   warning line. `confirm` refuses unless `confirmStrongerRoute: true` is sent.
+  Claude models rank Fable, Opus, Sonnet, Haiku, strongest first. The same
+  fields ask for confirmation when both routes name a Claude model, the names
+  differ and one is not recognised; the warning then says Looptender cannot
+  tell which is stronger. A route that names no model is not compared.
 - **Freshness and unknown outcomes.** `confirm` returns `review_again` if the
   token is expired, reused, belongs to another session, or if the parent's
   control record, native-lane caps, repositories, or resolved route changed
