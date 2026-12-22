@@ -57,7 +57,8 @@ for new work, and avoid delegation overhead for a small or sequential task.
 
 Keep each lane to one pull request or bounded task. A lane waits for CI or
 review inside one blocking command and reports only when a pull request opens,
-when blocked or when done. A coordinator never polls lanes or CI and takes no
+when blocked or when done. For CI that command is
+[`looptender ci-wait`](#wait-for-ci-with-one-command). A coordinator never polls lanes or CI and takes no
 turn only to check status. It does not hand coordination off because of
 context size: providers compact a long conversation automatically, so the same
 conversation and loop carry on. It hands off only for a usage limit, a provider
@@ -99,6 +100,31 @@ deliverables to visible child lanes, advance a third while they run, reconcile a
 completed lane once, and preserve a later person-only gate. Include a dependent
 single-task control where no extra lane is created. Record output and elapsed
 progress; a changed prompt alone does not establish faster completion.
+
+## Wait for CI with one command
+
+A lane waits for its pull request's workflow runs with `looptender ci-wait`, and
+the coordinator writes that command into the brief:
+
+```sh
+looptender ci-wait --repo example-org/example-app --pr 42 --timeout 9m
+```
+
+- It checks once a minute. Lanes on one GitHub login share its hourly API limit,
+  so do not shorten `--interval` or write a polling loop. At that limit it waits
+  until the time GitHub states and says so; it does not report a failed check
+  (unreleased; an older build checks every 30 seconds and exits 1 at the limit).
+- Set `--timeout` below the longest command the lane's agent may run. Exit 124
+  means the time ran out: run the same command again in the same turn.
+- Exit 0 means every run passed, was skipped or was neutral. Exit 1 with a result
+  line means a run failed; exit 1 with only an error means GitHub could not be
+  read, which says nothing about the checks. Exit 3 means no run appeared.
+- It pins the head commit when it starts, so start it again after a push. It
+  follows GitHub Actions runs only, not other services' checks or commit
+  statuses, and does not show that a pull request is
+  [ready to merge](pr-ready.md).
+
+Every option and the rate-limit rule are in [operations](operations.md#ci-wait).
 
 ## Share build caches across lanes
 

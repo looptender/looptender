@@ -1655,11 +1655,22 @@ Unreleased: `looptender outcome --repo example-org/example-app --pr 42 [--instal
 ## ci-wait
 
 ```sh
-keepgoing ci-wait --repo example-org/example-app --pr 42
-keepgoing ci-wait --repo example-org/example-app --sha <40-char sha> --branch cb/example --json
+looptender ci-wait --repo example-org/example-app --pr 42
+looptender ci-wait --repo example-org/example-app --sha <40-char sha> --branch cb/example --json
 ```
 
 This waits until the newest run of every workflow on the exact commit has finished. It looks at the 50 most recent runs on the branch, and it pins the pull request's head commit when it starts. A failed run makes it exit 1. When a run is replaced, for example cancelled by a pull request edit, the newer run of the same workflow is followed. Then it prints each run's jobs. It uses the `gh` CLI, so authentication stays with `gh`. Every `gh` call goes through the network retry below.
+
+**How often it asks.** Once a minute by default; `--interval` changes it. Every tool using one GitHub login shares that login's hourly API limit, so many waits at a short interval can use it up. Before this change (unreleased) the default was 30 seconds.
+
+**At GitHub's API rate limit** (unreleased). The command waits and then carries on; a limit is never reported as a failed check.
+
+- **What counts as a limit.** Only the HTTP status and headers, read with `gh api -i`: status 429, or status 403 with a readable `Retry-After` or with `X-RateLimit-Remaining: 0`. The message text is never read. Any other error, including a 403 without those headers, is not taken for a limit: the command exits 1 with the error and no result, as before.
+- **How long it waits.** Until the `Retry-After` time or the `X-RateLimit-Reset` time, the later if both are given; one minute if neither is; and never less than `--interval`.
+- **What it says.** `ci-wait: GitHub's API rate limit was reached; waiting until 2026-11-09T12:10:01Z` on stderr.
+- **The timeout still holds.** `--timeout` includes this wait. If the limit outlasts it, the command waits out its timeout and exits 124, with the time in the output (`rateLimitedUntil` with `--json`). If every run had already finished and only job names were missing, it reports the real result without them.
+
+Exit 1 therefore covers both a failed run and a command that could not read GitHub. Only the first prints a result line.
 
 ## This computer's login session and load
 
