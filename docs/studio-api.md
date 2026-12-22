@@ -1534,9 +1534,9 @@ is a headless Claude Code route, started only when a person confirms a review
 in their own local Studio session (unreleased; Studio's page for it is New
 coordinator on Work). Since 2026-12-22 (owner direction) that first route is
 either a standard route or a signed-in account with a model and effort, used
-for that coordinator only. Studio's page does not offer accounts yet, and the
-[schema](studio-api.schema.json) gains the account fields when core pins the
-Studio build that uses them, because the two schema copies must match.
+for that coordinator only. The page's **Runs on** picker lists both, so it
+needs no standard route when an account can be used. The account fields are in
+the [schema](studio-api.schema.json).
 
 0. `GET api/v2/work/new/coordinator/options` returns `{"schemaVersion",
    "projects", "routes", "accounts", "unavailableAccounts", "peers",
@@ -2321,7 +2321,8 @@ remote device yet: remote Studio returns `403` on all three.
   first, each with its time, `from`, `to`, both sets of extras and whether a
   `person` or an `agent` made it. `summary.forwardsFailed` counts Telegram
   notices of this absence that Telegram did not confirm (not accepted, or the
-  send ran out of time), with `forwardFailedAt` for the last;
+  send ran out of time), including permission prompt notices that are not sent
+  again, with `forwardFailedAt` for the last;
   `summary.forwardsFolded` counts those over the Telegram limit, held back and
   counted with the held notices. Each is left out when there is none. `POST` returns `405`.
 - **`POST api/v2/away/prepare` and `confirm`** take
