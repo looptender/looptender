@@ -89,7 +89,10 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   which does not prove it reached you. `afk` and `away status` list the
   channels, and say when Telegram is outgoing only because no
   [poller](telegram.md#keeping-the-poller-running) runs: then its alerts
-  arrive, but nothing answers buttons or replies.
+  arrive, but nothing answers buttons or replies. When the saved pairing or
+  token cannot be used, Telegram refused it, or Telegram could not be reached,
+  they say that too (`telegramNotices` in `away status --json`):
+  [when notices cannot be sent](telegram.md#when-notices-cannot-be-sent).
 - **Nobody told.** When there is no channel at all, the start needs the
   Touch ID or password check ([presence helper](presence-helper.md)) and is
   refused where the helper is missing, as on Linux and Windows. When channels
@@ -276,6 +279,9 @@ Away mode (Routine): a loop has an urgent question · 1 waiting
   that is stopped, paused, held, complete or not enabled, for the same text
   asked twice, without a Telegram pairing, or when you are not away, since
   then `away ask` itself is refused. The command says which.
+- **Broken pairing.** When the saved pairing or token cannot be used, the
+  command says so instead of "not paired", and the note is counted with the
+  unconfirmed notices.
 - **Failure.** A line Telegram does not confirm is not sent again and is
   counted with the unconfirmed notices. Sending it, or failing to, sets no
   hold and wakes no loop.
@@ -362,7 +368,8 @@ Allow may cover the rest of this agent's turn in BB.
 - **When a prompt has not reached you.** `away status` and `away summary` name
   the loop and say which it is: a notice that failed or may not have arrived,
   with the time of the next try or that you must answer it in BB; prompts not
-  sent yet, over the 24, or whose details BB did not give; or a BB that did
+  sent yet, over the 24, whose details BB did not give, or that wait while the
+  saved Telegram pairing or token cannot be used; or a BB that did
   not list its prompts. `away status --json` has them as `permissionNotices`.
   A notice that is not sent again also counts in `forwardsFailed`, which
   Studio's away summary shows under Telegram. Studio does not show the other
@@ -431,7 +438,9 @@ A digest is a short "So far" push of counts while you are away.
   notice Telegram does not accept, or that runs out of time, is not sent
   again; it is counted on the away record and shown by `away status` and
   `away summary` ("Telegram did not confirm 1 notice while you were away").
-  Studio's away summary shows it under Telegram. Telegram gets at most 3 of these
+  Studio's away summary shows it under Telegram. One that could not be sent
+  because the saved pairing or token cannot be used is counted the same way,
+  and does not use the limits. Telegram gets at most 3 of these
   immediate notices a minute and 24 an absence, so a loop that keeps flapping
   cannot flood the phone. The last 6 of the 24 are kept for the notices you
   most need, a hold after a refusal, a policy block or an account

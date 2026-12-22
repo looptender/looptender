@@ -105,7 +105,7 @@ func awayTelegramChannel() (awayChannel, bool) {
 		if err != nil {
 			return err
 		}
-		client, err := telegram.NewClient(telegram.ClientConfig{Token: token, BaseURL: strings.TrimSpace(os.Getenv(telegram.APIURLEnv))})
+		client, err := telegram.NewNoticeClient(dir, rec.AllowedChatID, telegram.ClientConfig{Token: token, BaseURL: strings.TrimSpace(os.Getenv(telegram.APIURLEnv))})
 		if err != nil {
 			return err
 		}
@@ -310,6 +310,7 @@ func awayBuildSummary(ctx context.Context, r away.Record, directory string, now 
 	queued, readable := awayQueued(r.ID)
 	s := away.Build(r, loops, awayApprovals(refs, r), now).WithQuestions(queued, readable)
 	s.Progress = awayLoadProgressBar(r)
+	s.TelegramNotices, _ = telegramNoticesText(awayTelegramNotices())
 	for _, v := range awayPermissionViews(r, now) {
 		s.PermissionNotices = append(s.PermissionNotices, v.text(r.Active()))
 		if v.final() {
@@ -558,6 +559,9 @@ func awaySummaryText(s away.Summary) string {
 	}
 	if s.ForwardsFolded > 0 {
 		b.WriteString(awayForwardsFoldedText(s.ForwardsFolded) + "\n")
+	}
+	if s.TelegramNotices != "" {
+		b.WriteString(s.TelegramNotices + "\n")
 	}
 	for _, line := range s.PermissionNotices {
 		b.WriteString(line + "\n")

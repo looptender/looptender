@@ -20,6 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/telegram"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -139,6 +140,9 @@ func afkCommand(e env, args []string) int {
 		return exitUsage
 	}
 	res, err := awayRunStart(e.ctx, plan, dir, awayPresence())
+	if line := telegramNoticesLine(awayTelegramNotices()); line != "" {
+		e.errf("%s", line)
+	}
 	var refusedPresence *awayPresenceRefused
 	switch {
 	case errors.As(err, &refusedPresence):
@@ -386,6 +390,7 @@ func awayStatusCommand(e env, args []string) int {
 		phone, phoneErr = away.LoadPhoneScope(dir)
 	}
 	poller := awayTelegramPoller()
+	notices := awayTelegramNotices()
 	if *asJSON {
 		return awayPrintJSON(e, struct {
 			Active     bool              `json:"active"`
@@ -399,10 +404,14 @@ func awayStatusCommand(e env, args []string) int {
 			Restart    string            `json:"telegramPollerRestart,omitempty"`
 			Progress   *away.ProgressBar `json:"progress,omitempty"`
 
-			PermissionNotices []awayPermissionView `json:"permissionNotices,omitempty"`
-		}{active, unreadable, meaning, r, channels, phone, phoneErr != nil, poller.State, poller.Restart, progress, prompts})
+			PermissionNotices []awayPermissionView  `json:"permissionNotices,omitempty"`
+			TelegramNotices   *telegram.NoticeState `json:"telegramNotices,omitempty"`
+		}{active, unreadable, meaning, r, channels, phone, phoneErr != nil, poller.State, poller.Restart, progress, prompts, telegramNoticesProblem(notices)})
 	}
 	defer func() {
+		if line := telegramNoticesLine(notices); line != "" {
+			fmt.Fprintln(e.stdout, line)
+		}
 		switch {
 		case active:
 		case poller.State == pollerCurrent:

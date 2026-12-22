@@ -72,6 +72,7 @@ type Client struct {
 	token   string
 	baseURL string
 	http    *http.Client
+	observe func(method string, payload any, err error)
 }
 
 func NewClient(cfg ClientConfig) (*Client, error) {
@@ -334,6 +335,14 @@ func (c *Client) CreateForumTopic(ctx context.Context, chatID int64, name string
 }
 
 func (c *Client) call(ctx context.Context, method string, payload any, out any) error {
+	err := c.request(ctx, method, payload, out)
+	if c.observe != nil {
+		c.observe(method, payload, err)
+	}
+	return err
+}
+
+func (c *Client) request(ctx context.Context, method string, payload any, out any) error {
 	var body io.Reader
 	if payload != nil {
 		b, err := json.Marshal(payload)

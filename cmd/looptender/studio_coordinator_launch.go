@@ -255,14 +255,8 @@ func studioCoordinatorGitPath(ctx context.Context, repo string, args ...string) 
 }
 
 func studioTelegramReady() bool {
-	dir, err := resolveTelegramDir("")
-	if err != nil {
-		return false
-	}
-	if _, ok, err := telegram.LoadPairing(dir); err != nil || !ok {
-		return false
-	}
-	return telegram.HasTokenFile(dir) || telegram.TokenFromEnvironment()
+	s := awayTelegramNotices()
+	return s.State != telegram.NoticesNotSetUp && !s.Broken()
 }
 
 func isStudioCoordinatorPath(rest string) bool {

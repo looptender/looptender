@@ -148,7 +148,7 @@ type panelStudioSettingsReview struct {
 	beforeEnabled bool
 }
 
-func buildStudioHostNotice(h *hostStatus, loops []dockLoop, stateDisk *diskSpaceStatus, now time.Time) studioHostNotice {
+func buildStudioHostNotice(h *hostStatus, loops []dockLoop, stateDisk *diskSpaceStatus, now time.Time, extra ...panelNotice) studioHostNotice {
 	out := studioHostNotice{
 		Level:   "unknown",
 		Session: "unknown",
@@ -254,11 +254,15 @@ func buildStudioHostNotice(h *hostStatus, loops []dockLoop, stateDisk *diskSpace
 		}
 	}
 
+	for _, n := range extra {
+		addLine(n.Text)
+	}
+
 	out.Notices = lines
 	switch {
 	case out.Session == "unavailable" || out.Disk.Level == diskspace.Critical:
 		out.Level = "critical"
-	case out.Disk.Level == diskspace.Low || out.Load.Level == hostcheck.LoadOverloaded || out.Load.Level == hostcheck.LoadHigh || out.Load.Deferred:
+	case out.Disk.Level == diskspace.Low || out.Load.Level == hostcheck.LoadOverloaded || out.Load.Level == hostcheck.LoadHigh || out.Load.Deferred || len(extra) > 0:
 		out.Level = "warning"
 	case out.Load.Level == hostcheck.LoadOK || out.Disk.Level == diskspace.OK:
 		out.Level = "ok"
@@ -365,12 +369,13 @@ func readStudioNotificationChannels(registryDir, tgDir string) ([]studioNotifica
 
 	resolvedTG := tgDir
 	if resolvedTG == "" {
-		if d, err := resolveTelegramDir(""); err == nil {
+		if d, err := awayTelegramDir(); err == nil {
 			resolvedTG = d
 		}
 	}
 	if resolvedTG != "" {
-		if rec, paired, err := telegram.LoadPairing(resolvedTG); err == nil && paired {
+		if notices := telegram.InspectNotices(resolvedTG); notices.State != telegram.NoticesNotSetUp {
+			rec, _, _ := telegram.LoadPairing(resolvedTG)
 			mode := rec.Mode
 			if mode == "" {
 				mode = telegram.ModeAlerts
@@ -381,7 +386,7 @@ func readStudioNotificationChannels(registryDir, tgDir string) ([]studioNotifica
 				Scheme:  "telegram-bot",
 				Scope:   "device",
 				Mode:    mode,
-				Enabled: true,
+				Enabled: !notices.Broken(),
 				Events:  []string{"alerts"},
 			})
 		}
@@ -434,6 +439,13 @@ func readStudioActiveLoopDisks(registryDir string) []dockLoop {
 	return out
 }
 
+func (s *studioAPI) settingsTelegramDir() (string, error) {
+	if s.telegramDir != "" {
+		return s.telegramDir, nil
+	}
+	return awayTelegramDir()
+}
+
 func (s *studioAPI) settingsDoc(ctx context.Context, remoteMode, canEdit, identifiersShown bool) studioSettingsDocument {
 	now := time.Now().UTC()
 	if s.reader != nil {
@@ -462,7 +474,11 @@ func (s *studioAPI) settingsDoc(ctx context.Context, remoteMode, canEdit, identi
 		disk = &d
 	}
 	loops := readStudioActiveLoopDisks(registryDir)
-	host := buildStudioHostNotice(&h, loops, disk, now)
+	var telegramExtra []panelNotice
+	if dir, err := s.settingsTelegramDir(); err == nil {
+		telegramExtra = telegramHostNotices(telegram.InspectNotices(dir), now)
+	}
+	host := buildStudioHostNotice(&h, loops, disk, now, telegramExtra...)
 
 	nst := readNotifyState(panelDir, now)
 	kinds := make([]studioNotificationKind, 0, len(noticeKinds))

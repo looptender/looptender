@@ -2,7 +2,7 @@
 
 Design specification and delivery plan, 2026-11-20. This document specifies how a person reaches a device's loops through a personal Telegram bot—starting with redacted alerts and safe remote controls, and optionally extending to threaded chat steering as a lightweight mobile interface.
 
-**Current status:** **TG1** (`internal/telegram` plus `loop.report.format: telegram` in `internal/report`, `internal/config`, and `schema/looptender.schema.json`), **TG2** (`looptender telegram setup|status|test|disconnect`), **TG3** (`looptender telegram poll` outbound `getUpdates` long polling for `/status`, `Pause`, and `Stop` with persisted offsets, staleness cutoffs, and `telegram_pause`/`telegram_stop` incident attribution), and **TG4** (two-step ticketed `Prepare resume` / `Confirm resume` bound to `client prepare-resume` / `client resume` single-use tickets with `telegram_resume` attribution, plus `looptender telegram topics` and automatic per-loop private-chat topic creation with single-DM fallback) are implemented in v0.4.0 and verified with offline HTTP stand-ins and unit tests. Opt-in `doctor --telegram` checks saved pairing validity and token-file presence locally without reading token contents or making network requests; delivery and polling health remain unverified. Opt-in terminal QR rendering (`telegram setup --qr`) is verified with an independent offline decoder. `looptender telegram service install|status|uninstall` keeps the poller running as a service, and `doctor` says whether a poller runs for a loop that reports to Telegram. Delivery diagnostics, **TG5** (opt-in `chat` steering and unified `onboard`), and live Telegram Bot API verification remain **planned, not built**.
+**Current status:** **TG1** (`internal/telegram` plus `loop.report.format: telegram` in `internal/report`, `internal/config`, and `schema/looptender.schema.json`), **TG2** (`looptender telegram setup|status|test|disconnect`), **TG3** (`looptender telegram poll` outbound `getUpdates` long polling for `/status`, `Pause`, and `Stop` with persisted offsets, staleness cutoffs, and `telegram_pause`/`telegram_stop` incident attribution), and **TG4** (two-step ticketed `Prepare resume` / `Confirm resume` bound to `client prepare-resume` / `client resume` single-use tickets with `telegram_resume` attribution, plus `looptender telegram topics` and automatic per-loop private-chat topic creation with single-DM fallback) are implemented in v0.4.0 and verified with offline HTTP stand-ins and unit tests. Opt-in `doctor --telegram` checks the saved pairing and the token file's form locally without a network request, and says what Telegram answered to the last sends; it does not test delivery. [When notices cannot be sent](#when-notices-cannot-be-sent), `status`, `doctor`, `away status`, Studio and the menu say so (unreleased). Opt-in terminal QR rendering (`telegram setup --qr`) is verified with an independent offline decoder. `looptender telegram service install|status|uninstall` keeps the poller running as a service, and `doctor` says whether a poller runs for a loop that reports to Telegram. Delivery diagnostics, **TG5** (opt-in `chat` steering and unified `onboard`), and live Telegram Bot API verification remain **planned, not built**.
 
 ## Where the architectural line sits
 
@@ -69,7 +69,7 @@ its human-readable output distinguishes an absent poller, an unreadable poll
 lock (unknown), and a held lock. A held lock is local activity evidence only:
 it does not verify Telegram connectivity, successful replies or service-manager
 health. JSON pairing status retains its existing fields and does not report
-poller health. `telegram service status` separately reports service-file
+poller health; it gains `notices` only when notices cannot be sent. `telegram service status` separately reports service-file
 presence and the poll lock; an installed file is not proof of a healthy service.
 
 For incoming replies, **the person** runs one of these from their own terminal:
@@ -215,6 +215,51 @@ prompt in scope arrives as one message the paired user can
 the poller handles those taps. Without a poller, nothing answers them, and
 `afk` and `away status` say that Telegram is outgoing only.
 
+## When notices cannot be sent
+
+A broken pairing or token is shown where you already look, not only in one
+loop's delivery history (unreleased). Looptender decides from the state of the
+two saved files, the HTTP status and the Bot API's error code, never from a
+description text.
+
+| State (`notices.state`) | Found by | What to do |
+|---|---|---|
+| `pairing_missing`, `pairing_unreadable` | a token is saved, but `pairing.json` is gone or cannot be read | `looptender telegram setup`, or `telegram disconnect` if you no longer want notices |
+| `token_missing`, `token_unreadable`, `token_malformed` | the device is paired, but the saved token is gone, cannot be read or is not a bot token | `looptender telegram setup` |
+| `token_not_private` | others can read `token.env`, or this user does not own it | `chmod 600` on the file |
+| `token_refused` | the Bot API answered with code 401 or 404 | `looptender telegram setup` with the current token |
+| `chat_refused` | the Bot API answered 403, or 400 outside a topic, to a message for the paired chat | start or unblock the bot, then `looptender telegram test` |
+| `unreachable` | no connection, no usable answer, or a server error | check the network; the pairing needs no change |
+| `unknown` | the record of the last answers cannot be read | `looptender telegram test` |
+
+- **Where.** `looptender status`, `telegram status`, `away status`, `afk`, the
+  away summary and a `telegram.notices` finding in `doctor` have a line with
+  the fix. Studio shows it in the notice about this computer, and the menu
+  among its notices. Studio's Settings lists the Telegram channel as off while
+  notices cannot be sent.
+- **An outage is not a broken pairing.** `unreachable` says that the pairing
+  and token were not refused. `doctor` gives it as a warning, and Studio and
+  the menu show it only once it has lasted 10 minutes. An answer without a Bot
+  API error code, such as a proxy's 403, counts as unreachable.
+- **What is kept.** `notice-faults.json` (0600, in the Telegram folder) holds
+  the kind of failure, its times and its codes: no token, chat, name or text.
+  It exists only while something is wrong. The next message Telegram accepts
+  clears it, and so does `telegram setup` or `disconnect`. A refusal from
+  before the token file was last written is ignored.
+- **A token in the environment** is judged apart from the saved one, since only
+  the process that has it knows it. When it was refused, the text says so.
+  `telegram test` with an accepted token clears it. If you keep the token only
+  in a supervisor's environment, the saved token still reads as missing, and
+  the text says that the sending process may have it.
+- **Never set up** is not a fault and shows nothing, unless a loop reports to
+  Telegram and its last notice was refused or found no pairing: then `status`,
+  Studio and the menu name that loop.
+- **Nothing is repaired for you.** Looptender does not pair again, change the
+  token or a setting, or send a notice again because of this. While the saved
+  pairing or token cannot be used, away notices are counted as not confirmed
+  without using the absence's limit, and waiting permission prompts are shown
+  as not sent to your phone.
+
 ## The token
 
 `telegram setup` never reads a token typed at a terminal, where it would be shown: with standard input on a terminal it refuses and prints a command that reads the token silently and pipes it in. The token file (`token.env`, 0600) is checked at every read: one that group or others can read or write, or that this user does not own, is not used until fixed. `telegram status` and `doctor --telegram` say when `LOOPTENDER_TELEGRAM_BOT_TOKEN` is set and overrides the file.
@@ -256,7 +301,7 @@ Each phase requires offline fixture tests before merge; live Telegram checks are
 
 ### Local diagnostic check
 
-`looptender doctor --telegram --offline` checks saved pairing and token-file presence without reading token contents or contacting Telegram. `--telegram-dir` selects a non-default pairing directory. Missing or invalid local evidence is reported without exposing bot/chat identities; delivery and polling remain unverified. See [local diagnostics](diagnostics.md#local-telegram-setup).
+`looptender doctor --telegram --offline` checks the saved pairing, and that the saved token is private and has a bot token's form, without contacting Telegram or showing the token. It adds `telegram.notices` when Telegram refused or could not be reached at the last sends. `--telegram-dir` selects a non-default pairing directory. Missing or invalid local evidence is reported without exposing bot/chat identities; delivery and polling remain unverified. See [local diagnostics](diagnostics.md#local-telegram-setup).
 
 ## Terminal QR implementation and offline evidence
 
