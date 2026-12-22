@@ -64,8 +64,10 @@ func (x *coordinatorAccountTest) addAccount(t *testing.T, e accounts.Entry, auth
 		added := accounts.NewEntry(*f, e, "person", x.now, os.Environ())
 		if auth != "" {
 			added.Attempt = &accounts.Observation{Revision: added.Revision, Context: added.Context, At: x.now, Auth: auth}
-			last := *added.Attempt
-			added.Last = &last
+			if auth != "unavailable" {
+				last := *added.Attempt
+				added.Last = &last
+			}
 		}
 		f.Entries = append(f.Entries, added)
 		id = added.ID
@@ -152,13 +154,13 @@ func TestStudioCoordinatorAccountsFallBackToTheModelsAskOffers(t *testing.T) {
 func TestStudioCoordinatorOptionsAccountsAreAlwaysAnArray(t *testing.T) {
 	x := newCoordinatorAccountTest(t)
 	x.updateAccounts(t, func(f *accounts.File) { f.Entries = nil })
-	if _, raw := x.options(t); !strings.Contains(raw, `"accounts":[]`) {
+	if _, raw := x.options(t); !strings.Contains(raw, `"accounts":[]`) || !strings.Contains(raw, `"unavailableAccounts":[]`) {
 		t.Fatalf("no accounts: %s", raw)
 	}
 	if err := os.WriteFile(filepath.Join(x.accountsDir, accounts.FileName), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, raw := x.options(t); !strings.Contains(raw, `"accounts":[]`) {
+	if _, raw := x.options(t); !strings.Contains(raw, `"accounts":[]`) || !strings.Contains(raw, `"unavailableAccounts":[]`) {
 		t.Fatalf("unreadable catalog: %s", raw)
 	}
 }
@@ -233,8 +235,8 @@ func TestStudioCoordinatorAccountRefusalsNameTheirField(t *testing.T) {
 	}{
 		{"route and account", func(r *studioCoordinatorPrepareRequest) { r.Route = "claude-opus-b" }, "account", "not both"},
 		{"unknown account", func(r *studioCoordinatorPrepareRequest) { r.Account = strings.Repeat("0", 32) }, "account", "not in the accounts list"},
-		{"signed-out account", func(r *studioCoordinatorPrepareRequest) { r.Account = signedOut }, "account", "signed in"},
-		{"Codex account", func(r *studioCoordinatorPrepareRequest) { r.Account = codex }, "account", "Claude Code only"},
+		{"signed-out account", func(r *studioCoordinatorPrepareRequest) { r.Account = signedOut }, "account", "Example signed out: Not signed in; sign in, then check it on Accounts."},
+		{"Codex account", func(r *studioCoordinatorPrepareRequest) { r.Account = codex }, "account", "Claude Code accounts only"},
 		{"unknown model", func(r *studioCoordinatorPrepareRequest) { r.Model = "example-unlisted" }, "model", "Example One"},
 		{"model without every effort", func(r *studioCoordinatorPrepareRequest) { r.Model = "example-low-only" }, "model", ""},
 		{"no model", func(r *studioCoordinatorPrepareRequest) { r.Model = "" }, "model", ""},
@@ -323,5 +325,51 @@ func TestStudioCoordinatorRoutePathIsUnchangedBesideAccounts(t *testing.T) {
 	x.noStandardRoutes(t)
 	if rep := x.prepare(t, x.request()); rep.Result == nil || rep.Result.Field != "route" {
 		t.Fatalf("neither, with no routes: %+v", rep.Result)
+	}
+}
+
+func TestStudioCoordinatorUnavailableAccountsSayWhy(t *testing.T) {
+	x := newCoordinatorAccountTest(t)
+	x.noStandardRoutes(t)
+	x.addAccount(t, accounts.Entry{Label: "Example Codex", Provider: "codex", Mode: "inherited"}, "")
+	add := func(name, auth, billing string) string {
+		e := accounts.Entry{Label: "Example " + name, Provider: "claude-code", Mode: "explicit_directory", Directory: x.accountFolder(t, "account-"+name), Billing: billing}
+		if billing != "" {
+			e.KeySource = accounts.KeySourceToolStore
+		}
+		return x.addAccount(t, e, auth)
+	}
+	want := []studioCoordinatorUnavailableAccount{
+		{add("unchecked", "", ""), "Example unchecked", "Check its sign-in on Accounts first."},
+		{add("failed", "unavailable", ""), "Example failed", "Check its sign-in on Accounts first."},
+		{add("out", "reported_absent", ""), "Example out", "Not signed in; sign in, then check it on Accounts."},
+		{add("moved", "", ""), "Example moved", "Needs a review on Accounts."},
+		{add("metered", "", "metered"), "Example metered", "Not a subscription account; coordinators start on a subscription only."},
+		{add("local", "", "local"), "Example local", "Not a subscription account; coordinators start on a subscription only."},
+		{add("gone", "reported_present", ""), "Example gone", "Its account folder cannot be found."},
+	}
+	x.updateAccounts(t, func(f *accounts.File) {
+		moved := accounts.Find(f, want[3].ID)
+		moved.Context = accounts.Context(*f, *moved, append(os.Environ(), "ANTHROPIC_API_KEY=fictional-example"))
+	})
+	if err := os.Remove(filepath.Join(x.root, "account-gone")); err != nil {
+		t.Fatal(err)
+	}
+	got, raw := x.options(t)
+	if len(got.Accounts) != 1 || got.Accounts[0].ID != x.id || !slices.Equal(got.Unavailable, want) {
+		t.Fatalf("options %s", raw)
+	}
+	for _, a := range got.Unavailable {
+		if strings.ContainsAny(a.Reason, "/\\@") || strings.Contains(a.Reason, a.Name) {
+			t.Errorf("reason %q carries a path, an address or the name", a.Reason)
+		}
+		req := x.accountRequest()
+		req.Account = a.ID
+		if rep := x.prepare(t, req); rep.Result == nil || rep.Result.Field != "account" || rep.Result.Text != a.Name+": "+a.Reason+" Nothing was started." {
+			t.Errorf("%s is refused as %+v, listed as %q", a.Name, rep.Result, a.Reason)
+		}
+	}
+	if strings.Contains(raw, filepath.Join(x.root, "account-")) || strings.Contains(raw, "claude-cli") {
+		t.Fatalf("the options carry an account path: %s", raw)
 	}
 }

@@ -12,7 +12,7 @@ import (
 const (
 	studioCoordinatorAccountProvider = "claude-code"
 	studioCoordinatorDefaultEffort   = "medium"
-	studioCoordinatorModelsTime      = 10 * time.Second
+	studioCoordinatorModelsTime      = 3 * time.Second
 )
 
 var studioCoordinatorEfforts = []string{"low", "medium", "high"}
@@ -38,6 +38,12 @@ type studioCoordinatorAccount struct {
 	DefaultEffort string                   `json:"defaultEffort"`
 }
 
+type studioCoordinatorUnavailableAccount struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
 type studioCoordinatorAccountChoice struct {
 	ID       string
 	Name     string
@@ -53,31 +59,34 @@ func (c *panelChanges) studioCoordinatorCatalog() (accounts.File, error) {
 	return accounts.Load(dir)
 }
 
-func studioCoordinatorAccountProblem(f accounts.File, e accounts.Entry, signedIn bool) string {
+func studioCoordinatorAccountProblem(f accounts.File, e accounts.Entry, auth string) string {
 	if e.Provider != studioCoordinatorAccountProvider || (e.Mode != "inherited" && e.Mode != "explicit_directory") {
-		return "is not a Claude Code account; this build starts coordinators on headless Claude Code only"
+		return "Coordinators start on headless Claude Code accounts only."
 	}
 	if e.Billing != "" {
-		return "is billed per use, and a coordinator starts here on a subscription only"
+		return "Not a subscription account; coordinators start on a subscription only."
 	}
 	if e.Mode == "explicit_directory" {
 		if _, err := existingDirectory(e.Directory); err != nil {
-			return "has an account folder that cannot be found"
+			return "Its account folder cannot be found."
 		}
 	}
 	if _, bound := accounts.Bound(f, e, os.Environ()); !bound {
-		return "needs a review on Accounts, because it was recorded in a different environment"
+		return "Needs a review on Accounts."
 	}
-	if !signedIn {
-		return "is not known to be signed in; check it on Accounts first"
+	switch auth {
+	case "reported_present":
+		return ""
+	case "reported_absent":
+		return "Not signed in; sign in, then check it on Accounts."
 	}
-	return ""
+	return "Check its sign-in on Accounts first."
 }
 
-func studioCoordinatorSignedIn(f accounts.File, now time.Time) map[string]bool {
-	out := map[string]bool{}
+func studioCoordinatorSignIns(f accounts.File, now time.Time) map[string]string {
+	out := map[string]string{}
 	for _, card := range accounts.Project(f, now).Cards {
-		out[card.ID] = card.Auth.State == "reported_present"
+		out[card.ID] = card.Auth.State
 	}
 	return out
 }
@@ -112,26 +121,31 @@ func studioCoordinatorModels(ctx context.Context) ([]studioCoordinatorModel, str
 	return out, first
 }
 
-func (c *panelChanges) studioCoordinatorAccounts(ctx context.Context) []studioCoordinatorAccount {
-	out := []studioCoordinatorAccount{}
+func (c *panelChanges) studioCoordinatorAccounts(ctx context.Context) ([]studioCoordinatorAccount, []studioCoordinatorUnavailableAccount) {
+	out, unavailable := []studioCoordinatorAccount{}, []studioCoordinatorUnavailableAccount{}
 	f, err := c.studioCoordinatorCatalog()
 	if err != nil {
-		return out
+		return out, unavailable
 	}
-	signedIn := studioCoordinatorSignedIn(f, c.now())
+	signIns := studioCoordinatorSignIns(f, c.now())
 	for _, e := range f.Entries {
-		if studioCoordinatorAccountProblem(f, e, signedIn[e.ID]) == "" {
-			out = append(out, studioCoordinatorAccount{ID: e.ID, Name: e.Label, Provider: e.Provider, Efforts: slices.Clone(studioCoordinatorEfforts), DefaultEffort: studioCoordinatorDefaultEffort})
+		if e.Provider != studioCoordinatorAccountProvider {
+			continue
 		}
+		if why := studioCoordinatorAccountProblem(f, e, signIns[e.ID]); why != "" {
+			unavailable = append(unavailable, studioCoordinatorUnavailableAccount{ID: e.ID, Name: e.Label, Reason: why})
+			continue
+		}
+		out = append(out, studioCoordinatorAccount{ID: e.ID, Name: e.Label, Provider: e.Provider, Efforts: slices.Clone(studioCoordinatorEfforts), DefaultEffort: studioCoordinatorDefaultEffort})
 	}
 	if len(out) == 0 {
-		return out
+		return out, unavailable
 	}
 	models, first := studioCoordinatorModels(ctx)
 	for i := range out {
 		out[i].Models, out[i].DefaultModel = models, first
 	}
-	return out
+	return out, unavailable
 }
 
 func (c *panelChanges) studioCoordinatorAccountNamed(ctx context.Context, id, model, effort string) (studioCoordinatorAccountChoice, studioCoordinatorRoute, string, error) {
@@ -146,8 +160,8 @@ func (c *panelChanges) studioCoordinatorAccountNamed(ctx context.Context, id, mo
 	if e == nil {
 		return fail("account", "That account is not in the accounts list; read the choices again.")
 	}
-	if why := studioCoordinatorAccountProblem(f, *e, studioCoordinatorSignedIn(f, c.now())[e.ID]); why != "" {
-		return fail("account", "%s %s.", e.Label, why)
+	if why := studioCoordinatorAccountProblem(f, *e, studioCoordinatorSignIns(f, c.now())[e.ID]); why != "" {
+		return fail("account", "%s: %s", e.Label, why)
 	}
 	models, _ := studioCoordinatorModels(ctx)
 	if !slices.ContainsFunc(models, func(m studioCoordinatorModel) bool { return m.ID == model }) {

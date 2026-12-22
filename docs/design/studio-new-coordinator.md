@@ -167,7 +167,8 @@ The launch now also takes an account, a model and an effort:
 
 - **Which accounts.** Claude Code subscription accounts in the accounts
   catalog whose last known sign-in check says signed in, whose folder exists
-  and which need no review on Accounts. Codex accounts are a later slice.
+  and which need no review on Accounts. Any other Claude Code account is
+  listed with the reason it cannot be used, never left out silently. Codex accounts are a later slice.
 - **Which models and efforts.** The model list Routes' add form reads, or the
   models Ask offers when that list cannot be read. Efforts are low, medium and
   high, with medium the default. The person picks from the list; there is no

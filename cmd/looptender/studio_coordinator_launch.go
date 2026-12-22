@@ -80,16 +80,17 @@ type studioCoordinatorCaps struct {
 }
 
 type studioCoordinatorOptionsReply struct {
-	SchemaVersion int                        `json:"schemaVersion"`
-	Projects      []studioCoordinatorProject `json:"projects"`
-	Routes        []studioCoordinatorRoute   `json:"routes"`
-	Accounts      []studioCoordinatorAccount `json:"accounts"`
-	Peers         []studioCoordinatorPeer    `json:"peers"`
-	Telegram      bool                       `json:"telegram"`
-	Report        string                     `json:"report"`
-	Presets       []string                   `json:"presets"`
-	Launches      studioCoordinatorCaps      `json:"launches"`
-	Hold          string                     `json:"hold,omitempty"`
+	SchemaVersion int                                   `json:"schemaVersion"`
+	Projects      []studioCoordinatorProject            `json:"projects"`
+	Routes        []studioCoordinatorRoute              `json:"routes"`
+	Accounts      []studioCoordinatorAccount            `json:"accounts"`
+	Unavailable   []studioCoordinatorUnavailableAccount `json:"unavailableAccounts"`
+	Peers         []studioCoordinatorPeer               `json:"peers"`
+	Telegram      bool                                  `json:"telegram"`
+	Report        string                                `json:"report"`
+	Presets       []string                              `json:"presets"`
+	Launches      studioCoordinatorCaps                 `json:"launches"`
+	Hold          string                                `json:"hold,omitempty"`
 }
 
 type studioCoordinatorPrepareRequest struct {
@@ -365,7 +366,7 @@ func (c *panelChanges) studioCoordinatorOptions() studioCoordinatorOptionsReply 
 	if routes, err := studioCoordinatorUsableRoutes(); err == nil {
 		out.Routes = routes
 	}
-	out.Accounts = c.studioCoordinatorAccounts(c.ctx)
+	out.Accounts, out.Unavailable = c.studioCoordinatorAccounts(c.ctx)
 	loops := c.studioCoordinatorLoops()
 	for _, l := range loops {
 		if l.coordinator && l.live {

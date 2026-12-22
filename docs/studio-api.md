@@ -1515,19 +1515,22 @@ for that coordinator only. Studio's page does not offer accounts yet, and the
 Studio build that uses them, because the two schema copies must match.
 
 0. `GET api/v2/work/new/coordinator/options` returns `{"schemaVersion",
-   "projects", "routes", "accounts", "peers", "telegram", "report", "presets", "launches",
-   "hold"}`. `projects` are the repositories registered in Cortex, each with
+   "projects", "routes", "accounts", "unavailableAccounts", "peers",
+   "telegram", "report", "presets", "launches", "hold"}`. `projects` are the repositories registered in Cortex, each with
    `path`, `slug`, `agreement` (the working agreement's status), `preset` and
    the names of its live `coordinators`. `routes` are the enabled headless
    Claude Code routes. `accounts` is always an array, in catalog order, of the
    accounts a headless Claude Code session can start on now, each
    `{"id", "name", "provider", "models": [{"id", "name"}], "defaultModel",
-   "efforts", "defaultEffort"}`; an older core omits the field. An account is
-   left out when it is not a Claude Code account, is billed per use, is not
-   known to be signed in, needs a review on Accounts, or its folder is missing.
+   "efforts", "defaultEffort"}`; an older core omits the field. A Claude Code
+   account that is not a subscription, is not known to be signed in, needs a review
+   on Accounts, or has lost its folder is in `unavailableAccounts` instead,
+   also always an array, as `{"id", "name", "reason"}`. `reason` is one plain
+   sentence without the name, a path or an address, and `prepare` refuses that
+   account with the same sentence. Accounts of other providers are in neither.
    `models` is BB's Claude Code list, as in Routes' add form, without models
    that report lacking one of the three efforts; when that list cannot be read
-   within 10 seconds or is empty, it is the list Ask offers. Neither checks
+   within 3 seconds or is empty, it is the list Ask offers. Neither checks
    the account's access to a model. `efforts` are `low`, `medium` and `high`.
    `peers` are the live coordinators the new one may be
    allowed to message. `report` is `telegram` when a Telegram chat is paired
