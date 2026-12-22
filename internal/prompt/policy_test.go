@@ -28,6 +28,7 @@ var frozenPolicyHeads = []string{
 	"c0ea0fa33ad00098f5822baa93b410cfac35146b9e8d14aefb696f5f6f85596e",
 	"f6915787e82dfd4e2de5f396f30cdaeab7789371e6376cac1fbf543e25a5c35f",
 	"127b83a7ada7b4cc8a1bf407d298bdec3d9673d5bd7928cf773afa7907fc2014",
+	"af78ca8dd036b10f5073717684de2339235ff670a373772f84e21f1a1e657e45",
 }
 
 func TestDecisionRecordGuidanceReachesOnlyFollowingPrompts(t *testing.T) {
@@ -514,14 +515,14 @@ func TestVersion12ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 		old := GeneratedPromptVersion(v, unixPrefix, quotedCfg, task)
 		loop := writePrompt(t, old, true)
 		got := sent(t, loop)
-		if strings.Count(got, docsUpkeep) != 1 || !strings.HasSuffix(got, "Task:\n"+task) {
-			t.Fatal("recorded prompt did not follow version 12", v)
+		if strings.Contains(got, "Documentation upkeep") || !strings.HasSuffix(got, "Task:\n"+task) {
+			t.Fatal("recorded prompt still carries docs upkeep", v)
 		}
 		if raw, _ := os.ReadFile(loop.PromptFile); string(raw) != old {
 			t.Fatal("following wake rewrote the saved prompt", v)
 		}
-		if got := sent(t, writePrompt(t, old, false)); v < 12 && strings.Contains(got, "Documentation upkeep") {
-			t.Fatal("unrecorded prompt upgraded", v)
+		if got := sent(t, writePrompt(t, old, false)); strings.Contains(got, docsUpkeep) != (v >= 12 && v < 16) {
+			t.Fatal("unrecorded prompt changed", v)
 		}
 	}
 	old := GeneratedPromptVersion(11, unixPrefix, quotedCfg, task)
@@ -533,14 +534,15 @@ func TestVersion12ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 	if got := sent(t, loop); got != strings.TrimSpace(edited) || strings.Contains(got, "Documentation upkeep") {
 		t.Fatal("edited prompt upgraded")
 	}
-	if got := GeneratedPrompt(unixPrefix, quotedCfg, task); strings.Count(got, docsUpkeep) != 1 {
-		t.Fatal("new setup prompt lacks docs upkeep")
+	if got := GeneratedPrompt(unixPrefix, quotedCfg, task); strings.Contains(got, "Documentation upkeep") {
+		t.Fatal("new setup prompt still carries docs upkeep")
 	}
 }
 
 const (
-	contextHandoffV11 = "Where authorized, through existing handoff controls, hand coordination on at about 350-400k tokens of context, and before an idle gap over an hour on a large context."
-	noContextHandoff  = "Do not hand coordination off because of context size; providers compact automatically. Hand off only for a usage limit, a provider change or a person's request, through existing handoff controls."
+	contextHandoffV11   = "Where authorized, through existing handoff controls, hand coordination on at about 350-400k tokens of context, and before an idle gap over an hour on a large context."
+	noContextHandoffV16 = "Do not hand coordination off for context size where the provider compacts automatically. Hand off only for a usage limit, a provider change or a person's request, through existing handoff controls."
+	noContextHandoff    = "Do not hand coordination off because of context size; providers compact automatically. Hand off only for a usage limit, a provider change or a person's request, through existing handoff controls."
 )
 
 func TestVersion13DropsContextSizeHandoff(t *testing.T) {
@@ -579,7 +581,7 @@ func TestVersion13ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 		old := GeneratedPromptVersion(v, unixPrefix, quotedCfg, task)
 		loop := writePrompt(t, old, true)
 		got := sent(t, loop)
-		if strings.Count(got, noContextHandoff) != 1 || strings.Contains(got, "350-400k") || !strings.HasSuffix(got, "Task:\n"+task) {
+		if strings.Count(got, noContextHandoffV16) != 1 || strings.Contains(got, "350-400k") || !strings.HasSuffix(got, "Task:\n"+task) {
 			t.Fatal("recorded prompt did not follow version 13", v)
 		}
 		if raw, _ := os.ReadFile(loop.PromptFile); string(raw) != old {
@@ -598,7 +600,7 @@ func TestVersion13ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 	if got := sent(t, loop); got != strings.TrimSpace(edited) || !strings.Contains(got, contextHandoffV11) {
 		t.Fatal("edited prompt upgraded")
 	}
-	if got := GeneratedPrompt(unixPrefix, quotedCfg, task); strings.Count(got, noContextHandoff) != 1 || strings.Contains(got, "350-400k") {
+	if got := GeneratedPrompt(unixPrefix, quotedCfg, task); strings.Count(got, noContextHandoffV16) != 1 || strings.Contains(got, "350-400k") {
 		t.Fatal("new setup prompt still recommends a context-size handoff")
 	}
 }
@@ -713,5 +715,67 @@ func TestVersion15ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 		if got := sent(t, loop); got != strings.TrimSpace(edited) {
 			t.Fatal("edited prompt upgraded", v)
 		}
+	}
+}
+
+func TestVersion16ChangesOnlyTheReviewedSentences(t *testing.T) {
+	if CurrentPolicyVersion() < 16 {
+		t.Fatal("expected policy version 16 or later")
+	}
+	old, current := policyHeads[14], policyHeads[15]
+	want := strings.Replace(old, docsUpkeep, "", 1)
+	for _, change := range [][2]string{
+		{"inside one blocking command and reports", "inside one blocking command, reruns it in the same turn on timeout, and reports"},
+		{noContextHandoff, noContextHandoffV16},
+		{"objective and authorized work. If", "objective and authorized work. Read each check result yourself on the exact current revision; state neither from memory. If"},
+		{"or permission boundaries. ", "or permission boundaries. Where approval is needed, a request to look or report first is not one: wait for an explicit yes naming the change and revision. "},
+		{"to bypass a hold.\n", "to bypass a hold. Stop only processes you started, by recorded process or task ID, never name or pattern.\n"},
+	} {
+		if strings.Count(want, change[0]) != 1 {
+			t.Fatalf("version 15 does not carry %q once", change[0])
+		}
+		want = strings.Replace(want, change[0], change[1], 1)
+	}
+	if current != want {
+		t.Fatal("version 16 differs from version 15 in more than the reviewed sentences")
+	}
+	if len(current) > len(old) || len(strings.Fields(current)) > len(strings.Fields(old)) {
+		t.Fatalf("version 16 is longer: %d bytes, %d words; version 15 is %d bytes, %d words", len(current), len(strings.Fields(current)), len(old), len(strings.Fields(old)))
+	}
+}
+
+func TestReconcileParagraphIsLeftOutOnlyForFollowingPromptsWithNoChildren(t *testing.T) {
+	task := "Fictional task quoting guidance.\n\n" + reconcileChildrenParagraph + "Task:\nKeep this line."
+	if strings.Count(PolicyHead(unixPrefix, quotedCfg), reconcileChildrenParagraph) != 1 {
+		t.Fatal("the current wording does not carry the reconcile paragraph once")
+	}
+	compose := func(loop config.Loop, facts WakeFacts) string {
+		t.Helper()
+		m, err := ComposeWakeWith(loop, facts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.Text
+	}
+	for v := 1; v <= CurrentPolicyVersion(); v++ {
+		old := GeneratedPromptVersion(v, unixPrefix, quotedCfg, task)
+		loop := writePrompt(t, old, true)
+		full := PolicyHead(unixPrefix, quotedCfg) + task
+		if got := compose(loop, WakeFacts{}); got != full {
+			t.Fatal("unknown children did not keep the whole wording", v)
+		}
+		if got := compose(loop, WakeFacts{NoChildren: true}); got != strings.Replace(full, reconcileChildrenParagraph, "", 1) || !strings.HasSuffix(got, "Task:\n"+task) {
+			t.Fatal("no children: wrong wording or changed task", v)
+		}
+		if raw, _ := os.ReadFile(loop.PromptFile); string(raw) != old {
+			t.Fatal("composing rewrote the saved prompt", v)
+		}
+		if got := compose(writePrompt(t, old, false), WakeFacts{NoChildren: true}); got != strings.TrimSpace(old) {
+			t.Fatal("unrecorded prompt changed", v)
+		}
+	}
+	inline := strings.TrimSpace(GeneratedPrompt(unixPrefix, quotedCfg, task))
+	if got := compose(config.Loop{Prompt: inline}, WakeFacts{NoChildren: true}); got != inline {
+		t.Fatal("inline prompt changed")
 	}
 }

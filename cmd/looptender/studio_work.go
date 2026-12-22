@@ -616,11 +616,11 @@ func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, h *panelHa
 	return true
 }
 
-func (b studioBackend) WorkLane(_ context.Context, loop, lane string) (json.RawMessage, error) {
+func (b studioBackend) WorkLane(ctx context.Context, loop, lane string) (json.RawMessage, error) {
 	if b.api == nil || b.api.work == nil {
 		return nil, errStudioNoLane
 	}
-	return b.api.work.Lane(loop, lane, true)
+	return b.api.workLane(ctx, loop, lane, true)
 }
 
 func (b studioBackend) WorkReport(_ context.Context, loop, lane string) (json.RawMessage, error) {

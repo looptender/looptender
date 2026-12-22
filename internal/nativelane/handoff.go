@@ -19,5 +19,7 @@ Looptender lane handoff. When your work ends, write one JSON object to the file 
 - availability is available, busy or waiting. evidenceRefs needs at least one entry.
 - Check it before you finish: looptender assignment handoff --draft --file "$LOOPTENDER_LANE_HANDOFF"
 - Anything else, such as a summary, run links or what you could not verify, goes in report.md in the same directory. Any other field makes the handoff invalid, and the lane is recorded as no_handoff.
+
+Stop only processes you started, by their recorded process or task ID; never by name or pattern.
 `, id)
 }

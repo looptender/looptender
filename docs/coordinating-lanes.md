@@ -56,20 +56,22 @@ load drops. Reuse a lane only for its own unfinished task; start a fresh lane
 for new work, and avoid delegation overhead for a small or sequential task.
 
 Keep each lane to one pull request or bounded task. A lane waits for CI or
-review inside one blocking command and reports only when a pull request opens,
-when blocked or when done. A coordinator never polls lanes or CI and takes no
-turn only to check status. It does not hand coordination off because of
-context size: providers compact a long conversation automatically, so the same
-conversation and loop carry on. It hands off only for a usage limit, a provider
-change or a person's request, through the existing handoff controls. Standing
-wake policy version 11 carried these habits in one short paragraph, together
-with a clause to tie the next step to an evidenced gap in the current goal;
-version 13 replaces its earlier advice to hand off at about 350–400k tokens of
-context with this rule. A loop following policy updates receives it at its next
-permitted wake. The habits grant nothing and do not change when a wake is sent.
-The [context window readings](operations.md#context-window-reading) in
-`status` stay diagnostic, and a [context handoff proposal](operations.md#context-handoff-proposal)
-appears only when a person configures one.
+review inside one blocking command, runs that wait again in the same turn if it
+times out, and reports only when a pull request opens, when blocked or when
+done. A coordinator never polls lanes or CI and takes no turn only to check
+status. It does not hand coordination off because of context size where the
+provider compacts a long conversation automatically: the same conversation and
+loop carry on. It hands off only for a usage limit, a provider change or a
+person's request, through the existing handoff controls. Standing wake policy
+version 11 carried these habits in one short paragraph, together with a clause
+to tie the next step to an evidenced gap in the current goal; version 13
+replaces its earlier advice to hand off at about 350–400k tokens of context with
+this rule, and version 16 adds running a timed-out wait again. A loop following
+policy updates receives it at its next permitted wake. The habits grant nothing
+and do not change when a wake is sent. The [context window
+readings](operations.md#context-window-reading) in `status` stay diagnostic, and
+a [context handoff proposal](operations.md#context-handoff-proposal) appears
+only when a person configures one.
 
 In BB, a request for child lanes means visible child conversations parented to the
 coordinator. Internal subagents and named research topics are not equivalent to
@@ -160,13 +162,27 @@ looptender writes itself carry an equivalent line: see
 
 ## Keep the docs current
 
-Documentation upkeep is standing coordinator work for every coordinator whose loop follows the standing wake policy, not a one-off cleanup. After every few merged pull requests, where delegation is authorized, the coordinator gives one docs lane a bounded upkeep pass:
+Regular documentation upkeep is optional, and each project decides. Standing wake policy versions 12 to 15 asked every coordinator for it; version 16 does not. To have it in your project, paste this into the loop's task file before setup, or into the project's `AGENTS.md`:
+
+```text
+Documentation upkeep is standing coordinator work. Where authorized, after every few merged pull requests, have one docs lane refresh the roadmap and capability records against merged work, recheck privacy and data-handling statements against the source, and retire stale or duplicate docs through a reviewed pull request; version control keeps their history. A docs edit does not close unverified acceptance. This grants nothing.
+```
+
+Setup copies the task file once, so for a loop that already exists use `AGENTS.md`: editing the loop's saved `prompt.md` stops it following policy updates until you run [`prompt-policy apply`](setup.md#standing-wake-policy). An upkeep pass covers:
 
 - **Roadmap and capability records.** Tick or reword items against what is actually merged, keeping source, tests, installed builds and live behaviour apart. A docs edit does not close an unverified acceptance criterion.
 - **Privacy and data-handling statements.** Recheck what the docs say is read, stored, sent or kept private against the current source and correct the docs. If the source is what is wrong, report it as separate work rather than changing it in the docs pass.
 - **Stale and duplicate pages.** Retire them by removing them in a reviewed pull request that lists each file and the reason. Version control keeps their history, so an outdated page is not kept around for reference. Release notes, the changelog and decision records are history, not stale pages.
 
-The pass is one ordinary pull request with the usual review and merge rules. It does not touch memory, decision records or other runtime state outside the repository, and it does not start a hosted docs site. Standing wake policy version 12 carries this rule as one short paragraph; a loop following policy updates receives it at its next permitted wake, and a new setup writes it. looptender does not count merged pull requests, schedule the pass or check that it happened; this is a convention the coordinator keeps.
+The pass is one ordinary pull request with the usual review and merge rules. It does not touch memory, decision records or other runtime state outside the repository, and it does not start a hosted docs site. looptender does not count merged pull requests, schedule the pass or check that it happened; this is a convention the coordinator keeps.
+
+## Approvals, checks and processes
+
+Standing wake policy version 16 carries three rules for every following loop. They grant nothing, and looptender does not check that an agent keeps them.
+
+- **An approval is explicit.** Where an action needs approval, a request to look at it or to be told first is not the approval. Wait for a yes that names the change and its revision. Work that is already authorized needs no new question.
+- **Check results are read, not remembered.** Read each check result on the exact current revision, and take the revision from the repository.
+- **Stop only your own processes.** Stop a process you started by its recorded process or task ID, never by name or pattern, which can match a person's work or another lane's. Looptender adds this rule to every Looptender lane's brief too, because lanes do not receive the wake policy.
 
 ## Report by pointer
 

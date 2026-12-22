@@ -1394,11 +1394,9 @@ Rules:
   unless `confirmStrongerRoute: true` is sent; nothing is recorded or started.
   If the parent's route changed since the review so that the successor now needs
   it, `confirm` returns `review_again`. A checkpoint without a successor starts
-  nothing and does not ask. Studio's page does not show this confirmation yet,
-  so it cannot hand off to such a route until core pins a Studio build that
-  does; **New lane** can start a lane on it. The
-  [schema](studio-api.schema.json) gains the three fields then, because the two
-  schema copies must match.
+  nothing and does not ask. Studio's review shows the warning with an unticked
+  checkbox, keeps Confirm disabled until it is ticked, and sends
+  `confirmStrongerRoute` only when it asked.
 - **Bounded handoff and unknown outcomes.** Destination routes must be enabled
   routes configured on the loop or in `routes.yaml`. When `spawnSuccessor` is
   enabled, parent loop holds, `lanes enable`, `max-active`, `max-per-day`,
@@ -2125,9 +2123,9 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
 ### Adding a schedule
 
 For agent schedules only, by a person's local Studio session that may make
-changes ([design](design/owned-schedules.md#adding-from-studio)). These shapes
-join `docs/studio-api.schema.json` when core pins the Studio build that uses
-them, because that file must equal the pinned Studio's copy.
+changes ([design](design/owned-schedules.md#adding-from-studio)). Studio's page
+for it is **Add schedule** on Schedules. The shapes are in the
+[schema](studio-api.schema.json).
 
 0. `GET api/v2/schedules/add/options` returns `{"schemaVersion", "routes",
    "unavailableRoutes", "folders", "limits", "executor", "problem"}`. `routes`
