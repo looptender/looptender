@@ -30,7 +30,7 @@ func TestEveryWakeShapeCarriesTheAwayLineOnce(t *testing.T) {
 			stateDir, _ := cortexFixture(t, named)
 			loop := config.Loop{Name: "example-loop", StateDir: stateDir, Prompt: "Keep going.", PromptGoal: c.promptGoal, PromptGoalOnChange: c.diff}
 			compose := func() string {
-				m, err := ComposeWakeOnChange(loop, func(string, uint64) bool { return c.short })
+				m, err := ComposeWakeOnChange(loop, WakeFacts{}, func(string, uint64) bool { return c.short })
 				if err != nil {
 					t.Fatalf("%s: %v", c.name, err)
 				}

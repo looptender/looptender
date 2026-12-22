@@ -180,6 +180,11 @@ The launch now also takes an account, a model and an effort:
   again at **Start**. An account that was changed, removed, signed out or lost
   its folder in between starts nothing and asks for a new review.
 
+On the page, **Runs on** lists the accounts and the standard routes together,
+with Model and Effort beside an account, and says why any other account cannot
+be used. The first standard route is preselected, or the only account when
+there is no route.
+
 The standard route stays the default when neither is chosen. Permissions,
 caps, lanes, the person checks and the hold on an unknown outcome are the same
 for both.

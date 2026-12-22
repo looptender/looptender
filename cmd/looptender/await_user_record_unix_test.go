@@ -42,7 +42,7 @@ func checkQuestionRecordWarning(t *testing.T, f *fixture, note, operation string
 	if !held.AwaitingUser || held.Note != note {
 		t.Fatal("await-user did not save the hold and its note")
 	}
-	if code != exitOK || out != "example-loop: awaiting user\n" {
+	if code != exitOK || out != "example-loop: awaiting user\nThis loop stays on hold after the question is answered. It continues when the hold is cleared.\n" {
 		t.Errorf("unexpected await-user result, exit %d", code)
 	}
 	want := "warning: await-user saved the question but could not " + operation + " the withdrawal record. Check looptender status and ask a person for help.\n"
