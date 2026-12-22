@@ -376,9 +376,9 @@ func awayStatusCommand(e env, args []string) int {
 	}
 	var channels []awayChannelView
 	var progress *away.ProgressBar
-	var prompts []awayPermissionView
+	var prompts []away.PermissionRow
 	if active {
-		prompts = awayPermissionViews(*r, awayNow().UTC())
+		prompts = awayPermissionRows(*r, awayNow().UTC())
 		if loops, err := awayLoops(""); err == nil {
 			channels = awayChannelViews(awayChannels(loops, *r))
 		}
@@ -404,7 +404,7 @@ func awayStatusCommand(e env, args []string) int {
 			Restart    string            `json:"telegramPollerRestart,omitempty"`
 			Progress   *away.ProgressBar `json:"progress,omitempty"`
 
-			PermissionNotices []awayPermissionView  `json:"permissionNotices,omitempty"`
+			PermissionNotices []away.PermissionRow  `json:"permissionNotices,omitempty"`
 			TelegramNotices   *telegram.NoticeState `json:"telegramNotices,omitempty"`
 		}{active, unreadable, meaning, r, channels, phone, phoneErr != nil, poller.State, poller.Restart, progress, prompts, telegramNoticesProblem(notices)})
 	}
@@ -460,7 +460,7 @@ func awayStatusCommand(e env, args []string) int {
 			fmt.Fprintln(e.stdout, awayForwardsFoldedText(n))
 		}
 		for _, v := range prompts {
-			fmt.Fprintln(e.stdout, v.text(true))
+			fmt.Fprintln(e.stdout, awayPermissionText(v))
 		}
 		if notes, loops := r.NotesSent(); notes > 0 {
 			fmt.Fprintln(e.stdout, awayNotesText(notes, loops))

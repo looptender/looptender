@@ -250,15 +250,6 @@ func (p *awayPermissionPass) send(asked away.PermissionEntry, a bbApproval, repe
 	}
 }
 
-type awayPermissionView struct {
-	Loop    string    `json:"loop"`
-	State   string    `json:"state"`
-	Tries   int       `json:"tries,omitempty"`
-	Prompts int       `json:"prompts,omitempty"`
-	LastAt  time.Time `json:"lastAt"`
-	RetryAt time.Time `json:"retryAt,omitzero"`
-}
-
 const (
 	awayPermissionWaiting  = "not_sent_yet"
 	awayPermissionCapped   = "over_the_cap"
@@ -266,43 +257,42 @@ const (
 	awayPermissionUnread   = "records_unread"
 )
 
-func awayPermissionViews(r away.Record, now time.Time) []awayPermissionView {
+func awayPermissionRows(r away.Record, now time.Time) []away.PermissionRow {
 	dir, err := awayDir()
 	if err != nil {
 		return nil
 	}
 	notices, err := away.PermissionNotices(dir, r.ID, now)
 	if err != nil {
-		return []awayPermissionView{{State: awayPermissionUnread, LastAt: now}}
+		return []away.PermissionRow{{State: awayPermissionUnread}}
 	}
-	var out []awayPermissionView
+	var out []away.PermissionRow
 	for _, n := range notices {
+		if !r.Active() {
+			n.RetryAt = time.Time{}
+		}
 		if n.Undelivered() {
-			out = append(out, awayPermissionView{Loop: n.Asked.Loop, State: n.State, Tries: n.Tries, Prompts: 1, LastAt: n.LastAt, RetryAt: n.RetryAt})
+			out = append(out, away.PermissionRow{Loop: n.Asked.Loop, State: n.State, Tries: n.Tries, Prompts: 1, LastAt: n.LastAt, RetryAt: n.RetryAt})
 		}
 	}
-	for _, g := range away.PermissionGaps(dir, r.ID) {
+	for _, g := range slices.Backward(away.PermissionGaps(dir, r.ID)) {
 		if g.Unlisted {
-			out = append(out, awayPermissionView{Loop: g.Loop, State: awayPermissionUnlisted, LastAt: g.At})
+			out = append(out, away.PermissionRow{Loop: g.Loop, State: awayPermissionUnlisted, LastAt: g.At})
 		}
 		if g.Waiting > 0 {
-			out = append(out, awayPermissionView{Loop: g.Loop, State: awayPermissionWaiting, Prompts: g.Waiting, LastAt: g.At})
+			out = append(out, away.PermissionRow{Loop: g.Loop, State: awayPermissionWaiting, Prompts: g.Waiting, LastAt: g.At})
 		}
 		if g.Capped > 0 {
-			out = append(out, awayPermissionView{Loop: g.Loop, State: awayPermissionCapped, Prompts: g.Capped, LastAt: g.At})
+			out = append(out, away.PermissionRow{Loop: g.Loop, State: awayPermissionCapped, Prompts: g.Capped, LastAt: g.At})
 		}
 	}
 	return out
 }
 
-func (v awayPermissionView) final() bool {
-	return v.RetryAt.IsZero() && slices.Contains([]string{away.NoticeFailed, away.NoticeUnknown, away.NoticeChanged}, v.State)
-}
-
-func (v awayPermissionView) text(active bool) string {
+func awayPermissionText(v away.PermissionRow) string {
 	at := v.LastAt.Local().Format("2006-01-02 15:04")
 	next := "it is not sent again, so answer it in BB"
-	if !v.RetryAt.IsZero() && active {
+	if !v.RetryAt.IsZero() {
 		next = fmt.Sprintf("it is sent again after %s if it still waits", v.RetryAt.Local().Format("15:04"))
 	}
 	prompts := awayCount(v.Prompts, "permission prompt", "permission prompts")

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testhome"
 )
 
 type liveReader struct{ snapshot json.RawMessage }
@@ -44,6 +46,7 @@ func TestLiveClaudeTurn(t *testing.T) {
 	if binary == "" {
 		t.Skip("set LOOPTENDER_ASK_LIVE_BINARY to a looptender build to run one real Claude Code turn")
 	}
+	testhome.UseDevice(t)
 	snap, err := os.ReadFile(filepath.Join("testdata", "snapshot.json"))
 	if err != nil {
 		t.Fatal(err)

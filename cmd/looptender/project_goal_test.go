@@ -106,6 +106,7 @@ func TestProjectGoalDefaultAndAgreement(t *testing.T) {
 
 func TestProjectGoalHistoryViews(t *testing.T) {
 	f := setupAgreementTest(t)
+	t.Chdir(f.repo)
 	g := exampleProjectGoal()
 	putProjectGoal(t, f, g)
 	out := projectGoalOutput(t, 0, "--project", f.repo)

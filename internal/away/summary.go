@@ -136,6 +136,15 @@ type QuestionRow struct {
 	Withheld string    `json:"withheld,omitempty"`
 }
 
+type PermissionRow struct {
+	Loop    string    `json:"loop,omitempty"`
+	State   string    `json:"state"`
+	Tries   int       `json:"tries,omitempty"`
+	Prompts int       `json:"prompts,omitempty"`
+	LastAt  time.Time `json:"lastAt,omitzero"`
+	RetryAt time.Time `json:"retryAt,omitzero"`
+}
+
 type SendRow struct {
 	Loop string `json:"loop"`
 	Sent int64  `json:"sent"`
@@ -176,9 +185,11 @@ type Summary struct {
 	ForwardsFolded  int          `json:"forwardsFolded,omitempty"`
 	Progress        *ProgressBar `json:"progress,omitempty"`
 
-	UnreadLoops       int      `json:"-"`
-	PermissionNotices []string `json:"-"`
-	TelegramNotices   string   `json:"-"`
+	PermissionNotices        []PermissionRow `json:"permissionNotices,omitempty"`
+	PermissionNoticesOmitted int             `json:"permissionNoticesOmitted,omitempty"`
+
+	UnreadLoops     int    `json:"-"`
+	TelegramNotices string `json:"-"`
 }
 
 func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {
@@ -327,6 +338,27 @@ func (s Summary) WithQuestions(queued []Question, read bool) Summary {
 	s.Counts.NeedsYou += len(s.Questions)
 	s.AllClear = s.AllClear && len(s.Questions) == 0
 	return s
+}
+
+func (s Summary) WithPermissionNotices(rows []PermissionRow) Summary {
+	for _, row := range rows {
+		if !row.Final() {
+			continue
+		}
+		s.ForwardsFailed++
+		if row.LastAt.After(s.ForwardFailedAt) {
+			s.ForwardFailedAt = row.LastAt
+		}
+	}
+	s.PermissionNotices = rows
+	if len(rows) > maxRows {
+		s.PermissionNotices, s.PermissionNoticesOmitted = rows[:maxRows], len(rows)-maxRows
+	}
+	return s
+}
+
+func (r PermissionRow) Final() bool {
+	return r.RetryAt.IsZero() && slices.Contains([]string{NoticeFailed, NoticeUnknown, NoticeChanged}, r.State)
 }
 
 func clip[T any](rows []T, truncated bool) ([]T, bool) {

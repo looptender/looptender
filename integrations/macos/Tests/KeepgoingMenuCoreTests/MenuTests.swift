@@ -79,7 +79,7 @@ final class MenuTests: XCTestCase {
         XCTAssertEqual(api.accessibilityLabel, "example-api, Needs you")
         XCTAssertEqual(api.accessibilityHelp, "Opens this loop in Studio.")
         XCTAssertEqual(model.rows[0].accessibilityLabel, "Open Studio")
-        XCTAssertEqual(model.rows[0].accessibilityHelp, "Opens Looptender Studio in your browser: what needs you, loops, lanes and accounts. Pause, stop and resume each go through a review.")
+        XCTAssertEqual(model.rows[0].accessibilityHelp, "Opens Looptender Studio in your browser: what needs you, loops, lanes and accounts, with full management. Asks before it replaces a running panel with less access. Each change goes through its own review.")
         XCTAssertNil(model.rows.first { $0.command == .openPanel || $0.title == "Open Classic Panel" })
         let other = model.rows[7]
         XCTAssertEqual(other.submenu.map { "\($0.title) | \($0.detail)" }, ["example-site | Paused"])

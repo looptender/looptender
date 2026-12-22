@@ -80,6 +80,14 @@ func (b remoteStudioBackend) Schedules(ctx context.Context, _ bool) (json.RawMes
 	return json.RawMessage(body), err
 }
 
+func (b remoteStudioBackend) WorkLane(ctx context.Context, loop, lane string) (json.RawMessage, error) {
+	return b.api.workLane(ctx, loop, lane, false)
+}
+
+func (b remoteStudioBackend) WorkReport(_ context.Context, loop, lane string) (json.RawMessage, error) {
+	return b.api.work.Report(loop, lane)
+}
+
 func (b remoteStudioBackend) Subscribe(ctx context.Context) (<-chan json.RawMessage, error) {
 	return b.api.subscribe(ctx, false)
 }
@@ -333,6 +341,8 @@ func (s *remoteServer) get(w http.ResponseWriter, r *http.Request, sess *remote.
 		s.getWork(w, r, sess, strings.TrimPrefix(path, "/"))
 	case path == "/api/v2/schedules":
 		s.studio.serveSchedules(w, r, false)
+	case path == "/"+studioScheduleAddOptions:
+		remoteRefuse(w, http.StatusForbidden, "Schedules are added only in Studio on this device, not from a remote device.")
 	case path == "/api/v2/routes":
 		s.studio.serveRoutes(w, r, false)
 	case path == "/api/v2/routes/preview":

@@ -593,6 +593,11 @@ func readTelegramStatusItem(ctx context.Context, cfg telegramPollConfig, entry r
 	}
 	if st.Snapshot != nil {
 		item.ControlState = st.Snapshot.ControlState
+		if ctl, err := control.Load(entry.StateDir); err == nil && st.Snapshot.Archived == nil {
+			if s := coordinatorStartOf(entry.Loop, entry.StateDir, ctl, now); s.unclear() {
+				item.ControlState = "start unclear"
+			}
+		}
 		if st.Snapshot.Target != nil && st.Snapshot.Target.Adapter == "sessionpipe" {
 			item.Observed = true
 		}

@@ -373,3 +373,44 @@ func TestStudioCoordinatorUnavailableAccountsSayWhy(t *testing.T) {
 		t.Fatalf("the options carry an account path: %s", raw)
 	}
 }
+
+func TestStudioCoordinatorNamesTheAccountOfAStandardRoute(t *testing.T) {
+	x := newCoordinatorAccountTest(t)
+	out := x.addAccount(t, accounts.Entry{Label: "Example signed out", Provider: "claude-code", Mode: "explicit_directory", Directory: x.accountFolder(t, "account-out")}, "reported_absent")
+	raw, err := os.ReadFile(x.routesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.NewReplacer("0000000000000000000000000000000a", x.id, "0000000000000000000000000000000b", out).Replace(string(raw))
+	if err := os.WriteFile(x.routesPath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, served := x.options(t)
+	names := map[string]string{}
+	for _, a := range got.Accounts {
+		names[a.ID] = a.Name
+	}
+	for _, a := range got.Unavailable {
+		names[a.ID] = a.Name
+	}
+	want := map[string]string{"claude-sonnet-a": "Example One", "claude-opus-b": "Example signed out"}
+	for _, r := range got.Routes {
+		if name, ok := want[r.ID]; ok && names[r.Account] != name {
+			t.Errorf("route %s names account %q as %q: %s", r.ID, r.Account, names[r.Account], served)
+		}
+	}
+	req := x.request()
+	req.Route = "claude-sonnet-a"
+	rep := x.prepare(t, req)
+	if rep.Preview == nil {
+		t.Fatalf("no preview: %+v", rep.Result)
+	}
+	text := coordinatorPreviewText(rep.Preview)
+	if !strings.Contains(text, "on route claude-sonnet-a (claude-sonnet-5-5 · medium) on Example One, handed to") || strings.Contains(text, x.id) || rep.Preview.Account != "" {
+		t.Fatalf("review %q, account %q", text, rep.Preview.Account)
+	}
+	x.updateAccounts(t, func(f *accounts.File) { accounts.Find(f, x.id).Label = "Example renamed" })
+	if res := x.confirm(t, rep.Preview.Form).Result; res == nil || res.Outcome != "review_again" || len(x.starts) != 0 {
+		t.Fatalf("a renamed account: %+v", res)
+	}
+}

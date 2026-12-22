@@ -144,9 +144,29 @@ func currentHoldText(f control.File, cfgPath string) string {
 	return text + "; check it with looptender status, and clear that one with: " + awaitOnlyCommand(f, cfgPath)
 }
 
-func awaitHoldLine(ctl control.File, waiting, archived bool, cfgPath string) string {
+const awaitStaysText = "This loop stays on hold after the question is answered. It continues when the hold is cleared."
+
+func awaitHeldFor(stateDir string, ctl control.File, now time.Time) string {
+	if !ctl.AwaitingUser {
+		return ""
+	}
+	tl := readTimeline(stateDir, now, defaultStaleAfter, incident.MaxRecords+dockMaxDeliveries, timelineFilter{})
+	at, prefix := ctl.UpdatedAt, "for at least "
+	if h := dockHoldFromTimeline(&tl); h != nil && !h.At.IsZero() {
+		at, prefix = h.At, "for "
+	}
+	if at.IsZero() || now.Sub(at) < time.Minute {
+		return ""
+	}
+	return prefix + dockSpan(now.Sub(at))
+}
+
+func awaitHoldLine(ctl control.File, waiting, archived bool, cfgPath, heldFor string) string {
 	if !ctl.AwaitingUser || waiting || archived || ctl.SupersededBy != "" || control.HoldSince(ctl) == "" {
 		return ""
 	}
-	return "hold:      still set; an answer in the conversation does not lift it. Clear only this hold: " + awaitOnlyCommand(ctl, cfgPath)
+	if heldFor != "" {
+		heldFor = ", " + heldFor
+	}
+	return "hold:      still set" + heldFor + "; an answer in the conversation does not lift it, and the loop continues when the hold is cleared. Clear only this hold: " + awaitOnlyCommand(ctl, cfgPath)
 }

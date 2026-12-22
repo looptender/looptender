@@ -26,15 +26,19 @@ func Wake(loop config.Loop) (string, error) {
 }
 
 func ComposeWake(loop config.Loop) (Message, error) {
-	text, err := wakeText(loop)
+	return ComposeWakeWith(loop, WakeFacts{})
+}
+
+func ComposeWakeWith(loop config.Loop, facts WakeFacts) (Message, error) {
+	text, err := wakeText(loop, facts)
 	if err != nil {
 		return Message{}, err
 	}
 	return ComposeGoal(loop, text)
 }
 
-func ComposeWakeOnChange(loop config.Loop, choose func(id string, revision uint64) (short bool)) (Message, error) {
-	text, err := wakeText(loop)
+func ComposeWakeOnChange(loop config.Loop, facts WakeFacts, choose func(id string, revision uint64) (short bool)) (Message, error) {
+	text, err := wakeText(loop, facts)
 	if err != nil {
 		return Message{}, err
 	}
@@ -82,21 +86,20 @@ func withCortexFirstPointer(loop config.Loop, m Message) Message {
 	return m
 }
 
-func wakeText(loop config.Loop) (string, error) {
+func wakeText(loop config.Loop, facts WakeFacts) (string, error) {
 	if loop.PromptFile == "" {
 		return loop.PromptText()
 	}
 	s, raw, err := ReadPolicy(loop)
-	return capturedWakeText(s, raw, err)
+	return capturedWakeText(s, raw, err, facts)
 }
 
-func capturedWakeText(s PolicyState, raw []byte, err error) (string, error) {
+func capturedWakeText(s PolicyState, raw []byte, err error, facts WakeFacts) (string, error) {
 	if err != nil {
 		return "", err
 	}
 	if s.Source == PolicyFollowing {
-		text, _, _ := CurrentWording(string(raw))
-		return text, nil
+		return CurrentWakeText(string(raw), facts), nil
 	}
 	return strings.TrimSpace(string(raw)), nil
 }

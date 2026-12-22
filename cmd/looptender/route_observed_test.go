@@ -260,6 +260,7 @@ func TestRouteAccountNoteCommand(t *testing.T) {
 	observedAccountsDir = catalogDir
 	t.Cleanup(func() { observedAccountsDir = "" })
 	root := t.TempDir()
+	t.Chdir(root)
 	stateDir := filepath.Join(root, "state")
 	cfgPath := filepath.Join(root, "looptender.yaml")
 	body := "version: 1\nloop:\n  name: example\n  state_dir: state\n  prompt: Continue the example task.\n  adapter: bb\n  provider: claude-code\n  bb: {thread: thr_example0001}\n"

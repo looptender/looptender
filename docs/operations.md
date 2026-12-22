@@ -2459,7 +2459,7 @@ A lane that has a [successor thread](transfer.md#replace-blocked-child-lanes) on
 
 ### The supervised session cannot clear its own hold
 
-A reply in a conversation does not release an awaiting-user hold, and `status` says so while the hold is set (`hold:      still set. …`). Use **Resume…** in Needs you in Looptender Studio, `keepgoing resume -c <config>` from an ordinary terminal outside BB, or, to lift only that hold and keep a pause, stop or completion, the [`resume --await-user-only --since TIME`](#clearing-only-the-await-user-hold) command `status` prints. A resume carrying a different `BB_THREAD_ID` explains this recovery path instead of recommending `enable --take-over`. Older builds may still suggest takeover; resuming the existing loop does not require transferring its owner. The visible status can lag until the next client refresh.
+A reply in a conversation does not release an awaiting-user hold, and `await-user` says so when it sets the hold, and `status` says so while the hold is set (`hold:      still set, …`). Use **Resume…** in Needs you in Looptender Studio, `keepgoing resume -c <config>` from an ordinary terminal outside BB, or, to lift only that hold and keep a pause, stop or completion, the [`resume --await-user-only --since TIME`](#clearing-only-the-await-user-hold) command `status` prints. A resume carrying a different `BB_THREAD_ID` explains this recovery path instead of recommending `enable --take-over`. Older builds may still suggest takeover; resuming the existing loop does not require transferring its owner. The visible status can lag until the next client refresh.
 
 General resume remains person-controlled; [condition waits and owner-question withdrawal](#withdrawing-the-sessions-own-question) end only their own recorded holds under their separate guards, and [the owning thread's self-resume](#the-owning-thread-can-clear-its-own-hold) clears only a hold whose recorded origin is its own. On top of the ownership rule above, `resume`, `retarget`, `client prepare-resume`, `client resume`, the panel's and `client review`'s resume, and `complete` while the loop is already awaiting a person refuse two callers, even when they own the loop:
 
@@ -2479,10 +2479,14 @@ How strong all of this is: every person-versus-agent decision above reads `BB_TH
 Unreleased; macOS and Linux only (Windows refuses it, as it refuses `reply`). A person may answer a loop's question in the conversation itself and let the work go on there. Looptender never reads the conversation to find out, so the loop stays awaiting a person, and the session it supervises cannot clear its own hold. While the hold is set, `status` prints the state and the one command that clears it:
 
 ```text
-hold:      still set; an answer in the conversation does not lift it. Clear only this hold: looptender resume --await-user-only --since 2026-12-14T09:00:00.123456789Z -c /example/looptender.yaml
+hold:      still set, for 3 h 5 min; an answer in the conversation does not lift it, and the loop continues when the hold is cleared. Clear only this hold: looptender resume --await-user-only --since 2026-12-14T09:00:00.123456789Z -c /example/looptender.yaml
 ```
 
-Nothing is printed for a [wait](#a-wait-that-ends-by-itself), an archived loop or a superseded one. The `control:` line above it names any other hold. Studio's Needs you gives a hold its own thread asked for the reason "An answer in the conversation does not lift the hold: a person resumes it.", and the review of **Resume…** on a loop waiting for a person says the same and points to the command. **Resume…** itself lifts every hold it lists, as before.
+Nothing is printed for a [wait](#a-wait-that-ends-by-itself), an archived loop or a superseded one. The `control:` line above it names any other hold. The age is the time since the control history recorded the hold being set. When that record is no longer kept, the age counts from the control record's last change and reads "for at least"; under a minute, or with a clock behind the record, none is shown. A second `await-user` on a held loop does not restart it.
+
+When it sets the hold, `await-user` prints "This loop stays on hold after the question is answered. It continues when the hold is cleared." Studio gives the same two sentences in the reason for a loop held by its own thread's question, a lane waiting for an answer, or an agent waiting on a question or a permission request, and shows the age it already had. The review of **Resume…** on a loop waiting for a person says the same and points to the command. **Resume…** itself lifts every hold it lists, as before.
+
+A coordinator launched from Studio whose start could not be confirmed has a `start:` line as well (`coordinatorStart` in `--json`). It says whether supervision was ever turned on and what to do: resume or stop a loop that is on, or, for one that never came on, run `looptender start` from an ordinary terminal or stop it. The line goes once a person has settled the loop ([Studio API](studio-api.md#starting-a-coordinator-from-work)).
 
 `looptender resume --await-user-only --since TIME -c CONFIG` lifts that one hold and nothing else:
 

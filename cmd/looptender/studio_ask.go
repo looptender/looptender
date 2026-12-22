@@ -27,7 +27,7 @@ const (
 var studioAskEngines = ask.Engines{"claude-code": ask.Claude{}}
 
 var studioAskModels = map[string][]string{
-	"claude-code": {"claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"},
+	"claude-code": {"claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-fable-5-2", "claude-opus-5-5", "claude-opus-5-6"},
 }
 
 var studioAskSuggested = map[string]ask.Route{
