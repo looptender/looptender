@@ -20,6 +20,7 @@ Text output starts with a verdict line after the header: `verdict: ready to star
 - Where a BB thread works (v0.3.0): `agent.<id>.workspace` compares the working directory BB reports for a verified thread with the loop's `progress.repositories` and every worktree registered in them (`git worktree list --porcelain`, read-only). It is `ok` when the directory is inside one, `warning` when it is outside all of them, and `unavailable` with no progress repositories, an unverified thread, offline mode, or a repository whose worktrees cannot be listed. It only warns and never changes the exit status: an agent may work somewhere else on purpose. The warning catches a thread whose BB environment is a checkout of a different repository, so its work is invisible to progress detection. Paths are compared internally and never printed. Limitation: the comparison is case-sensitive after resolving symbolic links, so on a case-insensitive disk (the macOS default) a BB path and a configured path that spell the same folder with different letter case give a false `warning`.
 - Explicit headless account-directory overrides for existence and absolute paths. Account directory values and all other environment values are withheld. Directory existence does not verify credentials, subscription identity, or independent quota. Inherited account selection is reported as unverified.
 - Billing variables a headless Claude Code or Codex turn would inherit: `agent.<target>.environment.<name>`, an `ok` notice for a Claude Code variable Looptender removes, a warning for a Codex key, and a routing notice for `ANTHROPIC_BASE_URL`, from the running supervisor's recorded names when it answers, names only ([details](#billing-variables-a-headless-turn-would-inherit)).
+- Whether a headless Claude Code coordinator's allow-list covers the looptender commands in its wake policy: `agent.<target>.allow_list` ([details](#coordinator-allow-list-unreleased)).
 - The recorded active target and quota group, current control state, and last completed tick. A missing or disabled active fallback is an error. Status history is not read from agent transcripts.
 - On Linux hosts with a recorded systemd user service (unreleased source), `service.boot_start` checks whether the unit is enabled and login lingering is on ([details](#linux-boot-start-and-lingering-unreleased-source)).
 
@@ -39,6 +40,20 @@ JSON has `schemaVersion: 1`, `version` (this doctor's binary), `checkedAt`, `sta
 <a id="cursor-diagnostics"></a>
 
 For a headless Claude Code, Codex, Grok Build or Antigravity route whose working directory is missing or is not a directory, `agent.<target>.workdir` is an `error`, and doctor does not run the CLI there: its version and login checks are `unavailable`. Doctor never creates the directory. Before this check, the version check alone failed and did not say why.
+
+## Coordinator allow-list (unreleased)
+
+A wake policy tells the agent to run looptender by the program's path, for example `/opt/example/bin/looptender complete -c ...`. A Claude Code rule for the bare name, `Bash(looptender:*)`, does not match that, so the command can be refused. For each Claude Code route of a coordinator, `agent.<target>.allow_list` compares `--allowedTools` and `--disallowedTools` in the route's `extra_args` with the commands in the wake policy: `complete`, `await-user` and `cortex recall`. A loop is a coordinator here when its recorded role is coordinator or its native lanes are on.
+
+| Status | When |
+| --- | --- |
+| `ok` | Every command is covered, or the permission mode is `bypassPermissions` |
+| `warning` | A command is not covered, or a deny rule refuses it. The fix names the rule a person can add |
+| `unavailable` | It could not be checked: an entry that might apply has a form looptender does not understand, the prompt does not hold the generated wake policy, the mode is `auto`, the route passes `--settings`, or the system is Windows |
+
+It reads the rule forms in [Claude Code's permission documentation](https://code.claude.com/docs/en/permissions): `Bash`, `Bash(command)`, a `*` anywhere, and `:*` at the end. An entry with a backslash, `$` or `~`, or with quotes that do not match the command as written, is not guessed at when it could name the program.
+
+Limits: the rules are compared as text and Claude Code is not asked. Its documentation does not say how quotes in a command are treated, so a rule counts when it matches the command with or without the quotes around the path. Claude Code's own settings files can hold rules too and are not read, so a warning can be wrong when the rule is there. The check only informs: it never changes an allow-list, a permission, `PATH` or the configuration, and it does not change doctor's exit status.
 
 ## Grok Build diagnostics
 
