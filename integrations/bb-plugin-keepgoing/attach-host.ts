@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { lstat, open, realpath } from "node:fs/promises";
+import { lstat, open, readFile, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
-import { attachHostInput, attachHostResult, registryEntry, type RecognizedLoop } from "./attach-contract.ts";
+import { attachHostInput, attachHostResult, registryEntry, type RecognizedLoop, type UnreadableLoop } from "./attach-contract.ts";
 import { execute, type Execute } from "./setup-host.ts";
 import { checkSchema } from "./status-details.ts";
 
@@ -44,6 +44,27 @@ const fallbackStatus = z.object({
   }).passthrough().optional(),
   archived: z.unknown().optional(), naming: z.unknown().optional(),
 }).passthrough();
+const controlRecord = z.object({
+  enabled: z.boolean(), supersededBy: z.string().optional(), bbTarget: z.string().optional(),
+  ownership: z.object({ threadId: z.string().optional() }).passthrough().optional(),
+  pendingTransfer: z.object({ from: z.string().optional(), to: z.string().optional() }).passthrough().optional(),
+}).passthrough();
+async function missing(path: string) {
+  try { await lstat(path); return false; } catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT"; }
+}
+async function unreadableEntry(entry: z.infer<typeof registryEntry>, threadId: string): Promise<UnreadableLoop> {
+  if (await missing(entry.configPath) && await missing(entry.stateDir)) return { registryId: entry.id, kind: "missing" };
+  try {
+    const path = join(entry.stateDir, "control.json");
+    const info = await lstat(path);
+    if (info.isFile() && info.size <= 1 << 20) {
+      const c = controlRecord.parse(JSON.parse(await readFile(path, "utf8")));
+      const threads = [c.bbTarget, c.ownership?.threadId, c.pendingTransfer?.from, c.pendingTransfer?.to];
+      if (c.enabled && !c.supersededBy && threads.includes(threadId)) return { registryId: entry.id, kind: "named", loop: entry.loop };
+    }
+  } catch { return { registryId: entry.id, kind: "unknown" }; }
+  return { registryId: entry.id, kind: "unknown" };
+}
 const bad = () => new Error("Registered loop identity or state could not be verified. Inspect the selected registration on its host; nothing was started or resumed.");
 function within(root: string, path: string) { const r = relative(root, path); return r === "" || (!r.startsWith("..") && !isAbsolute(r)); }
 async function privatePath(path: string, project: string, file: boolean) {
@@ -90,7 +111,7 @@ export async function attachmentOnHost(raw: z.infer<typeof attachHostInput>, sig
     try { entries = await list(); } catch { return incomplete; }
     if (signal?.aborted) return incomplete;
     const hits: { entry: z.infer<typeof registryEntry>; controlState?: string; displayName?: string }[] = [];
-    let undetermined = 0;
+    const unreadable: UnreadableLoop[] = [];
     const threadsOf = async (entry: z.infer<typeof registryEntry>): Promise<{ named: boolean; archived: boolean; controlState?: string; displayName?: string } | null> => {
       try {
         const r = await run(bin, ["status", "--json", "-c", entry.configPath], "", target.threadId, signal);
@@ -112,7 +133,7 @@ export async function attachmentOnHost(raw: z.infer<typeof attachHostInput>, sig
           const parsed = recognitionStatus.safeParse(client.data);
           if (!parsed.success || parsed.data.registrationId !== entry.id || !parsed.data.snapshot || parsed.data.snapshot.loop !== entry.loop) {
             const seen = await threadsOf(entry);
-            if (!seen) undetermined++;
+            if (!seen) unreadable.push(await unreadableEntry(entry, target.threadId));
             else if (seen.named && !seen.archived) hits.push({ entry, ...(seen.controlState ? { controlState: seen.controlState } : {}), ...(seen.displayName ? { displayName: seen.displayName } : {}) });
             continue;
           }
@@ -120,7 +141,7 @@ export async function attachmentOnHost(raw: z.infer<typeof attachHostInput>, sig
           if (snap.target?.adapter !== "bb" || snap.target.bbThread !== target.threadId || snap.archived) continue;
           const dn = displayNameOf(snap.naming, entry.loop);
           hits.push({ entry, ...(snap.controlState ? { controlState: snap.controlState.slice(0, 64) } : {}), ...(dn ? { displayName: dn } : {}) });
-        } catch { undetermined++; }
+        } catch { unreadable.push(await unreadableEntry(entry, target.threadId)); }
       }
     };
     await Promise.all(Array.from({ length: Math.min(4, entries.length) }, worker));
@@ -164,7 +185,7 @@ export async function attachmentOnHost(raw: z.infer<typeof attachHostInput>, sig
       if (!reason) matched = base;
     }
     if (signal?.aborted) return incomplete;
-    return { ...(matched ? { matched } : {}), recognition: { recognized, complete: undetermined === 0, ...(undetermined ? { undetermined } : {}) } };
+    return { ...(matched ? { matched } : {}), recognition: { recognized, complete: unreadable.length === 0, ...(unreadable.length ? { unreadable } : {}) } };
   }
   const entries = await list();
   if (!registryId) return { candidates: entries.map(e => ({ registryId: e.id, loop: e.loop })) };

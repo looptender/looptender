@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
-import { attachInput, blockingLoops, notAttachableText, supervises, uncheckedText, undeterminedText, type AttachResult, type AttachableLoop, type Recognition, type RecognizedLoop } from "./attach-contract.ts";
+import { attachInput, blockingLoops, missingText, notAttachableText, supervises, uncheckedText, unknownText, unreadableLoops, type AttachResult, type AttachableLoop, type Recognition, type RecognizedLoop, type UnreadableLoop } from "./attach-contract.ts";
 import { SetupStyles } from "./setup-style.tsx";
 
 type Call = (input: z.infer<typeof attachInput>) => Promise<AttachResult>;
@@ -129,6 +129,54 @@ export function RegisteredLoops({ threadId, recognition, attachable, call, onAtt
   </>;
 }
 
+const SHOWN_IDS = 10;
+
+export function NamedUnreadable({ recognition }: { recognition: Recognition | undefined }) {
+  const { named } = unreadableLoops(recognition);
+  if (!named.length) return null;
+  return <section className="kgs" aria-label="Loop for this thread unreadable">
+    <SetupStyles />
+    {named.map(l => <div key={l.registryId} className="card">
+      <h4>A loop for this thread could not be read</h4>
+      <p><strong>{l.loop ?? l.registryId}</strong> may still supervise this thread. Find out why before you add another loop.</p>
+      <details><summary>How to check it</summary>
+        <p><code>looptender client status --id {l.registryId}</code> says why it cannot be read.</p>
+        <p className="help">Nothing here removes or changes it.</p>
+      </details>
+    </div>)}
+  </section>;
+}
+
+function RegistrationIds({ loops }: { loops: UnreadableLoop[] }) {
+  return <ul aria-label="Registrations">
+    {loops.slice(0, SHOWN_IDS).map(l => <li key={l.registryId}><code>{l.registryId}</code></li>)}
+    {loops.length > SHOWN_IDS && <li>and {loops.length - SHOWN_IDS} more</li>}
+  </ul>;
+}
+
+function OtherUnreadable({ recognition, recheck }: { recognition: Recognition; recheck(): void }) {
+  const { named, unknown, missing } = unreadableLoops(recognition);
+  const others = [...unknown, ...missing];
+  if (named.length && !others.length) return null;
+  return <section className="kgs" aria-label="Registered loops unreadable">
+    <SetupStyles />
+    <p className="help">{unknown.length ? unknownText(unknown.length) : missing.length ? missingText(missing.length) : "The registered loops on this device could not be listed. One of them could be for this thread."}</p>
+    <details><summary>Details</summary>
+      {unknown.length > 0 && <RegistrationIds loops={unknown} />}
+      {missing.length > 0 && <>
+        {unknown.length > 0 && <p>{missingText(missing.length)}</p>}
+        <RegistrationIds loops={missing} />
+        <p className="help">Their configuration and state are missing. If they were on a drive that is not connected, connect it before you remove anything.</p>
+      </>}
+      {others.length > 0
+        ? <p><code>looptender client status --id ID</code> says why one cannot be read. <code>looptender registry remove --id ID</code> removes one whose loop is gone; it deletes no files.</p>
+        : <p><code>looptender registry list</code> says why.</p>}
+      <p className="help">You can still add this thread. looptender checks for a second loop first, but can miss one it cannot read.</p>
+      <div className="actions"><div className="row"><button type="button" className="btn" onClick={recheck}>Check again</button></div></div>
+    </details>
+  </section>;
+}
+
 export function RegisteredNotice({ threadId, recognition, attachable, call, recheck, onAttached }: {
   threadId: string;
   recognition: Recognition | undefined;
@@ -150,13 +198,9 @@ export function RegisteredNotice({ threadId, recognition, attachable, call, rech
       </div>
     </section>}
     {recognition?.unchecked && <p role="status" className="help" style={{ padding: "0 12px", fontSize: 12 }}>Registered loops were not checked: {uncheckedText(recognition.unchecked)}.</p>}
-    {recognition && !recognition.unchecked && !recognition.complete && <section className="kgs" aria-label="Registered loops unreadable">
-      <SetupStyles />
-      <div className="card">
-        <p>{recognition.undetermined ? undeterminedText(recognition.undetermined) : "The registered loops on this device could not be listed. looptender registry list shows them."}</p>
-        <p className="help">You can still add this thread; looptender's own check refuses a second loop.</p>
-        <div className="actions"><div className="row"><button type="button" className="btn" onClick={recheck}>Check again</button></div></div>
-      </div>
-    </section>}
+    {recognition && !recognition.unchecked && !recognition.complete && <>
+      <NamedUnreadable recognition={recognition} />
+      <OtherUnreadable recognition={recognition} recheck={recheck} />
+    </>}
   </>;
 }

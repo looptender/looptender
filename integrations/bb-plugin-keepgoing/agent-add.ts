@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { noteSchema, type SetupResult } from "./setup-contract.ts";
 import { DEFAULT_BOUNDS, boundsPhrase, loopName, planBounds, sameBounds, type Bounds } from "./new-thread-contract.ts";
-import { notAttachableText, supervises, undeterminedText, type Recognition } from "./attach-contract.ts";
+import { missingText, notAttachableText, supervises, unknownText, unreadableLoops, type Recognition } from "./attach-contract.ts";
 
 export const AGENT_ADD_TOOL = "looptender_add_this_thread";
 
@@ -55,7 +55,9 @@ export function createAgentAdd(d: AgentAddDependencies) {
       const what = supervises(first) ? "" : " It is not supervising this thread now; a person can set up a new loop from the card, where looptender's own check decides.";
       return { outcome: "already", text: `This thread already has a registered loop, ${name}. ${next}${what} Nothing was created, attached, started or resumed.` };
     }
-    const unread = recognition.undetermined ? ` ${undeterminedText(recognition.undetermined)}` : "";
+    const { named, unknown, missing } = unreadableLoops(recognition);
+    if (named[0]) return { outcome: "refused", text: `Nothing was created: the registered loop ${named[0].loop ?? named[0].registryId} is recorded for this thread but could not be read, so it may still supervise it. A person can check it from the thread's card.` };
+    const unread = `${unknown.length ? ` ${unknownText(unknown.length)}` : ""}${missing.length ? ` ${missingText(missing.length)}` : ""}${unknown.length || missing.length ? " A person can inspect one with looptender client status --id <id>; looptender registry list shows the ids." : ""}`;
 
     const name = params.name ?? loopName(await d.project(ctx.threadId), d.id());
     const preview = await d.setup({ action: "preview", threadId: ctx.threadId, name, mode: "conversation", ...(params.note ? { note: params.note } : {}), withGoal: true }, DEFAULT_BOUNDS);

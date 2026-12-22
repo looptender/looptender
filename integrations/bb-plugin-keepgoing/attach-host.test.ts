@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rename, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { attachmentOnHost } from "./attach-host.ts";
@@ -196,8 +196,25 @@ test("recognition names every registered loop whose target is this thread, with 
     const saved = structuredClone(f.status);
     for (const k of Object.keys(f.status)) delete f.status[k];
     r = await recognize();
-    assert.deepEqual(r.recognition, { recognized: [], complete: false, undetermined: 1 });
-    assert.equal(JSON.stringify(r).includes(f.entry.loop), false, "an undetermined entry is a count, never a name");
+    assert.deepEqual(r.recognition, { recognized: [], complete: false, unreadable: [{ registryId: f.entry.id, kind: "unknown" }] });
+    assert.equal(JSON.stringify(r).includes(f.entry.loop), false, "an unreadable entry that is not recorded for this thread is an id, never a name");
+
+    const record = join(f.entry.stateDir, "control.json");
+    const control = async (value: unknown) => { await writeFile(record, typeof value === "string" ? value : JSON.stringify(value)); return (await recognize()).recognition?.unreadable; };
+    const here = f.target.threadId, id = f.entry.id;
+    const named = [{ registryId: id, kind: "named", loop: f.entry.loop }], unknown = [{ registryId: id, kind: "unknown" }];
+    for (const over of [{ bbTarget: here }, { ownership: { threadId: here } }, { bbTarget: "thr_other_example", pendingTransfer: { to: here } }]) assert.deepEqual(await control({ enabled: true, paused: true, ...over }), named);
+    for (const over of [{ enabled: true }, { enabled: true, bbTarget: "thr_other_example" }, { enabled: false, bbTarget: here }, { enabled: true, bbTarget: here, supersededBy: "example-next" }, "{broken"]) assert.deepEqual(await control(over), unknown);
+    await rm(record);
+    const configText = await readFile(f.entry.configPath, "utf8");
+    await rm(f.entry.configPath);
+    assert.deepEqual((await recognize()).recognition?.unreadable, unknown, "a state directory that is still there is not reported as gone");
+    await rename(f.entry.stateDir, `${f.entry.stateDir}-away`);
+    r = await recognize();
+    assert.deepEqual(r.recognition, { recognized: [], complete: false, unreadable: [{ registryId: id, kind: "missing" }] });
+    assert.equal(JSON.stringify(r).includes(f.root), false);
+    await rename(`${f.entry.stateDir}-away`, f.entry.stateDir);
+    await writeFile(f.entry.configPath, configText, { mode: 0o600 });
     Object.assign(f.status, saved);
 
     f.setRegistry({ schemaVersion: 2 });

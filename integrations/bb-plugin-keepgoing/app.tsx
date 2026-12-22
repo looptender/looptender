@@ -19,7 +19,7 @@ import { heldSentence, isWait, isObserved, waitFor, resumeCommand, PhoneResumeLi
 import { SetupPanel } from "./setup-panel";
 import { SetupStyles } from "./setup-style";
 import { AttachPanel } from "./attach-panel";
-import { RegisteredLoops, RegisteredNotice, StaleConfigNotice, registeredChip } from "./attach-banner";
+import { NamedUnreadable, RegisteredLoops, RegisteredNotice, StaleConfigNotice, registeredChip } from "./attach-banner";
 import type { AttachableLoop, Recognition } from "./attach-contract";
 import { blockingLoops } from "./attach-contract";
 import { TransferPanel } from "./transfer-panel";
@@ -640,6 +640,7 @@ function CardRow({ threadId }: { threadId: string }) {
   </div>;
   if (quiet) return <div>
     <SetupStyles />
+    <NamedUnreadable recognition={discovered.recognition} />
     {lineage.coveredBy && <ContextRow icon="Repeat" label={<>Covered by <a href={`#thread-${lineage.coveredBy.threadId}`} onClick={e => { e.preventDefault(); nav.toThread(lineage.coveredBy!.threadId); }}>{lineage.coveredBy.loop}</a></>} title="This thread is covered through its parent thread's loop" />}
     <details ref={childMoreRef} className="kgs-more"><summary>Set up a loop for this thread anyway</summary>
       <ThreadSetup key={threadId} threadId={threadId} onChanged={refresh} onClose={() => { if (childMoreRef.current) childMoreRef.current.open = false; }} hideStart={false} />
@@ -655,12 +656,13 @@ function CardRow({ threadId }: { threadId: string }) {
     <SetupStyles />
     <FocusStyle />
     {takeOver.predecessor && <ContextRow icon="Repeat" label={`looptender: ${predecessorName(takeOver.predecessor)} is on an earlier thread`} title={takeOver.predecessor.via === "declared" ? "A held loop declares this thread as the one its work was handed to" : "This thread was forked from a supervised thread; its loop has not been continued here"} />}
+    <NamedUnreadable recognition={discovered.recognition} />
     <ContinueHere threadId={threadId} surface="card" predecessor={takeOver.predecessor} onChanged={refresh} onClose={() => setOtherHandoffActive(false)} onOtherHandoffActiveChange={setOtherHandoffActive} />
   </div>;
   return <div>
     <SetupStyles />
     <FocusStyle />
-    <div role="status" aria-live="off" aria-label="Status freshness" style={{ fontSize: 12 }}>{freshness}</div>
+    {(!loaded || failed || loops.length > 0) && <div role="status" aria-live="off" aria-label="Status freshness" style={{ fontSize: 12 }}>{freshness}</div>}
     {failed && <StatusWarning refresh={refresh} />}
     {warnings.length > 0 && <StaleConfigNotice warnings={warnings} />}
     {loaded && !failed && <NewThreadOutcome threadId={threadId} outcome={outcome} controlState={loop?.controlState} supervising={loop?.supervising} start={start} control={control} onChanged={refresh} showLabel={false} />}
@@ -797,10 +799,12 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
   if (loaded && !failed && ((!loops.length && (takeOver.predecessor || openContinue)) || openContinue?.handoffActive || otherHandoffActive)) return <div className="kg-banner-body">
     <FocusStyle />
     <SetupStyles />
+    <NamedUnreadable recognition={discovered.recognition} />
     <ContinueHere threadId={threadId} surface="banner" predecessor={takeOver.predecessor} onChanged={refresh} onClose={() => { setOtherHandoffActive(false); onToggle(); }} onOtherHandoffActiveChange={setOtherHandoffActive} />
   </div>;
   if (childNoLoop) return <div className="kg-banner-body">
     <SetupStyles />
+    <NamedUnreadable recognition={discovered.recognition} />
     {lineage.coveredBy && <div style={{ padding: "4px 12px", fontSize: 12 }}>Covered by <a href={`#thread-${lineage.coveredBy.threadId}`} onClick={e => { e.preventDefault(); nav.toThread(lineage.coveredBy!.threadId); }}>{lineage.coveredBy.loop}</a>, a loop on a parent thread.</div>}
     <details className="kgs-more"><summary>Set up a loop for this thread anyway</summary>
       <ThreadSetup key={threadId} threadId={threadId} onChanged={refresh} onClose={onToggle} hideStart={false} />
@@ -809,7 +813,7 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
   return <div className="kg-banner-body">
     <FocusStyle />
     <SetupStyles />
-    <div role="status" aria-live="off" aria-label="Status freshness" style={{ fontSize: 12 }}>{freshness}</div>
+    {(!loaded || failed || loops.length > 0) && <div role="status" aria-live="off" aria-label="Status freshness" style={{ fontSize: 12 }}>{freshness}</div>}
     {failed && <StatusWarning refresh={refresh} />}
     {warnings.length > 0 && <StaleConfigNotice warnings={warnings} />}
     {loaded && !failed && <NewThreadOutcome threadId={threadId} outcome={outcome} controlState={loop?.controlState} supervising={loop?.supervising} start={start} control={control} onChanged={refresh} showLabel={false} />}

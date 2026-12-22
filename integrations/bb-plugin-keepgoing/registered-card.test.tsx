@@ -12,9 +12,11 @@ const { loadPluginApp, renderSlot } = await import("@get-bb/plugin-sdk/testing/a
 const app = await loadPluginApp(() => import("./app.tsx"));
 
 const coordinator = { registryId: "loop_0123456789abcdef0123456789abcdef", loop: "example-coordinator", displayName: "Example coordinator", controlState: "enabled" };
+const unknownId = "loop_ffffffffffffffffffffffffffffffff";
 const unattachable: Recognition = { recognized: [{ ...coordinator, attachable: false, reason: "fallbacks" }], complete: true };
 const attachable: Recognition = { recognized: [{ ...coordinator, attachable: true }], complete: true };
-const unreadable: Recognition = { recognized: [], complete: false, undetermined: 1 };
+const unreadable: Recognition = { recognized: [], complete: false, unreadable: [{ registryId: unknownId, kind: "unknown" }] };
+const namedUnreadable: Recognition = { recognized: [], complete: false, unreadable: [{ registryId: coordinator.registryId, kind: "named", loop: "example-coordinator" }] };
 const stopped: Recognition = { recognized: [{ ...coordinator, controlState: "stop requested", attachable: false, reason: "owner" }], complete: true };
 const stoppedAttachable: Recognition = { recognized: [{ ...coordinator, controlState: "disabled", attachable: true }], complete: true };
 const none: Recognition = { recognized: [], complete: true };
@@ -31,6 +33,8 @@ const card = (recognition: Recognition | "reject", extra: Record<string, unknown
   renderSlot(app.threadContextCardRows[0]!, { threadId: `thr_registered_${++n}`, projectId: "proj_example", environment: null }, { rpc: rpcFor(recognition, extra) });
 const banner = (recognition: Recognition | "reject", part: "summary" | "details") =>
   renderSlot({ component: part === "summary" ? app.threadContextSegments[0]!.summary : app.threadContextSegments[0]!.details! }, { threadId: `thr_registered_${++n}`, projectId: "proj_example", environment: null, segments: [], isExpanded: true, onToggle() {} }, { rpc: rpcFor(recognition) });
+const detailsOf = (recognition: Recognition, extra: Record<string, unknown> = {}) =>
+  renderSlot({ component: app.threadContextSegments[0]!.details! }, { threadId: `thr_registered_${++n}`, projectId: "proj_example", environment: null, segments: [], isExpanded: true, onToggle() {} }, { rpc: rpcFor(recognition, extra) });
 
 test("observed case: a registered active loop with no plugin reference never shows Add to Looptender on the card", async () => {
   const ui = card(unattachable);
@@ -51,16 +55,62 @@ test("an attachable registered loop offers Attach and nothing that sets up a new
   } finally { ui.lifecycle.unmount(); cleanup(); }
 });
 
-test("a registered loop that cannot be read is a count with the repair command; Add stays and no loop name is shown", async () => {
+test("an unreadable loop that could be for this thread is one short line; ids and commands stay closed, Add stays", async () => {
   let calls = 0;
   const ui = card(unreadable, { discoverAttachable: () => { calls++; return { recognition: unreadable }; } });
   try {
-    await ui.findByText(/1 registered loop on this device could not be read.*looptender registry remove --id <id>/);
+    const line = await ui.findByText("1 registered loop on this device could not be read. It could be for this thread.");
+    assert.equal(line.closest("details"), null);
+    const details = ui.getByText("Details").closest("details")!;
+    assert.equal(details.open, false);
+    for (const inside of [ui.getByText(unknownId), ui.getByText("looptender client status --id ID"), ui.getByText("looptender registry remove --id ID"), ui.getByRole("button", { name: "Check again", hidden: true })]) assert.equal(inside.closest("details"), details);
+    assert.equal(ui.queryByRole("status", { name: "Status freshness" }), null);
     assert.ok(ui.getByRole("button", { name: "Add to Looptender" }));
-    assert.equal(ui.queryByText(/supervised/), null);
+    assert.equal(ui.queryByText(/supervise/), null);
     const before = calls;
-    fireEvent.click(ui.getByRole("button", { name: "Check again" }));
+    fireEvent.click(ui.getByRole("button", { name: "Check again", hidden: true }));
     await waitFor(() => assert.ok(calls > before));
+  } finally { ui.lifecycle.unmount(); cleanup(); }
+});
+
+test("registrations with no files left say they cannot act on this thread, beside one that could", async () => {
+  const missing = Array.from({ length: 12 }, (_, i) => ({ registryId: `loop_${String(i).padStart(32, "0")}`, kind: "missing" as const }));
+  const ui = card({ recognized: [], complete: false, unreadable: missing });
+  try {
+    const line = await ui.findByText("12 registered loops on this device have no files left, so none can act on this thread.");
+    assert.equal(line.closest("details"), null);
+    assert.equal(ui.queryByText(/could be for this thread/), null);
+    assert.ok(ui.getByText("and 2 more"));
+    assert.ok(ui.getByText(/drive that is not connected/));
+  } finally { ui.lifecycle.unmount(); cleanup(); }
+  const both = card({ recognized: [], complete: false, unreadable: [missing[0]!, ...unreadable.unreadable!] });
+  try {
+    assert.equal((await both.findByText(/It could be for this thread/)).closest("details"), null);
+    assert.ok(both.getByText(/1 registered loop on this device has no files left/).closest("details"));
+  } finally { both.lifecycle.unmount(); cleanup(); }
+});
+
+test("an unreadable loop recorded for this thread is named in the open on every surface, a lane and an earlier thread included", async () => {
+  const heading = "A loop for this thread could not be read";
+  const lane = { lineage: () => ({ child: true }) };
+  const earlier = { predecessor: () => ({ predecessor: { threadId: "thr_earlier_example", loop: "earlier-loop", configPath: "/private/earlier-loop/looptender.yaml", controlState: "paused", via: "fork" } }) };
+  for (const extra of [{}, lane, earlier]) for (const show of [card, detailsOf]) {
+    const ui = show(namedUnreadable, extra);
+    try {
+      const h = await ui.findByText(heading);
+      assert.equal(h.closest("details"), null);
+      assert.equal(ui.getByText("example-coordinator").closest("details"), null);
+      assert.ok(ui.getByText(`looptender client status --id ${coordinator.registryId}`));
+      assert.equal(ui.queryByText(/registry remove/), null);
+      assert.equal(ui.queryByRole("region", { name: "Registered loops unreadable" }), null);
+    } finally { ui.lifecycle.unmount(); cleanup(); }
+  }
+});
+
+test("a registry that cannot be listed says one of its loops could be for this thread", async () => {
+  const ui = card({ recognized: [], complete: false });
+  try {
+    await ui.findByText("The registered loops on this device could not be listed. One of them could be for this thread.");
   } finally { ui.lifecycle.unmount(); cleanup(); }
 });
 
