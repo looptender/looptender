@@ -1,6 +1,6 @@
 # Accounts-first default routing and personal usage reserves (design)
 
-Status: **design decided 2026-12-07**; nothing here is built yet. The owner approved all four recommendations below as written.
+Status: **design decided 2026-12-07**; the owner approved all four recommendations below as written. The default account order, per-loop pin and personal reserves are in v0.5.0 ([#907](https://github.com/looptender/looptender/pull/907), [#913](https://github.com/looptender/looptender/pull/913)), fixture-tested only. This page stays as the decision record.
 
 Today a person maintains two separate lists: the [accounts catalog](accounts.md) on the Studio Accounts page (with its own display-only drag order in `display-order.json`) and the [standard route list](routes.md) in `routes.yaml`, plus per-loop `loop.timing.reserve` settings in each loop's configuration. This design makes the Studio Accounts page the single place to set the default account priority order and per-account personal usage reserves, built directly on the existing `routes`, `timing`, and Studio API v2 plumbing.
 
