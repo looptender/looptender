@@ -47,9 +47,10 @@ person or project instructions authorize delegation, assign independent work now
 do not keep all implementation, evidence gathering and review in the coordinator.
 Being busy is the trigger, not a reason to wait: a separate, already authorized
 item that is ready to start gets its lane straight away. Hold back when it
-overlaps open work, needs a person's decision, or finished work is already
-waiting for review. Standing wake policy version 15 carries this rule; it
-authorizes nothing.
+overlaps open work, needs a person's decision, or finished work is waiting for
+your own review. Work that waits only for CI, a runner or a merge queue is no
+reason to hold back. Standing wake policy version 17 carries this wording (15
+and 16 said only "already waiting for review"); it authorizes nothing.
 Respect configured concurrency and spending bounds. Before starting a new lane or
 a heavy test suite, run `looptender admission check`; exit 75 means wait until
 load drops. Reuse a lane only for its own unfinished task; start a fresh lane
