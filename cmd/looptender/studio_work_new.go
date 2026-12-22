@@ -607,7 +607,16 @@ func studioRouteStrongerThan(lane, parent studioRouteSpec) (bool, string) {
 	}
 	sameModel := lane.Model != "" && parent.Model != "" && strings.EqualFold(lane.Model, parent.Model)
 	sameTier := lok && pok && lf == pf && lt == pt
-	if sameModel || sameTier {
+	sameProvider := lane.Provider != "" && lane.Provider == parent.Provider
+	laneUnnamed, parentUnnamed := strings.TrimSpace(lane.Model) == "", strings.TrimSpace(parent.Model) == ""
+	if sameProvider && laneUnnamed != parentUnnamed {
+		unnamed := "the parent loop"
+		if laneUnnamed {
+			unnamed = "the lane route"
+		}
+		return true, fmt.Sprintf("Looptender cannot compare the selected lane route (%s) with the parent loop (%s) because %s names no model. Explicit confirmation is required.", studioWorkSpecLabel(lane), studioWorkSpecLabel(parent), unnamed)
+	}
+	if sameModel || sameTier || (sameProvider && laneUnnamed && parentUnnamed) {
 		lr := config.EffortRank(strings.ToLower(strings.TrimSpace(lane.Effort)))
 		pr := config.EffortRank(strings.ToLower(strings.TrimSpace(parent.Effort)))
 		if lr >= 0 && pr >= 0 && lr > pr {
