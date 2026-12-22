@@ -67,8 +67,10 @@ looptender schedule tick     # one pass, for any scheduler you already run
 
 One executor runs per state directory; a second one does nothing. Each
 occurrence starts one fresh headless session of the route's provider
-(`claude-code` or `codex`) in the working directory, with the route's account
-directory. One attempt runs at a time; nothing is retried. The agent runs in
+(`claude-code` or `codex`) in the working directory, with the route's model,
+effort and account directory. A route that names no effort leaves it to that
+account's own setting. Claude Code lets a `CLAUDE_CODE_EFFORT_LEVEL` variable in
+the executor's environment override the route's effort. One attempt runs at a time; nothing is retried. The agent runs in
 its own process group, so it can outlive an executor that died; on macOS and
 Linux no schedule runs while such an agent is still alive, until it ends or you
 reconcile its occurrence. Windows has no such check yet.

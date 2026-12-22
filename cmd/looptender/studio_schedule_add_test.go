@@ -243,7 +243,7 @@ func TestStudioScheduleAddFromAPromptFile(t *testing.T) {
 	if p.Prompt.Source != "file" || p.Prompt.Text != "" || p.Prompt.File != x.promptFile || strings.Contains(string(raw), x.promptText) {
 		t.Fatalf("prompt %+v", p.Prompt)
 	}
-	if len(p.Caveats) != 2 || !strings.Contains(scheduleAddText(p), "not passed to a scheduled Codex session") || !strings.Contains(scheduleAddText(p), "already has this name") {
+	if len(p.Caveats) != 1 || !strings.Contains(scheduleAddText(p), "(example-codex-model, effort high)") || !strings.Contains(scheduleAddText(p), "already has this name") {
 		t.Fatalf("caveats %v in %s", p.Caveats, scheduleAddText(p))
 	}
 	if err := os.WriteFile(x.promptFile, []byte("Changed after the review.\n"), 0o600); err != nil {
