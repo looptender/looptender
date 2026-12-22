@@ -21,7 +21,6 @@ const (
 	maxLoops        = 200
 	maxLanes        = 20
 	maxLabelRunes   = 120
-	needWakeLimit   = "wake_limit"
 )
 
 type Masking string
@@ -235,9 +234,6 @@ func Build(s Snapshot, d Device, m Masking, pushedAt time.Time) (Payload, error)
 	numbers.keepOnly(present)
 	holds := map[string]SnapshotNeed{}
 	for _, n := range s.NeedsYou {
-		if n.Kind == needWakeLimit {
-			continue
-		}
 		if _, seen := holds[n.Key]; !seen {
 			holds[n.Key] = n
 		}

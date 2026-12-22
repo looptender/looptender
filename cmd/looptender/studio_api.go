@@ -72,7 +72,6 @@ type studioNeed struct {
 	Reason           string     `json:"reason"`
 	Since            *time.Time `json:"since,omitempty"`
 	Actions          []string   `json:"actions"`
-	ThresholdPercent int        `json:"thresholdPercent,omitempty"`
 	ApprovalKind     string     `json:"approvalKind,omitempty"`
 	ApprovalID       string     `json:"approvalId,omitempty"`
 	ApprovalAction   string     `json:"approvalAction,omitempty"`
@@ -281,6 +280,7 @@ type studioSnapshot struct {
 	Host          *studioHostNotice `json:"host,omitempty"`
 	Summary       studioSummary     `json:"summary"`
 	NeedsYou      []studioNeed      `json:"needsYou"`
+	ToReview      []studioReview    `json:"toReview,omitempty"`
 	Loops         []studioLoop      `json:"loops"`
 	Accounts      studioAccounts    `json:"accounts"`
 	Work          studioWork        `json:"work"`
@@ -639,8 +639,8 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		out.NeedsYou = append(out.NeedsYou, need)
 	}
 	out.NeedsYou = append(out.NeedsYou, studioApprovalNeedsFromReport(r)...)
-	out.NeedsYou = append(out.NeedsYou, studioWakeLimitNeeds(out.Loops)...)
 	out.Summary.NeedsYou = len(out.NeedsYou)
+	out.ToReview = studioToReviewOf(out.Loops)
 	out.Work = buildStudioWork(r, studioNativeLanes{})
 	hasDiskNotice := false
 	for _, l := range r.Loops {

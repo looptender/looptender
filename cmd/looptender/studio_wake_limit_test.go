@@ -17,33 +17,16 @@ func wakeLimitLoop(key, name string, used, limit int64) dockLoop {
 		Limits: []dockLimit{{Label: "Messages sent", Used: &used, Max: &limit}}}
 }
 
-func wakeLimitNeedsOf(s studioSnapshot) []studioNeed {
-	var out []studioNeed
-	for _, n := range s.NeedsYou {
-		if n.Kind == "wake_limit" {
-			out = append(out, n)
-		}
-	}
-	return out
-}
-
-func TestStudioSnapshotListsALoopNearItsWakeLimit(t *testing.T) {
+func TestStudioSnapshotListsALoopNearItsWakeLimitToReview(t *testing.T) {
 	near := wakeLimitLoop("l000000000001", "example-docs", 186, 200)
 	near.Naming = &loopNaming{DisplayName: "Example docs", NameSource: "display_name"}
 	s := buildStudioSnapshot(dockReport{ReadAt: dockNow, Complete: true, Loops: []dockLoop{near, wakeLimitLoop("l000000000002", "example-api", 141, 200)}}, "v0.5.0")
-	needs := wakeLimitNeedsOf(s)
-	if len(needs) != 1 || len(s.NeedsYou) != 1 || s.Summary.NeedsYou != 1 {
-		t.Fatalf("needs %+v, summary %d, want the one loop near its limit, counted once", s.NeedsYou, s.Summary.NeedsYou)
+	want := studioReview{Key: "l000000000001", Loop: "example-docs", Kind: "wake_limit", Reason: "It is close to its wake limit (186/200).", ThresholdPercent: 90}
+	if len(s.ToReview) != 1 || s.ToReview[0] != want {
+		t.Fatalf("to review %+v, want only %+v", s.ToReview, want)
 	}
-	n := needs[0]
-	if n.Key != "l000000000001" || n.Loop != "example-docs" || n.Reason != "It is close to its wake limit (186/200)." || n.ThresholdPercent != 90 {
-		t.Errorf("need %+v", n)
-	}
-	if n.Actions == nil || len(n.Actions) != 0 || n.Waiting != "" || n.By != "" || n.Since != nil {
-		t.Errorf("the item informs only, so it offers no action and claims no wait: %+v", n)
-	}
-	if s.Loops[0].NeedsYou || s.Loops[0].State != "supervising" || s.Summary.Working != 2 {
-		t.Errorf("the loop is not held: %+v, %+v", s.Loops[0], s.Summary)
+	if len(s.NeedsYou) != 0 || s.Summary.NeedsYou != 0 || s.Loops[0].NeedsYou || s.Loops[0].State != "supervising" || s.Summary.Working != 2 {
+		t.Errorf("a loop near its limit needs nobody: %+v, %+v, %+v", s.NeedsYou, s.Summary, s.Loops[0])
 	}
 	body, err := json.Marshal(s)
 	if err != nil {
@@ -58,7 +41,7 @@ func TestStudioWakeLimitThreshold(t *testing.T) {
 		want        bool
 	}{{179, 200, false}, {180, 200, true}, {200, 200, true}, {13, 15, false}, {14, 15, true}, {0, 0, false}, {0, 1, false}, {1, 1, true}} {
 		s := buildStudioSnapshot(dockReport{ReadAt: dockNow, Loops: []dockLoop{wakeLimitLoop("l000000000001", "example-docs", c.used, c.limit)}}, "")
-		if got := len(wakeLimitNeedsOf(s)) == 1; got != c.want {
+		if got := len(s.ToReview) == 1; got != c.want {
 			t.Errorf("%d of %d: listed %v, want %v", c.used, c.limit, got, c.want)
 		}
 	}
@@ -70,8 +53,15 @@ func TestStudioWakeLimitThreshold(t *testing.T) {
 	archived.Archived = &archiveView{}
 	unbounded := dockLoop{Key: "l000000000004", Name: "example-api", State: "supervising"}
 	s := buildStudioSnapshot(dockReport{ReadAt: dockNow, Loops: []dockLoop{unknown, inactive, archived, unbounded}}, "")
-	if len(s.NeedsYou) != 0 || s.Summary.NeedsYou != 0 {
-		t.Errorf("an unknown count, an inactive, an archived or an unbounded loop is listed: %+v", s.NeedsYou)
+	if len(s.ToReview) != 0 {
+		t.Errorf("an unknown count, an inactive, an archived or an unbounded loop is listed: %+v", s.ToReview)
+	}
+	body, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "toReview") {
+		t.Error("an empty list is not left out")
 	}
 }
 
@@ -83,17 +73,11 @@ func TestPinnedStudioShowsALoopNearItsWakeLimitOnce(t *testing.T) {
 		NeedsYou: []dockNeed{{Key: held.Key, Loop: held.Name, Kind: "held", Waiting: "asked", By: "owner_thread", Reason: "Its own thread asked for a person.", Note: "Which example page comes first?", Since: &since}},
 		Loops:    []dockLoop{wakeLimitLoop("l000000000001", "example-docs", 186, 200), held}}
 	served := buildStudioSnapshot(r, "v0.5.0")
-	if len(wakeLimitNeedsOf(served)) != 2 || served.Summary.NeedsYou != 3 {
-		t.Fatalf("needs %+v, summary %d", served.NeedsYou, served.Summary.NeedsYou)
+	if len(served.ToReview) != 2 || len(served.NeedsYou) != 1 || served.Summary.NeedsYou != 1 {
+		t.Fatalf("to review %+v, needs %+v, summary %d", served.ToReview, served.NeedsYou, served.Summary.NeedsYou)
 	}
 	before := served
-	before.NeedsYou = nil
-	for _, n := range served.NeedsYou {
-		if n.Kind != "wake_limit" {
-			before.NeedsYou = append(before.NeedsYou, n)
-		}
-	}
-	before.Summary.NeedsYou = len(before.NeedsYou)
+	before.ToReview = nil
 	info, err := json.Marshal(studioInfo{SchemaVersion: studioSchemaVersion, Build: "v0.5.0", Changes: "all", Person: true})
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +97,7 @@ func TestPinnedStudioShowsALoopNearItsWakeLimitOnce(t *testing.T) {
 	}
 	for _, path := range []string{"/", "/?loop=" + held.Key, "/work", "/work?filter=needs", "/work?loop=" + held.Key} {
 		if page(served, path) != page(before, path) {
-			t.Errorf("%s: the pinned Studio's page changes when the core serves the item", path)
+			t.Errorf("%s: the pinned Studio's page changes when the core serves toReview", path)
 		}
 	}
 	overview := page(served, "/")
@@ -127,20 +111,52 @@ func TestPinnedStudioShowsALoopNearItsWakeLimitOnce(t *testing.T) {
 	}
 }
 
-func TestCloudPayloadDoesNotCallAWakeLimitAHold(t *testing.T) {
-	raw, err := cloudSnapshotJSON(dockReport{ReadAt: dockNow, Complete: true, Loops: []dockLoop{wakeLimitLoop("l000000000001", "example-docs", 186, 200)}})
+func TestCloudPayloadIsUnchangedByToReview(t *testing.T) {
+	r := dockReport{ReadAt: dockNow, Complete: true, Loops: []dockLoop{wakeLimitLoop("l000000000001", "example-docs", 186, 200)}}
+	raw, err := cloudSnapshotJSON(r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var snap cloud.Snapshot
-	if err := json.Unmarshal(raw, &snap); err != nil {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
 		t.Fatal(err)
 	}
-	p, err := cloud.Build(snap, cloud.Device{ID: "00000000-0000-4000-8000-000000000001", OS: "darwin", LoopSecret: []byte(strings.Repeat("k", 32))}, cloud.MaskOrdinal, dockNow)
+	if fields["toReview"] == nil {
+		t.Fatal("the snapshot has no toReview, so this test compares nothing")
+	}
+	delete(fields, "toReview")
+	without, err := json.Marshal(fields)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Summary.NeedsYou != 1 || len(p.Loops) != 1 || p.Loops[0].Hold != nil || p.Loops[0].NeedsYou {
-		t.Errorf("payload %+v, want the item counted and no hold on the loop", p)
+	for _, m := range []cloud.Masking{cloud.MaskCounts, cloud.MaskOrdinal, cloud.MaskNames} {
+		push := func(raw []byte) (cloud.Payload, string) {
+			t.Helper()
+			var snap cloud.Snapshot
+			if err := json.Unmarshal(raw, &snap); err != nil {
+				t.Fatal(err)
+			}
+			p, err := cloud.Build(snap, cloud.Device{ID: "00000000-0000-4000-8000-000000000001", OS: "darwin", LoopSecret: []byte(strings.Repeat("k", 32))}, m, dockNow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := cloud.Encode(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return p, string(body)
+		}
+		p, with := push(raw)
+		if _, plain := push(without); with != plain {
+			t.Errorf("masking %s: the payload changes with toReview:\n%s\n%s", m, with, plain)
+		}
+		if p.Summary.NeedsYou != 0 {
+			t.Errorf("masking %s: the online count includes a loop near its limit: %+v", m, p.Summary)
+		}
+		for _, l := range p.Loops {
+			if l.NeedsYou || l.Hold != nil {
+				t.Errorf("masking %s: a loop near its limit is sent as held: %+v", m, l)
+			}
+		}
 	}
 }
