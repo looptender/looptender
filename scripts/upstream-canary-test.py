@@ -2,10 +2,15 @@
 import importlib.util
 import io
 import json
+import os
 import re
+import shlex
+import sys
+import tempfile
 import unittest
 import urllib.error
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_PATH = ROOT / "scripts/upstream-canary.py"
@@ -292,6 +297,145 @@ class CliHelpFlagsTests(unittest.TestCase):
             "SAFE_VAR": "keep-me",
         })
         self.assertEqual(cleaned, {"PATH": "/usr/bin:/bin", "SAFE_VAR": "keep-me"})
+
+
+STANDIN_CLAUDE = """
+import json, os, sys
+settings = SETTINGS
+args = sys.argv[1:]
+with open(settings["log"], "a") as log:
+    log.write(json.dumps({"args": args, "env": dict(os.environ)}) + "\\n")
+if args == ["--version"]:
+    print("2.1.346 (Claude Code)")
+    sys.exit(0)
+if args == ["--help"]:
+    print("Usage: claude [options] " + " ".join(settings["listed"]))
+    sys.exit(0)
+if args == ["auth", "status", "--help"]:
+    print("Usage: claude auth status [options]")
+    sys.exit(0)
+while args and args[0].startswith("-"):
+    name = args.pop(0).split("=", 1)[0]
+    if name not in settings["accepted"] and not settings["tolerant"]:
+        print(settings["refusal"], file=sys.stderr)
+        sys.exit(1)
+if args == ["auth", "status", "--json"]:
+    print(json.dumps({"loggedIn": False}) if settings["json"] else "Signed out")
+    sys.exit(1)
+sys.exit(3)
+"""
+
+
+class ClaudeFlagParserTests(unittest.TestCase):
+    def check(self, unlisted=("--max-turns",), removed=(), tolerant=False, answers_json=True, refusal="no"):
+        flags = CANARY.CLAUDE_HELP_REQUIRED_FLAGS
+        with tempfile.TemporaryDirectory() as root:
+            log = Path(root, "calls.jsonl")
+            settings = {
+                "log": str(log),
+                "listed": [f for f in flags if f not in unlisted and f not in removed],
+                "accepted": [f for f in flags if f not in removed],
+                "tolerant": tolerant,
+                "json": answers_json,
+                "refusal": refusal,
+            }
+            program = Path(root, "claude.py")
+            program.write_text(f"SETTINGS = {settings!r}\n{STANDIN_CLAUDE}", encoding="utf-8")
+            claude = Path(root, "claude")
+            claude.write_text(
+                f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(program))} "$@"\n',
+                encoding="utf-8",
+            )
+            claude.chmod(0o700)
+            codex = make_full_help_outputs()
+
+            def runner(argv, **kwargs):
+                if argv[0] == str(claude):
+                    return CANARY.run_bounded_cmd(argv, **kwargs)
+                key = {
+                    ("--version",): "codex_version",
+                    ("--help",): "codex_help",
+                    ("exec", "--help"): "codex_exec_help",
+                    ("login", "status", "--help"): "codex_login_status_help",
+                }[tuple(argv[1:])]
+                return codex[key]
+
+            res = CANARY.check_cli_help(claude_bin=str(claude), codex_bin="codex", runner=runner)
+            calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+        return res, calls
+
+    def test_flag_only_missing_from_help_is_not_drift(self):
+        res, _ = self.check()
+        self.assertEqual(res["status"], "ok", res["driftReasons"])
+        self.assertEqual(res["details"]["claudeHelp"]["acceptedButNotListed"], ["--max-turns"])
+        summary = CANARY.render_summary_markdown({"status": "ok", "checkedAt": "example", "checks": [res]})
+        self.assertIn("claude accepts but --help does not list: --max-turns", summary)
+
+    def test_removed_flag_is_drift_whatever_the_refusal_says(self):
+        for refusal in ("", "error: unknown option", "everything is fine", '{"loggedIn": false}'):
+            with self.subTest(refusal=refusal):
+                res, _ = self.check(unlisted=(), removed=("--max-turns",), refusal=refusal)
+                self.assertEqual(res["status"], "drift")
+                self.assertEqual(res["driftReasons"], ["claude refuses required flags: --max-turns"])
+
+    def test_every_checkable_flag_tells_hidden_from_removed(self):
+        flags = tuple(CANARY.CLAUDE_PARSER_ARGUMENTS)
+        self.assertEqual(set(flags), set(CANARY.CLAUDE_HELP_REQUIRED_FLAGS) - {"-p"})
+        hidden, _ = self.check(unlisted=flags)
+        self.assertEqual(hidden["status"], "ok", hidden["driftReasons"])
+        self.assertEqual(hidden["details"]["claudeHelp"]["acceptedButNotListed"], list(flags))
+        removed, _ = self.check(unlisted=(), removed=flags)
+        self.assertEqual(removed["status"], "drift")
+        self.assertEqual(removed["details"]["claudeHelp"]["refused"], list(flags))
+
+    def test_hidden_and_removed_together_reports_only_the_removed_flag(self):
+        res, _ = self.check(unlisted=("--max-turns",), removed=("--effort",))
+        self.assertEqual(res["driftReasons"], ["claude refuses required flags: --effort"])
+
+    def test_program_that_tolerates_a_made_up_flag_stays_drift(self):
+        res, _ = self.check(unlisted=(), removed=("--max-turns",), tolerant=True)
+        self.assertEqual(res["status"], "drift")
+        self.assertEqual(res["details"]["claudeHelp"]["undetermined"], ["--max-turns"])
+
+    def test_program_without_a_structured_answer_stays_drift(self):
+        res, _ = self.check(answers_json=False)
+        self.assertEqual(res["status"], "drift")
+        self.assertEqual(res["details"]["claudeHelp"]["undetermined"], ["--max-turns"])
+
+    def test_print_flag_is_never_passed_and_stays_drift(self):
+        res, calls = self.check(unlisted=("-p",))
+        self.assertEqual(res["status"], "drift")
+        self.assertEqual(res["details"]["claudeHelp"]["undetermined"], ["-p"])
+        self.assertFalse(any("-p" in call["args"] for call in calls))
+
+    def test_a_check_that_times_out_stays_drift(self):
+        def runner(argv, **kwargs):
+            return {"unavailable": "command timed out"}
+
+        self.assertEqual(
+            CANARY.check_claude_flags("claude", ["--max-turns"], runner=runner),
+            {"--max-turns": CANARY.FLAG_UNDETERMINED},
+        )
+
+    def test_no_parser_check_when_help_lists_every_flag(self):
+        _, calls = self.check(unlisted=())
+        self.assertFalse(any("--json" in call["args"] for call in calls))
+
+    def test_parser_checks_only_ask_for_login_state_without_credentials(self):
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "fictional", "EXAMPLE_VALUE": "fictional"}):
+            _, calls = self.check()
+        checks = [call for call in calls if "--json" in call["args"]]
+        self.assertEqual(
+            [call["args"][:-3] for call in checks],
+            [[], [CANARY.CLAUDE_MADE_UP_FLAG + "=1"], ["--max-turns=1"]],
+        )
+        for call in checks:
+            self.assertEqual(call["args"][-3:], ["auth", "status", "--json"])
+            self.assertEqual(call["env"]["ANTHROPIC_BASE_URL"], CANARY.CLOSED_LOOPBACK_URL)
+            self.assertEqual(call["env"]["HOME"], call["env"]["CLAUDE_CONFIG_DIR"])
+            self.assertNotEqual(call["env"]["HOME"], os.environ.get("HOME"))
+            self.assertNotIn("ANTHROPIC_API_KEY", call["env"])
+            self.assertNotIn("EXAMPLE_VALUE", call["env"])
 
 
 class AcpRegistrySchemaTests(unittest.TestCase):
