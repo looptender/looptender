@@ -11,7 +11,9 @@ For a built or unpacked executable, [release verification](release-verification.
 
 ## Go toolchain
 
-CI and release builds pin Go 1.26.11, the current patch of the older upstream-supported release line when selected. The module's `go 1.26.6` directive is the minimum toolchain, raised from `go 1.24.0` so the core can use current releases of its WebAuthn and tailnet libraries; its `godebug default=go1.24` line keeps the runtime defaults the binary had under `go 1.24.0`. The directive is not the CI compiler pin. Keep all setup-go steps on the same reviewed patch and update the pin as upstream support changes.
+CI, release and container builds pin Go 1.27.5, and the module's `go 1.27.5` directive makes it the minimum toolchain. `scripts/ci-workflow-test.py` fails when a workflow, the container recipe or `go.mod` names a different version, so change them together and update the pin as upstream support changes. Go 1.27 needs macOS 13 or newer, so binaries built with it do too.
+
+The module's `godebug default=go1.24` line keeps older runtime defaults where Go still offers them. Under Go 1.27.5 it keeps `SSL_CERT_FILE` and `SSL_CERT_DIR` from replacing the platform's certificate verification on macOS and Windows (`x509sslcertoverrideplatform=0`) and keeps goroutine labels out of tracebacks (`tracebacklabels=0`). It does not hold back changes that have no such setting, such as `encoding/json` running on the v2 implementation, whose error text can differ. Records elsewhere in these docs name the Go version they were made with.
 
 Go 1.24.0 has a known ARM64 compiler bug that can manufacture out-of-allocation temporary pointers ([Go issue 71932](https://github.com/golang/go/issues/71932), [fixed in 1.24.1](https://github.com/golang/go/issues/71938)). Do not select that initial compiler from the module directive for CI. The observed incident-journal GC crash is consistent with this bug, but the failure alone does not establish its exact cause. Keep race checks and platform coverage enabled; a successful retry is not a diagnosis.
 

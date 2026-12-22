@@ -84,7 +84,7 @@ jobs:
         run: python3 -B scripts/generate-memory-resources.py --check
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.5"
           cache: false
       - name: Restore the Go caches saved on main
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -93,10 +93,10 @@ jobs:
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
       - name: Download the Go modules, retrying a broken download
         shell: bash
         working-directory: .
@@ -131,7 +131,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.5"
           cache: false
       - name: Restore the Go caches saved on main
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -140,10 +140,10 @@ jobs:
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
       - name: Download the Go modules, retrying a broken download
         shell: bash
         working-directory: .
@@ -206,7 +206,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: steps.scope.outputs.scope != 'docs'
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.5"
           cache: false
       - name: Restore the Go caches saved on main
         if: steps.scope.outputs.scope != 'docs'
@@ -216,10 +216,10 @@ jobs:
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs'
         shell: bash
@@ -330,7 +330,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: steps.scope.outputs.scope != 'docs'
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.5"
           cache: false
       - name: Restore the Go caches saved on main
         if: steps.scope.outputs.scope != 'docs'
@@ -340,10 +340,10 @@ jobs:
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs'
         shell: bash
@@ -431,7 +431,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: steps.scope.outputs.scope != 'docs'
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.5"
           cache: false
       - name: Restore the Go caches saved on main
         if: steps.scope.outputs.scope != 'docs'
@@ -441,10 +441,10 @@ jobs:
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs'
         shell: bash
@@ -522,7 +522,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: steps.scope.outputs.scope != 'docs'
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.5"
           cache: false
       - name: Restore the Go caches saved on main
         if: steps.scope.outputs.scope != 'docs'
@@ -532,10 +532,10 @@ jobs:
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs'
         shell: bash
@@ -638,7 +638,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.5"
           cache: false
       - name: Restore the Go caches saved on main
         if: runner.os != 'macOS' && (steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04')
@@ -648,10 +648,10 @@ jobs:
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
         shell: bash
@@ -730,7 +730,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.5"
           cache: false
       - name: Restore the Go caches saved on main
         if: runner.os != 'macOS' && (steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04')
@@ -740,10 +740,10 @@ jobs:
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
         shell: bash

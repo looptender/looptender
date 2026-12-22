@@ -98,7 +98,7 @@ if [ "$actual_doctor" != "$expected_doctor" ]; then
     fail "doctor subcommand mismatch: got [$actual_doctor], expected [$expected_doctor]"
 fi
 
-assert_contains "$containerfile" '--platform=$BUILDPLATFORM golang:1.26.11-' "Containerfile builder stage Go pin"
+assert_contains "$containerfile" '--platform=$BUILDPLATFORM golang:1.27.5-' "Containerfile builder stage Go pin"
 assert_contains "$containerfile" 'ARG TARGETOS' "Containerfile TARGETOS arg"
 assert_contains "$containerfile" 'ARG TARGETARCH' "Containerfile TARGETARCH arg"
 assert_contains "$containerfile" 'CGO_ENABLED=0' "Containerfile static build without cgo"

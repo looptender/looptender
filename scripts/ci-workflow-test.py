@@ -1,4 +1,3 @@
-"""Regressions for native docs scope, plan-based skipping, and the race runner entry point."""
 from pathlib import Path
 import re
 import importlib.util
@@ -100,12 +99,27 @@ GO_CACHE_RESTORE = """        uses: actions/cache/restore@55cc8345863c7cc4c66a32
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
 """
-GO_CACHE_SAVE_KEY = "          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-${{ github.run_id }}\n"
+GO_CACHE_SAVE_KEY = "          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-${{ github.run_id }}\n"
+
+
+def go_pins():
+    pins = [('go.mod', version) for version in re.findall(r'^go (\S+)$', (ROOT / 'go.mod').read_text(), re.M)]
+    for path in sorted((ROOT / '.github/workflows').glob('*.yml')):
+        text = path.read_text()
+        pins += [(path.name, version) for version in re.findall(r'^\s+go-version: "?([^"\s]+)"?$', text, re.M)]
+        pins += [(path.name, version) for version in re.findall(r'go-\$\{\{ runner\.os \}\}-([0-9.]+)-', text)]
+    containerfile = (ROOT / 'packaging/container/Containerfile').read_text()
+    return pins + [('Containerfile', version) for version in re.findall(r'golang:([0-9.]+)-', containerfile)]
+
+
+def validate_go_pins(pins):
+    assert {'go.mod', 'checks.yml', 'release.yml', 'Containerfile'} <= {place for place, _ in pins}, 'missing a Go pin'
+    assert len({version for _, version in pins}) == 1, f'Go pins differ: {sorted(set(pins))}'
 
 
 def job_steps(body):
@@ -134,7 +148,7 @@ def validate_go_caches(text):
     assert len(checks_setup) == 1, 'Other checks requires one setup-go step'
     step, restore = checks_setup[0]
     assert step.splitlines()[0] == 'uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0', 'Other checks setup-go pin changed'
-    assert re.search(r'^          go-version: "1\.26\.11"$', step, re.M), 'Other checks Go version changed'
+    assert re.search(r'^          go-version: "1\.27\.5"$', step, re.M), 'Other checks Go version changed'
     assert "        if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'\n" in step, 'Other checks setup condition changed'
     assert "        if: runner.os != 'macOS' && (" in restore, 'Other checks must not restore the Go caches on macOS'
 
@@ -303,7 +317,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_go_caches_restore_only_and_mutations(self):
         validate_go_caches(WORKFLOW)
-        restore_key = "          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}\n"
+        restore_key = "          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}\n"
         macos_guard = "        if: runner.os != 'macOS' && (steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04')\n        uses: actions/cache/restore@"
         mutations = (
             ('setup-go-saves', WORKFLOW.replace('          cache: false\n', '          cache: true\n', 1), 'must not save its own Go cache'),
@@ -315,6 +329,15 @@ class WorkflowTests(unittest.TestCase):
         for name, changed, reason in mutations:
             with self.subTest(mutation=name), self.assertRaisesRegex(AssertionError, reason):
                 validate_go_caches(changed)
+
+    def test_every_go_pin_matches_go_mod(self):
+        pins = go_pins()
+        validate_go_pins(pins)
+        self.assertGreaterEqual(len(pins), 13)
+        for index, (place, version) in enumerate(pins):
+            changed = pins[:index] + [(place, '1.0.0')] + pins[index + 1:]
+            with self.subTest(place=place, index=index), self.assertRaisesRegex(AssertionError, 'Go pins differ'):
+                validate_go_pins(changed)
 
     def test_cache_warm_saves_what_checks_restore(self):
         validate_cache_warm(WARM, WORKFLOW)

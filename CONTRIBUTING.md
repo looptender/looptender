@@ -11,7 +11,7 @@ gofmt -l .
 go vet ./...
 ```
 
-Go 1.26.6 or newer. No other toolchain is needed.
+Go 1.27.5 or newer (on a Mac, that needs macOS 13 or newer). No other toolchain is needed.
 
 ## Workflow
 
