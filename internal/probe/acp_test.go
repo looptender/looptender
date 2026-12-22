@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/testhome"
 )
 
 func TestMain(m *testing.M) {
@@ -18,7 +19,7 @@ func TestMain(m *testing.M) {
 		runProbeACPStandIn()
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	testhome.Main(m)
 }
 
 func runProbeACPStandIn() {

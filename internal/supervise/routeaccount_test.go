@@ -155,6 +155,7 @@ func TestCheckRecordsNothingWhenAnotherVariableChoosesTheLogin(t *testing.T) {
 
 func clearLoginOverrides(t *testing.T) {
 	t.Helper()
+	t.Chdir(t.TempDir())
 	for _, p := range []string{"claude-code", "codex"} {
 		for _, name := range accounts.LoginSelectors(p, accounts.EnvironmentNames(os.Environ())) {
 			t.Setenv(name, "")

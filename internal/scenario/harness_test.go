@@ -26,6 +26,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/testexec"
+	"github.com/looptender/looptender/internal/testhome"
 )
 
 var keepgoingBin, standinDir, buildScratch string
@@ -38,6 +39,7 @@ func TestMain(m *testing.M) {
 			os.Exit(0)
 		}
 	}
+	guard := testhome.Isolate()
 	dir, err := os.MkdirTemp("", "keepgoing-scenario-build-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -66,7 +68,7 @@ func TestMain(m *testing.M) {
 		}
 		return m.Run()
 	}()
-	os.Exit(code)
+	os.Exit(guard.Finish(code))
 }
 
 var exe = map[bool]string{true: ".exe"}[runtime.GOOS == "windows"]

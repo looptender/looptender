@@ -20,6 +20,7 @@ func TestCortexUsageOptInHookAndReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	isolateTestUserDir(t, root)
+	t.Chdir(root)
 	repo := filepath.Join(root, "workspace", "example-svc")
 	if err := os.MkdirAll(repo, 0o700); err != nil {
 		t.Fatal(err)
