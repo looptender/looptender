@@ -1319,7 +1319,13 @@ Any other condition is refused. While the condition does not hold the loop sends
 
 ### Withdrawing the session's own question
 
-A hold set by a person, a terminal, a client or another thread, a stop and a pause are lifted only by a person, as before. The one exception: the loop's owner thread may take back an await-user it set itself, with `looptender await-user --withdraw -c CONFIG --note WHY`, only when
+When `await-user` saves a question on an owned loop, check stderr for a warning. If `BB_THREAD_ID` is missing, empty or different from the recorded owner's thread ID, the thread cannot withdraw the question. Only a person can resume that hold.
+
+If the caller is the owner but Looptender cannot save or read back the withdrawal record, it warns about that failure instead. Check `looptender status` and ask a person for help. Withdrawal needs a readable record. [Owner self-resume](#the-owning-thread-can-clear-its-own-hold) checks the hold's origin separately.
+
+If permission to open the control lock is denied, the request failed. Check `looptender status` before assuming a hold or retrying.
+
+Only a person can lift a stop, a pause or a hold set by a person, a terminal, a client or another thread. The owning thread may take back its own question with `looptender await-user --withdraw -c CONFIG --note WHY` only when
 
 - the await-user was saved by the owner thread (the journal's caller `owner_thread`), with the same owner and generation as now;
 - it is the last control change in the journal, so a hold older than the retained history, or one whose setter the journal does not show, cannot be withdrawn;

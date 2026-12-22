@@ -2190,7 +2190,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	}
 	recordQuestionEnded(cfg.Loop.StateDir, endedQuestion)
 	if cmd == "await-user" {
-		noteOwnQuestion(cfg, before, f, note)
+		noteOwnQuestion(e, cfg, before, f, note)
 	}
 	action := cmd
 	if selfResumed != "" {
