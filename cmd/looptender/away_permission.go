@@ -97,49 +97,56 @@ func awayBBCall(ctx context.Context, cli string, args ...string) ([]byte, error)
 	return out, err
 }
 
-func awayBBPending(ctx context.Context, cli, thread string, known map[string]bool) []bbApproval {
+func awayBBPending(ctx context.Context, cli, thread string) ([]string, error) {
 	raw, err := awayBBCall(ctx, cli, "thread", "interactions", "list", thread, "--json")
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var rows []struct {
 		ID       string `json:"id"`
 		ThreadID string `json:"threadId"`
 		Status   string `json:"status"`
 	}
-	if json.Unmarshal(raw, &rows) != nil || len(rows) > 100 {
-		return nil
+	if json.Unmarshal(raw, &rows) != nil {
+		return nil, errors.New("BB's list of interactions could not be read")
 	}
-	var out []bbApproval
-	shows := 0
+	var out []string
 	for _, row := range rows {
-		if row.Status != "pending" || row.ThreadID != thread || known[row.ID] {
-			continue
-		}
-		if shows >= awayBBShowsPerCheck {
-			break
-		}
-		shows++
-		if ctx.Err() != nil {
-			break
-		}
-		if a, ok := awayBBShow(ctx, cli, thread, row.ID); ok && a.Status == "pending" {
-			out = append(out, a)
+		if row.Status == "pending" && row.ThreadID == thread && row.ID != "" && len(out) < away.MaxGapPrompts {
+			out = append(out, row.ID)
 		}
 	}
-	return out
+	return out, nil
+}
+
+func awayBBRead(ctx context.Context, cli, thread, id string) (a bbApproval, approval bool, err error) {
+	raw, err := awayBBCall(ctx, cli, "thread", "interactions", "show", id, thread, "--json")
+	if err != nil {
+		return bbApproval{}, false, err
+	}
+	var row struct {
+		ID       string `json:"id"`
+		ThreadID string `json:"threadId"`
+		Payload  struct {
+			Kind string `json:"kind"`
+		} `json:"payload"`
+	}
+	if json.Unmarshal(raw, &row) != nil || row.ID != id || row.ThreadID != thread || row.Payload.Kind == "" {
+		return bbApproval{}, false, errors.New("BB's interaction could not be read")
+	}
+	if row.Payload.Kind != "approval" {
+		return bbApproval{}, false, nil
+	}
+	a, ok := parseBBApproval(raw)
+	if !ok {
+		return bbApproval{}, false, errors.New("BB's permission prompt could not be read")
+	}
+	return a, true, nil
 }
 
 func awayBBShow(ctx context.Context, cli, thread, id string) (bbApproval, bool) {
-	raw, err := awayBBCall(ctx, cli, "thread", "interactions", "show", id, thread, "--json")
-	if err != nil {
-		return bbApproval{}, false
-	}
-	a, ok := parseBBApproval(raw)
-	if !ok || a.ID != id || a.ThreadID != thread {
-		return bbApproval{}, false
-	}
-	return a, true
+	a, ok, err := awayBBRead(ctx, cli, thread, id)
+	return a, ok && err == nil
 }
 
 func awayBBCLI(cfg *config.Config) (string, bool) {
@@ -228,42 +235,13 @@ func awayPermissionTick(e env, cfg *config.Config) {
 	if !ok {
 		return
 	}
-	thread := cfg.Loop.BB.Thread
-	asked, err := away.Permissions(dir, r.ID)
-	if err != nil {
-		return
-	}
-	known := map[string]bool{}
-	for _, p := range asked {
-		if p.Thread == thread {
-			known[p.Prompt] = true
-		}
-	}
 	ctx, cancel := context.WithTimeout(e.ctx, awayPermissionBudget)
 	defer cancel()
-	for _, a := range awayBBPending(ctx, cli, thread, known) {
-		if deadline, _ := ctx.Deadline(); time.Until(deadline) < awayPermissionSendReserve {
-			return
-		}
-		details := a.Payload
-		if len(details) > away.MaxPermissionDetails {
-			details = details[:away.MaxPermissionDetails]
-		}
-		ask, fresh, err := away.AskPermission(dir, away.PermissionEntry{Absence: r.ID, Loop: cfg.Loop.Name, Thread: thread, Harness: away.HarnessBB, Prompt: a.ID, Kind: a.Subject, Class: 3, Shown: a.shown(), Allow: a.allow(), Details: a.digest()}, details, now)
-		if errors.Is(err, away.ErrPermissionCap) {
-			return
-		}
-		if err != nil {
-			e.errf("warning: a permission prompt was not recorded: %v", err)
-			continue
-		}
-		if !fresh {
-			continue
-		}
-		text, keyboard := awayPermissionMessage(*r, a, ask.Ref)
-		if _, err := client.SendMessage(ctx, telegram.SendMessageRequest{ChatID: rec.AllowedChatID, Text: text, ReplyMarkup: keyboard, LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: true}}); err != nil {
-			e.errf("warning: Telegram did not accept a permission prompt notice: %v", err)
-		}
+	reads, stopReads := context.WithTimeout(ctx, awayPermissionBudget-awayPermissionSendReserve)
+	defer stopReads()
+	p := awayPermissionPass{e: e, ctx: ctx, reads: reads, dir: dir, cli: cli, loop: cfg.Loop.Name, thread: cfg.Loop.BB.Thread, record: *r, client: client, chat: rec.AllowedChatID, now: now, tried: map[string]bool{}}
+	if err := p.run(); err != nil {
+		e.errf("warning: permission prompt notices: %v", err)
 	}
 }
 

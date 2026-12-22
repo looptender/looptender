@@ -64,10 +64,13 @@ type PermissionEntry struct {
 	By      string    `json:"by,omitempty"`
 	Details string    `json:"details"`
 	At      time.Time `json:"at"`
+	Tracked bool      `json:"tracked,omitempty"`
+	RetryAt time.Time `json:"retryAt,omitzero"`
 }
 
 func (p PermissionEntry) valid() bool {
-	if !slices.Contains(permissionEvents, p.Event) || !permissionRef.MatchString(p.Ref) || !ValidID(p.Absence) || !config.ValidLoopName(p.Loop) {
+	notice := slices.Contains(noticeEvents, p.Event)
+	if (!notice && !slices.Contains(permissionEvents, p.Event)) || !permissionRef.MatchString(p.Ref) || !ValidID(p.Absence) || !config.ValidLoopName(p.Loop) {
 		return false
 	}
 	if p.Thread == "" || len(p.Thread) > 128 || p.Prompt == "" || len(p.Prompt) > 128 || p.Harness != HarnessBB || p.Kind == "" || len(p.Kind) > 32 {
@@ -76,7 +79,7 @@ func (p PermissionEntry) valid() bool {
 	if (p.Class != 2 && p.Class != 3) || !strings.HasPrefix(p.Details, "sha256:") || p.At.IsZero() || (p.Allow && !p.Shown) {
 		return false
 	}
-	if p.Event == PermissionAsked {
+	if notice || p.Event == PermissionAsked {
 		return p.Answer == "" && p.By == ""
 	}
 	return slices.Contains([]string{AnswerAllow, AnswerAllowTurn, AnswerDeny}, p.Answer) && p.By == ByPersonPhone
@@ -119,7 +122,7 @@ func AskPermission(dir string, ask PermissionEntry, details []byte, now time.Tim
 	if _, err := rand.Read(b); err != nil {
 		return PermissionEntry{}, false, err
 	}
-	ask.Event, ask.Ref, ask.Answer, ask.By, ask.At = PermissionAsked, hex.EncodeToString(b), "", "", now
+	ask.Event, ask.Ref, ask.Answer, ask.By, ask.At, ask.Tracked = PermissionAsked, hex.EncodeToString(b), "", "", now, true
 	if !ask.valid() {
 		return PermissionEntry{}, false, errors.New("refusing to record an invalid permission prompt")
 	}
@@ -214,6 +217,11 @@ func appendPermission(dir string, p PermissionEntry) error {
 }
 
 func Permissions(dir, absence string) ([]PermissionEntry, error) {
+	all, err := permissionLines(dir, absence)
+	return slices.DeleteFunc(all, func(p PermissionEntry) bool { return slices.Contains(noticeEvents, p.Event) }), err
+}
+
+func permissionLines(dir, absence string) ([]PermissionEntry, error) {
 	if err := checkDir(dir, false); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil

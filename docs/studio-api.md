@@ -2321,7 +2321,8 @@ remote device yet: remote Studio returns `403` on all three.
   first, each with its time, `from`, `to`, both sets of extras and whether a
   `person` or an `agent` made it. `summary.forwardsFailed` counts Telegram
   notices of this absence that Telegram did not confirm (not accepted, or the
-  send ran out of time), with `forwardFailedAt` for the last;
+  send ran out of time), including permission prompt notices that are not sent
+  again, with `forwardFailedAt` for the last;
   `summary.forwardsFolded` counts those over the Telegram limit, held back and
   counted with the held notices. Each is left out when there is none. `POST` returns `405`.
 - **`POST api/v2/away/prepare` and `confirm`** take
