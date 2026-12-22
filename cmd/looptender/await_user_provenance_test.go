@@ -3,7 +3,6 @@
 package main
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/looptender/looptender/internal/control"
@@ -38,13 +37,12 @@ func TestAwaitUserWarnsWhenCallerIsNotVerifiedAsOwner(t *testing.T) {
 			if code != exitOK || out != "example-loop: awaiting user\n" || !ctlOf(t, f).AwaitingUser {
 				t.Fatalf("await-user: %d %q %q", code, out, errs)
 			}
-			if strings.Contains(errs, "fictional question") || strings.Contains(errs, f.dir) || strings.Contains(errs, tc.caller) && tc.caller != "" || !tc.warn && errs != "" {
-				t.Fatal("unexpected or private diagnostic")
+			want := ""
+			if tc.warn {
+				want = "warning: await-user saved the question but could not verify the caller as the owning thread. --withdraw is unavailable. Only a person can resume this hold.\n"
 			}
-			for _, part := range []string{"could not verify", "--withdraw is unavailable", "Only a person can resume"} {
-				if strings.Contains(errs, part) != tc.warn {
-					t.Errorf("want %q present=%t in stderr %q", part, tc.warn, errs)
-				}
+			if errs != want {
+				t.Error("unexpected or private diagnostic")
 			}
 		})
 	}

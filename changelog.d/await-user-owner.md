@@ -1,1 +1,1 @@
-- When `await-user` succeeds on an owned loop but cannot verify the caller as the owner or save and read back the withdrawal record, it warns that a person needs to resume the hold.
+- After saving a question on an owned loop, `await-user` warns if it cannot verify the caller as the owner or cannot save or read back the withdrawal record. The checks for withdrawal and resume are unchanged.

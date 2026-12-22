@@ -25,44 +25,42 @@ func TestAwaitUserWarnsWhenWithdrawalRecordCannotBeSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const note = "fictional-private-question"
-	code, out, errs := f.run("await-user", "--note", note)
-	held := ctlOf(t, f)
-	if !held.AwaitingUser || held.Note != note {
-		t.Fatal("await-user did not save the hold and its note")
-	}
-	if code != exitOK || out != "example-loop: awaiting user\n" {
-		t.Errorf("await-user exit %d, stdout %q", code, out)
-	}
-	if !strings.Contains(errs, "could not save the withdrawal record") || !strings.Contains(errs, "Only a person can resume") {
-		t.Error("missing withdrawal record warning or resume guidance")
-	}
-	if strings.Contains(errs, note) || strings.Contains(errs, dir) || strings.Contains(errs, control.OwnQuestionFileName) {
-		t.Error("await-user disclosed the private note or state path on stderr")
-	}
-
-	code, _, errs = f.run("await-user", "--withdraw", "--note", "fictional question resolved")
-	if code != exitFailed || !strings.Contains(errs, "no await-user set by this loop's own thread is on record") {
-		t.Error("expected withdrawal to be refused for lack of a readable record")
-	}
-	if !reflect.DeepEqual(ctlOf(t, f), held) {
-		t.Error("refused withdrawal changed the saved hold")
-	}
+	checkQuestionRecordWarning(t, f, "fictional-private-question", "save")
 }
 
 func TestAwaitUserWarnsWhenWithdrawalRecordExceedsReadLimit(t *testing.T) {
 	t.Setenv("LOOPTENDER_WEBHOOK_URL", "")
 	t.Setenv("LOOPTENDER_WEBHOOK_SECRET", "")
 	f := ownedFixture(t)
-	note := strings.Repeat("x", 34<<10)
-	code, _, errs := f.run("await-user", "--note", note)
-	if code != exitOK || !ctlOf(t, f).AwaitingUser {
-		t.Fatalf("await-user exit %d", code)
+	checkQuestionRecordWarning(t, f, "fictional-private-question-"+strings.Repeat("x", 34<<10), "read back")
+}
+
+func checkQuestionRecordWarning(t *testing.T, f *fixture, note, operation string) {
+	t.Helper()
+	code, out, errs := f.run("await-user", "--note", note)
+	held := ctlOf(t, f)
+	if !held.AwaitingUser || held.Note != note {
+		t.Fatal("await-user did not save the hold and its note")
+	}
+	if code != exitOK || out != "example-loop: awaiting user\n" {
+		t.Errorf("unexpected await-user result, exit %d", code)
+	}
+	want := "warning: await-user saved the question but could not " + operation + " the withdrawal record. Check looptender status and ask a person for help.\n"
+	if errs != want {
+		t.Error("missing or unexpected withdrawal record diagnostic")
 	}
 	if _, err := control.LoadSelfHold(archiveFixtureDir(t, f), control.OwnQuestionFileName); err == nil {
-		t.Fatal("fixture did not exceed the withdrawal record read limit")
+		t.Fatal("expected an unreadable withdrawal record")
 	}
-	if !strings.Contains(errs, "could not read back the withdrawal record") || !strings.Contains(errs, "Only a person can resume") || strings.Contains(errs, note) {
-		t.Error("missing guidance or disclosed the private note")
+	origin, err := control.DecideSelfResume(control.SelfResumeRequest{Caller: "thr_exampleowner", Control: held})
+	if err != nil || origin != control.HoldOriginOwnerRequest {
+		t.Fatal("a failed withdrawal record changed the owner request origin or eligibility")
+	}
+	code, _, errs = f.run("await-user", "--withdraw", "--note", "fictional question resolved")
+	if code != exitFailed || !strings.Contains(errs, "no await-user set by this loop's own thread is on record") {
+		t.Error("expected withdrawal to be refused for lack of a readable record")
+	}
+	if !reflect.DeepEqual(ctlOf(t, f), held) {
+		t.Error("refused withdrawal changed the saved hold")
 	}
 }

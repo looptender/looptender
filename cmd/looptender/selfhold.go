@@ -265,11 +265,11 @@ func noteOwnQuestion(e env, cfg *config.Config, before, saved control.File, note
 	thread, generation := ownerOf(before)
 	h := control.SelfHold{Thread: thread, Generation: generation, Caller: "owner_thread", SetAt: time.Now().UTC(), Note: note, Before: before}
 	if err := recordSelfHold(dir, control.OwnQuestionFileName, h, saved); err != nil {
-		e.errf("warning: await-user saved the question but could not save the withdrawal record. Check looptender status. Only a person can resume this hold.")
+		e.errf("warning: await-user saved the question but could not save the withdrawal record. Check looptender status and ask a person for help.")
 		return
 	}
 	if recorded, err := control.LoadSelfHold(dir, control.OwnQuestionFileName); err != nil || recorded == nil {
-		e.errf("warning: await-user saved the question but could not read back the withdrawal record. Check looptender status. Only a person can resume this hold.")
+		e.errf("warning: await-user saved the question but could not read back the withdrawal record. Check looptender status and ask a person for help.")
 	}
 }
 

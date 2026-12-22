@@ -1319,7 +1319,9 @@ Any other condition is refused. While the condition does not hold the loop sends
 
 ### Withdrawing the session's own question
 
-When `await-user` saves a question on an owned loop, check stderr for a warning. If `BB_THREAD_ID` is missing, empty or different from the recorded owner's thread ID, the thread cannot withdraw the question. Looptender also warns if it cannot save or read back the withdrawal record. In either case, check `looptender status` and leave resuming the hold to a person.
+When `await-user` saves a question on an owned loop, check stderr for a warning. If `BB_THREAD_ID` is missing, empty or different from the recorded owner's thread ID, the thread cannot withdraw the question. Only a person can resume that hold.
+
+If the caller is the owner but Looptender cannot save or read back the withdrawal record, it warns about that failure instead. Check `looptender status` and ask a person for help. Withdrawal needs a readable record. [Owner self-resume](#the-owning-thread-can-clear-its-own-hold) checks the hold's origin separately.
 
 If permission to open the control lock is denied, the request failed. Check `looptender status` before assuming a hold or retrying.
 
