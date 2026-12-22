@@ -98,7 +98,8 @@ no model call.
 
 - **Where the size comes from.** `init` asks BB for the thread's
   [context size](operations.md#context-window-reading) once (`bb thread
-  context`, token counts only, at most 5 seconds). `cortex import` and Studio's
+  context`, token counts only, at most 5 seconds), only to show the question or
+  when given `--context-import current`. `cortex import` and Studio's
   **Import context** use the size the loop's last check recorded for its current
   route, and ask BB nothing.
 - **What the number is.** The conversation's context size, rounded to two
@@ -116,8 +117,9 @@ no model call.
   import. `init` has no loop to read it from.
 
 `init --non-interactive --json` reports it on a BB thread as `contextImport`:
-`choice` (`current`, `none` or `unset`) and `costEstimate`, left out when the
-choice is `none`. `cortex import --yes --json` has the same `costEstimate`:
+`choice` (`current`, `none` or `unset`) and, with `current`, `costEstimate`.
+With `--dry-run` that shows the cost and requests nothing. With `none` or no
+choice, setup asks BB nothing and reports no estimate. `cortex import --yes --json` has the same `costEstimate`:
 
 | Field | Meaning |
 | --- | --- |

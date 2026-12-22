@@ -97,6 +97,7 @@ CMD_TEST_GLOBS = (
     'cmd/looptender/cortex_obligations_test.go',
     'cmd/looptender/cortex_import_test.go',
     'cmd/looptender/cortex_import_untrusted_test.go',
+    'cmd/looptender/cortex_import_cost_test.go',
     'cmd/looptender/cortex_skills_test.go',
     'cmd/looptender/memory_upgrade_test.go',
     'cmd/looptender/memory_upgrade_file_test.go',

@@ -364,7 +364,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		}
 		e.errf("warning: %s", secondAccountWarningText(secondAccountFindings))
 	}
-	if o.agent == "bb" && o.nonInteractive && (o.contextImport == initContextImportCurrent || asJSON && o.contextImport == "") {
+	if o.agent == "bb" && o.nonInteractive && o.contextImport == initContextImportCurrent {
 		cost := initImportCost(e.ctx, cfg.Loop.BB.Thread, lookPath)
 		o.importCost = &cost
 	}

@@ -102,7 +102,11 @@ func TestInitJSONReportsTheImportCost(t *testing.T) {
 	f := newImportCostFixture(t)
 	importAsPerson(t, true)
 	got := report(t, f)
-	if got.Choice != "unset" || got.CostEstimate == nil || got.CostEstimate.State != contextimport.EstimateUnknown || got.CostEstimate.Reason != contextimport.ReasonNoReading {
+	if got.Choice != "unset" || got.CostEstimate != nil || f.contextCalls(t) != 0 {
+		t.Fatalf("setup with no choice asked BB: %+v", got)
+	}
+	got = report(t, f, "--context-import", "current")
+	if got.Choice != "current" || got.CostEstimate == nil || got.CostEstimate.State != contextimport.EstimateUnknown || got.CostEstimate.Reason != contextimport.ReasonNoReading {
 		t.Fatalf("no size: %+v", got)
 	}
 	write(t, filepath.Join(f.bbDir, "thr_example.context"), exampleContextSize, 0o600)
