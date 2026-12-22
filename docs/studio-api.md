@@ -45,7 +45,7 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/work/new/options?parent=<key>` | `GET`: the coordinator's own repositories with their local branches, for the New lane pickers ([below](#starting-a-lane-from-work)) |
 | `/s/<segment>/api/v2/work/new/prepare` | `POST`: prepare a bounded native lane launch, returns a review ([below](#starting-a-lane-from-work)) |
 | `/s/<segment>/api/v2/work/new/confirm` | `POST`: carry out a reviewed lane launch, once |
-| `/s/<segment>/api/v2/work/new/coordinator/options` | `GET`: projects, routes, peers, report default and today's launches, for starting a coordinator ([below](#starting-a-coordinator-from-work)) |
+| `/s/<segment>/api/v2/work/new/coordinator/options` | `GET`: projects, routes, accounts, peers, report default and today's launches, for starting a coordinator ([below](#starting-a-coordinator-from-work)) |
 | `/s/<segment>/api/v2/work/new/coordinator/prepare` | `POST`: prepare a coordinator launch, returns a review with its first message |
 | `/s/<segment>/api/v2/work/new/coordinator/confirm` | `POST`: carry out a reviewed coordinator launch, once |
 | `/s/<segment>/api/v2/work/new/coordinator/names[?archived=1]` | `GET`: coordinators whose shown name would change under the naming rule ([below](#tidying-coordinator-names)) |
@@ -1508,14 +1508,31 @@ Rules:
 The fifth case in AGENTS.md: the first session of a new loop whose first route
 is a headless Claude Code route, started only when a person confirms a review
 in their own local Studio session (unreleased; Studio's page for it is New
-coordinator on Work).
+coordinator on Work). Since 2026-12-22 (owner direction) that first route is
+either a standard route or a signed-in account with a model and effort, used
+for that coordinator only. Studio's page does not offer accounts yet, and the
+[schema](studio-api.schema.json) gains the account fields when core pins the
+Studio build that uses them, because the two schema copies must match.
 
 0. `GET api/v2/work/new/coordinator/options` returns `{"schemaVersion",
-   "projects", "routes", "peers", "telegram", "report", "presets", "launches",
-   "hold"}`. `projects` are the repositories registered in Cortex, each with
+   "projects", "routes", "accounts", "unavailableAccounts", "peers",
+   "telegram", "report", "presets", "launches", "hold"}`. `projects` are the repositories registered in Cortex, each with
    `path`, `slug`, `agreement` (the working agreement's status), `preset` and
    the names of its live `coordinators`. `routes` are the enabled headless
-   Claude Code routes. `peers` are the live coordinators the new one may be
+   Claude Code routes. `accounts` is always an array, in catalog order, of the
+   accounts a headless Claude Code session can start on now, each
+   `{"id", "name", "provider", "models": [{"id", "name"}], "defaultModel",
+   "efforts", "defaultEffort"}`; an older core omits the field. A Claude Code
+   account that is not a subscription, is not known to be signed in, needs a review
+   on Accounts, or has lost its folder is in `unavailableAccounts` instead,
+   also always an array, as `{"id", "name", "reason"}`. `reason` is one plain
+   sentence without the name, a path or an address, and `prepare` refuses that
+   account with the same sentence. Accounts of other providers are in neither.
+   `models` is BB's Claude Code list, as in Routes' add form, without models
+   that report lacking one of the three efforts; when that list cannot be read
+   within 3 seconds or is empty, it is the list Ask offers. Neither checks
+   the account's access to a model. `efforts` are `low`, `medium` and `high`.
+   `peers` are the live coordinators the new one may be
    allowed to message. `report` is `telegram` when a Telegram chat is paired
    on this device and its token is available, otherwise `off`. `presets` are
    `standard` and `local`; Hands-off is not offered until the OS presence check
@@ -1523,11 +1540,14 @@ coordinator on Work).
    start now (another launch running, the day's cap reached, or a launch record
    that cannot be read).
 1. `POST api/v2/work/new/coordinator/prepare` with `X-Keepgoing-Form:
-   <Info.form>` and `{"project", "route", "agreement", "goal", "lanes",
-   "talksTo", "report", "toolchains", "slice"}` (unknown fields return `400`).
+   <Info.form>` and `{"project", "route", "account", "model", "effort",
+   "agreement", "goal", "lanes", "talksTo", "report", "toolchains", "slice"}`
+   (unknown fields return `400`). Give either `route`, or `account` with
+   `model` and `effort` from the options; with neither, the first enabled
+   standard route is used. Both `route` and `account` are refused at `account`.
    Returns `{"schemaVersion", "preview"}` or `{"schemaVersion", "result"}`; a
    refusal names its input in `result.field` (`project`, `route`,
-   `agreement`, `goal`, `toolchains`, `talksTo`, `report` or `slice`).
+   `account`, `model`, `effort`, `agreement`, `goal`, `toolchains`, `talksTo`, `report` or `slice`).
 2. `POST api/v2/work/new/coordinator/confirm` with `X-Keepgoing-Form:
    <Preview.form>` and `{"action": "launch_coordinator"}`. Returns
    `{"schemaVersion", "result"}` with `outcome` (`done`, `refused`,
@@ -1536,6 +1556,16 @@ coordinator on Work).
 
 What the review shows, and what the launch is limited to:
 
+- **An account launch.** The preview has `route` empty and `account`, `model`
+  and `effort` set; for a route launch those three are empty. Its review says
+  "Starts one headless Claude Code session on ACCOUNT NAME (MODEL, EFFORT),
+  for this coordinator only. The standard routes stay as they are."
+  The new loop gets exactly that account's folder (none for an account that
+  uses the inherited login), model and effort, and the standard route list and
+  other loops are not written. `confirm` reads the account again: one that was
+  revised, removed, signed out or lost its folder, or a model no longer
+  offered, returns `review_again`. The launch record names the account's
+  catalog ID.
 - **Project and base.** The project must be the top folder of a Git checkout
   with a commit and no uncommitted changes to tracked files. Give its full
   path. In **New coordinator**, **Another folder…** rejects a typed path

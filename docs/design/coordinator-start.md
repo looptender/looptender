@@ -389,6 +389,11 @@ thread, so there is nothing to title or place: it appears in Studio under its
 project. A BB thread from Studio stays "later", as decided, so the page points to
 BB's New thread screen instead.
 
+**Added 2026-12-22, owner direction:** the choice in step 1 can be a signed-in
+Claude Code account with a model and effort instead of a standard route, for
+that coordinator only. See
+[An account instead of a route](studio-new-coordinator.md#an-account-instead-of-a-route).
+
 ### Who does what
 
 | Step | Person | BB plugin, on that person's action | Looptender |
@@ -421,7 +426,8 @@ Quoted from AGENTS.md, with what each means here.
   says a thread is not renamed or moved when its loop ends. That stays true.
 - "keepgoing never extends its own reach. It uses only the routes, accounts and
   devices a person configured". The flow uses the provider the person picked and
-  adds no route.
+  adds no route. A Studio launch on an account (2026-12-22) uses an account
+  the person already configured and writes nothing to the standard route list.
 - "It never attaches an existing loop, touches another thread, resumes, renews
   sends, or changes routes or accounts." This is about the tool an agent may
   call. That tool keeps naming loops as it does now and **does not set titles**;

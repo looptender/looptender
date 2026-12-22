@@ -14,11 +14,19 @@ easy way to spin coordinators from studio imo", after "getting off bb is
 important". Then: "on existing projects or otherwise", and "decoupling from bb
 is cool but having feature parity".
 
+**Added 2026-12-22, owner direction:** a person can also start a coordinator
+on a signed-in account, for that coordinator only, without first creating a
+standard route. The owner asked for starting a coordinator to be very easy,
+as it is in BB. Where this page says routes come only from the standard list,
+that is now one of two choices; see
+[An account instead of a route](#an-account-instead-of-a-route).
+
 This builds on two decided designs and does not reopen them:
 
 - [Work](work.md) (decided 2026-12-07): Studio's **New** form starts a
   coordinator or a lane. A coordinator launch is `init --non-interactive` then
-  `start`. Routes come from the standard route list. Launches are capped at
+  `start`. Routes come from the standard route list (since 2026-12-22, or from
+  one signed-in account, above). Launches are capped at
   6 a day across Studio. BB launches were "not now" (Work decision 4).
 - [Moving a coordinator](transfer-to-headless.md) (decided 2026-12-12):
   one **Move to…** control, slice 1 in #1064. A headless route's own session
@@ -141,7 +149,7 @@ Open session, and later Message… The person goes back to what they were doing.
 | Choice | Default | Where it comes from |
 | --- | --- | --- |
 | Runs in | Claude Code, headless | Shared rule 1; the only adapter with lanes today |
-| Coordinator route | The first standard route on that provider, at the effort rule 1 names | Work decision 2 (standard route list, no free model picker) |
+| Coordinator route | The first standard route on that provider, at the effort rule 1 names | Work decision 2 (standard route list, no free model picker); since 2026-12-22 a person may pick [an account](#an-account-instead-of-a-route) instead |
 | Lanes | Same provider and route as the coordinator, 2 running, 6 a day | Shared rule 1, revision 17 |
 | Agreement | Standard preset | [Working agreement](https://github.com/looptender/looptender/pull/1065) (#1065, proposed) |
 | Pushes | Batched | #1065 question 3, the deploy cadence direction |
@@ -150,6 +158,31 @@ Open session, and later Message… The person goes back to what they were doing.
 | Restart vs. another | Restart when the project's coordinator is paused or stopped | The existing resume control |
 
 A choice that departs from a default shows "changed" in the review.
+
+### An account instead of a route
+
+Owner direction, 2026-12-22. With accounts signed in but no standard route,
+the launch had nothing to offer and sent the person away to set up a route.
+The launch now also takes an account, a model and an effort:
+
+- **Which accounts.** Claude Code subscription accounts in the accounts
+  catalog whose last known sign-in check says signed in, whose folder exists
+  and which need no review on Accounts. Any other Claude Code account is
+  listed with the reason it cannot be used, never left out silently. Codex accounts are a later slice.
+- **Which models and efforts.** The model list Routes' add form reads, or the
+  models Ask offers when that list cannot be read. Efforts are low, medium and
+  high, with medium the default. The person picks from the list; there is no
+  free text.
+- **For this coordinator only.** The session gets exactly the reviewed
+  account folder, model and effort. The standard route list, its defaults and
+  other loops are never written, and the review says so.
+- **Checked twice.** The account is resolved when the review is prepared and
+  again at **Start**. An account that was changed, removed, signed out or lost
+  its folder in between starts nothing and asks for a new review.
+
+The standard route stays the default when neither is chosen. Permissions,
+caps, lanes, the person checks and the hold on an unknown outcome are the same
+for both.
 
 ### Existing projects
 

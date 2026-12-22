@@ -80,20 +80,25 @@ type studioCoordinatorCaps struct {
 }
 
 type studioCoordinatorOptionsReply struct {
-	SchemaVersion int                        `json:"schemaVersion"`
-	Projects      []studioCoordinatorProject `json:"projects"`
-	Routes        []studioCoordinatorRoute   `json:"routes"`
-	Peers         []studioCoordinatorPeer    `json:"peers"`
-	Telegram      bool                       `json:"telegram"`
-	Report        string                     `json:"report"`
-	Presets       []string                   `json:"presets"`
-	Launches      studioCoordinatorCaps      `json:"launches"`
-	Hold          string                     `json:"hold,omitempty"`
+	SchemaVersion int                                   `json:"schemaVersion"`
+	Projects      []studioCoordinatorProject            `json:"projects"`
+	Routes        []studioCoordinatorRoute              `json:"routes"`
+	Accounts      []studioCoordinatorAccount            `json:"accounts"`
+	Unavailable   []studioCoordinatorUnavailableAccount `json:"unavailableAccounts"`
+	Peers         []studioCoordinatorPeer               `json:"peers"`
+	Telegram      bool                                  `json:"telegram"`
+	Report        string                                `json:"report"`
+	Presets       []string                              `json:"presets"`
+	Launches      studioCoordinatorCaps                 `json:"launches"`
+	Hold          string                                `json:"hold,omitempty"`
 }
 
 type studioCoordinatorPrepareRequest struct {
 	Project    string   `json:"project"`
 	Route      string   `json:"route"`
+	Account    string   `json:"account,omitempty"`
+	Model      string   `json:"model,omitempty"`
+	Effort     string   `json:"effort,omitempty"`
 	Agreement  string   `json:"agreement"`
 	Goal       string   `json:"goal"`
 	Lanes      bool     `json:"lanes"`
@@ -119,6 +124,9 @@ type studioCoordinatorPreview struct {
 	Name         string                `json:"name"`
 	Project      string                `json:"project"`
 	Route        string                `json:"route"`
+	Account      string                `json:"account"`
+	Model        string                `json:"model"`
+	Effort       string                `json:"effort"`
 	Base         string                `json:"base"`
 	BaseCommit   string                `json:"baseCommit"`
 	BaseAt       time.Time             `json:"baseAt"`
@@ -159,6 +167,7 @@ type studioCoordinatorPlan struct {
 	Name         string
 	Project      string
 	Route        studioCoordinatorRoute
+	Account      studioCoordinatorAccountChoice
 	AccountDir   string
 	Base         string
 	BaseCommit   string
@@ -357,6 +366,7 @@ func (c *panelChanges) studioCoordinatorOptions() studioCoordinatorOptionsReply 
 	if routes, err := studioCoordinatorUsableRoutes(); err == nil {
 		out.Routes = routes
 	}
+	out.Accounts, out.Unavailable = c.studioCoordinatorAccounts(c.ctx)
 	loops := c.studioCoordinatorLoops()
 	for _, l := range loops {
 		if l.coordinator && l.live {
@@ -753,13 +763,8 @@ func (c *panelChanges) planStudioCoordinator(ctx context.Context, req studioCoor
 		return p, err
 	}
 	p.Repo = repo
-	if p.Route, p.AccountDir, err = studioCoordinatorRouteNamed(req.Route); err != nil {
+	if err := c.studioCoordinatorFirstRoute(ctx, req, &p); err != nil {
 		return p, err
-	}
-	if p.AccountDir != "" {
-		if p.AccountDir, err = existingDirectory(p.AccountDir); err != nil {
-			return p, coordinatorProblem("route", "The route's account folder cannot be found.")
-		}
 	}
 	cli, err := studioCoordinatorLookPath(initCLIName("claude"))
 	if err == nil {
@@ -1015,17 +1020,26 @@ func studioCoordinatorLines(p studioCoordinatorPlan, today int) []dockText {
 	if p.Report == initReportTelegram {
 		report = "Reports: to the Telegram chat paired on this device, from its first turn."
 	}
+	starts := []dockText{txt(fmt.Sprintf("Starts one headless Claude Code session on route %s%s, handed to this device's service manager so it outlives Studio.", p.Route.ID, studioCoordinatorRouteLabel(p.Route)))}
+	if p.Account.ID != "" {
+		starts = []dockText{
+			txt(fmt.Sprintf("Starts one headless Claude Code session on %s (%s, %s), for this coordinator only. The standard routes stay as they are.", p.Account.Name, p.Route.Model, p.Route.Effort)),
+			txt("The session is handed to this device's service manager so it outlives Studio."),
+		}
+	}
 	lines := []dockText{
 		txt(fmt.Sprintf("Creates %s, %s, and the loop %s (%s): at most %d wakes, deadline %d days.", memory, agreement, p.Name, p.Loop, studioCoordinatorMaxSends, int(studioCoordinatorDeadline.Hours()/24))),
 		txt(fmt.Sprintf("Creates one detached worktree of %s at %s (commit %s, %s), with no fetch: %s.", p.Repo, p.Base, shortCommit(p.BaseCommit), p.BaseAt.Format("2006-01-02 15:04 UTC"), p.Worktree)),
-		txt(fmt.Sprintf("Starts one headless Claude Code session on route %s%s, handed to this device's service manager so it outlives Studio.", p.Route.ID, studioCoordinatorRouteLabel(p.Route))),
+	}
+	lines = append(lines, starts...)
+	lines = append(lines,
 		txt(lanes),
-		txt("Can run: " + strings.Join(p.Commands, ", ") + ". Permission mode: accept edits. Can write: " + strings.Join(p.Writable, ", ") + ", and its lanes' handoff and report files."),
+		txt("Can run: "+strings.Join(p.Commands, ", ")+". Permission mode: accept edits. Can write: "+strings.Join(p.Writable, ", ")+", and its lanes' handoff and report files."),
 		txt("Cannot: skip permission checks, or edit files outside those folders with its edit tools. The commands above run as you, with your access."),
 		txt(talks),
 		txt(report),
 		txt(fmt.Sprintf("Launches: %d of %d in the last 24 hours, this one included. An unknown outcome holds the loop for you and is never retried.", today+1, coordinatorLaunchesPerDay)),
-	}
+	)
 	if p.Slice != "" {
 		lines = append(lines, txt("Slice: "+p.Slice))
 	}
@@ -1088,7 +1102,7 @@ func (c *panelChanges) prepareStudioCoordinator(session string, req studioCoordi
 	for _, x := range plan.Peers {
 		peers = append(peers, x.Name)
 	}
-	return studioCoordinatorReply{SchemaVersion: studioSchemaVersion, Preview: &studioCoordinatorPreview{
+	preview := &studioCoordinatorPreview{
 		Action:       studioCoordinatorAction,
 		Title:        fmt.Sprintf("Start %s?", plan.Name),
 		Lines:        studioCoordinatorLines(plan, today),
@@ -1112,7 +1126,11 @@ func (c *panelChanges) prepareStudioCoordinator(session string, req studioCoordi
 		TalksTo:      peers,
 		Lanes:        plan.Lanes,
 		Launches:     studioCoordinatorCaps{Today: today, MaxPerDay: coordinatorLaunchesPerDay},
-	}}
+	}
+	if plan.Account.ID != "" {
+		preview.Account, preview.Model, preview.Effort = plan.Account.ID, plan.Route.Model, plan.Route.Effort
+	}
+	return studioCoordinatorReply{SchemaVersion: studioSchemaVersion, Preview: preview}
 }
 
 func (c *panelChanges) confirmStudioCoordinator(session, value string) studioCoordinatorReply {
@@ -1147,7 +1165,7 @@ func (c *panelChanges) confirmStudioCoordinator(session, value string) studioCoo
 		return studioCoordinatorReviewAgain("Something shown in the review has changed since it was read. Review the launch again; nothing was started.")
 	}
 	entry := coordinatorLaunchEntry{
-		ID: plan.Loop + "-" + strconv.FormatInt(c.now().UnixNano(), 36), At: c.now().UTC(), Loop: plan.Loop, Project: plan.Repo, Route: plan.Route.ID,
+		ID: plan.Loop + "-" + strconv.FormatInt(c.now().UnixNano(), 36), At: c.now().UTC(), Loop: plan.Loop, Project: plan.Repo, Route: plan.Route.ID, Account: plan.Account.ID,
 		ConfirmedBy: "person", Via: "studio", Session: studioWorkSessionRef(session), Digest: plan.Digest, Steps: []coordinatorLaunchStep{}, Outcome: coordinatorLaunchStarted,
 	}
 	if err := held.save(entry); err != nil {
