@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testhome"
 )
 
 func TestMain(m *testing.M) {
@@ -174,5 +176,5 @@ func TestMain(m *testing.M) {
 	if os.Getenv("GORACE") == "" {
 		os.Setenv("GORACE", "atexit_sleep_ms=0")
 	}
-	os.Exit(m.Run())
+	testhome.Main(m)
 }
