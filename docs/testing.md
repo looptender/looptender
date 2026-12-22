@@ -609,7 +609,7 @@ a stand-in for the start step. It checks every reply against the pinned
 Studio's schema for an account launch without standard routes, a route launch,
 a signed-out account, an account changed after the review and an unclear start.
 
-On 2026-12-22 the page in Studio `c04a62a811dd` was also run in Chromium
+On 2026-12-22 the page in Studio `42f0d2fdc3bd` was also run in Chromium
 against Core's handlers, at desktop and phone sizes, with the same kind of
 fixture. It covered those cases, opening the started coordinator from Work,
 and a dropped read of a loop's page. That browser run is not in CI. A real

@@ -6008,6 +6008,535 @@
       },
       "additionalProperties": false
     },
+    "scheduleAddRoute": {
+      "type": "object",
+      "required": [
+        "id",
+        "provider",
+        "providerName"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "account": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleAddExecutor": {
+      "type": "object",
+      "required": [
+        "state",
+        "text",
+        "command"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "recent",
+            "not_running",
+            "never_ran"
+          ]
+        },
+        "lastPass": {
+          "$ref": "#/$defs/time"
+        },
+        "text": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleAddOptions": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "routes",
+        "unavailableRoutes",
+        "folders",
+        "limits"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "type": "integer"
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/scheduleAddRoute"
+          }
+        },
+        "unavailableRoutes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "reason"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "folders": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "name"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "limits": {
+          "type": "object",
+          "required": [
+            "nameLength",
+            "promptBytes",
+            "minTimeout",
+            "maxTimeout",
+            "defaultTimeout",
+            "missed",
+            "defaultMissed",
+            "minSpacingMinutes",
+            "maxPerDay",
+            "maxConcurrent",
+            "maxSchedules"
+          ],
+          "properties": {
+            "nameLength": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "promptBytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "minTimeout": {
+              "type": "string"
+            },
+            "maxTimeout": {
+              "type": "string"
+            },
+            "defaultTimeout": {
+              "type": "string"
+            },
+            "missed": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "coalesce",
+                  "skip"
+                ]
+              }
+            },
+            "defaultMissed": {
+              "enum": [
+                "coalesce",
+                "skip"
+              ]
+            },
+            "minSpacingMinutes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxPerDay": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxConcurrent": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxSchedules": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "executor": {
+          "$ref": "#/$defs/scheduleAddExecutor"
+        },
+        "problem": {
+          "type": "object",
+          "required": [
+            "code",
+            "text"
+          ],
+          "properties": {
+            "code": {
+              "enum": [
+                "no_usable_route",
+                "routes_unreadable",
+                "store_unavailable",
+                "too_many_schedules"
+              ]
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleAddPrepareRequest": {
+      "type": "object",
+      "required": [
+        "name",
+        "route",
+        "workdir",
+        "trigger"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "workdir": {
+          "type": "string"
+        },
+        "promptText": {
+          "type": "string"
+        },
+        "promptFile": {
+          "type": "string"
+        },
+        "trigger": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "cron",
+                "every"
+              ]
+            },
+            "cron": {
+              "type": "string"
+            },
+            "timezone": {
+              "type": "string"
+            },
+            "every": {
+              "type": "string"
+            },
+            "anchor": {
+              "$ref": "#/$defs/time"
+            }
+          },
+          "additionalProperties": false
+        },
+        "missed": {
+          "enum": [
+            "coalesce",
+            "skip"
+          ]
+        },
+        "timeout": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleAddConfirmRequest": {
+      "type": "object",
+      "required": [
+        "action",
+        "id"
+      ],
+      "properties": {
+        "action": {
+          "const": "add_schedule"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^sch_[0-9a-f]{12}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleAddPreview": {
+      "type": "object",
+      "required": [
+        "action",
+        "id",
+        "title",
+        "lines",
+        "confirm",
+        "form",
+        "expiresAt",
+        "name",
+        "route",
+        "workdir",
+        "prompt",
+        "trigger",
+        "nextRuns",
+        "missed",
+        "timeout",
+        "caps",
+        "revision",
+        "enabled",
+        "executor"
+      ],
+      "properties": {
+        "action": {
+          "const": "add_schedule"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^sch_[0-9a-f]{12}$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/line"
+          }
+        },
+        "caveats": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "confirm": {
+          "type": "string"
+        },
+        "form": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/time"
+        },
+        "name": {
+          "type": "string"
+        },
+        "route": {
+          "$ref": "#/$defs/scheduleAddRoute"
+        },
+        "workdir": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "object",
+          "required": [
+            "source",
+            "file",
+            "bytes",
+            "sha256"
+          ],
+          "properties": {
+            "source": {
+              "enum": [
+                "typed",
+                "file"
+              ]
+            },
+            "text": {
+              "type": "string"
+            },
+            "file": {
+              "type": "string"
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "trigger": {
+          "$ref": "#/$defs/scheduleTrigger"
+        },
+        "nextRuns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/time"
+          },
+          "maxItems": 3
+        },
+        "missed": {
+          "enum": [
+            "coalesce",
+            "skip"
+          ]
+        },
+        "timeout": {
+          "type": "string"
+        },
+        "caps": {
+          "type": "object",
+          "required": [
+            "maxConcurrent",
+            "minSpacingMinutes",
+            "maxPerDay"
+          ],
+          "properties": {
+            "maxConcurrent": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "minSpacingMinutes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxPerDay": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^r[0-9a-f]{16}$"
+        },
+        "enabled": {
+          "const": false
+        },
+        "executor": {
+          "$ref": "#/$defs/scheduleAddExecutor"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleAddResult": {
+      "type": "object",
+      "required": [
+        "outcome",
+        "code",
+        "text"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "done",
+            "refused",
+            "review_again",
+            "failed",
+            "uncertain"
+          ]
+        },
+        "code": {
+          "enum": [
+            "added",
+            "already_added",
+            "name_invalid",
+            "route_unavailable",
+            "routes_unreadable",
+            "workdir_invalid",
+            "prompt_invalid",
+            "trigger_invalid",
+            "timezone_invalid",
+            "missed_invalid",
+            "timeout_invalid",
+            "too_many_schedules",
+            "store_unavailable",
+            "review_unavailable",
+            "review_gone",
+            "definition_changed",
+            "prompt_not_saved",
+            "schedule_not_saved",
+            "save_uncertain"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "field": {
+          "enum": [
+            "name",
+            "route",
+            "workdir",
+            "prompt",
+            "trigger",
+            "timezone",
+            "missed",
+            "timeout"
+          ]
+        },
+        "retry": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^sch_[0-9a-f]{12}$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^r[0-9a-f]{16}$"
+        },
+        "executor": {
+          "$ref": "#/$defs/scheduleAddExecutor"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduleAddReply": {
+      "type": "object",
+      "required": [
+        "schemaVersion"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "type": "integer"
+        },
+        "preview": {
+          "$ref": "#/$defs/scheduleAddPreview"
+        },
+        "result": {
+          "$ref": "#/$defs/scheduleAddResult"
+        }
+      },
+      "additionalProperties": false
+    },
     "notificationMenuState": {
       "type": "object",
       "required": [
