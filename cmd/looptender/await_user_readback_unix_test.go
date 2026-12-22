@@ -23,6 +23,8 @@ func TestAwaitUserDeniedStatusReadback(t *testing.T) {
 		{"unheld", `{"enabled":true}`, "enabled", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LOOPTENDER_WEBHOOK_URL", "")
+			t.Setenv("LOOPTENDER_WEBHOOK_SECRET", "")
 			f := newFixture(t)
 			dir := filepath.Join(f.dir, "state")
 			if err := os.Mkdir(dir, 0700); err != nil {
@@ -36,10 +38,18 @@ func TestAwaitUserDeniedStatusReadback(t *testing.T) {
 			} else if !errors.Is(err, os.ErrPermission) {
 				t.Fatal(err)
 			}
+			lock, err := os.Stat(lockPath)
+			if err != nil {
+				t.Fatal(err)
+			}
 			record := filepath.Join(dir, control.FileName)
 			write(t, record, tc.record, 0600)
 			checkRecord := func() {
 				t.Helper()
+				current, err := os.Stat(lockPath)
+				if err != nil || !os.SameFile(current, lock) || current.Mode() != lock.Mode() {
+					t.Fatal("control lock changed or unreadable", err)
+				}
 				after, err := os.ReadFile(record)
 				if err != nil || !bytes.Equal(after, []byte(tc.record)) {
 					t.Fatal("control record changed or unreadable", err)
@@ -67,18 +77,22 @@ func TestAwaitUserDeniedStatusReadback(t *testing.T) {
 			if code != exitOK {
 				t.Fatalf("status exit %d: %s", code, errs)
 			}
-			var status struct {
-				ControlState string         `json:"controlState"`
-				Control      map[string]any `json:"control"`
-			}
+			var status map[string]json.RawMessage
 			if err := json.Unmarshal([]byte(out), &status); err != nil {
 				t.Fatal(err)
 			}
-			if status.ControlState != tc.state || status.Control["enabled"] != true || status.Control["paused"] != tc.paused {
-				t.Errorf("controlState=%q enabled=%v paused=%v", status.ControlState, status.Control["enabled"], status.Control["paused"])
+			var state string
+			if err := json.Unmarshal(status["controlState"], &state); err != nil || state != tc.state {
+				t.Errorf("controlState = %q, want %q", state, tc.state)
 			}
-			if got := status.Control["awaitingUser"]; got != false {
-				t.Errorf("control.awaitingUser = %v, want explicit false", got)
+			var fields map[string]any
+			if err := json.Unmarshal(status["control"], &fields); err != nil {
+				t.Fatal(err)
+			}
+			for key, want := range map[string]bool{"enabled": true, "paused": tc.paused, "awaitingUser": false} {
+				if got := fields[key]; got != want {
+					t.Errorf("control.%s = %v, want %t", key, got, want)
+				}
 			}
 			checkRecord()
 			if events := f.hooks.types(); events != "" {
