@@ -74,6 +74,7 @@ type initOptions struct {
 	nonInteractive, dryRun, withGoal, allowShare         bool
 	confirmSecondAccount                                 bool
 	contextImport                                        string
+	importCost                                           *contextimport.CostEstimate
 	advanced, terminal, short                            bool
 	goalGiven, limitsGiven                               bool
 	prompter                                             initPrompter
@@ -363,6 +364,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		}
 		e.errf("warning: %s", secondAccountWarningText(secondAccountFindings))
 	}
+	if o.agent == "bb" && o.nonInteractive && (o.contextImport == initContextImportCurrent || asJSON && o.contextImport == "") {
+		cost := initImportCost(e.ctx, cfg.Loop.BB.Thread, lookPath)
+		o.importCost = &cost
+	}
 	var goal *control.Goal
 	if asJSON {
 		if err := e.ctx.Err(); err != nil {
@@ -462,6 +467,9 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	printReviewLevelCarry(e.stdout, o.reviewCarry)
 	printInitMemoryDir(e.stdout, o)
 	printInitAgreement(e.stdout, o)
+	if o.importCost != nil {
+		fmt.Fprintf(e.stdout, "Context import cost: %s\n", o.importCost.Text)
+	}
 	printInitModelPolicy(e.stdout, cfg, o)
 	printInitRouteProfile(e.stdout, cfg, o)
 	printInitCoordinatorProfile(e.stdout, o)
@@ -799,7 +807,7 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 	if err := str("directory", "New private setup directory (blank uses user configuration directory)", &o.directory, ""); err != nil {
 		return err
 	}
-	return initAskContextImport(o, visited, ask, e.stdout)
+	return initAskContextImport(e.ctx, o, lookPath, visited, ask, e.stdout)
 }
 
 func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string, error)) (map[string][]byte, *config.Config, error) {
