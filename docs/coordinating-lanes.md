@@ -21,7 +21,7 @@ Until a lane's work is assigned, keep it as a row in a ledger file the coordinat
 | `example-app · docs page` | `briefs/docs-page.md` | new worktree from `origin/main` |
 | `example-app · usage reading` | `briefs/usage-reading.md` | after `docs page` merges |
 
-Create the conversation when the row is assigned, and point it at its handoff file. Keep the ledger outside the repositories the lanes work in: it is the coordinator's record, and it is what lets another conversation take over coordination.
+A row waits only for a reason: its dependencies, the configured limits, or one of the [reasons to hold back](#use-lanes-to-advance-independent-work). Create the conversation when the row is assigned, and point it at its handoff file. Keep the ledger outside the repositories the lanes work in: it is the coordinator's record, and it is what lets another conversation take over coordination.
 
 ## Reconcile existing lanes before parking the coordinator
 
@@ -45,6 +45,11 @@ The CLI regression covers changed authorization, retained unfinished history, ol
 Before substantial work, identify concrete deliverables and dependencies. When the
 person or project instructions authorize delegation, assign independent work now;
 do not keep all implementation, evidence gathering and review in the coordinator.
+Being busy is the trigger, not a reason to wait: a separate, already authorized
+item that is ready to start gets its lane straight away. Hold back when it
+overlaps open work, needs a person's decision, or finished work is already
+waiting for review. Standing wake policy version 15 carries this rule; it
+authorizes nothing.
 Respect configured concurrency and spending bounds. Before starting a new lane or
 a heavy test suite, run `looptender admission check`; exit 75 means wait until
 load drops. Reuse a lane only for its own unfinished task; start a fresh lane

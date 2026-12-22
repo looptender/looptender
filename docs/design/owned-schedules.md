@@ -77,6 +77,63 @@ looptender schedule daemon    # evaluate about once a minute until stopped
   `schedule daemon` with launchd, systemd or Windows services is a later,
   optional helper, as for the loop daemon.
 
+## Adding from Studio
+
+Studio can add an agent schedule. It is the same `add`: the same validation,
+revision and store, saved **disabled**. Command jobs, editing, deleting and
+importing are not offered there.
+
+- **Whose step it is.** Only a person's own local Studio session that may make
+  changes can read the choices, prepare or confirm. A read-only or
+  controls-only session, a session opened from a BB thread or a supervised
+  session, and a remote device are refused.
+- **Review, then save.** Preparing writes nothing. It fixes the schedule's `id`
+  and revision and shows the name, the route as resolved, the folder, the
+  prompt, the trigger with its next three runs, the missed-run rule, the time
+  limit and the caps. Confirming saves exactly that. If the route, the folder
+  or the prompt file changed in between, nothing is saved and the person
+  reviews again. A review lasts 10 minutes, longer than Studio's usual two,
+  because a prompt takes time to read and confirming starts nothing.
+- **Never enabled.** No request field or path creates an enabled schedule.
+  Enabling is the existing separate review, at the revision then current.
+- **Never twice.** The `id` is fixed at review and confirms run one at a time,
+  so repeating a confirm finds the saved schedule and adds nothing.
+- **Unclear saves.** If saving reports an error, Studio reads the store back.
+  Absent means not saved. Present, or unreadable, is reported as unclear, with
+  the `id` to look for; nothing is retried.
+- **Stricter about routes than the terminal.** Studio does not offer a route
+  that is switched off, one that is metered (an owned schedule has no spending
+  limit) or one whose declared billing does not match its account folder.
+  `schedule add` in a terminal checks only that the provider is supported.
+- **No executor.** The choices, the review and the result all say when no
+  executor has run recently, and name the command a person runs. Studio
+  installs and starts nothing.
+
+### Where a typed prompt is kept
+
+A schedule always names a prompt file. A person may name an existing one, which
+Looptender reads and does not copy, or type the prompt in Studio. Typed text is
+written, byte for byte as reviewed, to a file of Looptender's own:
+
+- **Where:** `schedules/prompts/<id>.md` in the user state directory, beside
+  `schedules.json` (under `LOOPTENDER_SCHEDULES_DIR` when that is set). Never
+  in a project.
+- **Permissions:** the file is created with mode 0600 in a folder with mode
+  0700. On Windows it has the permissions of the user's own state directory.
+- **When:** only when the person confirms, before the schedule is saved. If the
+  schedule is then not saved, the file is removed. If the save is unclear, it
+  is kept. A crash between the two leaves an unused private file, which no
+  schedule names and nothing runs.
+- **Afterwards:** Looptender never rewrites, sends or logs it; each run gives
+  it to the provider as the prompt, as with any prompt file. A person may edit
+  it; that changes the revision, so the schedule stops until it is enabled
+  again. It stays until a person deletes it: no command deletes a schedule in
+  this version, and disabling one keeps its prompt.
+
+The list on the Schedules page and the occurrence history still never carry
+prompt text. The review returns typed text only to the session that typed it,
+and for a named file only its size and SHA-256.
+
 ## Timing
 
 **Cron.** Five fields, minute hour day-of-month month day-of-week, with `*`,
@@ -265,7 +322,8 @@ State is a separate versioned file, never a field in a loop's `state.json`:
 `schedules/schedules.json` in the user state directory (`version: 1`),
 written atomically with mode 0600, beside a lock file. An older build ignores
 it. `LOOPTENDER_SCHEDULES_DIR` (absolute) moves it, for tests and portable
-setups.
+setups. Prompts typed in Studio are private files in `prompts/` beside it; see
+[where a typed prompt is kept](#where-a-typed-prompt-is-kept).
 
 ## Status and the panel
 

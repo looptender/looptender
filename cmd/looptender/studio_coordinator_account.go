@@ -59,6 +59,20 @@ func (c *panelChanges) studioCoordinatorCatalog() (accounts.File, error) {
 	return accounts.Load(dir)
 }
 
+func (c *panelChanges) studioCoordinatorAccountLabel(id string) string {
+	if id == "" {
+		return ""
+	}
+	f, err := c.studioCoordinatorCatalog()
+	if err != nil {
+		return ""
+	}
+	if e := accounts.Find(&f, id); e != nil {
+		return e.Label
+	}
+	return ""
+}
+
 func studioCoordinatorAccountProblem(f accounts.File, e accounts.Entry, auth string) string {
 	if e.Provider != studioCoordinatorAccountProvider || (e.Mode != "inherited" && e.Mode != "explicit_directory") {
 		return "Coordinators start on headless Claude Code accounts only."
@@ -189,6 +203,7 @@ func (c *panelChanges) studioCoordinatorFirstRoute(ctx context.Context, req stud
 		return coordinatorProblem("effort", "Choose an account for this effort; a standard route has its own.")
 	default:
 		p.Route, p.AccountDir, err = studioCoordinatorRouteNamed(req.Route)
+		p.RouteAccount = c.studioCoordinatorAccountLabel(p.Route.Account)
 	}
 	if err != nil || p.AccountDir == "" {
 		return err

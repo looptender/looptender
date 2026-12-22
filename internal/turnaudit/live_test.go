@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/testhome"
 	"github.com/looptender/looptender/internal/turncheck"
 )
 
@@ -22,6 +23,7 @@ func TestLiveModelOnFixtureDay(t *testing.T) {
 	if os.Getenv("LOOPTENDER_TURN_AUDIT_LIVE") != "1" {
 		t.Skip("set LOOPTENDER_TURN_AUDIT_LIVE=1 to call the model on the fictional fixture day")
 	}
+	testhome.UseDevice(t)
 	b, err := os.ReadFile(filepath.Join("testdata", "turn_audit_day.json"))
 	if err != nil {
 		t.Fatal(err)

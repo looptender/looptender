@@ -7,8 +7,8 @@ carries a pointer line only. Supervision quoting obligations in the wake was
 not chosen. Part 3's Stage 1 is approved (50 tasks, Opus 5.5, Packet against
 Search). The full protocol and every later stage are separate decisions that
 wait for Stage 1's results. Part 2 runs under the standing bounded batch
-approval. Part 1 slices 1 to 4 are implemented in source, without the wake
-policy version 15 paragraph (the fixed line composed by code is in); see
+approval. Part 1 slices 1 to 4 are implemented in source, without the
+wake policy paragraph (the fixed line composed by code is in); see
 [obligations that fire](../cortex-obligations.md). Slice 5 (hook examples)
 and the follow-up pilot are not done.
 
@@ -277,7 +277,7 @@ looptender cortex obligation defer -c <config> --id example-run-reconcile \
 3. `cortex obligation resolve|defer` and the deferral file, with refusal tests
    (person decisions, defer limit, cross-scope).
 4. The wake line, both as a fixed line composed in `internal/prompt` and as
-   a paragraph in wake policy version 15, with prompt-composition tests for
+   a paragraph in a later wake policy version, with prompt-composition tests for
    recorded, custom and inline prompts.
 5. Docs: a fictional Claude Code hook example; other hosts once checked.
 

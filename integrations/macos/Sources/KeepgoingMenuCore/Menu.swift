@@ -176,6 +176,8 @@ public enum MenuCommand: Equatable {
     case openAccountWithChanges(id: String)
     case openLoop(key: String)
     case openWork(key: String)
+    case openLoopWithChanges(key: String)
+    case openWorkWithChanges(key: String)
     case stopPanel
     case toggleNoticeKind(String)
     case notifySet(kind: String, on: Bool)
@@ -187,6 +189,17 @@ public enum MenuCommand: Equatable {
     case reviewAll(LoopAction)
     case applyAll(LoopAction, expects: [LoopExpect], lanes: Bool = false)
     case quit
+
+    public func fullManagementOpening(launchWarning: String?) -> MenuCommand? {
+        guard launchWarning == nil else { return nil }
+        switch self {
+        case .openStudio, .openPanel: return .openStudio
+        case .openLoop(let key): return .openLoopWithChanges(key: key)
+        case .openWork(let key): return .openWorkWithChanges(key: key)
+        case .openAccount(let id): return .openAccountWithChanges(id: id)
+        default: return nil
+        }
+    }
 }
 
 public enum Tone: Equatable {
@@ -339,14 +352,14 @@ public enum MenuBuilder {
         if let thread = environment["BB_THREAD_ID"], !thread.isEmpty {
             return "Launched from a BB thread — relaunch from Finder for full Studio controls"
         }
-        if let supervised = environment["LOOPTENDER_SUPERVISED_LOOP"], !supervised.isEmpty {
+        if ["LOOPTENDER_SUPERVISED_LOOP", "KEEPGOING_SUPERVISED_LOOP"].contains(where: { environment[$0]?.isEmpty == false }) {
             return "Launched from a supervised loop — relaunch from Finder for full Studio controls"
         }
         return nil
     }
 
     public static func build(_ reading: MenuReading, now: Date, notice: String? = nil, refreshing: Bool = false, panel: PanelStatus? = nil, update: UpdateOffer? = nil, notices: NoticeView? = nil, buildStamp: MenuBuildStamp? = nil, launchWarning: String? = nil) -> MenuModel {
-        var rows = [action("Open Studio", .openStudio, symbol: "macwindow", help: "Opens Looptender Studio in your browser: what needs you, loops, lanes and accounts. Pause, stop and resume each go through a review.")]
+        var rows = [action("Open Studio", .openStudio, symbol: "macwindow", help: "Opens Looptender Studio in your browser: what needs you, loops, lanes and accounts, with full management. Asks before it replaces a running panel with less access. Each change goes through its own review.")]
         if let launchWarning, !launchWarning.isEmpty { rows.append(status(launchWarning)) }
         if let buildStamp { rows.append(contentsOf: identityRows(buildStamp, reading: reading, update: update)) }
         var badge = ""
@@ -518,6 +531,8 @@ public enum MenuBuilder {
         case .openAccount(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--account", id] : nil
         case .openLoop(let key): return Contract.validKey(key) ? ["panel", "--loop", key] : nil
         case .openWork(let key): return Contract.validKey(key) ? ["panel", "--loop", key, "--work"] : nil
+        case .openLoopWithChanges(let key): return Contract.validKey(key) ? ["panel", "--allow-changes", "--studio", "--loop", key] : nil
+        case .openWorkWithChanges(let key): return Contract.validKey(key) ? ["panel", "--allow-changes", "--studio", "--loop", key, "--work"] : nil
         case .stopPanel: return ["panel", "stop"]
         case .review(let action, let key): return Contract.validKey(key) ? ["client", "review", action.rawValue, "--loop", key, "--json"] : nil
         case .apply(let action, let key, let expect, let lanes, let immediately, let dropQueued):

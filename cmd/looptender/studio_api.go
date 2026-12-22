@@ -1014,6 +1014,12 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 	case s.serveSkills(w, r, rest, h, session):
 	case rest == studioSchedulesPath:
 		s.serveSchedules(w, r, true)
+	case rest == studioScheduleAddOptions:
+		var changes *panelChanges
+		if h != nil {
+			changes = h.changes
+		}
+		changes.serveStudioScheduleAddOptions(w, r, session)
 	case rest == studioRoutesPath:
 		s.serveRoutes(w, r, true)
 	case rest == studioRoutesPreviewPath:

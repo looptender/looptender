@@ -604,6 +604,7 @@ func archiveSignature(stateDir string) string {
 }
 
 type statusOut struct {
+	CoordinatorStart         *coordinatorStart          `json:"coordinatorStart,omitempty"`
 	Replies                  *replyStatus               `json:"replies,omitempty"`
 	Claims                   []claimView                `json:"claims,omitempty"`
 	Delivery                 *deliveryView              `json:"delivery,omitempty"`
@@ -1127,6 +1128,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if h := ctl.AwaitingOrigin; h != nil && ctl.AwaitingUser && ctl.Ownership != nil && h.Thread == ctl.Ownership.ThreadID && h.Generation == ctl.Ownership.Generation {
 		fmt.Fprintf(w, "hold origin: %s by %s at owner generation %d; the owning thread may clear it with looptender resume\n", strings.ReplaceAll(h.Kind, "_", " "), h.Thread, h.Generation)
 	}
+	if s := out.CoordinatorStart; s != nil && out.Archived == nil {
+		fmt.Fprintf(w, "start:     %s\n", s.Text)
+	}
 	if line := awaitHoldLine(ctl, out.Wait != nil, out.Archived != nil, cfg.Path()); line != "" {
 		fmt.Fprintln(w, line)
 	}
@@ -1515,6 +1519,9 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		case state.FileName:
 			out.Target, out.stateUnreadable = "unavailable", true
 		}
+	}
+	if !out.controlUnreadable {
+		out.CoordinatorStart = coordinatorStartOf(l.Name, l.StateDir, ctl, now)
 	}
 	if out.State.LaneStop != nil {
 		c := out.State.LaneStop.Counts()

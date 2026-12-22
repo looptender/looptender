@@ -214,7 +214,7 @@ extension MenuBuilder {
     }
     static func quotaAccountRow(_ a: AccountQuota, now: Date = Date()) -> MenuRow {
         let q = a.summary
-        let open = MenuRow(kind: .action, title: "Open Account in Studio…", detail: "", symbol: "macwindow", accessibilityLabel: "Open account \(a.label) in Studio", accessibilityHelp: "Opens this account on Studio's Accounts page; sign-in and usage controls are separate.", toolTip: "", command: a.id.map { .openAccount(id: $0) } ?? .openPanel)
+        let open = MenuRow(kind: .action, title: "Open Account in Studio…", detail: "", symbol: "macwindow", accessibilityLabel: "Open account \(a.label) in Studio", accessibilityHelp: "Opens this account on Studio's Accounts page with full management. Asks before it replaces a running panel with less access. Opening does not sign in.", toolTip: "", command: a.id.map { .openAccount(id: $0) } ?? .openPanel)
         var children = [open]
         if let id = a.id {
             children.append(MenuRow(kind: .action, title: "Manage Account in Studio…", detail: "", symbol: "slider.horizontal.3", accessibilityLabel: "Manage account \(a.label) in Studio", accessibilityHelp: "Opens this account on Studio's Accounts page with changes allowed through the confirmed management launcher, to connect, re-authenticate, pause usage updates, or remove it. Sign-in and changes require their own reviews.", toolTip: "", command: .connectAccount(id: id)))

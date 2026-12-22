@@ -18,6 +18,44 @@ enum ManagementModeFixture {
         if let disclosure { object["exposure"] = disclosure }
         return try Contract.panelStatus(JSONSerialization.data(withJSONObject: object), exit: 0)
     }
+    static func clickedOpenings() throws {
+        let key = "l0123456789ab"
+        let openings: [(MenuCommand, MenuCommand, [String])] = [
+            (.openStudio, .openStudio, []),
+            (.openPanel, .openStudio, []),
+            (.openLoop(key: key), .openLoopWithChanges(key: key), ["--loop", key]),
+            (.openWork(key: key), .openWorkWithChanges(key: key), ["--loop", key, "--work"]),
+            (.openAccount(id: id), .openAccountWithChanges(id: id), ["--account", id]),
+        ]
+        let agentStarts = ["BB_THREAD_ID", "LOOPTENDER_SUPERVISED_LOOP", "KEEPGOING_SUPERVISED_LOOP"]
+        for (clicked, opening, destination) in openings {
+            try require(clicked.fullManagementOpening(launchWarning: nil) == opening, "Every clicked opening must ask for full management")
+            try require(MenuBuilder.arguments(opening) == ["panel", "--allow-changes", "--studio"] + destination, "A clicked opening must ask for the access of Open Studio and keep its destination")
+            for marker in agentStarts {
+                let warning = MenuBuilder.launchEnvironmentWarning([marker: "example"])
+                try require(warning != nil && clicked.fullManagementOpening(launchWarning: warning) == nil, "A menu started by an agent must not widen access")
+            }
+            try require(ConfirmationBuilder.replaceWeakerPanel(try status(running: false), opening: opening) == nil, "A first start replaces nothing")
+            try require(ConfirmationBuilder.replaceWeakerPanel(try status(mode: "all"), opening: opening) == nil, "Full management is reused without asking")
+            for (mode, access) in [("controls", "loop controls only"), ("read_only", "is read-only"), ("future_mode", "is unknown")] {
+                let asked = ConfirmationBuilder.replaceWeakerPanel(try status(mode: mode), opening: opening)
+                try require(asked?.defaultButton.command == nil && asked?.buttons.map(\.title) == ["Cancel", "Restart for Management"] && asked?.buttons[1].command == opening, "Replacing a weaker panel must be confirmed")
+                try require(asked?.informativeText.contains(access) == true && asked?.informativeText.contains(exposure) == true && asked?.informativeText.contains("pages open on it will disconnect") == true, "The confirmation must say the running access, the authority and the disconnection")
+            }
+            let undisclosed = ConfirmationBuilder.replaceWeakerPanel(try status(mode: "controls", disclosure: nil), opening: opening)
+            try require(undisclosed?.informativeText.contains("adds account and route changes") == true, "A missing disclosure must not hide what management adds")
+            let unread = ConfirmationBuilder.replaceWeakerPanel(nil, opening: opening)
+            try require(unread?.defaultButton.command == nil && unread?.buttons.last?.command == opening && unread?.informativeText.contains("could not be read") == true, "An unreadable status must be confirmed")
+        }
+        for other in [MenuCommand.stopPanel, .quit, .connectAccount(id: id), .review(.pause, key: key)] {
+            try require(other.fullManagementOpening(launchWarning: nil) == nil, "Only openings ask for management")
+        }
+        try require(MenuBuilder.arguments(.openLoopWithChanges(key: "--no-open")) == nil && MenuBuilder.arguments(.openWorkWithChanges(key: "--no-open")) == nil, "Invalid loop key accepted")
+        try require(MenuBuilder.arguments(.openLoop(key: key)) == ["panel", "--loop", key], "A notice click must keep its access")
+        let opener = LocalClient(executable: URL(fileURLWithPath: "/usr/bin/true"), menuVersion: nil)
+        try opener.open(.openLoopWithChanges(key: key))
+        try opener.open(.openWorkWithChanges(key: key))
+    }
     static func run() throws {
         for mode: Any? in [nil, NSNull(), "read_only", "controls", "all", "full", "ALL", "", " all", "all ", "future_mode"] {
             for running in [false, true] {
@@ -65,6 +103,7 @@ enum ManagementModeFixture {
         var rejected = false
         do { try client.open(.connectAccount(id: id)) } catch { rejected = true }
         try require(rejected, "Account management intent bypassed the confirmed launcher")
+        try clickedOpenings()
         let old = MenuBuilder.build(.read(list, at: now), now: now)
         try require(MenuBuilder.updateMode(shown: old.rows, next: withAuthority.rows, itemCount: old.rows.count, menuOpen: true, hasHighlight: true) == .deferred, "New action must respect tracked-menu structural guard")
     }

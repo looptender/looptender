@@ -2484,6 +2484,8 @@ hold:      still set; an answer in the conversation does not lift it. Clear only
 
 Nothing is printed for a [wait](#a-wait-that-ends-by-itself), an archived loop or a superseded one. The `control:` line above it names any other hold. Studio's Needs you gives a hold its own thread asked for the reason "An answer in the conversation does not lift the hold: a person resumes it.", and the review of **Resume…** on a loop waiting for a person says the same and points to the command. **Resume…** itself lifts every hold it lists, as before.
 
+A coordinator launched from Studio whose start could not be confirmed has a `start:` line as well (`coordinatorStart` in `--json`). It says whether supervision was ever turned on and what to do: resume or stop a loop that is on, or, for one that never came on, run `looptender start` from an ordinary terminal or stop it. The line goes once a person has settled the loop ([Studio API](studio-api.md#starting-a-coordinator-from-work)).
+
 `looptender resume --await-user-only --since TIME -c CONFIG` lifts that one hold and nothing else:
 
 - **Who.** A person only, by the check `reply` uses: refused when `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP` is present, even empty, in its environment or in any process that started it. This is cooperative, like every person check in this section: it does not stop an agent that removes the markers or writes `control.json` itself. The rule that a loop's own supervised session cannot clear a hold applies too. The owning thread's [self-resume](#the-owning-thread-can-clear-its-own-hold) and [withdrawal](#withdrawing-the-sessions-own-question) are unchanged, and are the only ways a session clears a hold.

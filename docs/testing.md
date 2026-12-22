@@ -232,7 +232,23 @@ To replace a script installed this way, call the helper again; never write throu
 
 A route that names no `cli` runs the program `PATH` finds: `claude`, `codex` and the rest. On a developer's machine that is the real CLI, signed in to their own account. CI has none installed. A test that reaches one is then decided by that machine's account rather than by its fixture. `TestTimingUncertainBBUpdateWaitsForRepair` failed every time on one Mac and passed in CI because its probe of the loop's first route ran the real Claude Code. The reply carried a real usage reading, which replaced the fixture's. It failed only when the session ran on the default account (`CLAUDE_CONFIG_DIR` set but empty); another account's reply carried no reading.
 
-In `cmd/looptender`, `newFixture` puts its stand-ins first on `PATH`. `TestMain` also puts a guard program first for each of `claude`, `codex`, `cursor-agent`, `agent` and `bb`. The guard records the call and exits 127, as a missing program would, and the package fails at the end and lists the calls. A test that needs one of these programs installs its own stand-in ahead of the guard. The guard is not installed on Windows, where these scripts do not run. When this was added, a run of every other package with logging stand-ins first on `PATH` found no calls.
+In `cmd/looptender`, `newFixture` puts its stand-ins first on `PATH`. In every guarded package (next section), a guard program also comes first for each provider command, `sessionpipe` and `bb`. The guard records the call and exits 127, as a missing program would, and the package fails at the end and lists the calls. A test that needs one of these programs installs its own stand-in ahead of the guard. The guard is not installed on Windows, where these scripts do not run.
+
+### Device folders
+
+A test must not read or write the Looptender, Claude, Codex or BB data of the computer it runs on. One that reads it passes or fails by what that computer holds, and can pass on a Mac with saved accounts and fail in CI.
+
+Every package whose tests can resolve one of those folders has a `TestMain` that calls `testhome.Main`, or `testhome.Isolate` and `Finish` when it has other setup. The guard:
+
+- replaces the home folder (on Windows also `APPDATA` and `LOCALAPPDATA`) with an empty private one, and clears the variables that name a state, accounts, routes, registry, session, memory or provider folder;
+- makes that home read-only, so on macOS and Linux a write to a default folder fails in the test that made it, with `home-a-test-must-replace-before-writing` in the path. Anything found there at the end also fails the package, which covers Windows and a test run as root;
+- keeps the Go build and module caches, so a test may still build a program.
+
+A read of a default folder finds nothing, as in CI. It is not reported by itself. A test that needs content there sets its own folder.
+
+`TestEveryPackageThatResolvesDeviceFoldersIsGuarded` fails when a package that depends on `internal/userdir` or `internal/accounts` has no guard. A test meant to use the real device is opt-in and calls `testhome.UseDevice(t)` after its opt-in check, as `TestLiveClaudeTurn` and `TestLiveModelOnFixtureDay` do.
+
+The guard does not cover a path that is not found through the environment. Claude Code project settings are looked up from the working directory to the root, so a test that runs that lookup in a checkout under the home folder reads the real `~/.claude/settings.json`. Such a test changes to a temporary folder first. Settings managed by an administrator have fixed paths outside the home; `cmd/looptender` and `internal/supervise` replace them in `TestMain`.
 
 ### Executables that tests run
 
@@ -600,6 +616,22 @@ catalog unchanged.
 
 The comparison covers the HTTP handlers with a stand-in runner. Browser
 interaction with Core, installed behavior and live sign-in remain open.
+
+## New coordinator on an account
+
+`TestStudioCoordinatorRepliesMatchThePinnedStudio` sends the options, review
+and confirm requests through Core's panel handler with fictional accounts and
+a stand-in for the start step. It checks every reply against the pinned
+Studio's schema for an account launch without standard routes, a route launch,
+a signed-out account, an account changed after the review and an unclear start.
+
+On 2026-12-22 the page in Studio `42f0d2fdc3bd` was also run in Chromium
+against Core's handlers, at desktop and phone sizes, with the same kind of
+fixture. It covered those cases, opening the started coordinator from Work,
+and a dropped read of a loop's page. The Schedules page hid **Add schedule**,
+because this Core does not serve its API. That browser run is not in CI. A real
+service-manager start, a first turn on a live account and an installed build
+remain open.
 
 ## Studio and classic account removal
 
