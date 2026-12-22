@@ -2221,7 +2221,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			}
 			reserved = true
 		}
-		text, err := prompt.ComposeWakeOnChange(loop, func(id string, revision uint64) bool {
+		text, err := prompt.ComposeWakeOnChange(loop, t.wakeFacts(), func(id string, revision uint64) bool {
 			conversation, known := conversationKey(a)
 			form, _ := prompt.ChooseGoalForm(prompt.GoalFacts{Last: t.st.GoalCopy, Target: t.res.Target,
 				Conversation: conversation, ConversationKnown: known, GoalID: id, GoalRevision: revision, Now: t.now})

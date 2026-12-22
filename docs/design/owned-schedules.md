@@ -63,7 +63,10 @@ looptender schedule daemon    # evaluate about once a minute until stopped
 - `enable` takes the revision the caller reviewed. It refuses when the current
   revision differs (the prompt file changed, for example), so enabling always
   binds what was shown. Enabling is a person's or coordinator's explicit action;
-  nothing enables a schedule on its own.
+  nothing enables a schedule on its own. Enabling is allowed when no executor
+  has run recently; the terminal's output and Studio's review and result then
+  say that the schedule will not fire until one runs, and name the command a
+  person runs. Nothing starts an executor.
 - `disable` stops future fires. It does not cancel an attempt already running.
 - `run-now` records one manual occurrence, `requested`, bound to the given
   revision; the executor runs it at its next pass, before scheduled work. The

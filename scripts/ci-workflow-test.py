@@ -212,7 +212,35 @@ def validate_swift_cache_save(text):
     assert steps.index(save) > max(i for i, s in enumerate(steps) if 'swift test --package-path integrations/macos' in s), 'Swift cache save must follow the Swift tests'
 
 
+LATER_TRIES = (('checks', 'checks-second', 'second'), ('checks-second', 'checks-third', 'third'))
+PREVIEW = "${{ inputs.base && 'Scope preview - ' || '' }}"
+READ_ONLY = '    permissions:\n      contents: read\n      actions: read\n'
+
+
+def validate_later_tries(text):
+    jobs = dict(workflow_jobs(text))
+    assert '\n    steps: &other-checks-steps\n' in jobs['checks'], 'later tries must share the steps of the first'
+    limit = re.search(r'^    timeout-minutes: \d+$', jobs['checks'], re.M)[0]
+    names = {'checks': 'Other checks (macos-26)'}
+    for tried, again, word in LATER_TRIES:
+        body = jobs[again]
+        names[again] = f'Other checks (macos-26, {word} try)'
+        assert f'    name: "{PREVIEW}Other checks (${{{{ matrix.os }}}}, {word} try)"\n' in body, f'{again} must say which try it is'
+        assert f'    needs: [plan, {tried}]\n' in body, f'{again} must follow {tried}'
+        assert f"    if: ${{{{ !cancelled() && needs.{tried}.result == 'abandoned' }}}}\n" in body, f'{again} must run only when GitHub abandoned {tried}'
+        assert '        os: [macos-26]\n' in body, f'{again} must use the same image'
+        assert limit in body.splitlines(), f'{again} must have the time limit of the first'
+        assert re.search(r'^    steps: \*other-checks-steps$', body, re.M), f'{again} must run every step of the first'
+        assert READ_ONLY in body and ': write' not in body, f'{again} must only read'
+        assert 'continue-on-error' not in body, f'{again} cannot be optional'
+    assert GATE.TRIES == names and list(GATE.TRIES) == list(names), 'the gate must know the same tries, in order'
+    gate = jobs['go']
+    assert READ_ONLY in gate and ': write' not in gate, 'the gate must read the job list and write nothing'
+    assert f'          NAME_PREFIX: {PREVIEW}\n' in gate and '          GH_TOKEN: ${{ github.token }}\n' in gate, 'the gate must be able to ask about each try'
+
+
 def validate(text):
+    validate_later_tries(text)
     validate_go_caches(text)
     validate_continue_on_error(text)
     validate_time_limit_notes(text)
@@ -258,7 +286,7 @@ def validate(text):
     assert re.search(r'^        run: python3 scripts/ci-gate\.py$', gate[1], re.M), 'the gate must use the tested decision script'
     assert 'NEEDS: ${{ toJSON(needs) }}' in gate[1], 'the gate must read every needed job result'
     body = text.split('\njobs:\n', 1)[1]
-    for job in sorted(jobs - {'plan'}):
+    for job in sorted(jobs - {'plan'} - {again for _, again, _ in LATER_TRIES}):
         part = re.search(r'^  ' + job + r':\n(.*?)(?=^  [a-z][a-z-]*:|\Z)', body, re.M | re.S)[1]
         flag = JOB_FLAGS[job]
         want_if = f"if: needs.plan.outputs.duplicate != 'true' && needs.plan.outputs.{flag} != 'false'"
@@ -396,6 +424,22 @@ class WorkflowTests(unittest.TestCase):
             with self.subTest(mutation=name), self.assertRaises(AssertionError):
                 check(changed)
 
+    def test_later_tries_and_mutations(self):
+        validate_later_tries(WORKFLOW)
+        cut = WORKFLOW.index('\n  checks-second:\n')
+        for name, old, new in (
+                ('fewer-steps', '    steps: *other-checks-steps', '    steps: []'),
+                ('always', "needs.checks.result == 'abandoned'", "needs.checks.result != 'success'"),
+                ('failure-retried', "needs.checks.result == 'abandoned'", "needs.checks.result == 'failure'"),
+                ('other-image', '        os: [macos-26]', '        os: [ubuntu-24.04]'),
+                ('write', '      actions: read', '      actions: write'),
+                ('optional', '    timeout-minutes: 30\n', '    timeout-minutes: 30\n    continue-on-error: true\n'),
+                ('limit', '    timeout-minutes: 30\n', '    timeout-minutes: 60\n')):
+            later = WORKFLOW[cut:]
+            self.assertIn(old, later)
+            with self.subTest(mutation=name), self.assertRaises(AssertionError):
+                validate_later_tries(WORKFLOW[:cut] + later.replace(old, new, 1))
+
     def test_current_workflow(self):
         validate(WORKFLOW)
         validate_cache_warm(WARM, WORKFLOW)
@@ -447,7 +491,7 @@ class WorkflowTests(unittest.TestCase):
             GATE.JOB_PLAN_FLAGS.clear(); GATE.JOB_PLAN_FLAGS.update(saved)
 
     def test_a_gate_missing_a_job_is_rejected(self):
-        for job in ('bb-plugin', 'windows-acl', 'windows-tasks', 'windows-processes', 'race', 'checks'):
+        for job in ('bb-plugin', 'windows-acl', 'windows-tasks', 'windows-processes', 'race', 'checks', 'checks-second', 'checks-third'):
             with self.subTest(job=job), self.assertRaises(AssertionError):
                 validate(re.sub(r'^(    needs: \[.*)\b' + job + r'\b,? ?(.*\])$', r'\1\2', WORKFLOW, count=1, flags=re.M)
                          .replace(', ]', ']'))
