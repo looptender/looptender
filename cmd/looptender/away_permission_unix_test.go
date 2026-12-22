@@ -31,6 +31,7 @@ type fakeBBPrompts struct {
 	argv     []string
 	failNext bool
 	delay    time.Duration
+	broken   map[string]bool
 }
 
 func bbPrompt(id, command string, decisions ...string) string {
@@ -53,6 +54,9 @@ func (b *fakeBBPrompts) run(ctx context.Context, _ string, args []string, _ map[
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.argv = append(b.argv, strings.Join(args, " "))
+	if len(args) > 3 && (b.broken[args[2]] || b.broken[args[3]]) {
+		return nil, errors.New("bb failed")
+	}
 	if len(args) < 4 || args[0] != "thread" || args[1] != "interactions" {
 		return nil, errors.New("unexpected bb call")
 	}
@@ -104,6 +108,7 @@ type telegramCapture struct {
 	mu    sync.Mutex
 	sent  []sentTelegram
 	delay time.Duration
+	fault func(http.ResponseWriter)
 }
 
 func (c *telegramCapture) all() []sentTelegram {
@@ -146,7 +151,12 @@ func capturePermissionTelegram(t *testing.T, f *awayFixture) *telegramCapture {
 			}
 			c.mu.Lock()
 			c.sent = append(c.sent, s)
+			fault := c.fault
 			c.mu.Unlock()
+			if fault != nil {
+				fault(w)
+				return
+			}
 			_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":2,"date":1795000001}}`))
 		case "answerCallbackQuery":
 			_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
