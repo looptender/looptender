@@ -386,6 +386,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         default:
             break
         }
+        if let opening = command.fullManagementOpening(launchWarning: launchWarning) {
+            openWithFullManagement(opening)
+            return
+        }
         run(command)
     }
 
@@ -529,6 +533,20 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    func openWithFullManagement(_ opening: MenuCommand) {
+        let work = busy.begin()
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let fresh = try? client.panelStatus()
+            DispatchQueue.main.async { [self] in
+                defer { busy.end(work) }
+                panel = fresh
+                render()
+                if let confirmation = ConfirmationBuilder.replaceWeakerPanel(fresh, opening: opening), ask(confirmation) == nil { return }
+                run(opening)
+            }
+        }
+    }
+
     func run(_ command: MenuCommand) {
         let work = busy.begin()
         DispatchQueue.global(qos: .userInitiated).async { [self] in
@@ -537,13 +555,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 defer { busy.end(work) }
                 if failed {
                     let stopping = command == .stopPanel
-                    let opener: String
-                    switch command {
-                    case .openAccountWithChanges(let id): opener = "keepgoing panel --allow-changes --studio --account \(id)"
-                    case .openStudio: opener = "keepgoing panel --allow-changes --studio"
-                    case .openWork(let key): opener = "keepgoing panel --loop \(key) --work"
-                    default: opener = "keepgoing panel"
-                    }
+                    let opener = (["looptender"] + (MenuBuilder.arguments(command) ?? ["panel"])).joined(separator: " ")
                     notice = stopping ? "The panel could not be stopped. Run keepgoing panel stop in a terminal." : "The panel could not be opened. Run \(opener) in a terminal."
                     let alert = NSAlert()
                     alert.messageText = stopping ? "The looptender panel could not be stopped" : "The looptender panel could not be opened"
