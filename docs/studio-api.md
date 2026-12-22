@@ -1394,11 +1394,9 @@ Rules:
   unless `confirmStrongerRoute: true` is sent; nothing is recorded or started.
   If the parent's route changed since the review so that the successor now needs
   it, `confirm` returns `review_again`. A checkpoint without a successor starts
-  nothing and does not ask. Studio's page does not show this confirmation yet,
-  so it cannot hand off to such a route until core pins a Studio build that
-  does; **New lane** can start a lane on it. The
-  [schema](studio-api.schema.json) gains the three fields then, because the two
-  schema copies must match.
+  nothing and does not ask. Studio's review shows the warning with an unticked
+  checkbox, keeps Confirm disabled until it is ticked, and sends
+  `confirmStrongerRoute` only when it asked.
 - **Bounded handoff and unknown outcomes.** Destination routes must be enabled
   routes configured on the loop or in `routes.yaml`. When `spawnSuccessor` is
   enabled, parent loop holds, `lanes enable`, `max-active`, `max-per-day`,
@@ -1541,9 +1539,9 @@ is a headless Claude Code route, started only when a person confirms a review
 in their own local Studio session (unreleased; Studio's page for it is New
 coordinator on Work). Since 2026-12-22 (owner direction) that first route is
 either a standard route or a signed-in account with a model and effort, used
-for that coordinator only. Studio's page does not offer accounts yet, and the
-[schema](studio-api.schema.json) gains the account fields when core pins the
-Studio build that uses them, because the two schema copies must match.
+for that coordinator only. The page's **Runs on** picker lists both, so it
+needs no standard route when an account can be used. The account fields are in
+the [schema](studio-api.schema.json).
 
 0. `GET api/v2/work/new/coordinator/options` returns `{"schemaVersion",
    "projects", "routes", "accounts", "unavailableAccounts", "peers",
@@ -2132,9 +2130,9 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
 ### Adding a schedule
 
 For agent schedules only, by a person's local Studio session that may make
-changes ([design](design/owned-schedules.md#adding-from-studio)). These shapes
-join `docs/studio-api.schema.json` when core pins the Studio build that uses
-them, because that file must equal the pinned Studio's copy.
+changes ([design](design/owned-schedules.md#adding-from-studio)). Studio's page
+for it is **Add schedule** on Schedules. The shapes are in the
+[schema](studio-api.schema.json).
 
 0. `GET api/v2/schedules/add/options` returns `{"schemaVersion", "routes",
    "unavailableRoutes", "folders", "limits", "executor", "problem"}`. `routes`
@@ -2328,7 +2326,8 @@ remote device yet: remote Studio returns `403` on all three.
   first, each with its time, `from`, `to`, both sets of extras and whether a
   `person` or an `agent` made it. `summary.forwardsFailed` counts Telegram
   notices of this absence that Telegram did not confirm (not accepted, or the
-  send ran out of time), with `forwardFailedAt` for the last;
+  send ran out of time), including permission prompt notices that are not sent
+  again, with `forwardFailedAt` for the last;
   `summary.forwardsFolded` counts those over the Telegram limit, held back and
   counted with the held notices. Each is left out when there is none. `POST` returns `405`.
 - **`POST api/v2/away/prepare` and `confirm`** take

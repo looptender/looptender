@@ -617,6 +617,45 @@ catalog unchanged.
 The comparison covers the HTTP handlers with a stand-in runner. Browser
 interaction with Core, installed behavior and live sign-in remain open.
 
+## New coordinator on an account
+
+`TestStudioCoordinatorRepliesMatchThePinnedStudio` sends the options, review
+and confirm requests through Core's panel handler with fictional accounts and
+a stand-in for the start step. It checks every reply against the pinned
+Studio's schema for an account launch without standard routes, a route launch,
+a signed-out account, an account changed after the review and an unclear start.
+
+On 2026-12-22 the page in Studio `42f0d2fdc3bd` was also run in Chromium
+against Core's handlers, at desktop and phone sizes, with the same kind of
+fixture. It covered those cases, opening the started coordinator from Work,
+and a dropped read of a loop's page. That browser run is not in CI. A real
+service-manager start, a first turn on a live account and an installed build
+remain open.
+
+`TestStudioCoordinatorRoutesNameTheirAccounts` checks that the options reply
+names the account of each standard route, whether that account can be used or
+not. Studio `51e7f5ef7db9` shows those names in **Runs on**; the same browser
+setup checked them, and that no account ID is shown.
+
+## Handing a checkpoint to a stronger route
+
+The `StrongerRouteAsks` tests send local and remote checkpoint requests
+through Core's handlers and check each reply and confirm request against the
+pinned Studio's schema. `TestStudioLanePageOffersTheCheckpoint` and
+`TestRemoteLanePageOffersTheCheckpoint` render the lane's page and check that
+**Checkpoint & handoff** is offered at a clean turn boundary.
+
+On 2026-12-22 Studio `51e7f5ef7db9` was run in Chromium against Core's
+handlers, at desktop and phone sizes, with fictional loops and a stand-in for
+starting the lane: once locally, and once through the remote server as a
+paired device with the browser's virtual passkey. The review showed Core's
+warning and kept Confirm disabled until the box was ticked. A confirm with the
+field removed was refused, with no checkpoint and no start. A ticked one
+started one lane, and a weaker route did not ask. The same setup covered
+**Add schedule**: a typed prompt saved disabled, no executor, a repeated
+confirm and a changed route. These runs are not in CI. A real tailnet, a real
+passkey, a live lane and an installed build remain open.
+
 ## Studio and classic account removal
 
 `TestMatchedCatalogRemoval` compares classic and Studio using the same

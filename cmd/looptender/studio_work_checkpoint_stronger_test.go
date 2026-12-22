@@ -35,7 +35,17 @@ func decodeSuccessorAsk(t *testing.T, code int, raw []byte) successorAskReply {
 	if err := json.Unmarshal(raw, &reply); err != nil || code != http.StatusOK {
 		t.Fatalf("reply: %d %v %s", code, err, raw)
 	}
+	studioValidateServed(t, "workCheckpointReply", raw)
 	return reply
+}
+
+func validateSuccessorConfirm(t *testing.T, body map[string]any) {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	studioValidateServed(t, "workCheckpointConfirmRequest", raw)
 }
 
 func newSuccessorAskEnv(t *testing.T, parentModel, parentEffort string) (*studioWorkTestEnv, string) {
@@ -61,6 +71,7 @@ func (e *studioWorkTestEnv) prepareSuccessor(base, route string, spawn bool) suc
 
 func (e *studioWorkTestEnv) confirmSuccessor(base string, body map[string]any) studioWorkCheckpointResult {
 	e.t.Helper()
+	validateSuccessorConfirm(e.t, body)
 	w := e.post(base+"confirm", body, e.formToken(), e.session)
 	reply := decodeSuccessorAsk(e.t, w.Code, w.Body.Bytes())
 	if reply.Result == nil {
@@ -202,6 +213,7 @@ func TestRemoteWorkCheckpointSuccessorOnAStrongerRouteAsks(t *testing.T) {
 		if confirmed {
 			body["confirmStrongerRoute"] = true
 		}
+		validateSuccessorConfirm(t, body)
 		w = h.do(http.MethodPost, base+"confirm", body, nil)
 		reply := decodeSuccessorAsk(t, w.Code, w.Body.Bytes())
 		want, wantStarts := "refused", 0

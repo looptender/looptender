@@ -310,6 +310,15 @@ func awayBuildSummary(ctx context.Context, r away.Record, directory string, now 
 	queued, readable := awayQueued(r.ID)
 	s := away.Build(r, loops, awayApprovals(refs, r), now).WithQuestions(queued, readable)
 	s.Progress = awayLoadProgressBar(r)
+	for _, v := range awayPermissionViews(r, now) {
+		s.PermissionNotices = append(s.PermissionNotices, v.text(r.Active()))
+		if v.final() {
+			s.ForwardsFailed++
+			if v.LastAt.After(s.ForwardFailedAt) {
+				s.ForwardFailedAt = v.LastAt
+			}
+		}
+	}
 	if err != nil {
 		s.Unread = append(s.Unread, "the loop registry")
 		s.UnreadLoops = -1
@@ -549,6 +558,9 @@ func awaySummaryText(s away.Summary) string {
 	}
 	if s.ForwardsFolded > 0 {
 		b.WriteString(awayForwardsFoldedText(s.ForwardsFolded) + "\n")
+	}
+	for _, line := range s.PermissionNotices {
+		b.WriteString(line + "\n")
 	}
 	if len(s.NeedsYou) > 0 || s.Approvals > 0 || len(s.Questions) > 0 {
 		b.WriteString("\nNeeds you\n")
