@@ -36,6 +36,7 @@ func (t *tick) startRequestedLanes(ctx context.Context) {
 		SpentUntil:   spent,
 		AllowedRepos: nativelane.LoopRepos(t.cfg),
 		OwnFolders:   t.cfg.Loop.LanesOwnFoldersOnly,
+		Agreement:    func() prompt.WorkingAgreement { return prompt.WorkingAgreementObserver(t.loop.StateDir) },
 	})
 	if err != nil {
 		t.warn("the loop's lane requests could not be read; none was started: %v", err)

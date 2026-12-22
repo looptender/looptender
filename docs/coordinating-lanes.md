@@ -193,6 +193,8 @@ Name the file with `looptender decisions set`. The loop then points every full `
 
 Rules the person keeps for every project belong in one file of their own, outside every repository. Name it with `looptender shared-rules set`; every full `prompt_goal` wake then points at it and asks the agent to read it in full before choosing work. It grants nothing. See [shared rules record](shared-rules-record.md).
 
+When the loop's project has a confirmed working agreement, every full wake and handoff brief carries it. Copy it verbatim into each lane brief you write; Looptender adds it itself to a lane it starts. When it changes, the next wake says so: pass the new copy to running lanes. See [working agreement](working-agreement.md#how-it-reaches-the-coordinator-and-its-lanes).
+
 When a loop names a project memory directory, every full `prompt_goal` wake and handoff brief also carries a fixed [Cortex-first](cortex-recall.md#cortex-first-in-wakes) line: read Cortex before searching conversation history, or run the read-only `cortex recall`. Standing wake policy version 14 says the same.
 
 Memory, continuity and process failures go in one Cortex feedback records file per line of work. Name it with `looptender feedback-records set`; every full `prompt_goal` wake and handoff brief then points at it and asks the agent to read its queue at takeover and before handoff, and to append one observation in the same turn when an owner correction, a review finding or its own check shows such a failure. See [feedback records file](feedback-records.md).
