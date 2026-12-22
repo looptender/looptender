@@ -3,13 +3,16 @@
 
 Reads the `needs` context as JSON (env NEEDS) and exits 0 only if the run is
 good: the plan job succeeded and every other job succeeded (or was explicitly
-skipped by the plan). Any other result fails, and so does an unexpected skip: a
-job the gate cannot see succeed must not let a merge through. A macOS job that
-GitHub never gave a runner is replaced only by a later try that succeeded.
+skipped by the plan). Failure and cancelled always fail, and an unexpected skip
+always fails: a job the gate cannot see succeed must not let a merge through.
+A macOS job GitHub abandoned is replaced only by a later try that succeeded, and
+only if GitHub's job list shows that the abandoned one had no runner and no steps.
 """
 import json
 import os
+import subprocess
 import sys
+import time
 
 JOB_PLAN_FLAGS = {
     'race': 'run_race',
@@ -22,54 +25,92 @@ JOB_PLAN_FLAGS = {
     'windows-processes': 'run_windows',
 }
 
-SECOND_TRIES = (
-    ('checks', 'macos-unstarted', 'checks-second'),
-    ('checks-second', 'macos-unstarted-second', 'checks-third'),
-)
-NEVER_STARTED_RESULTS = ('abandoned', 'cancelled')
+UBUNTU = 'Other checks (ubuntu-24.04)'
+TRIES = {
+    'checks': 'Other checks (macos-26)',
+    'checks-second': 'Other checks (macos-26, second try)',
+    'checks-third': 'Other checks (macos-26, third try)',
+}
+READS = 6
+PAUSE_SECONDS = 10
 
 
-def never_started(needs):
-    excused, unused = set(), set()
-    last = 'checks'
-    for tried, look, again in SECOND_TRIES:
-        looked = needs.get(look, {})
-        if (last == tried and needs.get(tried, {}).get('result') in NEVER_STARTED_RESULTS
-                and looked.get('result') == 'success' and looked.get('outputs', {}).get('unstarted') == 'true'):
-            excused.add(tried)
-            last = again
-        elif looked.get('result') == 'skipped':
-            unused.update((look, again))
-        else:
-            unused.add(again)
-    return (excused if needs.get(last, {}).get('result') == 'success' else set()), unused
+def never_started(jobs, name):
+    found = [job for job in jobs if job.get('name') == name]
+    return (len(found) == 1 and found[0].get('status') == 'completed' and found[0].get('conclusion') == 'cancelled'
+            and found[0].get('steps') == [] and found[0].get('runner_id') == 0)
 
 
-def verdict(needs):
+def succeeded(jobs, name):
+    return [job.get('conclusion') for job in jobs if job.get('name') == name] == ['success']
+
+
+def later_tries(needs, read_jobs, prefix=''):
+    results = {name: needs[name].get('result') for name in TRIES if name in needs}
+    abandoned = []
+    for name, result in results.items():
+        if result != 'abandoned':
+            break
+        abandoned.append(name)
+    unused = set(list(results)[len(abandoned) + 1:])
+    if not abandoned or len(abandoned) == len(results) or results[list(results)[len(abandoned)]] != 'success':
+        return set(), unused, ''
+    try:
+        jobs = read_jobs([prefix + UBUNTU] + [prefix + TRIES[name] for name in abandoned])
+    except (subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
+        return set(), unused, f"GitHub's job list could not be read ({type(error).__name__}), so the abandoned job is not accepted"
+    if not succeeded(jobs, prefix + UBUNTU):
+        return set(), unused, f'{UBUNTU} did not succeed'
+    for name in abandoned:
+        if not never_started(jobs, prefix + TRIES[name]):
+            return set(), unused, f'{TRIES[name]} is not shown as cancelled with no runner and no steps'
+    return set(abandoned), unused, ''
+
+
+def read_run_jobs(names, pause=time.sleep):
+    run, attempt = os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT']
+    path = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100"
+    for number in range(READS):
+        if number:
+            pause(PAUSE_SECONDS)
+        try:
+            pages = json.loads(subprocess.check_output(['gh', 'api', '--paginate', '--slurp', path], text=True))
+            jobs = [job for page in pages for job in page['jobs']]
+        except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+            if number == READS - 1:
+                raise
+            continue
+        done = {job.get('name') for job in jobs if job.get('status') == 'completed'}
+        if done.issuperset(names):
+            break
+    return jobs
+
+
+def verdict(needs, read_jobs=read_run_jobs, prefix=''):
     plan = needs.get('plan')
     if not plan or plan.get('result') != 'success':
         return False, ['plan: ' + (plan or {}).get('result', 'missing')]
     outputs = plan.get('outputs', {})
     duplicate = outputs.get('duplicate') == 'true'
     lines, ok = [], True
-    excused, unused = never_started(needs)
+    replaced, unused, problem = later_tries(needs, read_jobs, prefix)
     for name, need in sorted(needs.items()):
         result = need.get('result')
         flag = JOB_PLAN_FLAGS.get(name, '')
         skip_allowed = name != 'plan' and (duplicate or (flag != '' and outputs.get(flag) == 'false'))
-        good = result == 'success' or ((skip_allowed or name in unused) and result == 'skipped')
-        if name in excused:
-            good = True
-            result += ' (GitHub had no macOS runner; a later try ran it and passed)'
+        good = result == 'success' or name in replaced or ((skip_allowed or name in unused) and result == 'skipped')
         ok = ok and good
-        lines.append(f'{name}: {result}' + ('' if good else '  <-- not accepted'))
+        note = ' (GitHub had no macOS runner; a later try ran every step and passed)' if name in replaced else ''
+        lines.append(f'{name}: {result}{note}' + ('' if good else '  <-- not accepted'))
+    if problem:
+        lines.append(problem)
     if len(needs) < 2:
         return False, lines + ['the gate waits for no job but the plan']
     return ok, lines
 
 
 def main():
-    ok, lines = verdict(json.loads(os.environ['NEEDS']))
+    ok, lines = verdict(json.loads(os.environ['NEEDS']), prefix=os.environ.get('NAME_PREFIX', ''))
     text = '\n'.join(lines)
     print(text)
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
