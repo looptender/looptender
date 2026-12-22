@@ -170,6 +170,28 @@ func TestOpeningStudioWithAllowChangesUpgradesRunningControlsPanel(t *testing.T)
 	}
 }
 
+func TestMenuLoopOpeningsUpgradeAControlsPanelAndReuseAFullOne(t *testing.T) {
+	w := newPanelProcessWorld(t)
+	w.env = append(w.env, "BB_THREAD_ID=", "LOOPTENDER_SUPERVISED_LOOP=", "KEEPGOING_SUPERVISED_LOOP=")
+	const loop = "docs-site-refresh"
+	if code, out, errs := w.open("--loop", loop, "--no-open"); code != exitOK || w.record().mode() != panelControlsMode {
+		t.Fatalf("a notice opening: %d %s %s", code, out, errs)
+	}
+	code, out, errs := w.open("--allow-changes", "--studio", "--loop", loop, "--work", "--no-open")
+	if code != exitOK || !strings.Contains(out, "Restarted the running panel") {
+		t.Fatalf("a clicked lanes row: %d %s %s", code, out, errs)
+	}
+	full := w.record()
+	if full.mode() != panelFullMode {
+		t.Fatalf("a clicked lanes row opened mode %d", full.mode())
+	}
+	for _, args := range [][]string{{"--allow-changes", "--studio", "--loop", loop, "--no-open"}, {"--loop", loop, "--no-open"}} {
+		if code, out, errs := w.open(args...); code != exitOK || strings.Contains(out, "Restarted") || w.record() != full {
+			t.Fatalf("%v did not reuse the running panel: %d %s %s", args, code, out, errs)
+		}
+	}
+}
+
 func TestDefaultPanelAndClientArchiveAndUnarchiveAfterReview(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "")
 	w := newPanelControlsWorld(t)
