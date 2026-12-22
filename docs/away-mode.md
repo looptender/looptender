@@ -296,7 +296,7 @@ not judge whether a decision fitted the level: read them.
 While you are away and the device is paired with [Telegram](telegram.md), a
 loop in scope whose own BB thread stops on a permission prompt (BB's
 "approval" interactions: a command, a file change, a permission, a plan or a
-tool) sends one message, once per prompt:
+tool) sends one message for each prompt:
 
 ```text
 Away mode (routine): an agent asks permission
@@ -339,12 +339,41 @@ Allow may cover the rest of this agent's turn in BB.
   (absence, loop, thread, BB's prompt id, kind, class, answer, by, digest,
   time), with no command or path; the prompt's details are kept beside it in
   `away/permission-details/`, readable only by your account, and pruned with
-  the absence's other records. At most 24 prompts are sent per absence. A
-  prompt is recorded before its notice is sent, so a notice Telegram rejects
-  is not sent again and still counts against the 24; it is never asked twice.
-- **Time.** One check reads at most 5 new prompts and spends at most 30
-  seconds on them; a prompt already asked is not read again. Prompts beyond
-  that are left for the next check.
+  the absence's other records. At most 24 prompts are sent per absence, and
+  sending one again does not count twice. A prompt is recorded before its
+  notice is sent, because a tap is matched against that record, and the
+  outcome of each send is recorded after it.
+- **A notice that failed is sent again.** When Telegram rejected it, or no
+  connection was made, it certainly did not arrive. It is sent again at the
+  first check after 1 minute, then 5, 15, 30 and 60 minutes, 6 tries in all,
+  or later when Telegram names a longer wait.
+- **A notice that may have arrived is sent once more.** When the connection
+  broke, no answer came in time, Telegram answered with a server error or
+  Looptender stopped during the send, nobody can tell. A second message costs
+  a glance and a missed prompt can cost hours of waiting, so it goes out once
+  more, ending "Sent again: an earlier copy may have arrived. It is one
+  prompt, answered once." Both copies carry the same reference, so a tap on
+  either answers that one prompt and a tap on the other is refused as already
+  answered. After a second unconfirmed send it is not sent again. An *answer*
+  whose outcome is unknown is still never sent again.
+- **Read again before each resend.** A prompt that was answered, or is no
+  longer waiting in BB, is not sent again. One whose details changed is not
+  sent again either, and is shown as changed.
+- **When a prompt has not reached you.** `away status` and `away summary` name
+  the loop and say which it is: a notice that failed or may not have arrived,
+  with the time of the next try or that you must answer it in BB; prompts not
+  sent yet, over the 24, or whose details BB did not give; or a BB that did
+  not list its prompts. `away status --json` has them as `permissionNotices`.
+  A notice that is not sent again also counts in `forwardsFailed`, which
+  Studio's away summary shows under Telegram. Studio does not show the other
+  cases; the loop itself is under Needs you once a check sees the prompt.
+  The last known state stays in an absence's summary after it ends.
+- **Time.** One check reads at most 5 prompts and spends at most 30 seconds,
+  the last 10 kept for sending. It sends each notice before it reads the next
+  prompt, so slow BB calls delay later prompts and not all of them. A prompt
+  whose read was cut off by a slow list is read first in the next check, and
+  one BB cannot show is read after the others. A single BB call that takes over
+  20 seconds is given up, so that prompt is shown as not sent.
 - **Limits.** Only BB, and only the loop's own BB thread (not its lanes). Any
   session with the `bb` command can already answer a thread's interactions,
   an agent's included; Looptender adds no such ability. Nothing answers a

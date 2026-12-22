@@ -176,7 +176,8 @@ type Summary struct {
 	ForwardsFolded  int          `json:"forwardsFolded,omitempty"`
 	Progress        *ProgressBar `json:"progress,omitempty"`
 
-	UnreadLoops int `json:"-"`
+	UnreadLoops       int      `json:"-"`
+	PermissionNotices []string `json:"-"`
 }
 
 func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {
