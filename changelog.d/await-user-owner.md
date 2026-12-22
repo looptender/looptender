@@ -1,0 +1,1 @@
+- When `await-user` succeeds on an owned loop but cannot verify the caller as the owner or save and read back the withdrawal record, it warns that a person needs to resume the hold.

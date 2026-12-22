@@ -252,14 +252,25 @@ func settleWait(e env, cfg *config.Config, now time.Time) {
 	}
 }
 
-func noteOwnQuestion(cfg *config.Config, before, saved control.File, note string) {
+func noteOwnQuestion(e env, cfg *config.Config, before, saved control.File, note string) {
 	dir := cfg.Loop.StateDir
 	_ = control.RemoveSelfHold(dir, control.OwnQuestionFileName)
+	if before.Ownership == nil {
+		return
+	}
 	if controlCaller(before) != "owner_thread" {
+		e.errf("warning: await-user saved the question but could not verify the caller as the owning thread. --withdraw is unavailable. Only a person can resume this hold.")
 		return
 	}
 	thread, generation := ownerOf(before)
-	_ = recordSelfHold(dir, control.OwnQuestionFileName, control.SelfHold{Thread: thread, Generation: generation, Caller: "owner_thread", SetAt: time.Now().UTC(), Note: note, Before: before}, saved)
+	h := control.SelfHold{Thread: thread, Generation: generation, Caller: "owner_thread", SetAt: time.Now().UTC(), Note: note, Before: before}
+	if err := recordSelfHold(dir, control.OwnQuestionFileName, h, saved); err != nil {
+		e.errf("warning: await-user saved the question but could not save the withdrawal record. Check looptender status. Only a person can resume this hold.")
+		return
+	}
+	if recorded, err := control.LoadSelfHold(dir, control.OwnQuestionFileName); err != nil || recorded == nil {
+		e.errf("warning: await-user saved the question but could not read back the withdrawal record. Check looptender status. Only a person can resume this hold.")
+	}
 }
 
 func withdrawCmd(e env, cfg *config.Config, note string) int {
