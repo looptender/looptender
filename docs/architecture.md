@@ -102,6 +102,7 @@ internal/turnaudit          `cortex audit turns`: no-model turn selection, cappe
 internal/cortexrecords      pure optional Markdown record validation and conflict-preserving private preview; explicit command only, no IO or authority
 internal/cortexjournal      pure memory-journal entries for safe memory writes: the `by` shape, stamp line, digests and unattributed-write comparison; no IO, never note text
 internal/cortexgaps         pure structural memory check: decision-record note references, plus the index check's missing-target and unindexed-note findings; paths and links only, no IO or authority
+internal/cortexplacement    pure index proposals for `cortex index propose`: usage events, notes and records in, lines to add, remove or swap out, with evidence and reasons for proposing nothing; no IO or authority
 internal/cortexsync         pure metadata-only Cortex sync manifest builder and case-collision-aware diff (`BuildManifest`, `Diff`); no IO, no network, no credentials, no prose
 internal/state              state.json, sends.json, progress.json, runs.jsonl, the progress fingerprint, and read-only worktree listings
 internal/window             weekly time windows

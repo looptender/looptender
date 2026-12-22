@@ -37,9 +37,10 @@ func cortexIndexCommand(e env, args []string) int {
 	if len(args) == 0 || args[0] != "check" {
 		if len(args) > 0 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {
 			fmt.Fprintln(e.stdout, cortexIndexUsage)
+			fmt.Fprintln(e.stdout, cortexIndexProposeUsage)
 			return exitOK
 		}
-		e.errf("%s", cortexIndexUsage)
+		e.errf("%s\n%s", cortexIndexUsage, cortexIndexProposeUsage)
 		return exitUsage
 	}
 	fl := flag.NewFlagSet("cortex index check", flag.ContinueOnError)
@@ -123,15 +124,9 @@ func cortexIndexRun(dir string, propose bool) (cortexIndexOutput, string) {
 	if err != nil {
 		return out, "read_refused"
 	}
-	var sup []cortexindex.Supersession
-	if len(recordFiles) > 0 {
-		res, err := cortexrecords.Evaluate(recordFiles)
-		if err != nil {
-			out.RecordsUnread = true
-		} else {
-			sup = recordFileSupersession(res.Records)
-		}
-	}
+	records, unread := evaluateIndexRecords(recordFiles)
+	out.RecordsUnread = unread
+	sup := recordFileSupersession(records)
 	out.Report = cortexindex.Check(cortexindex.Input{Index: index, Files: files, Supersession: sup, Stat: cortexIndexStat(dir)})
 	if !propose {
 		return out, ""
@@ -152,6 +147,17 @@ func cortexIndexRun(dir string, propose bool) (cortexIndexOutput, string) {
 	}
 	out.Written, out.AlreadyProposed = written, existing
 	return out, ""
+}
+
+func evaluateIndexRecords(files []cortexrecords.MarkdownFile) ([]cortexrecords.EvaluatedRecord, bool) {
+	if len(files) == 0 {
+		return nil, false
+	}
+	res, err := cortexrecords.Evaluate(files)
+	if err != nil {
+		return nil, true
+	}
+	return res.Records, false
 }
 
 func recordFileSupersession(records []cortexrecords.EvaluatedRecord) []cortexindex.Supersession {
