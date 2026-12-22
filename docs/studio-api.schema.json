@@ -3803,6 +3803,84 @@
       },
       "additionalProperties": false
     },
+    "workNewCoordinatorModel": {
+      "type": "object",
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewCoordinatorAccount": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "provider",
+        "models",
+        "defaultModel",
+        "efforts",
+        "defaultEffort"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "provider": {
+          "const": "claude-code"
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workNewCoordinatorModel"
+          }
+        },
+        "defaultModel": {
+          "type": "string"
+        },
+        "efforts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "defaultEffort": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "workNewCoordinatorUnavailableAccount": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "reason"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
     "workNewCoordinatorPeer": {
       "type": "object",
       "required": [
@@ -3895,6 +3973,18 @@
             "$ref": "#/$defs/workNewCoordinatorRoute"
           }
         },
+        "accounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workNewCoordinatorAccount"
+          }
+        },
+        "unavailableAccounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/workNewCoordinatorUnavailableAccount"
+          }
+        },
         "peers": {
           "type": "array",
           "items": {
@@ -3936,6 +4026,15 @@
           "type": "string"
         },
         "route": {
+          "type": "string"
+        },
+        "account": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
           "type": "string"
         },
         "agreement": {
@@ -4042,6 +4141,15 @@
         "route": {
           "type": "string"
         },
+        "account": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
         "base": {
           "type": "string"
         },
@@ -4119,6 +4227,9 @@
           "enum": [
             "project",
             "route",
+            "account",
+            "model",
+            "effort",
             "agreement",
             "goal",
             "toolchains",
