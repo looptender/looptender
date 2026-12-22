@@ -1859,7 +1859,7 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	cause := ""
 	switch {
 	case hold != nil && hold.Requested:
-		n.Waiting, n.Reason = "asked", "A request file in the loop's own folder asked for a person; its note says what for. An answer in the conversation does not lift the hold: a person resumes it."
+		n.Waiting, n.Reason = "asked", "A request file in the loop's own folder asked for a person; its note says what for. "+awaitStaysText
 	case hold != nil && hold.Marked:
 		switch n.By = dockBy(hold.Caller); n.By {
 		case "owner_thread":
