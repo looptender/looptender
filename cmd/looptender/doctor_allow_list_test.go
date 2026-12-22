@@ -6,11 +6,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
-	"github.com/looptender/looptender/internal/state"
 )
 
 const exampleLooptender = "/opt/example/bin/looptender"
@@ -34,7 +32,7 @@ func allowListCheck(t *testing.T, f *doctorFixture) *doctorCheck {
 	return nil
 }
 
-func allowListFixture(t *testing.T, role, mode string, extra []string) *doctorFixture {
+func allowListFixture(t *testing.T, coordinator bool, mode string, extra []string) *doctorFixture {
 	t.Helper()
 	f := newDoctorFixture(t)
 	root, err := filepath.EvalSymlinks(f.root)
@@ -47,15 +45,10 @@ func allowListFixture(t *testing.T, role, mode string, extra []string) *doctorFi
 	f.loop["adapter"], f.loop["provider"] = "claude", "claude-code"
 	f.loop["claude"] = map[string]any{"cli": f.executable, "workdir": f.root, "permission_mode": mode, "extra_args": extra}
 	f.loop["prompt"] = prompt.GeneratedPrompt("'"+exampleLooptender+"'", "'/opt/example/loop/looptender.yaml'", "Coordinate the fictional example task.")
-	f.save(t)
-	if role != "" {
-		if err := os.MkdirAll(f.state, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := state.SaveLoopRole(f.state, state.LoopRole{Role: role}, time.Now()); err != nil {
-			t.Fatal(err)
-		}
+	if coordinator {
+		f.loop["lanes_own_folders_only"] = true
 	}
+	f.save(t)
 	return f
 }
 
@@ -97,7 +90,7 @@ func TestDoctorCoordinatorAllowList(t *testing.T) {
 		{"rules in a settings argument", "acceptEdits", []string{"--settings", "/opt/example/settings.json"}, "unavailable", "--settings"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got := allowListCheck(t, allowListFixture(t, state.RoleCoordinator, c.mode, c.args))
+			got := allowListCheck(t, allowListFixture(t, true, c.mode, c.args))
 			if got == nil || got.Status != c.want || !strings.Contains(got.Message, c.text) {
 				t.Fatalf("got %+v, want %s with %q", got, c.want, c.text)
 			}
@@ -112,12 +105,11 @@ func TestDoctorCoordinatorAllowList(t *testing.T) {
 }
 
 func TestDoctorAllowListAppliesToCoordinatorsOnly(t *testing.T) {
-	for _, role := range []string{"", state.RoleTask} {
-		if got := allowListCheck(t, allowListFixture(t, role, "acceptEdits", nil)); got != nil {
-			t.Fatalf("role %q was checked: %+v", role, got)
-		}
+	f := allowListFixture(t, false, "acceptEdits", nil)
+	if got := allowListCheck(t, f); got != nil {
+		t.Fatalf("a task loop was checked: %+v", got)
 	}
-	f := allowListFixture(t, "", "acceptEdits", nil)
+	f = allowListFixture(t, false, "acceptEdits", nil)
 	if err := nativelane.Enable(f.state, 1, 2, "claude-code"); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +119,7 @@ func TestDoctorAllowListAppliesToCoordinatorsOnly(t *testing.T) {
 }
 
 func TestDoctorAllowListNeedsTheGeneratedWakePolicy(t *testing.T) {
-	f := allowListFixture(t, state.RoleCoordinator, "acceptEdits", nil)
+	f := allowListFixture(t, true, "acceptEdits", nil)
 	f.loop["prompt"] = "Coordinate the fictional example task."
 	f.save(t)
 	if got := allowListCheck(t, f); got == nil || got.Status != "unavailable" {

@@ -43,7 +43,7 @@ For a headless Claude Code, Codex, Grok Build or Antigravity route whose working
 
 ## Coordinator allow-list (unreleased)
 
-A wake policy tells the agent to run looptender by the program's path, for example `/opt/example/bin/looptender complete -c ...`. A Claude Code rule for the bare name, `Bash(looptender:*)`, does not match that, so the command can be refused. For each Claude Code route of a coordinator, `agent.<target>.allow_list` compares `--allowedTools` and `--disallowedTools` in the route's `extra_args` with the commands in the wake policy: `complete`, `await-user` and `cortex recall`. A loop is a coordinator here when its recorded role is coordinator or its native lanes are on.
+A wake policy tells the agent to run looptender by the program's path, for example `/opt/example/bin/looptender complete -c ...`. A Claude Code rule for the bare name, `Bash(looptender:*)`, does not match that, so the command can be refused. For each Claude Code route of a coordinator, `agent.<target>.allow_list` compares `--allowedTools` and `--disallowedTools` in the route's `extra_args` with the commands in the wake policy: `complete`, `await-user` and `cortex recall`. A loop is a coordinator here when its configuration has `lanes_own_folders_only: true`, which `init --role coordinator` writes, or its native lanes are on. The recorded role is a display label and is not read, so a coordinator set up by hand with neither is not checked.
 
 | Status | When |
 | --- | --- |

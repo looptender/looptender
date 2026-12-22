@@ -9,7 +9,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
-	"github.com/looptender/looptender/internal/state"
 )
 
 const allowListSettingsNote = " Only the route's own arguments were compared: Claude Code's settings files, which can also hold rules, were not read."
@@ -81,7 +80,7 @@ func doctorCoordinatorAllowList(r *doctorReport, id string, a config.Agent, l co
 }
 
 func coordinatesLanes(l config.Loop) bool {
-	if role, err := state.LoadLoopRole(l.StateDir); err == nil && role != nil && role.Role == state.RoleCoordinator {
+	if l.LanesOwnFoldersOnly {
 		return true
 	}
 	f, _, err := nativelane.Load(l.StateDir)
