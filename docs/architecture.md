@@ -69,7 +69,7 @@ internal/cloud              online Studio prototype client, off by default: the 
 internal/adapter            the Adapter interface and the code-to-class mapping
 internal/adapter/bb         BB threads over the bb CLI's JSON
 internal/adapter/process    any session described by three commands
-internal/adapter/runner     headless turns, run detached; one Spec per agent (Claude Code, Codex)
+internal/adapter/runner     headless turns, run detached; one Spec per agent (Claude Code, Codex); also the person-started check of an installed Claude Code version, against a fake loopback endpoint in the macOS sandbox. internal/config keeps its result (claude-versions.json, under its own lock)
 internal/adapter/contract   the runner contract as data: one declaration per registered adapter of start, resume, prompt, completion, waiting, errors, limits, stop, self-supervision and continuity; imports nothing from looptender and grants nothing
 internal/adapter/factory    builds the adapter for an agent definition
 internal/adapter/conformance  the adapter contract as cases that run against any adapter; used by the test suite and by `adapter check`, which runs only the case that reads; see adapters.md

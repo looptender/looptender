@@ -320,7 +320,11 @@ Rules:
   with `turnsVersionNotChecked` or `turnsTotalNotConfirmed` it may be too high,
   so "at least" is wrong. A turn in `turnsToAnswer` with an `estimatedCostUsd`
   says the same with `priceBasis` and `costCounted`; it is a plain estimate only
-  with `list` and `first_turn` or `difference`. Route
+  with `list` and `first_turn` or `difference`. Two newer `costCounted` values,
+  `full_version_failed_on_device` and `difference_checked_on_device`, come from
+  this device's [own version check](api-routes.md#check-the-installed-claude-code-yourself);
+  a surface that does not know them treats them as `full_total_not_confirmed`,
+  as the schema says. Route
   ids and the full `hold` need identifiers on. See
   [API routes](api-routes.md#where-the-spend-is-shown).
 - **Names.** `provider` is the identifier (`claude-code`, `codex`,

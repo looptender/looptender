@@ -2447,14 +2447,27 @@ It starts a fake endpoint on the loopback interface and runs `claude`, the
 version question included, with an
 empty environment, a scratch home and account folder, and an `apiKeyHelper` that
 prints a fictional key. `sandbox-exec` refuses every connection except the one
-to that endpoint, name lookups included, and refuses reads of your home folder
-and the keychain command. The first test proves that with a connection that must
+to that endpoint, name lookups included, and refuses reads of your home folder,
+the keychain command, direct calls to the keychain services, and the system
+programs that could open an address outside the sandbox (`open`, `osascript`,
+`launchctl`). The first test proves that with a connection that must
 fail and one that must work. It takes about five minutes, because Claude Code
 retries a 401 and a 403 for that long. Looptender subtracts a resumed session's earlier total only for the Claude Code
 versions in `claudeSessionTotalVersions`
 (`internal/adapter/runner/claude.go`). To add one, point
 `LOOPTENDER_DEVICE_CLAUDE` at that version's program, run every `TestDevice`
 test, and add the version only if they all pass.
+
+`looptender metered check-version` runs the same cases, except the failure
+statuses and the refusal: both use `internal/adapter/runner/claude_check.go`.
+`TestTheCheck...` and its neighbours in `claude_check_darwin_test.go` run that
+code in the real macOS sandbox with a stand-in program (the test binary under
+another name), so they need no Claude Code and are not opt-in. They cover a
+program that passes, one that fails each case, one that tries another
+connection, one that is stopped and one that changes. They run on macOS only, so
+a draft pull request, which skips the Mac jobs, does not run them. If a change
+alters what the cases ask of Claude Code, raise `ClaudeCheckRevision` in
+`internal/config/claude_versions.go`: passes from another revision stop counting.
 
 ## Offline packaging and upstream canary checks in CI (unreleased)
 

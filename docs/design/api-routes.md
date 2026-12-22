@@ -395,7 +395,13 @@ health checks, BB thread routes or the device-wide budget.
 
 ## Checking a Claude Code version on your own device
 
-Decided 2026-12-15 (questions 13 and 14 below); not built yet.
+Decided 2026-12-15 (questions 13 and 14 below). The command, the device record,
+how turns count by it, and what `metered show` and `doctor` say are built and
+unreleased ([how to use it](../api-routes.md#check-the-installed-claude-code-yourself)).
+They are tested with a stand-in program only; nobody has run the command on a
+real Claude Code yet. Not built: counts of their own in the JSON output and
+Studio (`turnsVersionNotChecked` includes a failure there), a hold's text that
+names the command, and a check on Linux or Windows.
 
 Looptender subtracts a resumed session's earlier total only on Claude Code
 versions its release lists. After Claude Code updates itself, a resumed metered
