@@ -382,7 +382,9 @@ folder can stay in your temporary folder; it holds nothing of yours.
   this device, even if a release lists its version, marked "counted in full,
   version failed the check on this device". Only a later check that passes
   clears it; `--remove` does not. `metered show` and `doctor` keep naming it.
-- **A check that cannot finish** changes nothing. Neither does one whose program
+- **A check that cannot finish** changes nothing. That includes a turn that
+  never asks the fake endpoint, or that ends in an error the endpoint did not
+  send: the sandbox may have caused it, so it says nothing about the version. Neither does one whose program
   is a script or a launcher, or changed while it was being checked.
 - **The record** is `claude-versions.json` in your user configuration directory:
   version, SHA-256, date, Looptender version, the check's revision, the result

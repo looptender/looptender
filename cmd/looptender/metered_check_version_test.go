@@ -138,6 +138,11 @@ func TestAFailureIsRecordedWithoutAskingAndRemoveKeepsIt(t *testing.T) {
 	if code, out := f.run(context.Background(), nil); code == exitOK || !strings.Contains(out, "nothing recorded") || len(f.recorded(t)) != 1 {
 		t.Errorf("%d %s", code, out)
 	}
+	f.err, f.change, f.result.SHA256 = nil, errors.New("the program changed"), strings.Repeat("b", 64)
+	if code, out := f.run(context.Background(), nil); code == exitOK || !strings.Contains(out, "nothing recorded") || len(f.recorded(t)) != 1 {
+		t.Errorf("a failure of a program that changed: %d %s", code, out)
+	}
+	f.change, f.result.SHA256 = nil, strings.Repeat("a", 64)
 	f.result.FailedCase, f.err, f.at, f.answer = "", nil, f.at.Add(time.Hour), strings.NewReader("y\n")
 	if code, out := f.run(context.Background(), nil); code != exitOK || !f.recorded(t)[0].Passed {
 		t.Errorf("%d %s", code, out)

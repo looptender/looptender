@@ -237,6 +237,8 @@ type deviceEndpoint struct {
 	mu       sync.Mutex
 	answer   deviceAnswer
 	requests []deviceRequest
+	served   int
+	refused  int
 }
 
 func newDeviceEndpoint() (*deviceEndpoint, error) {
@@ -262,6 +264,12 @@ func (e *deviceEndpoint) seen() []deviceRequest {
 	return append([]deviceRequest(nil), e.requests...)
 }
 
+func (e *deviceEndpoint) counts() (served, refused int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.served, e.refused
+}
+
 func (e *deviceEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Model  string `json:"model"`
@@ -277,6 +285,12 @@ func (e *deviceEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 	a, n := e.answer, len(e.requests)
 	if a.limitAfter > 0 && n > a.limitAfter {
 		a = deviceError(429, "rate_limit_error")
+	}
+	if r.URL.Path == "/v1/messages" {
+		e.served++
+		if a.status != 0 && a.status != http.StatusOK {
+			e.refused++
+		}
 	}
 	e.mu.Unlock()
 	if r.URL.Path != "/v1/messages" {
@@ -491,7 +505,8 @@ func (d deviceClaude) send(ctx context.Context, model string, budget float64) (*
 	return h, nil
 }
 
-func (d deviceClaude) turn(ctx context.Context, model string, budget float64) (deviceTurn, error) {
+func (b *deviceBench) turn(ctx context.Context, d deviceClaude, model string, budget float64) (deviceTurn, error) {
+	served, refused := b.counts()
 	h, err := d.send(ctx, model, budget)
 	if err != nil {
 		return deviceTurn{}, err
@@ -503,6 +518,13 @@ func (d deviceClaude) turn(ctx context.Context, model string, budget float64) (d
 	r, ok := ParseClaudeResult(st.Stdout)
 	if !ok {
 		return deviceTurn{}, errors.New("a turn ended without a result")
+	}
+	servedNow, refusedNow := b.counts()
+	if servedNow == served {
+		return deviceTurn{}, errors.New("a turn ended without asking the fake endpoint anything")
+	}
+	if (r.IsError || r.Subtype != "success") && r.Subtype != "error_max_budget_usd" && refusedNow == refused {
+		return deviceTurn{}, errors.New("a turn ended in an error the fake endpoint did not send, which the sandbox may have caused")
 	}
 	return deviceTurn{h, st, r}, nil
 }
@@ -540,7 +562,7 @@ func (b *deviceBench) resumedSession(ctx context.Context, d deviceClaude) error 
 	b.set(deviceAnswer{stop: "end_turn", input: 100000, output: 1000})
 	session := ""
 	for i := 1; i <= 3; i++ {
-		t, err := d.turn(ctx, deviceModel, 0.30)
+		t, err := b.turn(ctx, d, deviceModel, 0.30)
 		if err != nil {
 			return err
 		}
@@ -563,13 +585,13 @@ func (b *deviceBench) resumedSession(ctx context.Context, d deviceClaude) error 
 			return fail(i, why)
 		}
 	}
-	return b.onlyTheFictionalKey(CaseResumedSession)
+	return b.onlyTheFictionalKey()
 }
 
-func (b *deviceBench) onlyTheFictionalKey(name string) error {
+func (b *deviceBench) onlyTheFictionalKey() error {
 	for _, r := range b.seen() {
 		if r.path == "/v1/messages" && r.key != deviceKey {
-			return &caseFailure{name, "a request did not carry the helper's key"}
+			return errors.New("a request did not carry the fictional key")
 		}
 	}
 	return nil
@@ -577,7 +599,7 @@ func (b *deviceBench) onlyTheFictionalKey(name string) error {
 
 func (b *deviceBench) capStopsATurn(ctx context.Context, d deviceClaude) error {
 	b.set(deviceAnswer{stop: "tool_use", tool: true, input: 100000, output: 1000})
-	t, err := d.turn(ctx, deviceModel, 0.30)
+	t, err := b.turn(ctx, d, deviceModel, 0.30)
 	if err != nil {
 		return err
 	}
@@ -587,7 +609,7 @@ func (b *deviceBench) capStopsATurn(ctx context.Context, d deviceClaude) error {
 	if why := t.costs(0.42, decide.PriceListed, countedAsDifference...); why != "" {
 		return &caseFailure{CaseCap, why}
 	}
-	return b.onlyTheFictionalKey(CaseCap)
+	return b.onlyTheFictionalKey()
 }
 
 func (b *deviceBench) unpricedModel(ctx context.Context) error {
@@ -597,7 +619,7 @@ func (b *deviceBench) unpricedModel(ctx context.Context) error {
 		if err != nil {
 			return deviceTurn{}, err
 		}
-		return d.turn(ctx, model, 0)
+		return b.turn(ctx, d, model, 0)
 	}
 	guessed := func(when string, t deviceTurn) error {
 		if !strings.Contains(string(t.status.Stdout), `"costBasis":"unknown"`) {
@@ -615,7 +637,7 @@ func (b *deviceBench) unpricedModel(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	t, err := gateway.turn(ctx, deviceOtherModel, 0)
+	t, err := b.turn(ctx, gateway, deviceOtherModel, 0)
 	if err != nil {
 		return err
 	}
@@ -645,7 +667,7 @@ func (b *deviceBench) unpricedModel(ctx context.Context) error {
 		}
 	}
 	b.set(deviceAnswer{stop: "end_turn", input: 100000, output: 1000})
-	if t, err = gateway.turn(ctx, deviceModel, 0.30); err != nil {
+	if t, err = b.turn(ctx, gateway, deviceModel, 0.30); err != nil {
 		return err
 	}
 	if earlier, ok := t.result.models()[deviceOtherModel]; !ok || earlier.Basis != "" || earlier.USD <= 0 {

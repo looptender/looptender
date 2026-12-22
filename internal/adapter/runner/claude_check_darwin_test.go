@@ -138,10 +138,13 @@ func TestACheckThatCannotFinishHasNoResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, tc := range map[string]struct{ program, why string }{
-		"a script":  {script, "a script or a launcher"},
-		"nothing":   {filepath.Join(t.TempDir(), "claude"), "could not be found"},
-		"a folder":  {t.TempDir(), "not a regular file"},
-		"no result": {checkStandIn(t, "silent"), "without a result"},
+		"a script":                    {script, "a script or a launcher"},
+		"nothing":                     {filepath.Join(t.TempDir(), "claude"), "could not be found"},
+		"a folder":                    {t.TempDir(), "not a regular file"},
+		"no result":                   {checkStandIn(t, "silent"), "without a result"},
+		"an error the sandbox caused": {checkStandIn(t, "needs-the-keychain"), "the sandbox may have caused"},
+		"no request":                  {checkStandIn(t, "asks-nothing"), "without asking"},
+		"no key":                      {checkStandIn(t, "loses-the-key"), "did not carry the fictional key"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			left := scratchIn(t)

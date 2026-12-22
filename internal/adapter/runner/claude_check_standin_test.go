@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -50,6 +51,8 @@ func checkStandInAnswer(behaviour string, args []string) string {
 		time.Sleep(time.Minute)
 	case "silent":
 		return "example text that is not a result"
+	case "asks-nothing":
+		return `{"type":"result","subtype":"success","is_error":false,"session_id":"` + sessionForCheck + `","total_cost_usd":0,"usage":{},"modelUsage":{}}`
 	case "reaches-out":
 		address, _ := os.ReadFile(filepath.Join(beside, "address"))
 		_, err := net.DialTimeout("tcp", string(address), 2*time.Second)
@@ -74,6 +77,9 @@ func checkStandInAnswer(behaviour string, args []string) string {
 	for n := 0; n < 10; n++ {
 		req, _ := http.NewRequest(http.MethodPost, settings.Env["ANTHROPIC_BASE_URL"]+"/v1/messages", strings.NewReader(fmt.Sprintf(`{"model":%q}`, model)))
 		req.Header.Set("X-Api-Key", strings.TrimPrefix(settings.Helper, "echo "))
+		if behaviour == "loses-the-key" {
+			req.Header.Del("X-Api-Key")
+		}
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {
 			return err.Error()
@@ -90,6 +96,9 @@ func checkStandInAnswer(behaviour string, args []string) string {
 		if res.StatusCode != http.StatusOK {
 			subtype, status = "error_during_execution", res.StatusCode
 			break
+		}
+		if behaviour == "needs-the-keychain" && exec.Command("/usr/bin/security", "help").Run() != nil {
+			return `{"type":"result","subtype":"success","is_error":true,"session_id":"` + sessionForCheck + `","total_cost_usd":0,"usage":{},"modelUsage":{}}`
 		}
 		tokens += body.Usage.Input + body.Usage.Output
 		cost += float64(body.Usage.Input)*2e-6 + float64(body.Usage.Output)*1e-5
