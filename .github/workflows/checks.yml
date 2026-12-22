@@ -686,7 +686,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15]
-    needs: [plan, checks, race, bb-plugin, rollback-release, windows-acl, windows-tasks, windows-runs, windows-processes]
+    needs: [plan, checks, macos-unstarted, checks-second, macos-unstarted-second, checks-third, race, bb-plugin, rollback-release, windows-acl, windows-tasks, windows-runs, windows-processes]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -712,7 +712,7 @@ jobs:
       contents: read
       actions: read
     timeout-minutes: 30
-    steps:
+    steps: &other-checks-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -930,3 +930,78 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LIMIT_MINUTES: "30"
         run: bash scripts/ci-timeout-note.sh
+
+  macos-unstarted:
+    name: "${{ inputs.base && 'Scope preview - ' || '' }}Did Other checks (macos-26) get a runner"
+    needs: [plan, checks]
+    if: ${{ !cancelled() && contains(fromJSON('["abandoned", "cancelled"]'), needs.checks.result) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 5
+    outputs:
+      unstarted: ${{ steps.look.outputs.unstarted }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ask GitHub whether the cancelled macOS job ever got a runner
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: "${{ inputs.base && 'Scope preview - ' || '' }}Other checks (macos-26)"
+          SIBLING_NAMES: "${{ inputs.base && 'Scope preview - ' || '' }}Other checks (ubuntu-24.04)"
+        run: python3 scripts/ci-macos-unstarted.py
+
+  checks-second:
+    name: "${{ inputs.base && 'Scope preview - ' || '' }}Other checks (${{ matrix.os }}, second try)"
+    needs: [plan, macos-unstarted]
+    if: ${{ !cancelled() && needs.macos-unstarted.outputs.unstarted == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 30
+    steps: *other-checks-steps
+
+  macos-unstarted-second:
+    name: "${{ inputs.base && 'Scope preview - ' || '' }}Did Other checks (macos-26, second try) get a runner"
+    needs: [plan, checks-second]
+    if: ${{ !cancelled() && contains(fromJSON('["abandoned", "cancelled"]'), needs.checks-second.result) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 5
+    outputs:
+      unstarted: ${{ steps.look.outputs.unstarted }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ask GitHub whether the cancelled macOS job ever got a runner
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: "${{ inputs.base && 'Scope preview - ' || '' }}Other checks (macos-26, second try)"
+        run: python3 scripts/ci-macos-unstarted.py
+
+  checks-third:
+    name: "${{ inputs.base && 'Scope preview - ' || '' }}Other checks (${{ matrix.os }}, third try)"
+    needs: [plan, macos-unstarted-second]
+    if: ${{ !cancelled() && needs.macos-unstarted-second.outputs.unstarted == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 30
+    steps: *other-checks-steps

@@ -212,7 +212,44 @@ def validate_swift_cache_save(text):
     assert steps.index(save) > max(i for i, s in enumerate(steps) if 'swift test --package-path integrations/macos' in s), 'Swift cache save must follow the Swift tests'
 
 
+LATER_TRIES = (
+    ('macos-unstarted', 'checks', 'checks-second', 'Other checks (macos-26)', 'second'),
+    ('macos-unstarted-second', 'checks-second', 'checks-third', 'Other checks (macos-26, second try)', 'third'),
+)
+LATER_TRY_JOBS = {name for look, _, again, _, _ in LATER_TRIES for name in (look, again)}
+PREVIEW = "${{ inputs.base && 'Scope preview - ' || '' }}"
+READ_ONLY = '    permissions:\n      contents: read\n      actions: read\n'
+
+
+def validate_later_tries(text):
+    jobs = dict(workflow_jobs(text))
+    first = jobs['checks']
+    assert '\n    steps: &other-checks-steps\n' in first, 'later tries must share the steps of the first'
+    limit = re.search(r'^    timeout-minutes: \d+$', first, re.M)[0]
+    assert (GATE.SECOND_TRIES == tuple((tried, look, again) for look, tried, again, _, _ in LATER_TRIES)), 'the gate must know the same tries'
+    for look, tried, again, name, word in LATER_TRIES:
+        asked, retried = jobs[look], jobs[again]
+        assert f'    needs: [plan, {tried}]\n' in asked, f'{look} must follow {tried}'
+        results = ', '.join(f'"{result}"' for result in GATE.NEVER_STARTED_RESULTS)
+        assert f"    if: ${{{{ !cancelled() && contains(fromJSON('[{results}]'), needs.{tried}.result) }}}}\n" in asked, f'{look} must run only when {tried} did not finish'
+        assert f'          JOB_NAME: "{PREVIEW}{name}"\n' in asked, f'{look} must ask about {name}'
+        if tried == 'checks':
+            assert f'          SIBLING_NAMES: "{PREVIEW}Other checks (ubuntu-24.04)"\n' in asked, f'{look} must require the Ubuntu leg'
+        assert '      unstarted: ${{ steps.look.outputs.unstarted }}\n' in asked, f'{look} must report what it found'
+        assert re.search(r'^        run: python3 scripts/ci-macos-unstarted\.py$', asked, re.M), f'{look} must use the tested script'
+        assert f'    needs: [plan, {look}]\n' in retried, f'{again} must follow {look}'
+        assert f"    if: ${{{{ !cancelled() && needs.{look}.outputs.unstarted == 'true' }}}}\n" in retried, f'{again} must run only when no runner was given'
+        assert f'    name: "{PREVIEW}Other checks (${{{{ matrix.os }}}}, {word} try)"\n' in retried, f'{again} must say which try it is'
+        assert '        os: [macos-26]\n' in retried, f'{again} must use the same image'
+        assert limit in retried.splitlines(), f'{again} must have the time limit of the first'
+        assert re.search(r'^    steps: \*other-checks-steps$', retried, re.M), f'{again} must run every step of the first'
+        for body in (asked, retried):
+            assert READ_ONLY in body and ': write' not in body, 'later tries must only read'
+            assert 'continue-on-error' not in body, 'later tries cannot be optional'
+
+
 def validate(text):
+    validate_later_tries(text)
     validate_go_caches(text)
     validate_continue_on_error(text)
     validate_time_limit_notes(text)
@@ -258,7 +295,7 @@ def validate(text):
     assert re.search(r'^        run: python3 scripts/ci-gate\.py$', gate[1], re.M), 'the gate must use the tested decision script'
     assert 'NEEDS: ${{ toJSON(needs) }}' in gate[1], 'the gate must read every needed job result'
     body = text.split('\njobs:\n', 1)[1]
-    for job in sorted(jobs - {'plan'}):
+    for job in sorted(jobs - {'plan'} - LATER_TRY_JOBS):
         part = re.search(r'^  ' + job + r':\n(.*?)(?=^  [a-z][a-z-]*:|\Z)', body, re.M | re.S)[1]
         flag = JOB_FLAGS[job]
         want_if = f"if: needs.plan.outputs.duplicate != 'true' && needs.plan.outputs.{flag} != 'false'"
@@ -396,6 +433,24 @@ class WorkflowTests(unittest.TestCase):
             with self.subTest(mutation=name), self.assertRaises(AssertionError):
                 check(changed)
 
+    def test_later_tries_and_mutations(self):
+        validate_later_tries(WORKFLOW)
+        cut = WORKFLOW.index('\n  macos-unstarted:\n')
+        for name, old, new in (
+                ('fewer-steps', '    steps: *other-checks-steps', '    steps: []'),
+                ('always', "needs.macos-unstarted.outputs.unstarted == 'true'", "needs.checks.result != 'success'"),
+                ('failure-retried', '["abandoned", "cancelled"]', '["abandoned", "cancelled", "failure"]'),
+                ('other-image', '        os: [macos-26]', '        os: [ubuntu-24.04]'),
+                ('write', '      actions: read', '      actions: write'),
+                ('optional', '    timeout-minutes: 30\n', '    timeout-minutes: 30\n    continue-on-error: true\n'),
+                ('limit', '    timeout-minutes: 30\n', '    timeout-minutes: 60\n'),
+                ('no-sibling', '          SIBLING_NAMES', '          IGNORED'),
+                ('script', 'python3 scripts/ci-macos-unstarted.py', 'echo "unstarted=true" >> "$GITHUB_OUTPUT"')):
+            later = WORKFLOW[cut:]
+            self.assertIn(old, later)
+            with self.subTest(mutation=name), self.assertRaises(AssertionError):
+                validate_later_tries(WORKFLOW[:cut] + later.replace(old, new, 1))
+
     def test_current_workflow(self):
         validate(WORKFLOW)
         validate_cache_warm(WARM, WORKFLOW)
@@ -447,7 +502,7 @@ class WorkflowTests(unittest.TestCase):
             GATE.JOB_PLAN_FLAGS.clear(); GATE.JOB_PLAN_FLAGS.update(saved)
 
     def test_a_gate_missing_a_job_is_rejected(self):
-        for job in ('bb-plugin', 'windows-acl', 'windows-tasks', 'windows-processes', 'race', 'checks'):
+        for job in ('bb-plugin', 'windows-acl', 'windows-tasks', 'windows-processes', 'race', 'checks', 'checks-second', 'checks-third', 'macos-unstarted'):
             with self.subTest(job=job), self.assertRaises(AssertionError):
                 validate(re.sub(r'^(    needs: \[.*)\b' + job + r'\b,? ?(.*\])$', r'\1\2', WORKFLOW, count=1, flags=re.M)
                          .replace(', ]', ']'))

@@ -12,7 +12,7 @@ def load(name):
     return module
 
 
-plan, gate = load('ci-plan'), load('ci-gate')
+plan, gate, unstarted = load('ci-plan'), load('ci-gate'), load('ci-macos-unstarted')
 NEVER = lambda: None
 
 
@@ -371,6 +371,94 @@ class GateTests(unittest.TestCase):
 
     def test_a_gate_that_waits_for_nothing_but_the_plan_fails(self):
         self.assertFalse(gate.verdict(needs())[0])
+
+
+def tries(checks, look='skipped', second='skipped', look_second='skipped', third='skipped', said='true', said_second='true', **others):
+    base = needs(**{'race': 'success', 'checks': checks, 'macos-unstarted': look, 'checks-second': second,
+                    'macos-unstarted-second': look_second, 'checks-third': third, **others})
+    for name, value in (('macos-unstarted', said), ('macos-unstarted-second', said_second)):
+        if base[name]['result'] == 'success':
+            base[name]['outputs'] = {'unstarted': value}
+    return base
+
+
+class SecondTryGateTests(unittest.TestCase):
+    def test_no_second_try_is_needed_when_the_first_passed_or_was_planned_away(self):
+        self.assertTrue(gate.verdict(tries('success'))[0])
+        self.assertTrue(gate.verdict(tries('skipped', _run_checks='false'))[0])
+        self.assertTrue(gate.verdict(tries('skipped', race='skipped', _duplicate='true'))[0])
+
+    def test_a_later_try_that_passed_replaces_one_that_got_no_runner(self):
+        for word in ('abandoned', 'cancelled'):
+            with self.subTest(word=word):
+                self.assertTrue(gate.verdict(tries(word, 'success', 'success'))[0])
+                self.assertTrue(gate.verdict(tries(word, 'success', word, 'success', 'success'))[0])
+
+    def test_no_unrun_or_failed_check_ever_passes(self):
+        for name, case in {
+                'no runner and no other try': tries('abandoned'),
+                'cancelled and no other try': tries('cancelled'),
+                'the look failed': tries('abandoned', 'failure'),
+                'the look said it had started': tries('cancelled', 'success', said='false'),
+                'the look said nothing': tries('cancelled', 'success', said=''),
+                'the look said it had started and a later try passed': tries('cancelled', 'success', 'success', said='false'),
+                'real failure first': tries('failure'),
+                'real failure first and a later try passed': tries('failure', 'success', 'success'),
+                'real failure on the second try': tries('abandoned', 'success', 'failure'),
+                'second try timed out': tries('abandoned', 'success', 'cancelled', 'success', said_second='false'),
+                'second try skipped': tries('abandoned', 'success', 'skipped'),
+                'real failure on the third try': tries('abandoned', 'success', 'abandoned', 'success', 'failure'),
+                'no runner three times': tries('abandoned', 'success', 'abandoned', 'success', 'abandoned'),
+                'third try skipped': tries('abandoned', 'success', 'abandoned', 'success', 'skipped'),
+                'another job failed': tries('abandoned', 'success', 'success', race='failure'),
+                'another job got no runner': tries('success', race='abandoned')}.items():
+            with self.subTest(name=name):
+                self.assertFalse(gate.verdict(case)[0])
+
+
+MAC, UBUNTU = 'Other checks (macos-26)', 'Other checks (ubuntu-24.04)'
+
+
+def job(name=MAC, status='completed', conclusion='cancelled', steps=(), runner_id=0):
+    return {'name': name, 'status': status, 'conclusion': conclusion, 'steps': list(steps), 'runner_id': runner_id}
+
+
+class UnstartedTests(unittest.TestCase):
+    ubuntu = job(UBUNTU, conclusion='success', steps=[{'name': 'x'}], runner_id=7)
+
+    def test_only_a_cancelled_job_with_no_runner_and_no_steps_never_started(self):
+        self.assertTrue(unstarted.decide([job(), self.ubuntu], MAC, [UBUNTU])[0])
+        for change in ({'conclusion': 'failure'}, {'conclusion': 'success'}, {'conclusion': None, 'status': 'queued'},
+                       {'steps': [{'name': 'Set up job'}]}, {'runner_id': 9}, {'runner_id': None}):
+            with self.subTest(change=change):
+                self.assertFalse(unstarted.decide([job(**change), self.ubuntu], MAC, [UBUNTU])[0])
+        missing = job()
+        del missing['steps']
+        self.assertFalse(unstarted.decide([missing, self.ubuntu], MAC, [UBUNTU])[0])
+
+    def test_a_missing_repeated_or_failing_neighbour_means_no_other_try(self):
+        for jobs in ([], [self.ubuntu], [job(), job(), self.ubuntu], [job()],
+                     [job(), job(UBUNTU, conclusion='failure', steps=[{}], runner_id=7)]):
+            with self.subTest(jobs=len(jobs)):
+                self.assertFalse(unstarted.decide(jobs, MAC, [UBUNTU])[0])
+
+    def test_an_answer_that_lags_is_read_again_and_an_unreadable_one_is_doubt(self):
+        answers = [ValueError('x'), [job(status='in_progress')], [job()]]
+
+        def read():
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        pauses = []
+        self.assertEqual(unstarted.read_settled_jobs(read, [MAC], pauses.append), ([job()], ''))
+        self.assertEqual(len(pauses), 2)
+
+        def broken():
+            raise ValueError('x')
+        jobs, problem = unstarted.read_settled_jobs(broken, [MAC], pauses.append)
+        self.assertIsNone(jobs)
+        self.assertIn('could not be read', problem)
 
 
 if __name__ == '__main__':
