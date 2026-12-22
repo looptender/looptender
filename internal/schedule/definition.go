@@ -21,7 +21,7 @@ const (
 	MaxPromptBytes = 256 << 10
 	DefaultTimeout = 30 * time.Minute
 	MaxTimeout     = 4 * time.Hour
-	minTimeout     = time.Minute
+	MinTimeout     = time.Minute
 	maxPathLength  = 4096
 )
 
@@ -53,6 +53,8 @@ func StandardRoutes(id string) (Route, error) {
 	return Route{ID: r.ID, Provider: r.Provider, Model: r.Model, Effort: r.Effort, AccountDir: r.AccountDir}, nil
 }
 
+func SupportsProvider(provider string) bool { return supportedProviders[provider] }
+
 func checkRoute(r Route) error {
 	if !supportedProviders[r.Provider] {
 		return fmt.Errorf("route %q uses provider %q; owned schedules run claude-code or codex", r.ID, r.Provider)
@@ -65,14 +67,18 @@ func ReadPrompt(path string) ([]byte, string, error) {
 		return nil, "", errors.New("the prompt file must be an absolute path")
 	}
 	raw, err := textfile.ReadRegular(path, MaxPromptBytes)
-	if errors.Is(err, textfile.ErrTooLarge) {
-		return nil, "", fmt.Errorf("the prompt file is larger than %d KiB", MaxPromptBytes>>10)
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, textfile.ErrTooLarge) {
 		return nil, "", errors.New("the prompt file cannot be read as a regular file")
 	}
+	return checkPrompt("the prompt file", raw, err != nil)
+}
+
+func checkPrompt(what string, raw []byte, tooLarge bool) ([]byte, string, error) {
+	if tooLarge || len(raw) > MaxPromptBytes {
+		return nil, "", fmt.Errorf("%s is larger than %d KiB", what, MaxPromptBytes>>10)
+	}
 	if len(strings.TrimSpace(string(raw))) == 0 {
-		return nil, "", errors.New("the prompt file is empty")
+		return nil, "", fmt.Errorf("%s is empty", what)
 	}
 	sum := sha256.Sum256(raw)
 	return raw, hex.EncodeToString(sum[:]), nil
@@ -106,8 +112,8 @@ func ParseTimeout(s string) (time.Duration, error) {
 		return DefaultTimeout, nil
 	}
 	d, err := time.ParseDuration(s)
-	if err != nil || d < minTimeout || d > MaxTimeout {
-		return 0, fmt.Errorf("timeout must be a duration from %s to %s", minTimeout, MaxTimeout)
+	if err != nil || d < MinTimeout || d > MaxTimeout {
+		return 0, fmt.Errorf("timeout must be a duration from %s to %s", MinTimeout, MaxTimeout)
 	}
 	return d, nil
 }
@@ -119,8 +125,70 @@ type Draft struct {
 	Trigger                                           Trigger
 }
 
+const (
+	FieldName     = "name"
+	FieldRoute    = "route"
+	FieldWorkdir  = "workdir"
+	FieldPrompt   = "prompt"
+	FieldTrigger  = "trigger"
+	FieldTimezone = "timezone"
+	FieldMissed   = "missed"
+	FieldTimeout  = "timeout"
+)
+
+type FieldError struct {
+	Field string
+	Err   error
+}
+
+func (e *FieldError) Error() string { return e.Err.Error() }
+
+func (e *FieldError) Unwrap() error { return e.Err }
+
+func atField(field string, err error) error {
+	var known *FieldError
+	if err == nil || errors.As(err, &known) {
+		return err
+	}
+	return &FieldError{Field: field, Err: err}
+}
+
 func New(d Draft, now time.Time, routes RouteLookup) (Schedule, error) {
+	s, _, err := NewResolved(d, now, routes)
+	return s, err
+}
+
+func (st Store) NewTyped(d Draft, text string, now time.Time, routes RouteLookup) (Schedule, Resolved, error) {
+	id, err := NewID()
+	if err != nil {
+		return Schedule{}, Resolved{}, err
+	}
+	d.PromptFile = st.PromptPath(id)
+	return define(id, d, now, routes, typedPrompt(text))
+}
+
+func NewResolved(d Draft, now time.Time, routes RouteLookup) (Schedule, Resolved, error) {
+	id, err := NewID()
+	if err != nil {
+		return Schedule{}, Resolved{}, err
+	}
+	return define(id, d, now, routes, ReadPrompt)
+}
+
+type promptReader func(path string) ([]byte, string, error)
+
+func typedPrompt(text string) promptReader {
+	return func(path string) ([]byte, string, error) {
+		if !filepath.IsAbs(path) || len(path) > maxPathLength {
+			return nil, "", errors.New("the prompt file must be an absolute path")
+		}
+		return checkPrompt("the prompt", []byte(text), false)
+	}
+}
+
+func define(id string, d Draft, now time.Time, routes RouteLookup, read promptReader) (Schedule, Resolved, error) {
 	s := Schedule{
+		ID:   id,
 		Name: d.Name, Route: d.Route, PromptFile: d.PromptFile, Workdir: d.Workdir,
 		Trigger: d.Trigger, Missed: d.Missed, Timeout: d.Timeout, CreatedAt: now.UTC(),
 	}
@@ -140,27 +208,23 @@ func New(d Draft, now time.Time, routes RouteLookup) (Schedule, error) {
 		s.Trigger.Anchor = now.UTC().Truncate(time.Minute)
 	}
 	if err := checkName(s.Name); err != nil {
-		return Schedule{}, err
+		return Schedule{}, Resolved{}, atField(FieldName, err)
 	}
 	if s.Missed != MissedCoalesce && s.Missed != MissedSkip {
-		return Schedule{}, errors.New("missed must be coalesce or skip")
+		return Schedule{}, Resolved{}, atField(FieldMissed, errors.New("missed must be coalesce or skip"))
 	}
 	if _, err := ParseTimeout(s.Timeout); err != nil {
-		return Schedule{}, err
+		return Schedule{}, Resolved{}, atField(FieldTimeout, err)
 	}
 	if err := s.Trigger.Validate(now); err != nil {
-		return Schedule{}, err
+		return Schedule{}, Resolved{}, atField(FieldTrigger, err)
 	}
-	res, err := s.Resolve(routes)
+	res, err := s.resolve(routes, read)
 	if err != nil {
-		return Schedule{}, err
+		return Schedule{}, Resolved{}, err
 	}
-	id, err := NewID()
-	if err != nil {
-		return Schedule{}, err
-	}
-	s.ID, s.Revision, s.PromptSHA256 = id, res.Revision, res.PromptSHA256
-	return s, nil
+	s.Revision, s.PromptSHA256 = res.Revision, res.PromptSHA256
+	return s, res, nil
 }
 
 type Resolved struct {
@@ -174,6 +238,14 @@ type Resolved struct {
 }
 
 func (s Schedule) Resolve(routes RouteLookup) (Resolved, error) {
+	return s.resolve(routes, ReadPrompt)
+}
+
+func (s Schedule) ResolveTyped(text string, routes RouteLookup) (Resolved, error) {
+	return s.resolve(routes, typedPrompt(text))
+}
+
+func (s Schedule) resolve(routes RouteLookup, read promptReader) (Resolved, error) {
 	switch s.JobKind {
 	case JobCommand:
 		return s.resolveCommand()
@@ -185,18 +257,18 @@ func (s Schedule) Resolve(routes RouteLookup) (Resolved, error) {
 		return Resolved{}, fmt.Errorf("job kind %q is not one this build runs", s.JobKind)
 	}
 	if err := checkWorkdir(s.Workdir); err != nil {
-		return Resolved{}, err
+		return Resolved{}, atField(FieldWorkdir, err)
 	}
-	prompt, digest, err := ReadPrompt(s.PromptFile)
+	prompt, digest, err := read(s.PromptFile)
 	if err != nil {
-		return Resolved{}, err
+		return Resolved{}, atField(FieldPrompt, err)
 	}
 	r, err := routes(s.Route)
 	if err != nil {
-		return Resolved{}, err
+		return Resolved{}, atField(FieldRoute, err)
 	}
 	if err := checkRoute(r); err != nil {
-		return Resolved{}, err
+		return Resolved{}, atField(FieldRoute, err)
 	}
 	return Resolved{Revision: revisionOf(s, digest, r), PromptSHA256: digest, PromptBytes: len(prompt), Prompt: prompt, Route: r}, nil
 }
