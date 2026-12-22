@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""The decision behind the required "Build and test" names.
-
-Reads the `needs` context as JSON (env NEEDS) and exits 0 only if the run is
-good: the plan job succeeded and every other job succeeded (or was explicitly
-skipped by the plan). Failure and cancelled always fail, and an unexpected skip
-always fails: a job the gate cannot see succeed must not let a merge through.
-A macOS job GitHub abandoned is replaced only by a later try that succeeded, and
-only if GitHub's job list shows that the abandoned one had no runner and no steps.
-"""
 import json
 import os
 import subprocess
