@@ -198,6 +198,12 @@ A new provenance kind `import` would be clearer than `agent_claim`, but it is
 a record schema version change, the same one the memory pack needs for `pack`.
 Both should land in one schema step (question 6).
 
+Built so far (unreleased): record version 3 and reading the `import` kind.
+Nothing writes it yet, because builds that cannot read it leave out all of a
+project's records in parts of Studio without an error. It is written only after
+a release that reads it ([the order](../cortex-import.md#provenance-of-accepted-records)).
+The `pack` kind is not in version 3.
+
 ### The staging area
 
 Proposals go to `.proposals/import/<run id>/` inside the project's memory

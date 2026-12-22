@@ -76,7 +76,7 @@ wrong types, unsupported schemas and trailing JSON are refused.
 | --- | --- |
 | `kind` | `coordinator_identity`, `lane_obligation`, `work_artifact`, `control_note`, `person_decision`, `fact` |
 | `status` | `active`, `superseded`, `resolved`, `unknown`, `conflict`, `needs_review` |
-| `provenance.kind` | `agent_claim`, `recorded_person_statement`, `control_reference`, `artifact_receipt` |
+| `provenance.kind` | `agent_claim`, `recorded_person_statement`, `control_reference`, `artifact_receipt`; on [version 3](#version-3-the-import-provenance-kind) only, and always, `import` |
 | `provenance` | Required opaque `sourceRef`; optional `recordedBy`, `verbatimStatement` |
 | `verification.kind` | `none`, `supervisor_idle`, `supervisor_completed`, `lane_completed`, `transfer_receipt`, `merged_pr`, `control_snapshot`, `test_run`, `person_confirmation` |
 | `verification` | Optional opaque `ref`; no hash field or comparison |
@@ -104,6 +104,36 @@ draws the warning `open_obligation_without_cue`: nothing puts it in front of an
 agent. The summary counts warnings in `warningCounts`; `--private` output lists
 them with record IDs. Write the work that triggers an obligation into its claim
 ([obligations that fire](cortex-obligations.md#write-the-obligation-so-it-can-fire)).
+
+### Version 3: the `import` provenance kind
+
+Status: read by unreleased source; nothing writes it yet.
+
+A record with `schemaVersion: 3` has `provenance.kind` `import`: an agent wrote
+it from its conversation and a person accepted it in a
+[context import](cortex-import.md). The kind and the version go together: `import` on version 1 or 2, or
+another kind on version 3, is refused as `invalid_field` at `provenance.kind`.
+Everything else is as on version 1, and `feedback` is not accepted. The kind is
+a supplied claim like the others: any file writer can set it, and it proves
+neither the import nor the acceptance. Version 1 and 2 records are unchanged
+and are not rewritten.
+
+**Compatibility.** A build from before version 3, including v0.5.0, refuses the
+record as `unsupported_schema`, and one such record makes it refuse every
+record it reads with it:
+
+| Reader in an older build | With one version 3 record in the memory directory |
+| --- | --- |
+| `cortex records`, `cortex due`, `cortex obligation`, `cortex dedupe` | Fails with the refusal code |
+| `cortex index check` | Continues and reports `records_unread=true` |
+| `cortex recall` | Still finds the text |
+| Studio's due list | Says the memory store cannot be read |
+| Studio's decisions, search and record count | **Leaves out every record in the project and shows no error** |
+
+The file itself is not changed or lost. Because of the last row, do not write a
+version 3 record into a live memory directory until every build that reads that
+directory, on every device, reads version 3. `cortex import` still writes
+version 1 for the same reason ([the order](cortex-import.md#provenance-of-accepted-records)).
 
 ## Trust and retention
 
