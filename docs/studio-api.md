@@ -244,6 +244,24 @@ Rules:
 - `needsYou[].actions` and `loops[].can` list the changes the loop's control
   record allows now. Whether this session may carry them out is decided at
   `prepare` (resume needs a person's session on a panel a person started).
+- **Close to the wake limit.** A loop whose `sends.used` is at 90% or more of
+  `sends.max` is an item in `needsYou` with `kind: "wake_limit"`, a `reason`
+  such as "It is close to its wake limit (186/200)." and
+  `thresholdPercent: 90`. This is the one place the threshold is set. The item
+  is left out for an inactive or archived loop, and when `sends` is absent.
+  - It informs only: `actions` is empty, there is no `waiting`, `by` or
+    `since`, and it changes no cap, control, wake or send. The loop is not
+    held, so the item does not set `loops[].needsYou`.
+  - `summary.needsYou` counts the items in `needsYou`, not loops: a held loop
+    that is also close to its limit counts as two, as a held loop with a
+    pending approval does.
+  - The macOS menu, the panel and notices read the panel's own report, not
+    this snapshot, and do not list or count it.
+  - `thresholdPercent` is not in
+    [`studio-api.schema.json`](studio-api.schema.json) yet: that file must
+    equal the pinned Studio's copy, so the field joins it when core pins a
+    Studio build that uses it. Until then Studio works the item out itself
+    from `sends`, by the same rule, and does not show the core's.
 - `state` values are the panel's existing loop states (`supervising`,
   `waiting_for_you`, `paused`, `waiting_on_limit`, `not_checked_recently`,
   `off`, `finished`, `archived` and the others listed in the schema). Surfaces

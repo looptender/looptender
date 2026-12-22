@@ -72,6 +72,7 @@ type studioNeed struct {
 	Reason           string     `json:"reason"`
 	Since            *time.Time `json:"since,omitempty"`
 	Actions          []string   `json:"actions"`
+	ThresholdPercent int        `json:"thresholdPercent,omitempty"`
 	ApprovalKind     string     `json:"approvalKind,omitempty"`
 	ApprovalID       string     `json:"approvalId,omitempty"`
 	ApprovalAction   string     `json:"approvalAction,omitempty"`
@@ -638,6 +639,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		out.NeedsYou = append(out.NeedsYou, need)
 	}
 	out.NeedsYou = append(out.NeedsYou, studioApprovalNeedsFromReport(r)...)
+	out.NeedsYou = append(out.NeedsYou, studioWakeLimitNeeds(out.Loops)...)
 	out.Summary.NeedsYou = len(out.NeedsYou)
 	out.Work = buildStudioWork(r, studioNativeLanes{})
 	hasDiskNotice := false

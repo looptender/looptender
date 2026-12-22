@@ -44,6 +44,9 @@ fields. The list changes only by a reviewed change to that file.
 | Loop | `loopRef`, `name`, `state`, `needsYou`, `supervisor`, `hold.kind`, `hold.waiting`, `hold.by`, `hold.since`, `checkedAt`, `provider`, `model`, `sends.used`, `sends.max` |
 | Lane | `number`, `state`, `outcome`, `startedAt`, `settledAt`, `harness`, `title` |
 
+A loop close to its wake limit is counted in `summary.needsYou` but is not
+held, so it gets no `hold` and its loop's `needsYou` stays false.
+
 Times are UTC, to the second, ending in `Z`. `loopRef` is
 HMAC-SHA256 of the local loop key under a per-device secret that never leaves
 the device, so it is stable for that device and unlinkable to anything local.
