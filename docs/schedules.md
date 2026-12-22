@@ -1,6 +1,6 @@
 # Owned schedules
 
-**Unreleased, alpha.** An owned schedule is a job Looptender fires itself, on
+**Alpha, since v0.5.0. Adding a schedule from Studio is unreleased.** An owned schedule is a job Looptender fires itself, on
 macOS, Linux or Windows, without launchd, systemd timers, cron or any other
 scheduler: a route from your [standard route list](routes.md), a prompt file
 and a working directory, on a cron or interval trigger. The full contract is

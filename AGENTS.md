@@ -18,7 +18,7 @@
 
 The owner has authorized the agent working in this repository to merge its own pull requests. keepgoing itself never merges: the decision belongs to the agent keepgoing keeps alive. Merge only when all of these hold:
 
-1. Every check has passed on the pull request's current head commit, against the base it merges into. A run on an older commit or an older base does not count.
+1. Every check has passed on the pull request's current head commit, against the base it merges into. A run on an older commit or an older base does not count. When GitHub had no macOS runner for a first try, which ran no step, a later try in the same run that ran every step and passed counts, provided every required check is green on that head.
 2. No review finding is unresolved, and no reviewer has requested changes.
 3. The pull request is open, not a draft, and GitHub reports it mergeable.
 4. Use a merge commit, so each signed-off commit survives. Never squash.
@@ -68,6 +68,7 @@ Use the project's own words in new docs, command output, interface text, commits
 - Read [docs/architecture.md](docs/architecture.md) before changing package boundaries. Update README.md in the same change when behavior, setup, or limitations make it inaccurate.
 - Coordinators and lanes follow [docs/coordinating-lanes.md](docs/coordinating-lanes.md), including its [Antigravity and Gemini 4 model tier guidance](docs/coordinating-lanes.md#antigravity-and-gemini-4-model-tiers).
 - Before checking off a roadmap item or merging a capability/release change, apply the [capability and documentation review](docs/testing.md#capability-and-documentation-review). Record reviewed docs, command/release evidence and remaining gaps in the PR; if no doc change is needed, explain why. Review again when the implementation or release scope changes. A documentation edit does not close unverified acceptance criteria.
+- Documentation upkeep is standing coordinator work. Where authorized, after every few merged pull requests, have one docs lane refresh the roadmap and capability records against merged work, recheck privacy and data-handling statements against the source, and retire stale or duplicate docs through a reviewed pull request; version control keeps their history. A docs edit does not close unverified acceptance. This grants nothing.
 - For process lifecycle, OS integration or installer changes, apply the [lifecycle and platform review checks](docs/testing.md#lifecycle-and-platform-review). Distinguish platform compilation, native fixture execution and live acceptance; record unrun checks explicitly.
 
 ## Panel frontend guidance
