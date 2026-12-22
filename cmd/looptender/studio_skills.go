@@ -115,6 +115,7 @@ type studioSkillSource struct {
 
 	mu    sync.Mutex
 	cache map[bool]studioSkillsCached
+	past  studioSkillPast
 }
 
 type studioSkillsCached struct {
@@ -328,6 +329,10 @@ func (s *studioSkillSource) inventory(identifiers bool, match *skillDocumentMatc
 	read := studioSkillRouteRead{}
 	if s.routes != nil {
 		read = s.routes()
+		if s.past == nil {
+			s.past = studioSkillPast{}
+		}
+		s.past.remember(read.AccountsDir, read.AccountFolders)
 		for _, f := range read.Folders {
 			if f.Omitted {
 				routesOmitted++
@@ -356,7 +361,7 @@ func (s *studioSkillSource) inventory(identifiers bool, match *skillDocumentMatc
 		if read.Problem == "catalog_unreadable" {
 			dir = ""
 		}
-		guard = newStudioSkillGuard(dir, home, read.AccountFolders)
+		guard = newStudioSkillGuard(dir, home, read.AccountFolders, s.past)
 	}
 	shownFor := func(root int, p string) string {
 		if info[root].scope == "route" {

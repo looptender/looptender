@@ -54,7 +54,7 @@ func (w studioSkillGuardWorldT) link(t *testing.T, target, at string) {
 
 func (w studioSkillGuardWorldT) spied(t *testing.T, spy *studioSkillGuardSpy) *studioSkillGuard {
 	t.Helper()
-	g := newStudioSkillGuardWith(w.accts, w.home, w.folders, spy.sys())
+	g := newStudioSkillGuardWith(w.accts, w.home, w.folders, nil, spy.sys())
 	for _, call := range spy.looked {
 		if !slices.Contains([]string{"stat acct-bravo", "open acct-bravo", "stat acct-fox", "open acct-fox"}, call) {
 			t.Errorf("recording identities looked at %s", call)
@@ -137,7 +137,7 @@ func TestStudioSkillsSendOnlyCanonicalLocationsOutsideTheAccountsDirectory(t *te
 			t.Errorf("%s: want the canonical outside location %q, got %+v", at, want, in)
 		}
 	}
-	g := newStudioSkillGuard(w.accts, w.home, w.folders)
+	g := newStudioSkillGuard(w.accts, w.home, w.folders, nil)
 	for _, at := range []string{"dotdot", "reldotdot", "enters", "viaalias", "upper", "dangling"} {
 		if got := g.shown(filepath.Join(w.home, ".claude/skills", at, "SKILL.md")); got != "" {
 			t.Errorf("the guard showed %s as %q", at, got)
@@ -324,7 +324,7 @@ func TestStudioSkillGuardWithholdsEverythingWhenAnIdentityCannotBeRead(t *testin
 		"account unreadable": {w.accts, append(slices.Clone(w.folders), filepath.Join(locked, "accounts/acct-x"))},
 		"account relative":   {w.accts, []string{"acct-fox"}},
 	} {
-		if got := newStudioSkillGuard(c.accts, w.home, c.folders).shown(own); got != "" {
+		if got := newStudioSkillGuard(c.accts, w.home, c.folders, nil).shown(own); got != "" {
 			t.Errorf("%s: %q was shown", name, got)
 		}
 	}
@@ -337,7 +337,7 @@ func TestStudioSkillGuardWithholdsEverythingWhenAnIdentityCannotBeRead(t *testin
 		"no accounts":     {missing, []string{filepath.Join(missing, "acct-fox")}},
 		"account missing": {w.accts, append(slices.Clone(w.folders), filepath.Join(w.accts, "acct-gone"))},
 	} {
-		if got := newStudioSkillGuard(c.accts, w.home, c.folders).shown(own); got == "" {
+		if got := newStudioSkillGuard(c.accts, w.home, c.folders, nil).shown(own); got == "" {
 			t.Errorf("%s: an outside path was withheld", name)
 		}
 	}
@@ -435,5 +435,117 @@ func TestStudioSkillsWithholdEveryPathWhenTheCatalogCannotBeRead(t *testing.T) {
 		if v != "" {
 			t.Errorf("%q was sent without the catalog's account folders", v)
 		}
+	}
+}
+
+func (w studioSkillGuardWorldT) moved(t *testing.T, from, name string) string {
+	t.Helper()
+	to := filepath.Join(w.root, name)
+	if err := os.Rename(from, to); err != nil {
+		t.Fatal(err)
+	}
+	return to
+}
+
+func (w studioSkillGuardWorldT) emptyCatalog() {
+	w.src.routes = func() studioSkillRouteRead { return studioSkillRouteRead{AccountsDir: w.accts} }
+}
+
+func (w studioSkillGuardWorldT) wantOnlyOutside(t *testing.T, out studioSkills, withheld ...string) {
+	t.Helper()
+	for _, at := range withheld {
+		in, ok := studioSkillCopy(out, at)
+		if !ok {
+			t.Errorf("%s was not observed", at)
+		} else if in.Path != "" || in.LinkTarget != "" {
+			t.Errorf("%s sent path %q and link target %q", at, in.Path, in.LinkTarget)
+		}
+	}
+	if keep, ok := studioSkillCopy(out, "keep"); !ok || keep.LinkTarget != filepath.Join(w.root, "elsewhere/e/SKILL.md") {
+		t.Errorf("the link to an unrelated folder: %+v %v", keep, ok)
+	}
+	if own, ok := studioSkillCopy(out, "fictional-private-name"); !ok || own.Path != "~/.claude/skills/own/SKILL.md" {
+		t.Errorf("own copy: %+v %v", own, ok)
+	}
+}
+
+func TestStudioSkillsWithholdAnAccountsDirectoryMovedBetweenRequests(t *testing.T) {
+	for name, c := range map[string]struct {
+		firstIdentifiers bool
+		firstProblem     string
+		recreated        bool
+	}{
+		"seen with identifiers":           {firstIdentifiers: true},
+		"seen without identifiers":        {},
+		"seen with an unreadable catalog": {firstIdentifiers: true, firstProblem: "catalog_unreadable"},
+		"an empty directory in its place": {firstIdentifiers: true, recreated: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := studioSkillGuardWorld(t)
+			if c.firstProblem != "" {
+				w.src.routes = func() studioSkillRouteRead {
+					return studioSkillRouteRead{AccountsDir: w.accts, Problem: c.firstProblem}
+				}
+			}
+			if _, err := w.src.build(c.firstIdentifiers); err != nil {
+				t.Fatal(err)
+			}
+			to := w.moved(t, w.accts, "moved-accounts")
+			w.emptyCatalog()
+			if c.recreated {
+				if err := os.Mkdir(w.accts, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			w.link(t, filepath.Join(to, "acct-bravo/skills/f"), "f")
+			w.link(t, filepath.Join(w.root, "elsewhere/e"), "keep")
+			for range 2 {
+				out := w.build(t)
+				w.wantOnlyOutside(t, out, "f")
+				if body, _ := json.Marshal(out); strings.Contains(string(body), "acct-bravo") {
+					t.Errorf("sent the account folder's name: %s", body)
+				}
+			}
+		})
+	}
+}
+
+func TestStudioSkillsWithholdAnAccountFolderMovedBetweenRequests(t *testing.T) {
+	w := studioSkillGuardWorld(t)
+	w.build(t)
+	to := w.moved(t, w.folders[0], "acct-moved")
+	w.link(t, filepath.Join(to, "skills/f"), "f")
+	w.link(t, filepath.Join(w.root, "elsewhere/e"), "keep")
+	w.wantOnlyOutside(t, w.build(t), "f")
+}
+
+func TestStudioSkillsKeepSendingOutsidePathsOnceTheAccountsDirectoryReturns(t *testing.T) {
+	w := studioSkillGuardWorld(t)
+	w.link(t, filepath.Join(w.accts, "acct-bravo/skills/f"), "f")
+	w.link(t, filepath.Join(w.root, "elsewhere/e"), "keep")
+	w.wantOnlyOutside(t, w.build(t), "f")
+	to := w.moved(t, w.accts, "moved-accounts")
+	w.wantOnlyOutside(t, w.build(t), "f")
+	if err := os.Rename(to, w.accts); err != nil {
+		t.Fatal(err)
+	}
+	w.wantOnlyOutside(t, w.build(t), "f")
+}
+
+func TestStudioSkillsWithoutAnAccountsDirectorySendOutsidePaths(t *testing.T) {
+	w := studioSkillGuardWorld(t)
+	to := w.moved(t, w.accts, "never-seen")
+	w.emptyCatalog()
+	w.link(t, filepath.Join(to, "acct-bravo/skills/f"), "f")
+	w.link(t, filepath.Join(w.root, "elsewhere/e"), "keep")
+	for range 2 {
+		out := w.build(t)
+		w.wantOnlyOutside(t, out)
+		if in, ok := studioSkillCopy(out, "f"); !ok || in.LinkTarget != filepath.Join(to, "acct-bravo/skills/f/SKILL.md") {
+			t.Errorf("a folder this process never saw as the accounts directory: %+v %v", in, ok)
+		}
+	}
+	if len(w.src.past) != 0 {
+		t.Errorf("remembered %d identities with no accounts directory", len(w.src.past))
 	}
 }

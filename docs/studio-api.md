@@ -1926,7 +1926,7 @@ document adds one root per such folder, after the user and project roots:
   folder handles, never following a link implicitly: `..` is taken from where
   a link really leads, the text is not cleaned first, and `~` stands for the
   home folder. The accounts directory, and each account folder the catalog
-  lists inside it, is recognised by its device and inode, read once per
+  lists inside it, is recognised by its device and inode, read for each
   request, not by its name, so another spelling or view of it (letter case,
   either Unicode normalisation form, a macOS firmlink under
   `/System/Volumes/Data`, a Linux bind mount) is refused the same way. The walk
@@ -1943,9 +1943,20 @@ document adds one root per such folder, after the user and project roots:
   than 16 links, anything inside the accounts directory, and a copy the
   inventory marked `unsafe_path`. If the identity of the accounts directory or
   of a listed account folder cannot be read, or the catalog cannot be read,
-  every `path` and `linkTarget` is withheld. A folder that does not exist has
-  nothing to protect: with no accounts directory, paths outside it are sent as
-  usual. Nothing inside the
+  every `path` and `linkTarget` is withheld. A folder that was
+  never there has nothing to protect: with no accounts directory, paths outside
+  it are sent as usual.
+  Studio also remembers, in memory only, the identity of every accounts
+  directory and listed account folder it has seen. Each inventory read adds to
+  this, with or without identifiers. If one is later moved or replaced, a path
+  into its new place is still withheld, and unrelated paths are sent as usual.
+  Restarting Studio forgets all of it: a folder moved before the first
+  inventory read of the new process is not recognised, and a path into it is
+  sent, account folder name included, until the folder is back in its place.
+  A copy, including a move to another disk, has a new identity and is not
+  recognised either. On a filesystem that reuses inode numbers, a new folder
+  can take a deleted account folder's identity, and its paths are then withheld
+  until Studio restarts. Nothing inside the
   accounts directory is examined to decide, so a link that passes through an
   account folder is withheld even when it leads back out. On Windows, where the
   inventory itself is not available, every `path` and `linkTarget` is withheld.
