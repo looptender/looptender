@@ -373,7 +373,7 @@ func (s *studioSkillSource) inventory(identifiers bool, match *skillDocumentMatc
 		return shown(p)
 	}
 	if match != nil {
-		match.home, match.routes, match.roots = home, read, roots
+		match.home, match.routes, match.roots, match.past = home, read, roots, s.past
 	}
 	scanned, obs := s.scan(roots)
 	report := cortexskills.Build(scanned, obs, true)

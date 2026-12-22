@@ -1988,7 +1988,11 @@ no access. Use `X-Keepgoing-Form` with the form from Info for read and prepare.
   `reason`. Render content as untrusted text. Keep it out of logs and storage.
   Only regular, singly linked personal files can be read. Nested copies,
   including synced copies, are read-only. Project and route copies and
-  paths through symbolic links are unavailable.
+  paths through symbolic links are unavailable. So is any path inside an
+  accounts directory or account folder that Studio
+  [remembers](#route-folders), even after it was moved: if one is moved to
+  `~/.claude`, for example, its skills cannot be read, created or edited here
+  until Studio restarts.
 - `api/v2/skills/prepare` takes `action`, `name` and the full new `content`.
   For `create`, also send `folder`, one of `~/.agents/skills`,
   `~/.codex/skills` or `~/.claude/skills`. The skill directory must be new.
