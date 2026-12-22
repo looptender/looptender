@@ -68,12 +68,12 @@ func TestComposeWakeOnChangeOffIsByteIdentical(t *testing.T) {
 		t.Fatal(err)
 	}
 	called := false
-	got, err := ComposeWakeOnChange(loop, func(string, uint64) bool { called = true; return true })
+	got, err := ComposeWakeOnChange(loop, WakeFacts{}, func(string, uint64) bool { called = true; return true })
 	if err != nil || got != want || called {
 		t.Fatalf("off: %q %v called=%v, want %q", got.Text, err, called, want.Text)
 	}
 	loop.PromptGoal, loop.PromptGoalOnChange = false, true
-	if got, err := ComposeWakeOnChange(loop, func(string, uint64) bool { return true }); err != nil || got.Text != loop.Prompt || got.GoalForm != "" {
+	if got, err := ComposeWakeOnChange(loop, WakeFacts{}, func(string, uint64) bool { return true }); err != nil || got.Text != loop.Prompt || got.GoalForm != "" {
 		t.Fatalf("without prompt_goal: %+v %v", got, err)
 	}
 }
@@ -84,13 +84,13 @@ func TestComposeWakeOnChangeShortLineIsFixed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	full, err := ComposeWakeOnChange(loop, func(string, uint64) bool { return false })
+	full, err := ComposeWakeOnChange(loop, WakeFacts{}, func(string, uint64) bool { return false })
 	if err != nil || full.GoalForm != GoalFull || !strings.Contains(full.Text, "fictional-private-title") {
 		t.Fatalf("full: %+v %v", full, err)
 	}
 	var gotID string
 	var gotRev uint64
-	short, err := ComposeWakeOnChange(loop, func(id string, rev uint64) bool { gotID, gotRev = id, rev; return true })
+	short, err := ComposeWakeOnChange(loop, WakeFacts{}, func(id string, rev uint64) bool { gotID, gotRev = id, rev; return true })
 	want := loop.Prompt + "\n\nCurrent keepgoing goal: " + g.ID + " revision 1, unchanged since the last full copy this loop sent to this conversation. " +
 		"Use that copy; if you no longer have it, the full copy can be read from this loop's private goal record.\n"
 	if err != nil || short.Text != want || short.GoalForm != GoalShort || short.GoalID != g.ID || short.GoalRevision != 1 || gotID != g.ID || gotRev != 1 {

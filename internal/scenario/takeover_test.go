@@ -717,7 +717,7 @@ Then report what is needed. A blocked step does not block independent authorized
 Task:
 `
 
-const currentPolicyOnly = "For a coordinator, reconcile existing direct children"
+const currentPolicyOnly = "Read each check result yourself on the exact current revision"
 
 func TestScenarioIncidentWakePolicy(t *testing.T) {
 	t.Parallel()

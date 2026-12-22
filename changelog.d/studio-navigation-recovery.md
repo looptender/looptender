@@ -1,0 +1,1 @@
+- Studio keeps the page and its address together when a read fails or is late (unreleased, [Studio #115](https://github.com/looptender/looptender-studio/pull/115)). On Overview, Work, Skills and Memory, a click whose read is dropped loads the page it asked for, and Back or Forward reloads its own address instead of leaving the earlier page on screen.
