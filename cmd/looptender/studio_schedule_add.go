@@ -528,7 +528,7 @@ func scheduleAddTriggerOf(t schedule.Trigger) studioScheduleTrigger {
 
 func scheduleAddLines(s schedule.Schedule, rt config.Route, prompt studioScheduleAddPrompt, fires []time.Time, executor studioScheduleExecutor, sameName bool) []dockText {
 	model := rt.Model
-	if rt.Effort != "" && rt.Provider == "claude-code" {
+	if rt.Effort != "" {
 		model += ", effort " + rt.Effort
 	}
 	login := "the provider's default login"
@@ -562,9 +562,6 @@ func scheduleAddLines(s schedule.Schedule, rt config.Route, prompt studioSchedul
 		lines = append(lines, txt(fmt.Sprintf("Prompt: %d bytes read from %s (SHA-256 %s). Looptender does not copy it; a later change to it stops the schedule until you review it again.", prompt.Bytes, prompt.File, prompt.SHA256[:12])))
 	}
 	lines = append(lines, txt("Revision: "+s.Revision+"."))
-	if rt.Provider == "codex" && rt.Effort != "" {
-		lines = append(lines, caveat("The route's effort, "+rt.Effort+", is not passed to a scheduled Codex session in this version; the account's own setting applies."))
-	}
 	if sameName {
 		lines = append(lines, caveat("Another schedule already has this name."))
 	}
