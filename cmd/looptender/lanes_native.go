@@ -457,6 +457,9 @@ func lanesListCommand(e env, args []string, show bool) int {
 			if views[0].State == nativelane.NoHandoff {
 				out["handoffNotAccepted"], out["handoffRead"] = nativelane.HandoffNotAccepted(cfg.Loop.StateDir, views[0].ID)
 			}
+			if commits := nativelane.HandoffCommits(e.ctx, cfg.Loop.StateDir, views[0].Lane); len(commits) > 0 {
+				out["evidenceCommits"] = commits
+			}
 			if r, ok := nativelane.ResumeOf(views[0].Lane); ok {
 				out["resume"] = r
 			}
@@ -500,6 +503,9 @@ func lanesListCommand(e env, args []string, show bool) int {
 			if v.State == nativelane.NoHandoff {
 				problem, path := nativelane.HandoffNotAccepted(cfg.Loop.StateDir, v.ID)
 				fmt.Fprintf(e.stdout, "handoff not accepted: %s (read %s)\n", problem, path)
+			}
+			for _, c := range nativelane.HandoffCommits(e.ctx, cfg.Loop.StateDir, v.Lane) {
+				fmt.Fprintln(e.stdout, c.Describe())
 			}
 			lanesWriteSession(e.stdout, v.Lane)
 		}

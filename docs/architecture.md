@@ -58,7 +58,7 @@ internal/servicebudget      pure opt-in service-entry decisions and bounded plat
 internal/admission          per-computer load admission settings (admission.yaml): loading, validation and default level
 internal/supervise          one tick: observe, probe, decide, act, record
 internal/ask                Ask: its own ask/ files (config, usage, transcripts), the provider-neutral engine interface and its Claude Code engine, the read-only MCP tools over Studio documents, cite checking, and validated non-executing action proposals
-internal/nativelane         Looptender lanes: lanes.json (own version), spawn into a worktree, settle from structured results and the lane's handoff, write-once lane records (RFC 8785 JSON)
+internal/nativelane         Looptender lanes: lanes.json (own version), spawn into a worktree, settle from structured results and the lane's handoff, write-once lane records (RFC 8785 JSON), read-only lookup of the commits a handoff lists as evidence
 internal/recordsign         the device's lane-record signing key (macOS Keychain through /usr/bin/security, else a 0600 file) and the Traceweave draft-5 statement and DSSE bundle over a record's bytes; signs only bytes it is handed, sends nothing
 internal/worklog            canonical provider-neutral per-lane event log (events.jsonl, actions.jsonl, mode 0600), isolated ACP/Claude Code/Codex/Grok Build/raw-fallback adapters and contract tests; UI and explicit person actions only, never imported by internal/decide or internal/supervise
 internal/workdiff           strictly read-only, bounded per-lane Git diff, file stats and branch/dirty reader with symlink/path containment; Studio API only, never imported by internal/decide or internal/supervise
