@@ -94,9 +94,15 @@ schedule's route is refused when it:
 | `route_off` | is switched off in that list. |
 | `route_metered` | is metered: an owned schedule has no spending limit. |
 | `route_billing_mismatch` | declares a billing basis that does not match its account folder. |
+| `route_billing_unreadable` | has an account folder, or a `settings.json` in it, that cannot be read, so Looptender cannot tell whether the route is paid. |
 
-An account folder whose settings cannot be read does not refuse the route: its
-declared billing stands. A command job has no route and is not checked.
+The account folder is read for a Claude Code route that names one. A folder
+with no `settings.json` is fine. When the folder or the file cannot be read,
+the route is refused even though it declares a subscription, because an
+unattended run with no spending limit must not start on a route that may be
+paid. A route that is switched off or declares `metered` gives that reason
+first. Loops keep their own rule, in which unreadable settings refuse nothing.
+A command job has no route and is not checked.
 
 The check applies at every step that leads to a session:
 

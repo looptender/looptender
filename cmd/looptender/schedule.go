@@ -146,10 +146,15 @@ func scheduleRefuse(e env, sub string, err error, next, unchanged string) int {
 		e.errf("schedule %s: %v", sub, err)
 		return exitFailed
 	}
-	if refused.Reason == schedule.ReasonRouteListUnreadable {
-		next = "Run looptender routes list to see why."
+	text := refused.Text
+	switch refused.Reason {
+	case schedule.ReasonRouteBillingUnreadable:
+	case schedule.ReasonRouteListUnreadable:
+		text += " Run looptender routes list to see why."
+	default:
+		text += " " + next
 	}
-	e.errf("schedule %s: route %q cannot be used. %s %s %s", sub, refused.Route, refused.Text, next, unchanged)
+	e.errf("schedule %s: route %q cannot be used. %s %s", sub, refused.Route, text, unchanged)
 	return exitFailed
 }
 
@@ -309,11 +314,14 @@ func viewOf(f *schedule.File, s schedule.Schedule, now time.Time) scheduleView {
 		v.NextFireBasis = "held"
 	case routeRefused:
 		v.NextFireBasis = refused.Reason
-		fix := fmt.Sprintf("Correct route %s in the standard route list (looptender routes list)", s.Route)
-		if refused.Reason == schedule.ReasonRouteOff {
-			fix = "To use it again, run looptender routes on " + s.Route
+		fix := fmt.Sprintf("Correct route %s in the standard route list (looptender routes list), or run", s.Route)
+		switch refused.Reason {
+		case schedule.ReasonRouteOff:
+			fix = "To use it again, run looptender routes on " + s.Route + ", or run"
+		case schedule.ReasonRouteBillingUnreadable:
+			fix = "To stop the schedule instead, run"
 		}
-		v.Action = fmt.Sprintf("%s %s, or run looptender schedule disable %s", refused.Text, fix, s.ID)
+		v.Action = fmt.Sprintf("%s %s looptender schedule disable %s", refused.Text, fix, s.ID)
 	case v.CurrentRevision != s.EnabledRevision:
 		v.NextFireBasis = "revision_changed"
 		v.Action = fmt.Sprintf("review with looptender schedule show %s, then enable the current revision", s.ID)

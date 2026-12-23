@@ -15,12 +15,13 @@ const (
 	ReasonScheduleRemoved   = "schedule_removed"
 	ReasonStoppedByExecutor = "stopped_by_executor"
 
-	ReasonRouteOff             = "route_off"
-	ReasonRouteMetered         = "route_metered"
-	ReasonRouteBillingMismatch = "route_billing_mismatch"
-	ReasonRouteProvider        = "route_provider_unsupported"
-	ReasonRouteNotListed       = "route_not_listed"
-	ReasonRouteListUnreadable  = "route_list_unreadable"
+	ReasonRouteOff               = "route_off"
+	ReasonRouteMetered           = "route_metered"
+	ReasonRouteBillingMismatch   = "route_billing_mismatch"
+	ReasonRouteBillingUnreadable = "route_billing_unreadable"
+	ReasonRouteProvider          = "route_provider_unsupported"
+	ReasonRouteNotListed         = "route_not_listed"
+	ReasonRouteListUnreadable    = "route_list_unreadable"
 )
 
 const maxRecordsPerPass = 20

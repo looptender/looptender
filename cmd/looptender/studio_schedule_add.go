@@ -299,6 +299,8 @@ func scheduleRouteProblem(rt config.Route) *schedule.RouteRefusal {
 		return refuse(schedule.ReasonRouteOff, "This route is switched off in the standard route list.")
 	case billing.Of(rt.Billing) == billing.Metered:
 		return refuse(schedule.ReasonRouteMetered, "This route is metered. Owned schedules have no spending limit, so none can use it.")
+	case checked && check.Unreadable:
+		return refuse(schedule.ReasonRouteBillingUnreadable, "This route's account settings cannot be read, so Looptender cannot tell whether the route is paid. Correct settings.json in the route's account folder, or its permissions.")
 	case checked && check.Refused():
 		return refuse(schedule.ReasonRouteBillingMismatch, "This route's declared billing does not match its account folder.")
 	}

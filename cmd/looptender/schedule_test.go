@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -186,7 +187,14 @@ func (c *scheduleCLI) addArgs(route string) []string {
 
 func (c *scheduleCLI) writeAccountSettings(text string) {
 	c.t.Helper()
-	if err := os.WriteFile(filepath.Join(c.account, "settings.json"), []byte(text), 0o600); err != nil {
+	path := filepath.Join(c.account, "settings.json")
+	if err := os.MkdirAll(c.account, 0o700); err != nil {
+		c.t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o600); err != nil && !os.IsNotExist(err) {
+		c.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		c.t.Fatal(err)
 	}
 }
@@ -231,14 +239,31 @@ func TestScheduleAddRefusesTheRoutesStudioRefuses(t *testing.T) {
 	}
 }
 
-func TestScheduleAddAllowsUnreadableAccountSettingsAsStudioDoes(t *testing.T) {
-	c := newScheduleCLI(t)
-	c.writeRoutes(scheduleCLIAccount)
-	c.writeAccountSettings("{")
-	if _, reply := scheduleAddRouteNamed("example-account"); reply != nil {
-		t.Fatalf("Studio refused: %+v", reply.Result)
+func TestScheduleAddRefusesUnreadableAccountSettings(t *testing.T) {
+	for name, unreadable := range map[string]func(*scheduleCLI){
+		"broken": breakScheduleSettings, "not allowed": denyScheduleSettings, "no folder": removeScheduleAccount,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newScheduleCLI(t)
+			c.writeRoutes(scheduleCLIAccount)
+			unreadable(c)
+			if _, reply := scheduleAddRouteNamed("example-account"); reply == nil || reply.Result.Code != scheduleAddRouteUnavailable || !strings.HasPrefix(reply.Result.Text, scheduleSettingsUnreadable) {
+				t.Fatalf("Studio's answer %+v", reply)
+			}
+			if out := c.run(exitFailed, c.addArgs("example-account")...); out != `schedule add: route "example-account" cannot be used. `+scheduleSettingsUnreadable+" No schedule was added.\n" {
+				t.Fatalf("refusal %q", out)
+			}
+			for field, reason := range map[string]string{"billing: metered": schedule.ReasonRouteMetered, "disabled: true": schedule.ReasonRouteOff} {
+				c.writeRoutes(strings.Replace(scheduleCLIAccount, "}", ", "+field+"}", 1))
+				if _, refused := scheduleUsableRoute("example-account"); refused == nil || refused.Reason != reason {
+					t.Fatalf("%s: %+v", field, refused)
+				}
+			}
+			c.writeRoutes(scheduleCLIAccount)
+			c.writeAccountSettings("{}")
+			c.run(exitOK, c.addArgs("example-account")...)
+		})
 	}
-	c.run(exitOK, c.addArgs("example-account")...)
 }
 
 func (c *scheduleCLI) addExample(route string) schedule.Schedule {
@@ -270,6 +295,28 @@ func (c *scheduleCLI) runs(id string) []schedule.Occurrence {
 	return hist
 }
 
+const scheduleSettingsUnreadable = "This route's account settings cannot be read, so Looptender cannot tell whether the route is paid. Correct settings.json in the route's account folder, or its permissions."
+
+func breakScheduleSettings(c *scheduleCLI) { c.writeAccountSettings("{") }
+
+func denyScheduleSettings(c *scheduleCLI) {
+	c.t.Helper()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		c.t.Skip("file permissions do not stop this user from reading")
+	}
+	c.writeAccountSettings("{}")
+	if err := os.Chmod(filepath.Join(c.account, "settings.json"), 0); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func removeScheduleAccount(c *scheduleCLI) {
+	c.t.Helper()
+	if err := os.RemoveAll(c.account); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
 var scheduleRouteRefusals = map[string]struct {
 	refuse       func(c *scheduleCLI)
 	reason, text string
@@ -284,8 +331,11 @@ var scheduleRouteRefusals = map[string]struct {
 	"billing mismatch": {func(c *scheduleCLI) {
 		c.writeAccountSettings(`{"apiKeyHelper":"example-helper"}`)
 	}, schedule.ReasonRouteBillingMismatch, "declared billing does not match", false},
-	"not listed":      {func(c *scheduleCLI) { c.writeRoutes(scheduleCLIRoute) }, schedule.ReasonRouteNotListed, "not in the standard route list", true},
-	"unreadable list": {func(c *scheduleCLI) { c.writeRoutes("  - [\n") }, schedule.ReasonRouteListUnreadable, "cannot be read", true},
+	"broken settings":      {breakScheduleSettings, schedule.ReasonRouteBillingUnreadable, scheduleSettingsUnreadable, false},
+	"settings not allowed": {denyScheduleSettings, schedule.ReasonRouteBillingUnreadable, scheduleSettingsUnreadable, false},
+	"no account folder":    {removeScheduleAccount, schedule.ReasonRouteBillingUnreadable, scheduleSettingsUnreadable, false},
+	"not listed":           {func(c *scheduleCLI) { c.writeRoutes(scheduleCLIRoute) }, schedule.ReasonRouteNotListed, "not in the standard route list", true},
+	"unreadable list":      {func(c *scheduleCLI) { c.writeRoutes("  - [\n") }, schedule.ReasonRouteListUnreadable, "cannot be read", true},
 }
 
 func TestARefusedRouteCannotBeEnabledOrRunFromATerminal(t *testing.T) {
@@ -403,33 +453,19 @@ func TestScheduleEnableSaysWhetherAnExecutorRuns(t *testing.T) {
 	}
 }
 
-func TestUnreadableAccountSettingsDoNotRefuseAnExistingSchedule(t *testing.T) {
+func TestAMissingSettingsFileDoesNotRefuseASchedule(t *testing.T) {
 	c := newScheduleCLI(t)
 	c.writeRoutes(scheduleCLIAccount)
+	if _, err := os.Stat(filepath.Join(c.account, "settings.json")); !os.IsNotExist(err) {
+		t.Fatalf("settings.json: %v", err)
+	}
 	s := c.addExample("example-account")
-	c.writeAccountSettings("{")
 	c.run(exitOK, "enable", s.ID, "--revision", s.Revision)
 	c.run(exitOK, "run-now", s.ID, "--revision", s.Revision, "--key", "example-1")
 	c.run(exitOK, "tick")
 	c.now = c.now.Add(time.Hour)
 	c.run(exitOK, "tick")
-	hist := c.runs(s.ID)
-	if c.runner.jobs != 2 || len(hist) != 2 {
+	if hist := c.runs(s.ID); c.runner.jobs != 2 || len(hist) != 2 || hist[0].State != schedule.StateSucceeded || hist[1].State != schedule.StateSucceeded {
 		t.Fatalf("%d sessions, history %+v", c.runner.jobs, hist)
-	}
-	for _, o := range hist {
-		if o.State != schedule.StateSucceeded || o.Reason != "" {
-			t.Fatalf("occurrence %+v", o)
-		}
-	}
-	if v := c.only(); v.DefinitionError != "" || v.Action != "" || v.NextFire == nil {
-		t.Fatalf("view %+v", v)
-	}
-
-	c.writeRoutes(strings.Replace(scheduleCLIAccount, "}", ", billing: metered}", 1))
-	c.now = c.now.Add(time.Hour)
-	c.run(exitOK, "tick")
-	if hist := c.runs(s.ID); c.runner.jobs != 2 || len(hist) != 3 || hist[0].Reason != schedule.ReasonRouteMetered {
-		t.Fatalf("declared metered: %d sessions, history %+v", c.runner.jobs, hist)
 	}
 }
