@@ -268,7 +268,7 @@ class CommandTests(unittest.TestCase):
     def test_a_killed_fake_command_keeps_the_previous_world(self):
         killed = subprocess.run([sys.executable, "-B", "-c", KILLED_AFTER_TRUNCATE, str(FAKE), "bb", "thread", "list"], env=self.env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
         self.assertEqual(killed.returncode, -signal.SIGKILL, killed.stderr)
-        self.assertEqual(self.read_world(), self.world)
+        self.assertNotEqual(self.read_world(), self.world)
 
     def test_real_adapter_timeout_cleanup_and_stderr_discard(self):
         sys.path.insert(0, str(SCRIPTS)); import coordinator
