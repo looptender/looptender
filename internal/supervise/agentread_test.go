@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -73,8 +74,9 @@ func TestAnAgentThatCannotBeReadIsReportedOnceThenDailyThenWhenItWorks(t *testin
 			if e := w.reports[2]; e.Data["agentRead"] != "ok" || !strings.Contains(e.Text, "can read primary again") {
 				t.Fatalf("%+v", e)
 			}
-			if st, _ := state.Load(w.dir); st.AgentUnread != nil || st.FailedChecks != 0 {
-				t.Fatalf("%+v %d", st.AgentUnread, st.FailedChecks)
+			u, err := state.LoadAgentUnread(w.dir)
+			if st, _ := state.Load(w.dir); err != nil || u != nil || st.FailedChecks != 0 {
+				t.Fatalf("%+v %v %d", u, err, st.FailedChecks)
 			}
 		})
 	}
@@ -188,8 +190,24 @@ func TestADryRunReportsAndRecordsNoOutage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if st, _ := state.Load(w.dir); len(w.reports) != 0 || st.AgentUnread != nil || st.FailedChecks != 0 {
-		t.Fatalf("%q %+v", w.reportTypes(), st)
+	u, err := state.LoadAgentUnread(w.dir)
+	if st, _ := state.Load(w.dir); len(w.reports) != 0 || err != nil || u != nil || st.FailedChecks != 0 {
+		t.Fatalf("%q %+v %v %d", w.reportTypes(), u, err, st.FailedChecks)
+	}
+}
+
+func TestAnUnusableOutageRecordStartsAgain(t *testing.T) {
+	w, _ := unreadWorld(t, "error")
+	if err := os.WriteFile(filepath.Join(w.dir, state.AgentUnreadName), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 4; i++ {
+		if res := tickAt(w, time.Duration(i)*5*time.Minute); i == 0 && len(res.Warnings) == 0 {
+			t.Fatal("no warning about the unusable record")
+		}
+	}
+	if len(w.reports) != 1 {
+		t.Fatalf("%+v", w.reports)
 	}
 }
 

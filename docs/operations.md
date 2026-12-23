@@ -159,7 +159,7 @@ Unreleased. A check cannot read its agent when the status command or provider CL
 - **At most one more a day** while it lasts, and one when a second kind of cause (the read fails, or the state reads `unknown`) first appears in the same outage.
 - **One `recovered` report** when a check reads the agent again, if the outage was reported.
 
-A shorter failure is not reported, only counted, and neither is an agent that is read at least every 15 minutes in between. If the previous check of the agent is much older than the usual interval (a computer that slept, a paused loop), an outage not reported yet starts again from the new check. A report that was not delivered is tried again at the next checks, three attempts at most, and one if the receiver's outcome is uncertain; attempts that fail while the loop's connectivity check fails too are not counted. The outage is kept as `agentUnread` in `state.json`. Nothing is sent to the agent, moved or held because of it, and there is no setting. Every report format uses this rule, except that [`bb-push`](configuration.md#bb-push-reporter-unreleased-source) does not accept `error` or `recovered`, so a loop that reports only through it gets no notice of an outage; `status` and `doctor` still show it.
+A shorter failure is not reported, only counted, and neither is an agent that is read at least every 15 minutes in between. If the previous check of the agent is much older than the usual interval (a computer that slept, a paused loop), an outage not reported yet starts again from the new check. A report that was not delivered is tried again at the next checks, three attempts at most, and one if the receiver's outcome is uncertain; attempts that fail while the loop's connectivity check fails too are not counted. The outage is kept in its own file, `agent-unread.json` in the state directory, so the state format is unchanged; it is removed when the agent is read again. Nothing is sent to the agent, moved or held because of it, and there is no setting. Every report format uses this rule, except that [`bb-push`](configuration.md#bb-push-reporter-unreleased-source) does not accept `error` or `recovered`, so a loop that reports only through it gets no notice of an outage; `status` and `doctor` still show it.
 
 Other failed checks, such as a send or stop that failed or Git progress that could not be read, still send one `error` report each. Through v0.5.0 so did every check that could not read the agent, and a state that read `unknown` was neither counted nor reported.
 
@@ -1225,6 +1225,7 @@ A candidate that fails stays refused until a different file is installed; the da
 | `progress-holds.json` | unreleased, up to 64 recent intervals paused or awaiting a person for the no-progress timeout |
 | `lane-progress.json` | unreleased: with `progress.lanes`, the lane activity and extensions used against the no-progress timeout; an older build ignores the file |
 | `git-unread.json`, `bb-program.json` | unreleased: the unread-worktree record (with worktree paths) and the recorded `bb` program and PATH; private; an older build ignores them |
+| `agent-unread.json` | unreleased: since when checks could not [read the agent](#when-the-agent-cannot-be-read), and what was reported; an older build ignores it |
 | `health.json` | fallback probe evidence |
 | `targets/` | each target's saved session ID, the BB log cursor and headless turn files |
 | `incidents.json`, `deliveries.json`, `runs.jsonl`, `graph.json` | history and run references; diagnostic, but an older build stops on the journal (below) |
@@ -1250,7 +1251,7 @@ From v0.4.0, a daemon started from an install's `current` link moves to the new 
 So:
 
 - A scheduler that disables a job after a few failing exits stops calling the older build, although every one of those checks ran and may have sent.
-- The older build rewrites `state.json` without the fields it does not know. What the newer build saved there is lost: the count of failed checks, the outage in which the agent could not be read (so it may be reported again), the last turn retry, the lane-error episode and the like.
+- The older build rewrites `state.json` without the fields it does not know. What the newer build saved there is lost: the count of failed checks, the last turn retry, the lane-error episode and the like.
 - Nothing is recorded in the journal while the older build runs.
 - An older build refuses a configuration that names something newer than itself, before doing anything: v0.1.2 answers `loop.report.events: unknown event "complete"` and exits 2. Keys added since a release are refused the same way; for example `progress.lanes` and `progress.lane_extensions` (unreleased) must be removed from the configuration before going back to a build without them. Without them the loop counts Git only again, and the extensions recorded in `lane-progress.json` are ignored.
 

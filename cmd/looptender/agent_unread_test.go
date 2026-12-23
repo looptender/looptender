@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,10 +12,10 @@ import (
 )
 
 func TestAStatusCommandThatCannotTellIsCountedAndReportedOnce(t *testing.T) {
-	for name, tc := range map[string]struct{ script, outcome, doctor string }{
-		"broken JSON":   {"echo not-json", "failed", "recorded checks in a row failed"},
-		"times out":     {"exec sleep 5", "failed", "recorded checks in a row failed"},
-		"state unknown": {`echo '{"state":"unknown"}'`, "succeeded", "read the agent's state as unknown"},
+	for name, tc := range map[string]struct{ script, timeout, outcome, doctor string }{
+		"broken JSON":   {"echo not-json", "20s", "failed", "recorded checks in a row failed"},
+		"times out":     {"exec sleep 5", "200ms", "failed", "recorded checks in a row failed"},
+		"state unknown": {`echo '{"state":"unknown"}'`, "20s", "succeeded", "read the agent's state as unknown"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
@@ -28,11 +29,11 @@ loop:
   process:
     status_command: [%[1]q]
     resume_command: [%[1]q]
-    timeout: 200ms
+    timeout: %[2]s
   network: {check: "off"}
   prompt: Continue the fictional task.
   report: {events: [error, recovered]}
-`, script), 0o600)
+`, script, tc.timeout), 0o600)
 			f.run("enable")
 			start := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
 			tick := func(m int) map[string]any {
@@ -59,6 +60,11 @@ loop:
 			if !strings.Contains(doctor, tc.doctor) {
 				t.Fatalf("doctor:\n%s", doctor)
 			}
+			cfg, err := os.ReadFile(f.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, f.cfg, strings.Replace(string(cfg), "timeout: 200ms", "timeout: 20s", 1), 0o600)
 			write(t, script, "#!/bin/sh\necho '{\"state\":\"active\"}'\n", 0o700)
 			tick(35)
 			if got := f.hooks.types(); got != "keepgoing.error,keepgoing.recovered" {

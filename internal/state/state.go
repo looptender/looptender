@@ -90,7 +90,6 @@ type File struct {
 	ClaimUnavailable         bool                     `json:"claimUnavailable,omitempty"`
 	ClaimReport              *OnceReport              `json:"claimReport,omitempty"`
 	StuckClaimReport         *OnceReport              `json:"stuckClaimReport,omitempty"`
-	AgentUnread              *AgentUnread             `json:"agentUnread,omitempty"`
 	PrimaryResetsAt          time.Time                `json:"primaryResetsAt,omitempty"`
 	LastSwitchBackTry        time.Time                `json:"lastSwitchBackTry,omitempty"`
 	HandoffBriefs            map[string]BriefRecord   `json:"handoffBriefs,omitempty"`
@@ -381,17 +380,6 @@ type OnceReport struct {
 }
 
 const MaxOnceAttempts = 3
-
-type AgentUnread struct {
-	Target      string      `json:"target"`
-	Since       time.Time   `json:"since"`
-	LastAt      time.Time   `json:"lastAt"`
-	Checks      int         `json:"checks"`
-	Causes      []string    `json:"causes,omitempty"`
-	Told        bool        `json:"told,omitempty"`
-	RecoveredAt time.Time   `json:"recoveredAt,omitzero"`
-	Report      *OnceReport `json:"report,omitempty"`
-}
 
 type BriefRecord struct {
 	Failed int       `json:"failed"`
