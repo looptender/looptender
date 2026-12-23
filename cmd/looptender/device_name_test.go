@@ -5,9 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/looptender/looptender/internal/claim"
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 )
 
@@ -94,33 +98,105 @@ func TestDeviceNameStaysOutOfDefaultAndCloudSnapshots(t *testing.T) {
 	}
 }
 
-func TestRemoteStudioNamesTheDeviceToOpen(t *testing.T) {
-	nameDevice(t, "laptop")
-	h := newRemoteHarness(t)
-	h.pairAndSignIn()
-	for _, c := range []struct{ method, path string }{
-		{http.MethodGet, "/" + studioScheduleAddOptions},
-		{http.MethodGet, "/api/v2/approvals"},
-		{http.MethodGet, "/" + studioAwayPath},
-		{http.MethodPost, "/api/v2/work/prepare"},
-		{http.MethodPost, "/api/v2/accounts/prepare"},
-		{http.MethodPost, "/api/v2/settings"},
-		{http.MethodPost, "/api/v2/schedules"},
-		{http.MethodPost, "/" + studioMemoryImportsPrefix + "prepare"},
-		{http.MethodPost, "/api/v2/routes"},
-		{http.MethodPost, "/api/v2/approvals"},
-		{http.MethodPost, "/" + studioAwayPath},
-	} {
-		var body any
-		if c.method == http.MethodPost {
-			body = map[string]string{}
+func TestNoRemoteResponseNamesTheDevice(t *testing.T) {
+	const name = "example-laptop"
+	nameDevice(t, name)
+	check := func(h *remoteHarness, method, path string, body any, status int) string {
+		t.Helper()
+		rec := h.do(method, path, body, nil)
+		if status != 0 && rec.Code != status {
+			t.Errorf("%s %s = %d, want %d: %s", method, path, rec.Code, status, rec.Body)
 		}
-		rec := h.do(c.method, c.path, body, nil)
-		if got := rec.Body.String(); rec.Code != http.StatusForbidden || !strings.Contains(got, "Open Studio on laptop.") || strings.Contains(got, "this device") {
-			t.Errorf("%s %s = %d %s", c.method, c.path, rec.Code, got)
+		for k, v := range rec.Header() {
+			if strings.Contains(strings.Join(v, " "), name) {
+				t.Errorf("%s %s names the device in the %s header", method, path, k)
+			}
+		}
+		if strings.Contains(rec.Body.String(), name) {
+			t.Errorf("%s %s names the device: %s", method, path, clip(rec.Body.String(), 400))
+		}
+		return rec.Body.String()
+	}
+	h := newRemoteHarness(t)
+	reader, root := dockFixtureReader(t)
+	reader.ctx = t.Context()
+	cfg, err := config.Load(filepath.Join(root, "loops", "docs-site-refresh", "keepgoing.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := claim.Update(claim.Dir(cfg.Loop.StateDir), claim.KindSession, func(*claim.Record, bool) (claim.Change, error) {
+		return claim.Change{Next: &claim.Record{Loop: cfg.Loop.Name, Since: dockNow, At: dockNow, Until: dockNow.Add(time.Hour), By: claim.By{Kind: claim.ByPerson, Device: claimDevice()}}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if h.rs, err = newRemoteServer(t.Context(), h.svc, h.tr, reader.directory, reader, dockDefaultRefresh, time.Now); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/pair", "/sign-in", "/studio/", "/api/v2/settings"} {
+		check(h, http.MethodGet, path, nil, 0)
+	}
+	h.pairAndSignIn()
+
+	for _, path := range []string{studioScheduleAddOptions, "api/v2/approvals", "api/v2/approvals/example", studioAwayPath, studioAwayPrefix + "example"} {
+		if got := check(h, http.MethodGet, "/"+path, nil, http.StatusForbidden); !strings.Contains(got, openStudioLocally) {
+			t.Errorf("GET %s does not say where to go: %s", path, got)
 		}
 	}
-	if got := openStudioLocally(""); got != "Open Studio on the computer that runs it." {
-		t.Error(got)
+	for _, path := range []string{
+		"api/v2/work/prepare", "api/work/prepare", studioWorkNewOptionsPath, "api/v2/accounts/prepare", "api/v2/settings", "api/v2/settings/prepare",
+		"api/v2/schedules", "api/v2/schedules/prepare", studioMemoryImportsPrefix + "prepare", "api/v2/routes", "api/v2/routes/prepare",
+		"api/v2/approvals", "api/v2/approvals/prepare", studioAwayPath, studioAwayPrefix + "prepare",
+	} {
+		if got := check(h, http.MethodPost, "/"+path, map[string]string{}, http.StatusForbidden); !strings.Contains(got, openStudioLocally) {
+			t.Errorf("POST %s does not say where to go: %s", path, got)
+		}
+	}
+	for _, path := range []string{studioWorkNewOptionsPath, studioCoordinatorOptions, studioCoordinatorNames, "api/v2/unknown"} {
+		check(h, http.MethodGet, "/"+path+"?identifiers=1", nil, 0)
+	}
+	check(h, http.MethodPost, "/api/v2/unknown", map[string]string{}, http.StatusNotFound)
+
+	local, err := reader.json(true)
+	if err != nil || !bytes.Contains(local, []byte(name)) {
+		t.Fatalf("the local panel with identifiers does not name the device, so this test shows nothing: %v", err)
+	}
+	for _, path := range []string{"/api/v2/", "/api/v2/settings", "/api/v2/schedules", "/api/v2/routes", "/devices", "/studio/", "/studio/work", "/studio/accounts", "/studio/routes", "/studio/memory", "/studio/skills", "/studio/schedules", "/studio/settings", "/studio/board", "/studio/loops"} {
+		check(h, http.MethodGet, path+"?identifiers=1", nil, http.StatusOK)
+	}
+	check(h, http.MethodGet, "/api/v2/routes/preview?identifiers=1", nil, 0)
+	var snap struct {
+		Loops []struct{ Key string }
+	}
+	body, err := h.rs.studio.snapshot(t.Context())
+	if err != nil || json.Unmarshal(body, &snap) != nil || len(snap.Loops) == 0 || bytes.Contains(body, []byte(name)) {
+		t.Fatalf("remote snapshot: %v %d loops: %s", err, len(snap.Loops), clip(string(body), 400))
+	}
+	for _, l := range snap.Loops {
+		check(h, http.MethodGet, "/loops/"+l.Key, nil, http.StatusOK)
+		for _, api := range []string{"/api/loops/", "/api/v2/loops/"} {
+			check(h, http.MethodPost, api+l.Key+"/prepare", map[string]string{"action": "pause"}, http.StatusOK)
+		}
+	}
+	check(h, http.MethodPost, "/api/v2/loops/"+panelGroupKey+"/prepare", map[string]string{"action": "pause"}, http.StatusOK)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	events, err := remoteStudioBackend{api: h.rs.studio}.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first := <-events; len(first) == 0 || bytes.Contains(first, []byte(name)) {
+		t.Errorf("the event stream is empty or names the device: %s", clip(string(first), 400))
+	}
+
+	w, key, lane, _, _ := setupRemoteWorkHarness(t)
+	base := "/api/v2/work/" + key + "/lanes/" + lane
+	for _, path := range []string{base, base + "/events"} {
+		check(w, http.MethodGet, path+"?identifiers=1", nil, http.StatusOK)
+	}
+	for _, leaf := range []string{"/report", "/diff"} {
+		check(w, http.MethodGet, base+leaf+"?identifiers=1", nil, 0)
+	}
+	for _, leaf := range []string{"/prepare", "/confirm", "/checkpoint/prepare", "/checkpoint/confirm"} {
+		check(w, http.MethodPost, base+leaf, map[string]string{}, 0)
 	}
 }
