@@ -1,0 +1,1 @@
+- **New coordinator** in Studio, with lanes on, now writes `progress.lane_slots`: 4, or the cap on running lanes when that is lower (2 today). The review says that the coordinator is told once when it is idle and lane slots are free. With lanes off nothing changes, and existing loops are unchanged ([free lane slots](docs/operations.md#free-lane-slots)).
