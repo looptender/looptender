@@ -75,7 +75,7 @@ func TestFailedStatusCommandLeavesAWorkingAgentAlone(t *testing.T) {
 	p.probes = nil
 	for i := 1; i <= failing; i++ {
 		res, err := p.check(t, "unreachable", time.Duration(i)*time.Hour)
-		if err == nil || res.State != "unknown" || res.Action != "none" || res.Reason != "could not verify state; no action taken" || res.Handoff != nil || p.sent() != 0 {
+		if err == nil || !strings.Contains(err.Error(), "exit status 1") || res.State != "unknown" || res.Action != "none" || res.Reason != "could not verify state; no action taken" || res.Handoff != nil || p.sent() != 0 {
 			t.Fatalf("failing check %d: %+v %v, %d sends", i, res, err, p.sent())
 		}
 	}
