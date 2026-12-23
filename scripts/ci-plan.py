@@ -40,6 +40,7 @@ UBUNTU_ONLY = ['ubuntu-24.04']
 MACOS_MENU_PREFIX = 'integrations/macos/'
 MACOS_ONLY_PREFIXES = (MACOS_MENU_PREFIX,)
 BB_PLUGIN_PREFIX = 'integrations/bb-plugin-keepgoing/'
+COORDINATOR_WORKFLOW_PREFIX = 'tools/coordinator-workflow/'
 DOCKUI_PREFIX = 'cmd/looptender/dockui/'
 FILE_LIST_LIMIT = 3000
 
@@ -194,7 +195,7 @@ def needs_bb_plugin(files):
     for f in files:
         if is_doc_file(f) or f.startswith(MACOS_ONLY_PREFIXES):
             continue
-        if f.startswith((BB_PLUGIN_PREFIX, DOCKUI_PREFIX, 'cmd/looptender/', 'scripts/ci-', '.github/workflows/checks.yml')) or f in ('go.mod', 'go.sum'):
+        if f.startswith((BB_PLUGIN_PREFIX, COORDINATOR_WORKFLOW_PREFIX, DOCKUI_PREFIX, 'cmd/looptender/', 'scripts/ci-', '.github/workflows/checks.yml')) or f in ('go.mod', 'go.sum'):
             return True
     return False
 
