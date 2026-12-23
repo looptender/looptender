@@ -1957,7 +1957,7 @@ document adds one root per such folder, after the user and project roots:
   folder handles, never following a link implicitly: `..` is taken from where
   a link really leads, the text is not cleaned first, and `~` stands for the
   home folder. The accounts directory, and each account folder the catalog
-  lists inside it, is recognised by its device and inode, read once per
+  lists inside it, is recognised by its device and inode, read for each
   request, not by its name, so another spelling or view of it (letter case,
   either Unicode normalisation form, a macOS firmlink under
   `/System/Volumes/Data`, a Linux bind mount) is refused the same way. The walk
@@ -1974,9 +1974,20 @@ document adds one root per such folder, after the user and project roots:
   than 16 links, anything inside the accounts directory, and a copy the
   inventory marked `unsafe_path`. If the identity of the accounts directory or
   of a listed account folder cannot be read, or the catalog cannot be read,
-  every `path` and `linkTarget` is withheld. A folder that does not exist has
-  nothing to protect: with no accounts directory, paths outside it are sent as
-  usual. Nothing inside the
+  every `path` and `linkTarget` is withheld. A folder that was
+  never there has nothing to protect: with no accounts directory, paths outside
+  it are sent as usual.
+  Studio also remembers, in memory only, the identity of every accounts
+  directory and listed account folder it has seen. Each inventory read adds to
+  this, with or without identifiers. If one is later moved or replaced, a path
+  into its new place is still withheld, and unrelated paths are sent as usual.
+  Restarting Studio forgets all of it: a folder moved before the first
+  inventory read of the new process is not recognised, and a path into it is
+  sent, account folder name included, until the folder is back in its place.
+  A copy, including a move to another disk, has a new identity and is not
+  recognised either. On a filesystem that reuses inode numbers, a new folder
+  can take a deleted account folder's identity, and its paths are then withheld
+  until Studio restarts. Nothing inside the
   accounts directory is examined to decide, so a link that passes through an
   account folder is withheld even when it leads back out. On Windows, where the
   inventory itself is not available, every `path` and `linkTarget` is withheld.
@@ -2008,7 +2019,11 @@ no access. Use `X-Keepgoing-Form` with the form from Info for read and prepare.
   `reason`. Render content as untrusted text. Keep it out of logs and storage.
   Only regular, singly linked personal files can be read. Nested copies,
   including synced copies, are read-only. Project and route copies and
-  paths through symbolic links are unavailable.
+  paths through symbolic links are unavailable. So is any path inside an
+  accounts directory or account folder that Studio
+  [remembers](#route-folders), even after it was moved: if one is moved to
+  `~/.claude`, for example, its skills cannot be read, created or edited here
+  until Studio restarts.
 - `api/v2/skills/prepare` takes `action`, `name` and the full new `content`.
   For `create`, also send `folder`, one of `~/.agents/skills`,
   `~/.codex/skills` or `~/.claude/skills`. The skill directory must be new.
@@ -2598,8 +2613,9 @@ requires, and it is not a redirect from the panel root.
 In v0.5.0, `looptender panel --account ID` opens that account on the classic
 page. On unreleased main, both `looptender panel --account ID` and
 `looptender studio --account ID` land on `studio/accounts?account=HANDLE`
-(the row of that account's login, scrolled to and marked; a value the catalog
-does not know shows the whole page with a "No such account" line, and an
+(the row of that account's login, scrolled to and marked; the page resolves
+the handle of any entry sharing that login to the same row, so a saved address
+keeps working; a value the catalog does not know, or a removed account, shows the whole page with a "No such account" line, and an
 account past the listed ones says it is not among those shown).
 `looptender panel --classic` still opens the old page, including when combined
 with `--account ID`. Retirement is tracked under S8. The

@@ -326,6 +326,7 @@ func doctor(e env, args []string, run doctorRun) int {
 		if r.Archived == nil {
 			doctorBillingEnvironment(&r, id, a, os.LookupEnv, billing)
 			doctorAccountBilling(&r, id, a)
+			doctorCoordinatorAllowList(&r, id, a, cfg.Loop)
 		}
 		if a.BB != nil {
 			hasBB = true

@@ -1,4 +1,13 @@
-# Looptender lanes (unreleased)
+<a id="looptender-lanes-unreleased"></a>
+
+# Looptender lanes
+
+**What v0.5.0 has:** headless Claude Code lanes, off until a person enables
+them with both caps, `lanes spawn` in a new branch and worktree, `lanes list`
+and `lanes show`, the `lanes:` status line and the finished-lane wake. The
+rest of this page is unreleased, including Codex lanes and lane requests, the
+review that `lanes enable` prints, `--provider`, lane sessions, the `out/`
+handoff folder, the usage-window check at spawn, and records.
 
 A Looptender lane is a working tree and a headless agent session that
 Looptender starts for a loop and records with that loop as its parent. It
@@ -6,7 +15,7 @@ works for a coordinator on any harness, not only BB. The design and the
 decisions it asks for are in
 [docs/design/native-lanes.md](design/native-lanes.md), and lanes on other
 providers in [docs/design/lanes-every-provider.md](design/lanes-every-provider.md).
-This build runs headless Claude Code and Codex lanes. By default, lanes follow the
+This page describes `main`, which runs headless Claude Code and Codex lanes. By default, lanes follow the
 coordinator's provider: a loop whose primary route is Codex gets Codex lanes,
 and a Claude Code loop keeps Claude Code lanes.
 
@@ -393,6 +402,50 @@ loop's BB thread), it starts nothing.
 - A person at a terminal starts the lane at once. A loop whose lanes run on
   Claude Code takes the direct path, whatever its coordinator's provider.
 
+## A Codex coordinator asks for a person (unreleased)
+
+A sandboxed Codex coordinator cannot open its loop's control lock, so
+`looptender await-user` cannot set the hold. When that permission is denied
+in the loop's own session, the command writes a request to
+`<state_dir>/native-lanes/requests/await-user.request` instead. This is the
+request folder the session may already write, and the state folder stays
+closed to it.
+
+- **Requested is not held.** The command prints
+  `hold requested, not set yet` and exits 0. The loop's supervisor sets the
+  hold at its next check, before that check decides anything or sends. Until
+  then nothing holds the loop for the question. Check `looptender status`
+  before relying on the hold.
+- **What it can ask for.** One await-user hold on this loop, with its note.
+  The request cannot clear, resume or withdraw a hold, change a control or a
+  route, or name another loop. Any process running as the same user could
+  write the file, so the hold is not recorded as the owning thread's: only a
+  person lifts it.
+- **What wins.** A stopped loop refuses the request. A loop already waiting
+  for a person also refuses it and keeps its hold and note. The request waits
+  while the loop is paused, off, completed or in a `looptender wait`. With
+  `assignment_lifecycle`, the same assignment review as the direct command
+  must pass.
+- **Bounds.** One request can be pending. The note is at most 8 KiB of UTF-8
+  text and is refused, not shortened, when longer. A request not applied
+  within 24 hours expires. The supervisor does not follow symbolic links, and
+  refuses malformed files, files over the size limit and requests dated more
+  than a minute in the future.
+- **Applied at most once.** The supervisor removes the file before it saves
+  the hold, and sets no hold if it cannot remove it. If the save then fails,
+  the request is refused and not retried.
+- **Where it shows.** `status` has a `request:` line (`awaitRequest` in
+  JSON) with the state `pending`, `applied` or `unreadable`. The history
+  records the hold as `await-user_requested`. A refusal prints a warning and
+  is recorded in `runs.jsonl` as `await-user_request_refused` with the reason;
+  after it `status` shows neither a hold from the request nor a pending one.
+
+The folder exists only for a loop with a lanes record, and the supervisor
+adds it to Codex sessions while lanes are enabled on Codex, from the
+session's first turn. Elsewhere `await-user` fails as before and says so. A
+supervisor on a build without this feature refuses the file as an unknown
+lane request and sets no hold.
+
 ## Watch and finish
 
 ```sh
@@ -409,6 +462,21 @@ nothing here starts it. A coordinator that starts lanes, or is asked about
 them, lists them with their state and that place; the finished-lanes notice
 in its wake says so in one sentence. This is guidance only and grants
 nothing.
+
+### A lane that waits for CI
+
+A lane that opened a pull request waits for its runs in one command, not a
+polling loop:
+
+```sh
+looptender ci-wait --repo example-org/example-app --pr 42 --timeout 9m
+```
+
+It checks once a minute and waits out GitHub's API rate limit. Exit 124 means
+the time ran out: run it again in the same turn. The lane needs network access
+and a signed-in `gh`. A Codex lane with Git enabled has network off by default;
+there the coordinator pushes the branch and does the waiting. See
+[wait for CI with one command](coordinating-lanes.md#wait-for-ci-with-one-command).
 
 ### A lane's session
 
