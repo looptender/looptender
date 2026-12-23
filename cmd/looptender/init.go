@@ -88,6 +88,7 @@ type initOptions struct {
 	report          string
 	toolchains      []string
 	toolchainsGiven bool
+	pathTools       []string
 	effort          string
 	coordinator     *initCoordinatorProfile
 	configLoop      map[string]any
@@ -196,6 +197,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		for _, name := range strings.Split(s, ",") {
 			o.toolchains = append(o.toolchains, strings.TrimSpace(name))
 		}
+		return nil
+	})
+	fs.Func("path-tool", "with --role coordinator and a headless agent: another tool the coordinator needs, by command name or absolute path; its folder goes last on the coordinator's PATH and no permission is added; repeatable", func(s string) error {
+		o.pathTools = append(o.pathTools, strings.TrimSpace(s))
 		return nil
 	})
 	fs.StringVar(&o.effort, "effort", "", "with --role coordinator: the route's effort (Claude Code effort, or Codex model_reasoning_effort)")
