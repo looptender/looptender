@@ -140,6 +140,8 @@ and recurring all-loop consumption remain separate acceptance work.
 
 ## process
 
+For an agent inside a virtual machine, [Run an agent inside a smolvm machine](smolvm.md) has a worked setup with status, send and stop scripts.
+
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `status_command` | required | argv. Prints a JSON status object on stdout. |
@@ -182,7 +184,7 @@ looptender runs `claude -p --output-format json` itself, one turn per send. Each
 | --- | --- | --- |
 | `workdir` | required | Where the agent runs. |
 | `cli` | `claude` | Path to the executable. |
-| `model`, `effort`, `permission_mode` | none | Passed through as flags. |
+| `model`, `effort`, `permission_mode` | none | Passed through as flags. A `CLAUDE_CODE_EFFORT_LEVEL` variable in the supervisor's environment or in `env` [overrides `effort`](routes.md). |
 | `max_budget_usd` | none | Passed as `--max-budget-usd`. |
 | `extra_args` | none | Appended as is. A native lane on this route gets them exactly as configured. Unreleased: with `loop.lanes_own_folders_only: true`, the lane drops every `--add-dir` here and narrows the two wildcard lane-handoff `Edit` rules to its own folder. |
 | `env` | none | Environment overrides for fresh and resumed turns, inherited by probes. For separate accounts, set `CLAUDE_CONFIG_DIR` (Claude) or `CODEX_HOME` (Codex). Values are literal; use absolute paths. A key-shaped name is refused (see below). |
@@ -222,6 +224,8 @@ Looptender reads a single top-level `model_reasoning_effort` in a list of config
 `max` is the highest level on the ceiling scale. It passes a ceiling of `max` and exceeds any lower ceiling. Both `ultra` and `persistent` are off the scale, so with any ceiling set, `validate` refuses the configuration and `doctor` warns. Without a ceiling there is no ceiling check.
 
 Omitted, unrecognized, repeated or malformed declarations, profile settings and argument lists with other flags or positional arguments leave effort unstated. Looptender does not read Codex profiles or infer a default. The arguments passed to Codex stay unchanged.
+
+A route from the [standard list](routes.md) that sets its own `effort` uses that instead, for its turns and for these checks: the loop's `model_reasoning_effort` is taken out of the arguments the route inherits.
 
 <a id="cursor"></a>
 

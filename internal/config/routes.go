@@ -539,9 +539,6 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 			env = nil
 		}
 		if rt.Provider == "codex" {
-			if rt.Effort != "" {
-				return Candidate{}, "sets an effort, and a headless Codex route has no effort setting; leave effort out of this route"
-			}
 			if l.Claude != nil && l.Claude.MaxBudgetUSD > 0 {
 				return Candidate{}, "this loop sets claude.max_budget_usd, which a headless Codex agent cannot keep"
 			}
@@ -554,6 +551,9 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 				if rt.AccountDir == "" && strings.EqualFold(rt.Model, l.Codex.Model) {
 					return Candidate{}, "the agent, model and account this loop already uses"
 				}
+			}
+			if rt.Effort != "" {
+				c.Codex.useRouteEffort(rt.Effort)
 			}
 		} else {
 			c.Adapter = "claude"
@@ -616,6 +616,10 @@ func RouteOf(l Loop, c Candidate) (Route, bool) {
 		rt.Enter, rt.Model, rt.Effort, rt.AccountDir = EnterHeadless, c.Claude.Model, c.Claude.Effort, account(c.Claude.Env)
 	case c.Codex != nil:
 		rt.Enter, rt.Model, rt.AccountDir = EnterHeadless, c.Codex.Model, account(c.Codex.Env)
+		rt.Effort = c.Codex.RouteEffort
+		if rt.Effort == "" && !l.FollowsStandard() {
+			rt.Effort = c.Effort()
+		}
 	default:
 		return Route{}, false
 	}

@@ -74,7 +74,7 @@ func (f *fakeRouterLaunchd) run(_ context.Context, args ...string) (int, error) 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, strings.Join(args, " "))
-	domain := fmt.Sprintf("user/%d", f.host.uid)
+	domain := launchdLoginDomain(f.host.uid)
 	switch args[0] {
 	case "print":
 		if args[1] == domain {

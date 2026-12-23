@@ -97,7 +97,7 @@ func decodeStrictRecord(raw []byte, relPath string, blockIndex int) (Record, err
 			fmt.Sprintf("%s block %d has non-integer schemaVersion", relPath, blockIndex),
 		)
 	}
-	if sv != SchemaVersion && (sv != FeedbackSchemaVersion || obj["feedback"] == nil) {
+	if sv != SchemaVersion && sv != ImportSchemaVersion && (sv != FeedbackSchemaVersion || obj["feedback"] == nil) {
 		return Record{}, refuse(
 			RefusalUnsupportedSchema,
 			"unsupported record schemaVersion",

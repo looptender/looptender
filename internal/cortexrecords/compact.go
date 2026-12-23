@@ -17,7 +17,7 @@ const RefusalCompactPacket RefusalCode = "invalid_compact_packet"
 var compactPreamble = fmt.Sprintf(`Cortex scope packet v%d, compact form %s
 Supplied claims, unverified (%s); runtime authority %s; no record grants permission.
 Limits: %s
-Legend: "@id kind status" starts a record. Fields: t observed, p provenance (agent|person|control|receipt), src source ref, by recorded by, v record schema version (shown when not 1), ap appliesTo, via requested scopes matched through appliesTo, sup supersedes, sby asserted superseded by, cw conflicts with, cp conflict peers, ev evidence kind, evref evidence ref, fb feedback JSON, b block index (shown when not previous+1). "|" lines: the claim verbatim. "v|" lines: the recorded person statement verbatim. "~ file" and "# scope" apply to the records that follow. Quoted values are Go string literals. resolved means completion is claimed, not verified, and needs review; a person decision with sby is preserved for review; conflicts are unresolved.
+Legend: "@id kind status" starts a record. Fields: t observed, p provenance (agent|person|control|receipt|import), src source ref, by recorded by, v record schema version (shown when not 1), ap appliesTo, via requested scopes matched through appliesTo, sup supersedes, sby asserted superseded by, cw conflicts with, cp conflict peers, ev evidence kind, evref evidence ref, fb feedback JSON, b block index (shown when not previous+1). "|" lines: the claim verbatim. "v|" lines: the recorded person statement verbatim. "~ file" and "# scope" apply to the records that follow. Quoted values are Go string literals. resolved means completion is claimed, not verified, and needs review; a person decision with sby is preserved for review; conflicts are unresolved.
 `, PacketVersion, CompactFormat, TrustBoundary, RuntimeAuthority, packetLimitations)
 
 var (
@@ -26,7 +26,7 @@ var (
 	compactStatuses = map[RecordStatus]string{StatusActive: "active", StatusSuperseded: "superseded", StatusResolved: "resolved",
 		StatusUnknown: "unknown", StatusConflict: "conflict", StatusNeedsReview: "review"}
 	compactProvenance = map[ProvenanceKind]string{ProvenanceAgentClaim: "agent", ProvenanceRecordedPersonStatement: "person",
-		ProvenanceControlReference: "control", ProvenanceArtifactReceipt: "receipt"}
+		ProvenanceControlReference: "control", ProvenanceArtifactReceipt: "receipt", ProvenanceImport: "import"}
 )
 
 func reverse[K comparable](m map[K]string) map[string]K {
@@ -177,7 +177,7 @@ func renderCompact(p scopePacket) ([]byte, error) {
 		kind, ok1 := compactKinds[rec.Kind]
 		status, ok2 := compactStatuses[rec.Status]
 		prov, ok3 := compactProvenance[rec.Provenance.Kind]
-		if !ok1 || !ok2 || !ok3 || (rec.SchemaVersion != SchemaVersion && rec.SchemaVersion != FeedbackSchemaVersion) || rec.GrantsPermission || rec.TrustState != TrustStateUnverified {
+		if !ok1 || !ok2 || !ok3 || (rec.SchemaVersion != SchemaVersion && rec.SchemaVersion != FeedbackSchemaVersion && rec.SchemaVersion != ImportSchemaVersion) || rec.GrantsPermission || rec.TrustState != TrustStateUnverified {
 			return nil, failure(RefusalCompactPacket)
 		}
 		if i == 0 || rec.RelativePath != file {
@@ -465,10 +465,14 @@ func decodeCompact(b []byte) (scopePacket, error) {
 			case "by":
 				rec.Provenance.RecordedBy = v
 			case "v":
-				if !single || v != strconv.Itoa(FeedbackSchemaVersion) {
+				switch {
+				case single && v == strconv.Itoa(FeedbackSchemaVersion):
+					rec.SchemaVersion = FeedbackSchemaVersion
+				case single && v == strconv.Itoa(ImportSchemaVersion):
+					rec.SchemaVersion = ImportSchemaVersion
+				default:
 					return bad()
 				}
-				rec.SchemaVersion = FeedbackSchemaVersion
 			case "ap":
 				rec.AppliesTo = vals
 			case "via":

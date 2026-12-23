@@ -16,3 +16,5 @@ func routerServiceCommand(e env, _ []string, _ routerServiceHost) int {
 func routerServiceRegistrationSummary(_ context.Context, _ string, _ bool, _ routerServiceHost) string {
 	return "unavailable"
 }
+
+func routerServiceAdvice(_, _ string) (string, string) { return "", "" }

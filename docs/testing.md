@@ -489,6 +489,31 @@ omitted `--max-turns`. The [Claude probe](../internal/adapter/runner/claude.go)
 requests one turn with that option. Help output alone cannot establish
 whether the CLI accepts or enforces it. Keep the turn limit in place.
 
+**A flag missing from the help text (unreleased, #1360).** For each required
+Claude Code flag that `claude --help` does not list, the canary asks the
+program's own argument parser. It runs `claude <flag> auth status --json`,
+which reports the login state and starts no session. It compares three runs:
+
+| Run | Expected |
+| --- | --- |
+| No flag | JSON with a true or false `loggedIn` |
+| A made-up flag, in the same form | Nonzero exit, empty standard output |
+| The flag being checked | Like the first: accepted. Like the second: refused |
+
+The exit code alone does not decide it: a signed-out account and a refused
+flag both exit 1. The JSON answer does, and error wording is never read. A
+refused flag is drift. An accepted one is not, and the summary names it as
+accepted but not listed. If the first two runs do not come out as expected,
+or the third matches neither, the canary cannot tell and still reports drift.
+The same holds for `-p`, which it never passes because that could start a turn.
+
+These runs get only `PATH`, a scratch home and account folder, and an endpoint
+address on the loopback interface where nothing should listen, so they have no
+login and call no model. They show that the parser accepts a flag, not that
+Claude Code enforces it. A version outside the recorded ones is still drift;
+the [device check](#the-real-claude-code-against-a-fake-endpoint) decides
+whether it can be added.
+
 The registry schema and offline contracts passed. The [ACP fixture](../internal/adapter/conformance/acp_generic_test.go)
 exchanges `initialize` with a stand-in. The upstream checks used help for
 login commands and did not sign in, call a model or contact a live ACP agent.
@@ -675,6 +700,18 @@ started one lane, and a weaker route did not ask. The same setup covered
 **Add schedule**: a typed prompt saved disabled, no executor, a repeated
 confirm and a changed route. These runs are not in CI. A real tailnet, a real
 passkey, a live lane and an installed build remain open.
+
+## Permission notices in the away summary
+
+`TestPinnedStudioShowsPermissionNoticesThatDidNotArrive` records a failed, an
+unconfirmed and a retried permission prompt notice for a fictional loop. It
+checks the away document Core serves against the pinned Studio's schema, then
+runs the pinned Studio's own page and script on it in jsdom and opens the
+summary. It compares each row and its note while away, after the retried notice
+arrived and after the return. It needs Node and jsdom, so it is skipped without
+them; the `BB plugin typecheck` job requires both and runs it. jsdom has no
+layout, so how the summary looks is left to Studio's own browser tests. No real
+notice is sent. A live absence and an installed build remain open.
 
 ## Studio and classic account removal
 
