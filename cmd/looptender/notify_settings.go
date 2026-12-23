@@ -195,6 +195,9 @@ func panelNotifyCommand(e env, args []string) int {
 			e.errf("panel notify: could not save")
 			return exitFailed
 		}
+		if *notifying {
+			checkRouterPointers(e.ctx, "")
+		}
 	default:
 		return usage()
 	}
