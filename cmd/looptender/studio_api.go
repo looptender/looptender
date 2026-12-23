@@ -280,6 +280,7 @@ type studioSnapshot struct {
 	Host          *studioHostNotice `json:"host,omitempty"`
 	Summary       studioSummary     `json:"summary"`
 	NeedsYou      []studioNeed      `json:"needsYou"`
+	ToReview      []studioReview    `json:"toReview,omitempty"`
 	Loops         []studioLoop      `json:"loops"`
 	Accounts      studioAccounts    `json:"accounts"`
 	Work          studioWork        `json:"work"`
@@ -639,6 +640,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	}
 	out.NeedsYou = append(out.NeedsYou, studioApprovalNeedsFromReport(r)...)
 	out.Summary.NeedsYou = len(out.NeedsYou)
+	out.ToReview = studioToReviewOf(out.Loops)
 	out.Work = buildStudioWork(r, studioNativeLanes{})
 	hasDiskNotice := false
 	for _, l := range r.Loops {

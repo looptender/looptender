@@ -244,6 +244,31 @@ Rules:
 - `needsYou[].actions` and `loops[].can` list the changes the loop's control
   record allows now. Whether this session may carry them out is decided at
   `prepare` (resume needs a person's session on a panel a person started).
+- **To review.** `toReview` lists loops worth a look that are not waiting for
+  anyone. It is left out when empty. Each item has `key`, `loop`, `kind`,
+  `reason` and, for `wake_limit`, `thresholdPercent`:
+
+  ```json
+  "toReview": [
+    { "key": "k2", "loop": "example-docs", "kind": "wake_limit",
+      "reason": "It is close to its wake limit (186/200).",
+      "thresholdPercent": 90 }
+  ]
+  ```
+
+  - `wake_limit`, the only kind so far, is a loop whose `sends.used` is at 90%
+    or more of `sends.max`. This is the one place the threshold is set. An
+    inactive or archived loop, or one without `sends`, is not listed.
+  - It informs only. It changes no cap, control, wake or send, and is not part
+    of `needsYou`, `summary.needsYou` or `loops[].needsYou`. A loop that is
+    also held is in both lists, for two separate reasons.
+  - Approvals stay in `needsYou`, because they wait for a person. Studio's own
+    To review list shows them beside these items.
+  - The field is not in
+    [`studio-api.schema.json`](studio-api.schema.json) yet: that file must
+    equal the pinned Studio's copy, so the field joins it when core pins a
+    Studio build that reads it. Until then Studio works these items out itself
+    from `sends`, by the same rule.
 - `state` values are the panel's existing loop states (`supervising`,
   `waiting_for_you`, `paused`, `waiting_on_limit`, `not_checked_recently`,
   `off`, `finished`, `archived` and the others listed in the schema). Surfaces
