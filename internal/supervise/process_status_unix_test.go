@@ -68,6 +68,7 @@ func (p processLoop) records(t *testing.T) (state.File, control.File) {
 
 func TestFailedStatusCommandLeavesAWorkingAgentAlone(t *testing.T) {
 	p := newProcessLoop(t, nil)
+	p.cfg.Loop.Report = &config.Report{Events: []string{"error", "recovered"}}
 	if res, err := p.check(t, "active", 0); err != nil || res.State != "active" || res.Action != "none" {
 		t.Fatalf("working: %+v %v", res, err)
 	}
@@ -83,11 +84,14 @@ func TestFailedStatusCommandLeavesAWorkingAgentAlone(t *testing.T) {
 	if st.FailedChecks != failing || !st.FailedSince.Equal(t0.Add(time.Hour)) || st.Reprompts != 0 || st.SendsRecorded != 0 || st.Target() != state.Primary || c.AwaitingUser {
 		t.Fatalf("after the failures: %+v %+v", st, c)
 	}
-	if got := p.reportTypes(); got != strings.TrimSuffix(strings.Repeat("error,", failing), ",") || len(p.probes) != 0 {
+	if got := p.reportTypes(); got != "error" || len(p.probes) != 0 {
 		t.Fatalf("reports %q, probes %v", got, p.probes)
 	}
 	if res, err := p.check(t, "active", failing*time.Hour+10*time.Minute); err != nil || res.State != "active" || res.Action != "none" || p.sent() != 0 {
 		t.Fatalf("recovered: %+v %v, %d sends", res, err, p.sent())
+	}
+	if got := p.reportTypes(); got != "error,recovered" {
+		t.Fatalf("reports after recovery %q", got)
 	}
 	if st, _ := p.records(t); st.FailedChecks != 0 || !st.FailedSince.IsZero() {
 		t.Fatalf("the failure count survived a completed check: %+v", st)

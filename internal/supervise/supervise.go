@@ -297,7 +297,7 @@ type tick struct {
 	gap                      *state.Gap
 	stBeforeRecords          state.File
 	quietFailure             bool
-	failure                  *failureReport
+	agentRead                *agentRead
 	observeSpent             time.Duration
 	lateReports              int
 	lateProbed               bool
@@ -825,6 +825,7 @@ func (t *tick) run() error {
 	a, err := t.newAdapter(agent, loop.StateDir, target)
 	if err != nil {
 		res.State, res.Window, res.Reason = "not observed", "not checked", "could not build the target's adapter; no action taken"
+		t.noteAgentRead(target, agent, decide.Observation{}, err)
 		return t.record(err)
 	}
 	t.observedTarget = target
@@ -836,9 +837,9 @@ func (t *tick) run() error {
 	}
 	t.incidentObservation = incident.Observed(obs, agent.Adapter, err != nil)
 	t.awaitingInput = obs.AwaitingInput
+	t.noteAgentRead(target, agent, obs, err)
 	if err != nil {
 		res.State, res.Reason, res.Window = string(decide.Unknown), "could not verify state; no action taken", "not checked"
-		t.failure = &failureReport{text: fmt.Sprintf("%s: could not observe %s: %v", loop.Name, target, err), data: map[string]any{"target": target}}
 		return t.record(err)
 	}
 	obs = t.spendClass(target, obs)
@@ -2599,11 +2600,6 @@ func (t *tick) noteGoalCopy(m prompt.Message, target, conversation string, retur
 	}
 }
 
-type failureReport struct {
-	text string
-	data map[string]any
-}
-
 func (t *tick) record(actErr error) error {
 	var claimed personClaimError
 	if errors.As(actErr, &claimed) {
@@ -2614,6 +2610,7 @@ func (t *tick) record(actErr error) error {
 	if t.st.LastSendAttemptAt.After(t.wakeAtStart) && !t.heldNudge {
 		t.st.LastSentAt = t.st.LastSendAttemptAt
 	}
+	t.settleAgentRead()
 	t.noteCheckGap()
 	state.NoteScheduleGap(&t.st, t.schedule, t.now)
 	reportGap := t.markCheckGap()
@@ -2631,7 +2628,7 @@ func (t *tick) record(actErr error) error {
 	t.noteNetwork()
 	switch {
 	case t.keepFailureCounters:
-	case outcome == "failed":
+	case outcome == "failed" || outcome == "succeeded" && t.agentStateUnknown():
 		if t.st.FailedChecks == 0 {
 			t.st.FailedSince = t.now
 		}
@@ -2691,9 +2688,7 @@ func (t *tick) record(actErr error) error {
 	extra := map[string]any{}
 	if actErr != nil {
 		ev.Error = actErr.Error()
-		if f := t.failure; f != nil && !t.quietFailure {
-			t.report("error", f.text, f.data)
-		} else if !t.quietFailure {
+		if !t.quietFailure {
 			t.report("error", fmt.Sprintf("%s: tick failed: %v", t.loop.Name, actErr), nil)
 		}
 	}

@@ -142,14 +142,26 @@ Released in v0.2.0; fixture-tested only. The exit code of `keepgoing tick` says 
 
 | `tick` exits | When | What a scheduler should do |
 | --- | --- | --- |
-| 0 | The check ran and was recorded. This includes a check that failed to observe or act: the session could not be observed, the target's adapter could not be built, a send or stop failed, a tracked repository or the fallback health file could not be read, or the operating window could not be evaluated. Such a check has `"outcome":"failed"` in its JSON line and in `runs.jsonl`, `outcome failed` in `status`, a line on stderr and an `error` report. A check that only left probes out for lack of time has outcome `succeeded` and a warning. | Nothing; run again on schedule. |
+| 0 | The check ran and was recorded. This includes a check that failed to observe or act: the session could not be observed, the target's adapter could not be built, a send or stop failed, a tracked repository or the fallback health file could not be read, or the operating window could not be evaluated. Such a check has `"outcome":"failed"` in its JSON line and in `runs.jsonl`, `outcome failed` in `status`, a line on stderr and an `error` report (one per outage when the [agent cannot be read](#when-the-agent-cannot-be-read)). A check that only left probes out for lack of time has outcome `succeeded` and a warning. | Nothing; run again on schedule. |
 | 75 | The check was skipped: another tick holds the lock, another loop is acting on the same session right now, the yield command reported other work, or the configuration files changed while loading. | Treat as success. If the message says the other loop's process is stuck, a person should look (see [one loop per session](#one-loop-per-session)). |
 | 1 | The check could not be recorded or could not start: `control.json`, `state.json`, the run log or incident history could not be read or written, the lock could not be taken, or loop ownership was refused. | Treat as a failure; a person should look. |
 | 2 | Usage or configuration error. | Treat as a failure. |
 
-Because such a failure no longer stops the scheduler, it must be visible another way. `status` prints `failed checks: N in a row since <time>` while consecutive checks fail, and `doctor` reports the same as a `supervisor.failed_checks` warning; both clear on the next completed check. Nothing escalates on that count by itself: one `error` report is sent for each failed check, and a persistent failure otherwise waits for someone to look. A check that could not observe its session reports `could not observe <target>` with the cause; before (v0.2.0) it sent that and a second `tick failed` report for the same failure, two notifications per check for as long as an outage lasted.
+Because such a failure no longer stops the scheduler, it must be visible another way. `status` prints `failed checks: N in a row since <time>` while consecutive checks fail, and `doctor` reports the same as a `supervisor.failed_checks` warning; both clear on the next completed check. A check whose agent answers but whose state reads `unknown` keeps the outcome `succeeded` and is counted in that line and warning too (unreleased); a [sessionpipe](sessionpipe.md) session that has only gone quiet is not. Nothing escalates on that count by itself; what is reported is [below](#when-the-agent-cannot-be-read).
 
 Before this change a check that could not observe or act exited 1. A scheduler that disables a job after a few consecutive failures (a BB automation does after three) was therefore switched off by an outage, and nothing ran when the network came back. Scripts that relied on exit 1 to detect a failed send should read `outcome` from the JSON line instead.
+
+### When the agent cannot be read
+
+Unreleased. A check cannot read its agent when the status command or provider CLI fails, times out or prints something that is not a status, when the adapter cannot be built, or when the state reads `unknown`. The reports are:
+
+- **One `error` report** once at least two checks in a row could not read it, over at least 15 minutes. It says `could not observe <target>` with the cause and since when.
+- **At most one more a day** while it lasts, and one when a second kind of cause (the read fails, or the state reads `unknown`) first appears in the same outage.
+- **One `recovered` report** when a check reads the agent again, if the outage was reported.
+
+A shorter failure is not reported, only counted, and neither is an agent that is read at least every 15 minutes in between. If the previous check of the agent is much older than the usual interval (a computer that slept, a paused loop), the 15 minutes start again from the new check. After two such gaps the report is sent without waiting, so a loop checked hourly or daily reports at its third failed check in a row at the latest. A report that was not delivered is tried again at the next checks, three attempts at most, and one if the receiver's outcome is uncertain; attempts that fail while the loop's connectivity check fails too are not counted. The outage is kept in its own file, `agent-unread.json` in the state directory, so the state format is unchanged; it is removed when the agent is read again. Nothing is sent to the agent, moved or held because of it, and there is no setting. Every report format uses this rule, except that [`bb-push`](configuration.md#bb-push-reporter-unreleased-source) does not accept `error` or `recovered`, so a loop that reports only through it gets no notice of an outage; `status` and `doctor` still show it.
+
+Other failed checks, such as a send or stop that failed or Git progress that could not be read, still send one `error` report each. Through v0.5.0 so did every check that could not read the agent, and a state that read `unknown` was neither counted nor reported.
 
 ### When the configuration file is unavailable
 
@@ -1226,6 +1238,7 @@ A candidate that fails stays refused until a different file is installed; the da
 | `lane-progress.json` | unreleased: with `progress.lanes`, the lane activity and extensions used against the no-progress timeout; an older build ignores the file |
 | `lane-slots.json` | unreleased: with `progress.lane_slots`, which working lanes the last free lane slots notice was about; an older build ignores the file |
 | `git-unread.json`, `bb-program.json` | unreleased: the unread-worktree record (with worktree paths) and the recorded `bb` program and PATH; private; an older build ignores them |
+| `agent-unread.json` | unreleased: since when checks could not [read the agent](#when-the-agent-cannot-be-read), and what was reported; an older build ignores it |
 | `health.json` | fallback probe evidence |
 | `targets/` | each target's saved session ID, the BB log cursor and headless turn files |
 | `incidents.json`, `deliveries.json`, `runs.jsonl`, `graph.json` | history and run references; diagnostic, but an older build stops on the journal (below) |
