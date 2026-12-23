@@ -97,3 +97,39 @@ func TestCaptivePortalReadsAsOffline(t *testing.T) {
 		t.Fatal("a TLS handshake with an untrusted certificate counted as online")
 	}
 }
+
+func TestCheckThatCannotRunIsInconclusive(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("LOOPTENDER_NET_PROBE", "")
+	for name, tc := range map[string]struct {
+		probe Probe
+		want  Finding
+	}{
+		"unusable URL":    {Probe{URL: "://not a url"}, Inconclusive},
+		"no scheme":       {Probe{URL: "example.com"}, Inconclusive},
+		"missing command": {Probe{Command: []string{"looptender-no-such-command-example"}}, Inconclusive},
+	} {
+		if got := tc.probe.Check(ctx); got != tc.want {
+			t.Errorf("%s: %s, want %s", name, got, tc.want)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	for line, want := range map[string]Finding{
+		"exit 0": Reached, "exit 1": CommandFailed, "exit 6": CommandFailed, "exit 126": Inconclusive,
+		"looptender-no-such-command-example": Inconclusive, "kill -9 $$": Inconclusive,
+	} {
+		if got := (Probe{Command: []string{"/bin/sh", "-c", line}}).Check(ctx); got != want {
+			t.Errorf("command %q: %s, want %s", line, got, want)
+		}
+		t.Setenv("LOOPTENDER_NET_PROBE", line)
+		if got := (Probe{}).Check(ctx); got != want {
+			t.Errorf("variable %q: %s, want %s", line, got, want)
+		}
+		t.Setenv("LOOPTENDER_NET_PROBE", "")
+	}
+	if got := (Probe{Command: []string{"sleep", "5"}, Timeout: 100 * time.Millisecond}).Check(ctx); got != CommandFailed {
+		t.Errorf("a command stopped at the time limit: %s, want %s", got, CommandFailed)
+	}
+}

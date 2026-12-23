@@ -104,7 +104,8 @@ func TestConnectivityIsCheckedOnlyWhenNeeded(t *testing.T) {
 		checks int
 		action string
 	}{
-		{"idle wake", decide.Observation{State: decide.Idle}, 0, "wake"},
+		{"idle wake", decide.Observation{State: decide.Idle}, 1, "none"},
+		{"idle with messages queued", decide.Observation{State: decide.Idle, Queued: 1}, 0, "none"},
 		{"active", decide.Observation{State: decide.Active}, 0, "none"},
 		{"provider retrying", decide.Observation{State: decide.Error, Retrying: true}, 0, "none"},
 		{"queued after error", decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, Queued: 1}, 0, "none"},
@@ -373,7 +374,11 @@ func TestRecordedOutageIsClearedWhenTheSessionRecovers(t *testing.T) {
 	failed := decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown}
 	run(20, failed)
 	before := checks
-	if st := run(30, decide.Observation{State: decide.Idle}); !st.NetworkDownSince.IsZero() || checks != before {
+	if st := run(25, decide.Observation{State: decide.Idle}); st.NetworkDownSince.IsZero() || checks != before+1 {
+		t.Fatalf("idle, still offline: outage forgotten (checks made: %d)", checks-before)
+	}
+	before = checks
+	if st := run(30, decide.Observation{State: decide.Idle, Queued: 1}); !st.NetworkDownSince.IsZero() || checks != before {
 		t.Fatalf("idle: outage still recorded (checks made: %d)", checks-before)
 	}
 	run(40, failed)
@@ -400,7 +405,13 @@ func TestKnownOutageWithholdsTheIdleWakeAndDryRunDoesNotCheck(t *testing.T) {
 	w2 := newWorld(t, true, false)
 	p2 := w2.primary(decide.Observation{State: decide.Idle})
 	opts = w2.opts(t0)
-	opts.Online = func(context.Context) bool { t.Fatal("connectivity checked for an idle wake"); return false }
+	opts.DryRun = true
+	opts.Online = func(context.Context) bool { t.Fatal("a dry run made the connectivity request"); return false }
+	if r, err := Tick(context.Background(), w2.cfg, opts); err != nil || r.Action != "wake" || r.Network != "" || len(p2.sent) != 0 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	opts = w2.opts(t0)
+	opts.Online = func(context.Context) bool { return true }
 	if r, err := Tick(context.Background(), w2.cfg, opts); err != nil || r.Action != "wake" || len(p2.sent) != 1 {
 		t.Fatalf("%+v %v", r, err)
 	}

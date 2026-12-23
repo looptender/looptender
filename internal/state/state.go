@@ -50,6 +50,7 @@ type File struct {
 	NetworkVerifications int              `json:"networkVerifications,omitempty"`
 	NetworkReportedAt    time.Time        `json:"networkReportedAt,omitempty"`
 	NetworkDistrusted    bool             `json:"networkDistrusted,omitempty"`
+	NetworkWakeUngated   bool             `json:"networkWakeUngated,omitempty"`
 	StartRefused         *StartRefused    `json:"startRefused,omitempty"`
 	FailedChecks         int              `json:"failedChecks,omitempty"`
 	FailedSince          time.Time        `json:"failedSince,omitempty"`

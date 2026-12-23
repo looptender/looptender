@@ -69,6 +69,7 @@ type Options struct {
 	Reporter                report.Reporter
 	Busy                    func(ctx context.Context, y config.Yield) (bool, error)
 	Online                  func(ctx context.Context) bool
+	CheckNetwork            func(ctx context.Context) netretry.Finding
 	HostLoad                func() string
 	LoadReading             func() hostcheck.Load
 	HostSession             func(ctx context.Context) bool
@@ -268,6 +269,8 @@ type tick struct {
 	reserveNetwork           time.Duration
 	networkOffline           bool
 	networkGated             bool
+	networkInconclusive      bool
+	outageJudged             bool
 	progressCounted          time.Duration
 	progressPrevObserved     time.Time
 	gitMoved                 bool
@@ -390,8 +393,8 @@ func Tick(ctx context.Context, cfg *config.Config, opts Options) (Result, error)
 	if opts.Clock == nil {
 		opts.Clock = time.Now
 	}
-	if opts.Online == nil {
-		opts.Online = Connectivity(cfg)
+	if opts.CheckNetwork == nil {
+		opts.CheckNetwork = networkCheck(cfg, opts.Online)
 	}
 	if opts.Successors == nil {
 		opts.Successors = defaultSuccessors(cfg.Loop.StateDir)
@@ -408,7 +411,7 @@ func Tick(ctx context.Context, cfg *config.Config, opts Options) (Result, error)
 		t.deadline = opts.Deadline
 	}
 	t.reserve = reserveFingerprint + reserveSend + reserveReports
-	if opts.Online != nil {
+	if opts.CheckNetwork != nil {
 		t.reserveNetwork = cfg.Loop.NetworkCheckTimeout()
 		if t.reserveNetwork <= 0 {
 			t.reserveNetwork = config.DefaultNetworkTimeout
@@ -1122,8 +1125,8 @@ func (t *tick) run() error {
 	}
 	recovering := obs.State == decide.Error || obs.State == decide.Active
 	needsNetwork := d.QueueDeferred || d.HeldNudge || d.Action == decide.Reprompt || d.Action == decide.Handoff || d.Action == decide.Nudge || (recovering && d.Action == decide.AwaitUser)
-	sendsAnyway := d.Action == decide.Wake || d.Action == decide.SwitchBack || obs.State == decide.Active
-	if (needsNetwork && t.networkDown()) || (sendsAnyway && t.networkGated) {
+	sendsAnyway := d.Action == decide.SwitchBack || obs.State == decide.Active
+	if (needsNetwork && t.networkDown()) || (sendsAnyway && t.networkGated) || (d.Action == decide.Wake && t.networkHoldsWake()) {
 		in.NetworkDown = true
 		t.decisionInput = in
 		d = t.decide("network_down", in)
@@ -1181,6 +1184,11 @@ func (t *tick) run() error {
 			in.SwitchBackReady = false
 			t.decisionInput = in
 			d = t.decide("switch_back_failed", in)
+			if d.Action == decide.Wake && t.networkHoldsWake() {
+				in.NetworkDown = true
+				t.decisionInput = in
+				d = t.decide("network_down", in)
+			}
 			res.ChildErrorNote = decide.ChildErrorNote(in, d) > 0
 			why := " (" + to + " failed its probe; staying on the fallback)"
 			if t.switchBackReserveBlocked {
@@ -3241,37 +3249,95 @@ func (t *tick) observe(a adapter.Adapter) (decide.Observation, error) {
 	return obs, err
 }
 
-func Connectivity(cfg *config.Config) func(context.Context) bool {
+func connectivityProbe(cfg *config.Config) (netretry.Probe, bool) {
 	timeout := cfg.Loop.NetworkCheckTimeout()
-	if timeout <= 0 {
+	n := cfg.Loop.Network
+	return netretry.Probe{URL: n.URL, Command: n.Command, Timeout: timeout}, timeout > 0
+}
+
+func Connectivity(cfg *config.Config) func(context.Context) bool {
+	p, on := connectivityProbe(cfg)
+	if !on {
 		return nil
 	}
-	n := cfg.Loop.Network
-	return netretry.Probe{URL: n.URL, Command: n.Command, Timeout: timeout}.Online
+	return p.Online
+}
+
+func networkCheck(cfg *config.Config, online func(context.Context) bool) func(context.Context) netretry.Finding {
+	if online != nil {
+		return func(ctx context.Context) netretry.Finding {
+			if online(ctx) {
+				return netretry.Reached
+			}
+			return netretry.Unreachable
+		}
+	}
+	p, on := connectivityProbe(cfg)
+	if !on {
+		return nil
+	}
+	return p.Check
+}
+
+func (t *tick) checkNetwork() {
+	if t.networkChecked {
+		return
+	}
+	t.networkChecked = true
+	ctx, cancel := context.WithTimeout(t.ctx, t.reserveNetwork)
+	found := t.opts.CheckNetwork(ctx)
+	cancel()
+	t.networkOffline, t.networkInconclusive = found != netretry.Reached, found == netretry.Inconclusive
+	t.releaseNetworkReserve()
+}
+
+func (t *tick) networkHoldsWake() bool {
+	if t.opts.CheckNetwork == nil || t.opts.DryRun {
+		return false
+	}
+	t.checkNetwork()
+	switch {
+	case !t.networkOffline:
+		return false
+	case t.networkInconclusive:
+		t.warn("the connectivity check could not run, so it does not hold back a wake (loop.network)")
+		return false
+	case t.st.NetworkWakeUngated:
+		return t.wakeDespiteCheck()
+	case !t.networkDown():
+		return false
+	}
+	if t.verifiable() || t.st.NetworkVerifiedAt.IsZero() {
+		return true
+	}
+	t.st.NetworkWakeUngated = true
+	return t.wakeDespiteCheck()
+}
+
+func (t *tick) wakeDespiteCheck() bool {
+	t.networkGated, t.outageJudged = false, false
+	t.res.Network = "down_untrusted"
+	t.warn("the connectivity check is failing but was set aside for wakes after a long outage, so it does not hold back a wake until it passes once. Run `keepgoing doctor` to test loop.network")
+	return false
 }
 
 func (t *tick) networkDown() bool {
-	if t.opts.Online == nil || t.opts.DryRun {
+	if t.opts.CheckNetwork == nil || t.opts.DryRun {
 		return false
 	}
-	if !t.networkChecked {
-		t.networkChecked = true
-		ctx, cancel := context.WithTimeout(t.ctx, t.reserveNetwork)
-		t.networkOffline = !t.opts.Online(ctx)
-		cancel()
-		t.releaseNetworkReserve()
-		if t.networkOffline {
-			t.networkGated = !t.st.NetworkDistrusted
-			if t.networkGated && t.verifyDue() {
-				t.verifyOutage()
-			}
-			if t.networkGated {
-				t.res.Network = "down"
-				t.warn("network down: the connectivity check failed, so nothing that needs the network was attempted (loop.network)")
-			} else {
-				t.res.Network = "down_untrusted"
-				t.warn("the connectivity check is failing but the provider answered a probe, so the check is not believed for this outage and the ordinary rules apply. Run `keepgoing doctor` to test loop.network")
-			}
+	t.checkNetwork()
+	if t.networkOffline && !t.outageJudged {
+		t.outageJudged = true
+		t.networkGated = !t.st.NetworkDistrusted
+		if t.networkGated && t.verifyDue() {
+			t.verifyOutage()
+		}
+		if t.networkGated {
+			t.res.Network = "down"
+			t.warn("network down: the connectivity check failed, so nothing that needs the network was attempted (loop.network)")
+		} else {
+			t.res.Network = "down_untrusted"
+			t.warn("the connectivity check is failing but the provider answered a probe, so the check is not believed for this outage and the ordinary rules apply. Run `keepgoing doctor` to test loop.network")
 		}
 	}
 	return t.networkGated
@@ -3316,15 +3382,19 @@ func (t *tick) outageJustEnded() bool {
 	return t.networkChecked && !t.networkOffline && t.outageKnown()
 }
 
-func (t *tick) verifyOutage() {
-	_, agent := t.resolve(t.st.Target())
-	c := t.loop.PrimaryCandidate()
+func (t *tick) currentCandidate() config.Candidate {
 	if t.st.Target() != state.Primary && t.fb != nil {
 		if found, ok := t.fb.Find(t.st.Target()); ok {
-			c = found
+			return found
 		}
 	}
-	_ = agent
+	return t.loop.PrimaryCandidate()
+}
+
+func (t *tick) verifiable() bool { return t.currentCandidate().Probe.Kind != "" }
+
+func (t *tick) verifyOutage() {
+	c := t.currentCandidate()
 	configured := config.DefaultProbeTimeout
 	if t.fb != nil {
 		configured = t.fb.Probe.Timeout.Duration
@@ -3349,7 +3419,7 @@ func (t *tick) verifyOutage() {
 			r.OK = true
 		}
 		if r.OK {
-			t.st.NetworkDistrusted, t.networkGated = true, false
+			t.st.NetworkDistrusted, t.st.NetworkWakeUngated, t.networkGated = true, true, false
 			t.st.NetworkVerifiedAt = t.now
 			t.st.NetworkVerifications++
 			return
@@ -3362,9 +3432,9 @@ func (t *tick) verifyOutage() {
 	}
 	how := "A direct probe of the provider did not get through either, so this looks like a real outage."
 	if !tested {
-		how = "No probe is configured for this target, so keepgoing cannot tell a real outage from a check target this machine cannot reach."
+		how = "No probe is configured for this target, so keepgoing cannot tell a real outage from a check target this machine cannot reach. An idle session is woken from now on, whatever the check says, until the check passes once."
 	}
-	text := fmt.Sprintf("%s: keepgoing's connectivity check has failed for %s, so re-prompts, handoffs and fallback probes are waiting. %s If the network is in fact working, run `keepgoing doctor` and review loop.network. keepgoing keeps waiting and looks again in %s.",
+	text := fmt.Sprintf("%s: keepgoing's connectivity check has failed for %s, so idle wakes, re-prompts, handoffs and fallback probes are waiting. %s If the network is in fact working, run `keepgoing doctor` and review loop.network. keepgoing keeps waiting and looks again in %s.",
 		t.loop.Name, t.networkDownFor().Truncate(time.Minute), how, t.verifyInterval())
 	ctx, cancel, ok := t.reportContext("network_wait", text)
 	if !ok {
@@ -3436,12 +3506,13 @@ func (t *tick) noteNetwork() {
 			t.warn("network back: the connectivity check passed after failing for %s", t.networkDownFor().Truncate(time.Second))
 		}
 		t.st.NetworkDownSince, t.st.NetworkVerifiedAt, t.st.NetworkReportedAt, t.st.NetworkDistrusted, t.st.NetworkVerifications = time.Time{}, time.Time{}, time.Time{}, false, 0
-	case t.networkOffline:
+		t.st.NetworkWakeUngated = false
+	case t.networkOffline && t.outageJudged:
 		if t.st.NetworkDownSince.IsZero() {
 			t.st.NetworkDownSince = t.now
 		}
 		if t.probeSucceeded {
-			t.st.NetworkDistrusted = true
+			t.st.NetworkDistrusted, t.st.NetworkWakeUngated = true, true
 		}
 		if t.networkGated && t.progress != nil {
 			if p, err := state.CreditProgress(t.loop.StateDir, *t.progress, t.progressCounted, false); err == nil {
