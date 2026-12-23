@@ -295,7 +295,7 @@ func scheduleRouteProblem(rt config.Route) string {
 	case rt.Disabled:
 		return "This route is switched off in the standard route list."
 	case billing.Of(rt.Billing) == billing.Metered:
-		return "This route is metered. Owned schedules have no spending limit, so Studio does not add one on it."
+		return "This route is metered. Owned schedules have no spending limit, so none can be added on it."
 	case checked && check.Refused():
 		return "This route's declared billing does not match its account folder."
 	}
@@ -306,19 +306,34 @@ func scheduleAddRouteOf(rt config.Route) studioScheduleAddRoute {
 	return studioScheduleAddRoute{ID: rt.ID, Provider: rt.Provider, ProviderName: studioProviderName(rt.Provider), Model: rt.Model, Effort: rt.Effort, Account: rt.Account}
 }
 
+func scheduleRunRecorded(f *schedule.File) bool {
+	return slices.ContainsFunc(f.Occurrences, func(o schedule.Occurrence) bool {
+		return o.State == schedule.StateAdmitted || o.State == schedule.StateRunning
+	})
+}
+
+func scheduleEnabledFires(f *schedule.File, now time.Time) (fires, executorProblem string) {
+	executor := scheduleExecutorOf(f, now)
+	switch {
+	case executor.State == "recent":
+		return "Fires from now on; earlier slots are not run.", ""
+	case scheduleRunRecorded(f):
+		return "Fires only while a schedule executor runs; slots from before it was enabled are not run.", executor.Text
+	default:
+		return "Will not fire until a schedule executor runs; slots from before it was enabled are not run.", executor.Text
+	}
+}
+
 func scheduleExecutorOf(f *schedule.File, now time.Time) studioScheduleExecutor {
 	e := studioScheduleExecutor{State: executorState(f, now), Command: studioScheduleDaemon}
 	if !f.LastPass.IsZero() {
 		at := f.LastPass.UTC()
 		e.LastPass = &at
 	}
-	busy := slices.ContainsFunc(f.Occurrences, func(o schedule.Occurrence) bool {
-		return o.State == schedule.StateAdmitted || o.State == schedule.StateRunning
-	})
 	switch {
 	case e.State == "recent":
 		e.Text = "A schedule executor made a pass in the last few minutes. That does not show that one keeps running."
-	case busy:
+	case scheduleRunRecorded(f):
 		e.Text = "The schedule executor has not reported lately, and a run is recorded as going; an executor reports nothing until its run ends. If none is running, no schedule runs until you start one: " + studioScheduleDaemon + "."
 	case e.State == "never_ran":
 		e.Text = "No schedule executor has ever run on this device, so no schedule runs, even when enabled. Start one in your own terminal and keep it running: " + studioScheduleDaemon + "."
@@ -414,21 +429,26 @@ func scheduleAddTooManyText() string {
 	return fmt.Sprintf("This device already has %d schedules, the most Studio shows.", studioSchedulesMaxItems)
 }
 
-func scheduleAddRouteNamed(id string) (config.Route, *studioScheduleAddReply) {
-	refuse := func(code, text string) (config.Route, *studioScheduleAddReply) {
-		reply := scheduleAddRefused(code, schedule.FieldRoute, text)
-		return config.Route{}, &reply
-	}
+func scheduleUsableRoute(id string) (config.Route, string, string) {
 	routes, err := loadScheduleRoutes()
 	if err != nil {
-		return refuse(scheduleAddRoutesUnreadable, "The standard route list cannot be read.")
+		return config.Route{}, scheduleAddRoutesUnreadable, "The standard route list cannot be read."
 	}
 	rt, ok := routes.Find(id)
 	if !ok {
-		return refuse(scheduleAddRouteUnavailable, "Choose a route from the standard route list.")
+		return config.Route{}, scheduleAddRouteUnavailable, "This route is not in the standard route list; choose one that is."
 	}
 	if why := scheduleRouteProblem(rt); why != "" {
-		return refuse(scheduleAddRouteUnavailable, why)
+		return config.Route{}, scheduleAddRouteUnavailable, why
+	}
+	return rt, "", ""
+}
+
+func scheduleAddRouteNamed(id string) (config.Route, *studioScheduleAddReply) {
+	rt, code, why := scheduleUsableRoute(id)
+	if code != "" {
+		reply := scheduleAddRefused(code, schedule.FieldRoute, why)
+		return config.Route{}, &reply
 	}
 	return rt, nil
 }
@@ -528,7 +548,7 @@ func scheduleAddTriggerOf(t schedule.Trigger) studioScheduleTrigger {
 
 func scheduleAddLines(s schedule.Schedule, rt config.Route, prompt studioScheduleAddPrompt, fires []time.Time, executor studioScheduleExecutor, sameName bool) []dockText {
 	model := rt.Model
-	if rt.Effort != "" && rt.Provider == "claude-code" {
+	if rt.Effort != "" {
 		model += ", effort " + rt.Effort
 	}
 	login := "the provider's default login"
@@ -562,9 +582,6 @@ func scheduleAddLines(s schedule.Schedule, rt config.Route, prompt studioSchedul
 		lines = append(lines, txt(fmt.Sprintf("Prompt: %d bytes read from %s (SHA-256 %s). Looptender does not copy it; a later change to it stops the schedule until you review it again.", prompt.Bytes, prompt.File, prompt.SHA256[:12])))
 	}
 	lines = append(lines, txt("Revision: "+s.Revision+"."))
-	if rt.Provider == "codex" && rt.Effort != "" {
-		lines = append(lines, caveat("The route's effort, "+rt.Effort+", is not passed to a scheduled Codex session in this version; the account's own setting applies."))
-	}
 	if sameName {
 		lines = append(lines, caveat("Another schedule already has this name."))
 	}

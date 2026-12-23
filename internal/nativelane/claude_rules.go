@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -59,6 +60,25 @@ func splitClaudeRules(value string) []string {
 		}
 	}
 	flush(len(value))
+	return rules
+}
+
+func ClaudeToolRules(args []string, flags ...string) []string {
+	var rules []string
+	for i := 0; i < len(args); i++ {
+		name, value, joined := strings.Cut(args[i], "=")
+		if !slices.Contains(flags, name) {
+			continue
+		}
+		if joined {
+			rules = append(rules, splitClaudeRules(value)...)
+			continue
+		}
+		for i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+			i++
+			rules = append(rules, splitClaudeRules(args[i])...)
+		}
+	}
 	return rules
 }
 

@@ -619,6 +619,25 @@ catalog unchanged.
 The comparison covers the HTTP handlers with a stand-in runner. Browser
 interaction with Core, installed behavior and live sign-in remain open.
 
+## Adding a schedule from Studio
+
+`TestStudioScheduleAddMatchesThePinnedStudioAndTheTerminal` adds a schedule
+through Core's panel handler with fictional routes. It checks each request and
+reply against the pinned Studio's schema: the options, a refused switched-off
+route, a refused metered route, the review, the save, the schedule list and the
+enable review. After the save and again after enabling, it compares the schedule
+with `looptender schedule list --json`: same id, name and revision, disabled and
+then enabled.
+
+On 2026-12-22 the page in Studio `42f0d2fdc3bd` was also run in Chromium
+against Core `4c35834a469a`, at desktop and phone sizes, with the built command
+as the terminal and a stand-in for the agent. A requested run started the
+stand-in once, with the typed prompt, folder, model and effort. A changed route,
+an expired review, another schedule's review and a made-up review were each
+refused, and nothing was saved. Read-only and agent sessions were not offered
+the button. That browser run is not in CI. An installed build, a live agent
+session and a slot started on time by `looptender schedule daemon` remain open.
+
 ## New coordinator on an account
 
 `TestStudioCoordinatorRepliesMatchThePinnedStudio` sends the options, review
@@ -931,6 +950,8 @@ The [queue tests](../internal/nativelane/request_test.go) distinguish a bad file
 - `TestAdmissionReservesLastRequestEntry` creates 4,095 temporary files. One writer can use the last slot. Four competing writers leave at most one request, and if none succeeds a later attempt can use the space. Temporary files count toward the scan limit only.
 - `TestAdmissionSurvivesAScanInterruptedByAnotherRequest` fixes the order that test leaves to chance. A directory scan is not a snapshot: when one request swaps its temporary file for its final name during another's scan, the scan can miss both names. The test injects that scan result at 4,095 entries. Without the admission lock both requests are accepted and the folder holds 4,097 entries; with it, one is accepted and the other is deferred. `TestHeldRequestLockDoesNotHangTheCaller` checks that a held lock ends in a bounded refusal that writes nothing. `TestRequestLockIsNeverARequest` checks that the supervisor neither starts, refuses nor removes the lock file, and that a lock path that is not a regular file is refused.
 - `TestRequestDirectoryOverflow` can still read the queue at 4,096 entries. At 4,097 it gets no partial list or usable count, admits no new request and leaves the original untouched. Removing one temporary file lets the original start. `TestStopRefusesVisibleRequestsOnOverflow` checks that a stop can refuse visible requests while still reporting overflow. A second pass accounts for both requests in that fixture.
+
+Requests for a person use the same folder. Run `go test -count=1 ./cmd/looptender -run 'AwaitRequest|SandboxedSession|StopPauseAnd|OwnSessionRequests|AssignmentLoopRequest|RequestedHold'` on Unix. The tests make the control lock read-only to stand in for the sandbox, and skip for an account that can write read-only files.
 
 The [command tests](../cmd/looptender/lanes_codex_test.go) show that a request waits through a pause and starts after resume. A stop refuses it. On overflow, `TestIncompleteLaneRequestScan` checks that `lanes list` (text and JSON) and `lanes show` for a pending ID fail with empty stdout. The status line says `request count unavailable`. An idle check reports `child status unverified` without a wake or lane start.
 

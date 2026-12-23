@@ -30,7 +30,7 @@ func resolveSkillDocument(q skillDocumentRequest, m skillDocumentMatch) (skillDo
 		return t, false
 	}
 	if m.routes.AccountsDir != "" {
-		t.guard = newStudioSkillGuard(m.routes.AccountsDir, m.home, m.routes.AccountFolders)
+		t.guard = newStudioSkillGuard(m.routes.AccountsDir, m.home, m.routes.AccountFolders, m.past)
 		if !t.guard.unchanged() {
 			return t, false
 		}

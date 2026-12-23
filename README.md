@@ -131,7 +131,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 
 ## Privacy and permissions
 
-- **Your code.** The agent edits the project. Looptender never edits project code, commits or merges. Opt-in [lane launches](docs/native-lanes.md) can create branches and working trees. On `main`, confirming a [coordinator launch](docs/studio-api.md#starting-a-coordinator-from-work) creates a detached worktree.
+- **Your code.** The agent edits the project. Looptender never edits project code, commits or merges. On `main`, [`cortex pack apply`](docs/cortex-pack.md) adds the starter rules you choose to `AGENTS.md`, for you to review and commit. Opt-in [lane launches](docs/native-lanes.md) can create branches and working trees. On `main`, confirming a [coordinator launch](docs/studio-api.md#starting-a-coordinator-from-work) creates a detached worktree.
 - **Your conversations.** Supervision uses structured signals such as exit codes and provider status. It never reads transcript text to decide what to do. Optional [Cortex checks](docs/cortex-check-turn.md) can read recent turns. The optional [turn audit](docs/cortex-audit-turns.md) sends selected excerpts to a model through Claude Code.
 - **Opening a Looptender lane.** Even with identifiers hidden, Studio can load its [recorded transcript](docs/studio-api.md#lane-events-and-actions). In a person’s eligible local session or an authenticated remote session it can also load [code changes and route and account details](docs/studio-api.md#a-lanes-session) before you select **Diff & PR**. BB transcripts stay in BB.
 - **Your accounts.** You sign in and choose the routes. Studio can read login files to check expiry. The optional [account router](docs/design/router.md#the-boundary-with-its-evidence) reads access tokens from connected provider tools and keeps them only in memory.
@@ -149,7 +149,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 | Choose where work runs | [Accounts](docs/accounts.md) · [Routes](docs/fallbacks.md) · [Accounts, plans and provider terms](docs/accounts-and-provider-terms.md) |
 | Coordinate a project | [One loop vs. a fleet](docs/fleet.md) · [Goals](docs/goals.md) · [Lanes](docs/coordinating-lanes.md) · [Project memory](docs/project-work.md) · [Shared engineering workflow](integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md) |
 | Use Studio | [Panel](docs/dock.md) · [Ask](docs/ask.md) · [Studio API](docs/studio-api.md) |
-| Preview work on `main` | [Answer a loop](docs/operations.md#answering-a-waiting-loop) · [Open a session](docs/open-session.md) · [Away mode](docs/away-mode.md) · [Context import](docs/cortex-import.md) · [API routes](docs/api-routes.md) · [Wake hints](docs/wake-hints.md) |
+| Preview work on `main` | [Answer a loop](docs/operations.md#answering-a-waiting-loop) · [Open a session](docs/open-session.md) · [Away mode](docs/away-mode.md) · [Context import](docs/cortex-import.md) · [Starter rules](docs/cortex-pack.md) · [API routes](docs/api-routes.md) · [Wake hints](docs/wake-hints.md) |
 | Track releases | [Roadmap](docs/roadmap.md) · [Changelog](CHANGELOG.md) · [Release notes](docs/releases/) · [Signing records from the next release](docs/release-signing.md) |
 | Check support status | [Support tiers and evidence](docs/evidence.md) |
 

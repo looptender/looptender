@@ -97,7 +97,7 @@ func awayForward(parent context.Context, cfg *config.Config, e report.Event) {
 	if !awayForwardTypes[e.Type] {
 		return
 	}
-	tg, ok := awayTelegramChannel()
+	tg, state, ok := awayTelegramForward()
 	if !ok {
 		return
 	}
@@ -124,6 +124,10 @@ func awayForward(parent context.Context, cfg *config.Config, e report.Event) {
 		if r.AllHeldSent(print) {
 			return
 		}
+	}
+	if state.CannotSend() {
+		awayNoteUnsent(dir, r.ID, now)
+		return
 	}
 	claimed := true
 	_, err = away.Update(dir, func(cur *away.Record, unreadable bool) (away.Change, error) {
@@ -160,6 +164,19 @@ func awayForward(parent context.Context, cfg *config.Config, e report.Event) {
 		}
 		return away.Change{Next: &next}, nil
 	})
+}
+
+func awayNoteUnsent(dir, absence string, now time.Time) bool {
+	counted := false
+	_, err := away.Update(dir, func(cur *away.Record, unreadable bool) (away.Change, error) {
+		if unreadable || cur == nil || cur.ID != absence || !cur.Standing(now) {
+			return away.Change{}, nil
+		}
+		next := away.NoteForwardFailed(*cur, now)
+		counted = true
+		return away.Change{Next: &next}, nil
+	})
+	return err == nil && counted
 }
 
 func awayAllHeldPrint(r away.Record, loops []awayLoopRef) string {
