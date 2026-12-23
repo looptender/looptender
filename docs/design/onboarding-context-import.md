@@ -5,8 +5,8 @@ Status: **decided 2026-12-13; slice 1's command line is built (unreleased).**
 and manifest, the fixed wake line and the setup question exist; how they work
 is in [Bringing a conversation's context into Cortex](../cortex-import.md).
 Studio's **Imported, to review** list and **Import context** action are built
-too. The cost estimate, the `import` provenance kind, the BB plugin form and
-the trial are not built; the trial's fixtures and scorer are ready. Target: v0.6.0, with the
+too, and so is the [cost estimate](../cortex-import.md#the-cost-estimate). The
+`import` provenance kind, the BB plugin form and the trial are not built; the trial's fixtures and scorer are ready. Target: v0.6.0, with the
 onboarding work. The questions are in
 [section 7](#7-slices-and-questions-for-the-owner).
 
@@ -461,7 +461,7 @@ code path opens no transcript or proposal file (checked by test).
 ## What this does not establish
 
 No part of this is built or tested. The harness table is from documentation
-and source, not from running each harness. The cost line's estimate is a
-range from ordinary turns, not a measurement of an import turn. Whether an
+and source, not from running each harness. The cost line gives
+the context each step reads, not a measurement of an import turn. Whether an
 agent writes accurate records about its own conversation is exactly what the
 trial is for.
