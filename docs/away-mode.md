@@ -373,10 +373,10 @@ Allow may cover the rest of this agent's turn in BB.
   not list its prompts. `away status --json`, `away summary --json` and the
   [Studio API](studio-api.md#permission-notices-that-did-not-arrive) have them
   as `permissionNotices`; the summary and the API list at most 50.
-  A notice that is not sent again also counts in `forwardsFailed`, which
-  Studio's away summary shows under Telegram. Studio's page does not show the
-  other cases yet; the loop itself is under Needs you once a check sees the
-  prompt. The last known state stays in an absence's summary after it ends, and
+  Studio's away summary lists them under **Permission notices**, by the loop's
+  title, with the loop name in the note. A notice that is not sent again also
+  counts in `forwardsFailed`, which Studio shows under Telegram. The loop itself
+  is under Needs you once a check sees the prompt. The last known state stays in an absence's summary after it ends, and
   a notice still to be sent again then counts as not sent again.
 - **Time.** One check reads at most 5 prompts and spends at most 30 seconds,
   the last 10 kept for sending. It sends each notice before it reads the next

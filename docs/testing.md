@@ -701,6 +701,18 @@ started one lane, and a weaker route did not ask. The same setup covered
 confirm and a changed route. These runs are not in CI. A real tailnet, a real
 passkey, a live lane and an installed build remain open.
 
+## Permission notices in the away summary
+
+`TestPinnedStudioShowsPermissionNoticesThatDidNotArrive` records a failed, an
+unconfirmed and a retried permission prompt notice for a fictional loop. It
+checks the away document Core serves against the pinned Studio's schema, then
+runs the pinned Studio's own page and script on it in jsdom and opens the
+summary. It compares each row and its note while away, after the retried notice
+arrived and after the return. It needs Node and jsdom, so it is skipped without
+them; the `BB plugin typecheck` job requires both and runs it. jsdom has no
+layout, so how the summary looks is left to Studio's own browser tests. No real
+notice is sent. A live absence and an installed build remain open.
+
 ## Studio and classic account removal
 
 `TestMatchedCatalogRemoval` compares classic and Studio using the same
