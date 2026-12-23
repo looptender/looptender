@@ -82,6 +82,17 @@ func TestRouterServiceComesBackAfterARestart(t *testing.T) {
 		}
 	}
 
+	recorded, _, err := readRouterServiceRecord(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	printed := strings.Fields(routerServiceInstallCommand(recorded))
+	if code, _, errs := runRouterServiceWithHost(h, printed[3:]...); code != exitOK || !both("gui") || l.twoCopies {
+		t.Fatalf("the printed command after a restart of an earlier install: %d %s %v", code, errs, l.loaded)
+	}
+	asEarlierInstall(t, coreFile)
+	asEarlierInstall(t, frontFile)
+
 	l.loaded, l.stuck = in("user"), true
 	before, _ := os.ReadFile(coreFile)
 	n := l.bootstraps

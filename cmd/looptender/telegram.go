@@ -388,7 +388,7 @@ func printTelegramPollerGuidance(w io.Writer, dir string, withService bool) {
 	}
 	if v.State == pollerUnknown || v.State == pollerStopped {
 		fmt.Fprintln(w, "Next, after pairing: run it yourself in a terminal: looptender telegram poll")
-		fmt.Fprintln(w, "For background polling on macOS/Linux: looptender telegram service install")
+		fmt.Fprintln(w, "For background polling on macOS/Linux: "+telegramInstallCommand())
 		fmt.Fprintln(w, "Inspect background setup with: looptender telegram service status")
 		fmt.Fprintln(w, "Use the same --dir for custom pairing storage and --registry for a custom loop registry on poll/service commands.")
 		fmt.Fprintln(w, "Polling and service installation refuse BB threads and supervised sessions; do not remove their origin markers.")

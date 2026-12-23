@@ -180,6 +180,17 @@ func TestTelegramServiceComesBackAfterARestart(t *testing.T) {
 		}
 	}
 
+	if !runPrintedTelegramCommand(t, command) || !l.loaded[login] || l.loaded[background] || l.twoCopies {
+		t.Fatalf("the printed command after a restart of an earlier install: %v two=%v", l.loaded, l.twoCopies)
+	}
+	if body, _ := os.ReadFile(file); launchdBackgroundOnly(body) {
+		t.Fatalf("old property list kept: %s", body)
+	}
+	if code, out := run("service", "install", "--dir", tgDir, "--registry", "/example/registry"); code != exitFailed || !l.loaded[login] || !strings.Contains(out, "To keep them: "+command) {
+		t.Fatalf("install with other settings: %d %s", code, out)
+	}
+	asEarlierInstall(t, file)
+
 	l.loaded = map[string]bool{background: true}
 	l.stuck = true
 	before, _ := os.ReadFile(file)
@@ -215,5 +226,47 @@ func TestTelegramServiceComesBackAfterARestart(t *testing.T) {
 	l.loaded[background] = true
 	if code, out := run("service", "uninstall", "--dir", tgDir); code != exitOK || len(l.loaded) != 0 {
 		t.Fatalf("uninstall: %d %s %v", code, out, l.loaded)
+	}
+}
+
+func TestTelegramSystemdInstallReplacesItsOwnUnit(t *testing.T) {
+	root := t.TempDir()
+	tgDir := filepath.Join(root, `100% "example" state`)
+	if err := os.Rename(setupPairedTelegramDir(t, "123456789:EXAMPLE_FIRST_USE_TOKEN", time.Now().UTC()), tgDir); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("BB_THREAD_ID", "")
+	t.Setenv(control.SupervisedLoopVar, "")
+	oldRun, oldGOOS := telegramServiceRun, telegramServiceGOOS
+	t.Cleanup(func() { telegramServiceRun, telegramServiceGOOS = oldRun, oldGOOS })
+	telegramServiceGOOS = "linux"
+	var ran []string
+	telegramServiceRun = func(argv []string) ([]byte, error) { ran = append(ran, strings.Join(argv, " ")); return nil, nil }
+	install := func(args ...string) (int, string) {
+		var out, errb bytes.Buffer
+		code := telegramCommand(env{ctx: context.Background(), stdout: &out, stderr: &errb}, append([]string{"service", "install"}, args...))
+		return code, out.String() + errb.String()
+	}
+	for i := 0; i < 2; i++ {
+		ran = nil
+		if code, out := install("--dir", tgDir); code != exitOK {
+			t.Fatalf("install %d: %d %s", i, code, out)
+		}
+	}
+	if len(ran) != 3 || ran[2] != "systemctl --user restart "+telegramServiceUnit {
+		t.Fatalf("replacing the unit ran %q", ran)
+	}
+	if got, want := telegramInstallCommand(), "looptender telegram service install --dir "+shellQuote(tgDir); got != want {
+		t.Fatalf("command = %q, want %q", got, want)
+	}
+	unit := filepath.Join(home, ".config", "systemd", "user", telegramServiceUnit)
+	if err := os.WriteFile(unit, []byte("[Service]\nExecStart=/example/other\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ran = nil
+	if code, out := install("--dir", tgDir); code != exitFailed || len(ran) != 0 || !strings.Contains(out, "not a Telegram poller service file") {
+		t.Fatalf("install over another unit: %d %s %q", code, out, ran)
 	}
 }

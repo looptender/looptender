@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -77,20 +78,76 @@ func telegramUnloadBackground(ctx context.Context, target string) bool {
 	return true
 }
 
-func telegramReplaceable(path string) bool {
-	st, err := os.Lstat(path)
+var systemdQuotedPattern = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
+
+func systemdProgramArguments(body []byte) []string {
+	_, rest, found := strings.Cut(string(body), "\nExecStart=")
+	if !found {
+		return nil
+	}
+	line, _, _ := strings.Cut(rest, "\n")
+	var args []string
+	for _, m := range systemdQuotedPattern.FindAllStringSubmatch(line, -1) {
+		args = append(args, strings.NewReplacer(`\\`, `\`, `\"`, `"`, `%%`, `%`).Replace(m[1]))
+	}
+	return args
+}
+
+func telegramFileArguments(kind string, body []byte) ([]string, bool) {
+	args := systemdProgramArguments(body)
+	if kind == "launchd" {
+		if !bytes.Contains(body, []byte("<string>"+telegramServiceLabel+"</string>")) {
+			return nil, false
+		}
+		args = launchdProgramArguments(body)
+	}
+	return args, len(args) >= 3 && args[1] == "telegram" && args[2] == "poll"
+}
+
+func telegramExistingService(plan telegramServicePlan, extra []string) (exists bool, problem string) {
+	st, err := os.Lstat(plan.File)
 	if errors.Is(err, os.ErrNotExist) {
-		return true
+		return false, ""
 	}
-	if err != nil || !st.Mode().IsRegular() {
-		return false
-	}
-	body, err := os.ReadFile(path)
 	if err != nil {
-		return false
+		return true, plan.File + " exists and cannot be inspected"
 	}
-	args := launchdProgramArguments(body)
-	return bytes.Contains(body, []byte("<string>"+telegramServiceLabel+"</string>")) && len(args) >= 3 && args[1] == "telegram" && args[2] == "poll"
+	if !st.Mode().IsRegular() {
+		return true, plan.File + " exists and is not a regular file; look at it and move it away first"
+	}
+	body, err := os.ReadFile(plan.File)
+	if err != nil {
+		return true, plan.File + " exists and cannot be read"
+	}
+	args, ours := telegramFileArguments(plan.Kind, body)
+	if !ours {
+		return true, plan.File + " exists and is not a Telegram poller service file this command wrote; look at it and move it away first"
+	}
+	if have, want := telegramServiceFlags(args), telegramServiceFlags(extra); have != want {
+		return true, "the installed service runs a poller with other settings. To keep them: looptender telegram service install" + have + ". To change them: looptender telegram service uninstall && looptender telegram service install" + want
+	}
+	return true, ""
+}
+
+func telegramInstallCommand() string {
+	const bare = "looptender telegram service install"
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return bare
+	}
+	plan, err := telegramServiceFor(telegramServiceGOOS, home, telegramServiceUID(), "looptender", nil)
+	if err != nil {
+		return bare
+	}
+	body, err := os.ReadFile(plan.File)
+	if err != nil {
+		return bare
+	}
+	args, ours := telegramFileArguments(plan.Kind, body)
+	if !ours {
+		return bare
+	}
+	return bare + telegramServiceFlags(args)
 }
 
 func telegramServiceFlags(args []string) string {
@@ -113,12 +170,11 @@ func telegramServiceState() (state, command string) {
 	if err != nil {
 		return serviceUnknown, ""
 	}
-	body, err := os.ReadFile(plan.File)
-	if err != nil {
+	if _, err := os.Stat(plan.File); err != nil {
 		return serviceUnknown, ""
 	}
 	return launchdServiceState(telegramLaunchdPrint, telegramServiceUID(), telegramServiceLabel),
-		"looptender telegram service install" + telegramServiceFlags(launchdProgramArguments(body))
+		telegramInstallCommand()
 }
 
 func telegramServiceFor(goos, home string, uid int, exe string, extra []string) (telegramServicePlan, error) {
@@ -222,6 +278,14 @@ func telegramServiceCommand(e env, args []string) int {
 			e.errf("telegram service install refused, nothing changed: Telegram is not paired; run looptender telegram setup first")
 			return exitFailed
 		}
+		exists, problem := telegramExistingService(plan, extra)
+		if problem != "" {
+			e.errf("telegram service install refused, nothing changed: %s", problem)
+			return exitFailed
+		}
+		if exists && plan.Kind == "systemd" {
+			plan.Install = [][]string{{"systemctl", "--user", "daemon-reload"}, {"systemctl", "--user", "enable", plan.Target}, {"systemctl", "--user", "restart", plan.Target}}
+		}
 		if *dryRun {
 			fmt.Fprintf(e.stdout, "Would write %s:\n%s\nWould run:\n", plan.File, plan.Body)
 			for _, c := range plan.Install {
@@ -229,13 +293,7 @@ func telegramServiceCommand(e env, args []string) int {
 			}
 			return exitOK
 		}
-		write := writeServiceFile
 		if plan.Kind == "launchd" {
-			if !telegramReplaceable(plan.File) {
-				e.errf("telegram service install refused, nothing changed: %s exists and is not a Telegram poller property list this command wrote; look at it and move it away first", plan.File)
-				return exitFailed
-			}
-			write = func(path string, b []byte) error { return snapshot.WriteFileAtomic(path, b, 0o600, false) }
 			if launchdTargetState(telegramLaunchdPrint, launchdLoginDomain(telegramServiceUID())) == serviceAbsent {
 				e.errf("telegram service install refused, nothing changed: this user is not logged in at the Mac's own screen, and the service runs in that login session; log in there, then run it again")
 				return exitFailed
@@ -249,7 +307,7 @@ func telegramServiceCommand(e env, args []string) int {
 			e.errf("telegram service install: %v", err)
 			return exitFailed
 		}
-		if err := write(plan.File, plan.Body); err != nil {
+		if err := snapshot.WriteFileAtomic(plan.File, plan.Body, 0o600, false); err != nil {
 			e.errf("telegram service install: the service file could not be written: %v", err)
 			return exitFailed
 		}

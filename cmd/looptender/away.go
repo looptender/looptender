@@ -410,7 +410,7 @@ func awayStatusCommand(e env, args []string) int {
 		case poller.State == pollerOlder:
 			fmt.Fprintln(e.stdout, "telegram poller: "+telegramPollerOlderText(poller)+"; until then /afk and /back from Telegram may get no answer")
 		case poller.State == pollerStopped:
-			fmt.Fprintln(e.stdout, "telegram poller: not running, so /afk and /back from Telegram get no answer; start it with `looptender telegram service install` or `looptender telegram poll`")
+			fmt.Fprintln(e.stdout, "telegram poller: not running, so /afk and /back from Telegram get no answer; start it with `"+telegramInstallCommand()+"` or `looptender telegram poll`")
 		case poller.State == pollerUnknown:
 			fmt.Fprintln(e.stdout, "telegram poller: could not be checked, so /afk and /back from Telegram may get no answer")
 		}

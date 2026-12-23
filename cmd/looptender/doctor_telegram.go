@@ -47,5 +47,5 @@ func doctorTelegramPoller(r *doctorReport, dir string) {
 		r.add("telegram.poller", "warning", "The Telegram poller's service is installed but not loaded, for example after a restart: taps on the phone do nothing until it runs.", "Load it yourself, in Terminal: "+command)
 		return
 	}
-	r.add("telegram.poller", "warning", "No Telegram poller is running: taps on the phone do nothing until one runs.", "Run looptender telegram service install once (yourself, in Terminal), or looptender telegram poll in a terminal.")
+	r.add("telegram.poller", "warning", "No Telegram poller is running: taps on the phone do nothing until one runs.", "Run "+telegramInstallCommand()+" once (yourself, in Terminal), or looptender telegram poll in a terminal.")
 }
