@@ -50,6 +50,7 @@ PLATFORM_PACKAGES = (
     './internal/telegram',
     './internal/adapter/sessionpipe',
     './internal/recordsign',
+    './tools/networkcut/cut',
 )
 
 UNIX_TEST_GLOBS = {
