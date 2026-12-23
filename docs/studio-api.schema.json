@@ -274,6 +274,22 @@
         }
       }
     },
+    "review": {
+      "type": "object",
+      "required": ["key", "loop", "kind", "reason"],
+      "properties": {
+        "key": { "type": "string" },
+        "loop": { "type": "string" },
+        "kind": { "type": "string", "examples": ["wake_limit"] },
+        "reason": { "type": "string" },
+        "thresholdPercent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Only on wake_limit items: the share of the wake limit from which a loop is listed."
+        }
+      }
+    },
     "lane": {
       "type": "object",
       "required": [
@@ -303,6 +319,87 @@
         "reason": {
           "type": "string",
           "description": "A short fixed sentence for a failed, waiting, unrecognised or stale lane; absent for a working lane on a current list."
+        }
+      }
+    },
+    "atLimit": {
+      "type": "object",
+      "required": [
+        "kind",
+        "text",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "next",
+            "waits",
+            "holds",
+            "held",
+            "stopped"
+          ]
+        },
+        "why": {
+          "type": "string",
+          "enum": [
+            "handoff_off",
+            "no_list",
+            "list_empty",
+            "list_unreadable",
+            "all_off",
+            "not_usable_here",
+            "same_group",
+            "none_ready",
+            "too_few_ready",
+            "new_thread_cap",
+            "new_thread_pending",
+            "completed",
+            "disabled"
+          ]
+        },
+        "route": {
+          "type": "string",
+          "description": "The next route as provider and model."
+        },
+        "routeId": {
+          "type": "string",
+          "description": "The next route's id, only when identifiers are shown."
+        },
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "otherProvider": {
+          "type": "boolean"
+        },
+        "newConversation": {
+          "type": "boolean"
+        },
+        "early": {
+          "type": "string",
+          "enum": [
+            "switch_at",
+            "reserve"
+          ]
+        },
+        "earlyAt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99
+        },
+        "router": {
+          "type": "boolean",
+          "description": "Subscription switching is on and serves the login folder this loop's session uses, so it moves the loop between subscriptions before this line applies."
+        },
+        "text": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
         }
       }
     },
@@ -578,86 +675,8 @@
           "description": "Route-mode transitions the loop supports via POST api/v2/loops/<key>/prepare and confirm."
         },
         "atLimit": {
-          "type": "object",
-          "description": "What this loop does at a usage limit, computed by running the supervisor's decision on the same facts it uses: its resolved route list, recorded route checks, errors.failover_on, errors.wait_if_reset_within, the new-thread cap and any unconfirmed new-thread attempt, switch_at and personal reserve with a fresh usage reading, and its controls. Never from conversation text. Absent for archived and inactive loops and when route checks cannot be read.",
-          "required": [
-            "kind",
-            "text",
-            "detail"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "type": "string",
-              "enum": [
-                "next",
-                "waits",
-                "holds",
-                "held",
-                "stopped"
-              ]
-            },
-            "why": {
-              "type": "string",
-              "enum": [
-                "handoff_off",
-                "no_list",
-                "list_empty",
-                "list_unreadable",
-                "all_off",
-                "not_usable_here",
-                "same_group",
-                "none_ready",
-                "too_few_ready",
-                "new_thread_cap",
-                "new_thread_pending",
-                "completed",
-                "disabled"
-              ]
-            },
-            "route": {
-              "type": "string",
-              "description": "The next route as provider and model."
-            },
-            "routeId": {
-              "type": "string",
-              "description": "The next route's id, only when identifiers are shown."
-            },
-            "provider": {
-              "type": "string"
-            },
-            "providerName": {
-              "type": "string"
-            },
-            "otherProvider": {
-              "type": "boolean"
-            },
-            "newConversation": {
-              "type": "boolean"
-            },
-            "early": {
-              "type": "string",
-              "enum": [
-                "switch_at",
-                "reserve"
-              ]
-            },
-            "earlyAt": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 99
-            },
-            "router": {
-              "type": "boolean",
-              "description": "Subscription switching is on and serves the login folder this loop's session uses, so it moves the loop between subscriptions before this line applies."
-            },
-            "text": {
-              "type": "string"
-            },
-            "detail": {
-              "type": "string"
-            }
-          }
+          "$ref": "#/$defs/atLimit",
+          "description": "What this loop does at a usage limit, computed by running the supervisor's decision on the same facts it uses: its resolved route list, recorded route checks, errors.failover_on, errors.wait_if_reset_within, the new-thread cap and any unconfirmed new-thread attempt, switch_at and personal reserve with a fresh usage reading, and its controls. Never from conversation text. Absent for archived and inactive loops and when route checks cannot be read."
         },
         "moveTo": {
           "type": "array",
@@ -1464,6 +1483,12 @@
             "$ref": "#/$defs/need"
           }
         },
+        "toReview": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/review" },
+          "description": "Loops worth a look that are not waiting for anyone. Informs only and is not counted in needsYou. Left out when empty."
+        },
         "loops": {
           "type": "array",
           "items": {
@@ -1591,6 +1616,40 @@
         }
       }
     },
+    "reviewAtLimit": {
+      "type": "object",
+      "description": "One loop in a review and what it would do at a usage limit once the reviewed change is saved. It carries either atLimit, or problem with text when that cannot be worked out.",
+      "required": [
+        "key",
+        "loop"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "loop": {
+          "type": "string",
+          "description": "The loop's registered name, for a loop Studio has no display name for."
+        },
+        "atLimit": {
+          "$ref": "#/$defs/atLimit",
+          "description": "The same facts and wording as a loop's atLimit, worked out with the reviewed routes. Never with routeId."
+        },
+        "problem": {
+          "type": "string",
+          "enum": [
+            "configuration_unavailable",
+            "records_unavailable"
+          ],
+          "description": "Why there is no atLimit. configuration_unavailable: the loop's configuration cannot be read, so whether it gains the route is unknown too. records_unavailable: it gains the route, but its settings or records cannot be read now."
+        },
+        "text": {
+          "type": "string",
+          "description": "The sentence shown for problem."
+        }
+      }
+    },
     "preview": {
       "type": "object",
       "required": [
@@ -1647,6 +1706,13 @@
         "attemptId": {
           "type": "string",
           "pattern": "^[a-f0-9]{32}$"
+        },
+        "loopsAtLimit": {
+          "type": "array",
+          "description": "For the add-route review only: every loop that gains the route, and any whose configuration cannot be read. Omitted when there is none, and by a core that does not serve it.",
+          "items": {
+            "$ref": "#/$defs/reviewAtLimit"
+          }
         }
       }
     },
@@ -1988,6 +2054,55 @@
         }
       }
     },
+    "memoryUnread": {
+      "type": "object",
+      "description": "What a memory document leaves out because it could not be read.",
+      "required": [
+        "code",
+        "project",
+        "recordsLeftOut",
+        "text"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "A record refusal code such as unsupported_schema, memory_scan_incomplete or byte_limit; a newer core may send others."
+        },
+        "project": {
+          "type": "string",
+          "description": "The store's name."
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many files are affected; absent when unknown."
+        },
+        "refusedFiles": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many of those files are refused on their own for this code; absent when each is valid alone."
+        },
+        "file": {
+          "type": "string",
+          "description": "The first refused file, inside the store; never a full path."
+        },
+        "recordsLeftOut": {
+          "type": "boolean",
+          "description": "Every typed record of the project is left out, because an unread record could replace one of them. Plain notes are still listed, searched and counted."
+        },
+        "text": {
+          "type": "string",
+          "description": "The full reason in complete sentences, to show as written."
+        }
+      }
+    },
+    "memoryUnreadList": {
+      "type": "array",
+      "description": "Absent when everything was read.",
+      "items": {
+        "$ref": "#/$defs/memoryUnread"
+      }
+    },
     "memoryIndex": {
       "type": "object",
       "description": "GET memory/index: the store's index, read-only.",
@@ -2031,6 +2146,9 @@
         },
         "sharedRules": {
           "$ref": "#/$defs/memorySharedRulesLink"
+        },
+        "unread": {
+          "$ref": "#/$defs/memoryUnreadList"
         }
       }
     },
@@ -2248,6 +2366,9 @@
         "omitted": {
           "type": "integer",
           "minimum": 0
+        },
+        "unread": {
+          "$ref": "#/$defs/memoryUnreadList"
         }
       }
     },
@@ -2365,6 +2486,9 @@
         "omitted": {
           "type": "integer",
           "minimum": 0
+        },
+        "unread": {
+          "$ref": "#/$defs/memoryUnreadList"
         }
       }
     },

@@ -247,19 +247,62 @@ func (unreadPageBackend) Confirm(context.Context, string, string, json.RawMessag
 	return nil, errStudioChangesViaAPI
 }
 
+func unreadPage(t *testing.T, m *studioMemory, path string) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	studio.New(unreadPageBackend{m}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%s: %d %s", path, rec.Code, body)
+	}
+	return html.UnescapeString(body)
+}
+
+func unreadPageHas(t *testing.T, body string, want map[string]int) {
+	t.Helper()
+	for text, times := range want {
+		if got := strings.Count(body, text); got != times {
+			t.Errorf("the page shows %q %d times, want %d", text, got, times)
+		}
+	}
+}
+
 func TestPinnedStudioMemoryPageShowsWhyRecordsAreMissing(t *testing.T) {
 	files := unreadProject()
 	files["later.md"] = unreadDecision(9, "release-window-new", "active", "Ship the example release on Thursdays", "")
 	m, _ := unreadStore(t, files)
-	rec := httptest.NewRecorder()
-	studio.New(unreadPageBackend{m}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/memory?q=tuesdays", nil))
-	body := rec.Body.String()
-	if rec.Code != http.StatusOK {
-		t.Fatalf("%d %s", rec.Code, body)
+	notices := unreadGet(t, m, "index", "memoryIndex", nil)
+	if len(notices) != 1 {
+		t.Fatalf("notices: %+v", notices)
 	}
-	for _, want := range []string{"read due items.", "Records in example-invoices are not shown", "unsupported_schema", studioMemoryLeftOut} {
-		if !strings.Contains(html.UnescapeString(body), want) {
-			t.Errorf("the page lacks %q", want)
-		}
-	}
+	unreadPageHas(t, unreadPage(t, m, "/memory?q=tuesdays"), map[string]int{
+		"Records in example-invoices are not shown: they could not all be read.": 1,
+		notices[0].Text:                                      1,
+		"1 note · records not shown":                         1,
+		"read due items.":                                    1,
+		"Decisions are not shown;":                           1,
+		"No decisions recorded.":                             0,
+		"Nothing found in notes; records were not searched.": 1,
+		"Ship the example release":                           0,
+	})
+}
+
+func TestPinnedStudioMemoryPageSaysWhichFilesWereNotSearched(t *testing.T) {
+	files := unreadProject()
+	files["log.md"] = strings.Repeat("A fictional release log line.\n", cortexrecall.MaxFileBytes/20)
+	m, _ := unreadStore(t, files)
+	unreadPageHas(t, unreadPage(t, m, "/memory?q=tuesdays"), map[string]int{
+		"1 memory file in example-invoices is past the search size limit and is not searched.":          1,
+		"1 memory file in example-invoices is past the search size limit and is not counted or listed.": 1,
+		"are not shown": 0,
+		"3 records":     1,
+	})
+}
+
+func TestPinnedStudioMemoryPageIsSilentWhenEverythingWasRead(t *testing.T) {
+	m, _ := unreadStore(t, unreadProject())
+	unreadPageHas(t, unreadPage(t, m, "/memory?q=tuesdays"), map[string]int{
+		"data-memory-unread": 0, "not shown": 0, "not searched": 0, "3 records": 1,
+		`<span class="decision-title">Ship the example release on Tuesdays</span>`: 1,
+	})
 }
