@@ -259,6 +259,7 @@ func (e *studioWorkTestEnv) formToken() string {
 }
 
 func TestStudioWorkNewPrepareAndConfirmHappyPathAndAccountsOrder(t *testing.T) {
+	carriesAgreement := expectLaneAgreement(t)
 	env := newStudioWorkTestEnv(t, "claude-opus-5-5", "high", 2, 6)
 
 	dirA := filepath.Join(env.root, "acct-dir-a")
@@ -359,6 +360,7 @@ routes:
 	if len(env.startedAgents) != 1 || env.startedAgents[0].Claude == nil || env.startedAgents[0].Claude.CLI == "" {
 		t.Fatalf("standard route launch must set Claude.CLI, got %+v", env.startedAgents)
 	}
+	carriesAgreement(env.entry.StateDir, "docs-lane")
 
 	w2 := env.post(studioWorkNewConfirm, studioWorkNewConfirmRequest{
 		Action: studioWorkNewAction,

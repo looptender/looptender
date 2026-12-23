@@ -47,9 +47,10 @@ person or project instructions authorize delegation, assign independent work now
 do not keep all implementation, evidence gathering and review in the coordinator.
 Being busy is the trigger, not a reason to wait: a separate, already authorized
 item that is ready to start gets its lane straight away. Hold back when it
-overlaps open work, needs a person's decision, or finished work is already
-waiting for review. Standing wake policy version 15 carries this rule; it
-authorizes nothing.
+overlaps open work, needs a person's decision, or finished work is waiting for
+your own review. Work that waits only for CI, a runner or a merge queue is no
+reason to hold back. Standing wake policy version 17 carries this wording (15
+and 16 said only "already waiting for review"); it authorizes nothing.
 Respect configured concurrency and spending bounds. Before starting a new lane or
 a heavy test suite, run `looptender admission check`; exit 75 means wait until
 load drops. Reuse a lane only for its own unfinished task; start a fresh lane
@@ -58,7 +59,8 @@ for new work, and avoid delegation overhead for a small or sequential task.
 Keep each lane to one pull request or bounded task. A lane waits for CI or
 review inside one blocking command, runs that wait again in the same turn if it
 times out, and reports only when a pull request opens, when blocked or when
-done. A coordinator never polls lanes or CI and takes no turn only to check
+done. For CI that command is [`looptender ci-wait`](#wait-for-ci-with-one-command).
+A coordinator never polls lanes or CI and takes no turn only to check
 status. It does not hand coordination off because of context size where the
 provider compacts a long conversation automatically: the same conversation and
 loop carry on. It hands off only for a usage limit, a provider change or a
@@ -101,6 +103,31 @@ deliverables to visible child lanes, advance a third while they run, reconcile a
 completed lane once, and preserve a later person-only gate. Include a dependent
 single-task control where no extra lane is created. Record output and elapsed
 progress; a changed prompt alone does not establish faster completion.
+
+## Wait for CI with one command
+
+A lane waits for its pull request's workflow runs with `looptender ci-wait`, and
+the coordinator writes that command into the brief:
+
+```sh
+looptender ci-wait --repo example-org/example-app --pr 42 --timeout 9m
+```
+
+- It checks once a minute. Lanes on one GitHub login share its hourly API limit,
+  so do not shorten `--interval` or write a polling loop. At that limit it waits
+  until the time GitHub states and says so; it does not report a failed check
+  (unreleased; an older build checks every 30 seconds and exits 1 at the limit).
+- Set `--timeout` below the longest command the lane's agent may run. Exit 124 is
+  the timed-out wait [described above](#use-lanes-to-advance-independent-work).
+- Exit 0 means every run passed, was skipped or was neutral. Exit 1 with a result
+  line means a run failed; exit 1 with only an error means GitHub could not be
+  read, which says nothing about the checks. Exit 3 means no run appeared.
+- It pins the head commit when it starts, so start it again after a push. It
+  follows GitHub Actions runs only, not other services' checks or commit
+  statuses, and does not show that a pull request is
+  [ready to merge](pr-ready.md).
+
+Every option and the rate-limit rule are in [operations](operations.md#ci-wait).
 
 ## Share build caches across lanes
 
@@ -209,6 +236,8 @@ Name the file with `looptender decisions set`. The loop then points every full `
 
 Rules the person keeps for every project belong in one file of their own, outside every repository. Name it with `looptender shared-rules set`; every full `prompt_goal` wake then points at it and asks the agent to read it in full before choosing work. It grants nothing. See [shared rules record](shared-rules-record.md).
 
+When the loop's project has a confirmed working agreement, every full wake and handoff brief carries it. Copy it verbatim into each lane brief you write; Looptender adds it itself to a lane it starts. When it changes, the next wake says so: pass the new copy to running lanes. See [working agreement](working-agreement.md#how-it-reaches-the-coordinator-and-its-lanes).
+
 When a loop names a project memory directory, every full `prompt_goal` wake and handoff brief also carries a fixed [Cortex-first](cortex-recall.md#cortex-first-in-wakes) line: read Cortex before searching conversation history, or run the read-only `cortex recall`. Standing wake policy version 14 says the same.
 
 Memory, continuity and process failures go in one Cortex feedback records file per line of work. Name it with `looptender feedback-records set`; every full `prompt_goal` wake and handoff brief then points at it and asks the agent to read its queue at takeover and before handoff, and to append one observation in the same turn when an owner correction, a review finding or its own check shows such a failure. See [feedback records file](feedback-records.md).
@@ -288,7 +317,7 @@ Point the coordinator at this page, or a copy of it, from its handoff file rathe
 
 looptender supervises the loop's own conversation. For a BB loop it also knows the loop's direct lanes by count and state, and acts on them in two cases only. The rules are in [architecture](architecture.md#rules-that-do-not-bend) and the [glossary](glossary.md); in short:
 
-- **Does:** count lanes and their states; let a working lane keep the loop from looking idle, and allow an ordinary parent wake when no child is active, without inferring completion; escalate a lane's pending question to a person; report lanes in error; retry a failed lane's turn when the loop opts in with `bb.children.retry_errored` ([lane recovery](operations.md#lane-recovery)); stop lanes when a person asks with `stop --lanes`; say in a handoff brief how many lanes were working; with the opt-in `progress.lanes`, let a lane starting or finishing a turn extend the no-progress timeout a bounded number of times without Git progress ([lane progress](design/lane-progress.md)); and, since v0.4.0 with `bb.children.record_models`, count the direct lanes in `status` by the provider, model and effort each was started with. See [BB child awareness](operations.md#bb-child-awareness).
+- **Does:** count lanes and their states; let a working lane keep the loop from looking idle, and allow an ordinary parent wake when no child is active, without inferring completion; escalate a lane's pending question to a person; report lanes in error; retry a failed lane's turn when the loop opts in with `bb.children.retry_errored` ([lane recovery](operations.md#lane-recovery)); stop lanes when a person asks with `stop --lanes`; say in a handoff brief how many lanes were working; with the opt-in `progress.lanes`, let a lane starting or finishing a turn extend the no-progress timeout a bounded number of times without Git progress ([lane progress](design/lane-progress.md)); with the opt-in `progress.lane_slots`, tell an idle coordinator once per change in its working lanes that slots are free ([free lane slots](operations.md#free-lane-slots)); and, since v0.4.0 with `bb.children.record_models`, count the direct lanes in `status` by the provider, model and effort each was started with. See [BB child awareness](operations.md#bb-child-awareness).
 - **Does not:** create, message or move a BB lane; read a lane's message text; maintain an automatic assignment ledger or know about lanes not yet created; record or check approvals; choose a lane's model or effort; limit nesting or report size.
 
 Looptender lanes are separate: when a person enables them for a loop, the loop's own session or a person can start one with `lanes spawn`, in its own worktree on a configured route. A check records how it finished and wakes the coordinator once. See [Looptender lanes](native-lanes.md).

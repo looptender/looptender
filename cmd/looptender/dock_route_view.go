@@ -272,7 +272,8 @@ func dockHoldFromTimeline(tl *timelineReport) *dockHold {
 	}
 	h := &dockHold{At: dockRecordTime(r), Cause: r.Cause}
 	if c := r.ControlChange; c != nil {
-		h.Cause, h.Marked, h.Caller = "", c.Operation == "await-user", c.Caller
+		h.Cause, h.Marked, h.Caller = "", c.Operation == "await-user" || c.Operation == opAwaitRequested, c.Caller
+		h.Requested = c.Operation == opAwaitRequested
 	}
 	return h
 }
@@ -613,6 +614,8 @@ func dockControlPhrase(r incident.Record) string {
 		by = " from the panel"
 	} else if c != nil && strings.HasPrefix(c.Operation, "telegram_") {
 		by = " from Telegram"
+	} else if c != nil && c.Operation == opAwaitRequested {
+		by = " from a request file in the loop's folder"
 	}
 	return strings.ToUpper(s[:1]) + s[1:] + by
 }

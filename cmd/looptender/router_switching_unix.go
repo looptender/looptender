@@ -52,6 +52,27 @@ func routerSwitchingService(ctx context.Context, dir, defAcc string, in *routerO
 	return fix, ok
 }
 
+func routerSwitchingPointed(st routerStateFile, ps *pointerStateFile) (bool, []string) {
+	if !st.Enabled || ps == nil || len(ps.Entries) == 0 {
+		return false, nil
+	}
+	dirs := make([]string, 0, len(ps.Entries))
+	for _, pe := range ps.Entries {
+		dirs = append(dirs, canonicalDir(filepath.Dir(pe.Path)))
+	}
+	return true, dirs
+}
+
+func routerSwitchingRecorded(routerDir, accountsDir string) *studioSwitching {
+	dir, _, st, ps, _ := routerSwitchingInputs(routerDir, accountsDir)
+	if dir == "" {
+		return nil
+	}
+	out := &studioSwitching{}
+	out.On, out.pointed = routerSwitchingPointed(st, ps)
+	return out
+}
+
 func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) *studioSwitching {
 	dir, in, st, ps, defAcc := routerSwitchingInputs(routerDir, accountsDir)
 	if dir == "" {
@@ -71,13 +92,7 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 		n := len(order)
 		out.Accounts = &n
 	}
-	pointed := ps != nil && len(ps.Entries) > 0
-	out.On = st.Enabled && pointed
-	if out.On {
-		for _, pe := range ps.Entries {
-			out.pointed = append(out.pointed, canonicalDir(filepath.Dir(pe.Path)))
-		}
-	}
+	out.On, out.pointed = routerSwitchingPointed(st, ps)
 	fix, _ := routerSwitchingService(ctx, dir, defAcc, &in, false)
 	plan, refusal, need := planRouterOnNeed(in)
 	step := routerSwitchingNeedStep(in, need)

@@ -17,7 +17,7 @@ func ciWait(e env, args []string) int {
 	pr := fs.Int("pr", 0, "pull request number (uses its current head commit)")
 	sha := fs.String("sha", "", "exact commit, with --branch")
 	branch := fs.String("branch", "", "branch the commit's runs are on, with --sha")
-	interval := fs.Duration("interval", 30*time.Second, "poll interval")
+	interval := fs.Duration("interval", ciwait.DefaultInterval, "time between checks, and the shortest wait at a GitHub API rate limit")
 	timeout := fs.Duration("timeout", time.Hour, "give up after this long")
 	noRuns := fs.Duration("no-runs-after", 5*time.Minute, "give up if no run appears for the commit")
 	gh := fs.String("gh", "gh", "path to the gh CLI")
@@ -39,7 +39,14 @@ func ciWait(e env, args []string) int {
 		b, _ := json.MarshalIndent(rep, "", "  ")
 		fmt.Fprintln(e.stdout, string(b))
 	} else {
-		fmt.Fprintf(e.stdout, "%s %.7s on %s: %s\n", rep.Repo, rep.SHA, rep.Branch, rep.Conclusion)
+		subject := fmt.Sprintf("%.7s on %s", rep.SHA, rep.Branch)
+		if rep.SHA == "" {
+			subject = fmt.Sprintf("pull request %d", rep.PR)
+		}
+		fmt.Fprintf(e.stdout, "%s %s: %s\n", rep.Repo, subject, rep.Conclusion)
+		if rep.RateLimitedUntil != nil {
+			fmt.Fprintf(e.stdout, "  GitHub's API rate limit was still in force, until %s\n", rep.RateLimitedUntil.Format(time.RFC3339))
+		}
 		for _, r := range rep.Runs {
 			fmt.Fprintf(e.stdout, "  %s run %d: %s\n", r.Workflow, r.ID, r.Conclusion)
 			for _, j := range r.Jobs {

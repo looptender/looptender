@@ -1921,6 +1921,7 @@ func TestDockWaitingSaysWhatAndWho(t *testing.T) {
 		{"marked from a client", ask, nil, marked("client"), "held", "client", "It was marked as waiting from a local client, such as the menu.", "waiting_for_you"},
 		{"marked by another thread", ask, nil, marked("other_thread"), "held", "other_thread", "Another BB thread marked it as waiting for a person.", "waiting_for_you"},
 		{"marked, caller not recorded", ask, nil, marked("unavailable"), "held", "unknown", "It was marked as waiting for a person.", "waiting_for_you"},
+		{"asked by a request file", ask, nil, dockHoldFromTimeline(dockControlSaved(opAwaitRequested, "unavailable", since, on, waiting)), "asked", "unknown", "A request file in the loop's own folder asked for a person; its note says what for. " + awaitStaysText, "waiting_for_you"},
 		{"a question a check found", ask, nil, &dockHold{At: since, Cause: "input"}, "asked", "check", "The agent is waiting on a question or a permission request. This loop stays on hold after the question is answered. It continues when the hold is cleared.", "waiting_for_you"},
 		{"a deadline", ask, nil, &dockHold{At: since, Cause: "deadline"}, "limit", "check", "It reached its deadline.", "waiting_for_you"},
 		{"the send limit", ask, nil, &dockHold{At: since, Cause: "send_limit"}, "limit", "check", "It reached its limit on messages sent.", "waiting_for_you"},

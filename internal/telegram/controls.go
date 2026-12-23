@@ -391,6 +391,7 @@ const (
 	HoldSetterThread  = "another BB thread"
 	HoldSetterCheck   = "a check by the supervisor"
 	HoldSetterClient  = "a local client (the menu, the panel or Telegram)"
+	HoldSetterRequest = "a request file in the loop's folder"
 	HoldSetterUnknown = "someone the records do not show"
 )
 

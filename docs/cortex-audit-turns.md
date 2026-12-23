@@ -1,4 +1,9 @@
-# Cortex turn audit (unreleased)
+<a id="cortex-turn-audit-unreleased"></a>
+
+# Cortex turn audit
+
+In v0.5.0. The `--command cortex-audit-turns` schedule, and removing every
+billing variable `doctor` warns about, are unreleased.
 
 [`cortex check-turn`](cortex-check-turn.md) catches standing commitments and
 corrections by fixed phrases, and prefers a miss to a wrong block. The turn

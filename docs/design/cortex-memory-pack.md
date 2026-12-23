@@ -1,12 +1,32 @@
-# Cortex memory pack (planned)
+# Cortex memory pack (first slice in source)
 
-Status: design note for a [roadmap entry](../roadmap.md#cortex-memory-pack-planned).
-Nothing here is implemented. It changes no record schema, command or file today.
+Status: design note for a [roadmap entry](../roadmap.md#cortex-memory-pack-in-progress).
+The [first slice](#first-slice) is in unreleased source: the built-in pack's
+`AGENTS.md` entries, with [`cortex pack preview` and `cortex pack apply`](../cortex-pack.md).
+Everything else here is planned. No record schema has changed.
 
 A memory pack is an optional starter set of rules and working practices that a
 new project can take when it sets up Cortex, or later. It saves each project
 from rediscovering the same lessons, and it is never applied without the
-person saying yes.
+person saying yes. Every entry is its own choice, and an entry that is not
+suggested stays out unless the person picks it.
+
+## First slice
+
+Built: the built-in pack, a preview, and a choice for each `agents-md` entry,
+as a separate command. These entries need no Cortex record, so the record
+schema stays as it is.
+
+- **One preselected entry.** Only `prove-ci-changes` is suggested.
+  `no-code-comments`, `no-ai-attribution`, `docs-upkeep` and
+  `consumer-copy-without-version-status` are offered and off by default.
+- **How an edit is found.** The section's opening marker carries the pack name,
+  version and a digest of the section. The section must match, byte for byte
+  apart from line endings, what this pack version writes for those entries.
+  Anything else is a conflict. No state is kept outside the file.
+- **Left for later.** The offer inside `cortex init`, the line pointing agents
+  at Cortex, moving an entry between homes, `cortex` entries and their schema
+  change, file and URL sources, updates between versions, and removal.
 
 ## Two homes: AGENTS.md and Cortex
 
@@ -18,8 +38,9 @@ A pack holds two kinds of rule, and each goes where it is read best.
 | Personal and workflow rules, decisions and obligations: read memory before tool history, timestamps in UTC, where a lane stops | Cortex memory | Private, typed and superseded rather than edited away; never committed |
 
 `AGENTS.md` is loaded at the start of every session, so every line in it costs
-context on every turn. The pack writes a short section there, only the code
-conventions the person chose, and one line that points agents at Cortex:
+context on every turn. The pack writes a short section there with only the code
+conventions the person chose. A later slice also offers one line that points
+agents at Cortex, as a choice like any other:
 
 ```text
 Project memory: before searching conversation history, read the Cortex memory this project names (or run `looptender cortex recall`).
@@ -52,31 +73,33 @@ reads, not a control looptender enforces.
 
 Written generically, for any project:
 
-| Entry | Target | Rule |
-| --- | --- | --- |
-| `no-code-comments` | `agents-md` | Do not add comments to new or changed code; use clear names and small functions, and put explanations in docs or the pull request. Toolchain directives are allowed. Stale comments mislead agents. |
-| `prove-ci-changes` | `agents-md` | Prove a CI change on real CI with a passing case and a failing control before trusting it. |
-| `no-ai-attribution` | `agents-md` | No AI trailer, footer or credit in commits, pull requests, comments or release notes. |
-| `consumer-copy-without-version-status` | `agents-md` | README, site and repository description say what the project is, its goal, features and key details; version-by-version status belongs in the roadmap. |
-| `memory-before-tool-history` | `cortex` | Read project memory before searching conversation or tool history; history supplements memory, it does not replace it. |
-| `timestamps-in-utc` | `cortex` | Write timestamps in UTC from the system clock; never guess or use local time. |
-| `author-lanes-stop-at-green-pr` | `cortex` | An author lane stops at an open pull request with green checks and reports; merging is a separate, reviewed step. |
+| Entry | Target | Preselected | Rule |
+| --- | --- | --- | --- |
+| `no-code-comments` | `agents-md` | No | Do not add comments to new or changed code; use clear names and small functions, and put explanations in docs or the pull request. Toolchain directives are allowed. Stale comments mislead agents. |
+| `prove-ci-changes` | `agents-md` | Yes | Prove a CI change on real CI with a passing case and a failing control before trusting it. |
+| `no-ai-attribution` | `agents-md` | No | No AI trailer, footer or credit in commits, pull requests, comments or release notes. |
+| `consumer-copy-without-version-status` | `agents-md` | No | README, site and repository description say what the project is, its goal, features and key details; version-by-version status belongs in the roadmap. |
+| `docs-upkeep` | `agents-md` | No | Every few merged pull requests, check the roadmap, setup guides and privacy statements against the source, and correct or remove what is out of date in a reviewed pull request. |
+| `memory-before-tool-history` | `cortex` | Not decided | Read project memory before searching conversation or tool history; history supplements memory, it does not replace it. |
+| `timestamps-in-utc` | `cortex` | Not decided | Write timestamps in UTC from the system clock; never guess or use local time. |
+| `author-lanes-stop-at-green-pr` | `cortex` | Not decided | An author lane stops at an open pull request with green checks and reports; merging is a separate, reviewed step. |
 
-The split is a default. At init the person can move an entry to the other home
-or leave it out.
+The split between homes is a default. At init the person chooses each entry and
+can move it to the other home. A preselected entry is only a suggested answer:
+it is still shown, and nothing is written until the person confirms.
 
 ## Opt-in at init, or later
 
-`looptender cortex init` offers the pack and waits for a clear yes or no. Before
-asking, it shows a preview:
+The separate `cortex pack` command is built. In a later slice, `looptender
+cortex init` offers the pack too, and waits for a clear yes or no to each entry.
+Before writing, both show a preview:
 
 - the pack name, version, digest and source;
 - every entry it would add, grouped by home;
 - the exact lines it would add to `AGENTS.md`, as a diff.
 
-Nothing is applied silently. Without a terminal to ask, `cortex init` takes no
-pack unless one is named with a flag. The same choice is available later through
-a separate pack command, with the same preview.
+Nothing is applied silently. Without a terminal to ask, no entry is taken unless
+a flag names it.
 
 ### Writing AGENTS.md
 
@@ -137,9 +160,12 @@ the person accepts or rejects each one.
 
 ## Acceptance for the implementation
 
+The first slice covers the `AGENTS.md` item, and the no-terminal and
+nothing-without-a-yes items for `cortex pack apply`. The rest stays open.
+
 - The schema change for the `pack` provenance kind and the practice kind, with
   fixture tests that an older reader refuses the new version.
-- `cortex init` with yes, no and no terminal; a control showing that nothing is
+- `cortex init` and `cortex pack apply` with yes, no and no terminal; a control showing that nothing is
   written without a yes.
 - `AGENTS.md`: created, appended to, left unchanged outside the pack section, and
   a conflict when the person edited that section.

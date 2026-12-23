@@ -484,14 +484,8 @@ func observeHead(l Lane, sp SpawnFacts, null func(string, string) any) (head, on
 	fail := func(reason string) (any, any, string) {
 		return null("head.commit", reason), null("head.onSpawnedBranch", reason), ""
 	}
-	if fi, err := os.Lstat(l.Worktree); l.Worktree == "" || err != nil || !fi.IsDir() {
-		return fail(ReasonWorktreeMissing)
-	}
-	if sp.GitDir == "" || sp.CommonDir == "" {
-		return fail(ReasonNotRecordedAtSpawn)
-	}
-	if link, err := readGitLink(l.Worktree); err != nil || link != sp.GitDir {
-		return fail(ReasonGitLinkChanged)
+	if reason := laneRepositoryProblem(l, sp); reason != "" {
+		return fail(reason)
 	}
 	sha, branch, reason := readHead(sp.GitDir, sp.CommonDir)
 	if reason != "" {
