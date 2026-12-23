@@ -133,8 +133,8 @@ Every record's `provenance.sourceRef` is `import:<harness>:<digest>@<date>`,
 where the digest is the first 8 hex digits of a SHA-256 of the ID of the
 conversation the line was carried to. The check accepts only that exact
 value for the import: any other source, including another conversation's
-`import:` reference, is rejected (`source_ref_mismatch`). Until the record schema gains an `import` provenance kind, provenance is
-`agent_claim`, or `recorded_person_statement` for the person's words.
+`import:` reference, is rejected (`source_ref_mismatch`). The provenance kind
+is `agent_claim`, or `recorded_person_statement` for the person's words.
 
 Each proposal file is one `cortex-record` block and nothing else: no
 heading, no notes around it. A decision that replaced an earlier one is two
@@ -146,6 +146,23 @@ if its context was compacted). It writes `manifest.json` with the counts, the
 harness, the conversation digest, the time and the request, and prints the
 check. The manifest is the agent's own account and is shown as such; nothing
 is decided from it.
+
+### Provenance of accepted records
+
+An accepted record keeps the kind it was proposed with, and its `import:`
+source is what says it came from an import. This build also reads the `import`
+provenance kind ([record version 3](cortex-records.md#version-3-the-import-provenance-kind)),
+in the cortex commands and in Studio's Memory page, but does not write it. The
+check refuses a proposal that claims it (`refused_provenance`).
+
+Writing it waits because an older build, v0.5.0 included, would show none of a
+project's records in Studio's decisions and search, with no error. The order is:
+
+1. release a build that reads the kind;
+2. once every device that reads the memory directory runs that build or a later
+   one, change accepting to write `import` in place of `agent_claim`.
+
+Records accepted before step 2 are not rewritten.
 
 ## The check
 
@@ -159,7 +176,7 @@ that matched and never the text, when:
 - its status is anything but `active`, or `superseded` with a successor among
   the proposals;
 - its kind is `control_note` or `coordinator_identity`, or its provenance is
-  `control_reference` or `artifact_receipt`;
+  `control_reference`, `artifact_receipt` or `import`;
 - its source is not an `import:` reference, or not the exact reference the
   guide printed for this import;
 - a decision or a person's statement has no words, the words are over 300

@@ -219,10 +219,10 @@ not built here.
 
 | Today (records v1/v2, packet v3) | Reference v1 |
 | --- | --- |
-| Per-record `schemaVersion` 1 or 2 | Dropped; `referenceVersion` covers the document. |
+| Per-record `schemaVersion` 1, 2 or 3 | Dropped; `referenceVersion` covers the document. |
 | `id`, `kind`, `scope`, `claim`, `status`, `appliesTo` | Same names, values, syntax and bounds (tested against the records constants). |
 | `observedAt` required | Required unless declared `incomplete`. |
-| `provenance`, `verification` | Same shape and enumerations; provenance may be declared `incomplete` except on a person decision. |
+| `provenance`, `verification` | Same shape and enumerations, except the version 3 `import` provenance kind, which this contract does not have; provenance may be declared `incomplete` except on a person decision. |
 | `supersedes`, `conflictsWith` | Same meaning and same-scope rule; competing successors still need a declared conflict. A target may now be a declared omission. |
 | Cross-scope relation refuses `cross_scope_reference` (Go constant `RefusalInvalidScope`) | Same code, `cross_scope_reference`; now also applies to a declared omission in another scope. |
 | Empty `supersedes`/`conflictsWith` lists (`[]`) accepted | Refused; the same value is spelled by leaving the key out. |
