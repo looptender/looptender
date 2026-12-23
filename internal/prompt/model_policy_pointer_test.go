@@ -103,7 +103,7 @@ func TestModelPolicyLanesWakeCarriesPointerAndFixedLine(t *testing.T) {
 		}
 	}
 
-	short, err := ComposeWakeOnChange(config.Loop{Name: loop.Name, StateDir: loop.StateDir, PromptGoal: true, PromptGoalOnChange: true, Prompt: "Continue work.", ModelPolicy: p}, func(string, uint64) bool { return true })
+	short, err := ComposeWakeOnChange(config.Loop{Name: loop.Name, StateDir: loop.StateDir, PromptGoal: true, PromptGoalOnChange: true, Prompt: "Continue work.", ModelPolicy: p}, WakeFacts{}, func(string, uint64) bool { return true })
 	if err != nil || short.GoalForm != GoalShort || strings.Contains(short.Text, "modelPolicy") || strings.Contains(short.Text, ModelPolicyLanesLine) {
 		t.Fatalf("short form: %v %q", err, short.Text)
 	}

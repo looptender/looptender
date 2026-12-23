@@ -17,6 +17,7 @@ import (
 
 func TestStudioWorkCheckpointSuccessorPassesTheOwnFoldersSetting(t *testing.T) {
 	for _, optIn := range []bool{false, true} {
+		carriesAgreement := expectLaneAgreement(t)
 		origDeps := lanesNativeDeps
 		t.Cleanup(func() { lanesNativeDeps = origDeps })
 		h, sess, key, laneID, stateDir, _ := setupStudioCheckpointPanel(t, true, nativelane.Lane{ID: "spawn-src", State: nativelane.Settled})
@@ -79,5 +80,6 @@ func TestStudioWorkCheckpointSuccessorPassesTheOwnFoldersSetting(t *testing.T) {
 		if kept := slices.Contains(started[0].Claude.ExtraArgs, "--add-dir"); kept == optIn {
 			t.Fatalf("opted in %t: successor args %v", optIn, started[0].Claude.ExtraArgs)
 		}
+		carriesAgreement(stateDir, "spawn-dst")
 	}
 }
