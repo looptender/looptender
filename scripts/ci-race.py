@@ -300,12 +300,13 @@ def run_guarded(jobs, wait):
 
 
 def warm_command_builds(root, build):
-    started = time.monotonic()
     for flags in COMMAND_BUILDS:
-        subprocess.run(['go', 'build', *flags, '-o', str(Path(build) / 'warm-command'), './cmd/looptender'],
+        started = time.monotonic()
+        argv = ['go', 'build', *flags]
+        subprocess.run([*argv, '-o', str(Path(build) / 'warm-command'), './cmd/looptender'],
                        cwd=root, check=True)
-    print(f'Compiled the command without the race detector, {len(COMMAND_BUILDS)} ways, '
-          f'before the budget starts: {time.monotonic() - started:.0f}s.', flush=True)
+        print(f'Compiled the command before the budget starts, with {" ".join(argv)}: '
+              f'{time.monotonic() - started:.0f}s.', flush=True)
 
 
 def run_command_partition(index):
