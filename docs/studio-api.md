@@ -1153,6 +1153,16 @@ only reason codes, never the proposal's text. `loops[].refusal` is the reason
 a loop cannot take a request now (one import already pending, the daily cap,
 no conversation).
 
+While a run is `to_review`, the document also has `unread` when the check did
+not compare its proposals with all of project memory. The entries have the
+shape described [above](#memory-read-only), with `code` `memory_scan_incomplete`,
+`byte_limit` or `file_limit` and `recordsLeftOut` `false`. With
+`memory_scan_incomplete`, `prepare` and `confirm` refuse to accept anything and
+say why; rejecting works. The accept review's lines carry the same `text`. The
+pinned Studio does not show `unread` in the list yet, and it is not in the
+schema, for the reason given above. See
+[When not all memory was read](cortex-import.md#when-not-all-memory-was-read).
+
 A person's local Studio session changes imports through
 `memory-imports/prepare` and `memory-imports/confirm`, like
 [schedules](#schedules):

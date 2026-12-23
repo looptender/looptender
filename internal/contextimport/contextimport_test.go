@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/cortexrecall"
+	"github.com/looptender/looptender/internal/cortexrecords"
 )
 
 const src = "import:bb:3f9c2a1b@2030-01-04"
@@ -58,7 +59,7 @@ func TestCheckTable(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			mem := []cortexrecall.File{{Path: "in-memory.md", Content: fact("in-memory", "A rule already in memory")}}
-			res := Check(CheckInput{SourceRef: src, Proposals: []Proposal{{Name: "p.md", Content: c.content}}, Memory: mem, MemoryIDs: map[string]bool{"in-memory": true}})
+			res := Check(CheckInput{SourceRef: src, Proposals: []Proposal{{Name: "p.md", Content: c.content}}, Memory: mem, Records: []cortexrecords.MarkdownFile{{RelativePath: "in-memory.md", Content: mem[0].Content}}, MemoryIDs: map[string]bool{"in-memory": true}})
 			f := res.Findings[0]
 			if !reflect.DeepEqual(f.Reasons, c.want) {
 				t.Fatalf("reasons %v, want %v", f.Reasons, c.want)

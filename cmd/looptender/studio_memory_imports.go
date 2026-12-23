@@ -79,10 +79,15 @@ func studioImportProject(registryDir, slug string) (studioMemoryProject, error) 
 	return studioMemoryProject{}, errStudioMemoryNoStore
 }
 
-func studioImportItems(l importLoop, runID string) []studio.MemoryImportItem {
+type studioMemoryImportsRead struct {
+	studio.MemoryImports
+	Unread []studioMemoryUnread `json:"unread,omitempty"`
+}
+
+func studioImportItems(l importLoop, runID string) ([]studio.MemoryImportItem, []contextimport.MemoryUnread) {
 	check, _, err := computeImportCheck(l, runID, nil)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	rv, _ := readImportReview(l, runID)
 	var out []studio.MemoryImportItem
@@ -103,11 +108,11 @@ func studioImportItems(l importLoop, runID string) []studio.MemoryImportItem {
 		}
 		out = append(out, it)
 	}
-	return out
+	return out, check.Unread
 }
 
-func studioMemoryImportsDoc(registryDir string, p studioMemoryProject, now time.Time) studio.MemoryImports {
-	doc := studio.MemoryImports{SchemaVersion: studioSchemaVersion, ReadAt: now, Project: p.slug, Runs: []studio.MemoryImportRun{}, Items: []studio.MemoryImportItem{}, Loops: []studio.MemoryImportLoop{}}
+func studioMemoryImportsDoc(registryDir string, p studioMemoryProject, now time.Time) studioMemoryImportsRead {
+	doc := studioMemoryImportsRead{MemoryImports: studio.MemoryImports{SchemaVersion: studioSchemaVersion, ReadAt: now, Project: p.slug, Runs: []studio.MemoryImportRun{}, Items: []studio.MemoryImportItem{}, Loops: []studio.MemoryImportLoop{}}}
 	loops := studioImportLoops(registryDir, p.dir)
 	if len(loops) == 0 {
 		return doc
@@ -116,7 +121,9 @@ func studioMemoryImportsDoc(registryDir string, p studioMemoryProject, now time.
 	for _, r := range facts.runs {
 		doc.Runs = append(doc.Runs, studio.MemoryImportRun{RunID: r.RunID, State: string(r.State), Compacted: r.Compacted, Proposals: r.Proposals, OK: r.OK, Rejected: r.Rejected, Remaining: r.Remaining})
 		if r.State == contextimport.RunToReview {
-			doc.Items = append(doc.Items, studioImportItems(loops[0], r.RunID)...)
+			items, unread := studioImportItems(loops[0], r.RunID)
+			doc.Items = append(doc.Items, items...)
+			doc.Unread = studioImportUnread(p.name, unread)
 		}
 	}
 	for _, l := range loops {
@@ -127,6 +134,14 @@ func studioMemoryImportsDoc(registryDir string, p studioMemoryProject, now time.
 		doc.Loops = append(doc.Loops, entry)
 	}
 	return doc
+}
+
+func studioImportUnread(project string, unread []contextimport.MemoryUnread) []studioMemoryUnread {
+	var out []studioMemoryUnread
+	for _, u := range unread {
+		out = append(out, studioMemoryUnread{Code: u.Code, Project: project, Files: u.Files, Text: u.Text})
+	}
+	return out
 }
 
 func (m *studioMemory) MemoryImports(_ context.Context, project string) (json.RawMessage, error) {
@@ -233,7 +248,8 @@ func studioImportPlan(l importLoop, req studio.MemoryImportActionRequest, now ti
 	if err != nil {
 		return nil, check, errImportReviewUnread
 	}
-	ds, err := contextimport.PlanFor(check, rv, contextimport.ReviewRequest{Person: true, Action: req.Action, Name: req.Name, Existing: importExisting(l.memDir), Now: now})
+	existing := importExisting(l.memDir, &check)
+	ds, err := contextimport.PlanFor(check, rv, contextimport.ReviewRequest{Person: true, Action: req.Action, Name: req.Name, Existing: existing, Now: now})
 	return ds, check, err
 }
 
@@ -245,6 +261,7 @@ func (c *panelChanges) prepareStudioMemoryImport(session string, req studio.Memo
 	now := c.now().UTC()
 	var title, confirm string
 	var lines []dockText
+	unread := ""
 	review := &panelStudioMemoryImportReview{req: req}
 	if req.Action == studioImportActionRequest {
 		if err := decideImportRequest(l, true, true, now); err != nil {
@@ -262,6 +279,7 @@ func (c *panelChanges) prepareStudioMemoryImport(session string, req studio.Memo
 			return studioImportRefused("Nothing was changed: " + err.Error() + ".")
 		}
 		review.want = contextimport.PlanDigest(ds)
+		unread = check.UnreadText()
 		switch req.Action {
 		case studioImportActionAccept:
 			title, confirm = "Accept into project memory?", "Accept"
@@ -286,6 +304,9 @@ func (c *panelChanges) prepareStudioMemoryImport(session string, req studio.Memo
 			}
 			lines = append(lines, txt("Writes exactly these records into project memory. If any changes before you confirm, nothing is written."))
 		}
+	}
+	if unread != "" {
+		lines = append(lines, txt(unread))
 	}
 	value, err := panelRandom(32)
 	if err != nil {
@@ -333,6 +354,9 @@ func (c *panelChanges) confirmStudioMemoryImport(session string, req studio.Memo
 		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: fmt.Sprintf("Requested import %s: the next full wake of %s asks its conversation to write proposals.", runID, l.cfg.Loop.Name)}}
 	}
 	ds, _, err := studioImportPlan(l, req, now)
+	if errors.Is(err, contextimport.ErrMemoryUnread) {
+		return studioImportRefused("Nothing was changed: " + err.Error() + ".")
+	}
 	if err != nil || contextimport.PlanDigest(ds) != f.studioMemoryImport.want {
 		return studioImportReviewAgain("The proposals changed since this review. Review again; nothing was changed.")
 	}
