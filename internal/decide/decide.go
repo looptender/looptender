@@ -87,6 +87,7 @@ type Input struct {
 	AssignmentReady   int
 	UsageWarning      bool
 	HostOverload      bool
+	LaneSlots         LaneSlots
 	ObservedOnly      bool
 	ObservedWake      bool
 	Obs               Observation
@@ -347,6 +348,7 @@ type Decision struct {
 	UsageWarningWake    bool
 	HostOverloadWake    bool
 	AssignmentWake      bool
+	LaneSlotsWake       bool
 	DeferredInteraction bool
 	EpisodeSpent        bool
 	StallHold           bool
@@ -567,6 +569,9 @@ func decideRules(in Input) Decision {
 					return d
 				}
 			} else if in.AssignmentReady <= 0 || !idle || o.ChildrenUnverified {
+				if in.AssignmentReady <= 0 && laneSlotsWake(in) {
+					return Decision{Action: Wake, Reason: LaneSlotsWakeReason, LaneSlotsWake: true}
+				}
 				return none("child work running")
 			}
 		}

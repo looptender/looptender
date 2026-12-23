@@ -20,6 +20,7 @@ const skillDocumentMaxBody = 6*cortexskills.MaxFileBytes + 8192
 type skillDocumentMatch struct {
 	name, location, digest, home string
 	routes                       studioSkillRouteRead
+	past                         studioSkillPast
 	roots                        []cortexskills.Root
 	count                        int
 	group                        *studioSkillGroup

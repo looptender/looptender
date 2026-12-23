@@ -70,6 +70,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   cortex check-turn                     Flag a turn with a standing commitment or the person's correction and no Cortex memory change (also a Claude Code Stop hook)
   cortex hook print claude-code         Print one settings snippet with the check-turn Stop hook and the Cortex usage hook; writes nothing
   cortex audit turns --since 24h        Review the day's unsaved commitments and corrections with a capped model call; writes proposals only
+  cortex pack preview|apply             Show the built-in starter rules, or add the ones you choose to the project's AGENTS.md; never commits
   cortex init|status|link|unlink|manifest  Manage canonical project memory, opt-in Claude Code links, and metadata-only sync manifests (operator-only)
   project agreement show|set  Show or set a registered project's working agreement (Standard or Local only); set is a person's
   project name show|set|forget  Show, set or forget how this device spells a project folder's name; kept privately on this device

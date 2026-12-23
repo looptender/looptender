@@ -41,12 +41,12 @@ test("a command is shown only when looptender sent one, otherwise its words; nei
   } finally { withAction.lifecycle.unmount(); cleanup(); }
 });
 
-test("a current build shows only its version; a looptender that sends no freshness shows nothing; the chip stays short", async () => {
+test("a current build shows its version only in Details; a looptender that sends no freshness shows nothing; the chip stays short", async () => {
   const cur = card([loop({}, { buildFreshness: { state: "current", text: "v0.2.0-dev.aaaaaaa" } })]);
-  try { await cur.findByText("looptender: enabled v0.2.0-dev.aaaaaaa"); assert.equal(cur.container.querySelector("[aria-label=Build]"), null); } finally { cur.lifecycle.unmount(); cleanup(); }
+  try { await cur.findByText("looptender: enabled"); assert.ok(cur.getByText(/^Build: last check ran v0\.2\.0-dev\.aaaaaaa/)); assert.equal(cur.container.querySelector("[aria-label=Build]"), null); } finally { cur.lifecycle.unmount(); cleanup(); }
   const none = card([loop({}, {})].map(l => ({ ...l, details: dets({}, "different", "v0.2.0-dev.1111111", "v0.2.0-dev.aaaaaaa") })));
   try {
-    const chip = await none.findByText(/^looptender: enabled v0\.2\.0-dev\.1111111 · build differs$/);
+    const chip = await none.findByText("looptender: enabled · build differs");
     assert.ok((chip.textContent ?? "").length < 60); assert.equal(none.container.querySelector("[aria-label=Build]"), null, "nothing is derived from other fields");
   } finally { none.lifecycle.unmount(); cleanup(); }
 });

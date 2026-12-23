@@ -277,7 +277,7 @@ looptender metered show                # today's estimated spend and any hold
   (`session-cost.json`), so a restart does not lose it. Looptender subtracts
   only for a Claude Code version the [device
   check](testing.md#the-real-claude-code-against-a-fake-endpoint) has passed on
-  (2.1.337, 2.1.341 and 2.1.346), and only when the session is the same, the
+  (2.1.337, 2.1.341, 2.1.346, 2.1.354 and 2.1.355), and only when the session is the same, the
   total did not go down and the token counts also add up as a running total.
   Otherwise it counts the whole amount reported, so a doubt counts too much
   rather than too little. After a turn with no cost, the next one's difference
@@ -543,7 +543,8 @@ panel's own report, not in the Studio API yet.
 
 ## What the real Claude Code reports
 
-Checked on macOS with Claude Code 2.1.337, 2.1.341 and 2.1.346 against a local fake endpoint and a
+Checked on macOS with Claude Code 2.1.337, 2.1.341, 2.1.346, 2.1.354 and 2.1.355
+against a local fake endpoint and a
 fictional key, under a sandbox that refuses every connection but the one to
 that endpoint. No provider was reached and nothing was spent, so each row is
 still to be confirmed by a paid run. How to repeat it is in

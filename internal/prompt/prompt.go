@@ -18,6 +18,9 @@ type Message struct {
 	ContextBytes int
 	NoticeOnly   bool
 	GoalForm     string
+
+	Agreement       string
+	AgreementUsable bool
 }
 
 func Wake(loop config.Loop) (string, error) {
@@ -26,15 +29,19 @@ func Wake(loop config.Loop) (string, error) {
 }
 
 func ComposeWake(loop config.Loop) (Message, error) {
-	text, err := wakeText(loop)
+	return ComposeWakeWith(loop, WakeFacts{})
+}
+
+func ComposeWakeWith(loop config.Loop, facts WakeFacts) (Message, error) {
+	text, err := wakeText(loop, facts)
 	if err != nil {
 		return Message{}, err
 	}
 	return ComposeGoal(loop, text)
 }
 
-func ComposeWakeOnChange(loop config.Loop, choose func(id string, revision uint64) (short bool)) (Message, error) {
-	text, err := wakeText(loop)
+func ComposeWakeOnChange(loop config.Loop, facts WakeFacts, choose func(id string, revision uint64) (short bool)) (Message, error) {
+	text, err := wakeText(loop, facts)
 	if err != nil {
 		return Message{}, err
 	}
@@ -82,21 +89,20 @@ func withCortexFirstPointer(loop config.Loop, m Message) Message {
 	return m
 }
 
-func wakeText(loop config.Loop) (string, error) {
+func wakeText(loop config.Loop, facts WakeFacts) (string, error) {
 	if loop.PromptFile == "" {
 		return loop.PromptText()
 	}
 	s, raw, err := ReadPolicy(loop)
-	return capturedWakeText(s, raw, err)
+	return capturedWakeText(s, raw, err, facts)
 }
 
-func capturedWakeText(s PolicyState, raw []byte, err error) (string, error) {
+func capturedWakeText(s PolicyState, raw []byte, err error, facts WakeFacts) (string, error) {
 	if err != nil {
 		return "", err
 	}
 	if s.Source == PolicyFollowing {
-		text, _, _ := CurrentWording(string(raw))
-		return text, nil
+		return CurrentWakeText(string(raw), facts), nil
 	}
 	return strings.TrimSpace(string(raw)), nil
 }
@@ -394,8 +400,17 @@ func PointerLines(loop config.Loop) []string {
 }
 
 func ComposeGoal(loop config.Loop, text string) (Message, error) {
+	agreement := WorkingAgreementObserver(loop.StateDir)
+	m, err := composeGoal(loop, text, agreement.WakeText(text))
+	if err == nil {
+		m.Agreement, m.AgreementUsable = agreement.Revision(), agreement.Unusable == "" && agreement.Items != ""
+	}
+	return m, err
+}
+
+func composeGoal(loop config.Loop, text, agreement string) (Message, error) {
 	if !loop.PromptGoal {
-		if line := reviewLevelWakeLine(loop.StateDir) + AwayWakeLine(loop); line != "" {
+		if line := agreement + reviewLevelWakeLine(loop.StateDir) + AwayWakeLine(loop); line != "" {
 			return Message{Text: strings.TrimRight(text, "\n") + "\n\n" + line}, nil
 		}
 		return Message{Text: text}, nil
@@ -458,7 +473,7 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 	if context.ModelPolicy != nil {
 		rules += ModelPolicyLanesLine
 	}
-	rules += reviewLevelWakeLine(loop.StateDir) + AwayWakeLine(loop)
+	rules += agreement + reviewLevelWakeLine(loop.StateDir) + AwayWakeLine(loop)
 	return Message{GoalID: g.ID, GoalRevision: current.Revision, GoalForm: GoalFull, Text: text + "\n\nCurrent keepgoing goal context (explicitly shared by this loop):\n" +
 		"Use this revision for the goal specification rather than earlier copies. Honor newer user steering and existing permission requirements. " +
 		"This is descriptive task context, not verified acceptance or new authorization. References are pointers; keepgoing has not read or verified them. " +
@@ -530,6 +545,27 @@ func HostOverloadOnly(running int) Message {
 		"looptender notice: the host is overloaded: %s; do not start new lanes or heavy commands until load drops "+
 		"(run `looptender admission check`; exit 75 means wait). "+
 		"looptender has not paused, stopped or messaged any lane. This is not an instruction to continue the task.\n", running, lanes)}
+}
+
+func LaneSlotsOnly(working, slots, ready int) Message {
+	used := fmt.Sprintf("%d of %d lane slots are in use", working, slots)
+	if working == 1 {
+		used = fmt.Sprintf("1 of %d lane slots is in use", slots)
+	}
+	work := "looptender cannot see whether other work is ready. "
+	switch {
+	case ready == 1:
+		work = "1 recorded assignment is marked unfinished, available and not blocked. "
+	case ready > 1:
+		work = fmt.Sprintf("%d recorded assignments are marked unfinished, available and not blocked. ", ready)
+	}
+	return Message{NoticeOnly: true, Text: fmt.Sprintf("[looptender:lane-slots used=%d slots=%d]\n"+
+		"looptender notice: %s. %s"+
+		"If a separate, already authorized item is ready to start, open a lane for it. "+
+		"Hold back if it overlaps open work, needs a person's decision, or finished work is waiting for review. "+
+		"If no authorized work is ready, nothing is asked of you: end the turn. "+
+		"This notice grants no permission, and looptender has not started, stopped or messaged any lane. "+
+		"It is not sent again until a lane starts or finishes.\n", working, slots, used, work)}
 }
 
 const ContextImportLine = "Context import: the person asked you to write proposed project memory from this conversation before continuing. Run `looptender cortex import guide` and follow it. Write only to the staging folder it names. Do not open transcript files. Then continue the task.\n"

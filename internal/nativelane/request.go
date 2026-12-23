@@ -21,6 +21,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/textfile"
 )
@@ -133,13 +134,13 @@ func scanEntries(dir string, checkLimit bool, read readNames) ([]entry, int, err
 	defer f.Close()
 	limit := maxDirEntries
 	if checkLimit {
-		limit += 2
+		limit += 3
 	}
 	names, err := read(f, limit)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, 0, err
 	}
-	names = slices.DeleteFunc(names, func(n string) bool { return n == requestLockFile })
+	names = slices.DeleteFunc(names, func(n string) bool { return n == requestLockFile || n == AwaitRequestName })
 	var scanErr error
 	if len(names) > maxDirEntries {
 		names = names[:maxDirEntries]
@@ -413,6 +414,7 @@ type StartDeps struct {
 	SpentUntil   func(route string) time.Time
 	AllowedRepos []string
 	OwnFolders   bool
+	Agreement    func() prompt.WorkingAgreement
 }
 
 type seenRecord struct {
@@ -502,8 +504,12 @@ func StartRequested(ctx context.Context, stateDir, loop string, resolve Resolver
 			}
 			return start(ctx, a, turnDir, prompt)
 		}
+		var agreement prompt.WorkingAgreement
+		if d.Agreement != nil {
+			agreement = d.Agreement()
+		}
 		lane, err := Spawn(ctx, Request{StateDir: stateDir, Loop: loop, ID: req.ID, Route: req.Route, Agent: agent,
-			Repo: req.Repo, Base: req.Base, Branch: req.Branch, PromptText: req.Prompt, SpentUntil: d.SpentUntil(req.Route), OwnFolders: d.OwnFolders}, deps)
+			Repo: req.Repo, Base: req.Base, Branch: req.Branch, PromptText: req.Prompt, SpentUntil: d.SpentUntil(req.Route), OwnFolders: d.OwnFolders, Agreement: agreement}, deps)
 		switch {
 		case lane.ID != "":
 			_ = os.Remove(path)

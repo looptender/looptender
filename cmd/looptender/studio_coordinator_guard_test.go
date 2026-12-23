@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,8 +54,16 @@ func (x *coordinatorLaunchTest) startsNothing(t *testing.T, res studioCoordinato
 }
 
 func TestStudioCoordinatorFirstWakeIsTheComposedWake(t *testing.T) {
+	for _, lanes := range []bool{true, false} {
+		t.Run(fmt.Sprintf("lanes %v", lanes), func(t *testing.T) { studioCoordinatorFirstWakeIsTheComposedWake(t, lanes) })
+	}
+}
+
+func studioCoordinatorFirstWakeIsTheComposedWake(t *testing.T, lanes bool) {
 	x := newCoordinatorLaunchTest(t)
-	rep := x.prepare(t, x.request())
+	req := x.request()
+	req.Lanes = lanes
+	rep := x.prepare(t, req)
 	if rep.Preview == nil {
 		t.Fatalf("prepare: %+v", rep.Result)
 	}
@@ -69,7 +78,10 @@ func TestStudioCoordinatorFirstWakeIsTheComposedWake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := prompt.ComposeWake(cfg.Loop)
+	if strings.Contains(shown, "reconcile existing direct children") != lanes {
+		t.Fatalf("lanes %v: wrong reconcile guidance in the first wake", lanes)
+	}
+	m, err := prompt.ComposeWakeWith(cfg.Loop, prompt.WakeFacts{NoChildren: !lanes})
 	if err != nil {
 		t.Fatal(err)
 	}

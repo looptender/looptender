@@ -40,7 +40,7 @@ func newTelegramWebhook(cfg config.Report, get func(string) string) (*Webhook, e
 		return nil, fmt.Errorf("report: %s must be set or Telegram must be paired with `looptender telegram setup`", cfg.SecretEnv)
 	}
 
-	var chatID int64
+	var chatID, pairedChat int64
 	var loopTopics map[string]int64
 	device := telegram.DefaultDeviceLabel
 	if dir != "" {
@@ -50,7 +50,7 @@ func newTelegramWebhook(cfg config.Report, get func(string) string) (*Webhook, e
 				return nil, errors.New("report: paired Telegram state is unavailable")
 			}
 		} else if ok {
-			device = telegram.EffectiveDeviceLabel(rec)
+			device, pairedChat = telegram.EffectiveDeviceLabel(rec), rec.AllowedChatID
 			if strings.TrimSpace(get(telegram.ChatIDEnv)) == "" {
 				chatID = rec.AllowedChatID
 				if rec.TopicsEnabled && len(rec.LoopTopics) > 0 {
@@ -71,7 +71,7 @@ func newTelegramWebhook(cfg config.Report, get func(string) string) (*Webhook, e
 	}
 
 	baseURL := strings.TrimSpace(get(cfg.URLEnv))
-	client, err := telegram.NewClient(telegram.ClientConfig{
+	client, err := telegram.NewNoticeClient(dir, pairedChat, telegram.ClientConfig{
 		Token:   token,
 		BaseURL: baseURL,
 		Timeout: cfg.Timeout.Duration,

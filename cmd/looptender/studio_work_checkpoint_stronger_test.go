@@ -35,7 +35,17 @@ func decodeSuccessorAsk(t *testing.T, code int, raw []byte) successorAskReply {
 	if err := json.Unmarshal(raw, &reply); err != nil || code != http.StatusOK {
 		t.Fatalf("reply: %d %v %s", code, err, raw)
 	}
+	studioValidateServed(t, "workCheckpointReply", raw)
 	return reply
+}
+
+func validateSuccessorConfirm(t *testing.T, body map[string]any) {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	studioValidateServed(t, "workCheckpointConfirmRequest", raw)
 }
 
 func newSuccessorAskEnv(t *testing.T, parentModel, parentEffort string) (*studioWorkTestEnv, string) {
@@ -61,6 +71,7 @@ func (e *studioWorkTestEnv) prepareSuccessor(base, route string, spawn bool) suc
 
 func (e *studioWorkTestEnv) confirmSuccessor(base string, body map[string]any) studioWorkCheckpointResult {
 	e.t.Helper()
+	validateSuccessorConfirm(e.t, body)
 	w := e.post(base+"confirm", body, e.formToken(), e.session)
 	reply := decodeSuccessorAsk(e.t, w.Code, w.Body.Bytes())
 	if reply.Result == nil {
@@ -98,6 +109,7 @@ func TestStudioWorkCheckpointSuccessorOnAStrongerRouteAsks(t *testing.T) {
 		{"stronger_model", "claude-fable-5-2", "claude-opus-5-6", "high", "stronger model"},
 		{"higher_effort", "claude-opus-5-6", "claude-opus-5-6", "medium", "higher effort"},
 		{"unrecognised_model", "claude-example-9", "claude-opus-5-6", "high", "does not recognise claude-example-9"},
+		{"unnamed_parent_model", "claude-haiku-5-5", "", "high", "because the parent loop names no model"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env, base := newSuccessorAskEnv(t, tc.parent, tc.effort)
@@ -131,6 +143,7 @@ func TestStudioWorkCheckpointDoesNotAskWithoutAStrongerSuccessor(t *testing.T) {
 	}{
 		{"weaker_successor", "claude-opus-5-6", "claude-sonnet-a", true, 1},
 		{"successor_on_the_loop_route", "claude-opus-5-6", "primary", true, 1},
+		{"successor_on_the_unnamed_loop_route", "", "primary", true, 1},
 		{"stronger_than_the_source_lane_only", "claude-opus-5-6", "claude-opus-b", true, 1},
 		{"no_successor", "claude-haiku-5-5", "claude-opus-b", false, 0},
 	} {
@@ -200,6 +213,7 @@ func TestRemoteWorkCheckpointSuccessorOnAStrongerRouteAsks(t *testing.T) {
 		if confirmed {
 			body["confirmStrongerRoute"] = true
 		}
+		validateSuccessorConfirm(t, body)
 		w = h.do(http.MethodPost, base+"confirm", body, nil)
 		reply := decodeSuccessorAsk(t, w.Code, w.Body.Bytes())
 		want, wantStarts := "refused", 0

@@ -80,6 +80,14 @@ func (b remoteStudioBackend) Schedules(ctx context.Context, _ bool) (json.RawMes
 	return json.RawMessage(body), err
 }
 
+func (b remoteStudioBackend) WorkLane(ctx context.Context, loop, lane string) (json.RawMessage, error) {
+	return b.api.workLane(ctx, loop, lane, false)
+}
+
+func (b remoteStudioBackend) WorkReport(_ context.Context, loop, lane string) (json.RawMessage, error) {
+	return b.api.work.Report(loop, lane)
+}
+
 func (b remoteStudioBackend) Subscribe(ctx context.Context) (<-chan json.RawMessage, error) {
 	return b.api.subscribe(ctx, false)
 }

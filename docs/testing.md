@@ -617,6 +617,25 @@ catalog unchanged.
 The comparison covers the HTTP handlers with a stand-in runner. Browser
 interaction with Core, installed behavior and live sign-in remain open.
 
+## Adding a schedule from Studio
+
+`TestStudioScheduleAddMatchesThePinnedStudioAndTheTerminal` adds a schedule
+through Core's panel handler with fictional routes. It checks each request and
+reply against the pinned Studio's schema: the options, a refused switched-off
+route, a refused metered route, the review, the save, the schedule list and the
+enable review. After the save and again after enabling, it compares the schedule
+with `looptender schedule list --json`: same id, name and revision, disabled and
+then enabled.
+
+On 2026-12-22 the page in Studio `42f0d2fdc3bd` was also run in Chromium
+against Core `4c35834a469a`, at desktop and phone sizes, with the built command
+as the terminal and a stand-in for the agent. A requested run started the
+stand-in once, with the typed prompt, folder, model and effort. A changed route,
+an expired review, another schedule's review and a made-up review were each
+refused, and nothing was saved. Read-only and agent sessions were not offered
+the button. That browser run is not in CI. An installed build, a live agent
+session and a slot started on time by `looptender schedule daemon` remain open.
+
 ## New coordinator on an account
 
 `TestStudioCoordinatorRepliesMatchThePinnedStudio` sends the options, review
@@ -628,10 +647,33 @@ a signed-out account, an account changed after the review and an unclear start.
 On 2026-12-22 the page in Studio `42f0d2fdc3bd` was also run in Chromium
 against Core's handlers, at desktop and phone sizes, with the same kind of
 fixture. It covered those cases, opening the started coordinator from Work,
-and a dropped read of a loop's page. The Schedules page hid **Add schedule**,
-because this Core does not serve its API. That browser run is not in CI. A real
+and a dropped read of a loop's page. That browser run is not in CI. A real
 service-manager start, a first turn on a live account and an installed build
 remain open.
+
+`TestStudioCoordinatorRoutesNameTheirAccounts` checks that the options reply
+names the account of each standard route, whether that account can be used or
+not. Studio `51e7f5ef7db9` shows those names in **Runs on**; the same browser
+setup checked them, and that no account ID is shown.
+
+## Handing a checkpoint to a stronger route
+
+The `StrongerRouteAsks` tests send local and remote checkpoint requests
+through Core's handlers and check each reply and confirm request against the
+pinned Studio's schema. `TestStudioLanePageOffersTheCheckpoint` and
+`TestRemoteLanePageOffersTheCheckpoint` render the lane's page and check that
+**Checkpoint & handoff** is offered at a clean turn boundary.
+
+On 2026-12-22 Studio `51e7f5ef7db9` was run in Chromium against Core's
+handlers, at desktop and phone sizes, with fictional loops and a stand-in for
+starting the lane: once locally, and once through the remote server as a
+paired device with the browser's virtual passkey. The review showed Core's
+warning and kept Confirm disabled until the box was ticked. A confirm with the
+field removed was refused, with no checkpoint and no start. A ticked one
+started one lane, and a weaker route did not ask. The same setup covered
+**Add schedule**: a typed prompt saved disabled, no executor, a repeated
+confirm and a changed route. These runs are not in CI. A real tailnet, a real
+passkey, a live lane and an installed build remain open.
 
 ## Studio and classic account removal
 
@@ -907,6 +949,8 @@ The [queue tests](../internal/nativelane/request_test.go) distinguish a bad file
 - `TestAdmissionSurvivesAScanInterruptedByAnotherRequest` fixes the order that test leaves to chance. A directory scan is not a snapshot: when one request swaps its temporary file for its final name during another's scan, the scan can miss both names. The test injects that scan result at 4,095 entries. Without the admission lock both requests are accepted and the folder holds 4,097 entries; with it, one is accepted and the other is deferred. `TestHeldRequestLockDoesNotHangTheCaller` checks that a held lock ends in a bounded refusal that writes nothing. `TestRequestLockIsNeverARequest` checks that the supervisor neither starts, refuses nor removes the lock file, and that a lock path that is not a regular file is refused.
 - `TestRequestDirectoryOverflow` can still read the queue at 4,096 entries. At 4,097 it gets no partial list or usable count, admits no new request and leaves the original untouched. Removing one temporary file lets the original start. `TestStopRefusesVisibleRequestsOnOverflow` checks that a stop can refuse visible requests while still reporting overflow. A second pass accounts for both requests in that fixture.
 
+Requests for a person use the same folder. Run `go test -count=1 ./cmd/looptender -run 'AwaitRequest|SandboxedSession|StopPauseAnd|OwnSessionRequests|AssignmentLoopRequest|RequestedHold'` on Unix. The tests make the control lock read-only to stand in for the sandbox, and skip for an account that can write read-only files.
+
 The [command tests](../cmd/looptender/lanes_codex_test.go) show that a request waits through a pause and starts after resume. A stop refuses it. On overflow, `TestIncompleteLaneRequestScan` checks that `lanes list` (text and JSON) and `lanes show` for a pending ID fail with empty stdout. The status line says `request count unavailable`. An idle check reports `child status unverified` without a wake or lane start.
 
 A separate local check of the [CLI](../cmd/looptender/lanes_native.go) at `b758405b` used one pending request and 4,096 temporary files. During overflow, `lanes show` still read an already recorded lane in text and JSON. Removing one temporary file restored the pending listing. These checks used fictional state and no live provider or installed supervisor.
@@ -1069,7 +1113,7 @@ Two required-check workflows produce the six checks on a pull request. The separ
 - Panel-UI-only PRs (`cmd/looptender/dockui/`) run `BB plugin typecheck` and `TestDock|TestPanel` under `-race` on Ubuntu.
 - macOS-menu-only PRs (`integrations/macos/`) run `Other checks` on Ubuntu and `macos-26` (with cached `integrations/macos/.build`).
 - Ready PRs skip `Other checks (macos-26)` when only portable shared Go packages changed, skip Swift build/test when `integrations/macos/` and menu contracts did not change, skip `Windows` when only Darwin/Unix/Linux-only Go files changed, and skip redundant `ready_for_review` re-runs when the same SHA already passed on Ubuntu and requires no macOS job.
-- `merge_group`, non-duplicate pushes to `main`, manual full runs, and any error or file-list truncation run everything (`full` Ubuntu race + `ci-macos-race.py` + `smoke` + cached Swift + all four Windows jobs + `BB plugin typecheck`). The required `Build and test (ubuntu-24.04)` and `Build and test (macos-15)` gate jobs continue to wait on every job in `checks.yml`.
+- `merge_group`, non-duplicate pushes to `main`, manual full runs, and any error or file-list truncation run everything (`full` Ubuntu race + `ci-macos-race.py` + `smoke` + cached Swift + all four Windows jobs + `BB plugin typecheck`). The required `Build and test (ubuntu-24.04)` and `Build and test (macos-15)` gate jobs continue to wait on every job in `checks.yml`. When GitHub has no macOS runner they also wait for the later tries described below.
 
 **macOS setup caching.** Only `Other checks` disables the optional setup-go cache
 on macOS; Ubuntu retains it. A [native macOS job on d6b4a2a4](https://github.com/looptender/looptender/actions/runs/47127917926/job/144346822700)
@@ -1080,6 +1124,14 @@ Go's local caches and the separate Swift cache are unchanged. Full cold native
 CI completion still requires execution evidence.
 
 **The macOS other-checks time.** `Other checks (macos-26)` has a 30-minute limit. A full run (merge queue, or a pull request that needs the Swift steps) is all cold builds and native tests on one runner: memory staging, `go build ./...`, the macOS race suite, smoke and recovery, the Swift menu preview and the presence helper. Over 28 successful full runs between 2026-12-08 and 2026-12-10, merge queue runs took 16.2 to 19.8 minutes (median 17.5) and pull request runs 10.2 to 19.1 (median 12.9). At the old 20-minute limit merge queue run 48462052666 was stopped at 20.4 minutes in the presence helper step, with every earlier step passed and the same steps about 1.5 times slower than in pull request run 48463577166. The limit is raised rather than the job split or the Go cache restored on macOS (see above); every step and command is unchanged. The expected time is a measurement, not a bound: if full runs drift toward 30 minutes, split the job instead of raising it again.
+
+**When GitHub has no macOS runner.** `Other checks (macos-26)` sometimes never gets a machine: GitHub gives up after 15 to 30 minutes, lists the job as cancelled with no steps, and annotates it "The job was not acquired by Runner of type hosted even after multiple attempts". In the seven days to 2026-12-22 this happened to 35 of 386 completed macos-26 jobs, 24 of them in the merge queue; 16 were on 2026-12-22. No Ubuntu or Windows job waited out that limit. Until this was handled, the `Build and test` gates failed, and the merge queue dropped a pull request in which no test had failed. A workflow cannot rerun one job while its run is still going, and the queue acts as soon as a gate fails, so the other try has to be inside the same run:
+
+- When GitHub abandoned `Other checks (macos-26)`, `Other checks (macos-26, second try)` starts at once. It runs the same steps, shared through a YAML anchor so they cannot differ, on the same image with the same limit. If GitHub abandons that too, there is one `third try`.
+- `scripts/ci-gate.py` accepts an abandoned job only when a later try succeeded, and only after reading the run's job list and finding that the abandoned job had no runner and no steps and that the Ubuntu leg passed. If it cannot read the list, it fails.
+- A failed test, a job stopped at its time limit and three tries without a runner still fail both gates. Nothing is optional, and an unrun check never counts as a pass.
+
+The abandoned try stays listed as cancelled on the commit, and GitHub gives the whole run the conclusion `failure` even when both gates pass: read the required gates, not the run's colour. The push to `main` that follows such a queue run does not recognise it as passed and runs everything again. In the trial a third try passed 94 minutes after the first was requested, which fits the queue's 180-minute limit; three slow give-ups on a day when Ubuntu runners are also short could come close to it. GitHub's API calls such a job `cancelled`, but the jobs that need it see the result `abandoned`, a word GitHub does not document; all 35 cases above had it. If GitHub changes the word, no later try starts and the gates fail as before. The added jobs and the gates have read access only (`contents: read`, `actions: read`). Of 20 macos-26 jobs created within five minutes of a give-up in those seven days, 17 got a runner; that is a small sample, not a promise. In 16 of the 35 cases this repository had no other macOS job running, so its own concurrency does not explain them. This covers `Checks` only: `Warm caches` and the two workflows that use `macos-latest` are not required by the queue and have no second try.
 
 **The Windows jobs' time.** The workflow allows 18 minutes each for `windows-acl` and `windows-processes`, and 12 minutes each for `windows-tasks` and `windows-runs`. None is a required check by name, but the `Build and test` gates wait for every one, so a cancelled Windows job fails a merge queue entry. The storage job alone ran 8.6 to 12.0 minutes (median 10.8) over 33 successful runs on 2026-11-30 and was cancelled at its limit once (run 46366064347) with no failing test; the task, account and run steps that followed the transfer steps now run in their own job, with every step and command unchanged, and the storage job keeps the first half. The expected time of each is a measurement to take from the first runs on this change, not a bound. The tasks job then ran 5.9 to 8.8 minutes on the first runs that included the change that cut its test time (PR 837), and before it 8.3 to 11.7 minutes, cancelled at its limit with no failing test in merge queue runs 47652322435, 47654844294 and 47668719495, none of which included PR 837. Its time is mostly test time on slow Windows file I/O, not building: in the 8.8-minute run, `internal/adapter/conformance` took 84 s (each built-in adapter's contract cases, and each injected fault's case, including one that waits for a hang to time out) and `internal/rungraph` 39 s (hundreds of durable record replacements in the retention and trigger bound tests), and the same steps ran 1.4 times slower than in the 6.4-minute run on the same tests. So it is split at the snapshot step, with every step and command unchanged: tasks and setup keep the first half (3.4 to 5.2 minutes of those runs, setup included), and the adapters, accounts and runs job takes the second (2.5 to 3.6 minutes of test steps, plus its own checkout, Go setup and race build of `cmd/looptender`). The adapters, accounts and runs job runs the whole `internal/snapshot`, `internal/accounts`, `internal/adapter/conformance` and `internal/rungraph` packages rather than name-filtered subsets; process diagnostics repeat detached start 20 times under a six-minute test deadline. Historic timings from the earlier split are not a current runtime bound: the unconditional not-found retries in the earlier Windows record change pushed storage diagnostics close to its limit and made detached start exceed its deadline. Marker-aware reads remove the scheduled delay for truly missing records. Cite the current-head run and its individual job results before claiming current CI timing or success.
 
@@ -2447,16 +2499,27 @@ It starts a fake endpoint on the loopback interface and runs `claude`, the
 version question included, with an
 empty environment, a scratch home and account folder, and an `apiKeyHelper` that
 prints a fictional key. `sandbox-exec` refuses every connection except the one
-to that endpoint, name lookups included, and refuses reads of your home folder,
-the keychain command, direct calls to the keychain services, and the system
-programs that could open an address outside the sandbox (`open`, `osascript`,
-`launchctl`). The first test proves that with a connection that must
-fail and one that must work. It takes about five minutes, because Claude Code
+to that endpoint, name lookups included. It also refuses reads of your home
+folder, the `security` command, direct calls to the keychain services, which do
+not go through that command, and the system programs that could open an address
+outside the sandbox (`open`, `osascript`, `launchctl`). The first test proves
+the connection rule with a connection that must fail and one that must work, and
+the keychain rule by asking for an item that does not exist: without the rule the
+keychain answers "not found", with it the keychain cannot be asked. That question
+goes through `osascript`, which only the test's own copy of the rules allows. It
+takes about five minutes, because Claude Code
 retries a 401 and a 403 for that long. Looptender subtracts a resumed session's earlier total only for the Claude Code
 versions in `claudeSessionTotalVersions`
 (`internal/adapter/runner/claude.go`). To add one, point
 `LOOPTENDER_DEVICE_CLAUDE` at that version's program, run every `TestDevice`
-test, and add the version only if they all pass.
+test, and add the version only if they all pass. While they run, the tests
+treat the version under test as checked, so a new version can pass. One then
+takes a turn without that, with the version off the list and no device record,
+and checks that it is counted in full.
+
+2026-12-22, macOS arm64: Claude Code 2.1.354 (the installed program) and 2.1.355
+(unpacked from the official npm package, its published integrity checked) passed
+all four `TestDevice` tests and were added. No provider was contacted.
 
 `looptender metered check-version` runs the same cases, except the failure
 statuses and the refusal: both use `internal/adapter/runner/claude_check.go`.
