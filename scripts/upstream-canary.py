@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -59,6 +60,24 @@ CLAUDE_HELP_REQUIRED_FLAGS = (
     "--tools",
     "--max-turns",
 )
+CLAUDE_PARSER_ARGUMENTS = {
+    "--output-format": "--output-format=json",
+    "--resume": "--resume=00000000-0000-4000-8000-000000000000",
+    "--model": "--model=example-model",
+    "--effort": "--effort=medium",
+    "--permission-mode": "--permission-mode=default",
+    "--max-budget-usd": "--max-budget-usd=1",
+    "--no-session-persistence": "--no-session-persistence",
+    "--strict-mcp-config": "--strict-mcp-config",
+    "--tools": "--tools=",
+    "--max-turns": "--max-turns=1",
+}
+CLAUDE_MADE_UP_FLAG = "--looptender-made-up-flag"
+CLAUDE_STATUS_ARGS = ("auth", "status", "--json")
+CLOSED_LOOPBACK_URL = "http://127.0.0.1:9"
+FLAG_ACCEPTED = "accepted"
+FLAG_REFUSED = "refused"
+FLAG_UNDETERMINED = "undetermined"
 CODEX_HELP_REQUIRED_TOKENS = ("exec", "login")
 CODEX_EXEC_HELP_REQUIRED_FLAGS = ("resume", "--json")
 CODEX_LOGIN_STATUS_REQUIRED_TOKENS = ("status",)
@@ -346,6 +365,96 @@ def contains_flag_token(help_text, token):
     return re.search(pattern, help_text) is not None
 
 
+def run_bounded_cmd(argv, timeout=15, env=None, cwd=None):
+    try:
+        proc = subprocess.run(
+            argv,
+            cwd=None if cwd is None else str(cwd),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=timeout,
+            env=sanitize_env() if env is None else env,
+            stdin=subprocess.DEVNULL,
+        )
+        return {
+            "returncode": proc.returncode,
+            "stdout": proc.stdout,
+            "stderr": proc.stderr,
+        }
+    except FileNotFoundError:
+        return {"unavailable": f"executable not found: {argv[0]}"}
+    except subprocess.TimeoutExpired:
+        return {"unavailable": f"command timed out after {timeout}s"}
+    except OSError as exc:
+        return {"unavailable": str(exc)}
+
+
+def missing_tokens(entry, required_tokens):
+    combined = (entry.get("stdout") or "") + "\n" + (entry.get("stderr") or "")
+    return [tok for tok in required_tokens if not contains_flag_token(combined, tok)]
+
+
+def reports_login_state(entry):
+    if entry.get("unavailable"):
+        return False
+    try:
+        answer = json.loads(entry.get("stdout") or "")
+    except ValueError:
+        return False
+    return isinstance(answer, dict) and isinstance(answer.get("loggedIn"), bool)
+
+
+def stopped_without_output(entry):
+    return (
+        not entry.get("unavailable")
+        and entry.get("returncode", 0) > 0
+        and not (entry.get("stdout") or "").strip()
+    )
+
+
+def controls_hold(plain, made_up):
+    return reports_login_state(plain) and stopped_without_output(made_up)
+
+
+def judge_flag(plain, made_up, candidate):
+    if reports_login_state(candidate) and candidate.get("returncode") == plain.get("returncode"):
+        return FLAG_ACCEPTED
+    if stopped_without_output(candidate) and candidate.get("returncode") == made_up.get("returncode"):
+        return FLAG_REFUSED
+    return FLAG_UNDETERMINED
+
+
+def check_claude_flags(claude_bin, flags, timeout=15, runner=run_bounded_cmd):
+    verdicts = {flag: FLAG_UNDETERMINED for flag in flags}
+    checkable = [flag for flag in flags if flag in CLAUDE_PARSER_ARGUMENTS]
+    if not checkable:
+        return verdicts
+    with tempfile.TemporaryDirectory(prefix="upstream-canary-", ignore_cleanup_errors=True) as scratch:
+        env = {
+            "PATH": os.environ.get("PATH", os.defpath),
+            "HOME": scratch,
+            "TMPDIR": scratch,
+            "CLAUDE_CONFIG_DIR": scratch,
+            "ANTHROPIC_BASE_URL": CLOSED_LOOPBACK_URL,
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+            "DISABLE_AUTOUPDATER": "1",
+        }
+
+        def ask(*argument):
+            return runner(
+                [claude_bin, *argument, *CLAUDE_STATUS_ARGS], timeout=timeout, env=env, cwd=scratch
+            )
+
+        plain = ask()
+        for flag in checkable:
+            argument = CLAUDE_PARSER_ARGUMENTS[flag]
+            made_up = ask(CLAUDE_MADE_UP_FLAG + argument[len(flag):])
+            if controls_hold(plain, made_up):
+                verdicts[flag] = judge_flag(plain, made_up, ask(argument))
+    return verdicts
+
+
 def evaluate_cli_help(outputs):
     drift_reasons = []
     unavailable_reasons = []
@@ -359,7 +468,7 @@ def evaluate_cli_help(outputs):
     codex_exec_help = outputs.get("codex_exec_help")
     codex_login_help = outputs.get("codex_login_status_help")
 
-    def inspect_output(key, entry, binary_label, subcmd_label, required_tokens, binary_ran):
+    def inspect_output(key, entry, binary_label, subcmd_label, required_tokens, binary_ran, flag_checks=None):
         if entry is None:
             unavailable_reasons.append(f"{binary_label} {subcmd_label}: not executed")
             return None
@@ -378,15 +487,32 @@ def evaluate_cli_help(outputs):
                     f"{binary_label} {subcmd_label} failed to run (exit {rc})"
                 )
             return combined
-        missing = [tok for tok in required_tokens if not contains_flag_token(combined, tok)]
-        if missing:
-            drift_reasons.append(
-                f"{binary_label} {subcmd_label} missing required flags/tokens: {', '.join(missing)}"
-            )
+        missing = missing_tokens(entry, required_tokens)
         details[key] = {
             "returncode": rc,
             "missing": missing,
         }
+        if flag_checks is None:
+            if missing:
+                drift_reasons.append(
+                    f"{binary_label} {subcmd_label} missing required flags/tokens: {', '.join(missing)}"
+                )
+            return combined
+        by_verdict = {FLAG_ACCEPTED: [], FLAG_REFUSED: [], FLAG_UNDETERMINED: []}
+        for flag in missing:
+            by_verdict[flag_checks.get(flag, FLAG_UNDETERMINED)].append(flag)
+        details[key]["acceptedButNotListed"] = by_verdict[FLAG_ACCEPTED]
+        details[key]["refused"] = by_verdict[FLAG_REFUSED]
+        details[key]["undetermined"] = by_verdict[FLAG_UNDETERMINED]
+        if by_verdict[FLAG_REFUSED]:
+            drift_reasons.append(
+                f"{binary_label} refuses required flags: {', '.join(by_verdict[FLAG_REFUSED])}"
+            )
+        if by_verdict[FLAG_UNDETERMINED]:
+            drift_reasons.append(
+                f"{binary_label} {subcmd_label} missing required flags, and whether the program"
+                f" accepts them could not be determined: {', '.join(by_verdict[FLAG_UNDETERMINED])}"
+            )
         return combined
 
     claude_ran = bool(claude_ver and not claude_ver.get("unavailable") and claude_ver.get("returncode") == 0)
@@ -399,7 +525,8 @@ def evaluate_cli_help(outputs):
         details["claudeVersion"] = (claude_ver.get("stdout") or "").strip().splitlines()[0] if (claude_ver.get("stdout") or "").strip() else ""
 
     claude_help_text = inspect_output(
-        "claudeHelp", claude_help, "claude", "--help", CLAUDE_HELP_REQUIRED_FLAGS, claude_ran
+        "claudeHelp", claude_help, "claude", "--help", CLAUDE_HELP_REQUIRED_FLAGS, claude_ran,
+        flag_checks=outputs.get("claude_flag_checks") or {},
     )
     if claude_help_text is not None:
         details["claudeBareFlagPresent"] = contains_flag_token(claude_help_text, "--bare")
@@ -442,31 +569,6 @@ def evaluate_cli_help(outputs):
     }
 
 
-def run_bounded_cmd(argv, timeout=15, env=None, cwd=None):
-    try:
-        proc = subprocess.run(
-            argv,
-            cwd=None if cwd is None else str(cwd),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=timeout,
-            env=sanitize_env() if env is None else env,
-            stdin=subprocess.DEVNULL,
-        )
-        return {
-            "returncode": proc.returncode,
-            "stdout": proc.stdout,
-            "stderr": proc.stderr,
-        }
-    except FileNotFoundError:
-        return {"unavailable": f"executable not found: {argv[0]}"}
-    except subprocess.TimeoutExpired:
-        return {"unavailable": f"command timed out after {timeout}s"}
-    except OSError as exc:
-        return {"unavailable": str(exc)}
-
-
 def resolve_cli_binary(explicit_path, cli_prefix, default_name):
     if explicit_path:
         return explicit_path
@@ -480,6 +582,8 @@ def resolve_cli_binary(explicit_path, cli_prefix, default_name):
 
 def check_cli_help(claude_bin="", codex_bin="", cli_prefix="", timeout=15, runner=run_bounded_cmd):
     c_bin = resolve_cli_binary(claude_bin, cli_prefix, "claude")
+    if os.path.dirname(c_bin):
+        c_bin = os.path.abspath(c_bin)
     x_bin = resolve_cli_binary(codex_bin, cli_prefix, "codex")
     outputs = {
         "claude_version": runner([c_bin, "--version"], timeout=timeout),
@@ -490,6 +594,10 @@ def check_cli_help(claude_bin="", codex_bin="", cli_prefix="", timeout=15, runne
         "codex_exec_help": runner([x_bin, "exec", "--help"], timeout=timeout),
         "codex_login_status_help": runner([x_bin, "login", "status", "--help"], timeout=timeout),
     }
+    claude_help = outputs["claude_help"]
+    if claude_help.get("returncode") == 0:
+        missing = missing_tokens(claude_help, CLAUDE_HELP_REQUIRED_FLAGS)
+        outputs["claude_flag_checks"] = check_claude_flags(c_bin, missing, timeout=timeout, runner=runner)
     return evaluate_cli_help(outputs)
 
 
@@ -750,9 +858,12 @@ def render_summary_markdown(report):
                 notes.append(", ".join(parts) if parts else "ok")
             elif c["name"] == "cli_help_flags":
                 bare = c.get("details", {}).get("claudeBareFlagPresent")
-                notes.append(f"all required flags present (claude --bare present: {bare})")
+                notes.append(f"all required flags listed or accepted (claude --bare present: {bare})")
             else:
                 notes.append("all checks passed")
+        unlisted = ((c.get("details") or {}).get("claudeHelp") or {}).get("acceptedButNotListed")
+        if unlisted:
+            notes.append(f"claude accepts but --help does not list: {', '.join(unlisted)}")
         safe_notes = "; ".join(notes).replace("|", "\\|").replace("\n", " ")
         lines.append(f"| `{c['name']}` | `{c['status']}` | {safe_notes} |")
     lines.append("")

@@ -30,6 +30,7 @@ import (
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/telegram"
 )
 
 //go:embed dockui/index.html dockui/dock.css dockui/dock.js dockui/expired.js dockui/routes-help.html
@@ -643,7 +644,16 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 		r.Notices = append(routerNotices(r.Router), r.Notices...)
 	}
 	r.routerSwitching = routerSwitchingSummary(ctx, d.routerDir, d.accountsDir)
-	if n := hostNotices(&h, now); len(n) > 0 {
+	tgState := awayTelegramNotices()
+	r.telegramNotices = telegramHostNotices(tgState, now)
+	if tgState.State == telegram.NoticesNotSetUp {
+		byKey := make(map[string]*config.Config, len(validated))
+		for id, cfg := range validated {
+			byKey[dockKey(id)] = cfg
+		}
+		r.telegramNotices = telegramLoopNotices(r.Loops, byKey, now)
+	}
+	if n := append(hostNotices(&h, now), r.telegramNotices...); len(n) > 0 {
 		r.Notices = append(n, r.Notices...)
 	}
 	if d.versions {

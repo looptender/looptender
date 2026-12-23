@@ -41,6 +41,8 @@ func routerJoinAfterConnect(_, _ string) string { return "" }
 
 func routerSwitchingSummary(_ context.Context, _, _ string) *studioSwitching { return nil }
 
+func routerSwitchingRecorded(_, _ string) *studioSwitching { return nil }
+
 func routerSwitchingPrepare(_ context.Context, _, _ string, _ bool) ([]string, string, string, string) {
 	return nil, "refused", "Subscription switching is not supported on this system yet. Nothing was changed.", ""
 }

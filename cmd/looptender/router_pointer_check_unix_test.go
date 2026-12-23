@@ -594,8 +594,14 @@ func TestSupervisorKeepsCheckingUntilTheSilenceIsSettled(t *testing.T) {
 
 func TestStudioSwitchingSaysSessionsGoDirect(t *testing.T) {
 	r := newPointerRig(t)
+	if got := routerSwitchingRecorded(r.dir, t.TempDir()); got == nil || !got.On || len(got.pointed) != 1 {
+		t.Fatalf("while pointed: %+v", got)
+	}
 	r.after(0)
 	r.after(30 * time.Second)
+	if got := routerSwitchingRecorded(r.dir, t.TempDir()); got == nil || !got.On || len(got.pointed) != 0 {
+		t.Fatalf("a route review still says the router moves these sessions: %+v", got)
+	}
 	got := routerSwitchingSummary(context.Background(), r.dir, t.TempDir())
 	if got == nil || !got.On || len(got.pointed) != 0 || got.Text != "On, but no session is switched now." || !strings.Contains(strings.Join(got.Problems, "\n"), "go direct to the provider") {
 		t.Fatalf("%+v", got)

@@ -190,7 +190,7 @@ class PlanTests(unittest.TestCase):
     def test_standalone_continuity_always_selects_ubuntu_other_checks(self):
         paths = ('tools/continuity/core/project_work.py', 'tools/continuity/core/coordinator_coverage.py',
                  'tools/continuity/projection.py', 'tools/continuity/inspect_projection.py',
-                 'tools/continuity/tests/test_projection.py', 'tools/coordinator-workflow/test_extraction.py')
+                 'tools/continuity/tests/test_projection.py')
         for draft in ('true', 'false'):
             for path in paths:
                 with self.subTest(draft=draft, path=path):
@@ -199,6 +199,22 @@ class PlanTests(unittest.TestCase):
                     self.assertIn('ubuntu-24.04', got[3])
                     self.assertTrue(got[4]['run_checks'])
                     self.assertFalse(got[4]['run_bb_plugin'])
+
+    def test_coordinator_workflow_changes_select_the_bb_plugin_job(self):
+        skill_script = 'integrations/bb-plugin-keepgoing/skills/keepgoing/scripts/coordinator.py'
+        for draft in ('true', 'false'):
+            for files, other_checks in (
+                (['tools/coordinator-workflow/test_commands.py'], True),
+                (['tools/coordinator-workflow/fake_commands.py', 'docs/testing.md'], True),
+                (['tools/coordinator-workflow/fixtures/example.md'], True),
+                (['tools/coordinator-workflow/test_commands.py', skill_script], True),
+                ([skill_script], False),
+            ):
+                with self.subTest(draft=draft, files=files):
+                    got = plan.plan('pull_request', draft, NEVER, lambda: files)
+                    self.assertFalse(got[1])
+                    self.assertTrue(got[4]['run_bb_plugin'])
+                    self.assertEqual(got[4]['run_checks'], other_checks)
 
     def test_ready_portable_internal_pr_skips_macos_until_merge_queue(self):
         got = plan.plan('pull_request', 'false', NEVER, lambda: ['internal/decide/decide.go'])

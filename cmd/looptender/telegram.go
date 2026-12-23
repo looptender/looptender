@@ -278,10 +278,19 @@ func telegramSetupCommand(e env, args []string, stdin io.Reader) int {
 		Summary: fmt.Sprintf("Paired in %s mode. Configure loop.report.format: telegram to receive alerts here.", mode),
 		At:      pairedAt,
 	})
-	_, _ = client.SendMessage(e.ctx, telegram.SendMessageRequest{
-		ChatID: matched.ChatID,
-		Text:   confirmText,
-	})
+	if err := telegram.ClearNoticeFaults(dir); err != nil {
+		e.errf("telegram setup: an earlier refusal could not be cleared: %v", err)
+	}
+	confirm, err := telegram.NewNoticeClient(dir, matched.ChatID, telegram.ClientConfig{Token: token, BaseURL: base})
+	if err == nil {
+		_, err = confirm.SendMessage(e.ctx, telegram.SendMessageRequest{
+			ChatID: matched.ChatID,
+			Text:   confirmText,
+		})
+	}
+	if err != nil {
+		e.errf("telegram setup: paired, but the confirmation message was not confirmed: %v; run looptender telegram test", err)
+	}
 
 	fmt.Fprintf(e.stdout, "Paired @%s with chat %d (mode: %s).\n", me.Username, matched.ChatID, mode)
 	fmt.Fprintln(e.stdout, "Pairing does not start the incoming poller. Outgoing alerts are separate; configure loop.report.format: telegram for ongoing loop alerts.")
@@ -300,6 +309,8 @@ type telegramStatusView struct {
 	TokenFile     string `json:"tokenFile"`
 	TokenFromEnv  bool   `json:"tokenFromEnvironment,omitempty"`
 	PairedAt      string `json:"pairedAt,omitempty"`
+
+	Notices *telegram.NoticeState `json:"notices,omitempty"`
 }
 
 func telegramStatusCommand(e env, args []string) int {
@@ -330,6 +341,8 @@ func telegramStatusCommand(e env, args []string) int {
 		TokenFile:    telegram.TokenFileState(dir),
 		TokenFromEnv: telegram.TokenFromEnvironment(),
 	}
+	notices := telegram.InspectNotices(dir)
+	v.Notices = telegramNoticesProblem(notices)
 	if ok {
 		v.BotUsername = rec.BotUsername
 		v.Mode = rec.Mode
@@ -345,6 +358,9 @@ func telegramStatusCommand(e env, args []string) int {
 	}
 	if !ok {
 		fmt.Fprintf(e.stdout, "Telegram: not paired (token present: %t)\n", tokenPresent)
+		if text, fix := telegramNoticesText(notices); text != "" {
+			fmt.Fprintf(e.stdout, "Notices: %s %s\n", text, fix)
+		}
 		return exitOK
 	}
 	fmt.Fprintf(e.stdout, "Telegram: paired to @%s\n", v.BotUsername)
@@ -357,6 +373,9 @@ func telegramStatusCommand(e env, args []string) int {
 	}
 	if v.TokenFromEnv {
 		fmt.Fprintf(e.stdout, "Token: %s is set in this environment and overrides the saved token file\n", telegram.TokenEnv)
+	}
+	if text, fix := telegramNoticesText(notices); text != "" {
+		fmt.Fprintf(e.stdout, "Notices: %s %s\n", text, fix)
 	}
 	fmt.Fprintln(e.stdout, "Outgoing alerts: pairing is saved; delivery and loop report configuration are not checked here.")
 	printTelegramPollerGuidance(e.stdout, dir, true)
@@ -442,7 +461,7 @@ func telegramTestCommand(e env, args []string) int {
 	if base == "" {
 		base = strings.TrimSpace(os.Getenv(telegram.APIURLEnv))
 	}
-	client, err := telegram.NewClient(telegram.ClientConfig{
+	client, err := telegram.NewNoticeClient(dir, rec.AllowedChatID, telegram.ClientConfig{
 		Token:   token,
 		BaseURL: base,
 	})
@@ -456,6 +475,9 @@ func telegramTestCommand(e env, args []string) int {
 	}); err != nil {
 		e.errf("telegram test: %v", err)
 		return exitFailed
+	}
+	if err := telegram.ClearEnvironmentNoticeFaults(dir); err != nil {
+		e.errf("telegram test: an earlier refusal of a token from the environment could not be cleared: %v", err)
 	}
 	fmt.Fprintln(e.stdout, "telegram alert HTTP accepted; human receipt unverified")
 	return exitOK
@@ -482,6 +504,10 @@ func telegramDisconnectCommand(e env, args []string) int {
 	}
 	if err := telegram.RemoveToken(dir); err != nil {
 		e.errf("telegram disconnect: %v", err)
+		return exitFailed
+	}
+	if err := telegram.ClearNoticeFaults(dir); err != nil {
+		e.errf("telegram disconnect: the record of refused notices could not be removed: %v", err)
 		return exitFailed
 	}
 	fmt.Fprintln(e.stdout, "Removed local Telegram pairing and saved token file. To invalidate the token remotely, send /revoke to @BotFather.")

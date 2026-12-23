@@ -5,10 +5,12 @@ import json
 import os
 from pathlib import Path
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from fixture_environment import isolated_environment
@@ -16,6 +18,15 @@ from fixture_environment import isolated_environment
 SCRIPTS = Path(__file__).resolve().parents[2] / "integrations/bb-plugin-keepgoing/skills/keepgoing/scripts"
 ENTRY = SCRIPTS / "coordinator.py"
 FAKE = Path(__file__).with_name("fake_commands.py")
+KILLED_AFTER_TRUNCATE = """
+import os, pathlib, runpy, signal, sys
+def truncate_then_die(path, *_):
+    path.open("w").close()
+    os.kill(os.getpid(), signal.SIGKILL)
+pathlib.Path.write_text = truncate_then_die
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
 
 
 class CommandTests(unittest.TestCase):
@@ -254,17 +265,31 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(self.run_flow()["action"], "reconcile_unknown_attempt")
         self.assertEqual(len(self.spawn_events()), before)
 
+    def test_a_killed_fake_command_keeps_the_previous_world(self):
+        killed = subprocess.run([sys.executable, "-B", "-c", KILLED_AFTER_TRUNCATE, str(FAKE), "bb", "thread", "list"], env=self.env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+        self.assertEqual(killed.returncode, -signal.SIGKILL, killed.stderr)
+        self.assertEqual(self.read_world(), self.world)
+
     def test_real_adapter_timeout_cleanup_and_stderr_discard(self):
-        sys.path.insert(0, str(SCRIPTS)); from coordinator import Commands
+        sys.path.insert(0, str(SCRIPTS)); import coordinator
         from coordinator_state import Refused
         self.world["mode"] = "slow_spawn"; self.save_world()
-        commands = Commands(self.grant)
-        started = time.monotonic()
-        with patch.dict(os.environ, self.env, clear=True):
+        marker = Path(str(self.world_file) + ".started")
+        opened = time.monotonic(); running_since = []
+        def clock_from_the_running_command():
+            now = time.monotonic()
+            if not running_since and (marker.exists() or now - opened >= 30): running_since.append(now)
+            return opened + (now - running_since[0] if running_since else 0)
+        with patch.dict(os.environ, self.env, clear=True), patch.object(coordinator, "time", SimpleNamespace(monotonic=clock_from_the_running_command)):
+            commands = coordinator.Commands(self.grant)
             with self.assertRaisesRegex(Refused, "command_timeout") as caught:
                 commands.call("bb", ["thread", "spawn"], timeout=0.2)
+        elapsed = time.monotonic() - running_since[0]
+        self.assertTrue(marker.exists(), "the fake command never started")
         self.assertEqual(caught.exception.call, "bb thread spawn")
-        self.assertLess(time.monotonic() - started, 3)
+        self.assertGreaterEqual(elapsed, 0.2)
+        self.assertLess(elapsed, 3)
+        with self.assertRaises(ProcessLookupError): os.killpg(int(marker.read_text()), 0)
         self.world = self.read_world(); self.world["mode"] = "stderr_spawn"; self.save_world()
         out = self.run_flow()
         self.assertEqual(out["action"], "dispatched_new_child")

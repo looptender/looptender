@@ -4,7 +4,13 @@ package main
 
 type studioSkillGuard struct{}
 
-func newStudioSkillGuard(string, string, []string) *studioSkillGuard { return &studioSkillGuard{} }
+type studioSkillPast map[struct{}]bool
+
+func (p studioSkillPast) remember(string, []string) {}
+
+func newStudioSkillGuard(string, string, []string, studioSkillPast) *studioSkillGuard {
+	return &studioSkillGuard{}
+}
 
 func (g *studioSkillGuard) shown(string) string { return "" }
 

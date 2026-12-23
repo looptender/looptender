@@ -59,7 +59,12 @@ func TestProgressLedgerContinuity(t *testing.T) {
 }
 
 func TestProgressLedgerUnknownAndWriteFailure(t *testing.T) {
-	for _, data := range []string{"", "{}", "null", `{"version":2}`, `{"version":1,"sources":"a","fingerprint":"b","changedAt":"2030-01-01T00:00:00Z","observedAt":"2029-01-01T00:00:00Z"}`} {
+	for _, data := range []string{
+		"", "{}", "null", `{"version":2}`,
+		`{"version":1,"sources":"a","fingerprint":"b","changedAt":"2030-01-01T00:00:00Z","observedAt":"2029-01-01T00:00:00Z"}`,
+		`{"version":1,"sources":"a","fingerprint":"b","changedAt":"2030-01-01T00:00:00Z","observedAt":"2030-01-01T00:00:00Z","heldNs":-1}`,
+		`{"version":1,"sources":"a","fingerprint":"b","changedAt":"2030-01-01T00:00:00Z","observedAt":"2030-01-01T00:00:00Z","heldNs":1}`,
+	} {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, ProgressName), []byte(data), 0600); err != nil {
 			t.Fatal(err)
@@ -74,5 +79,38 @@ func TestProgressLedgerUnknownAndWriteFailure(t *testing.T) {
 	}
 	if _, err := ObserveProgress(dir, nil, "source", "fp", time.Now(), false); !errors.Is(err, ErrProgressLedger) {
 		t.Fatal("write failure ignored")
+	}
+}
+
+func TestRenewProgressStartsANewPeriod(t *testing.T) {
+	dir := t.TempDir()
+	start := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	p, err := ObserveProgress(dir, nil, "sources", "a", start, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err = ObserveProgress(dir, &p, "sources", "a", start.Add(time.Hour), false); err != nil || p.RenewalUnused() {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if err := RenewProgress(dir, p, start.Add(30*time.Minute)); !errors.Is(err, ErrProgressLedger) {
+		t.Fatalf("renewed before the last observation: %v", err)
+	}
+	at := start.Add(3 * time.Hour)
+	if err := RenewProgress(dir, p, at); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadProgress(dir)
+	if err != nil || got == nil || !got.RenewalUnused() || !got.ChangedAt.Equal(start) || !got.TimeoutStart().Equal(at) || got.Fingerprint != p.Fingerprint {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if got.Reached(at.Add(time.Hour-1), time.Hour) || !got.Reached(at.Add(time.Hour), time.Hour) {
+		t.Fatalf("wrong period: %+v", got)
+	}
+	next, err := ObserveProgress(dir, got, "sources", "a", at.Add(time.Minute), false)
+	if err != nil || next.RenewalUnused() || !next.TimeoutStart().Equal(at) {
+		t.Fatalf("%+v %v", next, err)
+	}
+	if moved, err := ObserveProgress(dir, &next, "sources", "b", at.Add(2*time.Minute), false); err != nil || moved.RenewalUnused() || moved.Held != 0 {
+		t.Fatalf("%+v %v", moved, err)
 	}
 }

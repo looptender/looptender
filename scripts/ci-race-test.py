@@ -99,6 +99,62 @@ class PartitionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 race.weights([str(other)])
 
+    def test_weights_refuses_a_log_that_failed_or_was_cut_short(self):
+        passed = [{'Time': '2026-12-23T00:00:00Z', 'Action': 'run', 'Test': 'TestA'},
+                  {'Time': '2026-12-23T00:00:09Z', 'Action': 'pass', 'Test': 'TestA', 'Elapsed': 9.0}]
+        cases = {'failed': passed + [{'Time': '2026-12-23T00:00:10Z', 'Action': 'fail', 'Test': 'TestB', 'Elapsed': 1.0}],
+                 'cut short': passed + [{'Time': '2026-12-23T00:00:09Z', 'Action': 'run', 'Test': 'TestB'}],
+                 'empty': []}
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp) / 'command-0.jsonl'
+            log.write_text('\n'.join(map(json.dumps, passed)))
+            with contextlib.redirect_stdout(io.StringIO()):
+                race.weights([str(log)])
+            for name, events in cases.items():
+                log.write_text('\n'.join(map(json.dumps, events)))
+                with self.subTest(name), contextlib.redirect_stdout(io.StringIO()), \
+                        self.assertRaisesRegex(ValueError, 'not a complete passing log'):
+                    race.weights([str(log)])
+
+    def test_the_command_is_compiled_without_race_before_the_budget_starts(self):
+        steps, clock = [], [1000.0]
+
+        def run(argv, **kwargs):
+            steps.append(argv)
+            clock[0] += 50
+
+        def job(argv, cwd, log, names=None):
+            steps.append('tests')
+            log.write_text('')
+            return mock.Mock(names=names)
+
+        deadlines = []
+        with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.object(race, 'output_dir', return_value=Path(temp)), \
+                mock.patch.object(race.subprocess, 'run', side_effect=run), \
+                mock.patch.object(race.subprocess, 'check_output', return_value='TestA\nTestB\nTestC'), \
+                mock.patch.object(race, 'Job', side_effect=job), mock.patch.object(race, 'summary'), \
+                mock.patch.object(race, 'run_guarded', side_effect=lambda jobs, wait: wait()), \
+                mock.patch.object(race, 'wait_jobs', side_effect=lambda jobs, deadline, overrun: deadlines.append(deadline)), \
+                mock.patch.object(race, 'run_split_partition', return_value=[0, 0, 0]), \
+                mock.patch.object(race, 'run_packages'), \
+                mock.patch.object(race.time, 'monotonic', side_effect=lambda: clock[0]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            race.run_command_partition(0)
+        self.assertEqual(steps[-1], 'tests')
+        builds = [argv for argv in steps[:-1] if argv[:2] == ['go', 'build']]
+        self.assertEqual([tuple(argv[2:argv.index('-o')]) for argv in builds], list(race.COMMAND_BUILDS))
+        self.assertTrue(all('-race' not in argv for argv in builds))
+        self.assertEqual(deadlines, [1000.0 + 50 * len(steps[:-1]) + race.BUDGET])
+
+    def test_every_way_the_command_tests_build_the_command_is_compiled_beforehand(self):
+        source = Path(__file__).resolve().parents[1] / 'cmd/looptender'
+        found = set()
+        for path in source.glob('*_test.go'):
+            for call in re.findall(r'exec\.Command(?:Context)?\([^\n]*"build", ([^\n]*)"-o"', path.read_text()):
+                found.add(tuple(re.findall(r'"(-(?!ldflags)[a-z]+(?:=\w+)?)"', call)))
+        self.assertEqual(found, set(race.COMMAND_BUILDS))
+
     def test_a_split_share_stops_at_the_budget_its_message_names(self):
         seen = {}
 

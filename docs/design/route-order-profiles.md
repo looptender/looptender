@@ -1,7 +1,13 @@
 # Route-order profiles and an Accounts page that says what it governs (design)
 
-Status: **decided 2026-12-14** ([below](#decided-2026-12-14)). Nothing here is
-built. Owner direction, 2026-12-13: different coordinators should be able to
+Status: **decided 2026-12-14** ([below](#decided-2026-12-14)). On main: slice
+1a, adding routes in Studio (slice 1b, #1163), and loops reading a profile from
+the list ([routes](../routes.md#profiles-unreleased)). Still open: the add
+review does not show each loop's new at-limit line, no command or Studio
+control writes a profile, and a profile cannot be assigned to a project. The
+sections after the decision describe the state when they were written.
+
+Owner direction, 2026-12-13: different coordinators should be able to
 follow different orders, set in Studio, "becasue soemtimes we dont want them
 falling back. to claude code if theyre already on codex", and "like project
 level account profles". Line numbers below are for `origin/main` at 993355b1.
@@ -23,7 +29,10 @@ So, in order of work:
 1. Slice 1a (the switch names its provider, followers count, "At a limit"
    line) shipped before this decision (#1144, looptender-studio #64).
 2. Slice 1b (add and order routes in Studio, empty-state wording) and Accounts
-   grouped by provider come next.
+   grouped by provider come next. Adding a route is in unreleased source
+   (#1163). Core also serves each affected loop's new at-limit line in that
+   review ([`loopsAtLimit`](../studio-api.md#routes)); Studio does not show it
+   yet.
 3. Profiles (slice 2) come after those.
 
 Question 8, switch-back on by default for loops with a profile, is answered

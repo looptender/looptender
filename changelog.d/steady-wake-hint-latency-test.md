@@ -1,0 +1,1 @@
+- The daemon test that proves a wake hint ends the wait before the scheduled interval now runs on a controlled clock and checks the exact recorded hint-to-check delay, so a slow file write no longer fails it. Test only; no behavior changes.

@@ -91,6 +91,7 @@ type dockReport struct {
 	accountSignInChecks        map[string]*studioSignInCheck
 	accountUpdating            map[string]dockAccountUpdating
 	routerSwitching            *studioSwitching
+	telegramNotices            []panelNotice
 	claudeLauncher             dockClaudeLauncher
 }
 
@@ -880,10 +881,11 @@ type dockInput struct {
 }
 
 type dockHold struct {
-	At     time.Time
-	Cause  string
-	Marked bool
-	Caller string
+	At        time.Time
+	Cause     string
+	Marked    bool
+	Requested bool
+	Caller    string
 }
 
 type dockWaiting struct {
@@ -1857,6 +1859,8 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	n := &dockNeed{Kind: "held", Waiting: "unknown", By: "unknown", Reason: "It is held for a person.", Action: dockHoldAdvice, Resume: dockResumeCommand}
 	cause := ""
 	switch {
+	case hold != nil && hold.Requested:
+		n.Waiting, n.Reason = "asked", "A request file in the loop's own folder asked for a person; its note says what for. "+awaitStaysText
 	case hold != nil && hold.Marked:
 		switch n.By = dockBy(hold.Caller); n.By {
 		case "owner_thread":
@@ -1891,7 +1895,10 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 		n.Reason, n.Action = "It reached its limit on messages sent.", "Review the work, then resume, which renews the allowance, or mark it finished."
 	case "git_limit":
 		n.Waiting, n.By = "limit", "check"
-		n.Reason, n.Action = "No Git progress within its time limit.", "See why, then resume or mark it finished."
+		n.Reason, n.Action = "No Git progress within its time limit.", "See why, then resume, which continues it with a fresh time limit, or mark it finished."
+		if st != nil && st.ProgressAllowance != nil && st.ProgressAllowance.Timeout != "" {
+			n.Action = "See why, then resume, which continues it with a fresh limit of " + dockLimitDuration(st.ProgressAllowance.Timeout) + ", or mark it finished."
+		}
 		if st != nil && st.ProgressAllowance != nil && st.ProgressAllowance.Lanes {
 			n.Reason = "No Git or lane progress within its time limit."
 			if x := st.ProgressAllowance.LaneExtensions; x != nil && x.Used >= x.Max {
@@ -2281,7 +2288,7 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 		case p.BaselinePending:
 			l.Phrase = "Not measured yet (limit " + dockLimitDuration(p.Timeout) + ")"
 		case p.ChangedAt != nil:
-			l.Phrase = dockDuration(now.Sub(*p.ChangedAt)) + " of " + dockLimitDuration(p.Timeout)
+			l.Phrase = dockDuration(now.Sub(*p.ChangedAt)-p.Held) + " of " + dockLimitDuration(p.Timeout)
 			if p.Lanes {
 				l.Phrase += " · last: " + progressEvidenceWords(p.ChangedBy)
 				if p.ExtendedUntil != nil && p.GitChangedAt != nil {
@@ -2293,9 +2300,9 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 			}
 		}
 		if p.Due {
-			l.Effect = dockNoProgressLimitEffect
+			l.Effect = dockNoProgressLimitEffect + dockLimitDuration(p.Timeout) + "."
 			if p.Lanes {
-				l.Effect = dockNoLaneProgressLimitEffect
+				l.Effect += dockLaneProgressLimitEffect
 			}
 		}
 		out = append(out, l)
@@ -2315,9 +2322,9 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 	return out
 }
 
-const dockNoLaneProgressLimitEffect = "a check holds the loop for a person and sends nothing. It stays held until a person resumes it, and resuming holds it again unless Git changed, or a lane started or finished a turn within the timeout while lane extensions remain."
+const dockNoProgressLimitEffect = "a check holds the loop for a person and sends nothing. It stays held until a person resumes it. Resume then continues it with a fresh limit of "
 
-const dockNoProgressLimitEffect = "a check holds the loop for a person and sends nothing. It stays held until a person resumes it, and resuming with no new Git change holds it again."
+const dockLaneProgressLimitEffect = " Lane extensions already used stay used until Git progresses."
 
 func dockDuration(d time.Duration) string {
 	if d < 0 {
