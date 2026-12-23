@@ -532,7 +532,7 @@ Unless a row says otherwise, none of these is fixed. Each needs a decision or is
 | `never-guess` | Output that is not the agent's status format reads as unknown, never as idle, active or a specific error class. |
 | `waiting-on-person` | An agent blocked on a person is reported as awaiting input, or, when its turn ended waiting on one, as an interaction for a person, so the supervisor holds and does not send to it. |
 | `structured-errors-only` | A failure is classified from a machine-readable code. Prose on standard output or standard error, even prose that names a limit, is `unknown`, and so is a code that maps to no class. Neither can cause a handoff. |
-| `failed-is-not-healthy` | A failed BB status read with healthy-looking output returns unknown with a read error and no other facts. A failed process command or a turn with a failed exit or missing result reports error of class unknown. A structured rate-limit rejection overrides apparent success. |
+| `failed-is-not-healthy` | A failed BB status read with healthy-looking output returns unknown with a read error and no other facts. A process status command that fails with an unmapped exit and still prints a readable status, or a turn with a failed exit or missing result, reports error of class unknown. A structured rate-limit rejection overrides apparent success. |
 | `send-once` | One send delivers the prompt exactly once, unchanged, on standard input or in a file only the owner can read, never in a command's arguments or environment. Reading status again or restarting the supervisor does not deliver it again. |
 | `send-while-working` | A send while the agent is working is refused or reaches that same agent. It never starts a second agent beside the first. |
 | `observe-during-send` | Status can be read while a send is in progress: every read is one valid state and the prompt is still delivered once. |
@@ -560,7 +560,7 @@ and `TestCursorConformanceUnsafeLifecycleNeverReplays`.
 
 | Adapter | Result |
 | --- | --- |
-| Generic process | Passes the staged cases, including `bounded-output` (1 MiB retained stdout limit). `exact-resume` does not apply: the wrapper owns its session. A turn that ends without a result is not staged: the adapter starts no turn. |
+| Generic process | Passes the staged cases, including `bounded-output` (1 MiB retained stdout limit). `exact-resume` does not apply: the wrapper owns its session. A turn that ends without a result is not staged: the adapter starts no turn. Outside the shared cases, `TestProcessStatusThatCannotAskIsUnverified` requires a status command that exits 1 with no output to return the exit error and only state `unknown`. |
 | Headless Claude Code | Passes the staged cases, including `bounded-output` (8 MiB observation limit; private output files are not capped). `waiting-on-person` does not apply: it has no such state. |
 | Headless Codex | The same as Claude Code. |
 | Grok Build | Passes applicable shared cases through the real factory with a fictional CLI (v0.4.0). Declares exact resume and owned stop; waiting and typed errors are unsupported/skipped. Separate prose/stderr checks require unknown classification. No real CLI/account/version is queried. |

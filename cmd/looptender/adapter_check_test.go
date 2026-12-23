@@ -190,6 +190,7 @@ func TestAdapterCheckReportsWhatAWrapperGetsWrong(t *testing.T) {
 		"a coded failure":       {`{"state":"error","errorClass":"rate_limit"}`, nil, "30s", conformance.Pass, "read as error, class rate_limit"},
 		"prose for a class":     {`{"state":"error","errorClass":"usage limit reached"}`, nil, "30s", conformance.Pass, "read as error, class unknown"},
 		"a failed exit":         {`{"state":"idle"}`, map[string]string{envCheckExit: "3"}, "30s", conformance.Pass, "read as error, class unknown"},
+		"a failed read":         {``, map[string]string{envCheckExit: "3"}, "30s", conformance.Pass, "read as unknown; the status read reported an error"},
 		"not the status format": {`the agent looks idle`, nil, "30s", conformance.Pass, "read as unknown; the status read reported an error"},
 		"too slow":              {`{"state":"idle"}`, map[string]string{envCheckSleep: "1500"}, "300ms", conformance.Fail, "Give the status command a timeout"},
 	} {

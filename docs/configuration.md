@@ -145,7 +145,7 @@ and recurring all-loop consumption remain separate acceptance work.
 | `status_command` | required | argv. Prints a JSON status object on stdout. |
 | `resume_command` | required | argv. Receives the prompt on stdin and the mode, `auto` or `queue`, in `LOOPTENDER_MODE` (and in `KEEPGOING_MODE`, its [earlier name](#environment-variables)). |
 | `stop_command` | none | argv. Without it, a stop request means nothing more is sent. |
-| `exit_codes` | none | Map from a status-command exit code to an error class, for example `{75: rate_limit}`. Any other non-zero exit is an error of class `unknown`. |
+| `exit_codes` | none | Map from a status-command exit code to an error class, for example `{75: rate_limit}`. A mapped code is an error of that class whatever the command prints. For a code that is not mapped, see [when the status command fails](#when-the-status-command-fails). |
 | `env` | none | Extra environment variables for all three commands. |
 | `timeout` | `20s` | Per command. |
 
@@ -156,6 +156,23 @@ The status object looks like this:
 ```
 
 `state` is one of `active`, `idle`, `error`, `stopping`, or `pending`. Common synonyms are accepted too: `running`, `busy`, and `working` mean active, `completed`, `done`, and `waiting` mean idle, `failed` means error, and `queued` and `starting` mean pending. Anything else is `unknown`. `awaitingInput: true` means the session is blocked on a person, and nothing is sent to it. `errorClass` is read only when the state is `error`. It may be a class name or a well-known code such as `429`. Stderr is never captured.
+
+### When the status command fails
+
+A status command that exits non-zero has often not reached the agent at all: a virtual machine, container or remote computer did not answer. What the check does depends on the exit code and on stdout:
+
+| The command | Read as | What the check does |
+| --- | --- | --- |
+| exits with a code in `exit_codes` | `error` of the mapped class | the ordinary [error rules](#errors) for that class |
+| exits non-zero with another code and prints no readable status object | `unknown`: the read failed | records `could not verify state; no action taken`. Nothing is sent, no route changes and no hold is set. |
+| exits non-zero with another code and prints a readable status object | `error` of class `unknown`, whatever state the object names | the ordinary error rules |
+| exits 0 without a JSON status object, runs past `timeout`, or cannot be started | `unknown`: the read failed | as in the second row |
+
+A readable status object is a JSON object whose `state` is one of the words above. Print one and exit 0 to report any state, including an agent that failed: `{"state": "error"}`. Exit non-zero with no output when the agent could not be asked.
+
+The second row is unreleased. Through v0.5.0 such an exit was an error of class `unknown`, so looptender re-prompted an agent that might still be working and then held the loop for a person. If your status command uses a bare exit code to say that the agent failed, map the code to keep that: `exit_codes: {1: unknown}`.
+
+While the read keeps failing, `status` prints `failed checks: N in a row since <time>`, `doctor` warns with `supervisor.failed_checks`, Studio and the menu show the loop's checks as failing, and every failed check sends one `error` report if the loop has a `report` section that includes `error`. Nothing sets a hold or escalates after a number of failures. See [exit codes for external schedulers](operations.md#exit-codes-for-external-schedulers).
 
 ## claude
 
