@@ -41,8 +41,8 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 		class := decide.ErrUnknown
 		if name, ok := a.cfg.ExitCodes[code]; ok {
 			class = decide.ErrorClass(name)
-		} else if !namesState(out) {
-			return decide.Observation{State: decide.Unknown}, fmt.Errorf("status command failed without a readable status object: %w", err)
+		} else if !reportsError(out) {
+			return decide.Observation{State: decide.Unknown}, fmt.Errorf("status command failed without reporting an agent error: %w", err)
 		}
 		return decide.Observation{State: decide.Error, ErrorClass: class, Evidence: evidence.Clean(evidence.Detail{Source: "process_exit", ExitCode: evidence.Number(code)})}, nil
 	}
@@ -72,9 +72,9 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	return obs, nil
 }
 
-func namesState(out []byte) bool {
+func reportsError(out []byte) bool {
 	var st Status
-	return json.Unmarshal(bytes.TrimSpace(out), &st) == nil && adapter.ParseState(st.State) != decide.Unknown
+	return json.Unmarshal(bytes.TrimSpace(out), &st) == nil && adapter.ParseState(st.State) == decide.Error && !st.Gone && !st.AwaitingInput
 }
 
 func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) error {

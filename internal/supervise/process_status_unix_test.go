@@ -32,7 +32,7 @@ func newProcessLoop(t *testing.T, codes map[int]string) processLoop {
 	bin := t.TempDir()
 	p := processLoop{w, filepath.Join(bin, "mode"), filepath.Join(bin, "sends")}
 	status, resume := filepath.Join(bin, "status.sh"), filepath.Join(bin, "resume.sh")
-	testexec.Script(t, status, "#!/bin/sh\nstate=$(cat \""+p.mode+"\" 2>/dev/null)\n[ \"$state\" = unreachable ] && exit 1\necho \"{\\\"state\\\":\\\"$state\\\"}\"\n")
+	testexec.Script(t, status, "#!/bin/sh\nstate=$(cat \""+p.mode+"\" 2>/dev/null)\n[ \"$state\" = unreachable ] && exit 1\n[ \"$state\" = contradiction ] && echo '{\"state\":\"active\"}' && exit 1\necho \"{\\\"state\\\":\\\"$state\\\"}\"\n")
 	testexec.Script(t, resume, "#!/bin/sh\ncat >/dev/null\necho sent >> \""+p.sends+"\"\n")
 	w.cfg.Loop.Agent = config.Agent{Adapter: "process", Provider: "custom", Group: "example-group", Process: &config.Process{StatusCommand: []string{status}, ResumeCommand: []string{resume}, ExitCodes: codes}}
 	return p
@@ -74,7 +74,7 @@ func TestFailedStatusCommandLeavesAWorkingAgentAlone(t *testing.T) {
 	const failing = 6
 	p.probes = nil
 	for i := 1; i <= failing; i++ {
-		res, err := p.check(t, "unreachable", time.Duration(i)*time.Hour)
+		res, err := p.check(t, []string{"contradiction", "unreachable"}[i%2], time.Duration(i)*time.Hour)
 		if err == nil || !strings.Contains(err.Error(), "exit status 1") || res.State != "unknown" || res.Action != "none" || res.Reason != "could not verify state; no action taken" || res.Handoff != nil || p.sent() != 0 {
 			t.Fatalf("failing check %d: %+v %v, %d sends", i, res, err, p.sent())
 		}

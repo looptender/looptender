@@ -1041,7 +1041,7 @@ On Unix, run `go test ./internal/supervise -run '^Test(FailedBBStatusReadTakesNo
 
 Run `go test ./internal/adapter/bb -run '^Test(ShowOutput|SignalExitOfABBCommand)' -count=1` for the writer and injected consumers, including oversized structured errors. Unix fixtures also check exactly 8 MiB, a valid prefix followed by one extra space, draining through a signal exit, timeout and cancellation, and unchanged capture for log, list, tell and stop. These fixtures use no live BB or provider requests.
 
-Every subject in `TestBuiltInAdaptersKeepTheContract` must pass `failed-is-not-healthy`, including the process wrapper. An adapter added to the factory needs a stand-in and an entry in that test; a check added to the kit needs a fault in `faults_test.go` that only it catches.
+Every subject in `TestBuiltInAdaptersKeepTheContract` must pass `failed-is-not-healthy`, including the process wrapper, whose valid idle JSON with exit 3 must be a failed read as for BB. An adapter added to the factory needs a stand-in and an entry in that test; a check added to the kit needs a fault in `faults_test.go` that only it catches.
 
 Mutations of the runner that the suite was checked to catch: no refusal of a send into a running turn, a crashed turn read as a rate limit, a completed result accepted from a failed exit, a prompt file created with mode 0644, and a session that is never saved.
 

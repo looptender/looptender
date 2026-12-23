@@ -164,11 +164,11 @@ A status command that exits non-zero has often not reached the agent at all: a v
 | The command | Read as | What the check does |
 | --- | --- | --- |
 | exits with a code in `exit_codes` | `error` of the mapped class | the ordinary [error rules](#errors) for that class |
-| exits non-zero with another code and prints no readable status object | `unknown`: the read failed | records `could not verify state; no action taken`. Nothing is sent, no route changes and no hold is set. |
-| exits non-zero with another code and prints a readable status object | `error` of class `unknown`, whatever state the object names | the ordinary error rules |
+| exits non-zero with another code and does not report an error | `unknown`: the read failed | records `could not verify state; no action taken`. Nothing is sent, no route changes and no hold is set. |
+| exits non-zero with another code and prints a status object whose `state` is `error` | `error` of class `unknown`; `errorClass` is not read | the ordinary error rules |
 | exits 0 without a JSON status object, runs past `timeout`, or cannot be started | `unknown`: the read failed | as in the second row |
 
-A readable status object is a JSON object whose `state` is one of the words above. Print one and exit 0 to report any state, including an agent that failed: `{"state": "error"}`. Exit non-zero with no output when the agent could not be asked.
+The second row covers no output, text, an object without a recognised `state`, and an object that contradicts the exit: any state other than `error`, or `gone` or `awaitingInput` set to true. No part of such an answer is used. Print a status object and exit 0 to report any state, including an agent that failed: `{"state": "error"}`. Exit non-zero with no output when the agent could not be asked.
 
 The second row is unreleased. Through v0.5.0 such an exit was an error of class `unknown`, so looptender re-prompted an agent that might still be working and then held the loop for a person. If your status command uses a bare exit code to say that the agent failed, map the code to keep that: `exit_codes: {1: unknown}`.
 

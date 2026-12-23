@@ -51,7 +51,7 @@ func checkProcessStaging(t *testing.T, opt Options, results []Result) {
 		if err := caseWaiting(r); err != nil {
 			t.Fatalf("normal waiting-on-person: %v", err)
 		}
-		if err := os.WriteFile(filepath.Join(s.Rig.(*rig).dir, "hide-waiting"), nil, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(s.Rig.(processRig).dir, "hide-waiting"), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		obs, readErr, err := r.stagedRead(Waiting)
