@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -31,11 +32,11 @@ func initContextImportProblem(o initOptions, visited map[string]bool) error {
 	return nil
 }
 
-func initAskContextImport(o *initOptions, visited map[string]bool, ask func(label, value string) (string, error), out io.Writer) error {
+func initAskContextImport(ctx context.Context, o *initOptions, lookPath func(string) (string, error), visited map[string]bool, ask func(label, value string) (string, error), out io.Writer) error {
 	if visited["context-import"] || o.agent != "bb" || !cortexImportPerson() {
 		return nil
 	}
-	fmt.Fprint(out, cortexImportQuestion)
+	fmt.Fprint(out, cortexImportQuestion(initImportCost(ctx, strings.TrimSpace(o.thread), lookPath)))
 	choice, err := ask("Choose 1-2", cortexImportDefaultChoice)
 	if err != nil {
 		return err

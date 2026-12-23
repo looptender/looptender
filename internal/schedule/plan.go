@@ -14,6 +14,14 @@ const (
 	ReasonExecutorGone      = "executor_gone"
 	ReasonScheduleRemoved   = "schedule_removed"
 	ReasonStoppedByExecutor = "stopped_by_executor"
+
+	ReasonRouteOff               = "route_off"
+	ReasonRouteMetered           = "route_metered"
+	ReasonRouteBillingMismatch   = "route_billing_mismatch"
+	ReasonRouteBillingUnreadable = "route_billing_unreadable"
+	ReasonRouteProvider          = "route_provider_unsupported"
+	ReasonRouteNotListed         = "route_not_listed"
+	ReasonRouteListUnreadable    = "route_list_unreadable"
 )
 
 const maxRecordsPerPass = 20
@@ -26,6 +34,7 @@ type planInput struct {
 	s               Schedule
 	now             time.Time
 	hold            string
+	routeRefused    string
 	revisionChanged bool
 	exists          func(id string) bool
 	lastStart       time.Time
@@ -65,6 +74,9 @@ func plan(in planInput) (records []Occurrence, fire *Occurrence, through time.Ti
 		}
 		if in.hold != "" {
 			return in.hold
+		}
+		if in.routeRefused != "" {
+			return in.routeRefused
 		}
 		if in.revisionChanged {
 			return ReasonRevisionChanged

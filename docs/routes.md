@@ -53,7 +53,13 @@ A route never names a conversation, a project, a working directory or an executa
 | `new_conversation` | A conversation started at the handoff, under the [same caps and rules](fallbacks.md#hand-off-to-a-new-conversation). Applies only if the loop has `routes_allow: [new_conversation]`; off by default. | Not used. |
 | `headless` | Not used. | That agent in the loop's working directory, with `account_dir` as its account. See below for which of the loop's settings it keeps. |
 
-For a headless route on the loop's own tool, the loop's execution settings carry over: executable, permission mode or sandbox, `extra_args`, `env` and `max_budget_usd`. On the other tool only what means the same thing to both carries over: the working directory and `env`. The loop's `extra_args` are specific to its tool and never carry over. A Codex route is left out for a Claude Code loop that sets `max_budget_usd`, because Codex has no such setting and the budget would be lost, and a headless Codex route that sets `effort` is left out, because a loop does not yet pass a route's effort to a headless Codex agent. An [owned schedule](schedules.md) on such a route does run at that effort.
+For a headless route on the loop's own tool, the loop's execution settings carry over: executable, permission mode or sandbox, `extra_args`, `env` and `max_budget_usd`. On the other tool only what means the same thing to both carries over: the working directory and `env`. The loop's `extra_args` are specific to its tool and never carry over. A Codex route is left out for a Claude Code loop that sets `max_budget_usd`, because Codex has no such setting and the budget would be lost.
+
+A headless route's `effort` is passed to its agent: `--effort` on Claude Code, `-c model_reasoning_effort="..."` on Codex, the same as an [owned schedule](schedules.md) on that route. On a Codex route the route's `effort` wins over one in the loop's `codex.extra_args`: the loop's setting is taken out of what the route inherits, so Codex gets one. A Codex route without `effort` keeps the loop's. If the loop's `extra_args` select a Codex profile, that profile may still set its own effort. `routes own` writes the route's effort into the copy's `extra_args`, and refuses if it could not read it back there, for example beside another flag.
+
+Claude Code lets a `CLAUDE_CODE_EFFORT_LEVEL` variable override `--effort` ([its documentation](https://code.claude.com/docs/en/env-vars)). A loop's turns inherit the supervisor's environment, so a value set there, or in the loop's `env`, applies instead of a Claude Code route's effort. Looptender does not remove it, and `routes list`, `status` and the effort ceiling still show the configured effort.
+
+Upgrading (unreleased): earlier builds left a headless Codex route with an `effort` out of every loop. It now applies, so a loop can hand off to it at a usage limit or a `switch_at` threshold, be moved to it by a person, or start a lane on it. With `switch_back` on, a loop already on a route further down the list can return to it. Its scheduled checks start as for any added route, and `validate` refuses the loop if the effort is above the owner's [effort ceiling](configuration.md#declared-codex-effort). To keep it out, switch the route off with `routes off ID`.
 
 `billing` says who pays for the route's turns: `subscription` (the default), `metered` or `local`. `metered` and `local` need a headless `claude-code` route with `account_dir`. Looptender compares the declaration with that directory's `settings.json` whenever it resolves the list: a route whose declaration is looser than the directory (a key with a remote host declared or defaulted to `subscription`, for example) is left out with the reason `billing_mismatch`, and `routes add` refuses it. A metered route is left out of every loop's order with the reason `metered_not_allowed` unless that loop [allows it with spend ceilings](api-routes.md#allow-a-metered-route) and a person approved it. An older build reads a list with `billing` as invalid, so upgrade every following loop's supervisor first, as for `account` below.
 
@@ -278,7 +284,7 @@ source reads or resolved CLI paths require a new review. The source checks
 also reject temporary changed bytes consumed during planning even when the
 file is restored before the check ends.
 
-There is no effort override in this initial headless add path: nonempty
+This headless add path does not set an effort: nonempty
 `effort` is refused for both providers. Browser-supplied IDs, paths, provider
 substitutions, probe settings, handoff settings and conversation-creation
 options are not accepted. Account consistency is configuration evidence;

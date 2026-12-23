@@ -339,7 +339,11 @@ func planRouteSource(req routeChangeRequest, cfg *config.Config, file string) (*
 		if _, err := os.Lstat(p.fallbacksPath); !errors.Is(err, os.ErrNotExist) {
 			return nil, refuseRoute("file_exists", "%s already exists beside the configuration file; pass --file with a new name.", file)
 		}
-		after, skipped = cfg.FallbackSet, cfg.RouteList.Skipped
+		own, err := cfg.FallbackSet.OwnCopy()
+		if err != nil {
+			return nil, refuseRoute("not_possible", "The routes cannot be copied exactly into a fallbacks file: %v.", err)
+		}
+		after, skipped = own, cfg.RouteList.Skipped
 		body, err := yaml.Marshal(config.Fallbacks{Version: 1, Redundancy: after.Redundancy, Probe: after.Probe, Candidates: after.Candidates})
 		if err != nil {
 			return nil, refuseRoute("not_possible", "The routes cannot be written as a fallbacks file.")
@@ -375,7 +379,7 @@ func planRouteSource(req routeChangeRequest, cfg *config.Config, file string) (*
 		o.After = candidateIDs(after)
 		if after != nil {
 			for _, c := range after.Candidates {
-				o.Routes = append(o.Routes, standardRouteRow{ID: c.ID, Provider: c.Provider, Model: c.Model(), Effort: agentEffort(c.Agent), Group: c.Group, Enter: routeEnter(l, c), ProbeModel: c.Probe.Model, Disabled: c.Disabled})
+				o.Routes = append(o.Routes, standardRouteRow{ID: c.ID, Provider: c.Provider, Model: c.Model(), Effort: c.Agent.Effort(), Group: c.Group, Enter: routeEnter(l, c), ProbeModel: c.Probe.Model, Disabled: c.Disabled})
 			}
 		}
 		v := routeChangeLoop{Loop: l.Name, Current: current, Before: o.Before, After: o.After, NewlySkipped: []skippedRoute{}}

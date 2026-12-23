@@ -381,6 +381,7 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 			adopter.disk = disk
 		}
 	}
+	pointers := newRouterPointerWatch()
 	stopDone := ""
 	var configUnavailableSince *time.Time
 	for {
@@ -403,6 +404,9 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 		publishLease(monitor, lease)
 		sig := waitSignature(cfg.Loop.StateDir)
 		monitor.Update("checking", nil)
+		if !dryRun {
+			pointers.check(e)
+		}
 		pass := e
 		pass.ctx = daemonPassContext(e.ctx, monitor)
 		stop := stopRequested(cfg.Loop.StateDir)

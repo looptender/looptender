@@ -120,6 +120,9 @@ func TestStudioMemoryImportsRequestReviewAndAccept(t *testing.T) {
 	}
 
 	request := fmt.Sprintf(`{"action":"request","project":%q,"loop":%q}`, doc.Project, f.loop)
+	if _, r := f.post(t, "prepare", request, f.form); r.Preview == nil || !strings.Contains(fmt.Sprint(r.Preview.Lines), "about one ordinary turn of that conversation on its current route. Estimate: unknown") {
+		t.Fatalf("no cost before asking: %+v", r)
+	}
 	done := f.act(t, request)
 	if done.Result.Outcome != "done" || !strings.Contains(done.Result.Text, f.loop) {
 		t.Fatalf("request: %+v", done.Result)
