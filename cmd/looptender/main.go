@@ -658,7 +658,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "validate":
 		return validate(e, cfg, *f.cfgPath, *f.takeOver)
 	case "tick":
-		return tickOnce(e, cfg, now, *f.dryRun, *f.now != "")
+		code := tickOnce(e, cfg, now, *f.dryRun, *f.now != "")
+		if !*f.dryRun {
+			superviseRouterPointers(e)
+		}
+		return code
 	case "daemon":
 		return daemon(e, cfg, *f.cfgPath, *f.dryRun, *f.takeOver)
 	case "status":

@@ -31,7 +31,7 @@ func TestStudioWorkCheckpointSuccessorPassesTheOwnFoldersSetting(t *testing.T) {
 		if start < 0 || end < start {
 			t.Fatalf("unexpected fixture configuration:\n%s", cfg)
 		}
-		loop := "  adapter: claude\n  provider: claude-code\n  claude: {workdir: /private/example/app, cli: /example/bin/claude, extra_args: [--add-dir, /example/notes]}\n"
+		loop := "  adapter: claude\n  provider: claude-code\n  claude: {workdir: /private/example/app, cli: /example/bin/claude, model: example-sonnet, extra_args: [--add-dir, /example/notes]}\n"
 		if optIn {
 			loop += "  lanes_own_folders_only: true\n"
 		}

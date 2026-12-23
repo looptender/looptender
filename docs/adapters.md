@@ -370,7 +370,7 @@ Record how much of a usage window is used, from structured fields a probe alread
 
 Record how much of the model's context window the supervised conversation uses, for status only. No decision, send, allowance or hold reads it.
 
-- **BB thread:** yes, evidence fixture. `bb thread context <thread> --json` for the supervised thread only, never a lane: used tokens, the window and BB's estimated flag. Read after a check's wake, re-prompt or nudge, or when it first sees a turn ended, within what is left of the check's budget; anything malformed, slow or missing (older bb) is unavailable. The shape was seen on one bb build; the parser runs against fixtures only. [`TestReadContextAcceptsOnlyTheKnownShape`](../internal/adapter/bb/context_test.go) [`TestContextReadingChangesNoDecision`](../internal/supervise/context_test.go) [operations.md#context-window-reading](operations.md#context-window-reading)
+- **BB thread:** yes, evidence fixture. `bb thread context <thread> --json` for the supervised thread only, never a lane: used tokens, the window and BB's estimated flag. Read after a check's wake, re-prompt or nudge, or when it first sees a turn ended, within what is left of the check's budget, and once by `init` on an existing thread for a context import's cost estimate; anything malformed, slow or missing (older bb) is unavailable. The shape was seen on one bb build; the parser runs against fixtures only. [`TestReadContextAcceptsOnlyTheKnownShape`](../internal/adapter/bb/context_test.go) [`TestContextReadingChangesNoDecision`](../internal/supervise/context_test.go) [operations.md#context-window-reading](operations.md#context-window-reading)
 - **Claude Code headless:** missing, evidence none. Unavailable: no reading is taken.
 - **Codex headless:** missing, evidence none. Unavailable. The per-turn token counts in the event stream are recorded as turn usage, which is not a context window size.
 - **Grok Build (formerly Cursor) headless or ACP:** missing, evidence none. Unavailable: no reading is taken.
@@ -532,7 +532,7 @@ Unless a row says otherwise, none of these is fixed. Each needs a decision or is
 | `never-guess` | Output that is not the agent's status format reads as unknown, never as idle, active or a specific error class. |
 | `waiting-on-person` | An agent blocked on a person is reported as awaiting input, or, when its turn ended waiting on one, as an interaction for a person, so the supervisor holds and does not send to it. |
 | `structured-errors-only` | A failure is classified from a machine-readable code. Prose on standard output or standard error, even prose that names a limit, is `unknown`, and so is a code that maps to no class. Neither can cause a handoff. |
-| `failed-is-not-healthy` | A failed BB status read with healthy-looking output returns unknown with a read error and no other facts. A failed process command or a turn with a failed exit or missing result reports error of class unknown. A structured rate-limit rejection overrides apparent success. |
+| `failed-is-not-healthy` | A failed status read by the BB or process adapter with healthy-looking output returns unknown with a read error and no other facts. A turn with a failed exit or missing result reports error of class unknown. A structured rate-limit rejection overrides apparent success. |
 | `send-once` | One send delivers the prompt exactly once, unchanged, on standard input or in a file only the owner can read, never in a command's arguments or environment. Reading status again or restarting the supervisor does not deliver it again. |
 | `send-while-working` | A send while the agent is working is refused or reaches that same agent. It never starts a second agent beside the first. |
 | `observe-during-send` | Status can be read while a send is in progress: every read is one valid state and the prompt is still delivered once. |
@@ -560,7 +560,7 @@ and `TestCursorConformanceUnsafeLifecycleNeverReplays`.
 
 | Adapter | Result |
 | --- | --- |
-| Generic process | Passes the staged cases, including `bounded-output` (1 MiB retained stdout limit). `exact-resume` does not apply: the wrapper owns its session. A turn that ends without a result is not staged: the adapter starts no turn. |
+| Generic process | Passes the staged cases, including `bounded-output` (1 MiB retained stdout limit). `exact-resume` does not apply: the wrapper owns its session. A turn that ends without a result is not staged: the adapter starts no turn. Outside the shared cases, `TestProcessStatusThatCannotAskIsUnverified` requires a status command that exits 1 with no output to return the exit error and only state `unknown`. In unreleased source, `failed-is-not-healthy` requires the same when the command prints valid idle JSON and exits 3. |
 | Headless Claude Code | Passes the staged cases, including `bounded-output` (8 MiB observation limit; private output files are not capped). `waiting-on-person` does not apply: it has no such state. |
 | Headless Codex | The same as Claude Code. |
 | Grok Build | Passes applicable shared cases through the real factory with a fictional CLI (v0.4.0). Declares exact resume and owned stop; waiting and typed errors are unsupported/skipped. Separate prose/stderr checks require unknown classification. No real CLI/account/version is queried. |

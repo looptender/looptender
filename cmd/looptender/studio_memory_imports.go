@@ -256,7 +256,8 @@ func (c *panelChanges) prepareStudioMemoryImport(session string, req studio.Memo
 		title, confirm = fmt.Sprintf("Ask %s for a context import?", l.cfg.Loop.Name), "Ask for import"
 		lines = append(lines,
 			txt(fmt.Sprintf("The next full wake of %s asks its conversation to write proposed project memory into the import folder. It does not open transcript files.", l.cfg.Loop.Name)),
-			txt("Cost: about one ordinary turn of that conversation. You review every proposal here before any is saved."),
+			txt("Cost: "+importCostEstimate(l, now).Describe("that conversation", now)),
+			txt("You review every proposal here before any is saved."),
 		)
 	} else {
 		ds, check, err := studioImportPlan(l, req, now)

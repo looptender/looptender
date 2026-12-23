@@ -381,6 +381,7 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 			adopter.disk = disk
 		}
 	}
+	pointers := newRouterPointerWatch()
 	stopDone := ""
 	var configUnavailableSince *time.Time
 	for {
@@ -403,6 +404,9 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 		publishLease(monitor, lease)
 		sig := waitSignature(cfg.Loop.StateDir)
 		monitor.Update("checking", nil)
+		if !dryRun {
+			pointers.check(e)
+		}
 		pass := e
 		pass.ctx = daemonPassContext(e.ctx, monitor)
 		stop := stopRequested(cfg.Loop.StateDir)
@@ -1294,7 +1298,10 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 				fmt.Fprintf(w, "progress:  %s timeout; last verified change %s (due: %t; next tick rechecks Git)\n", a.Timeout, a.ChangedAt.Format(time.RFC3339), a.Due)
 			}
 			if a.Held > 0 {
-				fmt.Fprintf(w, "           excluded %s paused or awaiting a person\n", a.Held.Round(time.Second))
+				fmt.Fprintf(w, "           excluded %s paused or awaiting a person, or from before a person's Resume renewed the limit\n", a.Held.Round(time.Second))
+			}
+			if a.Due {
+				fmt.Fprintf(w, "           once a check holds the loop for this limit, a person's Resume continues it with a fresh limit of %s\n", dockLimitDuration(a.Timeout))
 			}
 		}
 	}
@@ -2090,6 +2097,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	bbPushAwaitTransition := false
 	selfResumed := ""
 	newEpisode, openQuestion := false, false
+	renewal := ""
 	var settledBriefs []control.Brief
 	endedQuestion := ""
 	var before control.File
@@ -2100,7 +2108,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 	}
 	f, err := updateControlAnnotated(cfg.Loop.StateDir, cmd, func(f *control.File) error {
-		newEpisode, openQuestion, settledBriefs, endedQuestion = false, false, nil, ""
+		newEpisode, openQuestion, settledBriefs, endedQuestion, renewal = false, false, nil, "", ""
 		bbPushAwaitTransition, selfResumed = false, ""
 		before = *f
 		if cmd == "resume" && f.Question != nil {
@@ -2156,6 +2164,10 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			}
 			if err := resumeEpisode(cfg.Loop.StateDir, f.EpisodeHold, time.Now().UTC(), cfg.Loop.Errors.MaxReprompts, f.BriefHold...); err != nil {
 				return fmt.Errorf("%w, so nothing was changed and the loop is still %s: %v", errEpisodeState, f.Summary(), err)
+			}
+			var err error
+			if renewal, err = renewProgressLimit(cfg, *f, replyByPerson, time.Now().UTC()); err != nil {
+				return fmt.Errorf("resume refused: %w; the loop is still %s", err, f.Summary())
 			}
 			newEpisode, settledBriefs = f.EpisodeHold, f.BriefHold
 		}
@@ -2280,6 +2292,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			}
 		}
 		fmt.Fprintf(e.stdout, "the loop continues on %s; no route is briefed on the next check\n", current)
+	}
+	if renewal != "" {
+		fmt.Fprintln(e.stdout, renewal)
 	}
 	if cmd == "resume" && newEpisode {
 		fmt.Fprintln(e.stdout, "a new error episode starts: the re-prompt and nudge counts start over; loop-wide limits are unchanged")

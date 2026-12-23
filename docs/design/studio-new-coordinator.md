@@ -130,7 +130,7 @@ Creates   Cortex memory for example-app (5 files)
           a detached worktree of origin/main for the coordinator
 Starts    one headless Claude Code session (Opus 5.5 · medium)
           on the account you picked · usage 34% · read 4m ago
-Lanes     on · Claude Code · at most 2 running, 6 a day
+Lanes     on · Claude Code · at most 2 running, 6 a day · told once when a slot is free
 Can       git, gh, looptender, npm, node  ·  write: its worktree,
           Cortex memory, lane briefs                   [ details ]
 Cannot    push to main · merge · paid calls · production

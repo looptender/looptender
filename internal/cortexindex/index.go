@@ -34,6 +34,7 @@ const (
 	FindingSupersededIndexed  = "superseded_still_indexed"
 	FindingSameName           = "same_name"
 	FindingSameText           = "same_text"
+	FindingIndexOverLimit     = "index_over_limit"
 
 	ActionFixOrRemoveLine = "fix_link_or_remove_index_line"
 	ActionFixLink         = "fix_link"
@@ -41,12 +42,13 @@ const (
 	ActionRepointLine     = "repoint_index_line"
 	ActionAddLine         = "add_index_line"
 	ActionMergeSupersede  = "merge_by_supersession"
+	ActionShortenIndex    = "shorten_index"
 	TargetPresent         = "present"
 	TargetMissing         = "missing"
 	TargetNotChecked      = "not_checked"
 )
 
-var FindingKinds = []string{FindingMissingTarget, FindingDuplicateIndexLine, FindingSupersededIndexed, FindingUnindexedNote, FindingSameName, FindingSameText}
+var FindingKinds = []string{FindingMissingTarget, FindingDuplicateIndexLine, FindingSupersededIndexed, FindingUnindexedNote, FindingSameName, FindingSameText, FindingIndexOverLimit}
 
 var (
 	markdownLink = regexp.MustCompile(`\[([^\]]*)\]\(([^)\s]+)\)`)
@@ -95,6 +97,7 @@ type Report struct {
 	Version           int            `json:"version"`
 	RuntimeAuthority  string         `json:"runtimeAuthority"`
 	IndexLines        int            `json:"indexLines"`
+	Size              Size           `json:"indexSize"`
 	Links             int            `json:"links"`
 	LinksNotChecked   int            `json:"linksNotChecked"`
 	Notes             int            `json:"notes"`
@@ -207,6 +210,11 @@ func Check(in Input) Report {
 			}
 			firstTargets[firstKey] = append(firstTargets[firstKey], line)
 		}
+	}
+	size, past := measure(in.Index)
+	r.Size = size
+	if size.State == SizeOver {
+		r.Findings = append(r.Findings, sizeFinding(size, past))
 	}
 	for _, t := range missingOrder {
 		r.Findings = append(r.Findings, *missing[t])

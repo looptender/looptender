@@ -40,15 +40,7 @@ func (s studioAwayWorld) servedSummary(t *testing.T, identifiers bool) (away.Sum
 	if !ok {
 		t.Fatalf("no summary: %s", rec.Body.String())
 	}
-	known := maps.Clone(fields)
-	delete(known, "permissionNotices")
-	delete(known, "permissionNoticesOmitted")
-	raw["summary"] = known
-	rest, err := json.Marshal(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	studioValidateServed(t, "awayDoc", rest)
+	studioValidateServed(t, "awayDoc", rec.Body.Bytes())
 	return *doc.Summary, fields, rec.Body.String()
 }
 

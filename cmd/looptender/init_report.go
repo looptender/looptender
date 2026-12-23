@@ -90,6 +90,7 @@ type initReport struct {
 	WorkingAgreement       string                  `json:"workingAgreement,omitempty"`
 	WorkingAgreementPreset string                  `json:"workingAgreementPreset,omitempty"`
 	WorkingAgreementReason string                  `json:"workingAgreementReason,omitempty"`
+	ContextImport          *initImportReport       `json:"contextImport,omitempty"`
 	Report                 string                  `json:"report"`
 }
 
@@ -242,6 +243,7 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	}
 	r.Role, r.CoordinatorProfile = initRoleName(o), o.coordinator
 	r.NewThreadOffer = o.offer
+	r.ContextImport = importReportOf(o)
 	r.Routes = "none"
 	if cfg.Loop.FollowsStandard() {
 		r.Routes = config.RoutesStandard

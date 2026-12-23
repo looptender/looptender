@@ -188,7 +188,13 @@ func TestTelegramServiceInstallStatusUninstall(t *testing.T) {
 	var ran [][]string
 	oldRun, oldGOOS, oldUID := telegramServiceRun, telegramServiceGOOS, telegramServiceUID
 	t.Cleanup(func() { telegramServiceRun, telegramServiceGOOS, telegramServiceUID = oldRun, oldGOOS, oldUID })
-	telegramServiceRun = func(argv []string) ([]byte, error) { ran = append(ran, argv); return nil, nil }
+	telegramServiceRun = func(argv []string) ([]byte, error) {
+		ran = append(ran, argv)
+		if argv[1] == "print" && argv[2] != "gui/501" {
+			return nil, launchctlExit(113)
+		}
+		return nil, nil
+	}
 	telegramServiceUID = func() int { return 501 }
 	run := func(args ...string) (int, string, string) {
 		var out, errb bytes.Buffer
@@ -201,7 +207,7 @@ func TestTelegramServiceInstallStatusUninstall(t *testing.T) {
 		if code != exitOK || len(ran) != 0 || !strings.Contains(out, "telegram</string><string>poll") && !strings.Contains(out, "ExecStart=") {
 			t.Fatalf("%s dry run: %d %s %v", goos, code, out, ran)
 		}
-		if goos == "darwin" && (!strings.Contains(out, "<key>LimitLoadToSessionType</key><string>Background</string>") || !strings.Contains(out, "launchctl bootstrap user/501 ")) {
+		if goos == "darwin" && (strings.Contains(out, "LimitLoadToSessionType") || !strings.Contains(out, "launchctl bootstrap gui/501 ")) {
 			t.Fatalf("darwin plan: %s", out)
 		}
 		if goos == "linux" && (!strings.Contains(out, "systemctl --user enable --now looptender-telegram-poll.service") || !strings.Contains(out, "UnsetEnvironment=LOOPTENDER_TELEGRAM_BOT_TOKEN LOOPTENDER_TELEGRAM_API_URL")) {
