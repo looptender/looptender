@@ -40,6 +40,8 @@ const (
 	frontOther  = "other"
 )
 
+var pointerClock = time.Now
+
 type frontVerdict int
 
 const (
@@ -87,7 +89,7 @@ type pointerChecker struct {
 }
 
 func newPointerChecker(observe bool) pointerChecker {
-	return pointerChecker{now: time.Now, probe: probeFront, observe: observe}
+	return pointerChecker{now: pointerClock, probe: probeFront, observe: observe}
 }
 
 func entryTarget(e pointerEntry) frontTarget {
@@ -365,6 +367,14 @@ func checkRouterPointers(ctx context.Context, flagDir string) pointerCheckResult
 		return pointerCheckResult{}
 	}
 	return newPointerChecker(supervisedCaller()).check(ctx, dir)
+}
+
+func observeRouterPointers(ctx context.Context, flagDir string) pointerCheckResult {
+	dir, err := resolveRouterDir(flagDir)
+	if err != nil {
+		return pointerCheckResult{}
+	}
+	return newPointerChecker(true).check(ctx, dir)
 }
 
 func superviseRouterPointers(e env) {

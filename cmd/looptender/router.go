@@ -202,7 +202,7 @@ func routerStatusCommand(e env, args []string) int {
 		return exitFailed
 	}
 
-	found := checkRouterPointers(e.ctx, dir)
+	found := observeRouterPointers(e.ctx, dir)
 	out := readRouterStatus(dir)
 	out.FrontProblems = append(found.Silent, found.Problems...)
 	problem, command := "", ""
@@ -227,6 +227,9 @@ func routerStatusCommand(e env, args []string) int {
 	}
 	for _, p := range out.FrontProblems {
 		fmt.Fprintf(e.stdout, "  front: %s\n", p)
+	}
+	if len(out.FrontProblems) > 0 {
+		fmt.Fprintf(e.stdout, "  %s\n", routerDirectNow)
 	}
 	for _, d := range out.direct {
 		fmt.Fprintf(e.stdout, "  direct: %s\n", routerDirectLine(d))

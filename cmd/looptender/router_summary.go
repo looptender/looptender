@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+const routerDirectNow = "To send sessions direct now, run this yourself, in Terminal: looptender router off"
+
 type routerSummary struct {
 	Directory    string `json:"directory"`
 	Answering    bool   `json:"answering"`
@@ -37,7 +39,7 @@ func routerNotices(s *routerSummary) []panelNotice {
 func doctorRouter(ctx context.Context, r *doctorReport, dir string, offline bool) {
 	var found pointerCheckResult
 	if !offline {
-		found = checkRouterPointers(ctx, dir)
+		found = observeRouterPointers(ctx, dir)
 	}
 	s, configured := readRouterSummary(ctx, dir, offline)
 	if !configured {
@@ -49,7 +51,7 @@ func doctorRouter(ctx context.Context, r *doctorReport, dir string, offline bool
 		found.Problems = append(found.Silent, found.Problems...)
 	}
 	for _, p := range found.Problems {
-		r.add("router.front", "warning", "Account router: "+p+".", "Inspect with `looptender router service status`. To send sessions direct now, run this yourself, in Terminal: looptender router off")
+		r.add("router.front", "warning", "Account router: "+p+".", "Inspect with `looptender router service status`. "+routerDirectNow)
 	}
 	if s.DirectCount > 0 {
 		fix := "See each file and the command that points it at the router again with `looptender router status`."
@@ -73,7 +75,7 @@ func doctorRouter(ctx context.Context, r *doctorReport, dir string, offline bool
 		return
 	}
 	if !s.Answering && problem != "" {
-		r.add("router", "warning", fmt.Sprintf("Account router is enabled (%d pointed) but its service is %s. Pointed sessions get connection refused until it runs.", s.PointedCount, problem), "Run this yourself, in Terminal: "+command)
+		r.add("router", "warning", fmt.Sprintf("Account router is enabled (%d pointed) but its service is %s. Pointed sessions get connection refused until it runs.", s.PointedCount, problem), "Run this yourself, in Terminal: "+command+". "+routerDirectNow)
 		return
 	}
 	if s.Answering {

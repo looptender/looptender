@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -493,6 +494,86 @@ func TestPointerCheckInAnAgentsSessionOnlyReports(t *testing.T) {
 		t.Fatalf("%+v", out)
 	}
 	r.wantUntouched(before)
+}
+
+func folderBytes(t *testing.T, dirs ...string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, dir := range dirs {
+		err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			content := ""
+			if info.Mode().IsRegular() {
+				b, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				content = string(b)
+			}
+			out[path] = info.Mode().String() + "\n" + content
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return out
+}
+
+func TestDoctorAndRouterStatusOnlyReport(t *testing.T) {
+	for _, c := range []struct {
+		name, says string
+		held       bool
+		silentFor  time.Duration
+	}{
+		{name: "a silent front", says: "not answering on port"},
+		{name: "a front silent for thirty seconds", says: "not answering on port", silentFor: 40 * time.Second},
+		{name: "a port held by another program", says: "held by another program", held: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newPointerRig(t)
+			if c.held {
+				r.serve(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "hello") })
+			}
+			if c.silentFor > 0 {
+				now := time.Now().UTC()
+				key := entryTarget(r.entry()).key()
+				if err := writePointerCheck(r.dir, pointerCheckFile{Silent: map[string]frontSilence{key: {Since: now.Add(-c.silentFor), Last: now}}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := folderBytes(t, r.dir, filepath.Dir(r.settings))
+			look := func() {
+				t.Helper()
+				code, stdout, stderr := runRouterCLI(t, "status", "--dir", r.dir)
+				if code != exitOK || !strings.Contains(stdout, c.says) || !strings.Contains(stdout, "looptender router off") {
+					t.Fatalf("status: %d %s %s", code, stdout, stderr)
+				}
+				if code, stdout, stderr = runRouterCLI(t, "status", "--json", "--dir", r.dir); code != exitOK || !strings.Contains(stdout, c.says) {
+					t.Fatalf("status --json: %d %s %s", code, stdout, stderr)
+				}
+				rep := doctorReport{Checks: []doctorCheck{}}
+				doctorRouter(context.Background(), &rep, r.dir, false)
+				said := fmt.Sprintf("%+v", rep.Checks)
+				if !strings.Contains(said, c.says) || !strings.Contains(said, "looptender router off") {
+					t.Fatalf("doctor: %s", said)
+				}
+				if after := folderBytes(t, r.dir, filepath.Dir(r.settings)); !maps.Equal(before, after) {
+					t.Fatalf("a file changed or was added:\n%v\nwant\n%v", after, before)
+				}
+			}
+			look()
+			pointerClock = func() time.Time { return time.Now().Add(pointerSilentFor + 10*time.Second) }
+			defer func() { pointerClock = time.Now }()
+			look()
+		})
+	}
 }
 
 func TestSupervisorKeepsCheckingUntilTheSilenceIsSettled(t *testing.T) {

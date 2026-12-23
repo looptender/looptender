@@ -19,6 +19,10 @@ func routerServiceAdvice(_, _ string) (string, string) { return "", "" }
 
 func checkRouterPointers(_ context.Context, _ string) pointerCheckResult { return pointerCheckResult{} }
 
+func observeRouterPointers(_ context.Context, _ string) pointerCheckResult {
+	return pointerCheckResult{}
+}
+
 func superviseRouterPointers(_ env) {}
 
 type pointerCheckResult struct {
