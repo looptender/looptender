@@ -157,7 +157,7 @@ The status object looks like this:
 {"state": "idle", "errorClass": "rate_limit", "queued": 0, "background": 0, "gone": false, "awaitingInput": false}
 ```
 
-`state` is one of `active`, `idle`, `error`, `stopping`, or `pending`. Common synonyms are accepted too: `running`, `busy`, and `working` mean active, `completed`, `done`, and `waiting` mean idle, `failed` means error, and `queued` and `starting` mean pending. Anything else is `unknown`. `awaitingInput: true` means the session is blocked on a person, and nothing is sent to it. `errorClass` is read only when the state is `error`. It may be a class name or a well-known code such as `429`. Stderr is never captured.
+`state` is one of `active`, `idle`, `error`, `stopping`, or `pending`. Common synonyms are accepted too: `running`, `busy`, and `working` mean active, `completed`, `done`, and `waiting` mean idle, `failed` means error, and `queued` and `starting` mean pending. Anything else is `unknown`: nothing is sent, the check is counted as one that could not read the agent, and an outage of 15 minutes or more [is reported](operations.md#when-the-agent-cannot-be-read) (unreleased). `awaitingInput: true` means the session is blocked on a person, and nothing is sent to it. `errorClass` is read only when the state is `error`. It may be a class name or a well-known code such as `429`. Stderr is never captured.
 
 ### When the status command fails
 
@@ -174,7 +174,7 @@ The second row covers no output, text, an object without a recognised `state`, a
 
 The second row is unreleased. Through v0.5.0 such an exit was an error of class `unknown`, so looptender re-prompted an agent that might still be working and then held the loop for a person. If your status command uses a bare exit code to say that the agent failed, map the code to keep that: `exit_codes: {1: unknown}`.
 
-While the read keeps failing, `status` prints `failed checks: N in a row since <time>`, `doctor` warns with `supervisor.failed_checks`, Studio and the menu show the loop's checks as failing, and every failed check sends one `error` report if the loop has a `report` section that includes `error`. Nothing sets a hold or escalates after a number of failures. See [exit codes for external schedulers](operations.md#exit-codes-for-external-schedulers).
+While the read keeps failing, `status` prints `failed checks: N in a row since <time>`, `doctor` warns with `supervisor.failed_checks`, Studio and the menu show the loop's checks as failing, and a loop whose `report` section includes `error` gets [one report per outage](operations.md#when-the-agent-cannot-be-read), not one per check. Nothing sets a hold or escalates after a number of failures. See [exit codes for external schedulers](operations.md#exit-codes-for-external-schedulers).
 
 ## claude
 
