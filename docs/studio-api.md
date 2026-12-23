@@ -1018,20 +1018,20 @@ text or a host path of its own; `file` is a name within the store, and
 `memory/shared` passes on paths written in the rules text, shortened as
 described under [Shared rules](#shared-rules).
 
-Which store: the core collects every distinct, stat-present Cortex memory
-directory named across registered loops, derives a deterministic slug (deduped
+Which store: the core collects every distinct Cortex memory directory named
+across registered loops, including one whose folder is absent now, derives a deterministic slug (deduped
 with `-2`, `-3`, …) and display name, and never returns host paths.
 `GET api/v2/memory/index` includes `store.slug` and `stores` (`[{slug, name},
 …]`) so Studio can switch between project memory stores. Every memory path
 accepts `?project=<slug>` (or `?slug=<slug>`), defaulting to the first project
 in sorted slug order when omitted. An unknown or invalid slug returns `404`
 ("No such memory store."); when no loop names a store, every memory
-path except `memory/shared` returns `404` ("No memory store is named."). When
-stores are named but none of them can be read, the text is "The memory store
-cannot be read." Studio hides its due badge for the first text and shows "?"
-for any other failed due read, so the first text is part of the contract.
-Ask's memory tools read the default (first sorted) store when multiple
-projects exist.
+path except `memory/shared` returns `404` ("No memory store is named.").
+Studio's due badge reads the default store. It is hidden when that read says
+there is no store, or no such store, and shows "?" when the read failed. Ask's memory tools read
+the default (first sorted) store when multiple projects exist.
+[Not there, or not read](#not-there-or-not-read) says when a store cannot be
+read instead.
 
 Record ids follow `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` (`memoryRecordId` in
 the schema). A request for `record/<id>` with any other id, including one
@@ -1047,6 +1047,48 @@ system, so `..` cannot name a file outside the store.
 | `/s/<segment>/api/v2/memory/record/<id>` | `memoryRecord` | one record: claim, the person's words, provenance (source, time, author, file, digest), what it supersedes, what supersedes it, and related records |
 | `/s/<segment>/api/v2/memory/shared` | `memoryShared` | the shared owner rules beside the Cortex projects folder, one entry per numbered rule, with the revision, the file's modification time and each project's latest read receipt ([below](#shared-rules)) |
 | `/s/<segment>/api/v2/memory/imports` | `memoryImports` | context imports for the project: each run's state and counts, each proposal of a run still being reviewed, and each of the project's loops with whether it can take an import request ([below](#imported-memory)) |
+
+### Not there, or not read
+
+Studio drops what it showed when the core says a thing is not there, and keeps
+it, marked as not current, when a read failed. The core therefore gives one of
+these answers, always as a `404`, only after it read everything that could
+hold the thing:
+
+| Text | Meaning |
+| --- | --- |
+| `No memory store is named.` | every registered loop was read and none names a store |
+| `No such memory store.` | every registered loop was read and none names this store, or the slug is not a valid one |
+| `No such record.` | the store has no record or searchable note with this id |
+| `No shared rules file.` | the folder was reached and the file is not in it |
+| `No such lane.` | the loop is not registered, its lane records were read and this lane is not in them, or the key or lane id is not a valid one |
+
+Studio compares these texts exactly. They are part of the contract, listed
+together in `cmd/looptender/studio_answers.go`, and a test pins them. For a
+store that is not there, the Memory page shows one line saying so, with a link
+to Memory when other stores are named. For the shared rules file it says that
+there is none, and for a lane that Looptender has no record of it now. It
+offers no **Try again** for any of these.
+
+A failed read is a `503` with its own text: `The memory store cannot be
+read.`, `The shared rules file cannot be read safely.` or `The lane record
+cannot be read.` None names a path. For memory stores:
+
+- A named store whose folder is absent or cannot be used is a failed read: a
+  person linked it and has not unlinked it. It stays in `stores` and keeps its
+  slug.
+- The link is in the loop's state folder, so a store is still read when the
+  loop's configuration cannot be. `memory/imports` needs the configuration and
+  answers that the store cannot be read.
+- When a loop's link cannot be read, or a loop has no link and a configuration
+  that cannot be read, a store that is not found "cannot be read". Stores named
+  by other loops still answer by slug.
+- The default is the first named store, whether or not it can be read, so
+  another project's memory never takes its place while its folder is away. When
+  a link is there but cannot be read, any store could be the first, and the
+  default cannot be read either. A loop with no link does not block the
+  default: otherwise one registration left behind by a deleted folder would
+  close it for every project.
 
 What the store holds: each Markdown note without a `cortex-record` fence is
 one record (a note that only mentions the word stays a note), with the id of
@@ -1129,7 +1171,7 @@ something was left out, and omit it when everything was read:
   absent when each file is valid alone. The number of unread records is not
   given, because reading stops at the first one refused.
 - `text` is a complete sentence to show as it is.
-- `memory/due` answers `404` with the same text when records are left out, and
+- `memory/due` answers `503` with the same text when records are left out, and
   so does `memory/record/<id>` for an id that is no note.
 - Studio's Memory page shows a short line above the search box for each thing
   left out, with `text` under **Details**. When records are left out, the page
@@ -1140,8 +1182,9 @@ something was left out, and omit it when everything was read:
   could not read, shows the error text with **Try again**, and never says that
   the list is empty. After an earlier good read it keeps that index, due,
   decisions, imports or shared rules list, marked "Not current", in its own
-  process memory until it stops. "No record …" appears only for the answer
-  `No such record.`, so that text is part of the contract.
+  process memory until it stops. An answer that says a thing
+  [is not there](#not-there-or-not-read) is no failed read: Studio says so and
+  drops the list it kept.
 
 The `cortex` commands are unchanged: they refuse the whole input.
 
@@ -1218,9 +1261,11 @@ Ask tool reads it.
   `- <revision> — <project> <thread id> — <YYYY-MM-DD>…` (the thread id
   optional) is a receipt; the
   document keeps each project's latest and drops thread ids.
-- No file is a `404` ("No shared rules file."). A file that is there but
-  cannot be read safely (a symbolic link on the path, not a regular file, or
-  over 256 KiB) is a `404` ("The shared rules file cannot be read safely.").
+- No file is a `404` ("No shared rules file."). A file that cannot be read
+  safely (a symbolic link on the path, even to a folder that is gone, not a
+  regular file, or over 256 KiB) is a `503` ("The shared rules file cannot be
+  read safely."). So is a Cortex folder that cannot be used, or one set with
+  `LOOPTENDER_CORTEX_ROOT` that is absent.
 - The file does not belong to a project, so `memory/shared` answers even when
   no loop names a memory store; the "No memory store is named." rule above
   applies to the other five paths. Receipts then are left out.
@@ -1368,7 +1413,10 @@ The documents behind a lane's detail on Studio's Work page. The read endpoints
 are `GET` only, behind the same guard and session as the rest of `api/v2`; a
 `POST` is a `405`. Only Looptender lanes (`kind` `native`) have them; any other
 lane, an unknown loop key or lane id, or a malformed one is a `404` with
-"No such lane.", and never reaches the file system. Files are opened inside
+"No such lane.". A malformed key or id never reaches the file system. When the
+loop registry, the loop's configuration, its lane records or its state folder
+cannot be read, the answer is a `503` with "The lane record cannot be read."
+([why](#not-there-or-not-read)). Files are opened inside
 the lanes directory only, and a symbolic link is not followed.
 
 | Path | Document | What |
