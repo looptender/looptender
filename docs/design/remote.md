@@ -135,10 +135,12 @@ needed on the machine (the phone still needs it).
   refuses to start the node while a `TS_` login or control variable is set,
   so nothing outside Studio can join it to another tailnet.
 - **Library defaults Looptender fixes.** Before starting the node the core sets
-  two of the library's own variables for its process:
+  three of the library's own variables for its process:
   `TS_USE_CACHED_NETMAP=false`, so the tailnet's network map is never written to
-  disk or used from there while the coordination service is unreachable, and
-  `TS_DEBUG_MAX_QUEUES=1`, so the node binds one UDP socket per address family.
+  disk or used from there while the coordination service is unreachable;
+  `TS_DEBUG_MAX_QUEUES=1`, so the node binds one UDP socket per address family;
+  and `TS_NO_LOGS_NO_SUPPORT=true`, so the library uploads no diagnostic logs. A
+  tailnet that requires those uploads stops the node, and `serve` reports it.
   Only those exact values are accepted when already set. What the node still
   stores and sends is in
   [Studio from your phone](../studio-remote.md#what-the-node-stores-and-sends).

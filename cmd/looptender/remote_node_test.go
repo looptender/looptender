@@ -22,6 +22,12 @@ import (
 	"tailscale.com/types/logger"
 )
 
+func unsetRemoteNodeSettings() {
+	for name := range remoteNodeSettings {
+		os.Unsetenv(name)
+	}
+}
+
 func startExampleTailnet(t *testing.T) *testcontrol.Server {
 	t.Helper()
 	if testing.Short() {
@@ -32,11 +38,7 @@ func startExampleTailnet(t *testing.T) *testcontrol.Server {
 	}
 	netns.SetEnabled(false)
 	t.Cleanup(func() { netns.SetEnabled(true) })
-	t.Cleanup(func() {
-		for name := range remoteNodeSettings {
-			os.Unsetenv(name)
-		}
-	})
+	t.Cleanup(unsetRemoteNodeSettings)
 	derp := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1")
 	control := &testcontrol.Server{DERPMap: derp, DNSConfig: &tailcfg.DNSConfig{Proxied: true}, MagicDNSDomain: "example-tailnet.ts.net", Logf: logger.Discard}
 	control.HTTPTestServer = httptest.NewUnstartedServer(control)
@@ -135,6 +137,61 @@ func TestRemoteNodeStoresNoNetworkMapAndBindsOneSocketPerFamily(t *testing.T) {
 	}
 	if remoteTSEnvSet(os.Environ()) {
 		t.Error("the node's own settings were taken as set from outside")
+	}
+}
+
+func TestRemoteNodeUploadsNoDiagnosticLogs(t *testing.T) {
+	control := startExampleTailnet(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	dir := t.TempDir()
+	node, err := startRemoteNode(ctx, dir, "", func(nodeStatus) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer node.Close()
+	st, err := node.lc.StatusWithoutPeers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := control.Node(st.Self.PublicKey)
+	if joined == nil || !joined.Hostinfo.Valid() {
+		t.Fatal("the coordination service has no details for the node")
+	}
+	if !joined.Hostinfo.NoLogsNoSupport() {
+		t.Error("the node joined with diagnostic log uploads on")
+	}
+	node.Close()
+	unsetRemoteNodeSettings()
+	if err := forgetRemoteNode(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	if !envknob.NoLogsNoSupport() {
+		t.Error("forget started the node with diagnostic log uploads on")
+	}
+}
+
+func TestRemoteNodeNamesATailnetThatRequiresLogUploads(t *testing.T) {
+	control := startExampleTailnet(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	node, err := startRemoteNode(ctx, dir, "", func(nodeStatus) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := node.lc.StatusWithoutPeers(ctx)
+	node.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	control.SetNodeCapMap(st.Self.PublicKey, tailcfg.NodeCapMap{nodecap.DataPlaneAuditLogs: nil})
+	again, err := startRemoteNode(ctx, dir, "", func(nodeStatus) {})
+	if err == nil {
+		again.Close()
+	}
+	if err != errRemoteLogsNeeded {
+		t.Fatalf("started on a tailnet that requires log uploads: %v", err)
 	}
 }
 

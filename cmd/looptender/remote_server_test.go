@@ -348,10 +348,10 @@ func TestRemoteTSEnvAndDetection(t *testing.T) {
 	if !remoteTSEnvSet([]string{"HOME=/example", "TS_AUTHKEY=x"}) || remoteTSEnvSet([]string{"HOME=/example", "XTS_A=1"}) {
 		t.Fatal("TS_ environment detection")
 	}
-	if remoteTSEnvSet([]string{"TS_USE_CACHED_NETMAP=false", "TS_DEBUG_MAX_QUEUES=1"}) {
+	if remoteTSEnvSet([]string{"TS_USE_CACHED_NETMAP=false", "TS_DEBUG_MAX_QUEUES=1", "TS_NO_LOGS_NO_SUPPORT=true"}) {
 		t.Fatal("the node's own settings were refused")
 	}
-	for _, kv := range []string{"TS_USE_CACHED_NETMAP=true", "TS_USE_CACHED_NETMAP=", "TS_DEBUG_MAX_QUEUES=16"} {
+	for _, kv := range []string{"TS_USE_CACHED_NETMAP=true", "TS_USE_CACHED_NETMAP=", "TS_DEBUG_MAX_QUEUES=16", "TS_NO_LOGS_NO_SUPPORT=false"} {
 		if !remoteTSEnvSet([]string{kv}) {
 			t.Fatalf("%s set from outside was accepted", kv)
 		}

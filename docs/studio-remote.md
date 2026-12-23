@@ -118,13 +118,22 @@ This covers Looptender's own tailnet node, the default transport.
   computer per address family for encrypted tailnet traffic. Newer Tailscale
   versions can open up to 16 sockets on that port on Linux; Looptender keeps
   one.
-- **Sent to Tailscale.** Besides what the node needs to join and reach your
-  tailnet, the Tailscale library uploads the node's own diagnostic log to
-  Tailscale's log service, as it did in earlier Looptender builds. Since
-  Tailscale 1.106, Tailscale can give the node a token that ties those uploads
-  to the node in your tailnet. The library has no switch for the token alone,
-  and Looptender has no setting that turns the uploads off. Looptender does not
-  write to that log.
+- **Sent to Tailscale.** What the node needs to join and reach your tailnet.
+  The Tailscale library can also upload the node's own diagnostic log to
+  `log.tailscale.com`. Looptender turns that off before it starts the node, and
+  has no setting to turn it on (unreleased; v0.5.0 uploads the log).
+
+Turning the uploads off has two costs:
+
+- Tailscale support cannot see this node's logs, so it may not be able to help
+  with a problem in it. The node tells your tailnet that it has opted out.
+- A tailnet whose admin turned on Tailscale's network flow logs requires every
+  machine to upload logs. The node cannot run there, and `serve` stops and says
+  so. Use [`--transport serve`](#using-tailscale-serve-instead) on such a
+  tailnet.
+
+Your own Tailscale app, which `--transport serve` uses, is not affected. It
+keeps its own log settings.
 
 An older Looptender build can go on using a node that a newer build has run: it
 stays signed in as the same machine.
