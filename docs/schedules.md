@@ -21,11 +21,11 @@ looptender schedule enable sch_0123456789ab --revision r0123456789abcdef
 ```
 
 - `--route` names a route in the standard list. A route that is switched off,
-  metered (an owned schedule has no spending limit) or whose declared billing
-  does not match its account folder is refused with the reason, and nothing is
-  saved. This is checked only when you add: switching a route off, or making it
-  metered, does not stop a schedule that already uses it. Use
-  `schedule disable` for that.
+  metered (an owned schedule has no spending limit), whose declared billing
+  does not match its account folder, or whose account settings cannot be read
+  is refused with the reason, and nothing is
+  saved. The same check runs again when you enable, when you use `run-now` and
+  before each run; see [when a route is refused](#when-a-route-is-refused).
 - `--cron` takes five fields (minute hour day-of-month month day-of-week) and
   needs `--timezone`, an IANA name such as `Europe/Berlin` or `UTC`. A wall
   time skipped by a daylight-saving change does not fire that day; a time that
@@ -48,6 +48,38 @@ Enabling works whether or not an [executor](#run-the-executor) runs. When none
 has made a pass in the last few minutes, `enable` says that the schedule will
 not fire until one runs and names the command that starts one. If a run is
 recorded as going, the executor may only be busy, and it says that instead.
+
+### When a route is refused
+
+If a schedule's route is switched off, becomes metered, leaves the route list
+or cannot be read, the schedule starts no session on it. `enable` and `run-now`
+are refused with the reason. An enabled schedule stays enabled, and each run
+that falls due is recorded `skipped` with a reason such as `route_off` or
+`route_metered`. Nothing moves to another route and there is nothing to
+reconcile. `schedule list` and `schedule history` show the reason.
+
+To fix it:
+
+- **Switched off:** `looptender routes on ROUTE_ID`.
+- **Metered:** a schedule cannot run on it. Add a new schedule on another route
+  and disable this one, or point the route at a subscription login. A different
+  account directory changes the revision, so enable the schedule again.
+- **Account settings cannot be read:** correct `settings.json` in the route's
+  account folder, or its permissions. If the folder is missing, restore it or
+  correct the route.
+- **Anything else:** correct the route in the [standard route list](routes.md).
+
+Once the route is usable the next slot runs; the skipped ones do not. If you
+want the schedule to stay off, use `schedule disable`.
+
+Looptender reads the `settings.json` in a Claude Code route's account folder to
+tell whether the route is paid. When it cannot, no run starts, and the reason is
+`route_billing_unreadable`, not the one for a metered route. A folder without a
+`settings.json` is fine. A route list that cannot be read has its own reason,
+`route_list_unreadable`.
+
+Command schedules use no route and are not affected. The reason codes are in
+[the design](design/owned-schedules.md#which-routes-a-schedule-may-use).
 
 ### Add one in Studio
 

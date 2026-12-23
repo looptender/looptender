@@ -226,7 +226,11 @@ func Unpoint(settings []byte, rec Record) ([]byte, Record, error) {
 	if err != nil {
 		return nil, rec, ErrSettings
 	}
-	rec.Unpointed, rec.Written = true, digest(out)
+	untouched := digest(settings) == rec.Written
+	rec.Unpointed, rec.Written = true, ""
+	if untouched {
+		rec.Written = digest(out)
+	}
 	return out, rec, nil
 }
 

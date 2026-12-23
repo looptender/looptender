@@ -28,6 +28,10 @@ func read(path string) (b []byte, mode os.FileMode, exists bool, err error) {
 }
 
 func write(path string, b []byte, mode os.FileMode) error {
+	return replace(path, b, mode, func() error { return nil })
+}
+
+func replace(path string, b []byte, mode os.FileMode, still func() error) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".looptender-pointer-*")
 	if err != nil {
 		return err
@@ -42,6 +46,9 @@ func write(path string, b []byte, mode os.FileMode) error {
 	}
 	if err == nil {
 		err = os.Chmod(name, mode)
+	}
+	if err == nil {
+		err = still()
 	}
 	if err == nil {
 		err = os.Rename(name, path)
