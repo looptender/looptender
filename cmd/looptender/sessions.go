@@ -12,12 +12,16 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/session"
 	"github.com/looptender/looptender/internal/state"
 )
 
-const maxOtherLoops = 192
+const (
+	maxOtherLoops         = 192
+	unreadableCheckRecent = 24 * time.Hour
+)
 
 type otherLoop struct {
 	Loop       string
@@ -28,6 +32,7 @@ type otherLoop struct {
 	Held       string
 	Archived   bool
 	Unreadable bool
+	Evidence   string
 }
 
 func loopSessions(cfg *config.Config) (primary session.Identity, havePrimary bool, all map[session.Identity]string) {
@@ -75,8 +80,8 @@ func registrationArchived(dir string, ctl control.File) bool {
 	return !errors.Is(err, os.ErrNotExist)
 }
 
-func transferredRegistration(entry registry.Entry, primary session.Identity) (otherLoop, bool) {
-	if entry.ID == "" || primary.Kind != "bb" || !transferThreadID.MatchString(primary.ID) {
+func unreadableRegistration(entry registry.Entry, primary session.Identity, now time.Time) (otherLoop, bool) {
+	if entry.ID == "" {
 		return otherLoop{}, false
 	}
 	dir, err := filepath.EvalSymlinks(entry.StateDir)
@@ -84,14 +89,48 @@ func transferredRegistration(entry registry.Entry, primary session.Identity) (ot
 		return otherLoop{}, false
 	}
 	var ctl control.File
-	if readTransferRecord(dir, control.FileName, &ctl) != nil || !ctl.Enabled || ctl.BBTarget != primary.ID ||
-		ctl.Ownership == nil || control.CheckOwner(ctl, "", false) != nil || control.CheckTransferReady(ctl) != nil {
+	if readTransferRecord(dir, control.FileName, &ctl) != nil || !ctl.Enabled ||
+		control.CheckOwner(ctl, "", false) != nil || control.CheckTransferReady(ctl) != nil {
+		return otherLoop{}, false
+	}
+	evidence := ""
+	if ctl.BBTarget != "" {
+		if primary.Kind == "bb" && transferThreadID.MatchString(primary.ID) && ctl.BBTarget == primary.ID && ctl.Ownership != nil {
+			evidence = "was transferred to this BB thread"
+		}
+	} else {
+		evidence = recentSupervision(dir, primary, now)
+	}
+	if evidence == "" {
 		return otherLoop{}, false
 	}
 	return otherLoop{
-		Loop: entry.Loop, Config: entry.ConfigPath, StateDir: dir,
+		Loop: entry.Loop, Config: entry.ConfigPath, StateDir: dir, Evidence: evidence,
 		Primary: true, Unreadable: true, Held: loopHeld(ctl, false), Archived: registrationArchived(dir, ctl),
 	}, true
+}
+
+func recentSupervision(stateDir string, primary session.Identity, now time.Time) string {
+	sessions, _, err := session.Dir()
+	if err != nil {
+		return ""
+	}
+	last, seen, ok := session.LastSupervised(sessions, stateDir)
+	if !ok || last != primary {
+		return ""
+	}
+	var st state.File
+	if readTransferRecord(stateDir, state.FileName, &st) != nil || st.Target() != state.Primary || !seen.After(st.LastHandoffAt) ||
+		(st.MovedAt != nil && !seen.After(*st.MovedAt)) {
+		return ""
+	}
+	if running, err := lock.Held(stateDir, lock.Daemon); err == nil && running {
+		return "last supervised " + primary.Describe() + " and its supervisor is still running"
+	}
+	if !st.CheckedAt.IsZero() && now.Sub(st.CheckedAt) < unreadableCheckRecent {
+		return "last checked " + primary.Describe() + " at " + st.CheckedAt.UTC().Format(time.RFC3339)
+	}
+	return ""
 }
 
 func findOtherLoops(cfg *config.Config) []otherLoop {
@@ -143,8 +182,10 @@ func findOtherLoops(cfg *config.Config) []otherLoop {
 	for _, c := range candidates {
 		other, err := config.Load(c.entry.ConfigPath)
 		if err != nil {
-			if o, ok := transferredRegistration(c.entry, primary); ok {
-				out = append(out, o)
+			if havePrimary {
+				if o, ok := unreadableRegistration(c.entry, primary, time.Now()); ok {
+					out = append(out, o)
+				}
 			}
 			continue
 		}
@@ -206,7 +247,7 @@ func unreadableRegistrationText(o otherLoop) string {
 	if o.Archived {
 		status += ", archived"
 	}
-	return fmt.Sprintf("loop %s (%s) is bound to this BB thread by a transfer (%s). Its configuration cannot be read. This registration does not prove current activity. A person should restore and inspect the transferred loop before setting up another", o.Loop, o.Config, status)
+	return fmt.Sprintf("loop %s (%s) %s (%s). Its configuration cannot be read. This registration does not prove current activity. A person should restore and inspect that loop before setting up another", o.Loop, o.Config, o.Evidence, status)
 }
 
 func refuseSecondLoop(cfg *config.Config, others []otherLoop, command string) string {

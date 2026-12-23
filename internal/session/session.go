@@ -434,10 +434,23 @@ func All(dir string, limit int) []Supervisor {
 }
 
 func all(dir string, limit int, seen map[string]bool, out []Supervisor) []Supervisor {
+	for _, r := range records(dir) {
+		for _, s := range r.Supervisors {
+			if key := resolvedKey(s.StateDir); !seen[key] && len(out) < limit {
+				seen[key] = true
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
+func records(dir string) []record {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return out
+		return nil
 	}
+	var out []record
 	for _, e := range entries {
 		name := e.Name()
 		if !strings.HasSuffix(name, ".json") || len(name) != 32+len(".json") {
@@ -447,14 +460,26 @@ func all(dir string, limit int, seen map[string]bool, out []Supervisor) []Superv
 		if readJSON(filepath.Join(dir, name), maxRecordBytes, &r) != nil || r.SchemaVersion != 1 || (Identity{Kind: r.Kind, ID: r.ID}).Key()+".json" != name {
 			continue
 		}
-		for _, s := range r.Supervisors {
-			if key := resolvedKey(s.StateDir); !seen[key] && len(out) < limit {
-				seen[key] = true
-				out = append(out, s)
+		out = append(out, r)
+	}
+	return out
+}
+
+func LastSupervised(dir, stateDir string) (id Identity, at time.Time, ok bool) {
+	want := resolvedKey(stateDir)
+	for _, d := range both(dir) {
+		for _, r := range records(d) {
+			here := Identity{Kind: r.Kind, ID: r.ID}
+			for _, s := range r.Supervisors {
+				if s.SeenAt.IsZero() || s.SeenAt.Before(at) || resolvedKey(s.StateDir) != want {
+					continue
+				}
+				ok = s.SeenAt.After(at) || (ok && here == id)
+				id, at = here, s.SeenAt
 			}
 		}
 	}
-	return out
+	return id, at, ok
 }
 
 func readJSON(path string, limit int64, v any) error {

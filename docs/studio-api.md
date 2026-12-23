@@ -244,6 +244,31 @@ Rules:
 - `needsYou[].actions` and `loops[].can` list the changes the loop's control
   record allows now. Whether this session may carry them out is decided at
   `prepare` (resume needs a person's session on a panel a person started).
+- **To review.** `toReview` lists loops worth a look that are not waiting for
+  anyone. It is left out when empty. Each item has `key`, `loop`, `kind`,
+  `reason` and, for `wake_limit`, `thresholdPercent`:
+
+  ```json
+  "toReview": [
+    { "key": "k2", "loop": "example-docs", "kind": "wake_limit",
+      "reason": "It is close to its wake limit (186/200).",
+      "thresholdPercent": 90 }
+  ]
+  ```
+
+  - `wake_limit`, the only kind so far, is a loop whose `sends.used` is at 90%
+    or more of `sends.max`. This is the one place the threshold is set. An
+    inactive or archived loop, or one without `sends`, is not listed.
+  - It informs only. It changes no cap, control, wake or send, and is not part
+    of `needsYou`, `summary.needsYou` or `loops[].needsYou`. A loop that is
+    also held is in both lists, for two separate reasons.
+  - Approvals stay in `needsYou`, because they wait for a person. Studio's own
+    To review list shows them beside these items.
+  - The field is not in
+    [`studio-api.schema.json`](studio-api.schema.json) yet: that file must
+    equal the pinned Studio's copy, so the field joins it when core pins a
+    Studio build that reads it. Until then Studio works these items out itself
+    from `sends`, by the same rule.
 - `state` values are the panel's existing loop states (`supervising`,
   `waiting_for_you`, `paused`, `waiting_on_limit`, `not_checked_recently`,
   `off`, `finished`, `archived` and the others listed in the schema). Surfaces
@@ -349,7 +374,10 @@ Rules:
   `load1`, `cores`, `perCore`, optional `memoryFreePercent`, `deferAt`, and
   `deferred`; `disk` with `level`, `availableBytes`, `totalBytes`,
   `lowVolumes`, `criticalVolumes`, and `message`; and `notices`). `message` is
-  empty when `level` is `ok` or `unknown`. No filesystem paths, hostnames, or
+  empty when `level` is `ok` or `unknown`. `notices` and `message` also carry
+  one fixed sentence, at `level` `warning` or above, when this device's
+  [Telegram notices cannot be sent](telegram.md#when-notices-cannot-be-sent),
+  or when Telegram has been unreachable for 10 minutes. No filesystem paths, hostnames, or
   secrets are included.
 - No paths, transcript text, prompt text, thread IDs or hold notes on default
   reads; a hold note is sent only with `?identifiers=1` (above).
@@ -1558,7 +1586,8 @@ the [schema](studio-api.schema.json).
    the account's access to a model. `efforts` are `low`, `medium` and `high`.
    `peers` are the live coordinators the new one may be
    allowed to message. `report` is `telegram` when a Telegram chat is paired
-   on this device and its token is available, otherwise `off`. `presets` are
+   on this device, its token is usable and Telegram has not refused either,
+   otherwise `off`. `presets` are
    `standard` and `local`; Hands-off is not offered until the OS presence check
    exists. `launches` is `{"today", "maxPerDay"}` and `hold` says why none can
    start now (another launch running, the day's cap reached, or a launch record
@@ -1928,7 +1957,7 @@ document adds one root per such folder, after the user and project roots:
   folder handles, never following a link implicitly: `..` is taken from where
   a link really leads, the text is not cleaned first, and `~` stands for the
   home folder. The accounts directory, and each account folder the catalog
-  lists inside it, is recognised by its device and inode, read once per
+  lists inside it, is recognised by its device and inode, read for each
   request, not by its name, so another spelling or view of it (letter case,
   either Unicode normalisation form, a macOS firmlink under
   `/System/Volumes/Data`, a Linux bind mount) is refused the same way. The walk
@@ -1945,9 +1974,20 @@ document adds one root per such folder, after the user and project roots:
   than 16 links, anything inside the accounts directory, and a copy the
   inventory marked `unsafe_path`. If the identity of the accounts directory or
   of a listed account folder cannot be read, or the catalog cannot be read,
-  every `path` and `linkTarget` is withheld. A folder that does not exist has
-  nothing to protect: with no accounts directory, paths outside it are sent as
-  usual. Nothing inside the
+  every `path` and `linkTarget` is withheld. A folder that was
+  never there has nothing to protect: with no accounts directory, paths outside
+  it are sent as usual.
+  Studio also remembers, in memory only, the identity of every accounts
+  directory and listed account folder it has seen. Each inventory read adds to
+  this, with or without identifiers. If one is later moved or replaced, a path
+  into its new place is still withheld, and unrelated paths are sent as usual.
+  Restarting Studio forgets all of it: a folder moved before the first
+  inventory read of the new process is not recognised, and a path into it is
+  sent, account folder name included, until the folder is back in its place.
+  A copy, including a move to another disk, has a new identity and is not
+  recognised either. On a filesystem that reuses inode numbers, a new folder
+  can take a deleted account folder's identity, and its paths are then withheld
+  until Studio restarts. Nothing inside the
   accounts directory is examined to decide, so a link that passes through an
   account folder is withheld even when it leads back out. On Windows, where the
   inventory itself is not available, every `path` and `linkTarget` is withheld.
@@ -1979,7 +2019,11 @@ no access. Use `X-Keepgoing-Form` with the form from Info for read and prepare.
   `reason`. Render content as untrusted text. Keep it out of logs and storage.
   Only regular, singly linked personal files can be read. Nested copies,
   including synced copies, are read-only. Project and route copies and
-  paths through symbolic links are unavailable.
+  paths through symbolic links are unavailable. So is any path inside an
+  accounts directory or account folder that Studio
+  [remembers](#route-folders), even after it was moved: if one is moved to
+  `~/.claude`, for example, its skills cannot be read, created or edited here
+  until Studio restarts.
 - `api/v2/skills/prepare` takes `action`, `name` and the full new `content`.
   For `create`, also send `folder`, one of `~/.agents/skills`,
   `~/.codex/skills` or `~/.claude/skills`. The skill directory must be new.
@@ -2026,7 +2070,9 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   - `channels`: read-only summary of configured outbound notification channels
     across active registered loops (`loop.report`) and local Telegram pairing
     (`name`, `preset`, `scheme`, `scope`, optional `loop` display name,
-    optional `mode`, `enabled`, `events`; capped at 64 with `omitted`). Never
+    optional `mode`, `enabled`, `events`; capped at 64 with `omitted`). The
+    device's Telegram channel stays listed with `enabled: false` while its
+    saved pairing or token cannot be used or was refused. Never
     returns webhook URLs, tokens, secret environment variable names or values,
     secret file paths, chat IDs, user IDs, usernames, or thread IDs.
 - **Identifiers preference metadata (`identifiers`).** Reports whether
@@ -2281,6 +2327,25 @@ without side effects on `GET`.
   repeated. When routes already on the same account use a different limit
   label, the review's `summary` starts with "Warning:" and says so, before
   the lines: different labels record separate limits.
+  The review's `preview` also carries `loopsAtLimit` (unreleased): one row for
+  each loop that gains the route, with `key`, `loop` (its name) and either
+  `atLimit`, what the loop would do at a usage limit with the reviewed list
+  saved, or `problem` with a `text` sentence. `atLimit` has the shape of a
+  snapshot loop's `atLimit`, never with `routeId`, and comes from the same
+  code, reading the exact files `confirm` would write. A new route has no
+  recorded check, so no line names it as `next` until a check passes.
+  `problem` is `configuration_unavailable` when the loop's configuration
+  cannot be read, so whether it gains the route is unknown too, or
+  `records_unavailable` when the loop gains the route but its settings,
+  controls or route checks cannot be read or it is being transferred. The
+  field is absent when no loop gains the route and none is unreadable. Paused,
+  stopped and archived loops are listed, with a line that says they are held
+  or stopped. The lines describe the moment of the review: a check or a
+  control change after it can change them without a new review. The review's
+  `lines` count unreadable loops separately from loops that gain the route,
+  and give no count when the loop registry cannot be read. The pinned Studio
+  does not show `loopsAtLimit` yet, and the shared schema gains it with the
+  Studio change.
   Studio refuses agent sessions even for a loop the thread owns. Nothing runs
   a model or probe, signs in, or reads a credential.
   `confirm` refuses with `review_again` if the account, the registration, the
@@ -2327,7 +2392,7 @@ remote device yet: remote Studio returns `403` on all three.
   first, each with its time, `from`, `to`, both sets of extras and whether a
   `person` or an `agent` made it. `summary.forwardsFailed` counts Telegram
   notices of this absence that Telegram did not confirm (not accepted, or the
-  send ran out of time), including permission prompt notices that are not sent
+  send ran out of time, or the saved pairing or token could not be used), including permission prompt notices that are not sent
   again, with `forwardFailedAt` for the last;
   `summary.forwardsFolded` counts those over the Telegram limit, held back and
   counted with the held notices. Each is left out when there is none.

@@ -326,6 +326,7 @@ func doctor(e env, args []string, run doctorRun) int {
 		if r.Archived == nil {
 			doctorBillingEnvironment(&r, id, a, os.LookupEnv, billing)
 			doctorAccountBilling(&r, id, a)
+			doctorCoordinatorAllowList(&r, id, a, cfg.Loop)
 		}
 		if a.BB != nil {
 			hasBB = true
@@ -438,6 +439,9 @@ func doctor(e env, args []string, run doctorRun) int {
 		held = "archived"
 	}
 	doctorRoutes(&r, cfg, *path, st, stateErr == nil, held, r.CheckedAt)
+	if !*telegramCheck {
+		doctorTelegramNotices(&r, awayTelegramNotices())
+	}
 	if rep := cfg.Loop.Report; rep != nil && rep.Format == "telegram" && !*telegramCheck {
 		if dir, err := resolveTelegramDir(""); err == nil {
 			doctorTelegramPoller(&r, dir)

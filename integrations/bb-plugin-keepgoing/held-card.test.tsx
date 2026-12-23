@@ -18,7 +18,7 @@ let n = 0;
 const details = (loops: object[]) => renderSlot({ component: seg.details! }, { threadId: `thr_held_${++n}`, projectId: "proj_example", environment: null, segments: [], isExpanded: true, onToggle() {} }, { rpc: { forThread: () => ({ loops, errors: [] }) } });
 const WHERE = "in Looptender Studio's Needs you list (looptender panel --studio, opened outside BB), or from a terminal outside BB with looptender resume";
 
-test("a held loop says it once, in its own state's words, with the same structure; the command is in Details", async () => {
+test("a held loop says it once, in its own state's words, with the same structure; the command stays outside the closed Details", async () => {
   const cases: [string, string][] = [
     ["awaiting user", `Held for you. Resume it ${WHERE}.`],
     ["paused", `Paused. Resume it ${WHERE}.`],
@@ -32,7 +32,8 @@ test("a held loop says it once, in its own state's words, with the same structur
       assert.ok(section.getByText(sentence), controlState);
       assert.equal(ui.container.textContent?.includes("A person resumes this from an ordinary terminal"), false);
       assert.equal(ui.queryByRole("button", { name: /resume/i }), null);
-      const command = ui.container.querySelector("details code") as HTMLElement;
+      const command = section.getByRole("list", { name: "Needs you" }).querySelector("code") as HTMLElement;
+      assert.equal(command.closest("details"), null);
       assert.equal(command.textContent, 'looptender resume -c "/private/example/looptender.yaml"');
       assert.equal(ui.container.querySelector(".kg-actions code"), null, "no command in the sentence");
       assert.equal(heldSentence(loop({ controlState }) as never), sentence);
