@@ -134,6 +134,8 @@ claims and verbatim statements 1024, source/evidence references 256, and recorde
 names 128. Text must be UTF-8, with graphic characters; claims/statements can also
 contain newline, carriage return and tab. Paths allow 4096 bytes and 64 components.
 Every bound refuses the entire input; no partial record set escapes a failure.
+Studio follows the same rule and
+[says which records it left out and why](studio-api.md#records-that-could-not-be-read).
 
 The native reader acquires each path component with descriptor-relative no-follow
 opens, uses a nonblocking open, checks for a regular file before reading, reads

@@ -80,6 +80,7 @@ type studioMemoryIndexDoc struct {
 	Entries       []studio.IndexEntry       `json:"entries"`
 	Omitted       int                       `json:"omitted"`
 	SharedRules   *studio.SharedRulesLink   `json:"sharedRules,omitempty"`
+	Unread        []studioMemoryUnread      `json:"unread,omitempty"`
 }
 
 type studioMemoryStore struct {
@@ -95,6 +96,9 @@ type studioMemoryStore struct {
 	evalErr   error
 	recFiles  []cortexrecords.MarkdownFile
 	digests   map[string]string
+
+	largeNotes, largeRecords, unreadFiles int
+	fileLimit                             bool
 }
 
 type studioMemory struct {
@@ -277,27 +281,30 @@ func studioNoteID(rel string) string {
 }
 
 func readStudioMemoryDir(p studioMemoryProject, now time.Time) (*studioMemoryStore, error) {
-	files, _, err := acquireCortexRecall(p.dir)
+	files, err := acquireStudioMemory(p.dir)
 	if err != nil {
 		return nil, errStudioMemoryUnread
 	}
-	s := buildStudioMemoryStore(p.dir, files, now)
+	s := buildStudioMemory(p.dir, files, now)
 	s.slug = p.slug
 	s.name = p.name
 	return s, nil
 }
 
 func buildStudioMemoryStore(dir string, files []cortexrecall.File, now time.Time) *studioMemoryStore {
-	s := &studioMemoryStore{slug: studioMemorySlug(studioMemoryName(dir)), name: studioMemoryName(dir), readAt: now, files: files,
+	return buildStudioMemory(dir, studioMemoryFiles{searched: files}, now)
+}
+
+func buildStudioMemory(dir string, read studioMemoryFiles, now time.Time) *studioMemoryStore {
+	s := &studioMemoryStore{slug: studioMemorySlug(studioMemoryName(dir)), name: studioMemoryName(dir), readAt: now, files: read.searched,
+		largeNotes: read.largeNotes, largeRecords: len(read.largeRecords), unreadFiles: read.unread, fileLimit: read.fileLimit,
 		notePaths: map[string]int{}, noteIDs: map[string]int{}, recordIDs: map[string]int{}, digests: map[string]string{}}
 	var naturalIDs []string
-	for _, f := range files {
+	for _, f := range append(append([]cortexrecall.File(nil), read.searched...), read.largeRecords...) {
 		sum := sha256.Sum256(f.Content)
 		s.digests[f.Path] = "sha256:" + hex.EncodeToString(sum[:])
 		if cortexrecords.HasRecordFence(f.Content) {
-			if len(s.recFiles) < cortexrecords.MaxFiles {
-				s.recFiles = append(s.recFiles, cortexrecords.MarkdownFile{RelativePath: f.Path, Content: f.Content})
-			}
+			s.recFiles = append(s.recFiles, cortexrecords.MarkdownFile{RelativePath: f.Path, Content: f.Content})
 			continue
 		}
 		if f.Path == studioMemoryIndexFile {
@@ -314,7 +321,7 @@ func buildStudioMemoryStore(dir string, files []cortexrecall.File, now time.Time
 		result, err := cortexrecords.Evaluate(s.recFiles)
 		if err != nil {
 			s.evalErr = err
-		} else {
+		} else if s.unreadFiles == 0 && !s.fileLimit {
 			s.records = result.Records
 			for i, r := range s.records {
 				s.recordIDs[r.ID] = i
@@ -455,7 +462,7 @@ func (s *studioMemoryStore) index(projects []studioMemoryProject) studioMemoryIn
 		stores = append(stores, studioMemoryStoreOption{Slug: p.slug, Name: p.name})
 	}
 	out := studioMemoryIndexDoc{SchemaVersion: studioSchemaVersion, ReadAt: s.readAt, File: studioMemoryIndexFile, Entries: []studio.IndexEntry{},
-		Store: studioMemoryStoreDoc{Slug: s.slug, Name: s.name, Records: s.recordCount(), Reach: "loopback"}, Stores: stores}
+		Store: studioMemoryStoreDoc{Slug: s.slug, Name: s.name, Records: s.recordCount(), Reach: "loopback"}, Stores: stores, Unread: s.unreadForIndex()}
 	var content []byte
 	for _, f := range s.files {
 		if f.Path == studioMemoryIndexFile {
@@ -495,9 +502,9 @@ func studioMemoryQuery(q string) string {
 	return studioClip(strings.TrimSpace(strings.ToValidUTF8(q, "")), studioMemoryMaxQuery)
 }
 
-func (s *studioMemoryStore) recall(q string) studio.MemoryRecall {
+func (s *studioMemoryStore) recall(q string) studioMemoryRecallDoc {
 	q = studioMemoryQuery(q)
-	out := studio.MemoryRecall{SchemaVersion: studioSchemaVersion, Query: q, Results: []studio.RecallResult{}}
+	out := studioMemoryRecallDoc{MemoryRecall: studio.MemoryRecall{SchemaVersion: studioSchemaVersion, Query: q, Results: []studio.RecallResult{}}, Unread: s.unreadForSearch()}
 	if q == "" {
 		return out
 	}
@@ -542,8 +549,8 @@ func studioDueTrigger(f *cortexrecords.FireOn) string {
 
 func (s *studioMemoryStore) due() (studio.MemoryDue, error) {
 	out := studio.MemoryDue{SchemaVersion: studioSchemaVersion, ReadAt: s.readAt, Items: []studio.DueItem{}}
-	if s.evalErr != nil {
-		return out, errStudioMemoryUnread
+	if err := s.unreadError(nil); err != nil {
+		return out, err
 	}
 	if len(s.recFiles) == 0 {
 		return out, nil
@@ -575,8 +582,8 @@ func (s *studioMemoryStore) due() (studio.MemoryDue, error) {
 	return out, nil
 }
 
-func (s *studioMemoryStore) decisions() studio.MemoryDecisions {
-	out := studio.MemoryDecisions{SchemaVersion: studioSchemaVersion, Items: []studio.DecisionItem{}}
+func (s *studioMemoryStore) decisions() studioMemoryDecisionsDoc {
+	out := studioMemoryDecisionsDoc{MemoryDecisions: studio.MemoryDecisions{SchemaVersion: studioSchemaVersion, Items: []studio.DecisionItem{}}, Unread: s.unread()}
 	var picked []cortexrecords.EvaluatedRecord
 	for _, r := range s.records {
 		if r.Kind == cortexrecords.KindPersonDecision && studioRecordStatus(r) == "current" {
@@ -631,7 +638,7 @@ func (s *studioMemoryStore) recordDoc(id string) (studio.MemoryRecord, error) {
 			Provenance: studio.Provenance{Source: "memory note", RecordedAt: n.at, File: n.path, Digest: s.digests[n.path]},
 			Supersedes: []studio.RecordRef{}, SupersededBy: []studio.RecordRef{}, Related: []studio.RecordRef{}}, nil
 	}
-	return studio.MemoryRecord{}, errStudioMemoryNoEntry
+	return studio.MemoryRecord{}, s.unreadError(errStudioMemoryNoEntry)
 }
 
 func studioMemoryJSON(doc any, err error) (json.RawMessage, error) {
