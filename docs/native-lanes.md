@@ -1,4 +1,13 @@
-# Looptender lanes (unreleased)
+<a id="looptender-lanes-unreleased"></a>
+
+# Looptender lanes
+
+**What v0.5.0 has:** headless Claude Code lanes, off until a person enables
+them with both caps, `lanes spawn` in a new branch and worktree, `lanes list`
+and `lanes show`, the `lanes:` status line and the finished-lane wake. The
+rest of this page is unreleased, including Codex lanes and lane requests, the
+review that `lanes enable` prints, `--provider`, lane sessions, the `out/`
+handoff folder, the usage-window check at spawn, and records.
 
 A Looptender lane is a working tree and a headless agent session that
 Looptender starts for a loop and records with that loop as its parent. It
@@ -6,7 +15,7 @@ works for a coordinator on any harness, not only BB. The design and the
 decisions it asks for are in
 [docs/design/native-lanes.md](design/native-lanes.md), and lanes on other
 providers in [docs/design/lanes-every-provider.md](design/lanes-every-provider.md).
-This build runs headless Claude Code and Codex lanes. By default, lanes follow the
+This page describes `main`, which runs headless Claude Code and Codex lanes. By default, lanes follow the
 coordinator's provider: a loop whose primary route is Codex gets Codex lanes,
 and a Claude Code loop keeps Claude Code lanes.
 
