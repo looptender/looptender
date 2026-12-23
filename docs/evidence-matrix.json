@@ -77,13 +77,13 @@
       "name": "Linux arm64",
       "tier": "tier-4",
       "ciCoverage": "No hosted CI job; cross-compiled by scripts/build-release.sh only",
-      "installAndService": "Cross-compiled tarball only; no native archive smoke, package install, or systemd reboot run",
+      "installAndService": "Cross-compiled tarball only; no native archive smoke or package install. One systemd user service survived a restart of a Debian 12 guest on one Mac (2026-12-23, stand-in agent)",
       "lastLiveRunDate": "",
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "v0.5.0 cross-compiled archive (Go 1.26.11); no continuous native CI",
-      "verificationBoundary": "Cross-compiled release archive only (historical M3 Ubuntu 26.04 ARM64 VM pass is not continuous CI or an M5 walkthrough); native hardware CI, service/reboot, and live run unverified."
+      "verificationBoundary": "Cross-compiled release archive only (historical M3 Ubuntu 26.04 ARM64 VM pass is not continuous CI or an M5 walkthrough). The systemd restart ran a main build in a virtual machine only; native hardware CI, service/reboot on a Linux device, and live run unverified."
     },
     {
       "id": "container",
@@ -189,12 +189,12 @@
       "agentId": "process",
       "agentName": "Generic process",
       "tier": "tier-2",
-      "lastLiveRunDate": "",
-      "liveEvidenceLink": "",
-      "liveEvidenceLabel": "",
+      "lastLiveRunDate": "2026-12-23",
+      "liveEvidenceLink": "docs/smolvm.md#what-was-tested",
+      "liveEvidenceLabel": "Agent in a smolvm machine (partial)",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Local stand-in scripts, Go 1.26.11, macOS arm64",
-      "verificationBoundary": "Native macOS CI fixtures and recovery smoke only; no live provider wrapper run."
+      "versionsTested": "Local stand-in scripts, Go 1.26.11, macOS arm64; main build 3ea083971db2 with smolvm 1.45.0 and Claude Code 2.1.356 on one Mac",
+      "verificationBoundary": "Native macOS CI fixtures and recovery smoke; live, short pauses of Claude Code in a virtual machine and stand-in fault cases only. No full walkthrough."
     },
     {
       "platformId": "macos-arm64",
@@ -470,7 +470,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "v0.5.0 cross-compiled archive (Go 1.26.11); no hosted CI",
-      "verificationBoundary": "Cross-compiled release archive only; no hosted Linux arm64 CI, native archive smoke, installed systemd service/reboot, or live provider walkthrough."
+      "verificationBoundary": "Cross-compiled release archive only; no hosted Linux arm64 CI, native archive smoke, installed systemd service/reboot on a Linux device, or live provider walkthrough."
     },
     {
       "platformId": "container",
