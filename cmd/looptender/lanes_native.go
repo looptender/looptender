@@ -19,7 +19,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
-	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/supervise"
 )
 
@@ -335,9 +334,10 @@ func lanesSpawnCommand(e env, args []string) int {
 		e.errf("lanes spawn deferred, nothing started: %s; wait before starting new work", strings.TrimPrefix(reason, "deferred: "))
 		return exitSkipped
 	}
-	var spentUntil time.Time
-	if u, err := state.LoadUsageLimit(cfg.Loop.StateDir); err == nil {
-		spentUntil, _ = nativelane.WindowSpent(u, *route, lanesNativeDeps.Now())
+	spentUntil, err := nativelane.SpentUntil(cfg.Loop.StateDir, *route, lanesNativeDeps.Now())
+	if err != nil {
+		e.errf("lanes spawn refused, nothing started: %v", err)
+		return exitFailed
 	}
 	req := nativelane.Request{
 		AllowedRepos: nativelane.LoopRepos(cfg),

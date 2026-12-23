@@ -108,6 +108,14 @@ func TestCodexLanesForACodexCoordinator(t *testing.T) {
 	if code, _, errs := spawn("docs"); code != exitSkipped || !strings.Contains(errs, "usage limit until") {
 		t.Fatalf("spawn into a spent window: %d %s", code, errs)
 	}
+	limitPath := filepath.Join(stateDir, state.UsageLimitFileName)
+	for _, damaged := range []string{"", `{"target":"prim`, "not a record", "{}"} {
+		write(t, limitPath, damaged, 0o600)
+		code, _, errs := spawn("docs")
+		if kept, err := os.ReadFile(limitPath); code != exitFailed || !strings.Contains(errs, state.UsageLimitFileName) || !strings.Contains(errs, "nothing started") || err != nil || string(kept) != damaged {
+			t.Fatalf("spawn with a damaged usage limit %q: %d %s; left %q %v", damaged, code, errs, kept, err)
+		}
+	}
 	state.SaveUsageLimit(stateDir, nil)
 
 	if code, out, errs := spawn("docs"); code != exitOK || !strings.Contains(out, "lane docs running") {

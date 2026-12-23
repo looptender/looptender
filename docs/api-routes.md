@@ -249,6 +249,11 @@ looptender metered show                # today's estimated spend and any hold
   route does not, because the lower of the configured and approved amounts
   applies. `looptender metered withdraw` takes it back, from any session, and
   an approval that was being made at that moment is refused.
+- **When the approvals cannot be read.** A damaged `metered-approvals.json`
+  approves nothing: a loop on a metered route holds, a metered fallback is left
+  out, and `approve` and `withdraw` fail and leave the file as it was. It holds
+  the approvals of every loop on the device. Restore it from a copy, or move it
+  away and approve each loop again, then resume a held loop.
 - **What the approval does not cover.** It names the route ID, the ceilings and
   the account directory's path. It does not cover the route's model, or the
   endpoint and key helper in that directory's `settings.json`: changing those

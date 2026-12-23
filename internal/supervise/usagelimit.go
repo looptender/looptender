@@ -15,6 +15,10 @@ func (t *tick) noteUsageLimit(target string, agent config.Agent, obs decide.Obse
 	if t.opts.DryRun {
 		return
 	}
+	if _, err := state.LoadUsageLimit(t.loop.StateDir); err != nil {
+		t.warn("%s could not be read, so it was left as it is and requested lanes are refused; a person moves it out of the loop's state directory: %v", state.UsageLimitFileName, err)
+		return
+	}
 	if obs.ErrorClass != decide.ErrRateLimit || !obs.ResetsAt.After(t.now) {
 		if err := state.SaveUsageLimit(t.loop.StateDir, nil); err != nil {
 			t.warn("the usage limit record could not be cleared: %v", err)
