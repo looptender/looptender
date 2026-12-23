@@ -2246,6 +2246,12 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   Looptender command and starts no agent) has an empty `target` in this
   version, and Studio does not offer `enable` for it: `prepare` refuses, and
   a person enables it from a terminal with `looptender schedule enable`.
+  While a schedule's [route is refused](design/owned-schedules.md#which-routes-a-schedule-may-use)
+  (switched off, metered or with unreadable account settings, for example), `definitionError` is one fixed
+  sentence with the reason, sent with or without identifiers. `enable` is not
+  offered, and an enabled schedule keeps its `state` with `nextRunBasis`
+  `unavailable` and no `nextRunAt`. A run the executor refused is a `lastRun`
+  with `state` `skipped` and the reason code in `reason`.
   `disable` works as for any schedule, and is offered only while a schedule
   is enabled; a run requested on a disabled schedule is cancelled with
   `looptender schedule disable`.
