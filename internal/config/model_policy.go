@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -155,6 +156,10 @@ func (a Agent) Effort() string {
 }
 
 var codexConfigKeyRE = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*(\.[a-zA-Z0-9_-]+)*$`)
+
+func CodexEffortArgs(effort string) []string {
+	return []string{"-c", "model_reasoning_effort=" + strconv.Quote(effort)}
+}
 
 func codexDeclaredEffort(args []string) string {
 	var effort string

@@ -52,6 +52,8 @@ type routeChangeOut struct {
 	Refusal        *routeRefusal      `json:"refusal,omitempty"`
 	FailoverOn     *failoverChange    `json:"-"`
 	secondAccount  bool               `json:"-"`
+	next           []byte
+	loopsUnknown   bool
 }
 
 type routeChangeLoop struct {
@@ -65,6 +67,7 @@ type routeChangeLoop struct {
 	NoRouteApplies    bool           `json:"noRouteApplies"`
 	ProfileMissing    string         `json:"profileMissing,omitempty"`
 	BelowMinHealthy   bool           `json:"belowMinHealthy"`
+	entry             registry.Entry
 }
 
 type failoverChange struct {
@@ -616,7 +619,7 @@ func planStandardChange(req routeChangeRequest, path string, apply bool) (*stand
 		if !sameRoutes(after.Routes, want) || (!absent && (after.Version != cur.Version || !reflect.DeepEqual(after.Redundancy, cur.Redundancy) || !reflect.DeepEqual(after.Probe, cur.Probe))) {
 			return nil, refuseRoute("edit_by_hand", "%s", byHand)
 		}
-		p.next = next
+		p.next, o.next = next, next
 	}
 	for _, rt := range after.Routes {
 		o.After = append(o.After, rt.ID)
@@ -790,13 +793,14 @@ func standardLoops(req routeChangeRequest, before, after *config.Routes, o *rout
 	}
 	if err != nil {
 		o.Warnings = append(o.Warnings, "the loop registry could not be read, so the effect on loops is not shown")
+		o.loopsUnknown = true
 		material.WriteString("\x00registry unavailable")
 		return material.String(), nil
 	}
 	for _, entry := range reg.Entries {
 		cfg, err := config.Load(entry.ConfigPath)
 		if err != nil {
-			o.Loops = append(o.Loops, routeChangeLoop{Loop: entry.Loop, Problem: "configuration_unavailable", Before: []string{}, After: []string{}, NewlySkipped: []skippedRoute{}})
+			o.Loops = append(o.Loops, routeChangeLoop{Loop: entry.Loop, Problem: "configuration_unavailable", Before: []string{}, After: []string{}, NewlySkipped: []skippedRoute{}, entry: entry})
 			fmt.Fprintf(&material, "\x00%q unavailable", entry.Loop)
 			continue
 		}
@@ -804,7 +808,7 @@ func standardLoops(req routeChangeRequest, before, after *config.Routes, o *rout
 			continue
 		}
 		st, _ := state.Load(cfg.Loop.StateDir)
-		v := routeChangeLoop{Loop: cfg.Loop.Name, Current: st.Target(), NewlySkipped: []skippedRoute{}}
+		v := routeChangeLoop{Loop: cfg.Loop.Name, Current: st.Target(), NewlySkipped: []skippedRoute{}, entry: entry}
 		fbBefore, skippedBefore := before.Resolve(cfg.Loop)
 		fbAfter, skippedAfter := after.Resolve(cfg.Loop)
 		if pol := cfg.Loop.ModelPolicy; pol != nil {

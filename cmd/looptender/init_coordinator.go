@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/looptender/looptender/internal/config"
@@ -66,6 +65,7 @@ type initCoordinatorProfile struct {
 	LanesOwnFolders bool                 `json:"lanesOwnFoldersOnly"`
 	WritableDirs    []string             `json:"writableDirs"`
 	Path            []string             `json:"path"`
+	PathTools       []initProfileCommand `json:"pathTools,omitempty"`
 	Notes           []string             `json:"notes,omitempty"`
 }
 
@@ -93,6 +93,9 @@ func initRoleName(o initOptions) string {
 }
 
 func initRoleAdmission(o initOptions, visited map[string]bool) error {
+	if visited["path-tool"] && o.role != initRoleCoordinator {
+		return errors.New("--path-tool applies only with --role coordinator")
+	}
 	switch o.role {
 	case "", initRoleTask:
 		if visited["toolchain"] || visited["effort"] {
@@ -104,6 +107,9 @@ func initRoleAdmission(o initOptions, visited map[string]bool) error {
 		return errors.New("--role is task or coordinator")
 	}
 	if o.agent == "bb" {
+		if visited["path-tool"] {
+			return errors.New("--path-tool applies only to a headless coordinator (--agent claude or codex); with --agent bb, looptender does not set the session's PATH")
+		}
 		if visited["toolchain"] || visited["effort"] {
 			return errors.New("--toolchain and --effort apply only to a headless coordinator (--agent claude or codex); with --agent bb, --role coordinator records the role and name only")
 		}
@@ -126,7 +132,7 @@ func initRoleAdmission(o initOptions, visited map[string]bool) error {
 			continue
 		}
 		if initToolchainNamed(name) == nil {
-			return fmt.Errorf("--toolchain %q is not one of go, node, cargo, python or none", name)
+			return fmt.Errorf("--toolchain %q is not one of go, node, cargo, python or none; --path-tool puts another tool's folder on the coordinator's PATH", name)
 		}
 	}
 	if o.effort != "" && o.agent != "" && !slices.Contains(coordinatorEfforts[o.agent], o.effort) {
@@ -170,6 +176,45 @@ func (r *coordinatorResolver) resolve(name string) (string, bool) {
 	}
 	r.commands = append(r.commands, initProfileCommand{Name: name, Path: p})
 	return p, true
+}
+
+func (r *coordinatorResolver) resolvePathTool(tool string) (initProfileCommand, error) {
+	if tool == "" || (strings.ContainsAny(tool, `/\`) && !filepath.IsAbs(tool)) {
+		return initProfileCommand{}, fmt.Errorf("--path-tool %q is not a command name or an absolute path", tool)
+	}
+	p, err := r.lookPath(tool)
+	if err != nil {
+		return initProfileCommand{}, fmt.Errorf("--path-tool %q: no such program on PATH or at that path", tool)
+	}
+	if p, err = filepath.Abs(p); err != nil {
+		return initProfileCommand{}, fmt.Errorf("--path-tool %q: %w", tool, err)
+	}
+	if strings.ContainsRune(filepath.Dir(p), os.PathListSeparator) {
+		return initProfileCommand{}, fmt.Errorf("--path-tool %q: its folder %s contains %q, which separates folders in PATH", tool, filepath.Dir(p), os.PathListSeparator)
+	}
+	return initProfileCommand{Name: filepath.Base(p), Path: p}, nil
+}
+
+func (p *initCoordinatorProfile) addPathTools(tools []initProfileCommand) {
+	for _, t := range tools {
+		if !slices.Contains(p.PathTools, t) {
+			p.PathTools = append(p.PathTools, t)
+		}
+		if dir := filepath.Dir(t.Path); !slices.Contains(p.Path, dir) {
+			p.Path = append(p.Path, dir)
+		}
+	}
+	for _, t := range p.PathTools {
+		for _, dir := range p.Path {
+			if dir == filepath.Dir(t.Path) {
+				break
+			}
+			if info, err := os.Stat(filepath.Join(dir, t.Name)); err == nil && info.Mode().IsRegular() {
+				p.Notes = append(p.Notes, fmt.Sprintf("%s is also in %s, which comes earlier on PATH, so the bare name runs that one, not %s", t.Name, dir, t.Path))
+				break
+			}
+		}
+	}
 }
 
 func applyInitCoordinatorProfile(o *initOptions, files map[string][]byte, cfg *config.Config, lookPath func(string) (string, error)) (*config.Config, error) {
@@ -220,6 +265,14 @@ func applyInitCoordinatorProfile(o *initOptions, files map[string][]byte, cfg *c
 		p.Toolchains = append(p.Toolchains, t.Name)
 	}
 	p.Commands, p.Notes = r.commands, r.notes
+	var pathTools []initProfileCommand
+	for _, name := range o.pathTools {
+		tool, err := r.resolvePathTool(name)
+		if err != nil {
+			return nil, err
+		}
+		pathTools = append(pathTools, tool)
+	}
 	if o.memory != nil {
 		return nil, errors.New("--role coordinator cannot be combined with a WORK memory binding (--memory-work, or one carried over by --succeeds; decline that with --no-memory)")
 	}
@@ -240,6 +293,7 @@ func applyInitCoordinatorProfile(o *initOptions, files map[string][]byte, cfg *c
 		return nil, errors.New("--role coordinator needs a headless --agent claude or codex")
 	}
 	p.Path = coordinatorPath(looptender, cli, p.Commands)
+	p.addPathTools(pathTools)
 	pathValue := strings.Join(p.Path, string(os.PathListSeparator))
 	switch {
 	case a.Claude != nil:
@@ -283,7 +337,7 @@ func applyInitCoordinatorProfile(o *initOptions, files map[string][]byte, cfg *c
 		p.Sandbox, p.NetworkAccess = config.CodexWorkspaceWrite, true
 		c.Sandbox, c.NetworkAccess, c.WritableRoots = config.CodexWorkspaceWrite, true, append([]string(nil), p.WritableDirs...)
 		if o.effort != "" {
-			c.ExtraArgs = append(append([]string(nil), c.ExtraArgs...), "-c", "model_reasoning_effort="+strconv.Quote(o.effort))
+			c.ExtraArgs = append(append([]string(nil), c.ExtraArgs...), config.CodexEffortArgs(o.effort)...)
 		}
 		c.Env = withEnv(c.Env, "PATH", pathValue)
 		o.configLoop["codex"] = &c
@@ -407,6 +461,13 @@ func printInitCoordinatorProfile(w io.Writer, o initOptions) {
 	}
 	fmt.Fprintf(w, "  Also writable: %s\n", strings.Join(p.WritableDirs, ", "))
 	fmt.Fprintf(w, "  PATH: %s\n", strings.Join(p.Path, string(os.PathListSeparator)))
+	for _, t := range p.PathTools {
+		permission := "setup adds no allow rule for it, so Claude Code can still refuse to run it"
+		if p.Adapter == "codex" {
+			permission = "the sandbox still governs what it can do"
+		}
+		fmt.Fprintf(w, "  On PATH only: %s at %s; %s\n", t.Name, t.Path, permission)
+	}
 	if p.LanesOwnFolders {
 		fmt.Fprintln(w, "  Lanes: only their own folders; they do not inherit the folders above (loop.lanes_own_folders_only: true)")
 	}

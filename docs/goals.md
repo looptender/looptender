@@ -183,6 +183,8 @@ A wake, nudge or re-prompt carries the goal in full when any of these holds, and
 
 The last two exist because a provider may compact a conversation and drop the copy, and looptender cannot see that. At a twenty-minute wake spacing twelve sends is about four hours, so the two bounds meet; one full copy in every twelve keeps most of the byte saving while capping how long an agent can go without the goal. The rule is a pure function, `prompt.ChooseGoalForm`, with a table test. Handoff and switch-back briefs, including a new-thread handoff, always carry the goal in full. Child-error notices that carry no goal are unchanged.
 
+A changed [working agreement](working-agreement.md#how-it-reaches-the-coordinator-and-its-lanes) also makes the next send a full one.
+
 The short line takes the full goal's place and nothing else moves: a wake is the BB wake header, then the configured prompt, then the goal (in full or as the short line), then, last, the supervision context block when `prompt_context` adds one. The two settings are independent and each keeps its own record of what it last sent: `goalCopy` for the goal, `contextSent` for the context.
 
 looptender reads only the goal's ID and revision and the adapter's conversation identity for this choice. It never reads or compares goal text or conversation content. The conversation identity is kept in `state.json` only as a 16-hex-digit hash, in the `goalCopy` record, which a transfer clears.

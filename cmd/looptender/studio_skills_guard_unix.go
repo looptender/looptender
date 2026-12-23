@@ -30,14 +30,29 @@ type studioSkillGuard struct {
 	text        string
 	home        string
 	known       map[string]string
+	past        studioSkillPast
 }
 
-func newStudioSkillGuard(accountsDir, home string, folders []string) *studioSkillGuard {
-	return newStudioSkillGuardWith(accountsDir, home, folders, nativeSkillSys)
+type studioSkillPast map[studioSkillIdentity]bool
+
+func (p studioSkillPast) remember(accountsDir string, folders []string) {
+	g := &studioSkillGuard{sys: nativeSkillSys}
+	for _, dir := range append([]string{accountsDir}, folders...) {
+		ids, _, _ := g.identities(dir, nil)
+		for _, id := range ids {
+			if id.present {
+				p[id] = true
+			}
+		}
+	}
 }
 
-func newStudioSkillGuardWith(accountsDir, home string, folders []string, sys skillSys) *studioSkillGuard {
-	g := &studioSkillGuard{sys: sys, known: map[string]string{}}
+func newStudioSkillGuard(accountsDir, home string, folders []string, past studioSkillPast) *studioSkillGuard {
+	return newStudioSkillGuardWith(accountsDir, home, folders, past, nativeSkillSys)
+}
+
+func newStudioSkillGuardWith(accountsDir, home string, folders []string, past studioSkillPast, sys skillSys) *studioSkillGuard {
+	g := &studioSkillGuard{sys: sys, known: map[string]string{}, past: past}
 	if !filepath.IsAbs(accountsDir) {
 		return g
 	}
@@ -92,7 +107,7 @@ func (g *studioSkillGuard) accounts(st *unix.Stat_t) bool {
 			return true
 		}
 	}
-	return false
+	return g.past[studioSkillIdentity{present: true, dev: uint64(st.Dev), ino: uint64(st.Ino)}]
 }
 
 func (g *studioSkillGuard) textInside(p string) bool {
