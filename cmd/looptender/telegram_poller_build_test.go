@@ -147,7 +147,7 @@ func TestTheRestartCommandMatchesHowThePollerRuns(t *testing.T) {
 	}
 	telegramServiceGOOS = "darwin"
 	write("darwin", installed, "--dir", dir, "--registry", "/example/registry")
-	kick := "launchctl kickstart -k user/$(id -u)/" + telegramServiceLabel
+	kick := "launchctl kickstart -k gui/$(id -u)/" + telegramServiceLabel
 	if got := telegramPollerRestart(dir); got != kick {
 		t.Fatalf("darwin restart on the installed executable = %q", got)
 	}
@@ -195,6 +195,8 @@ func TestInstallRetriesBootstrapAndSaysWhenNoPollerIsLeft(t *testing.T) {
 				bootstraps++
 			case argv[0] == "systemctl" && argv[2] == "enable":
 				enables++
+			case argv[1] == "print" && strings.HasPrefix(argv[2], "user/"):
+				return nil, launchctlExit(113)
 			default:
 				return nil, nil
 			}
@@ -318,6 +320,9 @@ func TestAnInstallWhoseFileCannotBeRemovedPointsToUninstallFirst(t *testing.T) {
 				return []byte("Bootstrap failed: 5: Input/output error"), errors.New("exit status 5")
 			}
 			bootstraps++
+		}
+		if argv[1] == "print" && strings.HasPrefix(argv[2], "user/") {
+			return nil, launchctlExit(113)
 		}
 		return nil, nil
 	}

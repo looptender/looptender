@@ -22,6 +22,8 @@ TRIES = {
     'checks-second': 'Other checks (macos-26, second try)',
     'checks-third': 'Other checks (macos-26, third try)',
 }
+PLAN = 'Plan the run'
+GATES = ('Build and test (ubuntu-24.04)', 'Build and test (macos-15)')
 READS = 6
 PAUSE_SECONDS = 10
 
@@ -59,8 +61,11 @@ def later_tries(needs, read_jobs, prefix=''):
 
 
 def read_run_jobs(names, pause=time.sleep):
-    run, attempt = os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT']
-    path = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100"
+    return read_jobs(os.environ['GITHUB_REPOSITORY'], os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT'], names, pause)
+
+
+def read_jobs(repo, run, attempt, names, pause=time.sleep):
+    path = f'repos/{repo}/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100'
     for number in range(READS):
         if number:
             pause(PAUSE_SECONDS)
@@ -98,6 +103,19 @@ def verdict(needs, read_jobs=read_run_jobs, prefix=''):
     if len(needs) < 2:
         return False, lines + ['the gate waits for no job but the plan']
     return ok, lines
+
+
+def passed_in_full(jobs):
+    tries = {name: key for key, name in TRIES.items()}
+    later = tuple(name.rsplit(', ', 1)[1] for name in list(TRIES.values())[1:])
+    needs = {}
+    for job in jobs:
+        name, result = job['name'], job['conclusion']
+        if name in GATES or (result == 'skipped' and name.endswith(later)):
+            continue
+        key = 'plan' if name == PLAN else tries.get(name, name)
+        needs[key] = {'result': 'listed twice' if key in needs else 'abandoned' if never_started(jobs, name) else result}
+    return all(succeeded(jobs, name) for name in GATES) and verdict(needs, lambda names: jobs)[0]
 
 
 def main():

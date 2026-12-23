@@ -329,3 +329,51 @@ func TestGrownCheckBudgetIsShownByStatusAndDoctor(t *testing.T) {
 		})
 	}
 }
+
+func TestFailedProcessStatusIsAFailedCheck(t *testing.T) {
+	f := newFixture(t)
+	t.Setenv("HOME", t.TempDir())
+	status, resume, sends := filepath.Join(f.dir, "status.sh"), filepath.Join(f.dir, "resume.sh"), filepath.Join(f.dir, "sends")
+	write(t, status, "#!/bin/sh\necho fictional words\nexit 7\n", 0700)
+	write(t, resume, fmt.Sprintf("#!/bin/sh\ncat >> %q\n", sends), 0700)
+	write(t, f.cfg, fmt.Sprintf(`version: 1
+loop:
+  name: process-example
+  state_dir: state
+  prompt: Continue the fictional loop.
+  adapter: process
+  process: {status_command: [%q], resume_command: [%q]}
+`, status, resume), 0600)
+	f.run("enable")
+	doctorRow := func() doctorCheck {
+		t.Helper()
+		_, out, _ := f.run("doctor", "--offline", "--json")
+		var r doctorReport
+		if err := json.Unmarshal([]byte(out), &r); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return doctorCheckByID(t, r, "supervisor.failed_checks")
+	}
+	for i := 0; i < 3; i++ {
+		code, out, errs := f.run("tick")
+		if r := tickResult(t, out); code != exitOK || r["outcome"] != "failed" || r["state"] != "unknown" || r["action"] != "none" || !strings.Contains(errs, "exit status 7") || strings.Contains(out+errs, "fictional words") {
+			t.Fatalf("exit %d %v %s", code, r, errs)
+		}
+	}
+	if _, out, _ := f.run("status"); !strings.Contains(out, "failed checks: 3 in a row since ") {
+		t.Fatalf("status hides the failed checks:\n%s", out)
+	}
+	if row := doctorRow(); row.Status != "warning" || !strings.Contains(row.Message, "The last 3 recorded checks in a row failed") {
+		t.Fatalf("doctor row %+v", row)
+	}
+	if b, err := os.ReadFile(sends); err == nil {
+		t.Fatalf("a failed status command led to a send: %q", b)
+	}
+	write(t, status, "#!/bin/sh\necho '{\"state\":\"active\"}'\n", 0700)
+	if code, out, errs := f.run("tick"); code != exitOK || tickResult(t, out)["outcome"] != "succeeded" {
+		t.Fatalf("%s %s", out, errs)
+	}
+	if row := doctorRow(); row.Status != "ok" {
+		t.Fatalf("doctor row after recovery %+v", row)
+	}
+}

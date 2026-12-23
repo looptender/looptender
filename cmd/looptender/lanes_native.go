@@ -299,11 +299,7 @@ func lanesSpawnCaller(cfg *config.Config) error {
 }
 
 func lanesSpawnRequests(cfg *config.Config) bool {
-	ownSession := supervisedBy(cfg.Loop.StateDir)
-	if id := os.Getenv("BB_THREAD_ID"); id != "" && id == bbThreadOf(cfg) {
-		ownSession = true
-	}
-	if !ownSession {
+	if !ownSession(cfg) {
 		return false
 	}
 	f, _, err := nativelane.Load(cfg.Loop.StateDir)

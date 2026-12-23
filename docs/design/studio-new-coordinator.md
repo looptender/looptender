@@ -130,7 +130,7 @@ Creates   Cortex memory for example-app (5 files)
           a detached worktree of origin/main for the coordinator
 Starts    one headless Claude Code session (Opus 5.5 · medium)
           on the account you picked · usage 34% · read 4m ago
-Lanes     on · Claude Code · at most 2 running, 6 a day
+Lanes     on · Claude Code · at most 2 running, 6 a day · told once when a slot is free
 Can       git, gh, looptender, npm, node  ·  write: its worktree,
           Cortex memory, lane briefs                   [ details ]
 Cannot    push to main · merge · paid calls · production
@@ -220,7 +220,7 @@ Mapped to today's commands. "Gap" means no command does it now.
 | Lanes | `lanes enable --max-active --max-per-day`, person-only, terminal only | The same function behind the review's Lanes line |
 | Messages | `messages allow`, person-only (#1063) | The same function behind the review's Talks to line |
 | Start | `start --background` | Called by the confirm. The supervisor is handed to the user's service manager, as a start from a BB thread already is, so closing Studio does not end it |
-| Check before starting | `doctor`, `validate` | `doctor` checks the profile: the wake's command prefix matches the allow-list, named tools resolve on the route's `PATH`, the working directory exists (#1059) |
+| Check before starting | `doctor`, `validate` | `doctor` checks the profile: the wake's command prefix matches the allow-list, named tools resolve on the route's `PATH`, the working directory exists (#1059). Built: the working directory, and [the allow-list](../diagnostics.md#coordinator-allow-list-unreleased). Named tools on the route's `PATH` are resolved at setup only |
 | First-turn status | `status` shows the observation taken before the wake | Say "first turn running" while the runner holds the turn lock (trial 2 finding) |
 | Launch record and cap | `work-launches.json` for lanes, 6 coordinator launches a day decided | Extend the record to coordinators; count every confirmed launch, including a replacement |
 

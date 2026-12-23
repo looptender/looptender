@@ -197,7 +197,7 @@ func TestStudioCoordinatorLaunchHappyPath(t *testing.T) {
 	}
 	p := rep.Preview
 	text := coordinatorPreviewText(p)
-	for _, want := range []string{"Example App · Coordinator (Claude Code)", "with no fetch", head[:12], "Lanes: on", "Example API · Coordinator (Claude Code) (messages, both ways)", "Reports: to the Telegram chat", "1 of 6", "node", "accept edits"} {
+	for _, want := range []string{"Example App · Coordinator (Claude Code)", "with no fetch", head[:12], "Lanes: on", "idle with fewer than 2 working, it is told once that lane slots are free", "Example API · Coordinator (Claude Code) (messages, both ways)", "Reports: to the Telegram chat", "1 of 6", "node", "accept edits"} {
 		if !strings.Contains(text, want) && !strings.Contains(p.Name, want) {
 			t.Errorf("review lacks %q:\n%s", want, text)
 		}
@@ -223,6 +223,9 @@ func TestStudioCoordinatorLaunchHappyPath(t *testing.T) {
 	}
 	if cfg.Loop.Name != p.Loop || cfg.Loop.Claude.Workdir != p.Worktree || cfg.Loop.Report == nil || cfg.Loop.Report.Format != "telegram" || cfg.Loop.Limits.MaxSends != 120 {
 		t.Fatalf("config %+v", cfg.Loop)
+	}
+	if cfg.Loop.Progress.LaneSlots != 2 {
+		t.Fatalf("lane slots %d", cfg.Loop.Progress.LaneSlots)
 	}
 	if !slices.Equal(cfg.Loop.Progress.Repositories, []string{x.project}) {
 		t.Fatalf("repositories %v", cfg.Loop.Progress.Repositories)
@@ -311,6 +314,9 @@ func TestStudioCoordinatorLaunchWithoutLanesTalkOrReports(t *testing.T) {
 	}
 	if cfg.Loop.Report != nil {
 		t.Fatalf("a report block was written: %+v", cfg.Loop.Report)
+	}
+	if cfg.Loop.Progress.LaneSlots != 0 {
+		t.Fatalf("lane slots were written with lanes off: %d", cfg.Loop.Progress.LaneSlots)
 	}
 	if lf, _, err := nativelane.Load(cfg.Loop.StateDir); err == nil && lf.Enabled {
 		t.Fatalf("lanes were turned on: %+v", lf)
@@ -635,5 +641,24 @@ func TestStudioCoordinatorUsesTheSpellingKeptForTheFolder(t *testing.T) {
 	}
 	if rep := x.prepare(t, x.request()); rep.Preview == nil || rep.Preview.Name != "Example App · Coordinator (Claude Code)" {
 		t.Fatalf("after forget %+v %+v", rep.Preview, rep.Result)
+	}
+}
+
+func TestStudioCoordinatorLaunchRefusesLaneSlotsTheReviewDidNotShow(t *testing.T) {
+	x := newCoordinatorLaunchTest(t)
+	rep := x.prepare(t, x.request())
+	if rep.Preview == nil {
+		t.Fatalf("no preview: %+v", rep.Result)
+	}
+	initLoop := studioCoordinatorInit
+	t.Cleanup(func() { studioCoordinatorInit = initLoop })
+	studioCoordinatorInit = func(ctx context.Context, args []string) (initReport, error) {
+		args = slices.Clone(args)
+		args[slices.Index(args, "--lane-slots")+1] = "3"
+		return initLoop(ctx, args)
+	}
+	res := x.confirm(t, rep.Preview.Form)
+	if res.Result == nil || res.Result.Outcome != "failed" || !strings.Contains(res.Result.Text, "lane slots differ from the review") || len(x.starts) != 0 {
+		t.Fatalf("%+v, starts %v", res.Result, x.starts)
 	}
 }

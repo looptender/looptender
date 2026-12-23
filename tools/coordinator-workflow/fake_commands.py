@@ -21,7 +21,13 @@ raw = sys.stdin.buffer.read()
 w["events"].append({"kind": kind, "args": args, "stdinDigest": hashlib.sha256(raw).hexdigest(), "stdinLength": len(raw), "caller": os.environ.get("BB_THREAD_ID"), "bbCli": os.environ.get("BB_CLI")})
 
 
-def save(): path.write_text(json.dumps(w))
+def replace_file(target, text):
+    temporary = Path(f"{target}.{os.getpid()}.tmp")
+    temporary.write_text(text)
+    os.replace(temporary, target)
+
+def save(): replace_file(path, json.dumps(w))
+def announce_start(): replace_file(str(path) + ".started", str(os.getpid()))
 def emit(value): save(); print(json.dumps(value)); sys.exit(0)
 def option(name): return args[args.index(name) + 1]
 
@@ -34,10 +40,10 @@ if kind == "bb":
     if args[:2] == ["thread", "list"]: emit([{"id": k} for k in w["children"]])
     if args[:3] == ["thread", "interactions", "list"]: emit(w.get("interactions", {}).get(args[3], []))
     if args[:2] == ["thread", "spawn"]:
-        if w.get("mode") == "slow_spawn": save(); time.sleep(30)
+        if w.get("mode") == "slow_spawn": save(); announce_start(); time.sleep(30)
         if w.get("mode") == "blocked_spawn":
             save()
-            Path(str(path) + ".started").write_text(str(os.getpid()))
+            announce_start()
             while not Path(str(path) + ".release").exists(): time.sleep(0.01)
         if w.get("mode") == "oversize_spawn": save(); sys.stdout.write("x" * (2 * 1024 * 1024)); sys.stdout.flush(); time.sleep(30)
         if w.get("mode") == "stderr_spawn": sys.stderr.write("PRIVATE-ERROR" * 200000); sys.stderr.flush()

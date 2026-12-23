@@ -269,7 +269,7 @@ func TestCortexObligationsReaderIsOnlyTheCommand(t *testing.T) {
 		"cortex.go:cortexDueCommand(", "cortex.go:cortexObligationCommand(", "cortex_dedupe.go:walkCortexMarkdown(", "cortex_index.go:walkCortexMarkdown(",
 		"cortex_obligations.go:cortexDueCommand(", "cortex_obligations.go:cortexDueRun(", "cortex_obligations.go:cortexObligationCommand(",
 		"cortex_obligations.go:loadCortexObligations(", "cortex_obligations.go:walkCortexMarkdown(",
-		"cortex_recall.go:walkCortexMarkdown(", "cortex_safe_write.go:walkCortexMarkdown(",
+		"cortex_recall.go:walkCortexMarkdown(", "cortex_safe_write.go:walkCortexMarkdown(", "studio_memory_unread.go:walkCortexMarkdown(",
 	}
 	if strings.Join(found, " ") != strings.Join(want, " ") {
 		t.Fatalf("obligations reader referenced from %v, want only %v", found, want)
@@ -317,7 +317,7 @@ func TestCortexRecallReaderIsOnlyTheCommand(t *testing.T) {
 		return nil
 	})
 	sort.Strings(found)
-	want := []string{"cortex.go:cortexRecallCommand(", "cortex_audit.go:acquireCortexRecall(", "cortex_import.go:acquireCortexRecall(", "cortex_lesson.go:acquireCortexRecall(", "cortex_recall.go:acquireCortexRecall(", "cortex_recall.go:cortexRecallCommand(", "cortex_recall.go:cortexRecallRun(", "studio_memory.go:acquireCortexRecall("}
+	want := []string{"cortex.go:cortexRecallCommand(", "cortex_audit.go:acquireCortexRecall(", "cortex_import.go:acquireCortexRecall(", "cortex_index_propose.go:acquireCortexRecall(", "cortex_lesson.go:acquireCortexRecall(", "cortex_recall.go:acquireCortexRecall(", "cortex_recall.go:cortexRecallCommand(", "cortex_recall.go:cortexRecallRun("}
 	if strings.Join(found, " ") != strings.Join(want, " ") {
 		t.Fatalf("recall reader referenced from %v, want only %v", found, want)
 	}

@@ -5,21 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
+	"net/url"
 	"sort"
-	"strconv"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/netretry"
 )
-
-type GH func(ctx context.Context, args ...string) ([]byte, error)
-
-func ExecGH(path string) GH {
-	return func(ctx context.Context, args ...string) ([]byte, error) {
-		return exec.CommandContext(ctx, path, args...).Output()
-	}
-}
 
 type Options struct {
 	Repo        string
@@ -57,7 +49,11 @@ type Report struct {
 	Branch     string `json:"branch"`
 	Conclusion string `json:"conclusion"`
 	Runs       []Run  `json:"runs"`
+
+	RateLimitedUntil *time.Time `json:"rateLimitedUntil,omitempty"`
 }
+
+const DefaultInterval = time.Minute
 
 const (
 	ExitSuccess = 0
@@ -80,7 +76,7 @@ func (r Report) ExitCode() int {
 
 func (o *Options) fill() {
 	if o.Interval <= 0 {
-		o.Interval = 30 * time.Second
+		o.Interval = DefaultInterval
 	}
 	if o.Timeout <= 0 {
 		o.Timeout = time.Hour
@@ -106,69 +102,54 @@ func (o *Options) fill() {
 
 func Wait(ctx context.Context, gh GH, o Options) (Report, error) {
 	o.fill()
-	call := func(args ...string) ([]byte, error) {
-		var out []byte
-		err := netretry.Do(ctx, o.Net, func() error {
-			var err error
-			out, err = gh(ctx, args...)
-			return err
-		})
-		return out, err
-	}
 	if o.Repo == "" {
 		return Report{}, errors.New("ci-wait: --repo is required")
 	}
-	if o.PR > 0 {
-		out, err := call("pr", "view", strconv.Itoa(o.PR), "--repo", o.Repo, "--json", "headRefName,headRefOid")
-		if err != nil {
-			return Report{}, fmt.Errorf("gh pr view: %w", err)
-		}
-		var pr struct {
-			HeadRefName string `json:"headRefName"`
-			HeadRefOid  string `json:"headRefOid"`
-		}
-		if err := json.Unmarshal(out, &pr); err != nil || pr.HeadRefOid == "" {
-			return Report{}, errors.New("gh pr view: unexpected JSON")
-		}
-		o.SHA, o.Branch = pr.HeadRefOid, pr.HeadRefName
+	host, repo, err := splitRepo(o.Repo)
+	if err != nil {
+		return Report{}, err
 	}
-	if o.SHA == "" || o.Branch == "" {
+	if o.PR <= 0 && (o.SHA == "" || o.Branch == "") {
 		return Report{}, errors.New("ci-wait: give --pr, or both --sha and --branch")
 	}
-	rep := Report{Repo: o.Repo, PR: o.PR, SHA: o.SHA, Branch: o.Branch}
 	start := o.Now()
-	for {
-		out, err := call("run", "list", "--repo", o.Repo, "--branch", o.Branch, "--limit", "50",
-			"--json", "databaseId,headSha,status,conclusion,workflowName,url")
+	rep := Report{Repo: o.Repo, PR: o.PR, SHA: o.SHA, Branch: o.Branch}
+	w := &waiter{gh: gh, o: o, host: host, deadline: start.Add(o.Timeout), rep: &rep}
+	if o.PR > 0 {
+		out, err := w.get(ctx, fmt.Sprintf("repos/%s/pulls/%d", repo, o.PR))
+		if errors.Is(err, errTimedOut) {
+			rep.Conclusion = "timeout"
+			return rep, nil
+		}
 		if err != nil {
-			return rep, fmt.Errorf("gh run list: %w", err)
+			return Report{}, fmt.Errorf("read pull request: %w", err)
 		}
-		var all []struct {
-			ID         int64  `json:"databaseId"`
-			HeadSha    string `json:"headSha"`
-			Status     string `json:"status"`
-			Conclusion string `json:"conclusion"`
-			Workflow   string `json:"workflowName"`
-			URL        string `json:"url"`
+		var pr struct {
+			Head struct {
+				Ref string `json:"ref"`
+				SHA string `json:"sha"`
+			} `json:"head"`
 		}
-		if err := json.Unmarshal(out, &all); err != nil {
-			return rep, errors.New("gh run list: unexpected JSON")
+		if err := json.Unmarshal(out, &pr); err != nil || pr.Head.SHA == "" || pr.Head.Ref == "" {
+			return Report{}, errors.New("read pull request: unexpected JSON")
 		}
-		latest := map[string]*Run{}
-		for _, r := range all {
-			if r.HeadSha != o.SHA {
-				continue
-			}
-			cur, ok := latest[r.Workflow]
-			if ok && cur.ID > r.ID {
-				cur.Superseded = append(cur.Superseded, r.ID)
-				continue
-			}
-			nr := &Run{ID: r.ID, Workflow: r.Workflow, Status: r.Status, Conclusion: r.Conclusion, URL: r.URL}
-			if ok {
-				nr.Superseded = append(cur.Superseded, cur.ID)
-			}
-			latest[r.Workflow] = nr
+		rep.SHA, rep.Branch = pr.Head.SHA, pr.Head.Ref
+	}
+	listPath := fmt.Sprintf("repos/%s/actions/runs?%s", repo, url.Values{
+		"branch": {rep.Branch}, "per_page": {"50"}, "exclude_pull_requests": {"true"},
+	}.Encode())
+	latest := map[string]*Run{}
+	for {
+		out, err := w.get(ctx, listPath)
+		if errors.Is(err, errTimedOut) {
+			rep.Conclusion, rep.Runs = "timeout", sortedRuns(latest)
+			return rep, nil
+		}
+		if err != nil {
+			return rep, fmt.Errorf("list workflow runs: %w", err)
+		}
+		if latest, err = newestRuns(out, rep.SHA); err != nil {
+			return rep, err
 		}
 		elapsed := o.Now().Sub(start)
 		if len(latest) == 0 && elapsed >= o.NoRunsAfter {
@@ -182,41 +163,113 @@ func Wait(ctx context.Context, gh GH, o Options) (Report, error) {
 			}
 		}
 		if done {
-			rep.Runs = nil
-			names := make([]string, 0, len(latest))
-			for n := range latest {
-				names = append(names, n)
-			}
-			sort.Strings(names)
+			rep.Runs = sortedRuns(latest)
 			rep.Conclusion = "success"
-			for _, n := range names {
-				r := latest[n]
-				if out, err := call("run", "view", strconv.FormatInt(r.ID, 10), "--repo", o.Repo, "--json", "jobs"); err == nil {
-					var v struct {
-						Jobs []Job `json:"jobs"`
-					}
-					if json.Unmarshal(out, &v) == nil {
-						r.Jobs = v.Jobs
-					}
-				}
+			for _, r := range rep.Runs {
 				if !passing(r.Conclusion) {
 					rep.Conclusion = "failure"
 				}
-				rep.Runs = append(rep.Runs, *r)
+			}
+			for i := range rep.Runs {
+				jobs, err := w.jobs(ctx, repo, rep.Runs[i].ID)
+				if errors.Is(err, errTimedOut) {
+					o.Log("the result is known, but GitHub's API rate limit left out some job names")
+					break
+				}
+				if ctx.Err() != nil {
+					return rep, ctx.Err()
+				}
+				rep.Runs[i].Jobs = jobs
 			}
 			return rep, nil
 		}
 		if elapsed >= o.Timeout {
-			rep.Conclusion = "timeout"
-			for _, r := range latest {
-				rep.Runs = append(rep.Runs, *r)
-			}
+			rep.Conclusion, rep.Runs = "timeout", sortedRuns(latest)
 			return rep, nil
 		}
-		o.Log(fmt.Sprintf("waiting on %d workflow run(s) for %.7s", len(latest), o.SHA))
+		o.Log(fmt.Sprintf("waiting on %d workflow run(s) for %.7s", len(latest), rep.SHA))
 		o.Sleep(ctx, o.Interval)
 		if ctx.Err() != nil {
 			return rep, ctx.Err()
+		}
+	}
+}
+
+func splitRepo(name string) (host, repo string, err error) {
+	parts := strings.Split(name, "/")
+	for _, part := range parts {
+		if part == "" || part != url.PathEscape(part) {
+			return "", "", errors.New("ci-wait: --repo must be owner/name")
+		}
+	}
+	switch len(parts) {
+	case 2:
+		return "", name, nil
+	case 3:
+		return parts[0], parts[1] + "/" + parts[2], nil
+	}
+	return "", "", errors.New("ci-wait: --repo must be owner/name")
+}
+
+func newestRuns(out []byte, sha string) (map[string]*Run, error) {
+	var list struct {
+		Runs *[]struct {
+			ID         int64  `json:"id"`
+			HeadSHA    string `json:"head_sha"`
+			Status     string `json:"status"`
+			Conclusion string `json:"conclusion"`
+			Workflow   string `json:"name"`
+			URL        string `json:"html_url"`
+		} `json:"workflow_runs"`
+	}
+	if err := json.Unmarshal(out, &list); err != nil || list.Runs == nil {
+		return nil, errors.New("list workflow runs: unexpected JSON")
+	}
+	latest := map[string]*Run{}
+	for _, r := range *list.Runs {
+		if r.HeadSHA != sha {
+			continue
+		}
+		cur, ok := latest[r.Workflow]
+		if ok && cur.ID > r.ID {
+			cur.Superseded = append(cur.Superseded, r.ID)
+			continue
+		}
+		nr := &Run{ID: r.ID, Workflow: r.Workflow, Status: r.Status, Conclusion: r.Conclusion, URL: r.URL}
+		if ok {
+			nr.Superseded = append(cur.Superseded, cur.ID)
+		}
+		latest[r.Workflow] = nr
+	}
+	return latest, nil
+}
+
+func sortedRuns(latest map[string]*Run) []Run {
+	var runs []Run
+	for _, r := range latest {
+		runs = append(runs, *r)
+	}
+	sort.Slice(runs, func(i, j int) bool { return runs[i].Workflow < runs[j].Workflow })
+	return runs
+}
+
+func (w *waiter) jobs(ctx context.Context, repo string, run int64) ([]Job, error) {
+	var jobs []Job
+	for page := 1; ; page++ {
+		out, err := w.get(ctx, fmt.Sprintf("repos/%s/actions/runs/%d/jobs?per_page=100&page=%d", repo, run, page))
+		if err != nil {
+			return jobs, err
+		}
+		var list struct {
+			Total int   `json:"total_count"`
+			Jobs  []Job `json:"jobs"`
+		}
+		if err := json.Unmarshal(out, &list); err != nil {
+			return jobs, errors.New("list jobs: unexpected JSON")
+		}
+		jobs = append(jobs, list.Jobs...)
+		if len(list.Jobs) == 0 || len(jobs) >= list.Total {
+			return jobs, nil
 		}
 	}
 }

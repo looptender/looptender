@@ -394,7 +394,7 @@ func (s *studioAPI) serveWorkEventsStream(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if _, _, err := s.work.find(loopKey, laneID); err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		http.Error(w, err.Error(), studioLaneErrorStatus(err, http.StatusNotFound))
 		return
 	}
 	s.mu.Lock()
@@ -545,11 +545,7 @@ func (s *studioAPI) serveWorkPost(w http.ResponseWriter, r *http.Request, h *pan
 		}
 		prep, err := s.work.prepareAction(loopKey, laneID, req)
 		if err != nil {
-			code := http.StatusBadRequest
-			if errors.Is(err, errStudioNoLane) {
-				code = http.StatusNotFound
-			}
-			http.Error(w, err.Error(), code)
+			http.Error(w, err.Error(), studioLaneErrorStatus(err, http.StatusBadRequest))
 			return
 		}
 		token, err := panelRandom(32)

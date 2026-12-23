@@ -227,16 +227,6 @@ func standardList() (view standardListView) {
 	return view
 }
 
-func agentEffort(a config.Agent) string {
-	switch {
-	case a.BB != nil:
-		return a.BB.Reasoning
-	case a.Claude != nil:
-		return a.Claude.Effort
-	}
-	return ""
-}
-
 func routeEnter(l config.Loop, c config.Candidate) string {
 	switch {
 	case c.BB != nil && c.BB.NewThread:
@@ -282,7 +272,7 @@ func loopRoutes(ref routeLoopRef, now time.Time) loopRoutesView {
 	st, _ := state.Load(l.StateDir)
 	view.Current = st.Target()
 	view.Can, view.CanReason = loopCan(cfg, view.Current)
-	view.First = &loopRouteRow{ID: state.Primary, Provider: l.Provider, Model: l.Agent.Model(), Effort: agentEffort(l.Agent), Group: l.Group, Enter: "first", Source: "loop", Current: view.Current == state.Primary, Healthy: true}
+	view.First = &loopRouteRow{ID: state.Primary, Provider: l.Provider, Model: l.Agent.Model(), Effort: l.Agent.Effort(), Group: l.Group, Enter: "first", Source: "loop", Current: view.Current == state.Primary, Healthy: true}
 	fb, outside := supervise.EffectiveRoutes(cfg, st)
 	if fb == nil {
 		return view
@@ -301,7 +291,7 @@ func loopRoutes(ref routeLoopRef, now time.Time) loopRoutesView {
 		view.Redundancy = &summary
 	}
 	for _, c := range fb.Candidates {
-		row := loopRouteRow{ID: c.ID, Provider: c.Provider, Model: c.Model(), Effort: agentEffort(c.Agent), Group: c.Group, Enter: routeEnter(l, c), Source: view.List, Current: c.ID == view.Current, Disabled: c.Disabled}
+		row := loopRouteRow{ID: c.ID, Provider: c.Provider, Model: c.Model(), Effort: c.Agent.Effort(), Group: c.Group, Enter: routeEnter(l, c), Source: view.List, Current: c.ID == view.Current, Disabled: c.Disabled}
 		row.NotInList = outside && row.Current
 		if row.NotInList {
 			view.Warnings = append(view.Warnings, fmt.Sprintf("the loop is on route %q, which is no longer in its list; it stays there until the ordinary rules move it", c.ID))

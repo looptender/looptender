@@ -150,7 +150,9 @@ occurrence starts one fresh headless session of the route's provider
 (`claude-code` or `codex`) in the working directory, with the route's model,
 effort and account directory. A route that names no effort leaves it to that
 account's own setting. Claude Code lets a `CLAUDE_CODE_EFFORT_LEVEL` variable in
-the executor's environment override the route's effort. One attempt runs at a time; nothing is retried. The agent runs in
+the executor's environment override the route's effort
+([its documentation](https://code.claude.com/docs/en/env-vars)); the same is true
+of [a loop's routes](routes.md). One attempt runs at a time; nothing is retried. The agent runs in
 its own process group, so it can outlive an executor that died; on macOS and
 Linux no schedule runs while such an agent is still alive, until it ends or you
 reconcile its occurrence. Windows has no such check yet.
@@ -188,7 +190,7 @@ schedules card.
 
 ## Command schedules
 
-A command schedule runs one fixed Looptender command directly. It starts no
+**Unreleased.** A command schedule runs one fixed Looptender command directly. It starts no
 agent session and creates no conversation. The command comes from a closed
 list that Looptender defines; this version has one, `cortex-audit-turns`, the
 daily [Cortex turn audit](cortex-audit-turns.md) for one registered Cortex

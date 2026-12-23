@@ -326,6 +326,7 @@ func doctor(e env, args []string, run doctorRun) int {
 		if r.Archived == nil {
 			doctorBillingEnvironment(&r, id, a, os.LookupEnv, billing)
 			doctorAccountBilling(&r, id, a)
+			doctorCoordinatorAllowList(&r, id, a, cfg.Loop)
 		}
 		if a.BB != nil {
 			hasBB = true
@@ -565,6 +566,8 @@ func doctorFailedChecks(r *doctorReport, st state.File, stateReadable bool) {
 		r.add("supervisor.failed_checks", "unavailable", "Check history is unavailable.", "")
 	case st.FailedChecks == 0:
 		r.add("supervisor.failed_checks", "ok", "The last recorded check completed.", "")
+	case st.LastCheck != nil && st.LastCheck.Outcome == "succeeded" && st.LastCheck.ObservedState == "unknown":
+		r.add("supervisor.failed_checks", "warning", fmt.Sprintf("The last %d recorded checks in a row failed to observe or act, since %s; the last one read the agent's state as unknown.", st.FailedChecks, st.FailedSince.Format(time.RFC3339)), "Find out why the agent's status cannot be told: run the status command or the provider CLI the loop uses. Nothing is sent while the state is unknown.")
 	default:
 		r.add("supervisor.failed_checks", "warning", fmt.Sprintf("The last %d recorded checks in a row failed to observe or act, since %s.", st.FailedChecks, st.FailedSince.Format(time.RFC3339)), "Run `looptender status` for the reason of the last check and read the errors in the run log; fix the provider CLI, network or repository it names.")
 	}

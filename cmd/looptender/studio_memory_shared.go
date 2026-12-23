@@ -33,8 +33,6 @@ var (
 	studioSharedRevisionLine = regexp.MustCompile(`^Revision:\s*([0-9]+(?:\.[0-9]+)*)(?:\s*[—–-]+\s*(\d{4}-\d{2}-\d{2}))?`)
 	studioSharedReceiptLine  = regexp.MustCompile(`^\s*[-*]\s+([0-9]+(?:\.[0-9]+)*)\s+[—–-]+\s+(.+?)\s+[—–-]+\s+(\d{4}-\d{2}-\d{2})\b`)
 	studioSharedThreadID     = regexp.MustCompile(`^[a-z]+_[a-z0-9]+$`)
-	errStudioMemoryNoShared  = studioMemoryError("No shared rules file.")
-	errStudioMemoryShareRead = studioMemoryError("The shared rules file cannot be read safely.")
 )
 
 type studioSharedPaths struct {
@@ -52,6 +50,11 @@ func studioSharedRulesPaths() (studioSharedPaths, bool) {
 	projects, err := cortexProjectsRoot()
 	if err != nil {
 		return studioSharedPaths{}, false
+	}
+	if choice.Source == cortexRootFromEnv {
+		if info, err := os.Stat(projects); err != nil || !info.IsDir() {
+			return studioSharedPaths{}, false
+		}
 	}
 	roots := []string{filepath.Dir(filepath.Clean(choice.Path))}
 	if resolved := filepath.Dir(projects); resolved != roots[0] {
@@ -115,14 +118,26 @@ func (p studioSharedPaths) trim(text string) string {
 	return text
 }
 
+func studioSharedRulesAbsent(file string) bool {
+	for p := file; ; p = filepath.Dir(p) {
+		info, err := os.Lstat(p)
+		if err == nil {
+			return p != file && info.IsDir()
+		}
+		if !os.IsNotExist(err) || p == filepath.Dir(p) {
+			return false
+		}
+	}
+}
+
 func (m *studioMemory) MemoryShared(_ context.Context) (json.RawMessage, error) {
 	paths, ok := studioSharedRulesPaths()
 	if !ok {
-		return nil, errStudioMemoryNoShared
+		return nil, errStudioMemoryShareRead
 	}
 	data, err := readCortexRecordFile(paths.file, studioSharedMaxBytes)
 	if err != nil {
-		if _, lerr := os.Lstat(paths.file); os.IsNotExist(lerr) {
+		if studioSharedRulesAbsent(paths.file) {
 			return nil, errStudioMemoryNoShared
 		}
 		return nil, errStudioMemoryShareRead
@@ -136,8 +151,11 @@ func (m *studioMemory) MemoryShared(_ context.Context) (json.RawMessage, error) 
 	} else {
 		doc.ModifiedAt = doc.ReadAt
 	}
-	_, projects, _ := m.loadFor("")
-	for _, p := range projects {
+	links, _ := m.links()
+	for _, p := range links.projects {
+		if p.unread {
+			continue
+		}
 		raw, err := readCortexRecordFile(filepath.Join(p.dir, studioSharedReceiptsFile), studioSharedMaxBytes)
 		if err != nil {
 			continue

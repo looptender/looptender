@@ -313,8 +313,11 @@ func validate(r Record) error {
 		return invalid("status")
 	}
 	switch r.Provenance.Kind {
-	case ProvenanceAgentClaim, ProvenanceRecordedPersonStatement, ProvenanceControlReference, ProvenanceArtifactReceipt:
+	case ProvenanceAgentClaim, ProvenanceRecordedPersonStatement, ProvenanceControlReference, ProvenanceArtifactReceipt, ProvenanceImport:
 	default:
+		return invalid("provenance.kind")
+	}
+	if (r.Provenance.Kind == ProvenanceImport) != (r.SchemaVersion == ImportSchemaVersion) {
 		return invalid("provenance.kind")
 	}
 	for _, f := range []struct {

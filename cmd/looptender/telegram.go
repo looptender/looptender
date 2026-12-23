@@ -294,7 +294,7 @@ func telegramSetupCommand(e env, args []string, stdin io.Reader) int {
 
 	fmt.Fprintf(e.stdout, "Paired @%s with chat %d (mode: %s).\n", me.Username, matched.ChatID, mode)
 	fmt.Fprintln(e.stdout, "Pairing does not start the incoming poller. Outgoing alerts are separate; configure loop.report.format: telegram for ongoing loop alerts.")
-	printTelegramPollerGuidance(e.stdout, dir)
+	printTelegramPollerGuidance(e.stdout, dir, true)
 	return exitOK
 }
 
@@ -378,12 +378,12 @@ func telegramStatusCommand(e env, args []string) int {
 		fmt.Fprintf(e.stdout, "Notices: %s %s\n", text, fix)
 	}
 	fmt.Fprintln(e.stdout, "Outgoing alerts: pairing is saved; delivery and loop report configuration are not checked here.")
-	printTelegramPollerGuidance(e.stdout, dir)
+	printTelegramPollerGuidance(e.stdout, dir, true)
 	fmt.Fprintf(e.stdout, "Paired at: %s\n", v.PairedAt)
 	return exitOK
 }
 
-func printTelegramPollerGuidance(w io.Writer, dir string) {
+func printTelegramPollerGuidance(w io.Writer, dir string, withService bool) {
 	v := telegramPollerStatus(dir)
 	switch v.State {
 	case pollerUnknown:
@@ -395,9 +395,19 @@ func printTelegramPollerGuidance(w io.Writer, dir string) {
 	default:
 		fmt.Fprintln(w, "Poller: not running; /status, /help and phone buttons receive no response. Outgoing alerts can still be sent separately.")
 	}
+	state, command := serviceUnknown, ""
+	if withService {
+		state, command = telegramServiceState()
+	}
+	switch {
+	case state == serviceLoadedUntilRestart:
+		fmt.Fprintln(w, "Service: loaded by an earlier version, and not expected to load again after a restart. Install it again, yourself, in Terminal: "+command)
+	case state == serviceAbsent && v.State == pollerStopped:
+		fmt.Fprintln(w, "Service: installed but not loaded, for example after a restart. Load it yourself, in Terminal: "+command)
+	}
 	if v.State == pollerUnknown || v.State == pollerStopped {
 		fmt.Fprintln(w, "Next, after pairing: run it yourself in a terminal: looptender telegram poll")
-		fmt.Fprintln(w, "For background polling on macOS/Linux: looptender telegram service install")
+		fmt.Fprintln(w, "For background polling on macOS/Linux: "+telegramInstallCommand())
 		fmt.Fprintln(w, "Inspect background setup with: looptender telegram service status")
 		fmt.Fprintln(w, "Use the same --dir for custom pairing storage and --registry for a custom loop registry on poll/service commands.")
 		fmt.Fprintln(w, "Polling and service installation refuse BB threads and supervised sessions; do not remove their origin markers.")

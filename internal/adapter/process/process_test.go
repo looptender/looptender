@@ -2,10 +2,13 @@ package process
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/looptender/looptender/internal/envvar"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -13,6 +16,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/evidence"
 	"github.com/looptender/looptender/internal/testexec"
 )
 
@@ -52,10 +56,61 @@ func TestObserveExitCodeMap(t *testing.T) {
 	if err != nil || obs.State != decide.Error || obs.ErrorClass != decide.ErrRateLimit {
 		t.Errorf("%+v %v", obs, err)
 	}
-	a = New(config.Process{StatusCommand: []string{script(t, `exit 9`, "exit /b 9")}})
-	obs, _ = a.Observe(context.Background())
-	if obs.ErrorClass != decide.ErrUnknown {
-		t.Errorf("unmapped exit should be unknown, got %s", obs.ErrorClass)
+}
+
+func TestObserveFailedStatusCommand(t *testing.T) {
+	const words = "fictional words"
+	failed := decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, Evidence: evidence.Clean(evidence.Detail{Source: "process_exit", ExitCode: evidence.Number(9)})}
+	limited := failed
+	limited.ErrorClass = decide.ErrRateLimit
+	unverified := decide.Observation{State: decide.Unknown}
+	for name, tc := range map[string]struct {
+		stdout string
+		codes  map[int]string
+		want   decide.Observation
+	}{
+		"no output":                      {"", nil, unverified},
+		"no output, another code mapped": {"", map[int]string{8: "rate_limit"}, unverified},
+		"text":                           {words, nil, unverified},
+		"JSON without a state":           {`{"message":"` + words + `"}`, nil, unverified},
+		"JSON with an unknown state":     {`{"state":"` + words + `"}`, nil, unverified},
+		"JSON list":                      {`["idle"]`, nil, unverified},
+		"cut-off JSON":                   {`{"state":"idle"`, nil, unverified},
+		"active object":                  {`{"state":"active"}`, nil, unverified},
+		"idle object":                    {`{"state":"idle"}`, nil, unverified},
+		"pending object":                 {`{"state":"pending"}`, nil, unverified},
+		"stopping object":                {`{"state":"stopping"}`, nil, unverified},
+		"idle and gone":                  {`{"state":"idle","gone":true}`, nil, unverified},
+		"idle and awaiting input":        {`{"state":"idle","awaitingInput":true}`, nil, unverified},
+		"error and gone":                 {`{"state":"error","gone":true}`, nil, unverified},
+		"error and awaiting input":       {`{"state":"error","awaitingInput":true}`, nil, unverified},
+		"error object":                   {`{"state":"error"}`, nil, failed},
+		"error synonym":                  {`{"state":"failed"}`, nil, failed},
+		"error object with a class":      {`{"state":"error","errorClass":"rate_limit"}`, nil, failed},
+		"mapped, active object":          {`{"state":"active"}`, map[int]string{9: "rate_limit"}, limited},
+		"mapped, no output":              {"", map[int]string{9: "rate_limit"}, limited},
+		"mapped, text":                   {words, map[int]string{9: "rate_limit"}, limited},
+		"mapped to unknown, no output":   {"", map[int]string{9: "unknown"}, failed},
+		"mapped to unknown, text":        {words, map[int]string{9: "unknown"}, failed},
+		"mapped to unknown, idle object": {`{"state":"idle"}`, map[int]string{9: "unknown"}, failed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sh, bat := "exit 9", "exit /b 9"
+			if tc.stdout != "" {
+				sh, bat = "echo '"+tc.stdout+"'\nexit 9", "echo "+tc.stdout+"\r\nexit /b 9"
+			}
+			obs, err := New(config.Process{StatusCommand: []string{script(t, sh, bat)}, ExitCodes: tc.codes}).Observe(context.Background())
+			if !reflect.DeepEqual(obs, tc.want) || (err != nil) != (tc.want.State == decide.Unknown) {
+				t.Fatalf("got %+v, error %v; want %+v", obs, err, tc.want)
+			}
+			if err == nil {
+				return
+			}
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 9 || strings.Contains(err.Error(), words) {
+				t.Fatalf("the error must carry the exit and no output: %v", err)
+			}
+		})
 	}
 }
 
@@ -106,7 +161,7 @@ func TestStopUnsupported(t *testing.T) {
 }
 
 func TestEvidenceDistinguishesExitAndJSON(t *testing.T) {
-	a := New(config.Process{StatusCommand: []string{script(t, "exit 9", "exit /b 9")}})
+	a := New(config.Process{StatusCommand: []string{script(t, "exit 9", "exit /b 9")}, ExitCodes: map[int]string{9: "unknown"}})
 	o, err := a.Observe(context.Background())
 	if err != nil || o.Evidence.Source != "process_exit" || o.Evidence.ExitCode == nil || *o.Evidence.ExitCode != 9 || o.ErrorClass != decide.ErrUnknown {
 		t.Fatal(o, err)

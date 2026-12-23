@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -38,12 +39,8 @@ const (
 )
 
 var (
-	studioMemoryRecordID         = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
-	studioMemoryIndexLine        = regexp.MustCompile(`^\s*[-*]\s+\[([^\]]+)\]\(([^)\s]+)\)\s*(?:[—–-]+\s*)?(.*)$`)
-	errStudioMemoryNone    error = studioMemoryError("No memory store is named.")
-	errStudioMemoryNoStore error = studioMemoryError("No such memory store.")
-	errStudioMemoryUnread  error = studioMemoryError("The memory store cannot be read.")
-	errStudioMemoryNoEntry error = studioMemoryError("No such record.")
+	studioMemoryRecordID  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	studioMemoryIndexLine = regexp.MustCompile(`^\s*[-*]\s+\[([^\]]+)\]\(([^)\s]+)\)\s*(?:[—–-]+\s*)?(.*)$`)
 )
 
 type studioMemoryError string
@@ -57,6 +54,12 @@ type studioMemoryNote struct {
 
 type studioMemoryProject struct {
 	slug, name, dir string
+	unread          bool
+}
+
+type studioMemoryLinks struct {
+	projects               []studioMemoryProject
+	linkUnread, loopUnread bool
 }
 
 type studioMemoryStoreOption struct {
@@ -80,6 +83,7 @@ type studioMemoryIndexDoc struct {
 	Entries       []studio.IndexEntry       `json:"entries"`
 	Omitted       int                       `json:"omitted"`
 	SharedRules   *studio.SharedRulesLink   `json:"sharedRules,omitempty"`
+	Unread        []studioMemoryUnread      `json:"unread,omitempty"`
 }
 
 type studioMemoryStore struct {
@@ -95,6 +99,9 @@ type studioMemoryStore struct {
 	evalErr   error
 	recFiles  []cortexrecords.MarkdownFile
 	digests   map[string]string
+
+	largeNotes, largeRecords, unreadFiles int
+	fileLimit                             bool
 }
 
 type studioMemory struct {
@@ -102,9 +109,9 @@ type studioMemory struct {
 	now       func() time.Time
 	mu        sync.Mutex
 	at        time.Time
-	projects  []studioMemoryProject
-	stores    map[string]*studioMemoryStore
-	err       error
+	studioMemoryLinks
+	stores map[string]*studioMemoryStore
+	err    error
 }
 
 func newStudioMemory(directory string, now func() time.Time) *studioMemory {
@@ -114,36 +121,34 @@ func newStudioMemory(directory string, now func() time.Time) *studioMemory {
 	return &studioMemory{directory: directory, now: now, stores: map[string]*studioMemoryStore{}}
 }
 
+func (m *studioMemory) refresh() {
+	if m.at.IsZero() || time.Since(m.at) >= studioCacheFor {
+		m.studioMemoryLinks, m.err = readStudioMemoryLinks(m.directory)
+		m.stores = map[string]*studioMemoryStore{}
+		m.at = time.Now()
+	}
+}
+
+func (m *studioMemory) links() (studioMemoryLinks, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.refresh()
+	return m.studioMemoryLinks, m.err
+}
+
 func (m *studioMemory) loadFor(project string) (*studioMemoryStore, []studioMemoryProject, error) {
 	if project != "" && !studioMemoryRecordID.MatchString(project) {
 		return nil, nil, errStudioMemoryNoStore
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.at.IsZero() || time.Since(m.at) >= studioCacheFor {
-		m.projects, m.err = studioMemoryProjects(m.directory)
-		m.stores = map[string]*studioMemoryStore{}
-		m.at = time.Now()
-	}
+	m.refresh()
 	if m.err != nil {
 		return nil, nil, m.err
 	}
-	if len(m.projects) == 0 {
-		return nil, nil, errStudioMemoryNone
-	}
-	picked := m.projects[0]
-	if project != "" {
-		found := false
-		for _, p := range m.projects {
-			if p.slug == project {
-				picked = p
-				found = true
-				break
-			}
-		}
-		if !found {
-			return nil, nil, errStudioMemoryNoStore
-		}
+	picked, err := m.pick(project)
+	if err != nil {
+		return nil, nil, err
 	}
 	if s, ok := m.stores[picked.slug]; ok {
 		return s, m.projects, nil
@@ -176,64 +181,71 @@ func studioMemorySlug(name string) string {
 	return s
 }
 
-func studioMemoryProjects(directory string) ([]studioMemoryProject, error) {
+func readStudioMemoryLinks(directory string) (studioMemoryLinks, error) {
+	var links studioMemoryLinks
 	dir, err := registryDirectory(directory)
 	if err != nil {
-		return nil, errStudioMemoryUnread
+		return links, errStudioMemoryUnread
 	}
 	f, err := registry.Load(dir)
 	if err != nil {
-		return nil, errStudioMemoryUnread
+		return links, errStudioMemoryUnread
 	}
 	named := map[string][]string{}
 	for _, e := range f.Entries {
-		cfg, ok := clientConfig(e)
-		if !ok {
+		ref, err := control.LoadMemoryDir(e.StateDir)
+		if err != nil {
+			links.linkUnread = true
 			continue
 		}
-		ref, err := control.LoadMemoryDir(cfg.Loop.StateDir)
-		if err != nil || ref == nil {
+		if ref == nil {
+			if _, ok := clientConfig(e); !ok {
+				links.loopUnread = true
+			}
 			continue
 		}
-		named[filepath.Clean(ref.Path)] = memoryDirForbiddenRoots(cfg)
+		named[filepath.Clean(ref.Path)] = memoryDirForbiddenRootsFor(e.StateDir, filepath.Dir(e.ConfigPath))
 	}
-	if len(named) == 0 {
-		return nil, errStudioMemoryNone
-	}
-	paths := make([]string, 0, len(named))
-	for p := range named {
-		paths = append(paths, p)
-	}
-	sort.Strings(paths)
-	raw := make([]studioMemoryProject, 0, len(paths))
-	for _, p := range paths {
-		if observeMemoryDir(p, named[p]).State != control.MemoryDirPresent {
-			continue
-		}
+	for p, roots := range named {
 		name := studioMemoryName(p)
-		raw = append(raw, studioMemoryProject{slug: studioMemorySlug(name), name: name, dir: p})
+		present := observeMemoryDir(p, roots).State == control.MemoryDirPresent
+		links.projects = append(links.projects, studioMemoryProject{slug: studioMemorySlug(name), name: name, dir: p, unread: !present})
 	}
-	if len(raw) == 0 {
-		return nil, errStudioMemoryUnread
-	}
-	sort.Slice(raw, func(i, j int) bool {
-		if raw[i].slug != raw[j].slug {
-			return raw[i].slug < raw[j].slug
+	sort.Slice(links.projects, func(i, j int) bool {
+		a, b := links.projects[i], links.projects[j]
+		if a.slug != b.slug {
+			return a.slug < b.slug
 		}
-		return raw[i].dir < raw[j].dir
+		return a.dir < b.dir
 	})
 	used := map[string]int{}
-	out := make([]studioMemoryProject, 0, len(raw))
-	for _, p := range raw {
+	for i := range links.projects {
+		p := &links.projects[i]
 		used[p.slug]++
-		if used[p.slug] > 1 {
-			suffix := "-" + studioMemoryItoa(used[p.slug])
+		if n := used[p.slug]; n > 1 {
+			suffix := "-" + studioMemoryItoa(n)
 			p.slug += suffix
 			p.name += suffix
 		}
-		out = append(out, p)
 	}
-	return out, nil
+	return links, nil
+}
+
+func (l studioMemoryLinks) pick(slug string) (studioMemoryProject, error) {
+	i := 0
+	if slug != "" {
+		i = slices.IndexFunc(l.projects, func(p studioMemoryProject) bool { return p.slug == slug })
+	}
+	found := i >= 0 && i < len(l.projects)
+	switch {
+	case found && l.projects[i].unread, slug == "" && l.linkUnread, !found && (l.linkUnread || l.loopUnread):
+		return studioMemoryProject{}, errStudioMemoryUnread
+	case len(l.projects) == 0:
+		return studioMemoryProject{}, errStudioMemoryNone
+	case !found:
+		return studioMemoryProject{}, errStudioMemoryNoStore
+	}
+	return l.projects[i], nil
 }
 
 func studioLoopMemoryProjectName(stateDir string) (string, bool) {
@@ -277,27 +289,30 @@ func studioNoteID(rel string) string {
 }
 
 func readStudioMemoryDir(p studioMemoryProject, now time.Time) (*studioMemoryStore, error) {
-	files, _, err := acquireCortexRecall(p.dir)
+	files, err := acquireStudioMemory(p.dir)
 	if err != nil {
 		return nil, errStudioMemoryUnread
 	}
-	s := buildStudioMemoryStore(p.dir, files, now)
+	s := buildStudioMemory(p.dir, files, now)
 	s.slug = p.slug
 	s.name = p.name
 	return s, nil
 }
 
 func buildStudioMemoryStore(dir string, files []cortexrecall.File, now time.Time) *studioMemoryStore {
-	s := &studioMemoryStore{slug: studioMemorySlug(studioMemoryName(dir)), name: studioMemoryName(dir), readAt: now, files: files,
+	return buildStudioMemory(dir, studioMemoryFiles{searched: files}, now)
+}
+
+func buildStudioMemory(dir string, read studioMemoryFiles, now time.Time) *studioMemoryStore {
+	s := &studioMemoryStore{slug: studioMemorySlug(studioMemoryName(dir)), name: studioMemoryName(dir), readAt: now, files: read.searched,
+		largeNotes: read.largeNotes, largeRecords: len(read.largeRecords), unreadFiles: read.unread, fileLimit: read.fileLimit,
 		notePaths: map[string]int{}, noteIDs: map[string]int{}, recordIDs: map[string]int{}, digests: map[string]string{}}
 	var naturalIDs []string
-	for _, f := range files {
+	for _, f := range append(append([]cortexrecall.File(nil), read.searched...), read.largeRecords...) {
 		sum := sha256.Sum256(f.Content)
 		s.digests[f.Path] = "sha256:" + hex.EncodeToString(sum[:])
 		if cortexrecords.HasRecordFence(f.Content) {
-			if len(s.recFiles) < cortexrecords.MaxFiles {
-				s.recFiles = append(s.recFiles, cortexrecords.MarkdownFile{RelativePath: f.Path, Content: f.Content})
-			}
+			s.recFiles = append(s.recFiles, cortexrecords.MarkdownFile{RelativePath: f.Path, Content: f.Content})
 			continue
 		}
 		if f.Path == studioMemoryIndexFile {
@@ -314,7 +329,7 @@ func buildStudioMemoryStore(dir string, files []cortexrecall.File, now time.Time
 		result, err := cortexrecords.Evaluate(s.recFiles)
 		if err != nil {
 			s.evalErr = err
-		} else {
+		} else if s.unreadFiles == 0 && !s.fileLimit {
 			s.records = result.Records
 			for i, r := range s.records {
 				s.recordIDs[r.ID] = i
@@ -455,7 +470,7 @@ func (s *studioMemoryStore) index(projects []studioMemoryProject) studioMemoryIn
 		stores = append(stores, studioMemoryStoreOption{Slug: p.slug, Name: p.name})
 	}
 	out := studioMemoryIndexDoc{SchemaVersion: studioSchemaVersion, ReadAt: s.readAt, File: studioMemoryIndexFile, Entries: []studio.IndexEntry{},
-		Store: studioMemoryStoreDoc{Slug: s.slug, Name: s.name, Records: s.recordCount(), Reach: "loopback"}, Stores: stores}
+		Store: studioMemoryStoreDoc{Slug: s.slug, Name: s.name, Records: s.recordCount(), Reach: "loopback"}, Stores: stores, Unread: s.unreadForIndex()}
 	var content []byte
 	for _, f := range s.files {
 		if f.Path == studioMemoryIndexFile {
@@ -495,9 +510,9 @@ func studioMemoryQuery(q string) string {
 	return studioClip(strings.TrimSpace(strings.ToValidUTF8(q, "")), studioMemoryMaxQuery)
 }
 
-func (s *studioMemoryStore) recall(q string) studio.MemoryRecall {
+func (s *studioMemoryStore) recall(q string) studioMemoryRecallDoc {
 	q = studioMemoryQuery(q)
-	out := studio.MemoryRecall{SchemaVersion: studioSchemaVersion, Query: q, Results: []studio.RecallResult{}}
+	out := studioMemoryRecallDoc{MemoryRecall: studio.MemoryRecall{SchemaVersion: studioSchemaVersion, Query: q, Results: []studio.RecallResult{}}, Unread: s.unreadForSearch()}
 	if q == "" {
 		return out
 	}
@@ -542,8 +557,8 @@ func studioDueTrigger(f *cortexrecords.FireOn) string {
 
 func (s *studioMemoryStore) due() (studio.MemoryDue, error) {
 	out := studio.MemoryDue{SchemaVersion: studioSchemaVersion, ReadAt: s.readAt, Items: []studio.DueItem{}}
-	if s.evalErr != nil {
-		return out, errStudioMemoryUnread
+	if err := s.unreadError(nil); err != nil {
+		return out, err
 	}
 	if len(s.recFiles) == 0 {
 		return out, nil
@@ -575,8 +590,8 @@ func (s *studioMemoryStore) due() (studio.MemoryDue, error) {
 	return out, nil
 }
 
-func (s *studioMemoryStore) decisions() studio.MemoryDecisions {
-	out := studio.MemoryDecisions{SchemaVersion: studioSchemaVersion, Items: []studio.DecisionItem{}}
+func (s *studioMemoryStore) decisions() studioMemoryDecisionsDoc {
+	out := studioMemoryDecisionsDoc{MemoryDecisions: studio.MemoryDecisions{SchemaVersion: studioSchemaVersion, Items: []studio.DecisionItem{}}, Unread: s.unread()}
 	var picked []cortexrecords.EvaluatedRecord
 	for _, r := range s.records {
 		if r.Kind == cortexrecords.KindPersonDecision && studioRecordStatus(r) == "current" {
@@ -631,7 +646,7 @@ func (s *studioMemoryStore) recordDoc(id string) (studio.MemoryRecord, error) {
 			Provenance: studio.Provenance{Source: "memory note", RecordedAt: n.at, File: n.path, Digest: s.digests[n.path]},
 			Supersedes: []studio.RecordRef{}, SupersededBy: []studio.RecordRef{}, Related: []studio.RecordRef{}}, nil
 	}
-	return studio.MemoryRecord{}, errStudioMemoryNoEntry
+	return studio.MemoryRecord{}, s.unreadError(errStudioMemoryNoEntry)
 }
 
 func studioMemoryJSON(doc any, err error) (json.RawMessage, error) {

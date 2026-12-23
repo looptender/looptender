@@ -264,11 +264,9 @@ Rules:
     also held is in both lists, for two separate reasons.
   - Approvals stay in `needsYou`, because they wait for a person. Studio's own
     To review list shows them beside these items.
-  - The field is not in
-    [`studio-api.schema.json`](studio-api.schema.json) yet: that file must
-    equal the pinned Studio's copy, so the field joins it when core pins a
-    Studio build that reads it. Until then Studio works these items out itself
-    from `sends`, by the same rule.
+  - Studio shows this list on Overview as served and works nothing out from
+    `sends`, so with an older core it lists no loop near its wake limit. The
+    field is in the [schema](studio-api.schema.json).
 - `state` values are the panel's existing loop states (`supervising`,
   `waiting_for_you`, `paused`, `waiting_on_limit`, `not_checked_recently`,
   `off`, `finished`, `archived` and the others listed in the schema). Surfaces
@@ -1007,10 +1005,12 @@ account and route changes, and launching new lanes are refused remotely. See
 ## Memory (read-only)
 
 The documents behind the Memory page of Looptender Studio. The panel serves
-them from the existing Cortex code: the files are read as `cortex recall`
-reads them, search ranks files as `cortex recall --query` does, typed records
-are evaluated as `cortex records` evaluates them, and `due` uses `cortex due`
-at a wake. Nothing here adds search or writes.
+them from the existing Cortex code: search reads and ranks files as
+`cortex recall --query` does, typed records are read from files of up to 2 MiB
+and evaluated as `cortex records` evaluates them, and `due` uses `cortex due`
+at a wake. What could not be read is
+[said, not left out silently](#records-that-could-not-be-read). Nothing here
+adds search or writes.
 
 All six are `GET` only, behind the same guard and session as the rest of
 `api/v2`; a `POST` to any of them is a `405`. None writes, and none returns transcript text or prompt
@@ -1018,16 +1018,21 @@ text or a host path of its own; `file` is a name within the store, and
 `memory/shared` passes on paths written in the rules text, shortened as
 described under [Shared rules](#shared-rules).
 
-Which store: the core collects every distinct, stat-present Cortex memory
-directory named across registered loops, derives a deterministic slug (deduped
+Which store: the core collects every distinct Cortex memory directory named
+across registered loops, including one whose folder is absent now, derives a deterministic slug (deduped
 with `-2`, `-3`, …) and display name, and never returns host paths.
 `GET api/v2/memory/index` includes `store.slug` and `stores` (`[{slug, name},
 …]`) so Studio can switch between project memory stores. Every memory path
 accepts `?project=<slug>` (or `?slug=<slug>`), defaulting to the first project
 in sorted slug order when omitted. An unknown or invalid slug returns `404`
-("No such memory store."); when no loop names a readable store, every memory
-path except `memory/shared` returns `404` ("No memory store is named."). Ask's memory tools read the
-default (first sorted) store when multiple projects exist.
+("No such memory store."); when no loop names a store, every memory
+path except `memory/shared` returns `404` ("No memory store is named.").
+Studio's due badge reads the default store. It is hidden when that read says
+there is no store, or no such store, and shows "?" when the read failed. Ask's
+memory tools read the default (first sorted) store when multiple projects
+exist.
+[Not there, or not read](#not-there-or-not-read) says when a store cannot be
+read instead.
 
 Record ids follow `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` (`memoryRecordId` in
 the schema). A request for `record/<id>` with any other id, including one
@@ -1043,6 +1048,48 @@ system, so `..` cannot name a file outside the store.
 | `/s/<segment>/api/v2/memory/record/<id>` | `memoryRecord` | one record: claim, the person's words, provenance (source, time, author, file, digest), what it supersedes, what supersedes it, and related records |
 | `/s/<segment>/api/v2/memory/shared` | `memoryShared` | the shared owner rules beside the Cortex projects folder, one entry per numbered rule, with the revision, the file's modification time and each project's latest read receipt ([below](#shared-rules)) |
 | `/s/<segment>/api/v2/memory/imports` | `memoryImports` | context imports for the project: each run's state and counts, each proposal of a run still being reviewed, and each of the project's loops with whether it can take an import request ([below](#imported-memory)) |
+
+### Not there, or not read
+
+Studio drops what it showed when the core says a thing is not there, and keeps
+it, marked as not current, when a read failed. The core therefore gives one of
+these answers, always as a `404`, only after it read everything that could
+hold the thing:
+
+| Text | Meaning |
+| --- | --- |
+| `No memory store is named.` | every registered loop was read and none names a store |
+| `No such memory store.` | every registered loop was read and none names this store, or the slug is not a valid one |
+| `No such record.` | the store has no record or searchable note with this id |
+| `No shared rules file.` | the folder was reached and the file is not in it |
+| `No such lane.` | the loop is not registered, its lane records were read and this lane is not in them, or the key or lane id is not a valid one |
+
+Studio compares these texts exactly. They are part of the contract, listed
+together in `cmd/looptender/studio_answers.go`, and a test pins them. For a
+store that is not there, the Memory page shows one line saying so, with a link
+to Memory when other stores are named. For the shared rules file it says that
+there is none, and for a lane that Looptender has no record of it now. It
+offers no **Try again** for any of these.
+
+A failed read is a `503` with its own text: `The memory store cannot be
+read.`, `The shared rules file cannot be read safely.` or `The lane record
+cannot be read.` None names a path. For memory stores:
+
+- A named store whose folder is absent or cannot be used is a failed read: a
+  person linked it and has not unlinked it. It stays in `stores` and keeps its
+  slug.
+- The link is in the loop's state folder, so a store is still read when the
+  loop's configuration cannot be. `memory/imports` needs the configuration and
+  answers that the store cannot be read.
+- When a loop's link cannot be read, or a loop has no link and a configuration
+  that cannot be read, a store that is not found "cannot be read". Stores named
+  by other loops still answer by slug.
+- The default is the first named store, whether or not it can be read, so
+  another project's memory never takes its place while its folder is away. When
+  a link is there but cannot be read, any store could be the first, and the
+  default cannot be read either. A loop with no link does not block the
+  default: otherwise one registration left behind by a deleted folder would
+  close it for every project.
 
 What the store holds: each Markdown note without a `cortex-record` fence is
 one record (a note that only mentions the word stays a note), with the id of
@@ -1085,6 +1132,62 @@ Example `memory/index`:
   is no `POST` for them. Until the core has a person-confirmed action for a
   memory change, Studio shows them as "confirm on your device" and changes
   nothing.
+
+### Records that could not be read
+
+`memory/index`, `memory/recall` and `memory/decisions` carry `unread` when
+something was left out, and omit it when everything was read:
+
+```json
+{
+  "unread": [
+    {
+      "code": "unsupported_schema",
+      "project": "example-invoices",
+      "files": 3,
+      "refusedFiles": 1,
+      "file": "later.md",
+      "recordsLeftOut": true,
+      "text": "Records in example-invoices are not shown: 1 of its 3 record files cannot be read, \"later.md\" (unsupported_schema: a record uses a record version this build does not read; a newer Looptender may read it). Decisions, due items, search and the record count leave out all of this project's records, because an unread record could replace one of them."
+    }
+  ]
+}
+```
+
+| `code` | When | Effect |
+| --- | --- | --- |
+| a [record refusal code](cortex-records.md), such as `unsupported_schema` or `malformed_json` | the record check refuses a record, or the records as one set (more than 32 record files, for example) | `recordsLeftOut` is `true` |
+| `memory_scan_incomplete` | a file or folder could not be read, a file is over 2 MiB, or there are more than 512 memory files | `recordsLeftOut` is `true` |
+| `byte_limit` | files over 256 KiB, or past the 8 MiB that search reads in total | `recordsLeftOut` is `false`: their typed records are still read and counted, but `recall` does not search the files, and `index` does not count or list the plain notes among them |
+
+- With `recordsLeftOut`, every typed record of the project is left out, not
+  only the unread one. The unread record may supersede or conflict with any
+  other, so showing the rest could present a superseded decision as current.
+  Plain notes are still listed, searched and counted, so `store.records` is
+  then a count of notes only.
+- `files` is how many files are affected: all the project's record files when
+  a refusal leaves them out, otherwise the files that were not read. It is
+  absent when unknown. `refusedFiles` is how many of them are refused on their
+  own for this code, and `file` names the first, inside the store; both are
+  absent when each file is valid alone. The number of unread records is not
+  given, because reading stops at the first one refused.
+- `text` is a complete sentence to show as it is.
+- `memory/due` answers `503` with the same text when records are left out, and
+  so does `memory/record/<id>` for an id that is no note.
+- Studio's Memory page shows a short line above the search box for each thing
+  left out, with `text` under **Details**. When records are left out, the page
+  counts notes only and says that decisions are not shown and records were not
+  searched. A `byte_limit` notice on `recall` is shown under the results.
+- `unread` is in the [schema](studio-api.schema.json). An older core omits it.
+- A read that fails outright is a different case. Studio then names the list it
+  could not read, shows the error text with **Try again**, and never says that
+  the list is empty. After an earlier good read it keeps that index, due,
+  decisions, imports or shared rules list, marked "Not current", in its own
+  process memory until it stops. An answer that says a thing
+  [is not there](#not-there-or-not-read) is no failed read: Studio says so and
+  drops the list it kept.
+
+The `cortex` commands are unchanged: they refuse the whole input.
 
 ### Imported memory
 
@@ -1159,9 +1262,11 @@ Ask tool reads it.
   `- <revision> — <project> <thread id> — <YYYY-MM-DD>…` (the thread id
   optional) is a receipt; the
   document keeps each project's latest and drops thread ids.
-- No file is a `404` ("No shared rules file."). A file that is there but
-  cannot be read safely (a symbolic link on the path, not a regular file, or
-  over 256 KiB) is a `404` ("The shared rules file cannot be read safely.").
+- No file is a `404` ("No shared rules file."). A file that cannot be read
+  safely (a symbolic link on the path, even to a folder that is gone, not a
+  regular file, or over 256 KiB) is a `503` ("The shared rules file cannot be
+  read safely."). So is a Cortex folder that cannot be used, or one set with
+  `LOOPTENDER_CORTEX_ROOT` that is absent.
 - The file does not belong to a project, so `memory/shared` answers even when
   no loop names a memory store; the "No memory store is named." rule above
   applies to the other five paths. Receipts then are left out.
@@ -1309,7 +1414,10 @@ The documents behind a lane's detail on Studio's Work page. The read endpoints
 are `GET` only, behind the same guard and session as the rest of `api/v2`; a
 `POST` is a `405`. Only Looptender lanes (`kind` `native`) have them; any other
 lane, an unknown loop key or lane id, or a malformed one is a `404` with
-"No such lane.", and never reaches the file system. Files are opened inside
+"No such lane.". A malformed key or id never reaches the file system. When the
+loop registry, the loop's configuration, its lane records or its state folder
+cannot be read, the answer is a `503` with "The lane record cannot be read."
+([why](#not-there-or-not-read)). Files are opened inside
 the lanes directory only, and a symbolic link is not followed.
 
 | Path | Document | What |
@@ -1416,9 +1524,10 @@ Rules:
 - **Stronger route confirmation (Work decision 6).** With `spawnSuccessor: true`
   the successor's route is compared with the parent loop's route, not the
   source lane's, by the same rule as [a new lane](#starting-a-lane-from-work).
-  When it is stronger, or that rule asks because it does not recognise a model,
-  `prepare` sets `preview.strongerRoute: true` with
-  `preview.strongerRouteWarning`, and `confirm` refuses, locally and remotely,
+  When it is stronger, or that rule asks because it cannot compare the two
+  (a model it does not recognise, only one route naming a model, or a Codex
+  effort it cannot read), `prepare`
+  sets `preview.strongerRoute: true` with `preview.strongerRouteWarning`, and `confirm` refuses, locally and remotely,
   unless `confirmStrongerRoute: true` is sent; nothing is recorded or started.
   If the parent's route changed since the review so that the successor now needs
   it, `confirm` returns `review_again`. A checkpoint without a successor starts
@@ -1542,7 +1651,18 @@ Rules:
   Claude models rank Fable, Opus, Sonnet, Haiku, strongest first. The same
   fields ask for confirmation when both routes name a Claude model, the names
   differ and one is not recognised; the warning then says Looptender cannot
-  tell which is stronger. A route that names no model is not compared.
+  tell which is stronger. They also ask when both routes use the same provider
+  and exactly one names a model; the warning then says Looptender cannot compare
+  them and which one names no model. A loop attached to a BB thread names none
+  unless its configuration sets one. When neither names a model, only effort is
+  compared, so the same route never asks. Routes on different providers are not
+  compared when either names no model.
+  A Codex route's effort is the route's own `effort` or, without one, the
+  `model_reasoning_effort` in `extra_args`. When either route is on Codex and
+  effort decides the comparison, they also ask if the two efforts differ and
+  one is not stated, is not on the effort scale, or cannot be read beside the
+  other `extra_args` (a profile, for example). A Claude Code route that states
+  no effort does not ask.
 - **Freshness and unknown outcomes.** `confirm` returns `review_again` if the
   token is expired, reused, belongs to another session, or if the parent's
   control record, native-lane caps, repositories, or resolved route changed
@@ -1957,7 +2077,7 @@ document adds one root per such folder, after the user and project roots:
   folder handles, never following a link implicitly: `..` is taken from where
   a link really leads, the text is not cleaned first, and `~` stands for the
   home folder. The accounts directory, and each account folder the catalog
-  lists inside it, is recognised by its device and inode, read once per
+  lists inside it, is recognised by its device and inode, read for each
   request, not by its name, so another spelling or view of it (letter case,
   either Unicode normalisation form, a macOS firmlink under
   `/System/Volumes/Data`, a Linux bind mount) is refused the same way. The walk
@@ -1974,9 +2094,20 @@ document adds one root per such folder, after the user and project roots:
   than 16 links, anything inside the accounts directory, and a copy the
   inventory marked `unsafe_path`. If the identity of the accounts directory or
   of a listed account folder cannot be read, or the catalog cannot be read,
-  every `path` and `linkTarget` is withheld. A folder that does not exist has
-  nothing to protect: with no accounts directory, paths outside it are sent as
-  usual. Nothing inside the
+  every `path` and `linkTarget` is withheld. A folder that was
+  never there has nothing to protect: with no accounts directory, paths outside
+  it are sent as usual.
+  Studio also remembers, in memory only, the identity of every accounts
+  directory and listed account folder it has seen. Each inventory read adds to
+  this, with or without identifiers. If one is later moved or replaced, a path
+  into its new place is still withheld, and unrelated paths are sent as usual.
+  Restarting Studio forgets all of it: a folder moved before the first
+  inventory read of the new process is not recognised, and a path into it is
+  sent, account folder name included, until the folder is back in its place.
+  A copy, including a move to another disk, has a new identity and is not
+  recognised either. On a filesystem that reuses inode numbers, a new folder
+  can take a deleted account folder's identity, and its paths are then withheld
+  until Studio restarts. Nothing inside the
   accounts directory is examined to decide, so a link that passes through an
   account folder is withheld even when it leads back out. On Windows, where the
   inventory itself is not available, every `path` and `linkTarget` is withheld.
@@ -2008,7 +2139,11 @@ no access. Use `X-Keepgoing-Form` with the form from Info for read and prepare.
   `reason`. Render content as untrusted text. Keep it out of logs and storage.
   Only regular, singly linked personal files can be read. Nested copies,
   including synced copies, are read-only. Project and route copies and
-  paths through symbolic links are unavailable.
+  paths through symbolic links are unavailable. So is any path inside an
+  accounts directory or account folder that Studio
+  [remembers](#route-folders), even after it was moved: if one is moved to
+  `~/.claude`, for example, its skills cannot be read, created or edited here
+  until Studio restarts.
 - `api/v2/skills/prepare` takes `action`, `name` and the full new `content`.
   For `create`, also send `folder`, one of `~/.agents/skills`,
   `~/.codex/skills` or `~/.claude/skills`. The skill directory must be new.
@@ -2334,9 +2469,10 @@ without side effects on `GET`.
   or stopped. The lines describe the moment of the review: a check or a
   control change after it can change them without a new review. The review's
   `lines` count unreadable loops separately from loops that gain the route,
-  and give no count when the loop registry cannot be read. The pinned Studio
-  does not show `loopsAtLimit` yet, and the shared schema gains it with the
-  Studio change.
+  and give no count when the loop registry cannot be read. Studio shows these
+  rows in the review under **At a limit, with this route added**, with a
+  `problem` row as a caveat. The [schema](studio-api.schema.json) has the
+  field; an older core omits it, and the section is then hidden.
   Studio refuses agent sessions even for a loop the thread owns. Nothing runs
   a model or probe, signs in, or reads a credential.
   `confirm` refuses with `review_again` if the account, the registration, the
@@ -2454,9 +2590,9 @@ absence, and left out when every notice arrived. Each entry has:
 - **Reading only.** The list sends, retries and answers nothing, and does not
   change `allClear` or `counts`.
 
-An older core leaves both fields out, and an older Studio ignores them. The
-[schema](studio-api.schema.json) gains them when core pins the Studio build
-that uses them, because the two schema copies must match.
+Studio's away summary shows them under **Permission notices**, and the
+[schema](studio-api.schema.json) has both fields. An older core leaves them
+out, and an older Studio ignores them.
 
 ## Approvals
 
@@ -2604,8 +2740,9 @@ requires, and it is not a redirect from the panel root.
 In v0.5.0, `looptender panel --account ID` opens that account on the classic
 page. On unreleased main, both `looptender panel --account ID` and
 `looptender studio --account ID` land on `studio/accounts?account=HANDLE`
-(the row of that account's login, scrolled to and marked; a value the catalog
-does not know shows the whole page with a "No such account" line, and an
+(the row of that account's login, scrolled to and marked; the page resolves
+the handle of any entry sharing that login to the same row, so a saved address
+keeps working; a value the catalog does not know, or a removed account, shows the whole page with a "No such account" line, and an
 account past the listed ones says it is not among those shown).
 `looptender panel --classic` still opens the old page, including when combined
 with `--account ID`. Retirement is tracked under S8. The

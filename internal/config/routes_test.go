@@ -325,7 +325,7 @@ routes:
 			t.Fatalf("same-tool settings not carried: %+v", c)
 		}
 		reasons := skips(cfg.RouteList.Skipped)
-		if !strings.Contains(reasons["codex-plain"], "max_budget_usd") || !strings.Contains(reasons["codex-effort"], "effort") {
+		if !strings.Contains(reasons["codex-plain"], "max_budget_usd") || !strings.Contains(reasons["codex-effort"], "max_budget_usd") {
 			t.Fatalf("skips: %v", reasons)
 		}
 	})
@@ -359,8 +359,8 @@ routes:
 		if !ok || cx.Codex.Sandbox != "workspace-write" || len(cx.Codex.ExtraArgs) != 1 || cx.Codex.Env["EXAMPLE_SETTING"] != "two" {
 			t.Fatalf("same-tool codex route: %+v %t", cx.Codex, ok)
 		}
-		if !strings.Contains(skips(cfg.RouteList.Skipped)["codex-effort"], "effort") {
-			t.Fatalf("effort on a codex route silently dropped: %+v", cfg.RouteList.Skipped)
+		if ce, ok := cfg.FallbackSet.Find("codex-effort"); !ok || ce.Effort() != "high" || len(ce.Codex.ExtraArgs) != 1 {
+			t.Fatalf("route with an effort: %+v (skipped %+v)", ce.Codex, cfg.RouteList.Skipped)
 		}
 	})
 

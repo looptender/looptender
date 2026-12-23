@@ -37,9 +37,10 @@ func cortexIndexCommand(e env, args []string) int {
 	if len(args) == 0 || args[0] != "check" {
 		if len(args) > 0 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {
 			fmt.Fprintln(e.stdout, cortexIndexUsage)
+			fmt.Fprintln(e.stdout, cortexIndexProposeUsage)
 			return exitOK
 		}
-		e.errf("%s", cortexIndexUsage)
+		e.errf("%s\n%s", cortexIndexUsage, cortexIndexProposeUsage)
 		return exitUsage
 	}
 	fl := flag.NewFlagSet("cortex index check", flag.ContinueOnError)
@@ -123,15 +124,9 @@ func cortexIndexRun(dir string, propose bool) (cortexIndexOutput, string) {
 	if err != nil {
 		return out, "read_refused"
 	}
-	var sup []cortexindex.Supersession
-	if len(recordFiles) > 0 {
-		res, err := cortexrecords.Evaluate(recordFiles)
-		if err != nil {
-			out.RecordsUnread = true
-		} else {
-			sup = recordFileSupersession(res.Records)
-		}
-	}
+	records, unread := evaluateIndexRecords(recordFiles)
+	out.RecordsUnread = unread
+	sup := recordFileSupersession(records)
 	out.Report = cortexindex.Check(cortexindex.Input{Index: index, Files: files, Supersession: sup, Stat: cortexIndexStat(dir)})
 	if !propose {
 		return out, ""
@@ -152,6 +147,17 @@ func cortexIndexRun(dir string, propose bool) (cortexIndexOutput, string) {
 	}
 	out.Written, out.AlreadyProposed = written, existing
 	return out, ""
+}
+
+func evaluateIndexRecords(files []cortexrecords.MarkdownFile) ([]cortexrecords.EvaluatedRecord, bool) {
+	if len(files) == 0 {
+		return nil, false
+	}
+	res, err := cortexrecords.Evaluate(files)
+	if err != nil {
+		return nil, true
+	}
+	return res.Records, false
 }
 
 func recordFileSupersession(records []cortexrecords.EvaluatedRecord) []cortexindex.Supersession {
@@ -227,6 +233,14 @@ func redactIndexFindings(findings []cortexindex.Finding) {
 	}
 }
 
+func writeIndexSize(w io.Writer, s cortexindex.Size) {
+	fmt.Fprintf(w, "index size bytes=%d lines=%d limit_bytes=%d limit_lines=%d limit_source=%s state=%s lines_past=%d entries_past=%d first_line_past=%d\n",
+		s.Bytes, s.Lines, s.LimitBytes, s.LimitLines, s.LimitSource, s.State, s.LinesPast, s.EntriesPast, s.FirstLinePast)
+	if n := s.Notice(); n != "" {
+		fmt.Fprintf(w, "notice: %s\n", n)
+	}
+}
+
 func writeIndexText(w io.Writer, out cortexIndexOutput, private bool) {
 	fmt.Fprintf(w, "%s; runtime_authority=none\n", out.TrustBoundary)
 	var counts []string
@@ -236,6 +250,7 @@ func writeIndexText(w io.Writer, out cortexIndexOutput, private bool) {
 	fmt.Fprintf(w, "index lines=%d links=%d links_not_checked=%d notes=%d findings=%d %s skipped_pinned=%d skipped_superseded=%d skipped_files=%d truncated=%t records_unread=%t\n",
 		out.IndexLines, out.Links, out.LinksNotChecked, out.Notes, len(out.Findings), strings.Join(counts, " "),
 		out.SkippedPinned, out.SkippedSuperseded, out.SkippedFiles, out.Truncated, out.RecordsUnread)
+	writeIndexSize(w, out.Size)
 	if out.Propose {
 		fmt.Fprintf(w, "proposals written=%d already_proposed=%d capped=%d dir=%s\n", out.Written, out.AlreadyProposed, out.Capped, cortexindex.ProposalDir)
 	} else {

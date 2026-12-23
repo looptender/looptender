@@ -641,6 +641,7 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 	r.Host = &h
 	if rs, ok := readRouterSummary(ctx, d.routerDir, d.routerOffline); ok {
 		r.Router = &rs
+		r.Notices = append(routerNotices(r.Router), r.Notices...)
 	}
 	r.routerSwitching = routerSwitchingSummary(ctx, d.routerDir, d.accountsDir)
 	tgState := awayTelegramNotices()
