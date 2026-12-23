@@ -27,7 +27,7 @@ Every 0.x release is alpha. The version number says what a release promises as a
 
 ### v0.6.0: what is left
 
-The next CLI release aims to prove one journey on macOS for both Claude Code and Codex. The [exit criteria](releases/v0.5.0-plan.md#6-versions-up-to-10-working-plan) are the [five-minute walkthrough](#next-first-supervised-loop-in-five-minutes), EV3 network recovery, [two turns, resume and a handoff between separately signed-in accounts](#7-release-and-recovery-verification), panel retirement (S8) and a tagged BB plugin install. The proposed [v0.6.0 release plan](releases/v0.6.0-plan.md) lists the evidence for each one, the upgrade notes and the decisions still open.
+The next CLI release aims to prove one journey on macOS for both Claude Code and Codex. The [exit criteria](releases/v0.5.0-plan.md#6-versions-up-to-10-working-plan) are the [five-minute walkthrough](#next-first-supervised-loop-in-five-minutes), EV3 network recovery, [two turns, resume and a handoff between separately signed-in accounts](#7-release-and-recovery-verification), panel retirement (S8) and a tagged BB plugin install. The proposed [v0.6.0 release plan](releases/v0.6.0-plan.md) lists the evidence for each one, the upgrade notes and the decisions still open. Live Codex runs are parked until allowance is available; the plan asks whether the release waits for them.
 
 **Priorities from December 14, reviewed December 18, 2026.** Use fictional accounts and stand-ins for rehearsals. See [availability](availability.md#what-is-released-in-source-and-verified) for the release status of each feature.
 
