@@ -90,7 +90,7 @@ them with each other. A coordinator or person still owns four areas:
 - Verifying that required CI checks passed on the exact head commit against the
   current base branch.
 - Sequencing stacked pull requests, rebasing when base moves, and merging.
-  Looptender never edits, commits to, or merges the repositories its agents
+  Supervision never edits, commits to, or merges the repositories its agents
   work in.
 
 ### 3. Cross-loop prioritisation, contention, and shared host resources

@@ -306,19 +306,34 @@ func scheduleAddRouteOf(rt config.Route) studioScheduleAddRoute {
 	return studioScheduleAddRoute{ID: rt.ID, Provider: rt.Provider, ProviderName: studioProviderName(rt.Provider), Model: rt.Model, Effort: rt.Effort, Account: rt.Account}
 }
 
+func scheduleRunRecorded(f *schedule.File) bool {
+	return slices.ContainsFunc(f.Occurrences, func(o schedule.Occurrence) bool {
+		return o.State == schedule.StateAdmitted || o.State == schedule.StateRunning
+	})
+}
+
+func scheduleEnabledFires(f *schedule.File, now time.Time) (fires, executorProblem string) {
+	executor := scheduleExecutorOf(f, now)
+	switch {
+	case executor.State == "recent":
+		return "Fires from now on; earlier slots are not run.", ""
+	case scheduleRunRecorded(f):
+		return "Fires only while a schedule executor runs; slots from before it was enabled are not run.", executor.Text
+	default:
+		return "Will not fire until a schedule executor runs; slots from before it was enabled are not run.", executor.Text
+	}
+}
+
 func scheduleExecutorOf(f *schedule.File, now time.Time) studioScheduleExecutor {
 	e := studioScheduleExecutor{State: executorState(f, now), Command: studioScheduleDaemon}
 	if !f.LastPass.IsZero() {
 		at := f.LastPass.UTC()
 		e.LastPass = &at
 	}
-	busy := slices.ContainsFunc(f.Occurrences, func(o schedule.Occurrence) bool {
-		return o.State == schedule.StateAdmitted || o.State == schedule.StateRunning
-	})
 	switch {
 	case e.State == "recent":
 		e.Text = "A schedule executor made a pass in the last few minutes. That does not show that one keeps running."
-	case busy:
+	case scheduleRunRecorded(f):
 		e.Text = "The schedule executor has not reported lately, and a run is recorded as going; an executor reports nothing until its run ends. If none is running, no schedule runs until you start one: " + studioScheduleDaemon + "."
 	case e.State == "never_ran":
 		e.Text = "No schedule executor has ever run on this device, so no schedule runs, even when enabled. Start one in your own terminal and keep it running: " + studioScheduleDaemon + "."
