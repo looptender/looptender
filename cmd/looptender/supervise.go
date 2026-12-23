@@ -674,6 +674,7 @@ type statusOut struct {
 	Wait                     *waitView                  `json:"wait,omitempty"`
 	Withdrawn                *withdrawnView             `json:"withdrawn,omitempty"`
 	AwaitRequest             *awaitRequestView          `json:"awaitRequest,omitempty"`
+	RequestFolder            *requestFolderView         `json:"requestFolder,omitempty"`
 	ArchiveLapsed            *archiveView               `json:"archiveLapsed,omitempty"`
 	Naming                   loopNaming                 `json:"naming"`
 	ContinuedFrom            *continuedFromView         `json:"continuedFrom,omitempty"`
@@ -1139,6 +1140,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if r := out.AwaitRequest; r != nil {
 		fmt.Fprintf(w, "request:   %s\n", r.Text)
+	}
+	if r := out.RequestFolder; r != nil && out.Archived == nil {
+		fmt.Fprintf(w, "request folder: %s\n", r.Text)
 	}
 	if r := ctl.SelfResumed; r != nil {
 		fmt.Fprintf(w, "self-resumed: %s\n", selfResumeText(*r))
@@ -1744,6 +1748,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.Withdrawn = withdrawnOf(l.StateDir)
 		out.AwaitRequest = awaitRequestOf(cfg, out.Control)
 	}
+	out.RequestFolder = requestFolderOf(l.StateDir, l.Agent, effectiveRoutes(cfg, st))
 	targetProvider := ""
 	if out.TargetConfigured {
 		targetProvider = out.TargetAgent.Provider

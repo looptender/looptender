@@ -159,6 +159,16 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 			return exitFailed
 		}
 	}
+	if f, _, err := nativelane.Load(cfg.Loop.StateDir); err == nil && !f.Enabled {
+		refused, err := nativelane.RefusePending(cfg.Loop.StateDir, cfg.Loop.Name, time.Now(), "it was requested before lanes were enabled")
+		for _, r := range refused {
+			err = errors.Join(err, r.Err)
+		}
+		if err != nil {
+			e.errf("lanes enable refused, nothing enabled: an earlier lane request could not be cleared: %v", err)
+			return exitFailed
+		}
+	}
 	if err := nativelane.EnableWith(cfg.Loop.StateDir, *maxActive, *maxPerDay, laneProvider, git); err != nil {
 		e.errf("lanes enable: %v", err)
 		return exitUsage
@@ -258,6 +268,10 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 		fmt.Fprintf(w, "  Requests        wait through pauses and holds; refused unstarted after %s, and when the loop is stopped\n", nativelane.RequestTTL)
 	} else {
 		fmt.Fprintln(w, "  Started by      lanes spawn, when the coordinator or you run it")
+		if ids, _ := codexRoutes(cfg.Loop.Agent, cfg.FallbackSet); len(ids) > 0 {
+			fmt.Fprintf(w, "  Coordinator     its new Codex sessions also write the request folder, %s;\n", nativelane.RequestsDir(cfg.Loop.StateDir))
+			fmt.Fprintln(w, "                  this loop's supervisor starts a valid lane request it finds there")
+		}
 	}
 	fmt.Fprintf(w, "  Caps            %d running, %d a day\n", maxActive, maxPerDay)
 	fmt.Fprintln(w, "  Never           another provider, sandbox bypass, approval flags; a lane at a limit is held")

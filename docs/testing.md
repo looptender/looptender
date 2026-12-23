@@ -1019,6 +1019,8 @@ The [queue tests](../internal/nativelane/request_test.go) distinguish a bad file
 
 Requests for a person use the same folder. Run `go test -count=1 ./cmd/looptender -run 'AwaitRequest|SandboxedSession|StopPauseAnd|OwnSessionRequests|AssignmentLoopRequest|RequestedHold'` on Unix. The tests make the control lock read-only to stand in for the sandbox, and skip for an account that can write read-only files.
 
+The [request folder tests](../cmd/looptender/request_folder_unix_test.go) cover a Codex loop without lanes: `go test -count=1 ./cmd/looptender -run 'WithoutLanes|ClaudeLanesGetsTheFolder|NotItsOwnIsWithheld|EnablingLanesStarts|DryRunMakesNoRequest|NameTheRequestFolder'`. They use a stand-in Codex executable, so they check the arguments a session is started with, not what Codex's sandbox then allows.
+
 The [command tests](../cmd/looptender/lanes_codex_test.go) show that a request waits through a pause and starts after resume. A stop refuses it. On overflow, `TestIncompleteLaneRequestScan` checks that `lanes list` (text and JSON) and `lanes show` for a pending ID fail with empty stdout. The status line says `request count unavailable`. An idle check reports `child status unverified` without a wake or lane start.
 
 A separate local check of the [CLI](../cmd/looptender/lanes_native.go) at `b758405b` used one pending request and 4,096 temporary files. During overflow, `lanes show` still read an already recorded lane in text and JSON. Removing one temporary file restored the pending listing. These checks used fictional state and no live provider or installed supervisor.

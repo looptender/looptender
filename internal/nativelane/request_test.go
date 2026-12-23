@@ -287,6 +287,10 @@ func TestRequestsAreBoundedAndNeverJam(t *testing.T) {
 	}
 }
 
+func requestPath(stateDir, id string) string {
+	return filepath.Join(RequestsDir(stateDir), id+requestSuffix)
+}
+
 func TestTheRequestFolderIsMadeByAPersonOrTheSupervisor(t *testing.T) {
 	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	dir := t.TempDir()

@@ -199,6 +199,9 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	if o.agent == "acp" {
 		r.Limitations = append(r.Limitations, initACPNotice)
 	}
+	if text := requestFolderSetupText(cfg); text != "" {
+		r.Limitations = append(r.Limitations, text)
+	}
 	if o.withGoal {
 		r.TaskPath = filepath.Join(o.directory, "task.md")
 		r.Goal = &initGoalReport{PromptContext: true, TitleSource: "loop_name", SpecificationSource: "task_snapshot"}
