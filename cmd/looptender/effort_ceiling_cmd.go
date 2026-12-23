@@ -184,20 +184,31 @@ func ceilingRouteName(r config.CeilingRoute) string {
 	return name
 }
 
+func ceilingUnreadProblem(subject string, readErr error) string {
+	if errors.Is(readErr, config.ErrEffortCeilingUnreadable) {
+		return ceilingRule + ": the file cannot be read, so " + subject + " cannot be shown to be within it; a person replaces it with looptender effort-ceiling set LEVEL or clear"
+	}
+	return ceilingRule + ": " + readErr.Error()
+}
+
+func ceilingEffortProblem(route, effort, ceiling string) string {
+	switch config.EffortCeilingVerdict(effort, ceiling) {
+	case config.CeilingAbove:
+		return fmt.Sprintf("%s: %s runs effort %s, above the ceiling %s; lower its effort, or a person raises the ceiling", ceilingRule, route, effort, ceiling)
+	case config.CeilingOffScale:
+		return fmt.Sprintf("%s: %s runs effort %q, which is not on the scale %s, so it cannot be shown to be at or below the ceiling %s", ceilingRule, route, effort, strings.Join(config.EffortScale, " < "), ceiling)
+	}
+	return ""
+}
+
 func ceilingProblems(cfg *config.Config, ceiling string, readErr error) []string {
 	if readErr != nil {
-		if errors.Is(readErr, config.ErrEffortCeilingUnreadable) {
-			return []string{ceilingRule + ": the file cannot be read, so this loop cannot be shown to be within it; a person replaces it with looptender effort-ceiling set LEVEL or clear"}
-		}
-		return []string{ceilingRule + ": " + readErr.Error()}
+		return []string{ceilingUnreadProblem("this loop", readErr)}
 	}
 	var out []string
 	for _, r := range cfg.EffortCeilingRoutes(ceiling) {
-		switch r.Verdict {
-		case config.CeilingAbove:
-			out = append(out, fmt.Sprintf("%s: %s runs effort %s, above the ceiling %s; lower its effort, or a person raises the ceiling", ceilingRule, ceilingRouteName(r), r.Effort, ceiling))
-		case config.CeilingOffScale:
-			out = append(out, fmt.Sprintf("%s: %s runs effort %q, which is not on the scale %s, so it cannot be shown to be at or below the ceiling %s", ceilingRule, ceilingRouteName(r), r.Effort, strings.Join(config.EffortScale, " < "), ceiling))
+		if problem := ceilingEffortProblem(ceilingRouteName(r), r.Effort, ceiling); problem != "" {
+			out = append(out, problem)
 		}
 	}
 	return out
