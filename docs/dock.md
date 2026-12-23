@@ -779,7 +779,8 @@ reported by BB**. That button runs the existing bounded, read-only structured
 and the listing does not establish an account's access. When unavailable, enter
 names from the provider's supported settings. A listed model offers only the
 effort levels present in that response; an omitted effort keeps the provider's
-default. Headless Codex routes do not support an effort override.
+default. This form does not set an effort for a headless Codex route; add the route with
+`looptender routes add --effort` instead.
 
 Choose whether the route continues a BB conversation, may start a new one at
 handoff, or runs a CLI. A new conversation requires explicit route permission;

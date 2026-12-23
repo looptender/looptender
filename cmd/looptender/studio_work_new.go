@@ -152,6 +152,7 @@ type studioRouteSpec struct {
 	Provider string
 	Model    string
 	Effort   string
+	Unread   string
 }
 
 func isStudioWorkNewPath(rest string) bool {
@@ -524,14 +525,16 @@ func (c *panelChanges) resolveStudioWorkRouteFromSource(cfg *config.Config, sour
 }
 
 func studioWorkAgentSpec(a config.Agent) studioRouteSpec {
-	spec := studioRouteSpec{Provider: a.Provider}
+	spec := studioRouteSpec{Provider: a.Provider, Effort: a.Effort()}
+	if !a.EffortReadable() {
+		spec.Unread = fmt.Sprintf("%q", a.Codex.ExtraArgs)
+	}
 	switch {
 	case a.Claude != nil:
 		if spec.Provider == "" {
 			spec.Provider = "claude-code"
 		}
 		spec.Model = a.Claude.Model
-		spec.Effort = a.Claude.Effort
 	case a.Codex != nil:
 		if spec.Provider == "" {
 			spec.Provider = "codex"
@@ -539,7 +542,6 @@ func studioWorkAgentSpec(a config.Agent) studioRouteSpec {
 		spec.Model = a.Codex.Model
 	case a.BB != nil:
 		spec.Model = a.BB.Model
-		spec.Effort = a.BB.Reasoning
 	case a.Cursor != nil:
 		if spec.Provider == "" {
 			spec.Provider = "cursor"
@@ -618,9 +620,20 @@ func studioRouteStrongerThan(lane, parent studioRouteSpec) (bool, string) {
 		return true, fmt.Sprintf("Looptender cannot compare the selected lane route (%s) with the parent loop (%s) because %s names no model. Explicit confirmation is required.", studioWorkSpecLabel(lane), studioWorkSpecLabel(parent), unnamed)
 	}
 	if sameModel || sameTier || (sameProvider && laneUnnamed && parentUnnamed) {
-		lr := config.EffortRank(strings.ToLower(strings.TrimSpace(lane.Effort)))
-		pr := config.EffortRank(strings.ToLower(strings.TrimSpace(parent.Effort)))
-		if lr >= 0 && pr >= 0 && lr > pr {
+		le, pe := strings.ToLower(strings.TrimSpace(lane.Effort)), strings.ToLower(strings.TrimSpace(parent.Effort))
+		if le == pe && lane.Unread == parent.Unread {
+			return false, ""
+		}
+		lr, pr := config.EffortRank(le), config.EffortRank(pe)
+		unranked := lane.Unread != "" || parent.Unread != "" || lr < 0 || pr < 0
+		if unranked && (lane.Provider == "codex" || parent.Provider == "codex") {
+			unknown := "the parent loop's"
+			if lane.Unread != "" || lr < 0 {
+				unknown = "the lane route's"
+			}
+			return true, fmt.Sprintf("Looptender cannot compare the effort of the selected lane route (%s) with the parent loop (%s) because %s effort is not stated or cannot be ranked. Explicit confirmation is required.", studioWorkSpecLabel(lane), studioWorkSpecLabel(parent), unknown)
+		}
+		if !unranked && lr > pr {
 			return true, fmt.Sprintf("Selected lane route (%s) uses higher effort than the parent loop (%s). Explicit confirmation is required.", studioWorkSpecLabel(lane), studioWorkSpecLabel(parent))
 		}
 		return false, ""
