@@ -377,6 +377,22 @@ So: **B + C + D**. B makes a dead router invisible. D shrinks a dead front to a 
 - **What it never does:** touch a base URL it did not write (other local proxies also live on loopback), touch any other setting, or restart a session.
 - **Putting the pointer back** after a repair is automatic only once the front has answered continuously for 10 minutes; otherwise it waits for a person.
 
+#### The pointer check, as built
+
+It is built on macOS and Linux, with these differences from the text above:
+
+- **Who runs it.** A supervisor's daemon starts it with each check and, while a front is silent, asks again every 5 seconds beside its other work. `looptender tick` does the same after its own check, for at most 45 seconds. The menu's heartbeat, `doctor` (not with `--offline`), `router status`, `router retry` and `router account` each ask once. `router on` refuses when the front does not answer, `router off` removes the pointer itself, and `router service` does not run the check. A dry run does not run it.
+- **The 30 seconds** are kept in `pointer-check.json` in the router's directory, so separate processes share them. One answer clears them. Two failed answers more than two minutes apart, or a clock set back, start them again. The front is asked once more just before anything is written.
+- **No attempt to start the front.** Looptender does not start or install anything here; launchd or systemd already restarts a registered front, and the 30 seconds leave time for that.
+- **What counts as not answering:** a refused connection, no complete answer within 1 second, or a connection that ends without one. An answer over HTTP that is not the front's, or a TLS certificate other than the one the pointer names, counts as another program holding the port, and the pointer is rewritten at once (R25). Any other failure, such as a sandbox that blocks the connection or a certificate file that cannot be read, is uncertain: it changes nothing, is reported, and starts the 30 seconds again.
+- **Failed handshakes.** The second sign asked for above is the check's own connection, made with the certificate file the pointer names. The front's count of failed handshakes is not used.
+- **What it writes.** Only the address and Looptender's own header line of a pointer it recorded, with the secret rotated. The file is compared again just before it is replaced; a file that changed, is a link, cannot be read, or carries another address or secret is left and named. If the pointer state cannot be saved, the settings file is put back. `router on`, `router off` and the check take one lock, so two never write at once.
+- **In an agent's session** (`BB_THREAD_ID` or the supervised-loop variable set) `doctor` and the router commands report and change nothing. This is a cooperative check. Supervisors are not agents and run it wherever they were started.
+- **What the person is told.** `router status` names each file, since when and why, and the `router on` command that points it at the router again. `doctor`, the panel's notices (`router_front_gone`) and Studio's switch say that sessions go direct and are not switched.
+- **Putting the pointer back is not automatic.** It always waits for a person: `router on`, or the switch turned off and on.
+
+Codex reads its profile when it starts; whether a running Codex session follows the rewrite is not verified. Nothing here has been run against a real front, a real service or a real login.
+
 ## Keeping it alive
 
 The commands `looptender router front` and `looptender router run` are the product. Registration with a service manager is a thin helper around them (`looptender router service install|remove|status`), following the existing `looptender service` code. Studio's switch calls the same install when the service is missing or broken ([Turning it on, as built](#turning-it-on-as-built)). As built, the front is an ordinary `KeepAlive` launchd job (or `Restart=always` systemd service) listening on its fixed port; socket activation, below, is not built.
@@ -403,7 +419,7 @@ The router and the front are registered in the login domain, `gui/<uid>`, with n
 
 **What is lost.** Earlier versions used `user/<uid>` with `Background` so that losing the login session would not end the router. In the login domain a logout, or a lost login session, ends the router and the front until the next login at the Mac's own screen. BB and loop services end then too; a session started another way, for example over SSH, does not. `router service install` refuses, and changes nothing, when the user is not logged in at the screen.
 
-**While the front is not running, pointed sessions break; they do not go direct.** Their settings name the front's address, so each request gets "connection refused". Claude Code was seen to retry that for about three minutes (V6). The [pointer check](#the-pointer-check-c-in-detail) that would send them direct is not built. The way out is `looptender router service install`, or `looptender router off`.
+**While the front is not running, pointed sessions break until the pointer check sends them direct.** Their settings name the front's address, so each request gets "connection refused". Claude Code was seen to retry that for about three minutes (V6). The [pointer check](#the-pointer-check-as-built) sends them direct after 30 seconds, but only while a supervisor, the menu or a command that runs it is there to do so. Otherwise the way out is `looptender router service install`, or `looptender router off`.
 
 **An install from an earlier version.** `router service status`, `router status` and `doctor` say when the service is "installed but not loaded, for example after a restart", or was loaded by an earlier version and is not expected to load again, and give the one `looptender router service install` command, with the recorded settings, that fixes it. In `--json` the second state is `loaded_until_restart`. Install removes both copies in the old domain and checks that they are gone before it starts anything; if one stays, it puts the old files back and starts nothing, so two copies never run. Turning switching on in Studio treats a service from an earlier version as one to repair, in the same reviewed step.
 
@@ -560,6 +576,7 @@ In the per-user state directory, under `router/`, written with the existing priv
 | File | Holds | Never holds |
 |---|---|---|
 | `router.json` | on/off, the order, thresholds, the front's port, the pointer's record of what it wrote where; as built, on/off, the set and each provider restriction with the time it was first seen, until a person lifts it | secrets |
+| `pointer-check.json` | as built, for a front that is not answering: its loopback address, its certificate file, and when the silence began and was last seen | secrets |
 | `clients.json` | one entry per client: a hash of its secret, the settings file it was written to, its home subscription | the secret itself after first issue |
 | `pins.json` | keyed hash of conversation id → subscription, last used | conversation ids, anything of a request |
 | `rooms.json` | per subscription: windows with used percentage and reset, holds, models seen unavailable, each with its time | tokens, identities |

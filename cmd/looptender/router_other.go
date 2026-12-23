@@ -17,6 +17,22 @@ func readRouterSummary(_ context.Context, _ string, _ bool) (routerSummary, bool
 
 func routerServiceAdvice(_, _ string) (string, string) { return "", "" }
 
+func checkRouterPointers(_ context.Context, _ string) pointerCheckResult { return pointerCheckResult{} }
+
+func superviseRouterPointers(_ env) {}
+
+type pointerCheckResult struct {
+	Direct   int
+	Silent   []string
+	Problems []string
+}
+
+type routerPointerWatch struct{}
+
+func newRouterPointerWatch() *routerPointerWatch { return nil }
+
+func (w *routerPointerWatch) check(_ env) {}
+
 func routerJoinAfterConnect(_, _ string) string { return "" }
 
 func routerSwitchingSummary(_ context.Context, _, _ string) *studioSwitching { return nil }
