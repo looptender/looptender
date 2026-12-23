@@ -434,14 +434,17 @@ func TestCheckEndsWithinItsHardLimitInEveryCombination(t *testing.T) {
 							if net.probe {
 								o.cfg.Loop.Probe = config.Probe{Kind: "command", Command: []string{"x"}}
 							}
-							if net.verifyDue || net.wakeUngated {
+							if net.wakeUngated {
+								if err := state.SetNetworkCheckAsideForWakes(o.dir, t0); err != nil {
+									t.Fatal(err)
+								}
+							}
+							if net.verifyDue {
 								st, err := state.Load(o.dir)
 								if err != nil {
 									t.Fatal(err)
 								}
-								if st.NetworkWakeUngated = net.wakeUngated; net.verifyDue {
-									st.NetworkDownSince = t0.Add(-24 * time.Hour)
-								}
+								st.NetworkDownSince = t0.Add(-24 * time.Hour)
 								if err := state.Save(o.dir, st); err != nil {
 									t.Fatal(err)
 								}

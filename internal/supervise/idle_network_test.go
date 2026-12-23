@@ -153,8 +153,8 @@ func TestWrongCheckTargetDelaysOnlyOneIdleWake(t *testing.T) {
 					t.Fatalf("+%dm: %+v", minute, r)
 				}
 			}
-			r, st := n.check(t, 60)
-			if r.Action != "wake" || r.Network != "down_untrusted" || len(n.p.sent) != 1 || !st.NetworkWakeUngated {
+			r, _ := n.check(t, 60)
+			if r.Action != "wake" || r.Network != "down_untrusted" || len(n.p.sent) != 1 || !state.NetworkCheckSetAsideForWakes(n.dir) {
 				t.Fatalf("the wrong target still holds the wake: %+v", r)
 			}
 			minute := 60
@@ -171,7 +171,7 @@ func TestWrongCheckTargetDelaysOnlyOneIdleWake(t *testing.T) {
 				t.Fatalf("probes=%v", n.probes)
 			}
 			n.found = netretry.Reached
-			if _, st := n.check(t, minute+10); st.NetworkWakeUngated {
+			if n.check(t, minute+10); state.NetworkCheckSetAsideForWakes(n.dir) {
 				t.Fatal("the check passed and is still set aside")
 			}
 			n.found = netretry.Unreachable

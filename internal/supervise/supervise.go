@@ -3302,7 +3302,7 @@ func (t *tick) networkHoldsWake() bool {
 	case t.networkInconclusive:
 		t.warn("the connectivity check could not run, so it does not hold back a wake (loop.network)")
 		return false
-	case t.st.NetworkWakeUngated:
+	case state.NetworkCheckSetAsideForWakes(t.loop.StateDir):
 		return t.wakeDespiteCheck()
 	case !t.networkDown():
 		return false
@@ -3310,8 +3310,14 @@ func (t *tick) networkHoldsWake() bool {
 	if t.verifiable() || t.st.NetworkVerifiedAt.IsZero() {
 		return true
 	}
-	t.st.NetworkWakeUngated = true
+	t.setCheckAsideForWakes()
 	return t.wakeDespiteCheck()
+}
+
+func (t *tick) setCheckAsideForWakes() {
+	if err := state.SetNetworkCheckAsideForWakes(t.loop.StateDir, t.now); err != nil {
+		t.warn("could not record that the connectivity check is set aside for wakes: %v", err)
+	}
 }
 
 func (t *tick) wakeDespiteCheck() bool {
@@ -3419,7 +3425,8 @@ func (t *tick) verifyOutage() {
 			r.OK = true
 		}
 		if r.OK {
-			t.st.NetworkDistrusted, t.st.NetworkWakeUngated, t.networkGated = true, true, false
+			t.st.NetworkDistrusted, t.networkGated = true, false
+			t.setCheckAsideForWakes()
 			t.st.NetworkVerifiedAt = t.now
 			t.st.NetworkVerifications++
 			return
@@ -3506,13 +3513,16 @@ func (t *tick) noteNetwork() {
 			t.warn("network back: the connectivity check passed after failing for %s", t.networkDownFor().Truncate(time.Second))
 		}
 		t.st.NetworkDownSince, t.st.NetworkVerifiedAt, t.st.NetworkReportedAt, t.st.NetworkDistrusted, t.st.NetworkVerifications = time.Time{}, time.Time{}, time.Time{}, false, 0
-		t.st.NetworkWakeUngated = false
+		if err := state.BelieveNetworkCheckForWakes(t.loop.StateDir); err != nil {
+			t.warn("could not clear the record that the connectivity check is set aside for wakes: %v", err)
+		}
 	case t.networkOffline && t.outageJudged:
 		if t.st.NetworkDownSince.IsZero() {
 			t.st.NetworkDownSince = t.now
 		}
 		if t.probeSucceeded {
-			t.st.NetworkDistrusted, t.st.NetworkWakeUngated = true, true
+			t.st.NetworkDistrusted = true
+			t.setCheckAsideForWakes()
 		}
 		if t.networkGated && t.progress != nil {
 			if p, err := state.CreditProgress(t.loop.StateDir, *t.progress, t.progressCounted, false); err == nil {
