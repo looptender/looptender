@@ -1,46 +1,22 @@
 #!/usr/bin/env python3
-"""Decide which runners and jobs a Checks run needs, and whether it can be skipped.
-
-Writes `os` (JSON list for race partitions), `checks_os` (JSON list for
-"Other checks"), `duplicate` (`true`/`false`), `scope`, and per-area boolean
-flags (`run_race`, `run_checks`, `run_bb_plugin`, `run_windows`, `run_swift`,
-`run_smoke`, `run_macos_race`) to $GITHUB_OUTPUT, and a reason to the job
-summary.
-
-  - Full 3-partition Go race coverage always runs on Ubuntu (`1x` cost). On
-    macOS (`10x` cost), native darwin/unix `-race` coverage, `go build ./...`,
-    smoke checks, and cached Swift menu checks run inside one `Other checks
-    (macos-26)` runner instead of three redundant full-repo race VMs.
-  - On pull requests (both draft and ready), changed files narrow what runs:
-    - Docs/markdown-only PRs skip Go race, Windows, BB plugin, and macOS, while
-      `Other checks (ubuntu-24.04)` runs doc table and CI script checks.
-    - BB-plugin-only (`integrations/bb-plugin-keepgoing/`) PRs run only
-      `BB plugin typecheck`.
-    - Panel-UI-only (`cmd/looptender/dockui/`) PRs run `BB plugin typecheck`
-      (jsdom/TS checks) and targeted panel tests on `ubuntu-24.04`.
-    - Swift-only (`integrations/macos/`) PRs run `Other checks` on Ubuntu and
-      macOS without Go race or Windows.
-    - Non-macOS cross-platform Go PRs skip `macos-26` until the merge queue;
-      pure darwin/unix/linux Go PRs skip Windows until the merge queue.
-    - Marking a draft PR ready whose required checks already match the green
-      PR run on the same SHA skips redundant re-runs (`duplicate=true`).
-  - Merge queue runs (`merge_group`), non-duplicate `push` to `main`, manual
-    runs, and any doubt run everything (`full`).
-
-Environment: EVENT, ACTION (optional PR action), DRAFT, PR, SHA, REPO, GH_TOKEN.
-Tests may set CI_PLAN_RUNS_JSON, CI_PLAN_PR_RUNS_JSON, and CI_PLAN_FILES_JSON.
-"""
+import importlib.util
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
+
+_spec = importlib.util.spec_from_file_location('ci_gate', Path(__file__).with_name('ci-gate.py'))
+GATE = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(GATE)
 
 FULL = ['ubuntu-24.04', 'macos-26']
 UBUNTU_ONLY = ['ubuntu-24.04']
 MACOS_MENU_PREFIX = 'integrations/macos/'
 MACOS_ONLY_PREFIXES = (MACOS_MENU_PREFIX,)
 BB_PLUGIN_PREFIX = 'integrations/bb-plugin-keepgoing/'
-COORDINATOR_WORKFLOW_PREFIX = 'tools/coordinator-workflow/'
+PLUGIN_TESTED_TOOLS = ('tools/continuation-handoff/', 'tools/coordinator-workflow/', 'tools/cortex-feedback-workflow/')
+CHECKS_WORKFLOW = '.github/workflows/checks.yml'
 DOCKUI_PREFIX = 'cmd/looptender/dockui/'
 FILE_LIST_LIMIT = 3000
 
@@ -195,7 +171,7 @@ def needs_bb_plugin(files):
     for f in files:
         if is_doc_file(f) or f.startswith(MACOS_ONLY_PREFIXES):
             continue
-        if f.startswith((BB_PLUGIN_PREFIX, COORDINATOR_WORKFLOW_PREFIX, DOCKUI_PREFIX, 'cmd/looptender/', 'scripts/ci-', '.github/workflows/checks.yml')) or f in ('go.mod', 'go.sum'):
+        if f.startswith((BB_PLUGIN_PREFIX, *PLUGIN_TESTED_TOOLS, DOCKUI_PREFIX, 'cmd/looptender/', 'scripts/ci-', '.github/workflows/checks.yml')) or f in ('go.mod', 'go.sum'):
             return True
     return False
 
@@ -300,15 +276,16 @@ def plan(event, draft, passed_merge_group, changed_files=None, action='', passed
     return UBUNTU_ONLY, False, 'Running everything (full Ubuntu race + macOS platform race + Windows + Swift).', FULL, _flags()
 
 
-def passed_merge_group(repo, sha):
+def passed_merge_group(repo, sha, read_jobs=GATE.read_jobs):
     answer = os.environ.get('CI_PLAN_RUNS_JSON')
     if answer is None:
         answer = subprocess.check_output(
-            ['gh', 'api', f'repos/{repo}/actions/workflows/checks.yml/runs?event=merge_group&head_sha={sha}&status=success&per_page=1'],
+            ['gh', 'api', f'repos/{repo}/actions/workflows/checks.yml/runs?event=merge_group&head_sha={sha}&per_page=3'],
             text=True)
     runs = json.loads(answer).get('workflow_runs', [])
     for run in runs:
-        if run.get('head_sha') == sha and run.get('event') == 'merge_group' and run.get('conclusion') == 'success':
+        if (run.get('head_sha') == sha and run.get('event') == 'merge_group' and run.get('path') == CHECKS_WORKFLOW
+                and GATE.passed_in_full(read_jobs(repo, run['id'], run['run_attempt'], GATE.GATES))):
             return run['id']
     return None
 
