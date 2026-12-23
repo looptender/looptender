@@ -1025,9 +1025,13 @@ with `-2`, `-3`, …) and display name, and never returns host paths.
 …]`) so Studio can switch between project memory stores. Every memory path
 accepts `?project=<slug>` (or `?slug=<slug>`), defaulting to the first project
 in sorted slug order when omitted. An unknown or invalid slug returns `404`
-("No such memory store."); when no loop names a readable store, every memory
-path except `memory/shared` returns `404` ("No memory store is named."). Ask's memory tools read the
-default (first sorted) store when multiple projects exist.
+("No such memory store."); when no loop names a store, every memory
+path except `memory/shared` returns `404` ("No memory store is named."). When
+stores are named but none of them can be read, the text is "The memory store
+cannot be read." Studio hides its due badge for the first text and shows "?"
+for any other failed due read, so the first text is part of the contract.
+Ask's memory tools read the default (first sorted) store when multiple
+projects exist.
 
 Record ids follow `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` (`memoryRecordId` in
 the schema). A request for `record/<id>` with any other id, including one

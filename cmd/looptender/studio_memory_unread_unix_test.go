@@ -341,3 +341,30 @@ func TestPinnedStudioMemoryPageKeepsFailedReadsApartFromEmptyOnes(t *testing.T) 
 	unreadPageHas(t, unreadPageFrom(t, before, "/memory"), map[string]int{decision: 1, "Can't read decisions.": 0, "Not current": 0})
 	unreadPageHas(t, unreadPageFrom(t, before, "/memory?record=missing"), map[string]int{"No record missing.": 1, "Can't read missing.": 0})
 }
+
+func TestPinnedStudioDueBadgeTellsNoStoreFromAFailedRead(t *testing.T) {
+	isolateTestUserDir(t, t.TempDir())
+	registryDir := dockScratch(t, t.TempDir(), dockNow)
+	m := newStudioMemory(registryDir, nil)
+	const hidden = `data-badge="due" hidden>`
+	const failed = `data-badge="due" title="Due items could not be read."><span data-badge-count>?</span>`
+	check := func(name string, reason error, want map[string]int) {
+		t.Helper()
+		m.at = time.Time{}
+		if _, err := m.MemoryDue(context.Background()); err != reason {
+			t.Fatalf("%s: due answers %v, want %v", name, err, reason)
+		}
+		unreadPageHas(t, unreadPage(t, m, "/"), want)
+	}
+	if errStudioMemoryNone.Error() != "No memory store is named." {
+		t.Errorf("Studio compares with another text than %q", errStudioMemoryNone)
+	}
+	check("no store named", errStudioMemoryNone, map[string]int{hidden: 1, failed: 0})
+	dir := copyStudioMemoryFixtureNamed(t, "example-project")
+	nameStudioMemory(t, registryDir, dir, 1)
+	check("a store named", nil, map[string]int{failed: 0})
+	if err := os.Rename(dir, dir+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	check("the named store is gone", errStudioMemoryUnread, map[string]int{hidden: 0, failed: 1})
+}

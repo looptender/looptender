@@ -703,6 +703,9 @@ These tests give the pinned Studio documents Core builds from fictional data:
 - `TestPinnedStudioMemoryPage…`: the Memory page with a record that cannot be
   read, with a file too large to search, with everything read, and with a
   memory folder that is gone, before and after a good read.
+- `TestPinnedStudioDueBadgeTellsNoStoreFromAFailedRead`: the due badge is
+  hidden when no memory store is named and shows "?" when the named one is
+  gone. It pins the text Studio compares with.
 
 No live loop, account or memory directory is read. An installed build remains
 open.
