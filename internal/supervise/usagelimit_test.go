@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -78,5 +79,100 @@ func TestADamagedUsageLimitIsKeptAndDecidesNothing(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func laneSpentUntil(t *testing.T, w *world, route string, now time.Time) time.Time {
+	t.Helper()
+	until, err := nativelane.SpentUntil(w.dir, route, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return until
+}
+
+func handedOffFromASpentRoute(t *testing.T) (*world, *fakeAdapter, time.Time) {
+	t.Helper()
+	w := newWorld(t, true, true)
+	w.cfg.FallbackSet.Redundancy.MinHealthy = 1
+	w.probeOK["claude-other"] = true
+	spent := limited
+	spent.ResetsAt = t0.Add(50 * time.Hour)
+	spent.LimitWindow = decide.CleanLimitWindow("seven_day", "Weekly limit", "seven_day")
+	w.primary(spent)
+	other := &fakeAdapter{obs: decide.Observation{State: decide.Idle}}
+	w.adapters["claude-other"] = other
+	if res := runTick(t, w, t0); res.Action != "handoff" {
+		t.Fatalf("no handoff: %+v", res)
+	}
+	return w, other, spent.ResetsAt
+}
+
+func TestASpentRouteStaysRecordedAfterAHandoff(t *testing.T) {
+	w, _, reset := handedOffFromASpentRoute(t)
+	at := t0.Add(10 * time.Minute)
+	if res := runTick(t, w, at); res.Target != "claude-other" {
+		t.Fatalf("the check was on %s", res.Target)
+	}
+	if until := laneSpentUntil(t, w, state.Primary, at); !until.Equal(reset) {
+		t.Fatalf("the spent route is recorded until %v, want %v", until, reset)
+	}
+	if until := laneSpentUntil(t, w, "claude-other", at); !until.IsZero() {
+		t.Fatalf("the healthy route reads as spent until %v", until)
+	}
+	if u, err := state.LoadUsageLimit(w.dir); u != nil || err != nil {
+		t.Fatalf("another route's limit reads as the loop's own: %+v %v", u, err)
+	}
+	if until := laneSpentUntil(t, w, state.Primary, reset); !until.IsZero() {
+		t.Fatalf("still spent at its reset: %v", until)
+	}
+	runTick(t, w, reset)
+	if _, err := os.Stat(filepath.Join(w.dir, state.UsageLimitFileName)); !os.IsNotExist(err) {
+		t.Fatalf("the record outlived the reset: %v", err)
+	}
+}
+
+func TestALimitOnAnotherRouteKeepsTheEarlierOne(t *testing.T) {
+	w, other, reset := handedOffFromASpentRoute(t)
+	second := limited
+	second.ResetsAt = t0.Add(3 * time.Hour)
+	other.obs = second
+	at := t0.Add(10 * time.Minute)
+	runTick(t, w, at)
+	if a, b := laneSpentUntil(t, w, state.Primary, at), laneSpentUntil(t, w, "claude-other", at); !a.Equal(reset) || !b.Equal(second.ResetsAt) {
+		t.Fatalf("primary until %v, claude-other until %v", a, b)
+	}
+	if u, err := state.LoadUsageLimit(w.dir); err != nil || u == nil || u.Target != "claude-other" {
+		t.Fatalf("the loop's own limit: %+v %v", u, err)
+	}
+}
+
+func TestOnlyAHealthyCheckOfTheSameRouteClearsItsLimitEarly(t *testing.T) {
+	spent := limited
+	spent.ResetsAt = t0.Add(50 * time.Hour)
+	for name, tc := range map[string]struct {
+		obs     decide.Observation
+		cleared bool
+	}{
+		"idle":                  {decide.Observation{State: decide.Idle}, true},
+		"active":                {decide.Observation{State: decide.Active}, true},
+		"another error":         {decide.Observation{State: decide.Error, ErrorClass: decide.ErrNetwork}, false},
+		"a limit without reset": {limited, false},
+		"unknown":               {decide.Observation{State: decide.Unknown}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, true, false)
+			p := w.primary(spent)
+			runTick(t, w, t0)
+			p.obs = tc.obs
+			at := t0.Add(10 * time.Minute)
+			runTick(t, w, at)
+			if until := laneSpentUntil(t, w, state.Primary, at); until.IsZero() != tc.cleared {
+				t.Fatalf("spent until %v, cleared should be %v", until, tc.cleared)
+			}
+			if u, err := state.LoadUsageLimit(w.dir); u != nil || err != nil {
+				t.Fatalf("shown as the loop's limit: %+v %v", u, err)
+			}
+		})
 	}
 }

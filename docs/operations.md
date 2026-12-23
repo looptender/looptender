@@ -1606,7 +1606,7 @@ v0.4.0, opt-in; **fixtures only**. This is the BB-thread version that works toda
 
 ### Which limit, which account, and what you can do
 
-v0.4.0. When a check finds the loop's active target at a provider usage limit, it records which window the provider says is blocked and when it resets (`usage-limit.json` in the state directory, its own record rather than a field of `state.json`, so no state format changes and a build without it neither reads nor rewrites it; after a rollback to such a build the record stays as it was, unread, until a newer build's next check replaces or removes it), and `status` says it:
+v0.4.0. When a check finds the loop's active target at a provider usage limit, it records which window the provider says is blocked and when it resets (`usage-limit.json` in the state directory, its own record rather than a field of `state.json`, so no state format changes and a build without it neither reads nor rewrites it; after a rollback to such a build the record stays as it was, unread, until a newer build's next check updates or removes it), and `status` says it:
 
     usage limit: weekly limit (all models) on primary (claude-code), resets 2026-11-28T04:00:00Z; seen at the check of …
       account at the limit: probably Example A. This is the catalog entry for the Claude directory this supervisor was started with, not one the thread is known to run under: …
@@ -1617,8 +1617,13 @@ v0.4.0. When a check finds the loop's active target at a provider usage limit, i
       you can: An armed takeover would move this work, with its lanes, to a new conversation on codex …
         looptender fallbacks arm -c CONFIG
 
-- **When `usage-limit.json` cannot be read** (unreleased): it is empty, cut short, not JSON, without a target or reset, or cannot be opened. It is not read as "no limit". Its bytes stay as they are, and each check warns and names it.
-  - **No lane starts** on any route of the loop, because the file cannot say which route it named: `lanes spawn` exits 1, Studio's New lane is refused, and the supervisor refuses a waiting lane request by name instead of starting it. Refused requests are not started later; ask again once the file is cleared.
+- **Another route's limit stays recorded** (unreleased). After a handoff away from a spent route, the record keeps that route in its `others` list, so no lane starts on it before its reset, however the lane is asked for.
+  - **It ends** when its reset has passed, or earlier when a check of that same route finds the session idle or working. A check of another route, a probe, or a check of the same route that finds a different error does not end it. Looptender starts no probe to find out.
+  - **It is not the loop's own limit.** It moves nothing, holds nothing and starts no wait. `status` names it on a line of its own, `usage limit on another route: ROUTE, resets TIME`, and in `otherUsageLimits` (`status --json`). `usageLimit`, client status, the menu, notices and Studio's loop pages show only the limit the latest check found on the loop's own route.
+  - **After you give that route another account**, or its limit is lifted early, the record still names the route until one of the above. To start a lane sooner, move `usage-limit.json` out of the state directory; that forgets every recorded limit until a check finds one again.
+  - **An older build** reads the loop's own limit as before and ignores the list. When only other routes are listed, it shows no limit and its next check removes the file, so it can start a lane on a spent route, as it always could. No state format changes.
+- **When `usage-limit.json` cannot be read** (unreleased): it is empty, cut short, not JSON, without a target or reset (the loop's own or a listed route's), or cannot be opened. It is not read as "no limit". Its bytes stay as they are, and each check warns and names it.
+  - **No lane starts** on any route of the loop, because the file cannot say which route it named: `lanes spawn` exits 1, Studio's New lane and a checkpoint's successor lane are refused, and the supervisor refuses a waiting lane request by name instead of starting it. Refused requests are not started later; ask again once the file is cleared.
   - **Everything else goes on.** Wakes, limit waits, handoffs and switch-backs use what the check itself observed, never this file, so damage neither counts as a limit nor moves the loop.
   - **`status`** says so on its `usage limit:` line and in `usageLimitRecord` (`status --json`), and exits as it otherwise would. Client status, the menu and Studio's loop pages show no limit and do not name the file.
   - **To clear it**, move the file out of the state directory. A missing file means no limit is recorded, and the next check that finds one records it again.

@@ -311,8 +311,10 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   loop's usage-limit record is damaged, so no lane starts on any of its routes
   until a person [clears it](operations.md#which-limit-which-account-and-what-you-can-do).
 - Exit 75 means the machine's load, `--max-active` or `--max-per-day` refused
-  the spawn, or the loop's latest structured usage-limit reading says the
-  route's window is spent until a time still in the future. Try again later. A lane whose turn could not be confirmed started
+  the spawn, or the loop's usage-limit record says the route's window is spent
+  until a time still in the future. The record keeps a route the loop has
+  [handed off from](operations.md#which-limit-which-account-and-what-you-can-do)
+  (unreleased). Try again later. A lane whose turn could not be confirmed started
   is recorded as `unknown`. It holds its slot and is never started again.
 - This build has no command that releases an `unknown` lane: `lanes stop`
   comes in slice 2, and `lanes disable` keeps lanes as they are. Until then,

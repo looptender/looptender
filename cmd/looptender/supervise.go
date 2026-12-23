@@ -632,6 +632,7 @@ type statusOut struct {
 	LimitWait                limitWaitStatus            `json:"limitWait"`
 	UsageLimit               *usageLimitStatus          `json:"usageLimit,omitempty"`
 	UsageLimitRecord         string                     `json:"usageLimitRecord,omitempty"`
+	OtherUsageLimits         []otherUsageLimit          `json:"otherUsageLimits,omitempty"`
 	RouteAccount             *observedAccount           `json:"routeAccount,omitempty"`
 	TurnRetry                turnRetryStatus            `json:"turnRetry"`
 	ContextWindow            contextStatus              `json:"contextWindow"`
@@ -1009,6 +1010,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if out.UsageLimitRecord != "" {
 		fmt.Fprintf(w, "usage limit: %s\n", out.UsageLimitRecord)
+	}
+	for _, o := range out.OtherUsageLimits {
+		fmt.Fprintf(w, "usage limit on another route: %s, resets %s; no lane starts on it before then\n", o.Target, o.ResetsAt.Format(time.RFC3339))
 	}
 	if !out.stateUnreadable {
 		printLimitWait(w, out.LimitWait)
@@ -1618,8 +1622,9 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.PromptSend.GoalCopy = st.GoalCopy
 	}
 	out.LimitWait = describeLimitWait(st.LimitWaitReport, l, loopHeld(ctl, out.controlUnreadable), now)
-	if u, err := state.LoadUsageLimit(l.StateDir); err == nil {
+	if u, others, err := state.LoadUsageLimits(l.StateDir); err == nil {
 		out.UsageLimit = describeUsageLimit(u, cfg, loopHeld(ctl, out.controlUnreadable), now)
+		out.OtherUsageLimits = describeOtherUsageLimits(others, now)
 	} else {
 		out.UsageLimitRecord = usageLimitRecordProblem
 	}

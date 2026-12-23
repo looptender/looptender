@@ -515,6 +515,16 @@ it. "Fixed" means damage was read as nothing recorded before this change.
 Only `TestFaultDamagedUsageLimit` runs the built binary. The others are package
 tests.
 
+**Lanes on a spent route (unreleased).** `TestScenarioNoLaneStartsOnAnotherSpentRoute`
+runs the built binary: a healthy check on the loop's own route keeps another
+route's limit, a lane requested there is refused with the reset, and a new
+request starts at the reset. `TestASpentRouteStaysRecordedAfterAHandoff`,
+`TestALimitOnAnotherRouteKeepsTheEarlierOne` and
+`TestOnlyAHealthyCheckOfTheSameRouteClearsItsLimitEarly` cover the record, and
+`TestCheckpointReviewRefusesASuccessorOnASpentRoute` and
+`TestCheckpointConfirmRefusesASuccessorOnARouteSpentSinceTheReview` the
+checkpoint's successor lane. They use stand-in agents, not a real provider limit.
+
 **Records not covered here.** Other records that a check, `status`, `pause`,
 `stop` or the schedule executor reads, from reading the source on 2026-12-24. "Covered elsewhere" means a package test damages the record, not
 that it goes through the cases above. "No damage test found" means a search

@@ -15,22 +15,32 @@ func (t *tick) noteUsageLimit(target string, agent config.Agent, obs decide.Obse
 	if t.opts.DryRun {
 		return
 	}
-	if _, err := state.LoadUsageLimit(t.loop.StateDir); err != nil {
+	latest, others, err := state.LoadUsageLimits(t.loop.StateDir)
+	if err != nil {
 		t.warn("%s could not be read, so it was left as it is and requested lanes are refused; a person moves it out of the loop's state directory: %v", state.UsageLimitFileName, err)
 		return
 	}
-	if obs.ErrorClass != decide.ErrRateLimit || !obs.ResetsAt.After(t.now) {
-		if err := state.SaveUsageLimit(t.loop.StateDir, nil); err != nil {
-			t.warn("the usage limit record could not be cleared: %v", err)
+	limited := obs.ErrorClass == decide.ErrRateLimit && obs.ResetsAt.After(t.now)
+	healthy := obs.State == decide.Idle || obs.State == decide.Active
+	if latest != nil {
+		others = append(others, *latest)
+	}
+	kept := []state.UsageLimit{}
+	for _, o := range others {
+		if o.ResetsAt.After(t.now) && (o.Target != target || !limited && !healthy) {
+			o.ConfigDir = ""
+			kept = append(kept, o)
 		}
-		return
 	}
-	u := &state.UsageLimit{Target: target, Provider: agent.Provider, Window: obs.LimitWindow, ResetsAt: obs.ResetsAt.UTC(), ObservedAt: t.now}
-	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" && filepath.IsAbs(dir) && len(dir) <= 4096 {
-		u.ConfigDir = filepath.Clean(dir)
+	var u *state.UsageLimit
+	if limited {
+		u = &state.UsageLimit{Target: target, Provider: agent.Provider, Window: obs.LimitWindow, ResetsAt: obs.ResetsAt.UTC(), ObservedAt: t.now}
+		if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" && filepath.IsAbs(dir) && len(dir) <= 4096 {
+			u.ConfigDir = filepath.Clean(dir)
+		}
 	}
-	if err := state.SaveUsageLimit(t.loop.StateDir, u); err != nil {
-		t.warn("the usage limit could not be recorded: %v", err)
+	if err := state.SaveUsageLimit(t.loop.StateDir, u, kept...); err != nil {
+		t.warn("the usage limit record could not be updated: %v", err)
 	}
 }
 
