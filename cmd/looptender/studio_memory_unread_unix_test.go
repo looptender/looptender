@@ -356,9 +356,6 @@ func TestPinnedStudioDueBadgeTellsNoStoreFromAFailedRead(t *testing.T) {
 		}
 		unreadPageHas(t, unreadPage(t, m, "/"), want)
 	}
-	if errStudioMemoryNone.Error() != "No memory store is named." {
-		t.Errorf("Studio compares with another text than %q", errStudioMemoryNone)
-	}
 	check("no store named", errStudioMemoryNone, map[string]int{hidden: 1, failed: 0})
 	dir := copyStudioMemoryFixtureNamed(t, "example-project")
 	nameStudioMemory(t, registryDir, dir, 1)

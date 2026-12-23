@@ -730,8 +730,14 @@ These tests give the pinned Studio documents Core builds from fictional data:
   read, with a file too large to search, with everything read, and with a
   memory folder that is gone, before and after a good read.
 - `TestPinnedStudioDueBadgeTellsNoStoreFromAFailedRead`: the due badge is
-  hidden when no memory store is named and shows "?" when the named one is
-  gone. It pins the text Studio compares with.
+  hidden when no memory store is named and shows "?" when the folder of the
+  named one is gone.
+- `TestPinnedStudioMemoryPageDropsAStoreAPersonUnlinked`,
+  `TestPinnedStudioSaysThereIsNoSharedRulesFile` and
+  `TestPinnedStudioSaysALaneIsGoneOnlyWhenCoreHasNoRecordOfIt`: after a good
+  read, the page drops what it kept once Core says the thing is not there. A
+  store whose folder is away and a lane record that cannot be read stay failed
+  reads. `TestStudioNotThereAnswersKeepTheTextsStudioCompares` pins the texts.
 
 No live loop, account or memory directory is read. An installed build remains
 open.

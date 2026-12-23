@@ -1028,8 +1028,9 @@ in sorted slug order when omitted. An unknown or invalid slug returns `404`
 ("No such memory store."); when no loop names a store, every memory
 path except `memory/shared` returns `404` ("No memory store is named.").
 Studio's due badge reads the default store. It is hidden when that read says
-there is no store, or no such store, and shows "?" when the read failed. Ask's memory tools read
-the default (first sorted) store when multiple projects exist.
+there is no store, or no such store, and shows "?" when the read failed. Ask's
+memory tools read the default (first sorted) store when multiple projects
+exist.
 [Not there, or not read](#not-there-or-not-read) says when a store cannot be
 read instead.
 
