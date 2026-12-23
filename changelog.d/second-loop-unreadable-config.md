@@ -1,0 +1,1 @@
+- A registered, enabled loop whose configuration is missing or broken still blocks a second loop on the same session while its supervisor is running or its last check is less than 24 hours old. Before, only a loop bound by a BB transfer did.

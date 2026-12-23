@@ -8,8 +8,9 @@ Decision 7 is also in source, unreleased. The read-only
 prints a recommendation for a linked worktree. The person writes and selects
 the profile. `lanes enable` reports only what the primary route declares in
 `codex.extra_args`. Neither command verifies effective Git access.
-Decisions 5 (lane-only routes) and 6 (a coordinator's `await-user` request
-file) remain pending. The facts
+Decision 6, a coordinator's
+[`await-user` request file](../native-lanes.md#a-codex-coordinator-asks-for-a-person-unreleased),
+is in source, unreleased. Decision 5 (lane-only routes) remains pending. The facts
 in section 1 were shown on 2026-12-14 with Codex 0.177.3's own sandbox on a
 fictional repository; no model request was made and no real repository or
 loop was touched.

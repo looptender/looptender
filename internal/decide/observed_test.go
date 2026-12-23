@@ -125,6 +125,7 @@ func TestObservedWakeIsAnAllowList(t *testing.T) {
 		"usage warning": func(i *Input) { i.UsageWarning = true },
 		"host overload": func(i *Input) { i.HostOverload = true },
 		"assignment":    func(i *Input) { i.AssignmentReady = 1 },
+		"lane slots":    func(i *Input) { i.LaneSlots = freeLaneSlots() },
 	} {
 		in := base()
 		in.Obs.State, in.Obs.ActiveChildren = Idle, 1

@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -78,6 +79,19 @@ func (r *router) outcome(t *testing.T) front.Outcome {
 		t.Fatal("no outcome was reported")
 		return front.Outcome{}
 	}
+}
+
+func (r *router) outcomesBySubscription(t *testing.T, n int) map[string]front.Outcome {
+	t.Helper()
+	got := map[string]front.Outcome{}
+	for range n {
+		o := r.outcome(t)
+		if earlier, twice := got[o.Subscription]; twice {
+			t.Fatalf("two outcomes for subscription %q: %+v and %+v", o.Subscription, earlier, o)
+		}
+		got[o.Subscription] = o
+	}
+	return got
 }
 
 func always(d front.Decision) func(context.Context, front.Ask) (front.Decision, error) {
@@ -425,8 +439,11 @@ func TestRejectedLogin(t *testing.T) {
 	if len(g.router.asked()) != 1 || g.up.Served(ownLogin) != 1 {
 		t.Fatalf("asked %d, own served %d", len(g.router.asked()), g.up.Served(ownLogin))
 	}
-	if o := g.router.outcome(t); o.Subscription != "spare" || o.Status != 401 {
-		t.Fatalf("outcome %+v", o)
+	refused := front.Outcome{Client: "client-one", Provider: "claude-code", Conversation: convA, Model: "model-large", Subscription: "spare", Status: 401, RequestBytes: int64(len(payloadFor(convA)))}
+	served := refused
+	served.Subscription, served.Status = "", 200
+	if got, want := g.router.outcomesBySubscription(t, 2), (map[string]front.Outcome{"spare": refused, "": served}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("outcomes %+v, want %+v", got, want)
 	}
 
 	g.router.set(always(front.Decision{Own: true}))
@@ -1210,10 +1227,13 @@ func TestCodexOnlyAUsageLimitMoves(t *testing.T) {
 	if g.up.Served(spareLogin) != 1 {
 		t.Fatal("a usage limit on the own login did not move the request")
 	}
-	if o := g.router.outcome(t); o.Status != 429 || o.Event != "" || o.Provider != "codex" || o.Limits["x-codex-primary-used-percent"] != "100" {
-		t.Fatalf("limit outcome %+v", o)
+	served := front.Outcome{Client: "client-one", Provider: "codex", Conversation: convA, Model: "model-small", Subscription: "spare", Status: 200, RequestBytes: int64(len(codexBody))}
+	limited := served
+	limited.Subscription, limited.Status, limited.Limit = "", 429, true
+	limited.Limits = map[string]string{"x-codex-primary-used-percent": "100", "x-codex-primary-window-minutes": "300"}
+	if got, want := g.router.outcomesBySubscription(t, 2), (map[string]front.Outcome{"": limited, "spare": served}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("outcomes %+v, want %+v", got, want)
 	}
-	g.router.outcome(t)
 
 	other := `{"error":{"type":"rate_limit_exceeded","message":"made up"}}`
 	g.up.Script(ownLogin, standin.Step{Status: 429, Body: other})

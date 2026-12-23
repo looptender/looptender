@@ -393,6 +393,50 @@ loop's BB thread), it starts nothing.
 - A person at a terminal starts the lane at once. A loop whose lanes run on
   Claude Code takes the direct path, whatever its coordinator's provider.
 
+## A Codex coordinator asks for a person (unreleased)
+
+A sandboxed Codex coordinator cannot open its loop's control lock, so
+`looptender await-user` cannot set the hold. When that permission is denied
+in the loop's own session, the command writes a request to
+`<state_dir>/native-lanes/requests/await-user.request` instead. This is the
+request folder the session may already write, and the state folder stays
+closed to it.
+
+- **Requested is not held.** The command prints
+  `hold requested, not set yet` and exits 0. The loop's supervisor sets the
+  hold at its next check, before that check decides anything or sends. Until
+  then nothing holds the loop for the question. Check `looptender status`
+  before relying on the hold.
+- **What it can ask for.** One await-user hold on this loop, with its note.
+  The request cannot clear, resume or withdraw a hold, change a control or a
+  route, or name another loop. Any process running as the same user could
+  write the file, so the hold is not recorded as the owning thread's: only a
+  person lifts it.
+- **What wins.** A stopped loop refuses the request. A loop already waiting
+  for a person also refuses it and keeps its hold and note. The request waits
+  while the loop is paused, off, completed or in a `looptender wait`. With
+  `assignment_lifecycle`, the same assignment review as the direct command
+  must pass.
+- **Bounds.** One request can be pending. The note is at most 8 KiB of UTF-8
+  text and is refused, not shortened, when longer. A request not applied
+  within 24 hours expires. The supervisor does not follow symbolic links, and
+  refuses malformed files, files over the size limit and requests dated more
+  than a minute in the future.
+- **Applied at most once.** The supervisor removes the file before it saves
+  the hold, and sets no hold if it cannot remove it. If the save then fails,
+  the request is refused and not retried.
+- **Where it shows.** `status` has a `request:` line (`awaitRequest` in
+  JSON) with the state `pending`, `applied` or `unreadable`. The history
+  records the hold as `await-user_requested`. A refusal prints a warning and
+  is recorded in `runs.jsonl` as `await-user_request_refused` with the reason;
+  after it `status` shows neither a hold from the request nor a pending one.
+
+The folder exists only for a loop with a lanes record, and the supervisor
+adds it to Codex sessions while lanes are enabled on Codex, from the
+session's first turn. Elsewhere `await-user` fails as before and says so. A
+supervisor on a build without this feature refuses the file as an unknown
+lane request and sets no hold.
+
 ## Watch and finish
 
 ```sh
@@ -462,6 +506,40 @@ does not define (by name), or a `declaredBy` that is not the lane's ID, with
 the path it read (`handoffRead` with `--json`): the `out/` folder, or the
 earlier `handoff.json` when only that exists. "No handoff file was written"
 means neither exists. The reason never quotes field values.
+
+**Commits a handoff lists as evidence.** For a finished lane with a valid
+handoff, `lanes show` looks up each commit in `evidenceRefs` in the lane's own
+repository, and prints one line per commit (`evidenceCommits` with `--json`,
+each with `commit`, `result` and, when it could not be checked, `reason`):
+
+```text
+evidence commit 89abcdef0123: found in the lane's own repository
+evidence commit 0123456789ab: NOT FOUND in the lane's own repository
+evidence commit fedcba987654: could not check (the lane's worktree is gone)
+```
+
+- **What counts as a commit.** An entry that is only a commit ID (all 40 hex
+  digits, or 7 or more with at least one digit and one letter), an ID with at
+  least one digit after the word "commit" or "head", a full 40-digit ID anywhere
+  in the entry, and a commit link. Anything else is left alone, so "PR 12" or a file name is
+  never marked.
+- **Where it looks.** The worktree and repository recorded when the lane was
+  spawned. A lane's worktree shares its repository's commits, and a Codex lane
+  with Git borrows them, so `found` means the commit exists there. It does not
+  show that the lane made it, that it is on the lane's branch or that it was
+  pushed.
+- **When it could not check** (`could_not_check`), nothing is known either way:
+  the worktree is gone, the repository was not recorded or is no longer the one
+  recorded, Git failed or reported a problem, five seconds passed, or a short ID
+  names more than one thing. A commit link that is not found is also
+  `could_not_check`, because it may name another repository.
+
+The lookup is one local, read-only Git command with fetching turned off. It
+runs when `lanes show` is run, so a later answer can differ. It is information
+for the coordinator and the person: it changes no lane's state or outcome, no
+record, wake, hold or route. Studio does not show it yet. Handoffs of BB and
+ACP lanes, imported with `assignment handoff`, are not looked up: Looptender
+did not create their worktrees.
 
 A turn ending is not completion. The coordinator is woken once for finished
 lanes it has not been told about, under the same conditions as any idle wake:

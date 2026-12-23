@@ -83,7 +83,7 @@ func telegramPollCommand(e env, args []string) int {
 		recordPollerExit(dir, "registry directory unavailable")
 		return exitFailed
 	}
-	_, paired, err := telegram.LoadPairing(dir)
+	rec, paired, err := telegram.LoadPairing(dir)
 	if err != nil {
 		e.errf("telegram poll: %v", err)
 		recordPollerExit(dir, "pairing record unavailable")
@@ -125,7 +125,7 @@ func telegramPollCommand(e env, args []string) int {
 	if effectivePoll > 50*time.Second {
 		effectivePoll = 50 * time.Second
 	}
-	client, err := telegram.NewClient(telegram.ClientConfig{
+	client, err := telegram.NewNoticeClient(dir, rec.AllowedChatID, telegram.ClientConfig{
 		Token:   token,
 		BaseURL: base,
 		Timeout: effectivePoll + 15*time.Second,
@@ -846,6 +846,8 @@ func holdSetterWords(r incident.Record) string {
 	switch c := r.ControlChange; {
 	case strings.HasPrefix(c.Operation, "telegram_"), strings.HasPrefix(c.Operation, "panel_"):
 		return telegram.HoldSetterClient
+	case c.Operation == opAwaitRequested:
+		return telegram.HoldSetterRequest
 	case c.Caller == "terminal":
 		return telegram.HoldSetterPerson
 	case c.Caller == "owner_thread":

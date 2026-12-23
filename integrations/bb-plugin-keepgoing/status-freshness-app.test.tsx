@@ -5,12 +5,13 @@ const dom=new JSDOM('<html><body></body></html>',{url:'https://example.com',pret
 Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,IS_REACT_ACT_ENVIRONMENT:true});Object.defineProperty(globalThis,'navigator',{value:dom.window.navigator,configurable:true});
 const {cleanup,waitFor,act,within}=await import('@testing-library/react');
 const {loadPluginApp,renderSlot}=await import('@get-bb/plugin-sdk/testing/app');
+const {outOfDateNote}=await import('./status-cache.ts');
 const app=await loadPluginApp(()=>import('./app.tsx'));
 const row=(loop='example',host='host_a')=>({loop,configPath:'/private/example/looptender.yaml',managedId:'setup_example',managedHostId:host,managedThreadId:'thr_freshness',controlState:'enabled',note:null,target:'primary',supervising:true,lastState:null,lastSendAttemptAt:null,checkedAt:null,handoffs:0,fallbacks:null,details:{readAt:'2026-01-01T00:00:00Z',completed:false,targetThread:'thr_freshness',targetAdapter:'bb',targetConfigured:true,runtime:null,daemon:null,lastCheck:null,disk:{level:'low',message:'Earlier low report'}}});
 test('actual card refreshes on return bursts and changed events, retains exact remote rows on partial failure with controls refused',async()=>{
  let phase=0,calls=0;const ui=renderSlot(app.threadContextCardRows[0]!,{threadId:'thr_freshness',projectId:'proj_example',environment:null},{rpc:{forThread:()=>{calls++;return phase===0?{loops:[row()],errors:[]}:{loops:[row('replacement','host_b')],errors:['PRIVATE MISSING']};}}});
  try{
- await ui.findByText('looptender: enabled');assert.match(ui.getByRole('status',{name:'Status freshness'}).textContent!,/last complete read/);assert.ok(ui.getByText(/State-volume disk: unverified; previously reported low/));
+ await ui.findByText('looptender: enabled');assert.ok(ui.getByText(/last complete read/).closest('details'));assert.ok(ui.getByText(/State-volume disk: unverified; previously reported low/));
  phase=1;await act(async()=>{for(let i=0;i<10;i++){window.dispatchEvent(new dom.window.Event('focus'));window.dispatchEvent(new dom.window.Event('pageshow'));}});
  await ui.findByRole('alert');assert.equal(calls,2);assert.equal(ui.getAllByText(/previous snapshot/).length,2);assert.equal(ui.queryByRole('button',{name:/Pause/}),null);assert.ok(!ui.container.textContent!.includes('PRIVATE'));assert.equal(ui.getAllByText(/Loop snapshot read:/).length,2);
  await ui.behavior.emitRealtime('changed',{});await waitFor(()=>assert.equal(calls,3));
@@ -54,7 +55,7 @@ test('composer bar hides inline freshness when fresh, separates disk chip cleanl
   assert.equal(summary.container.textContent?.includes('Status: cached snapshot'), false, 'fresh snapshot hides inline freshness text');
   assert.match(chip.getAttribute('title') ?? '', /Status: cached snapshot · last complete read/);
   assert.match(disk.getAttribute('title') ?? '', /Volume filling/);
-  assert.match(details.getByRole('status', { name: 'Status freshness' }).textContent ?? '', /Status: cached snapshot · last complete read/);
+  assert.ok(details.getByText(/Status: cached snapshot · last complete read/).closest('details'));
 
   now += 30_000;
   await act(async () => { await new Promise(r => setTimeout(r, 1_100)); });
@@ -151,4 +152,67 @@ test('composer bar surfaces warning pill for check_failed/failedChecks on enable
   assert.match(singlePill.getAttribute('title') ?? '', /single · Check failed:.*looptender status/);
   assert.equal(uiSingle.queryByText(/paused-loop/), null);
  } finally { uiSingle.lifecycle.unmount(); cleanup(); }
+});
+
+for (const surface of ['card', 'banner'] as const) test(`${surface}: Details start closed, keep a person's choice through a refresh and a remount, and hold the read times`, async () => {
+ let state = 'enabled';
+ const view = () => renderSlot((surface === 'card' ? app.threadContextCardRows[0]! : { component: app.threadContextSegments[0]!.details! }) as (typeof app.threadContextCardRows)[0], { threadId: `thr_details_${surface}`, projectId: 'proj_example', environment: null, segments: [], isExpanded: true, onToggle() {} } as never, { rpc: { forThread: () => ({ loops: [{ ...row(), controlState: state, details: { ...row().details, readAt: new Date().toISOString() } }], errors: [] }) } });
+ const details = (ui: ReturnType<typeof view>) => ui.getByText('Details').closest('details')!;
+ let ui = view();
+ try {
+  await ui.findByText('Details');
+  assert.equal(details(ui).open, false);
+  assert.equal(ui.getByText(/^Status: cached snapshot/).closest('details')!.parentElement, details(ui));
+  assert.equal(ui.getByText(/^Loop snapshot read: \d+s ago/).closest('details')!.parentElement, details(ui));
+  assert.equal(ui.queryByRole('status', { name: 'Status freshness' }), null);
+  const set = async (open: boolean) => act(async () => { details(ui).open = open; await new Promise(r => setTimeout(r, 20)); });
+  await set(true);
+  state = 'paused';
+  await ui.behavior.emitRealtime('changed', {});
+  await ui.findByText(/^looptender resume -c/);
+  assert.equal(details(ui).open, true, 'open through a refresh');
+  ui.lifecycle.unmount(); cleanup(); ui = view();
+  await ui.findByText('Details');
+  assert.equal(details(ui).open, true, 'open after a remount');
+  await set(false);
+  ui.lifecycle.unmount(); cleanup(); ui = view();
+  await ui.findByText('Details');
+  assert.equal(details(ui).open, false, 'closed after a remount');
+ } finally { ui.lifecycle.unmount(); cleanup(); }
+});
+
+test('what needs a person stays outside the closed Details on the card and the banner', async () => {
+ const cases: [object, object, RegExp][] = [
+  [{ controlState: 'paused' }, {}, /^To resume: .*looptender resume -c/],
+  [{}, { failedChecks: 3 }, /^Checks failing/],
+  [{}, { schedule: { overdue: true, message: 'no check for 3 h' } }, /^Needs you: no check for 3 h/],
+  [{}, { daemon: { state: 'unavailable' } }, /^Daemon: unavailable; running supervisor not confirmed/],
+  [{}, { targetConfigured: false }, /^Current target: .*missing or disabled in config/],
+  [{}, { unreadable: [{ file: 'state.json', problem: 'not_json', remedy: 'Restore it.' }] }, /^state\.json could not be read/],
+  [{ controlState: 'paused' }, { archived: { unreadable: true } }, /^The archive record could not be read/],
+ ];
+ let n = 0;
+ for (const [over, detail, text] of cases) for (const slot of [app.threadContextCardRows[0]!, { component: app.threadContextSegments[0]!.details! }]) {
+  const ui = renderSlot(slot as (typeof app.threadContextCardRows)[0], { threadId: `thr_needs_${++n}`, projectId: 'proj_example', environment: null, segments: [], isExpanded: true, onToggle() {} } as never, { rpc: { forThread: () => ({ loops: [{ ...row(), ...over, details: { ...row().details, ...detail } }], errors: [] }) } });
+  try {
+   await ui.findByText('Details');
+   const found = ui.getAllByText((_, el) => el?.tagName === 'LI' && text.test(el.textContent ?? ''));
+   assert.ok(found.some(el => !el.closest('details')), String(text));
+  } finally { ui.lifecycle.unmount(); cleanup(); }
+ }
+});
+
+test('the out-of-date note is absent through ordinary refreshes and plain once a reading is really old, failed or undated', () => {
+ const now = Date.parse('2026-01-02T00:00:00Z');
+ for (const age of [0, 26_000, 60_000, 90_000]) assert.equal(outOfDateNote(now - age, false, now), '');
+ assert.equal(outOfDateNote(now - 91_000, false, now), 'This may be out of date: last updated 1 min ago.');
+ assert.equal(outOfDateNote(now - 3 * 3_600_000, false, now), 'This may be out of date: last updated 3 h ago.');
+ assert.equal(outOfDateNote(now - 12_000, true, now), 'This may be out of date: last updated 12 s ago.');
+ assert.equal(outOfDateNote(0, true, now), '', 'the refresh warning already says nothing was read');
+ for (const at of [0, NaN, now + 5_000]) assert.match(outOfDateNote(at, false, now), /time of the last update is unknown/);
+});
+
+test('a loop reading that is old shows the note even when the status read is recent', async () => {
+ const ui = renderSlot(app.threadContextCardRows[0]!, { threadId: 'thr_old_reading', projectId: 'proj_example', environment: null }, { rpc: { forThread: () => ({ loops: [{ ...row(), details: { ...row().details, readAt: new Date(Date.now() - 600_000).toISOString() } }], errors: [] }) } });
+ try { assert.equal((await ui.findByRole('status', { name: 'Status freshness' })).textContent, 'This may be out of date: last updated 10 min ago.'); } finally { ui.lifecycle.unmount(); cleanup(); }
 });
