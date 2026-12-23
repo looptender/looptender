@@ -463,6 +463,21 @@ them, lists them with their state and that place; the finished-lanes notice
 in its wake says so in one sentence. This is guidance only and grants
 nothing.
 
+### A lane that waits for CI
+
+A lane that opened a pull request waits for its runs in one command, not a
+polling loop:
+
+```sh
+looptender ci-wait --repo example-org/example-app --pr 42 --timeout 9m
+```
+
+It checks once a minute and waits out GitHub's API rate limit. Exit 124 means
+the time ran out: run it again in the same turn. The lane needs network access
+and a signed-in `gh`. A Codex lane with Git enabled has network off by default;
+there the coordinator pushes the branch and does the waiting. See
+[wait for CI with one command](coordinating-lanes.md#wait-for-ci-with-one-command).
+
 ### A lane's session
 
 Each lane records two things about its agent session, both from structured

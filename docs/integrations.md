@@ -99,7 +99,7 @@ BB `transfer preview` is available in v0.1.4, with **Fakes** covering a single p
 
 | Integration | Status | Next check |
 | --- | --- | --- |
-| `gh` for `ci-wait` | **Fakes** | run it against a real pull request in this repository |
+| `gh` for `ci-wait` | **Live** read of a finished pull request in this repository (2026-12-22); **Fakes** for GitHub's API rate limit | observe a real rate limit waited out |
 | `net-retry` connectivity probe | **Fakes** | run it with the network cut on a VM |
 | GitHub Actions CI (`.github/workflows/checks.yml`, `contributions.yml`) | runs on every push and pull request; a description edit re-runs only the metadata check | none |
 | Release workflow | **Live**: v0.1.2 published six archives after Go tests, checksum checks and an unpacked Linux amd64 provider-free smoke check. All published archives were downloaded and their checksums matched; the downloaded macOS arm64 executable passed the smoke check locally. See [release evidence](release-verification.md#v012-maintenance-release-evidence). | native release installation on remaining platforms; live provider walkthroughs remain separate |
