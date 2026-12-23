@@ -342,15 +342,15 @@ func (s *remoteServer) get(w http.ResponseWriter, r *http.Request, sess *remote.
 	case path == "/api/v2/schedules":
 		s.studio.serveSchedules(w, r, false)
 	case path == "/"+studioScheduleAddOptions:
-		remoteRefuse(w, http.StatusForbidden, "Schedules are not added from a remote device. "+openStudioLocally(deviceName()))
+		remoteRefuse(w, http.StatusForbidden, "Schedules are not added from a remote device. "+openStudioLocally)
 	case path == "/api/v2/routes":
 		s.studio.serveRoutes(w, r, false)
 	case path == "/api/v2/routes/preview":
 		s.studio.serveRoutesPreview(w, r, false)
 	case path == "/api/v2/approvals" || strings.HasPrefix(path, "/api/v2/approvals/"):
-		remoteRefuse(w, http.StatusForbidden, "Approvals and grants are not available from a remote device. "+openStudioLocally(deviceName()))
+		remoteRefuse(w, http.StatusForbidden, "Approvals and grants are not available from a remote device. "+openStudioLocally)
 	case path == "/"+studioAwayPath || strings.HasPrefix(path, "/"+studioAwayPrefix):
-		remoteRefuse(w, http.StatusForbidden, "Away mode is not available from a remote device yet. "+openStudioLocally(deviceName()))
+		remoteRefuse(w, http.StatusForbidden, "Away mode is not available from a remote device yet. "+openStudioLocally)
 	case path == "/devices":
 		var out []remoteDeviceView
 		for _, d := range s.svc.List() {
@@ -433,28 +433,28 @@ func (s *remoteServer) post(w http.ResponseWriter, r *http.Request, peer remote.
 			return
 		}
 		s.svc.Record(remote.AuditEntry{Action: "post " + path, Device: device, Login: peer.Login, Outcome: "refused", Reason: "not available remotely"})
-		remoteRefuse(w, http.StatusForbidden, "Starting work is not available from a remote device. "+openStudioLocally(deviceName()))
+		remoteRefuse(w, http.StatusForbidden, "Starting work is not available from a remote device. "+openStudioLocally)
 	case strings.HasPrefix(path, "/api/v2/accounts/"):
 		s.svc.Record(remote.AuditEntry{Action: "post " + path, Device: device, Login: peer.Login, Outcome: "refused", Reason: "not available remotely"})
-		remoteRefuse(w, http.StatusForbidden, "Account changes, quota refresh, and re-authentication are not available from a remote device. "+openStudioLocally(deviceName()))
+		remoteRefuse(w, http.StatusForbidden, "Account changes, quota refresh, and re-authentication are not available from a remote device. "+openStudioLocally)
 	case path == "/api/v2/settings" || strings.HasPrefix(path, "/api/v2/settings/"):
 		s.svc.Record(remote.AuditEntry{Action: "post " + path, Device: device, Login: peer.Login, Outcome: "refused", Reason: "not available remotely"})
-		remoteRefuse(w, http.StatusForbidden, "Settings changes are not available from a remote device. "+openStudioLocally(deviceName()))
+		remoteRefuse(w, http.StatusForbidden, "Settings changes are not available from a remote device. "+openStudioLocally)
 	case path == "/api/v2/schedules" || strings.HasPrefix(path, "/api/v2/schedules/"):
 		s.svc.Record(remote.AuditEntry{Action: "post " + path, Device: device, Login: peer.Login, Outcome: "refused", Reason: "not available remotely"})
-		remoteRefuse(w, http.StatusForbidden, "Schedule changes are not available from a remote device. "+openStudioLocally(deviceName()))
+		remoteRefuse(w, http.StatusForbidden, "Schedule changes are not available from a remote device. "+openStudioLocally)
 	case strings.HasPrefix(path, "/"+studioMemoryImportsPrefix):
 		s.svc.Record(remote.AuditEntry{Action: "post " + path, Device: device, Login: peer.Login, Outcome: "refused", Reason: "not available remotely"})
-		remoteRefuse(w, http.StatusForbidden, "Reviewing imported memory and asking for an import are not available from a remote device. "+openStudioLocally(deviceName()))
+		remoteRefuse(w, http.StatusForbidden, "Reviewing imported memory and asking for an import are not available from a remote device. "+openStudioLocally)
 	case path == "/api/v2/routes" || strings.HasPrefix(path, "/api/v2/routes/"):
 		s.svc.Record(remote.AuditEntry{Action: "post " + path, Device: device, Login: peer.Login, Outcome: "refused", Reason: "not available remotely"})
-		remoteRefuse(w, http.StatusForbidden, "Route, threshold, send allowance, and timing changes are not available from a remote device. "+openStudioLocally(deviceName()))
+		remoteRefuse(w, http.StatusForbidden, "Route, threshold, send allowance, and timing changes are not available from a remote device. "+openStudioLocally)
 	case path == "/api/v2/approvals" || strings.HasPrefix(path, "/api/v2/approvals/"):
 		s.svc.Record(remote.AuditEntry{Action: "post " + path, Device: device, Login: peer.Login, Outcome: "refused", Reason: "not available remotely"})
-		remoteRefuse(w, http.StatusForbidden, "Approvals and grants are not available from a remote device. "+openStudioLocally(deviceName()))
+		remoteRefuse(w, http.StatusForbidden, "Approvals and grants are not available from a remote device. "+openStudioLocally)
 	case path == "/"+studioAwayPath || strings.HasPrefix(path, "/"+studioAwayPrefix):
 		s.svc.Record(remote.AuditEntry{Action: "post " + path, Device: device, Login: peer.Login, Outcome: "refused", Reason: "not available remotely"})
-		remoteRefuse(w, http.StatusForbidden, "Away mode is not available from a remote device yet. "+openStudioLocally(deviceName()))
+		remoteRefuse(w, http.StatusForbidden, "Away mode is not available from a remote device yet. "+openStudioLocally)
 	default:
 		remoteRefuse(w, http.StatusNotFound, "refused")
 	}
