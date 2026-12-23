@@ -1598,6 +1598,12 @@ Rules:
   `looptender lanes enable`. Running (`max-active`), daily (`max-per-day`),
   record, and load-admission bounds are enforced; cross-project repositories
   outside the parent's tracked list are refused.
+- **Spent routes.** `prepare` refuses a route the parent's usage-limit record
+  says is spent, with its reset time and `field: "route"`, and `confirm` checks
+  again before it starts anything. Both refuse any route while
+  [that record cannot be read](operations.md#which-limit-which-account-and-what-you-can-do).
+  The check and its words are the checkpoint's. A spent default route is
+  refused, not replaced; choose another.
 - **Lane settings.** `prepare` refuses a `route` the parent's lane provider or
   lane Git setting does not allow, or a metered one, with the reason and
   `field: "route"`, by the check the lane start itself makes. The reason is

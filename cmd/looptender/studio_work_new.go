@@ -760,6 +760,9 @@ func (c *panelChanges) prepareStudioWorkNew(session string, req studioWorkNewPre
 	if err != nil {
 		return studioWorkRefusedAt("route", studioRouteUnavailable(err))
 	}
+	if err := studioRouteLimitRefusal(cfg.Loop.StateDir, routeID, now); err != nil {
+		return studioWorkRefusedAt("route", err.Error())
+	}
 	laneSpec := studioWorkAgentSpec(agent)
 	parentSpec := studioWorkAgentSpec(cfg.Loop.Agent)
 	stronger, strongerWarning := studioRouteStrongerThan(laneSpec, parentSpec)
@@ -903,9 +906,8 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 	defer cancel()
 	deps := lanesNativeDeps
 	deps.Now = c.now
-	spentUntil, err := nativelane.SpentUntil(rv.stateDir, rv.route, c.now())
-	if err != nil {
-		return studioWorkRefused("The loop's " + state.UsageLimitFileName + " could not be read, so whether this route is at a usage limit is unknown. Move the file out of the loop's state directory, then review again. Nothing was started.")
+	if err := studioRouteLimitRefusal(rv.stateDir, rv.route, c.now()); err != nil {
+		return studioWorkRefused(err.Error())
 	}
 	lane, err := nativelane.Spawn(ctx, nativelane.Request{
 		StateDir:   rv.stateDir,
@@ -917,7 +919,6 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 		Base:       rv.base,
 		Branch:     rv.branch,
 		PromptText: rv.brief,
-		SpentUntil: spentUntil,
 		OwnFolders: cfg.Loop.LanesOwnFoldersOnly,
 		Agreement:  prompt.WorkingAgreementObserver(cfg.Loop.StateDir),
 	}, deps)

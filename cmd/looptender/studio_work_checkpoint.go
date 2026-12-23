@@ -277,7 +277,7 @@ func studioLaneRouteRefusal(agent *config.Agent, route string) error {
 	return err
 }
 
-func studioSuccessorLimitRefusal(stateDir, route string, now time.Time) error {
+func studioRouteLimitRefusal(stateDir, route string, now time.Time) error {
 	until, err := nativelane.SpentUntil(stateDir, route, now)
 	if err != nil {
 		return studioPlainRefusal("The loop's " + state.UsageLimitFileName + " could not be read, so whether this route is at a usage limit is unknown. Move the file out of the loop's state directory, then review again. Nothing was started.")
@@ -553,7 +553,7 @@ func (s *studioAPI) prepareWorkCheckpoint(ctx context.Context, loopKey, laneID s
 		if err := lf.CheckLaneRoute(cfg.Loop.StateDir, *destAgent); err != nil {
 			return studioWorkCheckpointPrepared{}, http.StatusBadRequest, studioPlainLaneRefusal(err, "This route")
 		}
-		if err := studioSuccessorLimitRefusal(cfg.Loop.StateDir, destSummary.Route, now); err != nil {
+		if err := studioRouteLimitRefusal(cfg.Loop.StateDir, destSummary.Route, now); err != nil {
 			return studioWorkCheckpointPrepared{}, http.StatusConflict, err
 		}
 		running := nativelane.ActiveOrUnknown(lf)
@@ -687,7 +687,7 @@ func (s *studioAPI) confirmWorkCheckpoint(ctx context.Context, loopKey, laneID s
 				Text:    "Deferred by machine load admission: " + strings.TrimPrefix(reason, "deferred: "),
 			}, nil
 		}
-		if err := studioSuccessorLimitRefusal(cfg.Loop.StateDir, f.packet.Destination.Route, now); err != nil {
+		if err := studioRouteLimitRefusal(cfg.Loop.StateDir, f.packet.Destination.Route, now); err != nil {
 			return studioWorkCheckpointResult{Outcome: "refused", Text: err.Error()}, nil
 		}
 	}
