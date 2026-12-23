@@ -264,11 +264,9 @@ Rules:
     also held is in both lists, for two separate reasons.
   - Approvals stay in `needsYou`, because they wait for a person. Studio's own
     To review list shows them beside these items.
-  - The field is not in
-    [`studio-api.schema.json`](studio-api.schema.json) yet: that file must
-    equal the pinned Studio's copy, so the field joins it when core pins a
-    Studio build that reads it. Until then Studio works these items out itself
-    from `sends`, by the same rule.
+  - Studio shows this list on Overview as served and works nothing out from
+    `sends`, so with an older core it lists no loop near its wake limit. The
+    field is in the [schema](studio-api.schema.json).
 - `state` values are the panel's existing loop states (`supervising`,
   `waiting_for_you`, `paused`, `waiting_on_limit`, `not_checked_recently`,
   `off`, `finished`, `archived` and the others listed in the schema). Surfaces
@@ -1128,12 +1126,12 @@ something was left out, and omit it when everything was read:
   given, because reading stops at the first one refused.
 - `text` is a complete sentence to show as it is.
 - `memory/due` answers `404` with the same text when records are left out, and
-  so does `memory/record/<id>` for an id that is no note. The pinned Studio
-  shows the due text at the top of the Memory page ("Can't read due items.").
-  It does not show `unread` yet, so it says nothing there about `byte_limit`.
-- `unread` is not in the [schema](studio-api.schema.json) yet: that file must
-  match the pinned Studio's copy, so the field joins both when Studio reads it.
-  The schema allows additional fields, and the documents still validate.
+  so does `memory/record/<id>` for an id that is no note.
+- Studio's Memory page shows a short line above the search box for each thing
+  left out, with `text` under **Details**. When records are left out, the page
+  counts notes only and says that decisions are not shown and records were not
+  searched. A `byte_limit` notice on `recall` is shown under the results.
+- `unread` is in the [schema](studio-api.schema.json). An older core omits it.
 
 The `cortex` commands are unchanged: they refuse the whole input.
 
@@ -2394,9 +2392,10 @@ without side effects on `GET`.
   or stopped. The lines describe the moment of the review: a check or a
   control change after it can change them without a new review. The review's
   `lines` count unreadable loops separately from loops that gain the route,
-  and give no count when the loop registry cannot be read. The pinned Studio
-  does not show `loopsAtLimit` yet, and the shared schema gains it with the
-  Studio change.
+  and give no count when the loop registry cannot be read. Studio shows these
+  rows in the review under **At a limit, with this route added**, with a
+  `problem` row as a caveat. The [schema](studio-api.schema.json) has the
+  field; an older core omits it, and the section is then hidden.
   Studio refuses agent sessions even for a loop the thread owns. Nothing runs
   a model or probe, signs in, or reads a credential.
   `confirm` refuses with `review_again` if the account, the registration, the

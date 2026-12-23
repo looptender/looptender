@@ -687,6 +687,25 @@ them; the `BB plugin typecheck` job requires both and runs it. jsdom has no
 layout, so how the summary looks is left to Studio's own browser tests. No real
 notice is sent. A live absence and an installed build remain open.
 
+## Core fields on the pinned Studio's pages
+
+These tests give the pinned Studio documents Core builds from fictional data:
+
+- `TestPinnedStudioReadsLoopsToReviewFromCore`: Overview lists each `toReview`
+  item once and has no To review list without the field. The Needs you count
+  stays the held loop's.
+- `TestPinnedStudioShowsWhatLoopsDoAtALimitInTheAddRouteReview`: fills in the
+  Add route form in jsdom, checks that the page asks for the review Core
+  prepared, and compares each at-limit line and its note. It covers a loop
+  whose configuration cannot be read, and the hidden section when no loop
+  gains the route. It needs Node and jsdom, and the `BB plugin typecheck` job
+  requires both.
+- `TestPinnedStudioMemoryPage…`: the Memory page with a record that cannot be
+  read, with a file too large to search, and with everything read.
+
+No live loop, account or memory directory is read. An installed build remains
+open.
+
 ## Studio and classic account removal
 
 `TestMatchedCatalogRemoval` compares classic and Studio using the same

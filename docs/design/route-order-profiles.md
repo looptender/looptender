@@ -24,9 +24,8 @@ So, in order of work:
    line) shipped before this decision (#1144, looptender-studio #64).
 2. Slice 1b (add and order routes in Studio, empty-state wording) and Accounts
    grouped by provider come next. Adding a route is in unreleased source
-   (#1163). Core also serves each affected loop's new at-limit line in that
-   review ([`loopsAtLimit`](../studio-api.md#routes)); Studio does not show it
-   yet.
+   (#1163). That review also shows each affected loop's new at-limit line
+   ([`loopsAtLimit`](../studio-api.md#routes)).
 3. Profiles (slice 2) come after those.
 
 Question 8, switch-back on by default for loops with a profile, is answered
