@@ -40,6 +40,9 @@ func makeFakeRouterServiceHost(t *testing.T, platform string) (routerServiceHost
 			mu.Lock()
 			calls = append(calls, append([]string(nil), args...))
 			mu.Unlock()
+			if args[0] == "print" && strings.HasPrefix(args[1], "user/") {
+				return 113, nil
+			}
 			return 0, nil
 		},
 	}
@@ -126,8 +129,11 @@ func TestRouterServiceLaunchdInstallStatusRemoveAndRollback(t *testing.T) {
 			}
 			return 0, nil
 		case "print":
-			if args[1] == "user/501" {
+			if args[1] == "gui/501" {
 				return 0, nil
+			}
+			if strings.HasPrefix(args[1], "user/") {
+				return 113, nil
 			}
 			if strings.Contains(args[1], "router.core.") && loaded["core"] {
 				return 0, nil
@@ -179,7 +185,7 @@ func TestRouterServiceLaunchdInstallStatusRemoveAndRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(corePlist), "<string>Background</string>") || !strings.Contains(string(corePlist), "<string>run</string>") {
+	if strings.Contains(string(corePlist), "LimitLoadToSessionType") || !strings.Contains(string(corePlist), "<string>run</string>") {
 		t.Fatalf("unexpected core plist: %s", corePlist)
 	}
 	if !strings.Contains(string(frontPlist), "<string>front</string>") || !strings.Contains(string(frontPlist), "<string>43123</string>") || !strings.Contains(string(frontPlist), "<string>--tls</string>") {
@@ -266,6 +272,9 @@ func TestRouterServiceLaunchdInstallStatusRemoveAndRollback(t *testing.T) {
 		*calls = append(*calls, append([]string(nil), args...))
 		if args[0] == "bootstrap" && strings.Contains(args[2], "router.front.") {
 			return 5, nil
+		}
+		if args[0] == "print" && strings.HasPrefix(args[1], "user/") {
+			return 113, nil
 		}
 		return 0, nil
 	}
@@ -432,7 +441,7 @@ func TestRouterServiceRegistrationSummary(t *testing.T) {
 		mu.Lock()
 		*calls = append(*calls, append([]string(nil), args...))
 		mu.Unlock()
-		if len(args) >= 2 && args[0] == "print" && strings.Contains(args[1], ".front.") {
+		if len(args) >= 2 && args[0] == "print" && (strings.Contains(args[1], ".front.") || strings.HasPrefix(args[1], "user/")) {
 			return 113, nil
 		}
 		return 0, nil

@@ -123,6 +123,12 @@ Each lane brief names one shared build cache per language (for Go,
 own `$BB_THREAD_STORAGE/gocache` when its sandbox refuses that write; a cache
 per lane fills the disk. See [shared build caches](https://github.com/looptender/looptender/blob/main/docs/coordinating-lanes.md#share-build-caches-across-lanes).
 
+A lane waits for its pull request's CI in one blocking command, and its brief
+names it: `looptender ci-wait --repo example-org/example-app --pr 42 --timeout 9m`.
+It checks once a minute; do not write a polling loop. Exit 124 means the time ran
+out: run it again in the same turn. Current builds also wait out GitHub's API
+rate limit instead of failing. See [wait for CI](https://github.com/looptender/looptender/blob/main/docs/coordinating-lanes.md#wait-for-ci-with-one-command).
+
 The packaged `scripts/coordinator.py` provides a bounded **spawn-only** path using
 current assignment lifecycle records. Python 3 and Unix locks are required. Read
 `references/coordinator-workflow.md` before use; it specifies the private grant,

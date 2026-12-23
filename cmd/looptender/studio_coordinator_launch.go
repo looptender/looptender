@@ -48,6 +48,7 @@ const (
 	studioCoordinatorMaxSends      = 120
 	studioCoordinatorDeadline      = 7 * 24 * time.Hour
 	studioCoordinatorLaneMaxActive = 2
+	studioCoordinatorLaneSlots     = 4
 	studioCoordinatorLaneMaxPerDay = 6
 	studioCoordinatorSliceLimit    = 200
 	studioCoordinatorBusyText      = "Another coordinator launch is running on this device."
@@ -184,6 +185,7 @@ type studioCoordinatorPlan struct {
 	Deadline     time.Time
 	Writable     []string
 	Lanes        bool
+	LaneSlots    int
 	Peers        []studioCoordinatorPeer
 	Report       string
 	Slice        string
@@ -860,6 +862,9 @@ func (c *panelChanges) planStudioCoordinator(ctx context.Context, req studioCoor
 		return p, err
 	}
 	p.Lanes = req.Lanes
+	if p.Lanes {
+		p.LaneSlots = min(studioCoordinatorLaneSlots, studioCoordinatorLaneMaxActive)
+	}
 	if len(req.TalksTo) > studioCoordinatorMaxPeers {
 		return p, coordinatorProblem("talksTo", "Choose at most %d coordinators to talk to.", studioCoordinatorMaxPeers)
 	}
@@ -1001,7 +1006,7 @@ func studioCoordinatorLines(p studioCoordinatorPlan, today int) []dockText {
 	}
 	lanes := "Lanes: off."
 	if p.Lanes {
-		lanes = fmt.Sprintf("Lanes: on, on the same route; at most %d running, %d a day.", studioCoordinatorLaneMaxActive, studioCoordinatorLaneMaxPerDay)
+		lanes = fmt.Sprintf("Lanes: on, on the same route; at most %d running, %d a day. When it is idle with fewer than %d working, it is told once that lane slots are free.", studioCoordinatorLaneMaxActive, studioCoordinatorLaneMaxPerDay, p.LaneSlots)
 	}
 	talks := "Talks to: no other coordinator."
 	if len(p.Peers) > 0 {
@@ -1302,6 +1307,9 @@ func studioCoordinatorInitArgs(plan studioCoordinatorPlan) []string {
 	if plan.Route.Effort != "" {
 		args = append(args, "--effort", plan.Route.Effort)
 	}
+	if plan.LaneSlots > 0 {
+		args = append(args, "--lane-slots", strconv.Itoa(plan.LaneSlots))
+	}
 	if len(plan.Toolchains) == 0 {
 		args = append(args, "--toolchain", "none")
 	}
@@ -1364,7 +1372,7 @@ var studioCoordinatorLoopKeys = map[string][]string{
 	"daemon":   {"interval"},
 	"errors":   {"backoff", "failover_on", "max_reprompts"},
 	"limits":   {"deadline", "max_sends"},
-	"progress": {"repositories", "stall_after", "min_wake_interval", "max_nudges", "idle_spacing"},
+	"progress": {"repositories", "stall_after", "min_wake_interval", "max_nudges", "idle_spacing", "lane_slots"},
 }
 
 func studioCoordinatorRawProblem(path, report string) error {
@@ -1416,6 +1424,9 @@ func studioCoordinatorProfileMatches(cfg *config.Config, plan studioCoordinatorP
 	}
 	if l.Name != plan.Loop || l.StateDir != plan.StateDir || l.PromptFile != filepath.Join(plan.SetupDir, "prompt.md") || l.Prompt != "" || l.PromptGoal || l.PromptContext {
 		return errors.New("its name, state folder or prompt differ from the review")
+	}
+	if l.Progress.LaneSlots != plan.LaneSlots {
+		return errors.New("its lane slots differ from the review")
 	}
 	if !l.LanesOwnFoldersOnly {
 		return errors.New("its lanes would inherit the coordinator's folders")

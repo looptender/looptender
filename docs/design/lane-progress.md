@@ -71,7 +71,7 @@ The record is a fresh start that grants nothing when any of these holds:
 
 A fresh start keeps the count of extensions used, so changing the target or switching the key off and on does not renew it. Looptender lanes count only from the start of the current record.
 
-The one exception to the age rule is the record written by the check that held the loop, as long as no progress check has run since. A person's Resume, however long after, compares the lanes against it. A lane that finished during the hold counts if it finished within the last timeout. A Looptender lane counts at its real end time.
+The one exception to the age rule is the record written by the check that held the loop, as long as no progress check has run since. A Resume that does not [renew the limit](../operations.md#a-persons-resume-renews-the-no-progress-limit), however long after, compares the lanes against it. A person's Resume of this hold starts a fresh period instead (unreleased): the extensions used stay used, and a lane that finished before the Resume no longer extends the timer. A lane that finished during the hold counts if it finished within the last timeout. A Looptender lane counts at its real end time.
 
 ## What the check before a hold writes
 
@@ -97,7 +97,7 @@ It is off by default. Existing configurations behave exactly as before: a no-pro
 
 - **The hold reason** reads `no Git progress within loop.limits.no_progress_timeout, and no lane started or finished a turn; …`, or `…, and the lane extensions allowed without Git progress (progress.lane_extensions) are spent; …`. Both keep the `no Git progress within` prefix that history classifies by.
 - **`status`** prints `last Git progress <time>; extended by lane activity until <time> (a lane finished a turn); lane extensions 1 of 3 used since the last Git progress`.
-- **`status --json`** adds `lanes`, `changedBy`, `laneExtensions` (`used`, `max`), `gitChangedAt` and, while an extension is in force, `extendedUntil` to `progressAllowance`. The limit counts from `changedAt` plus any excluded time on hold (`heldNs`, unreleased). `changedBy` is one of:
+- **`status --json`** adds `lanes`, `changedBy`, `laneExtensions` (`used`, `max`), `gitChangedAt` and, while an extension is in force, `extendedUntil` to `progressAllowance`. The limit counts from `changedAt` plus any excluded time (`heldNs`, unreleased). `changedBy` is one of:
   - `git`: a Git change or the start of the count;
   - `lane_started` or `lane_finished`;
   - `looptender_lane_started` or `looptender_lane_finished`;

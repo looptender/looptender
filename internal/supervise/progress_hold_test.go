@@ -87,17 +87,45 @@ func TestNoProgressHoldOverlappingMissedChecks(t *testing.T) {
 	}
 }
 
-func TestNoProgressHoldCannotRenewExpiredTime(t *testing.T) {
-	w := newWorld(t, true, false)
-	start := time.Now().UTC().Add(-48 * time.Hour)
-	progressTick(t, w, start, "same")
-	setProgressHold(t, w.dir, control.File{Enabled: true, AwaitingUser: true, UpdatedAt: start.Add(time.Hour)})
-	f, err := control.Update(w.dir, func(f *control.File) { f.AwaitingUser = false })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := progressTick(t, w, f.UpdatedAt, "same"); got.Action != "await_user" {
-		t.Fatalf("resume granted time after expiry: %+v", got)
+func TestNoProgressExpiredTimeIsRenewedOnlyExplicitly(t *testing.T) {
+	for _, renew := range []bool{false, true} {
+		t.Run(map[bool]string{false: "hold cleared", true: "limit renewed"}[renew], func(t *testing.T) {
+			w := newWorld(t, true, false)
+			start := time.Now().UTC().Add(-48 * time.Hour)
+			progressTick(t, w, start, "same")
+			setProgressHold(t, w.dir, control.File{Enabled: true, AwaitingUser: true, UpdatedAt: start.Add(time.Hour)})
+			f, err := control.UpdateChecked(w.dir, func(f *control.File) error {
+				f.AwaitingUser = false
+				if !renew {
+					return nil
+				}
+				p, err := state.LoadProgress(w.dir)
+				if err != nil {
+					return err
+				}
+				return state.RenewProgress(w.dir, *p, time.Now().UTC())
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := progressTick(t, w, f.UpdatedAt, "same"); (got.Action == "await_user") == renew {
+				t.Fatalf("first check after the hold: %+v", got)
+			}
+			if !renew {
+				return
+			}
+			p, err := state.LoadProgress(w.dir)
+			if err != nil || p == nil || !p.ChangedAt.Equal(start) {
+				t.Fatalf("the renewal changed the last Git change: %+v %v", p, err)
+			}
+			end := p.TimeoutStart().Add(time.Hour)
+			if got := progressTick(t, w, end.Add(-time.Nanosecond), "same"); got.Action == "await_user" {
+				t.Fatalf("held before the fresh limit ran out: %+v", got)
+			}
+			if got := progressTick(t, w, end, "same"); got.Action != "await_user" {
+				t.Fatalf("the fresh limit did not hold: %+v", got)
+			}
+		})
 	}
 }
 
