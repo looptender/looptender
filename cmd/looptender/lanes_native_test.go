@@ -26,7 +26,7 @@ if [ -n "$LOOPTENDER_LANE_ID" ]; then
   pwd > "$d/lane-pwd"
   i=0
   while [ ! -f "$d/release" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done
-  printf '%%s' '{"assignment":"docs","assignmentRevision":1,"declaredBy":"docs","declaredAt":"2030-01-02T03:04:05Z","outcome":"complete","availability":"available","blocker":"none","evidenceRefs":["example-pr-1"],"remainingRefs":[],"dependencyRefs":[],"nextOwner":"coordinator"}' > "$LOOPTENDER_LANE_HANDOFF"
+  printf '%%s' '{"assignment":"docs","assignmentRevision":1,"declaredBy":"docs","declaredAt":"2030-01-02T03:04:05Z","outcome":"complete","availability":"available","blocker":"none","evidenceRefs":["example-pr-1","commit 0123456789abcdef0123456789abcdef01234567"],"remainingRefs":[],"dependencyRefs":[],"nextOwner":"coordinator"}' > "$LOOPTENDER_LANE_HANDOFF"
   echo '{"type":"result","subtype":"success","is_error":false,"session_id":"00000000-0000-4000-8000-00000000000a","result":"done"}'
   exit 0
 fi
@@ -165,7 +165,8 @@ func TestNativeLaneEndToEnd(t *testing.T) {
 			State, Outcome, SessionID, SessionHome, Studio string
 			Announced                                      bool
 		}
-		Resume *nativelane.Resume
+		EvidenceCommits []nativelane.EvidenceCommit
+		Resume          *nativelane.Resume
 	}
 	if code != exitOK || json.Unmarshal([]byte(out), &shown) != nil || shown.Lane.State != "settled" || shown.Lane.Outcome != "complete" || !shown.Lane.Announced {
 		t.Fatalf("show: %d %s", code, out)
@@ -174,7 +175,11 @@ func TestNativeLaneEndToEnd(t *testing.T) {
 		shown.Resume.Command != "cd '"+worktree+"' && claude --resume 00000000-0000-4000-8000-00000000000a" || shown.Resume.Note != "" {
 		t.Fatalf("show session: %s", out)
 	}
+	if c := shown.EvidenceCommits; len(c) != 1 || c[0].Commit != "0123456789abcdef0123456789abcdef01234567" || c[0].Result != nativelane.EvidenceNotFound {
+		t.Fatalf("show evidence: %s", out)
+	}
 	if code, out, _ := cli("lanes", "show", "-c", cfg, "docs"); code != exitOK ||
+		!strings.Contains(out, "evidence commit 0123456789abcdef0123456789abcdef01234567: NOT FOUND in the lane's own repository\n") ||
 		!strings.Contains(out, "session: 00000000-0000-4000-8000-00000000000a (saved in the provider's default folder)\n") ||
 		!strings.Contains(out, "resume: cd '"+worktree+"' && claude --resume 00000000-0000-4000-8000-00000000000a\n") {
 		t.Fatalf("show text: %d %s", code, out)
