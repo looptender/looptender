@@ -2613,8 +2613,9 @@ requires, and it is not a redirect from the panel root.
 In v0.5.0, `looptender panel --account ID` opens that account on the classic
 page. On unreleased main, both `looptender panel --account ID` and
 `looptender studio --account ID` land on `studio/accounts?account=HANDLE`
-(the row of that account's login, scrolled to and marked; a value the catalog
-does not know shows the whole page with a "No such account" line, and an
+(the row of that account's login, scrolled to and marked; the page resolves
+the handle of any entry sharing that login to the same row, so a saved address
+keeps working; a value the catalog does not know, or a removed account, shows the whole page with a "No such account" line, and an
 account past the listed ones says it is not among those shown).
 `looptender panel --classic` still opens the old page, including when combined
 with `--account ID`. Retirement is tracked under S8. The
