@@ -2499,14 +2499,24 @@ It starts a fake endpoint on the loopback interface and runs `claude`, the
 version question included, with an
 empty environment, a scratch home and account folder, and an `apiKeyHelper` that
 prints a fictional key. `sandbox-exec` refuses every connection except the one
-to that endpoint, name lookups included, and refuses reads of your home folder
-and the keychain command. The first test proves that with a connection that must
-fail and one that must work. It takes about five minutes, because Claude Code
+to that endpoint, name lookups included. It also refuses reads of your home
+folder, the `security` command, and direct calls to the keychain services, which
+do not go through that command. The first test proves
+the connection rule with a connection that must fail and one that must work, and
+the keychain rule by asking for an item that does not exist: without the rule the
+keychain answers "not found", with it the keychain cannot be asked. It takes about five minutes, because Claude Code
 retries a 401 and a 403 for that long. Looptender subtracts a resumed session's earlier total only for the Claude Code
 versions in `claudeSessionTotalVersions`
 (`internal/adapter/runner/claude.go`). To add one, point
 `LOOPTENDER_DEVICE_CLAUDE` at that version's program, run every `TestDevice`
-test, and add the version only if they all pass.
+test, and add the version only if they all pass. While they run, the tests that
+depend on the list treat the version under test as listed, so a new version can
+pass. One then takes it off again and checks that a resumed turn is counted in
+full.
+
+2026-12-22, macOS arm64: Claude Code 2.1.354 (the installed program) and 2.1.355
+(unpacked from the official npm package, its published integrity checked) passed
+all four `TestDevice` tests and were added. No provider was contacted.
 
 ## Offline packaging and upstream canary checks in CI (unreleased)
 
