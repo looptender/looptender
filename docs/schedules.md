@@ -22,10 +22,12 @@ looptender schedule enable sch_0123456789ab --revision r0123456789abcdef
 
 - `--route` names a route in the standard list. A route that is switched off,
   metered (an owned schedule has no spending limit), whose declared billing
-  does not match its account folder, or whose account settings cannot be read
-  is refused with the reason, and nothing is
-  saved. The same check runs again when you enable, when you use `run-now` and
-  before each run; see [when a route is refused](#when-a-route-is-refused).
+  does not match its account folder (or the
+  [default Claude Code login](#a-route-on-the-default-claude-code-login), if it
+  names none), or whose account settings cannot be read is refused with the
+  reason, and nothing is saved. The same check runs again when you enable, when
+  you use `run-now` and before each run; see
+  [when a route is refused](#when-a-route-is-refused).
 - `--cron` takes five fields (minute hour day-of-month month day-of-week) and
   needs `--timezone`, an IANA name such as `Europe/Berlin` or `UTC`. A wall
   time skipped by a daylight-saving change does not fire that day; a time that
@@ -67,6 +69,8 @@ To fix it:
 - **Account settings cannot be read:** correct `settings.json` in the route's
   account folder, or its permissions. If the folder is missing, restore it or
   correct the route.
+- **The default login is paid or cannot be read:** see
+  [below](#a-route-on-the-default-claude-code-login).
 - **Anything else:** correct the route in the [standard route list](routes.md).
 
 Once the route is usable the next slot runs; the skipped ones do not. If you
@@ -77,6 +81,32 @@ tell whether the route is paid. When it cannot, no run starts, and the reason is
 `route_billing_unreadable`, not the one for a metered route. A folder without a
 `settings.json` is fine. A route list that cannot be read has its own reason,
 `route_list_unreadable`.
+
+#### A route on the default Claude Code login
+
+A Claude Code route that names no account folder runs in the folder
+`CLAUDE_CONFIG_DIR` names in the executor's environment, or in `~/.claude` when
+that variable is not set. Looptender reads the `settings.json` there, by the
+same rule and with the same two reasons, and reads no other folder:
+
+- An API key, a key helper or a custom endpoint gives `route_billing_mismatch`.
+  Remove it there, or use a route with its own subscription account folder.
+  The address [subscription switching](accounts.md) writes there is accepted.
+- A file that cannot be read, or a `CLAUDE_CONFIG_DIR` that is empty or not an
+  absolute path, gives `route_billing_unreadable`.
+- A folder that does not exist yet, or has no `settings.json`, is fine.
+
+A terminal, Studio and the executor each use their own environment. If
+`CLAUDE_CONFIG_DIR` differs between them, `enable` can accept a route that the
+executor then refuses, or the reverse. The executor's check decides whether a
+session starts.
+
+The check does not see a Console login that Claude Code stores itself, a
+project's `.claude/settings.json` or managed settings. Declare such a login
+`metered` on a route with its own account folder. A scheduled Claude Code
+session does not inherit `ANTHROPIC_API_KEY` or the other billing variables from
+the executor's environment; `ANTHROPIC_BASE_URL` is inherited and not checked.
+For a Codex route, only the declared billing is checked.
 
 Command schedules use no route and are not affected. The reason codes are in
 [the design](design/owned-schedules.md#which-routes-a-schedule-may-use).

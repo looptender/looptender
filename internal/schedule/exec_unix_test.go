@@ -57,6 +57,40 @@ func TestProcessExecutorRunsTheRouteHeadless(t *testing.T) {
 	}
 }
 
+func TestARouteWithNoAccountFolderRunsInTheDefaultClaudeFolder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	if err := os.Unsetenv("CLAUDE_CONFIG_DIR"); err != nil {
+		t.Fatal(err)
+	}
+	folderOfSession := func() string {
+		cli, record := fakeCLI(t, `echo "${CLAUDE_CONFIG_DIR-$HOME/.claude}" > "$(dirname "$0")/folder"; echo '{"type":"result","subtype":"success","is_error":false}'`)
+		job := claudeJob(t)
+		job.Route.AccountDir = ""
+		p := ProcessExecutor{Dir: t.TempDir(), cli: map[string]string{"claude-code": cli}}
+		if res := p.Run(context.Background(), job, func(int) error { return nil }); !res.Completed {
+			t.Fatalf("result %+v", res)
+		}
+		raw, err := os.ReadFile(filepath.Join(filepath.Dir(record), "folder"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(raw))
+	}
+	check := func(want string, fromVariable bool) {
+		t.Helper()
+		dir, variable, err := DefaultClaudeFolder()
+		session := folderOfSession()
+		if err != nil || dir != want || variable != fromVariable || session != want {
+			t.Fatalf("checked %q (%v, %v), the session used %q, want %q", dir, variable, err, session, want)
+		}
+	}
+	check(filepath.Join(home, ".claude"), false)
+	t.Setenv("CLAUDE_CONFIG_DIR", "/private/example/inherited")
+	check("/private/example/inherited", true)
+}
+
 func TestProcessExecutorReadsOnlyStructuredResults(t *testing.T) {
 	cases := []struct {
 		name, body string

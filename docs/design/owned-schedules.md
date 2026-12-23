@@ -83,7 +83,8 @@ looptender schedule daemon    # evaluate about once a minute until stopped
 ### Which routes a schedule may use
 
 One check decides, in a terminal, in Studio and in the executor. It reads the
-standard route list and the route's account folder at that moment. An agent
+standard route list and the settings of the account folder the session would
+use at that moment. An agent
 schedule's route is refused when it:
 
 | Reason code | The route |
@@ -93,8 +94,8 @@ schedule's route is refused when it:
 | `route_provider_unsupported` | is not a Claude Code or Codex route. |
 | `route_off` | is switched off in that list. |
 | `route_metered` | is metered: an owned schedule has no spending limit. |
-| `route_billing_mismatch` | declares a billing basis that does not match its account folder. |
-| `route_billing_unreadable` | has an account folder, or a `settings.json` in it, that cannot be read, so Looptender cannot tell whether the route is paid. |
+| `route_billing_mismatch` | declares a billing basis that does not match its account folder, or the default Claude Code folder when it names none. |
+| `route_billing_unreadable` | has an account folder, or a `settings.json` in it, that cannot be read, so Looptender cannot tell whether the route is paid. The same goes for the default Claude Code folder when it names none. |
 
 The account folder is read for a Claude Code route that names one. A folder
 with no `settings.json` is fine. When the folder or the file cannot be read,
@@ -103,6 +104,20 @@ unattended run with no spending limit must not start on a route that may be
 paid. A route that is switched off or declares `metered` gives that reason
 first. Loops keep their own rule, in which unreadable settings refuse nothing.
 A command job has no route and is not checked.
+
+A Claude Code route that names no account folder, including one that enters a BB
+thread in a loop, runs headless on the default login. The session inherits the
+executor's environment, so its folder is the one `CLAUDE_CONFIG_DIR` names there,
+or `~/.claude` when the variable is not set. The check resolves the folder the
+same way, in the process that makes the check, and reads its `settings.json` and
+no other folder's. The executor's own check, just before the start, therefore
+reads the folder the session gets; a terminal or Studio with another
+`CLAUDE_CONFIG_DIR` can answer differently. An empty or relative value is
+refused as unreadable, because the folder cannot be told. A folder that does not
+exist yet is fine: it holds no settings. The refusal names the file and what to
+remove, never a value from it. This is the owned-schedule check only: loops,
+`validate` and `doctor` still do not read the default folder for billing.
+Codex's files are not read.
 
 The check applies at every step that leads to a session:
 

@@ -299,10 +299,37 @@ func scheduleRouteProblem(rt config.Route) *schedule.RouteRefusal {
 		return refuse(schedule.ReasonRouteOff, "This route is switched off in the standard route list.")
 	case billing.Of(rt.Billing) == billing.Metered:
 		return refuse(schedule.ReasonRouteMetered, "This route is metered. Owned schedules have no spending limit, so none can use it.")
+	case rt.Provider == "claude-code" && rt.AccountDir == "":
+		return scheduleDefaultLoginProblem(rt)
 	case checked && check.Unreadable:
 		return refuse(schedule.ReasonRouteBillingUnreadable, "This route's account settings cannot be read, so Looptender cannot tell whether the route is paid. Correct settings.json in the route's account folder, or its permissions.")
 	case checked && check.Refused():
 		return refuse(schedule.ReasonRouteBillingMismatch, "This route's declared billing does not match its account folder.")
+	}
+	return nil
+}
+
+func scheduleDefaultLoginProblem(rt config.Route) *schedule.RouteRefusal {
+	refuse := func(reason, text string) *schedule.RouteRefusal {
+		return &schedule.RouteRefusal{Route: rt.ID, Reason: reason, Text: "This route names no account folder, so it uses the default Claude Code login. " + text}
+	}
+	dir, fromVariable, err := schedule.DefaultClaudeFolder()
+	if err != nil {
+		return refuse(schedule.ReasonRouteBillingUnreadable, "Looptender cannot tell which folder that is, or whether the route is paid. Set CLAUDE_CONFIG_DIR to an absolute path, or unset it to use ~/.claude.")
+	}
+	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	file := "settings.json in ~/.claude"
+	if fromVariable {
+		file = "settings.json in the folder CLAUDE_CONFIG_DIR names"
+	}
+	check, _ := config.CheckAccountBilling(config.Agent{Billing: rt.Billing, Claude: &config.Claude{Env: map[string]string{"CLAUDE_CONFIG_DIR": dir}}})
+	switch {
+	case check.Unreadable:
+		return refuse(schedule.ReasonRouteBillingUnreadable, "Looptender cannot read "+file+", so it cannot tell whether the route is paid. Correct the file or its permissions.")
+	case check.Refused():
+		return refuse(schedule.ReasonRouteBillingMismatch, "The route's declared billing does not match "+file+". Remove the API key, key helper or custom endpoint there, or use a route with its own subscription account folder.")
 	}
 	return nil
 }
