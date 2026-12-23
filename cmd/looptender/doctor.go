@@ -363,13 +363,18 @@ func doctor(e env, args []string, run doctorRun) int {
 		}
 	}
 	checkAgent("primary", cfg.Loop.Agent)
+	defaultLogins := []loopRoute{{"primary", cfg.Loop.Agent}}
 	if fb := currentRoutes(cfg); fb != nil {
 		for _, c := range fb.Candidates {
 			if c.Disabled {
 				continue
 			}
 			checkAgent(c.ID, c.Agent)
+			defaultLogins = append(defaultLogins, loopRoute{c.ID, c.Agent})
 		}
+	}
+	if r.Archived == nil {
+		doctorDefaultLogins(&r, defaultLogins, d)
 	}
 	doctorBBConcurrencyLimit(e.ctx, &r, cfg.Loop.StateDir, hasBB, *offline, *timeout, bbResolvedCLI, bbHostID, run)
 	doctorRouteAccounts(&r, cfg, "")

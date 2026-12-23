@@ -127,6 +127,11 @@ than 1 MiB, or not a regular file), a `subscription` route is kept and used
 as before, with a warning in `validate` and `doctor`; a declared `metered` or
 `local` route fails `validate`.
 
+A Claude Code route that names no account directory uses the default login.
+Loops and `validate` do not read its settings, and the route is used as
+declared. `doctor` warns when they show a paid login
+([diagnostics](diagnostics.md#the-default-claude-code-login)).
+
 ## Add an API route
 
 1. **Make an account directory for it**, for example

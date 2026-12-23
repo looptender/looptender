@@ -32,24 +32,41 @@ type endpoint struct {
 }
 
 type Snapshot struct {
-	ShutdownID             string     `json:"shutdownID,omitempty"`
-	Shutdown               bool       `json:"shutdown,omitempty"`
-	ProcessID              int        `json:"processID,omitempty"`
-	InvocationID           string     `json:"invocationID,omitempty"`
-	StateID                string     `json:"stateID"`
-	Version                string     `json:"version"`
-	StartedAt              time.Time  `json:"startedAt"`
-	BuildStartedAt         *time.Time `json:"buildStartedAt,omitempty"`
-	ObservedAt             time.Time  `json:"observedAt"`
-	Phase                  string     `json:"phase"`
-	NextCheckAt            *time.Time `json:"nextCheckAt,omitempty"`
-	LastPassAt             *time.Time `json:"lastPassAt,omitempty"`
-	LastPassStartedAt      *time.Time `json:"lastPassStartedAt,omitempty"`
-	DryRun                 bool       `json:"dryRun"`
-	ConfigUnavailableSince *time.Time `json:"configUnavailableSince,omitempty"`
-	Adoption               string     `json:"adoption,omitempty"`
-	Owner                  *Owner     `json:"owner,omitempty"`
-	InheritedBilling       *Inherited `json:"inheritedBilling,omitempty"`
+	ShutdownID             string        `json:"shutdownID,omitempty"`
+	Shutdown               bool          `json:"shutdown,omitempty"`
+	ProcessID              int           `json:"processID,omitempty"`
+	InvocationID           string        `json:"invocationID,omitempty"`
+	StateID                string        `json:"stateID"`
+	Version                string        `json:"version"`
+	StartedAt              time.Time     `json:"startedAt"`
+	BuildStartedAt         *time.Time    `json:"buildStartedAt,omitempty"`
+	ObservedAt             time.Time     `json:"observedAt"`
+	Phase                  string        `json:"phase"`
+	NextCheckAt            *time.Time    `json:"nextCheckAt,omitempty"`
+	LastPassAt             *time.Time    `json:"lastPassAt,omitempty"`
+	LastPassStartedAt      *time.Time    `json:"lastPassStartedAt,omitempty"`
+	DryRun                 bool          `json:"dryRun"`
+	ConfigUnavailableSince *time.Time    `json:"configUnavailableSince,omitempty"`
+	Adoption               string        `json:"adoption,omitempty"`
+	Owner                  *Owner        `json:"owner,omitempty"`
+	InheritedBilling       *Inherited    `json:"inheritedBilling,omitempty"`
+	ClaudeFolder           *ClaudeFolder `json:"claudeFolder,omitempty"`
+}
+
+type ClaudeFolder struct {
+	ID           string `json:"id,omitempty"`
+	FromVariable bool   `json:"fromVariable,omitempty"`
+	key          string
+}
+
+func (c *ClaudeFolder) Known() bool { return c != nil && c.ID != "" }
+
+func (c *ClaudeFolder) Is(dir string) bool {
+	return c.Known() && hmac.Equal([]byte(c.ID), []byte(claudeFolderID(c.key, dir)))
+}
+
+func claudeFolderID(key, dir string) string {
+	return sign(key, "claude-folder\n", []byte(filepath.Clean(dir)))
 }
 
 type Inherited struct {
@@ -358,6 +375,9 @@ func Query(ctx context.Context, stateDir string) (Snapshot, error) {
 	if snap.InheritedBilling != nil {
 		snap.InheritedBilling.Names = billingenv.OnlyKnown(snap.InheritedBilling.Names)
 	}
+	if snap.ClaudeFolder != nil {
+		snap.ClaudeFolder.key = ep.Key
+	}
 	identity, err := stateIdentity(stateDir)
 	if err != nil || snap.StateID != identity {
 		return Snapshot{}, errors.New("daemon response belongs to another state directory")
@@ -385,6 +405,19 @@ func (s *Server) SetOwner(o Owner) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.snapshot.Owner = &o
+}
+
+func (s *Server) SetClaudeFolder(dir string, fromVariable bool) {
+	if s == nil {
+		return
+	}
+	folder := &ClaudeFolder{FromVariable: fromVariable}
+	if dir != "" {
+		folder.ID = claudeFolderID(s.endpoint.Key, dir)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.snapshot.ClaudeFolder = folder
 }
 
 func (s *Server) SetAdoption(mode string) {

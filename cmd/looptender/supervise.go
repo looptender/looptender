@@ -342,6 +342,7 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 	}
 	clearStartRefused(cfg.Loop.StateDir)
 	publishLease(monitor, lease)
+	noteClaudeFolder(monitor)
 	monitor.SetAdoption(adopter.followMode(cfg))
 	adopter.watch(monitor)
 	defer func() {
