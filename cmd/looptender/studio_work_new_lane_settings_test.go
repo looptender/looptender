@@ -62,11 +62,11 @@ func TestNewLaneReviewFollowsTheLoopsLaneSettings(t *testing.T) {
 	}{
 		{"default on Claude Code lanes", "claude-code", "", "std-claude", "", false},
 		{"default passes over the standard list to a Codex first route", "codex", "", "primary", "", true},
-		{"no default route the lanes can run on", "codex", "", "", "neither the standard route list nor this loop's first route", false},
+		{"no default route the lanes can run on", "codex", "", "", "Neither the standard route list nor this loop's first route can run a lane here. The first route runs on Claude Code, but this loop's lanes run on Codex. Choose another route, or change the lane provider from a terminal with `looptender lanes enable --provider claude-code`. Nothing was started.", false},
 		{"loop route on the lane provider", "codex", "own-codex", "own-codex", "", false},
-		{"loop route on another provider", "claude-code", "own-codex", "", "lane provider", false},
-		{"standard route on another provider", "codex", "std-claude", "", "lane provider", false},
-		{"metered loop route", "claude-code", "own-metered", "", "metered route", false},
+		{"loop route on another provider", "claude-code", "own-codex", "", "This route runs on Codex, but this loop's lanes run on Claude Code. Choose another route, or change the lane provider from a terminal with `looptender lanes enable --provider codex`. Nothing was started.", false},
+		{"standard route on another provider", "codex", "std-claude", "", "This route runs on Claude Code, but this loop's lanes run on Codex.", false},
+		{"metered loop route", "claude-code", "own-metered", "", "This route is billed per use", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env, _ := newStartsLaneEnv(t)

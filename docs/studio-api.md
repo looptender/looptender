@@ -1594,7 +1594,9 @@ Rules:
   outside the parent's tracked list are refused.
 - **Lane settings.** `prepare` refuses a `route` the parent's lane provider or
   lane Git setting does not allow, or a metered one, with the reason and
-  `field: "route"`, by the check the lane start itself makes. Without a
+  `field: "route"`, by the check the lane start itself makes. The reason is
+  in plain words, as in the checkpoint review; the terminal keeps its own
+  text. Without a
   `route` it takes the first enabled headless Claude Code route of the
   standard list these settings allow, then the parent's first route; when none
   is allowed it says so and starts nothing. It does not choose the parent's

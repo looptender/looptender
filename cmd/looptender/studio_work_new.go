@@ -483,7 +483,7 @@ func (c *panelChanges) resolveStudioWorkRoute(cfg *config.Config, lanes nativela
 			refusal = aerr
 		}
 		if refusal != nil {
-			return "", "", config.Agent{}, fmt.Errorf("neither the standard route list nor this loop's first route has one this loop's lanes can run on, so choose another of the loop's routes (%w)", refusal)
+			return "", "", config.Agent{}, studioPlainRefusal("Neither the standard route list nor this loop's first route can run a lane here. " + studioPlainLaneRefusal(refusal, "The first route").Error())
 		}
 		return "", "", config.Agent{}, errors.New("no supported enabled headless Claude Code or Codex route is available in the standard route list or on the parent loop")
 	}
@@ -758,7 +758,7 @@ func (c *panelChanges) prepareStudioWorkNew(session string, req studioWorkNewPre
 	}
 	routeID, routeSource, agent, err := c.resolveStudioWorkRoute(cfg, lf, req.Route, repo)
 	if err != nil {
-		return studioWorkRefusedAt("route", "Route unavailable: "+err.Error()+". Nothing was started.")
+		return studioWorkRefusedAt("route", studioRouteUnavailable(err))
 	}
 	laneSpec := studioWorkAgentSpec(agent)
 	parentSpec := studioWorkAgentSpec(cfg.Loop.Agent)
@@ -955,7 +955,7 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 		}
 		return studioWorkNewReply{
 			SchemaVersion: studioSchemaVersion,
-			Result:        &studioWorkNewResult{Outcome: "failed", Text: "The lane could not be started: " + err.Error()},
+			Result:        &studioWorkNewResult{Outcome: "failed", Text: studioLaneStartFailure("The lane could not be started", err)},
 		}
 	}
 	_ = recordStudioWorkLaunch(rv.stateDir, studioWorkAuditEntry{

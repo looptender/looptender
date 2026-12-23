@@ -529,7 +529,7 @@ func (s *studioAPI) prepareWorkCheckpoint(ctx context.Context, loopKey, laneID s
 			return studioWorkCheckpointPrepared{}, http.StatusConflict, errors.New(holdReason)
 		}
 		if err := studioLaneRouteRefusal(destAgent, destSummary.Route); err != nil {
-			return studioWorkCheckpointPrepared{}, http.StatusBadRequest, err
+			return studioWorkCheckpointPrepared{}, http.StatusBadRequest, studioPlainLaneRefusal(err, "This route")
 		}
 		lf, _, err := nativelane.Load(cfg.Loop.StateDir)
 		if err != nil {
@@ -539,7 +539,7 @@ func (s *studioAPI) prepareWorkCheckpoint(ctx context.Context, loopKey, laneID s
 			return studioWorkCheckpointPrepared{}, http.StatusConflict, errors.New("Looptender lanes are not enabled for this loop; a person must run `looptender lanes enable` first.")
 		}
 		if err := lf.CheckLaneRoute(cfg.Loop.StateDir, *destAgent); err != nil {
-			return studioWorkCheckpointPrepared{}, http.StatusBadRequest, err
+			return studioWorkCheckpointPrepared{}, http.StatusBadRequest, studioPlainLaneRefusal(err, "This route")
 		}
 		running := nativelane.ActiveOrUnknown(lf)
 		today := nativelane.SpawnedSince(lf, now.Add(-24*time.Hour))
@@ -758,7 +758,7 @@ func (s *studioAPI) confirmWorkCheckpoint(ctx context.Context, loopKey, laneID s
 		}
 		return studioWorkCheckpointResult{
 			Outcome:      "failed",
-			Text:         "Checkpoint was recorded, but successor lane could not be started: " + serr.Error(),
+			Text:         studioLaneStartFailure("Checkpoint was recorded, but successor lane could not be started", serr),
 			CheckpointID: rec.ID,
 			Digest:       rec.Digest,
 			Seq:          rec.Seq,
