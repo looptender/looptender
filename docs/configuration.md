@@ -147,7 +147,7 @@ For an agent inside a virtual machine, [Run an agent inside a smolvm machine](sm
 | `status_command` | required | argv. Prints a JSON status object on stdout. |
 | `resume_command` | required | argv. Receives the prompt on stdin and the mode, `auto` or `queue`, in `LOOPTENDER_MODE` (and in `KEEPGOING_MODE`, its [earlier name](#environment-variables)). |
 | `stop_command` | none | argv. Without it, a stop request means nothing more is sent. |
-| `exit_codes` | none | Map from a status-command exit code to an error class, for example `{75: rate_limit}`. Any other non-zero exit is an error of class `unknown`. |
+| `exit_codes` | none | Map from a status-command exit code to an error class, for example `{75: rate_limit}`. A mapped code is an error of that class whatever the command prints. For a code that is not mapped, see [when the status command fails](#when-the-status-command-fails). |
 | `env` | none | Extra environment variables for all three commands. |
 | `timeout` | `20s` | Per command. |
 
@@ -158,6 +158,23 @@ The status object looks like this:
 ```
 
 `state` is one of `active`, `idle`, `error`, `stopping`, or `pending`. Common synonyms are accepted too: `running`, `busy`, and `working` mean active, `completed`, `done`, and `waiting` mean idle, `failed` means error, and `queued` and `starting` mean pending. Anything else is `unknown`. `awaitingInput: true` means the session is blocked on a person, and nothing is sent to it. `errorClass` is read only when the state is `error`. It may be a class name or a well-known code such as `429`. Stderr is never captured.
+
+### When the status command fails
+
+A status command that exits non-zero has often not reached the agent at all: a virtual machine, container or remote computer did not answer. What the check does depends on the exit code and on stdout:
+
+| The command | Read as | What the check does |
+| --- | --- | --- |
+| exits with a code in `exit_codes` | `error` of the mapped class | the ordinary [error rules](#errors) for that class |
+| exits non-zero with another code and does not report an error | `unknown`: the read failed | records `could not verify state; no action taken`. Nothing is sent, no route changes and no hold is set. |
+| exits non-zero with another code and prints a status object whose `state` is `error` | `error` of class `unknown`; `errorClass` is not read | the ordinary error rules |
+| exits 0 without a JSON status object, runs past `timeout`, or cannot be started | `unknown`: the read failed | as in the second row |
+
+The second row covers no output, text, an object without a recognised `state`, and an object that contradicts the exit: any state other than `error`, or `gone` or `awaitingInput` set to true. No part of such an answer is used. Print a status object and exit 0 to report any state, including an agent that failed: `{"state": "error"}`. Exit non-zero with no output when the agent could not be asked.
+
+The second row is unreleased. Through v0.5.0 such an exit was an error of class `unknown`, so looptender re-prompted an agent that might still be working and then held the loop for a person. If your status command uses a bare exit code to say that the agent failed, map the code to keep that: `exit_codes: {1: unknown}`.
+
+While the read keeps failing, `status` prints `failed checks: N in a row since <time>`, `doctor` warns with `supervisor.failed_checks`, Studio and the menu show the loop's checks as failing, and every failed check sends one `error` report if the loop has a `report` section that includes `error`. Nothing sets a hold or escalates after a number of failures. See [exit codes for external schedulers](operations.md#exit-codes-for-external-schedulers).
 
 ## claude
 
@@ -373,6 +390,7 @@ A saved session identity is checked again each time it is read. A value that is 
 | `repositories` | none | Repositories whose worktrees are fingerprinted. Without this, stall detection is off and an active session is left alone. |
 | `lanes` | `false` | Unreleased, opt-in, fixture-tested only. For a [coordinator](coordinating-lanes.md), whose lanes do the work: a lane starting or finishing a turn may extend `loop.limits.no_progress_timeout` when it is reached, a bounded number of times without Git progress (`lane_extensions`). A lane starts when a direct lane the adapter lists (BB) appears already working; it finishes a turn when it goes from working to idle; a [Looptender lane](native-lanes.md) counts when it is started or settles without error, at its own times. A lane in error, a lane that is only working, an unarchived lane, and anything in a transcript never count. Acts only with `no_progress_timeout`; stall nudges and the hung-turn rule still count from the last Git progress. Not written by setup unless asked (`init --lane-progress`); a successor set up with `--succeeds` carries the continued loop's setting. See [lane progress](design/lane-progress.md). A binary from before this key refuses a configuration that sets it. |
 | `lane_extensions` | `3` | Unreleased. With `lanes`, how many times lane activity may extend the no-progress timeout before Git progresses again in `repositories` (a fingerprint change between two checks of the same list; a list edit alone renews nothing); `0` means the default, at most `20`. When they are spent the loop holds as without `lanes`. Requires `lanes`. A binary from before this key refuses a configuration that sets it. |
+| `lane_slots` | none | Unreleased, opt-in, fixture-tested only. For a [coordinator](coordinating-lanes.md): how many lanes it is expected to keep busy, 2 to 50. An idle coordinator with fewer lanes working gets one [free lane slots notice](operations.md#free-lane-slots) per change in its working lanes. Left out or `0`, no notice is sent. It is not a cap and starts nothing. A binary from before this key refuses a configuration that sets it. |
 | `unread_worktree_checks` | `3` | Unreleased. With `loop.limits.no_progress_timeout`, how many checks in a row a worktree Git could not read may defer a no-progress hold before it is treated as unchanged; holds are also deferred at most this number less one times since Git last moved; a lane extension does not renew them, so with `lanes` a loop holds within `(lane_extensions + 1)` timeouts plus this number less one check intervals. `1` never defers; `0` means the default, at most `20`. An unread worktree never counts as progress. See [worktrees Git could not read](design/unread-worktrees.md). A binary from before this key refuses a configuration that sets it. |
 | `stall_after` | `30m` | How long the fingerprint may stay unchanged while the session is active before a nudge. |
 | `max_nudges` | `3` | Nudge attempts a stalled session gets, delivered or not, before the loop is marked awaiting user and reports `await_user`. In unreleased Core, [nudges skipped for queued input](operations.md#bounds-on-repeated-work) also count. Git progress or a nonactive observation resets the count. |
@@ -500,7 +518,7 @@ These optional fields are the loop-wide bounds on repeated automatic work. None 
 | `max_sends` | none (`0` disables) | This many automatic send attempts have been reserved in the state directory since the allowance last renewed. |
 | `max_tokens` | none (`0` disables) | Unreleased, fixture-tested only. Cumulative tokens in `usage-ledger.json` across all five token classes (`input`, `cachedInput`, `cacheWriteInput`, `output`, `reasoningOutput`)—including cache read and cache write tokens—reach or exceed this cap at turn end. |
 | `max_cost_estimate` | none (`0` disables) | Unreleased, fixture-tested only. Cumulative runner-reported USD cost estimates in `usage-ledger.json` reach or exceed this cap at turn end (up to `1000000`). Based on runner-reported estimates only; not a substitute for provider-side spend caps. |
-| `no_progress_timeout` | none (`0` disables) | The Git fingerprint of `progress.repositories` has not changed for this long. Unreleased builds exclude recorded time paused or awaiting a person while the loop is enabled. With `progress.lanes`, a lane starting or finishing a turn within the last timeout extends it, at most `progress.lane_extensions` times without Git progress. |
+| `no_progress_timeout` | none (`0` disables) | The Git fingerprint of `progress.repositories` has not changed for this long. Unreleased builds exclude recorded time paused or awaiting a person while the loop is enabled, and [a person's Resume](operations.md#a-persons-resume-renews-the-no-progress-limit) of this hold starts a fresh period. With `progress.lanes`, a lane starting or finishing a turn within the last timeout extends it, at most `progress.lane_extensions` times without Git progress. |
 
 A person's [reply](operations.md#answering-a-waiting-loop) is not an automatic send: delivering one does not count toward `max_sends` and does not renew it. Replies have their own fixed caps, not configurable: at most 4 waiting and 8 KiB each per loop, and at most 20 delivered per loop per UTC day.
 

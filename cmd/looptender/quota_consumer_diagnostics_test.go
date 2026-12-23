@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,15 +14,19 @@ import (
 	"time"
 )
 
+const quotaConsumerStartLimit = time.Minute
 const quotaConsumerDeadline = 5 * time.Second
 const quotaDiagnosticPrefix = "LT_QUOTA_TEST_V1 "
+
+var errQuotaStartLimit = fmt.Errorf("start limit: %w", context.DeadlineExceeded)
+var errQuotaScriptLimit = fmt.Errorf("script limit: %w", context.DeadlineExceeded)
 
 type quotaConsumerResult struct {
 	Started, Settled, ZeroExit, Entry, Complete, AssertionFailed, ScriptFailed bool
 	Overflow, Malformed                                                        bool
 	ExitCode, Signal                                                           int
-	Context, Version                                                           string
-	Elapsed                                                                    time.Duration
+	Context, StoppedDuring, Version                                            string
+	Elapsed, LaunchElapsed, EntryElapsed                                       time.Duration
 }
 
 func (r quotaConsumerResult) passed() bool {
@@ -29,13 +34,14 @@ func (r quotaConsumerResult) passed() bool {
 }
 
 func (r quotaConsumerResult) String() string {
-	return fmt.Sprintf("started=%t settled=%t zero_exit=%t exit=%d signal=%d context=%s elapsed=%s js_entry=%t assertions_completed=%t assertion_failed=%t script_failed=%t version=%s output_overflow=%t malformed_stages=%t", r.Started, r.Settled, r.ZeroExit, r.ExitCode, r.Signal, r.Context, r.Elapsed, r.Entry, r.Complete, r.AssertionFailed, r.ScriptFailed, r.Version, r.Overflow, r.Malformed)
+	return fmt.Sprintf("started=%t settled=%t zero_exit=%t exit=%d signal=%d context=%s stopped_during=%s elapsed=%s launch_elapsed=%s entry_elapsed=%s js_entry=%t assertions_completed=%t assertion_failed=%t script_failed=%t version=%s output_overflow=%t malformed_stages=%t", r.Started, r.Settled, r.ZeroExit, r.ExitCode, r.Signal, r.Context, r.StoppedDuring, r.Elapsed, r.LaunchElapsed, r.EntryElapsed, r.Entry, r.Complete, r.AssertionFailed, r.ScriptFailed, r.Version, r.Overflow, r.Malformed)
 }
 
 type quotaDiagnosticOutput struct {
 	mu       sync.Mutex
 	text     []byte
 	overflow bool
+	onEntry  func()
 }
 
 func (b *quotaDiagnosticOutput) Write(p []byte) (int, error) {
@@ -48,16 +54,24 @@ func (b *quotaDiagnosticOutput) Write(p []byte) (int, error) {
 		p = p[:available]
 	}
 	b.text = append(b.text, p...)
+	if b.onEntry != nil && bytes.Contains(b.text, []byte(quotaDiagnosticPrefix+"entry\n")) {
+		b.onEntry()
+		b.onEntry = nil
+	}
 	return n, nil
 }
 
 var quotaVersionPattern = regexp.MustCompile(`^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$`)
 
 func runQuotaConsumer(parent context.Context, executable, source string, started chan<- *os.Process) quotaConsumerResult {
-	ctx, cancel := context.WithTimeout(parent, quotaConsumerDeadline)
-	defer cancel()
+	return runQuotaConsumerWithin(parent, executable, source, started, quotaConsumerStartLimit, quotaConsumerDeadline)
+}
+
+func runQuotaConsumerWithin(parent context.Context, executable, source string, started chan<- *os.Process, startLimit, scriptLimit time.Duration) quotaConsumerResult {
+	ctx, cancel := context.WithCancelCause(parent)
+	defer cancel(nil)
 	start := time.Now()
-	r := quotaConsumerResult{ExitCode: -1, Context: "none", Version: "unknown"}
+	r := quotaConsumerResult{ExitCode: -1, Context: "none", StoppedDuring: "none", Version: "unknown"}
 	wrapped := `require('node:fs').writeSync(2,'LT_QUOTA_TEST_V1 entry\n');
 require('node:fs').writeSync(2,'LT_QUOTA_TEST_V1 version '+process.version+'\n');
 try {
@@ -73,7 +87,16 @@ process.exitCode=1;
 	var output, stdout quotaDiagnosticOutput
 	cmd.Stdout = &stdout
 	cmd.Stderr = &output
+	startTimer := time.AfterFunc(startLimit, func() { cancel(errQuotaStartLimit) })
+	defer startTimer.Stop()
+	output.onEntry = func() {
+		r.EntryElapsed = time.Since(start)
+		if startTimer.Stop() {
+			time.AfterFunc(scriptLimit, func() { cancel(errQuotaScriptLimit) })
+		}
+	}
 	err := cmd.Start()
+	r.LaunchElapsed = time.Since(start)
 	if err == nil {
 		r.Started = true
 		if started != nil {
@@ -83,9 +106,9 @@ process.exitCode=1;
 		r.Settled = true
 	}
 	r.Elapsed = time.Since(start)
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
 		r.Context = "deadline_exceeded"
-	} else if errors.Is(ctx.Err(), context.Canceled) {
+	} else if ctx.Err() != nil {
 		r.Context = "canceled"
 	}
 	if cmd.ProcessState != nil {
@@ -123,6 +146,12 @@ process.exitCode=1;
 			stage = 3
 		default:
 			r.Malformed = true
+		}
+	}
+	if r.Context != "none" {
+		r.StoppedDuring = "start"
+		if r.Entry && !errors.Is(context.Cause(ctx), errQuotaStartLimit) {
+			r.StoppedDuring = "script"
 		}
 	}
 	return r

@@ -287,6 +287,7 @@ func subject(t *testing.T, kind string) Subject {
 	s := Subject{Name: kind, Rig: r, Protected: []string{project, home, temp}, CallLimit: 10 * time.Second, StateDir: r.stateDir}
 	switch kind {
 	case "process":
+		s.Rig = processRig{r}
 		all[Waiting] = true
 		self := os.Args[0]
 		agent = config.Agent{Adapter: "process", Process: &config.Process{
@@ -370,6 +371,10 @@ func TestBuiltInAdaptersKeepTheContract(t *testing.T) {
 type bbRig struct{ *rig }
 
 func (bbRig) observerExitCode() int { return 3 }
+
+type processRig struct{ *rig }
+
+func (processRig) observerExitCode() int { return 3 }
 
 type faultyObserver struct {
 	adapter.Adapter

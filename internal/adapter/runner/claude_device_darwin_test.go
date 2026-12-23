@@ -26,6 +26,15 @@ import (
 
 const deviceClaudeEnv = "LOOPTENDER_DEVICE_CLAUDE"
 
+const keychainDenied = `(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd") (global-name "com.apple.securityd.xpc") (global-name "com.apple.secd"))`
+
+const deviceKeychainQuery = `ObjC.import("Security");
+const query = $.NSMutableDictionary.dictionary;
+query.setObjectForKey($("genp"), $("class"));
+query.setObjectForKey($("looptender-example-missing"), $("svce"));
+query.setObjectForKey($(DATA_PROTECTION), $("nleg"));
+String($.SecItemCopyMatching(query, null));`
+
 const deviceKey = "example-anthropic-key-fictional-0001"
 
 type deviceAnswer struct {
@@ -159,7 +168,8 @@ func newDeviceClaude(t *testing.T, e *deviceEndpoint, settings string) deviceCla
 (deny file-read-data file-write* (subpath %q))
 (allow file-read-data (literal %q))
 (deny process-exec (literal "/usr/bin/security"))
-`, u.Port(), me.HomeDir, real)
+%s
+`, u.Port(), me.HomeDir, real, keychainDenied)
 	if err := os.WriteFile(d.profile, []byte(profile), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -240,6 +250,17 @@ func deviceVersion(t *testing.T, d deviceClaude) string {
 	return m[1]
 }
 
+func deviceCountsAs(t *testing.T, version string, listed bool) {
+	t.Helper()
+	before := claudeSpec.SessionTotalVersions
+	t.Cleanup(func() { claudeSpec.SessionTotalVersions = before })
+	during := slices.DeleteFunc(slices.Clone(before), func(v string) bool { return v == version })
+	if listed {
+		during = append(during, version)
+	}
+	claudeSpec.SessionTotalVersions = during
+}
+
 func TestDeviceSandboxRefusesEverythingButTheEndpoint(t *testing.T) {
 	e, d := deviceSetup(t)
 	connect := func(addr string) string {
@@ -256,18 +277,38 @@ func TestDeviceSandboxRefusesEverythingButTheEndpoint(t *testing.T) {
 			t.Errorf("%s: %q", addr, got)
 		}
 	}
+	profile, err := os.ReadFile(d.profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := strings.Replace(string(profile), keychainDenied, "", 1)
+	if open == string(profile) {
+		t.Fatal("the profile has no keychain rule")
+	}
+	const notFound = "-25300"
+	for _, dataProtection := range []string{"false", "true"} {
+		ask := func(rules string) string {
+			script := strings.Replace(deviceKeychainQuery, "DATA_PROTECTION", dataProtection, 1)
+			out, err := exec.Command("/usr/bin/sandbox-exec", "-p", rules, "/usr/bin/osascript", "-l", "JavaScript", "-e", script).CombinedOutput()
+			if err != nil {
+				t.Fatalf("the keychain question did not run: %v %s", err, out)
+			}
+			return strings.TrimSpace(string(out))
+		}
+		if got := ask(open); got != notFound {
+			t.Fatalf("data protection %s: without the rule the keychain answered %s", dataProtection, got)
+		}
+		if got := ask(string(profile)); got != "-50" && got != "-25291" {
+			t.Errorf("data protection %s: with the rule the keychain answered %s", dataProtection, got)
+		}
+	}
 }
 
 func TestDeviceEachTurnOfAResumedSessionHasItsOwnCostAndCap(t *testing.T) {
 	e, d := deviceSetup(t)
-	version, checked := deviceVersion(t, d), claudeSpec.SessionTotalVersions
-	claudeSpec.SessionTotalVersions = append(append([]string(nil), checked...), version)
-	t.Cleanup(func() {
-		claudeSpec.SessionTotalVersions = checked
-		if !t.Failed() && !slices.Contains(checked, version) {
-			t.Logf("claude %s reports a running total; it may be added to claudeSessionTotalVersions", version)
-		}
-	})
+	version := deviceVersion(t, d)
+	t.Logf("claude %s, recorded: %v", version, slices.Contains(claudeSpec.SessionTotalVersions, version))
+	deviceCountsAs(t, version, true)
 	e.set(deviceAnswer{stop: "end_turn", input: 100000, output: 1000})
 	session := ""
 	for i := 1; i <= 3; i++ {
@@ -322,6 +363,8 @@ func TestDeviceEachTurnOfAResumedSessionHasItsOwnCostAndCap(t *testing.T) {
 
 func TestDeviceAModelWithoutAKnownPriceStillReportsAnAmount(t *testing.T) {
 	e, d := deviceSetup(t)
+	version := deviceVersion(t, d)
+	deviceCountsAs(t, version, true)
 	local := newDeviceClaude(t, e, fmt.Sprintf(`{"env":{"ANTHROPIC_BASE_URL":%q,"ANTHROPIC_AUTH_TOKEN":"example-local"}}`, e.URL))
 	e.set(deviceAnswer{stop: "end_turn", input: 100000, output: 1000})
 	for name, c := range map[string]deviceClaude{"a gateway": d, "a local endpoint": local} {
@@ -355,6 +398,11 @@ func TestDeviceAModelWithoutAKnownPriceStillReportsAnAmount(t *testing.T) {
 	}
 	if own := deviceTurnCost(t, h); own != 0.21 || deviceMarks(h) != decide.PriceListed+" "+decide.CountedDifference {
 		t.Errorf("after a model switch: own cost %v, %s", own, deviceMarks(h))
+	}
+	deviceCountsAs(t, version, false)
+	h = d.turn(t, "claude-sonnet-5-5", 0.30)
+	if own := deviceTurnCost(t, h); own != 0.84 || deviceMarks(h) != decide.PriceGuessed+" "+decide.CountedVersionNotChecked {
+		t.Errorf("a version not on the list: own cost %v, %s", own, deviceMarks(h))
 	}
 }
 

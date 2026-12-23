@@ -515,9 +515,10 @@ These offline checks do not exercise a live provider or two concurrent writers.
 
 ## Timing-sensitive tests
 
-Six causes were found behind intermittent failures. The first five were reproduced on a machine before they were fixed; the sixth was seen only on hosted Windows runners. Use them when a test fails only sometimes.
+Seven causes were found behind intermittent failures. Five were reproduced on a machine before they were fixed. The slow Node start was seen only on a hosted macOS runner, and the last one only on hosted Windows runners. Use them when a test fails only sometimes.
 
 - **A deadline that times the host, not the code.** macOS assesses a file the first time it is executed and serialises those assessments across the machine. A new shell script takes about half a second to start on an idle machine and many seconds when other processes are also starting new executables; later runs take milliseconds. CPU load alone does not reproduce this. Stand-in CLIs are therefore installed with `internal/testexec`, which runs each script once in a mode that exits before its body while the fixture is built, and hard-links scripts whose content is shared by many fixtures. Replace such a script with the same helper, never by writing through its path. New fixtures that execute a script under a deadline should use it. Compiled programs go in a `testexec.Dir`; scripts in service tests are not covered.
+- **One deadline over a program's start and its work.** A test that runs a JavaScript program with Node waits for the operating system to load Node before any JavaScript runs. In [one macOS job](https://github.com/looptender/looptender/actions/runs/51201235969/job/158185064385), `TestQuotaProvenanceOldConsumersAndNativeFixture` was killed at its five-second limit before its first line of JavaScript, while later Node tests in the same job finished in under 0.3 seconds. It was the first test in that test process to run Node. On a development Mac, the first run of a new copy of the Node executable took about 1.2 seconds and later runs 0.03 seconds. That fits a first-run cost, but the hosted runner's log does not show what the system was doing, so the cause there is unproven. `runQuotaConsumer` now allows one minute until the script's entry marker arrives, then five seconds for the script. Its result names the part that was stopped (`stopped_during=start` or `script`) and gives `launch_elapsed` (until the system reported the program started) and `entry_elapsed` (until the marker), so another slow start shows which part was slow. Other Node scripts use `runNodeScript`, whose one-minute limit covers both parts.
 - **A retry budget that is a deadline in disguise.** A fixed number of short retries measures how slow the filesystem is. Retry on the condition itself and let the test timeout bound a real hang.
 - **Two ready cases in one `select`.** Go chooses at random, so code that must not act after cancellation has to check the context when it receives the other event. `TestDaemonWaitNeverPollsAfterCancellation` holds a poll past several ticks to force both cases ready.
 - **A reader blocking a writer on Windows.** An ordinary open handle prevents a file from being replaced. A polling test per record (`Test…SnapshotSavesWhileReadersPoll` for state, the send and progress ledgers, health, the incident and delivery journals, the registry and the daemon endpoint, plus `TestStateSnapshotSaveReplacesFileHeldByReader` and `TestTransferRecordReadsDoNotBlockControlOrStateSaves`) runs natively in the Windows job. The fallback for an unsupported rename and the reader's short retry are covered by injected error codes there, not by a real exFAT or network volume; the retry was added after the health polling test failed a read with access denied in two of five runs. A replacement can also outlast that retry: on a hosted Windows runner one save in a few thousand took 0.3 to 0.6 s, and for that whole time the record's name read as missing, so a read in about one run in thirty gave up as unavailable (seen as intermittent failures of `TestTransferRecordReadsDoNotBlockControlOrStateSaves`). That is the documented answer, never "missing", so on Windows the test now counts reads that end that wait (`errRecordBusy` in `readTransferRecord`) in its log. It fails on any other failed read, a torn or undecodable one included, on a read that returns a missing or wrong record, on a save that fails, on a run where either record was not read at least eight times while saves were being made, and on a read that still fails once the saves stop. Elsewhere it fails on any failed read. A program outside keepgoing that opens these files without delete sharing can still block a save; one such failure of a control save was seen in a hundred Windows iterations and is not explained. Local macOS execution and cross-compilation say nothing about these tests.
@@ -949,6 +950,8 @@ The [queue tests](../internal/nativelane/request_test.go) distinguish a bad file
 - `TestAdmissionSurvivesAScanInterruptedByAnotherRequest` fixes the order that test leaves to chance. A directory scan is not a snapshot: when one request swaps its temporary file for its final name during another's scan, the scan can miss both names. The test injects that scan result at 4,095 entries. Without the admission lock both requests are accepted and the folder holds 4,097 entries; with it, one is accepted and the other is deferred. `TestHeldRequestLockDoesNotHangTheCaller` checks that a held lock ends in a bounded refusal that writes nothing. `TestRequestLockIsNeverARequest` checks that the supervisor neither starts, refuses nor removes the lock file, and that a lock path that is not a regular file is refused.
 - `TestRequestDirectoryOverflow` can still read the queue at 4,096 entries. At 4,097 it gets no partial list or usable count, admits no new request and leaves the original untouched. Removing one temporary file lets the original start. `TestStopRefusesVisibleRequestsOnOverflow` checks that a stop can refuse visible requests while still reporting overflow. A second pass accounts for both requests in that fixture.
 
+Requests for a person use the same folder. Run `go test -count=1 ./cmd/looptender -run 'AwaitRequest|SandboxedSession|StopPauseAnd|OwnSessionRequests|AssignmentLoopRequest|RequestedHold'` on Unix. The tests make the control lock read-only to stand in for the sandbox, and skip for an account that can write read-only files.
+
 The [command tests](../cmd/looptender/lanes_codex_test.go) show that a request waits through a pause and starts after resume. A stop refuses it. On overflow, `TestIncompleteLaneRequestScan` checks that `lanes list` (text and JSON) and `lanes show` for a pending ID fail with empty stdout. The status line says `request count unavailable`. An idle check reports `child status unverified` without a wake or lane start.
 
 A separate local check of the [CLI](../cmd/looptender/lanes_native.go) at `b758405b` used one pending request and 4,096 temporary files. During overflow, `lanes show` still read an already recorded lane in text and JSON. Removing one temporary file restored the pending listing. These checks used fictional state and no live provider or installed supervisor.
@@ -1041,7 +1044,7 @@ On Unix, run `go test ./internal/supervise -run '^Test(FailedBBStatusReadTakesNo
 
 Run `go test ./internal/adapter/bb -run '^Test(ShowOutput|SignalExitOfABBCommand)' -count=1` for the writer and injected consumers, including oversized structured errors. Unix fixtures also check exactly 8 MiB, a valid prefix followed by one extra space, draining through a signal exit, timeout and cancellation, and unchanged capture for log, list, tell and stop. These fixtures use no live BB or provider requests.
 
-Every subject in `TestBuiltInAdaptersKeepTheContract` must pass `failed-is-not-healthy`, including the process wrapper. An adapter added to the factory needs a stand-in and an entry in that test; a check added to the kit needs a fault in `faults_test.go` that only it catches.
+Every subject in `TestBuiltInAdaptersKeepTheContract` must pass `failed-is-not-healthy`, including the process wrapper, whose valid idle JSON with exit 3 must be a failed read as for BB. An adapter added to the factory needs a stand-in and an entry in that test; a check added to the kit needs a fault in `faults_test.go` that only it catches.
 
 Mutations of the runner that the suite was checked to catch: no refusal of a send into a running turn, a crashed turn read as a rate limit, a completed result accepted from a failed exit, a prompt file created with mode 0644, and a session that is never saved.
 
@@ -1108,6 +1111,7 @@ Two required-check workflows produce the six checks on a pull request. The separ
 **Run plan and runner demand.** Full 3-partition Go race coverage (`cmd/looptender` plus every `internal/...` package) runs on `ubuntu-24.04` (`1x` billable multiplier). Because macOS runners carry a `10x` billable multiplier and org-wide macOS concurrency is tight (~5 concurrent slots), the macOS runner no longer launches three redundant full-repo race VMs: `scripts/ci-macos-race.py` runs every macOS/Unix `internal/` platform package and all `cmd/looptender` macOS/service/daemon/freeze/socket tests under `-race` on the single `Other checks (macos-26)` runner (`scripts/ci-macos-race.py --check` fails on Linux CI if a `*_darwin*.go` file falls outside that coverage). On pull requests, `Plan the run` (`scripts/ci-plan.py`) inspects the changed files and outputs per-area flags so `ci-gate.py` accepts explicitly planned skips while still failing unexpected skips:
 - Docs/markdown-only PRs skip Go race, Windows, BB plugin, and `macos-26`, while `Other checks (ubuntu-24.04)` runs CI self-tests and `TestDocumentMatchesTheTable`.
 - BB-plugin-only PRs (`integrations/bb-plugin-keepgoing/`) run `BB plugin typecheck` (with npm caching) only.
+- PRs that change `tools/coordinator-workflow/` also run `BB plugin typecheck`, because that job runs those tests. Changes to the skill scripts they import, under `integrations/bb-plugin-keepgoing/`, already select it.
 - Panel-UI-only PRs (`cmd/looptender/dockui/`) run `BB plugin typecheck` and `TestDock|TestPanel` under `-race` on Ubuntu.
 - macOS-menu-only PRs (`integrations/macos/`) run `Other checks` on Ubuntu and `macos-26` (with cached `integrations/macos/.build`).
 - Ready PRs skip `Other checks (macos-26)` when only portable shared Go packages changed, skip Swift build/test when `integrations/macos/` and menu contracts did not change, skip `Windows` when only Darwin/Unix/Linux-only Go files changed, and skip redundant `ready_for_review` re-runs when the same SHA already passed on Ubuntu and requires no macOS job.
@@ -2497,14 +2501,24 @@ It starts a fake endpoint on the loopback interface and runs `claude`, the
 version question included, with an
 empty environment, a scratch home and account folder, and an `apiKeyHelper` that
 prints a fictional key. `sandbox-exec` refuses every connection except the one
-to that endpoint, name lookups included, and refuses reads of your home folder
-and the keychain command. The first test proves that with a connection that must
-fail and one that must work. It takes about five minutes, because Claude Code
+to that endpoint, name lookups included. It also refuses reads of your home
+folder, the `security` command, and direct calls to the keychain services, which
+do not go through that command. The first test proves
+the connection rule with a connection that must fail and one that must work, and
+the keychain rule by asking for an item that does not exist: without the rule the
+keychain answers "not found", with it the keychain cannot be asked. It takes about five minutes, because Claude Code
 retries a 401 and a 403 for that long. Looptender subtracts a resumed session's earlier total only for the Claude Code
 versions in `claudeSessionTotalVersions`
 (`internal/adapter/runner/claude.go`). To add one, point
 `LOOPTENDER_DEVICE_CLAUDE` at that version's program, run every `TestDevice`
-test, and add the version only if they all pass.
+test, and add the version only if they all pass. While they run, the tests that
+depend on the list treat the version under test as listed, so a new version can
+pass. One then takes it off again and checks that a resumed turn is counted in
+full.
+
+2026-12-22, macOS arm64: Claude Code 2.1.354 (the installed program) and 2.1.355
+(unpacked from the official npm package, its published integrity checked) passed
+all four `TestDevice` tests and were added. No provider was contacted.
 
 ## Offline packaging and upstream canary checks in CI (unreleased)
 

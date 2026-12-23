@@ -178,3 +178,12 @@ func TestUnreadWorktreeChecksConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestLaneSlotsConfig(t *testing.T) {
+	for block, want := range map[string]int{"{}": 0, "{lane_slots: 0}": 0, "{lane_slots: 1}": -1, "{lane_slots: 2}": 2, "{lane_slots: 50}": 50, "{lane_slots: 51}": -1, "{lane_slots: -1}": -1} {
+		c, err := Parse([]byte(valid + "  progress: " + block + "\n"))
+		if (err == nil) != (want >= 0) || (err == nil && c.Loop.Progress.LaneSlots != want) {
+			t.Errorf("%s: %v", block, err)
+		}
+	}
+}

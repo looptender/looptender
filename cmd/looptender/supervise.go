@@ -36,6 +36,7 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/supervise"
+	"github.com/looptender/looptender/internal/telegram"
 	"github.com/looptender/looptender/internal/window"
 )
 
@@ -237,6 +238,13 @@ func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, l
 	}
 	if code, stop := guardSuccessionBeforeTick(e, cfg, dryRun, time.Now()); stop {
 		return code
+	}
+	if !dryRun {
+		at := now
+		if at.IsZero() {
+			at = time.Now()
+		}
+		settleAwaitRequest(e, cfg, at)
 	}
 	opts := tickOptions(e, cfg, dryRun)
 	if fixedNow {
@@ -649,6 +657,7 @@ type statusOut struct {
 	GoalError                string                     `json:"goalError,omitempty"`
 	CompletionGoalComparison string                     `json:"completionGoalComparison,omitempty"`
 	Notifications            report.DeliveryStatus      `json:"notifications"`
+	TelegramNotices          *telegram.NoticeState      `json:"telegramNotices,omitempty"`
 	ProgressAllowance        *progressAllowanceStatus   `json:"progressAllowance,omitempty"`
 	SendAllowance            *sendAllowanceStatus       `json:"sendAllowance,omitempty"`
 	SendRecord               string                     `json:"sendRecord,omitempty"`
@@ -660,6 +669,7 @@ type statusOut struct {
 	Archived                 *archiveView               `json:"archived,omitempty"`
 	Wait                     *waitView                  `json:"wait,omitempty"`
 	Withdrawn                *withdrawnView             `json:"withdrawn,omitempty"`
+	AwaitRequest             *awaitRequestView          `json:"awaitRequest,omitempty"`
 	ArchiveLapsed            *archiveView               `json:"archiveLapsed,omitempty"`
 	Naming                   loopNaming                 `json:"naming"`
 	ContinuedFrom            *continuedFromView         `json:"continuedFrom,omitempty"`
@@ -1123,6 +1133,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if wd := out.Withdrawn; wd != nil {
 		fmt.Fprintf(w, "question:  %s (%s)\n", wd.Text, when(wd.At))
 	}
+	if r := out.AwaitRequest; r != nil {
+		fmt.Fprintf(w, "request:   %s\n", r.Text)
+	}
 	if r := ctl.SelfResumed; r != nil {
 		fmt.Fprintf(w, "self-resumed: %s\n", selfResumeText(*r))
 	}
@@ -1233,6 +1246,11 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		}
 	}
 	printDeliveryStatus(w, out.Notifications)
+	if n := out.TelegramNotices; n != nil {
+		fmt.Fprintln(w, telegramNoticesLine(*n))
+	} else if why, refused := telegramLoopRefused(cfg); refused {
+		fmt.Fprintf(w, "telegram:  %s %s\n", why, telegramSetupFix)
+	}
 	fmt.Fprintf(w, "window:    %s\n", out.Window)
 	tickBudget := out.TickBudget.Timeout
 	if out.TickBudget.Grown {
@@ -1276,7 +1294,10 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 				fmt.Fprintf(w, "progress:  %s timeout; last verified change %s (due: %t; next tick rechecks Git)\n", a.Timeout, a.ChangedAt.Format(time.RFC3339), a.Due)
 			}
 			if a.Held > 0 {
-				fmt.Fprintf(w, "           excluded %s paused or awaiting a person\n", a.Held.Round(time.Second))
+				fmt.Fprintf(w, "           excluded %s paused or awaiting a person, or from before a person's Resume renewed the limit\n", a.Held.Round(time.Second))
+			}
+			if a.Due {
+				fmt.Fprintf(w, "           once a check holds the loop for this limit, a person's Resume continues it with a fresh limit of %s\n", dockLimitDuration(a.Timeout))
 			}
 		}
 	}
@@ -1717,6 +1738,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.Archived, out.ArchiveLapsed = loopArchive(l.StateDir, out.Control)
 		out.Wait = waitOf(l.StateDir, out.Control)
 		out.Withdrawn = withdrawnOf(l.StateDir)
+		out.AwaitRequest = awaitRequestOf(cfg, out.Control)
 	}
 	targetProvider := ""
 	if out.TargetConfigured {
@@ -1766,6 +1788,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.TaskSource, out.TaskFile = "file", l.PromptFile
 	}
 	out.Notifications = report.InspectDeliveries(l.StateDir)
+	out.TelegramNotices = telegramNoticesProblem(awayTelegramNotices())
 	out.Runtime = describeRuntime(ctl, st, in, out.TargetConfigured, now, staleAfter, version)
 	out.Moved = movedOf(ctl, st)
 	for _, u := range unreadable {
@@ -1975,9 +1998,13 @@ var stopDaemonAnswers = func(ctx context.Context, stateDir string) bool {
 const stopDaemonNote = "Its daemon keeps running and sends nothing while the loop is stopped. When you are done with the loop, archive it: that also ends the daemon at its next check (daemon-shutdown ends it now)."
 
 func controlLockOpenDenied(dir string, err error) bool {
+	return lockOpenDenied(dir, lock.Control, err)
+}
+
+func lockOpenDenied(dir, name string, err error) bool {
 	var pathErr *fs.PathError
 	return errors.As(err, &pathErr) && pathErr.Op == "open" &&
-		pathErr.Path == filepath.Join(dir, lock.Control+".lock") && errors.Is(pathErr.Err, fs.ErrPermission)
+		pathErr.Path == filepath.Join(dir, name+".lock") && errors.Is(pathErr.Err, fs.ErrPermission)
 }
 
 func controlCmd(e env, cfg *config.Config, cmd, note string, takeOver ...bool) int {
@@ -2007,6 +2034,11 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		if takingOver && errors.Is(err, lock.ErrHeld) {
 			e.errf("enable --take-over: the old owner's supervisor held this loop's check lock for all of %s, so nothing was taken over. It is busy with a check; run enable --take-over again.", takeoverLockWait)
 			return exitSkipped
+		}
+		if cmd == "await-user" && lockOpenDenied(cfg.Loop.StateDir, lock.Tick, err) {
+			if code, handled := requestAwaitUser(e, cfg, note); handled {
+				return code
+			}
 		}
 		if err != nil {
 			return ownershipError(e, err)
@@ -2061,6 +2093,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	bbPushAwaitTransition := false
 	selfResumed := ""
 	newEpisode, openQuestion := false, false
+	renewal := ""
 	var settledBriefs []control.Brief
 	endedQuestion := ""
 	var before control.File
@@ -2071,7 +2104,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 	}
 	f, err := updateControlAnnotated(cfg.Loop.StateDir, cmd, func(f *control.File) error {
-		newEpisode, openQuestion, settledBriefs, endedQuestion = false, false, nil, ""
+		newEpisode, openQuestion, settledBriefs, endedQuestion, renewal = false, false, nil, "", ""
 		bbPushAwaitTransition, selfResumed = false, ""
 		before = *f
 		if cmd == "resume" && f.Question != nil {
@@ -2128,17 +2161,14 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			if err := resumeEpisode(cfg.Loop.StateDir, f.EpisodeHold, time.Now().UTC(), cfg.Loop.Errors.MaxReprompts, f.BriefHold...); err != nil {
 				return fmt.Errorf("%w, so nothing was changed and the loop is still %s: %v", errEpisodeState, f.Summary(), err)
 			}
+			var err error
+			if renewal, err = renewProgressLimit(cfg, *f, replyByPerson, time.Now().UTC()); err != nil {
+				return fmt.Errorf("resume refused: %w; the loop is still %s", err, f.Summary())
+			}
 			newEpisode, settledBriefs = f.EpisodeHold, f.BriefHold
 		}
-		if cmd == "await-user" && cfg.Loop.AssignmentLifecycle {
-			if err := control.CheckOwner(*f, os.Getenv("BB_THREAD_ID"), false); err != nil {
-				return err
-			}
-			b, err := assignmentBinding(cfg, *f)
-			if err != nil {
-				return control.ErrAssignment
-			}
-			if err := control.CheckAssignmentAwaitUser(cfg.Loop.StateDir, b); err != nil {
+		if cmd == "await-user" {
+			if err := checkAwaitAssignment(cfg, *f); err != nil {
 				return err
 			}
 		}
@@ -2191,6 +2221,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	}
 	if err != nil && !historyFailed {
 		if cmd == "await-user" && controlLockOpenDenied(cfg.Loop.StateDir, err) {
+			if code, handled := requestAwaitUser(e, cfg, note); handled {
+				return code
+			}
 			e.errf("await-user request failed (permission denied opening the control lock). Check looptender status for this loop before assuming a hold or retrying. Report the failure to the person. Never grant write access to the state folder.")
 			return exitFailed
 		}
@@ -2223,14 +2256,8 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			e.errf("warning: completion hold saved; report delivery unconfirmed (no automatic retry): %v", err)
 		}
 	}
-	if cmd == "await-user" && (cfg.Loop.Report == nil || cfg.Loop.Report.Format != "bb-push" || bbPushAwaitTransition) {
-		text := cfg.Loop.Name + ": needs a person"
-		if f.Note != "" {
-			text += ": " + f.Note
-		}
-		if err := reporter(e, cfg).Report(e.ctx, report.Event{Type: "await_user", Loop: cfg.Loop.Name, Text: text, At: time.Now(), Data: map[string]any{"note": f.Note}}); err != nil {
-			e.errf("warning: report not delivered: %v", err)
-		}
+	if cmd == "await-user" {
+		reportAwaitUser(e, cfg, f.Note, bbPushAwaitTransition)
 	}
 	fmt.Fprintf(e.stdout, "%s: %s\n", cfg.Loop.Name, f.Summary())
 	if cmd == "await-user" {
@@ -2261,6 +2288,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			}
 		}
 		fmt.Fprintf(e.stdout, "the loop continues on %s; no route is briefed on the next check\n", current)
+	}
+	if renewal != "" {
+		fmt.Fprintln(e.stdout, renewal)
 	}
 	if cmd == "resume" && newEpisode {
 		fmt.Fprintln(e.stdout, "a new error episode starts: the re-prompt and nudge counts start over; loop-wide limits are unchanged")

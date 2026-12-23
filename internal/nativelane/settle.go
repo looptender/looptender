@@ -32,6 +32,8 @@ type Handoff struct {
 	Outcome string
 	Problem string
 	Path    string
+
+	evidence []string
 }
 
 func Classify(t Turn, h Handoff) (state, outcome, class string) {
@@ -131,7 +133,7 @@ func readHandoffAt(p, id string) Handoff {
 	if err != nil {
 		return Handoff{Problem: HandoffProblem(b, id)}
 	}
-	return Handoff{Valid: true, Outcome: h.Outcome}
+	return Handoff{Valid: true, Outcome: h.Outcome, evidence: h.EvidenceRefs}
 }
 
 func HandoffNotAccepted(stateDir, id string) (problem, path string) {

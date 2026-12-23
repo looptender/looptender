@@ -50,7 +50,7 @@ never logs in, asks for scopes or handles a token:
 | Command or feature | `gh` call | Doc |
 | --- | --- | --- |
 | `pr-ready` | `gh api graphql`, `gh api --method GET repos/OWNER/NAME/…` | [pr-ready.md](../pr-ready.md): "uses an already authenticated `gh` on github.com; it never handles credentials itself" |
-| `ci-wait` | `gh pr view`, `gh run list`, `gh run view` | [operations.md](../operations.md): "It uses the `gh` CLI, so authentication stays with `gh`." |
+| `ci-wait` | `gh api -i repos/OWNER/NAME/…` (pull request, workflow runs, jobs) | [operations.md](../operations.md): "It uses the `gh` CLI, so authentication stays with `gh`." |
 | PR backlog (opt-in per loop) | `gh api graphql` | [pr-backlog.md](../pr-backlog.md): "This feature neither logs in nor requests additional scopes." |
 | `outcome` | `gh api graphql` | [outcomes.md](../outcomes.md) |
 | PR delivery capture | fixed read-only calls | [pr-delivery.md](../pr-delivery.md) |

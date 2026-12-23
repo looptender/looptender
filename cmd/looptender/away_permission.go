@@ -206,7 +206,7 @@ func awayTelegramClient() (*telegram.Client, telegram.PairingRecord, bool) {
 	if err != nil {
 		return nil, telegram.PairingRecord{}, false
 	}
-	client, err := telegram.NewClient(telegram.ClientConfig{Token: token, BaseURL: strings.TrimSpace(os.Getenv(telegram.APIURLEnv))})
+	client, err := telegram.NewNoticeClient(dir, rec.AllowedChatID, telegram.ClientConfig{Token: token, BaseURL: strings.TrimSpace(os.Getenv(telegram.APIURLEnv))})
 	if err != nil {
 		return nil, telegram.PairingRecord{}, false
 	}
@@ -232,7 +232,7 @@ func awayPermissionTick(e env, cfg *config.Config) {
 		return
 	}
 	client, rec, ok := awayTelegramClient()
-	if !ok {
+	if !ok && !awayTelegramNotices().CannotSend() {
 		return
 	}
 	ctx, cancel := context.WithTimeout(e.ctx, awayPermissionBudget)
