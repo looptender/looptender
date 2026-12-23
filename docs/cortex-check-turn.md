@@ -1,4 +1,6 @@
-# Cortex check-turn (unreleased)
+# Cortex check-turn
+
+Released in v0.5.0.
 
 Agents say things like "from now on I'll run the docs check before every push"
 in chat. The promise is lost at compaction or handoff unless it is written into

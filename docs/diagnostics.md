@@ -201,6 +201,8 @@ A last check older than `--stale-after` produces a warning. The default is 30 mi
 keepgoing doctor -c /private/example-loop/keepgoing.yaml --stale-after 2h
 ```
 
+`supervisor.failed_checks` warns while the last recorded checks in a row failed to observe or act, with the count and since when. Unreleased builds count a check that read the agent's state as `unknown` too, and say so. The reports a person gets are described in [when the agent cannot be read](operations.md#when-the-agent-cannot-be-read).
+
 No history means no completed tick is recorded; enabling alone does not run a supervisor. A future timestamp warns about clock differences or a test using `--now`. A recent tick, including a dry-run tick, is historical evidence only: it does not prove the daemon or scheduler is still alive.
 
 New ticks record their build label: doctor compares that historical label with its own and warns if they differ. Empty or `dev` labels cannot identify a build. A historical match does not prove which binary is currently running; a mismatch does not establish which is newer. Legacy tick records without a build label remain unavailable.

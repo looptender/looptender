@@ -1057,6 +1057,7 @@ func newConnectivity(t *testing.T) *Connectivity {
 func (c *Connectivity) Online()  { c.set("online") }
 func (c *Connectivity) Offline() { c.set("offline") }
 func (c *Connectivity) Portal()  { c.set("portal") }
+func (c *Connectivity) Drops()   { c.set("drops") }
 
 func (c *Connectivity) set(mode string) {
 	c.mode.Store(mode)

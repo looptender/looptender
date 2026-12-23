@@ -517,7 +517,7 @@ func doctorNetworkCheck(ctx context.Context, r *doctorReport, l config.Loop, st 
 	timeout := l.NetworkCheckTimeout()
 	switch {
 	case !l.Network.Enabled():
-		r.add("network.check", "ok", "The connectivity check is off; re-prompts, handoffs and probes are attempted whatever the network is doing.", "")
+		r.add("network.check", "ok", "The connectivity check is off; wakes, re-prompts, handoffs and probes are attempted whatever the network is doing.", "")
 		return
 	case timeout == 0:
 		r.add("network.check", "warning", l.NetworkCheckWarning(), "")
@@ -544,12 +544,17 @@ func doctorNetworkCheck(ctx context.Context, r *doctorReport, l config.Loop, st 
 		if found == netretry.SignInNeeded {
 			what = "511 Network Authentication Required"
 		}
-		r.add("network.check", "warning", fmt.Sprintf("The connectivity check got %s from %s, which it reads as offline: a captive portal answers that way. While it does, re-prompts, handoffs, nudges and fallback probes wait.", what, target),
+		r.add("network.check", "warning", fmt.Sprintf("The connectivity check got %s from %s, which it reads as offline: a captive portal answers that way. While it does, idle wakes, re-prompts, handoffs, nudges and fallback probes wait.", what, target),
 			"If this network needs a sign-in, complete it. If the target itself always redirects, point loop.network.url at an address that answers directly (redirects are never followed), or set network: {check: \"off\"}.")
 		return
 	}
+	if found == netretry.Inconclusive {
+		r.add("network.check", "warning", fmt.Sprintf("The connectivity check could not run %s from this process. Idle wakes are still sent; re-prompts, handoffs, nudges and fallback probes wait.", target),
+			"Point loop.network at a command this environment can run or a complete http or https url, or set network: {check: \"off\"}.")
+		return
+	}
 	fix := "If the network is working, this machine or this environment cannot reach the check's target (a proxy, a DNS filter, a TLS-inspecting gateway). Point loop.network at a url or command that reflects your provider's reachability, or set network: {check: \"off\"}."
-	message := fmt.Sprintf("The connectivity check could not reach %s from this process; while it fails, re-prompts, handoffs and fallback probes wait.", target)
+	message := fmt.Sprintf("The connectivity check could not reach %s from this process; while it fails, idle wakes, re-prompts, handoffs and fallback probes wait.", target)
 	if st.NetworkDistrusted {
 		message = fmt.Sprintf("The connectivity check could not reach %s, while the provider answered a probe: the loop has stopped believing the check for the current outage.", target)
 	}
@@ -562,6 +567,8 @@ func doctorFailedChecks(r *doctorReport, st state.File, stateReadable bool) {
 		r.add("supervisor.failed_checks", "unavailable", "Check history is unavailable.", "")
 	case st.FailedChecks == 0:
 		r.add("supervisor.failed_checks", "ok", "The last recorded check completed.", "")
+	case st.LastCheck != nil && st.LastCheck.Outcome == "succeeded" && st.LastCheck.ObservedState == "unknown":
+		r.add("supervisor.failed_checks", "warning", fmt.Sprintf("The last %d recorded checks in a row failed to observe or act, since %s; the last one read the agent's state as unknown.", st.FailedChecks, st.FailedSince.Format(time.RFC3339)), "Find out why the agent's status cannot be told: run the status command or the provider CLI the loop uses. Nothing is sent while the state is unknown.")
 	default:
 		r.add("supervisor.failed_checks", "warning", fmt.Sprintf("The last %d recorded checks in a row failed to observe or act, since %s.", st.FailedChecks, st.FailedSince.Format(time.RFC3339)), "Run `looptender status` for the reason of the last check and read the errors in the run log; fix the provider CLI, network or repository it names.")
 	}
