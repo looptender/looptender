@@ -227,9 +227,13 @@ where being wrong is harmless:
 Drift cannot be proven without reading login metadata. The default login's
 files change on every token refresh, so a new sign-in cannot be told from a
 refresh by modification time or size, and Looptender does not read login
-content. A hint when the default login's readings and the marked account's
-disagree is a possible follow-up
-([#1079](https://github.com/looptender/looptender/issues/1079)).
+content. `looptender router status` does give a hint: when the default login's
+rate-limit readings and the marked account's were taken close together and are
+far apart, the marked account's line says "readings disagree, check the default
+login mark". It compares only readings the router already has, so no hint does
+not mean the mark is right. It changes nothing: a person decides whether to
+change or clear the mark. The account's row in Studio does not show it yet. See
+[when the readings disagree](design/router.md#when-the-readings-disagree).
 
 The mark promotes `accounts.json` to schema 4 while it is set. Clearing it
 writes the lowest schema the remaining catalog needs: 1, or 2 with plan
