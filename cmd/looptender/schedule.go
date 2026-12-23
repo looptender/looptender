@@ -140,6 +140,17 @@ func printJSON(e env, v any) int {
 	return exitOK
 }
 
+func scheduleTerminalRoute(id string) (schedule.Route, error) {
+	rt, code, why := scheduleUsableRoute(id)
+	switch code {
+	case "":
+		return scheduleLookupOf(rt)(id)
+	case scheduleAddRoutesUnreadable:
+		return schedule.Route{}, fmt.Errorf("route %q cannot be used. %s Run looptender routes list to see why.%s", id, why, studioScheduleNotAdded)
+	}
+	return schedule.Route{}, fmt.Errorf("route %q cannot be used. %s To choose another, run looptender routes list.%s", id, why, studioScheduleNotAdded)
+}
+
 func scheduleAdd(e env, st schedule.Store, args []string) int {
 	fs := scheduleFlags("add")
 	var d schedule.Draft
@@ -210,7 +221,7 @@ func scheduleAdd(e env, st schedule.Store, args []string) int {
 		}
 	}
 	now := scheduleNow()
-	s, err := schedule.New(d, now, scheduleRoutes)
+	s, err := schedule.New(d, now, scheduleTerminalRoute)
 	if err != nil {
 		e.errf("schedule add: %v", err)
 		return exitFailed

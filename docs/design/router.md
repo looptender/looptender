@@ -53,7 +53,7 @@ Rules that also do not bend:
 - It accepts a request on loopback, checks it (see [Security](#security-review-of-the-local-listener)), and asks the router one question: "which subscription for this conversation and model?"
 - It waits a bounded time for the answer (see [The decision bound](#the-decision-bound)). With an answer naming another subscription, it swaps the request's `Authorization` value for that subscription's and forwards. With no answer, an answer of "your own", or any error, it forwards the request unchanged.
 - It holds the connection to the provider itself and streams the response back. The router is never in the byte path, so a router crash cannot cut a stream.
-- It reports back to the router, without waiting, only: the conversation key, the model name, the HTTP status, `Retry-After`, and the provider's rate-limit header values.
+- It reports back to the router, without waiting, only: the conversation key, the model name, the HTTP status, `Retry-After`, and the provider's rate-limit header values. When one request went out twice, its two reports can arrive in either order.
 - It reads no file except its start-up record, writes no file, and imports only the Go standard library and one small internal package. A test enforces the import list.
 
 **The router** makes decisions and holds state:

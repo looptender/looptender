@@ -369,6 +369,9 @@ func (c *panelChanges) prepareStudioAway(session string, req studioAwayRequest, 
 			}
 			add("No channel is set up to tell you, so the system will ask for your password or Touch ID.")
 		}
+		if text, fix := telegramNoticesText(awayTelegramNotices()); text != "" {
+			add(text + " " + fix)
+		}
 	case "end":
 		if unreadable {
 			return studioAwayRefused("unchanged", studioAwayUnreadable)

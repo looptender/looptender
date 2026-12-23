@@ -172,6 +172,7 @@ func (e progressError) Unwrap() error { return e.cause }
 type tick struct {
 	metered           *meteredState
 	nativeLanes       nativelane.Summary
+	laneSlotsSet      string
 	carried           []reply.Reply
 	repliesDueAtStart int
 	messages          messageCarry
@@ -1025,6 +1026,7 @@ func (t *tick) run() error {
 	in.AssignmentReady = t.assignmentObservation(a, obs)
 	in.UsageWarning = t.usageWatchObservation()
 	in.HostOverload = t.hostOverloadObservation(obs)
+	in.LaneSlots = t.laneSlotsInput(obs)
 	t.idleTurns, _ = a.(adapter.TurnRecorder)
 	in.IdleSpacing = t.idleSpacingInput(obs, ctl)
 	in.SendsNearCap, in.IdleUnchanged = t.sendWindowInput(obs, ctl, target, in.IdleSpacing)
@@ -1085,7 +1087,7 @@ func (t *tick) run() error {
 		if review.pending != "" {
 			obs.AwaitingChildren = []string{review.pending}
 		}
-		in.Obs, in.AssignmentReady = obs, 0
+		in.Obs, in.AssignmentReady, in.LaneSlots = obs, 0, decide.LaneSlots{}
 		t.incidentObservation = incident.Observed(obs, agent.Adapter, false)
 	}
 	if reviewProgress {
@@ -1652,6 +1654,7 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 		if err != nil {
 			return false, fmt.Errorf("handoff brief: %w", err)
 		}
+		brief = prompt.WithAgreementChange(brief, state.LoadAgreementSent(t.loop.StateDir))
 		if metered(c.Agent) {
 			t.skipProbe(id, probe.Exact, MeteredNoProbe)
 			note.Tried = append(note.Tried, id)
@@ -2062,6 +2065,7 @@ func (t *tick) switchBack(from string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("switch-back brief: %w", err)
 	}
+	brief = prompt.WithAgreementChange(brief, state.LoadAgreementSent(t.loop.StateDir))
 	var undetermined *session.UndeterminedError
 	if claimed, err := t.claimOther(toAgent); claimed != nil {
 		t.warn("switch-back waits: %v", claimed)
@@ -2225,11 +2229,12 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			conversation, known := conversationKey(a)
 			form, _ := prompt.ChooseGoalForm(prompt.GoalFacts{Last: t.st.GoalCopy, Target: t.res.Target,
 				Conversation: conversation, ConversationKnown: known, GoalID: id, GoalRevision: revision, Now: t.now})
-			return form == prompt.GoalShort
+			return form == prompt.GoalShort && prompt.WorkingAgreementObserver(loop.StateDir).Revision() == state.LoadAgreementSent(t.loop.StateDir)
 		})
 		if err != nil {
 			return err
 		}
+		text = prompt.WithAgreementChange(text, state.LoadAgreementSent(t.loop.StateDir))
 		if !decide.CarriesAwayLine(d, t.decisionInput) {
 			text = prompt.WithoutAwayLine(text)
 		}
@@ -2254,6 +2259,10 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if d.HostOverloadWake {
 			text = prompt.HostOverloadOnly(t.decisionInput.Obs.ActiveChildren)
 			usageCarried = false
+		}
+		if d.LaneSlotsWake {
+			text = prompt.LaneSlotsOnly(t.decisionInput.Obs.ActiveChildren, t.decisionInput.LaneSlots.Slots, t.recordedReadyAssignments())
+			usageCarried, laneIDs = false, nil
 		}
 		t.planMessages(d)
 		var stepCarried bool
@@ -2294,6 +2303,10 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 				t.untakeReplies()
 				return err
 			}
+		}
+		if err := t.recordLaneSlotsNotice(d); err != nil {
+			t.untakeReplies()
+			return err
 		}
 		if err := t.consumeAssignment(); err != nil {
 			t.untakeReplies()
@@ -2556,6 +2569,11 @@ func conversationKey(a adapter.Adapter) (string, bool) {
 }
 
 func (t *tick) noteGoalCopy(m prompt.Message, target, conversation string, returned bool) {
+	if returned && !m.NoticeOnly && m.GoalForm != prompt.GoalShort {
+		if err := state.SaveAgreementSent(t.loop.StateDir, m.Agreement); err != nil {
+			t.warn("%v; the next wake may repeat the working agreement", err)
+		}
+	}
 	switch m.GoalForm {
 	case prompt.GoalFull:
 		t.st.GoalCopy = nil
@@ -3102,16 +3120,12 @@ func (t *tick) observeProgress() (state.Progress, error) {
 	t.progressExisted = previous != nil
 	if previous != nil {
 		t.progressPrevObserved = previous.ObservedAt
-		t.progressCounted = t.now.Sub(previous.ObservedAt)
-		if missed := t.missedTime(); missed > 0 {
-			credited := *previous
-			credited.ChangedAt = credited.ChangedAt.Add(min(missed, t.progressCounted))
-			if credited.ChangedAt.After(t.now) {
-				credited.ChangedAt = t.now
-			}
-			previous = &credited
-			t.progressCounted -= min(missed, t.progressCounted)
-		}
+		elapsed := t.now.Sub(previous.ObservedAt)
+		missed := min(t.missedTime(), elapsed)
+		held := t.ctl.ProgressHeld(t.loop.StateDir, previous.ObservedAt, t.now.Add(-missed), t.now)
+		previous.ChangedAt = previous.ChangedAt.Add(missed)
+		previous.Held += held
+		t.progressCounted = elapsed - missed - held
 	}
 	repositories := state.ProgressRepositories(t.loop.Progress.Repositories)
 	carried := ""
