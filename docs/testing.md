@@ -2597,8 +2597,11 @@ pass. One then takes it off again and checks that a resumed turn is counted in
 full.
 
 2026-12-22, macOS arm64: Claude Code 2.1.354 (the installed program) and 2.1.355
-(unpacked from the official npm package, its published integrity checked) passed
-all four `TestDevice` tests and were added. No provider was contacted.
+(unpacked from the official npm package, its published integrity checked) passed.
+2026-12-24, macOS arm64: 2.1.357 (unpacked and checked the same way) passed, with
+the four tests run at the same time in separate processes. 2.1.356 was not checked.
+Each added version passed
+all four `TestDevice` tests. No provider was contacted.
 
 ## Offline packaging and upstream canary checks in CI (unreleased)
 

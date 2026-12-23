@@ -46,8 +46,8 @@ var AdapterTestedVersions = []TestedVersions{
 	},
 	{
 		Adapter: "claude",
-		Exact:   []string{"2.1.337", "2.1.341", "2.1.346", "2.1.354", "2.1.355"},
-		Note:    "Recorded against Claude Code CLI versions 2.1.337, 2.1.341, 2.1.346, 2.1.354, and 2.1.355 (minimum documented usage reader 2.1.326).",
+		Exact:   []string{"2.1.337", "2.1.341", "2.1.346", "2.1.354", "2.1.355", "2.1.357"},
+		Note:    "Recorded against Claude Code CLI versions 2.1.337, 2.1.341, 2.1.346, 2.1.354, 2.1.355, and 2.1.357 (minimum documented usage reader 2.1.326).",
 	},
 	{
 		Adapter:  "codex",
