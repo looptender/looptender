@@ -289,10 +289,10 @@ func TestScheduleEnableSaysWhetherAnExecutorRuns(t *testing.T) {
 	}
 	id, rev := added.Schedule.ID, added.Schedule.Revision
 	enabled := "Enabled " + id + " at revision " + rev + ". "
-	start := " Start one in your own terminal and keep it running: looptender schedule daemon.\n"
+	start := " Start one in a terminal there and keep it running: looptender schedule daemon.\n"
 	silent := enabled + "Will not fire until a schedule executor runs; slots from before it was enabled are not run.\n"
 
-	if out := c.run(exitOK, "enable", id, "--revision", rev); out != silent+"No schedule executor has ever run on this device, so no schedule runs, even when enabled."+start {
+	if out := c.run(exitOK, "enable", id, "--revision", rev); out != silent+"No schedule executor has ever run on the computer running Looptender, so no schedule runs, even when enabled."+start {
 		t.Fatalf("never ran: %q", out)
 	}
 	c.run(exitOK, "tick")
@@ -300,7 +300,7 @@ func TestScheduleEnableSaysWhetherAnExecutorRuns(t *testing.T) {
 		t.Fatalf("recent: %q", out)
 	}
 	c.now = c.now.Add(time.Hour)
-	if out := c.run(exitOK, "enable", id, "--revision", rev); out != silent+"No schedule executor is running on this device, so no schedule runs, even when enabled."+start {
+	if out := c.run(exitOK, "enable", id, "--revision", rev); out != silent+"No schedule executor is running on the computer running Looptender, so no schedule runs, even when enabled."+start {
 		t.Fatalf("stopped: %q", out)
 	}
 }

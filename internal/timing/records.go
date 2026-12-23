@@ -81,7 +81,7 @@ func LeftConfiguration(l config.Loop, st state.File) bool {
 
 func LeftText(l config.Loop, from string) string {
 	if l.TimingOwnerOff() {
-		return fmt.Sprintf("return to %s: timing is off on this device by the owner's switch", First)
+		return fmt.Sprintf("return to %s: timing is off by the owner's switch", First)
 	}
 	return fmt.Sprintf("return to %s: %s is no longer a timing step", First, from)
 }

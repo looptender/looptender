@@ -36,7 +36,7 @@ func TestAdmissionCheck(t *testing.T) {
 	}
 	pinLoad(t, 150)
 	code, out := run("check")
-	if code != exitSkipped || !strings.HasPrefix(out, "deferred: this computer is overloaded (load 150.0 on 18 cores, 8.3 per core)") || !strings.HasSuffix(out, "; wait before starting new work\n") {
+	if code != exitSkipped || !strings.HasPrefix(out, "deferred: the computer running Looptender is overloaded (load 150.0 on 18 cores, 8.3 per core)") || !strings.HasSuffix(out, "; wait before starting new work\n") {
 		t.Fatalf("load 150: %d %q", code, out)
 	}
 	var r admissionReport
@@ -65,13 +65,13 @@ func TestLoopDeferralOnlyWhileTheLoopRuns(t *testing.T) {
 	dir := t.TempDir()
 	since := time.Date(2026, 12, 1, 10, 42, 0, 0, time.Local)
 	d := &state.Deferral{Since: since, CheckedAt: since.Add(10 * time.Minute), Level: "overloaded", Load1: 150, Cores: 18, PerCore: 8.3, DeferAt: "high",
-		Reason: "deferred: this computer is overloaded (load 150.0 on 18 cores, 8.3 per core); new work waits until the load is below high"}
+		Reason: "deferred: the computer running Looptender is overloaded (load 150.0 on 18 cores, 8.3 per core); new work waits until the load is below high"}
 	if err := state.SaveDeferral(dir, d); err != nil {
 		t.Fatal(err)
 	}
 	got := loopDeferral(dir, control.File{Enabled: true})
 	line := admissionLine(got)
-	if got == nil || line != "deferring new work since 10:42 (last check 10:52): this computer is overloaded (load 150.0 on 18 cores, 8.3 per core); new work waits until the load is below high"+decide.AdmissionSuffix {
+	if got == nil || line != "deferring new work since 10:42 (last check 10:52): the computer running Looptender is overloaded (load 150.0 on 18 cores, 8.3 per core); new work waits until the load is below high"+decide.AdmissionSuffix {
 		t.Fatalf("line: %q", line)
 	}
 	if loopDeferral(dir, control.File{Enabled: true, Paused: true}) != nil {

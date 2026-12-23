@@ -82,7 +82,7 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   end time (with the day, as in "Tue 15 Dec 09:00", when the end falls on
   another day, and "until you're back, at most until" the ceiling when no end
   was set), a count of loops and the device label (on Telegram, the pairing's
-  label, "this computer" unless you set one); no project or loop name and no
+  label, "the computer running Looptender" unless you set one); no project or loop name and no
   away id leave the device. Slack, Discord, ntfy and Pushover get the same
   text as a `Summary:` line under their usual loop, device and event lines. Generic webhooks and Sessionpipe get nothing and do
   not count as a channel. A notice is reported as accepted by the channel,

@@ -163,7 +163,7 @@ func GateMeteredTurn(p MeteredPolicy, route string, day SpendDay) SpendGate {
 		return SpendGate{Hold: true, Reason: why}
 	}
 	if day.ClockBehind {
-		return SpendGate{Hold: true, Reason: SpendClockBehind + ": this device's clock reads earlier than the latest spend record (UTC " + day.Latest.UTC().Format(time.RFC3339) + "), so no fresh day's ceiling is granted to metered route " + route + "; check the clock first: if it is right, a person runs looptender metered show and metered clear --turn ID for each turn dated ahead of it, and resumes"}
+		return SpendGate{Hold: true, Reason: SpendClockBehind + ": the clock of the computer running Looptender reads earlier than the latest spend record (UTC " + day.Latest.UTC().Format(time.RFC3339) + "), so no fresh day's ceiling is granted to metered route " + route + "; check the clock first: if it is right, a person runs looptender metered show and metered clear --turn ID for each turn dated ahead of it, and resumes"}
 	}
 	if unknown := sortedRoutes(day.Unknown); len(unknown) > 0 {
 		for i, id := range unknown {

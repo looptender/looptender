@@ -336,9 +336,9 @@ func scheduleExecutorOf(f *schedule.File, now time.Time) studioScheduleExecutor 
 	case scheduleRunRecorded(f):
 		e.Text = "The schedule executor has not reported lately, and a run is recorded as going; an executor reports nothing until its run ends. If none is running, no schedule runs until you start one: " + studioScheduleDaemon + "."
 	case e.State == "never_ran":
-		e.Text = "No schedule executor has ever run on this device, so no schedule runs, even when enabled. Start one in your own terminal and keep it running: " + studioScheduleDaemon + "."
+		e.Text = "No schedule executor has ever run on the computer running Looptender, so no schedule runs, even when enabled. Start one in a terminal there and keep it running: " + studioScheduleDaemon + "."
 	default:
-		e.Text = "No schedule executor is running on this device, so no schedule runs, even when enabled. Start one in your own terminal and keep it running: " + studioScheduleDaemon + "."
+		e.Text = "No schedule executor is running on the computer running Looptender, so no schedule runs, even when enabled. Start one in a terminal there and keep it running: " + studioScheduleDaemon + "."
 	}
 	return e
 }

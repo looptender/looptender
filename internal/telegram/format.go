@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	DefaultDeviceLabel = "this computer"
+	DefaultDeviceLabel = "the computer running Looptender"
 
 	MaxDeviceLabelRunes = 64
 )

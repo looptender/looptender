@@ -69,9 +69,9 @@ func telegramNoticesText(s telegram.NoticeState) (text, fix string) {
 		}
 		return "Telegram rejected the last message to the paired chat (" + telegramFaultWhen(s) + "), so notices may not arrive.", "Run looptender telegram test. If that fails, run looptender telegram setup yourself."
 	case telegram.NoticesUnreachable:
-		return "Telegram could not be reached or gave no usable answer since " + s.Since.Local().Format("2006-01-02 15:04") + " (" + telegramFaultWhen(s) + "). The pairing and token were not refused; a notice from that time may not have arrived.", "Check this computer's network connection. The pairing needs no change."
+		return "Telegram could not be reached or gave no usable answer since " + s.Since.Local().Format("2006-01-02 15:04") + " (" + telegramFaultWhen(s) + "). The pairing and token were not refused; a notice from that time may not have arrived.", "Check the network connection of the computer running Looptender. The pairing needs no change."
 	case telegram.NoticesUnknown:
-		return "Whether Telegram accepts this device's notices cannot be read.", "Check the Telegram state directory, then run looptender telegram test."
+		return "Whether Telegram accepts Looptender's notices cannot be read.", "Check the Telegram state directory, then run looptender telegram test."
 	}
 	return "", ""
 }

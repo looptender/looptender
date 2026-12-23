@@ -170,7 +170,7 @@ func TestRateLimitWaitWithoutFailover(t *testing.T) {
 
 func TestHostOverloadWake(t *testing.T) {
 	m := time.Minute
-	deferred := Admission{Defer: true, DeferAt: DeferAtHigh, Reason: "deferred: this computer is overloaded"}
+	deferred := Admission{Defer: true, DeferAt: DeferAtHigh, Reason: "deferred: the computer running Looptender is overloaded"}
 	cases := []struct {
 		name         string
 		mut          func(*Input)

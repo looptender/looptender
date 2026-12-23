@@ -29,9 +29,9 @@ func (c *Config) TimingSummary() *TimingSummary {
 	}
 	t := l.Timing
 	if l.TimingOwnerOff() {
-		why := "off on this device by the owner's timing switch (looptender timing on turns it back on)"
+		why := "off by the owner's timing switch (looptender timing on turns it back on)"
 		if l.OwnerTiming.Unreadable {
-			why = "treated as off on this device: the owner's timing switch file cannot be read (looptender timing off replaces it)"
+			why = "treated as off: the owner's timing switch file cannot be read (looptender timing off replaces it)"
 		}
 		return &TimingSummary{
 			Collecting: "timing: " + why + "; this loop's own setting stays on and applies again then",
@@ -81,7 +81,7 @@ func (c *Config) TimingSummary() *TimingSummary {
 	s.Cost = fmt.Sprintf("timing: about %d small paid probes a week for this allowance at a %s cadence, plus one as each named window (%s) nears its reset, never above probe.daily_cap (%d a day); on %s",
 		s.ProbesPerWeek, shortDuration(t.ProbeEvery.Duration), strings.Join(t.Windows, ", "), s.DailyCap, model)
 	if l.Adapter == "bb" {
-		s.Warnings = append(s.Warnings, "timing: readings come from this computer's CLI sign-in, which may not be the account BB uses for this thread")
+		s.Warnings = append(s.Warnings, "timing: readings come from the CLI sign-in on the computer running Looptender, which may not be the account BB uses for this thread")
 	}
 	if fb := c.FallbackSet; fb != nil && fb.Probe.Disabled {
 		s.Warnings = append(s.Warnings, "timing: scheduled probes are off in the fallbacks file (probe.scheduled_disabled), so no timing probe runs")

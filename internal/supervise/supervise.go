@@ -3362,7 +3362,7 @@ func (t *tick) verifyOutage() {
 	}
 	how := "A direct probe of the provider did not get through either, so this looks like a real outage."
 	if !tested {
-		how = "No probe is configured for this target, so keepgoing cannot tell a real outage from a check target this machine cannot reach."
+		how = "No probe is configured for this target, so keepgoing cannot tell a real outage from a check target that the computer running Looptender cannot reach."
 	}
 	text := fmt.Sprintf("%s: keepgoing's connectivity check has failed for %s, so re-prompts, handoffs and fallback probes are waiting. %s If the network is in fact working, run `keepgoing doctor` and review loop.network. keepgoing keeps waiting and looks again in %s.",
 		t.loop.Name, t.networkDownFor().Truncate(time.Minute), how, t.verifyInterval())

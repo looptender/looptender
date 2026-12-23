@@ -37,7 +37,7 @@ func TestADeferralIsRecordedAndEndsByItself(t *testing.T) {
 		t.Fatalf("record: %+v, %v", rec, err)
 	}
 	res2 := runTick(t, w, t0.Add(2*time.Hour))
-	if res2.Action != "none" || !strings.HasPrefix(res2.Reason, "deferred: this computer is overloaded (load 150.0 on 8 cores") || !strings.HasSuffix(res2.Reason, decide.AdmissionSuffix) || len(p.sent) != 1 {
+	if res2.Action != "none" || !strings.HasPrefix(res2.Reason, "deferred: the computer running Looptender is overloaded (load 150.0 on 8 cores") || !strings.HasSuffix(res2.Reason, decide.AdmissionSuffix) || len(p.sent) != 1 {
 		t.Fatalf("second overloaded check: %+v (%d sent)", res2, len(p.sent))
 	}
 	setHost(t, true, 20)

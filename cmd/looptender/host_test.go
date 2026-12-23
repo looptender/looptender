@@ -40,7 +40,7 @@ func TestDoctorAndNoticesSayTheSessionIsGoneNotSignedOut(t *testing.T) {
 	if len(n) != 3 || n[0].Kind != noticeHost || n[0].Loop != "" || !strings.Contains(n[0].Text, "signed nothing out") || n[1].ID == n[0].ID || n[2].ID == n[1].ID {
 		t.Fatalf("notices: %+v", n)
 	}
-	if n[1].Group != noticeHost+".admission" || !strings.HasPrefix(n[1].Text, "New work is deferred on this computer: this computer is overloaded (load 120.0 on 12 cores") || !strings.HasSuffix(n[1].Text, "Running work is not touched.") {
+	if n[1].Group != noticeHost+".admission" || !strings.HasPrefix(n[1].Text, "New work is deferred: the computer running Looptender is overloaded (load 120.0 on 12 cores") || !strings.HasSuffix(n[1].Text, "Running work is not touched.") {
 		t.Fatalf("admission notice: %+v", n[1])
 	}
 	fine := hostStatus{Session: hostcheck.Session{Available: true, Keychain: hostcheck.OK, DNS: hostcheck.OK, Console: hostcheck.OK}, Load: hostcheck.Load{Level: hostcheck.LoadOK, Load1: 1, Cores: 8}}
