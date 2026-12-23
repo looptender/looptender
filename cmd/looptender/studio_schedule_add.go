@@ -287,19 +287,51 @@ func loadScheduleRoutes() (*config.Routes, error) {
 	return list, err
 }
 
-func scheduleRouteProblem(rt config.Route) string {
+func scheduleRouteProblem(rt config.Route) *schedule.RouteRefusal {
+	refuse := func(reason, text string) *schedule.RouteRefusal {
+		return &schedule.RouteRefusal{Route: rt.ID, Reason: reason, Text: text}
+	}
 	check, checked := config.CheckRouteBilling(rt)
 	switch {
 	case !schedule.SupportsProvider(rt.Provider):
-		return studioProviderName(rt.Provider) + " cannot run an owned schedule; use a Claude Code or Codex route."
+		return refuse(schedule.ReasonRouteProvider, studioProviderName(rt.Provider)+" cannot run an owned schedule; use a Claude Code or Codex route.")
 	case rt.Disabled:
-		return "This route is switched off in the standard route list."
+		return refuse(schedule.ReasonRouteOff, "This route is switched off in the standard route list.")
 	case billing.Of(rt.Billing) == billing.Metered:
-		return "This route is metered. Owned schedules have no spending limit, so none can be added on it."
+		return refuse(schedule.ReasonRouteMetered, "This route is metered. Owned schedules have no spending limit, so none can use it.")
+	case rt.Provider == "claude-code" && rt.AccountDir == "":
+		return scheduleDefaultLoginProblem(rt)
+	case checked && check.Unreadable:
+		return refuse(schedule.ReasonRouteBillingUnreadable, "This route's account settings cannot be read, so Looptender cannot tell whether the route is paid. Correct settings.json in the route's account folder, or its permissions.")
 	case checked && check.Refused():
-		return "This route's declared billing does not match its account folder."
+		return refuse(schedule.ReasonRouteBillingMismatch, "This route's declared billing does not match its account folder.")
 	}
-	return ""
+	return nil
+}
+
+func scheduleDefaultLoginProblem(rt config.Route) *schedule.RouteRefusal {
+	refuse := func(reason, text string) *schedule.RouteRefusal {
+		return &schedule.RouteRefusal{Route: rt.ID, Reason: reason, Text: "This route names no account folder, so it uses the default Claude Code login. " + text}
+	}
+	dir, fromVariable, err := schedule.DefaultClaudeFolder()
+	if err != nil {
+		return refuse(schedule.ReasonRouteBillingUnreadable, "Looptender cannot tell which folder that is, or whether the route is paid. Set CLAUDE_CONFIG_DIR to an absolute path, or unset it to use ~/.claude.")
+	}
+	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	file := "settings.json in ~/.claude"
+	if fromVariable {
+		file = "settings.json in the folder CLAUDE_CONFIG_DIR names"
+	}
+	check, _ := config.CheckAccountBilling(config.Agent{Billing: rt.Billing, Claude: &config.Claude{Env: map[string]string{"CLAUDE_CONFIG_DIR": dir}}})
+	switch {
+	case check.Unreadable:
+		return refuse(schedule.ReasonRouteBillingUnreadable, "Looptender cannot read "+file+", so it cannot tell whether the route is paid. Correct the file or its permissions.")
+	case check.Refused():
+		return refuse(schedule.ReasonRouteBillingMismatch, "The route's declared billing does not match "+file+". Remove the API key, key helper or custom endpoint there, or use a route with its own subscription account folder.")
+	}
+	return nil
 }
 
 func scheduleAddRouteOf(rt config.Route) studioScheduleAddRoute {
@@ -402,8 +434,8 @@ func (c *panelChanges) studioScheduleAddOptions() studioScheduleAddOptionsReply 
 		out.Problem = &studioScheduleAddProblem{Code: scheduleAddRoutesUnreadable, Text: "The standard route list cannot be read, so no schedule can be added."}
 	default:
 		for _, rt := range routes.Routes {
-			if why := scheduleRouteProblem(rt); why != "" {
-				out.UnavailableRoutes = append(out.UnavailableRoutes, studioScheduleAddUnavailable{ID: rt.ID, Reason: why})
+			if refused := scheduleRouteProblem(rt); refused != nil {
+				out.UnavailableRoutes = append(out.UnavailableRoutes, studioScheduleAddUnavailable{ID: rt.ID, Reason: refused.Text})
 			} else {
 				out.Routes = append(out.Routes, scheduleAddRouteOf(rt))
 			}
@@ -429,25 +461,38 @@ func scheduleAddTooManyText() string {
 	return fmt.Sprintf("This device already has %d schedules, the most Studio shows.", studioSchedulesMaxItems)
 }
 
-func scheduleUsableRoute(id string) (config.Route, string, string) {
+func scheduleUsableRoute(id string) (config.Route, *schedule.RouteRefusal) {
 	routes, err := loadScheduleRoutes()
 	if err != nil {
-		return config.Route{}, scheduleAddRoutesUnreadable, "The standard route list cannot be read."
+		return config.Route{}, &schedule.RouteRefusal{Route: id, Reason: schedule.ReasonRouteListUnreadable, Text: "The standard route list cannot be read."}
 	}
 	rt, ok := routes.Find(id)
 	if !ok {
-		return config.Route{}, scheduleAddRouteUnavailable, "This route is not in the standard route list; choose one that is."
+		return config.Route{}, &schedule.RouteRefusal{Route: id, Reason: schedule.ReasonRouteNotListed, Text: "This route is not in the standard route list."}
 	}
-	if why := scheduleRouteProblem(rt); why != "" {
-		return config.Route{}, scheduleAddRouteUnavailable, why
+	return rt, scheduleRouteProblem(rt)
+}
+
+func scheduleCheckedRoute(id string) (schedule.Route, error) {
+	rt, refused := scheduleUsableRoute(id)
+	if refused != nil {
+		return scheduleRouteOf(rt), refused
 	}
-	return rt, "", ""
+	return scheduleRouteOf(rt), nil
+}
+
+func scheduleRouteOf(rt config.Route) schedule.Route {
+	return schedule.Route{ID: rt.ID, Provider: rt.Provider, Model: rt.Model, Effort: rt.Effort, AccountDir: rt.AccountDir}
 }
 
 func scheduleAddRouteNamed(id string) (config.Route, *studioScheduleAddReply) {
-	rt, code, why := scheduleUsableRoute(id)
-	if code != "" {
-		reply := scheduleAddRefused(code, schedule.FieldRoute, why)
+	rt, refused := scheduleUsableRoute(id)
+	if refused != nil {
+		code := scheduleAddRouteUnavailable
+		if refused.Reason == schedule.ReasonRouteListUnreadable {
+			code = scheduleAddRoutesUnreadable
+		}
+		reply := scheduleAddRefused(code, schedule.FieldRoute, refused.Text)
 		return config.Route{}, &reply
 	}
 	return rt, nil
@@ -458,7 +503,7 @@ func scheduleLookupOf(rt config.Route) schedule.RouteLookup {
 		if id != rt.ID {
 			return schedule.Route{}, fmt.Errorf("route %q is not in the standard route list", id)
 		}
-		return schedule.Route{ID: rt.ID, Provider: rt.Provider, Model: rt.Model, Effort: rt.Effort, AccountDir: rt.AccountDir}, nil
+		return scheduleRouteOf(rt), nil
 	}
 }
 

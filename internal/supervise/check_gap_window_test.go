@@ -164,8 +164,8 @@ func TestCheckGapText(t *testing.T) {
 func TestErrorReportGoesBeforeCheckGap(t *testing.T) {
 	w := newWorld(t, true, false)
 	subscribe(w, true, "error")
-	p := w.primary(decide.Observation{State: decide.Active})
-	p.obsErr = errors.New("example observe failure")
+	p := w.primary(decide.Observation{State: decide.Idle})
+	p.sendErr = errors.New("example send failure")
 	lastCheckBeforeAGap(t, w, t0, nil)
 	Tick(t.Context(), w.cfg, w.opts(t0.Add(4*time.Hour)))
 	if got := w.reportTypes(); got != "error,check_gap" {

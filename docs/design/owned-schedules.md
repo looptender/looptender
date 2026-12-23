@@ -80,25 +80,69 @@ looptender schedule daemon    # evaluate about once a minute until stopped
   `schedule daemon` with launchd, systemd or Windows services is a later,
   optional helper, as for the loop daemon.
 
-### Which routes a schedule may be added on
+### Which routes a schedule may use
 
-`schedule add` in a terminal and Studio use one check. Adding an agent
-schedule is refused, and nothing is saved, when its route:
+One check decides, in a terminal, in Studio and in the executor. It reads the
+standard route list and the settings of the account folder the session would
+use at that moment. An agent
+schedule's route is refused when it:
 
-- is not in the standard route list, or the list cannot be read;
-- is switched off in that list;
-- is metered, because an owned schedule has no spending limit;
-- declares a billing basis that does not match its account folder.
+| Reason code | The route |
+| --- | --- |
+| `route_not_listed` | is not in the standard route list. |
+| `route_list_unreadable` | cannot be read, because the list cannot. |
+| `route_provider_unsupported` | is not a Claude Code or Codex route. |
+| `route_off` | is switched off in that list. |
+| `route_metered` | is metered: an owned schedule has no spending limit. |
+| `route_billing_mismatch` | declares a billing basis that does not match its account folder, or the default Claude Code folder when it names none. |
+| `route_billing_unreadable` | has an account folder, or a `settings.json` in it, that cannot be read, so Looptender cannot tell whether the route is paid. The same goes for the default Claude Code folder when it names none. |
 
-An account folder whose settings cannot be read does not refuse the route: its
-declared billing stands. A command job has no route and is not checked.
+The account folder is read for a Claude Code route that names one. A folder
+with no `settings.json` is fine. When the folder or the file cannot be read,
+the route is refused even though it declares a subscription, because an
+unattended run with no spending limit must not start on a route that may be
+paid. A route that is switched off or declares `metered` gives that reason
+first. Loops keep their own rule, in which unreadable settings refuse nothing.
+A command job has no route and is not checked.
 
-The check applies when a schedule is added, and only then. `enable`, `run-now`
-and the executor do not look at a route's billing or whether it is switched
-off, and neither is part of the revision. A schedule whose route is switched
-off or becomes metered later, or that was added before this check, keeps
-running, can still be enabled, and is never disabled, moved or deleted for it.
-A person stops it with `schedule disable`.
+A Claude Code route that names no account folder, including one that enters a BB
+thread in a loop, runs headless on the default login. The session inherits the
+executor's environment, so its folder is the one `CLAUDE_CONFIG_DIR` names there,
+or `~/.claude` when the variable is not set. The check resolves the folder the
+same way, in the process that makes the check, and reads its `settings.json` and
+no other folder's. The executor's own check, just before the start, therefore
+reads the folder the session gets; a terminal or Studio with another
+`CLAUDE_CONFIG_DIR` can answer differently. An empty or relative value is
+refused as unreadable, because the folder cannot be told. A folder that does not
+exist yet is fine: it holds no settings. The refusal names the file and what to
+remove, never a value from it. This is the owned-schedule check only: loops,
+`validate` and `doctor` still do not read the default folder for billing.
+Codex's files are not read. Whatever the route, the executor starts the session
+without the variables that bill it elsewhere, `CODEX_API_KEY` included; the names
+are in `internal/billingenv`.
+
+The check applies at every step that leads to a session:
+
+- `add`, `enable` and `run-now` give the reason and change nothing. Studio
+  checks at the review and again at confirm.
+- The executor checks each occurrence, requested or due, when it admits it,
+  just before the session would start. The session uses the route from that
+  same read. A refused occurrence starts nothing and is recorded `skipped` with
+  the reason code. It has no attempt, does not count toward the daily cap or
+  the spacing, is never moved to another route and never runs later. A route
+  that changes once a session has started does not stop that session.
+
+**The schedule stays enabled.** A refusal is not a hold and needs no
+`reconcile`: nothing ran, so there is no outcome to settle. Each slot that
+falls due while the route is refused is recorded `skipped`. When a person makes
+the route usable again, the next slot runs at the revision they enabled, if
+nothing the revision covers has changed; refused slots are not run. Billing and
+the off switch are not part of the revision. To stop a schedule for good, use
+`schedule disable`, which works whatever the route.
+
+While its route is refused, `schedule list` and `show` give the reason and what
+to do, and show no next run. Studio gives the same sentence as the schedule's
+problem.
 
 ## Adding from Studio
 
@@ -125,7 +169,7 @@ importing are not offered there.
   Absent means not saved. Present, or unreadable, is reported as unclear, with
   the `id` to look for; nothing is retried.
 - **The same routes as the terminal.** Studio does not offer a route that
-  `schedule add` [would refuse](#which-routes-a-schedule-may-be-added-on), and
+  `schedule add` [would refuse](#which-routes-a-schedule-may-use), and
   gives the reason.
 - **No executor.** The choices, the review and the result all say when no
   executor has run recently, and name the command a person runs. Studio
@@ -209,7 +253,7 @@ Occurrence states and what they mean:
 | `held` | The provider refused or the account is restricted: the schedule holds for a person. Never moves to another route. |
 | `unknown` | The executor was gone while the occurrence was `admitted` or `running`, or the executor was stopped (a signal to `tick` or `daemon`) and ended the agent mid-turn. |
 | `missed` | A slot passed while the executor was not running and the policy did not fire it. |
-| `skipped` | A slot was not fired: overlap, an unknown outcome or a hold outstanding, a revision mismatch, or the 15-minute spacing. The reason is recorded. Slots that pass while a schedule is disabled are not recorded. |
+| `skipped` | A slot was not fired: overlap, an unknown outcome or a hold outstanding, a [refused route](#which-routes-a-schedule-may-use), a revision mismatch, or the 15-minute spacing. The reason is recorded. Slots that pass while a schedule is disabled are not recorded. |
 | `reconciled` | A person settled an `unknown` occurrence with `reconcile`; the stated outcome is kept beside the original state. |
 
 History keeps the last 200 occurrences per schedule. Records hold IDs, times,
@@ -259,8 +303,8 @@ that are never missed or fired.
 - A `held` occurrence (refusal, account restriction) holds the schedule the
   same way, and is released by `reconcile`.
 - If the current revision no longer matches `enabled_revision` (the prompt file
-  changed, the route was removed or changed), due slots are recorded `skipped`
-  (`revision_changed`) and nothing runs until the schedule is enabled again at
+  changed, or the route's provider, model, effort or account directory did),
+  due slots are recorded `skipped` (`revision_changed`) and nothing runs until the schedule is enabled again at
   its new revision.
 - A failed or timed-out occurrence does not hold; the next slot runs.
 
@@ -268,8 +312,8 @@ that are never missed or fired.
 
 For each due occurrence, in order:
 
-1. Load the route list and resolve the route. A missing route or an
-   unsupported provider records `skipped` with the reason.
+1. Load the route list and [check the route](#which-routes-a-schedule-may-use).
+   A refused route records `skipped` with the reason.
 2. Recompute the revision and compare with `enabled_revision` (manual runs:
    with the revision passed to `run-now`).
 3. Record the occurrence `admitted` and flush it to disk.
