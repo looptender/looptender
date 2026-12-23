@@ -129,11 +129,11 @@ func (m *studioMemory) refresh() {
 	}
 }
 
-func (m *studioMemory) namedProjects() []studioMemoryProject {
+func (m *studioMemory) links() (studioMemoryLinks, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.refresh()
-	return m.projects
+	return m.studioMemoryLinks, m.err
 }
 
 func (m *studioMemory) loadFor(project string) (*studioMemoryStore, []studioMemoryProject, error) {

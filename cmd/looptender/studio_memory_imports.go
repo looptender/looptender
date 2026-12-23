@@ -121,7 +121,11 @@ func (m *studioMemory) MemoryImports(_ context.Context, project string) (json.Ra
 	if project != "" && !studioMemoryRecordID.MatchString(project) {
 		return nil, errStudioMemoryNoStore
 	}
-	p, err := studioImportProject(m.directory, project)
+	links, err := m.links()
+	if err != nil {
+		return nil, err
+	}
+	p, err := links.pick(project)
 	if err != nil {
 		return nil, err
 	}

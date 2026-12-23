@@ -151,7 +151,8 @@ func (m *studioMemory) MemoryShared(_ context.Context) (json.RawMessage, error) 
 	} else {
 		doc.ModifiedAt = doc.ReadAt
 	}
-	for _, p := range m.namedProjects() {
+	links, _ := m.links()
+	for _, p := range links.projects {
 		if p.unread {
 			continue
 		}
