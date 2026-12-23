@@ -666,6 +666,7 @@ type statusOut struct {
 	SendAllowance            *sendAllowanceStatus       `json:"sendAllowance,omitempty"`
 	SendRecord               string                     `json:"sendRecord,omitempty"`
 	Loop                     string                     `json:"loop"`
+	Device                   string                     `json:"device,omitempty"`
 	Primary                  string                     `json:"primary"`
 	Target                   string                     `json:"target"`
 	Control                  control.File               `json:"control"`
@@ -922,6 +923,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if !out.stateUnreadable && !out.controlUnreadable && out.Archived == nil && out.TargetConfigured {
 		out.AccountShare = statusAccountShare(cfg, st, now)
 	}
+	out.Device = deviceName()
 	if asJSON {
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Fprintln(e.stdout, string(b))
@@ -930,6 +932,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	w := e.stdout
 	printStatusSummary(w, out, st)
 	fmt.Fprintf(w, "loop:      %s\n", out.Loop)
+	printDevice(w, "device:    %s\n", out.Device)
 	for _, s := range out.SharedWith {
 		fmt.Fprintf(w, "shared:    %s\n", s)
 	}

@@ -288,7 +288,7 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 			_, _ = sendTelegramReply(e.ctx, cfg.Client, telegram.SendMessageRequest{
 				ChatID:             current.AllowedChatID,
 				MessageThreadID:    u.Message.MessageThreadID,
-				Text:               "That message was too old to act on: it arrived while this computer was asleep or offline. Send /status again.",
+				Text:               "That message was too old to act on: it arrived while " + device + " was asleep or offline. Send /status again.",
 				LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: true},
 			})
 			return

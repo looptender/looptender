@@ -35,7 +35,7 @@ Checks have stable IDs and one of four statuses:
 
 Exit status is **1** if any check is `error`, **0** otherwise, and **2** for invalid flags. Exit 0 may include warnings and unavailable checks; scripts must inspect the report for their own readiness requirements. Invalid configuration also produces a JSON report when `--json` is requested. Parser errors and raw command output are withheld because they can contain private values.
 
-JSON has `schemaVersion: 1`, `version` (this doctor's binary), `checkedAt`, `staleAfter`, `nextCheck`, and `checks`. With valid configuration it also identifies the loop, recorded target, configured target agent and quota group, readable control state, and last recorded check when available. Each check has `id`, `status`, `message`, and an optional `fix`. Treat IDs and statuses as machine fields; messages are explanatory text. No credentials, environment maps, prompts, or control notes are included.
+JSON has `schemaVersion: 1`, `version` (this doctor's binary), `device` (this machine's own name, also a line in the text; absent when it cannot be read), `checkedAt`, `staleAfter`, `nextCheck`, and `checks`. With valid configuration it also identifies the loop, recorded target, configured target agent and quota group, readable control state, and last recorded check when available. Each check has `id`, `status`, `message`, and an optional `fix`. Treat IDs and statuses as machine fields; messages are explanatory text. No credentials, environment maps, prompts, or control notes are included.
 
 <a id="cursor-diagnostics"></a>
 
@@ -421,6 +421,8 @@ keepgoing timeline --state-dir /private/example-loop --json
 `timeline` is always offline. It reads only `incidents.json`, `deliveries.json` and a bounded projection of `control.json` from the selected directory. With `-c` (default `looptender.yaml`, or `keepgoing.yaml` when only that is in the working directory), normal config loading locates `state_dir`; `--state-dir` skips config/task/fallback loading entirely. Do not supply both. It never queries providers, scheduler APIs, daemon endpoints, CI, subprocesses or Git, acquires writer locks, creates state directories, or changes controls/history. There is no `--now`, resend or repair mode.
 
 The text view first shows current saved flags, then retained evidence summaries and chronological events. It answers what was last **recorded**: a check, an active observation (which may include retries), a send-related action, a transition into a hold, held checks, and failed/unconfirmed notifications. An action/outcome is not proof that a message was sent or work succeeded. A last historical hold is deliberately not attributed as the cause of current flags: intervening changes, missing records, retargeting or reused directories can break that link. The hold event includes recorded cause and decision inputs where available, such as spent re-prompts and configured thresholds. It does not rerun the decision engine or invent missing reasons.
+
+With `-c`, the text names the [device](glossary.md#naming-the-device) under its heading and JSON has an optional `device`. With `--state-dir` neither does, because the records may be a copy from another machine.
 
 JSON schema 10 (v0.2.0 prints schema 6; schema 7 added the route-list kinds, schema 9 the `return` kind and schema 10 daemon lifecycle/refused-check kinds; v0.1.3–v0.1.5 print schema 1 without `filter`, `retention`, event `kinds`, the `target_moves` layer or the target-move and limit-wait summaries) includes:
 
