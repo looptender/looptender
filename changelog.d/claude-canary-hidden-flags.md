@@ -1,0 +1,1 @@
+- The nightly upstream canary no longer reports drift for a Claude Code flag that is only missing from `claude --help`. It asks the program's argument parser, with a made-up flag as the control, and decides from the exit code and JSON output, never from error wording. A refused flag, or one it cannot tell about, is still drift. No sign-in or model call is made (#1360).

@@ -88,6 +88,26 @@ func (p Progress) Reached(now time.Time, timeout time.Duration) bool {
 	return timeout > 0 && !now.Before(p.TimeoutStart().Add(timeout))
 }
 
+func (p Progress) RenewalUnused() bool {
+	return p.Held > 0 && p.TimeoutStart().Equal(p.ObservedAt)
+}
+
+func RenewProgress(dir string, p Progress, at time.Time) error {
+	at = at.Round(0)
+	if at.Before(p.ObservedAt) || !at.After(p.ChangedAt) {
+		return ErrProgressLedger
+	}
+	p.ObservedAt, p.Held = at, at.Sub(p.ChangedAt)
+	b, err := json.Marshal(p)
+	if err != nil {
+		return ErrProgressLedger
+	}
+	if err := saveAllowance(dir, ProgressName, b); err != nil {
+		return ErrProgressLedger
+	}
+	return nil
+}
+
 func CreditProgress(dir string, p Progress, d time.Duration, dryRun bool) (Progress, error) {
 	if d <= 0 {
 		return p, nil

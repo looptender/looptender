@@ -15,6 +15,8 @@ func readRouterSummary(_ context.Context, _ string, _ bool) (routerSummary, bool
 	return routerSummary{}, false
 }
 
+func routerServiceAdvice(_, _ string) (string, string) { return "", "" }
+
 func routerJoinAfterConnect(_, _ string) string { return "" }
 
 func routerSwitchingSummary(_ context.Context, _, _ string) *studioSwitching { return nil }

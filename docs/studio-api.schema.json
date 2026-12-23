@@ -8214,6 +8214,60 @@
           "type": "integer",
           "minimum": 1,
           "description": "Telegram notices over the per-absence or per-minute limit that were held back instead of sent; they are counted with the held notices, which go out in the next digest or at the return. Left out when there are none."
+        },
+        "permissionNotices": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "loop": {
+                "type": "string",
+                "description": "Absent only for records_unread."
+              },
+              "state": {
+                "enum": [
+                  "notice_failed",
+                  "notice_unknown",
+                  "notice_changed",
+                  "not_sent_yet",
+                  "over_the_cap",
+                  "prompts_unread",
+                  "records_unread"
+                ]
+              },
+              "tries": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6,
+                "description": "How many times the notice was sent. Only on notice_* entries."
+              },
+              "prompts": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Prompts the entry stands for. Absent for prompts_unread and records_unread."
+              },
+              "lastAt": {
+                "$ref": "#/$defs/time",
+                "description": "The last try or outcome of a notice, or the check that saw the gap. Absent for records_unread."
+              },
+              "retryAt": {
+                "$ref": "#/$defs/time",
+                "description": "The notice may be sent again from this time. Only on notice_failed and notice_unknown during the absence. A notice_* entry without it is not sent again and is already counted in forwardsFailed."
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "Permission prompt notices that did not reach the person, or may not have. Do not add them to forwardsFailed. Never carries prompt text, commands or thread titles. Left out when there are none."
+        },
+        "permissionNoticesOmitted": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Entries left out of permissionNotices because it holds at most 50. Left out when the list is complete."
         }
       },
       "additionalProperties": false,

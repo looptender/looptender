@@ -185,8 +185,8 @@ func TestStudioRoutesAddRefusalsAreEachChecked(t *testing.T) {
 	codex := studioRoutesHandle(t, fx, "codex")
 	form := studioRoutesInfoForm(t, fx)
 	for name, tc := range map[string]struct{ body, want string }{
-		"codex headless effort": {fmt.Sprintf(`{"action":"add","account":%q,"model":"m","effort":"high","limit":"grp-x","behavior":"headless"}`, codex), "Codex CLI routes have no effort override. Leave effort empty. Nothing was changed."},
-		"effort with conflict":  {fmt.Sprintf(`{"action":"add","account":%q,"model":"m","effort":"high","limit":"grp-x","behavior":"headless","newConversation":true}`, codex), "Codex CLI routes have no effort override. Leave effort empty. Nothing was changed."},
+		"codex headless effort": {fmt.Sprintf(`{"action":"add","account":%q,"model":"m","effort":"high","limit":"grp-x","behavior":"headless"}`, codex), "This form does not set an effort for a Codex CLI route. Leave effort empty, or add the route with looptender routes add --effort. Nothing was changed."},
+		"effort with conflict":  {fmt.Sprintf(`{"action":"add","account":%q,"model":"m","effort":"high","limit":"grp-x","behavior":"headless","newConversation":true}`, codex), "This form does not set an effort for a Codex CLI route. Leave effort empty, or add the route with looptender routes add --effort. Nothing was changed."},
 		"same conversation":     {fmt.Sprintf(`{"action":"add","account":%q,"model":"m","limit":"grp-x","behavior":"same_conversation"}`, codex), studioAddRefusalConversation},
 		"new conversation":      {fmt.Sprintf(`{"action":"add","account":%q,"model":"m","limit":"grp-x","behavior":"new_conversation","newConversation":true}`, codex), studioAddRefusalConversation},
 	} {

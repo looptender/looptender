@@ -64,7 +64,10 @@ type routerStatusOut struct {
 	Next             string                  `json:"next,omitempty"`
 	NextState        string                  `json:"nextState,omitempty"`
 	DefaultLoginHeld string                  `json:"defaultLoginHeld,omitempty"`
+	Service          string                  `json:"service,omitempty"`
 }
+
+var routerStatusHost = localRouterServiceHost
 
 type stringListFlag []string
 
@@ -193,6 +196,11 @@ func routerStatusCommand(e env, args []string) int {
 	}
 
 	out := readRouterStatus(dir)
+	problem, command := "", ""
+	if out.Directory == "private" {
+		out.Service = routerServiceRegistrationSummary(e.ctx, dir, false, routerStatusHost())
+		problem, command = routerServiceAdvice(dir, out.Service)
+	}
 
 	if *asJSON {
 		enc := json.NewEncoder(e.stdout)
@@ -205,6 +213,9 @@ func routerStatusCommand(e env, args []string) int {
 		stateWord = "on"
 	}
 	fmt.Fprintf(e.stdout, "router: %s (directory %s, answering %v, pointed %d)\n", stateWord, out.Directory, out.Answering, out.PointedCount)
+	if problem != "" {
+		fmt.Fprintf(e.stdout, "  service: %s. Run this yourself, in Terminal: %s\n", problem, command)
+	}
 	if out.DefaultLoginHeld != "" {
 		fmt.Fprintf(e.stdout, "  default login: %s\n", out.DefaultLoginHeld)
 	}
@@ -267,7 +278,7 @@ func readRouterSummary(ctx context.Context, flagDir string, offline bool) (route
 	}
 	svc := "unavailable"
 	if st.Directory == "private" {
-		svc = routerServiceRegistrationSummary(ctx, dir, offline, localRouterServiceHost())
+		svc = routerServiceRegistrationSummary(ctx, dir, offline, routerStatusHost())
 	}
 	return routerSummary{
 		Directory:    st.Directory,
@@ -275,6 +286,7 @@ func readRouterSummary(ctx context.Context, flagDir string, offline bool) (route
 		Enabled:      st.Enabled,
 		PointedCount: st.PointedCount,
 		Service:      svc,
+		path:         dir,
 	}, true
 }
 

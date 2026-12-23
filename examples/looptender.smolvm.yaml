@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=../schema/looptender.schema.json
+version: 1
+loop:
+  name: example-smolvm-loop
+  state_dir: ~/.local/state/agent-loops/example-smolvm-loop
+  adapter: process
+  process:
+    status_command: ["./smolvm/status.sh", "example-agent"]
+    resume_command: ["./smolvm/send.sh", "example-agent"]
+    stop_command: ["./smolvm/stop.sh", "example-agent"]
+    timeout: 20s
+  prompt: |
+    Continue the authorized loop. Honor any newer stop or pause request first.
+  limits:
+    max_sends: 20

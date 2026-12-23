@@ -64,7 +64,10 @@ The turn gets exactly one tool server, Ask's own, and nothing else:
 owner rules, as `sharedRules` (`{title, line}`), and `record` marks a record
 that names that file with `sharedRules: true`, writing its path as
 `shared/memory/RULES.md`. Ask has no tool that reads the rules themselves
-(`memory/shared`).
+(`memory/shared`). When a project's records could not be read,
+`memory_index`, `cortex_recall` and `decisions` carry
+[`unread`](studio-api.md#records-that-could-not-be-read), which says what was
+left out and why.
 
 The tools run inside the core, behind a private per-turn socket; the
 `looptender ask-tools --mcp` process the CLI starts only relays to it. The

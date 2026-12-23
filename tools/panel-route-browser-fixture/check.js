@@ -42,7 +42,7 @@ for(const theme of ['light','dark']){await p.emulateMediaFeatures([{name:'prefer
 await p.setViewport({width:390,height:1000});await p.emulateMediaFeatures([{name:'prefers-color-scheme',value:'light'}]);await p.$eval('#route-feedback',e=>e.scrollIntoView());await p.shot({type:'jpeg',maxEdge:1000,quality:70});
 for(const mode of ['agent','readonly']){await p.goto(origin+'/'+mode+'/#/routes');await p.waitForSelector('.route-editor');check(mode+' limitation precedes form',await p.$eval('.route-editor',(e,m)=>!e.querySelector('form')&&e.textContent.includes(m==='agent'?'BB thread':'read-only'),mode));}
 await p.goto(origin+'/owner/#/routes');await p.waitForSelector('[data-focus="route-edit-refresh"]');await p.click('[data-focus="route-edit-refresh"]');await p.waitForSelector('#route-field-account');await set('account','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');await p.waitForSelector('#route-field-model');
-check('Codex CLI does not offer an unsupported effort override',await p.$eval('.route-add-form',e=>!e.querySelector('[name=effort]')&&e.textContent.includes('no effort override')));
+check('Codex CLI points to the terminal for an effort',await p.$eval('.route-add-form',e=>!e.querySelector('[name=effort]')&&e.textContent.includes('looptender routes add --effort')));
 await p.goto(origin+'/owner/#/accounts');await p.waitForSelector('.account-card');
 await p.click('.account-card summary');await p.waitForSelector('.account-quota');
 check('combined disclosure retains route caller boundary and selected quota capability',await p.$eval('footer',e=>["edit routes", "startup caller's authority", "Codex subscription quota", "this panel's build"].every(t=>e.textContent.includes(t))));

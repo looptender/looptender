@@ -214,6 +214,9 @@ func codexSettings(a config.Agent) (Settings, bool) {
 		return Settings{}, false
 	}
 	set := Settings{CLI: c.CLI, Workdir: c.Workdir, Model: c.Model, Env: c.Env, ExtraArgs: c.ExtraArgs, AddDirs: c.AddDirs, Options: map[string]string{}}
+	if c.RouteEffort != "" {
+		set.Options["effort"] = c.RouteEffort
+	}
 	if c.Sandbox != "" {
 		set.Options["sandbox"] = c.Sandbox
 	}

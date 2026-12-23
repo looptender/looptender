@@ -1237,7 +1237,7 @@ func planOwnChange(req routeChangeRequest, cfg *config.Config) (*fallbackEdit, r
 	l := cfg.Loop
 	for _, c := range p.order {
 		out.After = append(out.After, c.ID)
-		out.Routes = append(out.Routes, standardRouteRow{ID: c.ID, Provider: c.Provider, Model: c.Model(), Effort: agentEffort(c.Agent), Group: c.Group, Enter: routeEnter(l, c), ProbeModel: c.Probe.Model, Disabled: c.Disabled})
+		out.Routes = append(out.Routes, standardRouteRow{ID: c.ID, Provider: c.Provider, Model: c.Model(), Effort: c.Agent.Effort(), Group: c.Group, Enter: routeEnter(l, c), ProbeModel: c.Probe.Model, Disabled: c.Disabled})
 	}
 	if out.Outcome == "unchanged" {
 		out.Before = append([]string{}, out.After...)

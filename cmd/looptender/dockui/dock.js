@@ -1303,6 +1303,7 @@
     switch (svc) {
       case "loaded": return "service loaded";
       case "not_installed": return "service not installed";
+      case "loaded_until_restart": return "service loaded until restart";
       case "absent": return "service not loaded";
       case "partial": return "service partially loaded";
       case "unknown": return "service status unknown";
@@ -5877,7 +5878,7 @@
         routeField(form, "model", "Model", modelOptions, true);
         var model = routeEdit.models.filter(function (m) { return m.model === routeEdit.draft.model; })[0];
         var efforts = model ? list(model.supportedReasoningEfforts).map(function (e) { return [e.reasoningEffort, e.reasoningEffort]; }) : null;
-        if (chosen.provider === "codex" && chosen.selection !== "externally_managed") form.appendChild(el("p", "sub", "Codex CLI routes have no effort override."));
+        if (chosen.provider === "codex" && chosen.selection !== "externally_managed") form.appendChild(el("p", "sub", "This form does not set an effort for a Codex CLI route. To set one, use looptender routes add --effort."));
         else routeField(form, "effort", "Effort (optional)", efforts ? [["", "Provider default"]].concat(efforts) : null, false);
         var details = el("details", "route-settings"); details.appendChild(el("summary", null, "How conversation and limit choices work"));
         var behavior = chosen.selection === "externally_managed" ? [["", "Choose conversation behavior"], ["same_conversation", "Continue the loop's BB conversation"], ["new_conversation", "Start a new BB conversation at handoff"]] : [["", "Choose execution behavior"], ["headless", "Run the selected CLI without a conversation window"]];

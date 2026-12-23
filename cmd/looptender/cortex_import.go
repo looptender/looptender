@@ -38,7 +38,7 @@ var (
 	cortexImportTTY              = func() bool { return isTerminal(os.Stdin) }
 )
 
-const cortexImportQuestion = `Bring this conversation's context into project memory?
+const cortexImportQuestionIntro = `Bring this conversation's context into project memory?
 
   The agent in this conversation writes what a new session would need:
   decisions you made (with your words and the date), standing rules,
@@ -46,9 +46,9 @@ const cortexImportQuestion = `Bring this conversation's context into project mem
   excerpts, secrets or personal details. You review each item before
   any of it is saved.
 
-  Cost: about one ordinary turn of this conversation on your current
-  route. Nothing else reads this conversation.
+`
 
+const cortexImportQuestionChoices = `
   1. Yes, this conversation
   2. Not now (you can run it later: looptender cortex import)
 `
@@ -266,8 +266,9 @@ func cortexImportRequest(e env, cfgPath string, yes, asJSON bool) int {
 		e.errf("cortex import refused, nothing requested: %v", err)
 		return exitFailed
 	}
+	cost := importCostEstimate(l, now)
 	if !yes {
-		fmt.Fprint(e.stdout, cortexImportQuestion+"\nChoose 1-2 ["+cortexImportDefaultChoice+"]: ")
+		fmt.Fprint(e.stdout, cortexImportQuestion(cost)+"\nChoose 1-2 ["+cortexImportDefaultChoice+"]: ")
 		line, _ := bufio.NewReader(cortexImportStdin).ReadString('\n')
 		choice := strings.TrimSpace(line)
 		if choice == "" {
@@ -283,7 +284,7 @@ func cortexImportRequest(e env, cfgPath string, yes, asJSON bool) int {
 			return exitUsage
 		}
 	}
-	return saveImportRequest(e, l, now, asJSON)
+	return saveImportRequest(e, l, now, cost, asJSON)
 }
 
 var errImportBusy = errors.New("the loop's control record is being changed; try again")
@@ -404,7 +405,7 @@ func importConversation(l importLoop) (string, string) {
 	return target, ""
 }
 
-func saveImportRequest(e env, l importLoop, now time.Time, asJSON bool) int {
+func saveImportRequest(e env, l importLoop, now time.Time, cost contextimport.CostEstimate, asJSON bool) int {
 	runID, err := recordImportRequest(l, now)
 	if errors.Is(err, errImportBusy) {
 		e.errf("cortex import: the loop's control record is being changed; nothing requested, try again")
@@ -416,9 +417,10 @@ func saveImportRequest(e env, l importLoop, now time.Time, asJSON bool) int {
 	}
 	if asJSON {
 		return encodeImportJSON(e, struct {
-			Outcome string `json:"outcome"`
-			RunID   string `json:"runId"`
-		}{"requested", runID})
+			Outcome      string                     `json:"outcome"`
+			RunID        string                     `json:"runId"`
+			CostEstimate contextimport.CostEstimate `json:"costEstimate"`
+		}{"requested", runID, cost})
 	}
 	fmt.Fprintf(e.stdout, "Requested: the next full wake of loop %s asks its conversation to write proposals (import %s). Review them with looptender cortex import review.\n", l.cfg.Loop.Name, runID)
 	return exitOK
