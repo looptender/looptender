@@ -152,13 +152,18 @@ device activity and daily BB context readings. See the open checks under
 | Enrollment grants (enroll, advance, re-enroll) | the same approvals, each with the OS presence check; withdraw never prompts | 2 | shipped (#936), with the macOS presence helper (#820); no person has confirmed the real prompt |
 | Ignoring a loop (`api/v1/loops/ignored`) | a loop action in the detail drawer | 2 | shipped (#930), labelled Archive |
 | Showing identifiers on request | a switch in local [Settings](../studio-api.md#settings-and-notices) | 2 | shipped (#928). Unreleased source explains what can load with identifiers hidden and lists affected API endpoints on request |
-| Build replacement (Versions) | [CLI replacement and Undo](../operations.md#replacing-a-loops-private-build) | 2 | The classic page retains reviewed replacement. Main adds `looptender build replace` and `looptender build undo` with the same guards and private backups. Studio shows the build. |
-| Notification choices | Studio settings, one row each | 2 | shipped (#928) |
+| Versions: replace a loop's build, and Undo | [CLI replacement and Undo](../operations.md#replacing-a-loops-private-build) | 2 | Main adds `looptender build replace` and `looptender build undo` with the same guards and private backups as the classic page. Studio has no such action. A run on an active loop remains open. |
+| Versions: which build each loop, the BB plugin and the menu runs | [`looptender build list`](../operations.md#list-the-builds-in-use) | S8 | Main adds the command, compared row by row with classic on one fixture. Studio shows its own build and, in the loop detail, the build of the last check. |
+| Notification choices | Studio settings, one row each | 2 | shipped (#928): each kind of notice and the browser switch are saved |
+| Browser notifications: asking permission, showing them and the list of recent notices | Studio, from the snapshot | S8 | **Missing.** Studio saves the browser switch but never asks the browser for permission and shows no notification. Its snapshot does not carry the notices. Only an open classic page shows them. |
 | Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 | shipped: state, reason, route, lanes, wakes, last check, and limits and build freshness (#930) |
 | Loop page: assignments | the detail drawer | 2 | shipped (#930) |
 | Loop page: saved PR observation (`api/v1/pr-delivery`) | **Activity and saved PR** in Overview or Work | S8 | Shows saved check and review summaries with freshness at read time, even without a [repository link](../testing.md#studio-repository-link). Reading again checks local records without contacting GitHub. |
 | Usage page (`api/v1/usage`) device totals | [Device activity](../dock.md#read-device-activity-in-overview) in local Overview | S8 | Unreleased. With identifiers hidden, **Read activity** shows coverage and seven UTC dates of totals. Checks that sent nothing include withheld wakes. Studio flags gaps in check and send records separately from gaps in reset records. |
 | Usage page per loop | The same selected loop's activity | S8 | Shows checks that sent nothing and how many were withheld wakes. In unreleased source, the optional **Activity breakdown** groups withheld wakes by reason and messages by type. The drawer also shows total sends and the latest available context reading. Counts can be lower bounds or unavailable. The same report shows daily BB context readings when recorded for the current target. |
+| Freeing disk used by finished lanes (a filed [lane cleanup](../lane-disk.md#cleanup-a-person-frees-what-the-inventory-lists)) | Needs-you list, as an approval | S8 | On main, Studio shows the request and gives the same review as classic. A [fixture test](../testing.md#lane-cleanup-in-studio) frees only the listed items. The classic page's total of disk used by lanes is not in Studio. |
+| Loop page: earlier and later loops of the same work, migration review counts, permission history and the Sessionpipe wake line | the detail drawer | S8 | **Missing** from Studio and its loop API. `looptender panel list --json` lists each loop's lineage. |
+| Setup map, router card and terminal commands to copy | none | S8 | Not in Studio. Proposed as deliberate omissions; not yet accepted by the owner. |
 | Host load and disk notices | one notice line in the screen's header, from the snapshot | 2 | shipped (#928), also on the Settings page |
 | A person's panel taking over one an agent started | the same process keeps its takeover rule | 1 | kept |
 
@@ -196,6 +201,60 @@ installed builds, macOS menu and VoiceOver, and replacement and Undo on
 an active loop unverified. [Windows command tests](../testing.md#studio-commands-on-windows)
 cover offline listing and the refusal to open local Studio. Windows Studio
 support remains open. Recheck the table before the final removal pull request.
+
+### Status on December 24, 2026
+
+Checked in source and on fictional fixtures against the pinned Studio
+(`f302ef205e94`). Nothing here was checked on an installed build. For the six
+items in [#1080](https://github.com/looptender/looptender/issues/1080):
+
+| Item | In source | Still open |
+| --- | --- | --- |
+| Connect a new account with a label | Done | A person's real provider sign-in and clicks on an installed build |
+| Remove an account | Done | Clicks on an installed build |
+| Replace a loop's own build, and undo it | Done at the command line | A person's run on an active loop |
+| Add a route | Done for Claude Code and Codex on the standard list, and on a headless loop's own list. Both pages refuse a route that continues in a BB conversation; `looptender routes add` covers it | Clicks and a provider check on an installed build |
+| Open one account directly | Done | A click in the installed macOS menu |
+| A page on Windows | Missing | The [owner's decision](#windows-keep-dock-or-wait-for-studio) |
+
+Three things in the table block removal in source: browser notifications, the
+missing loop details, and the Usage details named above. Each needs a
+replacement or an omission the owner accepts.
+
+The removal pull request must keep two files from `dockui`: `dock.css`, which
+the opening page uses, and `expired.js`, which the expired-session page uses.
+
+### Windows: keep dock or wait for Studio
+
+This is the owner's decision and it is not made. The findings below come from
+reading the source; nothing was run on Windows for them.
+
+`looptender panel` and `looptender studio` refuse to open on Windows. Studio's
+page has no code tied to one operating system. The process that serves it needs:
+
+- **Caller identity.** The panel cannot read which process opened a window on
+  Windows, so it treats every window as opened by an agent. Resume, account,
+  route and approval actions would all be refused. This needs a Windows reader
+  for the process behind a connection and its parents.
+- **A private control channel.** The panel uses a Unix socket and file modes to
+  keep other users out. Windows needs access-list checks on the socket and the
+  launch file, and a test that the socket works there.
+- **Starting in the background.** The panel passes its child a Unix `PATH` and
+  drops variables Windows programs need, such as `SystemRoot` and `LOCALAPPDATA`.
+- **Honest refusals.** Subscription switching, build replacement, skill editing
+  and the presence check do not exist on Windows. Studio must say so.
+- **Tests on a Windows runner**, then a person's check on a Windows device.
+
+| Choice | Cost | What people on Windows get in v0.6.0 |
+| --- | --- | --- |
+| Keep `dock` on Windows | Small. The classic page's files and read-only API stay in the program, about 12,000 lines of page code, and still need fixes. Its write actions and `panel --classic` can still go on macOS and Linux. | The same read-only page as today |
+| Wait for Studio on Windows | Large: several pull requests, with caller identity and the private channel each needing a security review. S8 and v0.6.0 wait for them. A read-only Studio is smaller, because it can skip caller identity. | Studio, with some actions refused |
+
+**Recommendation:** keep `dock` on Windows for v0.6.0 and put a read-only
+Studio there in v0.7.0. The v0.6.0 journey is on macOS and the
+[v0.7.0 journey](../roadmap.md#versions-up-to-10-working-plan) covers Windows, so waiting would
+hold the release for a platform it does not promise. The cost is that the old
+page is retired on macOS and Linux first, and its code is deleted later.
 
 Beyond classic, v0.5.0 includes Schedules, Cortex memory and a Skills
 inventory without file bodies. On main, [Work](../studio-api.md#snapshot)
