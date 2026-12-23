@@ -49,6 +49,9 @@ func (p *awayPermissionPass) run() error {
 		}
 	}
 	p.gap = away.PermissionGap{Loop: p.loop, Thread: p.thread, Since: p.now, At: p.now}
+	if p.client == nil {
+		return p.unsent(before)
+	}
 	for _, id := range before.First {
 		p.handle(id, true)
 	}
@@ -62,6 +65,25 @@ func (p *awayPermissionPass) run() error {
 		p.close(pending)
 		for _, id := range p.order(pending, before.Last) {
 			p.handle(id, false)
+		}
+	}
+	if before.Empty() && p.gap.Empty() {
+		return nil
+	}
+	return away.SetPermissionGap(p.dir, p.record.ID, p.gap)
+}
+
+func (p *awayPermissionPass) unsent(before away.PermissionGap) error {
+	p.gap.First, p.gap.Last = before.First, before.Last
+	pending, err := awayBBPending(p.reads, p.cli, p.thread)
+	if err != nil {
+		p.gap.Unlisted = true
+	} else {
+		p.close(pending)
+	}
+	for _, id := range pending {
+		if _, known := p.known[id]; !known && !slices.Contains(before.Last, id) {
+			p.gap.Waiting++
 		}
 	}
 	if before.Empty() && p.gap.Empty() {

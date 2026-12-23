@@ -36,6 +36,7 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/supervise"
+	"github.com/looptender/looptender/internal/telegram"
 	"github.com/looptender/looptender/internal/window"
 )
 
@@ -649,6 +650,7 @@ type statusOut struct {
 	GoalError                string                     `json:"goalError,omitempty"`
 	CompletionGoalComparison string                     `json:"completionGoalComparison,omitempty"`
 	Notifications            report.DeliveryStatus      `json:"notifications"`
+	TelegramNotices          *telegram.NoticeState      `json:"telegramNotices,omitempty"`
 	ProgressAllowance        *progressAllowanceStatus   `json:"progressAllowance,omitempty"`
 	SendAllowance            *sendAllowanceStatus       `json:"sendAllowance,omitempty"`
 	SendRecord               string                     `json:"sendRecord,omitempty"`
@@ -1233,6 +1235,11 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		}
 	}
 	printDeliveryStatus(w, out.Notifications)
+	if n := out.TelegramNotices; n != nil {
+		fmt.Fprintln(w, telegramNoticesLine(*n))
+	} else if why, refused := telegramLoopRefused(cfg); refused {
+		fmt.Fprintf(w, "telegram:  %s %s\n", why, telegramSetupFix)
+	}
 	fmt.Fprintf(w, "window:    %s\n", out.Window)
 	tickBudget := out.TickBudget.Timeout
 	if out.TickBudget.Grown {
@@ -1766,6 +1773,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.TaskSource, out.TaskFile = "file", l.PromptFile
 	}
 	out.Notifications = report.InspectDeliveries(l.StateDir)
+	out.TelegramNotices = telegramNoticesProblem(awayTelegramNotices())
 	out.Runtime = describeRuntime(ctl, st, in, out.TargetConfigured, now, staleAfter, version)
 	out.Moved = movedOf(ctl, st)
 	for _, u := range unreadable {

@@ -188,7 +188,8 @@ type Summary struct {
 	PermissionNotices        []PermissionRow `json:"permissionNotices,omitempty"`
 	PermissionNoticesOmitted int             `json:"permissionNoticesOmitted,omitempty"`
 
-	UnreadLoops int `json:"-"`
+	UnreadLoops     int    `json:"-"`
+	TelegramNotices string `json:"-"`
 }
 
 func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {

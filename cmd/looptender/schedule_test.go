@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -33,6 +32,18 @@ type scheduleCLI struct {
 	now    time.Time
 	runner *scheduleFakeRunner
 	prompt string
+
+	routes, account string
+}
+
+const scheduleCLIRoute = "  - {id: example-large, provider: claude-code, model: example-large, group: example-a, enter: headless}\n"
+
+func (c *scheduleCLI) writeRoutes(rows ...string) {
+	c.t.Helper()
+	text := "version: 1\nroutes:\n" + strings.ReplaceAll(strings.Join(rows, ""), "ACCOUNT", c.account)
+	if err := os.WriteFile(c.routes, []byte(text), 0o600); err != nil {
+		c.t.Fatal(err)
+	}
 }
 
 func newScheduleCLI(t *testing.T) *scheduleCLI {
@@ -44,16 +55,18 @@ func newScheduleCLI(t *testing.T) *scheduleCLI {
 	if err := os.WriteFile(c.prompt, []byte("Tidy the fictional example notes.\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	oldNow, oldRoutes, oldExec := scheduleNow, scheduleRoutes, scheduleExecutor
-	scheduleNow = func() time.Time { return c.now }
-	scheduleRoutes = func(id string) (schedule.Route, error) {
-		if id != "example-large" {
-			return schedule.Route{}, errors.New("no such route")
-		}
-		return schedule.Route{ID: id, Provider: "claude-code", Model: "example-large"}, nil
+	c.routes = filepath.Join(dir, "routes.yaml")
+	c.account = filepath.Join(dir, "account")
+	if err := os.MkdirAll(c.account, 0o700); err != nil {
+		t.Fatal(err)
 	}
+	c.writeRoutes(scheduleCLIRoute)
+	t.Setenv("LOOPTENDER_ROUTES_FILE", c.routes)
+	t.Setenv("KEEPGOING_ROUTES_FILE", "")
+	oldNow, oldExec := scheduleNow, scheduleExecutor
+	scheduleNow = func() time.Time { return c.now }
 	scheduleExecutor = func(string) schedule.Executor { return c.runner }
-	t.Cleanup(func() { scheduleNow, scheduleRoutes, scheduleExecutor = oldNow, oldRoutes, oldExec })
+	t.Cleanup(func() { scheduleNow, scheduleExecutor = oldNow, oldExec })
 	return c
 }
 
@@ -158,6 +171,109 @@ func TestScheduleAddRefusals(t *testing.T) {
 	c.run(exitFailed, "add", "--name", "Example", "--route", "example-large", "--prompt-file", "relative.md", "--workdir", filepath.Dir(c.prompt), "--every", "1h")
 	if out := c.run(exitOK, "list"); !strings.Contains(out, "No owned schedules") {
 		t.Fatalf("a refused add saved something: %q", out)
+	}
+}
+
+const (
+	scheduleCLIMetered = "  - {id: example-metered, provider: claude-code, model: example-large, group: example-b, enter: headless, billing: metered, account_dir: ACCOUNT}\n"
+	scheduleCLIOff     = "  - {id: example-off, provider: claude-code, model: example-large, group: example-c, enter: headless, disabled: true}\n"
+	scheduleCLIAccount = "  - {id: example-account, provider: claude-code, model: example-large, group: example-d, enter: headless, account_dir: ACCOUNT}\n"
+)
+
+func (c *scheduleCLI) addArgs(route string) []string {
+	return []string{"add", "--name", "Example", "--route", route, "--prompt-file", c.prompt, "--workdir", filepath.Dir(c.prompt), "--every", "1h"}
+}
+
+func (c *scheduleCLI) writeAccountSettings(text string) {
+	c.t.Helper()
+	if err := os.WriteFile(filepath.Join(c.account, "settings.json"), []byte(text), 0o600); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func TestScheduleAddRefusesTheRoutesStudioRefuses(t *testing.T) {
+	list := func(rows ...string) func(*scheduleCLI) { return func(c *scheduleCLI) { c.writeRoutes(rows...) } }
+	for name, tc := range map[string]struct {
+		setup         func(c *scheduleCLI)
+		route, reason string
+	}{
+		"metered":      {list(scheduleCLIRoute, scheduleCLIMetered), "example-metered", "This route is metered."},
+		"switched off": {list(scheduleCLIRoute, scheduleCLIOff), "example-off", "This route is switched off"},
+		"not listed":   {list(scheduleCLIRoute), "example-none", "This route is not in the standard route list"},
+		"billing mismatch": {func(c *scheduleCLI) {
+			c.writeRoutes(scheduleCLIAccount)
+			c.writeAccountSettings(`{"apiKeyHelper":"example-helper"}`)
+		}, "example-account", "declared billing does not match"},
+		"unreadable list": {list("  - [\n"), "example-large", "The standard route list cannot be read."},
+		"no list": {func(c *scheduleCLI) {
+			if err := os.Remove(c.routes); err != nil {
+				c.t.Fatal(err)
+			}
+		}, "example-large", "This route is not in the standard route list"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newScheduleCLI(t)
+			tc.setup(c)
+			if _, reply := scheduleAddRouteNamed(tc.route); reply == nil || !strings.Contains(reply.Result.Text, tc.reason) {
+				t.Fatalf("Studio's answer %+v", reply)
+			}
+			for _, args := range [][]string{c.addArgs(tc.route), append(c.addArgs(tc.route), "--json")} {
+				out := c.run(exitFailed, args...)
+				if strings.Count(out, "\n") != 1 || !strings.HasPrefix(out, "schedule add: ") || !strings.Contains(out, tc.reason) ||
+					!strings.Contains(out, "looptender routes list") || !strings.HasSuffix(out, "No schedule was added.\n") {
+					t.Fatalf("refusal %q", out)
+				}
+			}
+			if _, err := os.Stat(os.Getenv(schedule.DirEnv)); !os.IsNotExist(err) {
+				t.Fatalf("a refused add wrote the schedules folder: %v", err)
+			}
+		})
+	}
+}
+
+func TestScheduleAddAllowsUnreadableAccountSettingsAsStudioDoes(t *testing.T) {
+	c := newScheduleCLI(t)
+	c.writeRoutes(scheduleCLIAccount)
+	c.writeAccountSettings("{")
+	if _, reply := scheduleAddRouteNamed("example-account"); reply != nil {
+		t.Fatalf("Studio refused: %+v", reply.Result)
+	}
+	c.run(exitOK, c.addArgs("example-account")...)
+}
+
+func TestAnExistingScheduleKeepsRunningWhenItsRouteIsMeteredOrOff(t *testing.T) {
+	for name, field := range map[string]string{"metered": "billing: metered", "switched off": "disabled: true"} {
+		t.Run(name, func(t *testing.T) {
+			c := newScheduleCLI(t)
+			c.writeRoutes(scheduleCLIAccount)
+			var added struct {
+				Schedule schedule.Schedule `json:"schedule"`
+			}
+			if err := json.Unmarshal([]byte(c.run(exitOK, append(c.addArgs("example-account"), "--json")...)), &added); err != nil {
+				t.Fatal(err)
+			}
+			id, rev := added.Schedule.ID, added.Schedule.Revision
+			c.writeRoutes(strings.Replace(scheduleCLIAccount, "}", ", "+field+"}", 1))
+			c.run(exitFailed, c.addArgs("example-account")...)
+			c.run(exitOK, "enable", id, "--revision", rev)
+			c.run(exitOK, "run-now", id, "--revision", rev, "--key", "example-1")
+			c.run(exitOK, "tick")
+			if c.runner.jobs != 1 {
+				t.Fatalf("a requested run started %d times", c.runner.jobs)
+			}
+			c.now = c.now.Add(time.Hour)
+			c.run(exitOK, "tick")
+			if c.runner.jobs != 2 {
+				t.Fatalf("requested and due runs started %d times", c.runner.jobs)
+			}
+			var list scheduleListOut
+			if err := json.Unmarshal([]byte(c.run(exitOK, "list", "--json")), &list); err != nil {
+				t.Fatal(err)
+			}
+			if len(list.Items) != 1 || !list.Items[0].Enabled || list.Items[0].Route != "example-account" || list.Items[0].EnabledRevision != rev {
+				t.Fatalf("the schedule changed: %+v", list.Items)
+			}
+		})
 	}
 }
 
