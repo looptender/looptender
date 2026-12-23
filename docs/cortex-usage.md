@@ -147,6 +147,12 @@ that has a usage setting. For each project:
   because those calls do not list everything that is open; a partial wake
   listing never counts as the later call.
 
+The log is also the evidence for
+[`cortex index propose`](cortex-index.md#proposing-lines-from-the-usage-log),
+which proposes `MEMORY.md` lines to add or remove. It is read-only and proposes
+nothing while the log is off, and no removal until the log covers 60 days and 50
+sessions.
+
 ## What this does not establish
 
 The log shows tool calls the hook saw. It does not show what an agent read

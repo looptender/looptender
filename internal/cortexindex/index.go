@@ -34,6 +34,7 @@ const (
 	FindingSupersededIndexed  = "superseded_still_indexed"
 	FindingSameName           = "same_name"
 	FindingSameText           = "same_text"
+	FindingIndexOverLimit     = "index_over_limit"
 
 	ActionFixOrRemoveLine = "fix_link_or_remove_index_line"
 	ActionFixLink         = "fix_link"
@@ -41,12 +42,13 @@ const (
 	ActionRepointLine     = "repoint_index_line"
 	ActionAddLine         = "add_index_line"
 	ActionMergeSupersede  = "merge_by_supersession"
+	ActionShortenIndex    = "shorten_index"
 	TargetPresent         = "present"
 	TargetMissing         = "missing"
 	TargetNotChecked      = "not_checked"
 )
 
-var FindingKinds = []string{FindingMissingTarget, FindingDuplicateIndexLine, FindingSupersededIndexed, FindingUnindexedNote, FindingSameName, FindingSameText}
+var FindingKinds = []string{FindingMissingTarget, FindingDuplicateIndexLine, FindingSupersededIndexed, FindingUnindexedNote, FindingSameName, FindingSameText, FindingIndexOverLimit}
 
 var (
 	markdownLink = regexp.MustCompile(`\[([^\]]*)\]\(([^)\s]+)\)`)
@@ -95,6 +97,7 @@ type Report struct {
 	Version           int            `json:"version"`
 	RuntimeAuthority  string         `json:"runtimeAuthority"`
 	IndexLines        int            `json:"indexLines"`
+	Size              Size           `json:"indexSize"`
 	Links             int            `json:"links"`
 	LinksNotChecked   int            `json:"linksNotChecked"`
 	Notes             int            `json:"notes"`
@@ -127,30 +130,10 @@ func Check(in Input) Report {
 	notes := parseNotes(in.Files)
 	r.Notes = len(notes)
 	byPath := map[string]*note{}
-	byName := map[string][]*note{}
 	for i := range notes {
-		n := &notes[i]
-		byPath[n.path] = n
-		for _, k := range nameKeys(n) {
-			byName[k] = append(byName[k], n)
-		}
+		byPath[notes[i].path] = &notes[i]
 	}
-	resolve := func(ref string) string {
-		ref = strings.TrimSpace(strings.Trim(strings.TrimSpace(ref), `"'[]`))
-		if i := strings.IndexByte(ref, '#'); i >= 0 {
-			ref = ref[:i]
-		}
-		if ref == "" {
-			return ""
-		}
-		if strings.HasSuffix(strings.ToLower(ref), ".md") {
-			return path.Clean(ref)
-		}
-		if c := byName[slug(ref)]; len(c) == 1 {
-			return c[0].path
-		}
-		return ""
-	}
+	resolve := noteReferences(notes)
 
 	links, lineCount := parseIndex(in.Index)
 	r.IndexLines = lineCount
@@ -207,6 +190,11 @@ func Check(in Input) Report {
 			}
 			firstTargets[firstKey] = append(firstTargets[firstKey], line)
 		}
+	}
+	size, past := measure(in.Index)
+	r.Size = size
+	if size.State == SizeOver {
+		r.Findings = append(r.Findings, sizeFinding(size, past))
 	}
 	for _, t := range missingOrder {
 		r.Findings = append(r.Findings, *missing[t])
@@ -311,6 +299,84 @@ func Check(in Input) Report {
 		r.Counts[f.Kind]++
 	}
 	return r
+}
+
+func noteReferences(notes []note) func(string) string {
+	byName := map[string][]*note{}
+	for i := range notes {
+		n := &notes[i]
+		for _, k := range nameKeys(n) {
+			byName[k] = append(byName[k], n)
+		}
+	}
+	return func(ref string) string {
+		ref = strings.TrimSpace(strings.Trim(strings.TrimSpace(ref), `"'[]`))
+		if i := strings.IndexByte(ref, '#'); i >= 0 {
+			ref = ref[:i]
+		}
+		if ref == "" {
+			return ""
+		}
+		if strings.HasSuffix(strings.ToLower(ref), ".md") {
+			return path.Clean(ref)
+		}
+		if c := byName[slug(ref)]; len(c) == 1 {
+			return c[0].path
+		}
+		return ""
+	}
+}
+
+func Superseded(files []File, extra []Supersession) map[string]bool {
+	notes := parseNotes(files)
+	out := map[string]bool{}
+	for p := range supersessions(notes, extra, noteReferences(notes)) {
+		out[p] = true
+	}
+	return out
+}
+
+func ProposedLine(f File) (string, bool) {
+	n, ok := parseFrontMatter(string(f.Content))
+	if !ok || n.description == "" {
+		return "", false
+	}
+	n.path = f.Path
+	return proposedLine(n), true
+}
+
+func NoteDate(content []byte) time.Time {
+	n, _ := parseFrontMatter(string(content))
+	return n.modified
+}
+
+type LineShape struct {
+	Links      int
+	SingleItem bool
+	Words      string
+}
+
+func LineShapes(index []byte) map[int]LineShape {
+	links, _ := parseIndex(index)
+	lines := strings.Split(strings.ReplaceAll(string(index), "\r\n", "\n"), "\n")
+	out := map[int]LineShape{}
+	for _, l := range links {
+		s, seen := out[l.line]
+		if !seen {
+			raw := lines[l.line-1]
+			s.SingleItem = strings.HasPrefix(raw, "- ") || strings.HasPrefix(raw, "* ")
+			if l.line < len(lines) {
+				next := lines[l.line]
+				if strings.TrimSpace(next) != "" && strings.TrimLeft(next, " \t") != next {
+					s.SingleItem = false
+				}
+			}
+			s.Words = wikiLink.ReplaceAllString(markdownLink.ReplaceAllString(l.text, "$1"), "$1")
+		}
+		s.Links++
+		out[l.line] = s
+	}
+	return out
 }
 
 type superseding struct {

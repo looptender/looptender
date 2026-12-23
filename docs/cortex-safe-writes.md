@@ -125,6 +125,14 @@ a line and write it back, losing the other's line.
   `--new` follows the same rules as `add`, ignoring the line it replaces.
 - `digest` prints `sha256:<hex>` of the index as it is now.
 
+`add` and `replace` never refuse because of size, since a refusal could lose a
+decision. When the index they wrote is over or close to
+[Claude Code's load limit](cortex-index.md#index-size), they print a `notice:`
+line with the size, how many lines fall past the limit and what helps. `--json`
+always has the size, as `indexSize`, with the same fields as
+`cortex index check`. `cortex decision add` does the same when it adds an index
+line.
+
 ## `cortex decision add`
 
 Records one decision in the project's decision record and, in the same locked

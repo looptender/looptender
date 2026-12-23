@@ -73,7 +73,7 @@ func TestCortexIndexCheckReportsWithoutWriting(t *testing.T) {
 	}
 	for _, want := range []string{
 		"runtime_authority=none",
-		"index lines=5 links=5 links_not_checked=1 notes=4 findings=4 missing_target=1 duplicate_index_line=0 superseded_still_indexed=1 unindexed_note=1 same_name=0 same_text=1 skipped_pinned=0 skipped_superseded=0 skipped_files=0 truncated=false records_unread=false",
+		"index lines=5 links=5 links_not_checked=1 notes=4 findings=4 missing_target=1 duplicate_index_line=0 superseded_still_indexed=1 unindexed_note=1 same_name=0 same_text=1 index_over_limit=0 skipped_pinned=0 skipped_superseded=0 skipped_files=0 truncated=false records_unread=false",
 		"proposals not written; add --propose to write them",
 		"finding 1 missing_target action=fix_link_or_remove_index_line proposal=.proposals/index-",
 		"superseded_still_indexed action=repoint_index_line",
