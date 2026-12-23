@@ -9,11 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
@@ -235,7 +235,14 @@ func studioResolveCheckpointRoute(cfg *config.Config, accountsDir, requested, re
 		return sum, "loop", accountDir, studioCheckpointRouteDigest("loop", req, provider, spec.Model, spec.Effort, accountDir), &cp, nil
 	}
 	std, serr := studioWorkLoadStandardRoutes(accountsDir)
-	if serr == nil && std != nil {
+	if serr != nil {
+		return workcheckpoint.RouteSummary{}, "", "", "", nil, errStudioCheckpointBadRoute
+	}
+	return studioResolveStandardCheckpointRoute(cfg, std, req, repo)
+}
+
+func studioResolveStandardCheckpointRoute(cfg *config.Config, std *config.Routes, req, repo string) (summary workcheckpoint.RouteSummary, routeSource, accountDir, digest string, agent *config.Agent, err error) {
+	if std != nil {
 		if rt, ok := std.Find(req); ok && !rt.Disabled {
 			provider := studioCanonicalProvider(rt.Provider)
 			sum := workcheckpoint.RouteSummary{
@@ -256,6 +263,47 @@ func studioResolveCheckpointRoute(cfg *config.Config, accountsDir, requested, re
 		}
 	}
 	return workcheckpoint.RouteSummary{}, "", "", "", nil, errStudioCheckpointBadRoute
+}
+
+func studioLaneRouteRefusal(agent *config.Agent, route string) error {
+	if agent == nil {
+		return fmt.Errorf("route %q cannot spawn a headless successor lane in this build", route)
+	}
+	if agent.BillingBasis() == billing.Metered {
+		return nativelane.ErrMetered
+	}
+	_, err := nativelane.LaneAgent(*agent, "", "handoff.json", "check")
+	return err
+}
+
+func studioLaneSettingsRefusal(cfg *config.Config, lanes nativelane.File, agent config.Agent, route string) error {
+	if err := studioLaneRouteRefusal(&agent, route); err != nil {
+		return err
+	}
+	return lanes.CheckLaneRoute(cfg.Loop.StateDir, agent)
+}
+
+func studioLoopRouteStartsLane(cfg *config.Config, accountsDir, route string) *bool {
+	_, source, _, _, agent, err := studioResolveCheckpointRoute(cfg, accountsDir, route, cfg.Loop.StateDir)
+	if err == nil && source != "loop" {
+		return nil
+	}
+	starts := err == nil && studioLaneRouteRefusal(agent, route) == nil
+	if !starts {
+		return &starts
+	}
+	lanes, _, err := nativelane.Load(cfg.Loop.StateDir)
+	if err != nil {
+		return nil
+	}
+	starts = !lanes.Enabled || lanes.CheckLaneRoute(cfg.Loop.StateDir, *agent) == nil
+	return &starts
+}
+
+func studioStandardRouteStartsLane(std *config.Routes, route string) *bool {
+	_, _, _, _, agent, err := studioResolveStandardCheckpointRoute(nil, std, route, "check")
+	starts := err == nil && studioLaneRouteRefusal(agent, route) == nil
+	return &starts
 }
 
 func studioLoadAllWorklogEvents(store *worklog.Store) ([]worklog.Event, []worklog.PendingItem, error) {
@@ -480,11 +528,8 @@ func (s *studioAPI) prepareWorkCheckpoint(ctx context.Context, loopKey, laneID s
 		if holdReason != "" {
 			return studioWorkCheckpointPrepared{}, http.StatusConflict, errors.New(holdReason)
 		}
-		if destAgent == nil {
-			return studioWorkCheckpointPrepared{}, http.StatusBadRequest, fmt.Errorf("route %q cannot spawn a headless successor lane in this build", destSummary.Route)
-		}
-		if _, err := nativelane.LaneAgent(*destAgent, l.Repo, filepath.Join(cfg.Loop.StateDir, "handoff.json"), "check"); err != nil {
-			return studioWorkCheckpointPrepared{}, http.StatusBadRequest, err
+		if err := studioLaneRouteRefusal(destAgent, destSummary.Route); err != nil {
+			return studioWorkCheckpointPrepared{}, http.StatusBadRequest, studioPlainLaneRefusal(err, "This route")
 		}
 		lf, _, err := nativelane.Load(cfg.Loop.StateDir)
 		if err != nil {
@@ -492,6 +537,9 @@ func (s *studioAPI) prepareWorkCheckpoint(ctx context.Context, loopKey, laneID s
 		}
 		if !lf.Enabled {
 			return studioWorkCheckpointPrepared{}, http.StatusConflict, errors.New("Looptender lanes are not enabled for this loop; a person must run `looptender lanes enable` first.")
+		}
+		if err := lf.CheckLaneRoute(cfg.Loop.StateDir, *destAgent); err != nil {
+			return studioWorkCheckpointPrepared{}, http.StatusBadRequest, studioPlainLaneRefusal(err, "This route")
 		}
 		running := nativelane.ActiveOrUnknown(lf)
 		today := nativelane.SpawnedSince(lf, now.Add(-24*time.Hour))
@@ -597,10 +645,17 @@ func (s *studioAPI) confirmWorkCheckpoint(ctx context.Context, loopKey, laneID s
 				Retry:   true,
 			}, nil
 		}
-		if destAgent == nil {
+		if studioLaneRouteRefusal(destAgent, f.packet.Destination.Route) != nil {
 			return studioWorkCheckpointResult{
 				Outcome: "review_again",
 				Text:    "The destination route can no longer spawn a headless successor lane. Review it again.",
+				Retry:   true,
+			}, nil
+		}
+		if err := lf.CheckLaneRoute(cfg.Loop.StateDir, f.successorAgent); err != nil {
+			return studioWorkCheckpointResult{
+				Outcome: "review_again",
+				Text:    "The loop's lane settings no longer allow the destination route. Review it again.",
 				Retry:   true,
 			}, nil
 		}
@@ -703,7 +758,7 @@ func (s *studioAPI) confirmWorkCheckpoint(ctx context.Context, loopKey, laneID s
 		}
 		return studioWorkCheckpointResult{
 			Outcome:      "failed",
-			Text:         "Checkpoint was recorded, but successor lane could not be started: " + serr.Error(),
+			Text:         studioLaneStartFailure("Checkpoint was recorded, but successor lane could not be started", serr),
 			CheckpointID: rec.ID,
 			Digest:       rec.Digest,
 			Seq:          rec.Seq,

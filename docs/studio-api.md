@@ -1478,7 +1478,12 @@ Rules:
   checkbox, keeps Confirm disabled until it is ticked, and sends
   `confirmStrongerRoute` only when it asked.
 - **Bounded handoff and unknown outcomes.** Destination routes must be enabled
-  routes configured on the loop or in `routes.yaml`. When `spawnSuccessor` is
+  routes configured on the loop or in `routes.yaml`. A metered route never
+  starts a successor lane. With `spawnSuccessor`, `prepare` also refuses
+  (`400`) a route the loop's lane provider or lane Git setting does not allow,
+  by the check the lane start itself makes. `confirm` checks again before it
+  records anything and returns `review_again` if the settings changed.
+  `GET api/v2/routes` says which routes can, as [`startsLane`](#routes). When `spawnSuccessor` is
   enabled, parent loop holds, `lanes enable`, `max-active`, `max-per-day`,
   record limits, and load admission are enforced; an unconfirmed successor start
   holds the successor lane as `unknown`, marks the checkpoint `uncertain`, and
@@ -1587,6 +1592,16 @@ Rules:
   `looptender lanes enable`. Running (`max-active`), daily (`max-per-day`),
   record, and load-admission bounds are enforced; cross-project repositories
   outside the parent's tracked list are refused.
+- **Lane settings.** `prepare` refuses a `route` the parent's lane provider or
+  lane Git setting does not allow, or a metered one, with the reason and
+  `field: "route"`, by the check the lane start itself makes. The reason is
+  in plain words, as in the checkpoint review; the terminal keeps its own
+  text. Without a
+  `route` it takes the first enabled headless Claude Code route of the
+  standard list these settings allow, then the parent's first route; when none
+  is allowed it says so and starts nothing. It does not choose the parent's
+  other routes by itself: name one. `confirm` checks the settings again and
+  returns `review_again` if they no longer allow the route.
 - **Stronger route confirmation (Work decision 6).** When the chosen lane route
   uses a stronger model tier or higher effort than the parent loop, `prepare`
   sets `preview.strongerRoute: true` with `preview.strongerRouteWarning` and a
@@ -1608,8 +1623,8 @@ Rules:
   no effort does not ask.
 - **Freshness and unknown outcomes.** `confirm` returns `review_again` if the
   token is expired, reused, belongs to another session, or if the parent's
-  control record, native-lane caps, repositories, or resolved route changed
-  since `prepare`. If the headless turn cannot be confirmed started, the lane
+  control record, native-lane caps, lane settings, repositories, or resolved
+  route changed since `prepare`. If the headless turn cannot be confirmed started, the lane
   stays `unknown`, holds its slot, is never retried, and `confirm` returns
   `outcome: "uncertain"`. Each confirmed attempt writes one entry to
   `native-lanes/work-launches.json` (version 1) without raw session tokens or
@@ -2329,6 +2344,47 @@ without side effects on `GET`.
   `addAccountsOmitted` counts the accounts the catalog records as metered or
   local, which Studio does not offer: those routes are added with
   `looptender routes add --billing` for now.
+  Unreleased, `addEfforts` says which efforts a new route may set: one entry
+  for each provider in `addAccounts`, with `provider`, `efforts` (lowest first)
+  and an optional `models`, each `id`, `name`, `default` and `efforts` as in
+  `moveChoices.providers[].models`. It applies to the default route order and
+  to a loop's own list. `efforts` are exactly the levels `prepare` accepts for
+  that provider now, without those above the owner's effort ceiling, and are
+  empty when the ceiling cannot be read. A model in `models` offers only its
+  own `efforts`; for any other model, offer the provider's. `models` is what
+  BB reports, is not a check of the account's access, and `prepare` does not
+  enforce it. Only a local read with `identifiers=1` asks BB, in the
+  background and at most once every ten minutes, so `models` is absent on the
+  first read, without BB, and remotely. An older core omits `addEfforts`: then
+  offer an effort only for a Claude Code route on the default route order. The
+  field is not in the [schema](studio-api.schema.json) yet, because that file
+  must match the pinned Studio's copy; it joins both with the Studio change.
+- **`startsLane` (unreleased).** An optional boolean on each `standard.routes`
+  row, each loop's `first` and each row of a loop's `routes`: whether
+  [checkpoint `prepare`](#turn-boundary-checkpoint--handoff) with
+  `spawnSuccessor: true` accepts that route for a successor lane. Both call the
+  same code, so they give the same answer for the same configuration.
+  - `false` means `prepare` refuses the route: a conversation route, a disabled
+    or metered one, an agent this build runs no lanes on, a Codex route whose
+    sandbox or extra arguments a lane may not have, or a standard route that is
+    not headless Claude Code. On a loop's rows it also means the loop's lane
+    settings refuse the route: another lane provider, or lane Git that cannot
+    be set up for it. The reason is not given here; `prepare` states it.
+  - Absent means it could not be worked out, for example when the loop's
+    configuration is not the one registered, when its lanes record cannot be
+    read, or when the route's ID would reach a standard route of the same name
+    because the loop's own is off. It is not a `false`.
+  - A `standard.routes` row is shared by every loop, so it answers for the
+    route alone and never for a loop's lane settings: `prepare` can still
+    refuse it on a loop whose lanes run on another provider. When a loop
+    has an enabled route with the same ID, `prepare` uses the loop's, so that
+    loop's row is the one that counts.
+  - While lanes are off, a loop's rows answer for the route alone, because its
+    lane settings are chosen when lanes are enabled.
+  - The loop's holds, whether lanes are enabled, their caps and machine load
+    are not part of the answer; `prepare` judges them.
+  - It is served remotely too, as the bare answer: no argument, path or reason.
+  - The shared schema gains it with the Studio change.
 - `GET api/v2/routes/preview` evaluates the pure failover planner
   (`internal/routeplan`) with zero side effects. Accepts query parameters
   `scope` (`standard` or `loop`), `ladder` (`standard`), `loop` (`<key>`),
@@ -2378,8 +2434,12 @@ without side effects on `GET`.
   Review does not verify model access with the provider.
   On either list, set `behavior` to `headless` and omit `newConversation`
   or set it to `false`. A value of `true` is
-  refused before preview. Only a standard Claude Code route accepts an
-  optional `effort`. Studio requires an inherited or existing-directory
+  refused before preview. An optional `effort` is accepted on either list for
+  a Claude Code or Codex route, one of `addEfforts`; the refusal of any other
+  is the sentence `looptender routes add` gives. The review shows the effort
+  that will be written, and `confirm` answers `review_again` if the owner's
+  effort ceiling no longer allows it. The pinned Studio still offers an effort
+  only for a Claude Code route on the default route order. Studio requires an inherited or existing-directory
   subscription account. It refuses accounts whose folder holds an API key.
   Use `looptender routes add` for conversation routes or metered or local
   accounts on the standard list.

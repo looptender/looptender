@@ -1,6 +1,7 @@
 package nativelane
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -98,7 +99,7 @@ func RouteProvider(a config.Agent) string {
 
 func CheckRoute(a config.Agent, laneProvider string) error {
 	if p := RouteProvider(a); p != laneProvider {
-		return fmt.Errorf("native lanes: route provider %q is not this loop's lane provider %q; a person names another lane provider with `looptender lanes enable --provider`", p, laneProvider)
+		return &RouteRefusal{Reason: RefusedProvider, Provider: p, LaneProvider: laneProvider, err: fmt.Errorf("native lanes: route provider %q is not this loop's lane provider %q; a person names another lane provider with `looptender lanes enable --provider`", p, laneProvider)}
 	}
 	switch {
 	case a.Adapter == "claude" && a.Claude != nil:
@@ -106,7 +107,19 @@ func CheckRoute(a config.Agent, laneProvider string) error {
 	case a.Adapter == "codex" && a.Codex != nil:
 		return checkCodexRoute(*a.Codex)
 	}
-	return fmt.Errorf("native lanes: route adapter %q (provider %q) is not supported yet; this build runs headless Claude Code and Codex lanes only", a.Adapter, RouteProvider(a))
+	return unsupportedRoute(a)
+}
+
+func (f File) CheckLaneRoute(stateDir string, a config.Agent) error {
+	if f.LaneGit {
+		if a.Adapter != "codex" {
+			return &RouteRefusal{Reason: RefusedProvider, Provider: RouteProvider(a), LaneProvider: f.Provider(), err: errors.New("native lanes: lane Git is for Codex lanes only")}
+		}
+		if _, err := profileStateDir(stateDir); err != nil {
+			return &RouteRefusal{Reason: RefusedLaneGitFolder, err: err}
+		}
+	}
+	return CheckRoute(a, f.Provider())
 }
 
 func checkCodexRoute(c config.Codex) error {
@@ -115,7 +128,7 @@ func checkCodexRoute(c config.Codex) error {
 		if got == "" {
 			got = "unset (Codex's read-only default)"
 		}
-		return fmt.Errorf("native lanes: a Codex lane route needs sandbox: %s; this route's sandbox is %s", CodexLaneSandbox, got)
+		return &RouteRefusal{Reason: RefusedCodexSandbox, err: fmt.Errorf("native lanes: a Codex lane route needs sandbox: %s; this route's sandbox is %s", CodexLaneSandbox, got)}
 	}
 	for i := 0; i < len(c.ExtraArgs); i++ {
 		arg := c.ExtraArgs[i]
@@ -133,12 +146,12 @@ func checkCodexRoute(c config.Codex) error {
 			setting = arg[2:]
 		default:
 			if flag := codexRefusedFlag(name); flag != "" {
-				return fmt.Errorf("native lanes: a Codex lane route cannot carry %s in extra_args; the lane's sandbox and folders are the ones shown at lanes enable", flag)
+				return &RouteRefusal{Reason: RefusedCodexArgument, Argument: flag, err: fmt.Errorf("native lanes: a Codex lane route cannot carry %s in extra_args; the lane's sandbox and folders are the ones shown at lanes enable", flag)}
 			}
 		}
 		if setting != "" || arg == "-c" || arg == "--config" {
 			if category, refused := codexRefusedSetting(setting); refused {
-				return fmt.Errorf("native lanes: a Codex lane route cannot set %q in extra_args; the lane's sandbox, approvals and folders are the ones shown at lanes enable", category)
+				return &RouteRefusal{Reason: RefusedCodexArgument, Argument: category, err: fmt.Errorf("native lanes: a Codex lane route cannot set %q in extra_args; the lane's sandbox, approvals and folders are the ones shown at lanes enable", category)}
 			}
 		}
 	}
@@ -178,7 +191,7 @@ func LaneAgentWith(a config.Agent, worktree, handoff, id string, ownFolders bool
 		a.Codex = &c
 		return a, nil
 	}
-	return config.Agent{}, fmt.Errorf("native lanes: route adapter %q (provider %q) is not supported yet; this build runs headless Claude Code and Codex lanes only", a.Adapter, RouteProvider(a))
+	return config.Agent{}, unsupportedRoute(a)
 }
 
 func withoutClaudeAddDirs(args []string) []string {

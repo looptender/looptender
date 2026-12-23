@@ -32,7 +32,6 @@ const (
 )
 
 const (
-	studioAddRefusalLoopEffort      = "A loop's own list takes a headless route that uses the CLI's default effort. Leave effort empty. Nothing was changed."
 	studioAddRefusalLoopHeadless    = "A loop's own list takes only a headless route here. Nothing was changed."
 	studioAddRefusalUnreadable      = "This loop's configuration cannot be read. Nothing was changed."
 	studioAddRefusalFollows         = "This loop follows the default route order. Pin its own list first, or add the route to the default order. Nothing was changed."
@@ -248,6 +247,8 @@ func (c *panelChanges) prepareStudioRouteAdd(session string, req studioRouteActi
 			reason := "The route could not be prepared. Nothing was changed."
 			if out.Refusal != nil && out.Refusal.Code == config.BillingMismatch {
 				reason = studioAddRefusalBillingMismatch
+			} else if out.Refusal != nil && out.Refusal.Code == routeEffortRefused {
+				reason = out.Refusal.Text + " Nothing was changed."
 			} else if out.Refusal != nil && out.Refusal.Code != "" {
 				reason = "The route was refused (" + out.Refusal.Code + "). Review the current list before trying again."
 			}

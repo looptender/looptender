@@ -71,6 +71,7 @@ type studioStandardRoute struct {
 	ProbeModel   string   `json:"probeModel,omitempty"`
 	SwitchAt     *float64 `json:"switchAt,omitempty"`
 	Disabled     bool     `json:"disabled"`
+	StartsLane   *bool    `json:"startsLane,omitempty"`
 }
 
 type studioStandardRoutes struct {
@@ -101,6 +102,7 @@ type studioLoopRouteRow struct {
 	Disabled     bool        `json:"disabled"`
 	Healthy      bool        `json:"healthy"`
 	LastCheck    *routeCheck `json:"lastCheck,omitempty"`
+	StartsLane   *bool       `json:"startsLane,omitempty"`
 }
 
 type studioSendAllowance struct {
@@ -147,6 +149,7 @@ type studioRoutes struct {
 	Standard           studioStandardRoutes    `json:"standard"`
 	AddAccounts        []studioRouteAddAccount `json:"addAccounts"`
 	AddAccountsOmitted int                     `json:"addAccountsOmitted,omitempty"`
+	AddEfforts         []studioRouteAddEfforts `json:"addEfforts,omitempty"`
 	Loops              []studioLoopRoutes      `json:"loops"`
 	Omitted            int                     `json:"omitted"`
 }
@@ -338,6 +341,7 @@ func (s *studioAPI) buildRoutes(identifiers bool) (studioRoutes, error) {
 	if stdOut.State == "ok" && len(stdView.Routes) > 0 && !slices.Contains(stdOut.Can, "ladder") && stdOut.CanReason == "" {
 		stdOut.Can = append(stdOut.Can, "ladder")
 	}
+	successorRoutes, successorErr := studioWorkLoadStandardRoutes(s.reader.accountsDir)
 	for i, rt := range stdView.Routes {
 		row := studioStandardRoute{
 			Rank:         i + 1,
@@ -347,6 +351,9 @@ func (s *studioAPI) buildRoutes(identifiers bool) (studioRoutes, error) {
 			Effort:       rt.Effort,
 			Enter:        rt.Enter,
 			Disabled:     rt.Disabled,
+		}
+		if successorErr == nil {
+			row.StartsLane = studioStandardRouteStartsLane(successorRoutes, rt.ID)
 		}
 		if stdLoaded != nil && i < len(stdLoaded.Routes) {
 			raw := stdLoaded.Routes[i]
@@ -382,6 +389,12 @@ func (s *studioAPI) buildRoutes(identifiers bool) (studioRoutes, error) {
 		Loops:    []studioLoopRoutes{},
 	}
 	out.AddAccounts, out.AddAccountsOmitted = studioRouteAddAccounts(s.reader.accountsDir, identifiers)
+	out.AddEfforts = studioRouteAddEffortsFor(out.AddAccounts, func(provider string) []bbModel {
+		if !identifiers {
+			return nil
+		}
+		return s.addModels.known(provider, now)
+	})
 
 	dir, err := registryDirectory(s.reader.directory)
 	if err != nil {
@@ -436,6 +449,7 @@ func (s *studioAPI) buildRoutes(identifiers bool) (studioRoutes, error) {
 		}
 
 		cfg, cfgErr := config.Load(entry.ConfigPath)
+		successorCfg, successorKnown := clientConfig(entry)
 		var fb *config.Fallbacks
 		if cfgErr == nil {
 			if cfg.Loop.FollowsStandard() {
@@ -481,6 +495,9 @@ func (s *studioAPI) buildRoutes(identifiers bool) (studioRoutes, error) {
 			if cfgErr == nil {
 				firstRow.SwitchAt = studioRoutesSwitchAtPtr(cfg.Loop.SwitchAt)
 			}
+			if successorKnown {
+				firstRow.StartsLane = studioLoopRouteStartsLane(successorCfg, s.reader.accountsDir, lv.First.ID)
+			}
 			if identifiers {
 				firstRow.ID = lv.First.ID
 				firstRow.Group = lv.First.Group
@@ -513,6 +530,9 @@ func (s *studioAPI) buildRoutes(identifiers bool) (studioRoutes, error) {
 				Disabled:     r.Disabled,
 				Healthy:      r.Healthy,
 				LastCheck:    r.LastCheck,
+			}
+			if successorKnown {
+				row.StartsLane = studioLoopRouteStartsLane(successorCfg, s.reader.accountsDir, r.ID)
 			}
 			if identifiers {
 				row.ID = r.ID

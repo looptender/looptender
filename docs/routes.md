@@ -151,7 +151,9 @@ keepgoing routes check                # validate the list; nothing is run
 keepgoing routes check --loop example-loop [ID] [--dry-run] [--exact]   # probe that loop's routes
 ```
 
-`add` takes `--provider`, `--model`, `--group` and `--enter`, and optionally `--effort`, `--account` (an accounts catalog ID you state the route uses), `--permission-mode`, `--account-dir`, `--probe-model`, `--probe-account-dir` and `--at N` (the place; last by default). `--like LOOP:ID` starts from one of a registered loop's routes and the other flags change it. It copies the route's fields only: the route's environment other than its account variable (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`), its executable and its working directory are not copied, because a following loop uses its own; the preview says so. A route that names another conversation than the loop's own has no standard form and is refused. Every command here runs nothing (no agent, model or check), except `routes check --loop`, which probes as `fallbacks check` does.
+`add` takes `--provider`, `--model`, `--group` and `--enter`, and optionally `--effort`, `--account` (an accounts catalog ID you state the route uses), `--permission-mode`, `--account-dir`, `--probe-model`, `--probe-account-dir` and `--at N` (the place; last by default). `--like LOOP:ID` starts from one of a registered loop's routes and the other flags change it. It copies the route's fields only: the route's environment other than its account variable (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`), its executable and its working directory are not copied, because a following loop uses its own; the preview says so. A route that names another conversation than the loop's own has no standard form and is refused. Unreleased: when the route is on a loop's own list and its `codex.extra_args` hold something Looptender [cannot read an effort from](configuration.md#declared-codex-effort), the copy is refused (`effort_unreadable`) until you state the effort with `--effort LEVEL`, or `--effort ""` for none; earlier builds dropped it without saying so. A standard route that sets no effort is copied as one that sets none. Every command here runs nothing (no agent, model or check), except `routes check --loop`, which probes as `fallbacks check` does.
+
+**Effort (unreleased).** `add` and Studio's **+ Add route** use one check. A Claude Code route takes `low`, `medium`, `high`, `xhigh` or `max`; a Codex route also takes `minimal`, `ultra` and `persistent`. Another level is refused (`effort_refused`), and so is one above the owner's [effort ceiling](configuration.md#declared-codex-effort), one the ceiling cannot rank, or any level while the ceiling file cannot be read. A route added without an effort is not checked. The model is not checked against the level: the provider may still refuse it.
 
 **Who may change what.** Only a person changes the standard list: a command run inside a BB thread (with `BB_THREAD_ID` set) is refused with `agent_identity` before anything is looked up, because every loop that follows the list uses the change. With `--loop NAME`, `move`, `remove`, `off` and `on` change that registered loop's own `fallbacks.yaml` instead, through the same plans and checks as [`fallbacks move` and `remove`](fallbacks.md): a person may make them, and so may the BB thread that owns the loop. Another thread is refused (`not_owner`), and so is any thread while the loop has no recorded owner (`agent_identity`), as for the standard list. `fallbacks add`, `move`, `remove` and `handoff`, and `routes follow-standard` and `own`, follow the same rule and record the same event. Each change to a loop's own list is recorded in that loop's [timeline](diagnostics.md) as a `route_change` event: the operation, the route's hashed key, and who made it as a role (`owner_thread` or `terminal`), never an identity. At most 16 such events are kept, the newest, so a run of list edits never pushes a loop's handoffs, retargets or ownership changes out of its history. A refusal names who may make the change by role, never another thread's identity. To add to a loop's own list, use `keepgoing fallbacks add`. The fallback a loop is on cannot be switched off under it.
 
@@ -200,6 +202,8 @@ Refusal codes:
 | `invalid_route` | `add`: the route is not valid, with why. |
 | `bad_position` | `--to` or `--at` is outside the list. |
 | `like_unavailable` | `--like` names a route with no standard form. |
+| `effort_unreadable` | `add --like`: the copied Codex route's effort cannot be read; state it with `--effort`. |
+| `effort_refused` | `add`: the effort is not one the route's provider takes, or is not within the owner's effort ceiling. |
 | `edit_by_hand` | The list or entry cannot be changed line by line. |
 | `dangling_link` | `routes.yaml` is a link to a file that does not exist. |
 | `busy` | Another change holds the lock (exit 75). |
@@ -284,8 +288,8 @@ source reads or resolved CLI paths require a new review. The source checks
 also reject temporary changed bytes consumed during planning even when the
 file is restored before the check ends.
 
-This headless add path does not set an effort: nonempty
-`effort` is refused for both providers. Browser-supplied IDs, paths, provider
+The panel's add path does not set an effort: nonempty
+`effort` is refused for both providers. Studio's does. Browser-supplied IDs, paths, provider
 substitutions, probe settings, handoff settings and conversation-creation
 options are not accepted. Account consistency is configuration evidence;
 login identity, model access, credential contents and quota are not verified.

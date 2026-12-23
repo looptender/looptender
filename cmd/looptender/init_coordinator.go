@@ -40,7 +40,7 @@ var initToolchains = []initToolchain{
 }
 
 var coordinatorEfforts = map[string][]string{
-	"claude": {"low", "medium", "high", "xhigh", "max"},
+	"claude": config.RouteEfforts("claude-code"),
 	"codex":  {"minimal", "low", "medium", "high", "xhigh"},
 }
 
