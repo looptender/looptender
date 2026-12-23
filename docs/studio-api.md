@@ -349,7 +349,10 @@ Rules:
   `load1`, `cores`, `perCore`, optional `memoryFreePercent`, `deferAt`, and
   `deferred`; `disk` with `level`, `availableBytes`, `totalBytes`,
   `lowVolumes`, `criticalVolumes`, and `message`; and `notices`). `message` is
-  empty when `level` is `ok` or `unknown`. No filesystem paths, hostnames, or
+  empty when `level` is `ok` or `unknown`. `notices` and `message` also carry
+  one fixed sentence, at `level` `warning` or above, when this device's
+  [Telegram notices cannot be sent](telegram.md#when-notices-cannot-be-sent),
+  or when Telegram has been unreachable for 10 minutes. No filesystem paths, hostnames, or
   secrets are included.
 - No paths, transcript text, prompt text, thread IDs or hold notes on default
   reads; a hold note is sent only with `?identifiers=1` (above).
@@ -1558,7 +1561,8 @@ the [schema](studio-api.schema.json).
    the account's access to a model. `efforts` are `low`, `medium` and `high`.
    `peers` are the live coordinators the new one may be
    allowed to message. `report` is `telegram` when a Telegram chat is paired
-   on this device and its token is available, otherwise `off`. `presets` are
+   on this device, its token is usable and Telegram has not refused either,
+   otherwise `off`. `presets` are
    `standard` and `local`; Hands-off is not offered until the OS presence check
    exists. `launches` is `{"today", "maxPerDay"}` and `hold` says why none can
    start now (another launch running, the day's cap reached, or a launch record
@@ -2026,7 +2030,9 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   - `channels`: read-only summary of configured outbound notification channels
     across active registered loops (`loop.report`) and local Telegram pairing
     (`name`, `preset`, `scheme`, `scope`, optional `loop` display name,
-    optional `mode`, `enabled`, `events`; capped at 64 with `omitted`). Never
+    optional `mode`, `enabled`, `events`; capped at 64 with `omitted`). The
+    device's Telegram channel stays listed with `enabled: false` while its
+    saved pairing or token cannot be used or was refused. Never
     returns webhook URLs, tokens, secret environment variable names or values,
     secret file paths, chat IDs, user IDs, usernames, or thread IDs.
 - **Identifiers preference metadata (`identifiers`).** Reports whether
@@ -2327,7 +2333,7 @@ remote device yet: remote Studio returns `403` on all three.
   first, each with its time, `from`, `to`, both sets of extras and whether a
   `person` or an `agent` made it. `summary.forwardsFailed` counts Telegram
   notices of this absence that Telegram did not confirm (not accepted, or the
-  send ran out of time), including permission prompt notices that are not sent
+  send ran out of time, or the saved pairing or token could not be used), including permission prompt notices that are not sent
   again, with `forwardFailedAt` for the last;
   `summary.forwardsFolded` counts those over the Telegram limit, held back and
   counted with the held notices. Each is left out when there is none.

@@ -91,6 +91,7 @@ type dockReport struct {
 	accountSignInChecks        map[string]*studioSignInCheck
 	accountUpdating            map[string]dockAccountUpdating
 	routerSwitching            *studioSwitching
+	telegramNotices            []panelNotice
 	claudeLauncher             dockClaudeLauncher
 }
 

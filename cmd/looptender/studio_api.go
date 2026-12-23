@@ -647,8 +647,8 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 			break
 		}
 	}
-	if r.Host != nil || hasDiskNotice {
-		hn := buildStudioHostNotice(r.Host, r.Loops, nil, r.ReadAt)
+	if r.Host != nil || hasDiskNotice || len(r.telegramNotices) > 0 {
+		hn := buildStudioHostNotice(r.Host, r.Loops, nil, r.ReadAt, r.telegramNotices...)
 		out.Host = &hn
 	}
 	return out
