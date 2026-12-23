@@ -78,7 +78,7 @@ Read from main at `7530f70e`. Every claim below names its file.
 | Area | Today |
 | --- | --- |
 | Runner | One owned worker per turn (`runner/antigravity_worker.go`, `runAntigravityACPTurn`) drives one exchange: `initialize`, `session/new` or `session/resume`, `session/set_config_option` for model and effort, then `session/prompt` (`antigravity_acp_protocol.go`, `antigravity_acp_exchange.go`). Two profiles share it: Antigravity (`agy acp --stdio`) and Grok Build (`grok agent --no-leader stdio`, `grok_acp.go`). No `adapter: acp` for any other agent is registered (`adapter/factory`). |
-| Protocol | Version 1 only: `initialize` asks for 1 and refuses any other answer, so no agent Looptender talks to negotiates v2 today, whatever it supports. Which adapter releases speak v2 has not been checked. `initialize` must advertise `sessionCapabilities.resume`. Frames are capped at 1 MiB. Setup updates, cancel frames, permission requests and config options are bounded. Anything unexpected fails the turn closed (`antigravity_acp_protocol.go`, `Receive`). |
+| Protocol | Version 1 only: `initialize` asks for 1 and refuses any other answer, so no agent Looptender talks to negotiates v2 today, whatever it supports. Which adapter releases speak v2 has not been checked. `initialize` must advertise `sessionCapabilities.resume`. Frames are capped at 1 MiB. Setup updates, cancel frames, permission requests and config options are bounded. A notification the runner does not handle is ignored unread, within a count bound; anything else unexpected fails the turn closed (`antigravity_acp_protocol.go`, `Receive`). |
 | Session | The `sessionId` from `session/new` is saved per target (`antigravity_runner.go`, `rememberAntigravitySession`) and resumed exactly with `session/resume`, never replaced by `session/new`. |
 | Send lock | `antigravity_runner.go`, `holdSend`: one named lock per target. A running turn refuses a send. A reservation without an outcome makes the turn `unknown`, and that turn is never replayed (`ClearUnconfirmed`). |
 | Permission | `session/request_permission` cancels the turn with `session/cancel`, answers `cancelled`, and saves a create-once hold (`antigravity_acp_hold.go`). It is never answered. |
@@ -86,7 +86,7 @@ Read from main at `7530f70e`. Every claim below names its file.
 | Turn end | `stopReason` only. `end_turn` with no hold counts as returned. `refusal` is `refused`. `max_tokens`, `max_turn_requests` and `cancelled` are `unknown`. |
 | Updates | `session/update` kinds are checked against an allow-list and their content is not read. `config_option_update` is read for the model. |
 | Errors | The prompt error's code is saved in `acp-turn-facts.json`. Grok Build: `-32003` is `rate_limit`, its reset taken from a future RFC 3339 `data.resetsAt` (`acp_quota.go`); `-32000` at open is a sign-in hold. Antigravity before #1117: every error is `unknown`, and a `/usage` reading is attached as evidence only. Error messages are never read. |
-| Quota | Before #1117, `quota/status_update` failed the turn, because any method outside the allow-list does. `quota/status` is never called. `auth/status` is never called. |
+| Quota | Before #1117, `quota/status_update` failed the turn, because any method outside the allow-list did. `quota/status` is never called. `auth/status` is never called. |
 | Event log | `internal/worklog/acp.go` decodes ACP frames into canonical events (agent and user message text, tool calls with title, kind and status, permission requests, stop reason). Thought chunks, plans and usage are dropped. Nothing feeds it from a real run. |
 | `_meta` | The only read is in the Grok probe: `result._meta.modelState.availableModels` (`grok_probe.go`). Looptender sends no `_meta` and no extension method. |
 
@@ -226,8 +226,9 @@ agent advertises `quota`:
   the quota snapshot's typed fields, and capabilities. The event log is
   written for a person and is never read to decide anything.
 - **Unknown never triggers failover.** An unparseable reset, a missing
-  `data`, an unknown code or an unadvertised notification is `unknown`, or
-  fails the turn closed.
+  `data`, an unknown code or an unadvertised `quota/status_update` is
+  `unknown`, or fails the turn closed. Any other notification the runner does
+  not handle is ignored and decides nothing.
 - **A refusal is never a limit.** `refusal` stays `refused`, and the lane is
   held.
 - **Nothing is stored without the person's agreement:** the transcript is

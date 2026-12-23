@@ -20,6 +20,7 @@ const (
 	antigravityACPCancelFrameLimit = 1024
 	antigravityACPConfigLimit      = 64
 	antigravityACPQuotaUpdateLimit = 256
+	acpIgnoredNotificationLimit    = 256
 	acpSessionNotFoundCode         = -32002
 )
 
@@ -56,6 +57,7 @@ type AntigravityACPGate struct {
 	wantModel    string
 	quota        bool
 	quotaUpdates int
+	ignored      int
 	generic      bool
 }
 
@@ -293,10 +295,17 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 	_, params := fields["params"]
 	id, hasID := fields["id"]
 	if method {
-		if result || rpcError || !params {
+		var name string
+		if result || rpcError || !acpString(fields, "method", &name) || name == "" {
 			return nil, g.fail()
 		}
-		if acpStringEquals(fields, "method", "quota/status_update") {
+		if !hasID && !acpHandledMethod(name) {
+			return nil, g.ignoreNotification(fields["params"])
+		}
+		if !params {
+			return nil, g.fail()
+		}
+		if name == "quota/status_update" {
 			return nil, g.quotaUpdate(hasID, fields["params"])
 		}
 		return g.receiveMethod(fields, id, hasID)
@@ -414,6 +423,26 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		}
 	}
 	return nil, nil
+}
+
+func acpHandledMethod(method string) bool {
+	switch method {
+	case "session/update", "session/request_permission", "quota/status_update":
+		return true
+	}
+	return false
+}
+
+func acpNotificationParams(raw json.RawMessage) bool {
+	return len(raw) == 0 || raw[0] == '{' || raw[0] == '[' || string(raw) == "null"
+}
+
+func (g *AntigravityACPGate) ignoreNotification(params json.RawMessage) error {
+	if !acpNotificationParams(params) || g.ignored >= acpIgnoredNotificationLimit {
+		return g.fail()
+	}
+	g.ignored++
+	return nil
 }
 
 func (g *AntigravityACPGate) quotaUpdate(hasID bool, params json.RawMessage) error {

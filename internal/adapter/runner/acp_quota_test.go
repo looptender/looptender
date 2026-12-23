@@ -115,14 +115,14 @@ func TestACPQuotaStatusUpdateIsAcceptedOnlyWhenAdvertised(t *testing.T) {
 	for name, tc := range map[string]struct {
 		init, frame string
 	}{
-		"not advertised":          {acpInitResponse, acpQuotaUpdate},
-		"advertised as null":      {`{"jsonrpc":"2.0","id":"keepgoing-init","result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}},"quota":null}}}`, acpQuotaUpdate},
-		"advertised as true":      {`{"jsonrpc":"2.0","id":"keepgoing-init","result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}},"quota":true}}}`, acpQuotaUpdate},
-		"sent as a request":       {acpQuotaInitResponse, `{"jsonrpc":"2.0","id":9,"method":"quota/status_update","params":{"pools":[]}}`},
-		"with null params":        {acpQuotaInitResponse, `{"jsonrpc":"2.0","method":"quota/status_update","params":null}`},
-		"with string params":      {acpQuotaInitResponse, `{"jsonrpc":"2.0","method":"quota/status_update","params":"example"}`},
-		"another quota method":    {acpQuotaInitResponse, `{"jsonrpc":"2.0","method":"quota/status","params":{}}`},
-		"an unknown notification": {acpQuotaInitResponse, `{"jsonrpc":"2.0","method":"example/status_update","params":{}}`},
+		"not advertised":       {acpInitResponse, acpQuotaUpdate},
+		"advertised as null":   {`{"jsonrpc":"2.0","id":"keepgoing-init","result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}},"quota":null}}}`, acpQuotaUpdate},
+		"advertised as true":   {`{"jsonrpc":"2.0","id":"keepgoing-init","result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}},"quota":true}}}`, acpQuotaUpdate},
+		"sent as a request":    {acpQuotaInitResponse, `{"jsonrpc":"2.0","id":9,"method":"quota/status_update","params":{"pools":[]}}`},
+		"with null params":     {acpQuotaInitResponse, `{"jsonrpc":"2.0","method":"quota/status_update","params":null}`},
+		"with string params":   {acpQuotaInitResponse, `{"jsonrpc":"2.0","method":"quota/status_update","params":"example"}`},
+		"another quota method": {acpQuotaInitResponse, `{"jsonrpc":"2.0","id":9,"method":"quota/status","params":{}}`},
+		"an unknown request":   {acpQuotaInitResponse, `{"jsonrpc":"2.0","id":9,"method":"example/status_update","params":{}}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := acpQuotaGate(t, tc.init)
