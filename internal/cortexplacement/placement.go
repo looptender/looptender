@@ -1,6 +1,7 @@
 package cortexplacement
 
 import (
+	"bytes"
 	"fmt"
 	"sort"
 	"strings"
@@ -81,28 +82,30 @@ type Change struct {
 }
 
 type Proposal struct {
-	Kind   string  `json:"kind"`
-	Add    *Change `json:"add,omitempty"`
-	Remove *Change `json:"remove,omitempty"`
+	Kind      string            `json:"kind"`
+	Add       *Change           `json:"add,omitempty"`
+	Remove    *Change           `json:"remove,omitempty"`
+	SizeAfter *cortexindex.Size `json:"indexSizeAfter,omitempty"`
 }
 
 type Report struct {
-	Version          int            `json:"version"`
-	RuntimeAuthority string         `json:"runtimeAuthority"`
-	Recording        bool           `json:"recording"`
-	RecordingFrom    *time.Time     `json:"recordingFrom,omitempty"`
-	FirstEvent       *time.Time     `json:"firstEvent,omitempty"`
-	Sessions         int            `json:"sessions"`
-	UnreadLines      int            `json:"unreadLogLines"`
-	IndexLines       int            `json:"indexLines"`
-	Budget           int            `json:"budget"`
-	NoPromotions     []string       `json:"noPromotionsBecause"`
-	NoDemotions      []string       `json:"noDemotionsBecause"`
-	WindowStart      *time.Time     `json:"demotionWindowStart,omitempty"`
-	Kept             map[string]int `json:"keptLines"`
-	NotPromoted      map[string]int `json:"notPromoted"`
-	Proposals        []Proposal     `json:"proposals"`
-	Limits           []string       `json:"limits"`
+	Version            int               `json:"version"`
+	RuntimeAuthority   string            `json:"runtimeAuthority"`
+	Recording          bool              `json:"recording"`
+	RecordingFrom      *time.Time        `json:"recordingFrom,omitempty"`
+	FirstEvent         *time.Time        `json:"firstEvent,omitempty"`
+	Sessions           int               `json:"sessions"`
+	UnreadLines        int               `json:"unreadLogLines"`
+	Size               cortexindex.Size  `json:"indexSize"`
+	SizeAfterAdditions *cortexindex.Size `json:"indexSizeAfterAdditions,omitempty"`
+	Budget             int               `json:"budget"`
+	NoPromotions       []string          `json:"noPromotionsBecause"`
+	NoDemotions        []string          `json:"noDemotionsBecause"`
+	WindowStart        *time.Time        `json:"demotionWindowStart,omitempty"`
+	Kept               map[string]int    `json:"keptLines"`
+	NotPromoted        map[string]int    `json:"notPromoted"`
+	Proposals          []Proposal        `json:"proposals"`
+	Limits             []string          `json:"limits"`
 }
 
 type noteUse struct {
@@ -136,8 +139,8 @@ func Propose(in Input) Report {
 		in.Budget = DefaultBudget
 	}
 	p := newPlanner(in)
-	shapes, count := cortexindex.LineShapes(in.Index)
-	p.report.IndexLines = count
+	shapes := cortexindex.LineShapes(in.Index)
+	p.report.Size = cortexindex.MeasureSize(in.Index)
 	blocked := p.blocked()
 	if len(blocked) > 0 {
 		p.report.NoPromotions, p.report.NoDemotions = blocked, blocked
@@ -445,8 +448,7 @@ func (p *planner) kept(f cortexrecall.File, t cortexindex.Target, shape cortexin
 }
 
 func (p *planner) filesWithoutLine(line int) []cortexrecall.File {
-	lines := strings.Split(strings.ReplaceAll(string(p.in.Index), "\r\n", "\n"), "\n")
-	index := []byte(strings.Join(append(append([]string{}, lines[:line-1]...), lines[line:]...), "\n"))
+	index := editIndex(p.in.Index, []Proposal{{Remove: &Change{Line: line}}})
 	out := make([]cortexrecall.File, 0, len(p.in.Files))
 	for _, f := range p.in.Files {
 		if f.Path == cortexindex.IndexName {
@@ -499,7 +501,7 @@ func (p *planner) savedProbePasses(f cortexrecall.File, raw []byte, files []cort
 }
 
 func (p *planner) assemble(promotions []promotion, demotions []demotion) {
-	room := p.in.Budget - p.report.IndexLines
+	room := p.in.Budget - p.report.Size.Lines
 	next := 0
 	for i := range promotions {
 		add := &promotions[i].change
@@ -517,4 +519,53 @@ func (p *planner) assemble(promotions []promotion, demotions []demotion) {
 	for ; next < len(demotions); next++ {
 		p.report.Proposals = append(p.report.Proposals, Proposal{Kind: KindDemote, Remove: &demotions[next].change})
 	}
+	p.measureProposals()
+}
+
+func (p *planner) measureProposals() {
+	var growing []Proposal
+	additions := 0
+	for i := range p.report.Proposals {
+		pr := &p.report.Proposals[i]
+		after := cortexindex.MeasureSize(editIndex(p.in.Index, []Proposal{*pr}))
+		pr.SizeAfter = &after
+		if pr.Add == nil {
+			continue
+		}
+		additions++
+		if after.Lines > p.report.Size.Lines || after.Bytes > p.report.Size.Bytes {
+			growing = append(growing, *pr)
+		}
+	}
+	if additions > 0 {
+		all := cortexindex.MeasureSize(editIndex(p.in.Index, growing))
+		p.report.SizeAfterAdditions = &all
+	}
+}
+
+func editIndex(index []byte, proposals []Proposal) []byte {
+	removed := map[int]bool{}
+	for _, pr := range proposals {
+		if pr.Remove != nil {
+			removed[pr.Remove.Line] = true
+		}
+	}
+	var out []byte
+	number := 0
+	for raw := range bytes.Lines(index) {
+		number++
+		if !removed[number] {
+			out = append(out, raw...)
+		}
+	}
+	for _, pr := range proposals {
+		if pr.Add == nil {
+			continue
+		}
+		if len(out) > 0 && out[len(out)-1] != '\n' {
+			out = append(out, '\n')
+		}
+		out = append(append(out, pr.Add.Text...), '\n')
+	}
+	return out
 }

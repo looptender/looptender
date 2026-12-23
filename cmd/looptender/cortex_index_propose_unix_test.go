@@ -97,7 +97,8 @@ func TestCortexIndexProposeReadsTheUsageLogAndWritesNothing(t *testing.T) {
 	for _, want := range []string{
 		"runtime_authority=none",
 		"usage log recording=true first_event=2030-04-11 sessions=55 unread_lines=0",
-		"index lines=2 budget=60 proposals=2",
+		"index size bytes=139 lines=2 limit_bytes=25000 limit_lines=200 limit_source=claude_code state=ok",
+		"index budget=60 proposals=2",
 		"lines kept: not_marked_reference_or_fact=1",
 		"proposal 1 promote\n  add one line\n    evidence: opened in 5 distinct sessions in the last 30 days",
 		"proposal 2 demote\n  remove one line\n    evidence: not opened since 2030-04-",
@@ -107,6 +108,9 @@ func TestCortexIndexProposeReadsTheUsageLogAndWritesNothing(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output lacks %q:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "notice:") {
+		t.Fatalf("a small index has a size notice:\n%s", out)
 	}
 	for _, name := range []string{"harbour", "glacier", "quiet"} {
 		if strings.Contains(out, name) {
@@ -148,6 +152,20 @@ func TestCortexIndexProposeReadsTheUsageLogAndWritesNothing(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(proj.MemoryDir, ".proposals")); !os.IsNotExist(err) {
 		t.Fatalf("proposals directory: %v", err)
+	}
+
+	full := strings.Repeat("- [Site](https://example.com/site)\n", 200)
+	if err := os.WriteFile(filepath.Join(proj.MemoryDir, "MEMORY.md"), []byte(full), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, out, _ = propose("--budget", "300")
+	for _, want := range []string{
+		"  notice: after this change, the index is over Claude Code's load limit for MEMORY.md (200 lines or 25000 bytes, whichever comes first): it has 201 lines",
+		"\nnotice: after every addition above, with no separate removal, the index is over",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output lacks %q:\n%s", want, out)
+		}
 	}
 
 	if err := os.Remove(filepath.Join(proj.MemoryDir, "MEMORY.md")); err != nil {

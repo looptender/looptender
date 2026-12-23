@@ -144,7 +144,8 @@ func writeIndexProposeText(w io.Writer, out cortexIndexProposeOutput) {
 		first = out.FirstEvent.Format("2006-01-02")
 	}
 	fmt.Fprintf(w, "usage log recording=%t first_event=%s sessions=%d unread_lines=%d\n", out.Recording, first, out.Sessions, out.UnreadLines)
-	fmt.Fprintf(w, "index lines=%d budget=%d proposals=%d\n", out.IndexLines, out.Budget, len(out.Proposals))
+	writeIndexSize(w, out.Size)
+	fmt.Fprintf(w, "index budget=%d proposals=%d\n", out.Budget, len(out.Proposals))
 	if len(out.NoPromotions) > 0 {
 		fmt.Fprintf(w, "no additions proposed: %s\n", strings.Join(out.NoPromotions, ", "))
 	}
@@ -157,6 +158,12 @@ func writeIndexProposeText(w io.Writer, out cortexIndexProposeOutput) {
 		fmt.Fprintf(w, "proposal %d %s\n", i+1, p.Kind)
 		writePlacementChange(w, "add", "+ ", p.Add, out.Private)
 		writePlacementChange(w, "remove", "- ", p.Remove, out.Private)
+		if p.Add != nil && p.SizeAfter.State == cortexindex.SizeOver {
+			fmt.Fprintf(w, "  notice: after this change, %s\n", p.SizeAfter.Notice())
+		}
+	}
+	if all := out.SizeAfterAdditions; all != nil && all.State == cortexindex.SizeOver {
+		fmt.Fprintf(w, "notice: after every addition above, with no separate removal, %s\n", all.Notice())
 	}
 	if len(out.Proposals) > 0 && !out.Private {
 		fmt.Fprintln(w, "note names and index lines hidden; add --private to show them")

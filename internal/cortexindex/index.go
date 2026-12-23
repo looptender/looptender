@@ -356,8 +356,8 @@ type LineShape struct {
 	Words      string
 }
 
-func LineShapes(index []byte) (map[int]LineShape, int) {
-	links, count := parseIndex(index)
+func LineShapes(index []byte) map[int]LineShape {
+	links, _ := parseIndex(index)
 	lines := strings.Split(strings.ReplaceAll(string(index), "\r\n", "\n"), "\n")
 	out := map[int]LineShape{}
 	for _, l := range links {
@@ -376,7 +376,7 @@ func LineShapes(index []byte) (map[int]LineShape, int) {
 		s.Links++
 		out[l.line] = s
 	}
-	return out, count
+	return out
 }
 
 type superseding struct {

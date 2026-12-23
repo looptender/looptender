@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/cortexindex"
 	"github.com/looptender/looptender/internal/cortexrecall"
 	"github.com/looptender/looptender/internal/cortexrecords"
 	"github.com/looptender/looptender/internal/cortexusage"
@@ -336,6 +337,79 @@ func TestSavedProbeDecidesWhetherSearchReachesTheNote(t *testing.T) {
 	m.in.Probes["glacier-tiles.md"] = probes("volcano lava")
 	if r := m.propose(t); len(r.Proposals) != 0 || r.Kept[ReasonNotFound] != 1 {
 		t.Fatalf("proposals %v kept %v", changes(r), r.Kept)
+	}
+}
+
+func fillIndex(m *memory, lines int, pad string) {
+	for i := len(m.index); i < lines; i++ {
+		m.index = append(m.index, fmt.Sprintf("- [Site %d](https://example.com/%d)%s", i, i, pad))
+	}
+}
+
+func usedNotes(m *memory, names ...string) {
+	for _, n := range names {
+		m.add(fictionalNote(n, "reference", "Reading the example "+strings.ReplaceAll(n, "-", " "), "Fictional."))
+		m.opens(n+".md", 5, 10)
+	}
+}
+
+func TestBudgetCountsTheSameLinesAsTheSizeWarning(t *testing.T) {
+	m := newMemory()
+	m.index = []string{"# Index", "", "", ""}
+	usedNotes(m, "harbour-map")
+	m.in.Budget = 4
+	r := m.propose(t)
+	wantChanges(t, r)
+	if r.Size != cortexindex.MeasureSize([]byte("# Index\n\n\n\n")) || r.NotPromoted[ReasonOverBudget] != 1 {
+		t.Fatalf("size %+v, not promoted %v", r.Size, r.NotPromoted)
+	}
+	m.in.Budget = 5
+	wantChanges(t, m.propose(t), "promote +harbour-map.md")
+}
+
+func TestAdditionsSayWhenTheyPassTheLoadLimit(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		lines      int
+		pad        string
+		notes      []string
+		each, both string
+	}{
+		{"room for all", 197, "", []string{"harbour-map", "lighthouse-log"}, cortexindex.SizeClose, cortexindex.SizeClose},
+		{"each fits but not both", 199, "", []string{"harbour-map", "lighthouse-log"}, cortexindex.SizeClose, cortexindex.SizeOver},
+		{"one line too many", 200, "", []string{"harbour-map"}, cortexindex.SizeOver, cortexindex.SizeOver},
+		{"bytes before lines", 100, strings.Repeat("é", 107), []string{"harbour-map"}, cortexindex.SizeOver, cortexindex.SizeOver},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMemory()
+			m.in.Budget = 1000
+			fillIndex(m, c.lines, c.pad)
+			usedNotes(m, c.notes...)
+			r := m.propose(t)
+			if r.Size.State == cortexindex.SizeOver || len(r.Proposals) != len(c.notes) {
+				t.Fatalf("size now %+v, proposals %v", r.Size, changes(r))
+			}
+			for _, p := range r.Proposals {
+				if p.SizeAfter.State != c.each {
+					t.Fatalf("after %s: %+v", p.Add.Path, p.SizeAfter)
+				}
+			}
+			if r.SizeAfterAdditions.State != c.both {
+				t.Fatalf("after all: %+v", r.SizeAfterAdditions)
+			}
+		})
+	}
+}
+
+func TestSwapAtTheLimitStaysWithinIt(t *testing.T) {
+	m := newMemory()
+	m.indexed(staleNote())
+	fillIndex(m, 200, "")
+	usedNotes(m, "harbour-map")
+	r := m.propose(t)
+	wantChanges(t, r, "swap +harbour-map.md -glacier-dashboard.md")
+	if s := r.Proposals[0].SizeAfter; s.Lines != 200 || s.State != cortexindex.SizeClose {
+		t.Fatalf("after the swap: %+v", s)
 	}
 }
 

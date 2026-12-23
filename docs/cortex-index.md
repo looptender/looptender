@@ -204,6 +204,15 @@ with no saved probe is searched for by the words of its index line, or its
 description for an addition, and must rank in the top three. That is a weaker
 test: the words come from the note itself.
 
+**Size.** The budget counts every line, blank ones included, with the same
+measurement as [index size](#index-size), and the report starts with the same
+size line. The budget is the person's choice; it is separate from Claude Code's
+load limit. An addition or swap that would leave the index over that limit is
+still offered, with a `notice:` saying so. A second notice says when all the
+additions together would pass it. `--json` has the size now in `indexSize`,
+after each proposal in `indexSizeAfter`, and after all additions in
+`indexSizeAfterAdditions`.
+
 ### Too little data means no proposal
 
 With the log off or empty, or when a note could not be read, it proposes
