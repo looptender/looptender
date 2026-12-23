@@ -218,6 +218,8 @@ type panelPreview struct {
 	Lost      string       `json:"lost"`
 	Refused   string       `json:"refused"`
 	Stop      *stopChoices `json:"stop,omitempty"`
+
+	LoopsAtLimit []studioReviewAtLimit `json:"loopsAtLimit,omitempty"`
 }
 
 func (p panelPreview) MarshalJSON() ([]byte, error) {

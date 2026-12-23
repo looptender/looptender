@@ -224,6 +224,26 @@ func clientConfig(entry registry.Entry) (*config.Config, bool) {
 	}
 	return cfg, true
 }
+
+const clientControlUnavailable = "control_unavailable"
+
+func clientControl(entry registry.Entry, cfg *config.Config) (control.File, string) {
+	var ctl control.File
+	switch {
+	case readTransferRecord(entry.StateDir, control.FileName, &ctl) != nil || control.CheckOwner(ctl, "", false) != nil:
+		return ctl, clientControlUnavailable
+	case ctl.PendingTransfer != nil:
+		return ctl, "transfer_pending"
+	case ctl.BBTarget != "" && (cfg.Loop.BB == nil || ctl.BBTarget != cfg.Loop.BB.Thread || !transferThreadID.MatchString(ctl.BBTarget)):
+		return ctl, "target_binding_mismatch"
+	}
+	return ctl, ""
+}
+
+func clientControlsOf(ctl control.File) *clientControls {
+	return &clientControls{ctl.Gate().Enabled, ctl.Paused, ctl.Stop, ctl.AwaitingUser, ctl.Completed}
+}
+
 func clientAlias(cfg *config.Config, alias string) string {
 	if alias == state.Primary {
 		return alias
@@ -261,19 +281,15 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 	r.Snapshot = s
 	r.Outcome = "available"
 	issue := func(code string) { r.Issues = append(r.Issues, code); r.Outcome = "partial" }
-	var ctl control.File
-	controlOK := readTransferRecord(entry.StateDir, control.FileName, &ctl) == nil && control.CheckOwner(ctl, "", false) == nil
-	if !controlOK {
-		issue("control_unavailable")
+	ctl, controlIssue := clientControl(entry, cfg)
+	controlOK := controlIssue == ""
+	if controlIssue == clientControlUnavailable {
+		issue(controlIssue)
 		s.CompletionEvidence = "unavailable"
+	} else if !controlOK {
+		return unavailable(controlIssue)
 	} else {
-		if ctl.PendingTransfer != nil {
-			return unavailable("transfer_pending")
-		}
-		if ctl.BBTarget != "" && (cfg.Loop.BB == nil || ctl.BBTarget != cfg.Loop.BB.Thread || !transferThreadID.MatchString(ctl.BBTarget)) {
-			return unavailable("target_binding_mismatch")
-		}
-		s.Controls = &clientControls{ctl.Gate().Enabled, ctl.Paused, ctl.Stop, ctl.AwaitingUser, ctl.Completed}
+		s.Controls = clientControlsOf(ctl)
 		s.ControlState = ctl.Summary()
 		s.Archived, s.ArchiveLapsed = loopArchive(entry.StateDir, ctl)
 		if wt := waitOf(entry.StateDir, ctl); wt != nil {

@@ -209,6 +209,7 @@ func (c *panelChanges) prepareStudioRouteAdd(session string, req studioRouteActi
 	review := &panelRouteReview{}
 	var lines, warnings []string
 	var title, previewKey, warning string
+	var atLimit []studioReviewAtLimit
 	if req.Loop != "" {
 		entry, ok := panelRouteEntry(c.registry, req.Loop)
 		if !ok {
@@ -231,6 +232,7 @@ func (c *panelChanges) prepareStudioRouteAdd(session string, req studioRouteActi
 		order, warn := studioOrderLines(out.Before, out.After, out.Routes, out.Route, routeAccount, c.studioRouteAccountLabels(routeAccount), fields.Limit)
 		lines, warning = append(lines, order...), warn
 		lines = append(lines, planned...)
+		atLimit = c.studioOwnAddAtLimit(entry, p, now)
 		title, previewKey = "Add a route to "+entry.Loop+"?", req.Loop
 	} else {
 		base := routeChangeRequest{caller: c.caller, source: "studio", registry: c.registry, now: now}
@@ -265,13 +267,8 @@ func (c *panelChanges) prepareStudioRouteAdd(session string, req studioRouteActi
 		routeAccount[changeReq.id] = account.ID
 		order, warn := studioOrderLines(out.Before, out.After, out.Routes, changeReq.id, routeAccount, c.studioRouteAccountLabels(routeAccount), fields.Limit)
 		lines, warning = append(lines, order...), warn
-		loops := 0
-		for _, lp := range out.Loops {
-			if !slices.Equal(lp.Before, lp.After) {
-				loops++
-			}
-		}
-		lines = append(lines, "Loops that follow the default order and gain this route at their next check: "+strconv.Itoa(loops)+".")
+		lines = append(lines, studioAddLoopLines(out)...)
+		atLimit = c.studioStandardAddAtLimit(out, now)
 		lines = append(lines, planned...)
 		warnings = out.Warnings
 		title, previewKey = "Add a route to the default route order?", "standard"
@@ -310,6 +307,8 @@ func (c *panelChanges) prepareStudioRouteAdd(session string, req studioRouteActi
 		Form:      value,
 		ExpiresAt: expires,
 		Lines:     text,
+
+		LoopsAtLimit: atLimit,
 	}}, http.StatusOK
 }
 

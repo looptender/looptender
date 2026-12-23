@@ -2356,7 +2356,15 @@ Other loops are found two ways: the [registry](local-clients.md), and a supervis
 
 **After a BB transfer (unreleased).** If a registered loop’s configuration cannot be read, an enabled control record in its original state directory can still identify the thread bound by a completed transfer. In that case the same second-loop refusal applies to the destination thread. A hold or archive keeps that registration in place. Restore and inspect the configuration before deciding whether to reuse or disable the loop.
 
-A missing state directory, pending transfer or unreadable control cannot establish that binding. For a loop without a transfer binding, a missing or broken configuration can still hide a duplicate. The owning thread can change independently, and the session history can include old threads and fallbacks. Check unreadable registrations before attaching another loop.
+**With a missing or broken configuration (unreleased).** A registered loop without a transfer binding also keeps its place when its configuration cannot be read. The same refusal applies while all of this holds:
+
+- its control record, in its original state directory, says enabled, with no transfer pending and no successor;
+- the supervisors record names this session as the one the loop acted on most recently, and the loop was on its primary target with no later handoff or move;
+- its supervisor is still running, or its last check was less than 24 hours ago.
+
+The refusal says which of the last two it relied on. A supervisor whose configuration broke sends nothing until the file loads again, and then carries on, so a second loop turned on in between would leave two. After 24 hours without a check or a running supervisor the registration no longer blocks. A person who is sure the earlier loop is finished can remove its [registration](local-clients.md) sooner, once its supervisor has been stopped, or use `--allow-second-loop`.
+
+This can still miss a duplicate: a state directory that was moved or deleted, an unreadable control or state record, a loop that is on a fallback, one whose last check is older than that, and a loop that is not registered. Check unreadable registrations before attaching another loop.
 
 **Warnings.** `status` (a `shared:` line, and `sharedWith` in JSON), `validate`, `enable` and `start` say when another enabled loop shares any of this loop's sessions, a fallback's included, or when its current agent works in the same directory, or it tracks the same progress repository. The repository warning is about shared work, two loops whose progress counts the same commits, and not a conflict: two loops on different threads in one checkout always get it. Two headless agents of different kinds in one checkout, a Claude Code loop and a Codex loop, are two conversations, so they are warned about and not refused or claimed against each other: the hazard there is two agents editing one checkout. Lanes a loop starts are not loops and are not affected.
 
