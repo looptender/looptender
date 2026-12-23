@@ -264,11 +264,9 @@ Rules:
     also held is in both lists, for two separate reasons.
   - Approvals stay in `needsYou`, because they wait for a person. Studio's own
     To review list shows them beside these items.
-  - The field is not in
-    [`studio-api.schema.json`](studio-api.schema.json) yet: that file must
-    equal the pinned Studio's copy, so the field joins it when core pins a
-    Studio build that reads it. Until then Studio works these items out itself
-    from `sends`, by the same rule.
+  - Studio shows this list on Overview as served and works nothing out from
+    `sends`, so with an older core it lists no loop near its wake limit. The
+    field is in the [schema](studio-api.schema.json).
 - `state` values are the panel's existing loop states (`supervising`,
   `waiting_for_you`, `paused`, `waiting_on_limit`, `not_checked_recently`,
   `off`, `finished`, `archived` and the others listed in the schema). Surfaces
@@ -1028,8 +1026,11 @@ with `-2`, `-3`, …) and display name, and never returns host paths.
 accepts `?project=<slug>` (or `?slug=<slug>`), defaulting to the first project
 in sorted slug order when omitted. An unknown or invalid slug returns `404`
 ("No such memory store."); when no loop names a store, every memory
-path except `memory/shared` returns `404` ("No memory store is named."). Ask's memory tools read the
-default (first sorted) store when multiple projects exist.
+path except `memory/shared` returns `404` ("No memory store is named.").
+Studio's due badge reads the default store. It is hidden when that read says
+there is no store, or no such store, and shows "?" when the read failed. Ask's
+memory tools read the default (first sorted) store when multiple projects
+exist.
 [Not there, or not read](#not-there-or-not-read) says when a store cannot be
 read instead.
 
@@ -1064,7 +1065,11 @@ hold the thing:
 | `No such lane.` | the loop is not registered, its lane records were read and this lane is not in them, or the key or lane id is not a valid one |
 
 Studio compares these texts exactly. They are part of the contract, listed
-together in `cmd/looptender/studio_answers.go`, and a test pins them.
+together in `cmd/looptender/studio_answers.go`, and a test pins them. For a
+store that is not there, the Memory page shows one line saying so, with a link
+to Memory when other stores are named. For the shared rules file it says that
+there is none, and for a lane that Looptender has no record of it now. It
+offers no **Try again** for any of these.
 
 A failed read is a `503` with its own text: `The memory store cannot be
 read.`, `The shared rules file cannot be read safely.` or `The lane record
@@ -1168,12 +1173,19 @@ something was left out, and omit it when everything was read:
   given, because reading stops at the first one refused.
 - `text` is a complete sentence to show as it is.
 - `memory/due` answers `503` with the same text when records are left out, and
-  so does `memory/record/<id>` for an id that is no note. The pinned Studio
-  shows the due text at the top of the Memory page ("Can't read due items.").
-  It does not show `unread` yet, so it says nothing there about `byte_limit`.
-- `unread` is not in the [schema](studio-api.schema.json) yet: that file must
-  match the pinned Studio's copy, so the field joins both when Studio reads it.
-  The schema allows additional fields, and the documents still validate.
+  so does `memory/record/<id>` for an id that is no note.
+- Studio's Memory page shows a short line above the search box for each thing
+  left out, with `text` under **Details**. When records are left out, the page
+  counts notes only and says that decisions are not shown and records were not
+  searched. A `byte_limit` notice on `recall` is shown under the results.
+- `unread` is in the [schema](studio-api.schema.json). An older core omits it.
+- A read that fails outright is a different case. Studio then names the list it
+  could not read, shows the error text with **Try again**, and never says that
+  the list is empty. After an earlier good read it keeps that index, due,
+  decisions, imports or shared rules list, marked "Not current", in its own
+  process memory until it stops. An answer that says a thing
+  [is not there](#not-there-or-not-read) is no failed read: Studio says so and
+  drops the list it kept.
 
 The `cortex` commands are unchanged: they refuse the whole input.
 
@@ -2457,9 +2469,10 @@ without side effects on `GET`.
   or stopped. The lines describe the moment of the review: a check or a
   control change after it can change them without a new review. The review's
   `lines` count unreadable loops separately from loops that gain the route,
-  and give no count when the loop registry cannot be read. The pinned Studio
-  does not show `loopsAtLimit` yet, and the shared schema gains it with the
-  Studio change.
+  and give no count when the loop registry cannot be read. Studio shows these
+  rows in the review under **At a limit, with this route added**, with a
+  `problem` row as a caveat. The [schema](studio-api.schema.json) has the
+  field; an older core omits it, and the section is then hidden.
   Studio refuses agent sessions even for a loop the thread owns. Nothing runs
   a model or probe, signs in, or reads a credential.
   `confirm` refuses with `review_again` if the account, the registration, the

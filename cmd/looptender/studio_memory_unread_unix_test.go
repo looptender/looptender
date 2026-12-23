@@ -247,19 +247,121 @@ func (unreadPageBackend) Confirm(context.Context, string, string, json.RawMessag
 	return nil, errStudioChangesViaAPI
 }
 
+func unreadPage(t *testing.T, m *studioMemory, path string) string {
+	t.Helper()
+	return unreadPageFrom(t, studio.New(unreadPageBackend{m}), path)
+}
+
+func unreadPageFrom(t *testing.T, pages http.Handler, path string) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	pages.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%s: %d %s", path, rec.Code, body)
+	}
+	return html.UnescapeString(body)
+}
+
+func unreadPageHas(t *testing.T, body string, want map[string]int) {
+	t.Helper()
+	for text, times := range want {
+		if got := strings.Count(body, text); got != times {
+			t.Errorf("the page shows %q %d times, want %d", text, got, times)
+		}
+	}
+}
+
 func TestPinnedStudioMemoryPageShowsWhyRecordsAreMissing(t *testing.T) {
 	files := unreadProject()
 	files["later.md"] = unreadDecision(9, "release-window-new", "active", "Ship the example release on Thursdays", "")
 	m, _ := unreadStore(t, files)
-	rec := httptest.NewRecorder()
-	studio.New(unreadPageBackend{m}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/memory?q=tuesdays", nil))
-	body := rec.Body.String()
-	if rec.Code != http.StatusOK {
-		t.Fatalf("%d %s", rec.Code, body)
+	notices := unreadGet(t, m, "index", "memoryIndex", nil)
+	if len(notices) != 1 {
+		t.Fatalf("notices: %+v", notices)
 	}
-	for _, want := range []string{"read due items.", "Records in example-invoices are not shown", "unsupported_schema", studioMemoryLeftOut} {
-		if !strings.Contains(html.UnescapeString(body), want) {
-			t.Errorf("the page lacks %q", want)
+	unreadPageHas(t, unreadPage(t, m, "/memory?q=tuesdays"), map[string]int{
+		"Records in example-invoices are not shown: they could not all be read.": 1,
+		notices[0].Text:                                      1,
+		"1 note · records not shown":                         1,
+		"read due items.":                                    1,
+		"Decisions are not shown;":                           1,
+		"No decisions recorded.":                             0,
+		"Nothing found in notes; records were not searched.": 1,
+		"Ship the example release":                           0,
+	})
+}
+
+func TestPinnedStudioMemoryPageSaysWhichFilesWereNotSearched(t *testing.T) {
+	files := unreadProject()
+	files["log.md"] = strings.Repeat("A fictional release log line.\n", cortexrecall.MaxFileBytes/20)
+	m, _ := unreadStore(t, files)
+	unreadPageHas(t, unreadPage(t, m, "/memory?q=tuesdays"), map[string]int{
+		"1 memory file in example-invoices is past the search size limit and is not searched.":          1,
+		"1 memory file in example-invoices is past the search size limit and is not counted or listed.": 1,
+		"are not shown": 0,
+		"3 records":     1,
+	})
+}
+
+func TestPinnedStudioMemoryPageIsSilentWhenEverythingWasRead(t *testing.T) {
+	m, _ := unreadStore(t, unreadProject())
+	unreadPageHas(t, unreadPage(t, m, "/memory?q=tuesdays"), map[string]int{
+		"data-memory-unread": 0, "not shown": 0, "not searched": 0, "3 records": 1,
+		`<span class="decision-title">Ship the example release on Tuesdays</span>`: 1,
+	})
+}
+
+func TestPinnedStudioMemoryPageKeepsFailedReadsApartFromEmptyOnes(t *testing.T) {
+	const decision = `<span class="decision-title">Ship the example release on Tuesdays</span>`
+	m, dir := unreadStore(t, unreadProject())
+	before := studio.New(unreadPageBackend{m})
+	unreadPageHas(t, unreadPageFrom(t, before, "/memory"), map[string]int{decision: 1, "Can't read decisions.": 0, "Not current": 0})
+
+	if err := os.Rename(dir, dir+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	m.stores = map[string]*studioMemoryStore{}
+	reason := errStudioMemoryUnread.Error()
+	if _, err := m.MemoryDecisions(context.Background()); err == nil || err.Error() != reason {
+		t.Fatalf("a store that is gone: %v", err)
+	}
+	never := map[string]int{"No decisions recorded.": 0, "The index is empty.": 0, "Nothing is due.": 0, "0 results": 0}
+	unreadPageHas(t, unreadPage(t, m, "/memory?q=release"), never)
+	unreadPageHas(t, unreadPage(t, m, "/memory?q=release"), map[string]int{
+		"Can't read memory.": 1, "Can't read decisions.": 1, "Can't read due items.": 1, "Search failed.": 1,
+		reason: 1, decision: 0, "Not current": 0,
+	})
+	kept := unreadPageFrom(t, before, "/memory")
+	unreadPageHas(t, kept, map[string]int{"No decisions recorded.": 0, "The index is empty.": 0, "Can't read decisions. Not current; last read": 1, decision: 1, reason: 1})
+
+	if err := os.Rename(dir+"-moved", dir); err != nil {
+		t.Fatal(err)
+	}
+	unreadPageHas(t, unreadPageFrom(t, before, "/memory"), map[string]int{decision: 1, "Can't read decisions.": 0, "Not current": 0})
+	unreadPageHas(t, unreadPageFrom(t, before, "/memory?record=missing"), map[string]int{"No record missing.": 1, "Can't read missing.": 0})
+}
+
+func TestPinnedStudioDueBadgeTellsNoStoreFromAFailedRead(t *testing.T) {
+	isolateTestUserDir(t, t.TempDir())
+	registryDir := dockScratch(t, t.TempDir(), dockNow)
+	m := newStudioMemory(registryDir, nil)
+	const hidden = `data-badge="due" hidden>`
+	const failed = `data-badge="due" title="Due items could not be read."><span data-badge-count>?</span>`
+	check := func(name string, reason error, want map[string]int) {
+		t.Helper()
+		m.at = time.Time{}
+		if _, err := m.MemoryDue(context.Background()); err != reason {
+			t.Fatalf("%s: due answers %v, want %v", name, err, reason)
 		}
+		unreadPageHas(t, unreadPage(t, m, "/"), want)
 	}
+	check("no store named", errStudioMemoryNone, map[string]int{hidden: 1, failed: 0})
+	dir := copyStudioMemoryFixtureNamed(t, "example-project")
+	nameStudioMemory(t, registryDir, dir, 1)
+	check("a store named", nil, map[string]int{failed: 0})
+	if err := os.Rename(dir, dir+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	check("the named store is gone", errStudioMemoryUnread, map[string]int{hidden: 0, failed: 1})
 }

@@ -65,7 +65,7 @@ func TestStudioWakeLimitThreshold(t *testing.T) {
 	}
 }
 
-func TestPinnedStudioShowsALoopNearItsWakeLimitOnce(t *testing.T) {
+func TestPinnedStudioReadsLoopsToReviewFromCore(t *testing.T) {
 	since := dockNow.Add(-time.Hour)
 	held := wakeLimitLoop("l000000000002", "example-api", 195, 200)
 	held.State, held.Phrase, held.Can = "waiting_for_you", "Waiting for you", []string{"resume", "stop"}
@@ -95,19 +95,34 @@ func TestPinnedStudioShowsALoopNearItsWakeLimitOnce(t *testing.T) {
 		}
 		return rec.Body.String()
 	}
-	for _, path := range []string{"/", "/?loop=" + held.Key, "/work", "/work?filter=needs", "/work?loop=" + held.Key} {
+	for _, path := range []string{"/work", "/work?filter=needs", "/work?loop=" + held.Key} {
 		if page(served, path) != page(before, path) {
-			t.Errorf("%s: the pinned Studio's page changes when the core serves toReview", path)
+			t.Errorf("%s: a loop near its wake limit changes a page that lists what needs a person", path)
 		}
 	}
-	overview := page(served, "/")
-	for _, reason := range []string{"Example docs is close to its wake limit (186/200).", "Example api is close to its wake limit (195/200)."} {
-		if got := strings.Count(overview, reason); got != 1 {
-			t.Errorf("Overview shows %q %d times, want once", reason, got)
+	const heading = `<h2 id="h-review">To review <span class="count-badge">2</span></h2>`
+	const needsLink = `data-needs-link>Needs you <b>1</b>`
+	for _, path := range []string{"/", "/?loop=" + held.Key} {
+		without := page(before, path)
+		for _, gone := range []string{"h-review", "near wake limit", "close to its wake limit"} {
+			if strings.Contains(without, gone) {
+				t.Errorf("%s: Studio works %q out itself when the core sends no toReview", path, gone)
+			}
 		}
-	}
-	if !strings.Contains(overview, `data-needs-link>Needs you <b>1</b>`) {
-		t.Error("the pinned Studio's own count is not the one held loop")
+		body := page(served, path)
+		for _, once := range []string{heading, needsLink,
+			`<p class="reason">It is close to its wake limit (186/200).</p>`, `<p class="reason">It is close to its wake limit (195/200).</p>`,
+			`<a class="btn" href="?loop=l000000000001" data-nav>Review…</a>`, `<a class="btn" href="?loop=l000000000002" data-nav>Review…</a>`} {
+			if got := strings.Count(body, once); got != 1 {
+				t.Errorf("%s shows %q %d times, want once", path, once, got)
+			}
+		}
+		if got := strings.Count(body, `<span class="chip">near wake limit</span>`); got != 2 {
+			t.Errorf("%s: %d items are marked near their wake limit, want 2", path, got)
+		}
+		if !strings.Contains(without, needsLink) {
+			t.Errorf("%s: the held loop is not counted without toReview", path)
+		}
 	}
 }
 
