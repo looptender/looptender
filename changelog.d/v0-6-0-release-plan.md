@@ -1,0 +1,1 @@
+- Docs: a proposed [v0.6.0 release plan](docs/releases/v0.6.0-plan.md) sets out each exit criterion with its evidence, the upgrade notes from v0.5.0 checked against the source, the decisions still open and the tag-time steps. The roadmap links to it and names the open Homebrew update.
