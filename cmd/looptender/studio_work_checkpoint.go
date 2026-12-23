@@ -372,7 +372,7 @@ func (s *studioAPI) laneCheckpointMeta(ctx context.Context, cfg *config.Config, 
 func (s *studioAPI) prepareWorkCheckpoint(ctx context.Context, loopKey, laneID string, req studioWorkCheckpointPrepareRequest) (studioWorkCheckpointPrepared, int, error) {
 	cfg, l, err := s.work.findWithConfig(loopKey, laneID)
 	if err != nil {
-		return studioWorkCheckpointPrepared{}, http.StatusNotFound, err
+		return studioWorkCheckpointPrepared{}, studioLaneErrorStatus(err, http.StatusNotFound), err
 	}
 	now := s.work.now().UTC()
 	if workcheckpoint.IsDeclinedErrorClass(l.ErrorClass) {

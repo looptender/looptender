@@ -1,6 +1,8 @@
-"""Table tests for the run plan and the gate decision."""
 import importlib.util
+import json
+import os
 from pathlib import Path
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -14,6 +16,7 @@ def load(name):
 
 plan, gate = load('ci-plan'), load('ci-gate')
 NEVER = lambda: None
+RECORDED = json.loads(Path(__file__).with_name('testdata').joinpath('ci-merge-queue-runs.json').read_text())
 
 
 class PlanTests(unittest.TestCase):
@@ -200,7 +203,7 @@ class PlanTests(unittest.TestCase):
                     self.assertTrue(got[4]['run_checks'])
                     self.assertFalse(got[4]['run_bb_plugin'])
 
-    def test_coordinator_workflow_changes_select_the_bb_plugin_job(self):
+    def test_changes_to_tools_the_plugin_job_tests_select_that_job(self):
         skill_script = 'integrations/bb-plugin-keepgoing/skills/keepgoing/scripts/coordinator.py'
         for draft in ('true', 'false'):
             for files, other_checks in (
@@ -209,6 +212,8 @@ class PlanTests(unittest.TestCase):
                 (['tools/coordinator-workflow/fixtures/example.md'], True),
                 (['tools/coordinator-workflow/test_commands.py', skill_script], True),
                 ([skill_script], False),
+                (['tools/continuation-handoff/test_roster.py'], True),
+                (['tools/cortex-feedback-workflow/test_workflow.py', 'docs/testing.md'], True),
             ):
                 with self.subTest(draft=draft, files=files):
                     got = plan.plan('pull_request', draft, NEVER, lambda: files)
@@ -303,21 +308,114 @@ class PlanTests(unittest.TestCase):
             raise OSError('api down')
         self.assertEqual(plan.plan('push', '', broken)[:2], (plan.UBUNTU_ONLY, False))
 
-    def test_only_a_successful_merge_group_run_of_the_same_commit_counts(self):
-        import os
-        sha = 'a' * 40
-        def answer(*runs):
-            import json
-            os.environ['CI_PLAN_RUNS_JSON'] = json.dumps({'workflow_runs': list(runs)})
-            try:
-                return plan.passed_merge_group('o/r', sha)
-            finally:
-                del os.environ['CI_PLAN_RUNS_JSON']
-        good = {'id': 5, 'head_sha': sha, 'event': 'merge_group', 'conclusion': 'success'}
-        self.assertEqual(answer(good), 5)
-        self.assertIsNone(answer())
-        for change in ({'head_sha': 'b' * 40}, {'event': 'pull_request'}, {'conclusion': 'failure'}, {'conclusion': None}):
-            self.assertIsNone(answer({**good, **change}), change)
+
+class MergedCommitTests(unittest.TestCase):
+    SHA = 'a' * 40
+    RUN = {'id': 5, 'run_attempt': 2, 'head_sha': SHA, 'event': 'merge_group', 'path': '.github/workflows/checks.yml', 'conclusion': 'failure'}
+
+    def push(self, jobs, *runs):
+        def read_jobs(repo, run, attempt, names):
+            self.assertEqual((repo, attempt, names), ('o/r', 2, gate.GATES))
+            if isinstance(jobs, Exception):
+                raise jobs
+            return jobs
+        with patch.dict(os.environ, CI_PLAN_RUNS_JSON=json.dumps({'workflow_runs': list(runs or [self.RUN])})):
+            return plan.plan('push', '', lambda: plan.passed_merge_group('o/r', self.SHA, read_jobs))
+
+    def assert_runs_everything(self, got):
+        self.assertEqual((got[0], got[1], got[3], got[4]), (plan.UBUNTU_ONLY, False, plan.FULL, plan._flags()))
+
+    def changed(self, name, /, **change):
+        jobs = [dict(job) for job in RECORDED['first try passed']['jobs']]
+        found = [job for job in jobs if job['name'] == name]
+        self.assertEqual(len(found), 1)
+        found[0].update(change)
+        return jobs
+
+    def test_recorded_queue_runs_with_both_gates_green_are_not_repeated(self):
+        for name in ('first try passed', 'second try passed', 'third try passed'):
+            for conclusion in ('success', 'failure', None):
+                with self.subTest(name=name, conclusion=conclusion):
+                    got = self.push(RECORDED[name]['jobs'], {**self.RUN, 'conclusion': conclusion})
+                    self.assertTrue(got[1])
+                    self.assertIn('run 5', got[2])
+
+    def test_recorded_queue_runs_that_did_not_pass_run_everything(self):
+        for name in ('three tries without a runner', 'a job failed', 'second try cancelled part way'):
+            for conclusion in ('success', 'failure', 'cancelled'):
+                with self.subTest(name=name, conclusion=conclusion):
+                    self.assert_runs_everything(self.push(RECORDED[name]['jobs'], {**self.RUN, 'conclusion': conclusion}))
+
+    def test_both_gates_must_be_listed_once_and_green(self):
+        jobs = RECORDED['first try passed']['jobs']
+        for name in gate.GATES:
+            for conclusion in ('failure', 'cancelled', 'skipped', None):
+                with self.subTest(name=name, conclusion=conclusion):
+                    self.assert_runs_everything(self.push(self.changed(name, conclusion=conclusion)))
+            with self.subTest(name=name, listed='never'):
+                self.assert_runs_everything(self.push([job for job in jobs if job['name'] != name]))
+            with self.subTest(name=name, listed='twice'):
+                self.assert_runs_everything(self.push(jobs + [listed(name, 'failure')]))
+            with self.subTest(name=name, listed='as a preview'):
+                self.assert_runs_everything(self.push(self.changed(name, name='Scope preview - ' + name)))
+        self.assert_runs_everything(self.push([]))
+
+    def test_no_unrun_or_failed_job_counts_even_if_the_gates_were_green(self):
+        stopped = listed(FIRST, steps=[{'name': 'Set up job'}], runner_id=1)
+        passed = {name: listed(name, 'success', steps=[{'name': 'Set up job'}], runner_id=1) for name in (FIRST, SECOND, THIRD)}
+        others = [job for job in RECORDED['first try passed']['jobs'] if 'macos-26' not in job['name'] and 'matrix.os' not in job['name']]
+        self.assertTrue(self.push(others + [passed[FIRST]])[1])
+        self.assertTrue(self.push(others + [listed(FIRST), passed[SECOND]])[1])
+        for name, tried in {
+                'real failure': [{**passed[FIRST], 'conclusion': 'failure'}],
+                'real failure and a later pass': [{**passed[FIRST], 'conclusion': 'failure'}, passed[SECOND]],
+                'stopped at its time limit': [stopped],
+                'stopped at its time limit and a later pass': [stopped, passed[SECOND]],
+                'reported as timed out': [{**stopped, 'conclusion': 'timed_out'}],
+                'second try stopped at its time limit': [listed(FIRST), {**stopped, 'name': SECOND}],
+                'no runner and no later try': [listed(FIRST)],
+                'no runner three times': [listed(FIRST), listed(SECOND), listed(THIRD)],
+                'unfinished': [{**stopped, 'status': 'in_progress', 'conclusion': None}],
+                'listed twice': [{**passed[FIRST], 'conclusion': 'failure'}, passed[FIRST]]}.items():
+            with self.subTest(name=name):
+                self.assert_runs_everything(self.push(others + tried))
+        for name in ('Plan the run', 'Race partition 1 (ubuntu-24.04)', UBUNTU):
+            for change in ({'conclusion': 'failure'}, {'conclusion': 'cancelled'}, {'conclusion': 'cancelled', 'steps': [], 'runner_id': 0}):
+                with self.subTest(name=name, change=change):
+                    self.assert_runs_everything(self.push(self.changed(name, **change)))
+        self.assert_runs_everything(self.push([job for job in others + [passed[FIRST]] if job['name'] != 'Plan the run']))
+
+    def test_a_narrowed_run_runs_everything(self):
+        for name in ('BB plugin typecheck', 'Race partition 0 (ubuntu-24.04)', 'Other checks (macos-26)',
+                     'Windows access diagnostics (processes)'):
+            with self.subTest(name=name):
+                self.assert_runs_everything(self.push(self.changed(name, conclusion='skipped')))
+
+    def test_only_a_queue_run_of_checks_on_the_same_commit_counts(self):
+        jobs = RECORDED['first try passed']['jobs']
+        for change in ({'head_sha': 'b' * 40}, {'event': 'pull_request'}, {'event': 'push'}, {'event': 'workflow_dispatch'},
+                       {'path': '.github/workflows/contributions.yml'}, {'path': None}):
+            with self.subTest(change=change):
+                self.assert_runs_everything(self.push(jobs, {**self.RUN, **change}))
+        self.assertTrue(self.push(jobs, {**self.RUN, 'head_sha': 'b' * 40}, self.RUN)[1])
+
+    def test_an_unreadable_answer_runs_everything(self):
+        for error in (subprocess.CalledProcessError(1, 'gh'), ValueError('x'), KeyError('jobs'), TypeError('x')):
+            with self.subTest(error=error):
+                self.assert_runs_everything(self.push(error))
+        self.assert_runs_everything(self.push([], {'message': 'Not Found'}))
+        without_attempt = {key: value for key, value in self.RUN.items() if key != 'run_attempt'}
+        self.assert_runs_everything(self.push(RECORDED['first try passed']['jobs'], without_attempt))
+
+    def test_the_run_is_asked_about_by_commit_and_event_and_never_by_conclusion(self):
+        asked = []
+        def answer(command, text):
+            asked.append(command[-1])
+            return json.dumps({'workflow_runs': [self.RUN]} if len(asked) == 1 else [{'jobs': RECORDED['second try passed']['jobs']}])
+        with patch.object(plan.subprocess, 'check_output', side_effect=answer):
+            self.assertEqual(plan.passed_merge_group('o/r', self.SHA), 5)
+        self.assertEqual(asked, [f'repos/o/r/actions/workflows/checks.yml/runs?event=merge_group&head_sha={self.SHA}&per_page=3',
+                                 'repos/o/r/actions/runs/5/attempts/2/jobs?per_page=100'])
 
 
 class OutputTests(unittest.TestCase):
