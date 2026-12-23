@@ -59,7 +59,12 @@ func TestProgressLedgerContinuity(t *testing.T) {
 }
 
 func TestProgressLedgerUnknownAndWriteFailure(t *testing.T) {
-	for _, data := range []string{"", "{}", "null", `{"version":2}`, `{"version":1,"sources":"a","fingerprint":"b","changedAt":"2030-01-01T00:00:00Z","observedAt":"2029-01-01T00:00:00Z"}`} {
+	for _, data := range []string{
+		"", "{}", "null", `{"version":2}`,
+		`{"version":1,"sources":"a","fingerprint":"b","changedAt":"2030-01-01T00:00:00Z","observedAt":"2029-01-01T00:00:00Z"}`,
+		`{"version":1,"sources":"a","fingerprint":"b","changedAt":"2030-01-01T00:00:00Z","observedAt":"2030-01-01T00:00:00Z","heldNs":-1}`,
+		`{"version":1,"sources":"a","fingerprint":"b","changedAt":"2030-01-01T00:00:00Z","observedAt":"2030-01-01T00:00:00Z","heldNs":1}`,
+	} {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, ProgressName), []byte(data), 0600); err != nil {
 			t.Fatal(err)
