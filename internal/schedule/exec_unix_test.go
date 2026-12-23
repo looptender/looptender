@@ -4,6 +4,7 @@ package schedule
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -216,5 +217,55 @@ func TestProcessExecutorDropsInheritedBillingForClaudeCode(t *testing.T) {
 	}
 	if !strings.Contains(env, "ANTHROPIC_BASE_URL=http://127.0.0.1:47100") {
 		t.Fatal("the routing variable was dropped")
+	}
+}
+
+func TestScheduledSessionsInheritCodexVariablesOnlyWhereTheyDoNotBill(t *testing.T) {
+	const planted = "example-codex-key-value-0000"
+	inherited := map[string]string{"CODEX_API_KEY": planted, "OPENAI_API_KEY": "example-openai-key-value-0000", "ANTHROPIC_BASE_URL": "http://127.0.0.1:47100", "EXAMPLE_UNRELATED": "kept"}
+	for name, value := range inherited {
+		t.Setenv(name, value)
+	}
+	dump := `env > "$(dirname "$0")/env"; `
+	codex := claudeJob(t)
+	codex.Route.Provider = "codex"
+	for name, tc := range map[string]struct {
+		job     Job
+		output  string
+		removed string
+	}{
+		"codex":       {codex, `printf '%s\n' '{"type":"thread.started","thread_id":"example-thread"}' '{"type":"turn.completed","usage":{}}'`, "CODEX_API_KEY"},
+		"claude code": {claudeJob(t), `echo '{"type":"result","subtype":"success","is_error":false}'`, ""},
+		"command":     {commandJob(), `echo '{"summary":{"stoppedAtCap":false}}'`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var cli, record string
+			p := ProcessExecutor{Dir: t.TempDir()}
+			if tc.job.Command != nil {
+				cli, record = commandStandIn(t, dump+tc.output)
+				p.self = cli
+			} else {
+				cli, record = fakeCLI(t, dump+tc.output)
+				p.cli = map[string]string{tc.job.Route.Provider: cli}
+			}
+			res := p.Run(context.Background(), tc.job, func(int) error { return nil })
+			if !res.Completed || strings.Contains(fmt.Sprintf("%+v", res), planted) {
+				t.Fatalf("result %+v", res)
+			}
+			raw, err := os.ReadFile(filepath.Join(filepath.Dir(record), "env"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			env := "\n" + string(raw)
+			for name, value := range inherited {
+				if got := strings.Contains(env, "\n"+name+"="+value+"\n"); got != (name != tc.removed) {
+					t.Errorf("%s inherited: %v", name, got)
+				}
+			}
+			argv, err := os.ReadFile(record)
+			if err != nil || strings.Contains(string(argv), planted) || tc.removed != "" && strings.Contains(env, planted) {
+				t.Errorf("the key reached the session: %v", err)
+			}
+		})
 	}
 }

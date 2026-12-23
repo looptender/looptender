@@ -103,10 +103,19 @@ session starts.
 
 The check does not see a Console login that Claude Code stores itself, a
 project's `.claude/settings.json` or managed settings. Declare such a login
-`metered` on a route with its own account folder. A scheduled Claude Code
-session does not inherit `ANTHROPIC_API_KEY` or the other billing variables from
-the executor's environment; `ANTHROPIC_BASE_URL` is inherited and not checked.
-For a Codex route, only the declared billing is checked.
+`metered` on a route with its own account folder.
+
+#### Billing variables in the executor's environment
+
+A scheduled Claude Code session does not inherit `ANTHROPIC_API_KEY` or the
+other [billing variables](diagnostics.md#billing-variables-a-headless-turn-would-inherit);
+`ANTHROPIC_BASE_URL` is inherited and not checked. A scheduled Codex session does
+not inherit `CODEX_API_KEY`, which Codex would use before the saved login. It
+does inherit `OPENAI_API_KEY`: `codex exec` does not sign in with that variable
+on its own, but a provider in Codex's `config.toml` can name it as its key.
+
+Looptender reads neither `config.toml` nor Codex's login file for a schedule's
+billing, so a Codex route is refused as metered only when it declares it.
 
 Command schedules use no route and are not affected. The reason codes are in
 [the design](design/owned-schedules.md#which-routes-a-schedule-may-use).

@@ -117,7 +117,9 @@ refused as unreadable, because the folder cannot be told. A folder that does not
 exist yet is fine: it holds no settings. The refusal names the file and what to
 remove, never a value from it. This is the owned-schedule check only: loops,
 `validate` and `doctor` still do not read the default folder for billing.
-Codex's files are not read.
+Codex's files are not read. Whatever the route, the executor starts the session
+without the variables that bill it elsewhere, `CODEX_API_KEY` included; the names
+are in `internal/billingenv`.
 
 The check applies at every step that leads to a session:
 

@@ -51,8 +51,11 @@ func (p ProcessExecutor) buildCommand(job Job, promptFile string, base []string)
 		set.Options["effort"] = job.Route.Effort
 	}
 	c := command{argv: spec.Argv(set, "", promptFile), env: envvar.WithoutSupervisorSession(base), spec: spec}
-	if job.Route.Provider == "claude-code" {
+	switch job.Route.Provider {
+	case "claude-code":
 		c.env = billingenv.WithoutBilling(billingenv.Claude, c.env)
+	case "codex":
+		c.env = billingenv.WithoutBilling(billingenv.Codex, c.env)
 	}
 	if spec.AccountEnv != "" && job.Route.AccountDir != "" {
 		c.env = append(c.env, spec.AccountEnv+"="+job.Route.AccountDir)
