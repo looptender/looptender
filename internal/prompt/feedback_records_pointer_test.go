@@ -137,7 +137,7 @@ func TestFeedbackRecordsSetWakeCarriesPointerAndFixedLine(t *testing.T) {
 	onChange := loop
 	onChange.PromptGoalOnChange = true
 	onChange.Prompt = "Continue work."
-	short, err := ComposeWakeOnChange(onChange, func(string, uint64) bool { return true })
+	short, err := ComposeWakeOnChange(onChange, WakeFacts{}, func(string, uint64) bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}

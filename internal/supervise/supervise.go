@@ -1654,6 +1654,7 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 		if err != nil {
 			return false, fmt.Errorf("handoff brief: %w", err)
 		}
+		brief = prompt.WithAgreementChange(brief, state.LoadAgreementSent(t.loop.StateDir))
 		if metered(c.Agent) {
 			t.skipProbe(id, probe.Exact, MeteredNoProbe)
 			note.Tried = append(note.Tried, id)
@@ -2064,6 +2065,7 @@ func (t *tick) switchBack(from string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("switch-back brief: %w", err)
 	}
+	brief = prompt.WithAgreementChange(brief, state.LoadAgreementSent(t.loop.StateDir))
 	var undetermined *session.UndeterminedError
 	if claimed, err := t.claimOther(toAgent); claimed != nil {
 		t.warn("switch-back waits: %v", claimed)
@@ -2223,15 +2225,16 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			}
 			reserved = true
 		}
-		text, err := prompt.ComposeWakeOnChange(loop, func(id string, revision uint64) bool {
+		text, err := prompt.ComposeWakeOnChange(loop, t.wakeFacts(), func(id string, revision uint64) bool {
 			conversation, known := conversationKey(a)
 			form, _ := prompt.ChooseGoalForm(prompt.GoalFacts{Last: t.st.GoalCopy, Target: t.res.Target,
 				Conversation: conversation, ConversationKnown: known, GoalID: id, GoalRevision: revision, Now: t.now})
-			return form == prompt.GoalShort
+			return form == prompt.GoalShort && prompt.WorkingAgreementObserver(loop.StateDir).Revision() == state.LoadAgreementSent(t.loop.StateDir)
 		})
 		if err != nil {
 			return err
 		}
+		text = prompt.WithAgreementChange(text, state.LoadAgreementSent(t.loop.StateDir))
 		if !decide.CarriesAwayLine(d, t.decisionInput) {
 			text = prompt.WithoutAwayLine(text)
 		}
@@ -2566,6 +2569,11 @@ func conversationKey(a adapter.Adapter) (string, bool) {
 }
 
 func (t *tick) noteGoalCopy(m prompt.Message, target, conversation string, returned bool) {
+	if returned && !m.NoticeOnly && m.GoalForm != prompt.GoalShort {
+		if err := state.SaveAgreementSent(t.loop.StateDir, m.Agreement); err != nil {
+			t.warn("%v; the next wake may repeat the working agreement", err)
+		}
+	}
 	switch m.GoalForm {
 	case prompt.GoalFull:
 		t.st.GoalCopy = nil
@@ -3112,16 +3120,12 @@ func (t *tick) observeProgress() (state.Progress, error) {
 	t.progressExisted = previous != nil
 	if previous != nil {
 		t.progressPrevObserved = previous.ObservedAt
-		t.progressCounted = t.now.Sub(previous.ObservedAt)
-		if missed := t.missedTime(); missed > 0 {
-			credited := *previous
-			credited.ChangedAt = credited.ChangedAt.Add(min(missed, t.progressCounted))
-			if credited.ChangedAt.After(t.now) {
-				credited.ChangedAt = t.now
-			}
-			previous = &credited
-			t.progressCounted -= min(missed, t.progressCounted)
-		}
+		elapsed := t.now.Sub(previous.ObservedAt)
+		missed := min(t.missedTime(), elapsed)
+		held := t.ctl.ProgressHeld(t.loop.StateDir, previous.ObservedAt, t.now.Add(-missed), t.now)
+		previous.ChangedAt = previous.ChangedAt.Add(missed)
+		previous.Held += held
+		t.progressCounted = elapsed - missed - held
 	}
 	repositories := state.ProgressRepositories(t.loop.Progress.Repositories)
 	carried := ""

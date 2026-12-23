@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/prompt"
 )
 
 var ErrCap = errors.New("native lanes: at a cap")
@@ -39,6 +40,7 @@ type Request struct {
 	SpentUntil   time.Time
 	AllowedRepos []string
 	OwnFolders   bool
+	Agreement    prompt.WorkingAgreement
 }
 
 var ErrMetered = errors.New("native lanes: a lane does not run on a metered route; its spend would not count against the loop's ceilings")
@@ -175,6 +177,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	if err != nil {
 		return Lane{}, err
 	}
+	prompt = withAgreement(prompt, r.Agreement)
 	prompt += HandoffInstructions(r.ID)
 	laneDir := LaneDir(r.StateDir, r.ID)
 	worktree := filepath.Join(laneDir, worktreeName)

@@ -6,8 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -58,6 +60,63 @@ func TestGeneratedOldPromptSendsCurrentPolicyWithGoalAndTrueSize(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(file); string(b) != old {
 		t.Fatal("prompt file was rewritten")
+	}
+}
+
+func TestReconcileGuidanceFollowsTheLoopsChildren(t *testing.T) {
+	const reconcile = "For a coordinator, reconcile existing direct children"
+	for _, c := range []struct {
+		name  string
+		obs   decide.Observation
+		setup func(*testing.T, *world)
+		want  bool
+	}{
+		{name: "no children"},
+		{name: "a complete empty child list", obs: decide.Observation{DirectChildren: &decide.DirectChildren{Complete: true}}},
+		{name: "an idle child", obs: decide.Observation{HealthyChildren: []string{"thr_fictional"}}, want: true},
+		{name: "an errored child", obs: decide.Observation{ErroredChildren: []string{"thr_fictional"}}, want: true},
+		{name: "lanes enabled", setup: func(t *testing.T, w *world) {
+			if err := nativelane.Enable(w.dir, 1, 1, "codex"); err != nil {
+				t.Fatal(err)
+			}
+		}, want: true},
+		{name: "assignments enabled", setup: func(_ *testing.T, w *world) {
+			w.cfg.Loop.AssignmentCoordination = &config.AssignmentCoordination{Enabled: true}
+		}, want: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t, true, false)
+			file := filepath.Join(t.TempDir(), "prompt.md")
+			raw := []byte(versionOnePrompt(t))
+			if err := os.WriteFile(file, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := prompt.RecordPolicy(file, raw); err != nil {
+				t.Fatal(err)
+			}
+			w.cfg.Loop.Prompt, w.cfg.Loop.PromptFile = "", file
+			if c.setup != nil {
+				c.setup(t, w)
+			}
+			c.obs.State = decide.Idle
+			p := w.primary(c.obs)
+			runTick(t, w, t0)
+			if len(p.sent) != 1 {
+				t.Fatalf("sent %d", len(p.sent))
+			}
+			if !strings.Contains(p.sent[0], currentOnlyPolicy) || strings.Contains(p.sent[0], reconcile) != c.want {
+				t.Fatalf("reconcile guidance sent %v, want %v", !c.want, c.want)
+			}
+		})
+	}
+}
+
+func TestUnverifiedChildrenKeepTheReconcileGuidance(t *testing.T) {
+	for _, unverified := range []bool{false, true} {
+		x := &tick{decisionInput: decide.Input{Obs: decide.Observation{ChildrenUnverified: unverified}}}
+		if x.wakeFacts().NoChildren == unverified {
+			t.Fatalf("unverified %v: %+v", unverified, x.wakeFacts())
+		}
 	}
 }
 

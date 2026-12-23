@@ -258,14 +258,8 @@ func studioCoordinatorGitPath(ctx context.Context, repo string, args ...string) 
 }
 
 func studioTelegramReady() bool {
-	dir, err := resolveTelegramDir("")
-	if err != nil {
-		return false
-	}
-	if _, ok, err := telegram.LoadPairing(dir); err != nil || !ok {
-		return false
-	}
-	return telegram.HasTokenFile(dir) || telegram.TokenFromEnvironment()
+	s := awayTelegramNotices()
+	return s.State != telegram.NoticesNotSetUp && !s.Broken()
 }
 
 func isStudioCoordinatorPath(rest string) bool {
@@ -1451,15 +1445,19 @@ func studioCoordinatorProfileMatches(cfg *config.Config, plan studioCoordinatorP
 	if err != nil || string(raw) != plan.Prompt {
 		return errors.New("its prompt differs from the review")
 	}
-	m, err := prompt.ComposeWake(l)
+	m, err := prompt.ComposeWakeWith(l, studioCoordinatorWakeFacts(plan))
 	if err != nil || m.Text != plan.FirstWake {
 		return errors.New("its first wake differs from the one the review showed")
 	}
 	return nil
 }
 
+func studioCoordinatorWakeFacts(p studioCoordinatorPlan) prompt.WakeFacts {
+	return prompt.WakeFacts{NoChildren: !p.Lanes}
+}
+
 func studioCoordinatorFirstWake(p studioCoordinatorPlan) (string, error) {
-	text, _, _ := prompt.CurrentWording(p.Prompt)
+	text := prompt.CurrentWakeText(p.Prompt, studioCoordinatorWakeFacts(p))
 	m, err := prompt.ComposeGoal(config.Loop{Name: p.Loop, StateDir: p.StateDir, PromptFile: "prompt.md", Progress: config.Progress{Repositories: []string{p.Repo}}}, text)
 	if err != nil {
 		return "", coordinatorProblem("project", "The first wake cannot be composed: %v.", err)

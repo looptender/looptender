@@ -265,6 +265,10 @@ func TestStudioCoordinatorLaunchHappyPath(t *testing.T) {
 	if show.Agreement == nil || show.Agreement.AnsweredFrom != "studio" || show.Agreement.Goal != "Ship the fictional example." {
 		t.Fatalf("agreement %+v", show)
 	}
+	wake, err := composeWakeForTest(cfg.Loop)
+	if err != nil || wake.Text != p.FirstMessage || wake.Agreement == "" || strings.Count(wake.Text, "Preset: Standard") != 1 {
+		t.Fatalf("the first wake repeats or loses the agreement: %+v %v", wake, err)
+	}
 	rec := x.launches(t)
 	if len(rec.Entries) != 1 || rec.Entries[0].Outcome != coordinatorLaunchDone || rec.Entries[0].Loop != p.Loop || rec.Entries[0].Digest == "" {
 		t.Fatalf("launch record %+v", rec)

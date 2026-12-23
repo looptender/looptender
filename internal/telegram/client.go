@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,6 +29,7 @@ var (
 	ErrInvalidConfig = errors.New("telegram: invalid configuration")
 	ErrTransport     = errors.New("telegram: transport request failed")
 	ErrProtocol      = errors.New("telegram: unexpected API response")
+	ErrNotSent       = errors.New("no connection was made, so nothing was sent")
 )
 
 type APIError struct {
@@ -43,6 +46,21 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("telegram: %s rejected (http %d, code %d)", e.Method, e.HTTPStatus, e.ErrorCode)
 }
 
+func NotDelivered(err error) bool {
+	if errors.Is(err, ErrNotSent) || errors.Is(err, ErrInvalidConfig) {
+		return true
+	}
+	var api *APIError
+	if !errors.As(err, &api) {
+		return false
+	}
+	code := api.HTTPStatus
+	if code >= 200 && code < 300 {
+		code = api.ErrorCode
+	}
+	return code >= 400 && code < 500 && code != http.StatusRequestTimeout
+}
+
 type ClientConfig struct {
 	Token      string
 	BaseURL    string
@@ -54,6 +72,7 @@ type Client struct {
 	token   string
 	baseURL string
 	http    *http.Client
+	observe func(method string, payload any, err error)
 }
 
 func NewClient(cfg ClientConfig) (*Client, error) {
@@ -316,6 +335,14 @@ func (c *Client) CreateForumTopic(ctx context.Context, chatID int64, name string
 }
 
 func (c *Client) call(ctx context.Context, method string, payload any, out any) error {
+	err := c.request(ctx, method, payload, out)
+	if c.observe != nil {
+		c.observe(method, payload, err)
+	}
+	return err
+}
+
+func (c *Client) request(ctx context.Context, method string, payload any, out any) error {
 	var body io.Reader
 	if payload != nil {
 		b, err := json.Marshal(payload)
@@ -325,6 +352,12 @@ func (c *Client) call(ctx context.Context, method string, payload any, out any) 
 		body = bytes.NewReader(b)
 	}
 	endpoint := c.baseURL + "/bot" + c.token + "/" + method
+	var asked, connected atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GetConn:      func(string) { asked.Store(true) },
+		GotConn:      func(httptrace.GotConnInfo) { connected.Store(true) },
+		WroteHeaders: func() { connected.Store(true) },
+	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, body)
 	if err != nil {
 		return fmt.Errorf("%w: build %s request", ErrTransport, method)
@@ -334,6 +367,12 @@ func (c *Client) call(ctx context.Context, method string, payload any, out any) 
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
+		if asked.Load() && !connected.Load() {
+			if cause := ctx.Err(); cause != nil {
+				return fmt.Errorf("%w: %s: %w: %w", ErrTransport, method, ErrNotSent, cause)
+			}
+			return fmt.Errorf("%w: %s: %w", ErrTransport, method, ErrNotSent)
+		}
 		if errors.Is(err, context.Canceled) {
 			return fmt.Errorf("%w: %s: %w", ErrTransport, method, context.Canceled)
 		}

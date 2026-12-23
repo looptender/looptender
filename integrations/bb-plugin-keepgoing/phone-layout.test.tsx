@@ -71,7 +71,7 @@ test("phone rules: 44 px targets and readable text under a coarse pointer or nar
   } finally { done(ui.summary, ui.details); }
 });
 
-test("expanded banner: reason and Pause first, full-width under the text; the rest behind Details, closed on a phone and open on a wide screen", async () => {
+test("expanded banner: reason and Pause first, full-width under the text; the rest behind Details, closed on a phone and on a wide screen", async () => {
   const l = loop({ controlState: "enabled" }, { disk: { level: "low", message: "the volume that holds the state directory is filling" } });
   phone = true;
   const narrow = mount([l]);
@@ -86,7 +86,7 @@ test("expanded banner: reason and Pause first, full-width under the text; the re
   } finally { done(narrow.summary, narrow.details); }
   phone = false;
   const wide = mount([l]);
-  try { const section = await wide.details.findByRole("region", { name: "Loop example-loop" }); assert.equal((section.querySelector("details") as HTMLDetailsElement).open, true); } finally { done(wide.summary, wide.details); phone = true; }
+  try { const section = await wide.details.findByRole("region", { name: "Loop example-loop" }); assert.equal((section.querySelector("details") as HTMLDetailsElement).open, false); } finally { done(wide.summary, wide.details); phone = true; }
 });
 
 test("long names, versions and paths wrap: every text container allows a break anywhere, and the resume command can shrink", async () => {
@@ -116,7 +116,7 @@ test("long names, versions and paths wrap: every text container allows a break a
     const sentence = section.querySelector(".kg-actions .kg-t") as HTMLElement;
     assert.match(sentence.textContent ?? "", /^Held for you\. Resume it in Looptender Studio's Needs you list \(looptender panel --studio, opened outside BB\), or from a terminal outside BB with looptender resume\./);
     assert.equal(sentence.style.overflowWrap, "anywhere"); assert.equal(sentence.style.minWidth, "0px");
-    assert.equal((section.querySelector("details code") as HTMLElement).textContent?.startsWith("looptender resume -c "), true);
+    assert.equal((section.querySelector("ul[aria-label='Needs you'] code") as HTMLElement).textContent?.startsWith("looptender resume -c "), true);
     assert.equal((section.querySelector("details ul") as HTMLElement).style.overflowWrap, "anywhere");
   } finally { done(ui.summary, ui.details); }
 });

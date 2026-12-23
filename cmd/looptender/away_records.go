@@ -105,7 +105,7 @@ func awayTelegramChannel() (awayChannel, bool) {
 		if err != nil {
 			return err
 		}
-		client, err := telegram.NewClient(telegram.ClientConfig{Token: token, BaseURL: strings.TrimSpace(os.Getenv(telegram.APIURLEnv))})
+		client, err := telegram.NewNoticeClient(dir, rec.AllowedChatID, telegram.ClientConfig{Token: token, BaseURL: strings.TrimSpace(os.Getenv(telegram.APIURLEnv))})
 		if err != nil {
 			return err
 		}
@@ -310,6 +310,8 @@ func awayBuildSummary(ctx context.Context, r away.Record, directory string, now 
 	queued, readable := awayQueued(r.ID)
 	s := away.Build(r, loops, awayApprovals(refs, r), now).WithQuestions(queued, readable)
 	s.Progress = awayLoadProgressBar(r)
+	s.TelegramNotices, _ = telegramNoticesText(awayTelegramNotices())
+	s = s.WithPermissionNotices(awayPermissionRows(r, now))
 	if err != nil {
 		s.Unread = append(s.Unread, "the loop registry")
 		s.UnreadLoops = -1
@@ -549,6 +551,15 @@ func awaySummaryText(s away.Summary) string {
 	}
 	if s.ForwardsFolded > 0 {
 		b.WriteString(awayForwardsFoldedText(s.ForwardsFolded) + "\n")
+	}
+	if s.TelegramNotices != "" {
+		b.WriteString(s.TelegramNotices + "\n")
+	}
+	for _, row := range s.PermissionNotices {
+		b.WriteString(awayPermissionText(row) + "\n")
+	}
+	if n := s.PermissionNoticesOmitted; n > 0 {
+		fmt.Fprintf(&b, "%d more permission prompt %s not listed\n", n, plural(n, "line is", "lines are"))
 	}
 	if len(s.NeedsYou) > 0 || s.Approvals > 0 || len(s.Questions) > 0 {
 		b.WriteString("\nNeeds you\n")
