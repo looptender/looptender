@@ -703,7 +703,7 @@ func cortexImportReview(e env, cfgPath, run, accept, edit, reject, digest string
 				break
 			}
 		}
-		if run == "" && (accept != "" || edit != "" || reject != "" || acceptRemaining) {
+		if run == "" && (accept != "" || edit != "" || acceptRemaining) {
 			e.errf("cortex import review refused, nothing written: no import has a proposal left to review; name one with --run")
 			return exitFailed
 		}
