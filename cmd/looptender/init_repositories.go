@@ -62,6 +62,17 @@ func predecessorLaneProgress(succeeds string) (bool, int, bool) {
 	return pred.Loop.Progress.Lanes, pred.Loop.Progress.LaneExtensions, true
 }
 
+func predecessorLaneSlots(succeeds string) int {
+	if succeeds == "" {
+		return 0
+	}
+	pred, err := config.Load(succeeds)
+	if err != nil {
+		return 0
+	}
+	return pred.Loop.Progress.LaneSlots
+}
+
 type repositoryFlags []string
 
 func (r *repositoryFlags) String() string { return strings.Join(*r, ",") }

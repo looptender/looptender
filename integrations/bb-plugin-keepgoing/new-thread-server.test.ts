@@ -360,16 +360,16 @@ test("Add to Looptender's preview is refused for a thread a registered loop alre
 });
 
 test("reviewer's chain: a lost create left a registry entry whose loop is gone; an unrelated thread can still be set up, from the card and from chat", async () => {
-  const gone = { recognized: [], complete: false, undetermined: 1 };
+  const gone = { recognized: [], complete: false, unreadable: [{ registryId: "loop_0123456789abcdef0123456789abcdef", kind: "missing" }] };
   const w = await world({ registered: gone, agentAdd: true });
   try {
     w.environment.status = "ready"; w.thread.status = "idle";
     const preview = setupResult.parse(await w.harness.behavior.callRpc("setup", { action: "preview", threadId: "thr_new", name: "example-unrelated", task: "Fictional task for an unrelated thread." }));
     assert.equal(preview.ok, true, "one unreadable entry never blocks setup device-wide");
-    const discovered = await w.harness.behavior.callRpc("discoverAttachable", { threadId: "thr_new" }) as { recognition: { undetermined?: number } };
-    assert.equal(discovered.recognition.undetermined, 1);
+    const discovered = await w.harness.behavior.callRpc("discoverAttachable", { threadId: "thr_new" }) as { recognition: typeof gone };
+    assert.deepEqual(discovered.recognition, gone);
     const added = await w.harness.behavior.callAgentTool("looptender_add_this_thread", {}, { threadId: "thr_new", projectId: "proj_example" });
-    assert.match(toolText(added), /^Added this thread to Looptender.*1 registered loop on this device could not be read.*looptender registry remove --id <id>/);
+    assert.match(toolText(added), /^Added this thread to Looptender.*1 registered loop on this device has no files left, so it cannot act on this thread\..*looptender client status --id <id>/);
   } finally { await w.done(); }
 });
 

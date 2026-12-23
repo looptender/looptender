@@ -20,6 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/contextimport"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/coordname"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/loopcontext"
 	"github.com/looptender/looptender/internal/prompt"
@@ -80,6 +81,7 @@ type initOptions struct {
 	noIdleSpacing                                        bool
 	laneProgress                                         bool
 	laneExtensions                                       int
+	laneSlots                                            int
 	idleSpacing                                          initIdleSpacing
 
 	role            string
@@ -184,6 +186,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.BoolVar(&o.advanced, "advanced", false, "on a terminal, ask every setup question instead of the short four")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "preview the resolved setup without writing files")
 	fs.BoolVar(&o.noIdleSpacing, "no-idle-spacing", false, "leave progress.idle_spacing out of the new configuration: an idle session is then woken at every eligible check (setup otherwise writes first 10m, max 50m)")
+	fs.IntVar(&o.laneSlots, "lane-slots", 0, fmt.Sprintf("opt in: how many lanes this coordinator is expected to keep busy, %d to %d (progress.lane_slots); an idle coordinator is told once per change in its working lanes that slots are free. The notice grants nothing. With --succeeds, the continued loop's number is carried unless this is given", decide.MinLaneSlots, decide.MaxLaneSlots))
 	fs.BoolVar(&o.laneProgress, "lane-progress", false, "opt in: also count a lane starting or finishing a turn as progress for --no-progress-timeout, a bounded number of times without Git progress (progress.lanes; for a coordinator whose lanes do the work; with --succeeds, the continued loop's setting is carried)")
 	fs.BoolVar(&o.allowShare, "allow-second-loop", false, "set up this loop even though another enabled loop supervises the same session")
 	fs.BoolVar(&o.confirmSecondAccount, "confirm-second-account", false, "confirm configuring more than one subscription account of the same provider (may conflict with provider terms)")
@@ -416,6 +419,9 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fmt.Fprintln(e.stdout, o.idleSpacing.Text)
 	if o.noProgressTimeout > 0 {
 		fmt.Fprintf(e.stdout, "No-progress timeout: %s without verified Git changes (includes downtime; resume does not reset)\n", o.noProgressTimeout)
+	}
+	if o.laneSlots > 0 {
+		fmt.Fprintf(e.stdout, "Lane slots: %d; an idle coordinator with fewer lanes working is told once per change in its working lanes\n", o.laneSlots)
 	}
 	if o.laneProgress {
 		fmt.Fprintf(e.stdout, "Lane progress: on; a lane starting or finishing a turn extends the no-progress timeout, at most %d time(s) without Git progress\n", config.Progress{Lanes: true, LaneExtensions: o.laneExtensions}.LaneExtensionsAllowed())
@@ -829,6 +835,12 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	if _, err := state.FingerprintContext(ctx, []string{o.project}); err != nil {
 		return fail(fmt.Errorf("project needs readable Git worktree metadata and an initial commit: %w; %s", err, initGitRemedy))
 	}
+	if o.laneSlots == 0 {
+		o.laneSlots = predecessorLaneSlots(o.succeeds)
+	}
+	if o.laneSlots != 0 && (o.laneSlots < decide.MinLaneSlots || o.laneSlots > decide.MaxLaneSlots) {
+		return fail(fmt.Errorf("--lane-slots must be from %d to %d", decide.MinLaneSlots, decide.MaxLaneSlots))
+	}
 	if lanes, extensions, ok := predecessorLaneProgress(o.succeeds); ok && lanes {
 		o.laneProgress, o.laneExtensions = true, extensions
 	}
@@ -1013,7 +1025,7 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	var spacing *config.IdleSpacing
 	spacing, o.idleSpacing = setupIdleSpacing(o.noIdleSpacing, false)
 	loop := map[string]any{"name": o.name, "state_dir": filepath.Join(o.directory, "state"), "adapter": primary.Adapter, "provider": primary.Provider, "group": primary.Group, "prompt_file": "prompt.md",
-		"progress": config.Progress{Repositories: repositoryPaths(o.repositories), StallAfter: config.Duration{Duration: o.stall}, MinWakeInterval: config.Duration{Duration: o.wake}, MaxNudges: o.nudges, IdleSpacing: spacing, Lanes: o.laneProgress, LaneExtensions: o.laneExtensions},
+		"progress": config.Progress{Repositories: repositoryPaths(o.repositories), StallAfter: config.Duration{Duration: o.stall}, MinWakeInterval: config.Duration{Duration: o.wake}, MaxNudges: o.nudges, IdleSpacing: spacing, Lanes: o.laneProgress, LaneExtensions: o.laneExtensions, LaneSlots: o.laneSlots},
 		"errors":   map[string]any{"max_reprompts": o.reprompts, "backoff": o.backoff.String(), "failover_on": []string{}}, "daemon": config.Daemon{Interval: config.Duration{Duration: o.interval}}}
 	if primary.Account != "" {
 		loop["account"] = primary.Account

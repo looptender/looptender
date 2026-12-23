@@ -29,6 +29,7 @@ var frozenPolicyHeads = []string{
 	"f6915787e82dfd4e2de5f396f30cdaeab7789371e6376cac1fbf543e25a5c35f",
 	"127b83a7ada7b4cc8a1bf407d298bdec3d9673d5bd7928cf773afa7907fc2014",
 	"af78ca8dd036b10f5073717684de2339235ff670a373772f84e21f1a1e657e45",
+	"fe6eca8931719cd69b297785da8ac629e6655481bc90c4a1bcb7852ecc043a6e",
 }
 
 func TestDecisionRecordGuidanceReachesOnlyFollowingPrompts(t *testing.T) {
@@ -693,13 +694,13 @@ func TestVersion15AddsOnlyLaneTrigger(t *testing.T) {
 
 func TestVersion15ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 	task := "Fictional coordinator task.\nTask:\nKeep this line."
-	if got := GeneratedPrompt(unixPrefix, quotedCfg, task); strings.Count(got, laneTrigger) != 1 {
+	if got := GeneratedPrompt(unixPrefix, quotedCfg, task); strings.Count(got, laneTriggerV17) != 1 {
 		t.Fatal("new setup prompt lacks the lane trigger")
 	}
 	for v := 1; v < 15; v++ {
 		old := GeneratedPromptVersion(v, unixPrefix, quotedCfg, task)
 		loop := writePrompt(t, old, true)
-		if got := sent(t, loop); strings.Count(got, laneTrigger) != 1 || !strings.HasSuffix(got, "Task:\n"+task) {
+		if got := sent(t, loop); strings.Count(got, laneTriggerV17) != 1 || !strings.HasSuffix(got, "Task:\n"+task) {
 			t.Fatal("recorded prompt did not follow version 15", v)
 		}
 		if raw, _ := os.ReadFile(loop.PromptFile); string(raw) != old {
@@ -741,6 +742,29 @@ func TestVersion16ChangesOnlyTheReviewedSentences(t *testing.T) {
 	}
 	if len(current) > len(old) || len(strings.Fields(current)) > len(strings.Fields(old)) {
 		t.Fatalf("version 16 is longer: %d bytes, %d words; version 15 is %d bytes, %d words", len(current), len(strings.Fields(current)), len(old), len(strings.Fields(old)))
+	}
+}
+
+const laneTriggerV17 = "Where delegation is authorized and you are busy, open a lane straight away for a separate, already authorized item that is ready to start instead of leaving it on a list. Hold back if it overlaps open work, it needs a person's decision, or finished work is waiting for your own review. Work that waits only for CI, a runner or a merge queue is no reason to hold back. "
+
+func TestVersion17ChangesOnlyTheHoldBackRule(t *testing.T) {
+	if CurrentPolicyVersion() < 17 {
+		t.Fatal("expected policy version 17 or later")
+	}
+	old, current := policyHeads[15], policyHeads[16]
+	if strings.Count(old, laneTrigger) != 1 || current != strings.Replace(old, laneTrigger, laneTriggerV17, 1) {
+		t.Fatal("version 17 changed more than the hold-back rule")
+	}
+}
+
+func TestVersion17ReachesARecordedVersion16Prompt(t *testing.T) {
+	task := "Fictional coordinator task."
+	old := GeneratedPromptVersion(16, unixPrefix, quotedCfg, task)
+	if got := sent(t, writePrompt(t, old, true)); strings.Count(got, laneTriggerV17) != 1 || strings.Contains(got, laneTrigger) || !strings.HasSuffix(got, "Task:\n"+task) {
+		t.Fatal("recorded version 16 prompt did not follow version 17")
+	}
+	if got := sent(t, writePrompt(t, old, false)); got != strings.TrimSpace(old) {
+		t.Fatal("unrecorded version 16 prompt upgraded")
 	}
 }
 
