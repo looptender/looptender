@@ -4,6 +4,7 @@ package schedule
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,6 +56,40 @@ func TestProcessExecutorRunsTheRouteHeadless(t *testing.T) {
 	if strings.Contains(got, "--resume") {
 		t.Error("a scheduled run resumed a session")
 	}
+}
+
+func TestARouteWithNoAccountFolderRunsInTheDefaultClaudeFolder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	if err := os.Unsetenv("CLAUDE_CONFIG_DIR"); err != nil {
+		t.Fatal(err)
+	}
+	folderOfSession := func() string {
+		cli, record := fakeCLI(t, `echo "${CLAUDE_CONFIG_DIR-$HOME/.claude}" > "$(dirname "$0")/folder"; echo '{"type":"result","subtype":"success","is_error":false}'`)
+		job := claudeJob(t)
+		job.Route.AccountDir = ""
+		p := ProcessExecutor{Dir: t.TempDir(), cli: map[string]string{"claude-code": cli}}
+		if res := p.Run(context.Background(), job, func(int) error { return nil }); !res.Completed {
+			t.Fatalf("result %+v", res)
+		}
+		raw, err := os.ReadFile(filepath.Join(filepath.Dir(record), "folder"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(raw))
+	}
+	check := func(want string, fromVariable bool) {
+		t.Helper()
+		dir, variable, err := DefaultClaudeFolder()
+		session := folderOfSession()
+		if err != nil || dir != want || variable != fromVariable || session != want {
+			t.Fatalf("checked %q (%v, %v), the session used %q, want %q", dir, variable, err, session, want)
+		}
+	}
+	check(filepath.Join(home, ".claude"), false)
+	t.Setenv("CLAUDE_CONFIG_DIR", "/private/example/inherited")
+	check("/private/example/inherited", true)
 }
 
 func TestProcessExecutorReadsOnlyStructuredResults(t *testing.T) {
@@ -182,5 +217,55 @@ func TestProcessExecutorDropsInheritedBillingForClaudeCode(t *testing.T) {
 	}
 	if !strings.Contains(env, "ANTHROPIC_BASE_URL=http://127.0.0.1:47100") {
 		t.Fatal("the routing variable was dropped")
+	}
+}
+
+func TestScheduledSessionsInheritCodexVariablesOnlyWhereTheyDoNotBill(t *testing.T) {
+	const planted = "example-codex-key-value-0000"
+	inherited := map[string]string{"CODEX_API_KEY": planted, "OPENAI_API_KEY": "example-openai-key-value-0000", "ANTHROPIC_BASE_URL": "http://127.0.0.1:47100", "EXAMPLE_UNRELATED": "kept"}
+	for name, value := range inherited {
+		t.Setenv(name, value)
+	}
+	dump := `env > "$(dirname "$0")/env"; `
+	codex := claudeJob(t)
+	codex.Route.Provider = "codex"
+	for name, tc := range map[string]struct {
+		job     Job
+		output  string
+		removed string
+	}{
+		"codex":       {codex, `printf '%s\n' '{"type":"thread.started","thread_id":"example-thread"}' '{"type":"turn.completed","usage":{}}'`, "CODEX_API_KEY"},
+		"claude code": {claudeJob(t), `echo '{"type":"result","subtype":"success","is_error":false}'`, ""},
+		"command":     {commandJob(), `echo '{"summary":{"stoppedAtCap":false}}'`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var cli, record string
+			p := ProcessExecutor{Dir: t.TempDir()}
+			if tc.job.Command != nil {
+				cli, record = commandStandIn(t, dump+tc.output)
+				p.self = cli
+			} else {
+				cli, record = fakeCLI(t, dump+tc.output)
+				p.cli = map[string]string{tc.job.Route.Provider: cli}
+			}
+			res := p.Run(context.Background(), tc.job, func(int) error { return nil })
+			if !res.Completed || strings.Contains(fmt.Sprintf("%+v", res), planted) {
+				t.Fatalf("result %+v", res)
+			}
+			raw, err := os.ReadFile(filepath.Join(filepath.Dir(record), "env"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			env := "\n" + string(raw)
+			for name, value := range inherited {
+				if got := strings.Contains(env, "\n"+name+"="+value+"\n"); got != (name != tc.removed) {
+					t.Errorf("%s inherited: %v", name, got)
+				}
+			}
+			argv, err := os.ReadFile(record)
+			if err != nil || strings.Contains(string(argv), planted) || tc.removed != "" && strings.Contains(env, planted) {
+				t.Errorf("the key reached the session: %v", err)
+			}
+		})
 	}
 }
