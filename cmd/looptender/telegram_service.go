@@ -16,6 +16,7 @@ import (
 
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/telegram"
 )
 
@@ -45,12 +46,79 @@ func telegramPollerRunning(dir string) (bool, error) {
 }
 
 type telegramServicePlan struct {
-	Kind    string
-	File    string
-	Body    []byte
-	Install [][]string
-	Remove  [][]string
-	Target  string
+	Kind       string
+	File       string
+	Body       []byte
+	Install    [][]string
+	Remove     [][]string
+	Target     string
+	Background string
+}
+
+func telegramLaunchdPrint(target string) (int, error) {
+	_, err := telegramServiceRun([]string{"launchctl", "print", target})
+	var exit interface{ ExitCode() int }
+	if errors.As(err, &exit) {
+		return exit.ExitCode(), nil
+	}
+	return 0, err
+}
+
+func telegramUnloadBackground(ctx context.Context, target string) bool {
+	if launchdTargetState(telegramLaunchdPrint, target) != serviceLoaded {
+		return true
+	}
+	_, _ = telegramServiceRun([]string{"launchctl", "bootout", target})
+	for try := 1; launchdTargetState(telegramLaunchdPrint, target) != serviceAbsent; try++ {
+		if try >= telegramBootstrapAttempts || telegramServiceSleep(ctx, telegramBootstrapWait) != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func telegramReplaceable(path string) bool {
+	st, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	if err != nil || !st.Mode().IsRegular() {
+		return false
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	args := launchdProgramArguments(body)
+	return bytes.Contains(body, []byte("<string>"+telegramServiceLabel+"</string>")) && len(args) >= 3 && args[1] == "telegram" && args[2] == "poll"
+}
+
+func telegramServiceFlags(args []string) string {
+	flags := ""
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--dir" || args[i] == "--registry" {
+			flags += " " + args[i] + " " + shellQuote(args[i+1])
+			i++
+		}
+	}
+	return flags
+}
+
+func telegramServiceState() (state, command string) {
+	home, err := os.UserHomeDir()
+	if err != nil || telegramServiceGOOS != "darwin" {
+		return serviceUnknown, ""
+	}
+	plan, err := telegramServiceFor(telegramServiceGOOS, home, telegramServiceUID(), "looptender", nil)
+	if err != nil {
+		return serviceUnknown, ""
+	}
+	body, err := os.ReadFile(plan.File)
+	if err != nil {
+		return serviceUnknown, ""
+	}
+	return launchdServiceState(telegramLaunchdPrint, telegramServiceUID(), telegramServiceLabel),
+		"looptender telegram service install" + telegramServiceFlags(launchdProgramArguments(body))
 }
 
 func telegramServiceFor(goos, home string, uid int, exe string, extra []string) (telegramServicePlan, error) {
@@ -58,7 +126,8 @@ func telegramServiceFor(goos, home string, uid int, exe string, extra []string) 
 	switch goos {
 	case "darwin":
 		file := filepath.Join(home, "Library", "LaunchAgents", telegramServiceLabel+".plist")
-		target := fmt.Sprintf("user/%d/%s", uid, telegramServiceLabel)
+		target := launchdLoginDomain(uid) + "/" + telegramServiceLabel
+		background := launchdBackgroundDomain(uid) + "/" + telegramServiceLabel
 		esc := func(v string) string {
 			var b strings.Builder
 			_ = xml.EscapeText(&b, []byte(v))
@@ -73,7 +142,6 @@ func telegramServiceFor(goos, home string, uid int, exe string, extra []string) 
 <plist version="1.0"><dict>
 <key>Label</key><string>` + telegramServiceLabel + `</string>
 <key>ProgramArguments</key><array>` + a.String() + `</array>
-<key>LimitLoadToSessionType</key><string>Background</string>
 <key>RunAtLoad</key><true/>
 <key>KeepAlive</key><true/>
 <key>ThrottleInterval</key><integer>60</integer>
@@ -81,9 +149,9 @@ func telegramServiceFor(goos, home string, uid int, exe string, extra []string) 
 <key>StandardErrorPath</key><string>/dev/null</string>
 </dict></plist>
 `)
-		return telegramServicePlan{Kind: "launchd", File: file, Body: body, Target: target,
-			Install: [][]string{{"launchctl", "bootstrap", fmt.Sprintf("user/%d", uid), file}},
-			Remove:  [][]string{{"launchctl", "bootout", target}}}, nil
+		return telegramServicePlan{Kind: "launchd", File: file, Body: body, Target: target, Background: background,
+			Install: [][]string{{"launchctl", "bootstrap", launchdLoginDomain(uid), file}},
+			Remove:  [][]string{{"launchctl", "bootout", target}, {"launchctl", "bootout", background}}}, nil
 	case "linux":
 		file := filepath.Join(home, ".config", "systemd", "user", telegramServiceUnit)
 		q := make([]string, len(args))
@@ -161,11 +229,27 @@ func telegramServiceCommand(e env, args []string) int {
 			}
 			return exitOK
 		}
+		write := writeServiceFile
+		if plan.Kind == "launchd" {
+			if !telegramReplaceable(plan.File) {
+				e.errf("telegram service install refused, nothing changed: %s exists and is not a Telegram poller property list this command wrote; look at it and move it away first", plan.File)
+				return exitFailed
+			}
+			write = func(path string, b []byte) error { return snapshot.WriteFileAtomic(path, b, 0o600, false) }
+			if launchdTargetState(telegramLaunchdPrint, launchdLoginDomain(telegramServiceUID())) == serviceAbsent {
+				e.errf("telegram service install refused, nothing changed: this user is not logged in at the Mac's own screen, and the service runs in that login session; log in there, then run it again")
+				return exitFailed
+			}
+			if !telegramUnloadBackground(e.ctx, plan.Background) {
+				e.errf("telegram service install stopped, no file changed: the copy an earlier install loaded (%s) is still loaded, and a second one must not start beside it. Run the same command again in a minute", plan.Background)
+				return exitFailed
+			}
+		}
 		if err := os.MkdirAll(filepath.Dir(plan.File), 0o700); err != nil {
 			e.errf("telegram service install: %v", err)
 			return exitFailed
 		}
-		if err := writeServiceFile(plan.File, plan.Body); err != nil {
+		if err := write(plan.File, plan.Body); err != nil {
 			e.errf("telegram service install: the service file could not be written: %v", err)
 			return exitFailed
 		}
@@ -223,7 +307,14 @@ func telegramServiceCommand(e env, args []string) int {
 		return exitOK
 	case "status":
 		_, statErr := os.Stat(plan.File)
+		state, command := telegramServiceState()
 		switch {
+		case statErr == nil && state == serviceLoaded:
+			fmt.Fprintf(e.stdout, "Service: installed and loaded (%s)\n", plan.File)
+		case statErr == nil && state == serviceLoadedUntilRestart:
+			fmt.Fprintf(e.stdout, "Service: installed and loaded by an earlier version, but not expected to load again after a restart (%s). Install it again, yourself, in Terminal: %s\n", plan.File, command)
+		case statErr == nil && state == serviceAbsent:
+			fmt.Fprintf(e.stdout, "Service: installed but not loaded, for example after a restart (%s). Load it yourself, in Terminal: %s\n", plan.File, command)
 		case statErr == nil:
 			fmt.Fprintf(e.stdout, "Service: installed (%s; service file present, manager health unverified)\n", plan.File)
 		case errors.Is(statErr, os.ErrNotExist):
@@ -231,7 +322,7 @@ func telegramServiceCommand(e env, args []string) int {
 		default:
 			fmt.Fprintln(e.stdout, "Service: unknown (service file could not be inspected)")
 		}
-		printTelegramPollerGuidance(e.stdout, dir)
+		printTelegramPollerGuidance(e.stdout, dir, false)
 		if running, err := telegramPollerRunning(dir); err == nil && !running {
 			if last := readPollerExit(dir); last != "" {
 				fmt.Fprintf(e.stdout, "Last exit: %s\n", last)

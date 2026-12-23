@@ -1303,6 +1303,7 @@
     switch (svc) {
       case "loaded": return "service loaded";
       case "not_installed": return "service not installed";
+      case "loaded_until_restart": return "service loaded until restart";
       case "absent": return "service not loaded";
       case "partial": return "service partially loaded";
       case "unknown": return "service status unknown";

@@ -31,12 +31,20 @@ func doctorTelegram(r *doctorReport, selectedDirectory string) {
 }
 
 func doctorTelegramPoller(r *doctorReport, dir string) {
+	state, command := telegramServiceState()
+	if state == serviceLoadedUntilRestart {
+		r.add("telegram.service", "warning", "The Telegram poller's service was loaded by an earlier version and is not expected to load again after a restart.", "Install it again, yourself, in Terminal: "+command)
+	}
 	switch v := telegramPollerStatus(dir); v.State {
 	case pollerCurrent:
 		r.add("telegram.poller", "ok", "A Telegram poller is running on the installed build, so Resume, Pause and Stop from the phone are read.", "")
 		return
 	case pollerOlder:
 		r.add("telegram.poller", "warning", "A Telegram poller is running, but "+telegramPollerOlderText(v)+".", "Restart it so the phone's commands reach the installed build.")
+		return
+	}
+	if state == serviceAbsent {
+		r.add("telegram.poller", "warning", "The Telegram poller's service is installed but not loaded, for example after a restart: taps on the phone do nothing until it runs.", "Load it yourself, in Terminal: "+command)
 		return
 	}
 	r.add("telegram.poller", "warning", "No Telegram poller is running: taps on the phone do nothing until one runs.", "Run looptender telegram service install once (yourself, in Terminal), or looptender telegram poll in a terminal.")

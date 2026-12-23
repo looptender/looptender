@@ -123,17 +123,14 @@ func telegramPollerRestart(dir string) string {
 		return "systemctl --user restart " + plan.Target
 	}
 	args := launchdProgramArguments(body)
-	if len(args) > 0 && sameExecutable(args[0], telegramInstalledExecutable()) {
-		return "launchctl kickstart -k user/$(id -u)/" + telegramServiceLabel
+	install := "looptender telegram service install" + telegramServiceFlags(args)
+	switch {
+	case len(args) == 0 || !sameExecutable(args[0], telegramInstalledExecutable()):
+		return "looptender telegram service uninstall && " + install
+	case launchdBackgroundOnly(body):
+		return install
 	}
-	cmd := "looptender telegram service uninstall && looptender telegram service install"
-	for i := 0; i+1 < len(args); i++ {
-		if args[i] == "--dir" || args[i] == "--registry" {
-			cmd += " " + args[i] + " " + shellQuote(args[i+1])
-			i++
-		}
-	}
-	return cmd
+	return "launchctl kickstart -k gui/$(id -u)/" + telegramServiceLabel
 }
 
 var telegramInstalledExecutable = func() string {
