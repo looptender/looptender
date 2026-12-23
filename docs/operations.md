@@ -163,6 +163,15 @@ A shorter failure is not reported, only counted, and neither is an agent that is
 
 Other failed checks, such as a send or stop that failed or Git progress that could not be read, still send one `error` report each. Through v0.5.0 so did every check that could not read the agent, and a state that read `unknown` was neither counted nor reported.
 
+### When the agent stays pending
+
+Unreleased. `pending` means the agent is queued or starting and has not begun to work: a BB thread waiting its turn, or a `process` status command that answers `pending`, `queued` or `starting`. Each check then waits and sends nothing, for as long as it lasts. A machine that is paused can read `pending` too, and would otherwise stop its loop with nothing to show for it.
+
+- **`status`** prints `pending:   since <time> (<how long> at the last check, seen by N checks)` once a second check in a row has read it. `status --json` has `agentPending` with `target`, `since`, `lastAt` and `checks`; it is absent otherwise. The line shows only while the last recorded check read `pending`.
+- **`doctor`** warns as `supervisor.agent_pending` from 3 hours, with what to look at: whether the agent's machine or environment is paused, whether it is queued behind other work, and what the status command prints. Where Looptender starts an agent itself, the limits on a start are minutes. A BB thread can also queue behind other threads' turns, for which Looptender knows no limit; 3 hours leaves room for that, though a very long queue can still warn. There is no setting.
+
+Nothing is reported, sent, held or moved because of it, and no decision reads it. The time starts again from the current check when the loop's target or its session changes, when the clock has moved back, after a stop, and when the previous reading is much older than the usual interval (a computer that slept, a paused loop), because nobody saw the agent in between. A shorter gap counts as time pending. A check that [could not read the agent](#when-the-agent-cannot-be-read) in between neither counts nor ends it. An agent that is waiting on a person is reported as that instead. A dry run records nothing here, so after one the line and the warning return with the next real check. The record is its own file, `agent-pending.json` in the state directory, so the state format is unchanged; it is removed when a check reads any other known state.
+
 ### When the configuration file is unavailable
 
 Stop a loop and its daemon or service before renaming or moving its configuration file. Update the service or scheduler's path before starting supervision again.
@@ -1226,6 +1235,7 @@ A candidate that fails stays refused until a different file is installed; the da
 | `lane-progress.json` | unreleased: with `progress.lanes`, the lane activity and extensions used against the no-progress timeout; an older build ignores the file |
 | `git-unread.json`, `bb-program.json` | unreleased: the unread-worktree record (with worktree paths) and the recorded `bb` program and PATH; private; an older build ignores them |
 | `agent-unread.json` | unreleased: since when checks could not [read the agent](#when-the-agent-cannot-be-read), and what was reported; an older build ignores it |
+| `agent-pending.json` | unreleased: since when the agent has [read pending](#when-the-agent-stays-pending); an older build ignores it |
 | `health.json` | fallback probe evidence |
 | `targets/` | each target's saved session ID, the BB log cursor and headless turn files |
 | `incidents.json`, `deliveries.json`, `runs.jsonl`, `graph.json` | history and run references; diagnostic, but an older build stops on the journal (below) |
