@@ -249,8 +249,13 @@ func (unreadPageBackend) Confirm(context.Context, string, string, json.RawMessag
 
 func unreadPage(t *testing.T, m *studioMemory, path string) string {
 	t.Helper()
+	return unreadPageFrom(t, studio.New(unreadPageBackend{m}), path)
+}
+
+func unreadPageFrom(t *testing.T, pages http.Handler, path string) string {
+	t.Helper()
 	rec := httptest.NewRecorder()
-	studio.New(unreadPageBackend{m}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	pages.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 	body := rec.Body.String()
 	if rec.Code != http.StatusOK {
 		t.Fatalf("%s: %d %s", path, rec.Code, body)
@@ -305,4 +310,34 @@ func TestPinnedStudioMemoryPageIsSilentWhenEverythingWasRead(t *testing.T) {
 		"data-memory-unread": 0, "not shown": 0, "not searched": 0, "3 records": 1,
 		`<span class="decision-title">Ship the example release on Tuesdays</span>`: 1,
 	})
+}
+
+func TestPinnedStudioMemoryPageKeepsFailedReadsApartFromEmptyOnes(t *testing.T) {
+	const decision = `<span class="decision-title">Ship the example release on Tuesdays</span>`
+	m, dir := unreadStore(t, unreadProject())
+	before := studio.New(unreadPageBackend{m})
+	unreadPageHas(t, unreadPageFrom(t, before, "/memory"), map[string]int{decision: 1, "Can't read decisions.": 0, "Not current": 0})
+
+	if err := os.Rename(dir, dir+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	m.stores = map[string]*studioMemoryStore{}
+	reason := errStudioMemoryUnread.Error()
+	if _, err := m.MemoryDecisions(context.Background()); err == nil || err.Error() != reason {
+		t.Fatalf("a store that is gone: %v", err)
+	}
+	never := map[string]int{"No decisions recorded.": 0, "The index is empty.": 0, "Nothing is due.": 0, "0 results": 0}
+	unreadPageHas(t, unreadPage(t, m, "/memory?q=release"), never)
+	unreadPageHas(t, unreadPage(t, m, "/memory?q=release"), map[string]int{
+		"Can't read memory.": 1, "Can't read decisions.": 1, "Can't read due items.": 1, "Search failed.": 1,
+		reason: 1, decision: 0, "Not current": 0,
+	})
+	kept := unreadPageFrom(t, before, "/memory")
+	unreadPageHas(t, kept, map[string]int{"No decisions recorded.": 0, "The index is empty.": 0, "Can't read decisions. Not current; last read": 1, decision: 1, reason: 1})
+
+	if err := os.Rename(dir+"-moved", dir); err != nil {
+		t.Fatal(err)
+	}
+	unreadPageHas(t, unreadPageFrom(t, before, "/memory"), map[string]int{decision: 1, "Can't read decisions.": 0, "Not current": 0})
+	unreadPageHas(t, unreadPageFrom(t, before, "/memory?record=missing"), map[string]int{"No record missing.": 1, "Can't read missing.": 0})
 }

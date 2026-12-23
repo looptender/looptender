@@ -1132,6 +1132,12 @@ something was left out, and omit it when everything was read:
   counts notes only and says that decisions are not shown and records were not
   searched. A `byte_limit` notice on `recall` is shown under the results.
 - `unread` is in the [schema](studio-api.schema.json). An older core omits it.
+- A read that fails outright is a different case. Studio then names the list it
+  could not read, shows the error text with **Try again**, and never says that
+  the list is empty. After an earlier good read it keeps that index, due,
+  decisions, imports or shared rules list, marked "Not current", in its own
+  process memory until it stops. "No record …" appears only for the answer
+  `No such record.`, so that text is part of the contract.
 
 The `cortex` commands are unchanged: they refuse the whole input.
 
