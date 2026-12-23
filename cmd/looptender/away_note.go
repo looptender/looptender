@@ -22,6 +22,7 @@ const (
 	awayNoteEnded      = "away_ended"
 	awayNoteUnrecorded = "unrecorded"
 	awayNoteFailed     = "not_confirmed"
+	awayNoteBroken     = "telegram_broken"
 )
 
 var awayNoteTexts = map[string]string{
@@ -34,6 +35,7 @@ var awayNoteTexts = map[string]string{
 	awayNoteEnded:         "no note: the absence ended",
 	awayNoteUnrecorded:    "no note: the note could not be counted, so it was not sent",
 	awayNoteFailed:        "Telegram did not confirm the note; it is not sent again and is counted with the unconfirmed notices",
+	awayNoteBroken:        "no note: the Telegram pairing or token on this device cannot be used, so nothing was sent; it is counted with the unconfirmed notices",
 	away.NoteLoopHour:     "no note: this loop sent one within the hour; it is counted in the next digest",
 	away.NoteLoopAbsence:  "no note: this loop has sent its 4 notes for this absence; it is counted in the next digest",
 	away.NoteTelegramFull: "no note: the Telegram limit for this absence or this minute is reached; it is counted in the next digest",
@@ -53,7 +55,7 @@ func awayUrgentNote(parent context.Context, cfg *config.Config, absence string, 
 	if hold, _ := away.HoldOf(ctl); hold != "" || ctl.Completed || !ctl.Enabled {
 		return awayNoteHeld
 	}
-	tg, ok := awayTelegramChannel()
+	tg, state, ok := awayTelegramForward()
 	if !ok {
 		return awayNoteNoTelegram
 	}
@@ -62,9 +64,18 @@ func awayUrgentNote(parent context.Context, cfg *config.Config, absence string, 
 		return awayNoteUnrecorded
 	}
 	now := awayNow().UTC()
+	if state.CannotSend() {
+		if r, err := away.Load(dir); err != nil || r == nil || r.ID != absence || !r.Standing(now) || !r.InScope(awayNoteProject(cfg), cfg.Loop.Name) {
+			return awayNoteEnded
+		}
+		if !awayNoteUnsent(dir, absence, now) {
+			return awayNoteUnrecorded
+		}
+		return awayNoteBroken
+	}
 	why, id, level := awayNoteEnded, "", ""
 	key := awayLoopKey(cfg.Loop)
-	_, _, project := awayProjectOf(cfg.Loop)
+	project := awayNoteProject(cfg)
 	_, err = away.Update(dir, func(cur *away.Record, unreadable bool) (away.Change, error) {
 		if unreadable || cur == nil || cur.ID != absence || !cur.Standing(now) || !cur.InScope(project, cfg.Loop.Name) {
 			return away.Change{}, nil
@@ -93,6 +104,11 @@ func awayUrgentNote(parent context.Context, cfg *config.Config, absence string, 
 		return away.Change{Next: &next}, nil
 	})
 	return awayNoteFailed
+}
+
+func awayNoteProject(cfg *config.Config) string {
+	_, _, project := awayProjectOf(cfg.Loop)
+	return project
 }
 
 func awayNotesText(notes, loops int) string {

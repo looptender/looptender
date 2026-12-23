@@ -15,7 +15,7 @@ import (
 )
 
 func TestDoctorTelegramLocalEvidence(t *testing.T) {
-	for _, kind := range []string{"missing", "paired", "corrupt", "token_directory"} {
+	for _, kind := range []string{"missing", "paired", "corrupt", "token_directory", "token_malformed"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "private")
 			before := map[string]string{}
@@ -34,6 +34,11 @@ func TestDoctorTelegramLocalEvidence(t *testing.T) {
 					}
 				}
 				if kind == "paired" {
+					if err := telegram.SaveToken(dir, "123456:private-secret"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if kind == "token_malformed" {
 					if err := os.WriteFile(filepath.Join(dir, telegram.TokenFile), []byte("not even a valid token: private-secret"), 0600); err != nil {
 						t.Fatal(err)
 					}
@@ -86,8 +91,11 @@ func TestDoctorTelegramLocalEvidence(t *testing.T) {
 				t.Fatalf("checks: %+v", r.Checks)
 			}
 			token := "warning"
-			if kind == "paired" {
+			switch kind {
+			case "paired":
 				token = "ok"
+			case "token_directory", "token_malformed":
+				token = "error"
 			}
 			if r.Checks[1].Status != token {
 				t.Fatalf("token metadata: %+v", r.Checks[1])

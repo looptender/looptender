@@ -357,3 +357,170 @@ func TestStudioSkillDocumentsCreateParentChanged(t *testing.T) {
 		t.Fatal("created file")
 	}
 }
+
+func (w skillWorld) seeAccounts(t *testing.T) {
+	t.Helper()
+	if rec := w.request("GET", studioSkillsPath, "", nil); rec.Code != http.StatusOK || len(w.h.studio.skills.past) != 2 {
+		t.Fatalf("inventory %d remembered %d identities", rec.Code, len(w.h.studio.skills.past))
+	}
+}
+
+func skillRename(t *testing.T, from, to string) {
+	t.Helper()
+	if err := os.Rename(from, to); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStudioSkillDocumentsRefuseAMovedAccountFolder(t *testing.T) {
+	for layout, place := range map[string]struct {
+		skills string
+		linked bool
+		move   func(t *testing.T, w skillWorld, accts, acct string)
+	}{
+		"account folder in place": {skills: "accounts/acct-example/skills", move: func(t *testing.T, w skillWorld, accts, acct string) {
+			skillRename(t, acct, filepath.Join(w.home, ".agents"))
+		}},
+		"accounts directory in place": {skills: "accounts/skills", move: func(t *testing.T, w skillWorld, accts, acct string) {
+			skillRename(t, accts, filepath.Join(w.home, ".agents"))
+		}},
+		"linked parent": {skills: "accounts/acct-example/skills", linked: true, move: func(t *testing.T, w skillWorld, accts, acct string) {
+			skillRename(t, accts, filepath.Join(w.home, "moved"))
+			skillLink(t, filepath.Join(w.home, "moved/acct-example"), filepath.Join(w.home, ".agents"))
+		}},
+		"linked skills folder": {skills: "accounts/acct-example/skills", linked: true, move: func(t *testing.T, w skillWorld, accts, acct string) {
+			skillRename(t, accts, filepath.Join(w.home, "moved"))
+			if err := os.Mkdir(filepath.Join(w.home, ".agents"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			skillLink(t, filepath.Join(w.home, "moved/acct-example/skills"), filepath.Join(w.home, ".agents/skills"))
+		}},
+	} {
+		for _, seen := range []bool{true, false} {
+			for _, step := range []string{"read", "create", "edit"} {
+				name := layout + "/not seen/" + step
+				if seen {
+					name = layout + "/seen/" + step
+				}
+				t.Run(name, func(t *testing.T) {
+					w := newSkillWorld(t)
+					accts := filepath.Join(w.home, "accounts")
+					acct := filepath.Join(accts, "acct-example")
+					skills := filepath.Join(w.home, place.skills)
+					for _, dir := range []string{acct, skills} {
+						if err := os.MkdirAll(dir, 0700); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if step != "create" {
+						skillsWrite(t, filepath.Join(skills, "review/SKILL.md"), exampleDocument)
+					}
+					w.h.studio.skills.routes = func() studioSkillRouteRead {
+						return studioSkillRouteRead{AccountsDir: accts, AccountFolders: []string{acct}}
+					}
+					if seen {
+						w.seeAccounts(t)
+					}
+					place.move(t, w, accts, acct)
+					before, _ := os.ReadFile(w.path)
+					q := exampleCreate()
+					if step == "read" {
+						q = map[string]string{"name": "review", "location": exampleFolder, "digest": studioSkillDigest([]byte(exampleDocument))}
+					}
+					if step == "edit" {
+						target := skillDocumentTarget{path: w.path, doc: skillDocument{Content: exampleDocument}}
+						if place.linked {
+							canonical, err := filepath.EvalSymlinks(w.path)
+							if err != nil {
+								t.Fatal(err)
+							}
+							target.path = canonical
+						}
+						dir, revision, ok := target.inspect(false, "")
+						if !ok {
+							t.Fatal("the unguarded target could not be inspected")
+						}
+						dir.Close()
+						q = exampleEdit(skillDocument{Content: exampleDocument, Revision: revision}, exampleFolder)
+					}
+					if !seen && !place.linked {
+						if step == "read" {
+							w.read(t, exampleFolder, exampleDocument)
+							return
+						}
+						if r := w.post(t, "confirm", w.prepare(t, q), q); r.Result.Outcome != "done" {
+							t.Fatal(r.Result)
+						}
+						return
+					}
+					request := "prepare"
+					if step == "read" {
+						request = "read"
+					}
+					if r := w.post(t, request, w.form, q); r.Result == nil || r.Result.Outcome != "refused" {
+						t.Errorf("%s was not refused: %+v", step, r)
+					}
+					if after, _ := os.ReadFile(w.path); string(after) != string(before) {
+						t.Error("the moved folder was changed")
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestStudioSkillDocumentInspectRefusesALinkedFolderWithoutAGuard(t *testing.T) {
+	home := skillsTemp(t)
+	real := filepath.Join(home, "moved/acct-example")
+	skillsWrite(t, filepath.Join(real, "skills/review/SKILL.md"), exampleDocument)
+	skillLink(t, real, filepath.Join(home, ".agents"))
+	if err := os.Mkdir(filepath.Join(home, ".claude"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	skillLink(t, filepath.Join(real, "skills"), filepath.Join(home, ".claude/skills"))
+	for folder, want := range map[string]bool{filepath.Join(real, "skills"): true, filepath.Join(home, ".agents/skills"): false, filepath.Join(home, ".claude/skills"): false} {
+		for _, create := range []bool{true, false} {
+			name := "review"
+			if create {
+				name = "another"
+			}
+			target := skillDocumentTarget{path: filepath.Join(folder, name, "SKILL.md"), doc: skillDocument{Content: exampleDocument}}
+			dir, _, ok := target.inspect(create, "")
+			if ok {
+				dir.Close()
+			}
+			if ok != want {
+				t.Errorf("create %v in %s: inspected %v, want %v", create, folder, ok, want)
+			}
+		}
+	}
+}
+
+func TestStudioSkillDocumentsPersonalAfterAccountsMoved(t *testing.T) {
+	w := newSkillWorld(t)
+	accts := filepath.Join(w.home, "accounts")
+	acct := filepath.Join(accts, "acct-example")
+	if err := os.MkdirAll(acct, 0700); err != nil {
+		t.Fatal(err)
+	}
+	w.h.studio.skills.routes = func() studioSkillRouteRead {
+		return studioSkillRouteRead{AccountsDir: accts, AccountFolders: []string{acct}}
+	}
+	w.seeAccounts(t)
+	skillRename(t, accts, filepath.Join(w.home, "moved"))
+	q := exampleCreate()
+	if r := w.post(t, "confirm", w.prepare(t, q), q); r.Result.Outcome != "done" {
+		t.Fatal(r.Result)
+	}
+	q = exampleEdit(w.read(t, exampleFolder, exampleDocument), exampleFolder)
+	if r := w.post(t, "confirm", w.prepare(t, q), q); r.Result.Outcome != "done" {
+		t.Fatal(r.Result)
+	}
+	w.h.studio.skills.routes = func() studioSkillRouteRead {
+		return studioSkillRouteRead{Problem: "accounts_directory_unavailable"}
+	}
+	read := map[string]string{"name": "review", "location": exampleFolder, "digest": studioSkillDigest([]byte(q["content"]))}
+	if r := w.post(t, "read", w.form, read); r.Result == nil || r.Result.Outcome != "refused" {
+		t.Errorf("read with no accounts directory path: %+v", r)
+	}
+}

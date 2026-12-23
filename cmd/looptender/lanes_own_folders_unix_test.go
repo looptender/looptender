@@ -86,6 +86,7 @@ func TestLanesSpawnPassesTheOwnFoldersSetting(t *testing.T) {
 	for _, optIn := range []bool{false, true} {
 		t.Run(fmt.Sprint("opted in ", optIn), func(t *testing.T) {
 			f := newFixture(t)
+			carriesAgreement := expectLaneAgreement(t)
 			repo := filepath.Join(f.dir, "repo")
 			gitInit(t, repo)
 			brief := filepath.Join(f.dir, "brief.md")
@@ -127,6 +128,7 @@ func TestLanesSpawnPassesTheOwnFoldersSetting(t *testing.T) {
 			if got := slices.Contains(started[0].Claude.ExtraArgs, "--add-dir"); got == optIn {
 				t.Fatalf("opted in %t, lane args %v", optIn, started[0].Claude.ExtraArgs)
 			}
+			carriesAgreement(filepath.Join(f.dir, "coordinator-state"), "docs")
 			_ = os.Remove(brief)
 		})
 	}
