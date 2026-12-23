@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/testhome"
 )
 
 const (
@@ -40,7 +41,7 @@ func TestMain(m *testing.M) {
 	if part := os.Getenv(envPart); part != "" {
 		os.Exit(standIn(part, os.Getenv(envDir), os.Args[1:]))
 	}
-	os.Exit(m.Run())
+	testhome.Main(m)
 }
 
 func situationOf(dir string) Situation {

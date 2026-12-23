@@ -31,6 +31,7 @@ type fakeBBPrompts struct {
 	argv     []string
 	failNext bool
 	delay    time.Duration
+	broken   map[string]bool
 }
 
 func bbPrompt(id, command string, decisions ...string) string {
@@ -53,6 +54,9 @@ func (b *fakeBBPrompts) run(ctx context.Context, _ string, args []string, _ map[
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.argv = append(b.argv, strings.Join(args, " "))
+	if len(args) > 3 && (b.broken[args[2]] || b.broken[args[3]]) {
+		return nil, errors.New("bb failed")
+	}
 	if len(args) < 4 || args[0] != "thread" || args[1] != "interactions" {
 		return nil, errors.New("unexpected bb call")
 	}
@@ -104,6 +108,7 @@ type telegramCapture struct {
 	mu    sync.Mutex
 	sent  []sentTelegram
 	delay time.Duration
+	fault func(http.ResponseWriter)
 }
 
 func (c *telegramCapture) all() []sentTelegram {
@@ -146,7 +151,12 @@ func capturePermissionTelegram(t *testing.T, f *awayFixture) *telegramCapture {
 			}
 			c.mu.Lock()
 			c.sent = append(c.sent, s)
+			fault := c.fault
 			c.mu.Unlock()
+			if fault != nil {
+				fault(w)
+				return
+			}
 			_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":2,"date":1795000001}}`))
 		case "answerCallbackQuery":
 			_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
@@ -576,11 +586,11 @@ func TestOneCheckSpendsABoundedTimeAndLeavesTheRestForTheNext(t *testing.T) {
 	bb.mu.Lock()
 	bb.delay = 100 * time.Millisecond
 	bb.mu.Unlock()
-	start := time.Now()
 	awayPermissionTick(quietEnv(), cfg)
-	if spent := time.Since(start); spent > time.Second || count() >= 11 {
-		t.Fatalf("a slow check took %s and sent %d notices", spent, count())
+	if shows() >= 11 || count() >= 11 {
+		t.Fatalf("a slow check ran past its time limit: %d shows, %d notices", shows(), count())
 	}
+	awayPermissionBudget, awayPermissionSendReserve = oldBudget, oldReserve
 	bb.mu.Lock()
 	bb.delay = 0
 	bb.mu.Unlock()
@@ -600,10 +610,10 @@ func TestAPromptIsRecordedOnlyWhileItsSendCanFinishInTheCheck(t *testing.T) {
 	_, tg, cfg := f.permissionSetup(t, prompts)
 	f.afk(t, "--level", "routine", "--for", "2h")
 	oldBudget, oldReserve := awayPermissionBudget, awayPermissionSendReserve
-	awayPermissionBudget, awayPermissionSendReserve = time.Second, 600*time.Millisecond
+	awayPermissionBudget, awayPermissionSendReserve = 10500*time.Millisecond, 10*time.Second
 	t.Cleanup(func() { awayPermissionBudget, awayPermissionSendReserve = oldBudget, oldReserve })
 	tg.mu.Lock()
-	tg.delay = 300 * time.Millisecond
+	tg.delay = 600 * time.Millisecond
 	tg.mu.Unlock()
 	r := f.record(t)
 	asked := func() []string {
@@ -619,13 +629,15 @@ func TestAPromptIsRecordedOnlyWhileItsSendCanFinishInTheCheck(t *testing.T) {
 		}
 		return refs
 	}
-	for range 10 {
-		before := len(asked())
-		awayPermissionTick(quietEnv(), cfg)
-		if len(asked()) == before {
-			break
-		}
+	awayPermissionTick(quietEnv(), cfg)
+	if n := len(asked()); n > 1 {
+		t.Fatalf("%d prompts were recorded in one check, but only the first had the send reserve left", n)
 	}
+	awayPermissionBudget, awayPermissionSendReserve = oldBudget, oldReserve
+	tg.mu.Lock()
+	tg.delay = 0
+	tg.mu.Unlock()
+	awayPermissionTick(quietEnv(), cfg)
 	refs := asked()
 	if len(refs) != 5 {
 		t.Fatalf("%d of 5 prompts were recorded", len(refs))

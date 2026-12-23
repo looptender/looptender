@@ -18,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/supervise"
 )
@@ -345,13 +346,14 @@ func lanesSpawnCommand(e env, args []string) int {
 	req := nativelane.Request{
 		AllowedRepos: nativelane.LoopRepos(cfg),
 		OwnFolders:   cfg.Loop.LanesOwnFoldersOnly,
+		Agreement:    prompt.WorkingAgreementObserver(cfg.Loop.StateDir),
 		StateDir:     cfg.Loop.StateDir, Loop: cfg.Loop.Name, ID: *id, Route: *route, Agent: agent,
 		Repo: *repo, Base: *base, Branch: *branch, PromptFile: *promptFile, SpentUntil: spentUntil,
 	}
 	if lanesSpawnRequests(cfg) {
 		_, err := nativelane.RequestSpawn(req, lanesNativeDeps.Now())
 		switch {
-		case errors.Is(err, nativelane.ErrCap), errors.Is(err, nativelane.ErrWindowSpent):
+		case errors.Is(err, nativelane.ErrCap), errors.Is(err, nativelane.ErrWindowSpent), errors.Is(err, nativelane.ErrRequestBusy):
 			e.errf("lanes spawn deferred, nothing requested: %v", err)
 			return exitSkipped
 		case err != nil:

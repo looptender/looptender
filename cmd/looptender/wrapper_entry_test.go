@@ -7,17 +7,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/accountuse"
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/session"
+	"github.com/looptender/looptender/internal/testhome"
 )
 
 var productionCoordinatorProfileByPerson func() bool
@@ -34,6 +35,7 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && (os.Args[1] == "thread" || os.Args[1] == "concurrency-limit") {
 		os.Exit(1)
 	}
+	guard := testhome.Isolate()
 	os.Setenv(envvar.NetProbe.Name(), "exit 0")
 	switchDir, err := os.MkdirTemp("", "timing-switch-")
 	if err != nil {
@@ -68,6 +70,8 @@ func TestMain(m *testing.M) {
 	doctorAccountsCatalog = filepath.Join(private, "accounts")
 	setupAccountsDir = filepath.Join(private, "accounts")
 	limitAccountsDir = filepath.Join(private, "accounts")
+	accounts.ClaudeManagedSettings = func() []string { return nil }
+	accounts.CodexManagedConfig = func() []string { return nil }
 	os.Setenv("XDG_STATE_HOME", filepath.Join(private, "xdg-state"))
 	home := os.Getenv("HOME")
 	realConfigHome := buildUserConfigHome
@@ -84,22 +88,15 @@ func TestMain(m *testing.M) {
 		}
 		return filepath.Join(private, "state"), nil
 	}
-	for _, v := range envvar.Set {
-		os.Unsetenv(v.Legacy())
-	}
 	if os.Getenv("KEEPGOING_TEST_IDENTITY_CLEARED") == "" {
 		os.Unsetenv("BB_THREAD_ID")
 		os.Setenv("KEEPGOING_TEST_IDENTITY_CLEARED", "1")
 	}
 	productionCoordinatorProfileByPerson = coordinatorProfileByPerson
 	coordinatorProfileByPerson = enrollByPerson
-	guard := guardAgentCLIs(private)
 	code := m.Run()
-	if reached := guard(); reached != "" {
-		fmt.Fprintf(os.Stderr, "FAIL: a test ran an agent CLI found on PATH instead of a stand-in:\n%s", reached)
-		code = 1
-	}
 	panelTestCleanup()
+	code = guard.Finish(code)
 	os.RemoveAll(private)
 	os.RemoveAll(switchDir)
 	os.Exit(code)
@@ -124,29 +121,4 @@ func TestIdentityHelper(t *testing.T) {
 		t.Skip("subprocess helper")
 	}
 	fmt.Printf("identity=%s\n", os.Getenv("BB_THREAD_ID"))
-}
-
-var guardedAgentCLIs = []string{"claude", "codex", "cursor-agent", "agent", "bb"}
-
-func guardAgentCLIs(private string) func() string {
-	if runtime.GOOS == "windows" {
-		return func() string { return "" }
-	}
-	dir := filepath.Join(private, "agent-cli-guard")
-	log := filepath.Join(private, "agent-cli-guard.log")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		panic(err)
-	}
-	for _, name := range guardedAgentCLIs {
-		script := "#!/bin/sh\nprintf '%s %s\\n' \"" + name + "\" \"$*\" >> '" + log + "'\n" +
-			"echo 'test guard: no test may run the " + name + " found on PATH; install a stand-in' >&2\nexit 127\n"
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil {
-			panic(err)
-		}
-	}
-	os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return func() string {
-		b, _ := os.ReadFile(log)
-		return string(b)
-	}
 }

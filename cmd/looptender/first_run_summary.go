@@ -33,6 +33,12 @@ func statusNextStep(out statusOut) string {
 	if out.Archived != nil {
 		return "none; the loop is archived (unarchive lists it normally again)"
 	}
+	if s := out.CoordinatorStart; s != nil {
+		if s.Running {
+			return "wait for its launch from Studio to finish"
+		}
+		return "a person is needed: its start is unclear; see start below"
+	}
 	switch out.ControlState {
 	case "disabled":
 		if holds := controlHolds(out.Control); len(holds) > 0 {

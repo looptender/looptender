@@ -269,7 +269,9 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   published in the lane's [record](#records-unreleased), so name branches
   after the work, never an account, person or path; a pattern cannot tell a
   token from a word.
-- The brief is copied into the lane's directory.
+- The brief is copied into the lane's directory. Where the loop's project has
+  a [working agreement](working-agreement.md#how-it-reaches-the-coordinator-and-its-lanes),
+  Looptender adds it to the brief once, before the handoff instructions.
 - The worktree is `<state_dir>/native-lanes/<id>/worktree`, on a new branch
   made with `git worktree add -b`, or with lane Git a repository of the
   lane's own (above). Looptender never commits, pushes, merges or deletes
@@ -287,7 +289,8 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   `looptender assignment handoff --draft --file "$LOOPTENDER_LANE_HANDOFF"`.
   Inside the lane, where `LOOPTENDER_LANE_ID` is set, or with `--lane ID`,
   that check applies the rule settlement applies and, on a refusal, prints the
-  same reason `lanes show` gives.
+  same reason `lanes show` gives. The added text also tells the lane to stop
+  only processes it started, by their recorded process or task ID.
   Only the schema's fields are accepted; anything else goes in `report.md`.
 - A lane may also write a free-text `report.md` beside the handoff document,
   in the same folder. Looptender never reads it to decide anything. Studio's
@@ -360,8 +363,15 @@ loop's BB thread), it starts nothing.
   entries, including temporary files. If another entry exists, the scan
   is incomplete. Queued starts wait for a complete scan.
   At exactly 4,096 entries the queue is readable, but a new request
-  needs a free entry. Concurrent writers may need to retry after
-  temporary files are removed.
+  needs a free entry. `lanes spawn` checks the caps and the free entry and
+  writes its request while holding `.tmp-admission.lock` in the request
+  folder, the only folder a sandboxed coordinator can write there, so two
+  requests cannot take the same last place. The lock file stays in the
+  folder, is not a request and does not count as an entry; leave it there.
+  The operating system releases the lock when its holder exits. If another
+  process keeps it for 10 seconds, `lanes spawn` requests nothing, says so
+  and exits as deferred, so the caller can try again. The supervisor never
+  waits for this lock.
   An idle coordinator sees unverified child work. Status reports the count
   as unavailable. `lanes list` and lookups of unrecorded IDs fail instead
   of returning a partial list. You can still inspect a recorded lane.

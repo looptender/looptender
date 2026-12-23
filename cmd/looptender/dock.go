@@ -24,6 +24,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/accountuse"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/nativelane"
@@ -734,6 +735,9 @@ func (d *dockReader) readLoop(ctx context.Context, dir string, entry registry.En
 			}
 			in.Timing = dockTimingOf(cfg, reg, sw, swErr, now)
 		}
+	}
+	if ctl, err := control.Load(entry.StateDir); err == nil {
+		in.Start = coordinatorStartOf(entry.Loop, entry.StateDir, ctl, now)
 	}
 	tl := readTimeline(entry.StateDir, now, d.staleAfter, incident.MaxRecords+dockMaxDeliveries, timelineFilter{})
 	in.Timeline = &tl

@@ -6,13 +6,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/admission"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
-	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/hostcheck"
 	"github.com/looptender/looptender/internal/session"
+	"github.com/looptender/looptender/internal/testhome"
 )
 
 func TestMain(m *testing.M) {
@@ -32,6 +33,9 @@ func TestMain(m *testing.M) {
 		runSuperviseACPStandIn()
 		os.Exit(0)
 	}
+	guard := testhome.Isolate()
+	accounts.ClaudeManagedSettings = func() []string { return nil }
+	accounts.CodexManagedConfig = func() []string { return nil }
 	private, err := os.MkdirTemp("", "keepgoing-supervise-sessions")
 	if err != nil {
 		panic(err)
@@ -43,8 +47,7 @@ func TestMain(m *testing.M) {
 	r.LoadAverage, r.Cores, r.MemoryFreePercent = fixed.LoadAverage, fixed.Cores, fixed.MemoryFreePercent
 	hostcheck.PinForTests(r)
 	admission.PinForTests(admission.Default())
-	os.Unsetenv(envvar.SessionDir.Legacy())
-	code := m.Run()
+	code := guard.Finish(m.Run())
 	os.RemoveAll(private)
 	os.Exit(code)
 }

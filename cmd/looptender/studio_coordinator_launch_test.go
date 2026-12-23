@@ -32,6 +32,9 @@ type coordinatorLaunchTest struct {
 	startCtx []bool
 	startOut int
 	telegram bool
+
+	models    []bbModel
+	modelsErr error
 }
 
 func newCoordinatorLaunchTest(t *testing.T) *coordinatorLaunchTest {
@@ -75,6 +78,9 @@ func newCoordinatorLaunchTest(t *testing.T) *coordinatorLaunchTest {
 		return realGit(ctx, repo, args...)
 	}
 	studioCoordinatorTelegram = func() bool { return x.telegram }
+	oldModels := studioCoordinatorListModels
+	t.Cleanup(func() { studioCoordinatorListModels = oldModels })
+	studioCoordinatorListModels = func(context.Context) ([]bbModel, error) { return x.models, x.modelsErr }
 	studioCoordinatorStart = func(ctx context.Context, cfgPath string) (int, string) {
 		x.mu.Lock()
 		defer x.mu.Unlock()
@@ -255,6 +261,10 @@ func TestStudioCoordinatorLaunchHappyPath(t *testing.T) {
 	show := agreementShow(filepath.Dir(p.Writable[1]), "example-app")
 	if show.Agreement == nil || show.Agreement.AnsweredFrom != "studio" || show.Agreement.Goal != "Ship the fictional example." {
 		t.Fatalf("agreement %+v", show)
+	}
+	wake, err := composeWakeForTest(cfg.Loop)
+	if err != nil || wake.Text != p.FirstMessage || wake.Agreement == "" || strings.Count(wake.Text, "Preset: Standard") != 1 {
+		t.Fatalf("the first wake repeats or loses the agreement: %+v %v", wake, err)
 	}
 	rec := x.launches(t)
 	if len(rec.Entries) != 1 || rec.Entries[0].Outcome != coordinatorLaunchDone || rec.Entries[0].Loop != p.Loop || rec.Entries[0].Digest == "" {

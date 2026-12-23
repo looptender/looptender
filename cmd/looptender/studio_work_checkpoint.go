@@ -16,6 +16,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/workcheckpoint"
 	"github.com/looptender/looptender/internal/workdiff"
 	"github.com/looptender/looptender/internal/worklog"
@@ -52,24 +53,27 @@ type studioWorkCheckpointPrepareRequest struct {
 }
 
 type studioWorkCheckpointConfirmRequest struct {
-	Form       string          `json:"form"`
-	Challenge  string          `json:"challenge,omitempty"`
-	Credential json.RawMessage `json:"credential,omitempty"`
+	Form                 string          `json:"form"`
+	ConfirmStrongerRoute bool            `json:"confirmStrongerRoute,omitempty"`
+	Challenge            string          `json:"challenge,omitempty"`
+	Credential           json.RawMessage `json:"credential,omitempty"`
 }
 
 type studioWorkCheckpointPreview struct {
-	Action          string                `json:"action"`
-	Loop            string                `json:"loop"`
-	Lane            string                `json:"lane"`
-	Elevated        bool                  `json:"elevated"`
-	Summary         string                `json:"summary"`
-	Digest          string                `json:"digest"`
-	Form            string                `json:"form"`
-	ExpiresAt       time.Time             `json:"expiresAt"`
-	SpawnSuccessor  bool                  `json:"spawnSuccessor,omitempty"`
-	SuccessorID     string                `json:"successorId,omitempty"`
-	SuccessorBranch string                `json:"successorBranch,omitempty"`
-	Packet          workcheckpoint.Packet `json:"packet"`
+	Action               string                `json:"action"`
+	Loop                 string                `json:"loop"`
+	Lane                 string                `json:"lane"`
+	Elevated             bool                  `json:"elevated"`
+	Summary              string                `json:"summary"`
+	Digest               string                `json:"digest"`
+	Form                 string                `json:"form"`
+	ExpiresAt            time.Time             `json:"expiresAt"`
+	SpawnSuccessor       bool                  `json:"spawnSuccessor,omitempty"`
+	SuccessorID          string                `json:"successorId,omitempty"`
+	SuccessorBranch      string                `json:"successorBranch,omitempty"`
+	StrongerRoute        bool                  `json:"strongerRoute,omitempty"`
+	StrongerRouteWarning string                `json:"strongerRouteWarning,omitempty"`
+	Packet               workcheckpoint.Packet `json:"packet"`
 }
 
 type studioWorkCheckpointResult struct {
@@ -106,6 +110,8 @@ type studioWorkCheckpointPrepared struct {
 	successorAgent  config.Agent
 	maxActive       int
 	maxPerDay       int
+	strongerRoute   bool
+	strongerWarning string
 	summary         string
 	digest          string
 	expires         time.Time
@@ -125,6 +131,7 @@ type studioWorkCheckpointForm struct {
 	successorAgent  config.Agent
 	maxActive       int
 	maxPerDay       int
+	strongerRoute   bool
 	digest          string
 	challenge       string
 	expires         time.Time
@@ -512,12 +519,20 @@ func (s *studioAPI) prepareWorkCheckpoint(ctx context.Context, loopKey, laneID s
 		out.successorAgent = *destAgent
 		out.maxActive = lf.MaxActive
 		out.maxPerDay = lf.MaxPerDay
+		out.strongerRoute, out.strongerWarning = studioRouteStrongerThan(studioWorkAgentSpec(*destAgent), studioWorkAgentSpec(cfg.Loop.Agent))
 	}
 
 	return out, http.StatusOK, nil
 }
 
-func (s *studioAPI) confirmWorkCheckpoint(ctx context.Context, loopKey, laneID string, f studioWorkCheckpointForm, origin, device string) (studioWorkCheckpointResult, error) {
+func (s *studioAPI) confirmWorkCheckpoint(ctx context.Context, loopKey, laneID string, f studioWorkCheckpointForm, confirmStronger bool, origin, device string) (studioWorkCheckpointResult, error) {
+	if f.strongerRoute && !confirmStronger {
+		return studioWorkCheckpointResult{
+			Outcome: "refused",
+			Text:    studioWorkStrongerUnconfirmed + " If this review shows no such confirmation, use New lane in Studio on the loop's own device instead.",
+			Retry:   true,
+		}, nil
+	}
 	cfg, l, err := s.work.findWithConfig(loopKey, laneID)
 	if err != nil {
 		return studioWorkCheckpointResult{}, err
@@ -589,6 +604,13 @@ func (s *studioAPI) confirmWorkCheckpoint(ctx context.Context, loopKey, laneID s
 				Retry:   true,
 			}, nil
 		}
+		if strongerNow, _ := studioRouteStrongerThan(studioWorkAgentSpec(*destAgent), studioWorkAgentSpec(cfg.Loop.Agent)); strongerNow && !f.strongerRoute {
+			return studioWorkCheckpointResult{
+				Outcome: "review_again",
+				Text:    studioWorkStrongerSinceReview,
+				Retry:   true,
+			}, nil
+		}
 		if admitted, reason := lanesAdmitted(); !admitted {
 			return studioWorkCheckpointResult{
 				Outcome: "refused",
@@ -650,6 +672,7 @@ func (s *studioAPI) confirmWorkCheckpoint(ctx context.Context, loopKey, laneID s
 		Branch:     f.successorBranch,
 		PromptText: f.packet.SummaryText,
 		OwnFolders: cfg.Loop.LanesOwnFoldersOnly,
+		Agreement:  prompt.WorkingAgreementObserver(cfg.Loop.StateDir),
 	}, deps)
 	if serr != nil {
 		if lane.ID != "" && lane.State == nativelane.Unknown {
@@ -765,22 +788,25 @@ func (s *studioAPI) serveWorkCheckpointPost(w http.ResponseWriter, r *http.Reque
 			successorAgent:  prep.successorAgent,
 			maxActive:       prep.maxActive,
 			maxPerDay:       prep.maxPerDay,
+			strongerRoute:   prep.strongerRoute,
 			digest:          prep.digest,
 			expires:         prep.expires,
 		}, s.work.now().UTC())
 		preview := &studioWorkCheckpointPreview{
-			Action:          studioWorkCheckpointAction,
-			Loop:            loopKey,
-			Lane:            laneID,
-			Elevated:        true,
-			Summary:         prep.summary,
-			Digest:          prep.digest,
-			Form:            token,
-			ExpiresAt:       prep.expires,
-			SpawnSuccessor:  prep.spawnSuccessor,
-			SuccessorID:     prep.successorID,
-			SuccessorBranch: prep.successorBranch,
-			Packet:          prep.packet,
+			Action:               studioWorkCheckpointAction,
+			Loop:                 loopKey,
+			Lane:                 laneID,
+			Elevated:             true,
+			Summary:              prep.summary,
+			Digest:               prep.digest,
+			Form:                 token,
+			ExpiresAt:            prep.expires,
+			SpawnSuccessor:       prep.spawnSuccessor,
+			SuccessorID:          prep.successorID,
+			SuccessorBranch:      prep.successorBranch,
+			StrongerRoute:        prep.strongerRoute,
+			StrongerRouteWarning: prep.strongerWarning,
+			Packet:               prep.packet,
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(studioWorkCheckpointReply{
@@ -808,7 +834,7 @@ func (s *studioAPI) serveWorkCheckpointPost(w http.ResponseWriter, r *http.Reque
 			})
 			return
 		}
-		res, err := s.confirmWorkCheckpoint(r.Context(), loopKey, laneID, f, panelChangeOrigin, "")
+		res, err := s.confirmWorkCheckpoint(r.Context(), loopKey, laneID, f, req.ConfirmStrongerRoute, panelChangeOrigin, "")
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

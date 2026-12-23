@@ -22,6 +22,7 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/lock/admission"
 	"github.com/looptender/looptender/internal/loopmsg"
+	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/session"
@@ -65,7 +66,7 @@ var migrateLockWait = 3 * time.Second
 
 var migrateLockNames = func() map[string]bool {
 	names := map[string]bool{admission.Name: true}
-	for _, n := range []string{lock.Tick, lock.Daemon, lock.Control, lock.Service, lock.Launch, lock.CursorOperation, "turn", "acp-send", panelOpenLock, panelServerLock, notifyMenuLock, handoffRequestLock, cortexProjectsLock, "routes", registry.LockName, inbox.LockName, loopmsg.LockName, "incident", "delivery", report.SessionpipeLock, "graph", clientsLock, "telegram", telegramPollLock, claim.LockName, away.LockName} {
+	for _, n := range []string{lock.Tick, lock.Daemon, lock.Control, lock.Service, lock.Launch, lock.CursorOperation, "turn", "acp-send", panelOpenLock, panelServerLock, notifyMenuLock, handoffRequestLock, cortexProjectsLock, "routes", registry.LockName, inbox.LockName, loopmsg.LockName, "incident", "delivery", report.SessionpipeLock, "graph", clientsLock, "telegram", telegramPollLock, claim.LockName, away.LockName, nativelane.RequestLockName} {
 		names[n+".lock"] = true
 	}
 	return names
@@ -499,6 +500,8 @@ func migrateLockMeaning(root, path string) string {
 		return "a daemon is running for a loop kept here; stop it or remove its service first"
 	case name == lock.Tick+".lock":
 		return "a check is running for a loop kept here"
+	case name == nativelane.RequestLockName+".lock":
+		return "a lane is being requested for a loop kept here; try again in a moment"
 	}
 	return "a process holds this lock"
 }

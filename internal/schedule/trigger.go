@@ -60,7 +60,7 @@ func (t Trigger) compile() (compiled, error) {
 		}
 		loc, err := loadZone(t.Timezone)
 		if err != nil {
-			return compiled{}, err
+			return compiled{}, atField(FieldTimezone, err)
 		}
 		return compiled{kind: KindCron, cron: c, loc: loc}, nil
 	case KindEvery:

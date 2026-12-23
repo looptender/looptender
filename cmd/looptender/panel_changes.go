@@ -70,6 +70,8 @@ type panelChanges struct {
 	laneRemove      func(ctx context.Context, repo, path string) error
 	scheduleDir     func() (string, error)
 	scheduleRoutes  schedule.RouteLookup
+	scheduleAdding  sync.Mutex
+	scheduleSave    func(schedule.Store, schedule.Schedule) error
 }
 
 type panelForm struct {
@@ -100,6 +102,7 @@ type panelForm struct {
 	studioCoordinator              *panelStudioCoordinatorReview
 	studioSettings                 *panelStudioSettingsReview
 	studioSchedule                 *panelStudioScheduleReview
+	studioScheduleAdd              *panelStudioScheduleAddReview
 	studioRoutes                   *panelStudioRouteReview
 	studioMemoryImport             *panelStudioMemoryImportReview
 }

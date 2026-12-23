@@ -45,7 +45,7 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/work/new/options?parent=<key>` | `GET`: the coordinator's own repositories with their local branches, for the New lane pickers ([below](#starting-a-lane-from-work)) |
 | `/s/<segment>/api/v2/work/new/prepare` | `POST`: prepare a bounded native lane launch, returns a review ([below](#starting-a-lane-from-work)) |
 | `/s/<segment>/api/v2/work/new/confirm` | `POST`: carry out a reviewed lane launch, once |
-| `/s/<segment>/api/v2/work/new/coordinator/options` | `GET`: projects, routes, peers, report default and today's launches, for starting a coordinator ([below](#starting-a-coordinator-from-work)) |
+| `/s/<segment>/api/v2/work/new/coordinator/options` | `GET`: projects, routes, accounts, peers, report default and today's launches, for starting a coordinator ([below](#starting-a-coordinator-from-work)) |
 | `/s/<segment>/api/v2/work/new/coordinator/prepare` | `POST`: prepare a coordinator launch, returns a review with its first message |
 | `/s/<segment>/api/v2/work/new/coordinator/confirm` | `POST`: carry out a reviewed coordinator launch, once |
 | `/s/<segment>/api/v2/work/new/coordinator/names[?archived=1]` | `GET`: coordinators whose shown name would change under the naming rule ([below](#tidying-coordinator-names)) |
@@ -56,6 +56,9 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/schedules` | owned schedules with computed next runs, last run, caps and hold status ([below](#schedules)) |
 | `/s/<segment>/api/v2/schedules/prepare` | `POST`: prepare enabling or disabling an existing owned schedule, returns a review ([below](#schedules)) |
 | `/s/<segment>/api/v2/schedules/confirm` | `POST`: carry out a reviewed schedule enable or disable, once ([below](#schedules)) |
+| `/s/<segment>/api/v2/schedules/add/options` | `GET`: routes, folders, limits and the executor's state, for adding a schedule ([below](#adding-a-schedule)) |
+| `/s/<segment>/api/v2/schedules/add/prepare` | `POST`: prepare a new agent schedule, returns an exact review and saves nothing |
+| `/s/<segment>/api/v2/schedules/add/confirm` | `POST`: save a reviewed schedule, disabled, once |
 | `/s/<segment>/api/v2/memory-imports/prepare` | `POST`: prepare accepting or rejecting an imported memory proposal, accepting the rest of a run, or asking a loop for a context import; returns a review ([below](#imported-memory)) |
 | `/s/<segment>/api/v2/memory-imports/confirm` | `POST`: carry out a reviewed import action, once |
 | `/s/<segment>/api/v2/settings` | `GET`: host load/disk notice summary, notification choices and configured outbound channels, and per-session identifiers metadata ([below](#settings-and-notices)) |
@@ -1352,9 +1355,12 @@ Two-step, person-confirmed checkpoint and handoff at a clean turn boundary
    the bounded `packet` (recent redacted `worklog` event summaries, bounded
    `workdiff` Git status/file stats, Cortex memory pointer without host paths,
    destination route/account, and explicit `carryOver` lines).
+   `preview.strongerRoute` and `preview.strongerRouteWarning` are present when
+   the successor needs the stronger route confirmation below.
 2. `POST api/v2/work/<key>/lanes/<lane>/checkpoint/confirm` with
    `X-Keepgoing-Form: <Info.form>` (locally) and JSON body
-   `{"form": "<Preview.form>"}` (plus `challenge` and WebAuthn `credential`
+   `{"form": "<Preview.form>"}` (plus `confirmStrongerRoute: true` when the
+   review asked for it, and `challenge` and WebAuthn `credential`
    remotely). Records the mode-`0600` checkpoint artifact in
    `native-lanes/<lane>/checkpoints.jsonl` and a `"checkpoint"` action record in
    `actions.jsonl`, and when `spawnSuccessor: true`, spawns one bounded
@@ -1379,6 +1385,18 @@ Rules:
   `work-checkpoint` (`403` without a valid assertion). Every remote checkpoint
   attempt appends one metadata-only entry to `remote-audit.jsonl` with no
   transcript prose, note prose, or secrets.
+- **Stronger route confirmation (Work decision 6).** With `spawnSuccessor: true`
+  the successor's route is compared with the parent loop's route, not the
+  source lane's, by the same rule as [a new lane](#starting-a-lane-from-work).
+  When it is stronger, or that rule asks because it does not recognise a model,
+  `prepare` sets `preview.strongerRoute: true` with
+  `preview.strongerRouteWarning`, and `confirm` refuses, locally and remotely,
+  unless `confirmStrongerRoute: true` is sent; nothing is recorded or started.
+  If the parent's route changed since the review so that the successor now needs
+  it, `confirm` returns `review_again`. A checkpoint without a successor starts
+  nothing and does not ask. Studio's review shows the warning with an unticked
+  checkbox, keeps Confirm disabled until it is ticked, and sends
+  `confirmStrongerRoute` only when it asked.
 - **Bounded handoff and unknown outcomes.** Destination routes must be enabled
   routes configured on the loop or in `routes.yaml`. When `spawnSuccessor` is
   enabled, parent loop holds, `lanes enable`, `max-active`, `max-per-day`,
@@ -1493,6 +1511,10 @@ Rules:
   uses a stronger model tier or higher effort than the parent loop, `prepare`
   sets `preview.strongerRoute: true` with `preview.strongerRouteWarning` and a
   warning line. `confirm` refuses unless `confirmStrongerRoute: true` is sent.
+  Claude models rank Fable, Opus, Sonnet, Haiku, strongest first. The same
+  fields ask for confirmation when both routes name a Claude model, the names
+  differ and one is not recognised; the warning then says Looptender cannot
+  tell which is stronger. A route that names no model is not compared.
 - **Freshness and unknown outcomes.** `confirm` returns `review_again` if the
   token is expired, reused, belongs to another session, or if the parent's
   control record, native-lane caps, repositories, or resolved route changed
@@ -1508,14 +1530,33 @@ Rules:
 The fifth case in AGENTS.md: the first session of a new loop whose first route
 is a headless Claude Code route, started only when a person confirms a review
 in their own local Studio session (unreleased; Studio's page for it is New
-coordinator on Work).
+coordinator on Work). Since 2026-12-22 (owner direction) that first route is
+either a standard route or a signed-in account with a model and effort, used
+for that coordinator only. The page's **Runs on** picker lists both, so it
+needs no standard route when an account can be used. The account fields are in
+the [schema](studio-api.schema.json).
 
 0. `GET api/v2/work/new/coordinator/options` returns `{"schemaVersion",
-   "projects", "routes", "peers", "telegram", "report", "presets", "launches",
-   "hold"}`. `projects` are the repositories registered in Cortex, each with
+   "projects", "routes", "accounts", "unavailableAccounts", "peers",
+   "telegram", "report", "presets", "launches", "hold"}`. `projects` are the repositories registered in Cortex, each with
    `path`, `slug`, `agreement` (the working agreement's status), `preset` and
    the names of its live `coordinators`. `routes` are the enabled headless
-   Claude Code routes. `peers` are the live coordinators the new one may be
+   Claude Code routes; a route's `account` is a catalog ID, and that account's
+   name is the `name` beside the same `id` in `accounts` or
+   `unavailableAccounts`. `accounts` is always an array, in catalog order, of the
+   accounts a headless Claude Code session can start on now, each
+   `{"id", "name", "provider", "models": [{"id", "name"}], "defaultModel",
+   "efforts", "defaultEffort"}`; an older core omits the field. A Claude Code
+   account that is not a subscription, is not known to be signed in, needs a review
+   on Accounts, or has lost its folder is in `unavailableAccounts` instead,
+   also always an array, as `{"id", "name", "reason"}`. `reason` is one plain
+   sentence without the name, a path or an address, and `prepare` refuses that
+   account with the same sentence. Accounts of other providers are in neither.
+   `models` is BB's Claude Code list, as in Routes' add form, without models
+   that report lacking one of the three efforts; when that list cannot be read
+   within 3 seconds or is empty, it is the list Ask offers. Neither checks
+   the account's access to a model. `efforts` are `low`, `medium` and `high`.
+   `peers` are the live coordinators the new one may be
    allowed to message. `report` is `telegram` when a Telegram chat is paired
    on this device and its token is available, otherwise `off`. `presets` are
    `standard` and `local`; Hands-off is not offered until the OS presence check
@@ -1523,11 +1564,14 @@ coordinator on Work).
    start now (another launch running, the day's cap reached, or a launch record
    that cannot be read).
 1. `POST api/v2/work/new/coordinator/prepare` with `X-Keepgoing-Form:
-   <Info.form>` and `{"project", "route", "agreement", "goal", "lanes",
-   "talksTo", "report", "toolchains", "slice"}` (unknown fields return `400`).
+   <Info.form>` and `{"project", "route", "account", "model", "effort",
+   "agreement", "goal", "lanes", "talksTo", "report", "toolchains", "slice"}`
+   (unknown fields return `400`). Give either `route`, or `account` with
+   `model` and `effort` from the options; with neither, the first enabled
+   standard route is used. Both `route` and `account` are refused at `account`.
    Returns `{"schemaVersion", "preview"}` or `{"schemaVersion", "result"}`; a
    refusal names its input in `result.field` (`project`, `route`,
-   `agreement`, `goal`, `toolchains`, `talksTo`, `report` or `slice`).
+   `account`, `model`, `effort`, `agreement`, `goal`, `toolchains`, `talksTo`, `report` or `slice`).
 2. `POST api/v2/work/new/coordinator/confirm` with `X-Keepgoing-Form:
    <Preview.form>` and `{"action": "launch_coordinator"}`. Returns
    `{"schemaVersion", "result"}` with `outcome` (`done`, `refused`,
@@ -1536,6 +1580,18 @@ coordinator on Work).
 
 What the review shows, and what the launch is limited to:
 
+- **An account launch.** The preview has `route` empty and `account`, `model`
+  and `effort` set; for a route launch those three are empty. Its review says
+  "Starts one headless Claude Code session on ACCOUNT NAME (MODEL, EFFORT),
+  for this coordinator only. The standard routes stay as they are."
+  A route launch's review names the route and, when the route is tied to an
+  account in the accounts list, that account.
+  The new loop gets exactly that account's folder (none for an account that
+  uses the inherited login), model and effort, and the standard route list and
+  other loops are not written. `confirm` reads the account again: one that was
+  revised, removed, signed out or lost its folder, or a model no longer
+  offered, returns `review_again`. The launch record names the account's
+  catalog ID.
 - **Project and base.** The project must be the top folder of a Git checkout
   with a commit and no uncommitted changes to tracked files. Give its full
   path. In **New coordinator**, **Another folder…** rejects a typed path
@@ -1640,7 +1696,9 @@ What the review shows, and what the launch is limited to:
   and the working agreement's items). It is part of the review's digest, and
   `confirm` checks that the written `prompt.md` and the wake composed from the
   new loop equal it before starting. Notices Looptender adds to a later wake
-  (lanes, usage, away) are not part of it.
+  (lanes, usage, away) are not part of it. The working agreement is not repeated
+  while the task carries the current one; a later change is
+  [added to the wake](working-agreement.md#how-it-reaches-the-coordinator-and-its-lanes).
 - **Confirm.** The review is single-use and lasts two minutes. `confirm`
   counts the day's launches again and plans again; anything that changed (the
   base commit, a peer that stopped, the agreement, the folders, the commands)
@@ -1651,11 +1709,25 @@ What the review shows, and what the launch is limited to:
   thread does. Unlike that path, a Studio launch never falls back to a
   detached process: no service manager, or a dispatch whose outcome is
   unclear, ends the start. A failed step returns `failed`, starts nothing and
-  keeps the steps done. A start whose outcome is unknown holds the loop for a
-  person (`uncertain`) and is never retried; if the hold itself cannot be
-  written, the result says so and gives the stop command. `done` means the
-  service manager took the supervisor and it acknowledged starting, not that
-  the first turn has run.
+  keeps the steps done. The loop is held for a person just before the start is
+  asked for, and only an acknowledged start lifts that hold, so a panel that
+  stops in between leaves the loop held. If the hold cannot be written,
+  nothing is started (`failed`). A start whose outcome is unknown, or whose
+  hold cannot be lifted, keeps the hold (`uncertain`) and is never retried.
+  `done` means the service manager took the supervisor and it acknowledged
+  starting, not that the first turn has run.
+- **An unclear start stays listed.** The snapshot shows such a loop as
+  `waiting_for_you` with the phrase `Start unclear`, an entry in `needsYou`
+  and the group `live` on Work, never as off, supervising or inactive. It is
+  read from the launch record, the hold and the control record, so it is the
+  same after the panel restarts, and also covers a launch that was cut short
+  after the loop was listed. The reason says whether supervision was ever
+  turned on and what is safe to do. If it was not, `resume` is not offered,
+  because a resume starts nothing: a person runs `looptender start` from an
+  ordinary terminal, then resumes the loop if it is held. It ends when a person
+  resumes a loop that is on, or stops, finishes, turns off or archives it.
+  While the launch is still running the phrase is `Starting` and nothing is
+  asked of the person.
 - **Person-only.** All three endpoints return `403` for a read-only panel, a
   panel started by a BB thread or supervised loop, a session not opened by a
   person and every remote Studio request; `prepare` also needs the form token.
@@ -2028,15 +2100,21 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   `target.promptFile`, occurrence IDs (`lastRun.id`, `active.id`,
   `hold.occurrenceId`), and raw resolution error strings. Remote requests to
   `GET /api/v2/schedules` always force `identifiers: false` even if
-  `?identifiers=1` is passed. Prompt file contents and account directories are
-  never returned. `POST api/v2/schedules` returns `405` locally and `403`
+  `?identifiers=1` is passed. This list never returns prompt file contents or
+  account directories. `POST api/v2/schedules` returns `405` locally and `403`
   remotely.
 - **Strictly local person-only enable/disable.**
   1. `POST api/v2/schedules/prepare` with `X-Keepgoing-Form: <Info.form>` and
      JSON body `{"action": "enable"|"disable", "id": "<schedule id>"}` (plus
      optional `"revision"` on `enable`). Returns `{"schemaVersion": 2,
      "preview": ...}` or `{"schemaVersion": 2, "result": ...}` (`unchanged`,
-     `refused`, or `review_again`). An unknown schedule returns `404`.
+     `refused`, or `review_again`). An unknown schedule returns `404`. When
+     the executor state is not `recent`, an `enable` preview says in `lines`
+     that the schedule will not fire until an executor runs (or, while a run is
+     recorded as going, that it fires only while one runs), and adds a line,
+     marked in `caveats`, with the executor sentence and command that
+     [adding](#adding-a-schedule) reports. The `done` result's `text` says the
+     same, read again at confirm.
   2. `POST api/v2/schedules/confirm` with `X-Keepgoing-Form: <Preview.form>`
      and the same `{"action": ..., "id": ...}` body. The single-use token is
      bound to schedule ID, action, session, and a 2-minute expiry; any
@@ -2049,6 +2127,54 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   `X-Keepgoing-Form` header on `prepare`, and any remote Studio request
   (`POST /api/v2/schedules/...` returns `403` and writes a metadata-only audit
   entry).
+
+### Adding a schedule
+
+For agent schedules only, by a person's local Studio session that may make
+changes ([design](design/owned-schedules.md#adding-from-studio)). Studio's page
+for it is **Add schedule** on Schedules. The shapes are in the
+[schema](studio-api.schema.json).
+
+0. `GET api/v2/schedules/add/options` returns `{"schemaVersion", "routes",
+   "unavailableRoutes", "folders", "limits", "executor", "problem"}`. `routes`
+   are the standard routes a schedule can use (`id`, `provider`,
+   `providerName`, `model`, `effort`, `account`); `unavailableRoutes` give an
+   `id` and a `reason`. `folders` are the registered Cortex projects that exist
+   (`path`, `name`); any other full path may be given. `limits` holds the
+   bounds and defaults. `executor` is `state` (`recent`, `not_running`,
+   `never_ran`), `lastPass`, a sentence to show (`text`) and the `command` that
+   starts one. `problem` (`code`, `text`) is present when nothing can be added.
+1. `POST api/v2/schedules/add/prepare` with `X-Keepgoing-Form: <Info.form>` and
+   `{"name", "route", "workdir", "promptText" | "promptFile", "trigger",
+   "missed", "timeout"}`. `trigger` is `{"kind": "cron", "cron", "timezone"}`
+   or `{"kind": "every", "every", "anchor"}`. Returns a `preview` with the
+   schedule's `id`, `revision`, `lines`, `caveats`, `route`, `workdir`,
+   `prompt` (`source` `typed` with its `text`, or `file`; always `file`,
+   `bytes` and `sha256`), `trigger`, `nextRuns` (three, as if enabled now),
+   `missed`, `timeout`, `caps`, `enabled` (always `false`), `executor`, `form`
+   and `expiresAt` (10 minutes).
+2. `POST api/v2/schedules/add/confirm` with `X-Keepgoing-Form: <Preview.form>`
+   and `{"action": "add_schedule", "id": "<Preview.id>"}`.
+
+A `result` has `outcome`, `code`, `text`, and where they apply `field`,
+`retry`, `id`, `revision` and `executor`:
+
+| `outcome` | `code` | Meaning |
+| --- | --- | --- |
+| `done` | `added` | Saved, disabled. |
+| `done` | `already_added` | A repeated confirm: that schedule is already saved and nothing was added. |
+| `refused` | `name_invalid`, `route_unavailable`, `workdir_invalid`, `prompt_invalid`, `trigger_invalid`, `timezone_invalid`, `missed_invalid`, `timeout_invalid` | The entry named by `field` cannot be used. |
+| `refused` | `routes_unreadable`, `store_unavailable`, `too_many_schedules`, `review_unavailable` | Nothing can be added now. The most Studio adds up to is 200 schedules, the most it lists. |
+| `review_again` | `review_gone`, `definition_changed` | The review expired, was used or does not match; or the route, folder or prompt changed. |
+| `failed` | `prompt_not_saved`, `schedule_not_saved` | Nothing was added. |
+| `uncertain` | `save_uncertain` | It is not known whether `id` was saved. Look for it in the list before adding it again. |
+
+`problem.code` is `no_usable_route`, `routes_unreadable`, `store_unavailable`
+or `too_many_schedules`. All three requests return `403` with a plain-text
+reason for a `--read-only` or controls-only panel, a BB thread or supervised
+caller, a session that is not a person's, and any remote request; `prepare`
+also for a wrong form value or a body over the limit. A malformed body or an
+unknown field returns `400`.
 
 In-process, the core also provides `Schedules(ctx, identifiers bool)` returning
 the same JSON (with `identifiers` forced `false` remotely).
@@ -2201,9 +2327,12 @@ remote device yet: remote Studio returns `403` on all three.
   first, each with its time, `from`, `to`, both sets of extras and whether a
   `person` or an `agent` made it. `summary.forwardsFailed` counts Telegram
   notices of this absence that Telegram did not confirm (not accepted, or the
-  send ran out of time), with `forwardFailedAt` for the last;
+  send ran out of time), including permission prompt notices that are not sent
+  again, with `forwardFailedAt` for the last;
   `summary.forwardsFolded` counts those over the Telegram limit, held back and
-  counted with the held notices. Each is left out when there is none. `POST` returns `405`.
+  counted with the held notices. Each is left out when there is none.
+  `summary.permissionNotices` lists the permission prompt notices that did not
+  reach the person ([below](#permission-notices-that-did-not-arrive)). `POST` returns `405`.
 - **`POST api/v2/away/prepare` and `confirm`** take
   `{"action": "start", "level": "quiet"|"routine", "scope": ["project:<name>"], "forMinutes": 5-4320}`
   (or `"until": "<RFC 3339>"` in place of `forMinutes`, or neither for "until
@@ -2228,6 +2357,50 @@ remote device yet: remote Studio returns `403` on all three.
 
 `Snapshot.away` carries the same `awayState`, with scope withheld on default
 reads.
+
+### Permission notices that did not arrive
+
+`summary.permissionNotices` (unreleased) is served for a current and an ended
+absence, and left out when every notice arrived. Each entry has:
+
+| Field | Meaning | Absent |
+| --- | --- | --- |
+| `state` | one of the states below | never |
+| `loop` | the loop's name | for `records_unread` |
+| `tries` | how many times the notice was sent, at most 6 | unless `state` starts with `notice_` |
+| `prompts` | how many prompts the entry stands for; 1 for a notice | for `prompts_unread` and `records_unread` |
+| `lastAt` | the notice's last try or outcome, or the check that saw the gap | for `records_unread` |
+| `retryAt` | the notice may be sent again from this time, if the prompt still waits | when it is not sent again, and always after the absence ended |
+
+| `state` | What happened |
+| --- | --- |
+| `notice_failed` | the notice did not reach Telegram |
+| `notice_unknown` | Telegram did not confirm the notice, so it may not have arrived |
+| `notice_changed` | the prompt changed before its notice was confirmed, so it is not sent again |
+| `not_sent_yet` | prompts seen but not sent as of the last check |
+| `over_the_cap` | prompts over the 24 an absence, which are not sent |
+| `prompts_unread` | BB did not list the loop's prompts, so one may be waiting |
+| `records_unread` | the notice records could not be read, so any loop may be affected |
+
+- **Do not add these to `forwardsFailed`.** An entry whose state starts with
+  `notice_` and that has no `retryAt` is not sent again, and `forwardsFailed`
+  already counts it. One with `retryAt` is not counted there yet. The other
+  states are never counted there. No check runs after an absence ends, so its
+  notices lose `retryAt` and are counted.
+- **At most 50 entries.** Notices come first, oldest prompt first, then the
+  other states, latest check first. `summary.permissionNoticesOmitted` is the
+  number of entries left out, and is absent when the list is complete.
+  `summary.truncated` is about the other lists and does not change.
+  `forwardsFailed` counts notices before the cut.
+- **Names.** `loop` is shown with and without `?identifiers=1`, like every loop
+  name in the summary. An entry never has prompt text, a command, a thread or
+  its title, or a prompt id.
+- **Reading only.** The list sends, retries and answers nothing, and does not
+  change `allClear` or `counts`.
+
+An older core leaves both fields out, and an older Studio ignores them. The
+[schema](studio-api.schema.json) gains them when core pins the Studio build
+that uses them, because the two schema copies must match.
 
 ## Approvals
 

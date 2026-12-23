@@ -45,7 +45,7 @@ func (p ProcessExecutor) buildCommand(job Job, promptFile string, base []string)
 	if cli := p.cli[job.Route.Provider]; cli != "" {
 		set.CLI = cli
 	}
-	if job.Route.Effort != "" && job.Route.Provider == "claude-code" {
+	if job.Route.Effort != "" {
 		set.Options["effort"] = job.Route.Effort
 	}
 	c := command{argv: spec.Argv(set, "", promptFile), env: envvar.WithoutSupervisorSession(base), spec: spec}

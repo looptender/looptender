@@ -1,6 +1,6 @@
 # Owned schedules
 
-**Unreleased, alpha.** An owned schedule is a job Looptender fires itself, on
+**Alpha, since v0.5.0. Adding a schedule from Studio is unreleased.** An owned schedule is a job Looptender fires itself, on
 macOS, Linux or Windows, without launchd, systemd timers, cron or any other
 scheduler: a route from your [standard route list](routes.md), a prompt file
 and a working directory, on a cron or interval trigger. The full contract is
@@ -38,6 +38,26 @@ and the route's provider, model, effort and account directory. If any of them
 changes, the schedule stops running (`revision_changed`) until you enable it
 again at its new revision.
 
+Enabling works whether or not an [executor](#run-the-executor) runs. When none
+has made a pass in the last few minutes, `enable` says that the schedule will
+not fire until one runs and names the command that starts one. If a run is
+recorded as going, the executor may only be busy, and it says that instead.
+
+### Add one in Studio
+
+**Add schedule** on Studio's Schedules page is in unreleased source. In a
+person's local Studio session that may make changes, you choose a route, a folder, a trigger and either type
+the prompt or name a prompt file, then review and confirm. The schedule is
+saved disabled, as from the terminal; enabling it is a separate review. Sessions
+opened from a BB thread or a supervised session, read-only sessions and remote
+devices cannot add one.
+
+Studio does not offer a route that is switched off or metered. When no executor
+has run recently it says so, because an enabled schedule then never runs; it
+does not start one. A prompt you type is kept in a private file under
+[Files](#files). The rules are in
+[the design](design/owned-schedules.md#adding-from-studio).
+
 ## Run the executor
 
 ```sh
@@ -47,8 +67,10 @@ looptender schedule tick     # one pass, for any scheduler you already run
 
 One executor runs per state directory; a second one does nothing. Each
 occurrence starts one fresh headless session of the route's provider
-(`claude-code` or `codex`) in the working directory, with the route's account
-directory. One attempt runs at a time; nothing is retried. The agent runs in
+(`claude-code` or `codex`) in the working directory, with the route's model,
+effort and account directory. A route that names no effort leaves it to that
+account's own setting. Claude Code lets a `CLAUDE_CODE_EFFORT_LEVEL` variable in
+the executor's environment override the route's effort. One attempt runs at a time; nothing is retried. The agent runs in
 its own process group, so it can outlive an executor that died; on macOS and
 Linux no schedule runs while such an agent is still alive, until it ends or you
 reconcile its occurrence. Windows has no such check yet.
@@ -79,8 +101,10 @@ the process exited 0. It is not a judgement that the work was useful.
 
 Studio's **Schedules** page shows the same list: each schedule's state,
 cadence, next and last run, caps and any hold. From a person's local Studio
-session it enables or disables an agent schedule after a review; a command
-schedule is enabled from the terminal. The classic panel has no schedules card.
+session it enables or disables an agent schedule after a review; the review and
+the result for enabling say the same about a missing executor as the terminal
+does. A command schedule is enabled from the terminal. The classic panel has no
+schedules card.
 
 ## Command schedules
 
@@ -185,6 +209,12 @@ or in `LOOPTENDER_SCHEDULES_DIR` when set to an absolute path. It is separate
 from every loop's `state.json`. History keeps the last 200 occurrences per
 schedule: IDs, times, exit codes and reasons, never prompt text or output.
 
+A prompt typed in Studio is stored as `prompts/<schedule id>.md` in the same
+directory (file mode 0600, folder mode 0700). Looptender writes it once, when
+you confirm, and does not change or delete it afterwards. Editing it changes
+the schedule's revision, so the schedule stops until you enable it again. A
+prompt file you name yourself stays where it is and is not copied.
+
 A command schedule adds four optional fields to its entry (`job_kind`,
 `command`, `slug`, `max_cost_usd`) and the reason codes `stopped_at_cost_cap`
 and `disabled`. The file stays version 1. v0.5.0 reads it (checked, with the
@@ -197,8 +227,9 @@ build too; disable it and add the sweep again.
 
 ## Not yet
 
-No service registration for `schedule daemon`, no `status` line,
-no retries or bounded catch-up, no import or adoption of external schedules.
+No service registration for `schedule daemon`, no `status` line, no editing or
+deleting a schedule, no retries or bounded catch-up, no import or adoption of
+external schedules.
 
 For running one bounded **loop** check on a wake hint via `systemd` or `launchd`
 without a resident `looptender daemon` (while keeping a periodic schedule as the
