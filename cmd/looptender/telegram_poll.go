@@ -846,6 +846,8 @@ func holdSetterWords(r incident.Record) string {
 	switch c := r.ControlChange; {
 	case strings.HasPrefix(c.Operation, "telegram_"), strings.HasPrefix(c.Operation, "panel_"):
 		return telegram.HoldSetterClient
+	case c.Operation == opAwaitRequested:
+		return telegram.HoldSetterRequest
 	case c.Caller == "terminal":
 		return telegram.HoldSetterPerson
 	case c.Caller == "owner_thread":
