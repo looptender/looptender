@@ -137,7 +137,7 @@ func TestDockReportCoversEveryStateFromFixtures(t *testing.T) {
 		t.Fatalf("%+v", r.NeedsYou)
 	}
 	n := r.NeedsYou[0]
-	if n.Kind != "held" || n.Loop != "billing-api-migration" || n.Reason != "A lane is waiting for an answer." ||
+	if n.Kind != "held" || n.Loop != "billing-api-migration" || n.Reason != "A lane is waiting for an answer. "+awaitStaysText ||
 		n.Note != "Needs a decision on the refund table: keep the old columns or migrate them? Answer in [hidden] (plan in [hidden]), then resume." || !n.NoteMasked || n.MaskedNote != "" || n.NoteWithheld ||
 		n.SinceEvidence != "hold_recorded" || n.WaitedSeconds == nil || *n.WaitedSeconds != int64((2*time.Hour+14*time.Minute)/time.Second) || !strings.Contains(n.Action, "resume") {
 		t.Errorf("%+v", n)
@@ -329,7 +329,7 @@ func TestDockPhrasesFollowEvidence(t *testing.T) {
 		{"awaiting-user flag set by another control operation", dockEvidence{controls: &clientControls{Enabled: true, AwaitingUser: true}, hold: &dockHold{At: dockNow}},
 			"waiting_for_you", "Waiting for you", "It is held for a person.", "It is held for a person.", "Current route, loop held"},
 		{"awaiting-user flag set by a check on lane input", dockEvidence{controls: &clientControls{Enabled: true, AwaitingUser: true}, hold: &dockHold{At: dockNow, Cause: "child_input"}},
-			"waiting_for_you", "Waiting for you", "A lane is waiting for an answer.", "A lane is waiting for an answer.", "Current route, loop held"},
+			"waiting_for_you", "Waiting for you", "A lane is waiting for an answer. " + awaitStaysText, "A lane is waiting for an answer. " + awaitStaysText, "Current route, loop held"},
 		{"paused flag", dockEvidence{controls: &clientControls{Enabled: true, Paused: true}},
 			"paused", "Paused", "Paused. Nothing is sent until it is resumed.", "", "Current route, loop paused"},
 		{"enabled is false", dockEvidence{controls: &clientControls{}},
@@ -1916,12 +1916,13 @@ func TestDockWaitingSaysWhatAndWho(t *testing.T) {
 		kind, by, reason string
 		state            string
 	}{
-		{"its own thread asked", ask, nil, marked("owner_thread"), "asked", "owner_thread", "Its own thread asked for a person; its note says what for. An answer in the conversation does not lift the hold: a person resumes it.", "waiting_for_you"},
+		{"its own thread asked", ask, nil, marked("owner_thread"), "asked", "owner_thread", "Its own thread asked for a person; its note says what for. This loop stays on hold after the question is answered. It continues when the hold is cleared.", "waiting_for_you"},
 		{"marked from a terminal", ask, nil, marked("terminal"), "held", "terminal", "It was marked as waiting from a terminal.", "waiting_for_you"},
 		{"marked from a client", ask, nil, marked("client"), "held", "client", "It was marked as waiting from a local client, such as the menu.", "waiting_for_you"},
 		{"marked by another thread", ask, nil, marked("other_thread"), "held", "other_thread", "Another BB thread marked it as waiting for a person.", "waiting_for_you"},
 		{"marked, caller not recorded", ask, nil, marked("unavailable"), "held", "unknown", "It was marked as waiting for a person.", "waiting_for_you"},
-		{"a question a check found", ask, nil, &dockHold{At: since, Cause: "input"}, "asked", "check", "The agent is waiting on a question or a permission request.", "waiting_for_you"},
+		{"asked by a request file", ask, nil, dockHoldFromTimeline(dockControlSaved(opAwaitRequested, "unavailable", since, on, waiting)), "asked", "unknown", "A request file in the loop's own folder asked for a person; its note says what for. " + awaitStaysText, "waiting_for_you"},
+		{"a question a check found", ask, nil, &dockHold{At: since, Cause: "input"}, "asked", "check", "The agent is waiting on a question or a permission request. This loop stays on hold after the question is answered. It continues when the hold is cleared.", "waiting_for_you"},
 		{"a deadline", ask, nil, &dockHold{At: since, Cause: "deadline"}, "limit", "check", "It reached its deadline.", "waiting_for_you"},
 		{"the send limit", ask, nil, &dockHold{At: since, Cause: "send_limit"}, "limit", "check", "It reached its limit on messages sent.", "waiting_for_you"},
 		{"no Git progress", ask, nil, &dockHold{At: since, Cause: "git_limit"}, "limit", "check", "No Git progress within its time limit.", "waiting_for_you"},

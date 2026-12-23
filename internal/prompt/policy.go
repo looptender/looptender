@@ -92,6 +92,18 @@ func CurrentWording(text string) (string, PolicyMatch, bool) {
 	return PolicyHead(m.Prefix, m.ConfigPath) + m.Task, m, true
 }
 
+type WakeFacts struct {
+	NoChildren bool
+}
+
+func CurrentWakeText(raw string, facts WakeFacts) string {
+	text, m, ok := CurrentWording(raw)
+	if !ok || !facts.NoChildren {
+		return text
+	}
+	return strings.Replace(PolicyHead(m.Prefix, m.ConfigPath), reconcileChildrenParagraph, "", 1) + m.Task
+}
+
 type PolicyState struct {
 	Source         string `json:"source"`
 	PromptProblem  string `json:"promptProblem,omitempty"`

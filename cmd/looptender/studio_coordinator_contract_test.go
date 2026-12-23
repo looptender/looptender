@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/looptender/looptender/internal/accounts"
@@ -73,5 +74,29 @@ func TestStudioCoordinatorRepliesMatchThePinnedStudio(t *testing.T) {
 				t.Fatalf("confirm: %+v", res.Result)
 			}
 		})
+	}
+}
+
+func TestStudioCoordinatorRoutesNameTheirAccounts(t *testing.T) {
+	x := newCoordinatorAccountTest(t)
+	signedOut := x.addAccount(t, accounts.Entry{Label: "Example signed out", Provider: "claude-code", Mode: "explicit_directory", Directory: x.accountFolder(t, "account-out")}, "reported_absent")
+	rewriteStudioWorkFile(t, x.routesPath, strings.Repeat("0", 31)+"a", x.id)
+	rewriteStudioWorkFile(t, x.routesPath, strings.Repeat("0", 31)+"b", signedOut)
+
+	got, raw := x.options(t)
+	studioValidateServed(t, "workNewCoordinatorOptions", []byte(raw))
+	names := map[string]string{}
+	for _, a := range got.Accounts {
+		names[a.ID] = a.Name
+	}
+	for _, a := range got.Unavailable {
+		names[a.ID] = a.Name
+	}
+	shown := map[string]string{}
+	for _, r := range got.Routes {
+		shown[r.ID] = names[r.Account]
+	}
+	if shown["claude-sonnet-a"] != "Example One" || shown["claude-opus-b"] != "Example signed out" {
+		t.Fatalf("a route's account has no name in the same reply: %s", raw)
 	}
 }

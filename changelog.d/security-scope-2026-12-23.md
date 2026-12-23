@@ -1,0 +1,1 @@
+- `SECURITY.md` now lists what Looptender changes in a repository, writes elsewhere, sends, starts and stores as secrets, including lanes, coordinator worktrees, the account router, Telegram and the connectivity check.

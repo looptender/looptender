@@ -1,6 +1,6 @@
 # A project's working agreement (unreleased)
 
-A registered Cortex project can hold a **working agreement**: the person's answer to how agents work on it. It says how often work is pushed, who merges, what may leave the project, and which provider lanes use, with an optional goal. This is the first slice of the [design](design/working-agreement.md): the record, two presets and the two setup questions. The record is not yet delivered to the coordinator or its lanes; see [Not built yet](#not-built-yet).
+A registered Cortex project can hold a **working agreement**: the person's answer to how agents work on it. It says how often work is pushed, who merges, what may leave the project, and which provider lanes use, with an optional goal. Built so far from the [design](design/working-agreement.md): the record, two presets, the two setup questions, and [delivery](#how-it-reaches-the-coordinator-and-its-lanes) to the project's coordinators and their Looptender lanes. The rest is under [Not built yet](#not-built-yet).
 
 ## The presets
 
@@ -75,10 +75,40 @@ When a new loop is bound to a registered Cortex project ([new-loop memory bindin
 - **Links and checkouts.** The project folder and the confirmation folder must be plain folders all the way down: a symbolic link anywhere on either path, or a `.git` entry in either folder or any folder above it, is refused before any folder is created or the lock is taken. A linked lock file is refused before locking. A linked `agreement.json` or confirmation record is refused after the lock is taken and before anything is written: by then looptender may have created its own state folders and the lock file, which is bookkeeping, but it has written no agreement and no confirmation. A person whose home folder is itself a Git checkout therefore cannot set an agreement until the checkout is moved.
 - **What is trusted.** The base of the confirmation folder is the per-user state directory the operating system names (`$XDG_STATE_HOME` or `~/.local/state` on Linux, `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows). That base is resolved once, following links, because it is the person's own system location and can legitimately sit behind one (a linked home folder, for example). Everything below it, the tool's folder and `agreements`, is walked without following links, and a link there is refused. The Cortex root is resolved the same way [`cortex` resolves it](project-work.md#where-cortex-lives); the project folder below it is walked without following links. On macOS and Linux each folder is opened once, walking from `/` without following links, and every read, write and rename happens relative to that open folder. On Windows each folder on the path is checked for links and reparse points, and the folder is checked again to be the same one before and after each write. A folder swapped between one of those checks and the write can still redirect it there; this is a known gap on Windows.
 
+## How it reaches the coordinator and its lanes
+
+A loop belongs to a project through its [memory directory](project-work.md#project-scoped-memory-directory-and-migration): the project is the registered Cortex project whose `memory` folder the loop is bound to. A loop with no memory directory, a memory directory of no registered project, or a project with no agreement gets nothing new: its wakes and lane briefs are byte for byte what they were.
+
+**In a wake.** A confirmed agreement goes into every full wake and every handoff or switch-back brief as one fixed paragraph and the items as `show` prints them:
+
+```text
+Working agreement for example-app, set by a person. Follow it and copy it verbatim into every lane brief; lanes use your own provider unless it names another. Where it and the project's rules differ, the stricter applies. It replaces any earlier copy and grants nothing.
+  Preset: Standard
+  Goal: decide later
+  Pushing: batched, at most once every 4 hours (preset)
+  ...
+```
+
+- With `prompt_goal`, it sits beside the goal. Under [`prompt_goal_on_change`](goals.md#sending-an-unchanged-goal-once) the short goal line does not repeat it.
+- Without `prompt_goal` every wake is a full wake, so every wake carries it.
+- A wake whose own text already holds the current items gets no second copy. That is the case for a coordinator started from Studio, whose task carries them.
+- A nudge, re-prompt or ordinary wake follows the same rule. A notice that is not an instruction to continue never carries it.
+
+**When it changes.** Different answers make the next wake a full one, ending with `The working agreement changed since this loop last sent it. Give running lanes the copy above.` The line is repeated until a send returns. Confirming the same answers again is not a change. Looptender keeps only a 16-digit hash of what it last sent, in `agreement-sent.json` in the loop's state directory. It is its own file, so the state format does not change; a file that is missing or cannot be read costs at most one missed notice and one extra full send. A change causes no wake of its own.
+
+**When it cannot be used.** The wake carries no values, only a line starting `workingAgreementUnusable:` with the reason: the file changed outside a person's review, is missing since a person confirmed it, or it, its folder, the confirmation record, the registry or the loop's memory directory record cannot be read. The line says that an earlier copy still limits the agent until a person runs `project agreement set`.
+
+**In a lane.** Looptender adds the same items, with a one-line instruction, to the brief of each lane it starts itself, just before the handoff instructions: `lanes spawn`, a lane request (read when the lane starts, not when it was requested), and a lane or successor started from Studio. A brief that already holds the current items gets no second copy. Looptender does not write the briefs of other lanes, such as BB child threads, so there the coordinator copies it, as the wake asks. A lane already running is not told of a change; the coordinator passes it on.
+
+**Size.** The fixed wake paragraph is 45 words (271 bytes) and a Standard agreement with no goal adds 55 words (443 bytes), 714 bytes together. The lane paragraph is 28 words, the change line 16.
+
+It is advice, delivered as text. It grants no permission, lifts no hold, wakes nothing and is never read to decide a wake, send, route or hold.
+
 ## Not built yet
 
 - The Hands-off preset, and changing, loosening or tightening one item.
-- Delivery: the agreement does not reach the coordinator's or a lane's wake, and a changed record does not yet put `workingAgreementUnusable` in a wake.
+- The resolved lane route in the wake: it says lanes use the coordinator's own provider, without naming the provider, model or effort. `lanes spawn` does not check a route against the agreement's Lanes item.
+- Showing in `status` which agreement a loop follows.
 - The Working agreement section in `PROJECT.md`, rendered between markers.
 - Studio: the new-loop form's questions, the Project page and its Needs you entry.
 - Per-item flags for `init --non-interactive`, and the BB plugin's form.

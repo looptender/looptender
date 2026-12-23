@@ -214,4 +214,4 @@ result.
   call; only the separate [daily audit](cortex-audit-turns.md) does, when a
   person runs it.
 - Phrase matching is a stopgap until lessons-loop detection replaces it; see the
-  [roadmap](roadmap.md#cortex-memory-pack-planned).
+  [roadmap](roadmap.md#cortex-memory-pack-in-progress).

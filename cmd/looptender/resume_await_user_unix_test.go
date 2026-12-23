@@ -131,7 +131,7 @@ func TestAwaitOnlyResumeKeepsEveryOtherHold(t *testing.T) {
 				tc.set(c)
 			})
 			since := sinceOf(t, dir)
-			want := "hold:      still set; an answer in the conversation does not lift it. Clear only this hold: looptender resume --await-user-only --since " + since + " -c "
+			want := "hold:      still set; an answer in the conversation does not lift it, and the loop continues when the hold is cleared. Clear only this hold: looptender resume --await-user-only --since " + since + " -c "
 			if code, out, _ := f.run("status"); code != exitOK || !strings.Contains(out, want) {
 				t.Fatalf("status before: %s", out)
 			}
@@ -379,8 +379,8 @@ func TestAwaitOnlyResumeRefusesArchivedLoopsAndBadFlags(t *testing.T) {
 func TestAwaitHoldLineIsShownOnlyForAPersonsHold(t *testing.T) {
 	at := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 	held := control.File{Enabled: true, AwaitingUser: true, UpdatedAt: at}
-	want := "hold:      still set; an answer in the conversation does not lift it. Clear only this hold: looptender resume --await-user-only --since 2026-12-14T09:00:00Z -c '/example/loop dir/looptender.yaml'"
-	if got := awaitHoldLine(held, false, false, "/example/loop dir/looptender.yaml"); got != want {
+	want := "hold:      still set, for 3 h; an answer in the conversation does not lift it, and the loop continues when the hold is cleared. Clear only this hold: looptender resume --await-user-only --since 2026-12-14T09:00:00Z -c '/example/loop dir/looptender.yaml'"
+	if got := awaitHoldLine(held, false, false, "/example/loop dir/looptender.yaml", "for 3 h"); got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
 	superseded := held
@@ -395,8 +395,44 @@ func TestAwaitHoldLineIsShownOnlyForAPersonsHold(t *testing.T) {
 		"superseded":   {f: superseded},
 		"no time":      {f: control.File{Enabled: true, AwaitingUser: true}},
 	} {
-		if got := awaitHoldLine(c.f, c.waiting, c.archived, "/example/looptender.yaml"); got != "" {
+		if got := awaitHoldLine(c.f, c.waiting, c.archived, "/example/looptender.yaml", "for 3 h"); got != "" {
 			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+func TestAwaitHeldForReadsTheRecordedHoldTime(t *testing.T) {
+	at := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	now := at.Add(3 * time.Hour)
+	ctl := control.File{Enabled: true, AwaitingUser: true, UpdatedAt: now.Add(-time.Hour)}
+	unrecorded, recorded := t.TempDir(), t.TempDir()
+	on := incident.Controls{Enabled: true}
+	waiting := incident.Controls{Enabled: true, AwaitingUser: true}
+	paused := incident.Controls{Enabled: true, AwaitingUser: true, Paused: true}
+	for _, c := range []struct {
+		op            string
+		at            time.Time
+		before, after incident.Controls
+	}{{"await-user", at, on, waiting}, {"pause", now.Add(-time.Hour), waiting, paused}} {
+		before, after := c.before, c.after
+		if err := incident.Append(recorded, incident.Record{Kind: "control", CheckStartedAt: c.at, ControlBefore: &before, ControlAfter: &after,
+			ControlChange: &incident.ControlChange{Operation: c.op, Caller: "terminal", SaveObservedAt: c.at}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name, dir, want string
+		ctl             control.File
+		now             time.Time
+	}{
+		{"recorded before a later pause", recorded, "for 3 h", ctl, now},
+		{"no history: the control record's last change", unrecorded, "for at least 1 h", ctl, now},
+		{"under a minute", unrecorded, "", ctl, ctl.UpdatedAt.Add(30 * time.Second)},
+		{"a clock behind the record", unrecorded, "", ctl, at},
+		{"no time", unrecorded, "", control.File{AwaitingUser: true}, now},
+	} {
+		if got := awaitHeldFor(c.dir, c.ctl, c.now); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
 }

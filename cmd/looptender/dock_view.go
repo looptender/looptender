@@ -91,6 +91,7 @@ type dockReport struct {
 	accountSignInChecks        map[string]*studioSignInCheck
 	accountUpdating            map[string]dockAccountUpdating
 	routerSwitching            *studioSwitching
+	telegramNotices            []panelNotice
 	claudeLauncher             dockClaudeLauncher
 }
 
@@ -880,10 +881,11 @@ type dockInput struct {
 }
 
 type dockHold struct {
-	At     time.Time
-	Cause  string
-	Marked bool
-	Caller string
+	At        time.Time
+	Cause     string
+	Marked    bool
+	Requested bool
+	Caller    string
 }
 
 type dockWaiting struct {
@@ -1857,10 +1859,12 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	n := &dockNeed{Kind: "held", Waiting: "unknown", By: "unknown", Reason: "It is held for a person.", Action: dockHoldAdvice, Resume: dockResumeCommand}
 	cause := ""
 	switch {
+	case hold != nil && hold.Requested:
+		n.Waiting, n.Reason = "asked", "A request file in the loop's own folder asked for a person; its note says what for. "+awaitStaysText
 	case hold != nil && hold.Marked:
 		switch n.By = dockBy(hold.Caller); n.By {
 		case "owner_thread":
-			n.Waiting, n.Reason = "asked", "Its own thread asked for a person; its note says what for. An answer in the conversation does not lift the hold: a person resumes it."
+			n.Waiting, n.Reason = "asked", "Its own thread asked for a person; its note says what for. "+awaitStaysText
 		case "terminal":
 			n.Waiting, n.Reason = "held", "It was marked as waiting from a terminal."
 		case "client":
@@ -1879,10 +1883,10 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	switch cause {
 	case "child_input":
 		n.Waiting, n.By = "asked", "check"
-		n.Reason, n.Action = "A lane is waiting for an answer.", "Answer it in that conversation, then resume the loop."
+		n.Reason, n.Action = "A lane is waiting for an answer. "+awaitStaysText, "Answer it in that conversation, then resume the loop."
 	case "input":
 		n.Waiting, n.By = "asked", "check"
-		n.Reason, n.Action = "The agent is waiting on a question or a permission request.", "Answer it in the conversation, then resume the loop."
+		n.Reason, n.Action = "The agent is waiting on a question or a permission request. "+awaitStaysText, "Answer it in the conversation, then resume the loop."
 	case "deadline":
 		n.Waiting, n.By = "limit", "check"
 		n.Reason, n.Action = "It reached its deadline.", "Mark it finished, or extend the deadline in its configuration and resume."
@@ -2281,7 +2285,7 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 		case p.BaselinePending:
 			l.Phrase = "Not measured yet (limit " + dockLimitDuration(p.Timeout) + ")"
 		case p.ChangedAt != nil:
-			l.Phrase = dockDuration(now.Sub(*p.ChangedAt)) + " of " + dockLimitDuration(p.Timeout)
+			l.Phrase = dockDuration(now.Sub(*p.ChangedAt)-p.Held) + " of " + dockLimitDuration(p.Timeout)
 			if p.Lanes {
 				l.Phrase += " · last: " + progressEvidenceWords(p.ChangedBy)
 				if p.ExtendedUntil != nil && p.GitChangedAt != nil {
