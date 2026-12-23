@@ -265,7 +265,7 @@ func studioResolveStandardCheckpointRoute(cfg *config.Config, std *config.Routes
 	return workcheckpoint.RouteSummary{}, "", "", "", nil, errStudioCheckpointBadRoute
 }
 
-func studioSuccessorRouteRefusal(agent *config.Agent, route string) error {
+func studioLaneRouteRefusal(agent *config.Agent, route string) error {
 	if agent == nil {
 		return fmt.Errorf("route %q cannot spawn a headless successor lane in this build", route)
 	}
@@ -276,12 +276,19 @@ func studioSuccessorRouteRefusal(agent *config.Agent, route string) error {
 	return err
 }
 
+func studioLaneSettingsRefusal(cfg *config.Config, lanes nativelane.File, agent config.Agent, route string) error {
+	if err := studioLaneRouteRefusal(&agent, route); err != nil {
+		return err
+	}
+	return lanes.CheckLaneRoute(cfg.Loop.StateDir, agent)
+}
+
 func studioLoopRouteStartsLane(cfg *config.Config, accountsDir, route string) *bool {
 	_, source, _, _, agent, err := studioResolveCheckpointRoute(cfg, accountsDir, route, cfg.Loop.StateDir)
 	if err == nil && source != "loop" {
 		return nil
 	}
-	starts := err == nil && studioSuccessorRouteRefusal(agent, route) == nil
+	starts := err == nil && studioLaneRouteRefusal(agent, route) == nil
 	if !starts {
 		return &starts
 	}
@@ -295,7 +302,7 @@ func studioLoopRouteStartsLane(cfg *config.Config, accountsDir, route string) *b
 
 func studioStandardRouteStartsLane(std *config.Routes, route string) *bool {
 	_, _, _, _, agent, err := studioResolveStandardCheckpointRoute(nil, std, route, "check")
-	starts := err == nil && studioSuccessorRouteRefusal(agent, route) == nil
+	starts := err == nil && studioLaneRouteRefusal(agent, route) == nil
 	return &starts
 }
 
@@ -521,7 +528,7 @@ func (s *studioAPI) prepareWorkCheckpoint(ctx context.Context, loopKey, laneID s
 		if holdReason != "" {
 			return studioWorkCheckpointPrepared{}, http.StatusConflict, errors.New(holdReason)
 		}
-		if err := studioSuccessorRouteRefusal(destAgent, destSummary.Route); err != nil {
+		if err := studioLaneRouteRefusal(destAgent, destSummary.Route); err != nil {
 			return studioWorkCheckpointPrepared{}, http.StatusBadRequest, err
 		}
 		lf, _, err := nativelane.Load(cfg.Loop.StateDir)
@@ -638,7 +645,7 @@ func (s *studioAPI) confirmWorkCheckpoint(ctx context.Context, loopKey, laneID s
 				Retry:   true,
 			}, nil
 		}
-		if studioSuccessorRouteRefusal(destAgent, f.packet.Destination.Route) != nil {
+		if studioLaneRouteRefusal(destAgent, f.packet.Destination.Route) != nil {
 			return studioWorkCheckpointResult{
 				Outcome: "review_again",
 				Text:    "The destination route can no longer spawn a headless successor lane. Review it again.",

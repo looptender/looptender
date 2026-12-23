@@ -1592,6 +1592,14 @@ Rules:
   `looptender lanes enable`. Running (`max-active`), daily (`max-per-day`),
   record, and load-admission bounds are enforced; cross-project repositories
   outside the parent's tracked list are refused.
+- **Lane settings.** `prepare` refuses a `route` the parent's lane provider or
+  lane Git setting does not allow, or a metered one, with the reason and
+  `field: "route"`, by the check the lane start itself makes. Without a
+  `route` it takes the first enabled headless Claude Code route of the
+  standard list these settings allow, then the parent's first route; when none
+  is allowed it says so and starts nothing. It does not choose the parent's
+  other routes by itself: name one. `confirm` checks the settings again and
+  returns `review_again` if they no longer allow the route.
 - **Stronger route confirmation (Work decision 6).** When the chosen lane route
   uses a stronger model tier or higher effort than the parent loop, `prepare`
   sets `preview.strongerRoute: true` with `preview.strongerRouteWarning` and a
@@ -1613,8 +1621,8 @@ Rules:
   no effort does not ask.
 - **Freshness and unknown outcomes.** `confirm` returns `review_again` if the
   token is expired, reused, belongs to another session, or if the parent's
-  control record, native-lane caps, repositories, or resolved route changed
-  since `prepare`. If the headless turn cannot be confirmed started, the lane
+  control record, native-lane caps, lane settings, repositories, or resolved
+  route changed since `prepare`. If the headless turn cannot be confirmed started, the lane
   stays `unknown`, holds its slot, is never retried, and `confirm` returns
   `outcome: "uncertain"`. Each confirmed attempt writes one entry to
   `native-lanes/work-launches.json` (version 1) without raw session tokens or
