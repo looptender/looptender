@@ -75,7 +75,7 @@ session discovered or read its contents.
   `--json`:
   - `looptender cortex pack preview|apply` is separate from this memory: it adds
     chosen [starter rules](cortex-pack.md) to the project's `AGENTS.md`.
-  - `looptender cortex init [--project DIR] [--slug NAME] [--coordinator-files] [--private] [--json]`
+  - `looptender cortex init [--project DIR] [--slug NAME] [--coordinator-files] [--no-pack] [--private] [--json]`
     creates `<Cortex root>/<slug>/memory` (`0700`) and
     registers the project in `projects/registry.json` (idempotent for the same
     project; refuses hijacking an existing slug bound to another project or
@@ -103,7 +103,9 @@ session discovered or read its contents.
     and the folder is unchanged, and it is removed when the folder changed.
     A swap timed exactly between those checks can still leave an empty file
     elsewhere. JSON adds
-    `files: [{name, outcome}]` with `created` or `kept`.
+    `files: [{name, outcome}]` with `created` or `kept`. Afterwards, in a
+    terminal, it [offers the starter rules](cortex-pack.md#the-offer-in-cortex-init)
+    for `AGENTS.md`; `--no-pack` skips that.
   - `looptender cortex status [--project DIR] [--slug NAME] [--private] [--json]`
     performs a stat-only check of the canonical directory (`present`, `missing`,
     `unsupported`), discovers Claude Code memory targets for the project (default

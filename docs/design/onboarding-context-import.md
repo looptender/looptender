@@ -349,7 +349,7 @@ A bounded fictional trial under the standing behaviour-test approval (about
 
 Setup is already growing: the working agreement adds a preset and a goal to
 the first loop on a project ([working agreement](working-agreement.md)), and
-a later slice of the [memory pack](cortex-memory-pack.md) has `cortex init` offer it. The import adds
+`cortex init` offers the [memory pack](cortex-memory-pack.md) in a terminal. The import adds
 at most one question, and only when there is a current conversation.
 
 Order at setup for the first loop on a project:
