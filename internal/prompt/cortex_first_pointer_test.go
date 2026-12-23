@@ -65,7 +65,7 @@ func TestEveryWakeShapeCarriesCortexFirstOnce(t *testing.T) {
 		} {
 			stateDir, memDir := cortexFixture(t, named)
 			loop := config.Loop{Name: "example-loop", StateDir: stateDir, Prompt: "Keep going.", PromptGoal: c.promptGoal, PromptGoalOnChange: c.diff}
-			m, err := ComposeWakeOnChange(loop, func(string, uint64) bool { return c.short })
+			m, err := ComposeWakeOnChange(loop, WakeFacts{}, func(string, uint64) bool { return c.short })
 			if err != nil {
 				t.Fatalf("%s: %v", c.name, err)
 			}

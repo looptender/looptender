@@ -166,6 +166,9 @@ func (t *cortexSafeTxn) open(root int, op *cortexWriteOp) (*cortexSafeHandle, er
 		se := unix.Fstatat(dir, name, &st, unix.AT_SYMLINK_NOFOLLOW)
 		if errors.Is(se, unix.ENOENT) {
 			h.creating, h.perm = true, 0600
+			if op.perm != 0 {
+				h.perm = op.perm
+			}
 			return h, nil
 		}
 		fd, e = unix.Openat(dir, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)

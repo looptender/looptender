@@ -1,0 +1,1 @@
+- CI: when GitHub has no macOS runner for `Other checks (macos-26)`, the same run now tries that job again, up to twice, instead of failing the merge queue. The abandoned job counts only if a later try runs every step and passes; a failed test, a job that ran out of time and three tries without a runner still fail. See [When GitHub has no macOS runner](docs/testing.md).

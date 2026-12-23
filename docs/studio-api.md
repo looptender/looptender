@@ -1394,11 +1394,9 @@ Rules:
   unless `confirmStrongerRoute: true` is sent; nothing is recorded or started.
   If the parent's route changed since the review so that the successor now needs
   it, `confirm` returns `review_again`. A checkpoint without a successor starts
-  nothing and does not ask. Studio's page does not show this confirmation yet,
-  so it cannot hand off to such a route until core pins a Studio build that
-  does; **New lane** can start a lane on it. The
-  [schema](studio-api.schema.json) gains the three fields then, because the two
-  schema copies must match.
+  nothing and does not ask. Studio's review shows the warning with an unticked
+  checkbox, keeps Confirm disabled until it is ticked, and sends
+  `confirmStrongerRoute` only when it asked.
 - **Bounded handoff and unknown outcomes.** Destination routes must be enabled
   routes configured on the loop or in `routes.yaml`. When `spawnSuccessor` is
   enabled, parent loop holds, `lanes enable`, `max-active`, `max-per-day`,
@@ -1698,7 +1696,9 @@ What the review shows, and what the launch is limited to:
   and the working agreement's items). It is part of the review's digest, and
   `confirm` checks that the written `prompt.md` and the wake composed from the
   new loop equal it before starting. Notices Looptender adds to a later wake
-  (lanes, usage, away) are not part of it.
+  (lanes, usage, away) are not part of it. The working agreement is not repeated
+  while the task carries the current one; a later change is
+  [added to the wake](working-agreement.md#how-it-reaches-the-coordinator-and-its-lanes).
 - **Confirm.** The review is single-use and lasts two minutes. `confirm`
   counts the day's launches again and plans again; anything that changed (the
   base commit, a peer that stopped, the agreement, the folders, the commands)
@@ -2108,7 +2108,13 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
      JSON body `{"action": "enable"|"disable", "id": "<schedule id>"}` (plus
      optional `"revision"` on `enable`). Returns `{"schemaVersion": 2,
      "preview": ...}` or `{"schemaVersion": 2, "result": ...}` (`unchanged`,
-     `refused`, or `review_again`). An unknown schedule returns `404`.
+     `refused`, or `review_again`). An unknown schedule returns `404`. When
+     the executor state is not `recent`, an `enable` preview says in `lines`
+     that the schedule will not fire until an executor runs (or, while a run is
+     recorded as going, that it fires only while one runs), and adds a line,
+     marked in `caveats`, with the executor sentence and command that
+     [adding](#adding-a-schedule) reports. The `done` result's `text` says the
+     same, read again at confirm.
   2. `POST api/v2/schedules/confirm` with `X-Keepgoing-Form: <Preview.form>`
      and the same `{"action": ..., "id": ...}` body. The single-use token is
      bound to schedule ID, action, session, and a 2-minute expiry; any
@@ -2125,9 +2131,9 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
 ### Adding a schedule
 
 For agent schedules only, by a person's local Studio session that may make
-changes ([design](design/owned-schedules.md#adding-from-studio)). These shapes
-join `docs/studio-api.schema.json` when core pins the Studio build that uses
-them, because that file must equal the pinned Studio's copy.
+changes ([design](design/owned-schedules.md#adding-from-studio)). Studio's page
+for it is **Add schedule** on Schedules. The shapes are in the
+[schema](studio-api.schema.json).
 
 0. `GET api/v2/schedules/add/options` returns `{"schemaVersion", "routes",
    "unavailableRoutes", "folders", "limits", "executor", "problem"}`. `routes`
@@ -2324,7 +2330,9 @@ remote device yet: remote Studio returns `403` on all three.
   send ran out of time), including permission prompt notices that are not sent
   again, with `forwardFailedAt` for the last;
   `summary.forwardsFolded` counts those over the Telegram limit, held back and
-  counted with the held notices. Each is left out when there is none. `POST` returns `405`.
+  counted with the held notices. Each is left out when there is none.
+  `summary.permissionNotices` lists the permission prompt notices that did not
+  reach the person ([below](#permission-notices-that-did-not-arrive)). `POST` returns `405`.
 - **`POST api/v2/away/prepare` and `confirm`** take
   `{"action": "start", "level": "quiet"|"routine", "scope": ["project:<name>"], "forMinutes": 5-4320}`
   (or `"until": "<RFC 3339>"` in place of `forMinutes`, or neither for "until
@@ -2349,6 +2357,50 @@ remote device yet: remote Studio returns `403` on all three.
 
 `Snapshot.away` carries the same `awayState`, with scope withheld on default
 reads.
+
+### Permission notices that did not arrive
+
+`summary.permissionNotices` (unreleased) is served for a current and an ended
+absence, and left out when every notice arrived. Each entry has:
+
+| Field | Meaning | Absent |
+| --- | --- | --- |
+| `state` | one of the states below | never |
+| `loop` | the loop's name | for `records_unread` |
+| `tries` | how many times the notice was sent, at most 6 | unless `state` starts with `notice_` |
+| `prompts` | how many prompts the entry stands for; 1 for a notice | for `prompts_unread` and `records_unread` |
+| `lastAt` | the notice's last try or outcome, or the check that saw the gap | for `records_unread` |
+| `retryAt` | the notice may be sent again from this time, if the prompt still waits | when it is not sent again, and always after the absence ended |
+
+| `state` | What happened |
+| --- | --- |
+| `notice_failed` | the notice did not reach Telegram |
+| `notice_unknown` | Telegram did not confirm the notice, so it may not have arrived |
+| `notice_changed` | the prompt changed before its notice was confirmed, so it is not sent again |
+| `not_sent_yet` | prompts seen but not sent as of the last check |
+| `over_the_cap` | prompts over the 24 an absence, which are not sent |
+| `prompts_unread` | BB did not list the loop's prompts, so one may be waiting |
+| `records_unread` | the notice records could not be read, so any loop may be affected |
+
+- **Do not add these to `forwardsFailed`.** An entry whose state starts with
+  `notice_` and that has no `retryAt` is not sent again, and `forwardsFailed`
+  already counts it. One with `retryAt` is not counted there yet. The other
+  states are never counted there. No check runs after an absence ends, so its
+  notices lose `retryAt` and are counted.
+- **At most 50 entries.** Notices come first, oldest prompt first, then the
+  other states, latest check first. `summary.permissionNoticesOmitted` is the
+  number of entries left out, and is absent when the list is complete.
+  `summary.truncated` is about the other lists and does not change.
+  `forwardsFailed` counts notices before the cut.
+- **Names.** `loop` is shown with and without `?identifiers=1`, like every loop
+  name in the summary. An entry never has prompt text, a command, a thread or
+  its title, or a prompt id.
+- **Reading only.** The list sends, retries and answers nothing, and does not
+  change `allClear` or `counts`.
+
+An older core leaves both fields out, and an older Studio ignores them. The
+[schema](studio-api.schema.json) gains them when core pins the Studio build
+that uses them, because the two schema copies must match.
 
 ## Approvals
 
