@@ -4,7 +4,7 @@ Let an agent work inside its own virtual machine while Looptender, on your compu
 
 [smolvm](https://github.com/smol-machines/smolvm) runs small Linux virtual machines. Nothing of Looptender goes inside: three short scripts connect the two through the [process adapter](configuration.md#process). There is no smolvm adapter, and Looptender never creates, starts, pauses or deletes a machine.
 
-**What has been tried.** A test on one Mac on December 23, 2026 is described [below](#what-was-tested). The scripts here are a cleaned-up version of the ones in that test. They have been run only against a stand-in for smolvm, not in a real machine.
+**What has been tried.** The published scripts passed one run in a real machine on one Mac on December 23, 2026, with a stand-in for Claude Code and no key. An earlier version of the scripts was tested the same day, partly with the real Claude Code. [What was tested](#what-was-tested) lists both.
 
 ## Set it up
 
@@ -12,7 +12,14 @@ You need Looptender, smolvm and an Anthropic API key. The example runs Claude Co
 
 ### 1. Copy the example
 
-Copy [`examples/looptender.smolvm.yaml`](../examples/looptender.smolvm.yaml) and the [`examples/smolvm`](../examples/smolvm) folder into a private folder outside your project, such as `/private/example-loop`. Rename the file to `looptender.yaml`.
+Copy [`examples/looptender.smolvm.yaml`](../examples/looptender.smolvm.yaml) and the [`examples/smolvm`](../examples/smolvm) folder into a private folder outside your project. From a copy of this repository:
+
+```sh
+mkdir -m 700 ~/example-loop
+cp examples/looptender.smolvm.yaml ~/example-loop/looptender.yaml
+cp -R examples/smolvm ~/example-loop/smolvm
+chmod 600 ~/example-loop/looptender.yaml
+```
 
 | File | Runs on | What it does |
 | --- | --- | --- |
@@ -31,7 +38,7 @@ smolvm machine create --name example-agent \
   --allow-host api.anthropic.com --allow-host registry.npmjs.org \
   --credential anthropic=ANTHROPIC_API_KEY@api.anthropic.com
 
-ANTHROPIC_API_KEY="$(cat /private/example-keys/anthropic)" \
+ANTHROPIC_API_KEY="$(cat ~/example-keys/anthropic)" \
   smolvm machine start --name example-agent
 ```
 
@@ -42,7 +49,7 @@ The agent can reach only the hosts you allow. Add the ones your project needs.
 ```sh
 smolvm machine exec --name example-agent -- npm install -g @anthropic-ai/claude-code
 smolvm machine exec --name example-agent -- mkdir -p /work/project
-smolvm machine exec -i --name example-agent -- sh -c 'cat > /work/turn.sh' < /private/example-loop/smolvm/turn.sh
+smolvm machine exec -i --name example-agent -- sh -c 'cat > /work/turn.sh' < ~/example-loop/smolvm/turn.sh
 ```
 
 Copy or clone your project into `/work/project`. `turn.sh` starts Claude Code with its default permissions, so add the `--allowedTools` your work needs to its `claude` line.
@@ -52,10 +59,10 @@ Copy or clone your project into `/work/project`. `turn.sh` starts Claude Code wi
 Set your own `prompt` and [limits](configuration.md#limits) in `looptender.yaml`, then:
 
 ```sh
-looptender validate -c /private/example-loop/looptender.yaml
-/private/example-loop/smolvm/status.sh example-agent
-looptender enable -c /private/example-loop/looptender.yaml
-looptender start --background -c /private/example-loop/looptender.yaml
+looptender validate -c ~/example-loop/looptender.yaml
+~/example-loop/smolvm/status.sh example-agent
+looptender enable -c ~/example-loop/looptender.yaml
+looptender start --background -c ~/example-loop/looptender.yaml
 ```
 
 The status script should print `{"state":"idle"}` before you enable the loop. `smolvm` must be on the `PATH` of the shell or [service](services.md) that runs Looptender.
@@ -100,7 +107,7 @@ Pausing keeps the agent's running turn. The key must be in the environment of **
 ```sh
 smolvm machine pause --name example-agent
 
-ANTHROPIC_API_KEY="$(cat /private/example-keys/anthropic)" \
+ANTHROPIC_API_KEY="$(cat ~/example-keys/anthropic)" \
   smolvm machine resume --name example-agent
 ```
 
@@ -109,10 +116,10 @@ ANTHROPIC_API_KEY="$(cat /private/example-keys/anthropic)" \
 **After a stop, a crash or a computer restart,** Looptender holds the loop. Start the machine with the key, clear the unfinished turn, then resume the loop:
 
 ```sh
-ANTHROPIC_API_KEY="$(cat /private/example-keys/anthropic)" \
+ANTHROPIC_API_KEY="$(cat ~/example-keys/anthropic)" \
   smolvm machine start --name example-agent
 smolvm machine exec --name example-agent -- rm -rf /work/turn
-looptender resume -c /private/example-loop/looptender.yaml
+looptender resume -c ~/example-loop/looptender.yaml
 ```
 
 Look at the project before you resume: a turn cut off part-way can leave a change half done. The next turn continues the saved conversation if an earlier turn finished; otherwise it starts a new one.
@@ -134,7 +141,26 @@ Option names were checked against smolvm v1.45.0: [credential substitution](http
 
 ## What was tested
 
-One Mac with Apple silicon, December 23, 2026, one machine at a time. Looptender was a build of `main` after v0.5.0 (`3ea083971db2`), and smolvm was the 1.45.0 release. The branch check used smolvm 1.44.3.
+Both runs were on December 23, 2026, on one Mac with Apple silicon, with one machine at a time. A separate check ran Looptender itself inside a machine, as a [systemd user service](services.md#linux-systemd-user-services).
+
+### The published scripts
+
+The scripts and setup steps on this page ran in one real machine (`node:22-bookworm-slim`, 2 CPUs, 2048 MB) on smolvm 1.45.0. Looptender was an unreleased build (`a9e4941472a7`) with the [failed-check behaviour](#when-the-machine-cannot-be-reached) above. The agent was a stand-in for the `claude` command. The key, `--credential` and the `npm install` line were left out. The check interval and error backoff were set to 10 seconds.
+
+| Tried | Result |
+| --- | --- |
+| The other setup steps, in order | Worked |
+| Two wakes | One send per task; the second passed `--resume` |
+| Pause for 11 seconds in the middle of a turn | `pending`, then the turn finished; nothing sent twice |
+| `looptender stop` in the middle of a turn | The turn, the agent and its child process ended within 5 seconds. The machine kept running, and a later resume sent again. |
+| Machine stopped in the middle of a turn, then started | Reported gone; one hold; nothing sent. The recovery steps above worked. |
+| smolvm unable to answer, in two ways | Exit 1; three failed checks counted and a `doctor` warning; no send and no hold. The count cleared afterwards. |
+| A turn that fails | `error`, class `unknown`; three more prompts, then a hold |
+| A second send by hand in the middle of a turn | Refused |
+
+### The earlier scripts
+
+An earlier version of the scripts ran on smolvm 1.45.0 with a build of `main` after v0.5.0 (`3ea083971db2`). The branch check used smolvm 1.44.3.
 
 | Tried | Agent | Result |
 | --- | --- | --- |
@@ -149,6 +175,7 @@ One Mac with Apple silicon, December 23, 2026, one machine at a time. Looptender
 | Looptender's supervisor ended and restarted while the machine was paused | stand-in | No double send |
 | Branch in the middle of a task | stand-in | Both copies finished it and both were woken |
 
-Not tested: `stop.sh` in a real machine, the setup commands on this page as one run, the new exit 1 behaviour with a real machine, Claude Code through a network loss, a kill or a stop, any other agent, and more than one machine at once.
+### Not tested
 
-A separate check ran Looptender itself inside a machine, as a [systemd user service](services.md#linux-systemd-user-services).
+- With the published scripts: any real agent, the `npm install` line, the key, a killed machine, notices, and Looptender running as an installed service.
+- With either version: Claude Code through a network loss, a kill or a stop; any other real agent; a pause longer than 25 seconds; more than one machine at once; Linux and Windows computers.
