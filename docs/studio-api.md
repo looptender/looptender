@@ -1483,6 +1483,12 @@ Rules:
   (`400`) a route the loop's lane provider or lane Git setting does not allow,
   by the check the lane start itself makes. `confirm` checks again before it
   records anything and returns `review_again` if the settings changed.
+  With `spawnSuccessor`, a route the loop's usage-limit record says is spent is
+  refused with its reset time, by `prepare` (`409`) and again by `confirm`
+  (`refused`, nothing recorded or started). So is any route while
+  [that record cannot be read](operations.md#which-limit-which-account-and-what-you-can-do).
+  This is the check a new lane makes; a checkpoint without a successor is not
+  refused.
   `GET api/v2/routes` says which routes can, as [`startsLane`](#routes). When `spawnSuccessor` is
   enabled, parent loop holds, `lanes enable`, `max-active`, `max-per-day`,
   record limits, and load admission are enforced; an unconfirmed successor start
