@@ -18,6 +18,7 @@ SPLIT = (MODULE + 'internal/scenario',)
 PARTITIONS = 3
 BUDGET = 600
 SPLIT_BUDGET = 300
+COMMAND_BUILDS = ((), ('-trimpath', '-buildvcs=false'))
 WEIGHTS_FILE = Path(__file__).with_name('ci-race-weights.json')
 
 
@@ -298,6 +299,15 @@ def run_guarded(jobs, wait):
                 signal.signal(sig, handler)
 
 
+def warm_command_builds(root, build):
+    started = time.monotonic()
+    for flags in COMMAND_BUILDS:
+        subprocess.run(['go', 'build', *flags, '-o', str(Path(build) / 'warm-command'), './cmd/looptender'],
+                       cwd=root, check=True)
+    print(f'Compiled the command without the race detector, {len(COMMAND_BUILDS)} ways, '
+          f'before the budget starts: {time.monotonic() - started:.0f}s.', flush=True)
+
+
 def run_command_partition(index):
     if not 0 <= index < PARTITIONS:
         raise ValueError(f'partition {index} is outside 0..{PARTITIONS - 1}')
@@ -311,6 +321,7 @@ def run_command_partition(index):
                                           cwd=root / 'cmd/looptender', text=True)
         names = inventory(listing)
         groups = partition(names)
+        warm_command_builds(root, build)
         (output / f'inventory-{index}.json').write_text(json.dumps(groups, indent=2) + '\n')
         mine = groups[index]
         log = output / f'command-{index}.jsonl'
@@ -410,7 +421,10 @@ def weights(paths):
         stem = Path(path).name.rsplit('-', 1)[0]
         if stem != 'command' and stem not in tags:
             raise ValueError(f'{path}: not a command-N.jsonl or split partition log')
-        finished, _ = timings(path)
+        failed = sorted({e['Test'] for e in read_events(path) if e.get('Action') == 'fail' and e.get('Test')})
+        finished, running = timings(path)
+        if failed or running or not finished:
+            raise ValueError(f'{path}: not a complete passing log (failed: {failed}, unfinished: {sorted(running)})')
         for name, seconds in finished.items():
             seen[stem][name].append(seconds)
 
