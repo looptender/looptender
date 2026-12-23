@@ -232,6 +232,7 @@ type Progress struct {
 	Repositories        []string     `yaml:"repositories,omitempty"`
 	Lanes               bool         `yaml:"lanes,omitempty"`
 	LaneExtensions      int          `yaml:"lane_extensions,omitempty"`
+	LaneSlots           int          `yaml:"lane_slots,omitempty"`
 	UnreadChecks        int          `yaml:"unread_worktree_checks,omitempty"`
 	StallAfter          Duration     `yaml:"stall_after,omitempty"`
 	MinWakeInterval     Duration     `yaml:"min_wake_interval,omitempty"`
@@ -802,6 +803,9 @@ func (c *Config) Validate() error {
 	}
 	if n := l.Progress.UnreadChecks; n < 0 || n > decide.MaxUnreadChecks {
 		add("progress.unread_worktree_checks must be from 0 (the default, %d) to %d", decide.DefaultUnreadChecks, decide.MaxUnreadChecks)
+	}
+	if n := l.Progress.LaneSlots; n != 0 && (n < decide.MinLaneSlots || n > decide.MaxLaneSlots) {
+		add("progress.lane_slots must be from %d to %d, or left out for no notice", decide.MinLaneSlots, decide.MaxLaneSlots)
 	}
 	if l.Progress.LaneExtensions != 0 && !l.Progress.Lanes {
 		add("progress.lane_extensions requires progress.lanes")

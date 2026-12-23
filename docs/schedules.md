@@ -20,6 +20,12 @@ looptender schedule show sch_0123456789ab   # the route as resolved now, the pro
 looptender schedule enable sch_0123456789ab --revision r0123456789abcdef
 ```
 
+- `--route` names a route in the standard list. A route that is switched off,
+  metered (an owned schedule has no spending limit) or whose declared billing
+  does not match its account folder is refused with the reason, and nothing is
+  saved. This is checked only when you add: switching a route off, or making it
+  metered, does not stop a schedule that already uses it. Use
+  `schedule disable` for that.
 - `--cron` takes five fields (minute hour day-of-month month day-of-week) and
   needs `--timezone`, an IANA name such as `Europe/Berlin` or `UTC`. A wall
   time skipped by a daylight-saving change does not fire that day; a time that
@@ -52,7 +58,7 @@ saved disabled, as from the terminal; enabling it is a separate review. Sessions
 opened from a BB thread or a supervised session, read-only sessions and remote
 devices cannot add one.
 
-Studio does not offer a route that is switched off or metered. When no executor
+Studio refuses the same routes as the terminal. When no executor
 has run recently it says so, because an enabled schedule then never runs; it
 does not start one. A prompt you type is kept in a private file under
 [Files](#files). The rules are in

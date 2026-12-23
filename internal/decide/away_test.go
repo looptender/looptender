@@ -29,6 +29,7 @@ var promptKinds = []promptKind{
 	{"Wake AssignmentWakeReason", Decision{Action: Wake, Reason: AssignmentWakeReason}, Idle, "", true},
 	{"Wake HostOverloadWakeReason", Decision{Action: Wake, Reason: HostOverloadWakeReason}, Idle, "", false},
 	{"Wake ChildErrorWakeReason", Decision{Action: Wake, Reason: ChildErrorWakeReason}, Idle, "", false},
+	{"Wake LaneSlotsWakeReason", Decision{Action: Wake, Reason: LaneSlotsWakeReason}, Idle, "", false},
 	{"Wake UsageWarningWakeReason", Decision{Action: Wake, Reason: UsageWarningWakeReason}, Idle, "", false},
 	{`Nudge "no progress for " + in.UnchangedFor.Truncate(time.Minute).String()`, Decision{Action: Nudge, Reason: "no progress for 30m0s"}, Active, "", true},
 	{"Reprompt RefusedContinueReason", Decision{Action: Reprompt, Reason: RefusedContinueReason}, Error, ErrRefused, false},
