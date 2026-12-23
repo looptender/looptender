@@ -857,6 +857,7 @@ type studioAPI struct {
 	skills          *studioSkillSource
 	telegramDir     string
 	schedules       *studioScheduleSource
+	addModels       studioRouteAddModelLists
 	pages           http.Handler
 	touch           func()
 

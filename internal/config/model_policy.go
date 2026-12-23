@@ -161,6 +161,35 @@ func (a Agent) Effort() string {
 
 var codexConfigKeyRE = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*(\.[a-zA-Z0-9_-]+)*$`)
 
+var (
+	claudeEfforts = []string{"low", "medium", "high", "xhigh", "max"}
+	codexEfforts  = []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
+)
+
+func RouteEfforts(provider string) []string {
+	switch provider {
+	case "claude-code":
+		return slices.Clone(claudeEfforts)
+	case "codex":
+		return slices.Clone(codexEfforts)
+	}
+	return nil
+}
+
+func (a Agent) WithEffort(effort string) (Agent, bool) {
+	switch {
+	case a.Claude != nil:
+		claude := *a.Claude
+		claude.Effort = effort
+		a.Claude = &claude
+	case a.Codex != nil:
+		codex := *a.Codex
+		codex.RouteEffort = effort
+		a.Codex = codex.withDeclaredEffort()
+	}
+	return a, a.Effort() == effort
+}
+
 func CodexEffortArgs(effort string) []string {
 	return []string{"-c", "model_reasoning_effort=" + strconv.Quote(effort)}
 }
@@ -267,7 +296,7 @@ func codexDeclaredEffort(args []string) (string, bool) {
 }
 
 func codexEffortLevel(value string) string {
-	for _, level := range []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"} {
+	for _, level := range codexEfforts {
 		switch value {
 		case level, `"` + level + `"`, "'" + level + "'":
 			return level
