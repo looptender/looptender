@@ -309,7 +309,11 @@ func viewOf(f *schedule.File, s schedule.Schedule, now time.Time) scheduleView {
 		v.NextFireBasis = "held"
 	case routeRefused:
 		v.NextFireBasis = refused.Reason
-		v.Action = fmt.Sprintf("%s Change route %s in the standard route list (looptender routes list), or run looptender schedule disable %s", refused.Text, s.Route, s.ID)
+		fix := fmt.Sprintf("Correct route %s in the standard route list (looptender routes list)", s.Route)
+		if refused.Reason == schedule.ReasonRouteOff {
+			fix = "To use it again, run looptender routes on " + s.Route
+		}
+		v.Action = fmt.Sprintf("%s %s, or run looptender schedule disable %s", refused.Text, fix, s.ID)
 	case v.CurrentRevision != s.EnabledRevision:
 		v.NextFireBasis = "revision_changed"
 		v.Action = fmt.Sprintf("review with looptender schedule show %s, then enable the current revision", s.ID)

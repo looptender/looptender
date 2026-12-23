@@ -338,7 +338,8 @@ func TestTheExecutorRefusesARouteThatChangedAfterEnabling(t *testing.T) {
 			}
 			v := c.only()
 			if !v.Enabled || v.EnabledRevision != s.Revision || v.Route != "example-account" || v.Hold != nil || v.NextFire != nil || v.NextFireBasis != tc.reason ||
-				!strings.Contains(v.Action, tc.text) || !strings.Contains(v.Action, "schedule disable "+s.ID) {
+				!strings.Contains(v.Action, tc.text) || !strings.Contains(v.Action, "schedule disable "+s.ID) ||
+				strings.Contains(v.Action, "looptender routes on example-account") != (tc.reason == schedule.ReasonRouteOff) {
 				t.Fatalf("view %+v", v)
 			}
 			if out := c.run(exitOK, "show", s.ID); !strings.Contains(out, tc.text) || strings.Contains(out, "Current revision: unavailable") != tc.unresolved {
@@ -399,5 +400,36 @@ func TestScheduleEnableSaysWhetherAnExecutorRuns(t *testing.T) {
 	c.now = c.now.Add(time.Hour)
 	if out := c.run(exitOK, "enable", id, "--revision", rev); out != silent+"No schedule executor is running on this device, so no schedule runs, even when enabled."+start {
 		t.Fatalf("stopped: %q", out)
+	}
+}
+
+func TestUnreadableAccountSettingsDoNotRefuseAnExistingSchedule(t *testing.T) {
+	c := newScheduleCLI(t)
+	c.writeRoutes(scheduleCLIAccount)
+	s := c.addExample("example-account")
+	c.writeAccountSettings("{")
+	c.run(exitOK, "enable", s.ID, "--revision", s.Revision)
+	c.run(exitOK, "run-now", s.ID, "--revision", s.Revision, "--key", "example-1")
+	c.run(exitOK, "tick")
+	c.now = c.now.Add(time.Hour)
+	c.run(exitOK, "tick")
+	hist := c.runs(s.ID)
+	if c.runner.jobs != 2 || len(hist) != 2 {
+		t.Fatalf("%d sessions, history %+v", c.runner.jobs, hist)
+	}
+	for _, o := range hist {
+		if o.State != schedule.StateSucceeded || o.Reason != "" {
+			t.Fatalf("occurrence %+v", o)
+		}
+	}
+	if v := c.only(); v.DefinitionError != "" || v.Action != "" || v.NextFire == nil {
+		t.Fatalf("view %+v", v)
+	}
+
+	c.writeRoutes(strings.Replace(scheduleCLIAccount, "}", ", billing: metered}", 1))
+	c.now = c.now.Add(time.Hour)
+	c.run(exitOK, "tick")
+	if hist := c.runs(s.ID); c.runner.jobs != 2 || len(hist) != 3 || hist[0].Reason != schedule.ReasonRouteMetered {
+		t.Fatalf("declared metered: %d sessions, history %+v", c.runner.jobs, hist)
 	}
 }

@@ -57,9 +57,24 @@ that falls due is recorded `skipped` with a reason such as `route_off` or
 `route_metered`. Nothing moves to another route and there is nothing to
 reconcile. `schedule list` and `schedule history` show the reason.
 
-Make the route usable again and the next slot runs; the skipped ones do not. If
-you want the schedule to stay off, use `schedule disable`. Command schedules use
-no route and are not affected. The reason codes are in
+To fix it:
+
+- **Switched off:** `looptender routes on ROUTE_ID`.
+- **Metered:** a schedule cannot run on it. Add a new schedule on another route
+  and disable this one, or point the route at a subscription login. A different
+  account directory changes the revision, so enable the schedule again.
+- **Anything else:** correct the route in the [standard route list](routes.md).
+
+Once the route is usable the next slot runs; the skipped ones do not. If you
+want the schedule to stay off, use `schedule disable`.
+
+If the settings in the route's account folder cannot be read, that is not a
+refusal: the billing the route declares stands and the schedule runs, with no
+note about the settings. Only a route that declares `metered` is refused for
+being metered then. A route list that cannot be read does refuse the run, with
+its own reason, `route_list_unreadable`.
+
+Command schedules use no route and are not affected. The reason codes are in
 [the design](design/owned-schedules.md#which-routes-a-schedule-may-use).
 
 ### Add one in Studio
