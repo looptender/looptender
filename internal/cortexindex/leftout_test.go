@@ -65,7 +65,7 @@ func TestLeftOutMarksInTheCheck(t *testing.T) {
 		{Path: "cache-size.md", Reason: "example history"},
 		{Path: "deploy-rule.md", Reason: "example history", Rule: "it holds a person_decision record"},
 		{Path: "old-results.md", Reason: "example results"},
-		{Path: "old-rule.md", Reason: "replaced", Rule: "it holds a person_decision record"},
+		{Path: "old-rule.md", Reason: "replaced"},
 		{Path: "queue-approval.md", Reason: "example history"},
 	}}
 	r := Check(in)

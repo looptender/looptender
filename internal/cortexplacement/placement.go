@@ -182,7 +182,7 @@ func newPlanner(in Input) *planner {
 		p.records[r.RelativePath] = append(p.records[r.RelativePath], r)
 	}
 	p.superseded = cortexindex.Superseded(p.indexFiles(), in.Supersession)
-	for _, m := range LeftOut(p.indexFiles(), in.Records, in.RecordsUnread) {
+	for _, m := range LeftOut(p.indexFiles(), in.Records, in.RecordsUnread, in.Supersession) {
 		p.leftOut[m.Path] = m
 	}
 	for _, ev := range in.Events {

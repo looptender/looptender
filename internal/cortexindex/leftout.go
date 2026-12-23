@@ -111,12 +111,11 @@ func continues(rest []string, indent int) bool {
 	return false
 }
 
-func (r *Report) checkLeftOut(marks []LeftOut, byPath map[string]*note, indexed map[string][]Line, superseded map[string]*superseding) map[string]bool {
+func (r *Report) checkLeftOut(marks []LeftOut, byPath map[string]*note, indexed map[string][]Line) map[string]bool {
 	settled := map[string]bool{}
 	for _, m := range marks {
 		said := m.Path + " front matter " + LeftOutKey + ": " + m.Reason
 		f := Finding{Target: m.Path, Paths: []string{m.Path}, Lines: indexed[m.Path]}
-		_, old := superseded[m.Path]
 		switch {
 		case m.Problem != "":
 			f.Kind, f.Action, f.Reason = FindingLeftOutUnreadable, ActionFixMark, "counted as not marked"
@@ -131,7 +130,7 @@ func (r *Report) checkLeftOut(marks []LeftOut, byPath map[string]*note, indexed 
 			if m.Rule != "" {
 				f.Evidence = append(f.Evidence, m.Rule)
 			}
-		case m.Rule != "" && !old:
+		case m.Rule != "":
 			settled[m.Path] = true
 			f.Kind, f.Action, f.Reason = FindingLeftOutRule, ActionAddLineRemoveMark, "leaving it out hides it from a session"
 			f.Evidence = []string{said, m.Rule}

@@ -25,7 +25,7 @@ func leftOutOf(t *testing.T, f cortexrecall.File, unread bool) cortexindex.LeftO
 		}
 		records = res.Records
 	}
-	out := LeftOut([]cortexindex.File{{Path: f.Path, Content: f.Content}}, records, unread)
+	out := LeftOut([]cortexindex.File{{Path: f.Path, Content: f.Content}}, records, unread, nil)
 	if len(out) != 1 {
 		t.Fatalf("marks = %+v", out)
 	}
@@ -138,8 +138,16 @@ func TestReplacedDecisionDoesNotKeepANoteIndexed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := LeftOut([]cortexindex.File{{Path: old.Path, Content: old.Content}, {Path: next.Path, Content: next.Content}}, res.Records, false)
+	out := LeftOut([]cortexindex.File{{Path: old.Path, Content: old.Content}, {Path: next.Path, Content: next.Content}}, res.Records, false, nil)
 	if len(out) != 1 || out[0].Rule != "" || out[0].Reason != "replaced in spring" {
 		t.Fatalf("marks = %+v", out)
+	}
+	feedback := marked(fictionalNote("quiet-builds", "feedback", "Run builds quietly", "Use the quiet flag."), "replaced in spring")
+	files := []cortexindex.File{{Path: feedback.Path, Content: feedback.Content}}
+	if out := LeftOut(files, nil, false, []cortexindex.Supersession{{Path: feedback.Path}}); out[0].Rule != "" {
+		t.Fatalf("a superseded note reads as a rule: %+v", out)
+	}
+	if out := LeftOut(files, nil, false, nil); out[0].Rule == "" {
+		t.Fatal("the same note in force does not read as a rule")
 	}
 }

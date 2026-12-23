@@ -263,7 +263,7 @@ func Check(in Input) Report {
 		r.Findings = append(r.Findings, f)
 	}
 
-	leftOut := r.checkLeftOut(in.LeftOut, byPath, indexed, superseded)
+	leftOut := r.checkLeftOut(in.LeftOut, byPath, indexed)
 	for _, n := range notes {
 		if !n.topLevel || n.description == "" {
 			continue

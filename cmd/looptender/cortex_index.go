@@ -108,7 +108,6 @@ func cortexIndexRun(dir string, propose bool) (cortexIndexOutput, string) {
 		return out, "index_unavailable"
 	}
 	var files []cortexindex.File
-	var recordFiles []cortexrecords.MarkdownFile
 	skipped, err := walkCortexMarkdown(dir, func(p, rel string) error {
 		if len(files) >= cortexindex.MaxFiles {
 			out.Truncated = true
@@ -120,19 +119,15 @@ func cortexIndexRun(dir string, propose bool) (cortexIndexOutput, string) {
 			return nil
 		}
 		files = append(files, cortexindex.File{Path: rel, Content: data})
-		if bytes.Contains(data, []byte("```cortex-record")) {
-			recordFiles = append(recordFiles, cortexrecords.MarkdownFile{RelativePath: rel, Content: data})
-		}
 		return nil
 	})
 	out.SkippedFiles += skipped
 	if err != nil {
 		return out, "read_refused"
 	}
-	records, unread := evaluateIndexRecords(recordFiles)
+	marks, sup, unread := cortexLeftOutMarks(files)
 	out.RecordsUnread = unread
-	sup := recordFileSupersession(records)
-	out.Report = cortexindex.Check(cortexindex.Input{Index: index, Files: files, Supersession: sup, LeftOut: cortexplacement.LeftOut(files, records, unread), Stat: cortexIndexStat(dir)})
+	out.Report = cortexindex.Check(cortexindex.Input{Index: index, Files: files, Supersession: sup, LeftOut: marks, Stat: cortexIndexStat(dir)})
 	if !propose {
 		return out, ""
 	}
@@ -152,6 +147,23 @@ func cortexIndexRun(dir string, propose bool) (cortexIndexOutput, string) {
 	}
 	out.Written, out.AlreadyProposed = written, existing
 	return out, ""
+}
+
+func cortexLeftOutMarks(files []cortexindex.File) ([]cortexindex.LeftOut, []cortexindex.Supersession, bool) {
+	var readable []cortexindex.File
+	var recordFiles []cortexrecords.MarkdownFile
+	for _, f := range files {
+		if len(f.Content) > cortexIndexMaxFileBytes {
+			continue
+		}
+		readable = append(readable, f)
+		if bytes.Contains(f.Content, []byte("```cortex-record")) {
+			recordFiles = append(recordFiles, cortexrecords.MarkdownFile{RelativePath: f.Path, Content: f.Content})
+		}
+	}
+	records, unread := evaluateIndexRecords(recordFiles)
+	sup := recordFileSupersession(records)
+	return cortexplacement.LeftOut(readable, records, unread, sup), sup, unread
 }
 
 func evaluateIndexRecords(files []cortexrecords.MarkdownFile) ([]cortexrecords.EvaluatedRecord, bool) {

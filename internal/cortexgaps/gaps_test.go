@@ -157,3 +157,32 @@ func TestCheckFlagsAnEmptyNote(t *testing.T) {
 		t.Fatalf("%+v", r.Gaps)
 	}
 }
+
+func TestCheckFollowsLeftOutMarks(t *testing.T) {
+	note := func(p, front string) cortexindex.File {
+		return cortexindex.File{Path: p, Content: []byte("---\nname: orphan\n" + front + "---\nbody\n")}
+	}
+	described := "description: fictional orphan\n"
+	for _, c := range []struct {
+		name string
+		file cortexindex.File
+		mark cortexindex.LeftOut
+		want int
+	}{
+		{"accepted", note("orphan.md", described), cortexindex.LeftOut{Reason: "history"}, 0},
+		{"rule", note("orphan.md", described), cortexindex.LeftOut{Reason: "history", Rule: "it holds a decision"}, 1},
+		{"unreadable", note("orphan.md", described), cortexindex.LeftOut{Problem: "no reason is given"}, 1},
+		{"rule in a subfolder", note("old/orphan.md", described), cortexindex.LeftOut{Reason: "history", Rule: "it holds a decision"}, 0},
+		{"rule with no description", note("orphan.md", ""), cortexindex.LeftOut{Reason: "history", Rule: "it holds a decision"}, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := fixture()
+			in.Files = append(in.Files, c.file)
+			c.mark.Path = c.file.Path
+			in.LeftOut = []cortexindex.LeftOut{c.mark}
+			if r := Check(in); r.Total() != c.want || r.Counts[NoteNotIndexed] != c.want {
+				t.Fatalf("gaps = %+v, want %d", r.Gaps, c.want)
+			}
+		})
+	}
+}

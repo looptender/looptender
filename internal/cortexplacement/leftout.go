@@ -19,7 +19,8 @@ var everydayWords = map[string]bool{
 	"preference": true, "preferences": true, "prefers": true, "wants": true,
 }
 
-func LeftOut(files []cortexindex.File, records []cortexrecords.EvaluatedRecord, recordsUnread bool) []cortexindex.LeftOut {
+func LeftOut(files []cortexindex.File, records []cortexrecords.EvaluatedRecord, recordsUnread bool, supersession []cortexindex.Supersession) []cortexindex.LeftOut {
+	superseded := cortexindex.Superseded(files, supersession)
 	byPath := map[string][]cortexrecords.EvaluatedRecord{}
 	for _, r := range records {
 		byPath[r.RelativePath] = append(byPath[r.RelativePath], r)
@@ -34,7 +35,7 @@ func LeftOut(files []cortexindex.File, records []cortexrecords.EvaluatedRecord, 
 			continue
 		}
 		m := cortexindex.LeftOut{Path: f.Path, Reason: mark.Reason, Problem: mark.Problem}
-		if m.Problem == "" {
+		if m.Problem == "" && !superseded[f.Path] {
 			m.Rule = mustStayIndexed(f, byPath[f.Path], recordsUnread)
 		}
 		out = append(out, m)

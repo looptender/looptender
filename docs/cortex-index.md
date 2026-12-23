@@ -28,7 +28,7 @@ It is the index half of the [lessons loop](design/cortex-lessons.md) upkeep.
 To change the index without losing another writer's line, use
 [`cortex index line add` and `replace`](cortex-safe-writes.md#cortex-index-line-add--replace--digest);
 [`cortex check`](cortex-safe-writes.md#cortex-check) reports this check's
-`missing_target` and `unindexed_note` findings, without reading left-out marks,
+`missing_target` and `unindexed_note` findings, following left-out marks as this check does,
 together with decision rows that name a missing note.
 Near-duplicate wording between notes and records is the
 [duplicate finder](cortex-dedupe.md)'s job; this check matches only exact,
@@ -164,10 +164,12 @@ because a person wrote the mark and the reason. The words are English, so a rule
 filed as `project` or `reference` with none of them is not recognised. A fully
 superseded note is not reported as a rule.
 
-Only `cortex index check` and `cortex index propose` read the key. Search,
-records, the duplicate finder and [`cortex check`](cortex-safe-writes.md#cortex-check)
-ignore it, so `cortex check` still lists the note as `note_not_indexed`. No
-command writes the key; a person or an agent edits the note.
+[`cortex check`](cortex-safe-writes.md#cortex-check) judges marks the same way:
+an accepted mark means no `note_not_indexed` gap, and a marked rule or a mark
+that cannot be read still gives one. It does not list marked notes or report a
+mark that disagrees with the index; this check does. `cortex index propose`
+follows the same judgement. Search, records and the duplicate finder ignore the
+key. No command writes it; a person or an agent edits the note.
 
 ## What is not a finding
 
