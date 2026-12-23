@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -402,68 +403,86 @@ func TestDaemonWaitStormedHintsRespectCooldownWithoutTightLoop(t *testing.T) {
 }
 
 func TestDaemonWaitLatencyGainHeadlessExitHintVsScheduledInterval(t *testing.T) {
-	scheduledInterval := 350 * time.Millisecond
-
-	unhintedDir := t.TempDir()
-	if err := control.Save(unhintedDir, control.File{Enabled: true}); err != nil {
-		t.Fatal(err)
+	const (
+		scheduledInterval = time.Hour
+		controlPoll       = time.Minute
+	)
+	newWait := func(t *testing.T) (*config.Config, string) {
+		t.Helper()
+		dir := t.TempDir()
+		if err := control.Save(dir, control.File{Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+		cfg := &config.Config{Loop: config.Loop{StateDir: dir}}
+		cfg.Loop.Daemon.Interval.Duration = scheduledInterval
+		cfg.Loop.Daemon.ControlPoll.Duration = controlPoll
+		return cfg, waitSignature(dir)
 	}
-	unhintedCfg := &config.Config{Loop: config.Loop{StateDir: unhintedDir}}
-	unhintedCfg.Loop.Daemon.Interval.Duration = scheduledInterval
-	unhintedCfg.Loop.Daemon.ControlPoll.Duration = 2 * time.Millisecond
-	unhintedSig := waitSignature(unhintedDir)
-
-	unhintedStart := time.Now()
-	ctx1, cancel1 := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel1()
-	if !waitForNextWithPoll(ctx1, unhintedCfg, unhintedSig, nil, func(context.Context) bool { return false }) {
-		t.Fatal("unhinted wait did not complete")
-	}
-	unhintedElapsed := time.Since(unhintedStart)
-
-	hintedDir := t.TempDir()
-	if err := control.Save(hintedDir, control.File{Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
-	hintedCfg := &config.Config{Loop: config.Loop{StateDir: hintedDir}}
-	hintedCfg.Loop.Daemon.Interval.Duration = scheduledInterval
-	hintedCfg.Loop.Daemon.ControlPoll.Duration = 2 * time.Millisecond
-	hintedSig := waitSignature(hintedDir)
-
-	hintTime := time.Now().UTC()
-	if _, err := wakehint.Record(hintedDir, wakehint.Hint{
-		Source:     wakehint.SourceHeadlessExit,
-		EventID:    "headless-exit:latency-gain-01",
-		ReceivedAt: hintTime,
-	}, wakehint.Policy{}, hintTime); err != nil {
-		t.Fatalf("record headless_exit hint: %v", err)
+	wait := func(t *testing.T, cfg *config.Config, sig string) (time.Time, time.Duration) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 2*scheduledInterval)
+		defer cancel()
+		start := time.Now().UTC()
+		if !waitForNextWithPoll(ctx, cfg, sig, nil, func(context.Context) bool { return false }) {
+			t.Fatal("wait did not complete")
+		}
+		return start, time.Since(start)
 	}
 
-	hintedStart := time.Now()
-	ctx2, cancel2 := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel2()
-	if !waitForNextWithPoll(ctx2, hintedCfg, hintedSig, nil, func(context.Context) bool { return false }) {
-		t.Fatal("hinted wait did not wake early")
-	}
-	hintedElapsed := time.Since(hintedStart)
+	t.Run("without a hint", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			cfg, sig := newWait(t)
+			if _, elapsed := wait(t, cfg, sig); elapsed < scheduledInterval {
+				t.Fatalf("unhinted wait ended after %v, want at least %v", elapsed, scheduledInterval)
+			}
+		})
+	})
 
-	if hintedElapsed >= unhintedElapsed/2 {
-		t.Fatalf("expected significant latency gain: hinted=%v, unhinted=%v", hintedElapsed, unhintedElapsed)
-	}
+	for _, tc := range []struct {
+		name        string
+		recordDelay time.Duration
+	}{
+		{name: "hint recorded at once"},
+		{name: "hint recorded a second late", recordDelay: time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cfg, sig := newWait(t)
+				hintTime := time.Now().UTC()
+				time.Sleep(tc.recordDelay)
+				if _, err := wakehint.Record(cfg.Loop.StateDir, wakehint.Hint{
+					Source:     wakehint.SourceHeadlessExit,
+					EventID:    "headless-exit:latency-gain-01",
+					ReceivedAt: hintTime,
+				}, wakehint.Policy{}, time.Now()); err != nil {
+					t.Fatalf("record headless_exit hint: %v", err)
+				}
 
-	f, err := wakehint.Load(hintedDir)
-	if err != nil {
-		t.Fatalf("load wake-hint: %v", err)
-	}
-	sum := f.Summary()
-	if sum.TotalTriggered != 1 || sum.SampleCount != 1 {
-		t.Fatalf("hinted summary = %+v, want 1 triggered / 1 sample", sum)
-	}
-	sample := f.Metrics.RecentDelays[0]
-	if sample.Source != wakehint.SourceHeadlessExit {
-		t.Fatalf("sample source = %q, want %q", sample.Source, wakehint.SourceHeadlessExit)
-	}
-	if sample.DelayMs < 0 || sample.DelayMs >= unhintedElapsed.Milliseconds() {
-		t.Fatalf("sample delayMs = %d, want in [0, %d)", sample.DelayMs, unhintedElapsed.Milliseconds())
+				waitStart, elapsed := wait(t, cfg, sig)
+				if elapsed >= scheduledInterval {
+					t.Fatalf("hinted wait ended after %v, want before the scheduled interval %v", elapsed, scheduledInterval)
+				}
+
+				f, err := wakehint.Load(cfg.Loop.StateDir)
+				if err != nil {
+					t.Fatalf("load wake-hint: %v", err)
+				}
+				sum := f.Summary()
+				if sum.TotalTriggered != 1 || sum.SampleCount != 1 {
+					t.Fatalf("hinted summary = %+v, want 1 triggered / 1 sample", sum)
+				}
+				sample := f.Metrics.RecentDelays[0]
+				if sample.Source != wakehint.SourceHeadlessExit {
+					t.Fatalf("sample source = %q, want %q", sample.Source, wakehint.SourceHeadlessExit)
+				}
+				checkTime := waitStart.Add(controlPoll)
+				if !sample.ReceivedAt.Equal(hintTime) || !sample.TriggeredAt.Equal(checkTime) {
+					t.Fatalf("sample = %+v, want received at %v and triggered at %v", sample, hintTime, checkTime)
+				}
+				if want := checkTime.Sub(hintTime).Milliseconds(); sample.DelayMs != want {
+					t.Fatalf("sample delayMs = %d, want %d", sample.DelayMs, want)
+				}
+			})
+		})
 	}
 }

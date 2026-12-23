@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rename, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { attachmentOnHost } from "./attach-host.ts";
+import { attachHostResult, unreadableLoops } from "./attach-contract.ts";
 import type { Execute } from "./setup-host.ts";
 
 async function fixture() {
@@ -196,8 +197,26 @@ test("recognition names every registered loop whose target is this thread, with 
     const saved = structuredClone(f.status);
     for (const k of Object.keys(f.status)) delete f.status[k];
     r = await recognize();
-    assert.deepEqual(r.recognition, { recognized: [], complete: false, undetermined: 1 });
-    assert.equal(JSON.stringify(r).includes(f.entry.loop), false, "an undetermined entry is a count, never a name");
+    assert.deepEqual(r.recognition, { recognized: [], complete: false, unreadable: [{ registryId: f.entry.id, kind: "unknown" }] });
+    assert.equal(JSON.stringify(r).includes(f.entry.loop), false, "an unreadable entry that is not recorded for this thread is an id, never a name");
+
+    const record = join(f.entry.stateDir, "control.json");
+    const control = async (value: unknown) => { await writeFile(record, typeof value === "string" ? value : JSON.stringify(value)); return (await recognize()).recognition?.unreadable; };
+    const here = f.target.threadId, id = f.entry.id;
+    const named = (state: string) => [{ registryId: id, kind: "named", loop: f.entry.loop, state }], unknown = [{ registryId: id, kind: "unknown" }];
+    for (const over of [{ bbTarget: here }, { ownership: { threadId: here } }, { bbTarget: "thr_other_example", pendingTransfer: { to: here } }]) assert.deepEqual(await control({ enabled: true, ...over }), named("enabled"));
+    for (const [over, state] of [[{ paused: true }, "paused"], [{ stop: true, paused: true }, "stopped"], [{ awaitingUser: true }, "awaiting"], [{ enabled: false, paused: true }, "disabled"], [{ completed: true }, "completed"]] as const) assert.deepEqual(await control({ enabled: true, bbTarget: here, ...over }), named(state), state);
+    for (const over of [{ enabled: true }, { enabled: true, bbTarget: "thr_other_example" }, { enabled: false, completed: true, bbTarget: here }, { enabled: true, bbTarget: here, supersededBy: "example-next" }, "{broken"]) assert.deepEqual(await control(over), unknown);
+    await rm(record);
+    const configText = await readFile(f.entry.configPath, "utf8");
+    await rm(f.entry.configPath);
+    assert.deepEqual((await recognize()).recognition?.unreadable, unknown, "a state directory that is still there is not reported as gone");
+    await rename(f.entry.stateDir, `${f.entry.stateDir}-away`);
+    r = await recognize();
+    assert.deepEqual(r.recognition, { recognized: [], complete: false, unreadable: [{ registryId: id, kind: "missing" }] });
+    assert.equal(JSON.stringify(r).includes(f.root), false);
+    await rename(`${f.entry.stateDir}-away`, f.entry.stateDir);
+    await writeFile(f.entry.configPath, configText, { mode: 0o600 });
     Object.assign(f.status, saved);
 
     f.setRegistry({ schemaVersion: 2 });
@@ -207,4 +226,22 @@ test("recognition names every registered loop whose target is this thread, with 
   } finally {
     await rm(f.root, { recursive: true, force: true });
   }
+});
+
+test("a full registry of unreadable loops parses, keeps the exact count and the loop recorded for this thread; a larger one cannot be listed", async () => {
+  const f = await fixture();
+  try {
+    const entries = Array.from({ length: 128 }, (_, i) => ({ id: `loop_${String(i).padStart(32, "0")}`, loop: `example-${i}`, configPath: join(f.root, `gone-${i}`, "looptender.yaml"), stateDir: join(f.root, `gone-${i}`) }));
+    const last = entries[127]!;
+    await mkdir(last.stateDir);
+    await writeFile(join(last.stateDir, "control.json"), JSON.stringify({ enabled: true, awaitingUser: true, bbTarget: f.target.threadId }));
+    let listed = entries;
+    const run: Execute = async (_bin, args) => args[0] === "registry" ? { code: 0, data: { schemaVersion: 1, operation: "list", entries: listed } } : { code: 1, data: null };
+    const recognize = async () => attachHostResult.parse(await attachmentOnHost({ bin: "keepgoing", target: f.target, matchThread: true }, undefined, run)).recognition;
+    const found = unreadableLoops(await recognize());
+    assert.equal(found.missing.length, 127);
+    assert.deepEqual(found.named, [{ registryId: last.id, kind: "named", loop: last.loop, state: "awaiting" }]);
+    listed = [...entries, { id: `loop_${"f".repeat(32)}`, loop: "example-128", configPath: "/private/example-128/looptender.yaml", stateDir: "/private/example-128/state" }];
+    assert.deepEqual(await recognize(), { recognized: [], complete: false }, "the CLI refuses a registry this large; the card then says it could not be listed");
+  } finally { await rm(f.root, { recursive: true, force: true }); }
 });

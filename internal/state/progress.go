@@ -18,11 +18,12 @@ const ProgressName = "progress.json"
 var ErrProgressLedger = errors.New("progress allowance unavailable; inspect private progress.json, runtime access and host clock")
 
 type Progress struct {
-	Version     int       `json:"version"`
-	Sources     string    `json:"sources"`
-	Fingerprint string    `json:"fingerprint"`
-	ChangedAt   time.Time `json:"changedAt"`
-	ObservedAt  time.Time `json:"observedAt"`
+	Version     int           `json:"version"`
+	Sources     string        `json:"sources"`
+	Fingerprint string        `json:"fingerprint"`
+	ChangedAt   time.Time     `json:"changedAt"`
+	ObservedAt  time.Time     `json:"observedAt"`
+	Held        time.Duration `json:"heldNs,omitempty"`
 }
 
 func ProgressRepositories(repositories []string) []string {
@@ -50,7 +51,7 @@ func LoadProgress(dir string) (*Progress, error) {
 		return nil, nil
 	}
 	var p Progress
-	if err != nil || json.Unmarshal(b, &p) != nil || p.Version != 1 || p.Sources == "" || p.Fingerprint == "" || p.ChangedAt.IsZero() || p.ObservedAt.IsZero() || p.ObservedAt.Before(p.ChangedAt) {
+	if err != nil || json.Unmarshal(b, &p) != nil || p.Version != 1 || p.Sources == "" || p.Fingerprint == "" || p.ChangedAt.IsZero() || p.ObservedAt.IsZero() || p.Held < 0 || p.ObservedAt.Before(p.TimeoutStart()) {
 		return nil, ErrProgressLedger
 	}
 	return &p, nil
@@ -65,7 +66,7 @@ func ObserveProgress(dir string, previous *Progress, sources, fingerprint string
 		p.Fingerprint = Remember(previous.Fingerprint, fingerprint)
 	}
 	if previous != nil && (sources != previous.Sources || SameProgress(previous.Fingerprint, fingerprint)) {
-		p.ChangedAt = previous.ChangedAt
+		p.ChangedAt, p.Held = previous.ChangedAt, previous.Held
 	}
 	if !dryRun {
 		b, err := json.Marshal(p)
@@ -79,8 +80,12 @@ func ObserveProgress(dir string, previous *Progress, sources, fingerprint string
 	return p, nil
 }
 
+func (p Progress) TimeoutStart() time.Time {
+	return p.ChangedAt.Add(p.Held)
+}
+
 func (p Progress) Reached(now time.Time, timeout time.Duration) bool {
-	return timeout > 0 && !now.Before(p.ChangedAt.Add(timeout))
+	return timeout > 0 && !now.Before(p.TimeoutStart().Add(timeout))
 }
 
 func CreditProgress(dir string, p Progress, d time.Duration, dryRun bool) (Progress, error) {
@@ -88,8 +93,8 @@ func CreditProgress(dir string, p Progress, d time.Duration, dryRun bool) (Progr
 		return p, nil
 	}
 	p.ChangedAt = p.ChangedAt.Add(d)
-	if p.ChangedAt.After(p.ObservedAt) {
-		p.ChangedAt = p.ObservedAt
+	if p.TimeoutStart().After(p.ObservedAt) {
+		p.ChangedAt = p.ObservedAt.Add(-p.Held)
 	}
 	if !dryRun {
 		b, err := json.Marshal(p)

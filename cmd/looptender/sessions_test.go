@@ -16,8 +16,10 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/session"
+	"github.com/looptender/looptender/internal/state"
 )
 
 func secondLoop(t *testing.T, f *fixture, name string, edit func(string) string) string {
@@ -667,5 +669,152 @@ func TestDanglingArchiveDoesNotRequireUnarchive(t *testing.T) {
 		if code != exitFailed || json.Unmarshal([]byte(out), &got) != nil || got.Refusal.Code != refusalSecondLoop || got.Refusal.Held != "paused" || got.Refusal.Archived || strings.Contains(errs, "must unarchive") {
 			t.Errorf("%s: %d %s %s", state, code, out, errs)
 		}
+	}
+}
+
+func unreadableOrdinaryLoop(t *testing.T, damage string) (f *fixture, dir, other string) {
+	t.Helper()
+	f = newFixture(t)
+	if code, _, errs := f.run("enable"); code != exitOK {
+		t.Fatal(errs)
+	}
+	f.tick()
+	other = secondLoop(t, f, "example-loop-b", nil)
+	dir = archiveFixtureDir(t, f)
+	if damage == "invalid" {
+		write(t, f.cfg, "version: [broken\n", 0o600)
+	} else if err := os.Rename(f.cfg, f.cfg+".moved"); err != nil {
+		t.Fatal(err)
+	}
+	return f, dir, other
+}
+
+func TestUnreadableConfigurationStillBlocksASecondLoop(t *testing.T) {
+	for _, damage := range []string{"missing", "invalid"} {
+		t.Run(damage, func(t *testing.T) {
+			f, dir, other := unreadableOrdinaryLoop(t, damage)
+			before, err := os.ReadFile(filepath.Join(dir, control.FileName))
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, _, errs := runWith("enable", "-c", other)
+			if code != exitFailed || !strings.Contains(errs, "loop example-loop (") || !strings.Contains(errs, "last checked BB thread thr_primary at ") || !strings.Contains(errs, "configuration cannot be read") || strings.Contains(errs, "transfer") {
+				t.Fatalf("enable: %d %s", code, errs)
+			}
+			code, out, errs := runWith("start", "--background", "--json", "-c", other)
+			want := `{"schemaVersion":1,"outcome":"refused","refusal":{"code":"second_loop_on_session","otherLoop":"example-loop"}}` + "\n"
+			if code != exitFailed || out != want {
+				t.Fatalf("start: %d %s %s", code, out, errs)
+			}
+			candidate, err := config.Load(other)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c, err := control.Load(candidate.Loop.StateDir); err != nil || c.Enabled {
+				t.Fatal("second loop enabled")
+			}
+			sf := newSetupFixture(t)
+			var iout, ierr bytes.Buffer
+			code = setupLoop(env{context.Background(), &iout, &ierr}, []string{"--non-interactive", "--dry-run", "--json", "--name", "example-loop-c", "--agent", "bb", "--thread", "thr_primary", "--provider", "claude-code", "--project", sf.project, "--task", "Fictional task", "--directory", filepath.Join(f.dir, "setup-c")}, strings.NewReader(""), sf.lookPath)
+			if code != exitFailed || iout.String() != want {
+				t.Fatalf("init: %d %s %s", code, iout.String(), ierr.String())
+			}
+			after, err := os.ReadFile(filepath.Join(dir, control.FileName))
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatal("original control changed")
+			}
+			code, _, errs = runWith("enable", "-c", other, "--allow-second-loop")
+			if code != exitOK || !strings.Contains(errs, "warning: loop example-loop (") || !strings.Contains(errs, "configuration cannot be read") {
+				t.Fatalf("explicit sharing: %d %s", code, errs)
+			}
+		})
+	}
+}
+
+func TestUnreadableConfigurationNeedsCurrentEvidence(t *testing.T) {
+	f, dir, path := unreadableOrdinaryLoop(t, "missing")
+	other, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := state.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctl, err := control.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := os.Getenv(session.DirEnv)
+	record := func(t *testing.T, thread string, at time.Time) {
+		t.Helper()
+		if err := session.Note(sessions, session.Identity{Kind: "bb", ID: thread}, session.Supervisor{Loop: "example-loop", Config: f.cfg, StateDir: dir, SeenAt: at}, time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().UTC()
+	old := now.Add(-2 * unreadableCheckRecent)
+	for _, tc := range []struct {
+		name    string
+		blocked bool
+		edit    func(*testing.T, *state.File, *control.File)
+	}{
+		{"recent check", true, func(*testing.T, *state.File, *control.File) {}},
+		{"old check", false, func(_ *testing.T, s *state.File, _ *control.File) { s.CheckedAt = old }},
+		{"never checked", false, func(_ *testing.T, s *state.File, _ *control.File) { s.CheckedAt = time.Time{} }},
+		{"old check with its supervisor running", true, func(t *testing.T, s *state.File, _ *control.File) {
+			s.CheckedAt = old
+			l, err := lock.AcquireNamed(dir, lock.Daemon)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = l.Release() })
+		}},
+		{"paused", true, func(_ *testing.T, _ *state.File, c *control.File) { c.Paused = true }},
+		{"disabled", false, func(_ *testing.T, _ *state.File, c *control.File) { c.Enabled = false }},
+		{"superseded", false, func(_ *testing.T, _ *state.File, c *control.File) { c.SupersededBy = "example-loop-c" }},
+		{"bound elsewhere", false, func(t *testing.T, _ *state.File, c *control.File) {
+			if err := control.BindBBTarget(c, "thr_other"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"on a fallback", false, func(_ *testing.T, s *state.File, _ *control.File) { s.ActiveTarget = "claude-other-account" }},
+		{"handed off since", false, func(_ *testing.T, s *state.File, _ *control.File) { s.LastHandoffAt = now.Add(time.Hour) }},
+		{"moved since", false, func(_ *testing.T, s *state.File, _ *control.File) { at := now.Add(time.Hour); s.MovedAt = &at }},
+		{"another thread at the same moment", false, func(t *testing.T, _ *state.File, _ *control.File) {
+			record(t, "thr_primary", now.Add(time.Minute))
+			record(t, "thr_other", now.Add(time.Minute))
+		}},
+		{"another thread more recently", false, func(t *testing.T, _ *state.File, _ *control.File) { record(t, "thr_other", now.Add(2*time.Minute)) }},
+		{"this thread again", true, func(t *testing.T, _ *state.File, _ *control.File) { record(t, "thr_primary", now.Add(3*time.Minute)) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c := st, ctl
+			tc.edit(t, &s, &c)
+			if err := state.Save(dir, s); err != nil {
+				t.Fatal(err)
+			}
+			if err := control.Save(dir, c); err != nil {
+				t.Fatal(err)
+			}
+			if got := secondLoopConflict(other, findOtherLoops(other)) != nil; got != tc.blocked {
+				t.Fatalf("blocked = %v, want %v", got, tc.blocked)
+			}
+		})
+	}
+	if err := state.Save(dir, st); err != nil {
+		t.Fatal(err)
+	}
+	if err := control.Save(dir, ctl); err != nil {
+		t.Fatal(err)
+	}
+	if secondLoopConflict(other, findOtherLoops(other)) == nil {
+		t.Fatal("the restored records no longer block")
+	}
+	if err := os.RemoveAll(os.Getenv(registryDirEnv)); err != nil {
+		t.Fatal(err)
+	}
+	if conflict := secondLoopConflict(other, findOtherLoops(other)); conflict != nil {
+		t.Fatalf("an unregistered loop: %+v", conflict)
 	}
 }

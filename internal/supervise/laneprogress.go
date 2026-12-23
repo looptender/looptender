@@ -132,6 +132,7 @@ func (t *tick) extendForLanes(p state.Progress, lp state.LaneProgress, timeout t
 	if !ok {
 		return p, false
 	}
+	e.Held = t.ctl.ProgressHeld(t.loop.StateDir, e.At, t.now, t.now)
 	next, _, extended, err := state.ExtendProgressForLanes(t.loop.StateDir, p, lp, e, timeout, t.loop.Progress.LaneExtensionsAllowed(), t.now, t.opts.DryRun)
 	if err != nil {
 		t.warn("lane progress could not be recorded; only Git counts as progress in this check: %v", err)

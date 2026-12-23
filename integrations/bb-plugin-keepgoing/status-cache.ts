@@ -95,6 +95,15 @@ export function statusAge(at: number, failed: boolean, inflight: boolean, now = 
   return `Status: ${failed ? "refresh failed or incomplete" : at && now - at > 25_000 ? "stale snapshot" : at ? "cached snapshot" : "not yet read"}${inflight ? "; refreshing" : ""} · last complete read ${age}`;
 }
 
+export function outOfDateNote(at: number, failed: boolean, now = Date.now()): string {
+  if (failed && at === 0) return "";
+  if (!(at > 0) || now < at) return "This may be out of date: the time of the last update is unknown.";
+  const seconds = Math.floor((now - at) / 1000);
+  if (!failed && seconds <= 90) return "";
+  const age = seconds < 60 ? `${seconds} s` : seconds < 3600 ? `${Math.floor(seconds / 60)} min` : seconds < 86400 ? `${Math.floor(seconds / 3600)} h` : `${Math.floor(seconds / 86400)} d`;
+  return `This may be out of date: last updated ${age} ago.`;
+}
+
 export function compactStatusFreshness(at: number, failed: boolean, inflight: boolean, now = Date.now()): string {
   const age = at > 0 && now >= at ? `${Math.floor((now - at) / 1000)}s` : "";
   if (failed) {
