@@ -1,12 +1,9 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"os/exec"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestPanelAccountConnectClientBindingAndUnknownOutcome(t *testing.T) {
@@ -64,11 +61,7 @@ const value={id:attempt,accountId:id,provider:'codex',state:'waiting',expiresAt:
  console.log('Account/attempt/provider binding, URL rejection, lost start ID, no replay, additive label and session replacement PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 `
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, node, "--input-type=commonjs", "-")
-	cmd.Stdin = bytes.NewBufferString(source)
-	out, err := cmd.CombinedOutput()
+	out, err := runNodeScript(node, source)
 	if err != nil {
 		t.Fatalf("client: %v\n%s", err, out)
 	}
