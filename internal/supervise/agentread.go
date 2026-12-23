@@ -1,7 +1,6 @@
 package supervise
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -138,13 +137,9 @@ func (t *tick) sendAgentRead(u *state.AgentUnread, key, typ, text string, data m
 }
 
 func (t *tick) offlineNow() bool {
-	if t.networkChecked {
-		return t.networkOffline
-	}
-	if t.opts.Online == nil {
+	if t.opts.CheckNetwork == nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(t.ctx, t.reserveNetwork)
-	defer cancel()
-	return !t.opts.Online(ctx)
+	t.checkNetwork()
+	return t.networkOffline
 }

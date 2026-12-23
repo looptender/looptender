@@ -378,6 +378,7 @@ func TestCheckEndsWithinItsHardLimitInEveryCombination(t *testing.T) {
 			offline     bool
 			onlineTime  time.Duration
 			verifyDue   bool
+			earlier     int
 			probe       bool
 			wakeUngated bool
 			wants       string
@@ -386,6 +387,7 @@ func TestCheckEndsWithinItsHardLimitInEveryCombination(t *testing.T) {
 			{name: "up at the check's limit", onlineTime: config.DefaultNetworkTimeout, wants: "wake"},
 			{name: "down", offline: true, wants: "none"},
 			{name: "down past verify_after, probe", offline: true, verifyDue: true, probe: true, wants: "none"},
+			{name: "down at the second look, probe", offline: true, verifyDue: true, earlier: 1, probe: true, wants: "wake"},
 			{name: "down past verify_after, no probe", offline: true, verifyDue: true, wants: "wake"},
 			{name: "down, check set aside for wakes", offline: true, wakeUngated: true, wants: "wake"},
 		} {
@@ -445,6 +447,9 @@ func TestCheckEndsWithinItsHardLimitInEveryCombination(t *testing.T) {
 									t.Fatal(err)
 								}
 								st.NetworkDownSince = t0.Add(-24 * time.Hour)
+								if st.NetworkVerifications = net.earlier; net.earlier > 0 {
+									st.NetworkVerifiedAt = t0.Add(-23 * time.Hour)
+								}
 								if err := state.Save(o.dir, st); err != nil {
 									t.Fatal(err)
 								}

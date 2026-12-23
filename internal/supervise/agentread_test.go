@@ -3,6 +3,8 @@ package supervise
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -163,11 +165,13 @@ func TestAQuietObservedSessionIsNotAnOutage(t *testing.T) {
 
 type undeliveredReporter struct {
 	calls int
+	types []string
 	down  bool
 }
 
-func (r *undeliveredReporter) Report(context.Context, report.Event) error {
+func (r *undeliveredReporter) Report(_ context.Context, e report.Event) error {
 	r.calls++
+	r.types = append(r.types, e.Type+": "+e.Text)
 	if r.down {
 		return errors.Join(errors.New("fictional transport failure"), report.ErrNoRetry)
 	}
@@ -242,5 +246,57 @@ func TestANoticeThatCannotBeRecordedIsNotSent(t *testing.T) {
 	tickAt(w, 20*time.Minute)
 	if len(w.reports) != 0 {
 		t.Fatal(w.reportTypes())
+	}
+}
+
+func TestAnOfflineNoticeUsesTheDefaultCheckOnce(t *testing.T) {
+	for name, offline := range map[string]bool{"offline": true, "online": false} {
+		t.Run(name, func(t *testing.T) {
+			w, _ := unreadWorld(t, "error")
+			asked := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				asked++
+				if offline {
+					http.Redirect(rw, r, "/portal", http.StatusFound)
+				}
+			}))
+			defer srv.Close()
+			w.cfg.Loop.TickTimeout = config.Duration{Duration: config.DefaultTickTimeout}
+			w.cfg.Loop.Network = config.Network{Check: "on", URL: srv.URL + "/zen", Timeout: config.Duration{Duration: 5 * time.Second}}
+			r := &undeliveredReporter{down: true}
+			for i := 0; i < 8; i++ {
+				o := w.opts(t0.Add(time.Duration(i) * 5 * time.Minute))
+				o.Reporter, o.Online, o.CheckNetwork = r, nil, nil
+				before, calls := asked, r.calls
+				if _, err := Tick(context.Background(), w.cfg, o); err != nil {
+					t.Fatal(err)
+				}
+				if asked-before != r.calls-calls {
+					t.Fatalf("check %d asked the network %d times for %d attempts", i, asked-before, r.calls-calls)
+				}
+			}
+			if want := map[bool]int{true: 5, false: 1}[offline]; r.calls != want {
+				t.Fatalf("%d attempts, want %d", r.calls, want)
+			}
+		})
+	}
+}
+
+func TestAnUnreadNoticeSharesTheCheckOfTheSameRun(t *testing.T) {
+	w := newWorld(t, true, true)
+	w.cfg.Loop.Report = &config.Report{Events: []string{"error"}}
+	w.primary(decide.Observation{State: decide.Unknown})
+	r := &undeliveredReporter{down: true}
+	for i := 0; i < 5; i++ {
+		asked := 0
+		o := w.opts(t0.Add(time.Duration(i) * 5 * time.Minute))
+		o.Reporter, o.Online = r, func(context.Context) bool { asked++; return false }
+		res, err := Tick(context.Background(), w.cfg, o)
+		if err != nil || asked != 1 || len(res.Probes) == 0 || res.Probes[0].Skipped != "network_down" {
+			t.Fatalf("check %d asked %d times: %+v %v", i, asked, res, err)
+		}
+	}
+	if n := strings.Count(strings.Join(r.types, "\n"), "error: "); n != 2 {
+		t.Fatalf("%d attempts, want 2: %q", n, r.types)
 	}
 }

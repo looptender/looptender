@@ -12,6 +12,7 @@ import (
 	"github.com/looptender/looptender/internal/netretry"
 	"github.com/looptender/looptender/internal/probe"
 	"github.com/looptender/looptender/internal/reply"
+	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -302,5 +303,87 @@ func TestSwitchBackThatCannotBeProbedDoesNotWakeIntoAnOutage(t *testing.T) {
 				t.Fatalf("+%dm: %s was sent something", minute, id)
 			}
 		}
+	}
+}
+
+func TestOnlyANetworkProbeFailureKeepsAWakeWaiting(t *testing.T) {
+	timeout := probe.Result{ErrorClass: "unknown", Detail: "timeout", TimedOut: true}
+	const threeWeeks = 21 * 24 * 60
+	for _, tc := range []struct {
+		name   string
+		answer probe.Result
+		wakeAt int
+		why    string
+	}{
+		{"network", probe.Result{ErrorClass: "network"}, 0, "did not get through either"},
+		{"auth", probe.Result{ErrorClass: "auth"}, 60, "failed (auth), which does not say"},
+		{"unknown", probe.Result{ErrorClass: "unknown"}, 60, "failed (unknown), which does not say"},
+		{"no class", probe.Result{}, 60, "failed (unknown), which does not say"},
+		{"timeout", timeout, 180, "timed out again, which does not say"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := idleNetworkWorld(t)
+			n.answer, n.found = tc.answer, netretry.Unreachable
+			n.cfg.Loop.Limits.MaxSends = 1000
+			first, wakes := 0, 0
+			for minute := 0; minute <= threeWeeks; {
+				r, _ := n.check(t, minute)
+				switch r.Action {
+				case "none":
+					if first != 0 || r.Reason != decide.NetworkDownReason {
+						t.Fatalf("+%dm: waited after the wake was released: %+v", minute, r)
+					}
+				case "wake":
+					if wakes++; first == 0 {
+						first = minute
+					}
+					n.p.obs = decide.Observation{State: decide.Active}
+					n.check(t, minute+5)
+					n.p.obs = decide.Observation{State: decide.Idle}
+				default:
+					t.Fatalf("+%dm: %+v", minute, r)
+				}
+				if minute < 240 {
+					minute += 10
+				} else {
+					minute += 12 * 60
+				}
+			}
+			if first != tc.wakeAt || (wakes == 0) != (tc.wakeAt == 0) || len(n.p.sent) != wakes || wakes == 1 {
+				t.Fatalf("first wake at +%dm, want +%dm; %d wakes, %d sends", first, tc.wakeAt, wakes, len(n.p.sent))
+			}
+			var last report.Event
+			for _, e := range n.reports {
+				if e.Type == "network_wait" {
+					last = e
+				}
+			}
+			if !strings.Contains(last.Text, tc.why) ||
+				strings.Contains(last.Text, "An idle session is woken from now on") != (tc.wakeAt != 0) ||
+				strings.Contains(last.Text, "so idle wakes, ") != (tc.wakeAt == 0) {
+				t.Fatalf("%q", last.Text)
+			}
+			if ctl, _ := control.Load(n.dir); ctl.AwaitingUser {
+				t.Fatal("held")
+			}
+		})
+	}
+}
+
+func TestALookThatNeverFitsTheCheckDoesNotHoldAWakeForGood(t *testing.T) {
+	o := newOutage(t, 0)
+	o.cfg.FallbackSet = nil
+	o.cfg.Loop.Probe = config.Probe{Kind: "command", Command: []string{"x"}}
+	o.cfg.Loop.Network.VerifyAfter = config.Duration{Duration: time.Hour}
+	p := o.primary(decide.Observation{State: decide.Idle})
+	o.checkNetwork, o.offline, o.observeTime = true, true, 179*time.Second
+	for i := 0; i <= 12; i++ {
+		r, _ := o.next(t, i)
+		if want := map[bool]string{false: "none", true: "wake"}[i == 12]; r.Action != want {
+			t.Fatalf("check %d: %+v", i, r)
+		}
+	}
+	if len(o.probeCalls) != 0 || len(p.sent) != 1 {
+		t.Fatalf("probes=%v sends=%d", o.probeCalls, len(p.sent))
 	}
 }

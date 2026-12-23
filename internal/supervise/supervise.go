@@ -1,6 +1,7 @@
 package supervise
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -271,6 +272,7 @@ type tick struct {
 	networkGated             bool
 	networkInconclusive      bool
 	outageJudged             bool
+	wakesReleased            bool
 	progressCounted          time.Duration
 	progressPrevObserved     time.Time
 	gitMoved                 bool
@@ -3302,14 +3304,14 @@ func (t *tick) networkHoldsWake() bool {
 	case !t.networkDown():
 		return false
 	}
-	if t.verifiable() || t.st.NetworkVerifiedAt.IsZero() {
+	if !t.wakesReleased {
 		return true
 	}
-	t.setCheckAsideForWakes()
 	return t.wakeDespiteCheck()
 }
 
 func (t *tick) setCheckAsideForWakes() {
+	t.wakesReleased = true
 	if err := state.SetNetworkCheckAsideForWakes(t.loop.StateDir, t.now); err != nil {
 		t.warn("could not record that the connectivity check is set aside for wakes: %v", err)
 	}
@@ -3392,7 +3394,19 @@ func (t *tick) currentCandidate() config.Candidate {
 	return t.loop.PrimaryCandidate()
 }
 
-func (t *tick) verifiable() bool { return t.currentCandidate().Probe.Kind != "" }
+func (t *tick) lookOverdue() bool {
+	since, every := t.st.NetworkVerifiedAt, t.verifyInterval()
+	if since.IsZero() {
+		since, every = t.st.NetworkDownSince, t.verifyAfter()
+	}
+	return !since.IsZero() && t.now.Sub(since) >= 2*every
+}
+
+func (t *tick) lookNotMade() {
+	if t.lookOverdue() && !state.NetworkCheckSetAsideForWakes(t.loop.StateDir) {
+		t.setCheckAsideForWakes()
+	}
+}
 
 func (t *tick) verifyOutage() {
 	c := t.currentCandidate()
@@ -3400,26 +3414,34 @@ func (t *tick) verifyOutage() {
 	if t.fb != nil {
 		configured = t.fb.Probe.Timeout.Duration
 	}
-	tested := false
+	how := "No probe is configured for this target, so keepgoing cannot tell a real outage from a check target this machine cannot reach."
+	look, tested := decide.LookCannotTell, false
 	if c.Probe.Kind != "" {
 		if t.admission.Defer {
 			return
 		}
 		timeout, ok := t.probeBudget(configured)
 		if !ok {
+			t.lookNotMade()
 			return
 		}
 		r := t.runProbe(c, probe.Exact, timeout)
 		if r.TimedOut && timeout < configured {
+			t.lookNotMade()
 			return
 		}
 		tested = true
 		t.res.Probes = append(t.res.Probes, ProbeNote{ID: c.ID, Tier: probe.Exact, OK: r.OK, ErrorClass: r.ErrorClass, Detail: "connectivity verification"})
-		switch decide.ErrorClass(r.ErrorClass) {
-		case decide.ErrRateLimit, decide.ErrOverloaded, decide.ErrRestricted, decide.ErrRefused:
-			r.OK = true
+		look = decide.JudgeNetworkLook(r.OK, r.TimedOut, decide.ErrorClass(r.ErrorClass), t.st.NetworkVerifications)
+		switch {
+		case look == decide.LookDown:
+			how = "A direct probe of the provider did not get through either, so this looks like a real outage."
+		case r.TimedOut:
+			how = "A direct probe of the provider timed out again, which does not say whether the network is down."
+		default:
+			how = fmt.Sprintf("A direct probe of the provider failed (%s), which does not say whether the network is down.", cmp.Or(r.ErrorClass, string(decide.ErrUnknown)))
 		}
-		if r.OK {
+		if look == decide.LookReached {
 			t.st.NetworkDistrusted, t.networkGated = true, false
 			t.setCheckAsideForWakes()
 			t.st.NetworkVerifiedAt = t.now
@@ -3429,15 +3451,21 @@ func (t *tick) verifyOutage() {
 	}
 	t.st.NetworkVerifiedAt = t.now
 	t.st.NetworkVerifications++
-	if tested && !t.st.NetworkReportedAt.IsZero() {
+	aside := state.NetworkCheckSetAsideForWakes(t.loop.StateDir)
+	released := look == decide.LookCannotTell && !aside
+	if released {
+		t.setCheckAsideForWakes()
+	}
+	if tested && !released && !t.st.NetworkReportedAt.IsZero() {
 		return
 	}
-	how := "A direct probe of the provider did not get through either, so this looks like a real outage."
-	if !tested {
-		how = "No probe is configured for this target, so keepgoing cannot tell a real outage from a check target this machine cannot reach. An idle session is woken from now on, whatever the check says, until the check passes once."
+	waiting := "idle wakes, re-prompts, handoffs and fallback probes"
+	if released || aside {
+		waiting = "re-prompts, handoffs and fallback probes"
+		how += " An idle session is woken from now on, whatever the check says, until the check passes once."
 	}
-	text := fmt.Sprintf("%s: keepgoing's connectivity check has failed for %s, so idle wakes, re-prompts, handoffs and fallback probes are waiting. %s If the network is in fact working, run `keepgoing doctor` and review loop.network. keepgoing keeps waiting and looks again in %s.",
-		t.loop.Name, t.networkDownFor().Truncate(time.Minute), how, t.verifyInterval())
+	text := fmt.Sprintf("%s: keepgoing's connectivity check has failed for %s, so %s are waiting. %s If the network is in fact working, run `keepgoing doctor` and review loop.network. keepgoing keeps waiting and looks again in %s.",
+		t.loop.Name, t.networkDownFor().Truncate(time.Minute), waiting, how, t.verifyInterval())
 	ctx, cancel, ok := t.reportContext("network_wait", text)
 	if !ok {
 		return

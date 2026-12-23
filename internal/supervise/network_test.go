@@ -216,7 +216,7 @@ func TestRealOutageIsVerifiedAndWaitedOutHoweverLong(t *testing.T) {
 			t.Fatalf("+%dm: %+v", minute, r)
 		}
 	}
-	if len(w.probes) != 4 || reports() != 1 {
+	if len(w.probes) != 4 || reports() != 2 {
 		t.Fatalf("verification probes=%d (want 4), reports=%d", len(w.probes), reports())
 	}
 	for minute := 24*60 + 7*60; minute <= 21*24*60; minute += 7*60 + 13 {
@@ -224,7 +224,7 @@ func TestRealOutageIsVerifiedAndWaitedOutHoweverLong(t *testing.T) {
 			t.Fatalf("+%dm: %+v", minute, r)
 		}
 	}
-	if n := len(w.probes); n < 8 || n > 10 || reports() != 1 {
+	if n := len(w.probes); n < 8 || n > 10 || reports() != 2 {
 		t.Fatalf("verification probes=%d (want about nine in three weeks), reports=%d", n, reports())
 	}
 	if ctl, _ := control.Load(w.dir); ctl.AwaitingUser {
