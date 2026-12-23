@@ -438,6 +438,9 @@ func doctor(e env, args []string, run doctorRun) int {
 		held = "archived"
 	}
 	doctorRoutes(&r, cfg, *path, st, stateErr == nil, held, r.CheckedAt)
+	if !*telegramCheck {
+		doctorTelegramNotices(&r, awayTelegramNotices())
+	}
 	if rep := cfg.Loop.Report; rep != nil && rep.Format == "telegram" && !*telegramCheck {
 		if dir, err := resolveTelegramDir(""); err == nil {
 			doctorTelegramPoller(&r, dir)

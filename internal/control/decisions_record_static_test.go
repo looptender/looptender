@@ -35,6 +35,7 @@ func decisionsRecordFiles() []decisionsSource {
 		{path: filepath.Join(cmd, "init_memory_dir.go")},
 		{path: filepath.Join(cmd, "cortex_check_turn_paths.go")},
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "ComposeGoal"},
+		{path: filepath.Join("..", "prompt", "prompt.go"), only: "composeGoal"},
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "ObserveSharedPointers"},
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "PointerLines"},
 		{path: filepath.Join("..", "handoff", "handoff.go"), only: "ComposeBrief"},
@@ -83,7 +84,7 @@ var decisionsScopedRefs = map[string]map[string]bool{
 		"github.com/looptender/looptender/internal/prompt.ComposeWake":  true,
 	},
 	"planInitMemoryDir": {"strings.Join": true},
-	"ComposeGoal":       {"strings.TrimRight": true},
+	"composeGoal":       {"strings.TrimRight": true},
 	"createDecisionsRecordEmpty": {
 		"os.OpenFile": true, "os.SameFile": true, "os.O_WRONLY": true, "os.O_CREATE": true, "os.O_EXCL": true,
 		"golang.org/x/sys/unix.Open": true, "golang.org/x/sys/unix.Openat": true, "golang.org/x/sys/unix.Close": true,
@@ -106,7 +107,7 @@ var decisionsSamePackage = map[string][]string{
 		"lookupCortexForRepos", "formatCortexErr",
 		"pathWithin",
 	},
-	"prompt.go": {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "FeedbackRecordsObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "feedbackRecordsUnusable", "memoryDirUnusable", "memoryWorkUnusable", "reviewLevelWakeLine", "AwayWakeLine",
+	"prompt.go": {"ComposeGoal", "composeGoal", "WorkingAgreementObserver", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "FeedbackRecordsObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "feedbackRecordsUnusable", "memoryDirUnusable", "memoryWorkUnusable", "reviewLevelWakeLine", "AwayWakeLine",
 		"lanesPolicy"},
 	"handoff.go": {"composeBrief"},
 }
@@ -252,6 +253,7 @@ func TestDecisionsRecordLoadedOnlyInCheckedFiles(t *testing.T) {
 
 func TestMemoryDirLoadedOnlyInCheckedFiles(t *testing.T) {
 	assertLoaderOnlyInCheckedFiles(t, "LoadMemoryDir(",
+		filepath.Join("..", "..", "cmd", "looptender", "agreement_delivery.go"),
 		filepath.Join("..", "..", "cmd", "looptender", "cortex_recall.go"),
 		filepath.Join("..", "..", "cmd", "looptender", "cortex_obligations.go"),
 		filepath.Join("..", "..", "cmd", "looptender", "cortex_dedupe.go"),

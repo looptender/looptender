@@ -242,6 +242,12 @@ func writeIndexText(w io.Writer, out cortexIndexOutput, private bool) {
 	fmt.Fprintf(w, "index lines=%d links=%d links_not_checked=%d notes=%d findings=%d %s skipped_pinned=%d skipped_superseded=%d skipped_files=%d truncated=%t records_unread=%t\n",
 		out.IndexLines, out.Links, out.LinksNotChecked, out.Notes, len(out.Findings), strings.Join(counts, " "),
 		out.SkippedPinned, out.SkippedSuperseded, out.SkippedFiles, out.Truncated, out.RecordsUnread)
+	s := out.Size
+	fmt.Fprintf(w, "index size bytes=%d lines=%d limit_bytes=%d limit_lines=%d limit_source=%s state=%s lines_past=%d entries_past=%d first_line_past=%d\n",
+		s.Bytes, s.Lines, s.LimitBytes, s.LimitLines, s.LimitSource, s.State, s.LinesPast, s.EntriesPast, s.FirstLinePast)
+	if n := s.Notice(); n != "" {
+		fmt.Fprintf(w, "notice: %s\n", n)
+	}
 	if out.Propose {
 		fmt.Fprintf(w, "proposals written=%d already_proposed=%d capped=%d dir=%s\n", out.Written, out.AlreadyProposed, out.Capped, cortexindex.ProposalDir)
 	} else {

@@ -636,3 +636,99 @@ func TestStudioSchedulesCommandJobShowsAndOnlyDisables(t *testing.T) {
 		t.Fatalf("prepare disable: %d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestStudioScheduleEnableSaysWhetherAnExecutorRuns(t *testing.T) {
+	const neverRan = "No schedule executor has ever run on this device, so no schedule runs, even when enabled. Start one in your own terminal and keep it running: looptender schedule daemon."
+	const notRunning = "No schedule executor is running on this device, so no schedule runs, even when enabled. Start one in your own terminal and keep it running: looptender schedule daemon."
+	const maybeBusy = "If none is running, no schedule runs until you start one: looptender schedule daemon."
+	for _, tc := range []struct {
+		name            string
+		review, confirm time.Duration
+		running         bool
+		reviewFires     string
+		reviewExecutor  string
+		confirmFires    string
+		confirmExecutor string
+	}{
+		{"recent", 30 * time.Second, 30 * time.Second, false, "Fires from now on;", "", "Fires from now on;", ""},
+		{"never ran", 0, 0, false, "Will not fire until a schedule executor runs;", neverRan, "Will not fire until a schedule executor runs;", neverRan},
+		{"stopped", time.Hour, time.Hour, false, "Will not fire until a schedule executor runs;", notRunning, "Will not fire until a schedule executor runs;", notRunning},
+		{"maybe busy", time.Hour, time.Hour, true, "Fires only while a schedule executor runs;", maybeBusy, "Fires only while a schedule executor runs;", maybeBusy},
+		{"started after the review", time.Hour, 30 * time.Second, false, "Will not fire until a schedule executor runs;", notRunning, "Fires from now on;", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := setupStudioSchedulesFixture(t, true, false, true)
+			store := schedule.Store{Dir: fx.dir}
+			setPass := func(ago time.Duration) {
+				t.Helper()
+				if err := store.Update(func(f *schedule.File) error {
+					f.LastPass = time.Time{}
+					if ago != 0 {
+						f.LastPass = fx.now.Add(-ago)
+					}
+					if tc.running {
+						f.Occurrences[0].State = schedule.StateRunning
+					}
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			post := func(step, form string) panelChangeReply {
+				t.Helper()
+				rec := fx.w.request(http.MethodPost, studioSchedulesPrefix+step, fmt.Sprintf(`{"action":"enable","id":%q}`, fx.everyID), func(r *http.Request) { r.Header.Set(panelFormHeader, form) })
+				var reply panelChangeReply
+				if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &reply) != nil {
+					t.Fatalf("%s: %d %s", step, rec.Code, rec.Body)
+				}
+				return reply
+			}
+			check := func(where, text, fires, executor string) {
+				t.Helper()
+				if !strings.Contains(text, fires) || !strings.Contains(text, executor) {
+					t.Fatalf("%s = %q, want %q and %q", where, text, fires, executor)
+				}
+				if executor == "" && strings.Contains(text, "schedule daemon") || executor != "" && strings.Contains(text, "Fires from now on") {
+					t.Fatalf("%s contradicts the executor state: %q", where, text)
+				}
+			}
+			setPass(tc.review)
+			var info studioInfo
+			if err := json.Unmarshal(fx.w.request(http.MethodGet, studioAPIPrefix, "", nil).Body.Bytes(), &info); err != nil {
+				t.Fatal(err)
+			}
+			p := post("prepare", info.Form).Preview
+			if p == nil {
+				t.Fatal("no review")
+			}
+			var text strings.Builder
+			for _, line := range p.Lines {
+				for _, part := range line {
+					text.WriteString(part.T)
+				}
+				text.WriteString("\n")
+			}
+			check("review", text.String(), tc.reviewFires, tc.reviewExecutor)
+			if strings.Contains(text.String(), "Next scheduled run:") != (tc.reviewExecutor == "") {
+				t.Fatalf("next run line: %q", text.String())
+			}
+			caveats := caveatTexts(t, p)
+			if tc.reviewExecutor == "" && len(caveats) != 0 || tc.reviewExecutor != "" && (len(caveats) != 1 || !strings.Contains(caveats[0], tc.reviewExecutor)) {
+				t.Fatalf("caveats %q", caveats)
+			}
+			setPass(tc.confirm)
+			res := post("confirm", p.Form).Result
+			if res == nil || res.Outcome != "done" {
+				t.Fatalf("result %+v", res)
+			}
+			check("result", res.Text, tc.confirmFires, tc.confirmExecutor)
+			f, err := store.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s, ok := f.Find(fx.everyID); !ok || !s.Enabled() {
+				t.Fatal("the schedule was not enabled")
+			}
+		})
+	}
+}
