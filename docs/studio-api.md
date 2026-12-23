@@ -1416,9 +1416,9 @@ Rules:
 - **Stronger route confirmation (Work decision 6).** With `spawnSuccessor: true`
   the successor's route is compared with the parent loop's route, not the
   source lane's, by the same rule as [a new lane](#starting-a-lane-from-work).
-  When it is stronger, or that rule asks because it does not recognise a model,
-  `prepare` sets `preview.strongerRoute: true` with
-  `preview.strongerRouteWarning`, and `confirm` refuses, locally and remotely,
+  When it is stronger, or that rule asks because it cannot compare the two
+  (a model it does not recognise, or only one route naming a model), `prepare`
+  sets `preview.strongerRoute: true` with `preview.strongerRouteWarning`, and `confirm` refuses, locally and remotely,
   unless `confirmStrongerRoute: true` is sent; nothing is recorded or started.
   If the parent's route changed since the review so that the successor now needs
   it, `confirm` returns `review_again`. A checkpoint without a successor starts
@@ -1542,7 +1542,14 @@ Rules:
   Claude models rank Fable, Opus, Sonnet, Haiku, strongest first. The same
   fields ask for confirmation when both routes name a Claude model, the names
   differ and one is not recognised; the warning then says Looptender cannot
-  tell which is stronger. A route that names no model is not compared.
+  tell which is stronger. They also ask when both routes use the same provider
+  and exactly one names a model; the warning then says Looptender cannot compare
+  them and which one names no model. A loop attached to a BB thread names none
+  unless its configuration sets one. When neither names a model, only effort is
+  compared, so the same route never asks. Routes on different providers are not
+  compared when either names no model.
+  A Codex route's effort is set in `extra_args`, which this comparison does not
+  read.
 - **Freshness and unknown outcomes.** `confirm` returns `review_again` if the
   token is expired, reused, belongs to another session, or if the parent's
   control record, native-lane caps, repositories, or resolved route changed
@@ -2613,8 +2620,9 @@ requires, and it is not a redirect from the panel root.
 In v0.5.0, `looptender panel --account ID` opens that account on the classic
 page. On unreleased main, both `looptender panel --account ID` and
 `looptender studio --account ID` land on `studio/accounts?account=HANDLE`
-(the row of that account's login, scrolled to and marked; a value the catalog
-does not know shows the whole page with a "No such account" line, and an
+(the row of that account's login, scrolled to and marked; the page resolves
+the handle of any entry sharing that login to the same row, so a saved address
+keeps working; a value the catalog does not know, or a removed account, shows the whole page with a "No such account" line, and an
 account past the listed ones says it is not among those shown).
 `looptender panel --classic` still opens the old page, including when combined
 with `--account ID`. Retirement is tracked under S8. The

@@ -1,4 +1,13 @@
-# Looptender lanes (unreleased)
+<a id="looptender-lanes-unreleased"></a>
+
+# Looptender lanes
+
+**What v0.5.0 has:** headless Claude Code lanes, off until a person enables
+them with both caps, `lanes spawn` in a new branch and worktree, `lanes list`
+and `lanes show`, the `lanes:` status line and the finished-lane wake. The
+rest of this page is unreleased, including Codex lanes and lane requests, the
+review that `lanes enable` prints, `--provider`, lane sessions, the `out/`
+handoff folder, the usage-window check at spawn, and records.
 
 A Looptender lane is a working tree and a headless agent session that
 Looptender starts for a loop and records with that loop as its parent. It
@@ -6,7 +15,7 @@ works for a coordinator on any harness, not only BB. The design and the
 decisions it asks for are in
 [docs/design/native-lanes.md](design/native-lanes.md), and lanes on other
 providers in [docs/design/lanes-every-provider.md](design/lanes-every-provider.md).
-This build runs headless Claude Code and Codex lanes. By default, lanes follow the
+This page describes `main`, which runs headless Claude Code and Codex lanes. By default, lanes follow the
 coordinator's provider: a loop whose primary route is Codex gets Codex lanes,
 and a Claude Code loop keeps Claude Code lanes.
 
@@ -453,6 +462,21 @@ nothing here starts it. A coordinator that starts lanes, or is asked about
 them, lists them with their state and that place; the finished-lanes notice
 in its wake says so in one sentence. This is guidance only and grants
 nothing.
+
+### A lane that waits for CI
+
+A lane that opened a pull request waits for its runs in one command, not a
+polling loop:
+
+```sh
+looptender ci-wait --repo example-org/example-app --pr 42 --timeout 9m
+```
+
+It checks once a minute and waits out GitHub's API rate limit. Exit 124 means
+the time ran out: run it again in the same turn. The lane needs network access
+and a signed-in `gh`. A Codex lane with Git enabled has network off by default;
+there the coordinator pushes the branch and does the waiting. See
+[wait for CI with one command](coordinating-lanes.md#wait-for-ci-with-one-command).
 
 ### A lane's session
 

@@ -1,8 +1,11 @@
 package conformance
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -48,7 +51,7 @@ func checkProcessStaging(t *testing.T, opt Options, results []Result) {
 		if err := caseWaiting(r); err != nil {
 			t.Fatalf("normal waiting-on-person: %v", err)
 		}
-		if err := os.WriteFile(filepath.Join(s.Rig.(*rig).dir, "hide-waiting"), nil, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(s.Rig.(processRig).dir, "hide-waiting"), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		obs, readErr, err := r.stagedRead(Waiting)
@@ -63,4 +66,21 @@ func checkProcessStaging(t *testing.T, opt Options, results []Result) {
 			t.Fatalf("expected declared-matches to reject hidden waiting: %+v", got)
 		}
 	})
+}
+
+func TestProcessStatusThatCannotAskIsUnverified(t *testing.T) {
+	s := subject(t, "process")
+	a, err := s.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &run{ctx: t.Context(), s: s, a: a}
+	obs, readErr, err := r.stagedRead(unreachable)
+	var exit *exec.ExitError
+	if err != nil || !errors.As(readErr, &exit) || exit.ExitCode() != 1 || !reflect.DeepEqual(obs, decide.Observation{State: decide.Unknown}) {
+		t.Fatalf("got %+v, read %v, stage %v", obs, readErr, err)
+	}
+	if obs, readErr, err = r.stagedRead(Active); err != nil || readErr != nil || obs.State != decide.Active {
+		t.Fatalf("after it answers again: %+v, read %v, stage %v", obs, readErr, err)
+	}
 }
