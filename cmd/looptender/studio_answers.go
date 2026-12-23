@@ -16,6 +16,10 @@ var (
 	errStudioMemoryUnread    error = studioMemoryError("The memory store cannot be read.")
 	errStudioMemoryShareRead error = studioMemoryError("The shared rules file cannot be read safely.")
 	errStudioLaneUnread            = errors.New("The lane record cannot be read.")
+
+	errStudioNoReport     = errors.New("This lane has no report.md yet.")
+	errStudioReportUnread = errors.New("This lane's report.md cannot be read.")
+	errStudioWorkEvents   = errors.New("This lane's event log could not be read.")
 )
 
 var studioNotThereAnswers = []error{
@@ -35,9 +39,9 @@ func studioMemoryErrorStatus(err error) int {
 
 func studioLaneErrorStatus(err error, otherwise int) int {
 	switch {
-	case errors.Is(err, errStudioNoLane):
+	case errors.Is(err, errStudioNoLane), errors.Is(err, errStudioNoReport):
 		return http.StatusNotFound
-	case errors.Is(err, errStudioLaneUnread):
+	case errors.Is(err, errStudioLaneUnread), errors.Is(err, errStudioReportUnread), errors.Is(err, errStudioWorkEvents):
 		return http.StatusServiceUnavailable
 	}
 	return otherwise

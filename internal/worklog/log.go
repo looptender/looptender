@@ -54,6 +54,7 @@ const (
 	ActionsFileName      = "actions.jsonl"
 	lockName             = "worklog"
 	MaxFileBytes         = 4 << 20
+	MaxReadBytes         = MaxFileBytes * 2
 	MaxEvents            = 2000
 	MaxLineBytes         = 64 << 10
 	MaxSummaryRunes      = 240
@@ -293,12 +294,12 @@ func (s *Store) readAllUnlocked() ([]Event, int64, error) {
 		return nil, 0, err
 	}
 	defer f.Close()
-	if size > MaxFileBytes*2 {
+	if size > MaxReadBytes {
 		return nil, 0, ErrUnreadable
 	}
 	var events []Event
 	var lastSeq int64
-	sc := bufio.NewScanner(io.LimitReader(f, MaxFileBytes*2))
+	sc := bufio.NewScanner(io.LimitReader(f, MaxReadBytes))
 	sc.Buffer(make([]byte, 0, 4096), MaxLineBytes)
 	for sc.Scan() {
 		line := bytes.TrimSpace(sc.Bytes())
