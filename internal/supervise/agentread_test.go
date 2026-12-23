@@ -132,6 +132,24 @@ func TestTimeWithoutChecksIsNotAnOutage(t *testing.T) {
 	}
 }
 
+func TestALoopCheckedRarelyIsReportedAtTheThirdFailedCheck(t *testing.T) {
+	for name, every := range map[string]time.Duration{"hourly": time.Hour, "daily": 24 * time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			w, _ := unreadWorld(t, "error")
+			w.cfg.Loop.Daemon.Interval = config.Duration{Duration: 5 * time.Minute}
+			for i := 0; i < 3; i++ {
+				if len(w.reports) != 0 {
+					t.Fatalf("reported after %d checks", i)
+				}
+				tickAt(w, time.Duration(i)*every)
+			}
+			if len(w.reports) != 1 || w.reports[0].Data["unreadChecks"] != 3 || !w.reports[0].Data["unreadSince"].(time.Time).Equal(t0) {
+				t.Fatalf("%+v", w.reports)
+			}
+		})
+	}
+}
+
 func TestAQuietObservedSessionIsNotAnOutage(t *testing.T) {
 	w, _ := unreadWorld(t, "all")
 	w.cfg.Loop.Agent = config.Agent{Adapter: config.SessionpipeAdapter}

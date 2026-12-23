@@ -13,9 +13,9 @@ import (
 )
 
 const (
-	agentUnreadAfter     = 15 * time.Minute
-	agentUnreadMinChecks = 2
-	agentUnreadRemind    = 24 * time.Hour
+	agentUnreadAfter    = 15 * time.Minute
+	agentUnreadLongGaps = 2
+	agentUnreadRemind   = 24 * time.Hour
 
 	agentReadFailed  = "read_failed"
 	agentReadUnknown = "state_unknown"
@@ -71,9 +71,11 @@ func (t *tick) settleAgentRead() {
 }
 
 func (t *tick) reportAgentUnread(u *state.AgentUnread, read *agentRead) *state.AgentUnread {
-	if u == nil || u.Target != read.target || !u.RecoveredAt.IsZero() || t.now.Before(u.Since) ||
-		(!u.Told && t.now.Sub(u.LastAt) > t.agentUnreadGap()) {
-		u = &state.AgentUnread{Target: read.target, Since: t.now}
+	if u == nil || u.Target != read.target || !u.RecoveredAt.IsZero() || t.now.Before(u.Since) {
+		u = &state.AgentUnread{Target: read.target, Since: t.now, CountedFrom: t.now}
+	} else if t.now.Sub(u.LastAt) > t.agentUnreadGap() {
+		u.LongGaps++
+		u.CountedFrom = t.now
 	}
 	u.LastAt = t.now
 	u.Checks++
@@ -82,7 +84,7 @@ func (t *tick) reportAgentUnread(u *state.AgentUnread, read *agentRead) *state.A
 		slices.Sort(u.Causes)
 	}
 	lasted := t.now.Sub(u.Since)
-	if u.Checks < agentUnreadMinChecks || lasted < agentUnreadAfter {
+	if !u.Told && u.LongGaps < agentUnreadLongGaps && t.now.Sub(u.CountedFrom) < agentUnreadAfter {
 		return u
 	}
 	why := "its state reads unknown"

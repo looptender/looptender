@@ -20,6 +20,8 @@ type AgentUnread struct {
 	Version     int         `json:"version"`
 	Target      string      `json:"target"`
 	Since       time.Time   `json:"since"`
+	CountedFrom time.Time   `json:"countedFrom"`
+	LongGaps    int         `json:"longGaps,omitempty"`
 	LastAt      time.Time   `json:"lastAt"`
 	Checks      int         `json:"checks"`
 	Causes      []string    `json:"causes,omitempty"`

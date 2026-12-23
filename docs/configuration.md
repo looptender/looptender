@@ -172,7 +172,7 @@ The second row covers no output, text, an object without a recognised `state`, a
 
 The second row is unreleased. Through v0.5.0 such an exit was an error of class `unknown`, so looptender re-prompted an agent that might still be working and then held the loop for a person. If your status command uses a bare exit code to say that the agent failed, map the code to keep that: `exit_codes: {1: unknown}`.
 
-While the read keeps failing, `status` prints `failed checks: N in a row since <time>`, `doctor` warns with `supervisor.failed_checks`, Studio and the menu show the loop's checks as failing, and every failed check sends one `error` report if the loop has a `report` section that includes `error`. Nothing sets a hold or escalates after a number of failures. See [exit codes for external schedulers](operations.md#exit-codes-for-external-schedulers).
+While the read keeps failing, `status` prints `failed checks: N in a row since <time>`, `doctor` warns with `supervisor.failed_checks`, Studio and the menu show the loop's checks as failing, and a loop whose `report` section includes `error` gets [one report per outage](operations.md#when-the-agent-cannot-be-read), not one per check. Nothing sets a hold or escalates after a number of failures. See [exit codes for external schedulers](operations.md#exit-codes-for-external-schedulers).
 
 ## claude
 
