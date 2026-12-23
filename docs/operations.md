@@ -142,14 +142,26 @@ Released in v0.2.0; fixture-tested only. The exit code of `keepgoing tick` says 
 
 | `tick` exits | When | What a scheduler should do |
 | --- | --- | --- |
-| 0 | The check ran and was recorded. This includes a check that failed to observe or act: the session could not be observed, the target's adapter could not be built, a send or stop failed, a tracked repository or the fallback health file could not be read, or the operating window could not be evaluated. Such a check has `"outcome":"failed"` in its JSON line and in `runs.jsonl`, `outcome failed` in `status`, a line on stderr and an `error` report. A check that only left probes out for lack of time has outcome `succeeded` and a warning. | Nothing; run again on schedule. |
+| 0 | The check ran and was recorded. This includes a check that failed to observe or act: the session could not be observed, the target's adapter could not be built, a send or stop failed, a tracked repository or the fallback health file could not be read, or the operating window could not be evaluated. Such a check has `"outcome":"failed"` in its JSON line and in `runs.jsonl`, `outcome failed` in `status`, a line on stderr and an `error` report (one per outage when the [agent cannot be read](#when-the-agent-cannot-be-read)). A check that only left probes out for lack of time has outcome `succeeded` and a warning. | Nothing; run again on schedule. |
 | 75 | The check was skipped: another tick holds the lock, another loop is acting on the same session right now, the yield command reported other work, or the configuration files changed while loading. | Treat as success. If the message says the other loop's process is stuck, a person should look (see [one loop per session](#one-loop-per-session)). |
 | 1 | The check could not be recorded or could not start: `control.json`, `state.json`, the run log or incident history could not be read or written, the lock could not be taken, or loop ownership was refused. | Treat as a failure; a person should look. |
 | 2 | Usage or configuration error. | Treat as a failure. |
 
-Because such a failure no longer stops the scheduler, it must be visible another way. `status` prints `failed checks: N in a row since <time>` while consecutive checks fail, and `doctor` reports the same as a `supervisor.failed_checks` warning; both clear on the next completed check. Nothing escalates on that count by itself: one `error` report is sent for each failed check, and a persistent failure otherwise waits for someone to look. A check that could not observe its session reports `could not observe <target>` with the cause; before (v0.2.0) it sent that and a second `tick failed` report for the same failure, two notifications per check for as long as an outage lasted.
+Because such a failure no longer stops the scheduler, it must be visible another way. `status` prints `failed checks: N in a row since <time>` while consecutive checks fail, and `doctor` reports the same as a `supervisor.failed_checks` warning; both clear on the next completed check. A check whose agent answers but whose state reads `unknown` keeps the outcome `succeeded` and is counted in that line and warning too (unreleased); a [sessionpipe](sessionpipe.md) session that has only gone quiet is not. Nothing escalates on that count by itself; what is reported is [below](#when-the-agent-cannot-be-read).
 
 Before this change a check that could not observe or act exited 1. A scheduler that disables a job after a few consecutive failures (a BB automation does after three) was therefore switched off by an outage, and nothing ran when the network came back. Scripts that relied on exit 1 to detect a failed send should read `outcome` from the JSON line instead.
+
+### When the agent cannot be read
+
+Unreleased. A check cannot read its agent when the status command or provider CLI fails, times out or prints something that is not a status, when the adapter cannot be built, or when the state reads `unknown`. The reports are:
+
+- **One `error` report** once at least two checks in a row could not read it, over at least 15 minutes. It says `could not observe <target>` with the cause and since when.
+- **At most one more a day** while it lasts, and one when a second kind of cause (the read fails, or the state reads `unknown`) first appears in the same outage.
+- **One `recovered` report** when a check reads the agent again, if the outage was reported.
+
+A shorter failure is not reported, only counted, and neither is an agent that is read at least every 15 minutes in between. If the previous check of the agent is much older than the usual interval (a computer that slept, a paused loop), an outage not reported yet starts again from the new check. A report that was not delivered is tried again at the next checks, three attempts at most, and one if the receiver's outcome is uncertain; attempts that fail while the loop's connectivity check fails too are not counted. The outage is kept as `agentUnread` in `state.json`. Nothing is sent to the agent, moved or held because of it, and there is no setting. Every report format uses this rule, except that [`bb-push`](configuration.md#bb-push-reporter-unreleased-source) does not accept `error` or `recovered`, so a loop that reports only through it gets no notice of an outage; `status` and `doctor` still show it.
+
+Other failed checks, such as a send or stop that failed or Git progress that could not be read, still send one `error` report each. Through v0.5.0 so did every check that could not read the agent, and a state that read `unknown` was neither counted nor reported.
 
 ### When the configuration file is unavailable
 
@@ -1238,7 +1250,7 @@ From v0.4.0, a daemon started from an install's `current` link moves to the new 
 So:
 
 - A scheduler that disables a job after a few failing exits stops calling the older build, although every one of those checks ran and may have sent.
-- The older build rewrites `state.json` without the fields it does not know. What the newer build saved there is lost: the count of failed checks, the last turn retry, the lane-error episode and the like.
+- The older build rewrites `state.json` without the fields it does not know. What the newer build saved there is lost: the count of failed checks, the outage in which the agent could not be read (so it may be reported again), the last turn retry, the lane-error episode and the like.
 - Nothing is recorded in the journal while the older build runs.
 - An older build refuses a configuration that names something newer than itself, before doing anything: v0.1.2 answers `loop.report.events: unknown event "complete"` and exits 2. Keys added since a release are refused the same way; for example `progress.lanes` and `progress.lane_extensions` (unreleased) must be removed from the configuration before going back to a build without them. Without them the loop counts Git only again, and the extensions recorded in `lane-progress.json` are ignored.
 
