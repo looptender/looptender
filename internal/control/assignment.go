@@ -370,6 +370,18 @@ func AssignmentSummaryOf(r *AssignmentRecord, b AssignmentBinding) AssignmentSum
 	return s
 }
 
+func AssignmentsReady(r *AssignmentRecord, b AssignmentBinding) int {
+	if s := AssignmentSummaryOf(r, b); s.Availability != "available" || s.Coverage != "observed_direct_children" || s.RunnerReview {
+		return 0
+	}
+	n := 0
+	for _, row := range r.Revisions[len(r.Revisions)-1].Rows {
+		if assignmentAcknowledged(row) && row.Handoff.Outcome == "unfinished" && row.Handoff.Availability == "available" && row.Handoff.Blocker == "none" {
+			n++
+		}
+	}
+	return n
+}
 func CheckAssignmentAwaitUser(dir string, b AssignmentBinding) error {
 	r, err := LoadAssignments(dir)
 	if err != nil {

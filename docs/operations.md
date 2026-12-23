@@ -1212,6 +1212,7 @@ A candidate that fails stays refused until a different file is installed; the da
 | `sends.json`, `progress.json` | the total send allowance used and the no-progress evidence, when those limits are on |
 | `progress-holds.json` | unreleased, up to 64 recent intervals paused or awaiting a person for the no-progress timeout |
 | `lane-progress.json` | unreleased: with `progress.lanes`, the lane activity and extensions used against the no-progress timeout; an older build ignores the file |
+| `lane-slots.json` | unreleased: with `progress.lane_slots`, which working lanes the last free lane slots notice was about; an older build ignores the file |
 | `git-unread.json`, `bb-program.json` | unreleased: the unread-worktree record (with worktree paths) and the recorded `bb` program and PATH; private; an older build ignores them |
 | `health.json` | fallback probe evidence |
 | `targets/` | each target's saved session ID, the BB log cursor and headless turn files |
@@ -1272,7 +1273,7 @@ The URL and secret come from `LOOPTENDER_WEBHOOK_URL` and `LOOPTENDER_WEBHOOK_SE
 - **`format: standard`** is the default. It sends `{"type": "keepgoing.<event>", "timestamp": ..., "data": {...}}`.
 - **`format: text`** sends `{"source", "sent_at", "text"}` for receivers that expect a plain message.
 - Local filesystem paths in the text, and in the top-level string values of `data` (a hold's note, a local error), are masked as `[path]` before either format is sent, keeping a file's base name when it sits at least two directories deep and ends in a short extension of letters or digits (`[path]/looptender.yaml`); a string nested deeper in `data` is not masked; reason codes and other values are unchanged. The ntfy, Pushover, Slack, Discord, Sessionpipe and BB push presets send no free text.
-- **`format: telegram`** *(v0.3.0; offline HTTP stand-ins only)* defaults to `scheme: telegram-bot` and delivers redacted plain-text alerts to a personal bot paired with `looptender telegram setup`, using a single attempt without following redirects and recording delivery evidence in `deliveries.json`. See [Telegram remote channel](telegram.md).
+- **`format: telegram`** *(v0.3.0; offline HTTP stand-ins only)* defaults to `scheme: telegram-bot` and delivers redacted plain-text alerts to a personal bot paired with `looptender telegram setup`, using a single attempt without following redirects and recording delivery evidence in `deliveries.json`. `status` and `doctor` say when a broken pairing or token, or a network outage, [stops these notices](telegram.md#when-notices-cannot-be-sent). See [Telegram remote channel](telegram.md).
 
 A failed delivery is retried once on a network error or a 5xx response. A report that cannot be delivered is a warning on the tick, never a failure. Check delivery with:
 
@@ -2080,7 +2081,7 @@ In unreleased Core, if the first nudge queues behind the stuck turn and the adap
 
 ## BB lane awareness
 
-For a BB target, each observation discovers existing lanes with `bb thread list --parent-thread <id> --include-hidden --json`. It then verifies each lane's ID, `parentThreadId`, and status using `bb thread show <child-id> --json`. A matching lane with status `active` prevents wakes, stall nudges and switch-back of a parent that is not in error. The recorded reason is `child work running`; the parent's own status is preserved. This does not start, stop, message, or re-parent any lane.
+For a BB target, each observation discovers existing lanes with `bb thread list --parent-thread <id> --include-hidden --json`. It then verifies each lane's ID, `parentThreadId`, and status using `bb thread show <child-id> --json`. A matching lane with status `active` prevents ordinary wakes ([free lane slots](#free-lane-slots) is an opt-in exception), stall nudges and switch-back of a parent that is not in error. The recorded reason is `child work running`; the parent's own status is preserved. This does not start, stop, message, or re-parent any lane.
 
 **A lane between turns with background work of its own** (unreleased; offline fixtures only). A lane can end a turn while a command, agent or workflow it started keeps running, for example a CI watch moved to the background; its next turn starts when that work ends. BB then lists it `idle`, but the listing row's `activity` object counts that work. A verified direct lane with status `idle` whose `activeBackgroundCommandCount`, `activeBackgroundAgentCount` or `activeWorkflowCount` is above zero, and whose latest `turn/completed` event is less than an hour old, counts as lane work exactly like an `active` one: reason `child work running`. Like an active lane it also holds back switch-back, stall nudges and `hold_after` meanwhile. The turn end comes from the lane's own log, read with the typed lane reader only for such a lane: the first time in full up to four pages, then only what is new, kept as a summary under a keyed hash in `bb-lanes.json` in the loop's target state. Only a turn moves it; the listing's `updatedAt` is not used, because any change to the lane's row moves that. The hour therefore bounds how long background work alone can hold a wake back: a lane that finished and left a server running lets its parent be woken an hour after its last turn ended. Missing counts, plan mode alone (`activePlanModeCount`), a lane log not yet read to its end or unreadable, no turn end on record, a turn end ahead of the local clock, and every other status are no evidence, and the lane is treated as its status alone says. A lane in error is still announced as in error, and a lane waiting on a person still holds the loop first, whatever their counts. Only those counts and typed log fields are read; nothing about the work itself.
 
@@ -2125,6 +2126,27 @@ The existing per-target log cursor consumes each event sequence once, including 
 Each notification poll shares the tick lock with normal ticks and retargets and has a total timeout of one `control_poll`. Held loops and loops outside their window do not query providers; lock contention, failed queries, and timeouts do not authorize an early check. With an available CLI and lock, a new eligible notice advances the next check within a control cycle plus query time. Host downtime and slow/unavailable commands have no delivery guarantee. Status continues to show the next **normal** check time; an eligible notice may bring it forward.
 
 This acceleration applies to `keepgoing daemon` only. Cron, BB automations, and other external schedulers invoke `tick` on their own cadence; their timers are not changed. Fixtures cover completed/failed/interrupted notices, batching, deduplication, saved-cursor restart, control holds, other active lanes, pending parent interactions, lock contention, and bounded slow queries. No live lane turns or paid calls were started for this verification. Confirmed pending lane input discovered during an early completion check advances an escalation tick instead of a wake; the same hold rules apply.
+
+### Free lane slots
+
+Unreleased, opt-in, fixture-tested only. While a lane works, an idle coordinator gets no ordinary wake, even when most of its lanes have finished. With `progress.lane_slots: 4` ([configuration](configuration.md)), a person says how many lanes the loop is expected to keep busy. `init --lane-slots 4` writes the key, and `--succeeds` carries it.
+
+A check then sends the coordinator one short notice when at least one lane works but fewer than `lane_slots` do. The notice says how many slots are in use. It asks for a lane only if a separate, already authorized item is ready, says that nothing is asked otherwise, and grants no permission. Looptender cannot see whether work is ready. With a current [assignment record](assignments.md), the notice adds how many recorded assignments are marked unfinished, available and not blocked. It carries neither the task nor the wake policy.
+
+**At most once per change.** The notice is not repeated until the set of working lanes changes, because a lane started or finished. `lane-slots.json` in the state directory holds a digest of that set and the time, with no lane names. It is written before the send, so a failed send, an unknown outcome or a restart does not repeat the notice. If the record cannot be read or written, no notice is sent. It is its own file, so the state format does not change.
+
+**When it is withheld.** The check records `child work running`, as without the key, when:
+
+- the coordinator's last turn ended, or Looptender last sent it anything, less than `min_wake_interval` ago, or the end of that turn is unknown;
+- the lane list is incomplete or unverified, or a lane is starting, stopping or in a state Looptender does not know. Such a lane is never counted as a free slot;
+- a Looptender lane request is waiting to start, or lanes are enabled and their running or daily cap is reached;
+- a message is queued, background work runs, a retry is in progress, the network is down, or the loop is outside its window;
+- idle spacing applies, the send allowance is nearly spent, or this computer is overloaded;
+- a route change, a usage hold or a spending hold is due.
+
+Stop, pause, every hold and every limit win as usual. A lane in error counts as not working; [its own notice](#lanes-in-error) goes first. Each notice uses one send from `max_sends`. In history it is a `wake` with cause `other`, and the check's reason is `lane slots are free while other lanes work`.
+
+Checks do not run while the computer sleeps, so a notice waits until it is awake. No live coordinator has run with this key. [Design](design/idle-with-ready-work.md).
 
 <a id="child-permission-prompts-and-questions"></a>
 
@@ -2334,7 +2356,15 @@ Other loops are found two ways: the [registry](local-clients.md), and a supervis
 
 **After a BB transfer (unreleased).** If a registered loop’s configuration cannot be read, an enabled control record in its original state directory can still identify the thread bound by a completed transfer. In that case the same second-loop refusal applies to the destination thread. A hold or archive keeps that registration in place. Restore and inspect the configuration before deciding whether to reuse or disable the loop.
 
-A missing state directory, pending transfer or unreadable control cannot establish that binding. For a loop without a transfer binding, a missing or broken configuration can still hide a duplicate. The owning thread can change independently, and the session history can include old threads and fallbacks. Check unreadable registrations before attaching another loop.
+**With a missing or broken configuration (unreleased).** A registered loop without a transfer binding also keeps its place when its configuration cannot be read. The same refusal applies while all of this holds:
+
+- its control record, in its original state directory, says enabled, with no transfer pending and no successor;
+- the supervisors record names this session as the one the loop acted on most recently, and the loop was on its primary target with no later handoff or move;
+- its supervisor is still running, or its last check was less than 24 hours ago.
+
+The refusal says which of the last two it relied on. A supervisor whose configuration broke sends nothing until the file loads again, and then carries on, so a second loop turned on in between would leave two. After 24 hours without a check or a running supervisor the registration no longer blocks. A person who is sure the earlier loop is finished can remove its [registration](local-clients.md) sooner, once its supervisor has been stopped, or use `--allow-second-loop`.
+
+This can still miss a duplicate: a state directory that was moved or deleted, an unreadable control or state record, a loop that is on a fallback, one whose last check is older than that, and a loop that is not registered. Check unreadable registrations before attaching another loop.
 
 **Warnings.** `status` (a `shared:` line, and `sharedWith` in JSON), `validate`, `enable` and `start` say when another enabled loop shares any of this loop's sessions, a fallback's included, or when its current agent works in the same directory, or it tracks the same progress repository. The repository warning is about shared work, two loops whose progress counts the same commits, and not a conflict: two loops on different threads in one checkout always get it. Two headless agents of different kinds in one checkout, a Claude Code loop and a Codex loop, are two conversations, so they are warned about and not refused or claimed against each other: the hazard there is two agents editing one checkout. Lanes a loop starts are not loops and are not affected.
 

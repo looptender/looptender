@@ -16,15 +16,23 @@ func doctorTelegram(r *doctorReport, selectedDirectory string) {
 	} else {
 		r.add("telegram.pairing", "ok", "Saved Telegram pairing validates locally; remote authorization is unverified.", "")
 	}
-	if telegram.TokenFileState(dir) == "not_private" {
+	switch telegram.TokenFileProblem(dir) {
+	case "":
+		r.add("telegram.token_file", "ok", "A private saved Telegram token file holds a well-formed token; whether Telegram accepts it is unverified here.", "")
+	case telegram.NoticesTokenNotPrivate:
 		r.add("telegram.token_file", "error", "The saved Telegram token file can be read by others or is not owned by this user, so it is not used.", "Run chmod 600 on token.env in the Telegram state directory, or telegram setup again.")
-	} else if telegram.HasTokenFile(dir) {
-		r.add("telegram.token_file", "ok", "A regular saved Telegram token file is present; its contents and validity were not checked.", "")
-	} else {
+	case telegram.NoticesTokenMalformed:
+		r.add("telegram.token_file", "error", "The saved Telegram token file does not hold a well-formed bot token, so it is not used.", "Run telegram setup again. Do not paste tokens into diagnostic reports.")
+	case telegram.NoticesTokenUnreadable:
+		r.add("telegram.token_file", "error", "The saved Telegram token file cannot be read or holds no token, so no notice can use it.", "Run telegram setup again. Do not paste tokens into diagnostic reports.")
+	default:
 		r.add("telegram.token_file", "warning", "A regular saved Telegram token file is not available; environment credentials were not inspected.", "Check your intended token source. Do not paste tokens into diagnostic reports.")
 	}
 	if telegram.TokenFromEnvironment() {
 		r.add("telegram.token_env", "warning", telegram.TokenEnv+" is set in this environment and overrides the saved token file.", "Unset it unless you mean every command run here to use that bot.")
+	}
+	if s := telegram.InspectNotices(dir); !s.CannotSend() {
+		doctorTelegramNotices(r, s)
 	}
 	doctorTelegramPoller(r, dir)
 	r.add("telegram.delivery", "unavailable", "Telegram delivery and polling health were not checked; no network request was made.", "Use telegram test only when you intend to send a test alert. Polling must be run separately for incoming controls.")

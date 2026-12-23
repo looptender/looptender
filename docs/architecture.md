@@ -58,7 +58,7 @@ internal/servicebudget      pure opt-in service-entry decisions and bounded plat
 internal/admission          per-computer load admission settings (admission.yaml): loading, validation and default level
 internal/supervise          one tick: observe, probe, decide, act, record
 internal/ask                Ask: its own ask/ files (config, usage, transcripts), the provider-neutral engine interface and its Claude Code engine, the read-only MCP tools over Studio documents, cite checking, and validated non-executing action proposals
-internal/nativelane         Looptender lanes: lanes.json (own version), spawn into a worktree, settle from structured results and the lane's handoff, write-once lane records (RFC 8785 JSON)
+internal/nativelane         Looptender lanes: lanes.json (own version), spawn into a worktree, settle from structured results and the lane's handoff, write-once lane records (RFC 8785 JSON), read-only lookup of the commits a handoff lists as evidence
 internal/recordsign         the device's lane-record signing key (macOS Keychain through /usr/bin/security, else a 0600 file) and the Traceweave draft-5 statement and DSSE bundle over a record's bytes; signs only bytes it is handed, sends nothing
 internal/worklog            canonical provider-neutral per-lane event log (events.jsonl, actions.jsonl, mode 0600), isolated ACP/Claude Code/Codex/Grok Build/raw-fallback adapters and contract tests; UI and explicit person actions only, never imported by internal/decide or internal/supervise
 internal/workdiff           strictly read-only, bounded per-lane Git diff, file stats and branch/dirty reader with symlink/path containment; Studio API only, never imported by internal/decide or internal/supervise
@@ -83,7 +83,7 @@ internal/timing             usage-aware timing: the step decision (pure) and its
 internal/contextwindow      context-threshold reset: the decision (pure), previewed by status only; nothing acts on it
 internal/handoff            the brief a fallback receives
 internal/report             selected webhook, Telegram or explicit BB push reports plus diagnostic delivery history
-internal/telegram           outbound-only Telegram Bot API client, one-time pairing primitives, atomic 0600 pairing/token state, redacted alert/status/resume-review formatting, compact Pause/Stop/ticketed-Resume callback codec, and per-loop private-chat topic helpers
+internal/telegram           outbound-only Telegram Bot API client, one-time pairing primitives, atomic 0600 pairing/token state, the record of failures that stop notices, redacted alert/status/resume-review formatting, compact Pause/Stop/ticketed-Resume callback codec, and per-loop private-chat topic helpers
 internal/incident           bounded typed tick/control/retarget history; diagnostic only
 internal/evidence           pure, allowlisted diagnostic source/code metadata
 internal/registry           explicit private local loop references; independent of loop controls
@@ -341,6 +341,7 @@ Runtime records live in `state_dir`, outside any repository. Managed service def
 | `progress.json` | the tool | versioned Git source/fingerprint hashes, last verified change, observation time and excluded hold duration for the optional no-progress timeout, independent of diagnostic counters |
 | `progress-holds.json` | control updates | most recent 64 intervals paused or awaiting a person, for the [no-progress timeout](operations.md#no-progress-timeout) |
 | `lane-progress.json` | the tool | with `progress.lanes`: an identity of the target and its session, when its continuous record began, the last verified direct-lane list (hashed lane keys and execution states) and lanes that left it with when they left (together at most 200, oldest departures dropped first), the newest lane activity seen, the check that held the loop, the lane activity that last extended `progress.json`, the extensions used, when the last was made, the last Git progress before them and when a check last saw Git progress; never lane ids, titles or text |
+| `lane-slots.json` | the tool | with `progress.lane_slots`: a version, a digest of the working lanes the last [free lane slots notice](operations.md#free-lane-slots) was about, and when; written before the send; names no lane; outside the adopt schema roots, so no state-format change |
 | `loop-messages.json` | the tool | present only while the loop's [messages](operations.md#messages-between-loops-unreleased) could not be carried: the time and a fixed problem code (`mailbox_unreadable`, `mailbox_unwritable`), read by `status`; removed at the next normal carry |
 | `check-executable.json` | the check | private path/build and executable identity, separate from status; written only when changed |
 | `state.json` | the tool | fingerprint, last progress, last send, re-prompt budget, active target, retry/recovery stall grace, last check decision/outcome and build label; latest returned automatic prompt provenance |
