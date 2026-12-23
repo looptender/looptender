@@ -35,6 +35,9 @@ func TestTheInstructedExampleIsAcceptedForItsLane(t *testing.T) {
 	if _, err := control.ParseLaneHandoff([]byte(example), "other"); err == nil {
 		t.Fatal("the example was accepted for another lane")
 	}
+	if !strings.Contains(text, "Stop only processes you started, by their recorded process or task ID; never by name or pattern.") {
+		t.Fatal("the lane is not told which processes it may stop")
+	}
 	if !strings.Contains(text, "looptender assignment handoff --draft --file") {
 		t.Fatal("the lane is not told how to check its handoff")
 	}

@@ -73,6 +73,8 @@ session discovered or read its contents.
   working directory), `--slug NAME` (`[a-z0-9][a-z0-9-]{0,47}`), `--private`
   (paths are redacted in text and JSON output unless `--private` is passed), and
   `--json`:
+  - `looptender cortex pack preview|apply` is separate from this memory: it adds
+    chosen [starter rules](cortex-pack.md) to the project's `AGENTS.md`.
   - `looptender cortex init [--project DIR] [--slug NAME] [--coordinator-files] [--private] [--json]`
     creates `<Cortex root>/<slug>/memory` (`0700`) and
     registers the project in `projects/registry.json` (idempotent for the same

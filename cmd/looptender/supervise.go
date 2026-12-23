@@ -1131,7 +1131,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if s := out.CoordinatorStart; s != nil && out.Archived == nil {
 		fmt.Fprintf(w, "start:     %s\n", s.Text)
 	}
-	if line := awaitHoldLine(ctl, out.Wait != nil, out.Archived != nil, cfg.Path()); line != "" {
+	if line := awaitHoldLine(ctl, out.Wait != nil, out.Archived != nil, cfg.Path(), awaitHeldFor(cfg.Loop.StateDir, ctl, now)); line != "" {
 		fmt.Fprintln(w, line)
 	}
 	if a := out.Archived; a != nil {
@@ -2228,6 +2228,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 	}
 	fmt.Fprintf(e.stdout, "%s: %s\n", cfg.Loop.Name, f.Summary())
+	if cmd == "await-user" {
+		fmt.Fprintln(e.stdout, awaitStaysText)
+	}
 	if cmd == "stop" && f.Stop && stopDaemonAnswers(e.ctx, cfg.Loop.StateDir) {
 		fmt.Fprintln(e.stdout, stopDaemonNote)
 	}
