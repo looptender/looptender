@@ -338,7 +338,7 @@ func bounds(in Input) Bounds {
 			p.Text = fmt.Sprintf("%s without a verified change; awaiting the first verified baseline", p.Limit)
 		default:
 			p.Reached = in.Progress.Reached(in.Now, timeout)
-			left := in.Progress.ChangedAt.Add(timeout).Sub(in.Now)
+			left := in.Progress.TimeoutStart().Add(timeout).Sub(in.Now)
 			if left < 0 {
 				left = 0
 			}

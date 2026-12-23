@@ -113,11 +113,22 @@ test("only the calling thread is ever read or set up, and the tool takes no thre
   assert.equal(agentAddParams.safeParse({ threadId: "thr_other" }).success, false);
 });
 
-test("an unreadable registry entry elsewhere does not block this thread and is reported as a count only; unreadable plugin references still refuse", async () => {
-  const reg = stand({ recognize: async () => ({ recognition: { recognized: [], complete: false, undetermined: 1 } }) });
+test("an unreadable registry entry elsewhere does not block this thread and is reported without a name; unreadable plugin references still refuse", async () => {
+  const reg = stand({ recognize: async () => ({ recognition: { recognized: [], complete: false, unreadable: [{ registryId: "loop_0123456789abcdef0123456789abcdef", kind: "unknown" }] } }) });
   const r = await reg.add.call(ctx, {});
   assert.equal(r.outcome, "added"); assert.deepEqual(reg.calls, ["preview", "create", "start"]);
-  assert.match(r.text, /1 registered loop on this device could not be read.*looptender registry remove --id <id>/);
+  assert.match(r.text, /1 registered loop on this device could not be read\. It could be for this thread\. A person can inspect one with looptender client status --id <id>/);
+  assert.doesNotMatch(r.text, /registry remove/);
+  const recorded = (state: "enabled" | "paused" | "stopped" | "awaiting" | "completed" | "disabled") => stand({ recognize: async () => ({ recognition: { recognized: [], complete: false, unreadable: [{ registryId: "loop_0123456789abcdef0123456789abcdef", kind: "named", loop: "example-coordinator", state }] } }) });
+  for (const state of ["enabled", "paused", "stopped", "awaiting", "completed"] as const) {
+    const s = recorded(state);
+    assert.equal((await s.add.call(ctx, {})).outcome, "refused", state); assert.deepEqual(s.calls, [], state);
+  }
+  const off = await recorded("disabled").add.call(ctx, {});
+  assert.equal(off.outcome, "added"); assert.match(off.text, /example-coordinator is also recorded for this thread but could not be read; it is switched off/);
+  const named = stand({ recognize: async () => ({ recognition: { recognized: [], complete: false, unreadable: [{ registryId: "loop_0123456789abcdef0123456789abcdef", kind: "named", loop: "example-coordinator" }] } }) });
+  const refused = await named.add.call(ctx, {});
+  assert.equal(refused.outcome, "refused"); assert.deepEqual(named.calls, []); assert.match(refused.text, /example-coordinator is recorded for this thread but could not be read/);
   const listed = stand({ listed: async () => ({ loops: [], errors: 1 }) });
   assert.equal((await listed.add.call(ctx, {})).outcome, "refused"); assert.deepEqual(listed.calls, []);
 });

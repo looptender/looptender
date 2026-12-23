@@ -295,7 +295,7 @@ func scheduleRouteProblem(rt config.Route) string {
 	case rt.Disabled:
 		return "This route is switched off in the standard route list."
 	case billing.Of(rt.Billing) == billing.Metered:
-		return "This route is metered. Owned schedules have no spending limit, so Studio does not add one on it."
+		return "This route is metered. Owned schedules have no spending limit, so none can be added on it."
 	case checked && check.Refused():
 		return "This route's declared billing does not match its account folder."
 	}
@@ -429,21 +429,26 @@ func scheduleAddTooManyText() string {
 	return fmt.Sprintf("This device already has %d schedules, the most Studio shows.", studioSchedulesMaxItems)
 }
 
-func scheduleAddRouteNamed(id string) (config.Route, *studioScheduleAddReply) {
-	refuse := func(code, text string) (config.Route, *studioScheduleAddReply) {
-		reply := scheduleAddRefused(code, schedule.FieldRoute, text)
-		return config.Route{}, &reply
-	}
+func scheduleUsableRoute(id string) (config.Route, string, string) {
 	routes, err := loadScheduleRoutes()
 	if err != nil {
-		return refuse(scheduleAddRoutesUnreadable, "The standard route list cannot be read.")
+		return config.Route{}, scheduleAddRoutesUnreadable, "The standard route list cannot be read."
 	}
 	rt, ok := routes.Find(id)
 	if !ok {
-		return refuse(scheduleAddRouteUnavailable, "Choose a route from the standard route list.")
+		return config.Route{}, scheduleAddRouteUnavailable, "This route is not in the standard route list; choose one that is."
 	}
 	if why := scheduleRouteProblem(rt); why != "" {
-		return refuse(scheduleAddRouteUnavailable, why)
+		return config.Route{}, scheduleAddRouteUnavailable, why
+	}
+	return rt, "", ""
+}
+
+func scheduleAddRouteNamed(id string) (config.Route, *studioScheduleAddReply) {
+	rt, code, why := scheduleUsableRoute(id)
+	if code != "" {
+		reply := scheduleAddRefused(code, schedule.FieldRoute, why)
+		return config.Route{}, &reply
 	}
 	return rt, nil
 }
@@ -543,7 +548,7 @@ func scheduleAddTriggerOf(t schedule.Trigger) studioScheduleTrigger {
 
 func scheduleAddLines(s schedule.Schedule, rt config.Route, prompt studioScheduleAddPrompt, fires []time.Time, executor studioScheduleExecutor, sameName bool) []dockText {
 	model := rt.Model
-	if rt.Effort != "" && rt.Provider == "claude-code" {
+	if rt.Effort != "" {
 		model += ", effort " + rt.Effort
 	}
 	login := "the provider's default login"
@@ -577,9 +582,6 @@ func scheduleAddLines(s schedule.Schedule, rt config.Route, prompt studioSchedul
 		lines = append(lines, txt(fmt.Sprintf("Prompt: %d bytes read from %s (SHA-256 %s). Looptender does not copy it; a later change to it stops the schedule until you review it again.", prompt.Bytes, prompt.File, prompt.SHA256[:12])))
 	}
 	lines = append(lines, txt("Revision: "+s.Revision+"."))
-	if rt.Provider == "codex" && rt.Effort != "" {
-		lines = append(lines, caveat("The route's effort, "+rt.Effort+", is not passed to a scheduled Codex session in this version; the account's own setting applies."))
-	}
 	if sameName {
 		lines = append(lines, caveat("Another schedule already has this name."))
 	}

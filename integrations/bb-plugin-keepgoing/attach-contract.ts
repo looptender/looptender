@@ -46,10 +46,17 @@ export const recognizedLoopSchema = z.object({
   reason: z.enum(notAttachableReasons).optional(),
 });
 export type RecognizedLoop = z.infer<typeof recognizedLoopSchema>;
+export const unreadableLoopSchema = z.object({
+  registryId,
+  kind: z.enum(["named", "missing", "unknown"]),
+  state: z.enum(["enabled", "paused", "stopped", "awaiting", "disabled", "completed"]).optional(),
+  loop: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).optional(),
+});
+export type UnreadableLoop = z.infer<typeof unreadableLoopSchema>;
 export const recognitionSchema = z.object({
   recognized: z.array(recognizedLoopSchema).max(16),
   complete: z.boolean(),
-  undetermined: z.number().int().min(0).max(1024).optional(),
+  unreadable: z.array(unreadableLoopSchema).max(128).optional(),
   unchecked: z.enum(["not_git", "host", "environment", "thread"]).optional(),
 });
 const notSupervising = new Set(["disabled", "stop requested", "stopped", "superseded"]);
@@ -67,8 +74,23 @@ export function uncheckedText(u: Recognition["unchecked"]): string {
     default: return "this thread could not be confirmed";
   }
 }
-export function undeterminedText(n: number): string {
-  return `${n} registered loop${n === 1 ? "" : "s"} on this device could not be read, so ${n === 1 ? "it" : "they"} might name this thread. looptender registry list shows the registrations; looptender client status --id <id> says why one cannot be read; looptender registry remove --id <id> removes one whose loop is gone.`;
+export function unreadableLoops(r: Recognition | undefined): { named: UnreadableLoop[]; unknown: UnreadableLoop[]; missing: UnreadableLoop[] } {
+  const all = r?.unreadable ?? [];
+  const finished = (l: UnreadableLoop) => l.kind === "named" && l.state === "completed";
+  return { named: all.filter(l => l.kind === "named" && !finished(l)), unknown: all.filter(l => l.kind === "unknown" || finished(l)), missing: all.filter(l => l.kind === "missing") };
+}
+export function blocksSecondLoop(l: UnreadableLoop): boolean {
+  return l.kind === "named" && l.state !== "disabled";
+}
+export function recordedText(state: UnreadableLoop["state"]): string {
+  const held = { paused: "is paused", stopped: "is stopped", awaiting: "is waiting for a person", disabled: "is switched off", completed: "is completed" };
+  return !state || state === "enabled" ? "may still supervise this thread" : `${held[state]}, so it is not supervising this thread now`;
+}
+export function unknownText(n: number): string {
+  return n === 1 ? "1 registered loop on this device could not be read. It could be for this thread." : `${n} registered loops on this device could not be read. One of them could be for this thread.`;
+}
+export function missingText(n: number): string {
+  return n === 1 ? "1 registered loop on this device has no files left, so it cannot act on this thread." : `${n} registered loops on this device have no files left, so none can act on this thread.`;
 }
 export type Recognition = z.infer<typeof recognitionSchema>;
 export function notAttachableText(reason: RecognizedLoop["reason"]): string {

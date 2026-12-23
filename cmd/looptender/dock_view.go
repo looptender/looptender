@@ -91,6 +91,7 @@ type dockReport struct {
 	accountSignInChecks        map[string]*studioSignInCheck
 	accountUpdating            map[string]dockAccountUpdating
 	routerSwitching            *studioSwitching
+	telegramNotices            []panelNotice
 	claudeLauncher             dockClaudeLauncher
 }
 
@@ -2281,7 +2282,7 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 		case p.BaselinePending:
 			l.Phrase = "Not measured yet (limit " + dockLimitDuration(p.Timeout) + ")"
 		case p.ChangedAt != nil:
-			l.Phrase = dockDuration(now.Sub(*p.ChangedAt)) + " of " + dockLimitDuration(p.Timeout)
+			l.Phrase = dockDuration(now.Sub(*p.ChangedAt)-p.Held) + " of " + dockLimitDuration(p.Timeout)
 			if p.Lanes {
 				l.Phrase += " · last: " + progressEvidenceWords(p.ChangedBy)
 				if p.ExtendedUntil != nil && p.GitChangedAt != nil {

@@ -36,6 +36,7 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/supervise"
+	"github.com/looptender/looptender/internal/telegram"
 	"github.com/looptender/looptender/internal/window"
 )
 
@@ -649,6 +650,7 @@ type statusOut struct {
 	GoalError                string                     `json:"goalError,omitempty"`
 	CompletionGoalComparison string                     `json:"completionGoalComparison,omitempty"`
 	Notifications            report.DeliveryStatus      `json:"notifications"`
+	TelegramNotices          *telegram.NoticeState      `json:"telegramNotices,omitempty"`
 	ProgressAllowance        *progressAllowanceStatus   `json:"progressAllowance,omitempty"`
 	SendAllowance            *sendAllowanceStatus       `json:"sendAllowance,omitempty"`
 	SendRecord               string                     `json:"sendRecord,omitempty"`
@@ -796,6 +798,7 @@ type workBoundsStatus struct {
 }
 
 type progressAllowanceStatus struct {
+	Held            time.Duration         `json:"heldNs,omitempty"`
 	Timeout         string                `json:"timeout"`
 	ChangedAt       *time.Time            `json:"changedAt,omitempty"`
 	ObservedAt      *time.Time            `json:"observedAt,omitempty"`
@@ -1232,6 +1235,11 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		}
 	}
 	printDeliveryStatus(w, out.Notifications)
+	if n := out.TelegramNotices; n != nil {
+		fmt.Fprintln(w, telegramNoticesLine(*n))
+	} else if why, refused := telegramLoopRefused(cfg); refused {
+		fmt.Fprintf(w, "telegram:  %s %s\n", why, telegramSetupFix)
+	}
 	fmt.Fprintf(w, "window:    %s\n", out.Window)
 	tickBudget := out.TickBudget.Timeout
 	if out.TickBudget.Grown {
@@ -1273,6 +1281,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 				fmt.Fprintf(w, "progress:  %s timeout; %s; %s (due: %t; next tick rechecks Git and lanes)\n", a.Timeout, laneProgressWords(a), laneExtensionsWords(a.LaneExtensions), a.Due)
 			} else {
 				fmt.Fprintf(w, "progress:  %s timeout; last verified change %s (due: %t; next tick rechecks Git)\n", a.Timeout, a.ChangedAt.Format(time.RFC3339), a.Due)
+			}
+			if a.Held > 0 {
+				fmt.Fprintf(w, "           excluded %s paused or awaiting a person\n", a.Held.Round(time.Second))
 			}
 		}
 	}
@@ -1653,7 +1664,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	if timeout := l.Limits.NoProgressTimeout.Duration; timeout > 0 {
 		a := &progressAllowanceStatus{Timeout: timeout.String()}
 		out.ProgressAllowance = a
-		p, err := state.LoadProgress(l.StateDir)
+		p, err := supervise.ProgressAt(l.StateDir, &ctl, now)
 		switch {
 		case err != nil:
 			a.Error = err.Error()
@@ -1664,6 +1675,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		case p.Sources != state.ProgressSources(l.Progress.Repositories):
 			a.Error = "repository list changed; next tick must rebase without replenishing time"
 		default:
+			a.Held = p.Held
 			a.ChangedAt, a.ObservedAt, a.Due = &p.ChangedAt, &p.ObservedAt, p.Reached(now, timeout)
 			if l.Progress.Lanes {
 				by, used, git, known := laneProgressOf(l.StateDir, *p)
@@ -1672,7 +1684,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 					a.LaneExtensions = &laneExtensionsStatus{Used: used, Max: l.Progress.LaneExtensionsAllowed()}
 					a.GitChangedAt = &git
 					if git.Before(p.ChangedAt) {
-						until := p.ChangedAt.Add(timeout)
+						until := p.TimeoutStart().Add(timeout)
 						a.ExtendedUntil = &until
 					}
 				}
@@ -1761,6 +1773,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.TaskSource, out.TaskFile = "file", l.PromptFile
 	}
 	out.Notifications = report.InspectDeliveries(l.StateDir)
+	out.TelegramNotices = telegramNoticesProblem(awayTelegramNotices())
 	out.Runtime = describeRuntime(ctl, st, in, out.TargetConfigured, now, staleAfter, version)
 	out.Moved = movedOf(ctl, st)
 	for _, u := range unreadable {
