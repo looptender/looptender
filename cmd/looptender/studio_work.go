@@ -51,7 +51,6 @@ var studioLaneNeedsPerson = map[string]bool{"error": true, "unknown": true, "no_
 var studioGroupOrder = map[string]int{studioGroupLive: 0, studioGroupPaused: 1, studioGroupHandedOff: 2}
 
 var (
-	errStudioNoLane   = errors.New("No such lane.")
 	errStudioNoReport = errors.New("This lane has no report.md yet.")
 )
 
@@ -341,7 +340,7 @@ func (w *studioWorkReader) findWithConfig(key, id string) (*config.Config, nativ
 	}
 	entries, ok := studioRegistryEntries(w.directory)
 	if !ok {
-		return nil, nativelane.Lane{}, errStudioNoLane
+		return nil, nativelane.Lane{}, errStudioLaneUnread
 	}
 	for _, e := range entries {
 		if dockKey(e.ID) != key {
@@ -349,11 +348,16 @@ func (w *studioWorkReader) findWithConfig(key, id string) (*config.Config, nativ
 		}
 		cfg, ok := clientConfig(e)
 		if !ok {
-			break
+			return nil, nativelane.Lane{}, errStudioLaneUnread
 		}
-		f, _, err := nativelane.Load(cfg.Loop.StateDir)
+		f, exists, err := nativelane.Load(cfg.Loop.StateDir)
 		if err != nil {
-			break
+			return nil, nativelane.Lane{}, errStudioLaneUnread
+		}
+		if !exists {
+			if info, err := os.Stat(cfg.Loop.StateDir); err != nil || !info.IsDir() {
+				return nil, nativelane.Lane{}, errStudioLaneUnread
+			}
 		}
 		if l, ok := f.Find(id); ok {
 			return cfg, l, nil
@@ -547,7 +551,7 @@ func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, h *panelHa
 			body, err := s.workLane(r.Context(), loopKey, laneID, !remoteAuthed && r.URL.Query().Get("identifiers") == "1")
 			if err != nil {
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-				w.WriteHeader(http.StatusNotFound)
+				w.WriteHeader(studioLaneErrorStatus(err, http.StatusNotFound))
 				_, _ = w.Write([]byte(err.Error() + "\n"))
 				return true
 			}
@@ -568,7 +572,7 @@ func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, h *panelHa
 			body, err := s.workDiff(r.Context(), loopKey, laneID)
 			if err != nil {
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-				code := http.StatusNotFound
+				code := studioLaneErrorStatus(err, http.StatusNotFound)
 				if errors.Is(err, errStudioWorkDiffContainment) {
 					code = http.StatusForbidden
 				}
@@ -585,7 +589,7 @@ func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, h *panelHa
 			body, err := s.work.Events(loopKey, laneID, after, limit)
 			if err != nil {
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-				code := http.StatusNotFound
+				code := studioLaneErrorStatus(err, http.StatusNotFound)
 				if errors.Is(err, errStudioWorkEvents) {
 					code = http.StatusInternalServerError
 				}
@@ -607,7 +611,7 @@ func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, h *panelHa
 	}
 	if err != nil {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(http.StatusNotFound)
+		w.WriteHeader(studioLaneErrorStatus(err, http.StatusNotFound))
 		_, _ = w.Write([]byte(err.Error() + "\n"))
 		return true
 	}
@@ -618,14 +622,14 @@ func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, h *panelHa
 
 func (b studioBackend) WorkLane(ctx context.Context, loop, lane string) (json.RawMessage, error) {
 	if b.api == nil || b.api.work == nil {
-		return nil, errStudioNoLane
+		return nil, errStudioLaneUnread
 	}
 	return b.api.workLane(ctx, loop, lane, true)
 }
 
 func (b studioBackend) WorkReport(_ context.Context, loop, lane string) (json.RawMessage, error) {
 	if b.api == nil || b.api.work == nil {
-		return nil, errStudioNoLane
+		return nil, errStudioLaneUnread
 	}
 	return b.api.work.Report(loop, lane)
 }

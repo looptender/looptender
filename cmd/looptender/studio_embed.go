@@ -137,7 +137,7 @@ func (s *studioAPI) serveMemory(w http.ResponseWriter, r *http.Request, rest str
 	}
 	if err != nil {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(http.StatusNotFound)
+		w.WriteHeader(studioMemoryErrorStatus(err))
 		_, _ = w.Write([]byte(err.Error() + "\n"))
 		return true
 	}
