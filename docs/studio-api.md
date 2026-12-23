@@ -2312,6 +2312,25 @@ without side effects on `GET`.
   repeated. When routes already on the same account use a different limit
   label, the review's `summary` starts with "Warning:" and says so, before
   the lines: different labels record separate limits.
+  The review's `preview` also carries `loopsAtLimit` (unreleased): one row for
+  each loop that gains the route, with `key`, `loop` (its name) and either
+  `atLimit`, what the loop would do at a usage limit with the reviewed list
+  saved, or `problem` with a `text` sentence. `atLimit` has the shape of a
+  snapshot loop's `atLimit`, never with `routeId`, and comes from the same
+  code, reading the exact files `confirm` would write. A new route has no
+  recorded check, so no line names it as `next` until a check passes.
+  `problem` is `configuration_unavailable` when the loop's configuration
+  cannot be read, so whether it gains the route is unknown too, or
+  `records_unavailable` when the loop gains the route but its settings,
+  controls or route checks cannot be read or it is being transferred. The
+  field is absent when no loop gains the route and none is unreadable. Paused,
+  stopped and archived loops are listed, with a line that says they are held
+  or stopped. The lines describe the moment of the review: a check or a
+  control change after it can change them without a new review. The review's
+  `lines` count unreadable loops separately from loops that gain the route,
+  and give no count when the loop registry cannot be read. The pinned Studio
+  does not show `loopsAtLimit` yet, and the shared schema gains it with the
+  Studio change.
   Studio refuses agent sessions even for a loop the thread owns. Nothing runs
   a model or probe, signs in, or reads a credential.
   `confirm` refuses with `review_again` if the account, the registration, the
