@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/looptender/looptender/internal/config"
@@ -283,7 +282,7 @@ func applyInitCoordinatorProfile(o *initOptions, files map[string][]byte, cfg *c
 		p.Sandbox, p.NetworkAccess = config.CodexWorkspaceWrite, true
 		c.Sandbox, c.NetworkAccess, c.WritableRoots = config.CodexWorkspaceWrite, true, append([]string(nil), p.WritableDirs...)
 		if o.effort != "" {
-			c.ExtraArgs = append(append([]string(nil), c.ExtraArgs...), "-c", "model_reasoning_effort="+strconv.Quote(o.effort))
+			c.ExtraArgs = append(append([]string(nil), c.ExtraArgs...), config.CodexEffortArgs(o.effort)...)
 		}
 		c.Env = withEnv(c.Env, "PATH", pathValue)
 		o.configLoop["codex"] = &c

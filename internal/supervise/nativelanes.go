@@ -36,6 +36,7 @@ func (t *tick) startRequestedLanes(ctx context.Context) {
 		SpentUntil:   spent,
 		AllowedRepos: nativelane.LoopRepos(t.cfg),
 		OwnFolders:   t.cfg.Loop.LanesOwnFoldersOnly,
+		Agreement:    func() prompt.WorkingAgreement { return prompt.WorkingAgreementObserver(t.loop.StateDir) },
 	})
 	if err != nil {
 		t.warn("the loop's lane requests could not be read; none was started: %v", err)
@@ -104,6 +105,16 @@ func (t *tick) observeNativeLanes(ctx context.Context, obs decide.Observation) d
 	t.nativeLanes = s
 	obs.ActiveChildren += s.Running + requested
 	return obs
+}
+
+func (t *tick) wakeFacts() prompt.WakeFacts {
+	obs := t.decisionInput.Obs
+	children := obs.ActiveChildren + len(obs.AwaitingChildren) + len(obs.ErroredChildren) + len(obs.HealthyChildren)
+	if obs.DirectChildren != nil {
+		children += len(obs.DirectChildren.States)
+	}
+	assignments := t.loop.AssignmentCoordination != nil && t.loop.AssignmentCoordination.Enabled
+	return prompt.WakeFacts{NoChildren: children == 0 && !obs.ChildrenUnverified && !t.nativeLanes.Exists && !assignments}
 }
 
 func (t *tick) laneNoticeText(d decide.Decision, text prompt.Message) (prompt.Message, []string) {

@@ -373,3 +373,31 @@ func TestCommandSchedulesNeedNoRoute(t *testing.T) {
 		t.Fatalf("%d runs, %+v", c.runner.jobs, hist)
 	}
 }
+
+func TestScheduleEnableSaysWhetherAnExecutorRuns(t *testing.T) {
+	c := newScheduleCLI(t)
+	var added struct {
+		Schedule schedule.Schedule `json:"schedule"`
+	}
+	out := c.run(exitOK, "add", "--name", "Example notes", "--route", "example-large", "--prompt-file", c.prompt,
+		"--workdir", filepath.Dir(c.prompt), "--every", "6h", "--json")
+	if err := json.Unmarshal([]byte(out), &added); err != nil {
+		t.Fatal(err)
+	}
+	id, rev := added.Schedule.ID, added.Schedule.Revision
+	enabled := "Enabled " + id + " at revision " + rev + ". "
+	start := " Start one in your own terminal and keep it running: looptender schedule daemon.\n"
+	silent := enabled + "Will not fire until a schedule executor runs; slots from before it was enabled are not run.\n"
+
+	if out := c.run(exitOK, "enable", id, "--revision", rev); out != silent+"No schedule executor has ever run on this device, so no schedule runs, even when enabled."+start {
+		t.Fatalf("never ran: %q", out)
+	}
+	c.run(exitOK, "tick")
+	if out := c.run(exitOK, "enable", id, "--revision", rev); out != enabled+"Fires from now on; earlier slots are not run.\n" {
+		t.Fatalf("recent: %q", out)
+	}
+	c.now = c.now.Add(time.Hour)
+	if out := c.run(exitOK, "enable", id, "--revision", rev); out != silent+"No schedule executor is running on this device, so no schedule runs, even when enabled."+start {
+		t.Fatalf("stopped: %q", out)
+	}
+}

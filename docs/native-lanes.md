@@ -269,7 +269,9 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   published in the lane's [record](#records-unreleased), so name branches
   after the work, never an account, person or path; a pattern cannot tell a
   token from a word.
-- The brief is copied into the lane's directory.
+- The brief is copied into the lane's directory. Where the loop's project has
+  a [working agreement](working-agreement.md#how-it-reaches-the-coordinator-and-its-lanes),
+  Looptender adds it to the brief once, before the handoff instructions.
 - The worktree is `<state_dir>/native-lanes/<id>/worktree`, on a new branch
   made with `git worktree add -b`, or with lane Git a repository of the
   lane's own (above). Looptender never commits, pushes, merges or deletes
@@ -287,7 +289,8 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   `looptender assignment handoff --draft --file "$LOOPTENDER_LANE_HANDOFF"`.
   Inside the lane, where `LOOPTENDER_LANE_ID` is set, or with `--lane ID`,
   that check applies the rule settlement applies and, on a refusal, prints the
-  same reason `lanes show` gives.
+  same reason `lanes show` gives. The added text also tells the lane to stop
+  only processes it started, by their recorded process or task ID.
   Only the schema's fields are accepted; anything else goes in `report.md`.
 - A lane may also write a free-text `report.md` beside the handoff document,
   in the same folder. Looptender never reads it to decide anything. Studio's

@@ -487,10 +487,20 @@ func scheduleToggle(e env, st schedule.Store, sub string, args []string) int {
 	if ok, code := scheduleCommandGuard(e, st, "enable", id); !ok {
 		return code
 	}
-	if err := st.Enable(id, *revision, scheduleNow(), scheduleRoutes); err != nil {
+	f, err := st.Load()
+	if err != nil {
+		e.errf("schedule enable: %v", err)
+		return exitFailed
+	}
+	now := scheduleNow()
+	if err := st.Enable(id, *revision, now, scheduleRoutes); err != nil {
 		return scheduleRefuse(e, "enable", err, scheduleFixRoute, scheduleUnchanged)
 	}
-	fmt.Fprintf(e.stdout, "Enabled %s at revision %s. Fires from now on; earlier slots are not run.\n", id, *revision)
+	fires, executorProblem := scheduleEnabledFires(f, now)
+	fmt.Fprintf(e.stdout, "Enabled %s at revision %s. %s\n", id, *revision, fires)
+	if executorProblem != "" {
+		fmt.Fprintln(e.stdout, executorProblem)
+	}
 	return exitOK
 }
 

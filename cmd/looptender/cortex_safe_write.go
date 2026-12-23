@@ -48,6 +48,7 @@ type cortexWriteOp struct {
 	max     int64
 	archive string
 	create  bool
+	perm    uint32
 	journal string
 	away    string
 	update  func(op *cortexWriteOp) ([]byte, error)

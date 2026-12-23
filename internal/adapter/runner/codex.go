@@ -263,6 +263,9 @@ func codexArgv(set Settings, session string) []string {
 			args = append(args, "--add-dir", dir)
 		}
 	}
+	if effort := set.Options["effort"]; effort != "" {
+		args = append(args, config.CodexEffortArgs(effort)...)
+	}
 	args = append(args, set.ExtraArgs...)
 	if session != "" {
 		args = append(args, session)

@@ -577,10 +577,18 @@ func (c *panelChanges) prepareStudioSchedule(session string, req studioScheduleA
 			txt(fmt.Sprintf("Route %s: %s, model %s, effort %s.", s.Route, studioProviderName(res.Route.Provider), res.Route.Model, effort)),
 			txt(fmt.Sprintf("Prompt: %d bytes, SHA-256 %s, revision %s.", res.PromptBytes, res.PromptSHA256[:12], res.Revision)),
 		)
-		if fires, err := s.Trigger.NextFires(now, 1); err == nil && len(fires) == 1 {
-			lines = append(lines, txt("Next scheduled run: ", tm(fires[0].UTC(), "clock"), "."))
+		fireText, executorProblem := scheduleEnabledFires(f, now)
+		next := "Next scheduled run: "
+		if executorProblem != "" {
+			next = "Next scheduled slot, which runs only if an executor does: "
 		}
-		lines = append(lines, txt("Fires from now on under the 15-minute spacing and 96-per-day bounds; earlier slots are not run."))
+		if fires, err := s.Trigger.NextFires(now, 1); err == nil && len(fires) == 1 {
+			lines = append(lines, txt(next, tm(fires[0].UTC(), "clock"), "."))
+		}
+		lines = append(lines, txt(fireText+" The 15-minute spacing and 96-per-day bounds apply."))
+		if executorProblem != "" {
+			lines = append(lines, caveat(executorProblem))
+		}
 		if _, held := f.Hold(s.ID); held {
 			lines = append(lines, caveat("Note: this schedule currently has a held or unknown occurrence and will skip slots until reconciled locally."))
 		}
@@ -669,9 +677,13 @@ func (c *panelChanges) confirmStudioSchedule(session string, req studioScheduleA
 			}
 			return studioScheduleRefused("The schedule could not be enabled: " + err.Error())
 		}
+		text, executorProblem := scheduleEnabledFires(file, c.now().UTC())
+		if executorProblem != "" {
+			text += " " + executorProblem
+		}
 		return panelChangeReply{Result: &panelResult{
 			Outcome: "done",
-			Text:    fmt.Sprintf("Enabled schedule %q at revision %s. Fires from now on; earlier slots are not run.", review.name, review.revision),
+			Text:    fmt.Sprintf("Enabled schedule %q at revision %s. %s", review.name, review.revision, text),
 		}}
 	case studioScheduleActionDisable:
 		if s.EnabledRevision != review.enabledRevision {

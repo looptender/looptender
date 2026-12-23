@@ -16,6 +16,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/workcheckpoint"
 	"github.com/looptender/looptender/internal/workdiff"
 	"github.com/looptender/looptender/internal/worklog"
@@ -671,6 +672,7 @@ func (s *studioAPI) confirmWorkCheckpoint(ctx context.Context, loopKey, laneID s
 		Branch:     f.successorBranch,
 		PromptText: f.packet.SummaryText,
 		OwnFolders: cfg.Loop.LanesOwnFoldersOnly,
+		Agreement:  prompt.WorkingAgreementObserver(cfg.Loop.StateDir),
 	}, deps)
 	if serr != nil {
 		if lane.ID != "" && lane.State == nativelane.Unknown {

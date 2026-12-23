@@ -23,7 +23,7 @@ func (f *awayFixture) wakeText(t *testing.T, goal bool) string {
 	t.Helper()
 	loop := f.loadConfig(t, f.cfg).Loop
 	loop.PromptGoal = goal
-	m, err := prompt.ComposeWakeOnChange(loop, nil)
+	m, err := prompt.ComposeWakeOnChange(loop, prompt.WakeFacts{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

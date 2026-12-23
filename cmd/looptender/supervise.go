@@ -796,6 +796,7 @@ type workBoundsStatus struct {
 }
 
 type progressAllowanceStatus struct {
+	Held            time.Duration         `json:"heldNs,omitempty"`
 	Timeout         string                `json:"timeout"`
 	ChangedAt       *time.Time            `json:"changedAt,omitempty"`
 	ObservedAt      *time.Time            `json:"observedAt,omitempty"`
@@ -1131,7 +1132,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if s := out.CoordinatorStart; s != nil && out.Archived == nil {
 		fmt.Fprintf(w, "start:     %s\n", s.Text)
 	}
-	if line := awaitHoldLine(ctl, out.Wait != nil, out.Archived != nil, cfg.Path()); line != "" {
+	if line := awaitHoldLine(ctl, out.Wait != nil, out.Archived != nil, cfg.Path(), awaitHeldFor(cfg.Loop.StateDir, ctl, now)); line != "" {
 		fmt.Fprintln(w, line)
 	}
 	if a := out.Archived; a != nil {
@@ -1273,6 +1274,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 				fmt.Fprintf(w, "progress:  %s timeout; %s; %s (due: %t; next tick rechecks Git and lanes)\n", a.Timeout, laneProgressWords(a), laneExtensionsWords(a.LaneExtensions), a.Due)
 			} else {
 				fmt.Fprintf(w, "progress:  %s timeout; last verified change %s (due: %t; next tick rechecks Git)\n", a.Timeout, a.ChangedAt.Format(time.RFC3339), a.Due)
+			}
+			if a.Held > 0 {
+				fmt.Fprintf(w, "           excluded %s paused or awaiting a person\n", a.Held.Round(time.Second))
 			}
 		}
 	}
@@ -1653,7 +1657,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	if timeout := l.Limits.NoProgressTimeout.Duration; timeout > 0 {
 		a := &progressAllowanceStatus{Timeout: timeout.String()}
 		out.ProgressAllowance = a
-		p, err := state.LoadProgress(l.StateDir)
+		p, err := supervise.ProgressAt(l.StateDir, &ctl, now)
 		switch {
 		case err != nil:
 			a.Error = err.Error()
@@ -1664,6 +1668,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		case p.Sources != state.ProgressSources(l.Progress.Repositories):
 			a.Error = "repository list changed; next tick must rebase without replenishing time"
 		default:
+			a.Held = p.Held
 			a.ChangedAt, a.ObservedAt, a.Due = &p.ChangedAt, &p.ObservedAt, p.Reached(now, timeout)
 			if l.Progress.Lanes {
 				by, used, git, known := laneProgressOf(l.StateDir, *p)
@@ -1672,7 +1677,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 					a.LaneExtensions = &laneExtensionsStatus{Used: used, Max: l.Progress.LaneExtensionsAllowed()}
 					a.GitChangedAt = &git
 					if git.Before(p.ChangedAt) {
-						until := p.ChangedAt.Add(timeout)
+						until := p.TimeoutStart().Add(timeout)
 						a.ExtendedUntil = &until
 					}
 				}
@@ -2228,6 +2233,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 	}
 	fmt.Fprintf(e.stdout, "%s: %s\n", cfg.Loop.Name, f.Summary())
+	if cmd == "await-user" {
+		fmt.Fprintln(e.stdout, awaitStaysText)
+	}
 	if cmd == "stop" && f.Stop && stopDaemonAnswers(e.ctx, cfg.Loop.StateDir) {
 		fmt.Fprintln(e.stdout, stopDaemonNote)
 	}
