@@ -208,7 +208,7 @@ decisions. It never judges what a note says.
 | Gap | When |
 | --- | --- |
 | `decision_note_missing` | A decision record names a note that does not exist |
-| `note_not_indexed` | A top-level note with a description that no index line links (the same rule as [`cortex index check`](cortex-index.md)'s `unindexed_note`) |
+| `note_not_indexed` | A top-level note with a description that no index line links (the same rule as [`cortex index check`](cortex-index.md)'s `unindexed_note`, except that a [`left_out_of_index` mark](cortex-index.md#leaving-a-note-out-on-purpose) is ignored here) |
 | `index_target_missing` | An index line links a file inside the memory that does not exist (`cortex index check`'s `missing_target`) |
 | `note_empty` | A Markdown file with nothing but white space |
 

@@ -46,6 +46,8 @@ const (
 	ReasonUnmarked        = "not_marked_reference_or_fact"
 	ReasonRuleWords       = "rule_hold_or_decision_words"
 	ReasonProtectedRecord = "rule_or_decision_record"
+	ReasonLeftOut         = "left_out_on_purpose"
+	ReasonLeftOutRule     = "left_out_rule"
 )
 
 var Limits = []string{
@@ -79,6 +81,7 @@ type Change struct {
 	Line     int      `json:"line,omitempty"`
 	Text     string   `json:"text,omitempty"`
 	Evidence []string `json:"evidence"`
+	MarkKey  string   `json:"frontMatterKey,omitempty"`
 }
 
 type Proposal struct {
@@ -130,6 +133,7 @@ type planner struct {
 	files      map[string]cortexrecall.File
 	records    map[string][]cortexrecords.EvaluatedRecord
 	superseded map[string]bool
+	leftOut    map[string]cortexindex.LeftOut
 	events     []cortexusage.Event
 	report     Report
 }
@@ -165,6 +169,7 @@ func newPlanner(in Input) *planner {
 		in:      in,
 		files:   map[string]cortexrecall.File{},
 		records: map[string][]cortexrecords.EvaluatedRecord{},
+		leftOut: map[string]cortexindex.LeftOut{},
 		report: Report{
 			Version: Version, RuntimeAuthority: cortexindex.RuntimeAuthority, Recording: in.Recording, UnreadLines: in.UnreadLines, Budget: in.Budget,
 			NoPromotions: []string{}, NoDemotions: []string{}, Kept: map[string]int{}, NotPromoted: map[string]int{}, Proposals: []Proposal{}, Limits: Limits,
@@ -177,6 +182,9 @@ func newPlanner(in Input) *planner {
 		p.records[r.RelativePath] = append(p.records[r.RelativePath], r)
 	}
 	p.superseded = cortexindex.Superseded(p.indexFiles(), in.Supersession)
+	for _, m := range LeftOut(p.indexFiles(), in.Records, in.RecordsUnread) {
+		p.leftOut[m.Path] = m
+	}
 	for _, ev := range in.Events {
 		if !ev.At.After(in.Now) {
 			p.events = append(p.events, ev)
@@ -332,6 +340,12 @@ func (p *planner) promotions(targets []cortexindex.Target) []promotion {
 		if reason == "" {
 			var found string
 			if found, reason = p.reachable(f, line.words, p.in.Files); reason == "" {
+				reason = p.markedOut(f.Path)
+			}
+			if reason == "" {
+				if m := p.leftOut[f.Path]; m.Problem != "" {
+					evidence = append(evidence, "its "+cortexindex.LeftOutKey+" value counts as not marked: "+m.Problem)
+				}
 				out = append(out, promotion{Change{Path: f.Path, Text: line.text, Evidence: append(evidence, found)}, sessions})
 				continue
 			}
@@ -345,6 +359,17 @@ func (p *planner) promotions(targets []cortexindex.Target) []promotion {
 		return out[i].change.Path < out[j].change.Path
 	})
 	return out
+}
+
+func (p *planner) markedOut(path string) string {
+	m, ok := p.leftOut[path]
+	switch {
+	case !ok || m.Problem != "":
+		return ""
+	case m.Rule != "":
+		return ReasonLeftOutRule
+	}
+	return ReasonLeftOut
 }
 
 type newLine struct{ text, words string }
@@ -414,7 +439,13 @@ func (p *planner) demotions(targets []cortexindex.Target, shapes map[int]cortexi
 			"no observation record in this memory names it",
 			found,
 		}
-		out = append(out, demotion{Change{Path: t.Path, Line: t.Line, Text: t.Text, Evidence: evidence}, u})
+		change := Change{Path: t.Path, Line: t.Line, Text: t.Text, Evidence: evidence}
+		if p.markedOut(t.Path) == "" {
+			change.MarkKey = cortexindex.LeftOutKey
+		} else {
+			change.Evidence = append(change.Evidence, "its front matter already has "+cortexindex.LeftOutKey)
+		}
+		out = append(out, demotion{change, u})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]

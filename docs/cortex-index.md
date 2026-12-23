@@ -15,6 +15,7 @@ accepting one means editing memory by hand.
 ```sh
 looptender cortex index check -c /private/example-loop/looptender.yaml
 looptender cortex index check --memory-dir /private/example/memory --private
+looptender cortex index check --memory-dir /private/example/memory --left-out
 looptender cortex index check --memory-dir /private/example/memory --propose --json
 ```
 
@@ -27,8 +28,8 @@ It is the index half of the [lessons loop](design/cortex-lessons.md) upkeep.
 To change the index without losing another writer's line, use
 [`cortex index line add` and `replace`](cortex-safe-writes.md#cortex-index-line-add--replace--digest);
 [`cortex check`](cortex-safe-writes.md#cortex-check) reports this check's
-`missing_target` and `unindexed_note` findings together with decision rows
-that name a missing note.
+`missing_target` and `unindexed_note` findings, without reading left-out marks,
+together with decision rows that name a missing note.
 Near-duplicate wording between notes and records is the
 [duplicate finder](cortex-dedupe.md)'s job; this check matches only exact,
 deterministic signals. No model is called and nothing leaves the machine.
@@ -44,6 +45,9 @@ deterministic signals. No model is called and nothing leaves the machine.
 | `same_name` | Two or more notes share a front matter `name` (compared as a slug) | `merge_by_supersession`, with a suggested survivor |
 | `same_text` | Two or more notes have the same description once lower-cased, with dates and punctuation removed, and at least three words left | `merge_by_supersession`, with a suggested survivor |
 | `index_over_limit` | `MEMORY.md` is over a load limit of Claude Code ([size](#index-size)) | `shorten_index`; the finding lists the lines past the limit |
+| `left_out_but_indexed` | A note is [marked as left out on purpose](#leaving-a-note-out-on-purpose), but an index line links it | `remove_index_line_or_mark`; `remove_mark` only when the note reads as a rule or the line is pinned |
+| `left_out_rule` | A note marked as left out holds, or reads as, a rule, hold, decision or obligation | `add_index_line_and_remove_mark` |
+| `left_out_unreadable` | The mark has no usable reason, so the note counts as not marked | `fix_mark` |
 
 Each finding carries its evidence: the note paths, the index lines with their
 numbers, and the marker or field that matched. The suggested survivor of a
@@ -100,8 +104,70 @@ check can warn early.
 
 **What helps:** shorter lines, merging entries, or leaving a note out of the
 index. Removing a line never removes the note, and search still reads it. A
-top-level note left out is still listed as `unindexed_note` while it has a
-`description`. Nothing shortens the index for you.
+top-level note left out is listed as `unindexed_note` while it has a
+`description`, unless it is
+[marked as left out on purpose](#leaving-a-note-out-on-purpose). Nothing
+shortens the index for you.
+
+## Leaving a note out on purpose
+
+Some notes do not need an index line: old results, history, or a note reached
+from another note. Say so in the note's own front matter, with a short reason:
+
+```yaml
+---
+name: spring-results
+description: Example results from spring
+left_out_of_index: old results, reached from the results note
+metadata:
+  type: project
+---
+```
+
+The check then counts the note in one line instead of listing it:
+
+```text
+notes left out on purpose=1; add --left-out to list them with their reasons
+```
+
+`--left-out` prints each note's path and reason, with or without `--private`.
+`--json` always has the count as `leftOut`, and the list as `leftOutNotes` with
+`--left-out`.
+
+The key is one line of plain text, like `superseded_by`, and the reason is its
+value, so a mark cannot be written without one. It is separate from `status`,
+which says whether a note still holds: a note left out of the index can be
+current. It is read at the top level or directly under `metadata`. The reason
+is words, at most 200 bytes, on one line.
+
+**A mark that cannot be read counts as no mark.** An empty value, `true` or
+another bare yes or no, a number, a list, block text, an unclosed quote, a
+reason that is too long or continues on the next line, a character that cannot
+be shown, or the key written twice is reported as `left_out_unreadable`. The
+note is then also listed as `unindexed_note` when that applies. A misspelled key
+is not recognised, so the note is listed as before.
+
+**A rule cannot be left out.** Leaving it out would hide it from a session, so
+a marked note is reported as `left_out_rule`, and not counted as left out, when:
+
+- it holds a [record](cortex-records.md) that is not superseded and is anything
+  but a plain fact or work artifact, or its records could not be read;
+- its type is not `reference` or `project`. `feedback` and `user` notes, and
+  notes with no type or an unknown one, are refused;
+- its path, name or description has one of the words that keep a line in
+  [`cortex index propose`](#what-is-never-proposed-for-removal);
+- its text has one of those words, except everyday ones such as "only", "should"
+  and "until", which most result notes contain.
+
+Unlike `cortex index propose`, this accepts a `project` note with no records,
+because a person wrote the mark and the reason. The words are English, so a rule
+filed as `project` or `reference` with none of them is not recognised. A fully
+superseded note is not reported as a rule.
+
+Only `cortex index check` and `cortex index propose` read the key. Search,
+records, the duplicate finder and [`cortex check`](cortex-safe-writes.md#cortex-check)
+ignore it, so `cortex check` still lists the note as `note_not_indexed`. No
+command writes the key; a person or an agent edits the note.
 
 ## What is not a finding
 
@@ -124,11 +190,16 @@ top-level note left out is still listed as `unindexed_note` while it has a
 
 ## Report
 
+Exit status: `0` when the check ran, whatever it found; `1` when it could not
+run, for example without `MEMORY.md`; `2` for wrong arguments. Findings,
+including those about marks, never change it, so a script must read the counts.
+
 Text and JSON give the [index size](#index-size) and the counts (index lines, links, links not checked, notes,
-each finding kind, pinned and superseded skips, files skipped, whether the walk
+each finding kind, pinned and superseded skips, notes left out on purpose, files skipped, whether the walk
 was truncated at 4,096 files, and whether the records could not be read), then
 one line per finding with its kind, action and proposal file name. Note paths,
-index lines and evidence appear only with `--private`. A record set the
+index lines and evidence appear only with `--private`, except the list
+`--left-out` asks for. A record set the
 validator refuses does not stop the check: it reports `records_unread=true`
 and checks the rest.
 
@@ -212,6 +283,15 @@ still offered, with a `notice:` saying so. A second notice says when all the
 additions together would pass it. `--json` has the size now in `indexSize`,
 after each proposal in `indexSizeAfter`, and after all additions in
 `indexSizeAfterAdditions`.
+
+**Left out on purpose.** A note with a readable
+[`left_out_of_index`](#leaving-a-note-out-on-purpose) mark is not proposed as an
+addition. The report counts each one that would have been, under `notes used
+enough but not proposed`: `left_out_on_purpose`, or `left_out_rule` when
+`cortex index check` reports the mark as a finding. A mark that cannot be read
+does not count, and the proposal's evidence says so. Each proposed removal names
+the key to add to the note, so that the check does not then report the note as
+missing; `--json` has it as `frontMatterKey`. Nothing adds it for you.
 
 ### Too little data means no proposal
 
