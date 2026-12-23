@@ -114,7 +114,7 @@ schedules card.
 
 ## Command schedules
 
-A command schedule runs one fixed Looptender command directly. It starts no
+**Unreleased.** A command schedule runs one fixed Looptender command directly. It starts no
 agent session and creates no conversation. The command comes from a closed
 list that Looptender defines; this version has one, `cortex-audit-turns`, the
 daily [Cortex turn audit](cortex-audit-turns.md) for one registered Cortex
