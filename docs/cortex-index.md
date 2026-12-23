@@ -234,7 +234,8 @@ project can stay short of the window.
 Being rarely opened is no reason to remove a rule. A removal is considered only
 when the note is marked as something else: its front matter type is `reference`,
 or it is `project` and every record in it is a plain fact or work artifact with
-no person's words, cue or feedback stage. Everything else keeps its line,
+no person's words, cue or feedback stage, and none came from a
+[context import](cortex-import.md) a person accepted. Everything else keeps its line,
 including `feedback` and `user` notes, notes with no type and `project` notes
 with no records.
 

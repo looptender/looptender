@@ -32,6 +32,9 @@ func recordBlock(id, kind, provenance, claim, extra string) string {
 	if strings.Contains(extra, "feedback") {
 		version = 2
 	}
+	if provenance == "import" {
+		version = 3
+	}
 	return fmt.Sprintf("```cortex-record\n{\"schemaVersion\": %d, \"id\": %q, \"kind\": %q, \"scope\": \"example/app\", \"claim\": %q, \"status\": \"active\", \"observedAt\": \"2030-01-02T00:00:00Z\", \"provenance\": {\"kind\": %q, \"sourceRef\": \"example-source\"%s}%s}\n```", version, id, kind, claim, provenance, verbatim, extra)
 }
 
@@ -162,6 +165,7 @@ func TestRulesHoldsAndDecisionsAreNeverProposedForRemoval(t *testing.T) {
 		{"rule in the file name", ReasonRuleWords, fictionalNote("shared-rules", "reference", "Example shared page", "Text.")},
 		{"person decision record", ReasonProtectedRecord, fictionalNote("blue-theme", "reference", "Example blue theme", recordBlock("blue-theme", "person_decision", "recorded_person_statement", "the example theme is blue", ""))},
 		{"control note record", ReasonProtectedRecord, fictionalNote("pause-note", "reference", "Example pause", recordBlock("pause-note", "control_note", "control_reference", "the example loop is paused", ""))},
+		{"fact a person accepted in an import", ReasonProtectedRecord, fictionalNote("tide-tables", "reference", "Example tide tables", recordBlock("tide-tables", "fact", "import", "the example tide tables start in spring", ""))},
 		{"record with a cue", ReasonProtectedRecord, fictionalNote("reconcile-run", "project", "Example reconcile run", recordBlock("reconcile-run", "lane_obligation", "agent_claim", "run the example reconcile", `, "fireOn": {"paths": ["internal/example/*.go"]}`))},
 	}
 	for _, c := range cases {
