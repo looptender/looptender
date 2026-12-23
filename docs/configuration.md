@@ -140,6 +140,8 @@ and recurring all-loop consumption remain separate acceptance work.
 
 ## process
 
+For an agent inside a virtual machine, [Run an agent inside a smolvm machine](smolvm.md) has a worked setup with status, send and stop scripts.
+
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `status_command` | required | argv. Prints a JSON status object on stdout. |
