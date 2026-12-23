@@ -151,7 +151,7 @@ type studioScheduleActionRequest struct {
 func newStudioScheduleSource() *studioScheduleSource {
 	return &studioScheduleSource{
 		dir:    schedule.Dir,
-		routes: schedule.StandardRoutes,
+		routes: scheduleCheckedRoute,
 		home:   os.UserHomeDir,
 		now:    func() time.Time { return time.Now().UTC() },
 	}
@@ -244,7 +244,7 @@ func (src *studioScheduleSource) build(identifiers bool) (studioSchedules, error
 	now := nowFn().UTC()
 	routesFn := src.routes
 	if routesFn == nil {
-		routesFn = schedule.StandardRoutes
+		routesFn = scheduleCheckedRoute
 	}
 	var home string
 	if identifiers && src.home != nil {
@@ -323,20 +323,23 @@ func buildStudioScheduleItem(f *schedule.File, s schedule.Schedule, now time.Tim
 		item.Target.Workdir = studioHomePath(s.Workdir, home)
 		item.Target.PromptFile = studioHomePath(s.PromptFile, home)
 	}
-	if res, err := s.Resolve(routes); err != nil {
-		if identifiers {
-			item.DefinitionError = err.Error()
-		} else {
-			item.DefinitionError = "schedule definition could not be resolved"
-		}
-	} else {
+	res, err := s.Resolve(routes)
+	_, routeRefused := schedule.RefusedRoute(err)
+	switch {
+	case err == nil:
+	case identifiers || routeRefused:
+		item.DefinitionError = err.Error()
+	default:
+		item.DefinitionError = "schedule definition could not be resolved"
+	}
+	if res.Revision != "" {
 		item.CurrentRevision = res.Revision
 		item.Target.Provider = res.Route.Provider
 		item.Target.ProviderName = studioProviderName(res.Route.Provider)
 		item.Target.Model = res.Route.Model
 		item.Target.Effort = res.Route.Effort
 	}
-	if item.Enabled && (item.DefinitionError != "" || item.CurrentRevision != s.EnabledRevision) {
+	if item.Enabled && item.CurrentRevision != s.EnabledRevision && (item.CurrentRevision != "" || !routeRefused) {
 		item.RevisionChanged = true
 	}
 	if h := f.History(s.ID); len(h) > 0 {
@@ -364,6 +367,8 @@ func buildStudioScheduleItem(f *schedule.File, s schedule.Schedule, now time.Tim
 		item.NextRunBasis = "disabled"
 	case item.Hold != nil:
 		item.NextRunBasis = "held"
+	case routeRefused:
+		item.NextRunBasis = "unavailable"
 	case item.RevisionChanged:
 		item.NextRunBasis = "revision_changed"
 	default:
@@ -545,7 +550,7 @@ func (c *panelChanges) prepareStudioSchedule(session string, req studioScheduleA
 		}
 		res, err := s.Resolve(c.scheduleRouteLookup())
 		if err != nil {
-			return studioScheduleRefused("The schedule definition cannot be resolved (" + err.Error() + "). Nothing was changed."), http.StatusOK
+			return studioScheduleUnresolved(err), http.StatusOK
 		}
 		if req.Revision != "" && req.Revision != res.Revision {
 			return panelChangeReply{Result: &panelResult{
@@ -650,7 +655,7 @@ func (c *panelChanges) confirmStudioSchedule(session string, req studioScheduleA
 	case studioScheduleActionEnable:
 		cur, err := s.CurrentRevision(c.scheduleRouteLookup())
 		if err != nil {
-			return studioScheduleRefused("The schedule definition cannot be resolved (" + err.Error() + "). Nothing was changed.")
+			return studioScheduleUnresolved(err)
 		}
 		if cur != review.revision {
 			return panelChangeReply{Result: &panelResult{
@@ -666,6 +671,9 @@ func (c *panelChanges) confirmStudioSchedule(session string, req studioScheduleA
 					Text:    "The schedule definition changed since this review. Review again; nothing was changed.",
 					Retry:   true,
 				}}
+			}
+			if _, ok := schedule.RefusedRoute(err); ok {
+				return studioScheduleUnresolved(err)
 			}
 			return studioScheduleRefused("The schedule could not be enabled: " + err.Error())
 		}
@@ -695,6 +703,13 @@ func (c *panelChanges) confirmStudioSchedule(session string, req studioScheduleA
 	default:
 		return studioScheduleRefused("Unknown schedule action. Nothing was changed.")
 	}
+}
+
+func studioScheduleUnresolved(err error) panelChangeReply {
+	if refused, ok := schedule.RefusedRoute(err); ok {
+		return studioScheduleRefused("The schedule cannot be enabled. " + refused.Text + " Nothing was changed.")
+	}
+	return studioScheduleRefused("The schedule definition cannot be resolved (" + err.Error() + "). Nothing was changed.")
 }
 
 func studioScheduleRefused(text string) panelChangeReply {

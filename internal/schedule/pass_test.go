@@ -383,3 +383,41 @@ func TestLiveOrphanBlocksAllAdmission(t *testing.T) {
 		t.Fatalf("after reconcile ran %d", len(r.jobs))
 	}
 }
+
+func TestTheRouteIsCheckedJustBeforeEachStart(t *testing.T) {
+	f := newFixture(t)
+	a, b := f.add(hourlyUTC), f.add(hourlyUTC)
+	_ = f.st.Enable(a.ID, a.Revision, f.now, f.lookup)
+	_ = f.st.Enable(b.ID, b.Revision, f.now, f.lookup)
+	off, allowed := false, 0
+	lookup := func(id string) (Route, error) {
+		r, err := f.lookup(id)
+		if off && allowed == 0 {
+			return r, &RouteRefusal{Route: id, Reason: ReasonRouteOff, Text: "off"}
+		}
+		if off {
+			allowed--
+		}
+		return r, err
+	}
+	pass := func(r Executor) {
+		t.Helper()
+		if _, err := Pass(context.Background(), f.st, f.clock, r, lookup); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := &fakeRunner{result: ok0(), during: func() { off = true }}
+	f.now = utc("2026-12-07T10:00:20Z")
+	pass(r)
+	if len(r.jobs) != 1 || f.state(b.ID+"@20261207T1000Z") != "skipped/route_off" {
+		t.Fatalf("switched off during another run: %d jobs, %s", len(r.jobs), f.state(b.ID+"@20261207T1000Z"))
+	}
+	_ = f.st.Disable(b.ID)
+	allowed = 1
+	f.now = utc("2026-12-07T11:00:20Z")
+	pass(r)
+	o, _ := f.load().Occurrence(a.ID + "@20261207T1100Z")
+	if len(r.jobs) != 1 || allowed != 0 || o == nil || o.State != StateSkipped || o.Reason != ReasonRouteOff || o.Attempt != "" {
+		t.Fatalf("switched off between planning and starting: %d jobs, %+v", len(r.jobs), o)
+	}
+}

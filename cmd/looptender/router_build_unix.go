@@ -985,6 +985,7 @@ func routerAccountCommand(e env, args []string) int {
 		e.errf("router: %v", err)
 		return exitFailed
 	}
+	checkRouterPointers(e.ctx, dir)
 	accDir := *accountsFlag
 	if accDir == "" {
 		if rec, ok, err := readRouterServiceRecord(dir); err == nil && ok {

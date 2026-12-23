@@ -242,9 +242,9 @@ func admitNext(f *File, now time.Time, routes RouteLookup, skipCommands bool) *J
 		rev, err := s.CurrentRevision(routes)
 		in := planInput{
 			s: *s, now: now, hold: holdReason(f, s.ID),
-			revisionChanged: err != nil || rev != s.EnabledRevision,
-			exists:          func(id string) bool { _, ok := f.Occurrence(id); return ok },
-			lastStart:       lastStart(f, s.ID), busy: busySpans(f, s.ID),
+			routeRefused: routeRefusedReason(err), revisionChanged: err != nil || rev != s.EnabledRevision,
+			exists:    func(id string) bool { _, ok := f.Occurrence(id); return ok },
+			lastStart: lastStart(f, s.ID), busy: busySpans(f, s.ID),
 		}
 		records, fire, through := plan(in)
 		for _, r := range records {
@@ -263,11 +263,21 @@ func admitNext(f *File, now time.Time, routes RouteLookup, skipCommands bool) *J
 	return nil
 }
 
+func routeRefusedReason(err error) string {
+	if refused, ok := RefusedRoute(err); ok {
+		return refused.Reason
+	}
+	return ""
+}
+
 func admit(s *Schedule, o *Occurrence, now time.Time, routes RouteLookup) *Job {
 	res, err := s.Resolve(routes)
 	timeout, terr := ParseTimeout(s.Timeout)
 	if err != nil || terr != nil || res.Revision != o.Revision {
-		o.State, o.Reason = StateSkipped, ReasonRevisionChanged
+		o.State, o.Reason, o.Attempt = StateSkipped, ReasonRevisionChanged, ""
+		if reason := routeRefusedReason(err); reason != "" {
+			o.Reason = reason
+		}
 		return nil
 	}
 	o.State, o.Recorded = StateAdmitted, now

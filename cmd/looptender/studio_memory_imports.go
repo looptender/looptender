@@ -64,19 +64,11 @@ func studioImportLoops(registryDir, memDir string) []importLoop {
 }
 
 func studioImportProject(registryDir, slug string) (studioMemoryProject, error) {
-	projects, err := studioMemoryProjects(registryDir)
+	links, err := readStudioMemoryLinks(registryDir)
 	if err != nil {
 		return studioMemoryProject{}, err
 	}
-	if slug == "" {
-		return projects[0], nil
-	}
-	for _, p := range projects {
-		if p.slug == slug {
-			return p, nil
-		}
-	}
-	return studioMemoryProject{}, errStudioMemoryNoStore
+	return links.pick(slug)
 }
 
 type studioMemoryImportsRead struct {
@@ -111,12 +103,8 @@ func studioImportItems(l importLoop, runID string) ([]studio.MemoryImportItem, [
 	return out, check.Unread
 }
 
-func studioMemoryImportsDoc(registryDir string, p studioMemoryProject, now time.Time) studioMemoryImportsRead {
+func studioMemoryImportsDoc(loops []importLoop, p studioMemoryProject, now time.Time) studioMemoryImportsRead {
 	doc := studioMemoryImportsRead{MemoryImports: studio.MemoryImports{SchemaVersion: studioSchemaVersion, ReadAt: now, Project: p.slug, Runs: []studio.MemoryImportRun{}, Items: []studio.MemoryImportItem{}, Loops: []studio.MemoryImportLoop{}}}
-	loops := studioImportLoops(registryDir, p.dir)
-	if len(loops) == 0 {
-		return doc
-	}
 	facts := importFacts(loops[0], now)
 	for _, r := range facts.runs {
 		doc.Runs = append(doc.Runs, studio.MemoryImportRun{RunID: r.RunID, State: string(r.State), Compacted: r.Compacted, Proposals: r.Proposals, OK: r.OK, Rejected: r.Rejected, Remaining: r.Remaining})
@@ -148,11 +136,19 @@ func (m *studioMemory) MemoryImports(_ context.Context, project string) (json.Ra
 	if project != "" && !studioMemoryRecordID.MatchString(project) {
 		return nil, errStudioMemoryNoStore
 	}
-	p, err := studioImportProject(m.directory, project)
+	links, err := m.links()
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(studioMemoryImportsDoc(m.directory, p, m.now().UTC()))
+	p, err := links.pick(project)
+	if err != nil {
+		return nil, err
+	}
+	loops := studioImportLoops(m.directory, p.dir)
+	if len(loops) == 0 {
+		return nil, errStudioMemoryUnread
+	}
+	return json.Marshal(studioMemoryImportsDoc(loops, p, m.now().UTC()))
 }
 
 func decodeStudioMemoryImportRequest(body io.Reader) (studio.MemoryImportActionRequest, bool) {
@@ -220,6 +216,13 @@ func studioImportRefused(text string) panelChangeReply {
 	return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: text}}
 }
 
+func studioImportNoMemory(err error) string {
+	if errors.Is(err, errStudioMemoryUnread) {
+		return err.Error() + " Nothing was changed."
+	}
+	return "That project or loop has no memory to import into. Nothing was changed."
+}
+
 func (c *panelChanges) studioImportLoopFor(req studio.MemoryImportActionRequest) (importLoop, error) {
 	p, err := studioImportProject(c.registry, req.Project)
 	if err != nil {
@@ -227,7 +230,7 @@ func (c *panelChanges) studioImportLoopFor(req studio.MemoryImportActionRequest)
 	}
 	loops := studioImportLoops(c.registry, p.dir)
 	if len(loops) == 0 {
-		return importLoop{}, errStudioImportNoLoop
+		return importLoop{}, errStudioMemoryUnread
 	}
 	if req.Action != studioImportActionRequest {
 		return loops[0], nil
@@ -256,7 +259,7 @@ func studioImportPlan(l importLoop, req studio.MemoryImportActionRequest, now ti
 func (c *panelChanges) prepareStudioMemoryImport(session string, req studio.MemoryImportActionRequest) panelChangeReply {
 	l, err := c.studioImportLoopFor(req)
 	if err != nil {
-		return studioImportRefused("That project or loop has no memory to import into. Nothing was changed.")
+		return studioImportRefused(studioImportNoMemory(err))
 	}
 	now := c.now().UTC()
 	var title, confirm string
@@ -337,7 +340,7 @@ func (c *panelChanges) confirmStudioMemoryImport(session string, req studio.Memo
 	}
 	l, err := c.studioImportLoopFor(req)
 	if err != nil {
-		return studioImportRefused("That project or loop has no memory to import into. Nothing was changed.")
+		return studioImportRefused(studioImportNoMemory(err))
 	}
 	now := c.now().UTC()
 	if req.Action == studioImportActionRequest {
