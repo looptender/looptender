@@ -1,0 +1,1 @@
+- The coordinator workflow's command-timeout test no longer depends on how fast its fake command starts, and a fake command killed while saving can no longer leave an empty state file. Test only; no behavior changes.
