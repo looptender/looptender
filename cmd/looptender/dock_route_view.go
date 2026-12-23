@@ -412,13 +412,7 @@ func dockLaneSummary(c dockChildren, omitted int, when string) string {
 }
 
 func dockEffort(a config.Agent) string {
-	switch {
-	case a.BB != nil:
-		return clip(a.BB.Reasoning, 40)
-	case a.Claude != nil:
-		return clip(a.Claude.Effort, 40)
-	}
-	return ""
+	return clip(a.Effort(), 40)
 }
 
 type dockRouteNames map[string]string

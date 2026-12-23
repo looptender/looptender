@@ -156,6 +156,7 @@ type Codex struct {
 	ExtraArgs        []string          `yaml:"extra_args,omitempty"`
 	Env              map[string]string `yaml:"env,omitempty"`
 	AddDirs          []string          `yaml:"-"`
+	RouteEffort      string            `yaml:"-"`
 }
 
 type Cursor struct {

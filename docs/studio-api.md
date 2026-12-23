@@ -1468,7 +1468,8 @@ Rules:
   the successor's route is compared with the parent loop's route, not the
   source lane's, by the same rule as [a new lane](#starting-a-lane-from-work).
   When it is stronger, or that rule asks because it cannot compare the two
-  (a model it does not recognise, or only one route naming a model), `prepare`
+  (a model it does not recognise, only one route naming a model, or a Codex
+  effort it cannot read), `prepare`
   sets `preview.strongerRoute: true` with `preview.strongerRouteWarning`, and `confirm` refuses, locally and remotely,
   unless `confirmStrongerRoute: true` is sent; nothing is recorded or started.
   If the parent's route changed since the review so that the successor now needs
@@ -1599,8 +1600,12 @@ Rules:
   unless its configuration sets one. When neither names a model, only effort is
   compared, so the same route never asks. Routes on different providers are not
   compared when either names no model.
-  A Codex route's effort is set in `extra_args`, which this comparison does not
-  read.
+  A Codex route's effort is the route's own `effort` or, without one, the
+  `model_reasoning_effort` in `extra_args`. When either route is on Codex and
+  effort decides the comparison, they also ask if the two efforts differ and
+  one is not stated, is not on the effort scale, or cannot be read beside the
+  other `extra_args` (a profile, for example). A Claude Code route that states
+  no effort does not ask.
 - **Freshness and unknown outcomes.** `confirm` returns `review_again` if the
   token is expired, reused, belongs to another session, or if the parent's
   control record, native-lane caps, repositories, or resolved route changed

@@ -528,7 +528,7 @@ func (c *panelChanges) standardRouteAdd(f routeAddFields, base routeChangeReques
 		return base, nil, nil, studioAddRefusalConversation
 	}
 	if a.Provider == "codex" && f.Effort != "" {
-		return base, nil, nil, "Codex CLI routes have no effort override. Leave effort empty."
+		return base, nil, nil, "This form does not set an effort for a Codex CLI route. Leave effort empty, or add the route with looptender routes add --effort."
 	}
 	if f.NewConversation {
 		return base, nil, nil, studioAddRefusalConversation
@@ -738,7 +738,7 @@ func panelLoopAddOut(p *fallbackAddPlan) routeChangeOut {
 	rows := []standardRouteRow{}
 	for _, candidate := range p.order {
 		after = append(after, candidate.ID)
-		rows = append(rows, standardRouteRow{ID: candidate.ID, Provider: candidate.Provider, Model: candidate.Model(), Effort: agentEffort(candidate.Agent), Group: candidate.Group, Enter: routeEnter(p.cfg.Loop, candidate), ProbeModel: candidate.Probe.Model, Disabled: candidate.Disabled})
+		rows = append(rows, standardRouteRow{ID: candidate.ID, Provider: candidate.Provider, Model: candidate.Model(), Effort: candidate.Agent.Effort(), Group: candidate.Group, Enter: routeEnter(p.cfg.Loop, candidate), ProbeModel: candidate.Probe.Model, Disabled: candidate.Disabled})
 	}
 	return routeChangeOut{SchemaVersion: 1, Kind: "route_change", Outcome: "preview", Op: "add", List: "own", Loop: p.cfg.Loop.Name, Route: p.candidate.ID, To: p.position, Before: before, After: after, Routes: rows, Warnings: []string{}}
 }
