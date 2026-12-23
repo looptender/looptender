@@ -100,7 +100,7 @@ func TestStudioRoutesStartsLaneAgreesWithCheckpointPrepare(t *testing.T) {
 	table := []struct{ row, want string }{
 		{"loop primary", "true"},
 		{"loop own-claude", "true"},
-		{"loop own-codex", "true"},
+		{"loop own-codex", "false"},
 		{"loop own-codex-read-only", "false"},
 		{"loop own-codex-folder", "false"},
 		{"loop own-metered", "false"},
@@ -155,6 +155,9 @@ func TestStudioRoutesStartsLaneForEachKindOfFirstRoute(t *testing.T) {
 			}
 			if _, err := config.Load(env.entry.ConfigPath); err != nil {
 				t.Fatal(err)
+			}
+			if tc.provider == "codex" {
+				env.enableLanes("codex", false)
 			}
 			first := env.routesDocument().Loops[0].First
 			if first.Enter != "first" || startsLaneText(first.StartsLane) != fmt.Sprint(tc.want) {
