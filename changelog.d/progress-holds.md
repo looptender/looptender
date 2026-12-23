@@ -1,0 +1,1 @@
+- The Git no-progress timeout now excludes recorded time an enabled loop spends paused or awaiting a person. Resume preserves the time left when the hold began. A timeout that had already expired stays expired.
