@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	buildUsage     = "usage: looptender build replace|undo --loop NAME|ID|KEY [--expect VALUE] [--directory private-registry] [--panel-directory DIR] [--json]"
+	buildUsage     = "usage: looptender build replace|undo --loop NAME|ID|KEY [--expect VALUE] [--directory private-registry] [--panel-directory DIR] [--json]\n       looptender build list [--directory private-registry] [--panel-directory DIR] [--offline] [--json]"
 	buildNotPerson = "build replacement and undo are a person's steps: they are accepted only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker in this process or any process that started it (a variable that is present counts, even empty). Nothing was changed."
 )
 
@@ -39,6 +39,8 @@ func buildCommand(e env, args []string) int {
 	sub := args[0]
 	var action string
 	switch sub {
+	case "list":
+		return buildListCommand(e, args[1:])
 	case "replace":
 		action = buildReplaceAction
 	case "undo":
