@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/nativelane"
 )
 
 func TestInitSaysAHeadlessAgentMayNotBeAbleToEdit(t *testing.T) {
@@ -135,28 +136,58 @@ func TestDoctorSaysWhetherAHeadlessRouteMayEdit(t *testing.T) {
 	}
 }
 
-func TestDoctorSaysCodexMayNotMarkTheTaskComplete(t *testing.T) {
+func TestDoctorSaysWhetherCodexMayRequestCompletion(t *testing.T) {
 	for _, c := range []struct {
-		sandbox, roots, want string
-	}{{"", "", "warning"}, {"workspace-write", "", "warning"}, {"workspace-write", "state", "unavailable"}, {"danger-full-access", "", ""}} {
-		block := map[string]any{"sandbox": c.sandbox}
-		f := headlessFixture(t, "codex", block)
-		if c.roots != "" {
-			f.loop["codex"].(map[string]any)["writable_roots"] = []string{f.state}
-			f.save(t)
-		}
-		_, r, _ := f.run(t, nil, "--offline")
-		var got doctorCheck
-		for _, check := range r.Checks {
-			if check.ID == "agent.primary.completion" {
-				got = check
+		name, sandbox, folder, want, message, fix string
+	}{
+		{"unnamed", "", "", "warning", "Codex's own default applies", "workspace-write"},
+		{"read-only", "read-only", "", "warning", "cannot mark the loop complete", "workspace-write"},
+		{"workspace-write", "workspace-write", "", "ok", "leaves a completion request", ""},
+		{"workspace-write, folder withheld", "workspace-write", "withheld", "warning", "not given the request folder", "request_folder check"},
+		{"workspace-write, writable state folder", "workspace-write", "writable", "unavailable", "not checked", ""},
+		{"danger-full-access", "danger-full-access", "", "", "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := headlessFixture(t, "codex", map[string]any{"sandbox": c.sandbox})
+			switch c.folder {
+			case "writable":
+				f.loop["codex"].(map[string]any)["writable_roots"] = []string{f.state}
+				f.save(t)
+			case "withheld":
+				if err := os.MkdirAll(nativelane.Dir(f.state), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(nativelane.RequestsDir(f.state), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
-		}
-		if got.Status != c.want {
-			t.Errorf("sandbox %q, roots %q: %+v", c.sandbox, c.roots, got)
-		}
-		if c.want == "warning" && (!strings.Contains(got.Message, "not been checked with a real Codex loop") || !strings.Contains(got.Fix, "Do not make the state folder writable")) {
-			t.Errorf("the limits of the claim are missing: %+v", got)
+			_, r, _ := f.run(t, nil, "--offline")
+			var got doctorCheck
+			for _, check := range r.Checks {
+				if check.ID == "agent.primary.completion" {
+					got = check
+				}
+			}
+			if got.Status != c.want || !strings.Contains(got.Message, c.message) || !strings.Contains(got.Fix, c.fix) {
+				t.Errorf("%+v", got)
+			}
+			if c.want == "warning" && !strings.Contains(got.Fix, "Do not make the state folder writable") {
+				t.Errorf("the fix does not protect the state folder: %+v", got)
+			}
+		})
+	}
+}
+
+func TestInitSaysWhatEachCodexSandboxAllows(t *testing.T) {
+	for sandbox, want := range map[string]string{
+		"":                   "Codex's own default applies",
+		"read-only":          "cannot mark the loop complete",
+		"workspace-write":    "leaves a completion request",
+		"danger-full-access": "",
+	} {
+		got := headlessCompletionNotice(config.Agent{Adapter: "codex", Codex: &config.Codex{Sandbox: sandbox}}, "/opt/example/bin/looptender", "darwin")
+		if (want == "") != (got == "") || !strings.Contains(got, want) {
+			t.Errorf("sandbox %q: %s", sandbox, got)
 		}
 	}
 }

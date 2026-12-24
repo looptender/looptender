@@ -105,9 +105,15 @@ loop:
 - With `extra_args` set, `doctor` no longer checks the route's login. To keep that check, put the rules in `permissions.allow` in the account folder's `settings.json` instead.
 - The rules follow Claude Code's documentation. No live Claude Code turn has been checked with them.
 
-**Codex.** There is no setting to add. `workspace-write` lets a command write in the project and temporary folders, and `complete` writes to the loop's state folder, which setup puts elsewhere. On macOS, Codex's own sandbox [refused `await-user`](design/codex-lane-git.md#a-codex-coordinator), which takes the same lock. Whether a real Codex loop is refused in the same way, and what it does next, is not known.
+**Codex.** `complete` writes to the loop's state folder, which Codex's sandbox refuses. What the agent can do instead depends on the route's sandbox:
 
-Check the work and run `looptender complete` yourself, and set `--max-sends` or `--deadline` so the loop cannot run on. Do not make the state folder writable for the agent: it also holds the loop's stops, pauses and holds.
+- **`workspace-write`:** the agent can request completion. In unreleased builds the refused `complete` leaves a [completion request](native-lanes.md#a-codex-loop-says-it-is-finished-unreleased), and the loop's supervisor records it at its next check.
+- **`read-only`:** the agent cannot request it, because the request is a file too.
+- **No sandbox named:** Codex's own default applies, which is read-only unless its `config.toml` names another.
+
+A real Codex on macOS was checked in both sandboxes with a stand-in model. A live Codex turn, and Codex's sandboxes on Linux and Windows, were not.
+
+If the agent cannot complete the loop, check the work and run `looptender complete` yourself, and set `--max-sends` or `--deadline` so the loop cannot run on. Do not make the state folder writable for the agent: it also holds the loop's stops, pauses and holds.
 
 ### Standing wake policy
 

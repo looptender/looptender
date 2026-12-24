@@ -153,7 +153,7 @@ looptender validate -c "$C"
 looptender doctor -c "$C"
 ```
 
-- **Pass:** `validate` prints `bounds: deadline, max_sends`, and each route's account line is "assigned by you; the entry's provider and directory match this route". `doctor` says "ready to start", shows no error, and no `agent.*.environment.*` billing warning. The `agent.*.permission` line of both routes is `ok`. The `routes.second_account` warning is expected, and so is a version warning for a CLI newer than the tested ones. Also expected on both routes, because this task never completes: `agent.*.allow_list` for Claude Code, or `agent.*.completion` for Codex.
+- **Pass:** `validate` prints `bounds: deadline, max_sends`, and each route's account line is "assigned by you; the entry's provider and directory match this route". `doctor` says "ready to start", shows no error, and no `agent.*.environment.*` billing warning. The `agent.*.permission` line of both routes is `ok`. The `routes.second_account` warning is expected, and so is a version warning for a CLI newer than the tested ones. For Claude Code, an `agent.*.allow_list` warning is also expected on both routes, because this task never completes. For Codex, `agent.*.completion` is `ok`, because step 4 sets `workspace-write`.
 - **Fail:** any billing warning. Remove the variable from the terminal and run `doctor` again before step 7.
 - **Fail:** an `agent.*.permission` warning. Check that step 4 added the setting to both files.
 

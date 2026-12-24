@@ -62,9 +62,15 @@ An `ok` means the setting is there. Neither program was asked what it allows. To
 
 ## Codex and `looptender complete` (unreleased)
 
-`agent.<target>.completion` warns that a Codex route's sandbox is expected to refuse `looptender complete`, because the command writes to the loop's state folder. No setting is offered: a writable state folder would also let the agent change the loop's stops, pauses and holds. A person [completes the loop](setup.md#let-the-agent-mark-the-task-complete) instead.
+`agent.<target>.completion` says whether a Codex route's agent can mark the loop complete. Codex's sandbox refuses the loop's state folder, so the agent can only leave a [completion request](native-lanes.md#a-codex-loop-says-it-is-finished-unreleased), and only where the sandbox lets it write one.
 
-There is no check for `sandbox: danger-full-access`. It is `unavailable` when the route sets no sandbox but has `extra_args`, or when the state folder is inside a folder the route may write. The refusal has not been checked with a real Codex loop.
+| Status | When |
+| --- | --- |
+| `ok` | The sandbox is `workspace-write`: the agent can request completion, and the supervisor records it at its next check |
+| `warning` | The sandbox is `read-only`, which refuses the request too; the loop's request folder is withheld (see `agent.<target>.request_folder`); or the route names no sandbox, so Codex's own default applies: read-only, unless its `config.toml`, which is not read, names another |
+| `unavailable` | The route sets no sandbox but has `extra_args`, or the state folder is inside a folder the route may write |
+
+There is no check for `sandbox: danger-full-access`. After a warning, a person can allow `workspace-write` or [complete the loop](setup.md#let-the-agent-mark-the-task-complete). Do not make the state folder writable: that would also let the agent change the loop's stops, pauses and holds. The check reads the configuration and the folder, and does not ask Codex.
 
 ## Allow-list for looptender commands (unreleased)
 
