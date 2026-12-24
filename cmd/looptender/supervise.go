@@ -722,6 +722,7 @@ type statusOut struct {
 	SupervisorStartRefused   *startRefusal              `json:"supervisorStartRefused,omitempty"`
 	ErrorEvidence            *evidence.Detail           `json:"errorEvidence,omitempty"`
 	ProviderRestriction      *providerRestrictionStatus `json:"providerRestriction,omitempty"`
+	AgentPending             *agentPendingOut           `json:"agentPending,omitempty"`
 	GitProgress              *state.ProgressUnavailable `json:"gitProgress,omitempty"`
 	UnreadWorktrees          []unreadWorktreeOut        `json:"unreadWorktrees,omitempty"`
 	DiskSpace                diskSpaceStatus            `json:"diskSpace"`
@@ -1328,6 +1329,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		} else {
 			fmt.Fprintf(w, "observed:  %s; target %s (historical)\n", c.ObservedState, c.ObservedTarget)
 		}
+		if p := out.AgentPending; p != nil {
+			fmt.Fprintf(w, "pending:   %s\n", p.line())
+		}
 		if line := errorEvidenceLine(out.ErrorEvidence); c.ObservedState == string(decide.Error) && line != "" {
 			fmt.Fprintf(w, "error evidence: %s\n", line)
 		}
@@ -1821,6 +1825,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	if !out.stateUnreadable && st.LastCheck != nil && st.LastCheck.ObservedState == string(decide.Error) {
 		out.ErrorEvidence = state.LoadErrorEvidence(l.StateDir, st.LastCheck.At)
 	}
+	out.AgentPending = agentPendingOf(l.StateDir, st.LastCheck)
 	out.GitProgress = state.LoadProgressUnavailable(l.StateDir, st.CheckedAt)
 	out.UnreadWorktrees, _ = loadUnreadWorktrees(l.StateDir)
 	out.DiskSpace = describeDiskSpace(l.StateDir)

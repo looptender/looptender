@@ -343,7 +343,11 @@ Rules:
   with `turnsVersionNotChecked` or `turnsTotalNotConfirmed` it may be too high,
   so "at least" is wrong. A turn in `turnsToAnswer` with an `estimatedCostUsd`
   says the same with `priceBasis` and `costCounted`; it is a plain estimate only
-  with `list` and `first_turn` or `difference`. Route
+  with `list` and `first_turn` or `difference`. Two newer `costCounted` values,
+  `full_version_failed_on_device` and `difference_checked_on_device`, come from
+  this device's [own version check](api-routes.md#check-the-installed-claude-code-yourself);
+  a surface that does not know them treats them as `full_total_not_confirmed`,
+  as the schema says. Route
   ids and the full `hold` need identifiers on. See
   [API routes](api-routes.md#where-the-spend-is-shown).
 - **Names.** `provider` is the identifier (`claude-code`, `codex`,
@@ -1204,6 +1208,16 @@ loop moved to another conversation before the wake), `not_written`,
 only reason codes, never the proposal's text. `loops[].refusal` is the reason
 a loop cannot take a request now (one import already pending, the daily cap,
 no conversation).
+
+While a run is `to_review`, the document also has `unread` when the check did
+not compare its proposals with all of project memory. The entries have the
+shape described [above](#memory-read-only), with `code` `memory_scan_incomplete`,
+`byte_limit` or `file_limit` and `recordsLeftOut` `false`. With
+`memory_scan_incomplete`, `prepare` and `confirm` refuse to accept anything and
+say why; rejecting works. The accept review's lines carry the same `text`. The
+pinned Studio does not show `unread` in the list yet, and it is not in the
+schema, for the reason given above. See
+[When not all memory was read](cortex-import.md#when-not-all-memory-was-read).
 
 A person's local Studio session changes imports through
 `memory-imports/prepare` and `memory-imports/confirm`, like
@@ -2395,6 +2409,21 @@ without side effects on `GET`.
   `addAccountsOmitted` counts the accounts the catalog records as metered or
   local, which Studio does not offer: those routes are added with
   `looptender routes add --billing` for now.
+  Unreleased, `addEfforts` says which efforts a new route may set: one entry
+  for each provider in `addAccounts`, with `provider`, `efforts` (lowest first)
+  and an optional `models`, each `id`, `name`, `default` and `efforts` as in
+  `moveChoices.providers[].models`. It applies to the default route order and
+  to a loop's own list. `efforts` are exactly the levels `prepare` accepts for
+  that provider now, without those above the owner's effort ceiling, and are
+  empty when the ceiling cannot be read. A model in `models` offers only its
+  own `efforts`; for any other model, offer the provider's. `models` is what
+  BB reports, is not a check of the account's access, and `prepare` does not
+  enforce it. Only a local read with `identifiers=1` asks BB, in the
+  background and at most once every ten minutes, so `models` is absent on the
+  first read, without BB, and remotely. An older core omits `addEfforts`: then
+  offer an effort only for a Claude Code route on the default route order. The
+  field is not in the [schema](studio-api.schema.json) yet, because that file
+  must match the pinned Studio's copy; it joins both with the Studio change.
 - `GET api/v2/routes/preview` evaluates the pure failover planner
   (`internal/routeplan`) with zero side effects. Accepts query parameters
   `scope` (`standard` or `loop`), `ladder` (`standard`), `loop` (`<key>`),
@@ -2444,8 +2473,12 @@ without side effects on `GET`.
   Review does not verify model access with the provider.
   On either list, set `behavior` to `headless` and omit `newConversation`
   or set it to `false`. A value of `true` is
-  refused before preview. Only a standard Claude Code route accepts an
-  optional `effort`. Studio requires an inherited or existing-directory
+  refused before preview. An optional `effort` is accepted on either list for
+  a Claude Code or Codex route, one of `addEfforts`; the refusal of any other
+  is the sentence `looptender routes add` gives. The review shows the effort
+  that will be written, and `confirm` answers `review_again` if the owner's
+  effort ceiling no longer allows it. The pinned Studio still offers an effort
+  only for a Claude Code route on the default route order. Studio requires an inherited or existing-directory
   subscription account. It refuses accounts whose folder holds an API key.
   Use `looptender routes add` for conversation routes or metered or local
   accounts on the standard list.

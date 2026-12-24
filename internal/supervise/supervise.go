@@ -2604,6 +2604,7 @@ func (t *tick) record(actErr error) error {
 		t.st.LastSentAt = t.st.LastSendAttemptAt
 	}
 	t.settleAgentRead()
+	t.settleAgentPending()
 	t.noteCheckGap()
 	state.NoteScheduleGap(&t.st, t.schedule, t.now)
 	reportGap := t.markCheckGap()
