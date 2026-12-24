@@ -160,7 +160,7 @@ func TestNoRemoteResponseNamesTheDevice(t *testing.T) {
 	if err != nil || !bytes.Contains(local, []byte(`"device":"`+name+`"`)) {
 		t.Fatalf("the local snapshot with identifiers does not name the device, so this test shows nothing: %v", err)
 	}
-	for _, path := range []string{"/api/v2/", "/api/v2/settings", "/api/v2/schedules", "/api/v2/routes", "/devices", "/studio/", "/studio/work", "/studio/accounts", "/studio/routes", "/studio/memory", "/studio/skills", "/studio/schedules", "/studio/settings", "/studio/board", "/studio/loops"} {
+	for _, path := range []string{"/api/v2/", "/api/v2/snapshot", "/api/v2/settings", "/api/v2/schedules", "/api/v2/routes", "/devices", "/studio/", "/studio/work", "/studio/accounts", "/studio/routes", "/studio/memory", "/studio/skills", "/studio/schedules", "/studio/settings", "/studio/board", "/studio/loops"} {
 		check(h, http.MethodGet, path+"?identifiers=1", nil, http.StatusOK)
 	}
 	check(h, http.MethodGet, "/api/v2/routes/preview?identifiers=1", nil, 0)

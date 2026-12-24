@@ -385,6 +385,25 @@ Rules:
   [Telegram notices cannot be sent](telegram.md#when-notices-cannot-be-sent),
   or when Telegram has been unreachable for 10 minutes. No filesystem paths, hostnames, or
   secrets are included.
+- **Notices.** `notices` (unreleased) is the [list the classic page and the
+  macOS menu read](dock.md#what-the-page-shows), most severe first, then newest first,
+  at most 64. It is `[]` when there are none; an older core leaves it out. The
+  embedded Studio uses it for browser notifications and the recent notices in
+  Settings. Each entry has `id`, `kind`, `severity`, `text`, `since`, `group`,
+  `groupText`, `loop` when it is about a loop and `endText` when its end is
+  worth a line.
+  - **Names.** `name` is sent, and the sentences name the loop, only with
+    `?identifiers=1` on this device. Every other read, and every remote read,
+    leaves `name` out and says "A loop" in `text` and `endText`. The other
+    fields are the same either way and carry no name, path or thread ID. A loop
+    named only after its thread is "A loop" on every read. A signed-in remote
+    session reads `GET /api/v2/snapshot`, always without identifiers.
+  - **`id` lasts as long as the condition**, so a reader finds a new notice by
+    comparing two reads. `kind` is one of the kinds in
+    [Settings](#settings-and-notices).
+  - **`since` can be the time of the read or of the last check** when the start
+    of a condition is not recorded, as for an overloaded device.
+  - No transcript, prompt or hold note text is sent.
 - No paths, transcript text, prompt text, thread IDs or hold notes on default
   reads; a hold note is sent only with `?identifiers=1` (above).
 - **Loop detail fields (S5).** Each loop in `loops` may also carry additive
@@ -2317,6 +2336,8 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   and, for a person who can start Away, question text). When you can edit
   routes, Studio requests route and account IDs even with identifiers hidden.
   **Checkpoint & handoff** requests them too, to list the routes by name.
+  With the switch on, recent notices and browser notifications name their
+  loops; with it off they say "A loop".
   With the switch on, Studio also shows this device's name when the snapshot
   has [`device`](#snapshot).
   Studio stores a digest of the API path in tab session storage when enabled.

@@ -814,6 +814,11 @@ These tests give the pinned Studio documents Core builds from fictional data:
   whose configuration cannot be read, and the hidden section when no loop
   gains the route. It needs Node and jsdom, and the `BB plugin typecheck` job
   requires both.
+- `TestPinnedStudioShowsTheServedNotices`: Settings lists every notice Core
+  serves, none is shown as new when the page loads, and holding a loop then
+  shows one browser notification that names no loop. The Notification API is a
+  stand-in. It needs Node and jsdom, and the `BB plugin typecheck` job requires
+  both.
 - `TestPinnedStudioHintsWhenTheDefaultLoginsReadingsDisagree`: the router's
   own status for fictional readings puts the hint on the marked account's row
   of the Accounts page only, and nowhere when the readings agree or the mark
