@@ -231,9 +231,14 @@ A route from the [standard list](routes.md) that sets its own `effort` uses that
 
 ## cursor
 
-The Grok Build CLI adapter is in v0.2.0, not v0.1.5. It accepts `transport` (`print`, the default, or `acp`), `cli` (default `agent`, or `grok` with `transport: acp`), required `workdir`, optional `model`, optional `env`, and optional `fresh_start_versions` (print transport only): up to 16 further CLI versions, written as the CLI prints them, for which you have confirmed that it writes its first stream records before submitting a prompt. That list only widens [when a new conversation may follow a turn that failed before starting](cursor.md#turns-identity-and-controls); leave it out unless you have checked. There is no `extra_args` or automatic approval flag. Use guided `init --agent cursor` or write the YAML directly.
+The Grok Build CLI adapter is in v0.2.0, not v0.1.5. It accepts `transport` (`print`, the default, or `acp`), `cli` (default `agent`, or `grok` with `transport: acp`), required `workdir`, optional `model`, optional `env`, optional `authenticate` (`acp` transport only, [off by default](cursor.md#the-acp-transport)), and optional `fresh_start_versions` (print transport only): up to 16 further CLI versions, written as the CLI prints them, for which you have confirmed that it writes its first stream records before submitting a prompt. That list only widens [when a new conversation may follow a turn that failed before starting](cursor.md#turns-identity-and-controls); leave it out unless you have checked. There is no `extra_args` or automatic approval flag. Use guided `init --agent cursor` or write the YAML directly.
 
-Only standalone primary loops are accepted: no `fallbacks`, enabled `switch_back`, or Grok Build fallback candidates. In print mode failures remain unknown because the reviewed print schema lacks structured error classes/reset times. With `transport: acp`, Grok Build runs through ACP and a rate limit and a refusal are classified; see [the ACP transport](cursor.md#the-acp-transport). See [Grok Build supervision](cursor.md) for stdin transport, exact identity, output bounds, permission behavior and unverified live acceptance.
+Fallbacks and switch-back depend on the transport:
+
+- **`print`:** the loop runs alone. A route list, an enabled `switch_back` and a print-mode Grok Build fallback candidate are refused, because print mode reports no structured error classes or reset times and every failure stays `unknown`. `init --agent cursor` writes this transport.
+- **`acp`:** the loop may have `fallbacks` and `switch_back`, and Grok Build may be a fallback candidate, written by hand ([candidates](fallbacks.md#candidates)). A refusal is classified, and so is a rate limit that carries a structured sign of one. Experimental: tested only with stand-in agents. See [the ACP transport](cursor.md#the-acp-transport).
+
+See [Grok Build supervision](cursor.md) for stdin transport, exact identity, output bounds, permission behavior and unverified live acceptance.
 
 <a id="generic-acp-agent"></a>
 

@@ -1249,6 +1249,7 @@ A candidate that fails stays refused until a different file is installed; the da
 | `git-unread.json`, `bb-program.json` | unreleased: the unread-worktree record (with worktree paths) and the recorded `bb` program and PATH; private; an older build ignores them |
 | `agent-unread.json` | unreleased: since when checks could not [read the agent](#when-the-agent-cannot-be-read), and what was reported; an older build ignores it |
 | `agent-pending.json` | unreleased: since when the agent has [read pending](#when-the-agent-stays-pending); an older build ignores it |
+| `network-wake.json` | unreleased: when the connectivity check was [set aside for idle wakes](#idle-wakes-and-the-network); removed once the check passes; an older build ignores it |
 | `health.json` | fallback probe evidence |
 | `targets/` | each target's saved session ID, the BB log cursor and headless turn files |
 | `incidents.json`, `deliveries.json`, `runs.jsonl`, `graph.json` | history and run references; diagnostic, but an older build stops on the journal (below) |

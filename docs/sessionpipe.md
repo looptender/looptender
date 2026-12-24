@@ -121,7 +121,7 @@ lines of the one configured session and, of those, only these:
 | `attention.needed` of kind `idle` | idle |
 | `session.ended`, `session.forgotten` | gone: the loop holds for a person |
 
-- **A session start does not answer a question (unreleased).** A later
+- **A session start does not answer a question (since v0.5.0).** A later
   `session.started`, including a resume or compact hook, retains unresolved
   permission/question/elicitation attention across reader restart. The current
   [upstream attention contract](https://github.com/spacesheep-dev/sessionpipe/blob/98c4f3982235d109add3fc7cd7cd527530be9318/spec/CONTROL.md#7-attention-lifecycle)
@@ -131,7 +131,9 @@ lines of the one configured session and, of those, only these:
   The ordering and continuity limits below still apply.
 - **Silence is unknown, never idle.** A session that has said nothing for
   `stale_after` reads unknown, so does one not yet seen, and so does the file
-  while a backlog over 4 MiB is being read over several checks. Some harnesses
+  while a backlog over 4 MiB is being read over several checks. None of these is
+  counted or reported as an outage; an events file that cannot be read
+  [is](operations.md#when-the-agent-cannot-be-read) (unreleased). Some harnesses
   never send `session.ended`; silence is not proof of completion.
 - **No text is kept.** Each line is decoded into a fixed set of fields:
   protocol, type, time, tier, harness name, session id and sequence, and the
@@ -253,6 +255,8 @@ loop:
     as for any loop.
   - Nothing is sent while the session waits on a person, is working, has
     background work, is in error, or reads unknown.
+  - Nothing is sent while the [connectivity check](operations.md#idle-wakes-and-the-network)
+    fails (unreleased).
   - Nothing is sent while this computer's login session is unavailable to
     background processes.
 - **Wake size.** looptender refuses a composed wake over 20,000 bytes before
@@ -446,7 +450,7 @@ task text, `Event.Text`, arbitrary `Event.Data`, paths, hostnames, model/account
 identities, report error details and transcripts are omitted. No tier selection
 can enable their transmission.
 
-Unreleased: only the initial sequence reservation includes `session.started`
+Since v0.5.0, only the initial sequence reservation includes `session.started`
 with source `startup`, followed by the mapped report. Subsequent reports carry
 one mapped event, including `report test` and reports from a fresh CLI process.
 A process restart is not evidence that the report stream or supervised agent
@@ -482,7 +486,7 @@ Two sequences remain reserved and atomically published before each POST for
 snapshot compatibility. Later single-event batches use the second reserved slot,
 leaving permitted gaps (first batch sequences 1/2, then 4, 6, ...). Contention,
 corrupt/oversized/nonregular state or publication failure refuses that send. Existing snapshots require non-null version, identity and next-sequence fields; defaults apply only when the file is genuinely absent. Invalid snapshots remain unchanged.
-Unreleased validation also rejects duplicate fields (including escaped duplicates)
+Validation since v0.5.0 also rejects duplicate fields (including escaped duplicates)
 and incorrectly cased field names. Such snapshots cannot replace the identity or
 roll back a sequence reservation: no POST occurs, including after restart, and
 the original bytes are preserved. Field order and whitespace remain unrestricted.
@@ -513,7 +517,7 @@ has no POST attempt, and protocol failure is recorded separately.
 This is **best-effort reporting**, not a conformant durable Sessionpipe sender:
 the default best-effort mode has no outbox, cursor, indefinite backoff, replay or daily discovery cache. Authentication failures now have the report-only pause described below. It does not retry uncertain delivery;
 a later report is a new event with new sequences. Discovery runs per report.
-An attempted Sessionpipe POST that fails or has an uncertain acknowledgement returns the shared transport marker `report.ErrNoRetry`. Once-per-episode supervision reports persist `retryStopped: true` while retaining `sent: false` and the actual attempt count; later checks and fresh reporter instances do not repeat that episode, even after receiver recovery. A new episode starts its own accounting. Independent per-check failed-check reports remain new events and can still send; this is not global notification deduplication. Failures before POST remain eligible for the existing bounded episode retry, as no delivery was attempted. An accepted POST followed by diagnostic-history failure also forbids retry. Ordinary webhook backend retry behavior is unchanged.
+An attempted Sessionpipe POST that fails or has an uncertain acknowledgement returns the shared transport marker `report.ErrNoRetry`. Once-per-episode supervision reports persist `retryStopped: true` while retaining `sent: false` and the actual attempt count; later checks and fresh reporter instances do not repeat that episode, even after receiver recovery. A new episode starts its own accounting. A session that cannot be read is one such episode: it gets [one `error` report per outage](operations.md#when-the-agent-cannot-be-read), not one per check (unreleased). Other failed checks, such as a failed send, still report at every check as new events and can still send; this is not global notification deduplication. Failures before POST remain eligible for the existing bounded episode retry, as no delivery was attempted. An accepted POST followed by diagnostic-history failure also forbids retry. Ordinary webhook backend retry behavior is unchanged.
 
 The optional `OnceReport.retryStopped` state field is ignored by older builds; downgrade does not preserve this reporting suppression. Persistence depends on the check successfully publishing its state. A crash after POST but before that publication is not protected by an atomic delivery journal; durable episode replay/suppression remains follow-up work. Report history failure never changes loop holds or authorizes another agent send.
 The existing report event subscription still applies. No delivery outcome is
@@ -573,7 +577,7 @@ GUI `c7a813d`; the current protocol was rechecked before implementation.
 Regression fixtures cover privacy, restart identity/sequence, reservation
 contention/concurrency, corrupted state, acknowledgement mismatch and bounded
 transport. See [testing](testing.md#sessionpipe-reporting-integration).
-The unreleased snapshot-validation fix was checked against primary core source
+The v0.5.0 snapshot-validation fix was checked against primary core source
 [`91cd277`](https://github.com/spacesheep-dev/sessionpipe/tree/91cd2779dbca2b2c47800a214056db6137fd61a5)
 on 2026-12-03: [protocol §3](https://github.com/spacesheep-dev/sessionpipe/blob/91cd2779dbca2b2c47800a214056db6137fd61a5/spec/PROTOCOL.md#3-the-session-block)
 still requires monotonic per-sender sequences, and [HTTP §2](https://github.com/spacesheep-dev/sessionpipe/blob/91cd2779dbca2b2c47800a214056db6137fd61a5/spec/HTTP.md#2-events-post-events)
@@ -679,9 +683,9 @@ BACK remains held, and this fictional evidence does not complete Sessionpipe acc
 | Event endpoint | POST `{events:[...]}`, content type, bearer and `sessionpipe-protocol: 1`; advertised actual event/byte bounds | No native endpoint, file sink, outbox, control or pairing endpoint. No webhook HMAC is needed for v1 bearer delivery. |
 | Envelopes / fields | Protocol, ULID, fixed harness, opaque session ID, reserved seq, UTC milliseconds, tier 0, empty privacy rulesets, typed data | No source/loop/task names, transcript, arbitrary report data, account/model, machine/path/repo/title/URL or attention words. |
 | Event vocabulary | `session.started`, `attention.needed`, `session.ended`; empty-data `looptender.<report>` extensions | No invented provider turns, limit readings, periodic heartbeat, attention-cleared/answer assertion, backfill or forget. Extensions may need a receiver view. |
-| Authentication / errors | Explicit bearer config; token withheld from discovery and errors; HTTP/transport failures diagnostic only; persistent POST-401 pause; no redirects | Bearer-only subset: no signed-only batches or automatic reauth, login or credential copying. Default resume affects future reports only; opt-in source pending mode has the separate [explicit recovery contract](#pending-report-recovery-source-only). Error classification never reaches routing. |
+| Authentication / errors | Explicit bearer config; token withheld from discovery and errors; HTTP/transport failures diagnostic only; persistent POST-401 pause; no redirects | Bearer-only subset: no signed-only batches or automatic reauth, login or credential copying. Default resume affects future reports only; opt-in pending mode has the separate [explicit recovery contract](#pending-report-recovery-source-only). Error classification never reaches routing. |
 | Acknowledgements | Only 202; accepted+duplicates exactly the sent event count, zero rejected, valid tier; duplicate acknowledgement accepted | Invalid/oversized/missing/rejected/mismatched responses remain unverified; no automatic resend or cursor advance. |
-| Restart / concurrency | Fresh CLI processes retain identity and sequences; private two-sequence reservation under nonwaiting delivery lock; separate nonwaiting report gate serializes sends/resume; rejected/corrupt state refuses send | Contention can lose a best-effort report. Default mode has no replay/outbox/indefinite retry or crash-before-POST recovery; source pending mode adds only bounded explicit replay. Neither promises power-loss consistency. |
+| Restart / concurrency | Fresh CLI processes retain identity and sequences; private two-sequence reservation under nonwaiting delivery lock; separate nonwaiting report gate serializes sends/resume; rejected/corrupt state refuses send | Contention can lose a best-effort report. Default mode has no replay/outbox/indefinite retry or crash-before-POST recovery; pending mode adds only bounded explicit replay. Neither promises power-loss consistency. |
 | Evidence | Native macOS fictional Go receivers, race tests, optional built-core schema/data/privacy demo; [source-built GUI 0.8.12 fictional receiver/UI fixtures](#fictional-gui-receiverui-evidence-2026-11-27) with private inspected screenshots | Completion/stop declarations remain filtered from the board despite accepted receipts and direct-page visibility. [Current GUI issue drafts](sessionpipe-gui-issues.md) distinguish sender lifecycle correction from remaining reducer, board and control-copy gaps. No installed/live receiver, physical-phone/native-app/WebKit, notification repetition or full upstream conformance certification. |
 | IN | [Observed sessions](#observed-sessions): one session from a person-added tier-0 file sink, allowlisted types and words; [opt-in idle wakes](#waking-an-observed-session-opt-in) through `sessionpipe ask` | No error classes or usage (tier 1 only); no stop, nudge, re-prompt or takeover; observing checked live once, no wake delivered live yet. |
 | BACK | None exposed; #233 remains held | Explicit authorization is still held. Current signed harness controls and GUI plugins do not grant looptender hold authority; recheck upstream before any future proposal. |
@@ -706,7 +710,7 @@ does not create a repeated start. It does not start a provider,
 Sessionpipe daemon or GUI. Node 20+ and already-built core dependencies are
 prerequisites; no npm download or upstream build runs. Use only a trusted checkout.
 
-Unreleased compatibility handling recognizes the generated
+Since v0.5.0, compatibility handling recognizes the generated
 `validate`/`dataSchema`/`problems` API and the older
 `Batch`/`BatchResponse`/`EventData` parse exports. Unknown or incomplete exports
 fail before the receiver starts; validation is never disabled. To check malformed
@@ -730,7 +734,7 @@ therefore uses our fixture HTTP endpoint with real core validation, not a claim
 that the upstream receiver accepted events.
 
 The [upstream integration contribution draft](sessionpipe-upstream.md) is ready
-for review. It is not submitted or published. Unreleased OUT source now provides
+for review. It is not submitted or published. Since v0.5.0, OUT provides
 [opt-in one-slot pending recovery](#pending-report-recovery-source-only) and
 explicit restart flush with the same identity, sequences and bytes, subject to
 retained receiver deduplication. The default remains best effort. Automatic
@@ -739,9 +743,11 @@ remain follow-up work; the partial mode does not close those gaps. IN already
 reads through the ordinary adapter; F8 remains an optional early-check direction.
 BACK remains an explicit owner hold, independent of upstream capability growth.
 
-## Pending report recovery (source only)
+<a id="pending-report-recovery-source-only"></a>
 
-Unreleased Darwin/Linux source supports `loop.report.delivery: pending` with
+## Pending report recovery
+
+Since v0.5.0, Looptender on macOS and Linux supports `loop.report.delivery: pending` with
 `format: sessionpipe` and explicit bearer reporting. Omit `delivery` for the
 unchanged best-effort default. Other platforms refuse pending mode before state
 or secret IO. This is a one-slot partial sender, not full Sessionpipe conformance.
