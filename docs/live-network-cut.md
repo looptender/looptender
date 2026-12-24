@@ -8,7 +8,7 @@ It runs inside a macOS virtual machine that can be thrown away. The longer check
 
 ## What needs a person's approval
 
-Nothing below is done until a person says yes to all of it:
+The owner authorized the Claude Code run and its spend on 2026-12-24. Freeing disk space for the machine needs a separate yes, and a Codex run is not authorized. Nothing below is done for a run until a person has said yes to all of it:
 
 - **The machine.** Create one macOS virtual machine on an Apple silicon Mac: 4 cores, 8 GB of memory and a 60 GB disk are enough. It needs the macOS installer's download, free disk space on the Mac, and no shared folder except one for copying files in and out.
 - **What goes in it.** Git (Apple's Command Line Tools), the Looptender build under test, `networkcut`, BB, and the Claude Code and Codex CLIs.
