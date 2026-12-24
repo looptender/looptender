@@ -497,6 +497,24 @@ an empty record, a lane saved as `running` before its turn starts, no check
 for an existing lane ID, an interrupted scheduled run requested again, and an
 unreadable request skipped without a refusal.
 
+**Records that guard spending, limits or permission (unreleased).** For each,
+what a missing file means, what a damaged one does, and the test that damages
+it. "Fixed" means damage was read as nothing recorded before this change.
+
+| Record | Missing | Damaged | |
+| --- | --- | --- | --- |
+| `usage-limit.json` (`TestFaultDamagedUsageLimit`, `TestADamagedUsageLimitIsKeptAndDecidesNothing`) | no limit recorded; lanes may start | no lane starts on any route; the check otherwise decides as it does without the file, and names it; bytes kept | fixed: a lane started, and the next check deleted or replaced the file |
+| `permissions.jsonl` (`TestDamagedPermissionRecordsSendNoSecondAnswer`, `TestDamagedPermissionRecordsAnswerAndAskNothing`) | nothing asked or answered | the phone answers nothing and no notice is sent; bytes kept | fixed: a second answer was sent for a prompt whose first answer had an unknown outcome |
+| `permission-gaps.json` (`TestDamagedPermissionGapsAreShownAndKept`) | every prompt reached the phone | `away status` says a prompt may be waiting; prompts are still sent; bytes kept | fixed: nothing was shown and the file was replaced |
+| `metered-approvals.json` (`TestDamagedMeteredApprovalsStartNoMeteredTurn`) | no metered route is approved | the same, and `approve` and `withdraw` fail; bytes kept | already safe |
+| `model-step.json`, `model-step-setting.json` (`TestADamagedModelStepRecordChangesNoModel`) | no step in force; step-down off | no model is changed either way; the check names the file; bytes kept until a person runs `model-step` again | already safe |
+| `wait.json` (`TestADamagedWaitRecordKeepsTheHold`) | an ordinary hold for a person | the same: the wait does not end by itself and a person resumes it; bytes kept | already safe |
+| `admission.json` (`TestADamagedDeferralRecordDecidesNothing`) | no deferral shown | decides nothing: each check reads the load itself, then replaces or removes the file; the time the deferral began is lost | display only |
+| `turned-away.json` (`TestADamagedTurnedAwayRecordReadsAsNone`) | no check was turned away | read as missing, so `status` can blame the scheduler for a hung check; the next turned-away check replaces it | display only |
+
+Only `TestFaultDamagedUsageLimit` runs the built binary. The others are package
+tests.
+
 **Records not covered here.** Other records that a check, `status`, `pause`,
 `stop` or the schedule executor reads, from reading the source on 2026-12-24. "Covered elsewhere" means a package test damages the record, not
 that it goes through the cases above. "No damage test found" means a search
@@ -504,17 +522,16 @@ of the tests found none.
 
 | Record | Covered elsewhere | No damage test found |
 | --- | --- | --- |
-| Controls and holds | `archive.json`, `assignments.json`, `goal.json`, `own-question.json`, `person-threads.json`, `move-request.json`, `provider-restrictions.json`, session and project claims | `wait.json`, `await-user.request` (only its size limit) |
-| What a person or another loop left | `replies.json`, `pairs.json`, the away state (`state.json` in the away folder), `queue.jsonl` | `loop-messages.json`, `permissions.jsonl`, `permission-gaps.json`, `forwards-unrecorded.json`, `inbox.jsonl` |
-| Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `usage-limit.json`, `metered-approvals.json`, `model-step.json` and its setting and note, `usage-watch.json` and its setting, `admission.json`, `agreement-sent.json`, `host-episode.json`, `turned-away.json` |
+| Controls and holds | `archive.json`, `assignments.json`, `goal.json`, `own-question.json`, `person-threads.json`, `move-request.json`, `provider-restrictions.json`, session and project claims | `await-user.request` (only its size limit) |
+| What a person or another loop left | `replies.json`, `pairs.json`, the away state (`state.json` in the away folder), `queue.jsonl` | `loop-messages.json`, `forwards-unrecorded.json`, `inbox.jsonl` |
+| Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `model-step-note.json`, `usage-watch.json` and its setting, `agreement-sent.json`, `host-episode.json` |
 | Lanes | `bb-successor-lanes.json`, `lane-models.json`, `lane-progress.json`, `lane-slots.json`, `lane-titles.json` | `request-seen.json`, `spawn.json`, `bb-lanes.json` |
 | Kept mainly for display | `activity-rollup.json`, `probe-history.json`, `usage-ledger.json`, `wake-cache.json`, `error-evidence.json`, `unrecognized-shapes.json`, `route-account.json` | |
 | Schedule executor | the standard route list | |
 
-Two of these are known to read damage as absence. A damaged
+One of these is known to read damage as absence. A damaged
 `request-seen.json` is replaced, so the 24 hours restart from the next
-sighting; the date in the request still limits it. A damaged
-`usage-limit.json` gives a requested lane's start no spent window to refuse.
+sighting; the date in the request still limits it.
 
 **Setup checks.** A fault scenario's setup relies on its first check to wake the session, and confirms it did (`setupWake`): action `wake` and one message to the session. A check that found the provider retry state unverified could not read what the stand-in `bb` serves (a `thread log` that failed gives exactly that), which is the host or the harness and not the step under test: it is run again a minute later, up to three checks in all, and then fails as `ENVIRONMENT FAILURE`. Any other answer fails the setup at once as `SETUP FAILURE`, with what the check said. The stand-in's `fail.<command>` file makes the next N calls of `bb thread <command>` fail, which is how `TestSetupWakeRunsAgainAfterAFailedRead` proves the retry.
 

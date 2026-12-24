@@ -635,6 +635,7 @@ type statusOut struct {
 	WakePolicy               *wakePolicyStatus          `json:"wakePolicy,omitempty"`
 	LimitWait                limitWaitStatus            `json:"limitWait"`
 	UsageLimit               *usageLimitStatus          `json:"usageLimit,omitempty"`
+	UsageLimitRecord         string                     `json:"usageLimitRecord,omitempty"`
 	RouteAccount             *observedAccount           `json:"routeAccount,omitempty"`
 	TurnRetry                turnRetryStatus            `json:"turnRetry"`
 	ContextWindow            contextStatus              `json:"contextWindow"`
@@ -831,6 +832,8 @@ type laneExtensionsStatus struct {
 	Max  int `json:"max"`
 }
 
+const usageLimitRecordProblem = state.UsageLimitFileName + " cannot be read, so whether a route is at a usage limit is unknown and no lane starts; checks and sends go on. Move the file out of the state directory; the next check that finds a limit records it again"
+
 const sendRecordProblem = "sends.json cannot be read, so no check sends anything; restore it from a copy. Deleting it loses the record of sends not yet counted, which may then be repeated, and resets the count against loop.limits.max_sends"
 
 type sendAllowanceStatus struct {
@@ -1011,6 +1014,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			fmt.Fprint(w, "; one creation could not be confirmed: nothing more is created until it is found or settled by a person")
 		}
 		fmt.Fprintln(w, ". The blocked lanes were left as they were")
+	}
+	if out.UsageLimitRecord != "" {
+		fmt.Fprintf(w, "usage limit: %s\n", out.UsageLimitRecord)
 	}
 	if !out.stateUnreadable {
 		printLimitWait(w, out.LimitWait)
@@ -1625,6 +1631,8 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.LimitWait = describeLimitWait(st.LimitWaitReport, l, loopHeld(ctl, out.controlUnreadable), now)
 	if u, err := state.LoadUsageLimit(l.StateDir); err == nil {
 		out.UsageLimit = describeUsageLimit(u, cfg, loopHeld(ctl, out.controlUnreadable), now)
+	} else {
+		out.UsageLimitRecord = usageLimitRecordProblem
 	}
 	routeAgent := cfg.Loop.Agent
 	if !out.stateUnreadable {
