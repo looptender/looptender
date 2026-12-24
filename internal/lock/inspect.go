@@ -1,7 +1,6 @@
 package lock
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 
@@ -23,7 +22,7 @@ func Inspect(dir, name string) Inspection {
 	}
 	path := filepath.Join(dir, name+".lock")
 	before, err := snapshot.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
+	if snapshot.Missing(path, err) {
 		out.Availability, out.Reason, out.Metadata = "none", "lock_file_absent", "not_recorded"
 		return out
 	}

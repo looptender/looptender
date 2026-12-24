@@ -636,3 +636,31 @@ func TestARecordFromBeforeARenameIsTheSameLoop(t *testing.T) {
 		t.Fatalf("the record holds %+v", got)
 	}
 }
+
+func TestAFolderThatCannotHoldRecordsIsNotReadAsNoRecord(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := Identity{Kind: "bb", ID: "thr_example"}
+	for name, tc := range map[string]struct {
+		dir    string
+		absent bool
+	}{
+		"an empty folder":                  {root, true},
+		"a missing folder":                 {filepath.Join(root, "absent"), true},
+		"a plain file":                     {file, false},
+		"a missing folder below that file": {filepath.Join(file, "sessions"), false},
+	} {
+		list, err := Recorded(tc.dir, id)
+		if len(list) != 0 || (err == nil) != tc.absent {
+			t.Errorf("%s: Recorded = %v %v, want absent %v", name, list, err, tc.absent)
+		}
+	}
+	t.Setenv(DirEnv, filepath.Join(file, "sessions"))
+	var unsafe *UnsafeError
+	if dir, exists, err := Lookup(); dir != "" || exists || !errors.As(err, &unsafe) {
+		t.Errorf("Lookup below a plain file = %q %v %v, want an unsafe folder", dir, exists, err)
+	}
+}
