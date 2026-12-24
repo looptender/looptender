@@ -46,7 +46,7 @@ var errCortexRegistryReplaced = errors.New("projects registry replaced during re
 
 const cortexRegistryReadAttempts = 8
 
-var cortexRegistryOpen = openMigrateNoFollow
+var cortexRegistryOpen = openCortexRegistry
 
 func formatCortexErr(err error, private bool, fallback string) string {
 	if err == nil {
