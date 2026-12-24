@@ -485,7 +485,7 @@ func TestFormatStatusMessageEnrichedFields(t *testing.T) {
 		},
 	}, now)
 	for _, want := range []string{
-		"looptender status (this computer) — 1 registered loop(s)",
+		"looptender status (the computer running Looptender) — 1 registered loop(s)",
 		"observed",
 		"wait: limit-reset",
 		"usage limit until 2026-11-28T05:00:00Z",

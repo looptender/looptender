@@ -26,7 +26,7 @@ func TestBBPushContentPreservesEventAtDisplayLimits(t *testing.T) {
 		}
 	}
 	title, body := bbPushContent(Event{Type: "private unknown", Loop: "\x00\n\u202e"}, "\t")
-	if title != "Looptender: unknown" || body != "Loop: unspecified · Device: unspecified" {
+	if title != "Looptender: unknown" || body != "Loop: unspecified" {
 		t.Fatalf("unsafe content %q %q", title, body)
 	}
 	_, body = bbPushContent(Event{Type: "test", Loop: strings.Repeat("a", 79) + "🙂"}, strings.Repeat("e\u0301", 100))

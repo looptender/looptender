@@ -25,7 +25,7 @@ type Session struct {
 	Console   string `json:"console"`
 }
 
-const Message = "this computer's login session or network is unavailable to background processes (looptender signed nothing out and read no credentials)"
+const Message = "the login session or network of the computer running Looptender is unavailable to background processes (looptender signed nothing out and read no credentials)"
 
 type Readers struct {
 	Keychain          func(ctx context.Context) error

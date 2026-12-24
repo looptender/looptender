@@ -739,7 +739,7 @@ func (c *Config) applyDefaults() {
 				r.Scheme = "standard-webhooks"
 			}
 		}
-		if r.Source == "" {
+		if r.Source == "" && !r.LabelsDevice() {
 			r.Source = l.Name
 		}
 		if len(r.Events) == 0 {
@@ -1325,3 +1325,11 @@ func (r RefusalRules) AskAfterCount() int {
 func ValidLoopName(name string) bool { return nameRE.MatchString(name) }
 
 func ValidRouteID(id string) bool { return nameRE.MatchString(id) }
+
+func (r Report) LabelsDevice() bool {
+	switch r.Format {
+	case "ntfy", "slack", "discord", "pushover", "bb-push":
+		return true
+	}
+	return false
+}

@@ -202,7 +202,7 @@ func TestStudioSaysWhyASpendHoldWaits(t *testing.T) {
 	for code, want := range map[string]string{
 		decide.SpendCeiling:       "no money left",
 		decide.SpendUnknown:       "is unknown",
-		decide.SpendClockBehind:   "clock reads earlier",
+		decide.SpendClockBehind:   "reads earlier than its latest spend record",
 		config.MeteredNotApproved: "nobody has approved",
 		decide.MeteredNotAllowed:  "nobody has approved",
 		decide.MeteredNoCeiling:   "nobody has approved",
@@ -369,7 +369,7 @@ func TestAMarkedCostIsNeverAPlainEstimate(t *testing.T) {
 			settle("g", now.AddDate(0, 0, 400), &cost, c.basis, c.counted)
 			shown, st, loop = views()
 			for _, name := range []string{"status", "metered show"} {
-				if !strings.Contains(shown[name], ": an estimated $0.42"+turnNotes+", dated ahead of this device's clock") {
+				if !strings.Contains(shown[name], ": an estimated $0.42"+turnNotes+", dated ahead of the clock of the computer running Looptender") {
 					t.Errorf("the turn's row in %s:\n%s", name, shown[name])
 				}
 			}

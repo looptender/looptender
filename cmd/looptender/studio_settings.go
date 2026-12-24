@@ -203,7 +203,7 @@ func buildStudioHostNotice(h *hostStatus, loops []dockLoop, stateDisk *diskSpace
 			addLine(n.Text)
 		}
 		if l.Level == hostcheck.LoadHigh && !out.Load.Deferred {
-			addLine("This computer is busy: " + hostLoadSentence(l) + ".")
+			addLine("The computer running Looptender is busy: " + hostLoadSentence(l) + ".")
 		}
 	}
 

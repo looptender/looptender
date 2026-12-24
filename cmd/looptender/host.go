@@ -200,21 +200,21 @@ func hostNotices(h *hostStatus, now time.Time) []panelNotice {
 	var out []panelNotice
 	if !h.Session.Available {
 		out = append(out, panelNotice{ID: noticeID(noticeHost, "computer", time.Time{}, "session"), Kind: noticeHost, Severity: sevHigh, Since: now,
-			Text: "This computer's login session or network is unavailable to background processes; looptender signed nothing out, and checks wait for it.", Group: noticeHost + ".session",
-			GroupText: "This computer's login session or network is unavailable to background processes."})
+			Text: "The login session or network of the computer running Looptender is unavailable to background processes; looptender signed nothing out, and checks wait for it.", Group: noticeHost + ".session",
+			GroupText: "The login session or network of the computer running Looptender is unavailable to background processes."})
 	}
 	if h.Fixed == "" {
 		set, _ := admission.Load()
 		l := h.Load
 		if a := decide.Admit(set.DeferAt, decide.LoadReading{Level: l.Level, Load1: l.Load1, Cores: l.Cores, PerCore: l.PerCore, MemoryFreePercent: l.MemoryFreePercent}); a.Defer {
 			out = append(out, panelNotice{ID: noticeID(noticeHost, "computer", time.Time{}, "admission"), Kind: noticeHost, Severity: sevNormal, Since: now,
-				Text: "New work is deferred on this computer: " + strings.TrimPrefix(a.Reason, "deferred: ") + ". Running work is not touched.", Group: noticeHost + ".admission",
-				GroupText: "New work is deferred on this computer."})
+				Text: "New work is " + a.Reason + ". Running work is not touched.", Group: noticeHost + ".admission",
+				GroupText: "New work is deferred while the computer running Looptender is busy."})
 		}
 	}
 	if h.Load.Level == hostcheck.LoadOverloaded {
 		out = append(out, panelNotice{ID: noticeID(noticeHost, "computer", time.Time{}, "load"), Kind: noticeHost, Severity: sevNormal, Since: now,
-			Text: "This computer is overloaded; turns and checks slow down.", Group: noticeHost + ".load", GroupText: "This computer is overloaded."})
+			Text: "The computer running Looptender is overloaded; turns and checks slow down.", Group: noticeHost + ".load", GroupText: "The computer running Looptender is overloaded."})
 	}
 	return out
 }

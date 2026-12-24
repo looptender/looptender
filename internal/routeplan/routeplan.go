@@ -581,7 +581,7 @@ func resolveBadge(r Rung, hostIsChat bool, budget NewThreadsBudget, now time.Tim
 func describeBadge(r Rung, budget NewThreadsBudget) (tone, label, tooltip string) {
 	switch r.Badge {
 	case BadgeSignedOut:
-		return ToneRed, "Signed out", "This account is not signed in on this device."
+		return ToneRed, "Signed out", "This account is not signed in on the computer running Looptender."
 	case BadgeRestricted:
 		return ToneRed, "Restricted", "Not a usage limit. Looptender will not fail over on this."
 	case BadgeModelUnavailable:

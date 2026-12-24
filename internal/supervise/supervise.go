@@ -3425,7 +3425,7 @@ func (t *tick) verifyOutage() {
 	if t.fb != nil {
 		configured = t.fb.Probe.Timeout.Duration
 	}
-	how := "No probe is configured for this target, so keepgoing cannot tell a real outage from a check target this machine cannot reach."
+	how := "No probe is configured for this target, so keepgoing cannot tell a real outage from a check target that the computer running Looptender cannot reach."
 	look, tested := decide.LookCannotTell, false
 	if c.Probe.Kind != "" {
 		if t.admission.Defer {

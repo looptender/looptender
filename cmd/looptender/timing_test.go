@@ -23,7 +23,7 @@ func TestTimingIsSaidWhereItIsTurnedOn(t *testing.T) {
 	f := newFixture(t)
 	collecting := "timing: collecting usage readings for the first route; with no steps configured it does not change routes\n"
 	cost := "about 14 small paid probes a week for this allowance at a 12h cadence, plus one as each named window (seven_day) nears its reset, never above probe.daily_cap (6 a day); on the provider's default model"
-	bb := "timing: readings come from this computer's CLI sign-in, which may not be the account BB uses for this thread"
+	bb := "timing: readings come from the CLI sign-in on the computer running Looptender, which may not be the account BB uses for this thread"
 
 	for _, cmd := range [][]string{{"validate"}, {"status"}, {"fallbacks", "check", "--dry-run"}} {
 		if _, out, errs := f.run(cmd...); strings.Contains(out+errs, "timing") {

@@ -660,7 +660,7 @@ func TestUsageDefaultCardAndMenuWording(t *testing.T) {
 		if err := setAccountUsageDeviceOff(dir, true); err != nil {
 			t.Fatal(err)
 		}
-		if u, eligible := card(t, dir); u.State != "off" || u.Text != "Poll usage: off for this device" || eligible {
+		if u, eligible := card(t, dir); u.State != "off" || u.Text != "Poll usage: off by default" || eligible {
 			t.Fatalf("%+v eligible=%v", u, eligible)
 		}
 	})
@@ -918,7 +918,7 @@ func TestUsageDefaultReissuesStaleManualGrant(t *testing.T) {
 		f, _ := accounts.Load(dir)
 		view := accounts.Project(f, at)
 		attachAccountUsageUpdating(&view, dir, os.Environ(), at)
-		if u := view.Cards[0].UsageUpdating; u.State != "paused" || u.Reason != usageDefaultDeviceOff || u.Text != "Usage updates paused: the selection changed, and default updates are off for this device; review and enable again" {
+		if u := view.Cards[0].UsageUpdating; u.State != "paused" || u.Reason != usageDefaultDeviceOff || u.Text != "Usage updates paused: the selection changed, and default updates are off; review and enable again" {
 			t.Fatalf("with device off, expected paused stale grant with its reason, got %+v", u)
 		}
 	})
