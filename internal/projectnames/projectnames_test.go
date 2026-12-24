@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testaccess"
 )
 
 func realDir(t *testing.T) string {
@@ -63,10 +65,7 @@ func TestSpellingIsKeptPerResolvedFolder(t *testing.T) {
 	if removed, err := Forget(store, moved); removed || err != nil {
 		t.Fatalf("forget with nothing kept: %v %v", removed, err)
 	}
-	info, err := os.Stat(filepath.Join(store, FileName))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("record mode: %v %v", info, err)
-	}
+	testaccess.Private(t, filepath.Join(store, FileName))
 }
 
 func TestSpellingRefusals(t *testing.T) {

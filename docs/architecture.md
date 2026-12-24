@@ -113,6 +113,7 @@ internal/lock/admission     fixed-file Cursor sender reservation/nonmutating que
 internal/snapshot           read-only opens and atomic replacement that do not block each other on Windows; `Lstat` and `Stat` that read a file's identity at once, for every check that a file or folder was not replaced; used for the records in the state directory that one command replaces while another reads; also where the records a check saves (state, the send ledger, controls, the incident and delivery journals) are flushed to the device before they are published, which only a test binary can turn off
 internal/shellline          commands printed for a person that set or clear environment variables: POSIX shell text, or PowerShell on Windows
 internal/testexec           test-only installer for shell stand-in CLIs; see testing.md
+internal/testaccess         test-only privacy check and read-only folder that work on Windows too; see testing.md
 internal/scenario           test-only scenario suite that drives the built binary, and its stand-in for bb, claude and codex; see testing.md
 internal/daemoninfo         private loopback diagnostics and authenticated shutdown transport for a running daemon
 internal/netretry           retry only while the network is down

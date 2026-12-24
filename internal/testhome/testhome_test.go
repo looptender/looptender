@@ -79,7 +79,11 @@ func TestTheGuardKeepsATestOffTheDevice(t *testing.T) {
 	if out, err := child("device"); err != nil || !strings.Contains(out, "read: "+marker) {
 		t.Fatalf("an opt-in test did not get the device back: %v\n%s", err, out)
 	}
-	if out, err := child("write"); err == nil || !strings.Contains(out, "home-a-test-must-replace-before-writing") {
+	refusal := "home-a-test-must-replace-before-writing"
+	if runtime.GOOS == "windows" {
+		refusal = "FAIL: a test wrote to the default home folder instead of a folder of its own:\n~/looptender/accounts/accounts.json"
+	}
+	if out, err := child("write"); err == nil || !strings.Contains(out, refusal) {
 		t.Fatalf("a write to the default folder passed or did not say why: %v\n%s", err, out)
 	}
 	unchanged("a guarded write")

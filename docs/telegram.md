@@ -265,7 +265,7 @@ description text.
 
 ## The token
 
-`telegram setup` never reads a token typed at a terminal, where it would be shown: with standard input on a terminal it refuses and prints a command that reads the token silently and pipes it in. The token file (`token.env`, 0600) is checked at every read: one that group or others can read or write, or that this user does not own, is not used until fixed. `telegram status` and `doctor --telegram` say when `LOOPTENDER_TELEGRAM_BOT_TOKEN` is set and overrides the file.
+`telegram setup` never reads a token typed at a terminal, where it would be shown: with standard input on a terminal it refuses and prints a command that reads the token silently and pipes it in. The token file (`token.env`, 0600) is checked at every read: one that group or others can read or write, or that this user does not own, is not used until fixed. On Windows that check is [not made](windows.md#checks-that-are-not-made-on-windows): the token is as private as the folder it is in. `telegram status` and `doctor --telegram` say when `LOOPTENDER_TELEGRAM_BOT_TOKEN` is set and overrides the file.
 
 ## Resume from the phone
 

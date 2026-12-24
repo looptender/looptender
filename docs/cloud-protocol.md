@@ -125,7 +125,8 @@ the GitHub account they expect to approve it.
    service binds a key once, only within 10 minutes of approval; a device with
    no key cannot push.
 6. Only then does the client store the token, the signing key and the loop
-   secret (macOS keychain, item `looptender-cloud`; a `0600` file elsewhere)
+   secret (macOS keychain, item `looptender-cloud`; elsewhere a `0600` file, which on Windows has
+   [its folder's permissions](windows.md#who-can-read-looptenders-files))
    and set `enabled: true`, sealing `cloud.json` (below).
 
 ### Push
@@ -221,7 +222,8 @@ control.
 ## Local files
 
 All in the user configuration directory's `cloud/` folder, mode `0600`,
-separate from every loop's `state.json`; older builds ignore them.
+separate from every loop's `state.json`; older builds ignore them. On Windows
+Looptender sets no mode: the files have [their folder's permissions](windows.md#who-can-read-looptenders-files).
 
 | File | Written by | Holds |
 | --- | --- | --- |

@@ -16,7 +16,7 @@ v0.5.0 runs on macOS 12 or newer. The next release needs **macOS 13 or newer**, 
 
 1. Download the archive for your platform (macOS, Linux or Windows) and `checksums.txt` from the [v0.5.0 release](https://github.com/looptender/looptender/releases/tag/v0.5.0).
 2. [Verify the SHA-256 checksum](releases/v0.5.0.md#unsigned-archives-and-the-checksum) before unpacking. The archives are unsigned and not notarized.
-3. Unpack the archive and put its executable on your `PATH`. Check that `keepgoing version` prints `v0.5.0`. Use `keepgoing` (`keepgoing.exe` on Windows) in place of `looptender` in the examples.
+3. Unpack the archive and put its executable on your `PATH`. Check that `keepgoing version` prints `v0.5.0`. Use `keepgoing` (`keepgoing.exe` on Windows) in place of `looptender` in the examples. On Windows, read [who can open Looptender's files, and what is not supported](windows.md).
 
 The [package verification record](release-verification.md) identifies the paths tested. Some platforms still lack a native installation walkthrough.
 
