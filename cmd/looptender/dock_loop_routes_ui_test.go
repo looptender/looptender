@@ -382,7 +382,7 @@ loop:
 		go func() { _ = dockServeHandler(ctx, ln, h, io.Discard) }()
 		var urls []string
 		for _, k := range keys {
-			u, _, err := st.mintFor(k, false, mode != "bb_caller")
+			u, _, err := st.mintFor(classicOpeningKey(k), false, mode != "bb_caller")
 			if err != nil {
 				t.Fatal(err)
 			}

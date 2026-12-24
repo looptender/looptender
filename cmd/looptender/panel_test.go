@@ -113,7 +113,7 @@ func panelRedeem(t *testing.T, address string) (string, *http.Cookie) {
 
 func panelSession(t *testing.T, dir string, rec panelRecord) (string, *http.Cookie) {
 	t.Helper()
-	target, c := panelRedeem(t, panelOpenAddress(t, dir, rec, ""))
+	target, c := panelRedeem(t, panelOpenAddress(t, dir, rec, classicOpenKey))
 	return "http://127.0.0.1:" + strconv.Itoa(rec.Port) + target, c
 }
 
@@ -127,7 +127,7 @@ func withCookie(c *http.Cookie) func(*http.Request) {
 
 func TestPanelOpeningAddressWorksOnceAndBecomesASessionCookie(t *testing.T) {
 	dir, rec, _ := panelServeInProcess(t, time.Hour)
-	address := panelOpenAddress(t, dir, rec, "l0123456789ab")
+	address := panelOpenAddress(t, dir, rec, classicOpeningKey("l0123456789ab"))
 	base := "http://127.0.0.1:" + strconv.Itoa(rec.Port)
 
 	if resp, _ := dockRequest(t, http.MethodHead, address, nil); resp.StatusCode != http.StatusMethodNotAllowed || len(resp.Cookies()) != 0 {

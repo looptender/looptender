@@ -199,8 +199,10 @@ Two panel processes cannot persist. Each removes only the socket and the record 
 ### Access through `keepgoing panel`
 
 The authenticated local session root
-`/s/<segment>/` still serves the classic page. Older openings with
-`#/loop/KEY` or `#/accounts/ID` still work there. A request for
+`/s/<segment>/` still serves the classic page, with `#/loop/KEY` and
+`#/accounts/ID` for one loop or account. In unreleased source only
+`panel --classic` opens it; an opening from an older command, whether for the
+page, a loop or an account, lands in Studio. A request for
 `/s/<segment>/studio` redirects to `/s/<segment>/studio/`. The read-only
 `dock` root `/<token>/` serves classic. The authenticated
 [remote](studio-remote.md) root `/` redirects to `/studio/`.
