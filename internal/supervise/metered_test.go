@@ -409,6 +409,39 @@ func TestOutOfMoneyHoldsAndAResumeTriesOnce(t *testing.T) {
 	}
 }
 
+func TestABadRequestOnAMeteredRouteHoldsAndNeverMoves(t *testing.T) {
+	w := newWorld(t, true, true)
+	w.cfg.Loop.Agent = meteredAgent("/fictional/accounts/primary")
+	w.cfg.Loop.Metered = &config.Metered{DailyCeilingUSD: 10, Allow: []config.MeteredAllow{{Route: "primary", DailyCeilingUSD: 5}}}
+	approveMetered(t, w, 10, map[string]float64{"primary": 5})
+	for id := range w.adapters {
+		w.probeOK[id] = true
+	}
+	f := &meteredFake{fakeAdapter: w.primary(decide.Observation{State: decide.Idle})}
+	m := &meteredWorld{world: w, fakes: map[string]*meteredFake{state.Primary: f}}
+	m.check(t, t0)
+	f.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, Evidence: evidence.Detail{Source: "claude_result", HTTPStatus: evidence.Number(400)}}
+	at, reprompts := t0, 0
+	for range 10 {
+		f.cost, f.ended = dollars(0), at.Add(time.Minute)
+		at = at.Add(time.Hour)
+		res := m.check(t, at)
+		if res.Action == "handoff" || res.Target != state.Primary {
+			t.Fatalf("a bad request moved the loop: %+v", res)
+		}
+		if res.Action == "await_user" {
+			if reprompts != w.cfg.Loop.Errors.MaxReprompts || res.ErrorClass != "unknown" {
+				t.Fatalf("after %d re-prompts: %+v", reprompts, res)
+			}
+			return
+		}
+		if res.Action == "reprompt" {
+			reprompts++
+		}
+	}
+	t.Fatal("the loop never held")
+}
+
 func TestASubscriptionLoopWritesNoSpendRecord(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.primary(decide.Observation{State: decide.Idle})
@@ -642,4 +675,44 @@ func TestEverySpendHoldSaysSoInItsReport(t *testing.T) {
 
 func spentTurn(id string, ended time.Time, cost *float64) adapter.TurnSpend {
 	return adapter.TurnSpend{ID: id, EndedAt: ended, CostUSD: cost, Basis: decide.PriceListed, Counted: decide.CountedFirstTurn}
+}
+
+func TestDamagedMeteredApprovalsStartNoMeteredTurn(t *testing.T) {
+	for _, damaged := range []string{"", `{"version":1,"loops":{"`, "not a record", "{}"} {
+		t.Run(damaged, func(t *testing.T) {
+			first, f := newMeteredFirst(t)
+			path, _ := config.MeteredApprovalsPath()
+			if err := os.WriteFile(path, []byte(damaged), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			res := first.check(t, t0)
+			if res.Action != "await_user" || !strings.HasPrefix(res.Reason, config.MeteredNotApproved+": "+config.MeteredApprovalsFileName) || len(f.sent) != 0 {
+				t.Fatalf("first route: %+v", res)
+			}
+			if err := config.WithdrawMetered(path, first.dir); !errors.Is(err, config.ErrMeteredApprovalsUnreadable) {
+				t.Fatalf("withdraw = %v", err)
+			}
+			if err := config.ApproveMetered(path, first.dir, config.MeteredApproval{DailyCeilingUSD: 10}, 0); !errors.Is(err, config.ErrMeteredApprovalsUnreadable) {
+				t.Fatalf("approve = %v", err)
+			}
+			if b, err := os.ReadFile(path); err != nil || string(b) != damaged {
+				t.Fatalf("the damaged approvals changed: %q %v", b, err)
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+
+			fallback, g := newMeteredFallback(t, 4)
+			if err := os.WriteFile(path, []byte(damaged), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			res = fallback.check(t, t0)
+			if res.Action == "handoff" || len(g.sent) != 0 || !strings.Contains(strings.Join(res.Warnings, "\n"), config.MeteredApprovalsFileName) {
+				t.Fatalf("fallback: %+v", res)
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }

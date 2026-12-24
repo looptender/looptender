@@ -91,6 +91,59 @@ func TestFixedHostReadingsAreSaid(t *testing.T) {
 	}
 }
 
+func TestOnlyAnOnlineDoctorLooksUpAName(t *testing.T) {
+	fresh := func() {
+		hostCache.Lock()
+		hostCache.at = time.Time{}
+		hostCache.Unlock()
+	}
+	lookups := 0
+	r := hostcheck.Fixed()
+	r.Resolve = func(context.Context) error {
+		lookups++
+		return errors.New("fictional: no such host")
+	}
+	hostcheck.PinForTests(r)
+	t.Cleanup(func() {
+		hostcheck.PinForTests(hostcheck.Fixed())
+		fresh()
+	})
+	f := newDoctorFixture(t)
+	f.loop["network"] = map[string]any{"check": "off"}
+	f.save(t)
+	path := f.config
+	for _, args := range [][]string{{"status", "-c", path}, {"status", "-c", path, "--json"}, {"validate", "-c", path}, {"doctor", "-c", path, "--offline", "--json"}} {
+		fresh()
+		var out, errs bytes.Buffer
+		run(context.Background(), args, &out, &errs)
+		if lookups != 0 || out.Len() == 0 {
+			t.Fatalf("%v looked up %d names: %s%s", args, lookups, out.String(), errs.String())
+		}
+		if args[0] == "status" && len(args) == 4 && !strings.Contains(out.String(), `"dns": "not_checked"`) {
+			t.Fatalf("status --json: %s", out.String())
+		}
+	}
+	noCLI := func(context.Context, string, []string, map[string]string, string) ([]byte, error) {
+		return nil, errors.New("fictional")
+	}
+	fresh()
+	if _, report, _ := f.run(t, noCLI); lookups != 0 || doctorCheckByID(t, report, "host.session").Status != "ok" {
+		t.Fatalf("with the connectivity check off, doctor looked up %d names", lookups)
+	}
+	t.Setenv("LOOPTENDER_NET_PROBE", "exit 0")
+	delete(f.loop, "network")
+	f.save(t)
+	fresh()
+	_, report, _ := f.run(t, noCLI)
+	if c := doctorCheckByID(t, report, "host.session"); lookups != 1 || c.Status != "warning" || !strings.Contains(c.Message, "Names do not resolve") {
+		t.Fatalf("%d lookups, %+v", lookups, c)
+	}
+	readHost(context.Background())
+	if lookups != 1 {
+		t.Fatal("the doctor's lookup was repeated by a later reading")
+	}
+}
+
 func isolateHostTestEnv(t *testing.T) {
 	t.Helper()
 	base := t.TempDir()

@@ -1,0 +1,208 @@
+//go:build unix
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/testexec"
+)
+
+func mustRunHere(t *testing.T, args ...string) string {
+	t.Helper()
+	var out, errs bytes.Buffer
+	if code := run(context.Background(), args, &out, &errs); code != exitOK {
+		t.Fatalf("this build's %v exited %d: %s %s", args, code, out.String(), errs.String())
+	}
+	return out.String()
+}
+
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func expectRelease(t *testing.T, what string, code, wantCode int, out, phrase string) {
+	t.Helper()
+	if code != wantCode || !strings.Contains(out, phrase) {
+		t.Fatalf("%s: previous release exited %d, want %d saying %q:\n%s", what, code, wantCode, phrase, out)
+	}
+}
+
+func TestPreviousReleaseNeedsTheStateCopiedBeforeTheUpgrade(t *testing.T) {
+	binary := requireRollbackRelease(t)
+	t.Run("lanes record", func(t *testing.T) { rollbackLanesRecord(t, binary) })
+	t.Run("accounts catalog", func(t *testing.T) { rollbackAccountsCatalog(t, binary) })
+	t.Run("skipped stall nudges", func(t *testing.T) { rollbackSkippedNudges(t, binary) })
+}
+
+func rollbackLanesRecord(t *testing.T, binary string) {
+	f, release := newRollbackFixture(t, binary)
+	fake, repo, project := filepath.Join(f.dir, "fake"), filepath.Join(f.dir, "repo"), filepath.Join(f.dir, "project")
+	for _, dir := range []string{fake, project} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(fake, "release"), "", 0o600)
+	claude := filepath.Join(f.dir, "bin", "claude-lanes")
+	testexec.Script(t, claude, fmt.Sprintf(fakeLaneClaude, fake))
+	gitInit(t, repo)
+	brief := filepath.Join(f.dir, "brief.md")
+	write(t, brief, "Fictional brief: update the example docs page.\n", 0o600)
+	f.cfg = filepath.Join(f.dir, "coordinator.yaml")
+	write(t, f.cfg, fmt.Sprintf("version: 1\nloop:\n  name: example-coordinator\n  state_dir: coordinator-state\n  prompt: Continue the fictional coordination task.\n  adapter: claude\n  claude: {workdir: %s, cli: %s}\n", project, claude), 0o600)
+	stateDir := filepath.Join(f.dir, "coordinator-state")
+	record := filepath.Join(nativelane.Dir(stateDir), "lanes.json")
+	admitted := lanesAdmitted
+	t.Cleanup(func() { lanesAdmitted = admitted })
+	lanesAdmitted = func() (bool, string) { return true, "admitted" }
+
+	mustRunHere(t, "enable", "-c", f.cfg)
+	if err := nativelane.Enable(stateDir, 1, 4, "claude-code"); err != nil {
+		t.Fatal(err)
+	}
+	copied := mustReadFile(t, record)
+	code, out := release.run(t, f, "lanes", "list")
+	expectRelease(t, "lanes list before a new lane", code, exitOK, out, "0 running, 0 finished")
+
+	mustRunHere(t, "lanes", "spawn", "-c", f.cfg, "--id", "docs", "--route", "primary", "--repo", repo, "--base", "main", "--branch", "lt/docs", "--prompt-file", brief)
+	waitUntil(t, "the lane's turn to end", func() bool {
+		_, err := os.Stat(filepath.Join(nativelane.TurnDir(stateDir, "docs"), "exit"))
+		return err == nil
+	})
+	newer := mustReadFile(t, record)
+	var version struct {
+		Version int `json:"version"`
+	}
+	if err := json.Unmarshal(newer, &version); err != nil || version.Version != nativelane.VersionWithProvider {
+		t.Fatalf("the first new lane wrote the record as version %d, want %d: %v", version.Version, nativelane.VersionWithProvider, err)
+	}
+
+	code, out = release.run(t, f, "lanes", "list")
+	expectRelease(t, "lanes list after a new lane", code, exitFailed, out, "the lanes record is unreadable or from a newer build")
+	code, out = release.run(t, f, "tick")
+	expectRelease(t, "a check after a new lane", code, exitOK, out, "child work is unverified")
+	expectRelease(t, "a check after a new lane", code, exitOK, out, `"reason":"child status unverified"`)
+	if _, err := os.Stat(filepath.Join(fake, "parent-prompts")); err == nil {
+		t.Fatal("previous release woke a loop whose lanes record it cannot read")
+	}
+	if !bytes.Equal(mustReadFile(t, record), newer) {
+		t.Fatal("previous release changed a lanes record it cannot read")
+	}
+
+	if err := os.WriteFile(record, copied, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out = release.run(t, f, "lanes", "list")
+	expectRelease(t, "lanes list with the copy restored", code, exitOK, out, "0 running, 0 finished")
+	code, out = release.run(t, f, "tick")
+	expectRelease(t, "a check with the copy restored", code, exitOK, out, `"action":"wake"`)
+	waitUntil(t, "the restored loop's turn to end", func() bool {
+		_, err := os.Stat(filepath.Join(stateDir, "targets", "primary", "exit"))
+		return err == nil
+	})
+}
+
+func rollbackAccountsCatalog(t *testing.T, binary string) {
+	f, release := newRollbackFixture(t, binary)
+	dir := filepath.Join(f.dir, "accounts")
+	path := filepath.Join(dir, accounts.FileName)
+	login := func(name string) string {
+		home := filepath.Join(f.dir, name)
+		if err := os.Mkdir(home, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return home
+	}
+	add := []string{"accounts", "add", "--directory", dir, "--provider", "claude-code", "--selection", "explicit_directory", "--workdir", f.dir}
+	mustRunHere(t, append(add, "--label", "Example studio", "--account-dir", login("claude-example"))...)
+	copied := mustReadFile(t, path)
+
+	for _, tc := range []struct {
+		name   string
+		schema int
+		raise  func()
+	}{
+		{"a marked default login", accounts.DefaultLoginSchema, func() {
+			if err := accounts.Update(dir, func(c *accounts.File) error { c.Entries[0].DefaultLogin = true; return nil }); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a metered account", accounts.BillingSchema, func() {
+			mustRunHere(t, append(add, "--label", "Example metered", "--account-dir", login("claude-metered"), "--billing", "metered", "--key-source", "tool_store")...)
+		}},
+	} {
+		code, out := release.runExactly(t, f, "accounts", "list", "--directory", dir)
+		expectRelease(t, "accounts list before "+tc.name, code, exitOK, out, "Example studio")
+		tc.raise()
+		raised := mustReadFile(t, path)
+		if got := catalogSchema(dir); got != tc.schema {
+			t.Fatalf("%s left the catalog at schema %d, want %d", tc.name, got, tc.schema)
+		}
+		code, out = release.runExactly(t, f, "accounts", "list", "--directory", dir)
+		expectRelease(t, "accounts list after "+tc.name, code, exitFailed, out, "catalog unavailable")
+		if !bytes.Equal(mustReadFile(t, path), raised) {
+			t.Fatalf("previous release changed the catalog it refused after %s", tc.name)
+		}
+		if err := os.WriteFile(path, copied, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		code, out = release.runExactly(t, f, "accounts", "list", "--directory", dir)
+		expectRelease(t, "accounts list with the copy restored after "+tc.name, code, exitOK, out, "Example studio")
+	}
+}
+
+func rollbackSkippedNudges(t *testing.T, binary string) {
+	f, release := newRollbackFixture(t, binary)
+	dir := filepath.Join(f.dir, "state")
+	path := filepath.Join(dir, state.FileName)
+	write(t, filepath.Join(f.bbDir, "thr_primary.show"), `{"thread":{"status":"active"}}`, 0o600)
+	mustRunHere(t, "enable", "-c", f.cfg)
+	code, out := release.run(t, f, "tick")
+	expectRelease(t, "a first check", code, exitOK, out, `"state":"active"`)
+	copied := mustReadFile(t, path)
+
+	st, err := state.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Nudges, st.QueueDeferrals, st.LastQueueDeferral = 2, 2, time.Now().UTC()
+	if err := state.Save(dir, st); err != nil {
+		t.Fatal(err)
+	}
+	mustRunHere(t, "tick", "-c", f.cfg)
+	if !bytes.Contains(mustReadFile(t, path), []byte(`"queueDeferrals":2`)) {
+		t.Fatal("this build's own check did not keep the skipped nudges")
+	}
+	code, out = release.run(t, f, "tick")
+	expectRelease(t, "a check on state with skipped nudges", code, exitOK, out, `"loop":"example-loop"`)
+	for _, field := range []string{"queueDeferrals", "lastQueueDeferral"} {
+		if bytes.Contains(mustReadFile(t, path), []byte(field)) {
+			t.Fatalf("previous release now keeps %s: update the documented rollback hazard", field)
+		}
+	}
+
+	if err := os.WriteFile(path, copied, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out = release.run(t, f, "status")
+	expectRelease(t, "status with the copy restored", code, exitOK, out, "example-loop")
+	code, out = release.run(t, f, "tick")
+	expectRelease(t, "a check with the copy restored", code, exitOK, out, `"loop":"example-loop"`)
+}

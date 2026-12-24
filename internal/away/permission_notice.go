@@ -3,6 +3,7 @@ package away
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -31,6 +32,8 @@ const (
 var noticeEvents = []string{NoticeSent, NoticeFailed, NoticeUnknown, NoticeRetry, NoticeChanged, NoticeClosed}
 
 var noticeSpacing = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, 30 * time.Minute, time.Hour}
+
+var ErrPermissionGapsDamaged = errors.New(PermissionGapName + " could not be read, so which permission prompts have not reached the phone is unknown")
 
 var ErrNoticeNotDue = errors.New("this permission prompt notice is not due to be sent again")
 
@@ -204,16 +207,22 @@ type permissionGaps struct {
 	Gaps []PermissionGap `json:"gaps"`
 }
 
-func PermissionGaps(dir, absence string) []PermissionGap {
+func PermissionGaps(dir, absence string) ([]PermissionGap, error) {
 	b, err := snapshot.ReadRecord(filepath.Join(dir, PermissionGapName))
-	if err != nil || len(b) > historyTail {
-		return nil
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
 	var all permissionGaps
-	if json.Unmarshal(b, &all) != nil || all.ID != absence {
-		return nil
+	if err != nil || len(b) > historyTail || json.Unmarshal(b, &all) != nil || !ValidID(all.ID) {
+		return nil, ErrPermissionGapsDamaged
 	}
-	return slices.DeleteFunc(all.Gaps, func(g PermissionGap) bool { return !g.valid() })
+	if all.ID != absence {
+		return nil, nil
+	}
+	if slices.ContainsFunc(all.Gaps, func(g PermissionGap) bool { return !g.valid() }) {
+		return nil, ErrPermissionGapsDamaged
+	}
+	return all.Gaps, nil
 }
 
 func SetPermissionGap(dir, absence string, g PermissionGap) error {
@@ -228,8 +237,12 @@ func SetPermissionGap(dir, absence string, g PermissionGap) error {
 		return err
 	}
 	defer l.Release()
+	before, err := PermissionGaps(dir, absence)
+	if err != nil {
+		return err
+	}
 	next := permissionGaps{ID: absence}
-	for _, old := range PermissionGaps(dir, absence) {
+	for _, old := range before {
 		if old.Thread != g.Thread {
 			next.Gaps = append(next.Gaps, old)
 			continue

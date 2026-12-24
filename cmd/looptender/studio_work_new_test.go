@@ -21,6 +21,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/state"
 )
 
 type studioWorkTestEnv struct {
@@ -662,6 +663,28 @@ func TestStudioWorkNewBoundsHoldsDriftAndUnknownOutcome(t *testing.T) {
 		var conf studioWorkNewReply
 		if err := json.Unmarshal(wc.Body.Bytes(), &conf); err != nil || conf.Result == nil || conf.Result.Outcome != "review_again" {
 			t.Fatalf("expected review_again on control drift, got %d %s", wc.Code, wc.Body.String())
+		}
+	})
+
+	t.Run("damaged_usage_limit_refused", func(t *testing.T) {
+		env := newStudioWorkTestEnv(t, "claude-opus-5-5", "high", 2, 6)
+		w := env.post(studioWorkNewPrepare, studioWorkNewPrepareRequest{
+			Parent: env.parentKey, ID: "limit-lane", Repo: env.repo, Branch: "cb/limit", Brief: "Fictional brief.",
+		}, env.formToken(), env.session)
+		var prep studioWorkNewReply
+		_ = json.Unmarshal(w.Body.Bytes(), &prep)
+		path := filepath.Join(env.entry.StateDir, state.UsageLimitFileName)
+		if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		wc := env.post(studioWorkNewConfirm, studioWorkNewConfirmRequest{Action: studioWorkNewAction}, prep.Preview.Form, env.session)
+		var conf studioWorkNewReply
+		if err := json.Unmarshal(wc.Body.Bytes(), &conf); err != nil || conf.Result == nil || conf.Result.Outcome != "refused" || !strings.Contains(conf.Result.Text, state.UsageLimitFileName) {
+			t.Fatalf("expected a refusal naming the record, got %d %s", wc.Code, wc.Body.String())
+		}
+		f, _, err := nativelane.Load(env.entry.StateDir)
+		if kept, rerr := os.ReadFile(path); err != nil || len(f.Lanes) != 0 || rerr != nil || string(kept) != "{" {
+			t.Fatalf("lanes %+v %v, record %q %v", f.Lanes, err, kept, rerr)
 		}
 	})
 

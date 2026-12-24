@@ -349,6 +349,7 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 	}
 	clearStartRefused(cfg.Loop.StateDir)
 	publishLease(monitor, lease)
+	noteClaudeFolder(monitor)
 	monitor.SetAdoption(adopter.followMode(cfg))
 	adopter.watch(monitor)
 	defer func() {
@@ -635,6 +636,7 @@ type statusOut struct {
 	WakePolicy               *wakePolicyStatus          `json:"wakePolicy,omitempty"`
 	LimitWait                limitWaitStatus            `json:"limitWait"`
 	UsageLimit               *usageLimitStatus          `json:"usageLimit,omitempty"`
+	UsageLimitRecord         string                     `json:"usageLimitRecord,omitempty"`
 	RouteAccount             *observedAccount           `json:"routeAccount,omitempty"`
 	TurnRetry                turnRetryStatus            `json:"turnRetry"`
 	ContextWindow            contextStatus              `json:"contextWindow"`
@@ -666,6 +668,7 @@ type statusOut struct {
 	SendAllowance            *sendAllowanceStatus       `json:"sendAllowance,omitempty"`
 	SendRecord               string                     `json:"sendRecord,omitempty"`
 	Loop                     string                     `json:"loop"`
+	Device                   string                     `json:"device,omitempty"`
 	Primary                  string                     `json:"primary"`
 	Target                   string                     `json:"target"`
 	Control                  control.File               `json:"control"`
@@ -674,6 +677,7 @@ type statusOut struct {
 	Wait                     *waitView                  `json:"wait,omitempty"`
 	Withdrawn                *withdrawnView             `json:"withdrawn,omitempty"`
 	AwaitRequest             *awaitRequestView          `json:"awaitRequest,omitempty"`
+	RequestFolder            *requestFolderView         `json:"requestFolder,omitempty"`
 	ArchiveLapsed            *archiveView               `json:"archiveLapsed,omitempty"`
 	Naming                   loopNaming                 `json:"naming"`
 	ContinuedFrom            *continuedFromView         `json:"continuedFrom,omitempty"`
@@ -830,6 +834,8 @@ type laneExtensionsStatus struct {
 	Max  int `json:"max"`
 }
 
+const usageLimitRecordProblem = state.UsageLimitFileName + " cannot be read, so whether a route is at a usage limit is unknown and no lane starts; checks and sends go on. Move the file out of the state directory; the next check that finds a limit records it again"
+
 const sendRecordProblem = "sends.json cannot be read, so no check sends anything; restore it from a copy. Deleting it loses the record of sends not yet counted, which may then be repeated, and resets the count against loop.limits.max_sends"
 
 type sendAllowanceStatus struct {
@@ -923,6 +929,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if !out.stateUnreadable && !out.controlUnreadable && out.Archived == nil && out.TargetConfigured {
 		out.AccountShare = statusAccountShare(cfg, st, now)
 	}
+	out.Device = deviceName()
 	if asJSON {
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Fprintln(e.stdout, string(b))
@@ -931,6 +938,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	w := e.stdout
 	printStatusSummary(w, out, st)
 	fmt.Fprintf(w, "loop:      %s\n", out.Loop)
+	printDevice(w, "device:    %s\n", out.Device)
 	for _, s := range out.SharedWith {
 		fmt.Fprintf(w, "shared:    %s\n", s)
 	}
@@ -1009,6 +1017,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		}
 		fmt.Fprintln(w, ". The blocked lanes were left as they were")
 	}
+	if out.UsageLimitRecord != "" {
+		fmt.Fprintf(w, "usage limit: %s\n", out.UsageLimitRecord)
+	}
 	if !out.stateUnreadable {
 		printLimitWait(w, out.LimitWait)
 		printUsageLimit(w, out.UsageLimit, now)
@@ -1035,6 +1046,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printProbeHistory(w, out.ProbeHistory)
 		printUnrecognizedShapes(w, out.UnrecognizedShapes)
 		printSavings(w, out.Savings)
+		printUsageMeasurement(w, out.UsageMeasurement)
 	}
 	if out.Refusals.Text != "" && !out.stateUnreadable {
 		fmt.Fprintf(w, "refusals:  %s\n", out.Refusals.Text)
@@ -1140,6 +1152,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if r := out.AwaitRequest; r != nil {
 		fmt.Fprintf(w, "request:   %s\n", r.Text)
+	}
+	if r := out.RequestFolder; r != nil && out.Archived == nil {
+		fmt.Fprintf(w, "request folder: %s\n", r.Text)
 	}
 	if r := ctl.SelfResumed; r != nil {
 		fmt.Fprintf(w, "self-resumed: %s\n", selfResumeText(*r))
@@ -1622,6 +1637,8 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.LimitWait = describeLimitWait(st.LimitWaitReport, l, loopHeld(ctl, out.controlUnreadable), now)
 	if u, err := state.LoadUsageLimit(l.StateDir); err == nil {
 		out.UsageLimit = describeUsageLimit(u, cfg, loopHeld(ctl, out.controlUnreadable), now)
+	} else {
+		out.UsageLimitRecord = usageLimitRecordProblem
 	}
 	routeAgent := cfg.Loop.Agent
 	if !out.stateUnreadable {
@@ -1748,6 +1765,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.Withdrawn = withdrawnOf(l.StateDir)
 		out.AwaitRequest = awaitRequestOf(cfg, out.Control)
 	}
+	out.RequestFolder = requestFolderOf(l.StateDir, l.Agent, effectiveRoutes(cfg, st))
 	targetProvider := ""
 	if out.TargetConfigured {
 		targetProvider = out.TargetAgent.Provider

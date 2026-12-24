@@ -378,6 +378,22 @@ Allow may cover the rest of this agent's turn in BB.
   counts in `forwardsFailed`, which Studio shows under Telegram. The loop itself
   is under Needs you once a check sees the prompt. The last known state stays in an absence's summary after it ends, and
   a notice still to be sent again then counts as not sent again.
+- **When the records cannot be read** (unreleased). Looptender never reads
+  damage as "nothing asked" or "nothing answered", and leaves the bytes as they
+  are.
+  - `permissions.jsonl` is damaged when it is empty, or when a line cannot be
+    read and does not clearly belong to another absence. The phone then answers
+    no prompt, because an earlier answer may be on the damaged line, and no
+    notice is sent. Entries of a kind only a later build writes are skipped
+    and are not damage.
+  - `permission-gaps.json` only says which prompts have not reached you.
+    Prompts are still sent and answered while it is damaged.
+  - The check warns and names the file, and `away status` and `away summary`
+    say a prompt may be waiting.
+  - **To clear either,** answer the waiting prompts in BB, then move the file
+    out of the `away` folder. Moving `permissions.jsonl` forgets the answers
+    and the count of prompts for this absence: a prompt still waiting in BB is
+    sent again, and buttons on older notices answer nothing.
 - **Time.** One check reads at most 5 prompts and spends at most 30 seconds,
   the last 10 kept for sending. It sends each notice before it reads the next
   prompt, so slow BB calls delay later prompts and not all of them. A prompt

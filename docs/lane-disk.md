@@ -121,4 +121,6 @@ either one shows when they were measured. They are the request's measurement,
 not a live reading: the panel never runs `gh` or measures a disk to show them.
 With no request pending, neither number is shown; run
 `looptender lanes cleanup --request` to measure again. The request's card
-below them is where a person approves or rejects it.
+below them is where a person approves or rejects it. Studio's snapshot
+carries the same totals as `laneDisk` (unreleased), and Studio shows them on
+one line under **To review**.

@@ -465,7 +465,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	if o.offer != nil {
 		fmt.Fprintf(e.stdout, "Takeover: not set up. %s is usable for a new conversation that would take over on a usage limit; add --new-thread-provider %s --new-thread-model %s to set it up, or --new-thread-provider none to say no.\n", o.offer.Provider, o.offer.Provider, o.offer.Model)
 	}
-	if notice := headlessPermissionNotice(cfg.Loop.Agent); notice != "" {
+	for _, notice := range headlessNotices(cfg.Loop.Agent) {
 		fmt.Fprintln(e.stdout, "Permissions: "+notice)
 	}
 	if o.memory == nil {
@@ -480,6 +480,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	printInitDecisions(e.stdout, o)
 	printReviewLevelCarry(e.stdout, o.reviewCarry)
 	printInitMemoryDir(e.stdout, o)
+	printRequestFolderSetup(e.stdout, cfg)
 	printInitAgreement(e.stdout, o)
 	if o.importCost != nil {
 		fmt.Fprintf(e.stdout, "Context import cost: %s\n", o.importCost.Text)
@@ -666,7 +667,7 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 		case "cursor":
 			fmt.Fprintln(e.stdout, "Grok Build (formerly Cursor) uses the agent CLI and inherits its existing login. Separate account directories and fallbacks are unsupported.")
 		case "antigravity":
-			fmt.Fprintln(e.stdout, "Antigravity uses the agy CLI over ACP and inherits its existing login. Separate account directories, per-loop model flags, and fallbacks are unsupported.")
+			fmt.Fprintln(e.stdout, "Antigravity uses the agy CLI over ACP and inherits its existing login. Separate account directories are unsupported. Fallbacks are added after setup and need a model: pass --model to init, then use looptender fallbacks add.")
 		default:
 			if !visited["account"] && !visited["account-dir"] {
 				entry, dir, err := initPickAccount(e.stdout, ask, o.agent, "", true)
@@ -1224,7 +1225,7 @@ func initAgent(kind, account, group, model, project string, lookPath func(string
 	return a, nil
 }
 
-const initAntigravityNotice = "Antigravity runs as a standalone primary ACP loop (agy acp --stdio). Existing login and permissions are inherited; permission requests hold for a person; fallbacks, switch-back, and IDE-chat attachment are unavailable."
+const initAntigravityNotice = "Antigravity runs as a standalone ACP loop (agy acp --stdio). Existing login and permissions are inherited; permission requests hold for a person. Fallbacks and switch-back need antigravity.model; add fallbacks after setup with looptender fallbacks add. IDE-chat attachment is unavailable."
 
 func initCanFollow(agent string) bool { return agent == "bb" || agent == "claude" || agent == "codex" }
 

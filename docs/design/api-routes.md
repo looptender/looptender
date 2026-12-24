@@ -466,7 +466,8 @@ looptender metered check-version --remove 2.1.350   # forget a pass recorded her
 - **Where it shows.** A turn counted by a device record says so in `metered
   show`, apart from one counted by the release's list. A failure shows in
   `--list`, `metered show` and `doctor`, with the version, the date and the case
-  that failed, and a turn counted in full because of it says "counted in full,
+  that failed (`doctor` leaves it out once [the program is no longer
+  found](../api-routes.md#when-doctor-stops-naming-a-failure)), and a turn counted in full because of it says "counted in full,
   version failed the check on this device".
 - **Devices.** Looptender never copies a record to another device. **macOS only
   at first**, because the check depends on its sandbox; on Linux and Windows

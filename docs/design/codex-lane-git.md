@@ -333,6 +333,10 @@ or route. Anything that writes the request folder (any process of the same
 user) can only hold the loop, which errs towards a person. The state folder
 is never made writable.
 
+Later change: every headless Codex loop has this folder, not only one with
+Codex lanes. Without lanes enabled it takes await-user requests only. See
+[the request folder](../native-lanes.md#the-request-folder-of-a-codex-loop-unreleased).
+
 ## 6. Questions for the owner
 
 1. **Replace decision 4 of 2026-12-13.** That decision adds the repository's
