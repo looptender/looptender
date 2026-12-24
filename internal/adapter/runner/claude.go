@@ -264,7 +264,7 @@ func knownClaudeStopReason(v string) bool {
 
 func knownClaudeTerminalReason(v string) bool {
 	switch v {
-	case "completed", "aborted_streaming", "aborted_tools", "max_turns", "blocking_limit", "rapid_refill_breaker", "prompt_too_long", "image_error", "model_error", "stop_hook_prevented", "hook_stopped", "tool_deferred", "api_error":
+	case "completed", "aborted_streaming", "aborted_tools", "max_turns", "blocking_limit", "rapid_refill_breaker", "prompt_too_long", "image_error", "model_error", "stop_hook_prevented", "hook_stopped", "tool_deferred", "api_error", "budget_exhausted":
 		return true
 	}
 	return false

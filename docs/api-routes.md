@@ -278,7 +278,8 @@ looptender metered show                # today's estimated spend and any hold
   loop's own `claude.max_budget_usd` if that is lower. A metered route whose
   `extra_args` carries `--max-budget-usd` is refused (`metered_own_budget`),
   because it would replace that cap. Claude Code documents that a turn can end
-  slightly above the cap.
+  slightly above the cap. A turn that reaches its cap never moves the loop; see
+  [what happens then](operations.md#a-turn-stopped-by-its-spending-cap).
 - **The record.** Looptender writes the turn to `spend.json` in the loop's
   state directory before it starts, and its estimated cost (`total_cost_usd`)
   after it ends. A turn that was started and cannot be read afterwards, for
@@ -617,15 +618,15 @@ still to be confirmed by a paid run. How to repeat it is in
 | The turn after one on a model without a known price | The earlier model is still listed, without a `costBasis` |
 | An endpoint that reports no tokens | Reports a cost of 0 for an unpriced model, with `costBasis` `unknown` |
 | `--max-budget-usd` on a resumed session | Applies to the turn alone. It stops after the request that crosses it (0.42 spent on a cap of 0.30), with `error_max_budget_usd` |
-| `--max-budget-usd` crossed by the turn's first request | Ends with `error_max_budget_usd` and `usage` all zero; `total_cost_usd` and `modelUsage` include the request (2.1.341, 2.1.346 and 2.1.354 only, 2026-12-24, run by hand: not yet a `TestDevice` case) |
+| `--max-budget-usd` crossed by the turn's first request | Ends with `error_max_budget_usd` and `usage` all zero; `total_cost_usd` and `modelUsage` include the request (`TestDeviceTheFirstRequestAloneCrossesTheCap`, passed on 2.1.341, 2.1.346, 2.1.353, 2.1.354 and 2.1.355, 2026-12-24) |
 | A model without a known price, through a gateway or a local endpoint | Reports an amount, with `costBasis` `unknown` for that model |
 | HTTP 402 | Stops at once; `api_error_status` 402, cost 0 |
-| HTTP 400 for an account without credit | `api_error_status` 400, `api_error_type` `invalid_request_error`, cost 0: the same as any other 400 except for the text (same three versions and date) |
+| HTTP 400 for an account without credit | `api_error_status` 400, `api_error_type` `invalid_request_error`, cost 0: the same as any other 400 except for the text (2.1.341, 2.1.346 and 2.1.354 only, 2026-12-24, run by hand: not a `TestDevice` case) |
 | HTTP 401 or 403 | Retries for about four minutes, even when told not to, then reports the status |
 | HTTP 429 or 529 | Retries for about three minutes, or not at all when the endpoint sends `x-should-retry: false`, then reports the status |
 | A refusal | Tries once more, then reports `stop_reason` `refusal`; both tries cost |
 
-Those three versions pass the body's `error.type` on as `api_error_type`, which
+2.1.341, 2.1.346 and 2.1.354 pass the body's `error.type` on as `api_error_type`, which
 Looptender does not read. With `--output-format stream-json`, which Looptender's
 turns do not use, Claude Code also labels the 400 for no credit `billing_error`;
 the endpoint sent no such code, so that is Claude Code's own reading of the

@@ -954,9 +954,18 @@ The nudge and re-prompt caps each bound one stalled turn or one error episode. T
 
 v0.2.0 makes that visible. `keepgoing validate` prints a `warning:` line on stderr when none of the three limits below is configured, and otherwise a `bounds:` line naming those that are. `keepgoing status` prints the same on its `bounds:` line, and `status --json` adds `workBounds` with `limits` (configured limit names in decision order, possibly empty), `unbounded` and, when unbounded, `warning`. The warning is advice about the loaded configuration only: no default limit is applied, nothing is refused, exit codes are unchanged, and it says nothing about whether a configured limit has been reached. Other commands, including `start`, `tick` and `doctor`, do not print it.
 
+#### A turn stopped by its spending cap
+
+On `main`, unreleased. A Claude Code turn can end at a cap: the loop's own `claude.max_budget_usd`, or the [cap on a metered turn](api-routes.md#allow-a-metered-route). Looptender reads that from the result's `subtype` and `terminal_reason`, never from its text. It is not a provider's usage limit: the class stays `unknown`, so the loop never moves because of it.
+
+- **Re-prompts.** The same number as after any other unknown error, up to `errors.max_reprompts`, each with a new cap. So with the default of 3, up to four capped turns can run before the loop holds. The recorded reason is `the turn reached its spending cap`, and the message to the agent ends with a `[keepgoing:turn-cap]` notice: its last turn reached the spending cap, so check what it completed and continue in smaller steps.
+- **The hold.** `turns kept reaching their spending cap; raise claude.max_budget_usd or split the work, then resume`. A `resume` starts a new round, as [below](#what-resume-starts-over).
+- **A metered route at its daily ceiling** holds with `spend_ceiling` or another spend reason instead, before another turn starts.
+- **`status`** shows `category=error_max_budget_usd, code=budget_exhausted` on its `error evidence:` line.
+
 #### What `resume` starts over
 
-A check holds the loop for a person when a per-episode allowance is spent: the re-prompt cap (`error persisted after re-prompts`), the nudge cap (`no progress after N nudges`), or the patience for a silent provider retry. An explicit `keepgoing resume` of that hold, from the command line or a registered client, is a person saying "try again". It clears the holds and starts a new error episode:
+A check holds the loop for a person when a per-episode allowance is spent: the re-prompt cap (`error persisted after re-prompts`, or for [a turn stopped by its spending cap](#a-turn-stopped-by-its-spending-cap) `turns kept reaching their spending cap`), the nudge cap (`no progress after N nudges`), or the patience for a silent provider retry. An explicit `keepgoing resume` of that hold, from the command line or a registered client, is a person saying "try again". It clears the holds and starts a new error episode:
 
 | Started over by a `resume` of such a hold | Never refunded by `resume` |
 | --- | --- |
