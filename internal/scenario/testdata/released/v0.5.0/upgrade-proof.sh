@@ -29,9 +29,10 @@ lt() {
 	local thread=$1
 	shift
 	env -i PATH="$work/bin" HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" XDG_STATE_HOME="$work/home/.local/state" \
-		TMPDIR="$work/tmp" LANG=C SCENARIO_WORLD="$work/world" BB_THREAD_ID="$thread" "$inst/bin/looptender" "$@"
+		TMPDIR="$work/tmp" LANG=C SCENARIO_WORLD="$work/world" BB_THREAD_ID="$thread" "${program:-$inst/bin/looptender}" "$@"
 }
 run() { local out=$1; shift; set +e; lt "" "$@" > "$out.out" 2> "$out.err"; echo $? > "$out.code"; set -e; }
+run_build() { local program="$inst/builds/$1/looptender"; shift; run "$@"; }
 code() { cat "$1.code"; }
 json() { python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2], {'d': d}))" "$@"; }
 sends() { [ -f "$work/world/sends.jsonl" ] && wc -l < "$work/world/sends.jsonl" | tr -d ' ' || echo 0; }
@@ -103,6 +104,23 @@ rm -rf "$work/backup/accounts"
 cp -Rp "$accounts" "$work/backup/accounts"
 say "backup taken of every state directory and the accounts directory with supervision stopped"
 
+say "--- documented order: stopped with v0.5.0, copied, then installed"
+install_build main
+checks_before_fresh=$(ticks)
+sent_before_fresh=$(sends)
+run "$work/out/start-fresh" start --background --json -c "$(c bb-active)"
+expect "the new build's daemon starts on the state v0.5.0 left stopped" [ "$(code "$work/out/start-fresh")" = 0 ]
+expect "that daemon runs a check" wait_for "check on new build after a stop" 60 sh -c "[ \$(grep -c '\"event\":\"tick\"' '$(st bb-active)/runs.jsonl') -gt $checks_before_fresh ]"
+sleep 1
+run "$work/out/shutdown-fresh" daemon-shutdown -c "$(c bb-active)"
+expect "the new build shuts down the daemon it started" [ "$(code "$work/out/shutdown-fresh")" = 0 ]
+expect "the documented order sends nothing" [ "$(sends)" = "$sent_before_fresh" ]
+sleep 1
+rm -rf "$(st bb-active)"
+cp -Rp "$work/backup/bb-active" "$(st bb-active)"
+install_build v0.5.0
+
+say "--- installed first: v0.5.0 is still running"
 run "$work/out/start-old-2" start --background --json -c "$(c bb-active)"
 expect "v0.5.0 daemon starts again" [ "$(code "$work/out/start-old-2")" = 0 ]
 old_pid=$(json "$work/out/start-old-2.out" "d.get('pid') or d.get('PID')")
@@ -110,6 +128,9 @@ sleep 1
 sent_before_install=$(sends)
 say "sends before install: $sent_before_install (before the old daemon: $before_daemon)"
 
+run_build main "$work/out/shutdown-crossed" daemon-shutdown -c "$(c bb-active)"
+say "installed first: the new build's daemon-shutdown exit $(code "$work/out/shutdown-crossed"): $(cat "$work/out/shutdown-crossed.out" "$work/out/shutdown-crossed.err" | tr '\n' ' ' | cut -c1-600)"
+expect "installed first: the new build's daemon-shutdown is refused and v0.5.0 keeps running" sh -c "[ $(code "$work/out/shutdown-crossed") != 0 ] && kill -0 $old_pid"
 install_build main
 expect "the daemon adopts the installed build" wait_for adopted 120 sh -c "[ \"\$(python3 -I -c \"import json;print(json.load(open('$(st bb-active)/build-adoption.json'))['outcome'])\" 2>/dev/null)\" = adopted ]"
 cp "$(st bb-active)/build-adoption.json" "$work/out/build-adoption-adopted.json"
@@ -119,6 +140,9 @@ expect "the adopted build runs a check" wait_for "check on new build" 60 sh -c "
 run "$work/out/new-status-active" status -c "$(c bb-active)" --json
 running_file "$old_pid" > "$work/out/daemon-files.txt" || true
 expect "the same process supervises after the switch, running the new build" grep -qx "$inst/builds/main/looptender" "$work/out/daemon-files.txt"
+run_build v0.5.0 "$work/out/shutdown-crossed-2" daemon-shutdown -c "$(c bb-active)"
+say "after the adoption: v0.5.0's daemon-shutdown exit $(code "$work/out/shutdown-crossed-2"): $(cat "$work/out/shutdown-crossed-2.out" "$work/out/shutdown-crossed-2.err" | tr '\n' ' ' | cut -c1-600)"
+expect "after the adoption: v0.5.0's daemon-shutdown is refused and the daemon keeps running" sh -c "[ $(code "$work/out/shutdown-crossed-2") != 0 ] && kill -0 $old_pid"
 
 for l in $loops; do
 	run "$work/out/new-validate-$l" validate -c "$(c "$l")" &
