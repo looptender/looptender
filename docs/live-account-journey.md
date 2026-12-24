@@ -14,7 +14,7 @@ The loop stays **paused** while you wait for a limit or a reset, so it spends no
 
 | Part | What you do | Rehearsal time | What you wait for | What it spends |
 | --- | --- | --- | --- | --- |
-| **A. Set up** (steps 1–6) | Sign in to both accounts, then paste the commands | Between 2 and 17 seconds of commands, depending on load. Sign-in was not rehearsed | Your browser sign-ins | 1 request on the second account (step 5) |
+| **A. Set up** (steps 1–6) | Choose two accounts already listed, or sign in to what is missing, then paste the commands | Between 2 and 17 seconds of commands, depending on load. Sign-in was not rehearsed | Any browser sign-in | 1 request on the second account (step 5) |
 | **B. First two turns** (step 7) | Start the daemon, see two turns, **pause** | First turn at once, second at the next check | At most 5 minutes | 2 turns on the first account |
 | *Leave it paused* | Use the first account as you normally would | | Its natural limit: hours or days | Nothing from the loop |
 | **C. Limit and move** (step 8) | **Resume** while the first account is limited, see the move and one more turn, **pause** | Limited turn at once, move at the next check, one more turn at the check after | At most 10 minutes | 1 refused turn on the first account; 1 request and 2 turns on the second |
@@ -31,7 +31,7 @@ If `pause`, `resume` or `stop` answers `lock held by another process`, a check w
 
 These are marked **(person)** below. They belong to the person running the check, never to an agent; `accounts connect` also refuses in an agent's session:
 
-- Signing in to each account.
+- Signing in to an account that is missing or signed out.
 - Deciding that using two subscriptions this way is within each plan's terms.
 - Authorizing the spend.
 - Starting the daemon from an ordinary terminal outside BB. `start` refuses a loop's first session from an agent's session.
@@ -62,7 +62,7 @@ The limits set in step 3 bound the whole run: the loop holds for you after 20 au
 1. Install the build under test and record it: `looptender version`, the archive's checksum, `sw_vers`, and `claude --version` or `codex --version`.
 2. Open an ordinary terminal outside BB. Confirm that no billing variable is set in it: `env | grep -E '^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_USE_[A-Z_]+|CODEX_API_KEY)='` prints nothing. A headless turn inherits this environment, and such a variable can bill a key or another platform instead of the subscription. `doctor` checks the full list in step 6 ([diagnostics](diagnostics.md)).
 3. **(person)** Decide that using both subscriptions for one loop is within each plan's terms. Looptender gives no opinion on it.
-4. Check that the account router is off, or does not point at the directories you are about to create: `looptender router status`.
+4. Check that the account router is off, or does not point at the folders of the two accounts you will use: `looptender router status`. Accounts you already use are the likely ones to have it on.
 5. Set the variables for this run. Paste them again in every new terminal. For Claude Code:
 
    ```sh
@@ -85,51 +85,83 @@ The limits set in step 3 bound the whole run: the loop holds for you after 20 au
 
 ## Steps
 
-**1. (person) Connect the two accounts.** Each gets a new private directory and the provider's own sign-in, which you finish in the browser:
+**1. (person) Choose the two accounts.** Look at what is listed first:
 
 ```sh
-looptender accounts connect --provider $PROVIDER --label journey-$CLI-a --cli "$(command -v $CLI)" --workdir $J/project
-looptender accounts connect --provider $PROVIDER --label journey-$CLI-b --cli "$(command -v $CLI)" --workdir $J/project
+looptender accounts list
 ```
 
-Use the subscription expected to reach its limit first for `a`; that is usually the one you work on every day. Your browser may still be signed in to it, so check which account the page shows before you approve the second one. The rest of this page calls the two accounts journey-a and journey-b.
+Each entry's first line gives its ID, label, provider, last sign-in reading and revision. You need two entries for `$PROVIDER` that are different subscriptions. Use the one expected to reach its limit first as `a`; that is usually the one you work on every day. The rest of this page calls the two accounts journey-a and journey-b, whatever their labels are.
 
-- **Pass:** both commands print "Connected". For Claude Code, the second also says it is a different account from the others it could check.
-- **Codex:** the command says "Not checked: whether this is a different account". Looptender does not compare Codex logins, so confirm yourself that you signed in to two accounts.
-- **Fail:** a sign-in fails, or the second is reported as the same account. A program that is not the provider's own standalone binary is also refused. Stop; nothing else has run.
+- **Both are listed:** use them. Connect nothing.
+- **One or both are missing:** connect only what is missing. `accounts connect` makes a new private folder and starts the provider's own sign-in, which you finish in the browser. Run the line for the account you lack:
 
-**2. Check them.**
+  ```sh
+  looptender accounts connect --provider $PROVIDER --label journey-$CLI-a --cli "$(command -v $CLI)" --workdir $J/project
+  looptender accounts connect --provider $PROVIDER --label journey-$CLI-b --cli "$(command -v $CLI)" --workdir $J/project
+  ```
+
+  Your browser may still be signed in to the other account, so check which one the page shows before you approve. **Pass:** the command prints "Connected".
+
+Do not connect an account that is already listed. For Claude Code the command compares logins, answers "This is the same account as …" and adds nothing. For Codex it cannot compare them, so it would add a second entry for the same subscription.
+
+**2. Set A and B, and check them.** Copy the two IDs from the first column of `looptender accounts list`:
 
 ```sh
-A=$(looptender accounts list | awk -v l=journey-$CLI-a '$2==l{print $1}')
-B=$(looptender accounts list | awk -v l=journey-$CLI-b '$2==l{print $1}')
-looptender accounts check --id $A
-looptender accounts check --id $B
+A=ID_OF_THE_FIRST_ACCOUNT
+B=ID_OF_THE_SECOND_ACCOUNT
+looptender accounts check --id "$A"
+looptender accounts check --id "$B"
 ```
 
-Pass: both read "Signed in". Until this step the list can say "Not checked yet".
+**Pass:** the line under each of the two entries reads "Signed in". `accounts check` prints the whole list and exits 0 whatever it found, so read those two lines. If one says something else:
+
+- **"Not signed in."** Sign in again in that entry's own folder, then run its check again. For Claude Code: `CLAUDE_CONFIG_DIR="FOLDER" claude auth login`. For Codex: `CODEX_HOME="FOLDER" codex login`. The next command prints the folder.
+- **The selected program no longer exists.** Point the entry at the current program with `accounts update`. It replaces the whole selection, so give every field again. This prints what is recorded now, and reads no login:
+
+  ```sh
+  perl -MJSON::PP -0777 -ne 'print map {"$_->{id}  $_->{label}\n  selection $_->{selection}\n  folder    $_->{accountDirectory}\n  workdir   $_->{workdir}\n  revision  $_->{revision}\n"} @{decode_json($_)->{entries}}' \
+    ~/Library/Application\ Support/looptender/accounts/accounts.json
+  ```
+
+  ```sh
+  looptender accounts update --id "$A" --expect REVISION --label "LABEL" --provider $PROVIDER \
+    --selection explicit_directory --account-dir "FOLDER" --workdir "WORKDIR" \
+    --cli "$(command -v $CLI)"
+  looptender accounts check --id "$A"
+  ```
+
+  Use `"$B"` for the second account. For Claude Code, `command -v claude` should name the launcher, usually `~/.local/bin/claude`, which [follows later updates](accounts.md#following-the-claude-code-launcher). If the working folder is gone too, give one that exists. If `selection` is `inherited`, there is no folder: use `--selection inherited` and leave out `--account-dir`. The entry keeps its ID, so routes that name it still do.
+- **"Needs review."** The entry was recorded in another environment. If the recorded fields are still right, run the same `accounts update` with them from this terminal, then check again.
+
+**Check that they are different accounts.**
+
+- **Claude Code:** `CLAUDE_CONFIG_DIR="FOLDER" claude auth status` names the signed-in account. Run it for each folder, without the variable for an `inherited` entry, and compare. If you connected the second account in step 1, the command already said whether it differs from the others it could check.
+- **Codex:** its login status names no account and Looptender does not compare Codex logins. Confirm yourself that you signed in to two accounts.
+
+**Fail:** a sign-in fails, or both entries are the same subscription. A program that is not the provider's own standalone binary is refused by `accounts connect`. Stop; nothing else has run.
 
 **3. Create the loop on the first account.**
 
 ```sh
-looptender init --non-interactive --name journey-$CLI --agent $CLI --account $A \
+looptender init --non-interactive --name journey-$CLI --agent $CLI --account "$A" --group journey-$CLI-a \
   --project $J/project --directory $J/loop \
   --max-sends 20 --deadline "$(date -u -v+3d +%Y-%m-%dT%H:%M:%SZ)" \
   --task "Each turn, add one line to the end of journal.md holding the next whole number, then end the turn. Change nothing else, run no other command and do not commit. This task has no end: never mark it complete and never ask for a person."
 ```
 
-The warning that the loop has a single route is expected until step 4. Leave `switch_back` out: it is off by default, and step 9 checks that default.
+`--group` names the first account's limit in this loop, so the output below reads the same whatever the account's label is. The warning that the loop has a single route is expected until step 4. Leave `switch_back` out: it is off by default, and step 9 checks that default.
 
 **4. Add the second account as the fallback, turn handoff on, and allow edits.** `--confirm-second-account` records the decision you made before you started; without it the command refuses and writes nothing.
 
 ```sh
 looptender fallbacks add -c "$C" --non-interactive --confirm-second-account \
-  --id second --agent $CLI --account $B --enable-handoff
+  --id second --agent $CLI --account "$B" --group journey-$CLI-b --enable-handoff
 ```
 
 - **Pass:** the preview shows `second` at position 1 with quota group `journey-$CLI-b`, and "Handoff: turned ON by this change, for: rate_limit". It repeats the warning about two accounts of one provider.
 
-A new account directory has no permission settings, and a headless turn cannot ask you for permission. Without this, Claude Code refuses the edit and Codex runs read-only. Add the setting to both routes; `fallbacks add` never copies it:
+A new account directory has no permission settings, and a headless turn cannot ask you for permission. An account you already use brings its own settings, hooks and tools to these turns; add the line anyway, so both routes are the same. Without this, Claude Code refuses the edit and Codex runs read-only. Add the setting to both routes; `fallbacks add` never copies it:
 
 ```sh
 perl -pi -e "s/^ +$CLI:\$/\$&\n        $RULE/" $J/loop/looptender.yaml $J/loop/fallbacks.yaml
@@ -248,9 +280,9 @@ looptender status -c "$C" | grep -E '^(reason|daemon):'
   - `status` shows a reason that starts with `stop requested`.
   - A few seconds after `archive`, the `daemon` line says `not_recorded`: the daemon has ended.
 
-Use `archive` here, not `daemon-shutdown`. That command [refuses when the configuration changed after the daemon started](operations.md#shut-down-only-the-supervisor), and step 10 changed it.
+`archive` ends the daemon and also takes the finished loop off the active lists. [`daemon-shutdown`](operations.md#shut-down-only-the-supervisor) only ends the daemon. In unreleased builds it works after step 10's edit too; up to v0.5.0 it refuses once the configuration was edited after the daemon started.
 
-Keep the account entries if you will run the journey again. Otherwise remove them with `looptender accounts disconnect`. Remove only what this run created.
+Keep the accounts you had before this run. If step 1 connected one that you do not want to keep, remove that one with `looptender accounts disconnect --id ID`. Remove only what this run created.
 
 ## How to stop at any point
 
@@ -279,9 +311,11 @@ On 2026-12-24 the steps were rehearsed for Claude Code and Codex with stand-in a
 
 - **Commands and background daemon.** Setup, two turns, a structured limit, the move, turns on the second account, switch-back and the finish ran through `start --background` in under a minute for each provider. To fit that, the check interval was 10 seconds and switch-back's two minimum times were 1 second. Each provider used 10 turns and 3 model checks.
 - **The real intervals.** The same order, with the default 5-minute checks and switch-back times, ran on a simulated clock with `tick --now`. Each provider used 9 turns and 3 model checks, and sent nothing while paused.
-- **Stand-ins for person steps.** `accounts add --selection explicit_directory` stood in for step 1's `accounts connect`. `enable` and two `tick` runs stood in for the first start, which Looptender refuses from an agent's session; `start --background` took over from there.
+- **Stand-ins for person steps.** `accounts add --selection explicit_directory` stood in for the sign-ins in step 1, which then had everyone run `accounts connect` twice. `enable` and two `tick` runs stood in for the first start, which Looptender refuses from an agent's session; `start --background` took over from there.
 
 The rehearsal corrected this page: the confirmation flag in step 4, the permission setting, the commit the agent could not make, the pauses, separate labels and folders for each provider, and `archive` at the end.
+
+The choice of listed accounts in steps 1 and 2 was added afterwards. Its commands, a signed-out entry, a missing program and the repair were run once on macOS with a stand-in Claude Code and fictional accounts, up to `validate` in step 6.
 
 Not rehearsed:
 

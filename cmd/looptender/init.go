@@ -665,7 +665,7 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 	} else {
 		switch o.agent {
 		case "cursor":
-			fmt.Fprintln(e.stdout, "Grok Build (formerly Cursor) uses the agent CLI and inherits its existing login. Separate account directories and fallbacks are unsupported.")
+			fmt.Fprintln(e.stdout, "Grok Build (formerly Cursor) uses the agent CLI and inherits its existing login. Setup writes print mode, which has no separate account directories or fallbacks; cursor.transport: acp has both, written by hand after setup (docs/cursor.md#the-acp-transport).")
 		case "antigravity":
 			fmt.Fprintln(e.stdout, "Antigravity uses the agy CLI over ACP and inherits its existing login. Separate account directories are unsupported. Fallbacks are added after setup and need a model: pass --model to init, then use looptender fallbacks add.")
 		default:
@@ -834,7 +834,7 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	}
 	var err error
 	if o.agent == "cursor" && len(o.fallbacks) > 0 {
-		return fail(errors.New("cursor does not support --fallback; configure a primary-only loop"))
+		return fail(errors.New("cursor does not support --fallback in init, which writes print mode; set up the loop, then set cursor.transport: acp by hand to use fallbacks (docs/cursor.md#the-acp-transport)"))
 	}
 	if o.agent == "antigravity" && len(o.fallbacks) > 0 {
 		return fail(errors.New("antigravity does not support --fallback in init; set up the loop, then add fallbacks with fallbacks add (antigravity.model must be set)"))

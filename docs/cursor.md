@@ -12,8 +12,8 @@ commands unchanged. The announcement says command-line and API automations using
 The Grok Build TUI is a separate terminal product. Looptender has not verified its
 new harness or added a TUI adapter. Existing version-specific evidence below does
 not certify that TUI or attachment to a desktop conversation. The announced
-`@Cursor` to `@Build` integration mention change starts **2026-12-07**; as of this
-2026-12-03 documentation update, that date is still in the future. Historical
+`@Cursor` to `@Build` integration mention change was set for **2026-12-07**;
+Looptender does not use those mentions and has not checked it. Historical
 inspection and walkthrough records retain the name used when they were recorded.
 
 The Grok Build adapter is **v0.2.0**, with offline fixture coverage. Published v0.1.5 does not contain it. Guided `init` selection and capability-aware `doctor` checks are in v0.2.0 too. One CLI version has been inspected on one platform; live provider acceptance, fallback probes, automatic limit/reset recovery and existing Grok Build IDE chat attachment remain unfinished. One authorized [live walkthrough](#live-walkthrough-c4) covered first turn, exact resume and stop on the pre-rename Cursor CLI version; permission rejection was not observable.
@@ -38,7 +38,7 @@ loop:
   limits: {max_sends: 10}
 ```
 
-Replace `example-model` with a model available to your account, or omit the model field to use Grok Build's configured default. looptender does not refresh the model catalog or select a replacement automatically. Use the existing `doctor`, `start`, `status`, `pause`, `stop`, `await-user` and `complete` commands with this configuration. Setup starts disabled until explicitly enabled or started. Guided setup discovers the `agent` executable, never the desktop `cursor` launcher. It supports private task import, optional `--with-goal`, `--model`, bounds and previews without invoking Grok Build. It rejects `--account-dir` and `--fallback`; the wizard skips unsupported account/fallback questions.
+Replace `example-model` with a model available to your account, or omit the model field to use Grok Build's configured default. looptender does not refresh the model catalog or select a replacement automatically. Use the existing `doctor`, `start`, `status`, `pause`, `stop`, `await-user` and `complete` commands with this configuration. Setup starts disabled until explicitly enabled or started. Guided setup discovers the `agent` executable, never the desktop `cursor` launcher. It supports private task import, optional `--with-goal`, `--model`, bounds and previews without invoking Grok Build. It writes the print transport and rejects `--account-dir` and `--fallback`; the wizard skips unsupported account/fallback questions.
 
 The `cursor` block accepts `cli` (default `agent`), required `workdir`, optional `model`, and optional `env` overrides. Paths follow the normal [configuration rules](configuration.md). Credentials can come from the existing Grok Build login or inherited `CURSOR_API_KEY`; `env` refuses a key-shaped name such as `CURSOR_API_KEY`, because a Looptender file never holds a key ([configuration](configuration.md#claude)). No login, account creation, credential migration or independent account-directory scheme is performed. Before the first turn, open the project once with Grok Build's own CLI and answer its workspace-trust question: in a directory Grok Build does not trust, every print-mode turn exits with an error before it starts, and looptender never passes `--trust`.
 
@@ -58,7 +58,9 @@ Once that hold is reached, fix the cause and run `keepgoing resume`. As for ever
 
 Stop uses the existing [owned cancellation channel](operations.md#owned-headless-cancellation), not a saved PID. Pause, awaiting-user and completed holds prevent further sends; pause does not cancel a running turn. In the 2026-11-13 walkthrough, one live stop ended the inspected Cursor CLI `2026.09.18-9a7762b` and the processes in the wrapper's group on macOS. That version left a separate per-project helper outside the group, which looptender did not manage. Cursor is now branded Grok Build; this observation does not establish the behavior of newer builds.
 
-## Operation ownership (unreleased)
+<a id="operation-ownership-unreleased"></a>
+
+## Operation ownership (since v0.5.0)
 
 Both observation and sending acquire an exclusive per-target
 `cursor-operation.lock` before sampling and hold it through session writes,
@@ -96,7 +98,7 @@ record, before returning idle, saving a session or invalidating version evidence
 These checks are defensive, not atomic fencing against writers that ignore the
 lock. The launch must clear the old version marker successfully (or find it
 absent); other removal failures refuse before delivery. Version lookup failure
-still yields an empty token and may launch after admission. Unreleased version
+still yields an empty token and may launch after admission. Since v0.5.0, version
 capture retains at most 128 stdout bytes and refuses overflow before parsing;
 excess output is drained under the existing command deadline. This is a retained
 capture bound; overall process memory and filesystem IO time remain separate
@@ -174,7 +176,7 @@ Also unverified: whether Grok Build advertises ACP's `auth/status` (capability `
 
 looptender never adds `--force`, `--yolo`, `--approve-mcps`, or `--trust`. Grok Build's existing workspace trust, permissions and approval configuration still apply. Print mode can edit permitted workspace files and run permitted commands; it rejects actions that require interactive approval. Existing unrestricted settings can allow more actions. This adapter does not offer an interactive permission bridge or infer a permission wait from response prose. See [Grok Build's headless permissions](https://cursor.com/docs/cli/headless).
 
-In print mode, Grok Build documents failures that emit only a nonzero exit and stderr, potentially without terminal JSON. All print-mode failures therefore remain `unknown` ([the ACP transport](#the-acp-transport) classifies a rate limit, when Grok Build's own retry state or ACP's quota capability marks the `-32003`, and a refusal); quota, reset, authentication and network text are not classified. Unknown errors use looptender's bounded retry policy and never trigger failover. A Grok Build loop cannot configure fallbacks/switch-back, and Grok Build is rejected as a fallback candidate. See [Grok Build's output schema](https://cursor.com/docs/cli/reference/output-format) and [what is missing for a probe](#why-cursor-is-not-a-fallback-candidate).
+In print mode, Grok Build documents failures that emit only a nonzero exit and stderr, potentially without terminal JSON. All print-mode failures therefore remain `unknown` ([the ACP transport](#the-acp-transport) classifies a rate limit, when Grok Build's own retry state or ACP's quota capability marks the `-32003`, and a refusal); quota, reset, authentication and network text are not classified. Unknown errors use looptender's bounded retry policy and never trigger failover. A print-mode loop cannot configure fallbacks or switch-back, and a print-mode fallback candidate is rejected; both are allowed [through ACP](#the-acp-transport). See [Grok Build's output schema](https://cursor.com/docs/cli/reference/output-format) and [what is missing for a probe](#why-cursor-is-not-a-fallback-candidate).
 
 ## What the inspected CLI exposes
 
@@ -210,7 +212,7 @@ Checked on 2026-12-11 with `grok` 1.0.106 (`f5c6f2a85b5a`) on macOS 26.4 (arm64)
 
 So on this install the command takes the shell route. It is free: it makes no model request, opens no connection, and triggers no sign-in or token refresh. It also returns no reading, so the JSON shape of a plan reading was never seen. Reaching the daemon route would mean starting Grok's background service or changing Grok's configuration. The background service reads remote settings and refreshes tokens, so that would not be a free read, and Looptender does neither.
 
-Limit detection has no structured source either. A headless run exits 1 for an authentication failure, a network error and a runtime error alike, and the `error` in its `json` output is free text. Grok's `StopFailure` hook has a `rate_limit` class, but that class also covers capacity errors (503 and 529), and using it would mean installing a hook in the person's Grok configuration. A Grok Build failure therefore stays `unknown` and never triggers failover.
+Limit detection has no structured source either. A headless run exits 1 for an authentication failure, a network error and a runtime error alike, and the `error` in its `json` output is free text. Grok's `StopFailure` hook has a `rate_limit` class, but that class also covers capacity errors (503 and 529), and using it would mean installing a hook in the person's Grok configuration. A print-mode failure therefore stays `unknown` and never triggers failover; [the ACP transport](#the-acp-transport) has a structured sign for a rate limit.
 
 <a id="grok-usage-reader"></a>
 
@@ -236,7 +238,7 @@ No reading is ever shown as a number. A failed read keeps an earlier reading wit
 
 **How often.** By default, once the Grok Build entry is bound and `grok` is found, like Antigravity, and every 15 minutes after that, or about every 5 while the account is [in use](accounts.md#usage-kept-current-by-default). The `agent` sign-in check does not gate it, because that check is of a different program's login. The reader never reads the text `grok` prints: the shell-route refusal is not told apart from any other failure, so it backs off, stops and is retried as [accounts.md](accounts.md) describes for every failure of unknown cause, and never moves work to another route. The macOS menu's own usage list still shows only Codex, Claude Code and Antigravity, but a Grok Build entry with updates on keeps the menu's reader running.
 
-**Limits.** A reading feeds the same account-usage views as the other providers: a window at 100% with a reset still ahead shows as at its limit until that reset, as other providers' readings do. It does not classify a turn's failure: a failed Grok Build turn is still `unknown` and never triggers failover.
+**Limits.** A reading feeds the same account-usage views as the other providers: a window at 100% with a reset still ahead shows as at its limit until that reset, as other providers' readings do. It does not classify a turn's failure: a failed print-mode turn is still `unknown`, and an ACP turn is classified only by [its own error rule](#the-acp-transport).
 
 <a id="why-cursor-is-not-a-fallback-candidate"></a>
 
