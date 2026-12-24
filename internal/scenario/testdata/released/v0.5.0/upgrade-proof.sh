@@ -33,6 +33,26 @@ lt() {
 }
 run() { local out=$1; shift; set +e; lt "" "$@" > "$out.out" 2> "$out.err"; echo $? > "$out.code"; set -e; }
 run_build() { local program="$inst/builds/$1/looptender"; shift; run "$@"; }
+shut_down() {
+	for _ in $(seq 20); do
+		run "$1" daemon-shutdown -c "$(c bb-active)"
+		[ "$(code "$1")" = 0 ] && return 0
+		sleep 0.5
+	done
+}
+refused_shutdowns() {
+	local build=$1 out=$2 refusals=0
+	for _ in $(seq 40); do
+		run_build "$build" "$out" daemon-shutdown -c "$(c bb-active)"
+		case "$(code "$out")" in
+		1) grep -q '^shutdown refused' "$out.err" "$out.out" -h && refusals=$((refusals + 1)) ;;
+		75) ;;
+		*) return 0 ;;
+		esac
+		[ "$refusals" -lt 5 ] || { echo 5 > "$out.refusals"; return 0; }
+		sleep 0.5
+	done
+}
 code() { cat "$1.code"; }
 json() { python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2], {'d': d}))" "$@"; }
 sends() { [ -f "$work/world/sends.jsonl" ] && wc -l < "$work/world/sends.jsonl" | tr -d ' ' || echo 0; }
@@ -92,7 +112,7 @@ run "$work/out/start-old" start --background --json -c "$(c bb-active)"
 expect "v0.5.0 daemon starts from the install layout" [ "$(code "$work/out/start-old")" = 0 ]
 expect "v0.5.0 daemon runs a check" wait_for "first check" 60 sh -c "[ \$(grep -c '\"event\":\"tick\"' '$(st bb-active)/runs.jsonl') -gt $checks_before_daemon ]"
 sleep 1
-run "$work/out/shutdown-old" daemon-shutdown -c "$(c bb-active)"
+shut_down "$work/out/shutdown-old"
 expect "v0.5.0 daemon shuts down for the backup" [ "$(code "$work/out/shutdown-old")" = 0 ]
 sleep 1
 for l in $loops; do
@@ -112,7 +132,7 @@ run "$work/out/start-fresh" start --background --json -c "$(c bb-active)"
 expect "the new build's daemon starts on the state v0.5.0 left stopped" [ "$(code "$work/out/start-fresh")" = 0 ]
 expect "that daemon runs a check" wait_for "check on new build after a stop" 60 sh -c "[ \$(grep -c '\"event\":\"tick\"' '$(st bb-active)/runs.jsonl') -gt $checks_before_fresh ]"
 sleep 1
-run "$work/out/shutdown-fresh" daemon-shutdown -c "$(c bb-active)"
+shut_down "$work/out/shutdown-fresh"
 expect "the new build shuts down the daemon it started" [ "$(code "$work/out/shutdown-fresh")" = 0 ]
 expect "the documented order sends nothing" [ "$(sends)" = "$sent_before_fresh" ]
 sleep 1
@@ -128,9 +148,9 @@ sleep 1
 sent_before_install=$(sends)
 say "sends before install: $sent_before_install (before the old daemon: $before_daemon)"
 
-run_build main "$work/out/shutdown-crossed" daemon-shutdown -c "$(c bb-active)"
+refused_shutdowns main "$work/out/shutdown-crossed"
 say "installed first: the new build's daemon-shutdown exit $(code "$work/out/shutdown-crossed"): $(cat "$work/out/shutdown-crossed.out" "$work/out/shutdown-crossed.err" | tr '\n' ' ' | cut -c1-600)"
-expect "installed first: the new build's daemon-shutdown is refused and v0.5.0 keeps running" sh -c "[ $(code "$work/out/shutdown-crossed") != 0 ] && kill -0 $old_pid"
+expect "installed first: the new build's daemon-shutdown is refused five times with exit 1 and v0.5.0 keeps running" sh -c "[ -f '$work/out/shutdown-crossed.refusals' ] && kill -0 $old_pid"
 install_build main
 expect "the daemon adopts the installed build" wait_for adopted 120 sh -c "[ \"\$(python3 -I -c \"import json;print(json.load(open('$(st bb-active)/build-adoption.json'))['outcome'])\" 2>/dev/null)\" = adopted ]"
 cp "$(st bb-active)/build-adoption.json" "$work/out/build-adoption-adopted.json"
@@ -140,9 +160,9 @@ expect "the adopted build runs a check" wait_for "check on new build" 60 sh -c "
 run "$work/out/new-status-active" status -c "$(c bb-active)" --json
 running_file "$old_pid" > "$work/out/daemon-files.txt" || true
 expect "the same process supervises after the switch, running the new build" grep -qx "$inst/builds/main/looptender" "$work/out/daemon-files.txt"
-run_build v0.5.0 "$work/out/shutdown-crossed-2" daemon-shutdown -c "$(c bb-active)"
+refused_shutdowns v0.5.0 "$work/out/shutdown-crossed-2"
 say "after the adoption: v0.5.0's daemon-shutdown exit $(code "$work/out/shutdown-crossed-2"): $(cat "$work/out/shutdown-crossed-2.out" "$work/out/shutdown-crossed-2.err" | tr '\n' ' ' | cut -c1-600)"
-expect "after the adoption: v0.5.0's daemon-shutdown is refused and the daemon keeps running" sh -c "[ $(code "$work/out/shutdown-crossed-2") != 0 ] && kill -0 $old_pid"
+expect "after the adoption: v0.5.0's daemon-shutdown is refused five times with exit 1 and the daemon keeps running" sh -c "[ -f '$work/out/shutdown-crossed-2.refusals' ] && kill -0 $old_pid"
 
 for l in $loops; do
 	run "$work/out/new-validate-$l" validate -c "$(c "$l")" &
@@ -221,7 +241,7 @@ cp "$(st bb-active)/build-adoption.json" "$work/out/build-adoption-refused.json"
 say "refusal record: $(cat "$work/out/build-adoption-refused.json")"
 install_build main
 sleep 1
-run "$work/out/shutdown-new" daemon-shutdown -c "$(c bb-active)"
+shut_down "$work/out/shutdown-new"
 expect "the new build's daemon shuts down" [ "$(code "$work/out/shutdown-new")" = 0 ]
 sleep 1
 old_accounts() {
@@ -345,7 +365,7 @@ run "$work/out/start-rollback" start --background --json -c "$(c bb-active)"
 expect "v0.5.0 daemon starts after the rollback" [ "$(code "$work/out/start-rollback")" = 0 ]
 checks_at_rollback=$(ticks)
 expect "v0.5.0 daemon checks after the rollback" wait_for "rollback check" 60 sh -c "[ \$(grep -c '\"event\":\"tick\"' '$(st bb-active)/runs.jsonl') -gt $checks_at_rollback ]"
-run "$work/out/shutdown-rollback" daemon-shutdown -c "$(c bb-active)"
+shut_down "$work/out/shutdown-rollback"
 say "sends during the rolled-back daemon: $(( $(sends) - before ))"
 
 say "--- $failures failure(s); outputs in $work/out"
