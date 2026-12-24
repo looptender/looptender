@@ -14,6 +14,8 @@ Generic process adapters retain at most 1 MiB of command stdout in v0.3.0. Overf
 
 **Version guide: CLI [v0.5.0](https://github.com/looptender/looptender/releases/tag/v0.5.0) + BB plugin v0.6.0 (macOS menu app 0.3.0, source only), from the same tag; alpha.** It is distributed under the [Sustainable Use License 1.0](../LICENSE). Its [release notes](releases/v0.5.0.md) say what is new, what changes on upgrade and how to go back to v0.4.0, which is not a simple downgrade because saved state moves one way. Release evidence is [recorded here](release-verification.md#v050-release-preparation); the earlier [v0.4.0 notes](releases/v0.4.0.md) and [v0.4.0 evidence](release-verification.md#v040-release-and-package-evidence) stay as they were. Check `looptender version` (or `keepgoing version`) for the installed package. Installing a release does not upgrade a separately deployed supervisor executable or install the BB plugin or macOS companion.
 
+**Next release, not published:** v0.6.0, with BB plugin v0.7.0 and macOS menu app 0.4.0 ([draft notes](releases/v0.6.0.md)). Its journey of moving to a second account at a usage limit and returning is fixture-tested only for Codex.
+
 v0.3.0 adds `looptender session reset` to deliberately forget a saved Claude Code, Codex or resumable defined-agent session. It sends nothing and clears no hold; see [reset behavior and refusals](operations.md#starting-a-new-conversation-on-purpose).
 
 v0.3.0 CLI `pause` can preserve malformed control bytes in a restrictive freeze on macOS/Linux. Ownership remains unknown and no repair or resume is available. Windows refuses this operation. See [damaged-control limits](operations.md#damaged-control-pause-freeze).

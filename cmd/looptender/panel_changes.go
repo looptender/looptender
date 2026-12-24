@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -653,7 +654,7 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 			if line := spentSendAllowanceLine(entry.StateDir, cfg.Loop.Limits.MaxSends); line != "" {
 				p.Lines = append(p.Lines, txt(line))
 			}
-			if line := progressRenewalLine(cfg, ctl); line != "" {
+			if line := progressRenewalLine(runtime.GOOS, cfg, ctl); line != "" {
 				p.Lines = append(p.Lines, txt(line))
 			}
 		}

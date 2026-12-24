@@ -976,9 +976,11 @@ A check holds the loop for a person when a per-episode allowance is spent: the r
 | --- | --- |
 | the re-prompt count and its `errors.backoff` clock | `loop.limits.max_sends`: sends used stay used |
 | the nudge count, and the silent-retry clock of a loop without Git tracking | `loop.limits.deadline`: an absolute time |
-| rejected handoff and switch-back brief counts, and handoffs put off for lack of time (these on every `resume`, whatever was held) | `loop.limits.no_progress_timeout`: the ledger of the last Git change |
+| rejected handoff and switch-back brief counts, and handoffs put off for lack of time (these on every `resume`, whatever was held) | `loop.limits.no_progress_timeout`: the ledger of the last Git change, except when [a person resumes a loop held at this limit](#a-persons-resume-renews-the-no-progress-limit) |
 | attempts of a lane-error notice that was given up (on every `resume`) | the new-conversation cap (`loop.limits.max_new_threads`) and its spacing |
 | | the count of turn retries the provider answered with nothing to do |
+
+The no-progress exception covers only a person's Resume of a loop held at that limit: from Studio, a paired device or Telegram, or from an ordinary terminal or the menu, outside BB. A resume from a BB thread, a supervised session or a process one started, or an owning thread's self-resume, does not renew the limit. Windows has [fewer ways](#the-no-progress-limit-on-windows). [The full rules](#a-persons-resume-renews-the-no-progress-limit).
 
 The idle spacing count is separate from these episodes. It starts over on every `resume`, whatever was held, because any control change does; that is how a loop held under `idle_spacing.hold_after` (v0.4.0) is woken again at the next check with its count at zero. That hold is not a per-episode hold: resuming it starts no new error episode, and `max_sends` and the other loop-wide limits are not refunded.
 
@@ -1007,7 +1009,7 @@ Three optional limits apply across turns, targets, restarts and resume. Each per
 | --- | --- | --- |
 | [`max_sends`](#total-send-allowance) | automatic send attempts of every kind, including failed ones | progress, turn completion, handoff, restart, resume |
 | [`deadline`](#loop-deadline) | host-clock time against an absolute cutoff | restart, resume, retarget; only editing the configured value moves it |
-| [`no_progress_timeout`](#no-progress-timeout) | host-clock time since the Git fingerprint last changed; in v0.2.0, less [time in which nothing could run](#a-long-time-offline) | turn completion, recovery, handoff, restart, resume |
+| [`no_progress_timeout`](#no-progress-timeout) | host-clock time since the Git fingerprint last changed; in v0.2.0, less [time in which nothing could run](#a-long-time-offline) | turn completion, recovery, handoff, restart, or a resume, except [a person's Resume of a loop held at this limit](#a-persons-resume-renews-the-no-progress-limit), which starts a new period |
 
 `max_sends` is the only count-based bound on total sends. The two time limits bound how long checks continue, so the number of sends they allow depends on the check interval. `no_progress_timeout` also needs Git to be a meaningful progress signal for the task.
 
@@ -1100,7 +1102,7 @@ The ledger is independent of diagnostic history, target identity and per-turn re
 The control record provides the start of the current hold. When a control changes during a hold, Looptender records the interval in private `progress-holds.json`. Adjacent intervals join. The last 64 intervals are retained. Each Git check carries forward excluded time in `progress.json` as `heldNs` and counts only intervals since the previous observation. A missed check or network outage cannot exclude the same time twice. A verified Git change starts its own count. A lane extension counts from the lane's activity and still excludes later time on hold. Control changes can still proceed if the interval record cannot be saved. If saving the control itself fails, the interval it extended may lose its credit. Missing, invalid or discarded intervals give no extra time, and neither does a control record dated more than a minute after the check, as after a corrected clock jump. Older builds ignore these credits, and their next Git check removes `heldNs`, so after a rollback the excluded time counts again and the loop may hold at once. An upgrade cannot recover a hold already charged by an earlier check.
 
 <a id="a-persons-resume-renews-the-no-progress-limit"></a>
-**A person's Resume renews the limit (unreleased, offline fixtures).** When a person resumes a loop held at this limit, a new period of the configured length starts at the Resume. The loop holds again after that period unless Git changed. A person's Resume is one from Studio, a paired device or Telegram, or `resume` (also with `--await-user-only` or `--keep-stop`), `reply --resume`, `client resume` or `client apply resume` run from an ordinary terminal or the menu, outside BB. On Windows, and wherever the calling processes cannot be inspected, a terminal resume is not recognised as a person's: use Studio.
+**A person's Resume renews the limit (unreleased, offline fixtures).** When a person resumes a loop held at this limit, a new period of the configured length starts at the Resume. The loop holds again after that period unless Git changed. A person's Resume is one from Studio, a paired device or Telegram, or `resume` (also with `--await-user-only` or `--keep-stop`), `reply --resume`, `client resume` or `client apply resume` run from an ordinary terminal or the menu, outside BB. Where the calling processes cannot be inspected, as on Windows, a terminal resume is not recognised as a person's; see [the limit on Windows](#the-no-progress-limit-on-windows).
 
 - **What never renews it:** a resume from a BB thread, a supervised session or any process started by one; an owning thread's self-resume; `await-user --withdraw`; `transfer --take-over`; and the end of a `wait`. These are cooperative checks, as for the other person-only steps. Where such a resume still clears the hold, it says the limit was not renewed, and the next check holds the loop again unless Git changed.
 - **Which holds count:** the last check that verified Git must have found the timeout reached, by the timeout configured now, and the loop must be awaiting a person without a question of its own thread. Any other resume leaves the elapsed time as it was.
@@ -1108,6 +1110,17 @@ The control record provides the start of the current hold. When a control change
 - **Unchanged:** `max_sends`, the deadline, the other limits and the lane extensions already used. With `progress.lanes`, the new period starts from the Resume, so a lane that finished before it no longer extends the timer.
 
 The renewal is saved in `progress.json` before the hold is cleared, so a restart keeps it, and a Resume that cannot save it changes no control. The format does not change: `changedAt` stays the last Git change, `heldNs` grows by the time spent, and `observedAt` becomes the time of the Resume. An older build that ignores `heldNs` counts from `changedAt` again and holds the loop at its next check.
+
+<a id="the-no-progress-limit-on-windows"></a>
+**On Windows, only Telegram's Resume renews the limit** (unreleased, fixture-tested). Studio does not start there, no device can be paired there, and a terminal resume is not recognised as a person's. Resume from the paired [Telegram](telegram.md) chat counts. It needs `looptender telegram poll` running in an ordinary terminal, because the background service is only for macOS and Linux. The poller itself has not been tried on Windows.
+
+Without Telegram, do one of these and then run `looptender resume -c <config>`. None of them renews the limit, but the loop continues:
+
+- **Raise the timeout.** Set `loop.limits.no_progress_timeout` above the time already used, plus the time you want to give. The count still runs from the last Git change, without the time on hold. A timeout below the time already used holds the loop again at the next check.
+- **Remove the timeout.** The loop then has no limit of this kind, so keep a deadline or `max_sends`.
+- **Commit useful work** in one of the `progress.repositories`. The next check sees the Git change and starts the count again.
+
+A running daemon reads the edited configuration at its next check.
 
 **Lane activity with `progress.lanes` (opt-in).** Since v0.5.0, fixture-tested only. A coordinator does not commit in its own checkout; its lanes do. With `progress.lanes: true`, when the timeout is reached, lane activity within the last timeout may extend it: a direct lane the adapter lists (BB) that appears already working or goes from working to idle, or a [Looptender lane](native-lanes.md) started or settled without error. The timer then counts from that activity. At most `progress.lane_extensions` (default 3) extensions are allowed before Git progresses again, so the loop runs at most that many more timeouts without Git progress and then holds as without the key. Git progress is what resets the timer: a check whose fingerprint differs from the previous check's for the same repository list. An edit to the list renews nothing; the next movement in the new list does. Stall nudges and the hung-turn rule still count from the last Git progress, not from an extension. A lane in error, a lane that is only working, a lane woken by the coordinator before its turn ends, and an unarchived lane do not count.
 

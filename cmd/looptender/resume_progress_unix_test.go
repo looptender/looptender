@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -295,6 +296,45 @@ func TestResumeIsRefusedWhenTheProgressLimitCannotBeRenewed(t *testing.T) {
 	}
 }
 
+func TestUnrenewedResumeContinuesAfterALongerProgressTimeoutOrGitProgress(t *testing.T) {
+	for _, tc := range []struct {
+		name, limit string
+		commit      bool
+		held        bool
+	}{
+		{name: "same timeout", limit: "1h", held: true},
+		{name: "longer than the time used", limit: "5h"},
+		{name: "longer but already used", limit: "90m", held: true},
+		{name: "removed", limit: "0s"},
+		{name: "Git changed", limit: "1h", commit: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, dir := spentProgressFixture(t)
+			holdAtProgressLimit(t, f, dir)
+			withReplyChain(t, true)
+			body, err := os.ReadFile(f.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, f.cfg, strings.Replace(string(body), "no_progress_timeout: 1h", "no_progress_timeout: "+tc.limit, 1), 0600)
+			if tc.commit {
+				cfg, err := config.Load(f.cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				gitOut(t, cfg.Loop.Progress.Repositories[0], "-c", "user.name=Example", "-c", "user.email=person@example.com", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "test: example progress")
+			}
+			if code, _, errs := f.run("resume"); code != exitOK {
+				t.Fatal(errs)
+			}
+			f.run("tick")
+			if held := ctlOf(t, f).AwaitingUser; held != tc.held {
+				t.Fatalf("held %t, want %t", held, tc.held)
+			}
+		})
+	}
+}
+
 func TestRegisteredResumeRenewsTheProgressLimitForAPersonOnly(t *testing.T) {
 	for _, tc := range []struct {
 		name, origin, caller, marker string
@@ -356,7 +396,7 @@ func TestStudioSaysWhatResumeDoesAtTheProgressLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if line := progressRenewalLine(cfg, ctlOf(t, f)); line != "The time limit without Git progress was reached. Resume continues with a fresh limit of 1 h." {
+	if line := progressRenewalLine(runtime.GOOS, cfg, ctlOf(t, f)); line != "The time limit without Git progress was reached. Resume continues with a fresh limit of 1 h." {
 		t.Fatalf("review: %q", line)
 	}
 	now := time.Now()
@@ -367,7 +407,7 @@ func TestStudioSaysWhatResumeDoesAtTheProgressLimit(t *testing.T) {
 	if code, _, errs := f.run("resume"); code != exitOK {
 		t.Fatal(errs)
 	}
-	if line := progressRenewalLine(cfg, ctlOf(t, f)); line != "" {
+	if line := progressRenewalLine(runtime.GOOS, cfg, ctlOf(t, f)); line != "" {
 		t.Fatalf("offered after the renewal: %q", line)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -1325,7 +1326,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 				fmt.Fprintf(w, "           excluded %s paused or awaiting a person, or from before a person's Resume renewed the limit\n", a.Held.Round(time.Second))
 			}
 			if a.Due {
-				fmt.Fprintf(w, "           once a check holds the loop for this limit, a person's Resume continues it with a fresh limit of %s\n", dockLimitDuration(a.Timeout))
+				fmt.Fprintf(w, "           %s\n", progressRenewal(runtime.GOOS, dockLimitDuration(a.Timeout)).status)
 			}
 		}
 	}

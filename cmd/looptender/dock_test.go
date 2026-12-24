@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -676,7 +677,7 @@ func TestDockRoutesAreCappedAndKeyedByAccount(t *testing.T) {
 	}
 	long := dockNow.Add(-54 * time.Hour)
 	limits = dockLimits(&statusOut{ProgressAllowance: &progressAllowanceStatus{Timeout: "24h0m0s", ChangedAt: &long, Due: true}}, dockNow)
-	if len(limits) != 1 || limits[0].Phrase != "2 days 6 h of 24 h" || !limits[0].Reached || limits[0].Effect != dockNoProgressLimitEffect+"24 h." {
+	if len(limits) != 1 || limits[0].Phrase != "2 days 6 h of 24 h" || !limits[0].Reached || limits[0].Effect != progressRenewal(runtime.GOOS, "24 h").effect {
 		t.Errorf("%+v", limits)
 	}
 	for d, want := range map[time.Duration]string{40 * time.Second: "1 min", 90 * time.Minute: "1 h 30 min", 54 * time.Hour: "2 days 6 h", 48 * time.Hour: "2 days", -time.Hour: "0 min"} {
