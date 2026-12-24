@@ -43,6 +43,7 @@ jobs:
       run_checks: ${{ steps.plan.outputs.run_checks }}
       run_bb_plugin: ${{ steps.plan.outputs.run_bb_plugin }}
       run_windows: ${{ steps.plan.outputs.run_windows }}
+      run_windows_dock: ${{ steps.plan.outputs.run_windows_dock }}
       run_swift: ${{ steps.plan.outputs.run_swift }}
       run_smoke: ${{ steps.plan.outputs.run_smoke }}
       run_macos_race: ${{ steps.plan.outputs.run_macos_race }}
@@ -183,7 +184,7 @@ jobs:
   windows-acl:
     name: Windows access diagnostics (storage and controls)
     needs: plan
-    if: needs.plan.outputs.duplicate != 'true' && needs.plan.outputs.run_windows != 'false'
+    if: needs.plan.outputs.duplicate != 'true' && needs.plan.outputs.run_windows_dock != 'false'
     runs-on: windows-2022
     permissions:
       contents: read

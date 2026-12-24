@@ -10,7 +10,7 @@ JOB_PLAN_FLAGS = {
     'checks': 'run_checks',
     'bb-plugin': 'run_bb_plugin',
     'rollback-release': 'run_checks',
-    'windows-acl': 'run_windows',
+    'windows-acl': 'run_windows_dock',
     'windows-tasks': 'run_windows',
     'windows-runs': 'run_windows',
     'windows-processes': 'run_windows',

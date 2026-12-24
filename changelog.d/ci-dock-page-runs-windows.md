@@ -1,0 +1,1 @@
+- A pull request that changes only the panel's page files now also runs the Windows CI job with the `dock` tests when it changes `index.html`, `dock.js` or `routes-help.html`, which only the Windows program contains. It ran no Windows job before.

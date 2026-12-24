@@ -13,7 +13,7 @@ SCOPE = "steps.scope.outputs.scope != 'docs'"
 
 JOB_FLAGS = {
     'bb-plugin': 'run_bb_plugin',
-    'windows-acl': 'run_windows',
+    'windows-acl': 'run_windows_dock',
     'windows-tasks': 'run_windows',
     'windows-runs': 'run_windows',
     'windows-processes': 'run_windows',
