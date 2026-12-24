@@ -111,6 +111,7 @@ type savingsContext struct {
 type savingsResets struct {
 	Availability string         `json:"availability"`
 	Reason       string         `json:"reason,omitempty"`
+	Partial      bool           `json:"partial"`
 	Items        []savingsReset `json:"items"`
 	Text         string         `json:"text"`
 }
@@ -184,7 +185,7 @@ func describeSavings(journal *incident.Journal, spaced savingsSpaced, rollup *st
 	if journal != nil {
 		out.Sends.ContextBlocks, out.Sends.ContextBytes = &blocks, &contextBytes
 	}
-	out.Resets = savingsResetsOf(resets, rec, out.History)
+	out.Resets = savingsResetsOf(resets, rec, out.History, out.resetsPartial)
 	out.Estimate = savingsEstimateOf(out.WithheldWakes, countsHistory.Partial, rec, from, now)
 	if countsHistory.Reason == savingsRangeReason {
 		out.WithheldWakes.Text = savingsRangeText
@@ -678,12 +679,13 @@ func savingsResetHistoryPartial(j *incident.Journal, from, now time.Time) bool {
 	return false
 }
 
-func savingsResetsOf(resets []savingsReset, rec *state.ContextRecord, h savingsHistory) savingsResets {
+func savingsResetsOf(resets []savingsReset, rec *state.ContextRecord, h savingsHistory, partial bool) savingsResets {
 	out := savingsResets{Availability: h.Availability, Reason: h.Reason, Items: []savingsReset{}}
 	if h.Availability != "recorded" {
 		out.Text = "unavailable; incidents.json could not be read"
 		return out
 	}
+	out.Partial = partial
 	for _, r := range resets {
 		if rec != nil {
 			for i := range rec.Recent {
@@ -699,6 +701,9 @@ func savingsResetsOf(resets []savingsReset, rec *state.ContextRecord, h savingsH
 	}
 	if len(out.Items) == 0 {
 		out.Text = "none in the period"
+		if partial {
+			out.Text = "none in the available history; some reset records may be missing"
+		}
 		return out
 	}
 	parts := make([]string, 0, len(out.Items))
@@ -706,6 +711,9 @@ func savingsResetsOf(resets []savingsReset, rec *state.ContextRecord, h savingsH
 		parts = append(parts, fmt.Sprintf("%s by %s, before %s, after %s", when(r.At), r.By, savingsReading(r.Before), savingsReading(r.After)))
 	}
 	out.Text = strings.Join(parts, "; ")
+	if partial {
+		out.Text = "at least " + dockPlural(len(out.Items), "reset", "resets") + ": " + out.Text
+	}
 	return out
 }
 

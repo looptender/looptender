@@ -128,7 +128,9 @@ cursors and Panel freshness/coverage. It requires the matching BB plugin (v0.5.0
 no new service or model request is added. Installed acceptance and
 subscription-quota savings remain unverified; estimates disclose their baseline,
 coverage and author-attested quality/cache conditions. The file reader currently
-supports macOS/Linux; other platforms show evidence unavailable.
+supports macOS/Linux; other platforms show evidence unavailable. In unreleased
+source, [`looptender status`](operations.md#savings-figures) prints the same lines
+in its text output; before, they were only on the Panel and in `status --json`.
 
 ### Takeover when a usage limit hits
 

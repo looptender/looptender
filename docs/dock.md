@@ -1008,6 +1008,10 @@ BB Codex record and labels source, configured primary-thread scope, freshness,
 last read outcome and bounded coverage. Imported exports stay intact. Empty or
 unsupported sources do not become zero usage, and no baseline estimate is created.
 
+In unreleased source, `looptender status -c example.yaml` prints the
+[same lines](operations.md#savings-figures) for one loop. Studio does not show
+them.
+
 ### Explicit automatic account usage
 
 Accounts offers **Poll usage…** and **Pause usage updates…** in a panel

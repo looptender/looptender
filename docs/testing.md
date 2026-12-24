@@ -832,10 +832,10 @@ API checks leave browser, installed and live acceptance open.
 
 ## Classic diagnostics outside Studio
 
-Run the two comparisons on fictional local records.
+Run the three comparisons on fictional local records.
 
 ```sh
-go test -count=1 ./cmd/looptender -run '^TestClassic(SavedPRAndRunsDelivery|UsageParity)$'
+go test -count=1 ./cmd/looptender -run '^TestClassic(SavedPRAndRunsDelivery|UsageParity|UsageDetailsOutsideClassic)$'
 ```
 
 - `TestClassicSavedPRAndRunsDelivery` compares the selected classic loop's
@@ -850,9 +850,18 @@ go test -count=1 ./cmd/looptender -run '^TestClassic(SavedPRAndRunsDelivery|Usag
   withheld wakes. Both views show one wake sent and context readings
   rising from 12,000 to 48,000 tokens. Neither exposes the fictional prompt
   or treats context occupancy alone as measured consumption.
+- `TestClassicUsageDetailsOutsideClassic` (macOS and Linux) puts the remaining
+  Usage details of one loop on one fixture and compares classic with `status`
+  and with Studio's diagnostics and device activity. The fixture has seven
+  spaced wakes, two session resets with the context before and after, a
+  measurement export with one controlled pair, eight withheld wakes for seven
+  reasons, pruned history, and context readings on two UTC days, one of them
+  estimated. The device totals add a second loop with readable history and two
+  without, which neither page counts.
 
-These checks cover selected values. They do not test browser rendering,
-totals across loops, imported measurements, installed builds or live providers.
+These checks cover selected values. They do not test browser rendering, spaced
+wakes or measurements in Studio (it shows neither), installed builds or live
+providers.
 
 ## Studio diagnostics for one loop
 
