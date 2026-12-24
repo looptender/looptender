@@ -1583,8 +1583,11 @@ Rules:
   `confirmStrongerRoute` only when it asked.
 - **Bounded handoff and unknown outcomes.** Destination routes must be enabled
   routes configured on the loop or in `routes.yaml`. A metered route never
-  starts a successor lane. `GET api/v2/routes` says which routes can, as
-  [`startsLane`](#routes). When `spawnSuccessor` is
+  starts a successor lane. With `spawnSuccessor`, `prepare` also refuses
+  (`400`) a route the loop's lane provider or lane Git setting does not allow,
+  by the check the lane start itself makes. `confirm` checks again before it
+  records anything and returns `review_again` if the settings changed.
+  `GET api/v2/routes` says which routes can, as [`startsLane`](#routes). When `spawnSuccessor` is
   enabled, parent loop holds, `lanes enable`, `max-active`, `max-per-day`,
   record limits, and load admission are enforced; an unconfirmed successor start
   holds the successor lane as `unknown`, marks the checkpoint `uncertain`, and
@@ -2465,18 +2468,22 @@ without side effects on `GET`.
   - `false` means `prepare` refuses the route: a conversation route, a disabled
     or metered one, an agent this build runs no lanes on, a Codex route whose
     sandbox or extra arguments a lane may not have, or a standard route that is
-    not headless Claude Code. The reason is not given here; `prepare` states it.
+    not headless Claude Code. On a loop's rows it also means the loop's lane
+    settings refuse the route: another lane provider, or lane Git that cannot
+    be set up for it. The reason is not given here; `prepare` states it.
   - Absent means it could not be worked out, for example when the loop's
-    configuration is not the one registered, or when the route's ID would reach
-    a standard route of the same name because the loop's own is off. It is not
-    a `false`.
-  - A `standard.routes` row answers for the standard route itself. When a loop
+    configuration is not the one registered, when its lanes record cannot be
+    read, or when the route's ID would reach a standard route of the same name
+    because the loop's own is off. It is not a `false`.
+  - A `standard.routes` row is shared by every loop, so it answers for the
+    route alone and never for a loop's lane settings: `prepare` can still
+    refuse it on a loop whose lanes run on another provider. When a loop
     has an enabled route with the same ID, `prepare` uses the loop's, so that
     loop's row is the one that counts.
-  - `true` is about the route only. The loop's holds, whether lanes are
-    enabled, their provider and Git setting, their caps, and machine load are
-    judged at `prepare` or `confirm`, and `prepare` does not check the lanes'
-    provider or Git setting.
+  - While lanes are off, a loop's rows answer for the route alone, because its
+    lane settings are chosen when lanes are enabled.
+  - The loop's holds, whether lanes are enabled, their caps and machine load
+    are not part of the answer; `prepare` judges them.
   - It is served remotely too, as the bare answer: no argument, path or reason.
   - The shared schema gains it with the Studio change.
 - `GET api/v2/routes/preview` evaluates the pure failover planner
