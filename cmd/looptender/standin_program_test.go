@@ -5,16 +5,19 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/looptender/looptender/internal/testexec"
 )
 
 func standInProgram(t *testing.T, dir, name string) string {
 	t.Helper()
-	text := "#!/bin/sh\nexit 0\n"
-	if runtime.GOOS == "windows" {
-		name, text = name+".bat", "@exit /b 0\r\n"
-	}
 	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, []byte(text), 0o700); err != nil {
+	if runtime.GOOS != "windows" {
+		testexec.Script(t, path, "#!/bin/sh\nexit 0\n")
+		return path
+	}
+	path += ".bat"
+	if err := os.WriteFile(path, []byte("@exit /b 0\r\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return path
