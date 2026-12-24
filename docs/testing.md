@@ -400,7 +400,8 @@ ran and passed all eight refusal cases on `0316b779`.
 Both commands exited 1 and left the damaged bytes unchanged. Neither Stop
 nor Pause took effect. The three `KNOWN FAILURE` markers on Pause track
 only the missing Windows freeze. The [direct helper test](#damaged-control-freeze-fixtures-v040)
-runs in a separate job. Full macOS and Windows scenario runs remain open.
+runs in a separate job. The full suite also runs weekly on
+[Linux ARM](#native-linux-arm-run). Full macOS and Windows scenario runs remain open.
 
 ### Full suite on Windows
 
@@ -428,9 +429,14 @@ Linux and gains a drive on Windows. Use it wherever a path must be absolute.
 With that, 83 of the 87 pass on Windows. Three go on to fail a file mode check,
 and one needs an accounts catalog that v0.5.0 wrote on Windows.
 
-The rest assume file modes, signals, program names without `.exe`, unescaped
-paths in JSON, or that an open file can be removed. Skip a test on Windows only
-for a behaviour documented as unsupported, and name it in the skip message.
+Fourteen of the 20 defect failures had one cause: a cleared record stayed
+unreadable, because its `.present` marker was left behind. That is fixed, and all
+14 pass on Windows.
+
+The remaining POSIX assumptions are about file modes, signals, program names
+without `.exe`, unescaped paths in JSON, and removing an open file. Skip a test
+on Windows only for a behaviour documented as unsupported, and name it in the
+skip message.
 
 A weekly run needs, in this order:
 
@@ -1334,6 +1340,32 @@ These results come from runs of the full bundle. A VM result covers that configu
 | macOS 26, Apple silicon | `go test -race ./...` | all packages pass | live provider/service/UI acceptance |
 | Ubuntu 26.04 LTS ARM64 | test bundle in a Parallels VM, run as an ordinary user | all 18 test packages pass, including end-to-end, headless runner, and lock tests | x86-64 |
 | Windows 11 Arm (build 26300) | test bundle in a Parallels VM | all 18 test packages pass, including the Windows lock and the headless runner's lifecycle, error, and stop tests | the end-to-end CLI tests (POSIX only), x64 |
+
+### Native Linux ARM run
+
+The [Linux ARM workflow](../.github/workflows/linux-arm.yml) runs on Sundays and by hand, on `ubuntu-24.04-arm`, a hosted runner GitHub lists as [free for public repositories](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories). It is not a required check and does not run on pull requests. Every job first requires an `aarch64` machine and an `arm64` Go toolchain. Four jobs run in parallel:
+
+- `Tests (command)`, `Tests (packages)` and `Tests (scenario)` run `cmd/looptender`, the full scenario suite and every other Go package, without the race detector. The step fails if a package is in no share or in two.
+- `Release smoke` builds the release archives with `scripts/build-release.sh`, unpacks `linux/arm64`, and runs `smoke-release.py`, `smoke-memory-package.py --archives` and `smoke-recovery.py --include-cursor` on its executable.
+
+It neither restores nor saves a cache. The Go caches of the other workflows are keyed by operating system only, so an ARM cache would share their prefix. The repository was already at its 10 GB limit on 2026-12-24, and GitHub removes a cache unused for 7 days, so a weekly run would rarely find one. Without a cache the slowest job took 13 minutes against a limit of 45.
+
+**First run, 2026-12-24.** [Run 51611609070](https://github.com/looptender/looptender/actions/runs/51611609070) passed all four jobs. It ran from a temporary branch, since deleted, that added only a push trigger to this workflow on top of `main` at `4d8873e7a`. No product code or test needed a change for ARM.
+
+| Job | Passed | Failed | Skipped | Job time |
+| --- | --- | --- | --- | --- |
+| [Tests (command)](https://github.com/looptender/looptender/actions/runs/51611609070/job/159525068228) | 3,597 | 0 | 34 | 13 min 6 s |
+| [Tests (packages)](https://github.com/looptender/looptender/actions/runs/51611609070/job/159525068749) | 3,938 | 0 | 12 | 3 min 12 s |
+| [Tests (scenario)](https://github.com/looptender/looptender/actions/runs/51611609070/job/159525068605) | 88 | 0 | 0 | 6 min 44 s |
+| [Release smoke](https://github.com/looptender/looptender/actions/runs/51611609070/job/159525068734) | all three scripts | none | none | 5 min 44 s |
+
+The counts are top-level tests. The skipped tests are subprocess helpers, tests for another platform or a case-insensitive disk, and tests that need an input this run does not give them: jsdom or TypeScript, the previous release, a Traceweave checkout, a browser fixture or a live provider.
+
+**Control.** [Run 51611617810](https://github.com/looptender/looptender/actions/runs/51611617810) had one deliberately failing test in `internal/decide` and one in `internal/scenario`. `Tests (packages)` and `Tests (scenario)` failed, each naming its broken test; the other two jobs passed.
+
+These are fixtures and stand-ins on a hosted machine, not a live check, so they support [Tier 2](evidence.md#how-support-tiers-work) at most. The race detector, the BB plugin tests and the rollback check do not run on ARM. No device, service, reboot or provider was tested.
+
+### What the full workflow runs
 
 The full workflow runs the Go suite on Ubuntu x86-64, selects native macOS tests, cross-compiles for Windows and runs selected diagnostics, control/storage, transfer and startup tests plus [takeover, loop lifecycle and damaged-control scenarios](#native-scenario-coverage-t4) on Windows, in four jobs: `Windows access diagnostics (storage and controls)`, `Windows access diagnostics (tasks and setup)`, `Windows access diagnostics (adapters, accounts and runs)` and `Windows access diagnostics (processes)`. None of them is the full Go suite, which [does not pass on Windows yet](#full-suite-on-windows). Cite the specific Actions run and jobs when reporting results.
 
@@ -2850,9 +2882,18 @@ script test suites in addition to the Go and continuity suites:
 - `python3 -m unittest scripts/upstream-canary-test.py` runs on Ubuntu Linux,
   verifying the upstream drift canary offline.
 
-Live GitHub release URL downloads, native `docker buildx` builds, live
-container runtime execution, and live upstream network probes remain separate
-from these offline CI checks.
+Live GitHub release URL downloads and live upstream network probes remain
+separate from these offline CI checks.
+
+The `Container` workflow (`.github/workflows/container.yml`) is separate and not
+a required check. It builds the container image natively on hosted
+`linux/amd64` and `linux/arm64` runners and runs
+`packaging/container/runtime-test.py` against it with a stand-in agent and no
+network, on pull requests that change `packaging/container`, weekly and by hand.
+Each run ends with a control: an image without `tini` must fail the reaping
+check and nothing else. [What it checks](../packaging/container/README.md#checks-in-a-real-container)
+is listed with the recipe. It does not cover a machine restart, a published
+image or a real provider.
 
 ## Fixture provenance
 
