@@ -117,9 +117,6 @@ func TestAStuckHolderIsNamedWithWhatToDo(t *testing.T) {
 }
 
 func TestAClaimEndsWithItsProcess(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("uses a Unix helper")
-	}
 	dir := t.TempDir()
 	id := Identity{Kind: "bb", ID: "thr_example_one"}
 	if os.Getenv("KEEPGOING_SESSION_HELPER") == "1" {
@@ -147,6 +144,9 @@ func TestAClaimEndsWithItsProcess(t *testing.T) {
 	}
 	if _, err := Take(dir, id, Holder{Loop: "example-loop-b", PID: os.Getpid()}); err == nil {
 		t.Fatal("taken while the helper held it")
+	}
+	if h := Peek(dir, id); h == nil || h.PID != cmd.Process.Pid {
+		t.Fatalf("a live holder was not believed: %+v", h)
 	}
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()
