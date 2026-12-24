@@ -7,6 +7,45 @@ original spelling; see the [naming and compatibility boundary](cursor.md).
 
 Release preparation and live compatibility are separate evidence. A successful fixture run does not certify a provider login, paid turn, installed service, or a five-minute onboarding experience.
 
+## v0.6.0 release rehearsal
+
+**Rehearsed on 2026-12-24 (UTC), before the freeze. This is not a release record.** Nothing was tagged, published, signed or installed. The source is `main` at `c54fd6af`, which passed merge-queue [Checks run 51573127531](https://github.com/looptender/looptender/actions/runs/51573127531). The archives carry the version `v0.0.0-rehearsal.c54fd6afa79c`. All loops were fictional, the agents were stand-ins, and every home was a scratch directory. The [plan](releases/v0.6.0-plan.md#6-tag-time-steps) repeats these steps on the final candidate.
+
+**The workflow's test run.** The job [Build and check, as release.yml](https://github.com/looptender/looptender/actions/runs/51587797565/job/159445410617) ran on `ubuntu-24.04` from a throwaway branch. It checked out `c54fd6af` and ran the build job's steps with the limits `release.yml` had at the time and no Go cache. Every step passed.
+
+| Part | Time | Limit | Margin |
+| --- | --- | --- | --- |
+| Whole job | 27 min 18 s | 35 min | 7 min 42 s |
+| `go test -timeout 20m ./...` | 18 min 54 s | none of its own | |
+| `cmd/looptender`, the slowest package | 902.4 s | 1,200 s | 297.6 s |
+| `internal/scenario` | 530.5 s | 1,200 s | 669.5 s |
+| `internal/supervise` | 255.6 s | 1,200 s | 944.4 s |
+| `internal/adapter/runner` | 94.5 s | 1,200 s | 1,105.5 s |
+| `internal/adapter/conformance` | 85.2 s | 1,200 s | 1,114.8 s |
+| `build-release.sh` | 6 min 53 s | none of its own | |
+
+This is one run. The [last v0.5.0 rehearsal](#v050-release-preparation) took 22 min 18 s, with `cmd/looptender` at 625.5 s, and that package varied by about 100 s between runs. The limits in `release.yml` are therefore raised to 30 minutes a package and 50 a job. The rehearsal did not run with the new limits.
+
+**Archives.** `scripts/build-release.sh` with Go 1.27.5 built all six on macOS arm64.
+- The memory resource and third-party notice checks passed, all six checksums matched, each archive held exactly the six [required files](#archive-contents-and-packaging-from-the-next-release), and both Windows ZIPs passed their integrity check.
+- The macOS arm64 executable has SHA-256 `0d81a882…3ab51`. The macOS and Linux executables built on a Linux runner from the same commit were byte-identical to the local ones.
+- Both macOS executables carry a minimum of macOS 13.0 (`LC_BUILD_VERSION`), as the [draft notes](releases/v0.6.0.md#upgrading-from-v050) say.
+- On macOS arm64, `smoke-release.py` passed all six setups, `smoke-memory-package.py --archives` passed 5 tests and verified all six targets, and `smoke-recovery.py --include-cursor` passed all five journeys. The scratch homes held no files afterwards. The CI job ran the same three scripts on Linux amd64, without `--include-cursor`, and they passed.
+
+**State format 12, incident journal schema 15.** The format comes from the archive executable's own `__adopt-build --probe`, and the schema from the journals of five loops after that executable had checked them.
+
+**Upgrade from the published v0.5.0 and back, with the archives' executables.** 107 checks passed and none failed on macOS arm64, and the same on Linux amd64 in [CI](https://github.com/looptender/looptender/actions/runs/51587797565/job/159445410257), which built its archive from the same commit. `upgrade-proof.sh` used to build its own executable; it now takes one as a second argument. As a control, giving it v0.5.0 as the new build failed at the refused shutdown and at the adoption, with exit 1.
+
+**Repeated on a later `main`.** `da0cf3be` includes [#1443](https://github.com/looptender/looptender/pull/1443), which updates Tailscale. On macOS arm64 only, the archive build and its checks, the macOS 13.0 minimum, the three smoke scripts and the upgrade proof (107 checks) passed again. The workflow's test run was not repeated there.
+
+**Also tried.** `scripts/changelog-release.sh 0.6.0` moved all 296 fragments of `c54fd6af` into one section, in a scratch clone. The pinned Traceweave commit is reachable.
+
+**Found.** The relative links in the release notes will not work on the release page. On the published v0.5.0 page, the changelog link and the link to v0.4.0's notes return 404. The plan now has a step for it.
+
+The rollback check in CI could also fail on a busy runner. In [one run](https://github.com/looptender/looptender/actions/runs/51603697054/job/159498646403) the load was 8.3 on 4 cores, so v0.5.0 deferred the wake the test expected. The check and the upgrade proof now turn load admission off in their scratch homes. The proof was then repeated on macOS arm64 with a build of the checkout: 107 checks passed.
+
+**Not run.** Signing and publishing, a tag push, the macOS amd64, Linux arm64 and Windows executables, any install, a service, and every live or person's step.
+
 ## v0.5.0 to main: upgrade and rollback
 
 **Fixture-level, run on macOS arm64 and Linux amd64.** Run on 2026-12-24 (UTC) with stand-in `bb`, `claude` and `codex`, fictional loops, and `HOME`, the XDG directories and `TMPDIR` in a scratch directory. This is not a release record: nothing was installed on a real device, tagged or published, and no provider, BB or real configuration directory was used.

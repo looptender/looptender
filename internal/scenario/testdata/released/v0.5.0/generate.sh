@@ -35,6 +35,10 @@ case "$work/" in "$root"/*) echo "the work directory must be outside the checkou
 sum() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
 mkdir "$work/download" "$work/old" "$work/bin" "$work/tmp" "$work/world" "$work/home"
+for config in "$work/home/.config" "$work/home/Library/Application Support"; do
+	mkdir -p "$config/looptender"
+	printf 'load:\n  defer_at: off\n' > "$config/looptender/admission.yaml"
+done
 if [ -n "${2:-}" ]; then
 	cp "$2" "$work/download/$archive.tar.gz"
 else
