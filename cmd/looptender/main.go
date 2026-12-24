@@ -723,7 +723,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return unarchiveCmd(e, cfg, *f.asJSON)
 	case "complete":
 		code := completionCommand(e, cfg, *f.note, *f.reviewFile)
-		if code == exitOK {
+		if code == exitOK && completionRecorded(cfg.Loop.StateDir) {
 			printCompletionUsage(e.stdout, cfg.Loop.StateDir)
 			printDecisionsNotice(e, cfg, "the loop was marked complete")
 		}
