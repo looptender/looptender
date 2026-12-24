@@ -429,9 +429,19 @@ Linux and gains a drive on Windows. Use it wherever a path must be absolute.
 With that, 83 of the 87 pass on Windows. Three go on to fail a file mode check,
 and one needs an accounts catalog that v0.5.0 wrote on Windows.
 
-Fourteen of the 20 defect failures had one cause: a cleared record stayed
-unreadable, because its `.present` marker was left behind. That is fixed, and all
-14 pass on Windows.
+The 20 defect failures had six causes. All six are fixed, and each fix has
+passed on hosted Windows in a run of its own tests:
+
+- Fourteen: a cleared record stayed unreadable, because its `.present` marker was
+  left behind.
+- Two: [a replaced file was compared with itself](#checks-that-a-file-was-replaced).
+- One: a crashed supervisor's claim on a session was still believed.
+- One: the sign-in command at a usage limit was not one PowerShell can run.
+- One: two `cortex init` at once could fail.
+- One: the printed steps for a damaged usage limit left its `.present` marker, so
+  the lane was refused again.
+
+The whole suite has not run on Windows with all six fixes together.
 
 The remaining POSIX assumptions are about file modes, signals, program names
 without `.exe`, unescaped paths in JSON, and removing an open file. Skip a test
