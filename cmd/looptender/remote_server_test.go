@@ -348,6 +348,14 @@ func TestRemoteTSEnvAndDetection(t *testing.T) {
 	if !remoteTSEnvSet([]string{"HOME=/example", "TS_AUTHKEY=x"}) || remoteTSEnvSet([]string{"HOME=/example", "XTS_A=1"}) {
 		t.Fatal("TS_ environment detection")
 	}
+	if remoteTSEnvSet([]string{"TS_USE_CACHED_NETMAP=false", "TS_DEBUG_MAX_QUEUES=1", "TS_NO_LOGS_NO_SUPPORT=true"}) {
+		t.Fatal("the node's own settings were refused")
+	}
+	for _, kv := range []string{"TS_USE_CACHED_NETMAP=true", "TS_USE_CACHED_NETMAP=", "TS_DEBUG_MAX_QUEUES=16", "TS_NO_LOGS_NO_SUPPORT=false"} {
+		if !remoteTSEnvSet([]string{kv}) {
+			t.Fatalf("%s set from outside was accepted", kv)
+		}
+	}
 	run := func(context.Context, ...string) ([]byte, error) {
 		return []byte(`{"BackendState":"Running","Self":{"DNSName":"example.example-tailnet.ts.net.","UserID":7},"User":{"7":{"LoginName":"person@example.com"}},"CertDomains":["example.example-tailnet.ts.net"]}`), nil
 	}
