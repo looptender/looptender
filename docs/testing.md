@@ -417,6 +417,7 @@ they record results instead of failing.
 | [Third](https://github.com/looptender/looptender/actions/runs/51659756240) | `07970a1c1`: the second, with the fixes for seven more causes | 5,686 | 253 | 51 | 5,990 |
 | [Fourth](https://github.com/looptender/looptender/actions/runs/51662131954) | `350aaba2b`: the third, with second faults fixed in three tests | 5,689 | 253 | 48 | 5,990 |
 | [Fifth](https://github.com/looptender/looptender/actions/runs/51669049773) | `0a68d92a7`: the fourth, with two defects and the remaining test faults fixed, and unsupported behaviour skipped | 5,712 | 284 | 0 | 5,996 |
+| [Sixth](https://github.com/looptender/looptender/actions/runs/51675439178) | `257f2aa68`: the fifth, with `main` after #1535 merged and exact batch file arguments | 5,719 | 284 | 0 | 6,003 |
 
 The first three runs had Git's `sh` on the `PATH`. The later ones had the `PATH` that a
 default Git for Windows install gives, with no `sh`. No test failed because of it.
@@ -469,7 +470,8 @@ Two of the causes were defects in Looptender, not in a test:
   `cmd.exe` also ran what followed an `&` in an argument without a space, and
   replaced a variable such as `%TEMP%`. Each argument now arrives exactly, also in
   a program the batch file calls with `%*`, or the command is refused and nothing
-  starts. `TestAnArgumentArrivesExactlyAndRunsNothing` covers it. Other
+  starts. `TestAnArgumentArrivesExactlyAndRunsNothing` covers it, and runs in the required
+  Windows checks. Other
   programs Looptender starts from a `.cmd` or `.bat` file, such as an agent's
   command line tool, are not changed or tested.
 
