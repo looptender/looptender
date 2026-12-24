@@ -405,75 +405,92 @@ runs in a separate job. The full suite also runs weekly on
 
 ### Full suite on Windows
 
-No scheduled or required check runs the whole Go suite on Windows. A temporary
-workflow ran it once on hosted `windows-2022` (x64, Go 1.27.5, LF checkout) at
-`4004b8df4`, in [14 parallel jobs](https://github.com/looptender/looptender/actions/runs/51619789238).
-It did not pass. Of 5,959 top-level tests, 5,486 passed, 248 skipped and 225
-failed. The jobs of that run are green because they recorded results instead of
-failing. Each failure has one cause:
+No scheduled or required check runs the whole Go suite on Windows. Temporary
+workflows ran it on hosted `windows-2022` (x64, Go 1.27.5, LF checkout) in
+parallel jobs. It has not passed. The jobs are green because they record results
+instead of failing.
 
-| Cause | Tests |
-| --- | ---: |
-| Defects in Looptender on Windows | 20 |
-| Tests that assume macOS or Linux | 159 |
-| Behaviour documented as unsupported on Windows | 39 |
-| Behaviour the code refuses on Windows without a document saying so | 7 |
-| The hosted runner | 0 |
-| **Total** | **225** |
+| Run | Source | Passed | Skipped | Failed | Top-level tests |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [First, 2026-12-24](https://github.com/looptender/looptender/actions/runs/51619789238) | `4004b8df4` | 5,486 | 248 | 225 | 5,959 |
+| [Second](https://github.com/looptender/looptender/actions/runs/51656939537) | `47754c625`: #1533 and #1535 together | 5,639 | 253 | 94 | 5,986 |
+| [Third](https://github.com/looptender/looptender/actions/runs/51659756240) | `07970a1c1`: the second, with the fixes for five more causes | 5,686 | 253 | 51 | 5,990 |
 
-The largest group with one cause was 87 tests that assumed a POSIX path. In 82,
-a fictional path such as `/example/project` is not absolute on Windows. In five,
-the test compared Git's `C:/...` with `C:\...`. Tests now build such paths with
-`internal/testpath`: `testpath.Abs("/example/project")` is unchanged on macOS and
-Linux and gains a drive on Windows. Use it wherever a path must be absolute.
-With that, 83 of the 87 pass on Windows. Three went on to fail a file mode check,
-and one needs an accounts catalog that v0.5.0 wrote on Windows.
+Three of the 51 got past their first cause and failed on a second. They pass in
+[a later run of those tests](https://github.com/looptender/looptender/actions/runs/51661586313),
+which leaves 48. The whole suite has not run again with those three fixed.
 
-The 20 defect failures had six causes. All six are fixed, and each fix has
-passed on hosted Windows in a run of its own tests:
+Compared by exact test name, 136 of the first 225 no longer failed in the second
+run: 130 passed and six were skipped. The other 89 still failed, and five tests
+failed that had passed in the first run. No test newly failed in the third run.
+Each failure of the second run has one cause:
 
-- Fourteen: a cleared record stayed unreadable, because its `.present` marker was
-  left behind.
-- Two: [a replaced file was compared with itself](#checks-that-a-file-was-replaced).
-- One: a crashed supervisor's claim on a session was still believed.
-- One: the sign-in command at a usage limit was not one PowerShell can run.
-- One: two `cortex init` at once could fail.
-- One: the printed steps for a damaged usage limit left its `.present` marker, so
-  the lane was refused again.
+| Cause | Second run | Left |
+| --- | ---: | ---: |
+| Exit code or connection error after a process is killed | 13 | 0 |
+| A path written into JSON or configuration text without escaping | 10 | 0 |
+| The `.present` marker listed as an extra file, or a record deleted by hand without it | 9 | 0 |
+| An open file or folder removed or renamed | 6 | 0 |
+| Stand-in programs: no `.exe`, `/bin/bash`, a comma in a batch path | 5 | 0 |
+| Process 1 used as a process that is always running | 2 | 0 |
+| Two notes within one tick of the Windows clock | 1 | 0 |
+| A different operating system error for the same mistake | 3 | 3 |
+| File names: invalid characters, letter case | 2 | 2 |
+| An accounts catalog that v0.5.0 wrote on Windows is needed | 1 | 1 |
+| One-offs: only `HOME` set; a folder permission warning; file identity in the launcher's signature cache; Git resolving a relative worktree through a link | 4 | 4 |
+| Unsupported: subscription switching ([Studio API](studio-api.md), [router](design/router.md)) | 10 | 10 |
+| Unsupported: background services, Telegram's included ([services](services.md), [Windows](windows-services.md), [Telegram](telegram.md)) | 9 | 9 |
+| Unsupported: the panel's socket and launch ([dock](dock.md)) | 9 | 9 |
+| Unsupported: the `usage-overhead --export` reader ([availability](availability.md)) | 7 | 7 |
+| Unsupported: the check that a person is asking ([operations](operations.md)) | 2 | 2 |
+| Unsupported: an owned schedule's leftover-process guard ([owned schedules](design/owned-schedules.md)) | 1 | 1 |
+| **Total** | **94** | **48** |
 
-The whole suite has not run on Windows with all six fixes together.
+The five that newly failed in the second run were faults in tests:
 
-Twenty-six tests assumed POSIX file modes: 23 counted as such in that run, and
-the three above. Use `internal/testaccess` in place of a mode check:
+- Two lane tests claimed a lane for process 1, which Windows does not have. Since
+  Looptender checks on Windows that a claim's process is still running, it
+  rightly ignored the claim. They now use a process that is running.
+- Two tests that simulate a crash left a claim's lock file open until Go's
+  garbage collector closed it. Whether they passed depended on timing.
+- One wrote two notes within one tick of the Windows clock, and the later note is
+  ignored. It failed in some earlier runs too.
 
-- `testaccess.Private(t, path)` checks for exactly `0600` or `0700` on macOS and
-  Linux. On Windows it reads the access list, and fails when the path grants
-  anyone more than its folder does.
-- `testaccess.ReadOnlyFolder(t, dir)` makes a folder refuse new, removed and
+Use these helpers so that a test works on Windows:
+
+- `internal/testpath`: `testpath.Abs("/example/project")` is unchanged on macOS
+  and Linux and gains a drive on Windows. Use it wherever a path must be
+  absolute. `testpath.InJSON(path)` is the path as JSON text contains it.
+- `internal/testaccess`: `testaccess.Private(t, path)` checks for exactly `0600`
+  or `0700` on macOS and Linux. On Windows it reads the access list, and fails
+  when the path grants anyone more than its folder does.
+  `testaccess.ReadOnlyFolder(t, dir)` makes a folder refuse new, removed and
   renamed files. On Windows it adds deny rules, and gives up the restore
   privilege while they stand. An administrator's shell, such as Git Bash on a
   hosted runner, can pass that privilege on, and it overrides the rules.
+- `internal/testkill`: `testkill.Process(p)` kills a process so that its exit
+  code is `testkill.Code`. Windows has no signals, and Go's own `Kill` gives exit
+  code 1 there, the same as an ordinary failure.
+  `testkill.ConnectionEnded(err)` accepts the end of a connection to a killed
+  process, which Windows reports as a reset.
+- `snapshottest.Files(t, dir)` lists a folder without the empty `.present` marker
+  of a record that is there. Delete a record with `snapshot.Remove`, which
+  removes its marker too.
 
-With that, 25 of the 26 pass on Windows and one is skipped. Of the seven tests of
-undocumented refusals, two pass and five are skipped, each naming the
-[page that says it is not supported](windows.md#not-supported-on-windows). Four
-subtests are skipped in the same way. Both counts are from
-[one hosted run](https://github.com/looptender/looptender/actions/runs/51647093951)
-of those tests only; the whole suite has not run again.
-
-The remaining POSIX assumptions are about signals, program names without
-`.exe`, unescaped paths in JSON, and removing an open file. Skip a test on
-Windows only for a behaviour documented as unsupported, and name it in the skip
-message.
+Skip a test on Windows only for a behaviour documented as unsupported, and name
+it in the skip message.
 
 A weekly run needs, in this order:
 
-1. The remaining failures fixed, or listed by exact test name so that a new
-   failure and an unexpected pass both fail the run.
+1. The 38 failures of unsupported behaviour skipped, each naming its page, and the
+   other 10 fixed. Or all 48 listed by exact test name, so that a new failure and
+   an unexpected pass both fail the run.
 2. A scheduled workflow outside the required checks, with an LF checkout and
-   the `PATH` a default Git for Windows install gives, which has no `sh`.
+   the `PATH` a default Git for Windows install gives, which has no `sh`. It must
+   fail on a failed test; the temporary workflows only recorded results.
 3. Separate jobs for `cmd/looptender`, the scenario suite, `internal/supervise`
-   and the other packages. The tests alone took about 43 minutes in total.
+   and the other packages. The tests of the third run took about 35 minutes in
+   total, in 21 jobs.
 
 ## Fault injection (T3)
 
