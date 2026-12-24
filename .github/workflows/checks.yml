@@ -109,9 +109,9 @@ jobs:
       - run: npm test
         env:
           KEEPGOING_TEST_BINARY: ${{ runner.temp }}/keepgoing-plugin-test
-      - name: Run the panel page against every loop state, lint its helpers, drive the loop routes wiring and the Accounts page, and render the pinned Studio's away summary, add-route review and notices
+      - name: Run the panel page against every loop state, lint its helpers, drive the loop routes wiring and the Accounts page, and render the pinned Studio's away summary, add-route review, own-list switch-at and notices
         working-directory: .
-        run: python3 scripts/ci-go-test-ran.py go test ./cmd/looptender -run 'TestDockPageRendersEveryLoopStateWithoutAnException|TestDockPageNeverCallsAHelperThroughAShadowingVariable|TestDockLoopRoutesUIProductionWiring|TestDockAccountsClarityProductionWiring|TestPinnedStudioShowsPermissionNoticesThatDidNotArrive|TestPinnedStudioShowsWhatLoopsDoAtALimitInTheAddRouteReview|TestPinnedStudioShowsTheServedNotices' -count=1 -v
+        run: python3 scripts/ci-go-test-ran.py go test ./cmd/looptender -run 'TestDockPageRendersEveryLoopStateWithoutAnException|TestDockPageNeverCallsAHelperThroughAShadowingVariable|TestDockLoopRoutesUIProductionWiring|TestDockAccountsClarityProductionWiring|TestPinnedStudioShowsPermissionNoticesThatDidNotArrive|TestPinnedStudioShowsWhatLoopsDoAtALimitInTheAddRouteReview|TestPinnedStudioShowsTheServedNotices|TestPinnedStudioSetsAndClearsSwitchAtOnALoopsOwnList' -count=1 -v
         env:
           DOCK_PAGE_REQUIRED: "1"
           DOCK_JSDOM_DIR: ${{ github.workspace }}/integrations/bb-plugin-keepgoing/node_modules/jsdom
