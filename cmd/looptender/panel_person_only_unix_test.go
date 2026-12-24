@@ -27,8 +27,8 @@ func forgedSession(t *testing.T, w panelChangeWorld) panelChangeWorld {
 	t.Helper()
 	withPeer(t, true)
 	page, cookie := panelSession(t, w.dir, w.rec)
-	_, body := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(cookie))
-	var served dockServed
+	_, body := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(cookie))
+	var served studioInfo
 	if err := json.Unmarshal([]byte(body), &served); err != nil || served.Form == "" {
 		t.Fatalf("forged session not served: %v", err)
 	}
@@ -68,32 +68,36 @@ func TestPanelForgedOpenerCannotTakePersonActions(t *testing.T) {
 	e := person.entry(t, "docs-site-refresh")
 	key := dockKey(e.ID)
 	forged := forgedSession(t, person)
-	const id = "a0123456789abcdef"
+	const id = "0123456789ab"
+	studioRefused := func(code int, body string) bool {
+		return (code == http.StatusForbidden || strings.Contains(body, `"outcome":"refused"`)) && strings.Contains(body, "opened from a supervised or BB thread environment")
+	}
 	gated := []struct{ name, rest, body string }{
-		{"resume", "api/v1/loops/" + key + "/prepare", `{"action":"resume"}`},
-		{"resume confirm", "api/v1/loops/" + key + "/confirm", `{"action":"resume"}`},
-		{"archive", "api/v1/loops/" + key + "/prepare", `{"action":"archive"}`},
-		{"unarchive", "api/v1/loops/" + key + "/prepare", `{"action":"unarchive"}`},
-		{"replace build", "api/v1/loops/" + key + "/prepare", `{"action":"` + buildReplaceAction + `"}`},
-		{"undo build", "api/v1/loops/" + key + "/prepare", `{"action":"` + buildUndoAction + `"}`},
-		{"approve handoff", panelHandoffRequestPrefix + "hreq_0123456789abcdef0123456789abcdef/prepare", `{"action":"approve"}`},
-		{"approve handoff confirm", panelHandoffRequestPrefix + "hreq_0123456789abcdef0123456789abcdef/confirm", `{"action":"approve"}`},
-		{"routes", panelRoutesPrefix + "prepare", `{}`},
-		{"send allowance", panelSendAllowancePrefix + key + "/prepare", `{"action":"set_send_allowance","allowance":5}`},
-		{"account selection", panelAccountSelectionPrefix + id + "/prepare", `{"action":"` + panelAccountSelectionAction + `"}`},
-		{"account sign-in", panelAccountConnectPrefix + id + "/prepare", `{}`},
-		{"account quota", panelAccountQuotaPrefix + id + "/prepare", `{"action":"` + panelAccountQuotaAction + `"}`},
-		{"account usage updates", panelAccountUsagePrefix + id + "/prepare", `{"action":"` + panelAccountUsageEnable + `"}`},
-		{"account check", panelAccountCheckPrefix + id + "/run", `{"action":"` + panelAccountCheckAction + `"}`},
-		{"account remove", panelAccountRemovePrefix + id + "/prepare", `{"action":"` + panelAccountRemoveAction + `"}`},
-		{"account order", panelAccountOrderPrefix, `{"action":"` + panelAccountOrderAction + `","ids":["` + id + `"]}`},
+		{"resume", studioLoopsPrefix + key + "/prepare", `{"action":"resume"}`},
+		{"resume confirm", studioLoopsPrefix + key + "/confirm", `{"action":"resume"}`},
+		{"archive", studioLoopsPrefix + key + "/prepare", `{"action":"archive"}`},
+		{"unarchive", studioLoopsPrefix + key + "/prepare", `{"action":"unarchive"}`},
+		{"approve handoff", studioApprovalsPrefix + "prepare", `{"kind":"handoff","id":"hreq_0123456789abcdef0123456789abcdef","action":"approve"}`},
+		{"approve handoff confirm", studioApprovalsPrefix + "confirm", `{"kind":"handoff","id":"hreq_0123456789abcdef0123456789abcdef","action":"approve"}`},
+		{"reject handoff", studioApprovalsPrefix + "prepare", `{"kind":"handoff","id":"hreq_0123456789abcdef0123456789abcdef","action":"reject"}`},
+		{"routes", studioRoutesPrefix + "prepare", `{"action":"follow_standard","loop":"` + key + `"}`},
+		{"send allowance", studioRoutesPrefix + "prepare", `{"action":"set_send_allowance","loop":"` + key + `","allowance":5}`},
+		{"timing", studioRoutesPrefix + "prepare", `{"action":"timing_off"}`},
+		{"account selection", studioAccountsPrefix + "prepare", `{"action":"` + studioActionAccountReview + `","account":"` + id + `"}`},
+		{"account sign-in", studioAccountsPrefix + "prepare", `{"action":"` + studioActionAccountConnect + `","provider":"codex","label":"Example"}`},
+		{"account quota", studioAccountsPrefix + "prepare", `{"action":"` + studioActionAccountRefreshQuota + `","account":"` + id + `"}`},
+		{"account quota refresh", studioAccountsPrefix + "refresh", `{"account":"` + id + `"}`},
+		{"account usage updates", studioAccountsPrefix + "prepare", `{"action":"` + studioActionAccountKeepUpdated + `","account":"` + id + `"}`},
+		{"account check", studioAccountsPrefix + "check", `{"account":"` + id + `"}`},
+		{"account remove", studioAccountsPrefix + "prepare", `{"action":"` + studioActionAccountRemove + `","account":"` + id + `"}`},
+		{"account order", studioAccountsPrefix + "prepare", `{"action":"` + studioActionAccountOrder + `","ids":["` + id + `"]}`},
 	}
 	before := controlOf(t, e)
 	for _, g := range gated {
-		if code, body := forged.postRaw(t, g.rest, g.body); !personOnlyRefused(code, body) {
+		if code, body := forged.postRaw(t, g.rest, g.body); !personOnlyRefused(code, body) && !studioRefused(code, body) {
 			t.Errorf("%s: forged opener got %d %q", g.name, code, body)
 		}
-		if code, body := person.postRaw(t, g.rest, g.body); personOnlyRefused(code, body) {
+		if code, body := person.postRaw(t, g.rest, g.body); personOnlyRefused(code, body) || studioRefused(code, body) {
 			t.Errorf("%s: the person's session was refused as an agent's", g.name)
 		}
 	}
@@ -102,7 +106,7 @@ func TestPanelForgedOpenerCannotTakePersonActions(t *testing.T) {
 	}
 }
 
-func TestPanelForgedOpenerKeepsPauseStopAndReject(t *testing.T) {
+func TestPanelForgedOpenerKeepsPauseAndStop(t *testing.T) {
 	person := newPanelChangeWorld(t, true)
 	e := person.entry(t, "docs-site-refresh")
 	key := dockKey(e.ID)
@@ -119,9 +123,6 @@ func TestPanelForgedOpenerKeepsPauseStopAndReject(t *testing.T) {
 	}
 	if c := controlOf(t, e); !c.Paused || !c.Stop {
 		t.Fatalf("pause and stop not saved: %+v", c)
-	}
-	if code, body := agent.postRaw(t, panelHandoffRequestPrefix+"hreq_0123456789abcdef0123456789abcdef/prepare", `{"action":"reject"}`); personOnlyRefused(code, body) {
-		t.Fatalf("reject refused for an agent session: %d %q", code, body)
 	}
 	_, p := person.post(t, key, "prepare", person.form, `{"action":"resume"}`, nil)
 	if p.Preview == nil {

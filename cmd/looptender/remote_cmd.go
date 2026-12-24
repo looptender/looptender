@@ -42,7 +42,7 @@ func studioCommand(e env, args []string) int {
 	if len(args) > 0 && args[0] == "remote" {
 		return remoteCommand(e, args[1:])
 	}
-	return runPanelCommand(e, args, "studio", false)
+	return runPanelCommand(e, args, "studio")
 }
 
 func remoteCommand(e env, args []string) int {

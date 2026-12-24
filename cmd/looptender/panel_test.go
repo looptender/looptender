@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -113,8 +112,12 @@ func panelRedeem(t *testing.T, address string) (string, *http.Cookie) {
 
 func panelSession(t *testing.T, dir string, rec panelRecord) (string, *http.Cookie) {
 	t.Helper()
-	target, c := panelRedeem(t, panelOpenAddress(t, dir, rec, classicOpenKey))
-	return "http://127.0.0.1:" + strconv.Itoa(rec.Port) + target, c
+	target, c := panelRedeem(t, panelOpenAddress(t, dir, rec, ""))
+	root, found := strings.CutSuffix(target, studioPagePrefix)
+	if !found {
+		t.Fatalf("an opening address leads to %q, not Studio", target)
+	}
+	return "http://127.0.0.1:" + strconv.Itoa(rec.Port) + root, c
 }
 
 func withCookie(c *http.Cookie) func(*http.Request) {
@@ -127,7 +130,7 @@ func withCookie(c *http.Cookie) func(*http.Request) {
 
 func TestPanelOpeningAddressWorksOnceAndBecomesASessionCookie(t *testing.T) {
 	dir, rec, _ := panelServeInProcess(t, time.Hour)
-	address := panelOpenAddress(t, dir, rec, classicOpeningKey("l0123456789ab"))
+	address := panelOpenAddress(t, dir, rec, studioOpeningKey("l0123456789ab"))
 	base := "http://127.0.0.1:" + strconv.Itoa(rec.Port)
 
 	if resp, _ := dockRequest(t, http.MethodHead, address, nil); resp.StatusCode != http.StatusMethodNotAllowed || len(resp.Cookies()) != 0 {
@@ -139,10 +142,10 @@ func TestPanelOpeningAddressWorksOnceAndBecomesASessionCookie(t *testing.T) {
 		t.Fatalf("first use: %d %q", resp.StatusCode, body)
 	}
 	location := target[1]
-	if !strings.HasPrefix(location, "/s/") || !strings.HasSuffix(location, "/#/loop/l0123456789ab") {
+	if !strings.HasPrefix(location, "/s/") || !strings.HasSuffix(location, "/studio/?loop=l0123456789ab") {
 		t.Fatalf("sent on to %q", location)
 	}
-	pagePath := strings.TrimSuffix(location, "#/loop/l0123456789ab")
+	pagePath := strings.TrimSuffix(location, "studio/?loop=l0123456789ab")
 	raw := resp.Header.Values("Set-Cookie")
 	if len(raw) != 1 {
 		t.Fatalf("cookies: %v", raw)
@@ -172,7 +175,7 @@ func TestPanelOpeningAddressWorksOnceAndBecomesASessionCookie(t *testing.T) {
 		t.Fatal("a used code and an unknown code get different pages")
 	}
 
-	for path, want := range map[string]string{"": "<!doctype html>", "dock.css": "", "dock.js": "", dockAPIPath: `"schemaVersion":1`} {
+	for path, want := range map[string]string{studioPagePrefix: "<!doctype html>", studioAPIPrefix: `"changes":"off"`, studioAPIPrefix + "snapshot": `"schemaVersion"`} {
 		resp, body := dockRequest(t, http.MethodGet, base+pagePath+path, withCookie(c))
 		if resp.StatusCode != http.StatusOK || !strings.Contains(strings.ToLower(body), strings.ToLower(want)) {
 			t.Fatalf("%q with the session: %d", path, resp.StatusCode)
@@ -188,7 +191,7 @@ func TestPanelOpeningAddressWorksOnceAndBecomesASessionCookie(t *testing.T) {
 		"the real cookie twice":   func(r *http.Request) { r.AddCookie(c); r.AddCookie(c) },
 	}
 	for name, edit := range refusedCookies {
-		for _, path := range []string{"", dockAPIPath, dockServerPath, "dock.js"} {
+		for _, path := range []string{"", studioPagePrefix, studioAPIPrefix, studioAPIPrefix + "snapshot", dockAPIPath, "dock.js"} {
 			resp, body := dockRequest(t, http.MethodGet, base+pagePath+path, edit)
 			if resp.StatusCode != http.StatusForbidden || strings.Contains(body, "schemaVersion") || !strings.Contains(body, "looptender panel") {
 				t.Fatalf("%s, %q: %d %q", name, path, resp.StatusCode, body)
@@ -342,7 +345,7 @@ func TestPanelKeepsEveryNetworkCheck(t *testing.T) {
 	}
 	fresh := panelOpenAddress(t, dir, rec, "")
 	for name, edit := range refused {
-		for _, url := range []string{page, page + dockAPIPath, page + dockServerPath, base + "/panel.css", base + "/expired.js", fresh} {
+		for _, url := range []string{page, page + studioPagePrefix, page + studioAPIPrefix, page + studioAPIPrefix + "snapshot", page + dockAPIPath, base + "/panel.css", base + "/expired.js", fresh} {
 			resp, body := dockRequest(t, http.MethodGet, url, edit)
 			if resp.StatusCode != http.StatusForbidden || len(resp.Cookies()) != 0 || strings.Contains(body, "schemaVersion") {
 				t.Fatalf("%s, %s: %d %q", name, url, resp.StatusCode, body)
@@ -350,13 +353,13 @@ func TestPanelKeepsEveryNetworkCheck(t *testing.T) {
 			headers(resp, name)
 		}
 	}
-	for _, url := range []string{page, page + dockAPIPath, page + dockServerPath, base + "/panel.css", base + "/expired.js"} {
+	for _, url := range []string{page, page + studioPagePrefix, page + studioAPIPrefix, page + studioAPIPrefix + "snapshot", page + dockAPIPath, base + "/panel.css", base + "/expired.js"} {
 		if resp, _ := dockRequest(t, http.MethodGet, url, func(r *http.Request) { session(r); navigation(r) }); resp.StatusCode != http.StatusForbidden {
 			t.Fatalf("cross-site navigation to %s: %d", url, resp.StatusCode)
 		}
 	}
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions} {
-		for _, url := range []string{page, page + dockAPIPath, fresh} {
+		for _, url := range []string{page, page + studioPagePrefix, page + studioAPIPrefix, page + dockAPIPath, fresh} {
 			if resp, _ := dockRequest(t, method, url, session); resp.StatusCode != http.StatusForbidden {
 				t.Fatalf("%s %s: %d", method, url, resp.StatusCode)
 			}
@@ -367,8 +370,8 @@ func TestPanelKeepsEveryNetworkCheck(t *testing.T) {
 		t.Fatalf("the opening address was spent by a refused request, or a navigation was refused: %d", resp.StatusCode)
 	}
 	headers(resp, "opening")
-	sheet, _ := dockUI.ReadFile("dockui/dock.css")
-	script, _ := dockUI.ReadFile("dockui/expired.js")
+	sheet, _ := dockFileForTest("dockui/dock.css")
+	script, _ := dockFileForTest("dockui/expired.js")
 	for path, want := range map[string]string{"/panel.css": string(sheet), "/expired.js": string(script)} {
 		resp, body := dockRequest(t, http.MethodGet, base+path, nil)
 		if resp.StatusCode != http.StatusOK || body != want {
@@ -933,8 +936,8 @@ func TestPanelCommandStartsOneServerReusesItAndStops(t *testing.T) {
 	}
 	segment := strings.Split(target, "/")[2]
 	page := fmt.Sprintf("http://127.0.0.1:%d/s/%s/", first.Port, segment)
-	if resp, body := dockRequest(t, http.MethodGet, page+dockAPIPath, withCookie(c)); resp.StatusCode != http.StatusOK || !strings.Contains(body, `"readOnly":true`) {
-		t.Fatalf("data with the session: %d", resp.StatusCode)
+	if resp, body := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(c)); resp.StatusCode != http.StatusOK || !strings.Contains(body, `"changes":"controls"`) {
+		t.Fatalf("data with the session: %d %s", resp.StatusCode, body)
 	}
 	ps := processCommandLines(t)
 	if w.serverProcesses() != 1 {
@@ -976,17 +979,11 @@ func TestPanelCommandStartsOneServerReusesItAndStops(t *testing.T) {
 	if target, _ := panelRedeem(t, printed); !strings.HasSuffix(target, "/studio/?loop="+list.Loops[0].Key) {
 		t.Fatalf("--loop goes to %s", target)
 	}
-	code, out, errs = w.open("--no-open", "--classic", "--loop", list.Loops[0].Name)
-	if code != exitOK || !strings.Contains(out, prefix) {
-		t.Fatalf("--classic --no-open: %d %s %s", code, out, errs)
-	}
-	printed = out[strings.Index(out, prefix):]
-	printed = printed[:strings.IndexAny(printed, " \n")]
-	if target, _ := panelRedeem(t, printed); !strings.HasSuffix(target, "#/loop/"+list.Loops[0].Key) {
-		t.Fatalf("--classic --loop goes to %s", target)
-	}
-	if !strings.Contains(out, panelClassicNotice) {
-		t.Fatalf("--classic does not say the old page is being retired: %s", out)
+	for _, args := range [][]string{{"--classic"}, {"--no-open", "--classic", "--loop", list.Loops[0].Name}, {"--studio", "--classic"}} {
+		code, out, errs = w.open(args...)
+		if code != exitUsage || strings.Contains(out, prefix) || !strings.Contains(errs, panelClassicGone) || len(w.launched(2)) != 2 {
+			t.Fatalf("%v: %d %s %s", args, code, out, errs)
+		}
 	}
 	account := strings.Repeat("c", 32)
 	for _, c := range []struct {
@@ -995,7 +992,6 @@ func TestPanelCommandStartsOneServerReusesItAndStops(t *testing.T) {
 	}{
 		{[]string{"--no-open", "--account", account}, "/studio/accounts?account=" + account},
 		{[]string{"--no-open", "--studio", "--account", account}, "/studio/accounts?account=" + account},
-		{[]string{"--no-open", "--classic", "--account", account}, "#/accounts/" + account},
 	} {
 		code, out, errs = w.open(c.args...)
 		if code != exitOK || !strings.Contains(out, prefix) {
@@ -1006,12 +1002,6 @@ func TestPanelCommandStartsOneServerReusesItAndStops(t *testing.T) {
 		if target, _ := panelRedeem(t, printed); !strings.HasSuffix(target, c.want) {
 			t.Fatalf("%v goes to %s, want %s", c.args, target, c.want)
 		}
-		if classic := slices.Contains(c.args, "--classic"); strings.Contains(out, panelClassicNotice) != classic {
-			t.Fatalf("%v: retirement notice shown %v: %s", c.args, !classic, out)
-		}
-	}
-	if code, _, errs := w.open("--no-open", "--studio", "--classic"); code != exitUsage {
-		t.Fatalf("--studio --classic: %d %s", code, errs)
 	}
 	if code, _, errs := w.open("--loop", "no-such-loop"); code != exitFailed || !strings.Contains(errs, "no registered loop has that name") {
 		t.Fatalf("unknown loop: %d %s", code, errs)
@@ -1358,7 +1348,7 @@ func TestPanelIdleRuleOnAFakeClock(t *testing.T) {
 	if s := status(); s.IdleRemainingSeconds != 1 || s.SinceUseSeconds != 1799 {
 		t.Fatalf("status says %d seconds left, %d since use", s.IdleRemainingSeconds, s.SinceUseSeconds)
 	}
-	if resp, _ := dockRequest(t, http.MethodGet, page+dockAPIPath, withCookie(c)); resp.StatusCode != http.StatusOK {
+	if resp, _ := dockRequest(t, http.MethodGet, page+studioAPIPrefix+"snapshot", withCookie(c)); resp.StatusCode != http.StatusOK {
 		t.Fatalf("page read: %d", resp.StatusCode)
 	}
 	if s := status(); s.IdleRemainingSeconds != 1800 || s.SinceUseSeconds != 0 {
@@ -1367,7 +1357,7 @@ func TestPanelIdleRuleOnAFakeClock(t *testing.T) {
 	advance(29 * time.Minute)
 	dockRequest(t, http.MethodGet, base+"/panel.css", nil)
 	dockRequest(t, http.MethodGet, base+"/expired.js", nil)
-	dockRequest(t, http.MethodGet, page+dockAPIPath, nil)
+	dockRequest(t, http.MethodGet, page+studioAPIPrefix+"snapshot", nil)
 	dockRequest(t, http.MethodGet, base+"/open/"+strings.Repeat("0", 64), nil)
 	dockRequest(t, http.MethodGet, page, func(r *http.Request) { r.AddCookie(c); r.Host = "evil.example.com" })
 	dockRequest(t, http.MethodGet, base+"/healthz", nil)
@@ -1405,23 +1395,22 @@ func TestPanelIdleRuleOnAFakeClock(t *testing.T) {
 func TestPanelAndDockSayWhichCommandServesThePage(t *testing.T) {
 	dir, rec, _ := panelServeInProcess(t, 45*time.Minute)
 	page, c := panelSession(t, dir, rec)
-	resp, body := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(c))
-	var got dockServed
-	if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &got) != nil || got.SchemaVersion != 1 || got.ServedBy != "panel" || !got.EmbeddedStudio || got.IdleSeconds != 2700 ||
-		got.Changes != "off" || got.Form != "" || got.ChangesSince != nil || !strings.HasPrefix(got.ChangesText.render(time.Now()), "Read-only: this page cannot change loops or accounts. Separately authorized automatic usage reads may still run.") {
+	resp, body := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(c))
+	var info studioInfo
+	if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &info) != nil || info.Changes != "off" || info.Form != "" || info.Person {
 		t.Fatalf("panel: %d %s", resp.StatusCode, body)
 	}
-	if resp, _ := dockRequest(t, http.MethodGet, page+dockServerPath, nil); resp.StatusCode != http.StatusForbidden {
+	if resp, _ := dockRequest(t, http.MethodGet, page+studioAPIPrefix, nil); resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("without a session: %d", resp.StatusCode)
 	}
 	base, _, _ := dockServe(t)
 	resp, body = dockRequest(t, http.MethodGet, base+dockServerPath, nil)
-	got = dockServed{}
-	if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &got) != nil || got.ServedBy != "dock" || got.EmbeddedStudio || got.Changes != "" || got.Form != "" ||
+	var got dockServed
+	if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &got) != nil || got.ServedBy != "dock" || strings.Contains(body, `"form"`) || strings.Contains(body, `"changes"`) ||
 		!strings.HasPrefix(got.ChangesText.render(time.Now()), "Read-only: this page cannot change loops or accounts. Separately authorized automatic usage reads may still run.") {
 		t.Fatalf("dock: %d %s", resp.StatusCode, body)
 	}
-	own, _ := dockUI.ReadFile("dockui/expired.js")
+	own, _ := dockFileForTest("dockui/expired.js")
 	if !strings.Contains(panelExpiredPage, `id="copy-row" hidden`) || !strings.Contains(panelExpiredPage, `<script src="/expired.js" defer></script>`) || strings.Contains(panelExpiredPage, "onclick") {
 		t.Fatal("the expired page's copy button is not hidden by default or uses inline script")
 	}

@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -167,49 +165,6 @@ func TestPanelSendAllowanceExactInput(t *testing.T) {
 	}
 	if _, ok := panelReadSendAllowance(strings.NewReader(`{"action":"set_send_allowance","allowance":500}`), false); ok {
 		t.Fatal("confirmation supplied a new allowance")
-	}
-}
-
-func TestPanelSendAllowanceHTTPGuards(t *testing.T) {
-	for _, changes := range []bool{false, true} {
-		t.Run(fmt.Sprint(changes), func(t *testing.T) {
-			t.Setenv("BB_THREAD_ID", "")
-			w := newPanelChangeWorld(t, changes)
-			e := w.entry(t, "billing-api-migration")
-			if err := os.WriteFile(filepath.Join(e.StateDir, state.SendsName), []byte(`{"version":1,"used":40,"seq":40}`), 0600); err != nil {
-				t.Fatal(err)
-			}
-			key := dockKey(e.ID)
-			target := func(r *http.Request) {
-				r.URL.Path = strings.Replace(r.URL.Path, "api/v1/loops/", panelSendAllowancePrefix, 1)
-			}
-			body := `{"action":"set_send_allowance","allowance":500}`
-			resp, reply := w.post(t, key, "prepare", w.form, body, target)
-			if !changes {
-				if resp.StatusCode != http.StatusForbidden {
-					t.Fatal(resp.StatusCode)
-				}
-				return
-			}
-			if resp.StatusCode != http.StatusOK || reply.Preview == nil {
-				t.Fatal(resp.StatusCode, reply)
-			}
-			for _, spoil := range []func(*http.Request){
-				func(r *http.Request) { r.Header.Set("Origin", "https://example.com") },
-				func(r *http.Request) { r.Header.Set(panelFormHeader, "wrong") },
-				func(r *http.Request) { r.Header.Del("Cookie") },
-				func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") },
-			} {
-				response, _ := w.post(t, key, "prepare", w.form, body, func(r *http.Request) { target(r); spoil(r) })
-				if response.StatusCode != http.StatusForbidden {
-					t.Fatal("guard accepted request", response.StatusCode)
-				}
-			}
-			response, result := w.post(t, key, "confirm", reply.Preview.Form, `{"action":"set_send_allowance"}`, target)
-			if response.StatusCode != http.StatusOK || result.Result == nil || result.Result.Outcome != "done" {
-				t.Fatal(response.StatusCode, result)
-			}
-		})
 	}
 }
 

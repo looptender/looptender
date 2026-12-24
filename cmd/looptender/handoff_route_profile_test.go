@@ -87,8 +87,8 @@ func TestRouteProfileApprovalKeepsToWhatThePersonReviewed(t *testing.T) {
 		t.Fatal("panel unavailable")
 	}
 	page, cookie := panelSession(t, panelDir, rec)
-	_, body := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(cookie))
-	var served dockServed
+	_, body := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(cookie))
+	var served studioInfo
 	if err := json.Unmarshal([]byte(body), &served); err != nil {
 		t.Fatal(err)
 	}

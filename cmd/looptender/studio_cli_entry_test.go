@@ -24,7 +24,7 @@ func TestStudioCLIHelpDocumentsStudioAndRemote(t *testing.T) {
 		"looptender studio stop",
 		"looptender studio list",
 		"looptender studio remote <status|enable|serve|pair|devices|revoke|off|forget>",
-		"looptender panel --classic",
+		"The old panel page is gone",
 		"-allow-changes",
 		"-no-open",
 		"-panel-directory",
@@ -99,7 +99,7 @@ func TestStudioCLIRefusesClassicAndBadPositional(t *testing.T) {
 	} {
 		var out, errs strings.Builder
 		code := studioCommand(env{context.Background(), &out, &errs}, args)
-		if code != exitUsage || out.Len() != 0 || !strings.Contains(errs.String(), "looptender panel --classic") {
+		if code != exitUsage || out.Len() != 0 || !strings.Contains(errs.String(), panelClassicGone) {
 			t.Fatalf("studio %v: code=%d out=%q err=%q", args, code, out.String(), errs.String())
 		}
 	}
@@ -271,14 +271,14 @@ func TestStudioCLIClassicGuidance(t *testing.T) {
 			}
 		}
 		for _, stale := range []string{"connect a new account with a label", "connect an account with a label", "replace a loop’s own build", "replace a loop's own build"} {
-			if strings.Contains(help, stale) || strings.Contains(panelClassicNotice, stale) {
+			if strings.Contains(help, stale) || strings.Contains(panelClassicGone, stale) {
 				t.Errorf("%s still gives outdated guidance about %q", name, stale)
 			}
 		}
 	}
-	for _, want := range []string{"being retired", "looptender studio --allow-changes", "your own terminal", "Versions"} {
-		if !strings.Contains(panelClassicNotice, want) {
-			t.Errorf("classic notice missing %q", want)
+	for _, want := range []string{"is gone", "nothing was opened", "looptender studio --allow-changes", "your own terminal", "looptender build list"} {
+		if !strings.Contains(panelClassicGone, want) {
+			t.Errorf("--classic refusal missing %q", want)
 		}
 	}
 }

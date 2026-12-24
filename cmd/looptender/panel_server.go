@@ -32,13 +32,6 @@ const (
 
 const classicOpenKey = "classic"
 
-func classicOpeningKey(page string) string {
-	if page == "" {
-		return classicOpenKey
-	}
-	return classicOpenKey + "/" + page
-}
-
 const panelExpiredPage = `<!doctype html>
 <html lang="en">
 <head>
@@ -187,16 +180,10 @@ func studioWorkPageValid(page string) bool {
 }
 
 func panelOpeningTarget(pagePath, key, accountsDir string) string {
-	if page, ok := strings.CutPrefix(key, classicOpenKey+"/"); ok {
-		if id, account := strings.CutPrefix(page, "a"); account {
-			return pagePath + "#/accounts/" + id
-		}
-		return pagePath + "#/loop/" + page
+	page := key
+	for _, prefix := range []string{classicOpenKey, studioOpenKey} {
+		page = strings.TrimPrefix(strings.TrimPrefix(page, prefix), "/")
 	}
-	if key == classicOpenKey {
-		return pagePath
-	}
-	page := strings.TrimPrefix(strings.TrimPrefix(key, studioOpenKey), "/")
 	studio := pagePath + studioPagePrefix
 	switch {
 	case page == "":
@@ -378,13 +365,11 @@ func (s *panelState) sessionOf(r *http.Request) string {
 }
 
 type panelHandler struct {
-	state        *panelState
-	guard        dockGuard
-	page         *dockServer
-	changes      *panelChanges
-	studio       *studioAPI
-	notifySecret []byte
-	notifyDir    string
+	state   *panelState
+	guard   dockGuard
+	page    *dockServer
+	changes *panelChanges
+	studio  *studioAPI
 }
 
 func (h *panelHandler) allowOpening(r *http.Request) bool {
@@ -403,20 +388,6 @@ func (h *panelHandler) allowOpening(r *http.Request) bool {
 func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	dockSecurityHeaders(w.Header())
 	if r.Method == http.MethodPost {
-		if strings.HasSuffix(r.URL.Path, "/"+dockRoutePlanPath) || strings.HasSuffix(r.URL.Path, "/"+dockRoutePlanV1Path) {
-			if !dockAllowReadOnlyPost(r, h.state.port) {
-				http.Error(w, "refused", http.StatusForbidden)
-				return
-			}
-			rest, ok := h.state.authorize(r)
-			if !ok || !isRoutePlanPath(rest) {
-				http.Error(w, "refused", http.StatusForbidden)
-				return
-			}
-			h.state.touch()
-			h.page.serveRoutePlan(w, r)
-			return
-		}
 		maxBody := int64(panelMaxBody)
 		if isStudioWorkNewRequestPath(r.URL.Path) {
 			maxBody = studioWorkNewMaxBody
@@ -431,6 +402,10 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		rest, ok := h.state.authorize(r)
 		if !ok {
+			http.Error(w, "refused", http.StatusForbidden)
+			return
+		}
+		if !strings.HasPrefix(rest, studioAPIPrefix) {
 			http.Error(w, "refused", http.StatusForbidden)
 			return
 		}
@@ -497,11 +472,6 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			rest, r = mapped, withStudioReview(r)
 		}
-		if rest == notifyPath {
-			h.state.touch()
-			h.serveNotify(w, r, h.state.sessionOf(r))
-			return
-		}
 		if h.changes == nil {
 			if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopMovePrefix) || strings.HasPrefix(rest, studioLoopOpenPrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) || strings.HasPrefix(rest, studioApprovalsPrefix) || strings.HasPrefix(rest, studioRoutesPrefix) || strings.HasPrefix(rest, studioMemoryImportsPrefix) || strings.HasPrefix(rest, studioAwayPrefix) {
 				http.Error(w, "refused: this panel is read-only; open Studio from a plain terminal or relaunch LooptenderMenu from Finder", http.StatusForbidden)
@@ -533,9 +503,9 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.URL.Path == "/panel.css":
-		h.page.asset(w, "dockui/dock.css", "text/css; charset=utf-8")
+		dockAsset(w, panelUI, "dockui/dock.css", "text/css; charset=utf-8")
 	case r.URL.Path == "/expired.js":
-		h.page.asset(w, "dockui/expired.js", "text/javascript; charset=utf-8")
+		dockAsset(w, panelUI, "dockui/expired.js", "text/javascript; charset=utf-8")
 	case opening:
 		h.open(w, r)
 	case strings.HasPrefix(r.URL.Path, "/s/"):
@@ -545,65 +515,18 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.state.touch()
-		if rest == dockServerPath {
-			h.served(w)(h.state.sessionOf(r))
-			return
+		if h.studio != nil {
+			if rest == "" {
+				http.Redirect(w, r, studioPagePrefix, http.StatusFound)
+				return
+			}
+			if h.studio.serveGet(w, r, h, rest, h.state.sessionOf(r)) {
+				return
+			}
 		}
-		if h.studio != nil && h.studio.serveGet(w, r, h, rest, h.state.sessionOf(r)) {
-			return
-		}
-		h.page.ServeHTTP(w, r)
+		http.NotFound(w, r)
 	default:
 		http.NotFound(w, r)
-	}
-}
-
-func (h *panelHandler) served(w http.ResponseWriter) func(session string) {
-	return func(session string) {
-		out := h.page.served
-		out.EmbeddedStudio = h.studio != nil && h.studio.root == nil && h.studio.pages != nil
-		out.NotifyForm = notifyFormValue(h.notifySecret, session)
-		now := h.state.now().UTC()
-		if h.changes == nil {
-			out.Changes = "off"
-			out.ChangesText = txt("Read-only: this page cannot change loops or accounts. Separately authorized automatic usage reads may still run.")
-		} else if h.changes.controlsOnly {
-			since := h.changes.since
-			out.Changes, out.ChangesSince, out.Form = "on", &since, h.changes.prepareValue(session)
-			out.HandoffApprovals = h.changes.isPersonCaller()
-			out.PersonActions = h.changes.isPersonStudioSession(session)
-			out.LocalEnrollApprovals = h.changes.isPersonCaller() && enrollByPerson() && h.state.personSession(session)
-			out.PresenceCheck = out.LocalEnrollApprovals && localPresence.Available() == nil
-			out.Timing = "off"
-			out.ChangesText = txt("Pause, stop and resume allowed for "+dockSpan(now.Sub(since))+", each after a review: started at ", tm(since, "clock"), ". "+panelControlsExposure+" looptender panel --read-only opens a panel that cannot.")
-		} else {
-			out.RouteChanges = "person"
-			if h.changes.caller != "" {
-				out.RouteChanges = "bb_caller"
-			}
-			since := h.changes.since
-			out.Changes, out.ChangesSince, out.Form = "on", &since, h.changes.prepareValue(session)
-			out.HandoffApprovals = h.changes.isPersonCaller()
-			out.PersonActions = h.changes.isPersonStudioSession(session)
-			out.LocalEnrollApprovals = h.changes.isPersonCaller() && enrollByPerson() && h.state.personSession(session)
-			out.PresenceCheck = out.LocalEnrollApprovals && localPresence.Available() == nil
-			out.AccountQuota = true
-			out.AccountQuotaProviders = panelQuotaProvidersFor(runtime.GOOS, runtime.GOARCH)
-			out.AccountSelectionReview = true
-			out.AccountUsageUpdating = true
-			out.AccountCheck = true
-			out.AccountRemove = true
-			out.AccountOrder = true
-			out.SendAllowanceEdit = h.changes.caller == ""
-			out.Timing = "raise"
-			if h.changes.timingWho(session).Caller == "person" {
-				out.Timing = "person"
-			}
-			out.AccountConnectProviders = panelConnectProvidersFor(runtime.GOOS, runtime.GOARCH)
-			out.ChangesText = txt("Changes allowed for "+dockSpan(now.Sub(since))+": started with looptender panel --allow-changes at ", tm(since, "clock"), ". "+panelExposure+" looptender panel stop turns them off.")
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(out)
 	}
 }
 
@@ -824,13 +747,7 @@ func runPanelServer(parent context.Context, c panelServerConfig) int {
 		}
 	}
 	page := newDockServer(port, state, reader)
-	page.served = dockServed{SchemaVersion: 1, ServedBy: "panel", IdleSeconds: max(1, int(c.idle/time.Second)),
-		Version: dockBuildLabel(version), VersionText: dockPanelVersionText(version)}
-	nsecret, err := panelRandom(32)
-	if err != nil {
-		return exitFailed
-	}
-	handler := &panelHandler{state: state, guard: newDockGuard(port), page: page, notifySecret: []byte(nsecret), notifyDir: c.dir}
+	handler := &panelHandler{state: state, guard: newDockGuard(port), page: page}
 	if handler.studio, err = newStudioAPI(reader, c.refresh, c.studioDir); err != nil {
 		return exitFailed
 	}

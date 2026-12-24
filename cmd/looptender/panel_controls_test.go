@@ -19,13 +19,12 @@ func TestTheDefaultPanelPausesStopsAndResumesOnly(t *testing.T) {
 	if !w.rec.Controls || w.rec.Changes {
 		t.Fatalf("%+v", w.rec)
 	}
-	_, body := dockRequest(t, http.MethodGet, w.page+dockServerPath, withCookie(w.cookie))
-	var served dockServed
+	_, body := dockRequest(t, http.MethodGet, w.page+studioAPIPrefix, withCookie(w.cookie))
+	var served studioInfo
 	if err := json.Unmarshal([]byte(body), &served); err != nil {
 		t.Fatal(err)
 	}
-	if served.Changes != "on" || served.Form == "" || served.RouteChanges != "" || served.AccountQuota || served.AccountSelectionReview || served.AccountCheck || served.AccountRemove || served.SendAllowanceEdit || len(served.AccountConnectProviders) != 0 ||
-		!strings.HasPrefix(served.ChangesText.render(dockNow), "Pause, stop and resume allowed for") || !strings.Contains(served.ChangesText.render(dockNow), "need looptender panel --allow-changes") {
+	if served.Changes != "controls" || served.Form == "" || !served.Person {
 		t.Fatalf("served: %s", body)
 	}
 	e := w.entry(t, "docs-site-refresh")
@@ -46,8 +45,8 @@ func TestTheDefaultPanelPausesStopsAndResumesOnly(t *testing.T) {
 	if resp, p := w.post(t, key, "prepare", w.form, `{"action":"replace_build"}`, nil); resp.StatusCode == http.StatusOK || p.Preview != nil {
 		t.Fatalf("build replacement offered: %d %+v", resp.StatusCode, p)
 	}
-	for _, prefix := range []string{panelRoutesPrefix, panelAccountConnectPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelSendAllowancePrefix} {
-		req, _ := http.NewRequest(http.MethodPost, w.page+prefix+"x/prepare", strings.NewReader(`{}`))
+	for _, path := range []string{studioRoutesPrefix, studioAccountsPrefix, studioLoopRoutesPrefix + key + "/", studioLoopArchivePrefix + key + "/", studioApprovalsPrefix, studioSettingsPrefix, studioSchedulesPrefix, studioMemoryImportsPrefix, studioLoopMovePrefix + key + "/", studioLoopOpenPrefix + key + "/"} {
+		req, _ := http.NewRequest(http.MethodPost, w.page+path+"prepare", strings.NewReader(`{}`))
 		req.Header.Set("Origin", w.origin)
 		req.Header.Set("Sec-Fetch-Site", "same-origin")
 		req.Header.Set("Sec-Fetch-Mode", "cors")
@@ -61,12 +60,8 @@ func TestTheDefaultPanelPausesStopsAndResumesOnly(t *testing.T) {
 		}
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusForbidden {
-			t.Fatalf("%s: %d", prefix, resp.StatusCode)
+			t.Fatalf("%s: %d", path, resp.StatusCode)
 		}
-	}
-	_, page := dockRequest(t, http.MethodGet, w.page+dockAPIPath, withCookie(w.cookie))
-	if strings.Contains(page, `"action":"replace_build"`) {
-		t.Fatal("the default panel offered a build replacement")
 	}
 }
 
@@ -192,9 +187,9 @@ func TestMenuLoopOpeningsUpgradeAControlsPanelAndReuseAFullOne(t *testing.T) {
 	}
 }
 
-func TestDefaultPanelAndClientArchiveAndUnarchiveAfterReview(t *testing.T) {
+func TestFullPanelAndClientArchiveAndUnarchiveAfterReview(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "")
-	w := newPanelControlsWorld(t)
+	w := newPanelChangeWorld(t, true)
 	e := w.entry(t, "docs-site-refresh")
 	key := dockKey(e.ID)
 

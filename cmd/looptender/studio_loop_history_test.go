@@ -282,7 +282,11 @@ func TestStudioServesLoopHistoryFromTheSavedRecords(t *testing.T) {
 		}
 		return rec.Body.Bytes()
 	}
-	classic := studioHistoryDecode(t, local(dockAPIPath))
+	read := w.dockPage(http.MethodGet, dockAPIPath, "", nil)
+	if read.Code != http.StatusOK {
+		t.Fatalf("dock read: %d", read.Code)
+	}
+	classic := studioHistoryDecode(t, read.Body.Bytes())
 	if len(classic.LaneDisk) == 0 {
 		t.Fatal("the classic page has no lane disk total, so this test compares nothing")
 	}

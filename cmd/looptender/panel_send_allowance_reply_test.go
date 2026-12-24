@@ -11,7 +11,7 @@ func TestPanelSendAllowanceClientUnknownOutcome(t *testing.T) {
 	if err != nil {
 		t.Skip("Node unavailable: actual client runtime not executed")
 	}
-	b, err := dockUI.ReadFile("dockui/dock.js")
+	b, err := dockFileForTest("dockui/dock.js")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestPanelSendAllowanceTypingPreservationBoundary(t *testing.T) {
 	if err != nil {
 		t.Skip("Node unavailable: actual client runtime not executed")
 	}
-	b, err := dockUI.ReadFile("dockui/dock.js")
+	b, err := dockFileForTest("dockui/dock.js")
 	if err != nil {
 		t.Fatal(err)
 	}

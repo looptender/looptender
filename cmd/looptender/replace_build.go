@@ -151,7 +151,7 @@ func (b *buildSession) assess(entry registry.Entry, daemon daemonStatus, now tim
 	c := dockBuildChange{}
 	rec, err := state.LoadCheckExecutable(entry.StateDir)
 	if b == nil {
-		c.Text = "A panel started with looptender panel --classic --allow-changes can replace a loop's own copy of the build on the classic page."
+		c.Text = "On macOS and Linux, looptender build replace can replace a loop's own copy of the build, from a person's own terminal."
 		return c, rec
 	}
 	if b.agent {

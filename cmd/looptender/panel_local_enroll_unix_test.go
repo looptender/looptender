@@ -18,7 +18,7 @@ import (
 
 func postEnrollPanel(t *testing.T, w panelChangeWorld, key, digest, step, form, action string) (*http.Response, panelChangeReply) {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodPost, w.page+panelLocalEnrollPrefix+key+"/"+digest+"/"+step, strings.NewReader(`{"action":"`+action+`"}`))
+	req, err := http.NewRequest(http.MethodPost, w.page+studioApprovalsPrefix+step, strings.NewReader(`{"kind":"local_claim","key":"`+key+`","digest":"`+digest+`","action":"`+action+`"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,6 +37,16 @@ func postEnrollPanel(t *testing.T, w panelChangeWorld, key, digest, step, form, 
 	var reply panelChangeReply
 	_ = json.NewDecoder(resp.Body).Decode(&reply)
 	return resp, reply
+}
+
+func servedApprovals(t *testing.T, page string, cookie *http.Cookie) studioApprovalsDocument {
+	t.Helper()
+	resp, body := dockRequest(t, http.MethodGet, page+studioApprovalsPath, withCookie(cookie))
+	var list studioApprovalsDocument
+	if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &list) != nil {
+		t.Fatalf("approvals list: %d %s", resp.StatusCode, body)
+	}
+	return list
 }
 
 func enrollPanel(t *testing.T, c localCoordinator) (panelChangeWorld, string) {
@@ -63,13 +73,13 @@ func enrollPanelAs(t *testing.T, c localCoordinator, wantApprovals bool) (panelC
 		t.Fatal("panel unavailable")
 	}
 	page, cookie := panelSession(t, panelDir, rec)
-	_, body := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(cookie))
-	var served dockServed
+	_, body := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(cookie))
+	var served studioInfo
 	if err := json.Unmarshal([]byte(body), &served); err != nil {
 		t.Fatal(err)
 	}
-	if served.LocalEnrollApprovals != wantApprovals {
-		t.Fatalf("local enrollment approvals offered=%v, want %v", served.LocalEnrollApprovals, wantApprovals)
+	if got := servedApprovals(t, page, cookie).CanApprove; got != wantApprovals {
+		t.Fatalf("local enrollment approvals offered=%v, want %v", got, wantApprovals)
 	}
 	return panelChangeWorld{dir: panelDir, page: page, rec: rec, cookie: cookie, origin: "http://127.0.0.1:" + strconv.Itoa(rec.Port), form: served.Form}, dockKey(e.ID)
 }
@@ -91,13 +101,10 @@ func TestPanelLocalEnrollGrantIsAPersonClick(t *testing.T) {
 	}
 	withPresence(t, fakePresence{available: true, ok: true})
 
-	_, dockBody := dockRequest(t, http.MethodGet, w.page+dockAPIPath, withCookie(w.cookie))
-	var report dockReport
-	if err := json.Unmarshal([]byte(dockBody), &report); err != nil {
-		t.Fatal(err)
-	}
-	if len(report.LocalEnrollRequests) != 1 || report.LocalEnrollRequests[0].Digest != digest || !report.LocalEnrollRequests[0].Grants || strings.Contains(dockBody, c.runtime) {
-		t.Fatalf("dock projection: %+v", report.LocalEnrollRequests)
+	list := servedApprovals(t, w.page, w.cookie)
+	raw, _ := json.Marshal(list)
+	if len(list.Items) != 1 || list.Items[0].Digest != digest || !list.Items[0].RequiresPresence || strings.Contains(string(raw), c.runtime) {
+		t.Fatalf("approvals list: %s", raw)
 	}
 
 	if resp, _ := postEnrollPanel(t, w, key, digest, "prepare", "forged", "approve"); resp.StatusCode != http.StatusForbidden {
@@ -196,12 +203,12 @@ func TestPanelLocalEnrollRefusedFromBB(t *testing.T) {
 		t.Fatal("panel unavailable")
 	}
 	page, cookie := panelSession(t, panelDir, rec)
-	_, body := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(cookie))
-	var served dockServed
+	_, body := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(cookie))
+	var served studioInfo
 	if err := json.Unmarshal([]byte(body), &served); err != nil {
 		t.Fatal(err)
 	}
-	if served.LocalEnrollApprovals {
+	if servedApprovals(t, page, cookie).CanApprove {
 		t.Fatal("BB-started panel offers local enrollment approvals")
 	}
 	w := panelChangeWorld{page: page, cookie: cookie, origin: "http://127.0.0.1:" + strconv.Itoa(rec.Port), form: served.Form}

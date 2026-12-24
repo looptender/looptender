@@ -576,7 +576,7 @@ func panelLoopKey(registryDir, value string) (string, error) {
 	return "", errors.New("more than one registered loop has that name; pass its registration ID from looptender registry list")
 }
 
-const panelUsage = `Usage: looptender panel [--loop NAME [--work] | --account ID] [--classic] [--studio-dir DIR] [--no-open] [--idle 30m] [--allow-changes] [--directory private-registry]
+const panelUsage = `Usage: looptender panel [--loop NAME [--work] | --account ID] [--studio-dir DIR] [--no-open] [--idle 30m] [--allow-changes] [--directory private-registry]
        looptender panel status [--json]
        looptender panel stop
        looptender panel list [--json] [--directory private-registry]
@@ -594,10 +594,8 @@ terminal. Starting or closing Studio leaves supervision unchanged.
 --studio-dir serves a directory of Studio files for a panel this command starts
 (a running panel keeps its own).
 
---classic opens the old panel page, which is being retired. With --account it
-opens that account there. Versions still offers build replacement and Undo
-with --allow-changes. To edit accounts or routes in Studio, run
-looptender studio --allow-changes from your own terminal.`
+The old panel page is gone on macOS and Linux, and --classic is refused. To edit
+accounts or routes, run looptender studio --allow-changes from your own terminal.`
 
 const studioUsage = `Usage: looptender studio [--loop NAME [--work] | --account ID] [--studio-dir DIR] [--no-open] [--idle 30m] [--allow-changes] [--directory private-registry]
        looptender studio status [--json]
@@ -619,11 +617,11 @@ terminal. Starting or closing Studio leaves supervision unchanged.
 (a running one keeps its own).
 
 studio remote reaches Studio from your own devices over your tailnet with passkeys.
-The old classic panel page is not offered here; while it is still kept, run looptender panel --classic.`
+The old panel page is gone on macOS and Linux, and --classic is refused.`
 
-const panelFullModeNotice = "Pause, stop and resume each require review. The classic Versions page also offers reviewed build replacement and Undo."
+const panelFullModeNotice = "Pause, stop and resume each require review. To replace a loop's private build or undo that, run looptender build replace or looptender build undo from your own terminal."
 
-const panelClassicNotice = "The classic panel is being retired. To edit accounts or routes, run looptender studio --allow-changes from your own terminal. Versions still offers build replacement and Undo with --allow-changes."
+const panelClassicGone = "--classic: the old panel page is gone on macOS and Linux, so nothing was opened. looptender panel opens Looptender Studio, with the same --loop and --account. To edit accounts or routes there, run looptender studio --allow-changes from your own terminal. looptender build list, replace and undo cover the old Versions page."
 
 const panelEarlierBuildNotice = "The running panel is from an earlier build and cannot open Studio's Accounts page directly, so this opens Studio. Run looptender panel stop, then this command again, to land on Accounts."
 
@@ -643,8 +641,6 @@ func panelOpeningOrStudio(open func(key string) (string, error), key string) (st
 			key = accounts
 		case key == accounts:
 			key = studioOpenKey
-		case key == classicOpenKey || strings.HasPrefix(key, classicOpenKey+"/"):
-			key = strings.TrimPrefix(strings.TrimPrefix(key, classicOpenKey), "/")
 		default:
 			return opening, "", err
 		}
@@ -663,10 +659,10 @@ func studioOpeningKey(page string) string {
 }
 
 func panelCommand(e env, args []string) int {
-	return runPanelCommand(e, args, "panel", true)
+	return runPanelCommand(e, args, "panel")
 }
 
-func runPanelCommand(e env, args []string, name string, allowClassic bool) int {
+func runPanelCommand(e env, args []string, name string) int {
 	if len(args) > 0 {
 		switch args[0] {
 		case "status":
@@ -683,11 +679,7 @@ func runPanelCommand(e env, args []string, name string, allowClassic bool) int {
 	fs.SetOutput(io.Discard)
 	loop := fs.String("loop", "", "open this loop's page: its name, registration ID or key")
 	work := fs.Bool("work", false, "with --loop, open Studio's Work page on that loop and its lanes")
-	accountDesc := "open this account on Studio's Accounts page; does not start sign-in"
-	if allowClassic {
-		accountDesc = "open this account on Studio's Accounts page (on the old page with --classic); does not start sign-in"
-	}
-	account := fs.String("account", "", accountDesc)
+	account := fs.String("account", "", "open this account on Studio's Accounts page; does not start sign-in")
 	noOpen := fs.Bool("no-open", false, "print the opening address and do not start a browser")
 	idle := fs.Duration("idle", panelDefaultIdle, "stop the panel's background process after this long without a request (1m to 24h)")
 	directory := fs.String("directory", "", "private registry directory")
@@ -697,25 +689,25 @@ func runPanelCommand(e env, args []string, name string, allowClassic bool) int {
 	offline := fs.Bool("offline", false, "read saved evidence without daemon or quota provider queries")
 	changes := fs.Bool("allow-changes", false, "offer reviewed changes to accounts, routes and send allowances, provider sign-in and quota reads")
 	readOnly := fs.Bool("read-only", false, "open a panel that cannot change anything (pause, stop and resume are offered by default)")
-	studio := fs.Bool("studio", false, "open Looptender Studio (the default; kept for older callers)")
-	var classic *bool
-	if allowClassic {
-		classic = fs.Bool("classic", false, "open the classic panel, including Versions")
+	fs.Bool("studio", false, "open Looptender Studio (the default; kept for older callers)")
+	classic := new(bool)
+	if name == "panel" {
+		fs.BoolVar(classic, "classic", false, "refused: the old panel page is gone")
 	}
 	studioDir := fs.String("studio-dir", "", "serve this directory's Studio files at studio/ in a panel this command starts")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			if allowClassic {
-				fmt.Fprintln(e.stdout, panelUsage)
-			} else {
-				fmt.Fprintln(e.stdout, studioUsage)
+			usage := panelUsage
+			if name == "studio" {
+				usage = studioUsage
 			}
+			fmt.Fprintln(e.stdout, usage)
 			fs.SetOutput(e.stdout)
 			fs.PrintDefaults()
 			return exitOK
 		}
-		if !allowClassic && strings.Contains(err.Error(), "flag provided but not defined: -classic") {
-			e.errf("%s: --classic is not supported here; run looptender panel --classic while the old panel page is still kept", name)
+		if name != "panel" && strings.Contains(err.Error(), "flag provided but not defined: -classic") {
+			e.errf("%s: %s", name, panelClassicGone)
 			return exitUsage
 		}
 		e.errf("%s: invalid arguments; see %s --help", name, name)
@@ -725,7 +717,10 @@ func runPanelCommand(e env, args []string, name string, allowClassic bool) int {
 		e.errf("%s: %s", name, panelUnsupported)
 		return exitFailed
 	}
-	useClassic := classic != nil && *classic
+	if *classic {
+		e.errf("%s: %s", name, panelClassicGone)
+		return exitUsage
+	}
 	if *readOnly && *changes {
 		e.errf("%s: --read-only and --allow-changes do not go together", name)
 		return exitUsage
@@ -745,8 +740,8 @@ func runPanelCommand(e env, args []string, name string, allowClassic bool) int {
 		}
 		*studioDir = abs
 	}
-	if (*studio && useClassic) || (*work && (*loop == "" || useClassic)) || (*account != "" && (!panelAccountID.MatchString(*account) || *loop != "")) || fs.NArg() != 0 || *idle < panelMinIdle || *idle > panelMaxIdle || *refresh < dockMinRefresh || *refresh > dockMaxRefresh || *staleAfter <= 0 {
-		if allowClassic {
+	if (*work && *loop == "") || (*account != "" && (!panelAccountID.MatchString(*account) || *loop != "")) || fs.NArg() != 0 || *idle < panelMinIdle || *idle > panelMaxIdle || *refresh < dockMinRefresh || *refresh > dockMaxRefresh || *staleAfter <= 0 {
+		if name == "panel" {
 			e.errf("panel: idle 1m-24h, refresh 5s-10m, a positive stale-after; no positional arguments except status, stop or list")
 		} else {
 			e.errf("studio: idle 1m-24h, refresh 5s-10m, a positive stale-after; no positional arguments except status, stop, list or remote")
@@ -785,9 +780,6 @@ func runPanelCommand(e env, args []string, name string, allowClassic bool) int {
 		}
 	}
 	switch {
-	case useClassic:
-		fmt.Fprintln(e.stdout, panelClassicNotice)
-		key = classicOpeningKey(key)
 	case *account != "":
 		key = studioOpeningKey(studioAccountsPage + "/" + panelAccountHandle(panelAccountsDir, *account))
 	case *work:

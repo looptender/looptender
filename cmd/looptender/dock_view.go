@@ -1567,11 +1567,11 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		when := bc.updatedAt
 		switch {
 		case need != nil && need.Kind == "overdue":
-			need.Reason += " The file that runs its checks was replaced from this panel before they stopped."
-			need.Action = "Look at the loop's page, where the replacement can be undone, and start its scheduler again if it stopped."
+			need.Reason += " The file that runs its checks was replaced with another build before they stopped."
+			need.Action = "Start its scheduler again if it stopped. To put the earlier build back, run looptender build undo from your own terminal."
 		case need == nil && st != nil && st.State.LastCheck != nil && st.State.LastCheck.At.After(when) && st.State.LastCheck.Outcome == "failed":
-			need = &dockNeed{Kind: "build_replaced", Reason: "Its last check, since the file that runs its checks was replaced from this panel, failed.",
-				Action: "Look at the check on the loop's page; undo the replacement there if the new build is the cause.", Since: &when, SinceEvidence: "last_check"}
+			need = &dockNeed{Kind: "build_replaced", Reason: "Its last check, since the file that runs its checks was replaced with another build, failed.",
+				Action: "Look at that check. If the new build is the cause, run looptender build undo from your own terminal.", Since: &when, SinceEvidence: "last_check"}
 		}
 	}
 	if snap != nil && snap.ControlState == "superseded" {

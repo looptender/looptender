@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -33,8 +34,8 @@ import (
 	"github.com/looptender/looptender/internal/telegram"
 )
 
-//go:embed dockui/index.html dockui/dock.css dockui/dock.js dockui/expired.js dockui/routes-help.html
-var dockUI embed.FS
+//go:embed dockui/dock.css dockui/expired.js
+var panelUI embed.FS
 
 const (
 	dockDefaultRefresh = 15 * time.Second
@@ -172,32 +173,11 @@ type dockServer struct {
 }
 
 type dockServed struct {
-	EmbeddedStudio          bool       `json:"embeddedStudio,omitempty"`
-	AccountUsageUpdating    bool       `json:"accountUsageUpdating,omitempty"`
-	SchemaVersion           int        `json:"schemaVersion"`
-	ServedBy                string     `json:"servedBy"`
-	IdleSeconds             int        `json:"idleSeconds,omitempty"`
-	Version                 string     `json:"version"`
-	VersionText             string     `json:"versionText"`
-	Changes                 string     `json:"changes,omitempty"`
-	ChangesSince            *time.Time `json:"changesSince,omitempty"`
-	ChangesText             dockText   `json:"changesText,omitempty"`
-	Form                    string     `json:"form,omitempty"`
-	NotifyForm              string     `json:"notifyForm,omitempty"`
-	RouteChanges            string     `json:"routeChanges,omitempty"`
-	AccountQuotaProviders   []string   `json:"accountQuotaProviders,omitempty"`
-	AccountQuota            bool       `json:"accountQuota,omitempty"`
-	AccountCheck            bool       `json:"accountCheck,omitempty"`
-	AccountConnectProviders []string   `json:"accountConnectProviders,omitempty"`
-	AccountRemove           bool       `json:"accountRemove,omitempty"`
-	SendAllowanceEdit       bool       `json:"sendAllowanceEdit,omitempty"`
-	AccountSelectionReview  bool       `json:"accountSelectionReview,omitempty"`
-	AccountOrder            bool       `json:"accountOrder,omitempty"`
-	HandoffApprovals        bool       `json:"handoffApprovals,omitempty"`
-	PersonActions           bool       `json:"personActions,omitempty"`
-	LocalEnrollApprovals    bool       `json:"localEnrollApprovals,omitempty"`
-	PresenceCheck           bool       `json:"presenceCheck,omitempty"`
-	Timing                  string     `json:"timing,omitempty"`
+	SchemaVersion int      `json:"schemaVersion"`
+	ServedBy      string   `json:"servedBy"`
+	Version       string   `json:"version"`
+	VersionText   string   `json:"versionText"`
+	ChangesText   dockText `json:"changesText,omitempty"`
 }
 
 func newDockServer(port int, auth dockAuth, reader *dockReader) *dockServer {
@@ -275,13 +255,13 @@ func (s *dockServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch resource {
 	case "":
-		s.asset(w, "dockui/index.html", "text/html; charset=utf-8")
+		dockAsset(w, dockPageUI, "dockui/index.html", "text/html; charset=utf-8")
 	case "dock.css":
-		s.asset(w, "dockui/dock.css", "text/css; charset=utf-8")
+		dockAsset(w, panelUI, "dockui/dock.css", "text/css; charset=utf-8")
 	case "routes-help.html":
-		s.asset(w, "dockui/routes-help.html", "text/html; charset=utf-8")
+		dockAsset(w, dockPageUI, "dockui/routes-help.html", "text/html; charset=utf-8")
 	case "dock.js":
-		s.asset(w, "dockui/dock.js", "text/javascript; charset=utf-8")
+		dockAsset(w, dockPageUI, "dockui/dock.js", "text/javascript; charset=utf-8")
 	case dockServerPath:
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(s.served)
@@ -317,8 +297,8 @@ func (s *dockServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *dockServer) asset(w http.ResponseWriter, name, contentType string) {
-	b, err := dockUI.ReadFile(name)
+func dockAsset(w http.ResponseWriter, files fs.FS, name, contentType string) {
+	b, err := fs.ReadFile(files, name)
 	if err != nil {
 		http.Error(w, "unavailable", http.StatusInternalServerError)
 		return

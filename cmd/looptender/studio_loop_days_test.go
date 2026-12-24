@@ -140,7 +140,7 @@ func TestStudioLoopDiagnosticsDailyParity(t *testing.T) {
 	}
 	appendTimelineRecord(t, cfg.Loop.StateDir, savingsTick(fx.now.Add(-time.Hour), "wake", "idle"))
 	before := snapshotTree(t, fx.root)
-	a := w.request("GET", dockUsagePath, "", nil)
+	a := w.dockPage("GET", dockUsagePath, "", nil)
 	var page dockUsagePage
 	if a.Code != 200 || json.Unmarshal(a.Body.Bytes(), &page) != nil {
 		t.Fatal("classic unavailable")

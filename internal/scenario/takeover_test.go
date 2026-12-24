@@ -486,9 +486,8 @@ func TestScenarioIncidentNoFallback(t *testing.T) {
 		check(strings.Contains(doc.Stdout, `"routes.single"`), "doctor:\n%s", doc.Stdout),
 	))
 	panel := w.panelJSON()
-	w.Check(s, "the panel's card says nobody was told", all(
+	w.Check(s, "the page's limit wait says nobody was told", all(
 		check(strings.Contains(panel, `"waiting_on_limit"`), "panel:\n%s", panel),
-		check(strings.Contains(panel, `"told":"no_report_section"`), "panel:\n%s", panel),
 		check(strings.Contains(panel, "Nobody was told: the loop had no report section when the wait was recorded."), "panel:\n%s", panel),
 	))
 }
@@ -543,7 +542,7 @@ func (w *World) panelJSON() string {
 		w.t.Fatalf("panel opening: %d %q", resp.StatusCode, page)
 	}
 	base := address[:strings.Index(address, "/open/")]
-	resp, err = http.DefaultTransport.RoundTrip(mustRequest(w.t, base+m[1]+"api/v1/dock", resp.Cookies()[0]))
+	resp, err = http.DefaultTransport.RoundTrip(mustRequest(w.t, base+m[1]+"api/v2/snapshot", resp.Cookies()[0]))
 	if err != nil {
 		w.t.Fatal(err)
 	}

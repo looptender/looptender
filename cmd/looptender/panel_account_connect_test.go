@@ -324,55 +324,6 @@ func TestAccountConnectCodexProtocolAndPrivacy(t *testing.T) {
 	}
 }
 
-func TestPanelAccountConnectAuthenticatedHTTPBoundary(t *testing.T) {
-	c, _, e := connectFixture(t)
-	state, err := newPanelState(54321, time.Hour, time.Now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	session, _ := state.newSession()
-	handler := &panelHandler{state: state, guard: newDockGuard(54321), page: newDockServer(54321, state, c.reader), changes: c}
-	for _, kind := range []string{"valid", "wrong-origin", "no-cookie", "no-csrf", "no-metadata", "read-only"} {
-		t.Run(kind, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodPost, state.base()+state.pagePath()+panelAccountConnectPrefix+e.ID+"/prepare", strings.NewReader(`{"action":"connect_account"}`))
-			r.Header.Set("Origin", state.base())
-			r.Header.Set("Content-Type", "application/json")
-			r.Header.Set("Sec-Fetch-Site", "same-origin")
-			r.Header.Set("Sec-Fetch-Dest", "empty")
-			r.Header.Set("Sec-Fetch-Mode", "cors")
-			r.Header.Set(panelFormHeader, c.prepareValue(session))
-			r.AddCookie(&http.Cookie{Name: panelCookieName, Value: session})
-			switch kind {
-			case "wrong-origin":
-				r.Header.Set("Origin", "https://example.com")
-			case "no-cookie":
-				r.Header.Del("Cookie")
-			case "no-csrf":
-				r.Header.Del(panelFormHeader)
-			case "no-metadata":
-				r.Header.Del("Sec-Fetch-Site")
-			case "read-only":
-				handler.changes = nil
-			}
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, r)
-			handler.changes = c
-			var reply panelChangeReply
-			_ = json.Unmarshal(w.Body.Bytes(), &reply)
-			if kind == "valid" {
-				if w.Code != 200 || reply.Preview == nil {
-					t.Fatal(w.Code, w.Body.String())
-				}
-			} else if w.Code == 200 {
-				t.Fatal("guard bypass", kind)
-			}
-			if len(c.connectAttempts) != 0 {
-				t.Fatal("prepare/guard starts provider")
-			}
-		})
-	}
-}
-
 func TestPanelAccountConnectReplayAndLateDuplicateLabel(t *testing.T) {
 	c, dir, e := connectFixture(t)
 	started := make(chan struct{})

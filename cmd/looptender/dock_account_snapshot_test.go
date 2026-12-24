@@ -78,22 +78,3 @@ func TestDockSavedAccountsReadNeverStartsAReport(t *testing.T) {
 		t.Fatal(string(body), err)
 	}
 }
-
-func TestPanelSavedAccountsRequiresExistingSession(t *testing.T) {
-	w := newPanelChangeWorld(t, false)
-	resp, body := dockRequest(t, "GET", w.page+dockAPIPath, withCookie(w.cookie))
-	var main dockReport
-	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &main) != nil {
-		t.Fatal(resp.StatusCode, body)
-	}
-	endpoint := w.page + dockAccountsPath + "?reference=" + main.AccountsReference
-	if resp, _ := dockRequest(t, "GET", endpoint, withCookie(w.cookie)); resp.StatusCode != 200 {
-		t.Fatal("valid session refused", resp.StatusCode)
-	}
-	if resp, _ := dockRequest(t, "GET", endpoint, nil); resp.StatusCode != 403 {
-		t.Fatal("sessionless saved read accepted")
-	}
-	if resp, _ := dockRequest(t, "GET", endpoint, func(r *http.Request) { r.AddCookie(w.cookie); r.Header.Set("Origin", "https://example.com") }); resp.StatusCode != 403 {
-		t.Fatal("foreign-origin saved read accepted")
-	}
-}

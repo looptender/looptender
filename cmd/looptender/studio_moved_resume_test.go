@@ -117,10 +117,10 @@ func TestStudioRefusesResumeOnAPanelABBThreadStarted(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	served := func() dockServed {
+	served := func() studioInfo {
 		t.Helper()
-		rec := w.request(http.MethodGet, dockServerPath, "", nil)
-		var s dockServed
+		rec := w.request(http.MethodGet, studioAPIPrefix, "", nil)
+		var s studioInfo
 		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &s) != nil {
 			t.Fatalf("server: %d %s", rec.Code, rec.Body)
 		}
@@ -131,12 +131,12 @@ func TestStudioRefusesResumeOnAPanelABBThreadStarted(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.session = person
-	if s := served(); !s.PersonActions {
+	if s := served(); !s.Person {
 		t.Fatalf("a person's session on a panel a person started cannot resume: %+v", s)
 	}
 	w.h.changes.caller = "thr_example_agent"
 	s := served()
-	if s.PersonActions || s.Form == "" {
+	if s.Person || s.Form == "" {
 		t.Fatalf("a panel a BB thread started offers resume: %+v", s)
 	}
 	rec := w.request(http.MethodPost, studioLoopsPrefix+dockKey(held.ID)+"/prepare", `{"action":"resume"}`, func(r *http.Request) { r.Header.Set(panelFormHeader, s.Form) })
@@ -148,15 +148,13 @@ func TestStudioRefusesResumeOnAPanelABBThreadStarted(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{panelChangesPrefix, studioLoopsPrefix} {
-		for _, action := range []string{"resume", "archive", "unarchive"} {
-			rec := w.request(http.MethodPost, path+dockKey(held.ID)+"/prepare", `{"action":"`+action+`"}`, func(r *http.Request) { r.Header.Set(panelFormHeader, s.Form) })
-			if rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), "preview") {
-				t.Fatalf("a panel a BB thread started reviewed %s of its own loop at %s: %d %s", action, path, rec.Code, rec.Body)
-			}
+	for _, action := range []string{"resume", "archive", "unarchive"} {
+		rec := w.request(http.MethodPost, studioLoopsPrefix+dockKey(held.ID)+"/prepare", `{"action":"`+action+`"}`, func(r *http.Request) { r.Header.Set(panelFormHeader, s.Form) })
+		if rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), "preview") {
+			t.Fatalf("a panel a BB thread started reviewed %s of its own loop: %d %s", action, rec.Code, rec.Body)
 		}
 	}
-	rec = w.request(http.MethodPost, panelChangesPrefix+dockKey(held.ID)+"/prepare", `{"action":"pause"}`, func(r *http.Request) { r.Header.Set(panelFormHeader, s.Form) })
+	rec = w.request(http.MethodPost, studioLoopsPrefix+dockKey(held.ID)+"/prepare", `{"action":"pause"}`, func(r *http.Request) { r.Header.Set(panelFormHeader, s.Form) })
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"preview"`) {
 		t.Fatalf("a panel a BB thread started cannot pause: %d %s", rec.Code, rec.Body)
 	}
