@@ -465,7 +465,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	if o.offer != nil {
 		fmt.Fprintf(e.stdout, "Takeover: not set up. %s is usable for a new conversation that would take over on a usage limit; add --new-thread-provider %s --new-thread-model %s to set it up, or --new-thread-provider none to say no.\n", o.offer.Provider, o.offer.Provider, o.offer.Model)
 	}
-	if notice := headlessPermissionNotice(cfg.Loop.Agent); notice != "" {
+	for _, notice := range headlessNotices(cfg.Loop.Agent) {
 		fmt.Fprintln(e.stdout, "Permissions: "+notice)
 	}
 	if o.memory == nil {

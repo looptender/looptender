@@ -127,6 +127,11 @@ than 1 MiB, or not a regular file), a `subscription` route is kept and used
 as before, with a warning in `validate` and `doctor`; a declared `metered` or
 `local` route fails `validate`.
 
+`doctor` also reads `permissions` in the same `settings.json`, to say whether a
+headless route may [edit files](diagnostics.md#permission-to-edit-files-unreleased)
+and run looptender's commands (unreleased). It prints no rule from the file and
+nothing else uses it.
+
 ## Add an API route
 
 1. **Make an account directory for it**, for example
