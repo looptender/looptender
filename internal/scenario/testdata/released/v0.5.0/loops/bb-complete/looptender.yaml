@@ -1,0 +1,32 @@
+# progress.idle_spacing was written by setup: an idle session whose last wake changed nothing
+# looptender can see is woken after 10m, then 20m, then 40m, then every 50m, instead of at every check.
+# The 50m cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured.
+# Remove the key to wake at every check again. `idle_spacing: {}` means first 10m, max 2h.
+loop:
+    adapter: bb
+    bb:
+        thread: thr_example_complete
+        cli: /fictional/upgrade/bin/bb
+    daemon:
+        interval: 5m0s
+    errors:
+        backoff: 10m0s
+        failover_on: []
+        max_reprompts: 3
+    group: claude-code
+    limits:
+        max_sends: 20
+    name: bb-complete
+    progress:
+        repositories:
+            - /fictional/upgrade/project
+        stall_after: 30m0s
+        min_wake_interval: 1h0m0s
+        max_nudges: 3
+        idle_spacing:
+            first: 10m0s
+            max: 50m0s
+    prompt_file: prompt.md
+    provider: claude-code
+    state_dir: /fictional/upgrade/loops/bb-complete/state
+version: 1

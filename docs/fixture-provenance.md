@@ -46,7 +46,7 @@ It does **not** establish live compatibility with a current provider, API, or ho
   - `testdata/fixture-provenance.json` itself.
   - Helper scripts and compiled/source programs (`.mjs`, `.go`, `.c`, `.py`, `.sh`).
   - Documentation files inside `testdata/` named `README.md` or `INTEGRATED.md`.
-  - `internal/scenario/testdata/released/**`: self-versioned multi-file state snapshots generated from tagged release binaries by `internal/scenario/testdata/released/generate.sh` and `internal/scenario/testdata/released/v0.4.0/generate.sh` (covered under [re-recording release upgrade fixtures](#re-recording-release-upgrade-fixtures)).
+  - `internal/scenario/testdata/released/**`: self-versioned multi-file state snapshots generated from tagged release binaries by `internal/scenario/testdata/released/generate.sh`, `internal/scenario/testdata/released/v0.4.0/generate.sh` and `internal/scenario/testdata/released/v0.5.0/generate.sh` (covered under [re-recording release upgrade fixtures](#re-recording-release-upgrade-fixtures)).
 
 Adding a new fixture data file without adding its provenance entry, or removing a fixture file without removing its entry, fails `go test -race ./internal/adapter/conformance -run TestFixtureProvenance`.
 
@@ -139,8 +139,8 @@ Applies to `internal/supervise/testdata/sent_bytes_main.golden`.
 
 Applies to `internal/scenario/testdata/released/**` (excluded from the per-file manifest because each directory is a self-versioned multi-file state tree).
 
-1. Run `internal/scenario/testdata/released/generate.sh <work-dir>` (for `v0.1.0` through `v0.1.5`) or `internal/scenario/testdata/released/v0.4.0/generate.sh <work-dir>` from the repository root with all release tags fetched and `<work-dir>` outside any checkout.
-2. Each script builds the tagged release binary and drives it against the offline stand-in `bb` with fictional loop names and thread IDs.
+1. Run `internal/scenario/testdata/released/generate.sh <work-dir>` (for `v0.1.0` through `v0.1.5`) or `internal/scenario/testdata/released/v0.4.0/generate.sh <work-dir>` or `internal/scenario/testdata/released/v0.5.0/generate.sh <work-dir>`, from the repository root with all release tags fetched and `<work-dir>` outside any checkout.
+2. The first script builds each tagged release binary. The v0.4.0 and v0.5.0 scripts download the published archive and check it and its executable against pinned SHA-256 values. Each script drives its binary against the offline stand-in `bb` with fictional loop names and thread IDs.
 3. Inspect `git diff` to ensure no local paths outside the fictional loop config leaked, then run `go test -race ./internal/scenario/...`.
 
 ### Re-recording adapter stand-in fixtures

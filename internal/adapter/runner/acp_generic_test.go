@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,15 @@ func genericACPStandIn() {
 		_, _ = os.Stdout.WriteString("rate limit 429: non-json noise\n")
 		os.Exit(1)
 	}
+	push := func(at string) {
+		if os.Getenv("KEEPGOING_GENERIC_ACP_PUSH_AT") != at {
+			return
+		}
+		count, _ := strconv.Atoi(os.Getenv("KEEPGOING_GENERIC_ACP_PUSH_COUNT"))
+		for i := 0; i < count; i++ {
+			_, _ = os.Stdout.WriteString(os.Getenv("KEEPGOING_GENERIC_ACP_PUSH") + "\n")
+		}
+	}
 	r := bufio.NewReaderSize(os.Stdin, 2<<20)
 	session := genericACPSession
 	for {
@@ -62,6 +72,7 @@ func genericACPStandIn() {
 		}
 		switch f.Method {
 		case "initialize":
+			push("before-initialize-reply")
 			caps := map[string]any{
 				"sessionCapabilities": map[string]any{"resume": map[string]any{}},
 			}
@@ -75,12 +86,14 @@ func genericACPStandIn() {
 					"agentCapabilities": caps,
 				},
 			})
+			push("after-initialize")
 		case "session/new":
 			if mode == "auth-on-open" {
 				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32000, "message": "authentication required"}})
 				os.Exit(1)
 			}
 			send(map[string]any{"id": f.ID, "result": map[string]any{"sessionId": session}})
+			push("after-open")
 		case "session/resume":
 			var sid string
 			_ = json.Unmarshal(f.Params["sessionId"], &sid)
@@ -92,9 +105,11 @@ func genericACPStandIn() {
 			session = sid
 			send(map[string]any{"id": f.ID, "result": map[string]any{}})
 		case "session/prompt":
+			push("during-prompt")
 			switch mode {
 			case "ok", "":
 				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "end_turn"}})
+				push("after-prompt")
 				os.Exit(0)
 			case "quota":
 				errObj := map[string]any{"code": -32003, "message": "quota exceeded"}

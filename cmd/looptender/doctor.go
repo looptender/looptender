@@ -25,6 +25,7 @@ import (
 	"github.com/looptender/looptender/internal/daemoninfo"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/health"
+	"github.com/looptender/looptender/internal/hostcheck"
 	"github.com/looptender/looptender/internal/netretry"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/report"
@@ -45,6 +46,7 @@ type doctorReport struct {
 	SchemaVersion int                    `json:"schemaVersion"`
 	Version       string                 `json:"version"`
 	Loop          string                 `json:"loop,omitempty"`
+	Device        string                 `json:"device,omitempty"`
 	Target        string                 `json:"target,omitempty"`
 	TargetAgent   *agentRef              `json:"targetAgent,omitempty"`
 	QuotaGroup    string                 `json:"quotaGroup,omitempty"`
@@ -114,7 +116,7 @@ func doctor(e env, args []string, run doctorRun) int {
 		e.errf("doctor: --telegram-dir requires --telegram")
 		return exitUsage
 	}
-	r := doctorReport{SchemaVersion: 1, Version: version, CheckedAt: time.Now().UTC(), StaleAfter: stale.String(), NextCheck: unknownNextCheck, Checks: []doctorCheck{}, offline: *offline}
+	r := doctorReport{SchemaVersion: 1, Device: deviceName(), Version: version, CheckedAt: time.Now().UTC(), StaleAfter: stale.String(), NextCheck: unknownNextCheck, Checks: []doctorCheck{}, offline: *offline}
 	if *telegramCheck {
 		doctorTelegram(&r, *telegramDir)
 	}
@@ -211,7 +213,11 @@ func doctor(e env, args []string, run doctorRun) int {
 	doctorFile(&r, "state.directory", cfg.Loop.StateDir, true)
 	doctorStateAccess(&r, cfg.Loop.StateDir, doctorOSAccess)
 	doctorDiskSpace(&r, cfg.Loop.StateDir)
-	doctorHost(&r, readHost(context.Background()))
+	host := readHost(context.Background())
+	if !*offline && cfg.Loop.Network.Enabled() {
+		host.Session.DNS = hostcheck.System.ReadNames(context.Background())
+	}
+	doctorHost(&r, host)
 	for _, name := range []string{control.FileName, state.FileName, "health.json", state.LogName, daemoninfo.FileName, report.DeliveryFile, "delivery.lock", report.SessionpipeGateFile, report.SessionpipeLock + ".lock"} {
 		p := filepath.Join(cfg.Loop.StateDir, name)
 		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
@@ -326,7 +332,10 @@ func doctor(e env, args []string, run doctorRun) int {
 		if r.Archived == nil {
 			doctorBillingEnvironment(&r, id, a, os.LookupEnv, billing)
 			doctorAccountBilling(&r, id, a)
-			doctorCoordinatorAllowList(&r, id, a, cfg.Loop)
+			doctorHeadlessPermission(&r, id, a, id != state.Primary && cfg.Loop.FollowsStandard())
+			doctorAllowList(&r, id, a, cfg.Loop)
+			doctorRequestFolder(&r, id, a, cfg.Loop.StateDir)
+			doctorCodexCompletion(&r, id, a, cfg.Loop.StateDir)
 		}
 		if a.BB != nil {
 			hasBB = true
@@ -364,13 +373,18 @@ func doctor(e env, args []string, run doctorRun) int {
 		}
 	}
 	checkAgent("primary", cfg.Loop.Agent)
+	defaultLogins := []loopRoute{{"primary", cfg.Loop.Agent}}
 	if fb := currentRoutes(cfg); fb != nil {
 		for _, c := range fb.Candidates {
 			if c.Disabled {
 				continue
 			}
 			checkAgent(c.ID, c.Agent)
+			defaultLogins = append(defaultLogins, loopRoute{c.ID, c.Agent})
 		}
+	}
+	if r.Archived == nil {
+		doctorDefaultLogins(&r, defaultLogins, d)
 	}
 	doctorBBConcurrencyLimit(e.ctx, &r, cfg.Loop.StateDir, hasBB, *offline, *timeout, bbResolvedCLI, bbHostID, run)
 	doctorRouteAccounts(&r, cfg, "")
@@ -591,6 +605,7 @@ func printDoctor(e env, r doctorReport, asJSON bool) int {
 	if r.Loop != "" {
 		fmt.Fprintf(e.stdout, "loop: %s; control: %s; target: %s\n", r.Loop, r.ControlState, r.Target)
 	}
+	printDevice(e.stdout, "device: %s\n", r.Device)
 	if r.TargetAgent != nil {
 		fmt.Fprintf(e.stdout, "agent: %s; provider: %s; quota group: %s\n", r.TargetAgent.Adapter, r.TargetAgent.Provider, r.QuotaGroup)
 		if r.TargetAgent.BBThread != "" {
@@ -747,7 +762,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 	case a.Antigravity != nil:
 		cli, workdir, env = a.Antigravity.CLI, a.Antigravity.Workdir, a.Antigravity.Env
 		r.add(prefix+".account", "unavailable", "Antigravity login is inherited from the environment; doctor does not verify account identity or query /usage. Use `looptender accounts usage` for model-free quota reads.", "")
-		r.add(prefix+".capabilities", "unavailable", "Antigravity runs as a standalone primary ACP loop (`agy acp --stdio`). Permission requests hold the loop for a person; chat-only questions without ACP elicitation cannot be distinguished from a returned turn, and fallbacks/switch-back are unavailable.", "Review docs/antigravity.md before running unattended loops.")
+		r.add(prefix+".capabilities", "unavailable", "Antigravity runs as a standalone ACP loop (`agy acp --stdio`). Permission requests hold the loop for a person; chat-only questions without ACP elicitation cannot be distinguished from a returned turn. Fallbacks and switch-back need antigravity.model.", "Review docs/antigravity.md before running unattended loops.")
 	case a.ACP != nil:
 		doctorACP(r, prefix, a.ACP)
 		return

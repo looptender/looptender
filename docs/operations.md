@@ -285,6 +285,8 @@ How the time is spent:
 
 ## Status for other tools
 
+`status` prints a `device:` line after `loop:`, and `status --json` has `device`: this machine's own name, as [every loop is shown with its device](glossary.md#naming-the-device). It is absent when the name cannot be read.
+
 `keepgoing status --json` prints the control file, state, window, and redundancy summary. Check the exit code, or `unreadable`, before reading them: when `control.json` or `state.json` cannot be read, `status` exits 1 and leaves out what it could not read, rather than printing an empty record as the loop's ([when a record cannot be read](#when-a-record-cannot-be-read)). It also prints `primaryAgent` and `targetAgent`, which describe the loop's own agent and the one it is supervising right now. Each has its `adapter`, `provider`, and `model`, plus `bbThread` for a BB thread or `workdir` for a headless runner, and `account`: the [accounts catalog entry the route states](accounts.md#say-which-account-a-route-uses), or the derived account context of a route that states none. An agent workspace can use these to show looptender's state beside the right thread.
 
 ### Named records in status
@@ -483,7 +485,7 @@ Alongside `state.json`, each non-dry-run check that observes a settled finished 
 - **Checks that sent nothing.** Every check that succeeded without sending, whatever the session was doing, holds included, by fixed reason code.
 - **Sends.** By kind: `wake`, `nudge`, `reprompt`, `turn_retry` (BB retried the failed turn), `handoff` and `switch_back`. A held-back nudge is not a send. A dry run and a check that failed count in none of these. With [`loop.prompt_context`](#supervision-context-in-sends), `contextBlocks` and `contextBytes` count the checks whose sends carried the supervision context and its length in bytes; a check that failed counts here too, since its sends were made.
 - **Context window now.** The latest context window reading, with BB's estimated flag and its age, as in `context window`.
-- **Session resets.** Each `session reset` in the period, who ran it (`thread` or `terminal`), and the nearest of the last 8 context readings before and after it, or "not recorded".
+- **Session resets.** Each `session reset` in the period, who ran it (`thread` or `terminal`), and the nearest of the last 8 context readings before and after it, or "not recorded". In unreleased source, when reset records may be missing from the period, the line reads "at least 2 resets: …" or "none in the available history; some reset records may be missing".
 - **Token savings unavailable.** Context window occupancy and withheld-check counts do not measure consumption or subscription allowance. Prompt-cache reuse, output/thinking work and provider accounting are not established by these records. The former multiplication of checks by context size is no longer emitted, even for zero checks. The period's lowest/highest context readings remain independent diagnostics.
 
 When retention removed records from inside the period (`history_pruned`), or a run of folded checks crosses the period boundary (`collapsed_span`), `status` uses `activity-rollup.json` if its recorded span (`since` through `lastAt`) covers the full 7-day period without gaps, clearing those two partial reasons (any `history_dropped` remains partial). When a loop begins recording the rollup mid-window (`since` after the period's start) or has checks after `lastAt`, `status` combines journal entries outside the rollup's span with the rollup's counts without double-counting and keeps the counts marked as a floor ("at least" and the history line naming why). A missing or unreadable `activity-rollup.json` falls back to `incidents.json`.
@@ -517,7 +519,9 @@ read, so history, resets and context keep their own coverage. A failed
 journal read gives `record_unreadable`. Version 1 readers should check
 `availability` and treat unfamiliar reasons as explanations of that state.
 
-`status --json` has the object `savings`, `version` 1: `period` (`from`, the start of the first UTC day, and `days`; it ends at status's `readAt`); `history` (`availability`, `reason` `record_unreadable`, `partial`, `partialReasons` from `history_pruned`, `history_dropped` and `collapsed_span`); `withheldWakes`, `spacedWakes` and `checksSentNothing`, each with `availability`, `reason`, `total`, `byReason` (`reason`, `count`, `text`) and `text`; `sends` (`availability`, `reason`, `total`, `byKind` of `kind` and `count`, `text`, `contextBlocks`, `contextBytes`); `contextNow` (`availability`, `reason`, `usedTokens`, `windowTokens`, `estimated`, `readAt`, `ageSeconds`, `text`); `resets` (`availability`, `items` of `at`, `by`, `before` and `after` readings, `text`); `estimate` (`label` always `estimate`, `availability`, `reason` `consumption_not_measured`, `no_readings`, `count_out_of_range` or `record_unreadable`, `baseline`, `withheldWakes`, `lowestReading`, `highestReading`, `estimated`, `text`); and `lines`, the text status prints. The version-1 `estimate` object remains compatible but its availability is always `unavailable`; deprecated optional `lowTokens` and `highTokens` are omitted. Context ranges and withheld counts in that object remain occupancy/count metadata, not a savings estimate. A total that could not be counted is absent, not zero. The panel's Usage page words it in counted sentences ([Usage](dock.md#what-the-page-shows)) and computes nothing of its own.
+`status --json` has the object `savings`, `version` 1: `period` (`from`, the start of the first UTC day, and `days`; it ends at status's `readAt`); `history` (`availability`, `reason` `record_unreadable`, `partial`, `partialReasons` from `history_pruned`, `history_dropped` and `collapsed_span`); `withheldWakes`, `spacedWakes` and `checksSentNothing`, each with `availability`, `reason`, `total`, `byReason` (`reason`, `count`, `text`) and `text`; `sends` (`availability`, `reason`, `total`, `byKind` of `kind` and `count`, `text`, `contextBlocks`, `contextBytes`); `contextNow` (`availability`, `reason`, `usedTokens`, `windowTokens`, `estimated`, `readAt`, `ageSeconds`, `text`); `resets` (`availability`, `partial` in unreleased source, `items` of `at`, `by`, `before` and `after` readings, `text`); `estimate` (`label` always `estimate`, `availability`, `reason` `consumption_not_measured`, `no_readings`, `count_out_of_range` or `record_unreadable`, `baseline`, `withheldWakes`, `lowestReading`, `highestReading`, `estimated`, `text`); and `lines`, the text status prints. The version-1 `estimate` object remains compatible but its availability is always `unavailable`; deprecated optional `lowTokens` and `highTokens` are omitted. Context ranges and withheld counts in that object remain occupancy/count metadata, not a savings estimate. A total that could not be counted is absent, not zero. The panel's Usage page words it in counted sentences ([Usage](dock.md#what-the-page-shows)) and computes nothing of its own.
+
+**Usage measurement (unreleased).** When the loop has a [measurement export](design/usage-measurement.md) or `loop.usage_collection: true`, `status` also prints a `usage measurement:` block: the source, period and coverage, the recorded intervals by UTC day, the duplicate actions suppressed, and the estimated token difference with its baseline. An export that cannot be used gives one line saying why. Without either, `status` prints nothing about it. `status --json` has carried the same lines as `usageMeasurement` since v0.4.0. They measure no subscription savings.
 
 ### When a record cannot be read
 
@@ -1236,7 +1240,7 @@ A candidate that fails stays refused until a different file is installed; the da
 
 ## Upgrading and rolling back
 
-**Before every upgrade, stop supervision and copy the loop's state directory.** That copy is the only supported way back. Stop the daemon, service or scheduler first, so nothing writes while you copy, and copy the whole directory named by `loop.state_dir`. The files that matter in it:
+**Before every upgrade, stop supervision and copy the loop's state directory.** That copy is the only supported way back. Stop the daemon, service or scheduler first, with the build that is running ([`daemon-shutdown`](#shut-down-only-the-supervisor); up to v0.5.0 it refuses once the configuration was edited after the daemon started, so end that daemon through its terminal or service, or put the configuration back first), so nothing writes while you copy, and copy the whole directory named by `loop.state_dir`. The files that matter in it:
 
 | File | Why it matters |
 | --- | --- |
@@ -1257,9 +1261,11 @@ A candidate that fails stays refused until a different file is installed; the da
 
 The configuration (`keepgoing.yaml`, `fallbacks.yaml`, the prompt file) lives outside the state directory; keep a copy of those too if the upgrade changes them. Copy the per-user `accounts` directory as well: `~/Library/Application Support/looptender/accounts` on macOS, `$XDG_CONFIG_HOME/looptender/accounts` (or `~/.config/looptender/accounts`) on Linux. A newer build can raise the accounts catalog's schema. From v0.5.0 on, adding a Grok Build account with its own login folder raises it to 3, and it stays at 3 after that account is removed. v0.4.0 refuses that catalog: its `accounts` commands exit 1 with `catalog unavailable`, and, from its code, its panel shows no accounts and `router run` exits 1. Loops that name an account are still supervised.
 
-**Upgrading keeps the loop where it was.** Upgrade fixtures cover state directories from v0.1.0 through v0.1.5 and v0.4.0 (state format 8). This build writes state format 12 (incident journal schema 15). A loop held for a person stays held with its note, the first check sends nothing and runs no agent command, the saved re-prompt count and last send time are kept, and after `resume` the loop carries on from the saved session without repeating a send. Records are upgraded in place the first time the new build writes them: an incident journal from v0.1.3 to v0.1.5 keeps its earlier records, and a state directory from before the journal or the run graph gets them from the first check and control command on. This is fixture evidence, from each release's own binary and the scenario suite (see [testing](testing.md#scenario-suite-t2)); no live loop was upgraded for it.
+**Upgrading keeps the loop where it was.** Upgrade fixtures cover state directories from v0.1.0 through v0.1.5, v0.4.0 (state format 8) and v0.5.0 (state format 11). This build writes state format 12 (incident journal schema 15). A loop held for a person stays held with its note, the first check sends nothing and runs no agent command, the saved re-prompt count and last send time are kept, and after `resume` the loop carries on from the saved session without repeating a send. Records are upgraded in place the first time the new build writes them: an incident journal from v0.1.3 to v0.1.5 keeps its earlier records, and a state directory from before the journal or the run graph gets them from the first check and control command on. This is fixture evidence, from each release's own binary and the scenario suite (see [testing](testing.md#scenario-suite-t2)); no live loop was upgraded for it.
 
 From v0.4.0, a daemon started from an install's `current` link moves to the new build after its next check, as the same process, and refuses to move back to v0.4.0 (`the installed build is older than this loop's state format`). Holds with their notes, goal revisions, completion records and send counts are kept, and nothing is sent because of the upgrade. That was run once on macOS arm64 with the published v0.4.0 archive and stand-in agents; see [release verification](release-verification.md#v050-candidate-upgrade-from-v040-and-rollback).
+
+The same holds from v0.5.0, which refuses nothing at the upgrade: its lanes record stays at version 1 and its accounts catalog keeps its schema until something new is written to them. That was run with the published v0.5.0 archives and stand-in agents on macOS arm64 and Linux amd64; see [release verification](release-verification.md#v050-to-main-upgrade-and-rollback). Stop v0.5.0 with its own `daemon-shutdown` and take the copy before you install: v0.5.0 and a newer build refuse each other's `daemon-shutdown`, and once a running daemon has moved to the new build, a new copy is no longer a way back.
 
 **A panel left running from v0.4.0 refuses Studio.** Run `looptender panel stop` before upgrading from v0.4.0. v0.4.0's panel accepts only an empty page key, a loop key or an account key, and `looptender panel` from v0.5.0 on reuses a running panel without checking its build, then asks it for Studio. Until the old panel is stopped, or stops itself when idle, `looptender panel` and the menu's **Open Studio** fail with `panel: not a panel page key`. Stopping the panel does not affect supervision. This is read from the code of both builds, not run.
 
@@ -1282,6 +1288,16 @@ So:
 The run graph (v0.2.0) differs from the journal. A build that meets a graph holding a record kind it does not know carries on: the check does the same work, exits 0, and has the warning `run reference record unavailable; discovery evidence is incomplete`. But `keepgoing runs` exits 1 and shows `graph: corrupt`, with nothing read from it. The build cannot tell a record kind it does not know from damage, so after a rollback "corrupt" may only mean "written by a newer build". Neither file is rewritten or reset by the older build.
 
 **v0.4.0 on a directory this build has written.** v0.4.0 does not refuse it. The journal schema is unchanged and v0.4.0 ignores fields it does not know, so `status`, `validate`, `timeline`, `tick` and `pause` all exit 0. What it loses is quieter: the first time it rewrites `state.json` or `control.json`, it drops the fields added since v0.4.0. Examples in `state.json` include the skipped nudge count and time (`queueDeferrals`, `lastQueueDeferral`), the switch-back record (`returns`, `returnProbes`), `queuedError`, `childHashesKeyed` and the context reading's `handoffProposed` and `provider`. Examples in `control.json` include `awaitingOrigin`, `selfResumed` and `pendingTransfer.hold`. After going forward again, the effects are the ones described for each of those features. The one loop v0.4.0 does refuse is one under a tagged local claim, whose `control.json` is the local wire format (a JSON array). There every command exits 1 (`status`: `control.json could not be read`; `tick`: `cannot unmarshal array`), sends nothing and leaves the file as it was.
+
+**v0.5.0 on a directory this build has written.** v0.5.0 does not refuse the state directory either: `status`, `validate`, `timeline`, `tick` and `pause` all exit 0. Three things differ, and each is undone by restoring the copy:
+
+| What this build wrote | What v0.5.0 does with it |
+| --- | --- |
+| Skipped stall nudges (`queueDeferrals`, `lastQueueDeferral` in `state.json`) | Drops both at its next check, and can send a nudge although input is still queued |
+| `lanes.json` at version 2, after the first new lane of any provider | `lanes list` exits 1. A check exits 0 but reports `child status unverified` and does not wake the loop. The record is not changed |
+| The accounts catalog at schema 4 (a marked default login) or 5 (a metered or local account) | `accounts list` exits 1 with `catalog unavailable`. The catalog is not changed |
+
+The accounts catalog also has a way back without the copy: on this build, clear the mark with `looptender accounts default-login --clear`, and set metered or local accounts back to subscription. The catalog then returns to a schema v0.5.0 reads.
 
 **To go back**, stop supervision and record any holds and sends since the backup. Restore the loop's state directory and the `accounts` directory from the copies taken before the upgrade, then restore the older binary. The copies omit later sends and holds. Before restarting supervision, reapply those holds and verify the remaining send allowance against the sends you recorded. If you cannot account for the changes, leave supervision stopped. Without a copy there is no supported way back: the older build can only be started on a new, empty state directory, which starts the loop's counters and history again.
 
@@ -1365,7 +1381,7 @@ When `await-user` saves a question on an owned loop, check stderr for a warning.
 
 If the caller is the owner but Looptender cannot save or read back the withdrawal record, it warns about that failure instead. Check `looptender status` and ask a person for help. Withdrawal needs a readable record. [Owner self-resume](#the-owning-thread-can-clear-its-own-hold) checks the hold's origin separately.
 
-If permission to open the control lock is denied, no hold was set. In a Codex session with a lane request folder, the command [requests the hold](native-lanes.md#a-codex-coordinator-asks-for-a-person-unreleased) and the supervisor sets it at its next check; the session cannot withdraw a hold set that way. Otherwise the request failed. Check `looptender status` before assuming a hold or retrying.
+If permission to open the control lock is denied, no hold was set. In a headless Codex session that may write its loop's [request folder](native-lanes.md#the-request-folder-of-a-codex-loop-unreleased), with or without lanes, the command [requests the hold](native-lanes.md#a-codex-coordinator-asks-for-a-person-unreleased) and the supervisor sets it at its next check; the session cannot withdraw a hold set that way. Otherwise the request failed. Check `looptender status` before assuming a hold or retrying.
 
 Only a person can lift a stop, a pause or a hold set by a person, a terminal, a client or another thread. The owning thread may take back its own question with `looptender await-user --withdraw -c CONFIG --note WHY` only when
 
@@ -1641,6 +1657,11 @@ v0.4.0. When a check finds the loop's active target at a provider usage limit, i
       you can: An armed takeover would move this work, with its lanes, to a new conversation on codex …
         looptender fallbacks arm -c CONFIG
 
+- **When `usage-limit.json` cannot be read** (unreleased): it is empty, cut short, not JSON, without a target or reset, or cannot be opened. It is not read as "no limit". Its bytes stay as they are, and each check warns and names it.
+  - **No lane starts** on any route of the loop, because the file cannot say which route it named: `lanes spawn` exits 1, Studio's New lane is refused, and the supervisor refuses a waiting lane request by name instead of starting it. Refused requests are not started later; ask again once the file is cleared.
+  - **Everything else goes on.** Wakes, limit waits, handoffs and switch-backs use what the check itself observed, never this file, so damage neither counts as a limit nor moves the loop.
+  - **`status`** says so on its `usage limit:` line and in `usageLimitRecord` (`status --json`), and exits as it otherwise would. Client status, the menu and Studio's loop pages show no limit and do not name the file.
+  - **To clear it**, move the file out of the state directory. A missing file means no limit is recorded, and the next check that finds one records it again.
 - **The window** comes from BB's own rate-limit event: the provider's key for it (`five_hour`, `seven_day`, or one model's weekly window such as `seven_day_opus`), its label, and the reason the limit was reached. It is shown as "5-hour limit", "weekly limit (all models)" or "weekly limit for <model>". Values outside a short plain vocabulary are dropped. A model-specific window means other models of that account may still have quota.
 - **The account** is known only when the route states it (`account`, match `route_account`). Otherwise looptender cannot learn it: BB runs Claude itself and does not say which Claude directory a thread runs under (a request to BB for that is open). The fallback is the catalog entry whose directory is the `CLAUDE_CONFIG_DIR` this supervisor was started with (match `supervisor_directory`), said as "probably", with why it may be wrong: that matches BB's directory only for a supervisor started from a BB thread, a service supervisor has no such variable, and the directory may since have been logged in to another account, so the entry's label can name the previous login. Without either, the account is unknown and said to be, with why (`accountUnknown`: `bb_directory_unknown` or `no_match`).
 - **The other accounts** are the catalog's other entries of a supported provider, the same provider first, each with its last saved quota reading and that reading's age. Nothing is read from a provider for this; [read a quota](accounts.md#read-selected-context-subscription-quota) to refresh one.
@@ -1720,7 +1741,7 @@ A supervisor keeps running when the login session it was started from ends: a lo
 
 **What a check does then.** When a session is in error with a sign-in failure, the check reads whether this computer's login session is available to background processes: the session is gone when the user's keychain cannot be listed, or when someone was logged in at the console at an earlier check of the same daemon and no one is now (macOS; elsewhere there is no such session to lose). A console that belongs to root all along, as on a headless computer or one at the login window, is not an outage. If the session is gone, the check sends nothing and hands nothing off (no wake, re-prompt, handoff or new thread) and does not raise the sign-in hold; deadlines, send limits, stops and every other hold still apply. It says why: "this computer's login session or network is unavailable to background processes (looptender signed nothing out and read no credentials); waiting for it, nothing sent" (`hostSession: "unavailable"` in the check's record). It never advises signing in again. This lasts at most 45 minutes: after that the sign-in failure is handled as usual (held for a person and reported), with the reason "the login session has been unavailable for 45 min, or the account is signed out". On the first check that finds the session back, the error is taken as the outage's and re-prompted within the usual limits (`hostSession: "restored"`); a sign-in failure after that is a real one and is held for a person as before. Wakes of a healthy session are not checked this way: a wake sent during such an outage fails, and the check after it waits as above.
 
-**Where it shows.** `doctor` reports `host.session` (each part: keychain, name service, console user, each read within two seconds) and `host.load`; for BB-backed loops with a resolving BB CLI, online `doctor` (`--offline` skips BB) queries `bb concurrency-limit status --json` (read-only, bounded timeout), inserts `host.bb_concurrency_limit` beside `host.load` with the `bb concurrency-limit host <id> <n>` adjustment hint (`bbConcurrency` in `doctor --json`), and best-effort caches the reading in `bb-concurrency.json` in `state_dir` when that directory already exists (failing open as `unavailable` if BB is absent, older, errors, or times out). Active, non-held, non-dry-run BB ticks also rate-limit-refresh `bb-concurrency.json` best-effort (`15m` normal, `2m` while busy/overloaded). `status` adds a `host:` line while the session is unavailable and a `load:` line while the computer is busy (and beside `load:`, displays the last cached BB host concurrency limit, recorded timestamp, and adjustment hint when `bb-concurrency.json` is present and fresh within 24h, never invoking `bb`); `status --json` (`host.bbConcurrency`), the dock report and `panel list --json` carry `host`. The notices list has a `host` notice for each.
+**Where it shows.** `doctor` reports `host.session` (each part: keychain, name service, console user, each read within two seconds) and `host.load`. The name service is read by looking up `github.com`, only by `doctor`, and not with `--offline` or with the [connectivity check](#network-outages) off; elsewhere it reads `not_checked`. No decision uses it. Also, for BB-backed loops with a resolving BB CLI, online `doctor` (`--offline` skips BB) queries `bb concurrency-limit status --json` (read-only, bounded timeout), inserts `host.bb_concurrency_limit` beside `host.load` with the `bb concurrency-limit host <id> <n>` adjustment hint (`bbConcurrency` in `doctor --json`), and best-effort caches the reading in `bb-concurrency.json` in `state_dir` when that directory already exists (failing open as `unavailable` if BB is absent, older, errors, or times out). Active, non-held, non-dry-run BB ticks also rate-limit-refresh `bb-concurrency.json` best-effort (`15m` normal, `2m` while busy/overloaded). `status` adds a `host:` line while the session is unavailable and a `load:` line while the computer is busy (and beside `load:`, displays the last cached BB host concurrency limit, recorded timestamp, and adjustment hint when `bb-concurrency.json` is present and fresh within 24h, never invoking `bb`); `status --json` (`host.bbConcurrency`), the dock report and `panel list --json` carry `host`. The notices list has a `host` notice for each.
 
 **Load.** `host.load` compares the one-minute load average with the number of cores: busy (`high`) from 2 per core, or under 10 on the memory reading (on macOS the system's memory pressure level, 100 for none; on Linux the share of memory available); `overloaded` from 4 per core. Whenever an idle session or coordinator is observed and the computer is overloaded — whether or not lanes are running, unless host-load admission is explicitly off (`defer_at: off`) — it receives one notice-only wake per overload episode (still honoring stops, holds, idle-hold, bounds, network outages, and observed-only rules): `[keepgoing:host-load lanes=N]` saying `looptender notice: the host is overloaded: N lanes running; do not start new lanes or heavy commands until load drops (run \`looptender admission check\`; exit 75 means wait).` looptender itself never pauses, stops, or messages a lane and never changes BB's concurrency settings. The overload episode ends when the load falls below `overloaded`; a later overload notifies once again.
 
@@ -2065,7 +2086,7 @@ looptender claim list (-c FILE | --loop NAME) [--json]
   - a folder that is a link or open to other users (cause `person_claim_unsafe`): `… make it a private folder of yours (chmod 700) or remove it if it is a link, then resume`. `--release` refuses such a folder and says the same.
 
   `status` prints the same text on its `claim:` line. Resuming while the record is still bad holds again at the next check.
-- **Where it shows.** `status` prints a `claim:` line while a claim stands or its record cannot be trusted, with the end time, and `status --json` has `claims`, each with `kind`, `loop`, `state` (`active`, `not_in_force`, `unreadable` or `unsafe`), `since`, `at`, `until`, `by.kind`, `generation` and `text`. `status`, Studio's and the menu's loop data leave out the device's host name (Studio shows a host name only when identifiers are switched on); `claim list` shows the whole record in every state, the host name included. `context` (and `--here`) prints a `claim:` line and has `personClaim` in JSON; the claim is not listed among the holds. Studio's and the menu's loop data carry the same `claims`; neither shows it yet.
+- **Where it shows.** `status` prints a `claim:` line while a claim stands or its record cannot be trusted, with the end time, and `status --json` has `claims`, each with `kind`, `loop`, `state` (`active`, `not_in_force`, `unreadable` or `unsafe`), `since`, `at`, `until`, `by.kind`, `generation` and `text`. In `status`, Studio's and the menu's loop data the claim leaves out the device's host name (`status` and `panel list` name the device once, outside the claim; the classic panel gives a host name only when identifiers are switched on); `claim list` shows the whole record in every state, the host name included. `context` (and `--here`) prints a `claim:` line and has `personClaim` in JSON; the claim is not listed among the holds. Studio's and the menu's loop data carry the same `claims`; neither shows it yet.
 - **What it does not cover.** A session a person opens without claiming it still races a wake, and a turn already running when the claim is set (above). The claim is per loop: another loop on the same session is not told. [`open --pause`](open-session.md) still needs a hold before it lists ways to open a session; it does not accept a claim yet, and does not set one. A build from before this change ignores `claims/` and wakes as usual: after going back to such a build, a person's claim no longer protects the session, and nothing says so.
 
 ### Inspecting a running daemon
@@ -2796,14 +2817,65 @@ stop, awaiting-user and completed controls remain unchanged. A scheduler may
 start supervision again; this command does not remove or disable its job.
 
 The command challenges the private loopback endpoint, then signs a request for
-that invocation's random identity, start, state identity and executing version. The daemon checks
-the exact configuration path and source digest, current control/goal/active-target
-binding, unchanged owner generation and caller under the check and control locks.
-It refuses retired/transferring loops, foreign owners, changed sources and busy
-checks. The source binding is the configuration loaded when this invocation
-started; an edited or unavailable startup source requires the original owned
-lifecycle manager. Caller identity is retained, with the same local-user trust
+that invocation's random identity, start, state identity and executing version. Under the
+check and control locks, the daemon checks that the request names the
+configuration file it was started with, that both sides read the same bytes of
+that file now, that the control and goal records and the active target are the
+ones the command read, and that the owner generation and caller are unchanged.
+It refuses retired or transferring loops, foreign owners, another configuration
+file and busy checks. Caller identity is retained, with the same local-user trust
 boundary as existing CLI ownership checks; the endpoint is not person attestation.
+
+**An edited configuration does not block it.** Unreleased; v0.4.0 and v0.5.0
+refuse for good once the file was edited after the daemon started. The command
+works whether or not the daemon has reloaded the edit, and also when the edit is
+invalid or the file is missing or unreadable. Ending the supervisor takes nothing
+from the configuration and sends nothing, so waiting for a reload would protect
+nothing, and an edit that never loads would leave a supervisor nobody could stop.
+Edits to `fallbacks.yaml` and the standard route list do not matter to it either.
+
+When the configuration cannot be loaded, or its `state_dir` was edited, the
+command looks for a running supervisor
+[registered](architecture.md#local-client-registry) for that configuration
+file. If there is none, name the loop's state directory:
+
+```sh
+looptender daemon-shutdown -c looptender.yaml --state-dir /path/to/state
+```
+
+`looptender registry list --private` prints the state directory of a registered
+loop. The daemon still checks the configuration file's path, so a wrong directory
+cannot end another loop's supervisor. After ending a supervisor whose configuration
+cannot be loaded, the command warns that supervision cannot start again until the
+file is repaired.
+
+A refusal names one of these reasons, never a path, and changes nothing:
+
+| Reason | What it means | What to do |
+| --- | --- | --- |
+| `busy` | a check or another shutdown is in progress (exit 75; every other refusal exits 1) | run it again when that ends |
+| `configuration_changed` | the configuration file changed while the request was made | run it again |
+| `other_configuration` | the supervisor was started from another configuration file | name that file with `-c` |
+| `controls_changed` | the controls, goal or active target changed while the request was made | run it again |
+| `owner_changed` | the loop, its goal or the supervisor belongs to another owner | run it as the current owner |
+| `transfer` | the loop is being transferred, or was | finish or recover the transfer |
+| `invocation_changed` | another supervisor process answered | run it again |
+| `records_unreadable` | the control, goal or state record, or its lock, cannot be read | repair it, or end the supervisor through its terminal or service |
+
+**When the command and the supervisor are different builds.** Each side uses the
+earlier request with an earlier build, and these limits remain:
+
+- **A newer command and a supervisor from v0.5.0 or before.** The supervisor
+  compares the configuration it read when it started, in a form that depends on
+  its build, and gives no reason. It refuses after any edit, and can refuse
+  without one. Put back the configuration it started from and use its own build's
+  command, or end it through the terminal or service that runs it. On macOS and
+  Linux a daemon that [follows installs](#a-running-daemon-moves-to-the-installed-build) moves to
+  the new build after a check, and the command then works.
+- **A command from v0.5.0 or before and a newer supervisor.** An edit alone no
+  longer blocks it, but it prints the earlier general refusal, cannot use a
+  configuration that does not load, and is refused when the two builds describe
+  the configuration differently. Use the newer command.
 
 On acceptance it cancels its own context and retains the check lock until its
 loop returns. It starts no new provider work and does not cancel an in-flight

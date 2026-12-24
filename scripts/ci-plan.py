@@ -61,6 +61,7 @@ MACOS_SENSITIVE_INTERNAL = (
     'internal/report/',
     'internal/probe/',
     'internal/netretry/',
+    'tools/networkcut/cut/',
 )
 
 MACOS_RACE_PREFIXES = (

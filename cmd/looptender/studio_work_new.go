@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
@@ -357,6 +358,9 @@ func studioWorkAgentFromStandardRoute(cfg *config.Config, rt config.Route, repo 
 	if rt.Enter != config.EnterHeadless {
 		return config.Agent{}, fmt.Errorf("route %q uses enter %q; Looptender lanes require enter: headless", rt.ID, rt.Enter)
 	}
+	if billing.Of(rt.Billing) == billing.Metered {
+		return config.Agent{}, nativelane.ErrMetered
+	}
 	env := map[string]string{}
 	if rt.AccountDir != "" {
 		env["CLAUDE_CONFIG_DIR"] = rt.AccountDir
@@ -381,6 +385,7 @@ func studioWorkAgentFromStandardRoute(cfg *config.Config, rt config.Route, repo 
 		Provider: "claude-code",
 		Group:    rt.Group,
 		Account:  rt.Account,
+		Billing:  rt.Billing,
 		Claude: &config.Claude{
 			CLI:            cli,
 			Workdir:        repo,
@@ -882,9 +887,9 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 	defer cancel()
 	deps := lanesNativeDeps
 	deps.Now = c.now
-	var spentUntil time.Time
-	if u, uerr := state.LoadUsageLimit(rv.stateDir); uerr == nil {
-		spentUntil, _ = nativelane.WindowSpent(u, rv.route, c.now())
+	spentUntil, err := nativelane.SpentUntil(rv.stateDir, rv.route, c.now())
+	if err != nil {
+		return studioWorkRefused("The loop's " + state.UsageLimitFileName + " could not be read, so whether this route is at a usage limit is unknown. Move the file out of the loop's state directory, then review again. Nothing was started.")
 	}
 	lane, err := nativelane.Spawn(ctx, nativelane.Request{
 		StateDir:   rv.stateDir,

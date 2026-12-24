@@ -46,6 +46,9 @@ func LoadUsageLimit(stateDir string) (*UsageLimit, error) {
 	if err := json.Unmarshal(b, &u); err != nil {
 		return nil, fmt.Errorf("%s: %w", UsageLimitFileName, err)
 	}
+	if u.Target == "" || u.ResetsAt.IsZero() {
+		return nil, fmt.Errorf("%s: not a usage limit record", UsageLimitFileName)
+	}
 	return &u, nil
 }
 

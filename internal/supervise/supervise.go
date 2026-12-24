@@ -683,6 +683,7 @@ func (t *tick) run() error {
 		t.keepFailureCounters = true
 		return t.record(nil)
 	}
+	t.refuseLaneRequestsWhileOff()
 	if !gate.Enabled || gate.Paused || gate.AwaitingUser || gate.Completed {
 		switch {
 		case !gate.Enabled:
@@ -3154,7 +3155,9 @@ func (t *tick) newAdapter(a config.Agent, stateDir, target string) (adapter.Adap
 	if t.opts.StopOnly {
 		a, _ = stopAgent(a, t.st)
 	}
-	a = coordinatorRequestFolder(a, stateDir)
+	if !t.opts.DryRun && !t.opts.StopOnly {
+		a = coordinatorRequestFolder(a, stateDir)
+	}
 	ad, err := t.opts.NewAdapter(a, stateDir, target)
 	if c, ok := ad.(adapter.CheckTimer); ok && err == nil {
 		c.CheckAt(t.now)

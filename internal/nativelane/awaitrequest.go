@@ -94,5 +94,5 @@ func PendingAwait(stateDir, loop string) (req *AwaitRequest, bad string) {
 }
 
 func RemoveAwait(stateDir string) error {
-	return os.Remove(filepath.Join(RequestsDir(stateDir), AwaitRequestName))
+	return removeRequest(stateDir, AwaitRequestName)
 }

@@ -270,7 +270,7 @@ func telegramPermissionAnswer(ctx context.Context, registryDir, data string) (st
 	case errors.Is(err, away.ErrPermissionUnknown):
 		return "Not answered.", "This prompt is not part of the current absence. Nothing was answered."
 	case err != nil:
-		return "Not answered.", "The permission records could not be read. Nothing was answered."
+		return "Not answered.", "The permission records (" + away.PermissionsName + ") could not be read, so an earlier answer may be on record. Nothing was answered. Answer it in BB."
 	case state != "":
 		return "Already answered.", "This prompt was already answered from here, or its outcome is unknown. Nothing was sent again."
 	}

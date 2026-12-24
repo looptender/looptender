@@ -455,3 +455,32 @@ func TestAWaitNamesOnlyAKnownCaller(t *testing.T) {
 		}
 	}
 }
+
+func TestADamagedWaitRecordKeepsTheHold(t *testing.T) {
+	for name, damaged := range map[string]string{"empty": "", "truncated": `{"version":1,"caller":"ter`, "garbage": "not a record", "no fields": "{}"} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			at := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+			for _, args := range [][]string{{"enable"}, {"wait", "--until", "time:" + at.Format(time.RFC3339)}} {
+				if code, _, errs := f.run(args...); code != exitOK {
+					t.Fatal(errs)
+				}
+			}
+			path := filepath.Join(archiveFixtureDir(t, f), control.WaitFileName)
+			if err := os.WriteFile(path, []byte(damaged), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			held := ctlOf(t, f)
+			tickAt(t, f, at.Add(time.Minute))
+			if c := ctlOf(t, f); !c.AwaitingUser || c.Note != held.Note {
+				t.Fatalf("damage ended the wait: %+v", c)
+			}
+			if b, err := os.ReadFile(path); err != nil || string(b) != damaged {
+				t.Fatalf("the damaged record changed: %q %v", b, err)
+			}
+			if code, _, errs := f.run("resume"); code != exitOK || ctlOf(t, f).AwaitingUser {
+				t.Fatalf("a person's resume: %d %s", code, errs)
+			}
+		})
+	}
+}

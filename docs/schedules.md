@@ -110,6 +110,9 @@ A terminal, Studio and the executor each use their own environment. If
 executor then refuses, or the reverse. The executor's check decides whether a
 session starts.
 
+A loop on such a route is not refused; `doctor`
+[warns](diagnostics.md#the-default-claude-code-login) instead.
+
 The check does not see a Console login that Claude Code stores itself, a
 project's `.claude/settings.json` or managed settings. Declare such a login
 `metered` on a route with its own account folder.

@@ -319,7 +319,9 @@ loop:
   - A wake over a day old no longer holds the next one back.
   - `status` prints a `wake:` line while one is outstanding, saying since
     when; its JSON has `sessionpipeWake`. The dock JSON and web panel also
-    project `sessionpipeWake` on the loop while a wake is delivering or held.
+    project `sessionpipeWake` on the loop while a wake is delivering or held,
+    and so does Studio's [snapshot](studio-api.md#snapshot) (unreleased), with
+    the running time in whole minutes.
     Doctor's `wake` check warns after an hour.
 - **What the command is given.** An allow-listed environment: `PATH`, `HOME`,
   the user and locale variables, `TMPDIR`, the `XDG_*` directories,

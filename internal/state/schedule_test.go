@@ -1,6 +1,8 @@
 package state
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -143,6 +145,26 @@ func TestScheduleRecentGapIsAnObservation(t *testing.T) {
 	} {
 		if s := ScheduleOf(tc.f, tc.in, now); s.Recent != tc.want {
 			t.Errorf("%s: %+v", tc.name, s)
+		}
+	}
+}
+
+func TestADamagedTurnedAwayRecordReadsAsNone(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, TurnedAwayName)
+	at := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	for _, damaged := range []string{"", `{"at":"2030-`, "not a record"} {
+		if err := os.WriteFile(path, []byte(damaged), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := TurnedAwayAt(dir); !got.IsZero() {
+			t.Fatalf("%q reads as %v", damaged, got)
+		}
+		if b, err := os.ReadFile(path); err != nil || string(b) != damaged {
+			t.Fatalf("a read changed the record: %q %v", b, err)
+		}
+		if err := NoteTurnedAway(dir, at); err != nil || !TurnedAwayAt(dir).Equal(at) {
+			t.Fatalf("the next note = %v %v", TurnedAwayAt(dir), err)
 		}
 	}
 }

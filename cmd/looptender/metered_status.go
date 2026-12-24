@@ -398,9 +398,7 @@ func doctorMetered(r *doctorReport, cfg *config.Config, now time.Time) {
 		r.add(check, "ok", spent+" "+providerCapAdvice, "")
 	}
 	if len(out.Routes) > 0 {
-		for _, p := range claudeVersionProblems() {
-			r.add("routes.claude_versions", "warning", p.text, p.fix)
-		}
+		doctorClaudeVersions(r, cfg)
 		return
 	}
 	if out.SpendUnreadable {

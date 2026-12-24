@@ -104,17 +104,51 @@ func TestDoctorCoordinatorAllowList(t *testing.T) {
 	}
 }
 
-func TestDoctorAllowListAppliesToCoordinatorsOnly(t *testing.T) {
-	f := allowListFixture(t, false, "acceptEdits", nil)
-	if got := allowListCheck(t, f); got != nil {
-		t.Fatalf("a task loop was checked: %+v", got)
+func TestDoctorAllowListChecksATaskLoopToo(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the rule form for a Windows path is reported as unchecked")
 	}
-	f = allowListFixture(t, false, "acceptEdits", nil)
+	got := allowListCheck(t, allowListFixture(t, false, "acceptEdits", nil))
+	rules := "Bash(" + exampleLooptender + " complete:*),Bash(" + exampleLooptender + " await-user:*),Bash(" + exampleLooptender + " cortex recall:*)"
+	if got == nil || got.Status != "warning" || !strings.HasPrefix(got.Message, "This route's") || !strings.Contains(got.Message, "keeps sending turns") || !strings.Contains(got.Fix, rules) {
+		t.Fatalf("got %+v", got)
+	}
+	if got := allowListCheck(t, allowListFixture(t, false, "acceptEdits", []string{"--allowedTools", rules})); got == nil || got.Status != "ok" {
+		t.Fatalf("the named rules do not satisfy the check: %+v", got)
+	}
+	f := allowListFixture(t, false, "acceptEdits", nil)
 	if err := nativelane.Enable(f.state, 1, 2, "claude-code"); err != nil {
 		t.Fatal(err)
 	}
-	if got := allowListCheck(t, f); got == nil {
-		t.Fatal("a loop with native lanes on was not checked")
+	if got := allowListCheck(t, f); got == nil || !strings.HasPrefix(got.Message, "This coordinator's") {
+		t.Fatalf("a loop with native lanes on is not called a coordinator: %+v", got)
+	}
+}
+
+func TestDoctorAllowListReadsTheAccountFoldersRules(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the rule form for a Windows path is reported as unchecked")
+	}
+	p := exampleLooptender
+	for _, c := range []struct {
+		name, settings, want, text string
+		args                       []string
+	}{
+		{"allowed there", `{"permissions":{"allow":["mcp__example__*","Bash(` + p + `:*)"]}}`, "ok", "account folder's settings.json", nil},
+		{"allowed in both", `{"permissions":{"allow":["Bash(` + p + ` complete:*)"]}}`, "ok", "and this route's --allowedTools", []string{"--allowedTools", "Bash(" + p + " await-user:*),Bash(" + p + " cortex recall:*)"}},
+		{"denied there", `{"permissions":{"deny":["Bash(` + p + ` complete:*)"]}}`, "warning", "refuses or asks", []string{"--allowedTools", "Bash"}},
+		{"asked there", `{"permissions":{"ask":["Bash(` + p + ` complete:*)"]}}`, "warning", "refuses or asks", []string{"--allowedTools", "Bash"}},
+		{"not named there", `{"permissions":{"allow":["Read"]}}`, "warning", "settings.json was read too", nil},
+		{"a form not understood", `{"permissions":{"allow":["Bash(~/bin/looptender:*)"]}}`, "unavailable", "1 entry in the allow rules", nil},
+		{"unreadable", `{`, "warning", "could not be read", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := allowListFixture(t, false, "acceptEdits", c.args)
+			withAccountSettings(t, f, c.settings)
+			if got := allowListCheck(t, f); got == nil || got.Status != c.want || !strings.Contains(got.Message, c.text) {
+				t.Fatalf("got %+v, want %s with %q", got, c.want, c.text)
+			}
+		})
 	}
 }
 

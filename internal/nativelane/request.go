@@ -77,10 +77,6 @@ func RequestsDir(stateDir string) string { return filepath.Join(Dir(stateDir), R
 
 func RefusedDir(stateDir string) string { return filepath.Join(Dir(stateDir), RefusedDirName) }
 
-func requestPath(stateDir, id string) string {
-	return filepath.Join(RequestsDir(stateDir), id+requestSuffix)
-}
-
 func EnsureRequestsDir(stateDir string) error {
 	if err := os.MkdirAll(Dir(stateDir), 0o700); err != nil {
 		return err
@@ -168,7 +164,7 @@ func decodeSpawnRequest(b []byte, r *SpawnRequest) bool {
 }
 
 func PendingRequests(stateDir, loop string) ([]SpawnRequest, []BadRequest, error) {
-	entries, _, err := listEntries(RequestsDir(stateDir), true)
+	entries, _, err := listRequests(stateDir)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -209,7 +205,7 @@ func readRequests(stateDir, loop string, entries []entry) ([]SpawnRequest, []Bad
 }
 
 func PendingCount(stateDir string) (int, error) {
-	entries, _, err := listEntries(RequestsDir(stateDir), true)
+	entries, _, err := listRequests(stateDir)
 	if err != nil {
 		return 0, err
 	}
@@ -347,7 +343,7 @@ func requestSpawn(r Request, now time.Time, steps requestSteps) (SpawnRequest, e
 	if f.HasReservedLane() {
 		return SpawnRequest{}, errors.New("native lanes: this loop has a lane named requests or refused, so it cannot take lane requests")
 	}
-	if err := CheckRoute(r.Agent, f.Provider()); err != nil {
+	if err := f.CheckLaneRoute(r.StateDir, r.Agent); err != nil {
 		return SpawnRequest{}, err
 	}
 	fi, err := os.Lstat(RequestsDir(r.StateDir))
@@ -411,7 +407,7 @@ type Started struct {
 type StartDeps struct {
 	Deps
 	Admitted     func() bool
-	SpentUntil   func(route string) time.Time
+	SpentUntil   func(route string) (time.Time, error)
 	AllowedRepos []string
 	OwnFolders   bool
 	Agreement    func() prompt.WorkingAgreement
@@ -464,6 +460,9 @@ func RequestExpired(req SpawnRequest, firstSeen, now time.Time) (bool, string) {
 }
 
 func StartRequested(ctx context.Context, stateDir, loop string, resolve Resolver, d StartDeps) ([]Started, error) {
+	if f, _, err := Load(stateDir); err == nil && f.HasReservedLane() {
+		return nil, nil
+	}
 	if err := EnsureRequestsDir(stateDir); err != nil {
 		return nil, err
 	}
@@ -490,16 +489,20 @@ func StartRequested(ctx context.Context, stateDir, loop string, resolve Resolver
 		if !d.Admitted() {
 			break
 		}
+		spentUntil, err := d.SpentUntil(req.Route)
+		if err != nil {
+			out = append(out, refuse(stateDir, req, now, strings.TrimPrefix(err.Error(), "native lanes: ")))
+			continue
+		}
 		agent, ok := resolve(req.Route)
 		if !ok {
 			out = append(out, refuse(stateDir, req, now, fmt.Sprintf("route %s is no longer the primary or an enabled candidate of this loop", req.Route)))
 			continue
 		}
-		path := requestPath(stateDir, req.ID)
 		deps := d.Deps
 		start := d.Start
 		deps.Start = func(ctx context.Context, a config.Agent, turnDir, prompt string) error {
-			if err := os.Remove(path); err != nil {
+			if err := removeRequest(stateDir, req.ID+requestSuffix); err != nil {
 				return fmt.Errorf("the request could not be removed before starting: %w", err)
 			}
 			return start(ctx, a, turnDir, prompt)
@@ -509,10 +512,10 @@ func StartRequested(ctx context.Context, stateDir, loop string, resolve Resolver
 			agreement = d.Agreement()
 		}
 		lane, err := Spawn(ctx, Request{StateDir: stateDir, Loop: loop, ID: req.ID, Route: req.Route, Agent: agent,
-			Repo: req.Repo, Base: req.Base, Branch: req.Branch, PromptText: req.Prompt, SpentUntil: d.SpentUntil(req.Route), OwnFolders: d.OwnFolders, Agreement: agreement}, deps)
+			Repo: req.Repo, Base: req.Base, Branch: req.Branch, PromptText: req.Prompt, SpentUntil: spentUntil, OwnFolders: d.OwnFolders, Agreement: agreement}, deps)
 		switch {
 		case lane.ID != "":
-			_ = os.Remove(path)
+			_ = removeRequest(stateDir, req.ID+requestSuffix)
 			out = append(out, Started{ID: req.ID, Lane: lane, Err: err})
 		default:
 			out = append(out, refuse(stateDir, req, now, strings.TrimPrefix(err.Error(), "native lanes: ")))
@@ -523,7 +526,10 @@ func StartRequested(ctx context.Context, stateDir, loop string, resolve Resolver
 }
 
 func RefusePending(stateDir, loop string, now time.Time, reason string) ([]Started, error) {
-	entries, _, scanErr := listEntries(RequestsDir(stateDir), true)
+	if f, _, err := Load(stateDir); err == nil && f.HasReservedLane() {
+		return nil, nil
+	}
+	entries, _, scanErr := listRequests(stateDir)
 	if scanErr != nil && !errors.Is(scanErr, errRequestOverflow) {
 		return nil, scanErr
 	}
@@ -547,7 +553,7 @@ func refuseEntry(stateDir, name string, req SpawnRequest, now time.Time, reason 
 	if len(reason) > 1000 {
 		reason = reason[:1000]
 	}
-	rerr := os.Remove(filepath.Join(RequestsDir(stateDir), name))
+	rerr := removeRequest(stateDir, name)
 	if errors.Is(rerr, fs.ErrNotExist) {
 		rerr = nil
 	}

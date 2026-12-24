@@ -15,6 +15,7 @@ const (
 	Unavailable = "unavailable"
 	Unknown     = "unknown"
 	NotHere     = "not_applicable"
+	NotChecked  = "not_checked"
 )
 
 type Session struct {
@@ -75,12 +76,9 @@ func PinForTests(r Readers) {
 }
 
 func (r Readers) ReadSession(ctx context.Context) Session {
-	s := Session{Keychain: NotHere, DNS: Unknown, Console: NotHere}
+	s := Session{Keychain: NotHere, DNS: NotChecked, Console: NotHere}
 	if r.Keychain != nil {
 		s.Keychain = bounded(ctx, r.Keychain)
-	}
-	if r.Resolve != nil {
-		s.DNS = bounded(ctx, r.Resolve)
 	}
 	if r.Console != nil {
 		if present, known := r.Console(); !known {
@@ -93,6 +91,13 @@ func (r Readers) ReadSession(ctx context.Context) Session {
 	}
 	s.Available = s.Keychain != Unavailable
 	return s
+}
+
+func (r Readers) ReadNames(ctx context.Context) string {
+	if r.Resolve == nil {
+		return Unknown
+	}
+	return bounded(ctx, r.Resolve)
 }
 
 func bounded(ctx context.Context, f func(context.Context) error) string {

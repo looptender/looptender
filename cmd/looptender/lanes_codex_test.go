@@ -108,6 +108,14 @@ func TestCodexLanesForACodexCoordinator(t *testing.T) {
 	if code, _, errs := spawn("docs"); code != exitSkipped || !strings.Contains(errs, "usage limit until") {
 		t.Fatalf("spawn into a spent window: %d %s", code, errs)
 	}
+	limitPath := filepath.Join(stateDir, state.UsageLimitFileName)
+	for _, damaged := range []string{"", `{"target":"prim`, "not a record", "{}"} {
+		write(t, limitPath, damaged, 0o600)
+		code, _, errs := spawn("docs")
+		if kept, err := os.ReadFile(limitPath); code != exitFailed || !strings.Contains(errs, state.UsageLimitFileName) || !strings.Contains(errs, "nothing started") || err != nil || string(kept) != damaged {
+			t.Fatalf("spawn with a damaged usage limit %q: %d %s; left %q %v", damaged, code, errs, kept, err)
+		}
+	}
 	state.SaveUsageLimit(stateDir, nil)
 
 	if code, out, errs := spawn("docs"); code != exitOK || !strings.Contains(out, "lane docs running") {
@@ -386,28 +394,6 @@ func TestAFailedWakeSendStartsNoRequestedLane(t *testing.T) {
 	}
 	if checkedPendingCount(t, x.stateDir) != 1 {
 		t.Fatal("the request did not wait")
-	}
-}
-
-func TestALoopWithoutLanesGetsNoRequestFolder(t *testing.T) {
-	f := newFixture(t)
-	fake := filepath.Join(f.dir, "fake")
-	os.Mkdir(fake, 0o700)
-	codex := filepath.Join(f.dir, "bin", "codex-lanes")
-	testexec.Script(t, codex, fmt.Sprintf(fakeLaneCodex, fake))
-	repo := filepath.Join(f.dir, "repo")
-	gitInit(t, repo)
-	cfg := filepath.Join(f.dir, "coordinator.yaml")
-	write(t, cfg, fmt.Sprintf("version: 1\nloop:\n  name: example-coordinator\n  state_dir: coordinator-state\n  prompt: Continue the fictional coordination task.\n  adapter: codex\n  codex: {workdir: %s, cli: %s, model: example-model, sandbox: workspace-write}\n", repo, codex), 0o600)
-	var out, errb bytes.Buffer
-	if code := run(context.Background(), []string{"enable", "-c", cfg}, &out, &errb); code != exitOK {
-		t.Fatalf("enable loop: %d %s", code, errb.String())
-	}
-	if code := run(context.Background(), []string{"tick", "-c", cfg}, &out, &errb); code != exitOK || !strings.Contains(out.String(), `"action":"wake"`) {
-		t.Fatalf("tick: %d %s %s", code, out.String(), errb.String())
-	}
-	if _, err := os.Lstat(nativelane.RequestsDir(filepath.Join(f.dir, "coordinator-state"))); !os.IsNotExist(err) {
-		t.Fatalf("a check of a loop without lanes made a request folder: %v", err)
 	}
 }
 

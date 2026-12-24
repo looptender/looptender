@@ -1,0 +1,1 @@
+- `GET api/v2/routes` says for each standard route, loop first route and loop route whether a checkpoint can start a successor lane on it, as the optional `startsLane`. It comes from the check the checkpoint review itself makes, and is absent when it cannot be worked out.

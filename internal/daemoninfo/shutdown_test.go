@@ -2,6 +2,7 @@ package daemoninfo
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -24,7 +25,7 @@ func TestShutdownInvocationAndLegacy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if Shutdown(context.Background(), dir, old, "binding", "thr_owner") == nil {
+	if Shutdown(context.Background(), dir, old, "binding", "thr_owner", nil) == nil {
 		t.Fatal("legacy must refuse")
 	}
 	var calls atomic.Int32
@@ -51,7 +52,7 @@ func TestShutdownInvocationAndLegacy(t *testing.T) {
 		case "state":
 			wrong.StateID = "other"
 		}
-		if Shutdown(context.Background(), dir, wrong, "binding", "thr_owner") == nil {
+		if Shutdown(context.Background(), dir, wrong, "binding", "thr_owner", nil) == nil {
 			t.Fatal(change)
 		}
 	}
@@ -64,10 +65,10 @@ func TestShutdownInvocationAndLegacy(t *testing.T) {
 	if _, err := Query(context.Background(), copied); err == nil {
 		t.Fatal("copied endpoint accepted")
 	}
-	if Shutdown(context.Background(), copied, snap, "binding", "thr_owner") == nil {
+	if Shutdown(context.Background(), copied, snap, "binding", "thr_owner", nil) == nil {
 		t.Fatal("copied shutdown accepted")
 	}
-	if err := Shutdown(context.Background(), dir, snap, "binding", "thr_owner"); err != nil {
+	if err := Shutdown(context.Background(), dir, snap, "binding", "thr_owner", nil); err != nil {
 		t.Fatal(err)
 	}
 	if calls.Load() != 1 {
@@ -94,7 +95,7 @@ func TestShutdownOldInvocationCannotCancelReplacement(t *testing.T) {
 	defer second.Close()
 	var called atomic.Bool
 	second.EnableShutdown(func(ShutdownRequest) error { called.Store(true); return nil })
-	if Shutdown(context.Background(), dir, old, "binding", "") == nil || called.Load() {
+	if Shutdown(context.Background(), dir, old, "binding", "", nil) == nil || called.Load() {
 		t.Fatal("old request cancelled replacement")
 	}
 }
@@ -112,7 +113,7 @@ func TestShutdownLostReplyIsUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = Shutdown(context.Background(), dir, snap, "binding", "")
+	err = Shutdown(context.Background(), dir, snap, "binding", "", nil)
 	if err == nil || !strings.Contains(err.Error(), "unknown") || !accepted.Load() {
 		t.Fatalf("want unknown accepted outcome, got %v", err)
 	}
@@ -137,5 +138,63 @@ func TestShutdownUnsignedRequestNeverReachesValidator(t *testing.T) {
 	c.Close()
 	if called.Load() {
 		t.Fatal("unsigned request reached validator")
+	}
+}
+
+func TestShutdownRefusalNamesItsReason(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Start(dir, "fixture", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var answer error
+	s.EnableShutdown(func(ShutdownRequest) error { return answer })
+	snap, err := Query(context.Background(), dir)
+	if err != nil || !snap.ExplainsShutdown() {
+		t.Fatal(snap, err)
+	}
+	for reason, text := range shutdownReasonText {
+		answer = &ShutdownRefusal{Reason: reason, Detail: errors.New("/fictional/private/path")}
+		err := Shutdown(context.Background(), dir, snap, "", "", &ShutdownProof{})
+		var refusal *ShutdownRefusal
+		if !errors.As(err, &refusal) || refusal.Reason != reason || !strings.Contains(err.Error(), text) || strings.Contains(err.Error(), "/fictional") {
+			t.Fatalf("%s: %v", reason, err)
+		}
+	}
+	answer = errors.New("/fictional/private/path")
+	if err := Shutdown(context.Background(), dir, snap, "", "", &ShutdownProof{}); err == nil || strings.Contains(err.Error(), "/fictional") || !strings.Contains(err.Error(), "gives no reason") {
+		t.Fatal(err)
+	}
+	wrong := snap
+	wrong.Version = "fictional-other-build"
+	if err := Shutdown(context.Background(), dir, wrong, "", "", &ShutdownProof{}); err == nil || !strings.Contains(err.Error(), string(ShutdownInvocationChanged)) {
+		t.Fatal(err)
+	}
+}
+
+func TestShutdownUnknownReasonIsStillARefusal(t *testing.T) {
+	err := &ShutdownRefusal{Reason: "fictional_future_reason"}
+	if !strings.Contains(err.Error(), "refused") || strings.Contains(err.Error(), "fictional_future_reason") {
+		t.Fatal(err)
+	}
+}
+
+type earlierShutdownRequest struct {
+	RunID     string    `json:"runID"`
+	Nonce     string    `json:"nonce"`
+	StateID   string    `json:"stateID"`
+	StartedAt time.Time `json:"startedAt"`
+	Version   string    `json:"version"`
+	Binding   string    `json:"binding"`
+	Caller    string    `json:"caller"`
+}
+
+func TestShutdownRequestWithoutProofKeepsTheEarlierBytes(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 6, time.UTC)
+	now, _ := json.Marshal(ShutdownRequest{"run", "nonce", "state", at, "build", "binding", "thr_owner", nil})
+	before, _ := json.Marshal(earlierShutdownRequest{"run", "nonce", "state", at, "build", "binding", "thr_owner"})
+	if string(now) != string(before) {
+		t.Fatalf("an earlier build cannot verify this request:\n%s\n%s", now, before)
 	}
 }

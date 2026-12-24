@@ -204,7 +204,7 @@ looptender runs `codex exec --json` itself, one turn per send. Later turns resum
 | `model` | none | Passed as `-m`. |
 | `sandbox` | none | Passed as `-s` on the first turn, and as a `sandbox_mode` override on resumed turns. |
 | `skip_git_repo_check` | `false` | Passes `--skip-git-repo-check`. |
-| `writable_roots` | none | Unreleased. Up to 16 absolute folders, passed on every turn as `-c sandbox_workspace_write.writable_roots=[...]`. Needs `sandbox: workspace-write`. A `-c` value may replace a list kept in Codex's own `config.toml`. Not given to a native lane started on this route. |
+| `writable_roots` | none | Unreleased. The loop's [request folder](native-lanes.md#the-request-folder-of-a-codex-loop-unreleased) is added to new sessions without being listed here. Up to 16 absolute folders, passed on every turn as `-c sandbox_workspace_write.writable_roots=[...]`. Needs `sandbox: workspace-write`. A `-c` value may replace a list kept in Codex's own `config.toml`. Not given to a native lane started on this route. |
 | `network_access` | `false` | Unreleased. `true` passes `-c sandbox_workspace_write.network_access=true` on every turn. Needs `sandbox: workspace-write`. Not given to a native lane started on this route. |
 | `extra_args` | none | Appended as is. See [declared effort](#declared-codex-effort). |
 | `env` | none | Environment overrides for fresh and resumed turns, inherited by probes. For separate accounts, set `CLAUDE_CONFIG_DIR` (Claude) or `CODEX_HOME` (Codex). Values are literal; use absolute paths. |
@@ -272,7 +272,7 @@ loop:
 
 Setup and diagnostics:
 
-- `looptender init --agent acp` creates an `adapter: acp` configuration with pinned `acp.command` argv and `acp.workdir`, either from explicit `--acp-command` (plus repeatable `--acp-arg`) or from a local `agent.json` / `registry.json` manifest via `--acp-registry <file> --acp-agent <id>`.
+- `looptender init --agent acp` creates an `adapter: acp` configuration with pinned `acp.command` argv and `acp.workdir`, either from explicit `--acp-command` (plus repeatable `--acp-arg`) or from a local `agent.json` / `registry.json` manifest via `--acp-registry <file> --acp-agent <id>`. Repeatable `--fallback` adds the Claude Code or Codex fallbacks you name; see [Generic ACP setup](setup.md#acp-setup).
 - Local registry selection reads only the local file (zero background network fetches) and resolves `distribution.binary` for the current platform only when the executable is already installed locally. Uninstalled binary archives and `npx` / `uvx` auto-installers are refused cleanly; Looptender never downloads or auto-installs ACP agents or packages.
 - `looptender doctor` checks that `acp.command[0]` resolves to an executable and that `acp.workdir` exists and is a directory, without invoking the agent or displaying environment variable values.
 
@@ -281,6 +281,7 @@ Protocol rules (verified against stand-in fixtures):
 - **Session resume:** turn 1 opens with `session/new` and saves `sessionId`; later turns resume with `session/resume`. If `session/resume` answers `-32002` (session discarded/not found), Looptender reports `SessionLost` and holds for a person; it never falls back to `session/new`.
 - **Quota limits (`-32003`):** classified as `rate_limit` (reading a future RFC 3339 `data.resetsAt` at most 35 days ahead) only when `initialize` advertised `agentCapabilities.quota`; an unadvertised `-32003` stays `unknown`.
 - **Auth (`-32000`), refusals (`stopReason: "refusal"`), and unclassified errors:** `-32000` classifies as `auth`; `stopReason: "refusal"` classifies as `refused` (distinct from limits); `-32603` and non-JSON noise stay `unknown`.
+- **Notifications Looptender does not handle:** a message with a method and no `id` that Looptender does not handle, such as `auth/status_update` or an agent's own `_`-prefixed notification, is ignored at any point in the turn, as ACP asks. Each must fit the 1 MiB frame limit. Before the prompt is sent, at most 256 are accepted and one more fails the turn as `unknown`; while the agent works on the prompt there is no count limit, as for `session/update`. Their content is never read or logged, so no sign-in state, limit or handoff comes from them. A request (with an `id`) Looptender does not handle, a malformed message, a `session/update` for another session, and a `quota/status_update` from an agent that did not advertise `quota` still fail the turn as `unknown`.
 - **Permission prompts and owned stop:** `session/request_permission` cancels the turn and saves a durable `DeferredInteraction` hold across restarts until adopted; `stop` terminates only Looptender's owned worker process group.
 
 <a id="sessionpipe-observed"></a>
