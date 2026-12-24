@@ -1036,6 +1036,9 @@ func fallbackAddTargetOf(cfg *config.Config, o fallbackAddOptions, lookPath func
 	if warning != "" {
 		warnings = append(warnings, warning)
 	}
+	if warning := fallbackPermissionWarning(cfg.Loop.Agent, agent); warning != "" {
+		warnings = append(warnings, warning)
+	}
 	return agent, config.Probe{Kind: o.agent, Model: o.probeModel}, warnings, nil
 }
 
