@@ -42,6 +42,8 @@ This is one run. The [last v0.5.0 rehearsal](#v050-release-preparation) took 22 
 
 **Found.** The relative links in the release notes will not work on the release page. On the published v0.5.0 page, the changelog link and the link to v0.4.0's notes return 404. The plan now has a step for it.
 
+The rollback check in CI could also fail on a busy runner. In [one run](https://github.com/looptender/looptender/actions/runs/51603697054/job/159498646403) the load was 8.3 on 4 cores, so v0.5.0 deferred the wake the test expected. The check and the upgrade proof now turn load admission off in their scratch homes. The proof was then repeated on macOS arm64 with a build of the checkout: 107 checks passed.
+
 **Not run.** Signing and publishing, a tag push, the macOS amd64, Linux arm64 and Windows executables, any install, a service, and every live or person's step.
 
 ## v0.5.0 to main: upgrade and rollback

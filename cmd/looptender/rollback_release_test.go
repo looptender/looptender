@@ -107,7 +107,16 @@ func newRollbackFixture(t *testing.T, binary string) (*fixture, rollbackRelease)
 	for key, path := range homes {
 		env = append(env, key+"="+path)
 	}
-	return f, rollbackRelease{binary: binary, env: env}
+	for _, dir := range []string{homes["XDG_CONFIG_HOME"], filepath.Join(homes["HOME"], "Library", "Application Support")} {
+		if err := os.MkdirAll(filepath.Join(dir, "looptender"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(dir, "looptender", "admission.yaml"), "load:\n  defer_at: off\n", 0o600)
+	}
+	release := rollbackRelease{binary: binary, env: env}
+	code, out := release.runExactly(t, f, "admission", "check", "--json")
+	expectRelease(t, "the check that a busy runner does not defer this test's wakes", code, exitOK, out, `"deferAt":"off"`)
+	return f, release
 }
 
 func (r rollbackRelease) run(t *testing.T, f *fixture, args ...string) (int, string) {
