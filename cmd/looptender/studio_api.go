@@ -226,6 +226,7 @@ type studioAccount struct {
 	RestrictionUnsaved  bool                 `json:"restrictionUnsaved,omitempty"`
 	DefaultLoginHeldAt  *time.Time           `json:"defaultLoginHeldAt,omitempty"`
 	DefaultLoginUnsaved bool                 `json:"defaultLoginHeldUnsaved,omitempty"`
+	ReadingsDisagree    bool                 `json:"defaultLoginReadingsDisagree,omitempty"`
 	Windows             []studioWindow       `json:"windows"`
 	Login               *accounts.LoginView  `json:"login,omitempty"`
 	SignInCheck         *studioSignInCheck   `json:"signInCheck,omitempty"`
@@ -254,6 +255,7 @@ type studioRouterView struct {
 	unsaved    map[string]bool
 	stateHeld  map[string]time.Time
 	stateSafe  map[string]bool
+	disagrees  map[string]bool
 	next       string
 	nextState  string
 }
