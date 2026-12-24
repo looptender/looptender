@@ -501,6 +501,11 @@ func turn(world, cli string, args []string) int {
 		}
 	}
 	appendLine(filepath.Join(world, "turn-session-vars.jsonl"), map[string]string{"cli": cli, "received": strings.Join(received, " ")})
+	if os.Remove(filepath.Join(world, "kill.turn")) == nil {
+		mark(world, "standin.ended")
+		killParent()
+		os.Exit(1)
+	}
 	mode := accountMode(world, account)
 	if mode == "" {
 		mode = readMode(filepath.Join(world, "headless.mode"), "")
@@ -610,6 +615,9 @@ func hangOnce(world, key string) {
 func gitProxy(world string, args []string) int {
 	appendLine(filepath.Join(world, "git-calls.jsonl"), args)
 	hangOnce(world, "git")
+	if step := laneStartStep(args); step != "" {
+		holdUntilReleased(world, step)
+	}
 	realGit := os.Getenv("SCENARIO_REAL_GIT")
 	if realGit == "" {
 		fmt.Fprintln(os.Stderr, "standin: SCENARIO_REAL_GIT is not set")
@@ -625,6 +633,17 @@ func gitProxy(world string, args []string) int {
 		return 1
 	}
 	return 0
+}
+
+func laneStartStep(args []string) string {
+	line := " " + strings.Join(args, " ") + " "
+	switch {
+	case strings.Contains(line, " worktree add "):
+		return "lane-worktree"
+	case strings.Contains(line, " config ") && strings.HasSuffix(line, " --get remote.origin.url "):
+		return "lane-recorded"
+	}
+	return ""
 }
 
 func holdUntilReleased(world, command string) {

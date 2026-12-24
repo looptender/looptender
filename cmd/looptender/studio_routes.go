@@ -147,6 +147,7 @@ type studioRoutes struct {
 	Standard           studioStandardRoutes    `json:"standard"`
 	AddAccounts        []studioRouteAddAccount `json:"addAccounts"`
 	AddAccountsOmitted int                     `json:"addAccountsOmitted,omitempty"`
+	AddEfforts         []studioRouteAddEfforts `json:"addEfforts,omitempty"`
 	Loops              []studioLoopRoutes      `json:"loops"`
 	Omitted            int                     `json:"omitted"`
 }
@@ -382,6 +383,12 @@ func (s *studioAPI) buildRoutes(identifiers bool) (studioRoutes, error) {
 		Loops:    []studioLoopRoutes{},
 	}
 	out.AddAccounts, out.AddAccountsOmitted = studioRouteAddAccounts(s.reader.accountsDir, identifiers)
+	out.AddEfforts = studioRouteAddEffortsFor(out.AddAccounts, func(provider string) []bbModel {
+		if !identifiers {
+			return nil
+		}
+		return s.addModels.known(provider, now)
+	})
 
 	dir, err := registryDirectory(s.reader.directory)
 	if err != nil {

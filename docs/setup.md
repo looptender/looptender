@@ -62,6 +62,30 @@ import explicitly. These checks are not a universal file-I/O deadline or an
 immutable snapshot against another process editing a regular file in place.
 No background reader, automatic splitting or input-file rewrite is performed.
 
+### Let a headless agent edit files
+
+A headless Claude Code or Codex turn cannot stop to ask you for permission. Setup writes no permission setting of its own, so unless the account's own settings allow edits, Claude Code refuses them and Codex runs read-only. The loop then keeps sending turns that change nothing. `doctor` does not check this.
+
+To allow edits in the project, add one line to the agent's block in `looptender.yaml` before you start:
+
+```yaml
+loop:
+    claude:
+        permission_mode: acceptEdits
+```
+
+```yaml
+loop:
+    codex:
+        sandbox: workspace-write
+```
+
+- **Commits and other commands.** `acceptEdits` covers file edits, not every shell command. Codex's `workspace-write` keeps `.git` read-only, so the agent cannot commit.
+- **Marking the task complete.** The agent runs `looptender complete` itself, which these settings may also refuse. If it does, check the work and run `looptender complete` yourself.
+- **Fallbacks.** `fallbacks add` does not copy the setting. Add it to each fallback that should be able to edit.
+
+In unreleased builds, setup's plan says when no permission is set, and `fallbacks add` warns when the first route has a setting the new fallback lacks.
+
 ### Standing wake policy
 
 The guidance above the `Task:` line in a generated `prompt.md` (how to plan, delegate, finish, and ask for a person) is the standing wake policy. It can come from the looptender build instead of the file: then each wake sends the running build's current wording, followed by the text after the file's `Task:` line, and a loop gets newer guidance from its next wake after an upgrade without anyone editing its files. A wake never rewrites the file.

@@ -174,6 +174,8 @@ Control:
                            refuses a loop above it. Lowering is open to any caller; raising or clearing is a person's
   metered show|approve     Show a loop's metered routes, their daily spend ceilings and today's estimated spend;
                            approve is a person's, and no metered turn starts without it (withdraw, clear --turn ID)
+  metered check-version    Check the installed Claude Code on this device, on macOS, so its resumed metered turns
+                           count only their own cost (--list, --remove VERSION); running it is a person's
   display-name [NAME]      Show, or set, the one name every list shows for this line of work
                            (one line up to 80 characters; the slug and the BB thread keep theirs)
   session reset            Forget a headless target's saved session, so its next turn starts

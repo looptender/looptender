@@ -308,6 +308,7 @@ Scenarios:
 - `TestScenarioFirstLoop`: `init`, a disabled check that runs no `bb` command, `enable`, a wake with the task, a working agent left alone, a wake after progress, the agent's own `complete` with one `complete` report, and completed checks that query nothing.
 - `TestScenarioOutage`, at 20 minutes, 4 hours, 3 days and 3 weeks: the network drops mid-turn while a child works, BB retries and gives up, the host sleeps so checks run irregularly or not at all, the network returns behind a captive portal, the portal clears and the work completes. At each length the suite checks both settings of `bb.children.retry_errored`. On the first check back online, enabled recovery retries the child once and then the parent once. By default, the child stays in error. The parent gets one retry followed by one automatic notice reporting one failed child and none running, without the task. Both paths recover without a person. The suite checks every send in order through completion, allowing only the initial wake and those recovery sends.
 - `TestScenarioOutageHungTurn`: the same outage with a turn that never fails, because the host sleeps mid-request and BB still shows it active. A session that looks stalled while offline is neither nudged nor held, and once the network is back it is not nudged for the time it could not work.
+- `TestScenarioNetworkCutRehearsal`: the legs of the [network-cut live check](live-network-cut.md) (an idle loop with a reply waiting, a failed turn with lanes retried and left alone, a pause and a stop during the cut), read by the same judge as the live run. `TestScenarioNetworkCutRehearsalFailsWithoutTheCheck` turns the connectivity check off and requires the judge to fail the run.
 - `TestScenarioDeclinedRetryNotice`: a BB turn fails while the provider still announces a retry. With nothing saying the retry is dead the notice is waited out; with a decline recorded by BB's retry plugin the next check retries the failed turn, without a second copy of the prompt.
 - `TestScenarioLimitHandoffSwitchBack`: a limit that resets within `wait_if_reset_within` is waited out with nothing sent or probed; one that resets in five hours hands off to a BB fallback on another account after an exact probe of its model, with the model switch before the brief and one `handoff` report; the fallback works while the primary is left alone and unprobed, and redundancy is reported `degraded`; a fallback turn that finishes before the reset is woken, not switched; after the reset the loop switches back after an exact probe of the primary, then reports `recovered`.
 - `TestScenarioBBSwitchReturnWithLaneRecovery` and `TestScenarioBBSwitchReturnR9cNegativeControls`: rehearse the full BB switch-and-return journey through the built binary with `bb.children.retry_errored` (R9c) enabled on both primary and fallback routes. When the primary route hits a structured usage limit (with a five-hour reset) while a seen-working direct lane is errored, the loop hands off to the confirmed fallback without retrying the primary lane during handoff. On the fallback route, lane recovery retries a transiently errored direct lane by reference once (no message body, no double-retry while active or inside backoff) and skips restricted (`declined`) and unreadable (`unknown`) lanes, reporting `child_recovery`. Before reset, an idle fallback continues on the fallback; after reset, a limited primary probe keeps the loop on the fallback until a confirmed probe triggers `switch_back`, after which redundancy recovers and lane recovery works cleanly on the primary through completion. Negative controls verify that a provider refusal (policy block) continues on the primary up to ten refusals and holds (`awaitingUser`) without failover, a restriction (HTTP 403) holds immediately without failover, an unclassified `unknown` error retries the primary up to `max_reprompts` and holds without failover, and `pause` and `stop` win over switch, lane retry and return on the next check. Offline stand-in fixtures only; live BB and real account acceptance remain open.
@@ -465,6 +466,56 @@ above covers these `stop` cases only. It gives no guarantee for other record
 decoders or commands. See the [frozen case](#damaged-control-freeze-fixtures-v040).
 
 Mutations that fail these: a hold saved after its report instead of before, a damaged `state.json` read as a new loop, and a damaged `health.json` read as empty.
+
+**Lanes and schedules (unreleased).** The same damage, and kills around a
+lane start, on the records added since the table above was written. The lane
+is a stand-in Codex lane requested through a request file. The scheduled run
+is a stand-in Claude Code session. No real agent, account or provider is used.
+
+| Killed | Afterwards | |
+| --- | --- | --- |
+| the check, after a requested lane's turn started and before its outcome was saved (`TestFaultKilledLaneStart`) | the lane stays `unknown`, its turn ran once, three later checks never start it again, and it keeps its `--max-active` slot | enforced |
+| the check, after the lane was recorded and before its turn started | the lane stays `unknown` and never runs; the request left behind is refused as a lane that already exists | enforced |
+| the check, before the lane was recorded | nothing runs; the request is refused because its lane folder exists | enforced |
+| `schedule tick`, while its session runs (`TestFaultKilledScheduleRun`) | the run is `unknown`, holds its schedule and is not run again by three later passes | enforced |
+
+The first case is placed by holding the lock on the lanes record from the
+test until the turn has started, so the check cannot save the outcome before
+it is killed.
+
+| Damaged | Check or pass | `status` | Other commands |
+| --- | --- | --- | --- |
+| `native-lanes/lanes.json` (`TestFaultDamagedLanesRecord`) | exits 0, sends nothing (`child status unverified`), starts no lane and names the file in a warning | works and names the file | `pause` works; `lanes list` and `lanes disable` exit 1 and name the file |
+| a lane request file (`TestFaultDamagedLaneRequest`) | left alone while the loop is held; otherwise refused by name, removed and never started, as [documented](native-lanes.md#a-codex-coordinator-requests-the-supervisor-starts) | works and counts it as requested | `pause` works; `lanes list` names the file, then shows the refusal |
+| `schedules.json`, which also holds every run record (`TestFaultDamagedSchedules`) | `schedule tick` exits 1, runs nothing and names the file | no loop reads it | `schedule list`, `show`, `history`, `enable`, `disable`, `run-now` and `reconcile` exit 1 and name the file |
+
+The damaged bytes of `lanes.json` and `schedules.json` are unchanged after
+every command. Once a good copy is put back, the unknown lane or run still
+holds, and work that was waiting starts once.
+
+Mutations that fail these: a damaged `lanes.json` or `schedules.json` read as
+an empty record, a lane saved as `running` before its turn starts, no check
+for an existing lane ID, an interrupted scheduled run requested again, and an
+unreadable request skipped without a refusal.
+
+**Records not covered here.** Other records that a check, `status`, `pause`,
+`stop` or the schedule executor reads, from reading the source on 2026-12-24. "Covered elsewhere" means a package test damages the record, not
+that it goes through the cases above. "No damage test found" means a search
+of the tests found none.
+
+| Record | Covered elsewhere | No damage test found |
+| --- | --- | --- |
+| Controls and holds | `archive.json`, `assignments.json`, `goal.json`, `own-question.json`, `person-threads.json`, `move-request.json`, `provider-restrictions.json`, session and project claims | `wait.json`, `await-user.request` (only its size limit) |
+| What a person or another loop left | `replies.json`, `pairs.json`, the away state (`state.json` in the away folder), `queue.jsonl` | `loop-messages.json`, `permissions.jsonl`, `permission-gaps.json`, `forwards-unrecorded.json`, `inbox.jsonl` |
+| Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `usage-limit.json`, `metered-approvals.json`, `model-step.json` and its setting and note, `usage-watch.json` and its setting, `admission.json`, `agreement-sent.json`, `host-episode.json`, `turned-away.json` |
+| Lanes | `bb-successor-lanes.json`, `lane-models.json`, `lane-progress.json`, `lane-slots.json`, `lane-titles.json` | `request-seen.json`, `spawn.json`, `bb-lanes.json` |
+| Kept mainly for display | `activity-rollup.json`, `probe-history.json`, `usage-ledger.json`, `wake-cache.json`, `error-evidence.json`, `unrecognized-shapes.json`, `route-account.json` | |
+| Schedule executor | the standard route list | |
+
+Two of these are known to read damage as absence. A damaged
+`request-seen.json` is replaced, so the 24 hours restart from the next
+sighting; the date in the request still limits it. A damaged
+`usage-limit.json` gives a requested lane's start no spent window to refuse.
 
 **Setup checks.** A fault scenario's setup relies on its first check to wake the session, and confirms it did (`setupWake`): action `wake` and one message to the session. A check that found the provider retry state unverified could not read what the stand-in `bb` serves (a `thread log` that failed gives exactly that), which is the host or the harness and not the step under test: it is run again a minute later, up to three checks in all, and then fails as `ENVIRONMENT FAILURE`. Any other answer fails the setup at once as `SETUP FAILURE`, with what the check said. The stand-in's `fail.<command>` file makes the next N calls of `bb thread <command>` fail, which is how `TestSetupWakeRunsAgainAfterAFailedRead` proves the retry.
 
@@ -843,6 +894,8 @@ The [headless account check](live-account-journey.md) exercises the loop's own h
 
 ## Live check: a long time offline
 
+To cut and restore the network on purpose inside a disposable macOS virtual machine, use [cut and restore the network](live-network-cut.md). The check below covers what that one does not: a closed lid, a captive portal, a second network and hours offline.
+
 On Unix, run `go test ./cmd/looptender -run '^TestNetworkLaneRecovery$' -count=1` to rehearse the checks below with a stand-in `bb`, a simulated clock and injected connectivity results. The in-process CLI fixture added in [#1271](https://github.com/looptender/looptender/pull/1271) waits through 25 minutes of simulated downtime, then retries the parent once. By default the parent gets one lane notice. With lane recovery enabled the failed lane gets one retry instead. Two later checks while the parent is active repeat neither retries nor notices. Pause and stop each prevent sends even after the simulated network returns. `TestOfflineForAnyLengthThenRecoversOnce` in `internal/supervise` covers longer gaps. The live procedure remains unverified. Use the scheduler or service already running the loop without reconfiguring it.
 
 **The scenario.** Someone is working at home, disconnects, closes the lid, and hours later opens it on a different network that needs a sign-in, then signs in.
@@ -1204,7 +1257,7 @@ The weights of 2026-12-23 come from merge queue runs 51195289873, 51199651919, 5
 
 **Compiling the command before the budget starts.** Some command tests build the command themselves with a plain `go build`, and two build it with `-trimpath -buildvcs=false`. Go caches the two forms apart, and neither shares compiled packages with the race build, so the first test in each partition to need one paid for a cold compile inside the 600 seconds. The daily cache holds the plain form, so that cost appeared only when no cache was found (35 to 85 seconds in the first such test of each partition in runs 51209381431 and 51238253368); it never holds the `-trimpath` form. `scripts/ci-race.py` now builds the command both ways once, without the race detector, before the budget starts, and prints how long each took; together they took 76 to 109 seconds in run 51255095084, which found the daily cache. The tests still run their own builds, which find the packages already compiled. The compile still counts toward the job's 20-minute limit. `ci-race-test.py` fails if a command test builds the command with other flags than these two forms.
 
-**Run plan and runner demand.** Full 3-partition Go race coverage (`cmd/looptender` plus every `internal/...` package) runs on `ubuntu-24.04` (`1x` billable multiplier). Because macOS runners carry a `10x` billable multiplier and org-wide macOS concurrency is tight (~5 concurrent slots), the macOS runner no longer launches three redundant full-repo race VMs: `scripts/ci-macos-race.py` runs every macOS/Unix `internal/` platform package and all `cmd/looptender` macOS/service/daemon/freeze/socket tests under `-race` on the single `Other checks (macos-26)` runner (`scripts/ci-macos-race.py --check` fails on Linux CI if a `*_darwin*.go` file falls outside that coverage). On pull requests, `Plan the run` (`scripts/ci-plan.py`) inspects the changed files and outputs per-area flags so `ci-gate.py` accepts explicitly planned skips while still failing unexpected skips:
+**Run plan and runner demand.** Full 3-partition Go race coverage (`cmd/looptender` plus every `internal/...` package) runs on `ubuntu-24.04` (`1x` billable multiplier). Because macOS runners carry a `10x` billable multiplier and org-wide macOS concurrency is tight (~5 concurrent slots), the macOS runner no longer launches three redundant full-repo race VMs: `scripts/ci-macos-race.py` runs every macOS/Unix `internal/` platform package, the [network-cut tool](live-network-cut.md) and all `cmd/looptender` macOS/service/daemon/freeze/socket tests under `-race` on the single `Other checks (macos-26)` runner (`scripts/ci-macos-race.py --check` fails on Linux CI if a `*_darwin*.go` file falls outside that coverage). On pull requests, `Plan the run` (`scripts/ci-plan.py`) inspects the changed files and outputs per-area flags so `ci-gate.py` accepts explicitly planned skips while still failing unexpected skips:
 - Docs/markdown-only PRs skip Go race, Windows, BB plugin, and `macos-26`, while `Other checks (ubuntu-24.04)` runs CI self-tests and `TestDocumentMatchesTheTable`.
 - BB-plugin-only PRs (`integrations/bb-plugin-keepgoing/`) run `BB plugin typecheck` (with npm caching) only.
 - PRs that change `tools/coordinator-workflow/`, `tools/continuation-handoff/` or `tools/cortex-feedback-workflow/` (other than Markdown alone) also run `BB plugin typecheck`, because that job runs those tests. Changes to the skill scripts they import, under `integrations/bb-plugin-keepgoing/`, already select it.
@@ -2600,23 +2653,40 @@ version question included, with an
 empty environment, a scratch home and account folder, and an `apiKeyHelper` that
 prints a fictional key. `sandbox-exec` refuses every connection except the one
 to that endpoint, name lookups included. It also refuses reads of your home
-folder, the `security` command, and direct calls to the keychain services, which
-do not go through that command. The first test proves
+folder, the `security` command, direct calls to the keychain services, which do
+not go through that command, and the system programs that could open an address
+outside the sandbox (`open`, `osascript`, `launchctl`). The first test proves
 the connection rule with a connection that must fail and one that must work, and
 the keychain rule by asking for an item that does not exist: without the rule the
-keychain answers "not found", with it the keychain cannot be asked. It takes about five minutes, because Claude Code
+keychain answers "not found", with it the keychain cannot be asked. That question
+goes through `osascript`, which only the test's own copy of the rules allows. It
+takes about five minutes, because Claude Code
 retries a 401 and a 403 for that long. Looptender subtracts a resumed session's earlier total only for the Claude Code
 versions in `claudeSessionTotalVersions`
 (`internal/adapter/runner/claude.go`). To add one, point
 `LOOPTENDER_DEVICE_CLAUDE` at that version's program, run every `TestDevice`
-test, and add the version only if they all pass. While they run, the tests that
-depend on the list treat the version under test as listed, so a new version can
-pass. One then takes it off again and checks that a resumed turn is counted in
-full.
+test, and add the version only if they all pass. While they run, the tests
+treat the version under test as checked, so a new version can pass. One then
+takes a turn without that, with the version off the list and no device record,
+and checks that it is counted in full.
 
 2026-12-22, macOS arm64: Claude Code 2.1.354 (the installed program) and 2.1.355
-(unpacked from the official npm package, its published integrity checked) passed
-all four `TestDevice` tests and were added. No provider was contacted.
+(unpacked from the official npm package, its published integrity checked) passed.
+2026-12-24, macOS arm64: 2.1.357 (unpacked and checked the same way) passed, with
+the four tests run at the same time in separate processes. 2.1.356 was not checked.
+Each added version passed
+all four `TestDevice` tests. No provider was contacted.
+
+`looptender metered check-version` runs the same cases, except the failure
+statuses and the refusal: both use `internal/adapter/runner/claude_check.go`.
+`TestTheCheck...` and its neighbours in `claude_check_darwin_test.go` run that
+code in the real macOS sandbox with a stand-in program (the test binary under
+another name), so they need no Claude Code and are not opt-in. They cover a
+program that passes, one that fails each case, one that tries another
+connection, one that is stopped and one that changes. They run on macOS only, so
+a draft pull request, which skips the Mac jobs, does not run them. If a change
+alters what the cases ask of Claude Code, raise `ClaudeCheckRevision` in
+`internal/config/claude_versions.go`: passes from another revision stop counting.
 
 ## Offline packaging and upstream canary checks in CI (unreleased)
 

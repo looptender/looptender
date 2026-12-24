@@ -44,7 +44,7 @@ func TestLaneSlotsWake(t *testing.T) {
 		{"retry in progress", func(i *Input) { i.Obs.Retrying = true }, None, busy},
 		{"retry state unverified", func(i *Input) { i.Obs.RetryUnverified = true }, None, busy},
 		{"outside the window", func(i *Input) { i.InWindow = false }, None, busy},
-		{"network down", func(i *Input) { i.NetworkDown = true }, None, busy},
+		{"network down", func(i *Input) { i.NetworkDown = true }, None, NetworkDownReason},
 		{"a return to a preferred route is due", func(i *Input) { i.SwitchBackReady = true }, None, busy},
 		{"a usage switch is due", func(i *Input) {
 			i.Failover.Available = true

@@ -432,6 +432,7 @@ func doctor(e env, args []string, run doctorRun) int {
 		r.add("supervisor.follows_installs", level, "Daemon follows new installs: "+text+".", fix)
 	}
 	doctorFailedChecks(&r, st, stateErr == nil)
+	doctorAgentPending(&r, cfg.Loop.StateDir, st.LastCheck)
 	doctorUnreadWorktrees(&r, cfg.Loop)
 	doctorDaemonClaims(&r, st, stateErr == nil, d)
 	held := loopHeld(ctl, ctlErr != nil)
@@ -516,7 +517,7 @@ func doctorNetworkCheck(ctx context.Context, r *doctorReport, l config.Loop, st 
 	timeout := l.NetworkCheckTimeout()
 	switch {
 	case !l.Network.Enabled():
-		r.add("network.check", "ok", "The connectivity check is off; re-prompts, handoffs and probes are attempted whatever the network is doing.", "")
+		r.add("network.check", "ok", "The connectivity check is off; wakes, re-prompts, handoffs and probes are attempted whatever the network is doing.", "")
 		return
 	case timeout == 0:
 		r.add("network.check", "warning", l.NetworkCheckWarning(), "")
@@ -543,12 +544,17 @@ func doctorNetworkCheck(ctx context.Context, r *doctorReport, l config.Loop, st 
 		if found == netretry.SignInNeeded {
 			what = "511 Network Authentication Required"
 		}
-		r.add("network.check", "warning", fmt.Sprintf("The connectivity check got %s from %s, which it reads as offline: a captive portal answers that way. While it does, re-prompts, handoffs, nudges and fallback probes wait.", what, target),
+		r.add("network.check", "warning", fmt.Sprintf("The connectivity check got %s from %s, which it reads as offline: a captive portal answers that way. While it does, idle wakes, re-prompts, handoffs, nudges and fallback probes wait.", what, target),
 			"If this network needs a sign-in, complete it. If the target itself always redirects, point loop.network.url at an address that answers directly (redirects are never followed), or set network: {check: \"off\"}.")
 		return
 	}
+	if found == netretry.Inconclusive {
+		r.add("network.check", "warning", fmt.Sprintf("The connectivity check could not run %s from this process. Idle wakes are still sent; re-prompts, handoffs, nudges and fallback probes wait.", target),
+			"Point loop.network at a command this environment can run or a complete http or https url, or set network: {check: \"off\"}.")
+		return
+	}
 	fix := "If the network is working, this machine or this environment cannot reach the check's target (a proxy, a DNS filter, a TLS-inspecting gateway). Point loop.network at a url or command that reflects your provider's reachability, or set network: {check: \"off\"}."
-	message := fmt.Sprintf("The connectivity check could not reach %s from this process; while it fails, re-prompts, handoffs and fallback probes wait.", target)
+	message := fmt.Sprintf("The connectivity check could not reach %s from this process; while it fails, idle wakes, re-prompts, handoffs and fallback probes wait.", target)
 	if st.NetworkDistrusted {
 		message = fmt.Sprintf("The connectivity check could not reach %s, while the provider answered a probe: the loop has stopped believing the check for the current outage.", target)
 	}

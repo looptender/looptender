@@ -29,7 +29,7 @@ import (
 
 type fallbackAddOptions struct {
 	cfgPath, agent, account, group, model, probeModel, id, workdir string
-	accountID                                                      string
+	accountID, effort                                              string
 	accountEntry                                                   *accounts.Entry
 	thread, provider, reasoning, probeAccount                      string
 	permission                                                     string
@@ -823,6 +823,16 @@ func planFallbackAdd(cfg *config.Config, o fallbackAddOptions, lookPath func(str
 	if err != nil {
 		return nil, err
 	}
+	if o.effort != "" {
+		if err := routeEffortRefusal(agent.Provider, o.effort); err != nil {
+			return nil, err
+		}
+		stated, ok := agent.WithEffort(o.effort)
+		if !ok {
+			return nil, errors.New("The effort could not be written to the route.")
+		}
+		agent = stated
+	}
 	cfgPath, err := filepath.Abs(o.cfgPath)
 	if err != nil {
 		return nil, err
@@ -1024,6 +1034,9 @@ func fallbackAddTargetOf(cfg *config.Config, o fallbackAddOptions, lookPath func
 	}
 	var warnings []string
 	if warning != "" {
+		warnings = append(warnings, warning)
+	}
+	if warning := fallbackPermissionWarning(cfg.Loop.Agent, agent); warning != "" {
 		warnings = append(warnings, warning)
 	}
 	return agent, config.Probe{Kind: o.agent, Model: o.probeModel}, warnings, nil
@@ -1258,17 +1271,17 @@ func planReviewedFallbackAdd(cfg *config.Config, o fallbackAddOptions, lookPath 
 		return nil, "", errors.New("reviewed executable unavailable")
 	}
 	payload := struct {
-		Domain, Sources, Active, ID, Agent, Model, Group, Account, ConfigPath, Destination, ResolvedCLI string
-		Position, ProbeCap                                                                              int
-		Create, FailoverWrite, ScheduledDisabled                                                        bool
-		ConfigRead, FallbackRead                                                                        fallbackAddPreimage
-		Candidate                                                                                       config.Candidate
-		Order                                                                                           []config.Candidate
-		Rules                                                                                           *config.Fallbacks
-		ConfigYAML, FallbackYAML                                                                        []byte
+		Domain, Sources, Active, ID, Agent, Model, Effort, Group, Account, ConfigPath, Destination, ResolvedCLI string
+		Position, ProbeCap                                                                                      int
+		Create, FailoverWrite, ScheduledDisabled                                                                bool
+		ConfigRead, FallbackRead                                                                                fallbackAddPreimage
+		Candidate                                                                                               config.Candidate
+		Order                                                                                                   []config.Candidate
+		Rules                                                                                                   *config.Fallbacks
+		ConfigYAML, FallbackYAML                                                                                []byte
 	}{
 		Domain: "reviewed_fallback_add/1", Sources: cfg.SourcesDigest(), Active: st.Target(),
-		ID: o.id, Agent: o.agent, Model: o.model, Group: o.group, Account: o.accountID,
+		ID: o.id, Agent: o.agent, Model: o.model, Effort: o.effort, Group: o.group, Account: o.accountID,
 		ConfigPath: p.cfgPath, Destination: p.fallbacksPath, ResolvedCLI: resolvedCLI,
 		Position: p.position, ProbeCap: o.probeCap, Create: p.createFile,
 		FailoverWrite: p.failoverWrite, ScheduledDisabled: o.panelScheduledDisabled,

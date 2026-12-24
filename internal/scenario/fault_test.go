@@ -355,11 +355,6 @@ func TestFaultDamagedRecord(t *testing.T) {
 		{file: "deliveries.json", mayAct: true, tickExit: 0, statusWorks: true, pauseWorks: true},
 		{file: "graph.json", mayAct: true, tickExit: 0, statusWorks: true, pauseWorks: true},
 	}
-	damage := map[string]func([]byte) []byte{
-		"empty":     func([]byte) []byte { return nil },
-		"truncated": func(b []byte) []byte { return b[:len(b)/2] },
-		"garbage":   func([]byte) []byte { return []byte("\x00\x01not a record{") },
-	}
 	for _, c := range cases {
 		for _, how := range []string{"empty", "truncated", "garbage"} {
 			t.Run(c.file+"/"+how, func(t *testing.T) {
@@ -384,7 +379,7 @@ func TestFaultDamagedRecord(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%s was not written by the setup: %v", c.file, err)
 				}
-				damaged := damage[how](b)
+				damaged := recordDamage[how](b)
 				if err := os.WriteFile(path, damaged, 0o600); err != nil {
 					t.Fatal(err)
 				}

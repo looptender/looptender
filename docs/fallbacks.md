@@ -19,6 +19,8 @@ keepgoing fallbacks add --loop example-loop
 keepgoing fallbacks move claude-pool-b --to 1 --loop example-loop
 ```
 
+**Permissions are not copied.** When the loop's first route sets a Claude Code permission mode or a Codex sandbox, the new headless fallback starts without one, and after a handoff the agent may not be able to change files. Unreleased builds warn about this in the preview. Add the setting to the fallback yourself ([how](setup.md#let-a-headless-agent-edit-files)).
+
 The [panel](dock.md#what-the-page-shows)'s loop page shows `fallbacks add`, `check`, `handoff on` and `move` with `--loop` and the loop's name filled in, to copy and run in Terminal; the page runs none of them.
 
 The guide runs four steps, then a preview and a confirmation. An answer that cannot be used is explained and asked again; nothing is written until the end, and every question that writes has `no` as its default.

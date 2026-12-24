@@ -133,22 +133,26 @@ func (r CeilingRoute) Refused() bool {
 	return r.Verdict == CeilingAbove || r.Verdict == CeilingOffScale
 }
 
+func EffortCeilingVerdict(effort, ceiling string) string {
+	switch rank := EffortRank(effort); {
+	case ceiling == "":
+		return CeilingWithin
+	case effort == "":
+		return CeilingUnstated
+	case rank < 0:
+		return CeilingOffScale
+	case rank > EffortRank(ceiling):
+		return CeilingAbove
+	}
+	return CeilingWithin
+}
+
 func (c *Config) EffortCeilingRoutes(ceiling string) []CeilingRoute {
 	if ceiling == "" {
 		return nil
 	}
-	max := EffortRank(ceiling)
 	check := func(id, role string, disabled bool, provider, model, effort string) CeilingRoute {
-		r := CeilingRoute{ID: id, Role: role, Provider: provider, Model: model, Effort: effort, Disabled: disabled, Verdict: CeilingWithin}
-		switch rank := EffortRank(effort); {
-		case effort == "":
-			r.Verdict = CeilingUnstated
-		case rank < 0:
-			r.Verdict = CeilingOffScale
-		case rank > max:
-			r.Verdict = CeilingAbove
-		}
-		return r
+		return CeilingRoute{ID: id, Role: role, Provider: provider, Model: model, Effort: effort, Disabled: disabled, Verdict: EffortCeilingVerdict(effort, ceiling)}
 	}
 	a := c.Loop.Agent
 	out := []CeilingRoute{check("primary", PolicyRoleLoop, false, a.Provider, a.Model(), a.Effort())}
