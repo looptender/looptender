@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 type Dir struct{ root *os.Root }
@@ -42,7 +44,7 @@ func Open(path string, create bool) (*Dir, error) {
 	if err != nil || real != clean {
 		return nil, ErrUnavailable
 	}
-	before, err := os.Lstat(clean)
+	before, err := snapshot.Lstat(clean)
 	if err != nil || !plainDir(before) {
 		return nil, ErrUnavailable
 	}

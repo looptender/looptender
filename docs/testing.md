@@ -708,6 +708,31 @@ The second and third need the Go toolchain and say they were not run when it is 
 
 Each was run against a broken build: a command that calls the switch behind an environment variable fails the first and third; a switch without its guard fails the second. What they do not cover: someone deliberately building the command with a linker flag that sets `testing.testBinary` and adding a call to the switch, which is a source change the first test catches; and whether a flush that is requested reaches the device, which depends on the operating system and disk.
 
+## Checks that a file was replaced
+
+Looptender often looks at a file, opens it, and refuses if the two are not the
+same file. On Windows, Go's `os.Lstat` and `os.Stat` keep only the path of an
+ordinary file or folder and read its identity when `os.SameFile` is first
+called. If the file was replaced in between, the new file is compared with
+itself. A replacement check must therefore use `snapshot.Lstat` or
+`snapshot.Stat`, which read the identity with the file. On macOS and Linux they
+are `os.Lstat` and `os.Stat`.
+
+In `internal/snapshot`:
+
+- `TestIdentityIsReadWithTheFile` replaces a file, a folder and the target of a
+  link after reading them, and requires the replacement to be noticed.
+- `TestReplacedFileChecksReadIdentityFirst` reads the source of every package
+  under `cmd` and `internal` that builds on Windows and fails when a result of
+  `os.Lstat` or `os.Stat` reaches `os.SameFile`. It follows variables, struct
+  fields, lists, parameters and return values within one package, not between
+  packages. A use that is safe is listed by function in `lateIdentityAllowed`
+  with its reason, and an entry that is no longer needed also fails.
+
+The Windows storage and controls job runs `TestCortexRegistryReadRetriesWhenReplaced`
+and `TestStudioDeviceActivityRechecks`, which replace a registry file and a
+loop's state folder while they are being read.
+
 ## Studio commands on Windows
 
 On `6676601d` ([#1365](https://github.com/looptender/looptender/pull/1365)),

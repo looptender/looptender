@@ -263,6 +263,9 @@ jobs:
       - name: Verify route list edits and their replacement while read on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test ./internal/config ./cmd/looptender -run '^TestRouteEdit' -count=1
+      - name: Verify a replaced registry file or state folder is noticed on Windows
+        if: steps.scope.outputs.scope != 'docs'
+        run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^(TestCortexRegistryReadRetriesWhenReplaced|TestStudioDeviceActivityRechecks)$' -count=1
       - name: Verify route profiles on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -v ./internal/config ./internal/supervise ./cmd/looptender -run '^TestRouteProfile' -count=1

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/textfile"
 )
 
@@ -88,7 +89,7 @@ func inspectionDir(path string) (os.FileInfo, error) {
 	if err != nil || resolved != path {
 		return nil, errAntigravityRecords
 	}
-	info, err := os.Lstat(path)
+	info, err := snapshot.Lstat(path)
 	if err != nil || !info.IsDir() {
 		return nil, errAntigravityRecords
 	}

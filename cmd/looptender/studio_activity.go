@@ -15,6 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/textfile"
 )
@@ -107,7 +108,7 @@ func readActivityBinding(entry registry.Entry) (activityBinding, bool) {
 	if err != nil || dir != entry.StateDir {
 		return activityBinding{}, false
 	}
-	info, err := os.Lstat(dir)
+	info, err := snapshot.Lstat(dir)
 	if err != nil || !info.IsDir() {
 		return activityBinding{}, false
 	}

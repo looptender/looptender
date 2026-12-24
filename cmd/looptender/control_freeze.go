@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const freezeFormat = "looptender-control-freeze-v1"
@@ -62,7 +63,7 @@ func readFreezeSnapshot(dir string) (freezeSnapshot, error) {
 	if err != nil || !s.dir.IsDir() {
 		return s, errFreezeUnavailable
 	}
-	before, err := os.Lstat(s.path)
+	before, err := snapshot.Lstat(s.path)
 	if err != nil || !before.Mode().IsRegular() {
 		return s, errFreezeUnavailable
 	}

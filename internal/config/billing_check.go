@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/looptender/looptender/internal/billing"
+	filesnapshot "github.com/looptender/looptender/internal/snapshot"
 )
 
 const BillingMismatch = "billing_mismatch"
@@ -63,7 +64,7 @@ func openAccountSettings(dir string) (*os.File, os.FileInfo, error) {
 		return nil, nil, errors.New("account directory unavailable")
 	}
 	path := filepath.Join(dir, "settings.json")
-	info, err := os.Stat(path)
+	info, err := filesnapshot.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil, nil
 	}

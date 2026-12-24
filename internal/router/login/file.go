@@ -4,6 +4,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const maxCredentialBytes = 64 << 10
@@ -40,7 +42,7 @@ func readCheckedFileCapped(path string, ownUID int, requirePrivate bool, limit i
 		return nil, ErrUntrustedFile
 	}
 
-	st, err := os.Lstat(path)
+	st, err := snapshot.Lstat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, ErrNotFound

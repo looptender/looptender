@@ -491,7 +491,7 @@ func loadCortexRegistryOnce(projectsBase string) (cortexRegistry, error) {
 	}
 
 	regPath := filepath.Join(projectsBase, cortexRegistryFileName)
-	linfo, err := os.Lstat(regPath)
+	linfo, err := snapshot.Lstat(regPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return empty, nil
 	}

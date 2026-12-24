@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 type Inspection struct {
@@ -20,7 +22,7 @@ func Inspect(dir, name string) Inspection {
 		return out
 	}
 	path := filepath.Join(dir, name+".lock")
-	before, err := os.Lstat(path)
+	before, err := snapshot.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		out.Availability, out.Reason, out.Metadata = "none", "lock_file_absent", "not_recorded"
 		return out
