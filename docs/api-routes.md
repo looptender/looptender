@@ -386,7 +386,8 @@ folder can stay in your temporary folder; it holds nothing of yours.
 - **A failure** is recorded without asking. That program then counts in full on
   this device, even if a release lists its version, marked "counted in full,
   version failed the check on this device". Only a later check that passes
-  clears it; `--remove` does not. `metered show` and `doctor` keep naming it.
+  clears it; `--remove` does not. `metered show` and `--list` keep naming it.
+  `doctor` names it only [while the program may still be here](#when-doctor-stops-naming-a-failure).
 - **A check that cannot finish** changes nothing. That includes a turn that
   never asks the fake endpoint, or that ends in an error the endpoint did not
   send: the sandbox may have caused it, so it says nothing about the version. Neither does one whose program
@@ -403,6 +404,33 @@ folder can stay in your temporary folder; it holds nothing of yours.
   cooperative check: an agent that can write your files could write the record.
 - **What stays open.** Claude Code can update itself between Looptender's look
   at the program and the turn's start.
+
+#### When doctor stops naming a failure
+
+Unreleased. A failure stays in the record after its program is uninstalled or
+updated. For a loop with a metered route, `doctor` looks for the Claude Code
+programs that this loop, every registered loop, their routes (disabled ones
+too) and the listed accounts use, and for the `claude` on its own `PATH`. It
+compares their SHA-256 with the failures:
+
+- **One matches:** `doctor` warns, as before.
+- **All were read and none matches:** `doctor` leaves the warning out. The
+  record is unchanged, so the warning returns if that program does.
+- **Any could not be read, or a search could not finish:** `doctor` warns and
+  says it could not be checked. That covers a program a loop or an account
+  names that is missing, a script (its hash would not identify what it runs), a
+  `PATH` folder that cannot be searched, and a loop's configuration, the
+  registry, the account list or a service record that cannot be read.
+
+This changes only what `doctor` lists, not how a turn is counted or whether
+one may start. What it can miss:
+
+- **A failed copy that is installed but not used** by any of these, and not
+  first on `PATH`. `metered show` and `--list` still name it.
+- **Another `PATH`.** When a loop names its program without a folder, `doctor`
+  uses the route's own `PATH`, then the one in the loop's service record, then
+  its own. A supervisor started by hand from a terminal with another `PATH` can
+  use a program `doctor` did not look at.
 
 ### Where the spend is shown
 
