@@ -12,6 +12,21 @@ The ordinary command resolves configured executable paths and runs supported age
 
 Text output starts with a verdict line after the header: `verdict: ready to start` (on a disabled loop), `verdict: held (paused)` and the like when a hold (stop requested, paused, awaiting a person, completed) means the loop sends nothing until `resume`, or `verdict: no problems found`, then what needs attention: `N to fix first (ids)` for errors, warnings to read, and how many checks are `[unavailable]` or `[unknown]`, which before a loop's first check is usually expected and under `--offline` is the checks that option skips. Every check line follows as before. `--json` is unchanged and has no verdict field.
 
+## What goes over the network
+
+On `main`, unreleased:
+
+| Command | What it sends |
+| --- | --- |
+| `status` | Nothing leaves this computer. It asks the loop's daemon at its loopback address. |
+| `validate` | Nothing. |
+| `doctor --offline` | Nothing. |
+| `doctor` | A name lookup of `github.com` for `host.session`, and the loop's [connectivity check](operations.md#network-outages): by default one `GET https://api.github.com/zen`. `network: {check: "off"}` stops both. It also asks the daemon and the [account router](design/router.md) at loopback addresses, and runs the agents' own programs (`--version`, login status, BB's read-only queries), which can make requests of their own. |
+
+Up to v0.5.0, `status`, `doctor --offline`, the panel and Studio also looked up
+`github.com`, whatever the loop's routes, to show whether names resolve. No
+request followed the lookup and no decision used it.
+
 ## What it checks
 
 - Configuration and fallback parsing/validation, task-file readability, state/control/health readability, and private-file Unix mode bits. Separate read-only OS checks inspect runtime path access on macOS/Linux/Windows and ACL metadata on Linux/macOS/Windows as described below. Doctor does not print task text or control notes or change permissions. Full ACL privacy evaluation is unavailable.
