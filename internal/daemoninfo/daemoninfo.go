@@ -34,6 +34,7 @@ type endpoint struct {
 type Snapshot struct {
 	ShutdownID             string     `json:"shutdownID,omitempty"`
 	Shutdown               bool       `json:"shutdown,omitempty"`
+	ShutdownProtocol       int        `json:"shutdownProtocol,omitempty"`
 	ProcessID              int        `json:"processID,omitempty"`
 	InvocationID           string     `json:"invocationID,omitempty"`
 	StateID                string     `json:"stateID"`

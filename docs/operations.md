@@ -1236,7 +1236,7 @@ A candidate that fails stays refused until a different file is installed; the da
 
 ## Upgrading and rolling back
 
-**Before every upgrade, stop supervision and copy the loop's state directory.** That copy is the only supported way back. Stop the daemon, service or scheduler first, so nothing writes while you copy, and copy the whole directory named by `loop.state_dir`. The files that matter in it:
+**Before every upgrade, stop supervision and copy the loop's state directory.** That copy is the only supported way back. Stop the daemon, service or scheduler first, with the build that is running ([`daemon-shutdown`](#shut-down-only-the-supervisor); up to v0.5.0 it refuses once the configuration was edited after the daemon started, so end that daemon through its terminal or service, or put the configuration back first), so nothing writes while you copy, and copy the whole directory named by `loop.state_dir`. The files that matter in it:
 
 | File | Why it matters |
 | --- | --- |
@@ -2795,14 +2795,65 @@ stop, awaiting-user and completed controls remain unchanged. A scheduler may
 start supervision again; this command does not remove or disable its job.
 
 The command challenges the private loopback endpoint, then signs a request for
-that invocation's random identity, start, state identity and executing version. The daemon checks
-the exact configuration path and source digest, current control/goal/active-target
-binding, unchanged owner generation and caller under the check and control locks.
-It refuses retired/transferring loops, foreign owners, changed sources and busy
-checks. The source binding is the configuration loaded when this invocation
-started; an edited or unavailable startup source requires the original owned
-lifecycle manager. Caller identity is retained, with the same local-user trust
+that invocation's random identity, start, state identity and executing version. Under the
+check and control locks, the daemon checks that the request names the
+configuration file it was started with, that both sides read the same bytes of
+that file now, that the control and goal records and the active target are the
+ones the command read, and that the owner generation and caller are unchanged.
+It refuses retired or transferring loops, foreign owners, another configuration
+file and busy checks. Caller identity is retained, with the same local-user trust
 boundary as existing CLI ownership checks; the endpoint is not person attestation.
+
+**An edited configuration does not block it.** Unreleased; v0.4.0 and v0.5.0
+refuse for good once the file was edited after the daemon started. The command
+works whether or not the daemon has reloaded the edit, and also when the edit is
+invalid or the file is missing or unreadable. Ending the supervisor takes nothing
+from the configuration and sends nothing, so waiting for a reload would protect
+nothing, and an edit that never loads would leave a supervisor nobody could stop.
+Edits to `fallbacks.yaml` and the standard route list do not matter to it either.
+
+When the configuration cannot be loaded, or its `state_dir` was edited, the
+command looks for a running supervisor
+[registered](architecture.md#local-client-registry) for that configuration
+file. If there is none, name the loop's state directory:
+
+```sh
+looptender daemon-shutdown -c looptender.yaml --state-dir /path/to/state
+```
+
+`looptender registry list --private` prints the state directory of a registered
+loop. The daemon still checks the configuration file's path, so a wrong directory
+cannot end another loop's supervisor. After ending a supervisor whose configuration
+cannot be loaded, the command warns that supervision cannot start again until the
+file is repaired.
+
+A refusal names one of these reasons, never a path, and changes nothing:
+
+| Reason | What it means | What to do |
+| --- | --- | --- |
+| `busy` | a check or another shutdown is in progress (exit 75; every other refusal exits 1) | run it again when that ends |
+| `configuration_changed` | the configuration file changed while the request was made | run it again |
+| `other_configuration` | the supervisor was started from another configuration file | name that file with `-c` |
+| `controls_changed` | the controls, goal or active target changed while the request was made | run it again |
+| `owner_changed` | the loop, its goal or the supervisor belongs to another owner | run it as the current owner |
+| `transfer` | the loop is being transferred, or was | finish or recover the transfer |
+| `invocation_changed` | another supervisor process answered | run it again |
+| `records_unreadable` | the control, goal or state record, or its lock, cannot be read | repair it, or end the supervisor through its terminal or service |
+
+**When the command and the supervisor are different builds.** Each side uses the
+earlier request with an earlier build, and these limits remain:
+
+- **A newer command and a supervisor from v0.5.0 or before.** The supervisor
+  compares the configuration it read when it started, in a form that depends on
+  its build, and gives no reason. It refuses after any edit, and can refuse
+  without one. Put back the configuration it started from and use its own build's
+  command, or end it through the terminal or service that runs it. On macOS and
+  Linux a daemon that [follows installs](#a-running-daemon-moves-to-the-installed-build) moves to
+  the new build after a check, and the command then works.
+- **A command from v0.5.0 or before and a newer supervisor.** An edit alone no
+  longer blocks it, but it prints the earlier general refusal, cannot use a
+  configuration that does not load, and is refused when the two builds describe
+  the configuration differently. Use the newer command.
 
 On acceptance it cancels its own context and retains the check lock until its
 loop returns. It starts no new provider work and does not cancel an in-flight
