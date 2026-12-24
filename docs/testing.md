@@ -853,6 +853,12 @@ These tests give the pinned Studio documents Core builds from fictional data:
   whose configuration cannot be read, and the hidden section when no loop
   gains the route. It needs Node and jsdom, and the `BB plugin typecheck` job
   requires both.
+- `TestPinnedStudioSetsAndClearsSwitchAtOnALoopsOwnList`: types a value into
+  the loop's **Switch at** field in jsdom and confirms the review, then clears
+  it. Core's handlers get the same requests. Only that route's `switch_at`
+  changes in `fallbacks.yaml`, another route's 0.855 and a switched-off route
+  stay as they were, and `looptender.yaml` and the standard list are untouched.
+  It needs Node and jsdom, and the `BB plugin typecheck` job requires both.
 - `TestPinnedStudioShowsTheServedNotices`: Settings lists every notice Core
   serves, none is shown as new when the page loads, and holding a loop then
   shows one browser notification that names no loop. The Notification API is a

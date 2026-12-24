@@ -143,7 +143,7 @@ stop and resume, run `looptender studio --allow-changes` from your own terminal.
 | Overview, Needs you, pause, stop, resume, archive | Studio's Overview and Work |
 | Approve or reject a handoff, a local claim or a lane cleanup | Studio's Needs you, with `--allow-changes` |
 | Accounts | Studio's Accounts |
-| Add, move, turn on or off a route; follow the standard list or keep an own list; send allowance; timing | Studio's Routes |
+| Add, move, turn on or off a route; follow the standard list or keep an own list; [switch-at](fallbacks.md#proactive-quota-switch-switch_at); send allowance; timing | Studio's Routes |
 | Remove a route | [`looptender routes remove`](routes.md) or `looptender fallbacks remove` |
 | Usage | Studio's [Device activity](#read-device-activity-in-overview) and a loop's [diagnostics](#check-one-loops-diagnostics-outside-classic); [`looptender status`](operations.md#savings-figures) for the rest |
 | Versions, replacing a loop's own build, Undo | [`looptender build list`, `replace` and `undo`](operations.md#list-the-builds-in-use) |
@@ -783,8 +783,7 @@ The persistent Accounts view (v0.3.0; refined in v0.4.0) is backed by a private 
 In unreleased source this is Studio's [Routes](studio-api.md#routes), one change
 per review. The old page's own editor, described from **Choose Read current
 configuration** on, is in v0.5.0 and earlier: Studio has no batch of several
-changes, no Undo, no enrolling of several loops in one review, and no
-switch-at field on a loop's own list
+changes, no Undo and no enrolling of several loops in one review
 ([jobs with no replacement](design/own-interface.md#jobs-with-no-replacement)).
 
 The Routes editor (v0.3.0) edits the standard preferred-route list.
