@@ -1,1 +1,1 @@
-- The Studio and panel commands now point to Studio for accounts and routes, explain how to open Work for a loop, and distinguish the classic Versions page from the build replacement and Undo commands.
+- The Studio and panel commands now point to Studio for accounts and routes, explain how to open Work for a loop, and name the build replacement and Undo commands.

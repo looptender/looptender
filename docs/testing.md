@@ -337,7 +337,7 @@ Scenarios:
   - `TestScenarioIncidentTakeover`: one thread is created, once. The loop targets it, ownership moves to it (generation 2), all five children are moved to it and none is sent anything, and its first prompt says ownership follows and carries the counts (`5 direct child thread(s), 2 of them in error`). The `handoff` report names no thread. `resume`, `enable` and `retarget` from the coordinator are refused with the "moved with the supervisor's handoff" message and change nothing. For the 132 hours and after the reset, nothing is sent to the coordinator and nothing switches back.
   - `TestScenarioIncidentCrash`: the handoff check is killed after `bb thread spawn` answered, while the `handoff` report arrives (children already moved, nothing saved), between saving `state.json` and changing `control.json` (that state is rebuilt from the finished check's files, since no external command runs in between), and after the second of five parent changes. The next check converges on the same end state: no second thread, the owner never lost, each child moved once and only to the created thread.
   - `TestScenarioIncidentHolds`: a person's `pause`, `stop` or `await-user` before the handoff, after each of those crash points, and after the handoff. Held checks create, move, send and report nothing, leave the owner where it was, and leave an unrecorded creation unsettled. A stop reaches the created thread at every point after it was created, recorded or not. After `resume` the loop converges. `TestScenarioStopFindsTheUnrecordedThread` covers the stop's lookup by title: several threads listed under it are all stopped, none listed is not guessed at and the tick output says to stop it by hand, and a lookup that fails is made again by the next check.
-  - `TestScenarioIncidentNoFallback`: the incident as it happened, with no fallback and no `report` section. Nothing is created, moved, sent or reported. `status --json` records the wait (`limit_failover_disabled`, `reportConfigured: false`, the reset and `resetIn`), `status` prints `LONG LIMIT WAIT` and `NOBODY WAS TOLD`, `doctor` gives `limit_wait` and `routes.single`, and the panel's card (`api/v1/dock` from a read-only `panel --offline --idle 1m` it starts and stops, or `dock --offline` on Windows, read once) is `waiting_on_limit` with `told: no_report_section`. This journey runs a few hours behind the wall clock, which doctor and the panel read.
+  - `TestScenarioIncidentNoFallback`: the incident as it happened, with no fallback and no `report` section. Nothing is created, moved, sent or reported. `status --json` records the wait (`limit_failover_disabled`, `reportConfigured: false`, the reset and `resetIn`), `status` prints `LONG LIMIT WAIT` and `NOBODY WAS TOLD`, `doctor` gives `limit_wait` and `routes.single`, and the page's data (`api/v2/snapshot` from a read-only `panel --offline --idle 1m` it starts and stops, or `api/v1/dock` from `dock --offline` on Windows, read once) says `waiting_on_limit` and that nobody was told. This journey runs a few hours behind the wall clock, which doctor and the panel read.
   - `TestScenarioIncidentSwitchBack`: with switch-back on, the loop returns to the coordinator at the reset, once the working children have finished (active children hold back a switch-back). Ownership returns at generation 3, all six children (including one the created thread started) move back, and the created thread's `resume` and `enable` are refused. When the check is killed in the middle of the moves back, after the brief, the ownership move is already saved and the next check holds for a person. After the documented `retarget primary` and `resume`, the children finish moving, ownership returns at generation 3, and the coordinator is not briefed again.
   - `TestScenarioIncidentWakePolicy`: the prompt file is the first wording setup wrote (version 1). With a record of exactly that file, the first wake, the created thread's first prompt and a later wake carry the current wording and the task. With the record of a different file they carry the file exactly as written. `status` names the source.
   - `TestScenarioIncidentAdoptsInstalledBuild` (macOS and Linux; skipped with `-short`; its install tree is beside the package's sources, because the daemon refuses a launch path through a shared temporary directory such as `/tmp`, and with `CI` set a refusal of those directories fails the test instead of skipping it): a real background daemon on the wall clock, started from the coordinator's thread through a `current` link. A new build (the same source with another version label, linked once per package run with the same flags as the launched build, so it reuses its compiled packages, and copied into each test's own install tree) is installed just before the handoff check, in which two parent changes fail. The daemon hands off, follows the new owner and adopts the build as the same process, and the new build finishes the moves. A build that declares an older state format is then refused and the daemon carries on. Before the fix in the same change, this daemon refused every build installed after the handoff, because the candidate's `validate` ran as the thread that no longer owned the loop.
@@ -608,14 +608,14 @@ A clean scheduled run would verify automatic closure after drift. Manual runs ca
 ## Standard route list
 
 The [route fixtures](routes.md#what-is-verified) cover resolution, supervisor
-behavior and CLI edits. `TestStandardRouteAddNewConversation` checks Studio and
-classic panel preparation for Claude Code and Codex. A headless standard route
+behavior and CLI edits. `TestStandardRouteAddNewConversation` checks preparation through Studio and
+the shared route editor for Claude Code and Codex. A headless standard route
 with `newConversation: true` is refused before preview and leaves the list
 unchanged. Omitting the flag or setting it to false allows review and confirmation.
 
 The [matched API tests](../cmd/looptender/studio_classic_parity_test.go)
 compare the saved model name after review and confirmation in Studio and
-classic, including `example-org/example-model` on the standard list and a
+the route editor the old page used, including `example-org/example-model` on the standard list and a
 loop’s own list. On each list, [Studio’s browser tests](https://github.com/looptender/looptender-studio/pull/101)
 check that cancelling sends no confirmation. The
 [updated fixture](https://github.com/looptender/looptender-studio/pull/102)
@@ -684,7 +684,7 @@ On `6676601d` ([#1365](https://github.com/looptender/looptender/pull/1365)),
 passed six [Studio command tests](../cmd/looptender/studio_cli_entry_test.go)
 on a Windows runner. The step requires a pass for every selected test.
 
-- Help lists the local and remote commands and explains how to reach classic.
+- Help lists the local and remote commands and says the old panel page is gone.
 - Remote dispatch preserves the help, error and caller checks in the fixture.
 - Studio rejects `--classic` during flag parsing. A positional argument reaches
   the Windows refusal before usage validation.
@@ -703,13 +703,35 @@ With a fictional `loop.pr_backlog.repo` of `example-org/example-rehearsal`, chec
 
 A local run of `TestStudioEmbeddedInThePanelEndToEnd` with a temporary fixture and assertions for those three responses passed with Studio `b65476ac6152`. The checked-in `TestStudioS5LoopDetailFieldsAndRedaction` covers valid and invalid slugs and redaction. `TestStudioS5BulkAndRedactionRemote` checks that remote snapshots and streamed updates omit the repository. Checked-in Studio S2/S8 E2E and CLI fixture suites (`TestStudioAccountRemove*`, `TestStudioAccountConnect*`, `TestStudioAccountPauseUsage*`, `TestStudioCLI*`) cover account removal, new-account sign-in (`accounts.connectProviders`), pausing/resuming usage updates, and `looptender studio` entrypoints with fictional accounts.
 
-The S3/S5 classic panel parity fixtures (`#1297`, `cmd/looptender/studio_classic_parity_test.go`: `TestStudioClassicParityS3StandardRouteAdd`, `TestStudioClassicParityS3LoopOwnListRouteAdd`, `TestStudioClassicParityS5LoopDetailAndRepositoryLink`) compare classic panel and Studio responses on identical fixtures. See the [route checks](#standard-route-list) for model names containing a slash. Live browser click-through, live provider sign-in, live macOS menu UI / VoiceOver verification, live private-build replacement/Undo on an active loop, classic panel retirement, and installed/live access remain unverified.
+The S3/S5 classic panel parity fixtures (`#1297`, `cmd/looptender/studio_classic_parity_test.go`: `TestStudioClassicParityS3StandardRouteAdd`, `TestStudioClassicParityS3LoopOwnListRouteAdd`, `TestStudioClassicParityS5LoopDetailAndRepositoryLink`) compare Studio with the old page's route editor and with the read-only report `dock` serves on Windows, on identical fixtures. See the [route checks](#standard-route-list) for model names containing a slash. Live browser click-through, live provider sign-in, live macOS menu UI / VoiceOver verification, live private-build replacement/Undo on an active loop, and installed/live access remain unverified.
+
+## The old panel page is gone on macOS and Linux
+
+```sh
+go test -count=1 ./cmd/looptender -run '^Test(PanelNoLongerServesTheOldPage|StudioChangesKeepEveryRequestCheck|OnlyWindowsCarriesTheOldPageFiles|EveryPanelOpeningLandsOnStudio|EarlierCLIOpeningsStillWorkOnThisPanel|StudioCLIRefusesClassicAndBadPositional)$'
+```
+
+- `TestPanelNoLongerServesTheOldPage` asks a full, a controls-only, a read-only
+  and an agent-started panel for every address the old page used. Reads get
+  `404`, changes get `403`, and the session root leads to Studio.
+- `TestStudioChangesKeepEveryRequestCheck` sends 17 Studio changes with a foreign
+  or missing origin, another host, wrong fetch metadata, a wrong content type,
+  no or another cookie, and a missing or wrong form value; each gets `403`. It
+  then sends them to a controls-only panel, from an agent's session and to a
+  read-only panel.
+- `TestOnlyWindowsCarriesTheOldPageFiles` lists the embedded files for each
+  platform. `dock.css` and `expired.js` stay everywhere, for the opening and
+  expired pages.
+- The opening tests check that the keys an older command sends, for the old page,
+  a loop or an account, land in Studio.
+
+These run on fictional fixtures. Clicks on an installed build are open.
 
 ## Lane cleanup in Studio
 
-`TestStudioApprovesALaneCleanupLikeTheClassicPage` files one fictional
+`TestStudioApprovesALaneCleanup` files one fictional
 [lane cleanup](lane-disk.md#cleanup-a-person-frees-what-the-inventory-lists) and
-checks that Studio lists it, that its review matches the classic page's, that
+checks that Studio lists it, that its review says nothing is forced, that
 confirming frees only the listed items, and that a used confirmation is refused.
 With identifiers hidden, the list shows no path or thread.
 `TestStudioLaneCleanupNeedsAPersonsSession` checks the refusal for an agent's
@@ -719,7 +741,7 @@ an installed Studio.
 ## Build list
 
 `TestBuildListMatchesTheClassicVersionsPage` compares `looptender build list`
-with the classic Versions rows on the same fictional loops and checks that no
+with the Versions rows of the read-only Windows page on the same fictional loops and checks that no
 fixture file changes. `TestBuildListTextAndRefusals` covers the text output,
 bad arguments and an unreadable registry.
 
@@ -738,8 +760,8 @@ it checks one prepare request and cancels the review without confirming.
 The embedded Studio test checks that Core serves the Accounts page.
 
 On macOS and Linux, `TestMatchedAccountConnect` submits the same fictional
-Codex label through classic and Studio. Each uses its own session form and
-review. Both refuse a duplicate and a 121-byte label before sign-in. A
+Codex label through Studio, with its session form and
+review. It refuses a duplicate and a 121-byte label before sign-in. A
 120-byte label reaches a simulated sign-in and appears once in the saved
 catalog. A lost start reply can be recovered by checking the reviewed
 attempt without starting again. Cancellation and runner failure leave the
@@ -856,10 +878,12 @@ These tests give the pinned Studio documents Core builds from fictional data:
 No live loop, account or memory directory is read. An installed build remains
 open.
 
-## Studio and classic account removal
+<a id="studio-and-classic-account-removal"></a>
 
-`TestMatchedCatalogRemoval` compares classic and Studio using the same
-fictional two-account catalog. It checks review titles, lines and expiry times
+## Studio account removal
+
+`TestMatchedCatalogRemoval` removes one account of a fictional two-account
+catalog through Studio. It checks the review's title and lines
 when a loop references the account, the registry is empty or the registry
 cannot be read. An unreadable registry must warn that the check was
 incomplete and must never report that no loop references the account.
@@ -869,13 +893,16 @@ its revision changes or the review expires, confirmation leaves the current
 catalog intact. Removal succeeds after a fresh review once the account is free.
 Reusing a successful confirmation cannot remove another account.
 
-Both APIs produce byte-identical catalogs with the other account unchanged.
+The other account stays unchanged.
 The fixture also checks that the registry, routes file, loop configuration
 and a file in the removed account’s directory stay byte-for-byte unchanged.
 It checks that POST replies omit selected paths and the file’s contents. These
 API checks leave browser, installed and live acceptance open.
 
 ## Classic diagnostics outside Studio
+
+"Classic" here is the old page's report, which only `dock` on Windows still
+serves. These tests call that report directly on every platform.
 
 Run the three comparisons on fictional local records.
 

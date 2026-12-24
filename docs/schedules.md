@@ -196,8 +196,7 @@ Studio's **Schedules** page shows the same list: each schedule's state,
 cadence, next and last run, caps and any hold. From a person's local Studio
 session it enables or disables an agent schedule after a review; the review and
 the result for enabling say the same about a missing executor as the terminal
-does. A command schedule is enabled from the terminal. The classic panel has no
-schedules card.
+does. A command schedule is enabled from the terminal.
 
 ## Command schedules
 

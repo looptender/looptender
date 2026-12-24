@@ -28,7 +28,7 @@ separates per-card secondary identity/model details behind disclosure. In
 controls or read-only modes, unavailable sign-in and selection-review actions
 offer an explicit guidance panel naming the macOS account submenu entry
 (**Manage Account in Studio…** on unreleased main) and terminal commands
-for the classic page (`looptender panel --classic --allow-changes`). Sign-in actions and non-full guidance also render
+for a panel with changes allowed. Sign-in actions and non-full guidance also render
 independently alongside any retained active, ended, or rejected historical quota
 without discarding cached readings or provenance. In v0.4.0, the panel and menu can service explicitly enabled
 [automatic usage](#automatic-selected-context-usage) through the running updated menu or a non-offline panel/dock process, including a read-only panel; the prior per-selection authorization permits
@@ -1186,7 +1186,7 @@ login/plan observations and invalidates prior quota. It makes no provider call,
 changes no login/default or loop control, and does not refresh quota. Review
 **Refresh subscription quota…** separately afterward. The native menu opens
 Studio with changes allowed through **Open Studio**. In v0.5.0,
-**Manage Account in Panel…** opens the classic page. On unreleased main,
+**Manage Account in Panel…** opens the old panel page. On unreleased main,
 **Manage Account in Studio…** opens that account in Studio with changes
 allowed. The menu cannot revise a selection itself. Read-only panels offer guidance without a write action.
 
@@ -1607,7 +1607,8 @@ rows, source, dates, missing/partial state and failed-read context.
 
 The main web report advertises saved account availability, selected count and
 an opaque snapshot reference, without full account cards or duplicate quota
-summaries. Only the Accounts page reads `GET api/v1/saved-accounts?reference=…`
+summaries. In unreleased source this web report is served by `dock` on Windows only.
+Only its Accounts page reads `GET api/v1/saved-accounts?reference=…`
 under the same token/session, origin and read-method safeguards. That endpoint
 returns only the already-projected snapshot, never reads provider files, starts
 a registry read, queries a provider or writes anything. It keeps at most the

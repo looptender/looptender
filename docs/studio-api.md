@@ -8,7 +8,8 @@ produces every label and value; surfaces lay them out.
 
 Status: version 2, schema 2. Served by the panel process (`looptender panel`,
 or `looptender studio` in unreleased source) on `127.0.0.1` only. The older
-`api/v1/*` endpoints and `panel list --json` are unchanged.
+`api/v1/*` endpoints are gone from the panel in unreleased source; `dock` still
+serves its read-only ones on Windows. `panel list --json` is unchanged.
 
 ## Where it is served
 
@@ -385,7 +386,7 @@ Rules:
   [Telegram notices cannot be sent](telegram.md#when-notices-cannot-be-sent),
   or when Telegram has been unreachable for 10 minutes. No filesystem paths, hostnames, or
   secrets are included.
-- **Notices.** `notices` (unreleased) is the [list the classic page and the
+- **Notices.** `notices` (unreleased) is the [list `panel list` and the
   macOS menu read](dock.md#what-the-page-shows), most severe first, then newest first,
   at most 64. It is `[]` when there are none; an older core leaves it out. The
   embedded Studio uses it for browser notifications and the recent notices in
@@ -431,7 +432,7 @@ Rules:
 - Lists are capped; `omitted` says how many were left out.
 
 - **Loop history and wake (unreleased).** Each loop may also carry these. They
-  come from what the classic page already reads, with no new scan, file or
+  come from what the page's report already reads, with no new scan, file or
   network read, and are the same with and without `?identifiers=1`, locally and
   remotely. Each is absent when there is nothing to say; an older core omits
   them all.
@@ -1479,7 +1480,7 @@ and a selection. They are separate reads of local records.
   reviewer comments again after requesting changes. This request
   neither contacts GitHub nor determines readiness or permission to merge.
 
-The local handler requires exactly `identifiers=1` and shares the classic
+The local handler requires exactly `identifiers=1` and shares the
 saved PR reader's single-request limit. A busy reader, missing or ambiguous
 key, or changed binding returns 409. Unavailable inputs can return 503.
 No partial response is returned on a failed binding recheck. An older
@@ -2620,8 +2621,7 @@ without side effects on `GET`.
 - **Adding a route (unreleased).** Without `loop`, `add` adds a route to the
   standard list and creates it if missing. The review shows the order before
   and after the addition and how many following loops gain the route.
-  With `loop`, it adds a headless route to that loop's own list as the
-  classic panel's **+ Add route** does. A loop that follows the standard
+  With `loop`, it adds a headless route to that loop's own list. A loop that follows the standard
   list must take its own list first. Studio refuses BB loops.
   The route ID is generated. The optional `at` is a one-based
   position. Omit it to append. Embedded Studio checks model, effort, limit
@@ -2930,15 +2930,15 @@ lands on `studio/` (and `looptender panel --loop NAME` or
 `looptender studio --loop NAME` on `studio/?loop=KEY`); the single-use opening
 page in between is what sets the session cookie, as the security review
 requires, and it is not a redirect from the panel root.
-In v0.5.0, `looptender panel --account ID` opens that account on the classic
+In v0.5.0, `looptender panel --account ID` opens that account on the old
 page. On unreleased main, both `looptender panel --account ID` and
 `looptender studio --account ID` land on `studio/accounts?account=HANDLE`
 (the row of that account's login, scrolled to and marked; the page resolves
 the handle of any entry sharing that login to the same row, so a saved address
 keeps working; a value the catalog does not know, or a removed account, shows the whole page with a "No such account" line, and an
 account past the listed ones says it is not among those shown).
-`looptender panel --classic` still opens the old page, including when combined
-with `--account ID`. Retirement is tracked under S8. The
+`--classic` is refused in unreleased source: the old page is gone on macOS and
+Linux. The panel's session root leads to `studio/`. The
 `studio` to `studio/` redirect stays only for old links.
 `looptender panel --studio-dir DIR` still serves a directory of static files
 at the same path instead of the embedded Studio, for development and

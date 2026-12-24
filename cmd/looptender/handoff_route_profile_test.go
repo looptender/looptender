@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
-	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/registry"
 )
 
@@ -75,8 +74,7 @@ func TestRouteProfileApprovalKeepsToWhatThePersonReviewed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Setenv("BB_THREAD_ID", "")
-	t.Setenv(control.SupervisedLoopVar, "")
+	asPerson(t)
 	done := panelServeAt(t, panelDir, regDir, true)
 	t.Cleanup(func() {
 		_, _ = panelControl(context.Background(), panelDir, panelRequest{Op: "stop"})

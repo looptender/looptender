@@ -1147,7 +1147,7 @@ func panelListCommand(e env, args []string) int {
 	directory := fs.String("directory", "", "private registry directory")
 	staleAfter := fs.Duration("stale-after", defaultStaleAfter, "age at which a check is shown as stale")
 	offline := fs.Bool("offline", false, "read saved evidence without daemon or quota provider queries")
-	client := fs.String("client", "", "the calling program's NAME@VERSION (bb-plugin, macos-menu), recorded for the panel's Versions view in a panel directory that already exists")
+	client := fs.String("client", "", "the calling program's NAME@VERSION (bb-plugin, macos-menu), recorded for looptender build list in a panel directory that already exists")
 	archived := fs.Bool("archived", false, "text: list the archived loops instead of the others (JSON always has every loop)")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *staleAfter <= 0 {
 		e.errf("panel list: invalid arguments; usage: looptender panel list [--json] [--archived] [--directory private-registry] [--client NAME@VERSION]")
