@@ -45,7 +45,7 @@ looptender version
 
 [Installation guide](docs/install.md) · [BB plugin](integrations/bb-plugin-keepgoing/README.md#install) · [Upgrades and rollback](docs/operations.md#upgrading-and-rolling-back)
 
-On `main` (ahead of `v0.5.0`, offline-tested only): `scripts/install.sh` provides a checksum-verifying POSIX release installer, and [packaging/container/README.md](packaging/container/README.md) documents the non-root multi-architecture (`linux/amd64`, `linux/arm64`) container recipe with `tini` init. Live GitHub release downloads and native `docker buildx`/container runtime execution remain unverified.
+On `main` (ahead of `v0.5.0`): `scripts/install.sh` provides a checksum-verifying POSIX release installer, and [packaging/container/README.md](packaging/container/README.md) documents the non-root multi-architecture (`linux/amd64`, `linux/arm64`) container recipe with `tini` init. The installer is tested offline only, so live GitHub release downloads remain unverified. The container is built and run in CI with a stand-in agent; no image is published, and a machine restart and a real provider remain unverified.
 
 ## Quick start
 

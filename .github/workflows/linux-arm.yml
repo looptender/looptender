@@ -1,0 +1,131 @@
+name: Linux ARM
+
+on:
+  schedule:
+    - cron: "47 2 * * 0"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: linux-arm-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    name: Tests (${{ matrix.suite }}, ubuntu-24.04-arm)
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [command, packages, scenario]
+    if: github.repository == 'looptender/looptender'
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: Require a native ARM runner and Go toolchain
+        shell: bash
+        run: |
+          uname -srm
+          test "$(uname -m)" = aarch64
+          test "$(go env GOARCH)" = arm64
+          test "$(go env GOHOSTARCH)" = arm64
+      - name: Download the Go modules, retrying a broken download
+        shell: bash
+        run: bash scripts/ci-go-mod-download.sh
+      - name: Run this share of the tests, with every package in exactly one share
+        shell: bash
+        env:
+          SUITE: ${{ matrix.suite }}
+          LOOPTENDER_TEST_LINUX_CLOCK_REQUIRED: "1"
+        run: |
+          go list ./... > "$RUNNER_TEMP/all.txt"
+          grep '/cmd/looptender$' "$RUNNER_TEMP/all.txt" > "$RUNNER_TEMP/command.txt"
+          grep '/internal/scenario$' "$RUNNER_TEMP/all.txt" > "$RUNNER_TEMP/scenario.txt"
+          grep -v -e '/cmd/looptender$' -e '/internal/scenario$' "$RUNNER_TEMP/all.txt" > "$RUNNER_TEMP/packages.txt"
+          cat "$RUNNER_TEMP"/{command,scenario,packages}.txt | sort | diff - <(sort "$RUNNER_TEMP/all.txt")
+          xargs python3 scripts/ci-go-test-ran.py go test -v -count=1 -timeout=30m < "$RUNNER_TEMP/$SUITE.txt" | tee "$RUNNER_TEMP/tests.log"
+      - name: Summarize results, skipped tests and uncached build size
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/tests.log"
+          {
+            echo "Top-level tests: $(grep -c '^--- PASS: ' "$log" || true) passed, $(grep -c '^--- FAIL: ' "$log" || true) failed, $(grep -c '^--- SKIP: ' "$log" || true) skipped."
+            echo '```'
+            grep -E '^(--- (FAIL|SKIP): |FAIL|ok )' "$log" || true
+            echo '```'
+            echo "This workflow saves no cache. Left on the runner:"
+            echo '```'
+            du -sh "$(go env GOCACHE)" "$(go env GOMODCACHE)"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Say so if the job ran out of time
+        if: cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIMIT_MINUTES: "45"
+        run: bash scripts/ci-timeout-note.sh
+
+  smoke:
+    name: Release smoke (ubuntu-24.04-arm)
+    if: github.repository == 'looptender/looptender'
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: Require a native ARM runner and Go toolchain
+        shell: bash
+        run: |
+          uname -srm
+          test "$(uname -m)" = aarch64
+          test "$(go env GOARCH)" = arm64
+          test "$(go env GOHOSTARCH)" = arm64
+      - name: Download the Go modules, retrying a broken download
+        shell: bash
+        run: bash scripts/ci-go-mod-download.sh
+      - name: Build the release archives and check their checksums
+        id: archives
+        shell: bash
+        run: |
+          scripts/build-release.sh v0.0.0-linux-arm
+          (cd dist && shasum -a 256 -c checksums.txt)
+          tar -xzf dist/keepgoing_0.0.0-linux-arm_linux_arm64.tar.gz -C "$RUNNER_TEMP"
+          binary="$RUNNER_TEMP/keepgoing_0.0.0-linux-arm_linux_arm64/keepgoing"
+          go version -m "$binary" | grep -E '^\s+build\s+GOARCH=arm64$'
+          echo "binary=$binary" >> "$GITHUB_OUTPUT"
+      - name: Smoke check setup from the ARM archive
+        if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        run: python3 scripts/smoke-release.py "${{ steps.archives.outputs.binary }}"
+      - name: Smoke check the memory package from the ARM archive
+        if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        run: python3 -B scripts/smoke-memory-package.py "${{ steps.archives.outputs.binary }}" --archives dist
+      - name: Smoke check recovery from the ARM archive
+        if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        run: python3 -u scripts/smoke-recovery.py "${{ steps.archives.outputs.binary }}" --include-cursor
+      - name: Say so if the job ran out of time
+        if: cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIMIT_MINUTES: "45"
+        run: bash scripts/ci-timeout-note.sh
