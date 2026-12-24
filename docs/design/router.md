@@ -508,7 +508,7 @@ They disagree when the used shares are at least 30 percentage points apart in ei
 
 **What it misses.** The choice is to miss a disagreement rather than report a false one. Nothing is said when the two subscriptions happen to be at similar use, when one of them has no reading, or when their latest readings are further apart in time. Only the latest readings are kept, so the hint can come and go as either side is used, and it ends at the reset. Differing reset times alone are not reported. If the provider resets a window early between the two readings, the hint can be wrong until either is read again.
 
-It is a hint only: it makes no request, reads no login or account identifier, and never changes routing, the mark or an account. The account's row in Studio does not show it yet ([#1079](https://github.com/looptender/looptender/issues/1079)).
+It is a hint only: it makes no request, reads no login or account identifier, and never changes routing, the mark or an account. While switching is on and the router answers, the Studio API sends it as `defaultLoginReadingsDisagree` and the marked account's row in Studio shows it ([#1079](https://github.com/looptender/looptender/issues/1079)).
 
 ### The idle-subscription problem
 

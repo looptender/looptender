@@ -343,7 +343,11 @@ Rules:
   with `turnsVersionNotChecked` or `turnsTotalNotConfirmed` it may be too high,
   so "at least" is wrong. A turn in `turnsToAnswer` with an `estimatedCostUsd`
   says the same with `priceBasis` and `costCounted`; it is a plain estimate only
-  with `list` and `first_turn` or `difference`. Route
+  with `list` and `first_turn` or `difference`. Two newer `costCounted` values,
+  `full_version_failed_on_device` and `difference_checked_on_device`, come from
+  this device's [own version check](api-routes.md#check-the-installed-claude-code-yourself);
+  a surface that does not know them treats them as `full_total_not_confirmed`,
+  as the schema says. Route
   ids and the full `hold` need identifiers on. See
   [API routes](api-routes.md#where-the-spend-is-shown).
 - **Names.** `provider` is the identifier (`claude-code`, `codex`,
@@ -643,9 +647,12 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   default Claude Code login; their statement, not checked), with
   `defaultLoginHeldAt` when the provider refused a session on the default
   login (held until a person lifts it; the marked account is not restricted by
-  it) and `defaultLoginHeldUnsaved` while that hold is not saved yet (that the
-  default login's readings and this account's disagree is only in
-  `looptender router status` so far, not in this API), and
+  it) and `defaultLoginHeldUnsaved` while that hold is not saved yet, and
+  `defaultLoginReadingsDisagree`, `true` when the router finds the default
+  login's readings and this account's
+  [too far apart](design/router.md#when-the-readings-disagree) to be one
+  subscription (left out otherwise, while switching is off and when the router
+  does not answer; a hint that changes nothing), and
   optional `login`, what the last account check recorded about the entry's
   login (`state` `checked`, `same_as` or `changed`, `text`, `sameAs` labels,
   `checkedAt`, `changedFrom`; absent until a check records a login, which only
@@ -1247,9 +1254,9 @@ not compare its proposals with all of project memory. The entries have the
 shape described [above](#memory-read-only), with `code` `memory_scan_incomplete`,
 `byte_limit` or `file_limit` and `recordsLeftOut` `false`. With
 `memory_scan_incomplete`, `prepare` and `confirm` refuse to accept anything and
-say why; rejecting works. The accept review's lines carry the same `text`. The
-pinned Studio does not show `unread` in the list yet, and it is not in the
-schema, for the reason given above. See
+say why; rejecting works. The accept review's lines carry the same `text`.
+Studio shows `unread` above the list and offers no **Accept** with
+`memory_scan_incomplete`. See
 [When not all memory was read](cortex-import.md#when-not-all-memory-was-read).
 
 A person's local Studio session changes imports through
@@ -2302,6 +2309,9 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   (account and route IDs), Approvals (handoff details) and Away (file names
   and, for a person who can start Away, question text). When you can edit
   routes, Studio requests route and account IDs even with identifiers hidden.
+  **Checkpoint & handoff** requests them too, to list the routes by name.
+  With the switch on, Studio also shows this device's name when the snapshot
+  has `device`; this core does not send it yet.
   Studio stores a digest of the API path in tab session storage when enabled.
   A new session path or an old unscoped preference starts withheld.
   Settings omits secrets, tokens and webhook URLs. Neither the snapshot nor
@@ -2493,9 +2503,7 @@ without side effects on `GET`.
   enforce it. Only a local read with `identifiers=1` asks BB, in the
   background and at most once every ten minutes, so `models` is absent on the
   first read, without BB, and remotely. An older core omits `addEfforts`: then
-  offer an effort only for a Claude Code route on the default route order. The
-  field is not in the [schema](studio-api.schema.json) yet, because that file
-  must match the pinned Studio's copy; it joins both with the Studio change.
+  offer an effort only for a Claude Code route on the default route order.
 - **`startsLane` (unreleased).** An optional boolean on each `standard.routes`
   row, each loop's `first` and each row of a loop's `routes`: whether
   [checkpoint `prepare`](#turn-boundary-checkpoint--handoff) with
@@ -2521,7 +2529,9 @@ without side effects on `GET`.
   - The loop's holds, whether lanes are enabled, their caps and machine load
     are not part of the answer; `prepare` judges them.
   - It is served remotely too, as the bare answer: no argument, path or reason.
-  - The shared schema gains it with the Studio change.
+  - Studio's **Checkpoint & handoff** offers only the routes marked `true` when
+    a successor lane is asked for. It keeps a row without the field and leaves
+    that decision to `prepare`.
 - `GET api/v2/routes/preview` evaluates the pure failover planner
   (`internal/routeplan`) with zero side effects. Accepts query parameters
   `scope` (`standard` or `loop`), `ladder` (`standard`), `loop` (`<key>`),
@@ -2575,9 +2585,8 @@ without side effects on `GET`.
   a Claude Code or Codex route, one of `addEfforts`; the refusal of any other
   is the sentence `looptender routes add` gives. The review shows the effort
   that will be written, and `confirm` answers `review_again` if the owner's
-  effort ceiling no longer allows it. The pinned Studio still offers an effort
-  only for a Claude Code route on the default route order. Studio requires an inherited or existing-directory
-  subscription account. It refuses accounts whose folder holds an API key.
+  effort ceiling no longer allows it. Studio requires an inherited or
+  existing-directory subscription account. It refuses accounts whose folder holds an API key.
   Use `looptender routes add` for conversation routes or metered or local
   accounts on the standard list.
   The review names the route being added and its place, the order before and

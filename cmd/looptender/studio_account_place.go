@@ -109,6 +109,7 @@ func studioPlaceAccounts(out *studioAccounts, uses []accountuse.AccountUse, loop
 				out.Items[i].DefaultLoginHeldAt = &at
 				out.Items[i].DefaultLoginUnsaved = !switching.router.stateSafe[a.ID]
 			}
+			out.Items[i].ReadingsDisagree = a.DefaultLogin && switching.router.disagrees[a.ID]
 		}
 		p := studioCanonicalProvider(a.Provider)
 		if p == "" {
