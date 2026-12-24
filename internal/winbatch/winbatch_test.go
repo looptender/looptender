@@ -16,7 +16,7 @@ func TestAScriptRunsWhateverItsFolderIsCalled(t *testing.T) {
 	}
 	folders := []string{"plain", "a, b & c"}
 	if runtime.GOOS == "windows" {
-		folders = append(folders, "a b", "a,b", "a;b", "a=b", "a&b", "a(b)", "a^b", "a%b", "a!b", "a'b")
+		folders = append(folders, "a b", "a,b", "a;b", "a=b", "a&b", "a(b)", "a^b", "a%b", "a%TEMP%b", "a!b", "a'b")
 	}
 	for _, folder := range folders {
 		for _, name := range names {
