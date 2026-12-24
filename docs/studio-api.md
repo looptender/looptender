@@ -1535,7 +1535,9 @@ Rules:
   checkbox, keeps Confirm disabled until it is ticked, and sends
   `confirmStrongerRoute` only when it asked.
 - **Bounded handoff and unknown outcomes.** Destination routes must be enabled
-  routes configured on the loop or in `routes.yaml`. When `spawnSuccessor` is
+  routes configured on the loop or in `routes.yaml`. A metered route never
+  starts a successor lane. `GET api/v2/routes` says which routes can, as
+  [`startsLane`](#routes). When `spawnSuccessor` is
   enabled, parent loop holds, `lanes enable`, `max-active`, `max-per-day`,
   record limits, and load admission are enforced; an unconfirmed successor start
   holds the successor lane as `unknown`, marks the checkpoint `uncertain`, and
@@ -2407,6 +2409,28 @@ without side effects on `GET`.
   offer an effort only for a Claude Code route on the default route order. The
   field is not in the [schema](studio-api.schema.json) yet, because that file
   must match the pinned Studio's copy; it joins both with the Studio change.
+- **`startsLane` (unreleased).** An optional boolean on each `standard.routes`
+  row, each loop's `first` and each row of a loop's `routes`: whether
+  [checkpoint `prepare`](#turn-boundary-checkpoint--handoff) with
+  `spawnSuccessor: true` accepts that route for a successor lane. Both call the
+  same code, so they give the same answer for the same configuration.
+  - `false` means `prepare` refuses the route: a conversation route, a disabled
+    or metered one, an agent this build runs no lanes on, a Codex route whose
+    sandbox or extra arguments a lane may not have, or a standard route that is
+    not headless Claude Code. The reason is not given here; `prepare` states it.
+  - Absent means it could not be worked out, for example when the loop's
+    configuration is not the one registered, or when the route's ID would reach
+    a standard route of the same name because the loop's own is off. It is not
+    a `false`.
+  - A `standard.routes` row answers for the standard route itself. When a loop
+    has an enabled route with the same ID, `prepare` uses the loop's, so that
+    loop's row is the one that counts.
+  - `true` is about the route only. The loop's holds, whether lanes are
+    enabled, their provider and Git setting, their caps, and machine load are
+    judged at `prepare` or `confirm`, and `prepare` does not check the lanes'
+    provider or Git setting.
+  - It is served remotely too, as the bare answer: no argument, path or reason.
+  - The shared schema gains it with the Studio change.
 - `GET api/v2/routes/preview` evaluates the pure failover planner
   (`internal/routeplan`) with zero side effects. Accepts query parameters
   `scope` (`standard` or `loop`), `ladder` (`standard`), `loop` (`<key>`),
