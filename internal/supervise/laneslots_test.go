@@ -13,6 +13,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -78,7 +79,7 @@ func TestLaneSlotsNoticeIsNotRepeatedAfterAnUnknownSendOrLostState(t *testing.T)
 		t.Fatalf("err %v, %d sent", err, len(p.sent))
 	}
 	p.sendErr = nil
-	if err := os.Remove(filepath.Join(w.dir, state.FileName)); err != nil && !os.IsNotExist(err) {
+	if err := snapshot.Remove(filepath.Join(w.dir, state.FileName)); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 	for h := 2; h < 12; h += 2 {

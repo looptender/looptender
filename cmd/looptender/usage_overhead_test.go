@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestUsageOverheadCommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/windows.md: usage-overhead reads no files on Windows")
+	}
 	base := filepath.Join("testdata", "laneoverhead", "baseline.json")
 	cand := filepath.Join("testdata", "laneoverhead", "candidate.json")
 	var out, errout bytes.Buffer

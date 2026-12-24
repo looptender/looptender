@@ -151,6 +151,15 @@ For an agent inside a virtual machine, [Run an agent inside a smolvm machine](sm
 | `env` | none | Extra environment variables for all three commands. |
 | `timeout` | `20s` | Per command. |
 
+On Windows, a command can be a batch file (`.bat` or `.cmd`), in a folder whose
+name has spaces or characters such as `,` and `&`. `&`, `|` and `%` in an argument
+start no second command and are not replaced. A program the batch file calls with
+`%*` at the end of the line receives each argument exactly as you wrote it. Inside
+the batch file itself, `%~1` is right for an argument without a double quote. A
+command with a line break or another control character in an argument, or longer
+than 8,191 characters once quoted, is refused with an error, because `cmd.exe`
+cannot take it. `cmd.exe` runs without its `AutoRun` command.
+
 The status object looks like this:
 
 ```json

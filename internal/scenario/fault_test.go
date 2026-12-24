@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testkill"
 )
 
 func (w *World) runtimeDir() string { return filepath.Join(filepath.Dir(w.Config), "state") }
@@ -43,7 +45,7 @@ func (w *World) killedTick(label string) *Step {
 	w.t.Helper()
 	r := w.Run("tick", "-c", w.Config, "--now", w.stamp())
 	s := w.record(label, r, nil)
-	if r.Code != -1 {
+	if r.Code != testkill.Code {
 		w.Failf(s, "the check was not killed: exit %d\n%s%s", r.Code, r.Stdout, r.Stderr)
 	}
 	return s
@@ -223,7 +225,7 @@ func TestFaultKilledCheck(t *testing.T) {
 				return
 			}
 			if p, err := os.FindProcess(int(pid.Load())); err == nil && pid.Load() > 0 {
-				p.Kill()
+				testkill.Process(p)
 			}
 		})
 		if err := cmd.Start(); err != nil {
@@ -233,7 +235,7 @@ func TestFaultKilledCheck(t *testing.T) {
 		cmd.Wait()
 		w.Hooks.OnReport(nil)
 		s := w.record(label, Result{Code: cmd.ProcessState.ExitCode(), Stdout: out.String(), Stderr: errb.String()}, nil)
-		if s.Result.Code != -1 {
+		if s.Result.Code != testkill.Code {
 			w.Failf(s, "the check was not killed: exit %d", s.Result.Code)
 		}
 		return s

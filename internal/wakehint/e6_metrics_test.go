@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 func TestLegacyV1WakeHintLoadsCleanlyWithoutMetrics(t *testing.T) {
@@ -162,7 +164,7 @@ func TestLostHintFixtureHasZeroOverhead(t *testing.T) {
 	if _, err := Record(dir, Hint{Source: SourceHeadlessExit, EventID: "lost-before-check", ReceivedAt: t0}, Policy{}, t0); err != nil {
 		t.Fatalf("Record: %v", err)
 	}
-	if err := os.Remove(filepath.Join(dir, FileName)); err != nil {
+	if err := snapshot.Remove(filepath.Join(dir, FileName)); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(dir, LockName+".lock")); err != nil && !os.IsNotExist(err) {

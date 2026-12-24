@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -367,6 +368,9 @@ func TestPanelChangesRetainCallerAndRetryNothing(t *testing.T) {
 }
 
 func TestPanelModeIsFixedAndStatusSaysIt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/dock.md: looptender panel does not start on Windows")
+	}
 	w := newPanelChangeWorld(t, true)
 	var out, errs bytes.Buffer
 	args := []string{"--no-open", "--panel-directory", w.dir, "--directory", filepath.Join(w.root, "registry")}
@@ -581,6 +585,9 @@ func TestPanelChangeRequestChecksEachHoldAlone(t *testing.T) {
 	_, body := dockRequest(t, http.MethodGet, w.page+dockServerPath, withCookie(w.cookie))
 	if !strings.Contains(body, panelExposure) {
 		t.Errorf("footer: %s", body)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/dock.md: looptender panel does not start on Windows")
 	}
 	var out, errs bytes.Buffer
 	if code := panelCommand(env{context.Background(), &out, &errs}, []string{"--allow-changes", "--no-open", "--panel-directory", w.dir, "--directory", filepath.Join(w.root, "registry")}); code != exitOK || !strings.Contains(out.String(), panelExposure) {

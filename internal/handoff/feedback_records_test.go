@@ -10,6 +10,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/prompt"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func TestComposeBriefCarriesFeedbackRecordsOnce(t *testing.T) {
@@ -65,7 +66,7 @@ func TestComposeBriefCarriesFeedbackRecordsOnce(t *testing.T) {
 		if n := strings.Count(text, prompt.FeedbackRecordsInstruction); n != 1 {
 			t.Fatalf("named, prompt_goal=%v handoff=%q: instruction %d times:\n%s", c.promptGoal, c.handoff, n, text)
 		}
-		if !strings.Contains(text, file) {
+		if !testpath.Named(text, file) {
 			t.Fatalf("named, prompt_goal=%v handoff=%q: no path:\n%s", c.promptGoal, c.handoff, text)
 		}
 	}

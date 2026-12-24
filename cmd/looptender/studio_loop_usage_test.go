@@ -12,6 +12,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/incident"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -28,9 +29,9 @@ func studioUsageFixture(t *testing.T) *config.Config {
 func checkStudioUsage(t *testing.T, cfg *config.Config, want studioLoopUsage) {
 	t.Helper()
 	root := filepath.Dir(cfg.Loop.StateDir)
-	before := treeDigest(t, root)
+	before, _ := dockPRObservedTree(t, root)
 	got := studioLoopUsageOf(cfg, dockNow.In(time.FixedZone("example", 13*3600)))
-	if treeDigest(t, root) != before {
+	if after, _ := dockPRObservedTree(t, root); after != before {
 		t.Fatal("usage changed the loop's files")
 	}
 	want.Period = "2030-02-26 – 2030-03-04 UTC"
@@ -200,7 +201,7 @@ func TestStudioLoopUsageMissingAndCorrupt(t *testing.T) {
 	checkStudioUsage(t, cfg, missing)
 	appendTimelineRecord(t, dir, savingsTick(usageAt(1), "wake", "idle"))
 	checkStudioUsage(t, cfg, studioLoopUsage{Silent: "0", Withheld: "0", Sent: "1", Context: "Unavailable", Breakdown: studioWakeFixture("1")})
-	if err := os.Remove(filepath.Join(dir, incident.FileName)); err != nil {
+	if err := snapshot.Remove(filepath.Join(dir, incident.FileName)); err != nil {
 		t.Fatal(err)
 	}
 	var st state.File

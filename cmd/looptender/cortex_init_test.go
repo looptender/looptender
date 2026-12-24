@@ -16,6 +16,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/handoff"
 	"github.com/looptender/looptender/internal/prompt"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func setupCortexInitTestEnv(t *testing.T) {
@@ -527,7 +528,7 @@ func TestCortexInitEndToEndPromptGoalAndHandoffStatOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("prompt.ComposeGoal: %v", err)
 	}
-	wantPointer := `"memoryDir": "` + memDir + `"`
+	wantPointer := `"memoryDir": "` + testpath.InJSON(memDir) + `"`
 	if !strings.Contains(msg.Text, wantPointer) {
 		t.Fatalf("ComposeGoal missing Cortex memoryDir pointer %s\nfull:\n%s", wantPointer, msg.Text)
 	}

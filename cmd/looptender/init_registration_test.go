@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +12,11 @@ import (
 
 func TestInitRegistersEveryLoopItCreates(t *testing.T) {
 	setupCortexInitTestEnv(t)
+	programs := t.TempDir()
+	for _, name := range []string{"claude", "codex"} {
+		standInProgram(t, programs, name)
+	}
+	t.Setenv("PATH", programs+string(os.PathListSeparator)+os.Getenv("PATH"))
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

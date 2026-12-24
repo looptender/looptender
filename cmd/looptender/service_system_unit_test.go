@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -255,6 +256,9 @@ func makeFakeLinuxServiceEnv(t *testing.T, unitFileState string) (string, string
 }
 
 func TestServiceBootStartStatusDetection(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/services.md: background services are not supported on Windows")
+	}
 	origUser := currentLinuxUsername
 	origProbe := probeLinuxLinger
 	t.Cleanup(func() {
@@ -367,6 +371,9 @@ func TestServiceBootStartStatusDetection(t *testing.T) {
 }
 
 func TestDoctorServiceBootStart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/services.md: background services are not supported on Windows")
+	}
 	origHost := doctorServiceHostFn
 	origUser := currentLinuxUsername
 	origProbe := probeLinuxLinger

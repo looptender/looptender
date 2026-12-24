@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/looptender/looptender/internal/schedule"
+	"github.com/looptender/looptender/internal/testkill"
 )
 
 const schedulesFile = "schedules.json"
@@ -96,7 +97,7 @@ func (w *scheduleWorld) killedRun(name string) (id string) {
 	if err := os.WriteFile(filepath.Join(w.world, "kill.turn"), nil, 0o600); err != nil {
 		w.t.Fatal(err)
 	}
-	if r := w.Run("schedule", "tick"); r.Code != -1 {
+	if r := w.Run("schedule", "tick"); r.Code != testkill.Code {
 		w.t.Fatalf("SETUP FAILURE: the executor was not killed: exit %d\n%s%s", r.Code, r.Stdout, r.Stderr)
 	}
 	w.standinsEnd()

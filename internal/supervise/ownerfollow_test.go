@@ -162,10 +162,7 @@ func TestOwnershipFollowsAReconciledCreation(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	ownedBy(t, w.dir, "thr_primary")
 	f.crash = true
-	func() {
-		defer func() { recover() }()
-		threadTick(t, w, f, t0, nil)
-	}()
+	crashes(t, w, func() { threadTick(t, w, f, t0, nil) })
 	if o := ownership(t, w.dir); o.ThreadID != "thr_primary" {
 		t.Fatalf("moved before the thread was recorded: %+v", o)
 	}

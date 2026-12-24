@@ -70,6 +70,10 @@ It does not say who can open the file.
 | [Importing a conversation's context](cortex-import.md) into project memory | The request is refused and nothing is recorded. |
 | Comparing [turn audit](cortex-audit-turns.md) findings with project memory | The audit runs and says so. A finding already in memory is proposed again. |
 | Renaming a coordinator from the [names list](operations.md#one-name-per-line-of-work), and undoing it | The list gives the reason and offers no rename. Set a name with `looptender display-name`. |
+| [Background services](services.md) for a loop or for the [Telegram poller](telegram.md) | Nothing is installed. Use `start --background` or a scheduler for a loop, and run `looptender telegram poll` in a terminal. |
+| [Subscription switching](design/router.md) | It is not available. Looptender writes no address into a provider's settings and reads no login for it. |
+| [Local claim enrollment](operations.md#local-claim-enrollment-unreleased-macos-and-linux) | A request can be filed. Approving it is refused and nothing is written. |
+| [`looptender usage-overhead`](design/usage-measurement.md) | It reads no files. `--export` exits 1; a report says the export is missing or unreadable. |
 | Reading a [login file](accounts.md#explicit-status-check) to show whether it is missing or expired | Nothing is shown from the file. Run `looptender accounts check --id ID`. |
 
 This is not a complete list. Other pages name their own limits on Windows, and
