@@ -64,7 +64,7 @@ func SaveMemoryDir(stateDir string, m MemoryDir) error {
 }
 
 func ClearMemoryDir(stateDir string) error {
-	err := os.Remove(filepath.Join(stateDir, MemoryDirFileName))
+	err := snapshot.Remove(filepath.Join(stateDir, MemoryDirFileName))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

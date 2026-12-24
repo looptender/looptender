@@ -403,6 +403,51 @@ only the missing Windows freeze. The [direct helper test](#damaged-control-freez
 runs in a separate job. The full suite also runs weekly on
 [Linux ARM](#native-linux-arm-run). Full macOS and Windows scenario runs remain open.
 
+### Full suite on Windows
+
+No scheduled or required check runs the whole Go suite on Windows. A temporary
+workflow ran it once on hosted `windows-2022` (x64, Go 1.27.5, LF checkout) at
+`4004b8df4`, in [14 parallel jobs](https://github.com/looptender/looptender/actions/runs/51619789238).
+It did not pass. Of 5,959 top-level tests, 5,486 passed, 248 skipped and 225
+failed. The jobs of that run are green because they recorded results instead of
+failing. Each failure has one cause:
+
+| Cause | Tests |
+| --- | ---: |
+| Defects in Looptender on Windows | 20 |
+| Tests that assume macOS or Linux | 159 |
+| Behaviour documented as unsupported on Windows | 39 |
+| Behaviour the code refuses on Windows without a document saying so | 7 |
+| The hosted runner | 0 |
+| **Total** | **225** |
+
+The largest group with one cause was 87 tests that assumed a POSIX path. In 82,
+a fictional path such as `/example/project` is not absolute on Windows. In five,
+the test compared Git's `C:/...` with `C:\...`. Tests now build such paths with
+`internal/testpath`: `testpath.Abs("/example/project")` is unchanged on macOS and
+Linux and gains a drive on Windows. Use it wherever a path must be absolute.
+With that, 83 of the 87 pass on Windows. Three go on to fail a file mode check,
+and one needs an accounts catalog that v0.5.0 wrote on Windows.
+
+Fourteen of the 20 defect failures had one cause: a cleared record stayed
+unreadable, because its `.present` marker was left behind. That is fixed, and all
+14 pass on Windows.
+
+The remaining POSIX assumptions are about file modes, signals, program names
+without `.exe`, unescaped paths in JSON, and removing an open file. Skip a test
+on Windows only for a behaviour documented as unsupported, and name it in the
+skip message.
+
+A weekly run needs, in this order:
+
+1. The remaining failures fixed, or listed by exact test name so that a new
+   failure and an unexpected pass both fail the run.
+2. The seven undocumented refusals documented or supported.
+3. A scheduled workflow outside the required checks, with an LF checkout and
+   the `PATH` a default Git for Windows install gives, which has no `sh`.
+4. Separate jobs for `cmd/looptender`, the scenario suite, `internal/supervise`
+   and the other packages. The tests alone took about 43 minutes in total.
+
 ## Fault injection (T3)
 
 `go test ./internal/scenario -run TestFault` breaks the supervisor on purpose, on the built binary, and checks what a restart does.
@@ -1377,7 +1422,7 @@ These are fixtures and stand-ins on a hosted machine, not a live check, so they 
 
 ### What the full workflow runs
 
-The full workflow runs the Go suite on Ubuntu x86-64, selects native macOS tests, cross-compiles for Windows and runs selected diagnostics, control/storage, transfer and startup tests plus [takeover, loop lifecycle and damaged-control scenarios](#native-scenario-coverage-t4) on Windows, in four jobs: `Windows access diagnostics (storage and controls)`, `Windows access diagnostics (tasks and setup)`, `Windows access diagnostics (adapters, accounts and runs)` and `Windows access diagnostics (processes)`. None of them is the full POSIX CLI suite. Cite the specific Actions run and jobs when reporting results.
+The full workflow runs the Go suite on Ubuntu x86-64, selects native macOS tests, cross-compiles for Windows and runs selected diagnostics, control/storage, transfer and startup tests plus [takeover, loop lifecycle and damaged-control scenarios](#native-scenario-coverage-t4) on Windows, in four jobs: `Windows access diagnostics (storage and controls)`, `Windows access diagnostics (tasks and setup)`, `Windows access diagnostics (adapters, accounts and runs)` and `Windows access diagnostics (processes)`. None of them is the full Go suite, which [does not pass on Windows yet](#full-suite-on-windows). Cite the specific Actions run and jobs when reporting results.
 
 Two required-check workflows produce the six checks on a pull request. The separate panel web-guidance workflow is advisory and is described below. `checks.yml` runs the build, test, four Windows and plugin jobs when a pull request is opened, pushed to or reopened, on pushes to `main`, and on manual dispatch. `contributions.yml` runs only `Contribution metadata`, the one check that reads the title and description, and also runs when those are edited. The same check refuses a pull request that adds or changes a file which is larger than 1 MB or begins like a compiled executable (Mach-O, ELF or PE), naming the path and its size, unless the path is listed in `scripts/contribution-file-allowlist.txt`. That list is empty: when the rule was added nothing on `main` was over 1 MB (the largest file was 140 KB) or began like an executable. It also refuses a text file the change adds or changes that has git conflict markers (a line beginning `<<<<<<< ` or `>>>>>>> `, or exactly `=======`), naming the lines, unless the path is in `scripts/conflict-marker-allowlist.txt`, which is empty too. A merge committed with its conflicts unresolved had put markers in `docs/roadmap.md` on `main` (#162) without any check noticing. It also refuses a title or description that names a BB thread ID (`thr_` and exactly ten lowercase letters or digits, unless it contains `example`) or an absolute home path (`/Users/<name>` or `/home/<name>`, with or without a trailing slash, except `example`, `runner`, `linuxbrew` and `Shared`), giving the line but not the match. It reads the literal `\n` with which the workflow joins title and body as a line break, so the body's first line is checked like any other, attribution credits included. No rule tries to recognise a description pasted from another repository's pull request: no signal in the text says reliably where it came from, and links to other repositories' pull requests are legitimate citations. It fails closed if either revision is unavailable or the revisions have no common ancestor. It also refuses removal or alteration of the exact `## Unreleased` heading, a line added under it in `CHANGELOG.md`, and a `changelog.d/` fragment that is empty, has a Markdown ATX heading, is not a regular file with Git mode `100644`, or is not a lower-case `.md` file directly in that directory: entries go in fragments so pull requests stop conflicting on the top of one file (see [changelog.d/README.md](../changelog.d/README.md)). `scripts/check-contributions.sh --scan-tree <commit>` applies the rule to every file of a commit, and `scripts/check-contributions-test.sh` is its table test, run by the Ubuntu job. Editing a description therefore re-runs that one job and leaves the other five results on the head commit untouched; it does not start or cancel a build. The two results come from different runs, so cite both run links when the metadata check matters. Changing a pull request's base branch does not by itself re-run the build jobs: merge the new base into the branch, which branch protection requires anyway, or close and reopen the pull request.
 

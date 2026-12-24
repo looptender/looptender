@@ -18,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/snapshot"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func newMemorySetupFixture(t *testing.T) setupFixture {
@@ -683,7 +684,7 @@ func TestInitMemoryCreateInputBounds(t *testing.T) {
 			t.Fatal("invalid resource admitted")
 		}
 	}
-	o := initOptions{memoryWork: "/example/café 项目/WORK.md", memoryID: "Example", memoryPrevious: "/example/checkpoint.json"}
+	o := initOptions{memoryWork: testpath.Abs("/example/café 项目/WORK.md"), memoryID: "Example", memoryPrevious: testpath.Abs("/example/checkpoint.json")}
 	if initMemoryAdmission(&o, map[string]bool{"memory-work": true, "memory-work-id": true, "memory-previous": true}, "darwin") != nil {
 		t.Fatal("unicode absolute rejected")
 	}

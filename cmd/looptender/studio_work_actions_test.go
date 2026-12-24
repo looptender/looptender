@@ -14,6 +14,7 @@ import (
 
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/testpath"
 	"github.com/looptender/looptender/internal/worklog"
 )
 
@@ -35,7 +36,7 @@ func setupStudioWorkTestPanel(t *testing.T, person bool) (*panelHandler, string,
 		Route:     "acp-a",
 		Adapter:   "acp",
 		Backend:   nativelane.BackendHeadless,
-		Repo:      "/private/example/app",
+		Repo:      testpath.Abs("/private/example/app"),
 		Base:      "origin/main",
 		Branch:    "lt/acp-lane",
 		Worktree:  "/private/example/wt",
@@ -310,7 +311,7 @@ func TestStudioWorkCodexLaneStreamAndActions(t *testing.T) {
 		Route:     "codex-a",
 		Adapter:   "codex",
 		Backend:   nativelane.BackendHeadless,
-		Repo:      "/private/example/app",
+		Repo:      testpath.Abs("/private/example/app"),
 		Base:      "origin/main",
 		Branch:    "lt/codex-lane",
 		Worktree:  "/private/example/wt-codex",
@@ -430,7 +431,7 @@ func TestStudioWorkGrokBuildLaneStreamAndActions(t *testing.T) {
 		Route:     "grok-a",
 		Adapter:   "cursor",
 		Backend:   nativelane.BackendHeadless,
-		Repo:      "/private/example/app",
+		Repo:      testpath.Abs("/private/example/app"),
 		Base:      "origin/main",
 		Branch:    "lt/grok-build-lane",
 		Worktree:  "/private/example/wt-grok",

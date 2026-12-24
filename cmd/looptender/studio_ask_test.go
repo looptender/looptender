@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/ask"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 type studioAskStub struct{}
@@ -174,7 +175,7 @@ func TestStudioAskSuggestsMostWeeklyRoom(t *testing.T) {
 func TestStudioAskOffersTheCurrentClaudeModels(t *testing.T) {
 	w, _ := studioAskWorld(t, true)
 	if err := accounts.Update(w.h.studio.ask.accountsDir, func(f *accounts.File) error {
-		e := accounts.Entry{Label: "Example A", Provider: "claude-code", Mode: "inherited", CLI: "/example/bin/claude", Workdir: "/example/work"}
+		e := accounts.Entry{Label: "Example A", Provider: "claude-code", Mode: "inherited", CLI: testpath.Abs("/example/bin/claude"), Workdir: testpath.Abs("/example/work")}
 		f.Entries = append(f.Entries, accounts.NewEntry(*f, e, "test", dockNow, nil))
 		return nil
 	}); err != nil {

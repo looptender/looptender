@@ -134,8 +134,8 @@ func TestParseClaudeCodeHook(t *testing.T) {
 	mem := "/private/example/projects/example-svc/memory"
 	linked := "/private/example/agent-home/projects/example/memory"
 	resolve := func(p string) string {
-		if strings.HasPrefix(p, linked) {
-			return mem + strings.TrimPrefix(p, linked)
+		if rest, ok := strings.CutPrefix(filepath.ToSlash(p), linked); ok {
+			return mem + rest
 		}
 		return p
 	}

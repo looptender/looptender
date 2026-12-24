@@ -197,7 +197,7 @@ func TestTimingStepsNeedTheLoopsOwnBBThread(t *testing.T) {
 }
 
 func TestTimingStepsWithChangingStandardRoutes(t *testing.T) {
-	list := standardList
+	list := nativePaths(standardList)
 	path := writeRoutes(t, list)
 	body := bbLoop + "  timing:\n    enabled: true\n    windows: [seven_day]\n    steps: [primary]\n"
 	p := loopFile(t, body)

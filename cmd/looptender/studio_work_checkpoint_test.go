@@ -22,6 +22,7 @@ import (
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/remote"
 	"github.com/looptender/looptender/internal/remote/remotetest"
+	"github.com/looptender/looptender/internal/testpath"
 	"github.com/looptender/looptender/internal/workcheckpoint"
 	"github.com/looptender/looptender/internal/worklog"
 )
@@ -53,7 +54,7 @@ func setupStudioCheckpointPanel(t *testing.T, person bool, lane nativelane.Lane)
 		lane.Backend = nativelane.BackendHeadless
 	}
 	if lane.Repo == "" {
-		lane.Repo = "/private/example/app"
+		lane.Repo = testpath.Abs("/private/example/app")
 	}
 	if lane.Base == "" {
 		lane.Base = "origin/main"

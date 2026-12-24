@@ -14,17 +14,18 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func codexRequest(t *testing.T, dir, id string) Request {
 	r := spawnRequest(t, dir, id)
 	r.Agent = codexRoute("workspace-write")
-	r.AllowedRepos = []string{"/example/repo"}
+	r.AllowedRepos = []string{exampleRepo}
 	return r
 }
 
 func startDeps(f *fakeSpawn, now time.Time, admitted bool) StartDeps {
-	return StartDeps{Deps: f.deps(now), Admitted: func() bool { return admitted }, SpentUntil: func(string) (time.Time, error) { return time.Time{}, nil }, AllowedRepos: []string{"/example/repo"}}
+	return StartDeps{Deps: f.deps(now), Admitted: func() bool { return admitted }, SpentUntil: func(string) (time.Time, error) { return time.Time{}, nil }, AllowedRepos: []string{exampleRepo}}
 }
 
 func enableCodex(t *testing.T, dir string, maxActive, maxPerDay int) {
@@ -142,7 +143,7 @@ func TestStartRequestedStartsEachRequestAtMostOnce(t *testing.T) {
 		}
 	}
 
-	if err := os.WriteFile(requestPath(dir, "docs"), []byte(`{"version":1,"id":"docs","loop":"example-loop","route":"primary","repo":"/example/repo","base":"origin/main","branch":"lt/docs","requestedAt":"2030-01-02T03:04:05Z","prompt":"again"}`), 0o600); err != nil {
+	if err := os.WriteFile(requestPath(dir, "docs"), []byte(testpath.InText(`{"version":1,"id":"docs","loop":"example-loop","route":"primary","repo":"/example/repo","base":"origin/main","branch":"lt/docs","requestedAt":"2030-01-02T03:04:05Z","prompt":"again"}`, "/example")), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	res, err = StartRequested(context.Background(), dir, "example-loop", codexResolver, startDeps(f, now, true))
@@ -222,7 +223,7 @@ func TestRequestsAreBoundedAndNeverJam(t *testing.T) {
 	dir := t.TempDir()
 	enableCodex(t, dir, 10, 100)
 	other := codexRequest(t, dir, "elsewhere")
-	other.Repo = "/example/other-project"
+	other.Repo = testpath.Abs("/example/other-project")
 	if _, err := RequestSpawn(other, now); err == nil || !strings.Contains(err.Error(), "own repositories") {
 		t.Fatalf("another repository: %v", err)
 	}
@@ -238,7 +239,7 @@ func TestRequestsAreBoundedAndNeverJam(t *testing.T) {
 	if _, err := RequestSpawn(codexRequest(t, dir, "stale"), now); err != nil {
 		t.Fatal(err)
 	}
-	os.WriteFile(requestPath(dir, "raw"), []byte(`{"version":1,"id":"raw","loop":"example-loop","route":"primary","repo":"/example/other-project","base":"origin/main","branch":"lt/raw","requestedAt":"2030-01-03T02:04:05Z","prompt":"p"}`), 0o600)
+	os.WriteFile(requestPath(dir, "raw"), []byte(testpath.InText(`{"version":1,"id":"raw","loop":"example-loop","route":"primary","repo":"/example/other-project","base":"origin/main","branch":"lt/raw","requestedAt":"2030-01-03T02:04:05Z","prompt":"p"}`, "/example")), 0o600)
 	os.WriteFile(requestPath(dir, "broken"), []byte("not json"), 0o600)
 	os.Symlink(requestPath(dir, "stale"), requestPath(dir, "linked"))
 	if err := syscallMkfifo(requestPath(dir, "fifo")); err != nil {
@@ -328,7 +329,7 @@ func TestTheRequestFolderIsMadeByAPersonOrTheSupervisor(t *testing.T) {
 func TestARequestCannotOutliveItsBoundByItsOwnDate(t *testing.T) {
 	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	raw := func(dir, id string, at time.Time) {
-		r := SpawnRequest{Version: RequestVersion, ID: id, Loop: "example-loop", Route: "primary", Repo: "/example/repo", Base: "origin/main", Branch: "lt/" + id, RequestedAt: at, Prompt: "Fictional brief."}
+		r := SpawnRequest{Version: RequestVersion, ID: id, Loop: "example-loop", Route: "primary", Repo: exampleRepo, Base: "origin/main", Branch: "lt/" + id, RequestedAt: at, Prompt: "Fictional brief."}
 		b, _ := json.Marshal(r)
 		os.WriteFile(requestPath(dir, id), b, 0o600)
 	}
@@ -366,7 +367,7 @@ func TestStartRequestedPassesTheOwnFoldersSetting(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := spawnRequest(t, dir, "docs")
-		r.Agent, r.AllowedRepos = route, []string{"/example/repo"}
+		r.Agent, r.AllowedRepos = route, []string{exampleRepo}
 		if _, err := RequestSpawn(r, now); err != nil {
 			t.Fatal(err)
 		}
@@ -606,6 +607,7 @@ func TestAdmissionSurvivesAScanInterruptedByAnotherRequest(t *testing.T) {
 				case <-staged:
 					overlapped = true
 				case <-contended:
+				case <-firstDone:
 				}
 				return names, err
 			}
@@ -628,6 +630,9 @@ func TestAdmissionSurvivesAScanInterruptedByAnotherRequest(t *testing.T) {
 	}
 	_, secondErr := requestSpawn(secondRequest, now, second)
 	close(secondDone)
+	if secondReads == 0 {
+		t.Fatalf("the second request ended before it read the folder, so the first never started: %v", secondErr)
+	}
 	<-firstDone
 	if n, err := PendingCount(dir); err != nil || n != 1 {
 		t.Fatalf("%d pending, scan %v; first %v, second %v", n, err, firstErr, secondErr)

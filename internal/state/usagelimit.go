@@ -72,7 +72,7 @@ func LoadUsageLimits(stateDir string) (latest *UsageLimit, others []UsageLimit, 
 func SaveUsageLimit(stateDir string, latest *UsageLimit, others ...UsageLimit) error {
 	path := filepath.Join(stateDir, UsageLimitFileName)
 	if latest == nil && len(others) == 0 {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := snapshot.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		return nil
