@@ -451,3 +451,51 @@ func TestStudioAwayServesTheTelegramCountsOnlyWhenThereAreSome(t *testing.T) {
 		t.Fatalf("Telegram counts = %s", raw)
 	}
 }
+
+func TestStudioNamesTheDeviceOnlyWithIdentifiers(t *testing.T) {
+	s := newStudioAwayWorld(t, true, true, studioFakePresence{})
+	nameDevice(t, "example-laptop")
+	awayDevice = deviceName
+	if conf := s.run(t, studioAwayStart); conf.Result.Outcome != "done" {
+		t.Fatalf("start = %+v", conf.Result)
+	}
+	const field = `"device":"example-laptop"`
+	snapshot := func(query string) string {
+		t.Helper()
+		rec := s.w.request(http.MethodGet, studioSnapshotPath+query, "", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("snapshot%s = %d", query, rec.Code)
+		}
+		studioValidateServed(t, "snapshot", rec.Body.Bytes())
+		return rec.Body.String()
+	}
+	if got := snapshot("?identifiers=1"); !strings.Contains(got, field) {
+		t.Errorf("the snapshot with identifiers does not name the device: %s", clip(got, 300))
+	}
+	if doc, raw := s.doc(t, true); doc.Summary == nil || doc.Summary.Device != "example-laptop" {
+		t.Errorf("the away summary with identifiers does not name the device: %s", raw)
+	}
+	_, masked := s.doc(t, false)
+	for name, body := range map[string]string{
+		"snapshot": snapshot(""), "snapshot with identifiers=0": snapshot("?identifiers=0"), "away document": string(masked),
+		"Studio page": s.w.request(http.MethodGet, "studio/", "", nil).Body.String(),
+	} {
+		if body == "" || strings.Contains(body, "example-laptop") {
+			t.Errorf("the %s without identifiers is empty or names the device: %s", name, clip(body, 300))
+		}
+	}
+	for _, args := range [][]string{{"away", "summary", "--json"}, {"back", "--json"}} {
+		if code, out, errs := s.cmd(args...); code != exitOK || !strings.Contains(out, `"device": "example-laptop"`) {
+			t.Errorf("%v = %d %s %s", args, code, out, errs)
+		}
+	}
+	nameDevice(t, "")
+	awayDevice = deviceName
+	s.w.h.studio.forget()
+	if got := snapshot("?identifiers=1"); strings.Contains(got, `"device":`) {
+		t.Errorf("an unknown device is not left out: %s", clip(got, 300))
+	}
+	if doc, raw := s.doc(t, true); doc.Summary == nil || strings.Contains(string(raw), `"device":`) {
+		t.Errorf("an unknown device is not left out of the away summary: %s", raw)
+	}
+}

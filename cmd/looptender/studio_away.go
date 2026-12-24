@@ -155,6 +155,7 @@ func studioAwayQuestions(id string, s away.Summary, withhold string) away.Summar
 }
 
 func studioAwayMask(s *away.Summary) {
+	s.Device = ""
 	s.Scope = []string{}
 	for i := range s.Decisions {
 		s.Decisions[i].File = studioWithheld
@@ -216,6 +217,7 @@ func (s *studioAPI) serveAway(w http.ResponseWriter, r *http.Request, h *panelHa
 		}
 		if sum, ok := awayBuildSummaryWithin(r.Context(), *rec, s.reader.directory, awayNow().UTC()); ok {
 			sum = studioAwayQuestions(rec.ID, sum, studioAwayQuestionGuard(doc.CanStart, identifiers))
+			sum.Device = awayDevice()
 			if !identifiers {
 				studioAwayMask(&sum)
 			}
