@@ -38,7 +38,7 @@
       "name": "macOS arm64",
       "tier": "tier-2",
       "ciCoverage": "Other checks (macos-26) race suite for macOS packages, cgo-free release smoke, setup/memory/recovery smoke scripts, Swift menu tests",
-      "installAndService": "Homebrew tap verified on macOS arm64 for v0.3.0 (v0.5.0 formula update pending); LaunchAgent service/reboot unverified live",
+      "installAndService": "Homebrew formula for v0.5.0 merged 2026-12-23 (tap #10, a12b85c1), and the tap's CI on that commit passed five package jobs on hosted macOS arm64 runners (fresh install, old name, upgrades from v0.2.0 and v0.3.0, and from the earlier owner's v0.2.0 package); a fresh install and an upgrade from the merged tap on a real Mac unverified; LaunchAgent service/reboot unverified live",
       "lastLiveRunDate": "2026-11-24",
       "liveEvidenceLink": "docs/testing.md#sessionpipe-observed-sessions-first-live-run-2026-11-24",
       "liveEvidenceLabel": "Partial live runs (latest: Sessionpipe 2026-11-24)",
@@ -89,14 +89,14 @@
       "id": "container",
       "name": "Container",
       "tier": "tier-4",
-      "ciCoverage": "No container image build or CI job",
-      "installAndService": "Planned M2/M5 multi-architecture image with init/entrypoint; not yet built or published",
+      "ciCoverage": "Offline recipe and entrypoint checks with a stand-in executable in Other checks (ubuntu-24.04); no image build",
+      "installAndService": "Multi-architecture recipe with init and entrypoint on main (packaging/container); no image built or published",
       "lastLiveRunDate": "",
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "None recorded",
-      "verificationBoundary": "Planned target only; no published container image, entrypoint lifecycle check, CI run, or live walkthrough."
+      "verificationBoundary": "Recipe checked offline only; no built or published image, container run, entrypoint lifecycle check in a container, or live walkthrough."
     }
   ],
   "entries": [
@@ -482,7 +482,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "None recorded",
-      "verificationBoundary": "Planned M2/M5 target; no published container image, init/entrypoint verification, CI run, or live walkthrough."
+      "verificationBoundary": "Recipe and entrypoint checked offline with a stand-in executable only; no built or published image, container run, or live walkthrough."
     }
   ]
 }

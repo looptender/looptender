@@ -1,1 +1,1 @@
-- The security page says which connectivity checks can be turned off and which can only be replaced. The roadmap, availability page and v0.6.0 plan record Tailscale 1.106.7, and the evidence page cites a CI run on Go 1.27.5.
+- The security page says which connectivity checks can be turned off and which can only be replaced. The roadmap, availability page and v0.6.0 plan record Tailscale 1.106.7, and the evidence page cites a CI run on Go 1.27.5, the merged v0.5.0 Homebrew formula and the container recipe.
