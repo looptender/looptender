@@ -39,6 +39,9 @@ func (c sessionCost) turnCost(r Reading, checked []string) (cost *float64, basis
 	full := func(counted string) (*float64, string, string) {
 		return r.CostUSD, priceBasis(*r.CostUSD, r.Models, nil, c.Models), counted
 	}
+	if r.CapCrossedAtOnce && !c.New && (*r.CostUSD <= c.USD || r.SessionTokens <= c.Tokens) {
+		return full(decide.CountedTotalNotConfirmed)
+	}
 	switch {
 	case c.New:
 		return full(decide.CountedFirstTurn)

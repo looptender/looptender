@@ -51,7 +51,7 @@ var claudeSpec = &Spec{
 			t := stream.resetsAt.UTC()
 			resetsAt = &t
 		}
-		return Reading{Session: r.SessionID, Completed: completed, EndedNormally: r.endedNormally() && completed, Class: class, ResetsAt: resetsAt, Evidence: ev, CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed), CredentialSource: credSource, UnrecognizedShapes: r.UnrecognizedShapes()}
+		return Reading{Session: r.SessionID, Completed: completed, EndedNormally: r.endedNormally() && completed, Class: class, ResetsAt: resetsAt, Evidence: ev, CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed), CapCrossedAtOnce: r.capCrossedAtOnce(), CredentialSource: credSource, UnrecognizedShapes: r.UnrecognizedShapes()}
 	},
 	ReadLedgerUsage: func(turn Status) *adapter.TurnUsage {
 		r, ok := ParseClaudeResult(turn.Stdout)
@@ -110,12 +110,24 @@ func (r ClaudeResult) noUsage(completed bool) string {
 	switch {
 	case json.Unmarshal(r.Usage, &u) == nil && u.sum() > 0:
 		return ""
+	case r.capCrossedAtOnce():
+		return ""
 	case completed || r.Refused():
 		return decide.NoUsage
 	case r.answered():
 		return decide.NoUsageAfterError
 	}
 	return ""
+}
+
+func (r ClaudeResult) capCrossedAtOnce() bool {
+	var u claudeTurnTokens
+	if r.Subtype != "error_max_budget_usd" || json.Unmarshal(r.Usage, &u) != nil || u.sum() > 0 {
+		return false
+	}
+	cost := r.cost()
+	_, session := r.tokens()
+	return cost != nil && *cost > 0 && session > 0
 }
 
 func (r ClaudeResult) answered() bool {
