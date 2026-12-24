@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-work=${1:?usage: upgrade-proof.sh <work-directory written by generate.sh>}
+work=${1:?usage: upgrade-proof.sh <work-directory written by generate.sh> [new executable]}
 work=$(cd "$work" && pwd -P)
+candidate=${2:-}
+[ -z "$candidate" ] || { [ -f "$candidate" ] && [ -x "$candidate" ]; } || { echo "$candidate is not an executable file" >&2; exit 2; }
 root=$(git rev-parse --show-toplevel)
 [ -x "$work/old/keepgoing" ] && [ -d "$work/loops/bb-active" ] || { echo "run generate.sh into $work first" >&2; exit 2; }
 case "$(uname -s)" in
@@ -86,12 +88,16 @@ wait_for() {
 
 mkdir -p "$work/out" "$inst/builds/v0.5.0" "$inst/builds/main" "$inst/bin"
 cp "$work/old/keepgoing" "$inst/builds/v0.5.0/looptender"
-(cd "$root" && go build -trimpath -ldflags "-X main.version=main-$(git rev-parse --short=12 HEAD)" -o "$inst/builds/main/looptender" ./cmd/looptender)
+if [ -n "$candidate" ]; then
+	cp "$candidate" "$inst/builds/main/looptender"
+else
+	(cd "$root" && go build -trimpath -ldflags "-X main.version=main-$(git rev-parse --short=12 HEAD)" -o "$inst/builds/main/looptender" ./cmd/looptender)
+fi
 ln -s ../current/looptender "$inst/bin/looptender"
 install_build v0.5.0
 say "old: $(lt "" version) sha256 $(shasum -a 256 "$inst/builds/v0.5.0/looptender" | cut -d' ' -f1)"
 say "old probe: $(lt "" __adopt-build --probe)"
-say "new: $("$inst/builds/main/looptender" version) probe: $("$inst/builds/main/looptender" __adopt-build --probe)"
+say "new: $("$inst/builds/main/looptender" version) sha256 $(shasum -a 256 "$inst/builds/main/looptender" | cut -d' ' -f1) probe: $("$inst/builds/main/looptender" __adopt-build --probe)"
 
 python3 -I - "$(c bb-active)" <<'PY'
 import sys
