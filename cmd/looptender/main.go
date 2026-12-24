@@ -116,6 +116,7 @@ Local client discovery:
                            --apply moves them and leaves a link, --undo --apply moves them back
   dock                     Windows only: serve the read-only old panel page on 127.0.0.1; elsewhere use panel
   panel                    Open Looptender Studio in your browser, starting it when needed; also status, stop, list
+  build list               List which build each registered loop, the BB plugin and the macOS menu runs, from saved records
   build replace|undo       Preview or confirm replacing a loop's private build with this executable, or undo it within 7 days (a person's terminal outside BB only)
   studio                   Open Looptender Studio in your browser, starting it when needed; also status, stop, list, remote
   studio remote            Reach Studio from your own devices over your tailnet with passkeys: enable, serve, pair, devices, revoke, off, forget, status

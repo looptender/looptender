@@ -273,6 +273,7 @@ looptender cortex records --file /private/example/decisions.md --private \
 ```
 
 Experimental and opt-in only: `--format packet-compact` is never a default.
+Work on it [stopped on 2026-12-24](cortex-format-evaluation.md).
 It writes the same packet as compact text: one line per record with short
 field keys (CXL-P in the `.ctx` redesign, form `cxl-p/1`). Selection, validation, the
 binding, the inventories and every refusal are the packet's own; only the
@@ -700,5 +701,5 @@ required; this convention is not transactional reservation or automatic dedup.
 [Fictional executable checks](../tools/cortex-feedback-workflow/README.md) exercise
 the real CLI procedure, not live agent obedience. Installed adoption, skill
 behavior qualification, repeat-use benefit and full recurring improvement remain
-open acceptance work. `.ctx` may be a proposed change; it is not
+open acceptance work. Work on `.ctx` stopped on 2026-12-24; it is not
 a prerequisite, adopted format or goal of this workflow.

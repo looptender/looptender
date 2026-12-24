@@ -688,6 +688,24 @@ A local run of `TestStudioEmbeddedInThePanelEndToEnd` with a temporary fixture a
 
 The S3/S5 classic panel parity fixtures (`#1297`, `cmd/looptender/studio_classic_parity_test.go`: `TestStudioClassicParityS3StandardRouteAdd`, `TestStudioClassicParityS3LoopOwnListRouteAdd`, `TestStudioClassicParityS5LoopDetailAndRepositoryLink`) compare classic panel and Studio responses on identical fixtures. See the [route checks](#standard-route-list) for model names containing a slash. Live browser click-through, live provider sign-in, live macOS menu UI / VoiceOver verification, live private-build replacement/Undo on an active loop, classic panel retirement, and installed/live access remain unverified.
 
+## Lane cleanup in Studio
+
+`TestStudioApprovesALaneCleanupLikeTheClassicPage` files one fictional
+[lane cleanup](lane-disk.md#cleanup-a-person-frees-what-the-inventory-lists) and
+checks that Studio lists it, that its review matches the classic page's, that
+confirming frees only the listed items, and that a used confirmation is refused.
+With identifiers hidden, the list shows no path or thread.
+`TestStudioLaneCleanupNeedsAPersonsSession` checks the refusal for an agent's
+session. They use a stand-in for BB and Git. No person has approved a cleanup in
+an installed Studio.
+
+## Build list
+
+`TestBuildListMatchesTheClassicVersionsPage` compares `looptender build list`
+with the classic Versions rows on the same fictional loops and checks that no
+fixture file changes. `TestBuildListTextAndRefusals` covers the text output,
+bad arguments and an unreadable registry.
+
 ## Account connection labels
 
 `TestAccountLabelByteLimit` checks a fictional Codex label at 120 and 121

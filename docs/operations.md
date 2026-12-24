@@ -2704,6 +2704,23 @@ This is a cooperative channel in private runtime storage, not a security boundar
 
 Legacy turns without the key remain observable but automatic stop refuses them. Let an existing turn finish before upgrading, or inspect it manually using native process identity evidence. Do not use an older binary to stop new turns: old versions ignore the key and retain the unsafe saved-PID path. Supervisor restart does not change an existing wrapper/key. This implementation is covered by local subprocess and synthetic stale-record tests; it does not establish live provider resume/cancellation or installed-service acceptance.
 
+## List the builds in use
+
+**Unreleased.** `looptender build list` shows which Looptender build ran each
+registered loop's last check, and what the BB plugin and the macOS menu last
+reported. It compares them with the newest build it knows of and says which
+need a look. It is the command-line form of the classic page's
+**Versions** view.
+
+```sh
+looptender build list
+looptender build list --offline --json
+```
+
+It changes nothing, and an agent may run it. It asks running daemons which
+build they are; `--offline` skips that and reads saved records only. The list
+includes loop names. It exits with an error when the registry cannot be read.
+
 ## Replacing a loop's private build
 
 **CLI-only replacement and Undo are available in unreleased source on macOS and Linux.**
