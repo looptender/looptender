@@ -60,13 +60,17 @@ func plainRecord(r cortexrecords.EvaluatedRecord) bool {
 }
 
 func readsAsRule(text string) bool {
+	return hasRuleWords(text, nil)
+}
+
+func hasRuleWords(text string, except map[string]bool) bool {
 	if cortexdedupe.Pinned(text) {
 		return true
 	}
 	lowered := strings.NewReplacer("n't", " not", "n’t", " not").Replace(strings.ToLower(text))
 	words := strings.FieldsFunc(lowered, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	for i, w := range words {
-		if ruleWords[w] || (w == "not" && i > 0 && (words[i-1] == "do" || words[i-1] == "should")) {
+		if (ruleWords[w] && !except[w]) || (w == "not" && i > 0 && (words[i-1] == "do" || words[i-1] == "should")) {
 			return true
 		}
 	}

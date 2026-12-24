@@ -3,6 +3,8 @@ package supervise
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -234,5 +236,42 @@ func TestModelStepBackStandsDownADayWithoutAModel(t *testing.T) {
 	}
 	if res := stepTick(t, w, s, reset.Add(state.UnconfirmedFor+time.Hour)); res.ModelStep != "" {
 		t.Fatalf("%+v", res)
+	}
+}
+
+func TestADamagedModelStepRecordChangesNoModel(t *testing.T) {
+	reset := t0.Add(30 * time.Hour)
+	setting := state.ModelStepSetting{Models: []string{"claude-opus-example", "claude-sonnet-example"}, SetAt: t0}
+	step := state.ModelStep{From: "claude-opus-example", To: "claude-sonnet-example", Window: "seven_day_opus", ResetsAt: t0.Add(-time.Hour), At: t0.Add(-30 * time.Hour)}
+	for name, obs := range map[string]decide.Observation{
+		"at the limit":    modelLimit("seven_day_opus", reset),
+		"after the reset": {State: decide.Idle, TurnModel: "claude-sonnet-example"},
+	} {
+		for _, file := range []string{state.ModelStepSettingName, state.ModelStepName} {
+			for _, damaged := range []string{"", `{"models":["claude`, "not a record"} {
+				t.Run(name+"/"+file+"/"+damaged, func(t *testing.T) {
+					w, s := steppingWorld(t, obs)
+					if err := state.SaveModelStepSetting(w.dir, &setting); err != nil {
+						t.Fatal(err)
+					}
+					if name == "after the reset" {
+						if err := state.SaveModelStep(w.dir, &step); err != nil {
+							t.Fatal(err)
+						}
+					}
+					path := filepath.Join(w.dir, file)
+					if err := os.WriteFile(path, []byte(damaged), 0o600); err != nil {
+						t.Fatal(err)
+					}
+					res := stepTick(t, w, s, t0)
+					if len(s.models) != 0 || s.retries != 0 || res.ModelStep != "" || !strings.Contains(strings.Join(res.Warnings, "\n"), file) {
+						t.Fatalf("%+v models %v retries %d", res, s.models, s.retries)
+					}
+					if b, err := os.ReadFile(path); err != nil || string(b) != damaged {
+						t.Fatalf("the damaged record changed: %q %v", b, err)
+					}
+				})
+			}
+		}
 	}
 }

@@ -24,7 +24,7 @@ func codexRequest(t *testing.T, dir, id string) Request {
 }
 
 func startDeps(f *fakeSpawn, now time.Time, admitted bool) StartDeps {
-	return StartDeps{Deps: f.deps(now), Admitted: func() bool { return admitted }, SpentUntil: func(string) time.Time { return time.Time{} }, AllowedRepos: []string{"/example/repo"}}
+	return StartDeps{Deps: f.deps(now), Admitted: func() bool { return admitted }, SpentUntil: func(string) (time.Time, error) { return time.Time{}, nil }, AllowedRepos: []string{"/example/repo"}}
 }
 
 func enableCodex(t *testing.T, dir string, maxActive, maxPerDay int) {

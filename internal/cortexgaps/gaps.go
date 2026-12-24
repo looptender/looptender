@@ -58,6 +58,7 @@ type Gap struct {
 type Input struct {
 	Index   []byte
 	Files   []cortexindex.File
+	LeftOut []cortexindex.LeftOut
 	Records []string
 	Stat    func(rel string) string
 }
@@ -292,14 +293,17 @@ func Check(in Input) Report {
 			r.Gaps = append(r.Gaps, Gap{Kind: NoteEmpty, File: f.Path, Target: f.Path})
 		}
 	}
-	idx := cortexindex.Check(cortexindex.Input{Index: in.Index, Files: in.Files, Stat: in.Stat})
+	idx := cortexindex.Check(cortexindex.Input{Index: in.Index, Files: in.Files, LeftOut: in.LeftOut, Stat: in.Stat})
 	for _, f := range idx.Findings {
 		switch f.Kind {
 		case cortexindex.FindingMissingTarget:
 			for _, l := range f.Lines {
 				r.Gaps = append(r.Gaps, Gap{Kind: IndexTargetMissing, File: cortexindex.IndexName, Line: l.Number, Target: f.Target})
 			}
-		case cortexindex.FindingUnindexedNote:
+		case cortexindex.FindingUnindexedNote, cortexindex.FindingLeftOutRule:
+			if f.ProposedLine == "" || strings.Contains(f.Target, "/") {
+				continue
+			}
 			r.Gaps = append(r.Gaps, Gap{Kind: NoteNotIndexed, File: f.Target, Target: f.Target})
 		}
 	}

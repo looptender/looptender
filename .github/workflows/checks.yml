@@ -171,13 +171,14 @@ jobs:
         with:
           path: ${{ runner.temp }}/rollback-archive
           key: rollback-release-${{ steps.pin.outputs.ROLLBACK_RELEASE_SHA256 }}
-      - name: Run the previous release against a control frozen by this build, with no network (pausing a frozen loop is allowed and must change nothing)
+      - name: Run the previous release against a control frozen by this build and against newer state, with no network (pausing a frozen loop is allowed and must change nothing)
         working-directory: cmd/looptender
         run: |
           set -euo pipefail
-          sudo unshare --net -- sh -c 'ip link set lo up && exec setpriv --reuid="$1" --regid="$2" --init-groups env -i PATH=/usr/bin:/bin HOME="$3" ROLLBACK_RELEASE_BINARY="$4" ROLLBACK_RELEASE_TAG="$5" ROLLBACK_RELEASE_REQUIRED=1 "$6" -test.run "^TestPreviousReleaseRefusesFrozenControlAndPausesItSafely$" -test.count=1 -test.v' \
+          sudo unshare --net -- sh -c 'ip link set lo up && exec setpriv --reuid="$1" --regid="$2" --init-groups env -i PATH=/usr/bin:/bin HOME="$3" ROLLBACK_RELEASE_BINARY="$4" ROLLBACK_RELEASE_TAG="$5" ROLLBACK_RELEASE_REQUIRED=1 "$6" -test.run "^(TestPreviousReleaseRefusesFrozenControlAndPausesItSafely|TestPreviousReleaseNeedsTheStateCopiedBeforeTheUpgrade)$" -test.count=1 -test.v' \
             sh "$(id -u)" "$(id -g)" "$HOME" "$ROLLBACK_RELEASE_BINARY" "$ROLLBACK_RELEASE_TAG" "$RUNNER_TEMP/looptender.test" 2>&1 | tee "$RUNNER_TEMP/rollback-release.log"
           grep -q '^--- PASS: TestPreviousReleaseRefusesFrozenControlAndPausesItSafely ' "$RUNNER_TEMP/rollback-release.log"
+          grep -q '^--- PASS: TestPreviousReleaseNeedsTheStateCopiedBeforeTheUpgrade ' "$RUNNER_TEMP/rollback-release.log"
 
   windows-acl:
     name: Windows access diagnostics (storage and controls)

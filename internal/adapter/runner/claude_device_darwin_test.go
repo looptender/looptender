@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"os"
@@ -163,6 +164,63 @@ func TestDeviceEachTurnOfAResumedSessionHasItsOwnCostAndCap(t *testing.T) {
 	if !t.Failed() && !slices.Contains(claudeSpec.SessionTotalVersions, version) {
 		t.Logf("claude %s reports a running total; it may be added to claudeSessionTotalVersions", version)
 	}
+}
+
+func TestDeviceTheFirstRequestAloneCrossesTheCap(t *testing.T) {
+	t.Parallel()
+	b, d := deviceSetup(t)
+	d.scratchPrograms(t)
+	crossed := func(when string, answer deviceAnswer, total float64, input, output int) {
+		t.Helper()
+		b.set(answer)
+		served, _ := b.counts()
+		turn, err := b.turn(context.Background(), d, deviceModel, 0.10)
+		if err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		if now, _ := b.counts(); now != served+1 {
+			t.Errorf("%s: %d requests, not one", when, now-served)
+		}
+		var got struct {
+			Subtype        string  `json:"subtype"`
+			IsError        bool    `json:"is_error"`
+			TerminalReason string  `json:"terminal_reason"`
+			StopReason     string  `json:"stop_reason"`
+			APIErrorStatus any     `json:"api_error_status"`
+			Total          float64 `json:"total_cost_usd"`
+			Usage          struct {
+				Input         *int `json:"input_tokens"`
+				Output        *int `json:"output_tokens"`
+				CacheRead     *int `json:"cache_read_input_tokens"`
+				CacheCreation *int `json:"cache_creation_input_tokens"`
+			} `json:"usage"`
+			Models map[string]struct {
+				Input  int     `json:"inputTokens"`
+				Output int     `json:"outputTokens"`
+				Cost   float64 `json:"costUSD"`
+				Basis  string  `json:"costBasis"`
+			} `json:"modelUsage"`
+		}
+		if err := json.Unmarshal(turn.status.Stdout, &got); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		if turn.status.ExitCode != 1 || got.Subtype != "error_max_budget_usd" || !got.IsError || got.TerminalReason != "budget_exhausted" || got.StopReason != answer.stop || got.APIErrorStatus != nil {
+			t.Errorf("%s: exit %d subtype %q is_error %v terminal_reason %q stop_reason %q api_error_status %v", when, turn.status.ExitCode, got.Subtype, got.IsError, got.TerminalReason, got.StopReason, got.APIErrorStatus)
+		}
+		for name, n := range map[string]*int{"input_tokens": got.Usage.Input, "output_tokens": got.Usage.Output, "cache_read_input_tokens": got.Usage.CacheRead, "cache_creation_input_tokens": got.Usage.CacheCreation} {
+			if n == nil || *n != 0 {
+				t.Errorf("%s: usage.%s is not a zero", when, name)
+			}
+		}
+		m := got.Models[deviceModel]
+		if roundedUSD(got.Total) != total || len(got.Models) != 1 || roundedUSD(m.Cost) != total || m.Input != input || m.Output != output || m.Basis != "list" {
+			t.Errorf("%s: total_cost_usd %v modelUsage %+v", when, got.Total, got.Models)
+		}
+	}
+	asksForATool := deviceAnswer{stop: "tool_use", tool: true, input: 100000, output: 1000}
+	crossed("a new session", asksForATool, 0.21, 100000, 1000)
+	crossed("the same session, resumed", asksForATool, 0.42, 200000, 2000)
+	crossed("an answer that ends the turn", deviceAnswer{stop: "end_turn", input: 100000, output: 1000}, 0.63, 300000, 3000)
 }
 
 func TestDeviceAModelWithoutAKnownPriceStillReportsAnAmount(t *testing.T) {

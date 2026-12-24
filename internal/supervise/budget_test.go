@@ -3,6 +3,7 @@ package supervise
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +32,7 @@ type outage struct {
 	yieldTime       time.Duration
 	checkNetwork    bool
 	offline         bool
+	onlineTime      time.Duration
 	threads         ThreadCreator
 	observeLimit    time.Duration
 }
@@ -106,7 +108,7 @@ func (o *outage) tick(t *testing.T, at time.Time) (Result, time.Duration, error)
 				o.clock = o.clock.Add(config.DefaultNetworkTimeout)
 				return false
 			}
-			o.clock = o.clock.Add(time.Second)
+			o.clock = o.clock.Add(max(time.Second, o.onlineTime))
 			return true
 		}
 	}
@@ -371,70 +373,116 @@ func TestCheckEndsWithinItsHardLimitInEveryCombination(t *testing.T) {
 		{"defaults", 90 * time.Second, 3 * time.Minute},
 		{"probe timeout 2m, budget grown to 3m30s", 2 * time.Minute, 3*time.Minute + 30*time.Second},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			limit := tc.budget + config.TickTail
-			var worst time.Duration
-			var where string
-			runs := 0
-			for n := 0; n < 32+4; n++ {
-				mask, offline := n, n >= 32
-				if offline {
-					mask = []int{0, 4, 6, 31}[n-32]
-				}
-				slow := func(bit int, d time.Duration) time.Duration {
-					if mask&(1<<bit) != 0 {
-						return d
+		for _, net := range []struct {
+			name        string
+			offline     bool
+			onlineTime  time.Duration
+			verifyDue   bool
+			earlier     int
+			probe       bool
+			wakeUngated bool
+			wants       string
+		}{
+			{name: "up", wants: "wake"},
+			{name: "up at the check's limit", onlineTime: config.DefaultNetworkTimeout, wants: "wake"},
+			{name: "down", offline: true, wants: "none"},
+			{name: "down past verify_after, probe", offline: true, verifyDue: true, probe: true, wants: "none"},
+			{name: "down at the second look, probe", offline: true, verifyDue: true, earlier: 1, probe: true, wants: "wake"},
+			{name: "down past verify_after, no probe", offline: true, verifyDue: true, wants: "wake"},
+			{name: "down, check set aside for wakes", offline: true, wakeUngated: true, wants: "wake"},
+		} {
+			t.Run(tc.name+"/"+net.name, func(t *testing.T) {
+				t.Parallel()
+				idleActions := map[string]bool{}
+				limit := tc.budget + config.TickTail
+				var worst time.Duration
+				var where string
+				runs := 0
+				for mask := 0; mask < 32; mask++ {
+					slow := func(bit int, d time.Duration) time.Duration {
+						if mask&(1<<bit) != 0 {
+							return d
+						}
+						return 0
 					}
-					return 0
-				}
-				for _, obs := range []decide.Observation{
-					{State: decide.Idle},
-					{State: decide.Active},
-					{State: decide.Error, ErrorClass: decide.ErrRateLimit},
-					{State: decide.Error, ErrorClass: decide.ErrRateLimit, ResetsAt: t0.Add(72 * time.Hour)},
-					{State: decide.Error, ErrorClass: decide.ErrUnknown},
-					{State: decide.Error, ErrorClass: decide.ErrAuth},
-					{State: decide.Idle, ErroredChildren: []string{"thr_child_a", "thr_child_b"}},
-				} {
-					for _, healthyFirst := range []bool{false, true} {
-						o := newOutage(t, 4)
-						o.cfg.Loop.TickTimeout = config.Duration{Duration: tc.budget}
-						o.cfg.FallbackSet.Probe.Timeout = config.Duration{Duration: tc.probeTimeout}
-						o.cfg.Loop.Progress.Repositories = []string{"/example/project"}
-						o.cfg.Loop.Errors.ReportWaitAfter = config.Duration{Duration: time.Hour}
-						o.cfg.Loop.Yield = &config.Yield{BusyCommand: []string{"x"}}
-						for i := range o.cfg.FallbackSet.Candidates {
-							o.cfg.FallbackSet.Candidates[i].BB.Model = "example-model"
+					for _, obs := range []decide.Observation{
+						{State: decide.Idle},
+						{State: decide.Active},
+						{State: decide.Error, ErrorClass: decide.ErrRateLimit},
+						{State: decide.Error, ErrorClass: decide.ErrRateLimit, ResetsAt: t0.Add(72 * time.Hour)},
+						{State: decide.Error, ErrorClass: decide.ErrUnknown},
+						{State: decide.Error, ErrorClass: decide.ErrAuth},
+						{State: decide.Idle, ErroredChildren: []string{"thr_child_a", "thr_child_b"}},
+					} {
+						if net.name != "up" && obs.State != decide.Idle && !slices.Contains([]int{0, 4, 6, 31}, mask) {
+							continue
 						}
-						p := o.primary(decide.Observation{State: decide.Idle})
-						first := 0
-						if healthyFirst {
-							first = healthyThenHung(t, o, "fallback-1", "fallback-2", "fallback-3", "fallback-4")
-						}
-						o.checkNetwork, o.offline = true, offline
-						o.yieldTime = slow(0, 10*time.Second)
-						o.observeTime = time.Second + slow(1, observeTimeout-time.Second)
-						o.fingerprintTime = slow(2, state.FingerprintTimeout)
-						o.sendTime = slow(3, 30*time.Second)
-						o.activateTime = slow(4, 30*time.Second)
-						p.obs = obs
-						for i := 1; i <= 3; i++ {
-							r, took := o.next(t, first+i)
-							runs++
-							if took > worst {
-								worst, where = took, fmt.Sprintf("offline=%t yield=%s observe=%s fingerprint=%s send=%s activate=%s healthyFirst=%t state=%s class=%s check=%d action=%s",
-									offline, o.yieldTime, o.observeTime, o.fingerprintTime, o.sendTime, o.activateTime, healthyFirst, obs.State, obs.ErrorClass, i, r.Action)
+						for _, healthyFirst := range []bool{false, true} {
+							o := newOutage(t, 4)
+							o.cfg.Loop.TickTimeout = config.Duration{Duration: tc.budget}
+							o.cfg.FallbackSet.Probe.Timeout = config.Duration{Duration: tc.probeTimeout}
+							o.cfg.Loop.Progress.Repositories = []string{"/example/project"}
+							o.cfg.Loop.Errors.ReportWaitAfter = config.Duration{Duration: time.Hour}
+							o.cfg.Loop.Yield = &config.Yield{BusyCommand: []string{"x"}}
+							for i := range o.cfg.FallbackSet.Candidates {
+								o.cfg.FallbackSet.Candidates[i].BB.Model = "example-model"
+							}
+							p := o.primary(decide.Observation{State: decide.Idle})
+							first := 0
+							if healthyFirst {
+								first = healthyThenHung(t, o, "fallback-1", "fallback-2", "fallback-3", "fallback-4")
+							}
+							o.checkNetwork, o.offline, o.onlineTime = true, net.offline, net.onlineTime
+							if net.probe {
+								o.cfg.Loop.Probe = config.Probe{Kind: "command", Command: []string{"x"}}
+							}
+							if net.wakeUngated {
+								if err := state.SetNetworkCheckAsideForWakes(o.dir, t0); err != nil {
+									t.Fatal(err)
+								}
+							}
+							if net.verifyDue {
+								st, err := state.Load(o.dir)
+								if err != nil {
+									t.Fatal(err)
+								}
+								st.NetworkDownSince = t0.Add(-24 * time.Hour)
+								if st.NetworkVerifications = net.earlier; net.earlier > 0 {
+									st.NetworkVerifiedAt = t0.Add(-23 * time.Hour)
+								}
+								if err := state.Save(o.dir, st); err != nil {
+									t.Fatal(err)
+								}
+							}
+							o.yieldTime = slow(0, 10*time.Second)
+							o.observeTime = time.Second + slow(1, observeTimeout-time.Second)
+							o.fingerprintTime = slow(2, state.FingerprintTimeout)
+							o.sendTime = slow(3, 30*time.Second)
+							o.activateTime = slow(4, 30*time.Second)
+							p.obs = obs
+							for i := 1; i <= 3; i++ {
+								r, took := o.next(t, first+i)
+								runs++
+								if obs.State == decide.Idle {
+									idleActions[r.Action] = true
+								}
+								if took > worst {
+									worst, where = took, fmt.Sprintf("network=%s yield=%s observe=%s fingerprint=%s send=%s activate=%s healthyFirst=%t state=%s class=%s check=%d action=%s",
+										net.name, o.yieldTime, o.observeTime, o.fingerprintTime, o.sendTime, o.activateTime, healthyFirst, obs.State, obs.ErrorClass, i, r.Action)
+								}
 							}
 						}
 					}
 				}
-			}
-			t.Logf("%d checks; longest %s of a %s limit (%s)", runs, worst, limit, where)
-			if worst > limit {
-				t.Fatalf("a check took %s, over its hard limit of %s: %s", worst, limit, where)
-			}
-		})
+				t.Logf("%d checks; longest %s of a %s limit (%s)", runs, worst, limit, where)
+				if !idleActions[net.wants] {
+					t.Errorf("no idle check ended in %q: %v", net.wants, idleActions)
+				}
+				if worst > limit {
+					t.Fatalf("a check took %s, over its hard limit of %s: %s", worst, limit, where)
+				}
+			})
+		}
 	}
 }
 

@@ -1,0 +1,1 @@
+- Docs: the [release record](docs/release-verification.md#v050-release-and-package-evidence) now covers the published v0.5.0 archives: checksums, contents and the offline smoke checks on macOS arm64. Changelog entries that contradicted the current code are corrected, among them what v0.5.0 cannot read after going back.

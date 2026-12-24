@@ -1,0 +1,5 @@
+{"at":"2026-12-24T00:28:27.351087Z","loop":"headless-lanes","event":"control","action":"enable","reason":"enabled"}
+{"at":"2026-12-24T00:28:27.528348Z","loop":"headless-lanes","event":"tick","action":"wake","reason":"a lane finished","state":"idle","target":"primary","outcome":"succeeded"}
+{"at":"2026-12-24T00:28:27.748916Z","loop":"headless-lanes","event":"tick","action":"wake","reason":"idle","state":"idle","target":"primary","outcome":"succeeded"}
+{"at":"2026-12-24T00:28:27.964983Z","loop":"headless-lanes","event":"control","action":"pause","reason":"paused"}
+{"at":"2026-12-24T00:28:27.998609Z","loop":"headless-lanes","event":"tick","action":"none","reason":"paused","state":"not observed","target":"primary","outcome":"succeeded"}

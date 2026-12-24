@@ -1,0 +1,1 @@
+- `looptender status` prints a loop's usage measurement export or opt-in collection, which only the classic Usage page and `status --json` gave before, and says when session reset records may be missing (`savings.resets.partial` in JSON).

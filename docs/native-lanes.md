@@ -307,6 +307,9 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   in the same folder. Looptender never reads it to decide anything. Studio's
   Work page shows it read-only when a person asks for it
   ([Studio API](studio-api.md#work-read-only)).
+- Exit 1 with `usage-limit.json could not be read` (unreleased) means the
+  loop's usage-limit record is damaged, so no lane starts on any of its routes
+  until a person [clears it](operations.md#which-limit-which-account-and-what-you-can-do).
 - Exit 75 means the machine's load, `--max-active` or `--max-per-day` refused
   the spawn, or the loop's latest structured usage-limit reading says the
   route's window is spent until a time still in the future. Try again later. A lane whose turn could not be confirmed started
@@ -390,7 +393,8 @@ loop's BB thread), it starts nothing.
   was incomplete. Inspect the folder for abandoned temporary files and
   verify the pending list while still stopped before resuming.
 - **Refusals.** A request that cannot start (expired, another repository, a
-  route no longer configured, a cap, a spent window, a failed
+  route no longer configured, a cap, a spent window, a usage-limit record that
+  cannot be read, a failed
   `git worktree add`, or an unreadable request file) is refused on its own,
   without blocking the others, and is never retried. `lanes list` shows
   pending requests with their expiry and refusals with the reason; refusals

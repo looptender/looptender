@@ -1,6 +1,9 @@
 package supervise
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,5 +48,35 @@ func TestLaneLimitsAreCountedFromLaneRecovery(t *testing.T) {
 	}
 	if tk.lanesAtLimit != 2 || !tk.lanesLimitUntil.Equal(at(90)) || tk.lanesLimitWindow.Kind() != "weekly" {
 		t.Fatalf("%d %v %+v", tk.lanesAtLimit, tk.lanesLimitUntil, tk.lanesLimitWindow)
+	}
+}
+
+func TestADamagedUsageLimitIsKeptAndDecidesNothing(t *testing.T) {
+	spent := limited
+	spent.ResetsAt = t0.Add(50 * time.Hour)
+	for name, obs := range map[string]decide.Observation{"healthy": {State: decide.Idle}, "at a limit": spent} {
+		for _, damaged := range []string{"", `{"target":"prim`, "not a record", "null", "{}", `{"target":"primary"}`} {
+			t.Run(name+"/"+damaged, func(t *testing.T) {
+				clean := newWorld(t, true, false)
+				clean.primary(obs)
+				want := runTick(t, clean, t0)
+				w := newWorld(t, true, false)
+				p := w.primary(obs)
+				path := filepath.Join(w.dir, state.UsageLimitFileName)
+				if err := os.WriteFile(path, []byte(damaged), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				res := runTick(t, w, t0)
+				if res.Action != want.Action || res.Target != want.Target || res.Reason != want.Reason || len(p.sent) != len(clean.adapters[state.Primary].sent) {
+					t.Fatalf("damage changed the decision: %+v, want %+v", res, want)
+				}
+				if !strings.Contains(strings.Join(res.Warnings, "\n"), state.UsageLimitFileName) {
+					t.Fatalf("the record is not named: %q", res.Warnings)
+				}
+				if b, err := os.ReadFile(path); err != nil || string(b) != damaged {
+					t.Fatalf("the damaged record changed: %q %v", b, err)
+				}
+			})
+		}
 	}
 }

@@ -24,6 +24,7 @@ type timelineReport struct {
 	SchemaVersion int               `json:"schemaVersion"`
 	ReadAt        time.Time         `json:"readAt"`
 	StaleAfter    string            `json:"staleAfter"`
+	Device        string            `json:"device,omitempty"`
 	Control       timelineControl   `json:"control"`
 	Filter        timelineFilter    `json:"filter"`
 	Sources       []timelineSource  `json:"sources"`
@@ -176,6 +177,9 @@ func timelineCommand(e env, args []string) int {
 		return exitUsage
 	}
 	r := readTimeline(*dir, now, *stale, *limit, filter)
+	if !explicitDir {
+		r.Device = deviceName()
+	}
 	if *asJSON {
 		enc := json.NewEncoder(e.stdout)
 		enc.SetIndent("", "  ")
@@ -855,7 +859,9 @@ func describeDelivery(d report.Delivery) string {
 }
 
 func printTimeline(w io.Writer, r timelineReport) {
-	fmt.Fprintf(w, "looptender incident timeline (offline, read-only)\nread at: %s; stale after %s\ncurrent control: %s (%s; source control.json)\n", r.ReadAt.Format(time.RFC3339), r.StaleAfter, r.Control.State, r.Control.Availability)
+	fmt.Fprintln(w, "looptender incident timeline (offline, read-only)")
+	printDevice(w, "device: %s\n", r.Device)
+	fmt.Fprintf(w, "read at: %s; stale after %s\ncurrent control: %s (%s; source control.json)\n", r.ReadAt.Format(time.RFC3339), r.StaleAfter, r.Control.State, r.Control.Availability)
 	if r.Control.UpdatedAt != nil {
 		fmt.Fprintf(w, "control saved at: %s (local timestamp)\n", r.Control.UpdatedAt.Format(time.RFC3339))
 	}

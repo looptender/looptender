@@ -12,6 +12,21 @@ The ordinary command resolves configured executable paths and runs supported age
 
 Text output starts with a verdict line after the header: `verdict: ready to start` (on a disabled loop), `verdict: held (paused)` and the like when a hold (stop requested, paused, awaiting a person, completed) means the loop sends nothing until `resume`, or `verdict: no problems found`, then what needs attention: `N to fix first (ids)` for errors, warnings to read, and how many checks are `[unavailable]` or `[unknown]`, which before a loop's first check is usually expected and under `--offline` is the checks that option skips. Every check line follows as before. `--json` is unchanged and has no verdict field.
 
+## What goes over the network
+
+On `main`, unreleased:
+
+| Command | What it sends |
+| --- | --- |
+| `status` | Nothing leaves this computer. It asks the loop's daemon at its loopback address. |
+| `validate` | Nothing. |
+| `doctor --offline` | Nothing. |
+| `doctor` | A name lookup of `github.com` for `host.session`, and the loop's [connectivity check](operations.md#network-outages): by default one `GET https://api.github.com/zen`. `network: {check: "off"}` stops both. It also asks the daemon and the [account router](design/router.md) at loopback addresses, and runs the agents' own programs (`--version`, login status, BB's read-only queries), which can make requests of their own. |
+
+Up to v0.5.0, `status`, `doctor --offline`, the panel and Studio also looked up
+`github.com`, whatever the loop's routes, to show whether names resolve. No
+request followed the lookup and no decision used it.
+
 ## What it checks
 
 - Configuration and fallback parsing/validation, task-file readability, state/control/health readability, and private-file Unix mode bits. Separate read-only OS checks inspect runtime path access on macOS/Linux/Windows and ACL metadata on Linux/macOS/Windows as described below. Doctor does not print task text or control notes or change permissions. Full ACL privacy evaluation is unavailable.
@@ -19,7 +34,9 @@ Text output starts with a verdict line after the header: `verdict: ready to star
 - BB thread identity from structured JSON, including explicit not-found, archived, and deleted results. A missing ID, mismatched ID, malformed JSON, or failed query is unverified. The configured primary differing from the caller's `BB_THREAD_ID` produces a warning; doctor never transfers the loop.
 - Where a BB thread works (v0.3.0): `agent.<id>.workspace` compares the working directory BB reports for a verified thread with the loop's `progress.repositories` and every worktree registered in them (`git worktree list --porcelain`, read-only). It is `ok` when the directory is inside one, `warning` when it is outside all of them, and `unavailable` with no progress repositories, an unverified thread, offline mode, or a repository whose worktrees cannot be listed. It only warns and never changes the exit status: an agent may work somewhere else on purpose. The warning catches a thread whose BB environment is a checkout of a different repository, so its work is invisible to progress detection. Paths are compared internally and never printed. Limitation: the comparison is case-sensitive after resolving symbolic links, so on a case-insensitive disk (the macOS default) a BB path and a configured path that spell the same folder with different letter case give a false `warning`.
 - Explicit headless account-directory overrides for existence and absolute paths. Account directory values and all other environment values are withheld. Directory existence does not verify credentials, subscription identity, or independent quota. Inherited account selection is reported as unverified.
+- For a loop with a metered route, whether a Claude Code program that failed this device's version check is still used here or on `PATH`: `routes.claude_versions`, a warning, absent when none is found (unreleased). To compare SHA-256 values it reads the registered loops' configurations, the account list and those program files, and shows none of their paths ([details](api-routes.md#when-doctor-stops-naming-a-failure)).
 - Billing variables a headless Claude Code or Codex turn would inherit: `agent.<target>.environment.<name>`, an `ok` notice for a Claude Code variable Looptender removes, a warning for a Codex key, and a routing notice for `ANTHROPIC_BASE_URL`, from the running supervisor's recorded names when it answers, names only ([details](#billing-variables-a-headless-turn-would-inherit)).
+- The default Claude Code login of a route that names no account folder: `agent.<target>.default_login` warns when its `settings.json` shows it is paid or cannot be read ([details](#the-default-claude-code-login)).
 - Whether a headless Claude Code or Codex route has a permission to edit files: `agent.<target>.permission` ([details](#permission-to-edit-files-unreleased)).
 - Whether a headless route's agent can run the looptender commands in the wake policy: `agent.<target>.allow_list` for Claude Code ([details](#allow-list-for-looptender-commands-unreleased)) and `agent.<target>.completion` for Codex ([details](#codex-and-looptender-complete-unreleased)).
 - Whether new sessions on a headless Codex route are given the loop's request folder, which they need to ask for a person or say the loop is finished: `agent.<target>.request_folder` ([details](native-lanes.md#the-request-folder-of-a-codex-loop-unreleased), unreleased). It warns when the folder is withheld or the route sets the read-only sandbox. It reads the configuration and the folder, and does not ask Codex.
@@ -37,7 +54,7 @@ Checks have stable IDs and one of four statuses:
 
 Exit status is **1** if any check is `error`, **0** otherwise, and **2** for invalid flags. Exit 0 may include warnings and unavailable checks; scripts must inspect the report for their own readiness requirements. Invalid configuration also produces a JSON report when `--json` is requested. Parser errors and raw command output are withheld because they can contain private values.
 
-JSON has `schemaVersion: 1`, `version` (this doctor's binary), `checkedAt`, `staleAfter`, `nextCheck`, and `checks`. With valid configuration it also identifies the loop, recorded target, configured target agent and quota group, readable control state, and last recorded check when available. Each check has `id`, `status`, `message`, and an optional `fix`. Treat IDs and statuses as machine fields; messages are explanatory text. No credentials, environment maps, prompts, or control notes are included.
+JSON has `schemaVersion: 1`, `version` (this doctor's binary), `device` (this machine's own name, also a line in the text; absent when it cannot be read), `checkedAt`, `staleAfter`, `nextCheck`, and `checks`. With valid configuration it also identifies the loop, recorded target, configured target agent and quota group, readable control state, and last recorded check when available. Each check has `id`, `status`, `message`, and an optional `fix`. Treat IDs and statuses as machine fields; messages are explanatory text. No credentials, environment maps, prompts, or control notes are included.
 
 <a id="cursor-diagnostics"></a>
 
@@ -224,7 +241,26 @@ Every Claude Code session Looptender starts, and the Cortex turn audit's `claude
 
 Only the variable's name is shown, in text and JSON, never its value, length or any part of it. The check never changes the exit status, removes nothing from any environment itself, changes no route and never holds a loop. For a Codex route, the fix is to unset the variable where supervision starts; for a service, first remove it from the service manager's environment (`launchctl unsetenv` on macOS, `systemctl --user unset-environment` on Linux, and from `~/.config/environment.d` if it is set there, or it returns at the next login); then restart supervision. A route's own `env` is edited in the configuration.
 
-Not checked: archived loops, disabled fallbacks, and every route kind other than headless Claude Code and Codex: BB routes (a BB thread runs in BB's environment), Grok Build (its own API-key variable is not checked here), Antigravity, sessionpipe, process and defined agents. Not covered for Claude Code and Codex: `OPENAI_API_KEY`, which the Codex source reads only for `codex login`, not as a turn credential (not verified against a live Codex); `CODEX_ACCESS_TOKEN`, which Codex reads before the route's stored login, and `CLAUDE_CODE_OAUTH_TOKEN`, both subscription or workspace tokens rather than metered keys, though either can select a different identity from the route's account directory; `ANTHROPIC_IDENTITY_TOKEN`, `ANTHROPIC_IDENTITY_TOKEN_FILE` and `ANTHROPIC_WORKSPACE_ID`, which do not turn on federation without the two variables above; `ANTHROPIC_CUSTOM_HEADERS`, which can carry an authorization header, though its effect on billing is not documented; a Codex `model_providers` entry's `env_key` and Claude Code's `apiKeyHelper`, which are settings files doctor does not read here. There is no way to acknowledge a warning: the daemon's recorded set is what doctor reports.
+Not checked: archived loops, disabled fallbacks, and every route kind other than headless Claude Code and Codex: BB routes (a BB thread runs in BB's environment), Grok Build (its own API-key variable is not checked here), Antigravity, sessionpipe, process and defined agents. Not covered for Claude Code and Codex: `OPENAI_API_KEY`, which the Codex source reads only for `codex login`, not as a turn credential (not verified against a live Codex); `CODEX_ACCESS_TOKEN`, which Codex reads before the route's stored login, and `CLAUDE_CODE_OAUTH_TOKEN`, both subscription or workspace tokens rather than metered keys, though either can select a different identity from the route's account directory; `ANTHROPIC_IDENTITY_TOKEN`, `ANTHROPIC_IDENTITY_TOKEN_FILE` and `ANTHROPIC_WORKSPACE_ID`, which do not turn on federation without the two variables above; `ANTHROPIC_CUSTOM_HEADERS`, which can carry an authorization header, though its effect on billing is not documented; a Codex `model_providers` entry's `env_key` and Claude Code's `apiKeyHelper`, which are in settings files this check does not read ([the default login](#the-default-claude-code-login) and [route billing](#route-billing) read Claude Code's). There is no way to acknowledge a warning: the daemon's recorded set is what doctor reports.
+
+## The default Claude Code login
+
+A headless Claude Code route that names no account folder runs on the default login. If `settings.json` in that folder sets an API key, a key helper or a custom endpoint, the loop can be billed per use while its route says subscription. Doctor reads the file with the check [owned schedules](schedules.md#a-route-on-the-default-claude-code-login) use, for the primary and each enabled fallback, and adds `agent.<target>.default_login`:
+
+| Finding | Status |
+| --- | --- |
+| The settings show a paid login or a custom endpoint | `warning`, with the loop, the route and what to remove |
+| `settings.json` or the folder cannot be read | `warning` |
+| `CLAUDE_CONFIG_DIR` is empty or not an absolute path where supervision started or in the route's `env` | `warning`: doctor cannot tell which folder that is |
+| The running supervisor uses a folder this shell does not | `unavailable`: doctor cannot tell, and reads no other folder |
+| The route runs in a BB thread on Claude Code | `unavailable`: the folder comes from BB's environment |
+| No `settings.json`, no folder yet, or nothing paid | no line |
+
+Routes of the loop that share a finding share one line, named after the first of them. Doctor checks one loop at a time, so another loop on the same folder shows the warning in its own report; correct the folder once.
+
+**Which folder.** A loop's session gets the supervisor's environment plus the route's `env`: the folder is the one `CLAUDE_CONFIG_DIR` names there, or `.claude` in the home folder. A service often has no `CLAUDE_CONFIG_DIR` although a shell has one. The running supervisor therefore reports which folder it uses, as a keyed digest on the local diagnostic channel, never as a path, and doctor compares it with `~/.claude` and with the folder of its own shell. When no supervisor answers, with `--offline`, or when the supervisor's build does not report the folder, doctor says it cannot tell. It then reads the folder a check started from its own shell would use, and says so: a paid or unreadable one is a `warning`, otherwise the line is `unavailable`.
+
+This is a warning only. Loops, routing, `validate`, holds, sends and the exit status are unchanged. No value from the file and no folder path is shown. The address [subscription switching](accounts.md) writes is accepted. Not seen: a Console login Claude Code stores itself, a project's `.claude/settings.json` and managed settings. Codex files are not read.
 
 ## Recent history is not scheduler health
 
@@ -458,6 +494,8 @@ keepgoing timeline --state-dir /private/example-loop --json
 `timeline` is always offline. It reads only `incidents.json`, `deliveries.json` and a bounded projection of `control.json` from the selected directory. With `-c` (default `looptender.yaml`, or `keepgoing.yaml` when only that is in the working directory), normal config loading locates `state_dir`; `--state-dir` skips config/task/fallback loading entirely. Do not supply both. It never queries providers, scheduler APIs, daemon endpoints, CI, subprocesses or Git, acquires writer locks, creates state directories, or changes controls/history. There is no `--now`, resend or repair mode.
 
 The text view first shows current saved flags, then retained evidence summaries and chronological events. It answers what was last **recorded**: a check, an active observation (which may include retries), a send-related action, a transition into a hold, held checks, and failed/unconfirmed notifications. An action/outcome is not proof that a message was sent or work succeeded. A last historical hold is deliberately not attributed as the cause of current flags: intervening changes, missing records, retargeting or reused directories can break that link. The hold event includes recorded cause and decision inputs where available, such as spent re-prompts and configured thresholds. It does not rerun the decision engine or invent missing reasons.
+
+With `-c`, the text names the [device](glossary.md#naming-the-device) under its heading and JSON has an optional `device`. With `--state-dir` neither does, because the records may be a copy from another machine.
 
 JSON schema 10 (v0.2.0 prints schema 6; schema 7 added the route-list kinds, schema 9 the `return` kind and schema 10 daemon lifecycle/refused-check kinds; v0.1.3–v0.1.5 print schema 1 without `filter`, `retention`, event `kinds`, the `target_moves` layer or the target-move and limit-wait summaries) includes:
 

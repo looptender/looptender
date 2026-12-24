@@ -225,6 +225,7 @@ func (h *routerHandler) Status() channel.Status {
 		if e.DefaultLogin {
 			sub.DefaultLogin = routerDefaultLoginStatus(h.Router.DefaultLogin())
 			sub.DefaultLogin.HeldUnsaved = sub.DefaultLogin.Held != nil && h.restrictionUnsaved(core.DefaultLoginKey)
+			sub.DefaultLogin.Disagrees = h.Router.DefaultLoginDisagrees(id)
 		}
 		if r, ok := readings[id]; ok {
 			sub.ReadAt, sub.ServedAt = r.ReadAt, r.ServedAt
@@ -614,6 +615,9 @@ func routerDefaultLoginText(d channel.DefaultLoginStatus) string {
 	text := "the default login (~/.claude) is this account as stated by a person, not checked"
 	for _, w := range d.Windows {
 		text += fmt.Sprintf(", %s %.0f%%", w.Name, w.UsedPercent)
+	}
+	if d.Disagrees {
+		text += "; readings disagree, check the default login mark"
 	}
 	switch {
 	case d.Held != nil:

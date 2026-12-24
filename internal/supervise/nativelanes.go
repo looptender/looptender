@@ -10,7 +10,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
-	"github.com/looptender/looptender/internal/state"
 )
 
 var LaneStartAdmitted = func() bool {
@@ -22,18 +21,10 @@ func (t *tick) startRequestedLanes(ctx context.Context) {
 	if _, exists, err := nativelane.Load(t.loop.StateDir); err != nil || !exists {
 		return
 	}
-	spent := func(route string) time.Time {
-		u, err := state.LoadUsageLimit(t.loop.StateDir)
-		if err != nil {
-			return time.Time{}
-		}
-		until, _ := nativelane.WindowSpent(u, route, t.now)
-		return until
-	}
 	results, err := nativelane.StartRequested(ctx, t.loop.StateDir, t.loop.Name, nativelane.RouteResolver(t.cfg), nativelane.StartDeps{
 		Deps:         nativelane.Deps{Now: func() time.Time { return t.now }, Git: nativelane.RunGit, Start: nativelane.StartHeadless},
 		Admitted:     func() bool { return LaneStartAdmitted() && t.controlAdmitsLanes() && t.claimAdmitsLanes() },
-		SpentUntil:   spent,
+		SpentUntil:   func(route string) (time.Time, error) { return nativelane.SpentUntil(t.loop.StateDir, route, t.now) },
 		AllowedRepos: nativelane.LoopRepos(t.cfg),
 		OwnFolders:   t.cfg.Loop.LanesOwnFoldersOnly,
 		Agreement:    func() prompt.WorkingAgreement { return prompt.WorkingAgreementObserver(t.loop.StateDir) },

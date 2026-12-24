@@ -153,6 +153,7 @@ type SendRow struct {
 }
 
 type Summary struct {
+	Device    string        `json:"device,omitempty"`
 	ID        string        `json:"id"`
 	Level     string        `json:"level"`
 	Extras    []string      `json:"extras,omitempty"`

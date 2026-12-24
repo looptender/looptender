@@ -345,7 +345,7 @@ func requestSpawn(r Request, now time.Time, steps requestSteps) (SpawnRequest, e
 	if f.HasReservedLane() {
 		return SpawnRequest{}, errors.New("native lanes: this loop has a lane named requests or refused, so it cannot take lane requests")
 	}
-	if err := CheckRoute(r.Agent, f.Provider()); err != nil {
+	if err := f.CheckLaneRoute(r.StateDir, r.Agent); err != nil {
 		return SpawnRequest{}, err
 	}
 	fi, err := os.Lstat(RequestsDir(r.StateDir))
@@ -409,7 +409,7 @@ type Started struct {
 type StartDeps struct {
 	Deps
 	Admitted     func() bool
-	SpentUntil   func(route string) time.Time
+	SpentUntil   func(route string) (time.Time, error)
 	AllowedRepos []string
 	OwnFolders   bool
 	Agreement    func() prompt.WorkingAgreement
@@ -491,6 +491,11 @@ func StartRequested(ctx context.Context, stateDir, loop string, resolve Resolver
 		if !d.Admitted() {
 			break
 		}
+		spentUntil, err := d.SpentUntil(req.Route)
+		if err != nil {
+			out = append(out, refuse(stateDir, req, now, strings.TrimPrefix(err.Error(), "native lanes: ")))
+			continue
+		}
 		agent, ok := resolve(req.Route)
 		if !ok {
 			out = append(out, refuse(stateDir, req, now, fmt.Sprintf("route %s is no longer the primary or an enabled candidate of this loop", req.Route)))
@@ -509,7 +514,7 @@ func StartRequested(ctx context.Context, stateDir, loop string, resolve Resolver
 			agreement = d.Agreement()
 		}
 		lane, err := Spawn(ctx, Request{StateDir: stateDir, Loop: loop, ID: req.ID, Route: req.Route, Agent: agent,
-			Repo: req.Repo, Base: req.Base, Branch: req.Branch, PromptText: req.Prompt, SpentUntil: d.SpentUntil(req.Route), OwnFolders: d.OwnFolders, Agreement: agreement}, deps)
+			Repo: req.Repo, Base: req.Base, Branch: req.Branch, PromptText: req.Prompt, SpentUntil: spentUntil, OwnFolders: d.OwnFolders, Agreement: agreement}, deps)
 		switch {
 		case lane.ID != "":
 			_ = removeRequest(stateDir, req.ID+requestSuffix)

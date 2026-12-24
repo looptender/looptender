@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "enabled": true,
+  "maxActive": 2,
+  "maxPerDay": 4,
+  "lanes": [
+    {
+      "id": "docs",
+      "loop": "headless-lanes",
+      "route": "primary",
+      "adapter": "claude",
+      "backend": "headless",
+      "repo": "/fictional/upgrade/lanes-project",
+      "base": "HEAD",
+      "branch": "lt/docs",
+      "worktree": "/fictional/upgrade/loops/headless-lanes/state/native-lanes/docs/worktree",
+      "spawnedAt": "2026-12-24T00:28:27.392318Z",
+      "state": "no_handoff",
+      "settledAt": "2026-12-24T00:28:27.494378585Z",
+      "announcedAt": "2026-12-24T00:28:27.528348Z"
+    }
+  ]
+}

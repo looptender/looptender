@@ -265,7 +265,8 @@ func TestInitACPRefusesIncompatibleOptionsWithoutWrites(t *testing.T) {
 		{"registry without agent", []string{"--agent", "acp", "--acp-registry", "reg.json"}, "must be given together"},
 		{"agent without registry", []string{"--agent", "acp", "--acp-agent", "example"}, "must be given together"},
 		{"acp flag on codex", []string{"--agent", "codex", "--acp-command", "example-acp-agent"}, "apply only to --agent acp"},
-		{"fallback refused", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--fallback", "codex:other"}, "does not support --fallback"},
+		{"fallback in the primary's quota group", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--group", "shared", "--fallback", "codex:shared"}, "shares quota group"},
+		{"acp as a fallback", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--fallback", "acp:other"}, "fallback must be claude or codex"},
 		{"routes standard refused", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--routes", "standard"}, "--routes standard covers bb, claude and codex loops"},
 		{"account dir refused", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--account-dir", "/tmp/example"}, "does not support --account-dir"},
 		{"model refused", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--model", "example-model"}, "does not support --model"},
@@ -286,5 +287,86 @@ func TestInitACPRefusesIncompatibleOptionsWithoutWrites(t *testing.T) {
 				t.Fatal("refused init wrote files")
 			}
 		})
+	}
+}
+
+func acpFallbackLookup(t *testing.T) func(string) (string, error) {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func(name string) (string, error) {
+		if name == "example-acp-agent" || name == "codex" {
+			return self, nil
+		}
+		return "", exec.ErrNotFound
+	}
+}
+
+func requireACPLoopWithOneCodexFallback(t *testing.T, path, group string) *config.Config {
+	t.Helper()
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Loop.Adapter != "acp" || cfg.Loop.Probe.Kind != "acp" || cfg.Loop.SwitchBack.Enabled {
+		t.Fatalf("loop = %+v", cfg.Loop)
+	}
+	if cfg.FallbackSet == nil || len(cfg.FallbackSet.Candidates) != 1 {
+		t.Fatalf("fallbacks = %+v, want only the one named", cfg.FallbackSet)
+	}
+	if c := cfg.FallbackSet.Candidates[0]; c.Adapter != "codex" || c.Group != group || c.Probe.Kind != "codex" {
+		t.Fatalf("fallback = %+v", c)
+	}
+	return cfg
+}
+
+func TestInitACPAddsOnlyTheNamedFallback(t *testing.T) {
+	f := newSetupFixture(t)
+	args := append(f.args(), "--agent", "acp", "--acp-command", "example-acp-agent", "--fallback", "codex:other")
+	var out, errOut bytes.Buffer
+	if code := setupLoop(env{context.Background(), &out, &errOut}, args, strings.NewReader(""), acpFallbackLookup(t)); code != 0 {
+		t.Fatalf("setup %d: %s", code, &errOut)
+	}
+	cfg := requireACPLoopWithOneCodexFallback(t, filepath.Join(f.destination, config.FileName), "other")
+	if !reflect.DeepEqual(cfg.Loop.Errors.FailoverOn, []string{"rate_limit"}) {
+		t.Fatalf("failover_on = %v", cfg.Loop.Errors.FailoverOn)
+	}
+}
+
+func TestInitACPGuidedFallbackAnswerIsAccepted(t *testing.T) {
+	f := newSetupFixture(t)
+	args := []string{"--name", "example-loop", "--project", f.project, "--directory", f.destination, "--task", "Fictional task", "--with-goal=false", "--agent", "acp", "--acp-command", "example-acp-agent"}
+	answers := "\n\n\n\ncodex\n\nother\n" + strings.Repeat("\n", 20)
+	var out, errOut bytes.Buffer
+	if code := setupLoop(env{context.Background(), &out, &errOut}, args, strings.NewReader(answers), acpFallbackLookup(t)); code != 0 {
+		t.Fatalf("wizard %d: %s\n%s", code, &errOut, &out)
+	}
+	requireACPLoopWithOneCodexFallback(t, filepath.Join(f.destination, config.FileName), "other")
+}
+
+func TestFallbacksAddAcceptsAnACPPrimary(t *testing.T) {
+	f := newSetupFixture(t)
+	lookup := acpFallbackLookup(t)
+	var out, errOut bytes.Buffer
+	if code := setupLoop(env{context.Background(), &out, &errOut}, append(f.args(), "--agent", "acp", "--acp-command", "example-acp-agent"), strings.NewReader(""), lookup); code != 0 {
+		t.Fatalf("setup %d: %s", code, &errOut)
+	}
+	path := filepath.Join(f.destination, config.FileName)
+	if code := fallbacksAdd(env{context.Background(), &out, &errOut}, []string{"-c", path, "--non-interactive", "--agent", "codex", "--group", "other"}, strings.NewReader(""), lookup, nil); code != 0 {
+		t.Fatalf("fallbacks add %d: %s", code, &errOut)
+	}
+	requireACPLoopWithOneCodexFallback(t, path, "other")
+}
+
+func TestInitNoticesStateWhatFallbacksNeed(t *testing.T) {
+	for name, tc := range map[string]struct{ notice, need string }{
+		"acp":         {initACPNotice, "Fallbacks and switch-back need an agent that advertises the ACP quota capability"},
+		"antigravity": {initAntigravityNotice, "Fallbacks and switch-back need antigravity.model"},
+	} {
+		if !strings.Contains(tc.notice, tc.need) || strings.Contains(tc.notice, "fallbacks, switch-back") {
+			t.Errorf("%s notice = %q", name, tc.notice)
+		}
 	}
 }
