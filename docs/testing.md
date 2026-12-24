@@ -2632,23 +2632,37 @@ version question included, with an
 empty environment, a scratch home and account folder, and an `apiKeyHelper` that
 prints a fictional key. `sandbox-exec` refuses every connection except the one
 to that endpoint, name lookups included. It also refuses reads of your home
-folder, the `security` command, and direct calls to the keychain services, which
-do not go through that command. The first test proves
+folder, the `security` command, direct calls to the keychain services, which do
+not go through that command, and the system programs that could open an address
+outside the sandbox (`open`, `osascript`, `launchctl`). The first test proves
 the connection rule with a connection that must fail and one that must work, and
 the keychain rule by asking for an item that does not exist: without the rule the
-keychain answers "not found", with it the keychain cannot be asked. It takes about five minutes, because Claude Code
+keychain answers "not found", with it the keychain cannot be asked. That question
+goes through `osascript`, which only the test's own copy of the rules allows. It
+takes about five minutes, because Claude Code
 retries a 401 and a 403 for that long. Looptender subtracts a resumed session's earlier total only for the Claude Code
 versions in `claudeSessionTotalVersions`
 (`internal/adapter/runner/claude.go`). To add one, point
 `LOOPTENDER_DEVICE_CLAUDE` at that version's program, run every `TestDevice`
-test, and add the version only if they all pass. While they run, the tests that
-depend on the list treat the version under test as listed, so a new version can
-pass. One then takes it off again and checks that a resumed turn is counted in
-full.
+test, and add the version only if they all pass. While they run, the tests
+treat the version under test as checked, so a new version can pass. One then
+takes a turn without that, with the version off the list and no device record,
+and checks that it is counted in full.
 
 2026-12-22, macOS arm64: Claude Code 2.1.354 (the installed program) and 2.1.355
 (unpacked from the official npm package, its published integrity checked) passed
 all four `TestDevice` tests and were added. No provider was contacted.
+
+`looptender metered check-version` runs the same cases, except the failure
+statuses and the refusal: both use `internal/adapter/runner/claude_check.go`.
+`TestTheCheck...` and its neighbours in `claude_check_darwin_test.go` run that
+code in the real macOS sandbox with a stand-in program (the test binary under
+another name), so they need no Claude Code and are not opt-in. They cover a
+program that passes, one that fails each case, one that tries another
+connection, one that is stopped and one that changes. They run on macOS only, so
+a draft pull request, which skips the Mac jobs, does not run them. If a change
+alters what the cases ask of Claude Code, raise `ClaudeCheckRevision` in
+`internal/config/claude_versions.go`: passes from another revision stop counting.
 
 ## Offline packaging and upstream canary checks in CI (unreleased)
 
