@@ -466,6 +466,56 @@ decoders or commands. See the [frozen case](#damaged-control-freeze-fixtures-v04
 
 Mutations that fail these: a hold saved after its report instead of before, a damaged `state.json` read as a new loop, and a damaged `health.json` read as empty.
 
+**Lanes and schedules (unreleased).** The same damage, and kills around a
+lane start, on the records added since the table above was written. The lane
+is a stand-in Codex lane requested through a request file. The scheduled run
+is a stand-in Claude Code session. No real agent, account or provider is used.
+
+| Killed | Afterwards | |
+| --- | --- | --- |
+| the check, after a requested lane's turn started and before its outcome was saved (`TestFaultKilledLaneStart`) | the lane stays `unknown`, its turn ran once, three later checks never start it again, and it keeps its `--max-active` slot | enforced |
+| the check, after the lane was recorded and before its turn started | the lane stays `unknown` and never runs; the request left behind is refused as a lane that already exists | enforced |
+| the check, before the lane was recorded | nothing runs; the request is refused because its lane folder exists | enforced |
+| `schedule tick`, while its session runs (`TestFaultKilledScheduleRun`) | the run is `unknown`, holds its schedule and is not run again by three later passes | enforced |
+
+The first case is placed by holding the lock on the lanes record from the
+test until the turn has started, so the check cannot save the outcome before
+it is killed.
+
+| Damaged | Check or pass | `status` | Other commands |
+| --- | --- | --- | --- |
+| `native-lanes/lanes.json` (`TestFaultDamagedLanesRecord`) | exits 0, sends nothing (`child status unverified`), starts no lane and names the file in a warning | works and names the file | `pause` works; `lanes list` and `lanes disable` exit 1 and name the file |
+| a lane request file (`TestFaultDamagedLaneRequest`) | left alone while the loop is held; otherwise refused by name, removed and never started, as [documented](native-lanes.md#a-codex-coordinator-requests-the-supervisor-starts) | works and counts it as requested | `pause` works; `lanes list` names the file, then shows the refusal |
+| `schedules.json`, which also holds every run record (`TestFaultDamagedSchedules`) | `schedule tick` exits 1, runs nothing and names the file | no loop reads it | `schedule list`, `show`, `history`, `enable`, `disable`, `run-now` and `reconcile` exit 1 and name the file |
+
+The damaged bytes of `lanes.json` and `schedules.json` are unchanged after
+every command. Once a good copy is put back, the unknown lane or run still
+holds, and work that was waiting starts once.
+
+Mutations that fail these: a damaged `lanes.json` or `schedules.json` read as
+an empty record, a lane saved as `running` before its turn starts, no check
+for an existing lane ID, an interrupted scheduled run requested again, and an
+unreadable request skipped without a refusal.
+
+**Records not covered here.** Other records that a check, `status`, `pause`,
+`stop` or the schedule executor reads, from reading the source on 2026-12-24. "Covered elsewhere" means a package test damages the record, not
+that it goes through the cases above. "No damage test found" means a search
+of the tests found none.
+
+| Record | Covered elsewhere | No damage test found |
+| --- | --- | --- |
+| Controls and holds | `archive.json`, `assignments.json`, `goal.json`, `own-question.json`, `person-threads.json`, `move-request.json`, `provider-restrictions.json`, session and project claims | `wait.json`, `await-user.request` (only its size limit) |
+| What a person or another loop left | `replies.json`, `pairs.json`, the away state (`state.json` in the away folder), `queue.jsonl` | `loop-messages.json`, `permissions.jsonl`, `permission-gaps.json`, `forwards-unrecorded.json`, `inbox.jsonl` |
+| Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `usage-limit.json`, `metered-approvals.json`, `model-step.json` and its setting and note, `usage-watch.json` and its setting, `admission.json`, `agreement-sent.json`, `host-episode.json`, `turned-away.json` |
+| Lanes | `bb-successor-lanes.json`, `lane-models.json`, `lane-progress.json`, `lane-slots.json`, `lane-titles.json` | `request-seen.json`, `spawn.json`, `bb-lanes.json` |
+| Kept mainly for display | `activity-rollup.json`, `probe-history.json`, `usage-ledger.json`, `wake-cache.json`, `error-evidence.json`, `unrecognized-shapes.json`, `route-account.json` | |
+| Schedule executor | the standard route list | |
+
+Two of these are known to read damage as absence. A damaged
+`request-seen.json` is replaced, so the 24 hours restart from the next
+sighting; the date in the request still limits it. A damaged
+`usage-limit.json` gives a requested lane's start no spent window to refuse.
+
 **Setup checks.** A fault scenario's setup relies on its first check to wake the session, and confirms it did (`setupWake`): action `wake` and one message to the session. A check that found the provider retry state unverified could not read what the stand-in `bb` serves (a `thread log` that failed gives exactly that), which is the host or the harness and not the step under test: it is run again a minute later, up to three checks in all, and then fails as `ENVIRONMENT FAILURE`. Any other answer fails the setup at once as `SETUP FAILURE`, with what the check said. The stand-in's `fail.<command>` file makes the next N calls of `bb thread <command>` fail, which is how `TestSetupWakeRunsAgainAfterAFailedRead` proves the retry.
 
 **External-command timeouts** (`TestCommandTimeoutFaults` in `internal/scenario/command_timeout_faults_test.go`, [#1326](https://github.com/looptender/looptender/pull/1326)). Runs the built binary against stand-in fixtures that hang each external command past its time limit: BB observe (`bb thread show`, including preserving a stop hold), BB send (`bb thread tell`), fallback probes, Git progress fingerprinting and webhook reporting, asserting bounded completion, preserved holds and no duplicate sends or reports.
