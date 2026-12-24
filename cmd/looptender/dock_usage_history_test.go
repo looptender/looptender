@@ -233,8 +233,14 @@ func TestDeviceMissingHistoryKeepsIndependentRecords(t *testing.T) {
 	if !slices.Contains(dockUsageLoopOf(dockUsageInput{Status: &recorded}).Window, "No session resets this week.") {
 		t.Error("lost recorded zero resets")
 	}
-	if !reflect.DeepEqual(absent.Savings, recorded.Savings) || !reflect.DeepEqual(absent.NoProgress, recorded.NoProgress) {
-		t.Error("missing history changed status semantics")
+	if absent.Savings.Sends.Reason != "record_missing" || absent.Savings.History.Reason != "record_missing" {
+		t.Errorf("missing history sends = %+v, history = %+v", absent.Savings.Sends, absent.Savings.History)
+	}
+	if recorded.Savings.Sends.Reason == "record_missing" || recorded.Savings.History.Reason == "record_missing" {
+		t.Errorf("recorded history sends = %+v, history = %+v", recorded.Savings.Sends, recorded.Savings.History)
+	}
+	if !reflect.DeepEqual(absent.Savings.SpacedWakes, recorded.Savings.SpacedWakes) || !reflect.DeepEqual(absent.NoProgress, recorded.NoProgress) {
+		t.Error("missing history changed independent records")
 	}
 	if err := os.WriteFile(filepath.Join(dir, incident.FileName), []byte("broken"), 0600); err != nil {
 		t.Fatal(err)

@@ -516,7 +516,12 @@ If the retained silent checks or sends exceed the supported integer range,
 `withheldWakes`, `checksSentNothing`, `sends` and `estimate` report
 `count_out_of_range` and omit their counts. The journal can still be
 read, so history, resets and context keep their own coverage. A failed
-journal read gives `record_unreadable`. Version 1 readers should check
+journal read gives `record_unreadable`. In unreleased source, when
+`incidents.json` is missing but the saved state or the daily summary shows
+that the loop has run checks, the counts, resets and estimate read
+unavailable with `record_missing`. A loop that has never run a check has no
+such file either: its counts are zero and `last check` says `never`. If every
+record is gone, `status` cannot tell the two apart. Version 1 readers should check
 `availability` and treat unfamiliar reasons as explanations of that state.
 
 `status --json` has the object `savings`, `version` 1: `period` (`from`, the start of the first UTC day, and `days`; it ends at status's `readAt`); `history` (`availability`, `reason` `record_unreadable`, `partial`, `partialReasons` from `history_pruned`, `history_dropped` and `collapsed_span`); `withheldWakes`, `spacedWakes` and `checksSentNothing`, each with `availability`, `reason`, `total`, `byReason` (`reason`, `count`, `text`) and `text`; `sends` (`availability`, `reason`, `total`, `byKind` of `kind` and `count`, `text`, `contextBlocks`, `contextBytes`); `contextNow` (`availability`, `reason`, `usedTokens`, `windowTokens`, `estimated`, `readAt`, `ageSeconds`, `text`); `resets` (`availability`, `partial` in unreleased source, `items` of `at`, `by`, `before` and `after` readings, `text`); `estimate` (`label` always `estimate`, `availability`, `reason` `consumption_not_measured`, `no_readings`, `count_out_of_range` or `record_unreadable`, `baseline`, `withheldWakes`, `lowestReading`, `highestReading`, `estimated`, `text`); and `lines`, the text status prints. The version-1 `estimate` object remains compatible but its availability is always `unavailable`; deprecated optional `lowTokens` and `highTokens` are omitted. Context ranges and withheld counts in that object remain occupancy/count metadata, not a savings estimate. A total that could not be counted is absent, not zero. The panel's Usage page words it in counted sentences ([Usage](dock.md#what-the-page-shows)) and computes nothing of its own.
