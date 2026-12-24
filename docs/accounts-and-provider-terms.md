@@ -58,7 +58,7 @@ The exact code and test evidence for every statement below is in
 - **Studio expiry check.** Studio's Accounts page may read a Codex `auth.json`
   (and, off macOS, Claude Code's `.credentials.json`) solely to decode whether
   the login file is present or expired; it keeps, logs or sends nothing from the
-  file.
+  file. On Windows it reads no login file.
 - **Model requests over Looptender's own connection.** Looptender sends a model
   request over its own connection **only** when the opt-in account router's
   front forwards a pointed session's request to that provider's fixed upstream

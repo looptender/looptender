@@ -426,26 +426,43 @@ a fictional path such as `/example/project` is not absolute on Windows. In five,
 the test compared Git's `C:/...` with `C:\...`. Tests now build such paths with
 `internal/testpath`: `testpath.Abs("/example/project")` is unchanged on macOS and
 Linux and gains a drive on Windows. Use it wherever a path must be absolute.
-With that, 83 of the 87 pass on Windows. Three go on to fail a file mode check,
+With that, 83 of the 87 pass on Windows. Three went on to fail a file mode check,
 and one needs an accounts catalog that v0.5.0 wrote on Windows.
 
 Fourteen of the 20 defect failures had one cause: a cleared record stayed
 unreadable, because its `.present` marker was left behind. That is fixed, and all
 14 pass on Windows.
 
-The remaining POSIX assumptions are about file modes, signals, program names
-without `.exe`, unescaped paths in JSON, and removing an open file. Skip a test
-on Windows only for a behaviour documented as unsupported, and name it in the
-skip message.
+Twenty-six tests assumed POSIX file modes: 23 counted as such in that run, and
+the three above. Use `internal/testaccess` in place of a mode check:
+
+- `testaccess.Private(t, path)` checks for exactly `0600` or `0700` on macOS and
+  Linux. On Windows it reads the access list, and fails when the path grants
+  anyone more than its folder does.
+- `testaccess.ReadOnlyFolder(t, dir)` makes a folder refuse new, removed and
+  renamed files. On Windows it adds deny rules, and gives up the restore
+  privilege while they stand. An administrator's shell, such as Git Bash on a
+  hosted runner, can pass that privilege on, and it overrides the rules.
+
+With that, 25 of the 26 pass on Windows and one is skipped. Of the seven tests of
+undocumented refusals, two pass and five are skipped, each naming the
+[page that says it is not supported](windows.md#not-supported-on-windows). Four
+subtests are skipped in the same way. Both counts are from
+[one hosted run](https://github.com/looptender/looptender/actions/runs/51647093951)
+of those tests only; the whole suite has not run again.
+
+The remaining POSIX assumptions are about signals, program names without
+`.exe`, unescaped paths in JSON, and removing an open file. Skip a test on
+Windows only for a behaviour documented as unsupported, and name it in the skip
+message.
 
 A weekly run needs, in this order:
 
 1. The remaining failures fixed, or listed by exact test name so that a new
    failure and an unexpected pass both fail the run.
-2. The seven undocumented refusals documented or supported.
-3. A scheduled workflow outside the required checks, with an LF checkout and
+2. A scheduled workflow outside the required checks, with an LF checkout and
    the `PATH` a default Git for Windows install gives, which has no `sh`.
-4. Separate jobs for `cmd/looptender`, the scenario suite, `internal/supervise`
+3. Separate jobs for `cmd/looptender`, the scenario suite, `internal/supervise`
    and the other packages. The tests alone took about 43 minutes in total.
 
 ## Fault injection (T3)

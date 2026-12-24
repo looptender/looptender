@@ -74,6 +74,9 @@ A request is refused when:
   either marker among its parents. This check is cooperative, like every other
   person-only step: it reads environment markers and the process chain, and a
   determined program could hide them;
+- the computer runs Windows. Looptender does not read project memory records
+  there, so it could not check or review the proposals. The request is refused
+  with "not supported on Windows" and nothing is recorded;
 - the loop only observes a session (`sessionpipe`) and never wakes it;
 - the loop names no project memory directory (`looptender memory-dir set`, or
   `cortex init` and setup);
