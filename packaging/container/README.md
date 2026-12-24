@@ -17,7 +17,7 @@ docker buildx build \
   .
 ```
 
-The builder stage uses `--platform=$BUILDPLATFORM` with Go `1.26.11` and compiles `./cmd/looptender` statically (`CGO_ENABLED=0`, `-trimpath`, `-ldflags "-s -w -X main.version=${VERSION}"`), matching the release build flags documented in [Testing](../../docs/testing.md#release-builds-without-cgo).
+The builder stage uses `--platform=$BUILDPLATFORM` with Go `1.27.5` and compiles `./cmd/looptender` statically (`CGO_ENABLED=0`, `-trimpath`, `-ldflags "-s -w -X main.version=${VERSION}"`), matching the release build flags documented in [Testing](../../docs/testing.md#release-builds-without-cgo).
 
 ## Run
 

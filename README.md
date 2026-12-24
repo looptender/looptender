@@ -24,13 +24,13 @@ Give your agent a task and a way to check the result. If the session goes idle h
 
 ## Install
 
-**macOS, Linux and Windows** · Download your platform’s archive and `checksums.txt` from the [v0.5.0 release](https://github.com/looptender/looptender/releases/tag/v0.5.0). [Verify the SHA-256 checksum](docs/releases/v0.5.0.md#unsigned-archives-and-the-checksum) before unpacking. The archives are unsigned and not notarized.
+**macOS, Linux and Windows** · Download your platform’s archive and `checksums.txt` from the [v0.5.0 release](https://github.com/looptender/looptender/releases/tag/v0.5.0). [Verify the SHA-256 checksum](docs/releases/v0.5.0.md#unsigned-archives-and-the-checksum) before unpacking. The archives are unsigned and not notarized. v0.5.0 runs on macOS 12 or newer; the next release needs macOS 13 or newer, as builds of `main` already do.
 
 If you’re [upgrading from v0.4.0](docs/releases/v0.5.0.md#upgrading-from-v040), stop supervision and back up your loops and accounts first.
 
 Put the unpacked executable on your `PATH`. Run `keepgoing version` to check for `v0.5.0`. Use `keepgoing` (`keepgoing.exe` on Windows) in place of `looptender` in the quick start.
 
-**Go 1.26.6 or newer** · Build the same release as `looptender`. Go builds report `dev`.
+**Go 1.26.6 or newer** (1.27.5 for `@main`) · Build the same release as `looptender`. Go builds report `dev`.
 
 ```sh
 go install github.com/looptender/looptender/cmd/looptender@v0.5.0

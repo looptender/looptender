@@ -8,6 +8,10 @@ How to install a release or a development build, and which name the executable h
 
 **Upgrading an existing installation?** Only v0.4.0 supports a direct upgrade to v0.5.0. Follow the [upgrade instructions](releases/v0.5.0.md#upgrading-from-v040) to stop supervision and back up your loops and accounts before replacing the executable. Saved state moves one way. For older releases, follow the [v0.4.0 upgrade notes](releases/v0.4.0.md#upgrading-from-v030) first.
 
+### macOS version
+
+v0.5.0 runs on macOS 12 or newer. The next release needs **macOS 13 or newer**, and so do current builds of `main`: they are built with Go 1.27, which no longer supports macOS 12. The menu app already needs macOS 13. On macOS 12, stay on v0.5.0.
+
 ### Release archive
 
 1. Download the archive for your platform (macOS, Linux or Windows) and `checksums.txt` from the [v0.5.0 release](https://github.com/looptender/looptender/releases/tag/v0.5.0).
@@ -22,7 +26,7 @@ The [package verification record](release-verification.md) identifies the paths 
 go install github.com/looptender/looptender/cmd/looptender@v0.5.0
 ```
 
-The Go command above installs the released v0.5.0 source as `looptender`; `@main` installs the current source the same way, and `@latest` selects the newest tagged release. v0.3.0 and later declare the module path `github.com/looptender/looptender`; v0.2.0 and earlier declared `github.com/connorburgess/keepgoing-agents`, which this command does not install.
+The Go command above installs the released v0.5.0 source as `looptender`; `@main` installs the current source the same way but needs Go 1.27.5 or newer, and `@latest` selects the newest tagged release. v0.3.0 and later declare the module path `github.com/looptender/looptender`; v0.2.0 and earlier declared `github.com/connorburgess/keepgoing-agents`, which this command does not install.
 
 **Before using `@main` with existing loops**, stop supervision and back up
 each loop’s state directory and the accounts directory. Unreleased Core
