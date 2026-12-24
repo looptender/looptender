@@ -183,7 +183,7 @@ loop:
 			t.Errorf("missing identifier scope %q", path)
 		}
 	}
-	for _, detail := range []string{"saved PR", "prompt file paths", "account IDs even with identifiers hidden", "handoff", "question text", "person who can start Away", "already shows", "recorded transcript", "code changes", "route and account details", "personal session"} {
+	for _, detail := range []string{"this device's name", "Checkpoint & handoff", "saved PR", "prompt file paths", "account IDs even with identifiers hidden", "handoff", "question text", "person who can start Away", "already shows", "recorded transcript", "code changes", "route and account details", "personal session"} {
 		if !strings.Contains(doc.Identifiers.WithheldSummary, detail) {
 			t.Errorf("local Settings must disclose %q before identifiers are enabled", detail)
 		}

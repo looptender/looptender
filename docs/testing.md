@@ -732,6 +732,10 @@ These tests give the pinned Studio documents Core builds from fictional data:
   shows one browser notification that names no loop. The Notification API is a
   stand-in. It needs Node and jsdom, and the `BB plugin typecheck` job requires
   both.
+- `TestPinnedStudioHintsWhenTheDefaultLoginsReadingsDisagree`: the router's
+  own status for fictional readings puts the hint on the marked account's row
+  of the Accounts page only, and nowhere when the readings agree or the mark
+  was cleared after the router read it.
 - `TestPinnedStudioMemoryPage…`: the Memory page with a record that cannot be
   read, with a file too large to search, with everything read, and with a
   memory folder that is gone, before and after a good read.
