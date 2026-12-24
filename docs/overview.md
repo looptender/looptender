@@ -236,6 +236,7 @@ The scan is development tooling and does not establish browser compatibility.
 
 ## More documentation
 
+- [Looptender's files on Windows](windows.md): who can read them, the checks not made there, and what is not supported.
 - [Goals](goals.md), [transfer](transfer.md) and [local clients](local-clients.md) and [the panel](dock.md): task metadata and optional integrations.
 - [Agent chats](agent-chats.md) and [BB plugin](../integrations/bb-plugin-keepgoing/README.md): conversation supervision.
 - [Roadmap](roadmap.md): current priorities, planned scaling across devices and remaining acceptance gates; [feature analysis](supervision-feature-analysis.md) gives checkable criteria.

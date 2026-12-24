@@ -12,6 +12,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/testaccess"
 	"github.com/looptender/looptender/internal/testpath"
 )
 
@@ -310,9 +311,10 @@ func TestSpawnChecksTheLaneProviderAndTheWindow(t *testing.T) {
 	if err != nil || lane.State != Running || lane.Adapter != "codex" {
 		t.Fatalf("codex lane: %+v %v", lane, err)
 	}
-	if fi, err := os.Stat(OutDir(dir, "docs")); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+	if fi, err := os.Stat(OutDir(dir, "docs")); err != nil || !fi.IsDir() {
 		t.Fatalf("handoff folder: %v", err)
 	}
+	testaccess.Private(t, OutDir(dir, "docs"))
 	c := f.started[0].Codex
 	if c.Env[EnvHandoff] != filepath.Join(OutDir(dir, "docs"), "handoff.json") || c.AddDirs[0] != OutDir(dir, "docs") {
 		t.Fatalf("lane agent %+v", c)

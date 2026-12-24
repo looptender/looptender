@@ -289,7 +289,14 @@ func cortexImportRequest(e env, cfgPath string, yes, asJSON bool) int {
 
 var errImportBusy = errors.New("the loop's control record is being changed; try again")
 
+var importSupported = cortexRecordReads
+
+var errImportUnsupported = errors.New("importing a conversation's context is not supported on Windows, where Looptender does not read project memory records")
+
 func decideImportRequest(l importLoop, memoryDir, person bool, now time.Time) error {
+	if !importSupported {
+		return errImportUnsupported
+	}
 	var facts importProjectFacts
 	if memoryDir {
 		facts = importFacts(l, now)
@@ -588,6 +595,9 @@ func importRejectedBefore(l importLoop, except string) map[string]bool {
 }
 
 func computeImportCheck(l importLoop, runID string, override map[string][]byte) (contextimport.CheckResult, int, error) {
+	if !importSupported {
+		return contextimport.CheckResult{}, 0, errImportUnsupported
+	}
 	rv, ok := importRequested(l, runID)
 	if !ok {
 		return contextimport.CheckResult{}, 0, errImportUnrequested

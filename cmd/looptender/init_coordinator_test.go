@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/testaccess"
 )
 
 var permissionSkipping = []string{"bypassPermissions", "dangerously", "danger-full-access", "--yolo", "--full-auto", "--approve-for-me", "dontAsk"}
@@ -116,9 +118,10 @@ func TestInitCoordinatorProfileClaude(t *testing.T) {
 	if !strings.Contains(laneRules, "Edit("+lanes+"/docs/out/handoff.json)") || !strings.Contains(laneRules, "Edit("+lanes+"/docs/out/report.md)") || strings.Contains(laneRules, lanes+"/*") {
 		t.Fatalf("lane allowed tools %v", laneRules)
 	}
-	if info, err := os.Lstat(briefs); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+	if info, err := os.Lstat(briefs); err != nil || !info.IsDir() {
 		t.Fatalf("briefs folder: %v %v", info, err)
 	}
+	testaccess.Private(t, briefs)
 	if cfg.Loop.Progress.IdleSpacing == nil {
 		t.Fatal("idle spacing was dropped")
 	}
@@ -391,9 +394,14 @@ func TestInitCoordinatorBriefsFailClosed(t *testing.T) {
 	if err := os.Chmod(open, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkCoordinatorBriefs(open, filepath.Dir(open)); err == nil || !strings.Contains(err.Error(), "not 0700") {
-		t.Fatalf("a 0755 briefs folder passed: %v", err)
-	}
+	t.Run("open to others", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("documented in docs/windows.md: Looptender does not check who can open a folder on Windows")
+		}
+		if err := checkCoordinatorBriefs(open, filepath.Dir(open)); err == nil || !strings.Contains(err.Error(), "not 0700") {
+			t.Fatalf("a 0755 briefs folder passed: %v", err)
+		}
+	})
 	if err := checkCoordinatorBriefs(open, setup); err == nil {
 		t.Fatal("a briefs folder outside the setup directory passed")
 	}
@@ -402,9 +410,7 @@ func TestInitCoordinatorBriefsFailClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info, err := os.Lstat(p); err != nil || info.Mode().Perm() != 0o700 {
-		t.Fatalf("created briefs: %v %v", info, err)
-	}
+	testaccess.Private(t, p)
 }
 
 func TestInitCoordinatorRefusesALinkedMemoryDirectory(t *testing.T) {

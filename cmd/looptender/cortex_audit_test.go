@@ -53,6 +53,39 @@ func runAuditAt(now time.Time, args ...string) (int, string, string) {
 	return code, out.String(), errBuf.String()
 }
 
+func TestTurnAuditMemoryUnsupported(t *testing.T) {
+	was, judge := turnAuditReadsMemory, newTurnAuditJudge
+	t.Cleanup(func() { turnAuditReadsMemory, newTurnAuditJudge = was, judge })
+	turnAuditReadsMemory = false
+	stub := &auditStubJudge{cost: 0.01}
+	newTurnAuditJudge = func(string) turnaudit.Judge { return stub }
+	f := newCheckTurnFixture(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	start := now.Add(-20 * time.Hour)
+	f.touch(t, start.Add(-48*time.Hour))
+	transcripts := t.TempDir()
+	writeAuditTranscript(t, transcripts, f.repo, start, [][2]string{{"ugh the example notes are too long again", "Understood, I'll keep them short."}})
+	if err := os.WriteFile(filepath.Join(f.memoryDir, "example-notes-length.md"), []byte("---\nname: example-notes-length\ndescription: Example notes stay short\n---\n\nKeep example notes short.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.touch(t, start.Add(-48*time.Hour))
+	turns := projectTurns([]string{transcripts}, now.Add(-24*time.Hour), now, f.memoryDir)
+	if len(turns) != 1 {
+		t.Fatalf("project turns %d", len(turns))
+	}
+	stub.reply = `[{"id":"` + turnaudit.TurnID(turns[0]) + `","correction":true,"standing":true,"claim":"Keep example notes short.","cue":"too long again"}]`
+	stub.coverReply = `[{"id":"1","covered":true,"path":"example-notes-length.md"}]`
+	calls := len(stub.prompts)
+	code, out, errOut := runAuditAt(now, "--since", "24h", "--project", f.repo, "--transcripts", transcripts, "--no-write", "--json")
+	var rep turnAuditReport
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatalf("%d %q %q: %v", code, out, errOut, err)
+	}
+	if code != exitOK || !strings.Contains(errOut, "not supported on Windows") || !rep.Summary.MemoryCheckFailed || rep.Summary.Covered != 0 || rep.Summary.Unsaved != 1 || len(stub.prompts) != calls+1 {
+		t.Fatalf("%d %q %+v, %d calls", code, errOut, rep.Summary, len(stub.prompts)-calls)
+	}
+}
+
 func TestCortexAuditTurns(t *testing.T) {
 	f := newCheckTurnFixture(t)
 	now := time.Now().UTC().Truncate(time.Second)
@@ -92,6 +125,9 @@ func TestCortexAuditTurns(t *testing.T) {
 		t.Fatalf("until: %d %q %q", code, out, errOut)
 	}
 
+	if !turnAuditReadsMemory {
+		t.Skip("documented in docs/cortex-audit-turns.md: comparing findings with project memory is not supported on Windows")
+	}
 	note := filepath.Join(f.memoryDir, "example-notes-length.md")
 	if err := os.WriteFile(note, []byte("---\nname: example-notes-length\ndescription: Example notes stay short\n---\n\nKeep example notes to three lines.\n"), 0o600); err != nil {
 		t.Fatal(err)

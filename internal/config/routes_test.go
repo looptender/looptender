@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -418,6 +419,9 @@ func TestStandardRoutesFileChecks(t *testing.T) {
 		}
 	})
 	t.Run("readable_by_others", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("documented in docs/windows.md: Looptender does not check who can read the standard route list on Windows")
+		}
 		p := writeRoutes(t, "")
 		writeFile(t, p, 0o644)
 		if _, err := LoadRoutes(p); err == nil || !strings.Contains(err.Error(), "chmod 600") {
@@ -443,6 +447,9 @@ func TestStandardRoutesFileChecks(t *testing.T) {
 		}
 	})
 	t.Run("symlink_to_a_shared_file", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("documented in docs/windows.md: Looptender does not check who can read the standard route list on Windows")
+		}
 		dir := t.TempDir()
 		real := filepath.Join(dir, "shared.yaml")
 		writeFile(t, real, 0o644)

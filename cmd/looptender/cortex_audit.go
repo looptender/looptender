@@ -109,9 +109,11 @@ func cortexAuditCommand(e env, args []string, nowFn func() time.Time) int {
 	}
 	judge := newTurnAuditJudge(*model)
 	out := turnaudit.Run(context.Background(), judge, sel.Candidates, *maxCost)
-	memory, _, merr := acquireCortexRecall(target.memoryDir)
-	if merr == nil {
-		merr = turnaudit.MarkCovered(context.Background(), judge, &out, memory, *maxCost)
+	merr := errTurnAuditMemoryUnsupported
+	if turnAuditReadsMemory {
+		merr = markTurnAuditCovered(judge, &out, target.memoryDir, *maxCost)
+	} else {
+		e.errf("cortex audit turns: %v", merr)
 	}
 	if out.Findings != nil {
 		report.Findings = out.Findings
@@ -136,6 +138,18 @@ func cortexAuditCommand(e env, args []string, nowFn func() time.Time) int {
 		return exitFailed
 	}
 	return exitOK
+}
+
+var turnAuditReadsMemory = cortexRecordReads
+
+var errTurnAuditMemoryUnsupported = errors.New("comparing findings with project memory is not supported on Windows, so a finding already in memory is proposed again and counts as unsaved")
+
+func markTurnAuditCovered(judge turnaudit.Judge, out *turnaudit.Outcome, memoryDir string, maxCost float64) error {
+	memory, _, err := acquireCortexRecall(memoryDir)
+	if err != nil {
+		return err
+	}
+	return turnaudit.MarkCovered(context.Background(), judge, out, memory, maxCost)
 }
 
 func parseAuditSince(v string, now time.Time) (time.Time, error) {

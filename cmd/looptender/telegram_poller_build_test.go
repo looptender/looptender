@@ -15,6 +15,7 @@ import (
 
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/testaccess"
 )
 
 func stubPollerBuild(t *testing.T, installed string) {
@@ -87,10 +88,7 @@ func TestThePollerRecordsItsBuildAndRemovesOnlyItsOwnRecord(t *testing.T) {
 	stubPollerBuild(t, "own-digest")
 	now := time.Unix(1795000000, 0).UTC()
 	done := recordTelegramPollerBuild(dir, now)
-	info, err := os.Stat(filepath.Join(dir, telegramPollerBuildFile))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("record = %v %v", info, err)
-	}
+	testaccess.Private(t, filepath.Join(dir, telegramPollerBuildFile))
 	rec, ok := readTelegramPollerBuild(dir)
 	if !ok || rec.PID != os.Getpid() || rec.Digest != "own-digest" || rec.Version != version || !rec.StartedAt.Equal(now) {
 		t.Fatalf("record = %+v %t", rec, ok)

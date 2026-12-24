@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/remote"
+	"github.com/looptender/looptender/internal/testaccess"
 	"tailscale.com/envknob"
 	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
@@ -64,10 +65,7 @@ func TestRemoteNodeAgainstTestControl(t *testing.T) {
 	if !strings.HasSuffix(node.Host(), ".example-tailnet.ts.net") || !strings.HasPrefix(node.Host(), "looptender") {
 		t.Fatalf("node name %q", node.Host())
 	}
-	fi, err := os.Stat(filepath.Join(dir, remote.NodeDir, "tailscaled.state"))
-	if err != nil || fi.Mode().Perm() != 0o600 {
-		t.Fatalf("node state %v %v", fi, err)
-	}
+	testaccess.Private(t, filepath.Join(dir, remote.NodeDir, "tailscaled.state"))
 
 	phone := &tsnet.Server{Dir: filepath.Join(t.TempDir(), "phone"), ControlURL: control.HTTPTestServer.URL, Hostname: "example-phone", Logf: logger.Discard, UserLogf: logger.Discard, Ephemeral: true}
 	defer phone.Close()

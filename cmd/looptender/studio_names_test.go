@@ -18,7 +18,39 @@ func studioNamesDecode(t *testing.T, body string) studioNamesReply {
 	return r
 }
 
+func TestCoordinatorRenameUnsupported(t *testing.T) {
+	was := nameTidySupported
+	nameTidySupported = false
+	t.Cleanup(func() { nameTidySupported = was })
+	x := newCoordinatorLaunchTest(t)
+	x.handler.changes.controlsOnly = true
+	const name = "Example API · Coordinator (Codex)"
+	if err := state.SaveDisplayName(x.entry.StateDir, name, state.DisplayNameSet, x.now); err != nil {
+		t.Fatal(err)
+	}
+	list := studioNamesDecode(t, x.get(studioCoordinatorNames, x.session).Body.String())
+	if len(list.Rows) != 1 || list.Rows[0].Proposed != "" || !strings.Contains(list.Rows[0].Blocked, "not supported on Windows") {
+		t.Fatalf("list %+v", list)
+	}
+	key := list.Rows[0].Key
+	for path, body := range map[string]studioNamesRequest{
+		studioCoordinatorNamesRename: {Key: key, From: name, To: "Example API · Coordinator (Claude Code)"},
+		studioCoordinatorNamesUndo:   {Key: key, Rename: "r0123456789abcdef"},
+	} {
+		got := studioNamesDecode(t, x.post(path, body, x.formToken(), x.session).Body.String())
+		if got.Result == nil || got.Result.Outcome != "refused" || !strings.Contains(got.Result.Text, "not supported on Windows") {
+			t.Fatalf("%s: %+v", path, got.Result)
+		}
+	}
+	if dn, err := state.LoadDisplayName(x.entry.StateDir); err != nil || dn == nil || dn.Name != name {
+		t.Fatalf("name %+v %v", dn, err)
+	}
+}
+
 func TestStudioNamesListRenameAndUndo(t *testing.T) {
+	if !nameTidySupported {
+		t.Skip("documented in docs/operations.md: renaming a coordinator from the list is not supported on Windows")
+	}
 	x := newCoordinatorLaunchTest(t)
 	x.handler.changes.controlsOnly = true
 	if err := state.SaveDisplayName(x.entry.StateDir, "Example API · Coordinator (Codex)", state.DisplayNameSet, x.now); err != nil {

@@ -178,3 +178,27 @@ func sortedKeys(m map[string]bool) []string {
 	sort.Strings(out)
 	return out
 }
+
+func TestInheritedBillingFixPerSystem(t *testing.T) {
+	const name = "EXAMPLE_API_KEY"
+	posix := []string{"unset " + name, "launchctl unsetenv " + name, "systemctl --user unset-environment " + name}
+	for _, goos := range []string{"darwin", "linux"} {
+		for _, want := range posix {
+			if fix := inheritedFixFor(goos, name); !strings.Contains(fix, want) || strings.Contains(fix, "Remove-Item") {
+				t.Errorf("%s: %s", goos, fix)
+			}
+		}
+	}
+	fix := inheritedFixFor("windows", name)
+	if !strings.Contains(fix, "Remove-Item Env:"+name) {
+		t.Error(fix)
+	}
+	for _, command := range posix {
+		if strings.Contains(fix, command) {
+			t.Errorf("%q does not exist on Windows: %s", command, fix)
+		}
+	}
+	if inheritedFix(name) != inheritedFixFor(runtime.GOOS, name) {
+		t.Error("the fix is not the one for this system")
+	}
+}
