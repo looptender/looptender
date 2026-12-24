@@ -2654,7 +2654,9 @@ and checks that it is counted in full.
 all four `TestDevice` tests and were added. No provider was contacted.
 
 `looptender metered check-version` runs the same cases, except the failure
-statuses and the refusal: both use `internal/adapter/runner/claude_check.go`.
+statuses, the refusal, a cap the first request alone crosses and the
+[permission cases](#what-the-real-claude-code-lets-an-agent-do): both use
+`internal/adapter/runner/claude_check.go`.
 `TestTheCheck...` and its neighbours in `claude_check_darwin_test.go` run that
 code in the real macOS sandbox with a stand-in program (the test binary under
 another name), so they need no Claude Code and are not opt-in. They cover a
@@ -2663,6 +2665,37 @@ connection, one that is stopped and one that changes. They run on macOS only, so
 a draft pull request, which skips the Mac jobs, does not run them. If a change
 alters what the cases ask of Claude Code, raise `ClaudeCheckRevision` in
 `internal/config/claude_versions.go`: passes from another revision stop counting.
+
+### What the real Claude Code lets an agent do
+
+The same `TestDevice` run also asks Claude Code's own permission engine
+(`internal/adapter/runner/claude_device_permissions_darwin_test.go`). The fake
+endpoint asks for one Bash, Edit or Write call after another, and `claude` runs
+with the permission mode and the kind of rules Looptender passes. A call counts as
+allowed only if its file exists, its tool result is not an error and the result's
+`permission_denials` does not list it; it counts as refused only if all three are
+the other way round. No wording is read. `looptender` is a stand-in script that
+writes a marker file, so these cases say what Claude Code lets run, not what
+Looptender then does.
+
+| Route | Allowed | Refused |
+| --- | --- | --- |
+| No permission mode | Nothing that was asked | Edit and Write in the project; `looptender complete` |
+| `acceptEdits` alone | Edit, Write and `touch` in the project | The same outside it; a lane's handoff; `looptender complete`, by path and by name |
+| `acceptEdits` with `Bash(looptender:*)` | `looptender complete` by name | The same command by path |
+| `acceptEdits` with `Bash(PATH complete:*)` | `complete` by path | Another command of the same program |
+| The rules `init --role coordinator` writes for `looptender`, lane handoffs and a memory folder | `looptender` by path and by name, also after `cd` into the memory folder; edits in the project and the memory folder; a lane's handoff | A program not listed, also after a listed one with `&&`; edits elsewhere; `lanes.json` |
+| A lane on that route, with `lanes_own_folders_only` | Edits in its worktree; its own handoff and report; a listed program | Another lane's handoff; `lanes.json`; the memory folder; a program not listed |
+
+One more case has Claude Code run a command that tries to connect: it reaches the
+fake endpoint, and the sandbox refuses a public address and the provider's name.
+
+2026-12-24, macOS arm64: these cases gave the same answers on Claude Code 2.1.219,
+2.1.341, 2.1.346, 2.1.353, 2.1.354 and 2.1.355. The case for a cap the first request
+alone crosses passed on all of them but 2.1.219, which reports a turn's cost
+instead of the session's total and gives no `costBasis`; Looptender does not list
+that version. Passing these cases does not put a version on the list. Not covered:
+Windows, and rules in a person's, project's or organisation's own settings.
 
 ## Offline packaging and upstream canary checks in CI (unreleased)
 
