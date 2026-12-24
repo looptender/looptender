@@ -156,7 +156,7 @@ looptender service print-system-unit \
 - `-c` selects the loop configuration file; `--binary` defaults to `/usr/local/bin/looptender` (must be absolute); `--workdir` defaults to the configuration directory (must be absolute when set). Control characters and invalid UTF-8 are refused in all paths.
 - The rendered unit runs `looptender daemon -c <config>` with `Type=exec`, `After=network-online.target`, `Wants=network-online.target`, `Environment="BB_THREAD_ID="`, `UMask=0077`, `NoNewPrivileges=yes`, `Restart=on-failure`, `RestartSec=30s`, `TimeoutStopSec=10s`, `KillMode=process`, `StandardOutput=null`, `StandardError=journal`, and `WantedBy=multi-user.target`.
 
-Fixture tests and `linux/arm64` cross-compilation cover unit rendering, `root`/control-character refusals, and boot-start/lingering assessment. Live Linux ARM64 hardware execution and reboot verification remain open.
+Fixture tests and `linux/arm64` cross-compilation cover unit rendering, `root`/control-character refusals, and boot-start/lingering assessment. The weekly [Linux ARM run](testing.md#native-linux-arm-run) executes these fixtures natively on a hosted runner. Installing the service on a Linux ARM64 device and reboot verification remain open.
 
 ## Container image (unreleased source)
 
