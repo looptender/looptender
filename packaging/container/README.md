@@ -17,9 +17,27 @@ docker buildx build \
   .
 ```
 
-Both base images are pinned by digest. To update one, change its tag and digest together; the offline checks refuse a base image without a digest. Debian packages are installed at build time and are not pinned.
+Both base images are pinned by digest, so Debian and Go fixes in them arrive only when someone [updates the pins](#updating-the-base-images).
 
 The builder stage uses `--platform=$BUILDPLATFORM` with Go `1.27.5` and compiles `./cmd/looptender` statically (`CGO_ENABLED=0`, `-trimpath`, `-ldflags "-s -w -X main.version=${VERSION}"`), matching the release build flags documented in [Testing](../../docs/testing.md#release-builds-without-cgo).
+
+### Updating the base images
+
+Nothing updates the digests automatically. Check them before a release, and when Debian or Go publishes a security fix:
+
+1. Ask the registry which digest each tag has now, and compare it with the `FROM` lines in `Containerfile`:
+
+   ```sh
+   docker buildx imagetools inspect golang:1.27.5-bookworm --format '{{.Manifest.Digest}}'
+   docker buildx imagetools inspect debian:bookworm-slim --format '{{.Manifest.Digest}}'
+   ```
+
+2. If one differs, replace the digest after `@` and keep the tag. This is the digest of the multi-architecture index, so one value serves both architectures; do not use the digest of a single platform.
+3. For a new Go version, change the `golang` tag and digest together with every other [Go pin](../../docs/testing.md); `python3 scripts/ci-workflow-test.py` fails if they differ.
+4. Run `sh packaging/container/container-test.sh`, which refuses a base image without a digest. It does not check whether a digest is current.
+5. Open a pull request. The change starts the `Container` workflow, which builds and runs the image with the new base on both architectures.
+
+`ca-certificates`, `git` and `tini` and the packages they pull in are not pinned; a build without cached layers installs Debian's current versions. Packages already in the base image change only with its digest.
 
 ## Run
 
