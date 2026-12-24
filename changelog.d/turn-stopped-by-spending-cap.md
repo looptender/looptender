@@ -1,0 +1,1 @@
+- `status` no longer lists a Claude Code turn stopped by its spending cap (`claude.max_budget_usd`, or the cap on a metered turn) as an unrecognized shape. What the loop does next is unchanged.
