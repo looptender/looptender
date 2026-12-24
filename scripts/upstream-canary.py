@@ -790,7 +790,7 @@ OFFLINE_CONTRACTS = (
 )
 
 
-def check_offline_contracts(timeout=120, build_timeout=480, runner=run_bounded_cmd, cwd=ROOT):
+def check_offline_contracts(timeout=120, build_timeout=300, runner=run_bounded_cmd, cwd=ROOT):
     details = {}
     drift_reasons = []
     unavailable_reasons = []
@@ -1218,7 +1218,7 @@ def build_arg_parser():
     parser.add_argument("--check-contracts", action="store_true")
     parser.add_argument("--timeout", type=int, default=15)
     parser.add_argument("--contract-timeout", type=int, default=120)
-    parser.add_argument("--contract-build-timeout", type=int, default=480)
+    parser.add_argument("--contract-build-timeout", type=int, default=300)
     parser.add_argument("--previous-report", default="")
     parser.add_argument("--sync-issue", action="store_true")
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))

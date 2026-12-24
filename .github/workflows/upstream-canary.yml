@@ -22,7 +22,7 @@ jobs:
     name: Nightly upstream CLI and ACP canary
     if: github.repository == 'looptender/looptender'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       actions: read
       contents: read

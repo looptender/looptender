@@ -618,11 +618,13 @@ published one, or the contracts did not run, a newer version counts as
 one reads it. Without one, the summary says there is no report to compare with.
 
 **Building before testing (unreleased, #1360).** The canary builds each contract's
-tests first, with a limit of its own, and then runs them within 120 seconds. On
+tests first, within 300 seconds, and then runs them within 120 seconds. On
 2026-12-24 the [scheduled run](https://github.com/looptender/looptender/actions/runs/51599732362)
 on `da0cf3be` ran out of those 120 seconds. That commit had just changed `go.sum`,
 so the run restored a Go cache warmed before the change and compiled the updated
-modules inside the limit. The report gives the build and run time of each contract.
+modules inside the limit. With the same old cache, a [manual run](https://github.com/looptender/looptender/actions/runs/51612037859)
+took 125.7 seconds to build the login tests and 0.3 seconds to run them. The report
+gives the build and run time of each contract.
 
 **Manual runs.** A manual run writes to the issue only from `main` and only with
 `sync_issue` ticked. On any other branch it never does, and it cannot cancel a run

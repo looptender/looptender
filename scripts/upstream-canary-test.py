@@ -533,10 +533,10 @@ class OfflineContractsTests(unittest.TestCase):
                 self.assertTrue([n for n in names if re.search(pattern, n)])
 
     def test_a_slow_build_is_unavailable_and_says_it_was_the_build(self):
-        res, calls = self.check(build={"unavailable": "command timed out after 480s"})
+        res, calls = self.check(build={"unavailable": "command timed out after 300s"})
         self.assertEqual(res["status"], "unavailable")
         self.assertIn(
-            "login_status_contracts: building the tests: command timed out after 480s",
+            "login_status_contracts: building the tests: command timed out after 300s",
             res["unavailableReasons"],
         )
         self.assertEqual(len(calls), 2)
@@ -819,7 +819,7 @@ class OfflineSelftestAndWorkflowTests(unittest.TestCase):
         self.assertIn("issues: write", wf)
         self.assertIn("github.repository == 'looptender/looptender'", wf)
         self.assertIn("persist-credentials: false", wf)
-        self.assertIn("timeout-minutes: 15", wf)
+        self.assertIn("timeout-minutes: 20", wf)
         self.assertIn("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", wf)
         self.assertIn("actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e", wf)
         self.assertIn("actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1", wf)
