@@ -153,7 +153,7 @@ device activity and daily BB context readings. See the open checks under
 | Ignoring a loop (`api/v1/loops/ignored`) | a loop action in the detail drawer | 2 | shipped (#930), labelled Archive |
 | Showing identifiers on request | a switch in local [Settings](../studio-api.md#settings-and-notices) | 2 | shipped (#928). Unreleased source explains what can load with identifiers hidden and lists affected API endpoints on request |
 | Build replacement (Versions) | [CLI replacement and Undo](../operations.md#replacing-a-loops-private-build) | 2 | The classic page retains reviewed replacement. Main adds `looptender build replace` and `looptender build undo` with the same guards and private backups. Studio shows the build. |
-| Notification choices | Studio settings, one row each | 2 | shipped (#928) |
+| Notification choices | Studio settings, one row each | 2 | shipped (#928). Unreleased: browser notifications and a list of recent notices, from the snapshot's [`notices`](../studio-api.md#snapshot); not yet seen in a real browser |
 | Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 | shipped: state, reason, route, lanes, wakes, last check, and limits and build freshness (#930) |
 | Loop page: assignments | the detail drawer | 2 | shipped (#930) |
 | Loop page: saved PR observation (`api/v1/pr-delivery`) | **Activity and saved PR** in Overview or Work | S8 | Shows saved check and review summaries with freshness at read time, even without a [repository link](../testing.md#studio-repository-link). Reading again checks local records without contacting GitHub. |

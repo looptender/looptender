@@ -152,7 +152,7 @@ func telegramLoopNotices(loops []dockLoop, configs map[string]*config.Config, no
 		}
 		name := noticeName(l)
 		out = append(out, panelNotice{ID: noticeID(noticeHost, l.Key, time.Time{}, "telegram"), Kind: noticeHost, Severity: sevHigh, Loop: l.Key, Name: name, Since: now,
-			Text: name + ": " + why + " " + telegramSetupFix, Group: noticeHost + ".telegram.loop", GroupText: "{n} loops cannot send their Telegram notices."})
+			Text: name + ": " + why + " " + telegramSetupFix, unnamedText: noticeUnnamed + ": " + why + " " + telegramSetupFix, Group: noticeHost + ".telegram.loop", GroupText: "{n} loops cannot send their Telegram notices."})
 	}
 	return out
 }

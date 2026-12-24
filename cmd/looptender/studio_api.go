@@ -285,6 +285,7 @@ type studioSnapshot struct {
 	Accounts      studioAccounts    `json:"accounts"`
 	Work          studioWork        `json:"work"`
 	Away          *studioAwayState  `json:"away,omitempty"`
+	Notices       []studioNotice    `json:"notices"`
 }
 
 type studioInfo struct {
@@ -642,6 +643,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out.Summary.NeedsYou = len(out.NeedsYou)
 	out.ToReview = studioToReviewOf(out.Loops)
 	out.Work = buildStudioWork(r, studioNativeLanes{})
+	out.Notices = studioNoticesOf(r.Notices, r.Identifiers)
 	hasDiskNotice := false
 	for _, l := range r.Loops {
 		if !archivedLoop(l) && l.DiskSpace != nil {
