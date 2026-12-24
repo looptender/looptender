@@ -204,7 +204,7 @@ looptender runs `codex exec --json` itself, one turn per send. Later turns resum
 | `model` | none | Passed as `-m`. |
 | `sandbox` | none | Passed as `-s` on the first turn, and as a `sandbox_mode` override on resumed turns. |
 | `skip_git_repo_check` | `false` | Passes `--skip-git-repo-check`. |
-| `writable_roots` | none | Unreleased. Up to 16 absolute folders, passed on every turn as `-c sandbox_workspace_write.writable_roots=[...]`. Needs `sandbox: workspace-write`. A `-c` value may replace a list kept in Codex's own `config.toml`. Not given to a native lane started on this route. |
+| `writable_roots` | none | Unreleased. The loop's [request folder](native-lanes.md#the-request-folder-of-a-codex-loop-unreleased) is added to new sessions without being listed here. Up to 16 absolute folders, passed on every turn as `-c sandbox_workspace_write.writable_roots=[...]`. Needs `sandbox: workspace-write`. A `-c` value may replace a list kept in Codex's own `config.toml`. Not given to a native lane started on this route. |
 | `network_access` | `false` | Unreleased. `true` passes `-c sandbox_workspace_write.network_access=true` on every turn. Needs `sandbox: workspace-write`. Not given to a native lane started on this route. |
 | `extra_args` | none | Appended as is. See [declared effort](#declared-codex-effort). |
 | `env` | none | Environment overrides for fresh and resumed turns, inherited by probes. For separate accounts, set `CLAUDE_CONFIG_DIR` (Claude) or `CODEX_HOME` (Codex). Values are literal; use absolute paths. |

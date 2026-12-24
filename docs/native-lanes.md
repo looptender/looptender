@@ -343,16 +343,16 @@ loop's BB thread), it starts nothing.
   `<state_dir>/native-lanes/requests/<id>.json` and prints
   `lane <id> requested`. A pending request counts toward both caps. Lane IDs
   `requests` and `refused` are reserved.
-- **The request folder.** `lanes enable` creates it (mode 0700) when the lane
-  provider is Codex, and the supervisor creates it again if it is missing for
-  any loop that has a lanes record, because a sandboxed coordinator cannot. A
-  loop that never enabled lanes gets no folder. The supervisor starts any
-  valid request file in the folder, whoever wrote it and whatever the lane
-  provider; any process running as the same user could write one. For the coordinator to write there,
-  the supervisor adds that folder, and nothing else, to the loop's Codex
-  sessions with `--add-dir`. Enable shows the folder. Codex keeps a
-  session's folders from its first turn, so this takes effect from the
-  coordinator's next new session. Lanes are never given the request folder.
+- **The request folder.** Every loop with a headless Codex route has
+  [one](#the-request-folder-of-a-codex-loop-unreleased), with or without
+  lanes. `lanes enable` creates it when the lane provider is Codex, and the
+  supervisor creates it if it is missing, because a sandboxed coordinator
+  cannot. While lanes are enabled, the supervisor starts any valid request
+  file in the folder, whoever wrote it and whatever the lane provider; any
+  process running as the same user could write one. While they are not, it
+  refuses each lane request at its next check, held or not, and `lanes enable`
+  first refuses any that is still there, so turning lanes on never starts an
+  earlier request. Lanes are never given the request folder.
 - **When the supervisor starts it.** Only at a check that has made its
   decision, sent anything that decision sends, and found nothing to hold: the loop enabled, not stopped, paused,
   held, awaiting a person or past its deadline; inside the loop's window;
@@ -405,8 +405,42 @@ loop's BB thread), it starts nothing.
   capitalized field names, null values and trailing non-whitespace data.
 - Requested lanes count as child work, so the coordinator is not woken for
   idleness while they wait or run; it is still woken when a lane finishes.
-- A person at a terminal starts the lane at once. A loop whose lanes run on
-  Claude Code takes the direct path, whatever its coordinator's provider.
+- A person at a terminal starts the lane at once. When a loop's lanes run on
+  Claude Code, `lanes spawn` takes the direct path, whatever its coordinator's
+  provider.
+
+## The request folder of a Codex loop (unreleased)
+
+For a loop with a headless Codex route, the supervisor adds one folder,
+`<state_dir>/native-lanes/requests` (mode 0700), to each new Codex session
+with `--add-dir`. It is there so the session can
+[ask for a person](#a-codex-coordinator-asks-for-a-person-unreleased).
+Nothing else in the state folder becomes writable.
+
+- **What it takes.** A request for a person. A lane request counts only while
+  a person has lanes enabled on the loop.
+- **When a session has it.** Codex keeps a session's folders from its first
+  turn, so a loop created before this build gets the folder at its next new
+  session. No state file changes. v0.5.0 does not read the folder.
+- **When it is withheld.** The supervisor does not add the folder when it, or
+  `native-lanes` above it, is a symbolic link or not a folder, when the lanes
+  record cannot be read, or when a lane is named `requests` or `refused`.
+  Without lanes enabled it is also withheld while it holds anything but
+  requests and their temporary files. The supervisor never lists or removes
+  files through a link in the folder's place, or the files of a lane with one
+  of those two names.
+- **The sandbox still decides.** With Codex's read-only sandbox, `--add-dir`
+  has no effect and the session still cannot ask. That is also what
+  `codex exec` uses when neither the route's `codex.sandbox` nor your Codex
+  configuration names a sandbox. Looptender does not change the sandbox.
+- **Where a person sees it.** Setup prints a `Request folder:` line before
+  anything is written (in `limitations` with `--json`). `status` has a
+  `request folder:` line (`requestFolder` in JSON: `state` is `ready`,
+  `pending` or `withheld`, with `path`, `laneRequests` and `readOnlyRoutes`).
+  `doctor` has `agent.<id>.request_folder` for each Codex route, a warning
+  when the folder is withheld or the route sets the read-only sandbox. These
+  describe what new sessions are given; Looptender does not record whether a
+  session that is already running has the folder.
 
 ## A Codex coordinator asks for a person (unreleased)
 
@@ -414,8 +448,9 @@ A sandboxed Codex coordinator cannot open its loop's control lock, so
 `looptender await-user` cannot set the hold. When that permission is denied
 in the loop's own session, the command writes a request to
 `<state_dir>/native-lanes/requests/await-user.request` instead. This is the
-request folder the session may already write, and the state folder stays
-closed to it.
+[request folder](#the-request-folder-of-a-codex-loop-unreleased) the session
+may already write, and the state folder stays closed to it. The loop needs no
+lanes.
 
 - **Requested is not held.** The command prints
   `hold requested, not set yet` and exits 0. The loop's supervisor sets the
@@ -446,11 +481,9 @@ closed to it.
   is recorded in `runs.jsonl` as `await-user_request_refused` with the reason;
   after it `status` shows neither a hold from the request nor a pending one.
 
-The folder exists only for a loop with a lanes record, and the supervisor
-adds it to Codex sessions while lanes are enabled on Codex, from the
-session's first turn. Elsewhere `await-user` fails as before and says so. A
-supervisor on a build without this feature refuses the file as an unknown
-lane request and sets no hold.
+A session that was not given the folder, or whose sandbox refuses it, still
+gets the failure: `await-user` exits 1 and says the request failed. A
+supervisor on a build without this feature sets no hold from the file.
 
 ## Watch and finish
 

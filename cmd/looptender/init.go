@@ -480,6 +480,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	printInitDecisions(e.stdout, o)
 	printReviewLevelCarry(e.stdout, o.reviewCarry)
 	printInitMemoryDir(e.stdout, o)
+	printRequestFolderSetup(e.stdout, cfg)
 	printInitAgreement(e.stdout, o)
 	if o.importCost != nil {
 		fmt.Fprintf(e.stdout, "Context import cost: %s\n", o.importCost.Text)

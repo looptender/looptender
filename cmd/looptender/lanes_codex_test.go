@@ -397,28 +397,6 @@ func TestAFailedWakeSendStartsNoRequestedLane(t *testing.T) {
 	}
 }
 
-func TestALoopWithoutLanesGetsNoRequestFolder(t *testing.T) {
-	f := newFixture(t)
-	fake := filepath.Join(f.dir, "fake")
-	os.Mkdir(fake, 0o700)
-	codex := filepath.Join(f.dir, "bin", "codex-lanes")
-	testexec.Script(t, codex, fmt.Sprintf(fakeLaneCodex, fake))
-	repo := filepath.Join(f.dir, "repo")
-	gitInit(t, repo)
-	cfg := filepath.Join(f.dir, "coordinator.yaml")
-	write(t, cfg, fmt.Sprintf("version: 1\nloop:\n  name: example-coordinator\n  state_dir: coordinator-state\n  prompt: Continue the fictional coordination task.\n  adapter: codex\n  codex: {workdir: %s, cli: %s, model: example-model, sandbox: workspace-write}\n", repo, codex), 0o600)
-	var out, errb bytes.Buffer
-	if code := run(context.Background(), []string{"enable", "-c", cfg}, &out, &errb); code != exitOK {
-		t.Fatalf("enable loop: %d %s", code, errb.String())
-	}
-	if code := run(context.Background(), []string{"tick", "-c", cfg}, &out, &errb); code != exitOK || !strings.Contains(out.String(), `"action":"wake"`) {
-		t.Fatalf("tick: %d %s %s", code, out.String(), errb.String())
-	}
-	if _, err := os.Lstat(nativelane.RequestsDir(filepath.Join(f.dir, "coordinator-state"))); !os.IsNotExist(err) {
-		t.Fatalf("a check of a loop without lanes made a request folder: %v", err)
-	}
-}
-
 func checkedPendingCount(t *testing.T, dir string) int {
 	t.Helper()
 	n, err := nativelane.PendingCount(dir)

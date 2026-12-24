@@ -2159,7 +2159,10 @@ document adds one root per such folder, after the user and project roots:
   inventory read of the new process is not recognised, and a path into it is
   sent, account folder name included, until the folder is back in its place.
   A copy, including a move to another disk, has a new identity and is not
-  recognised either. On a filesystem that reuses inode numbers, a new folder
+  recognised either. One more accepted limit: an account folder that the
+  catalog does not list, reached through a Linux bind mount outside the
+  accounts directory, is not recognised, so a location inside it is still
+  shown. On a filesystem that reuses inode numbers, a new folder
   can take a deleted account folder's identity, and its paths are then withheld
   until Studio restarts. Nothing inside the
   accounts directory is examined to decide, so a link that passes through an
