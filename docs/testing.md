@@ -2775,8 +2775,10 @@ and checks that it is counted in full.
 (unpacked from the official npm package, its published integrity checked) passed.
 2026-12-24, macOS arm64: 2.1.357 (unpacked and checked the same way) passed, with
 the four tests run at the same time in separate processes. 2.1.356 was not checked.
+2.1.358 (unpacked and checked the same way) passed the same day, with each `TestDevice`
+test, the permission cases included, in its own process at the same time.
 Each added version passed
-all four `TestDevice` tests. No provider was contacted.
+the four cost and failure tests. No provider was contacted.
 
 `looptender metered check-version` runs the same cases, except the failure
 statuses, the refusal, a cap the first request alone crosses and the
@@ -2816,7 +2818,7 @@ One more case has Claude Code run a command that tries to connect: it reaches th
 fake endpoint, and the sandbox refuses a public address and the provider's name.
 
 2026-12-24, macOS arm64: these cases gave the same answers on Claude Code 2.1.219,
-2.1.341, 2.1.346, 2.1.353, 2.1.354 and 2.1.355. The case for a cap the first request
+2.1.341, 2.1.346, 2.1.353, 2.1.354, 2.1.355 and 2.1.358. The case for a cap the first request
 alone crosses passed on all of them but 2.1.219, which reports a turn's cost
 instead of the session's total and gives no `costBasis`; Looptender does not list
 that version. Passing these cases does not put a version on the list. Not covered:
