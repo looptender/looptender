@@ -291,7 +291,11 @@ func studioStandardRouteStartsLane(std *config.Routes, route string) *bool {
 	return &starts
 }
 
-func studioLoadAllWorklogEvents(store *worklog.Store) ([]worklog.Event, []worklog.PendingItem, error) {
+func studioLoadAllWorklogEvents(stateDir, id string, now func() time.Time) ([]worklog.Event, []worklog.PendingItem, error) {
+	if studioLaneTranscriptError(stateDir, id) == errStudioWorkEvents {
+		return nil, nil, errStudioWorkEvents
+	}
+	store := worklog.NewStore(nativelane.LaneDir(stateDir, id), now)
 	var all []worklog.Event
 	var pending []worklog.PendingItem
 	var after int64
@@ -358,8 +362,7 @@ func (s *studioAPI) workLane(ctx context.Context, loopKey, laneID string, identi
 }
 
 func (s *studioAPI) laneCheckpointMeta(ctx context.Context, cfg *config.Config, loopKey string, l nativelane.Lane) *studioLaneCheckpointMeta {
-	evStore := worklog.NewStore(nativelane.LaneDir(cfg.Loop.StateDir, l.ID), s.work.now)
-	events, pending, err := studioLoadAllWorklogEvents(evStore)
+	events, pending, err := studioLoadAllWorklogEvents(cfg.Loop.StateDir, l.ID, s.work.now)
 	meta := &studioLaneCheckpointMeta{}
 	if err == nil {
 		tb := workcheckpoint.CheckTurnBoundary(l.State, events, pending)
@@ -452,10 +455,9 @@ func (s *studioAPI) prepareWorkCheckpoint(ctx context.Context, loopKey, laneID s
 		}
 	}
 
-	evStore := worklog.NewStore(nativelane.LaneDir(cfg.Loop.StateDir, l.ID), s.work.now)
-	events, pending, err := studioLoadAllWorklogEvents(evStore)
+	events, pending, err := studioLoadAllWorklogEvents(cfg.Loop.StateDir, l.ID, s.work.now)
 	if err != nil {
-		return studioWorkCheckpointPrepared{}, http.StatusInternalServerError, errStudioWorkEvents
+		return studioWorkCheckpointPrepared{}, studioLaneErrorStatus(errStudioWorkEvents, http.StatusInternalServerError), errStudioWorkEvents
 	}
 	if tb := workcheckpoint.CheckTurnBoundary(l.State, events, pending); !tb.Clean {
 		return studioWorkCheckpointPrepared{}, http.StatusConflict, fmt.Errorf("%w: %s", workcheckpoint.ErrMidTurn, tb.Message)
@@ -574,8 +576,7 @@ func (s *studioAPI) confirmWorkCheckpoint(ctx context.Context, loopKey, laneID s
 			Text:    "This lane ended with a provider refusal or account restriction and cannot be handed off.",
 		}, nil
 	}
-	evStore := worklog.NewStore(nativelane.LaneDir(cfg.Loop.StateDir, l.ID), s.work.now)
-	events, pending, err := studioLoadAllWorklogEvents(evStore)
+	events, pending, err := studioLoadAllWorklogEvents(cfg.Loop.StateDir, l.ID, s.work.now)
 	if err != nil {
 		return studioWorkCheckpointResult{}, errStudioWorkEvents
 	}
@@ -663,6 +664,7 @@ func (s *studioAPI) confirmWorkCheckpoint(ctx context.Context, loopKey, laneID s
 	if err != nil {
 		return studioWorkCheckpointResult{}, err
 	}
+	evStore := worklog.NewStore(nativelane.LaneDir(cfg.Loop.StateDir, l.ID), s.work.now)
 	if _, _, err := evStore.RecordAction(worklog.ActionRecord{
 		Action: worklog.ActionCheckpoint,
 		Digest: f.digest,

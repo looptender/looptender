@@ -1069,7 +1069,8 @@ together in `cmd/looptender/studio_answers.go`, and a test pins them. For a
 store that is not there, the Memory page shows one line saying so, with a link
 to Memory when other stores are named. For the shared rules file it says that
 there is none, and for a lane that Looptender has no record of it now. It
-offers no **Try again** for any of these.
+offers no **Try again** for any of these. A lane's report follows the same rule
+with its own two texts ([a lane's files](#a-lanes-files)).
 
 A failed read is a `503` with its own text: `The memory store cannot be
 read.`, `The shared rules file cannot be read safely.` or `The lane record
@@ -1432,9 +1433,45 @@ the lanes directory only, and a symbolic link is not followed.
 
 | Path | Document | What |
 | --- | --- | --- |
-| `work/<key>/lanes/<lane>` | `laneDoc` | the lane as in the snapshot, its brief (`prompt.md`) by state, size and `sha256` digest, never its text, whether `report.md` exists, and whether its transcript (`events.jsonl`) exists (`transcript`, by state only); locally with `?identifiers=1`, also the lane's session ([below](#a-lanes-session)) |
-| `work/<key>/lanes/<lane>/report` | `laneReport` | the lane's own `report.md`, read-only, up to 64 KiB; `truncated` says when it was cut on a character boundary. A missing report is a `404` |
+| `work/<key>/lanes/<lane>` | `laneDoc` | the lane as in the snapshot, its brief (`prompt.md`) by state, size and `sha256` digest, never its text, and its report (`report.md`) and transcript (`events.jsonl`), by state and size only ([states](#a-lanes-files)); locally with `?identifiers=1`, also the lane's session ([below](#a-lanes-session)) |
+| `work/<key>/lanes/<lane>/report` | `laneReport` | the lane's own `report.md`, read-only, up to 64 KiB; `truncated` says when it was cut on a character boundary. A missing report is a `404`, and one that cannot be read is a `503` ([texts](#a-lanes-files)) |
 | `work/<key>/lanes/<lane>/diff` | `laneDiff` | bounded read-only unified diff, changed file list with `+/-` stats, branch/base/ahead/behind/dirty status, cached PR delivery summary, and lane header (provider, account label, model, quota windows and personal reserve status) |
+
+### A lane's files
+
+`brief`, `report` and `transcript` in `laneDoc` each have a `state`:
+
+| `state` | Meaning |
+| --- | --- |
+| `available` | the file was opened |
+| `missing` | the lane's folder was reached and the file is not in it |
+| `unreadable` | anything else: no permission, a symbolic link in place of the file or its folder, not a regular file, a lane folder that is gone, or a file over its limit |
+
+A brief over 256 KiB or a transcript over 8 MiB is `unreadable` with `bytes`,
+its size; every other `unreadable` file has no `bytes`. A report over 64 KiB
+stays `available`, because the report document cuts it and says so in
+`truncated`.
+
+The requests that read these files agree with the state:
+
+- `report` answers `404` with "This lane has no report.md yet." only for
+  `missing`, and `503` with "This lane's report.md cannot be read." for
+  `unreadable`. A lane may write its report to its `out` folder or its own
+  folder. When `out` cannot be read, the report is `unreadable`, even if the
+  other place has one.
+- `events` answers with an empty list for a `missing` transcript. For an
+  `unreadable` one, `events`, the start of `events/stream`, and preparing an
+  action or a checkpoint answer `503` with "This lane's event log could not be
+  read." A transcript that opens but holds a damaged line is `available`.
+  `events` and preparing `approve`, `deny` or a checkpoint then give the same
+  `503`; the stream stays open and sends nothing, and the other actions fail
+  when they are confirmed.
+- `diff` reads the lane's worktree, not these files. When Git's answer is not
+  available, whether the worktree is absent or cannot be read, `diffError` is
+  "worktree unavailable" and the empty `files` and `diff` say nothing about
+  the lane's changes. A diff over its limit is cut and says so in `truncated`.
+
+None of these answers names a path or carries the system's error text.
 
 ### A lane's session
 
@@ -1582,9 +1619,10 @@ Build stream verification remain open):
   `actions.jsonl` and adds the corresponding event to the lane’s existing
   `events.jsonl`. Recording an action does not deliver it to the lane’s
   session. `lanes spawn` does not copy runner output into the event log.
-  If preparation finds no regular transcript file, it refuses the action
-  (`400`). If confirmation finds none when it checks again, it fails
-  (`500`). Both checks happen before recording. The check and the write
+  If preparation finds no transcript, it refuses the action (`400`). If the
+  transcript is there but [cannot be read](#a-lanes-files), the answer is a
+  `503` that says so. If confirmation finds either when it checks again, it
+  fails (`500`). Both checks happen before recording. The check and the write
   are separate, so a concurrent removal can still race the write.
 
 ### Starting a lane from Work
