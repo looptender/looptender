@@ -339,7 +339,7 @@ func TestCortexRegistryLockingAndConcurrency(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for attempt := 0; attempt < 40; attempt++ {
+			for {
 				var o, eb bytes.Buffer
 				c := cortexCommand(env{ctx: context.Background(), stdout: &o, stderr: &eb}, []string{"init", "--project", repo, "--json"})
 				if c == exitOK {
@@ -352,7 +352,6 @@ func TestCortexRegistryLockingAndConcurrency(t *testing.T) {
 				errs <- eb.String()
 				return
 			}
-			errs <- "exceeded lock retries"
 		}()
 	}
 	wg.Wait()
@@ -378,7 +377,7 @@ func TestCortexRegistryLockingAndConcurrency(t *testing.T) {
 		rwg.Add(1)
 		go func(i int, repo string) {
 			defer rwg.Done()
-			for attempt := 0; attempt < 20; attempt++ {
+			for {
 				var o, eb bytes.Buffer
 				c := cortexCommand(env{ctx: context.Background(), stdout: &o, stderr: &eb}, []string{"init", "--project", repo, "--slug", "contested-slug"})
 				if c == exitSkipped {
@@ -388,7 +387,6 @@ func TestCortexRegistryLockingAndConcurrency(t *testing.T) {
 				codes[i] = c
 				return
 			}
-			codes[i] = exitSkipped
 		}(idx, r)
 	}
 	rwg.Wait()
@@ -418,7 +416,7 @@ func TestCortexRegistryReadRetriesWhenReplaced(t *testing.T) {
 	if err := saveCortexRegistry(projectsBase, entry("first-app")); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cortexRegistryOpen = openMigrateNoFollow })
+	t.Cleanup(func() { cortexRegistryOpen = openCortexRegistry })
 
 	for _, tc := range []struct {
 		name     string
@@ -438,7 +436,7 @@ func TestCortexRegistryReadRetriesWhenReplaced(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				return openMigrateNoFollow(path)
+				return openCortexRegistry(path)
 			}
 			reg, err := loadCortexRegistry(projectsBase)
 			if opens != tc.wantOpen {

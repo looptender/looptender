@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 const standardList = `version: 1
@@ -51,7 +53,7 @@ func writeRoutes(t *testing.T, content string) string {
 		t.Fatal(err)
 	}
 	if content != "" {
-		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		if err := os.WriteFile(p, []byte(nativePaths(content)), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -120,7 +122,7 @@ func TestStandardRoutesResolvePerLoop(t *testing.T) {
 			map[string]string{"large-same": "conversation route", "codex-new": "conversation route"},
 			func(t *testing.T, fb *Fallbacks) {
 				a, b := fb.Candidates[0], fb.Candidates[1]
-				if a.Adapter != "claude" || !strings.HasSuffix(a.Claude.Workdir, "project") || a.Claude.Model != "example-large" || a.Claude.PermissionMode != "acceptEdits" || a.Claude.Env["CLAUDE_CONFIG_DIR"] != "/fictional/accounts/second" {
+				if a.Adapter != "claude" || !strings.HasSuffix(a.Claude.Workdir, "project") || a.Claude.Model != "example-large" || a.Claude.PermissionMode != "acceptEdits" || a.Claude.Env["CLAUDE_CONFIG_DIR"] != testpath.Abs("/fictional/accounts/second") {
 					t.Fatalf("%+v %+v", a, a.Claude)
 				}
 				if b.Adapter != "codex" || b.Codex.Workdir != a.Claude.Workdir || b.Codex.Model != "example-codex" || len(b.Codex.Env) != 0 {
@@ -184,7 +186,7 @@ func TestStandardRoutesUnusableListNeverFailsTheLoad(t *testing.T) {
 			if err := cfg.CheckSources(); err != nil {
 				t.Fatalf("unchanged sources reported stale: %v", err)
 			}
-			if err := os.WriteFile(path, []byte(standardList), 0o600); err != nil {
+			if err := os.WriteFile(path, []byte(nativePaths(standardList)), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			if cfg.CheckSources() == nil {
@@ -286,7 +288,7 @@ func TestStandardRoutesFileIsValidated(t *testing.T) {
 		{"ttl_below_every", "version: 1\nprobe: {every: 6h, ttl: 1h}\nroutes: []\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := ParseRoutes([]byte(tc.content))
+			_, err := ParseRoutes([]byte(nativePaths(tc.content)))
 			if (err == nil) != tc.ok {
 				t.Fatalf("%v", err)
 			}
@@ -366,20 +368,20 @@ routes:
 
 	t.Run("account_dir_overrides_the_loops_account", func(t *testing.T) {
 		writeRoutes(t, strings.Replace(list, "enter: headless}\n  - {id: codex-plain", "enter: headless, account_dir: /fictional/second}\n  - {id: codex-plain", 1))
-		cfg, err := Load(loopFile(t, strings.Replace(claudeLoop, "env: {EXAMPLE_SETTING: one}", "env: {EXAMPLE_SETTING: one, CLAUDE_CONFIG_DIR: /fictional/first}", 1)))
+		cfg, err := Load(loopFile(t, nativePaths(strings.Replace(claudeLoop, "env: {EXAMPLE_SETTING: one}", "env: {EXAMPLE_SETTING: one, CLAUDE_CONFIG_DIR: /fictional/first}", 1))))
 		if err != nil {
 			t.Fatal(err)
 		}
 		c, _ := cfg.FallbackSet.Find("claude-other")
-		if c.Claude.Env["CLAUDE_CONFIG_DIR"] != "/fictional/second" {
+		if c.Claude.Env["CLAUDE_CONFIG_DIR"] != testpath.Abs("/fictional/second") {
 			t.Fatalf("%+v", c.Claude.Env)
 		}
 		rt, ok := RouteOf(cfg.Loop, c)
-		if !ok || rt.AccountDir != "/fictional/second" || rt.Model != "example-large" || rt.Enter != EnterHeadless {
+		if !ok || rt.AccountDir != testpath.Abs("/fictional/second") || rt.Model != "example-large" || rt.Enter != EnterHeadless {
 			t.Fatalf("%+v %t", rt, ok)
 		}
 		raw, _ := yaml.Marshal(rt)
-		if strings.Contains(string(raw), "EXAMPLE_SETTING") || strings.Contains(string(raw), "fictional-claude-flag") || strings.Contains(string(raw), "/fictional/first") {
+		if strings.Contains(string(raw), "EXAMPLE_SETTING") || strings.Contains(string(raw), "fictional-claude-flag") || strings.Contains(string(raw), testpath.Abs("/fictional/first")) {
 			t.Fatalf("template carries the loop's settings: %s", raw)
 		}
 		again, ok := ResolveSaved(cfg.Loop, rt, cfg.FallbackSet)
@@ -402,7 +404,7 @@ routes:
 func TestStandardRoutesFileChecks(t *testing.T) {
 	writeFile := func(t *testing.T, path string, mode os.FileMode) {
 		t.Helper()
-		if err := os.WriteFile(path, []byte(standardList), mode); err != nil {
+		if err := os.WriteFile(path, []byte(nativePaths(standardList)), mode); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Chmod(path, mode); err != nil {
@@ -463,7 +465,7 @@ func TestStandardRoutesFileChecks(t *testing.T) {
 	})
 	t.Run("oversized", func(t *testing.T) {
 		p := filepath.Join(t.TempDir(), RoutesFileName)
-		if err := os.WriteFile(p, []byte(standardList+"#"+strings.Repeat("x", 1<<20)+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(p, []byte(nativePaths(standardList)+"#"+strings.Repeat("x", 1<<20)+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := LoadRoutes(p); err == nil || !strings.Contains(err.Error(), "1 MiB") {
@@ -490,7 +492,7 @@ func TestStandardRoutesFileChecks(t *testing.T) {
 		}
 	})
 	t.Run("long_account_dir", func(t *testing.T) {
-		long := "version: 1\nroutes:\n  - {id: one, provider: codex, model: m, group: g, enter: headless, account_dir: /" + strings.Repeat("a", maxRoutePath) + "}\n"
+		long := "version: 1\nroutes:\n  - {id: one, provider: codex, model: m, group: g, enter: headless, account_dir: " + testpath.Abs("/"+strings.Repeat("a", maxRoutePath)) + "}\n"
 		if _, err := ParseRoutes([]byte(long)); err == nil || !strings.Contains(err.Error(), "at most") {
 			t.Fatalf("%v", err)
 		}
@@ -574,11 +576,11 @@ func TestStandardRoutesPathDefault(t *testing.T) {
 
 func TestStandardRoutesCarryTheStatedAccount(t *testing.T) {
 	const work = "0123456789abcdef0123456789abcdef"
-	writeRoutes(t, `version: 1
+	writeRoutes(t, testpath.InText(`version: 1
 routes:
   - {id: claude-work, provider: claude-code, model: example-large, group: claude-work, account: `+work+`, enter: headless, account_dir: /example/accounts/work}
   - {id: claude-plain, provider: claude-code, model: example-large, group: claude-plain, enter: headless}
-`)
+`, "/example"))
 	loop := "  adapter: claude\n  provider: claude-code\n  group: claude-main\n  claude: {workdir: ./project, model: example-medium}\n  routes: standard\n"
 	cfg, err := Load(loopFile(t, loop))
 	if err != nil {

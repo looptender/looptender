@@ -11,6 +11,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func TestClassifyNeverTreatsATurnEndAsCompletion(t *testing.T) {
@@ -125,12 +126,14 @@ func (f *fakeSpawn) deps(now time.Time) Deps {
 	}
 }
 
+var exampleRepo = testpath.Abs("/example/repo")
+
 func spawnRequest(t *testing.T, stateDir, id string) Request {
 	brief := filepath.Join(t.TempDir(), "brief.md")
 	os.WriteFile(brief, []byte("Fictional brief: update the example docs page.\n"), 0o600)
 	return Request{StateDir: stateDir, Loop: "example-loop", ID: id, Route: "primary",
 		Agent: config.Agent{Adapter: "claude", Claude: &config.Claude{CLI: "/example/bin/claude", Workdir: "/example/elsewhere", Env: map[string]string{"EXAMPLE": "1"}}},
-		Repo:  "/example/repo", Base: "origin/main", Branch: "lt/" + id, PromptFile: brief}
+		Repo:  exampleRepo, Base: "origin/main", Branch: "lt/" + id, PromptFile: brief}
 }
 
 func TestSpawnNeedsAPersonsOptInAndKeepsTheCaps(t *testing.T) {
@@ -148,7 +151,7 @@ func TestSpawnNeedsAPersonsOptInAndKeepsTheCaps(t *testing.T) {
 		t.Fatalf("spawn: %+v %v", lane, err)
 	}
 	wt := filepath.Join(LaneDir(dir, "docs"), worktreeName)
-	want := []string{"/example/repo", "worktree", "add", "-b", "lt/docs", "--", wt, "origin/main"}
+	want := []string{exampleRepo, "worktree", "add", "-b", "lt/docs", "--", wt, "origin/main"}
 	if strings.Join(f.gitCalls[0], " ") != strings.Join(want, " ") {
 		t.Fatalf("git %v", f.gitCalls[0])
 	}
@@ -281,7 +284,7 @@ func TestSpawnPromptText(t *testing.T) {
 	agent := config.Agent{Adapter: "claude", Claude: &config.Claude{Model: "claude-sonnet-5-5"}}
 	lane, err := Spawn(context.Background(), Request{
 		StateDir: dir, Loop: "example", ID: "inline-brief", Route: "primary", Agent: agent,
-		Repo: "/example/repo", Base: "origin/main", Branch: "cb/inline", PromptText: "Fictional inline brief.\n",
+		Repo: exampleRepo, Base: "origin/main", Branch: "cb/inline", PromptText: "Fictional inline brief.\n",
 	}, deps)
 	if err != nil {
 		t.Fatalf("spawn with PromptText: %v", err)
@@ -291,7 +294,7 @@ func TestSpawnPromptText(t *testing.T) {
 	}
 	if _, err := Spawn(context.Background(), Request{
 		StateDir: dir, Loop: "example", ID: "both-prompts", Route: "primary", Agent: agent,
-		Repo: "/example/repo", Base: "origin/main", Branch: "cb/both", PromptFile: "/example/p.md", PromptText: "both",
+		Repo: exampleRepo, Base: "origin/main", Branch: "cb/both", PromptFile: "/example/p.md", PromptText: "both",
 	}, deps); err == nil {
 		t.Fatal("expected error when both PromptFile and PromptText are set")
 	}

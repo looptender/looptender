@@ -32,7 +32,7 @@ func SetNetworkCheckAsideForWakes(dir string, at time.Time) error {
 }
 
 func BelieveNetworkCheckForWakes(dir string) error {
-	if err := os.Remove(filepath.Join(dir, NetworkWakeName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := snapshot.Remove(filepath.Join(dir, NetworkWakeName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil

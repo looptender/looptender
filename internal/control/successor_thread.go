@@ -60,7 +60,7 @@ func SaveSuccessorThread(stateDir string, s SuccessorThread) error {
 }
 
 func ClearSuccessorThread(stateDir string) error {
-	err := os.Remove(filepath.Join(stateDir, SuccessorThreadFileName))
+	err := snapshot.Remove(filepath.Join(stateDir, SuccessorThreadFileName))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

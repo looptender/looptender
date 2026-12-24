@@ -23,6 +23,7 @@ import (
 	"github.com/looptender/looptender/internal/router/channel"
 	"github.com/looptender/looptender/internal/router/core"
 	"github.com/looptender/looptender/internal/router/pointer"
+	"github.com/looptender/looptender/internal/shellline"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -588,7 +589,7 @@ func routerOnCommand(e env, args []string) int {
 	}
 	if codexPlan != nil {
 		fmt.Fprintf(e.stdout, "Subscription switching is on for Codex sessions that use %s and start with its looptender profile and the router's certificate:\n", codexPlan.CodexHome)
-		fmt.Fprintf(e.stdout, "  CODEX_HOME=%s %s=%s codex -p %s\n", shellQuote(codexPlan.CodexHome), pointer.CodexTrustEnv, shellQuote(trustFile), pointer.CodexProfile)
+		fmt.Fprintf(e.stdout, "  %s\n", envCommand("codex -p "+pointer.CodexProfile, shellline.Var{Name: "CODEX_HOME", Value: codexPlan.CodexHome}, shellline.Var{Name: pointer.CodexTrustEnv, Value: trustFile}))
 		fmt.Fprintf(e.stdout, "A headless Codex loop uses it with extra_args [\"-p\", %q] and env %s: %s.\n", pointer.CodexProfile, pointer.CodexTrustEnv, trustFile)
 		fmt.Fprintln(e.stdout, "Sessions started without the profile, BB's Codex threads among them, are not switched and are unchanged.")
 		fmt.Fprintf(e.stdout, "A launch with -p %s goes only through the router's front: while the front is not running it fails and does not fall back to its own login. After `looptender router off`, remove -p %s and %s from those launches.\n", pointer.CodexProfile, pointer.CodexProfile, pointer.CodexTrustEnv)

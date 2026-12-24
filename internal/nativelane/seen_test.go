@@ -38,7 +38,7 @@ func seenStates(now time.Time) map[string]func(*testing.T, string) {
 
 func writeRequest(t *testing.T, dir, id string, at time.Time) {
 	t.Helper()
-	b, err := json.Marshal(SpawnRequest{Version: RequestVersion, ID: id, Loop: "example-loop", Route: "primary", Repo: "/example/repo", Base: "origin/main", Branch: "lt/" + id, RequestedAt: at, Prompt: "Fictional brief."})
+	b, err := json.Marshal(SpawnRequest{Version: RequestVersion, ID: id, Loop: "example-loop", Route: "primary", Repo: exampleRepo, Base: "origin/main", Branch: "lt/" + id, RequestedAt: at, Prompt: "Fictional brief."})
 	if err != nil {
 		t.Fatal(err)
 	}

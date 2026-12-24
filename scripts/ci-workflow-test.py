@@ -59,6 +59,14 @@ WINDOWS_STUDIO_CLI = (
 )
 
 
+WINDOWS_CLAIM_AND_CORTEX = (
+    'TestAClaimEndsWithItsProcess', 'TestALeftoverHolderFileIsNotBelieved',
+    'TestWindowsProcessLiveness', 'TestWindowsUnknownClaimIsBelieved',
+    'TestCortexRegistryLockingAndConcurrency', 'TestCortexRegistryOpensWhileBeingReplaced',
+    'TestCortexRegistryReaderDoesNotBlockReplacement',
+)
+
+
 def pass_guard(names):
     return '        env:\n          CI_GO_EXPECT_PASS: |\n' + ''.join(f'            {name}\n' for name in names)
 
@@ -304,6 +312,11 @@ def validate(text):
             selected = [step for step in steps if command in step.splitlines()]
             assert len(selected) == 1, 'missing or duplicate Windows Studio CLI selection'
             assert pass_guard(WINDOWS_STUDIO_CLI) + command in selected[0], 'missing Windows Studio CLI guard'
+            selector = '^(' + '|'.join(WINDOWS_CLAIM_AND_CORTEX) + ')$'
+            command = f"        run: python scripts/ci-go-test-ran.py go test -v ./internal/session ./cmd/looptender -run '{selector}' -count=1"
+            selected = [step for step in steps if command in step.splitlines()]
+            assert len(selected) == 1, 'missing or duplicate Windows claim and cortex init selection'
+            assert pass_guard(WINDOWS_CLAIM_AND_CORTEX) + command in selected[0], 'missing Windows claim and cortex init guard'
         if job == 'windows-processes':
             validate_windows_scenarios(steps)
         native = [step for step in steps if re.search(r'go (test|vet) ', step)]
@@ -455,7 +468,7 @@ class WorkflowTests(unittest.TestCase):
             validate_continue_on_error(WORKFLOW.replace(step, step + '        continue-on-error: true\n', 1))
 
     def test_every_windows_scenario_guard_is_required(self):
-        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS) + 1)
+        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS) + 2)
         for names in WINDOWS_SCENARIOS.values():
             guard = pass_guard(names)
             with self.subTest(name=names[0]), self.assertRaisesRegex(AssertionError, 'missing Windows scenario guard'):
@@ -466,6 +479,12 @@ class WorkflowTests(unittest.TestCase):
             validate(WORKFLOW.replace('|TestStudioCLIWindowsUnsupported', '', 1))
         with self.assertRaisesRegex(AssertionError, 'missing Windows Studio CLI guard'):
             validate(WORKFLOW.replace(pass_guard(WINDOWS_STUDIO_CLI), '', 1))
+
+    def test_windows_claim_and_cortex_init_requires_all_passes(self):
+        with self.assertRaisesRegex(AssertionError, 'missing or duplicate Windows claim and cortex init selection'):
+            validate(WORKFLOW.replace('|TestCortexRegistryLockingAndConcurrency', '', 1))
+        with self.assertRaisesRegex(AssertionError, 'missing Windows claim and cortex init guard'):
+            validate(WORKFLOW.replace(pass_guard(WINDOWS_CLAIM_AND_CORTEX), '', 1))
 
     def test_windows_lifecycle_selector_cannot_drop_a_journey(self):
         with self.assertRaisesRegex(AssertionError, 'missing or duplicate Windows scenario selection'):

@@ -25,6 +25,25 @@ const fileReadAttributes = 0x80
 
 func Lstat(path string) (os.FileInfo, error) { return lstatWith(path, heldByAnother) }
 
+func Stat(path string) (os.FileInfo, error) {
+	info, err := Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	data, ok := info.Sys().(*syscall.Win32FileAttributeData)
+	if ok && data.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+		return info, nil
+	}
+	info, err = os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(info, info) {
+		return nil, &os.PathError{Op: "stat", Path: path, Err: errors.New("file identity unavailable")}
+	}
+	return info, nil
+}
+
 func LstatRecord(path string) (os.FileInfo, error) {
 	retry, marked := recordRetryState(path)
 	info, err := lstatWith(path, retry)
@@ -93,8 +112,6 @@ func heldByAnother(err error) bool {
 	var code syscall.Errno
 	return errors.As(err, &code) && (code == syscall.ERROR_ACCESS_DENIED || code == 32)
 }
-
-const markerSuffix = ".present"
 
 func markerFor(path string) string { return path + markerSuffix }
 

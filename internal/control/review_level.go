@@ -90,7 +90,7 @@ func SaveReviewLevel(stateDir string, r ReviewLevelRecord) error {
 }
 
 func ClearReviewLevel(stateDir string) error {
-	err := os.Remove(filepath.Join(stateDir, ReviewLevelFileName))
+	err := snapshot.Remove(filepath.Join(stateDir, ReviewLevelFileName))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

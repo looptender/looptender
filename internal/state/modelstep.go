@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const ModelStepSettingName = "model-step-setting.json"
@@ -125,7 +127,7 @@ func SaveModelStep(stateDir string, s *ModelStep) error {
 }
 
 func removeRecord(stateDir, name string) error {
-	if err := os.Remove(filepath.Join(stateDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := snapshot.Remove(filepath.Join(stateDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil

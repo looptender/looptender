@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 func cortexWindowsDir(path string) (os.FileInfo, error) {
-	info, err := os.Lstat(path)
+	info, err := snapshot.Lstat(path)
 	if err != nil {
 		return nil, err
 	}

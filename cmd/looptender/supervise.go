@@ -837,7 +837,7 @@ type laneExtensionsStatus struct {
 	Max  int `json:"max"`
 }
 
-const usageLimitRecordProblem = state.UsageLimitFileName + " cannot be read, so whether a route is at a usage limit is unknown and no lane starts; checks and sends go on. Move the file out of the state directory; the next check that finds a limit records it again"
+var usageLimitRecordProblem = state.UsageLimitFileName + " cannot be read, so whether a route is at a usage limit is unknown and no lane starts; checks and sends go on. Move " + snapshot.FileWords("the file", state.UsageLimitFileName) + " out of the state directory; the next check that finds a limit records it again"
 
 const sendRecordProblem = "sends.json cannot be read, so no check sends anything; restore it from a copy. Deleting it loses the record of sends not yet counted, which may then be repeated, and resets the count against loop.limits.max_sends"
 
@@ -2538,7 +2538,7 @@ func unreadableControl(cfg *config.Config, err error) unreadableRecord {
 		r.Remedy = "Checks send nothing, and pause, stop and resume cannot be saved, until it can be read. " + cannotReadRemedy(r)
 		return r
 	}
-	r.Remedy = "Checks send nothing, and pause, stop and resume cannot be saved, until it is repaired. Stop the daemon, service or scheduler, then restore control.json from a copy of the state directory. Moving it aside instead makes the loop read as disabled and loses what the record held: a stop or pause (issue it again), a hold for a person, a completion, an open question, a pending transfer and the bbTarget binding, the note and the owner; the next enable, pause or stop writes a new one."
+	r.Remedy = "Checks send nothing, and pause, stop and resume cannot be saved, until it is repaired. Stop the daemon, service or scheduler, then restore control.json from a copy of the state directory. Moving " + snapshot.FileWords("it", control.FileName) + " aside instead makes the loop read as disabled and loses what the record held: a stop or pause (issue it again), a hold for a person, a completion, an open question, a pending transfer and the bbTarget binding, the note and the owner; the next enable, pause or stop writes a new one."
 	return r
 }
 
@@ -2548,7 +2548,7 @@ func unreadableState(dir string, err error) unreadableRecord {
 		r.Remedy = "Checks fail and send nothing until it can be read. " + cannotReadRemedy(r)
 		return r
 	}
-	r.Remedy = "Checks fail and send nothing until it is repaired. Stop the daemon, service or scheduler, then restore state.json from a copy of the state directory. Moving it aside instead makes the next check start a new one, without the re-prompt and nudge counts, the active target, the record of the last check and send, and the new-thread count, the spacing between created threads and the hold on a thread creation whose outcome is unknown."
+	r.Remedy = "Checks fail and send nothing until it is repaired. Stop the daemon, service or scheduler, then restore state.json from a copy of the state directory. Moving " + snapshot.FileWords("it", state.FileName) + " aside instead makes the next check start a new one, without the re-prompt and nudge counts, the active target, the record of the last check and send, and the new-thread count, the spacing between created threads and the hold on a thread creation whose outcome is unknown."
 	return r
 }
 

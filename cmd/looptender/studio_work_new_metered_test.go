@@ -7,13 +7,14 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
-const meteredFirstStandardRoutes = `version: 1
+var meteredFirstStandardRoutes = testpath.InText(`version: 1
 routes:
   - {id: std-metered, provider: claude-code, model: claude-sonnet-5-5, group: std-a, enter: headless, billing: metered, account_dir: /private/example/gateway}
   - {id: std-local, provider: claude-code, model: claude-sonnet-5-5, group: std-b, enter: headless, billing: local, account_dir: /private/example/local}
-`
+`, "/private/example")
 
 func TestStudioLanesRefuseAMeteredStandardRoute(t *testing.T) {
 	env, base := newSuccessorAskEnv(t, "claude-opus-5-5", "high")

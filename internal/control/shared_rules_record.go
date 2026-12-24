@@ -47,7 +47,7 @@ func SaveSharedRulesRecord(stateDir string, r DecisionsRecord) error {
 }
 
 func ClearSharedRulesRecord(stateDir string) error {
-	err := os.Remove(filepath.Join(stateDir, SharedRulesRecordFileName))
+	err := snapshot.Remove(filepath.Join(stateDir, SharedRulesRecordFileName))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

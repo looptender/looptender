@@ -12,6 +12,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func TestStudioS5LoopDetailFieldsAndRedaction(t *testing.T) {
@@ -25,7 +26,7 @@ func TestStudioS5LoopDetailFieldsAndRedaction(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	actualHome, _ := os.UserHomeDir()
 	repoPrimary := filepath.Join(actualHome, "work", "example-api")
-	repoSecondary := "/fictional/second-repo"
+	repoSecondary := testpath.Abs("/fictional/second-repo")
 
 	mkReport := func(identifiers bool) dockReport {
 		return dockReport{
@@ -159,7 +160,7 @@ func TestStudioS5LoopDetailFieldsAndRedaction(t *testing.T) {
 		t.Errorf("invalid repo slug must not produce repository URL: %+v", identified.Loops[1].Repository)
 	}
 
-	if got := studioLoopReposOf(&config.Config{Loop: config.Loop{Agent: config.Agent{Codex: &config.Codex{Workdir: "/fictional/codex-work"}}}}); len(got) != 1 || got[0] != "/fictional/codex-work" {
+	if got := studioLoopReposOf(&config.Config{Loop: config.Loop{Agent: config.Agent{Codex: &config.Codex{Workdir: testpath.Abs("/fictional/codex-work")}}}}); len(got) != 1 || got[0] != testpath.Abs("/fictional/codex-work") {
 		t.Errorf("fallback workdir repo: %v", got)
 	}
 }

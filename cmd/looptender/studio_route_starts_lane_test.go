@@ -11,11 +11,12 @@ import (
 	"testing"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
-const startsLaneRefusedFolder = "/private/example/refused-folder"
+var startsLaneRefusedFolder = testpath.Abs("/private/example/refused-folder")
 
-const startsLaneStandardRoutes = `version: 1
+var startsLaneStandardRoutes = testpath.InText(`version: 1
 routes:
   - {id: std-claude, provider: claude-code, model: claude-sonnet-5-5, group: std-a, enter: headless}
   - {id: std-codex, provider: codex, model: example-model, group: std-b, enter: headless}
@@ -24,9 +25,9 @@ routes:
   - {id: std-metered, provider: claude-code, model: claude-sonnet-5-5, group: std-e, enter: headless, billing: metered, account_dir: /private/example/gateway}
   - {id: std-local, provider: claude-code, model: claude-sonnet-5-5, group: std-f, enter: headless, billing: local, account_dir: /private/example/local}
   - {id: shared-name, provider: claude-code, model: claude-sonnet-5-5, group: std-g, enter: headless}
-`
+`, "/private/example")
 
-const startsLaneOwnRoutes = `version: 1
+var startsLaneOwnRoutes = testpath.InText(`version: 1
 candidates:
   - {id: own-claude, adapter: claude, provider: claude-code, group: own-a, claude: {workdir: %[1]q, model: claude-sonnet-5-5}}
   - {id: own-codex, adapter: codex, provider: codex, group: own-b, codex: {workdir: %[1]q, model: example-model, sandbox: workspace-write}}
@@ -35,7 +36,7 @@ candidates:
   - {id: own-metered, adapter: claude, provider: claude-code, group: own-e, billing: metered, claude: {workdir: %[1]q, model: claude-sonnet-5-5, env: {CLAUDE_CONFIG_DIR: /private/example/gateway}}}
   - {id: own-off, adapter: claude, provider: claude-code, group: own-f, disabled: true, claude: {workdir: %[1]q, model: claude-sonnet-5-5}}
   - {id: shared-name, adapter: claude, provider: claude-code, group: own-g, disabled: true, claude: {workdir: %[1]q, model: claude-sonnet-5-5}}
-`
+`, "/private/example")
 
 func newStartsLaneEnv(t *testing.T) (*studioWorkTestEnv, string) {
 	t.Helper()
@@ -204,7 +205,7 @@ func TestRemoteStudioRoutesStartsLaneIsOnlyAnAnswer(t *testing.T) {
 			t.Errorf("rank %d differs from the local answer", row.Rank)
 		}
 	}
-	for _, detail := range []string{startsLaneRefusedFolder, "add-dir", "extra_args", "workspace-write", "/private/example", env.root, "own-codex", "std-claude"} {
+	for _, detail := range []string{startsLaneRefusedFolder, "add-dir", "extra_args", "workspace-write", testpath.Abs("/private/example"), env.root, "own-codex", "std-claude"} {
 		if strings.Contains(w.Body.String(), detail) {
 			t.Errorf("remote routes carry %q", detail)
 		}
