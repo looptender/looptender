@@ -1,42 +1,10 @@
 package main
 
-import (
-	"crypto/subtle"
-	"encoding/json"
-	"net/http"
-	"strings"
-)
+import ()
 
-const panelAccountUsagePrefix = "api/v1/account-usage-updates/"
 const panelAccountUsageEnable = "enable_usage_updates"
 const panelAccountUsageDisable = "disable_usage_updates"
 
-func (c *panelChanges) serveAccountUsageUpdates(w http.ResponseWriter, r *http.Request, rest, session string) {
-	id, step, ok := strings.Cut(strings.TrimPrefix(rest, panelAccountUsagePrefix), "/")
-	if !ok || !panelAccountID.MatchString(id) || (step != "prepare" && step != "confirm") {
-		http.NotFound(w, r)
-		return
-	}
-	req, ok := panelReadAction(http.MaxBytesReader(w, r.Body, panelMaxBody))
-	if !ok || (req.Action != panelAccountUsageEnable && req.Action != panelAccountUsageDisable) {
-		http.Error(w, "refused", 400)
-		return
-	}
-	var reply panelChangeReply
-	if step == "prepare" {
-		value, want := r.Header.Get(panelFormHeader), c.prepareValue(session)
-		if len(value) != len(want) || subtle.ConstantTimeCompare([]byte(value), []byte(want)) != 1 {
-			http.Error(w, "refused", 403)
-			return
-		}
-		reply = c.prepareAccountUsageUpdates(session, id, req.Action)
-	} else {
-		reply = c.confirmAccountUsageUpdates(session, id, req.Action, r.Header.Get(panelFormHeader))
-	}
-	reply.SchemaVersion = 1
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(reply)
-}
 func (c *panelChanges) prepareAccountUsageUpdates(session, id, action string) panelChangeReply {
 	refuse := func() panelChangeReply {
 		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "This selection is unavailable. Usage update settings were not changed."}}

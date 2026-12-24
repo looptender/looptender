@@ -127,51 +127,29 @@ func TestPanelSendAllowanceRefusesChangedEvidence(t *testing.T) {
 func TestPanelSendAllowanceFormIsSingleUse(t *testing.T) {
 	c, e := allowanceFixture(t)
 	key := dockKey(e.ID)
-	first := c.prepareSendAllowance("page", key, 500)
+	first := reviewAllowance(c, "page", key)
 	if first.Preview == nil {
 		t.Fatal(first)
 	}
-	if got := c.confirmSendAllowance("other-page", key, first.Preview.Form); got.Result == nil || got.Result.Outcome != "review_again" {
+	if got := saveAllowance(c, "other-page", key, first.Preview.Form); got.Result == nil || got.Result.Outcome != "review_again" {
 		t.Fatal(got)
 	}
-	if got := c.confirmSendAllowance("page", key, first.Preview.Form); got.Result == nil || got.Result.Outcome != "review_again" {
+	if got := saveAllowance(c, "page", key, first.Preview.Form); got.Result == nil || got.Result.Outcome != "review_again" {
 		t.Fatal("mismatched use did not spend form", got)
 	}
-	second := c.prepareSendAllowance("page", key, 500)
+	second := reviewAllowance(c, "page", key)
 	if second.Preview == nil {
 		t.Fatal(second)
 	}
-	if got := c.confirmSendAllowance("page", key, second.Preview.Form); got.Result == nil || got.Result.Outcome != "done" {
+	if got := saveAllowance(c, "page", key, second.Preview.Form); got.Result == nil || got.Result.Outcome != "done" {
 		t.Fatal(got)
-	}
-}
-
-func TestPanelSendAllowanceExactInput(t *testing.T) {
-	for _, body := range []string{
-		`{"action":"set_send_allowance","allowance":500,"allowance":600}`,
-		`{"Action":"set_send_allowance","allowance":500}`,
-		`{"action":"set_send_allowance","allowance":0}`,
-		`{"action":"set_send_allowance","allowance":500.0}`,
-		`{"action":"set_send_allowance","allowance":null}`,
-		`{"action":"set_send_allowance","allowance":500,"resume":true}`,
-		`{"action":"set_send_allowance","allowance":500} {}`,
-	} {
-		if _, ok := panelReadSendAllowance(strings.NewReader(body), true); ok {
-			t.Fatalf("accepted %s", body)
-		}
-	}
-	if n, ok := panelReadSendAllowance(strings.NewReader(`{"action":"set_send_allowance","allowance":500}`), true); !ok || n != 500 {
-		t.Fatal(n, ok)
-	}
-	if _, ok := panelReadSendAllowance(strings.NewReader(`{"action":"set_send_allowance","allowance":500}`), false); ok {
-		t.Fatal("confirmation supplied a new allowance")
 	}
 }
 
 func TestPanelSendAllowanceRefusesReplacedConfigurationAfterReview(t *testing.T) {
 	c, e := allowanceFixture(t)
 	key := dockKey(e.ID)
-	reply := c.prepareSendAllowance("page", key, 500)
+	reply := reviewAllowance(c, "page", key)
 	if reply.Preview == nil {
 		t.Fatalf("prepare: %+v", reply)
 	}
@@ -185,12 +163,48 @@ func TestPanelSendAllowanceRefusesReplacedConfigurationAfterReview(t *testing.T)
 	if err := os.WriteFile(e.ConfigPath, before, 0600); err != nil {
 		t.Fatal(err)
 	}
-	result := c.confirmSendAllowance("page", key, reply.Preview.Form)
+	result := saveAllowance(c, "page", key, reply.Preview.Form)
 	if result.Result == nil || result.Result.Outcome != "review_again" {
 		t.Fatalf("replaced configuration accepted: %+v", result)
 	}
 	after, err := os.ReadFile(e.ConfigPath)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("refusal changed replacement: %v", err)
+	}
+}
+
+func reviewAllowance(c *panelChanges, session, key string) panelChangeReply {
+	allowance := int64(500)
+	reply, _ := c.prepareStudioRoute(session, studioRouteActionRequest{Action: panelSendAllowanceAction, Loop: key, Allowance: &allowance})
+	return reply
+}
+
+func saveAllowance(c *panelChanges, session, key, form string) panelChangeReply {
+	reply, _ := c.confirmStudioRoute(session, studioRouteActionRequest{Action: panelSendAllowanceAction, Loop: key}, form)
+	return reply
+}
+
+func TestStudioSendAllowanceExactInput(t *testing.T) {
+	const loop = `"loop":"l0123456789ab"`
+	for _, body := range []string{
+		`{"action":"set_send_allowance",` + loop + `,"allowance":500,"allowance":600}`,
+		`{"Action":"set_send_allowance",` + loop + `,"allowance":500}`,
+		`{"action":"set_send_allowance",` + loop + `,"allowance":0}`,
+		`{"action":"set_send_allowance",` + loop + `,"allowance":500.5}`,
+		`{"action":"set_send_allowance",` + loop + `,"allowance":null}`,
+		`{"action":"set_send_allowance",` + loop + `,"allowance":500,"resume":true}`,
+		`{"action":"set_send_allowance",` + loop + `,"allowance":500} {}`,
+		`{"action":"set_send_allowance","allowance":500}`,
+	} {
+		if _, ok := decodeStudioRouteRequest(strings.NewReader(body), true); ok {
+			t.Errorf("accepted %s", body)
+		}
+	}
+	good := `{"action":"set_send_allowance",` + loop + `,"allowance":500}`
+	if req, ok := decodeStudioRouteRequest(strings.NewReader(good), true); !ok || req.Allowance == nil || *req.Allowance != 500 {
+		t.Fatal(req, ok)
+	}
+	if _, ok := decodeStudioRouteRequest(strings.NewReader(good), false); ok {
+		t.Fatal("confirmation supplied a new allowance")
 	}
 }

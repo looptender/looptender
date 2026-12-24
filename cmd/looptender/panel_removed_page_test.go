@@ -30,10 +30,10 @@ func TestPanelNoLongerServesTheOldPage(t *testing.T) {
 	reads := []string{"dock.css", "dock.js", "index.html", "routes-help.html", dockAPIPath, dockServerPath, dockUsagePath, dockRoutePlanPath, dockRoutePlanV1Path, dockPRDeliveryPath, "api/v1/dock?identifiers=1"}
 	writes := []string{
 		panelChangesPrefix + "l0123456789ab/prepare", panelChangesPrefix + "l0123456789ab/confirm", panelRoutesPrefix + "prepare", panelRoutesPrefix + "read",
-		panelTimingPrefix + "l0123456789ab/prepare", panelSendAllowancePrefix + "l0123456789ab/prepare", panelHandoffRequestPrefix + "hreq_0123456789abcdef0123456789abcdef/prepare",
-		panelLocalEnrollPrefix + "l0123456789ab/prepare", panelAccountConnectPrefix + "0123456789abcdef0123456789abcdef/prepare", panelAccountRemovePrefix + "0123456789abcdef0123456789abcdef/prepare",
-		panelAccountSelectionPrefix + "0123456789abcdef0123456789abcdef/prepare", panelAccountUsagePrefix + "0123456789abcdef0123456789abcdef/prepare", panelAccountQuotaPrefix + "0123456789abcdef0123456789abcdef/prepare",
-		panelAccountCheckPrefix + "0123456789abcdef0123456789abcdef/prepare", panelAccountOrderPrefix, "api/v1/notify", dockRoutePlanPath, dockRoutePlanV1Path, "",
+		"api/v1/timing/l0123456789ab/prepare", "api/v1/send-allowance/l0123456789ab/prepare", "api/v1/handoff-requests/hreq_0123456789abcdef0123456789abcdef/prepare",
+		"api/v1/local-enrollment/l0123456789ab/prepare", "api/v1/account-connect/0123456789abcdef0123456789abcdef/prepare", "api/v1/account-remove/0123456789abcdef0123456789abcdef/prepare",
+		"api/v1/account-selections/0123456789abcdef0123456789abcdef/prepare", "api/v1/account-usage-updates/0123456789abcdef0123456789abcdef/prepare", "api/v1/accounts/0123456789abcdef0123456789abcdef/prepare",
+		"api/v1/account-checks/0123456789abcdef0123456789abcdef/prepare", "api/v1/account-order", "api/v1/notify", dockRoutePlanPath, dockRoutePlanV1Path, "",
 	}
 	for mode, w := range removedPageModes(t) {
 		form := ""
@@ -61,14 +61,8 @@ func TestPanelNoLongerServesTheOldPage(t *testing.T) {
 }
 
 func TestStudioChangesKeepEveryRequestCheck(t *testing.T) {
-	for _, name := range completionMarkers {
-		t.Setenv(name, "")
-		os.Unsetenv(name)
-	}
 	w, _, _, handle, _, _ := setupStudioAccountsFixture(t, true, true)
-	for _, name := range completionMarkers {
-		os.Unsetenv(name)
-	}
+	withoutAgentMarkers(t)
 	f, err := registry.Load(w.h.changes.registry)
 	if err != nil || len(f.Entries) == 0 {
 		t.Fatalf("no fictional loop: %v", err)
@@ -189,4 +183,24 @@ func TestOnlyWindowsCarriesTheOldPageFiles(t *testing.T) {
 
 func sendingForm(value string) func(*http.Request) {
 	return func(r *http.Request) { r.Header.Set(panelFormHeader, value) }
+}
+
+func TestStudioApprovalsRefuseRepeatedAndUnknownKeys(t *testing.T) {
+	const good = `"kind":"handoff","id":"hreq_0123456789abcdef0123456789abcdef","action":"reject"`
+	if _, ok := decodeStudioApprovalRequest(strings.NewReader(`{` + good + `}`)); !ok {
+		t.Fatal("the control request was refused")
+	}
+	for _, extra := range []string{`"action":"approve"`, `"Action":"approve"`, `"id":"hreq_fedcba9876543210fedcba9876543210"`, `"resume":true`} {
+		if _, ok := decodeStudioApprovalRequest(strings.NewReader(`{` + good + `,` + extra + `}`)); ok {
+			t.Errorf("accepted %s", extra)
+		}
+	}
+}
+
+func withoutAgentMarkers(t *testing.T) {
+	t.Helper()
+	for _, name := range completionMarkers {
+		t.Setenv(name, "")
+		os.Unsetenv(name)
+	}
 }

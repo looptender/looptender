@@ -311,10 +311,10 @@ func TestLaneCleanupApprovalFromAWindowNotOpenedByAPersonIsForbidden(t *testing.
 	c := cleanupPanel(f, t, panelDir)
 	c.personSession = func(string) bool { return false }
 	for _, step := range []string{"prepare", "confirm"} {
-		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"action":"approve"}`))
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"kind":"handoff","id":"`+id+`","action":"approve"}`))
 		req.Header.Set(panelFormHeader, c.prepareValue("example-session"))
 		w := httptest.NewRecorder()
-		c.serve(w, req, panelHandoffRequestPrefix+id+"/"+step, "example-session")
+		c.serve(w, req, studioApprovalsPrefix+step, "example-session")
 		if w.Code != http.StatusForbidden {
 			t.Fatalf("%s: %d %s", step, w.Code, w.Body.String())
 		}
@@ -322,10 +322,12 @@ func TestLaneCleanupApprovalFromAWindowNotOpenedByAPersonIsForbidden(t *testing.
 	if !exists(f.laneB) || !exists(filepath.Join(f.storage, "thr_lane_b", "gocache")) {
 		t.Fatal("removed without a person")
 	}
-	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"action":"reject"}`))
+	withoutAgentMarkers(t)
+	c.personSession = func(string) bool { return true }
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"kind":"handoff","id":"`+id+`","action":"reject"}`))
 	req.Header.Set(panelFormHeader, c.prepareValue("example-session"))
 	w := httptest.NewRecorder()
-	c.serve(w, req, panelHandoffRequestPrefix+id+"/prepare", "example-session")
+	c.serve(w, req, studioApprovalsPrefix+"prepare", "example-session")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Reject lane cleanup") {
 		t.Fatalf("reject: %d %s", w.Code, w.Body.String())
 	}

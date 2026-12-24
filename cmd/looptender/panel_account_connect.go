@@ -3,12 +3,8 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -22,7 +18,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-const panelAccountConnectPrefix = "api/v1/account-connect/"
 const panelAccountConnectAction = "connect_account"
 const panelAccountConnectAnotherAction = "connect_another_account"
 const accountConnectLifetime = 10 * time.Minute
@@ -145,70 +140,6 @@ func accountConnectEnvironmentAllowed(env []string) bool {
 	return true
 }
 
-func panelReadConnect(body io.Reader) (action, attempt, label string, ok bool) {
-	raw, e := io.ReadAll(body)
-	if e != nil || !accounts.QuotaJSONUnique(raw) {
-		return
-	}
-	var m map[string]json.RawMessage
-	if json.Unmarshal(raw, &m) != nil || m == nil || len(m) > 3 {
-		return
-	}
-	for k, v := range m {
-		if len(v) == 0 || v[0] != '"' {
-			return "", "", "", false
-		}
-		switch k {
-		case "action":
-			if json.Unmarshal(v, &action) != nil {
-				return "", "", "", false
-			}
-		case "label":
-			if json.Unmarshal(v, &label) != nil || label == "" {
-				return "", "", "", false
-			}
-		case "attemptId":
-			if json.Unmarshal(v, &attempt) != nil || !panelAccountID.MatchString(attempt) {
-				return "", "", "", false
-			}
-		default:
-			return "", "", "", false
-		}
-	}
-	return action, attempt, label, action == panelAccountConnectAction || action == panelAccountConnectAnotherAction
-}
-func (c *panelChanges) serveAccountConnect(w http.ResponseWriter, r *http.Request, rest, session string) {
-	id, step, ok := strings.Cut(strings.TrimPrefix(rest, panelAccountConnectPrefix), "/")
-	if !ok || !panelAccountID.MatchString(id) || (step != "prepare" && step != "start" && step != "status" && step != "cancel") {
-		http.NotFound(w, r)
-		return
-	}
-	action, attempt, label, ok := panelReadConnect(http.MaxBytesReader(w, r.Body, panelMaxBody))
-	if !ok || (action != panelAccountConnectAction && !(step == "prepare" && action == panelAccountConnectAnotherAction)) || ((action == panelAccountConnectAnotherAction) != (label != "")) || ((step == "status" || step == "cancel") != panelAccountID.MatchString(attempt)) || ((step == "prepare" || step == "start") && attempt != "") {
-		http.Error(w, "refused", 400)
-		return
-	}
-	var reply panelChangeReply
-	if step == "start" {
-		reply = c.startAccountConnect(session, id, r.Header.Get(panelFormHeader))
-	} else {
-		value, want := r.Header.Get(panelFormHeader), c.prepareValue(session)
-		if len(value) != len(want) || subtle.ConstantTimeCompare([]byte(value), []byte(want)) != 1 {
-			http.Error(w, "refused", 403)
-			return
-		}
-		switch step {
-		case "prepare":
-			reply = c.prepareAccountConnectLabel(session, id, label)
-		case "status", "cancel":
-			reply = c.readAccountConnect(session, id, attempt, step == "cancel")
-		}
-	}
-	reply.SchemaVersion = 1
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(reply)
-}
 func connectRefused(reason string) panelChangeReply {
 	return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: reason}}
 }

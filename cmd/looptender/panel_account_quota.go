@@ -1,20 +1,15 @@
 package main
 
 import (
-	"crypto/subtle"
-	"encoding/json"
 	"errors"
-	"net/http"
 	"regexp"
 	"runtime"
-	"strings"
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/accountuse"
 	"github.com/looptender/looptender/internal/lock"
 )
 
-const panelAccountQuotaPrefix = "api/v1/accounts/"
 const panelAccountQuotaAction = "subscription_quota"
 
 func panelQuotaProvidersFor(goos, goarch string) []string {
@@ -77,32 +72,6 @@ func panelAccountHandle(accountsDir, value string) string {
 	return value
 }
 
-func (c *panelChanges) serveAccountQuota(w http.ResponseWriter, r *http.Request, rest, session string) {
-	id, step, ok := strings.Cut(strings.TrimPrefix(rest, panelAccountQuotaPrefix), "/")
-	if !ok || !panelAccountID.MatchString(id) || (step != "prepare" && step != "confirm") {
-		http.NotFound(w, r)
-		return
-	}
-	req, ok := panelReadAction(http.MaxBytesReader(w, r.Body, panelMaxBody))
-	if !ok || req.Action != panelAccountQuotaAction || req.Lanes || req.Immediately || req.DropQueued {
-		http.Error(w, "refused", 400)
-		return
-	}
-	var reply panelChangeReply
-	if step == "prepare" {
-		value, want := r.Header.Get(panelFormHeader), c.prepareValue(session)
-		if len(value) != len(want) || subtle.ConstantTimeCompare([]byte(value), []byte(want)) != 1 {
-			http.Error(w, "refused", 403)
-			return
-		}
-		reply = c.prepareAccountQuota(session, id)
-	} else {
-		reply = c.confirmAccountQuota(session, id, r.Header.Get(panelFormHeader))
-	}
-	reply.SchemaVersion = 1
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(reply)
-}
 func (c *panelChanges) accountQuotaPrepareSelection(id string) (accountQuotaSelection, bool) {
 	dir, err := accountsDirectory(c.reader.accountsDir)
 	if err != nil {

@@ -93,7 +93,7 @@ func (c *panelChanges) studioAccountWho(session string) accounts.ReserveChanger 
 
 func decodeStudioAccountRequest(body io.Reader, prepare bool) (studioAccountActionRequest, bool) {
 	raw, err := io.ReadAll(body)
-	if err != nil {
+	if err != nil || !strictJSONObjectKeys(raw, []string{"action", "enabled", "ids", "account", "provider", "reservePercent", "label"}, nil) {
 		return studioAccountActionRequest{}, false
 	}
 	var req studioAccountActionRequest
@@ -201,7 +201,7 @@ func decodeStudioAccountRequest(body io.Reader, prepare bool) (studioAccountActi
 
 func decodeStudioAccountRefresh(body io.Reader) (string, bool) {
 	raw, err := io.ReadAll(body)
-	if err != nil {
+	if err != nil || !strictJSONObjectKeys(raw, []string{"account"}, nil) {
 		return "", false
 	}
 	var req struct {
@@ -220,7 +220,7 @@ func decodeStudioAccountRefresh(body io.Reader) (string, bool) {
 
 func decodeStudioAccountReauthAttempt(body io.Reader) (account, attemptID string, ok bool) {
 	raw, err := io.ReadAll(body)
-	if err != nil {
+	if err != nil || !strictJSONObjectKeys(raw, []string{"account", "attemptId"}, nil) {
 		return "", "", false
 	}
 	var req struct {
@@ -240,7 +240,7 @@ func decodeStudioAccountReauthAttempt(body io.Reader) (account, attemptID string
 
 func decodeStudioAccountConnectAttempt(body io.Reader) (provider, attemptID string, ok bool) {
 	raw, err := io.ReadAll(body)
-	if err != nil {
+	if err != nil || !strictJSONObjectKeys(raw, []string{"provider", "attemptId"}, nil) {
 		return "", "", false
 	}
 	var req struct {

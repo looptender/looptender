@@ -1,50 +1,19 @@
 package main
 
 import (
-	"crypto/subtle"
-	"encoding/json"
 	"errors"
-	"net/http"
 	"strings"
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/lock"
 )
 
-const panelAccountRemovePrefix = "api/v1/account-remove/"
 const panelAccountRemoveAction = "remove_account"
 
 type panelAccountRemoveReview struct {
 	id, label, provider, revision string
 	references                    []string
 	referencesComplete            bool
-}
-
-func (c *panelChanges) serveAccountRemove(w http.ResponseWriter, r *http.Request, rest, session string) {
-	id, step, ok := strings.Cut(strings.TrimPrefix(rest, panelAccountRemovePrefix), "/")
-	if !ok || !panelAccountID.MatchString(id) || (step != "prepare" && step != "confirm") {
-		http.NotFound(w, r)
-		return
-	}
-	req, ok := panelReadAction(http.MaxBytesReader(w, r.Body, panelMaxBody))
-	if !ok || req.Action != panelAccountRemoveAction || req.Lanes || req.Immediately || req.DropQueued {
-		http.Error(w, "refused", 400)
-		return
-	}
-	var reply panelChangeReply
-	if step == "prepare" {
-		value, want := r.Header.Get(panelFormHeader), c.prepareValue(session)
-		if len(value) != len(want) || subtle.ConstantTimeCompare([]byte(value), []byte(want)) != 1 {
-			http.Error(w, "refused", 403)
-			return
-		}
-		reply = c.prepareAccountRemove(session, id)
-	} else {
-		reply = c.confirmAccountRemove(session, id, r.Header.Get(panelFormHeader))
-	}
-	reply.SchemaVersion = 1
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(reply)
 }
 
 func (c *panelChanges) prepareAccountRemove(session, id string) panelChangeReply {

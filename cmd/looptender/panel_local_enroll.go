@@ -2,10 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/subtle"
-	"encoding/json"
 	"errors"
-	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,8 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/registry"
 )
-
-const panelLocalEnrollPrefix = "api/v1/local-enrollment/"
 
 var panelEnrollDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
@@ -49,35 +44,6 @@ func projectDockLocalEnrollRequests(entries []registry.Entry) []dockLocalEnrollR
 
 func (c *panelChanges) enrollPerson(session string) bool {
 	return c.isPersonCaller() && enrollByPerson() && c.personSession != nil && c.personSession(session)
-}
-
-func (c *panelChanges) serveLocalEnroll(w http.ResponseWriter, r *http.Request, rest, session string) {
-	parts := strings.Split(strings.TrimPrefix(rest, panelLocalEnrollPrefix), "/")
-	if len(parts) != 3 || !panelEnrollDigest.MatchString(parts[1]) || (parts[2] != "prepare" && parts[2] != "confirm") {
-		http.NotFound(w, r)
-		return
-	}
-	key, digest, step := parts[0], parts[1], parts[2]
-	action, ok := panelReadHandoffAction(http.MaxBytesReader(w, r.Body, panelMaxBody))
-	if !ok {
-		http.Error(w, "refused", http.StatusBadRequest)
-		return
-	}
-	value := r.Header.Get(panelFormHeader)
-	var reply panelChangeReply
-	if step == "prepare" {
-		want := c.prepareValue(session)
-		if len(value) != len(want) || subtle.ConstantTimeCompare([]byte(value), []byte(want)) != 1 {
-			http.Error(w, "refused", http.StatusForbidden)
-			return
-		}
-		reply = c.prepareLocalEnroll(session, key, digest, action)
-	} else {
-		reply = c.confirmLocalEnroll(session, key, digest, action, value)
-	}
-	reply.SchemaVersion = 1
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(reply)
 }
 
 var errPanelEnrollNotPerson = &panelResult{Outcome: "refused", Text: "Local claim approvals require a panel started by a person outside BB (no BB thread identity or loop supervisor marker). Nothing was changed."}
