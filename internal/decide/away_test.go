@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/evidence"
 )
 
 type promptKind struct {
@@ -36,6 +38,7 @@ var promptKinds = []promptKind{
 	{"Reprompt DeclineAcknowledgedReason", Decision{Action: Reprompt, Reason: DeclineAcknowledgedReason}, Error, ErrRestricted, false},
 	{"Reprompt SpendAcknowledgedReason", Decision{Action: Reprompt, Reason: SpendAcknowledgedReason}, Error, ErrSpend, true},
 	{`Reprompt "error: " + string(classOrUnknown(o.ErrorClass))`, Decision{Action: Reprompt, Reason: "error: overloaded"}, Error, ErrOverloaded, true},
+	{"Reprompt TurnCapReason", Decision{Action: Reprompt, Reason: TurnCapReason}, Error, ErrUnknown, true},
 	{`Handoff "error: " + string(o.ErrorClass)`, Decision{Action: Handoff, Reason: "error: rate_limit"}, Error, ErrRateLimit, true},
 	{"Handoff reason", Decision{Action: Handoff, Reason: "quota"}, Idle, "", true},
 	{"Handoff v.Reason(c.ID)", Decision{Action: Handoff, Reason: "a person moved the loop"}, Idle, "", true},
@@ -45,6 +48,9 @@ var promptKinds = []promptKind{
 func TestEveryPromptKindSaysWhetherItCarriesTheAwayLine(t *testing.T) {
 	for _, k := range promptKinds {
 		in := Input{Obs: Observation{State: k.state, ErrorClass: k.class}}
+		if k.d.Reason == TurnCapReason {
+			in.Obs.Evidence = evidence.Detail{Source: "claude_result", Category: "error_max_budget_usd", Code: "budget_exhausted"}
+		}
 		if got := CarriesAwayLine(k.d, in); got != k.carries {
 			t.Errorf("%s: carries the line = %v, want %v", k.source, got, k.carries)
 		}

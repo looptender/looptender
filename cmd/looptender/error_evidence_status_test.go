@@ -39,6 +39,14 @@ func TestStatusSurfacesErrorEvidenceInTextAndJSON(t *testing.T) {
 			wantJSONCode:  "model_not_found",
 		},
 		{
+			name:          "a turn stopped by its spending cap",
+			observedState: "error",
+			sidecarAt:     now,
+			detail:        &evidence.Detail{Source: "claude_result", Category: "error_max_budget_usd", Code: "budget_exhausted", ExitCode: evidence.Number(1)},
+			wantTextLine:  "error evidence: source=claude_result, category=error_max_budget_usd, code=budget_exhausted, exit=1",
+			wantJSONCode:  "budget_exhausted",
+		},
+		{
 			name:          "errored check with runner exit only",
 			observedState: "error",
 			sidecarAt:     now,

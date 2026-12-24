@@ -845,10 +845,16 @@ func decideError(in Input) Decision {
 		return Decision{Action: AwaitUser, Reason: "auth error"}
 	}
 	if in.Reprompts >= in.MaxReprompts {
+		if StoppedByTurnCap(o) {
+			return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: turnCapHoldReason(in)}
+		}
 		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: "error persisted after re-prompts"}
 	}
 	if (in.Reprompts > 0 || in.BackoffKept) && in.SinceLastReprompt < in.Backoff {
 		return none("backing off after error")
+	}
+	if StoppedByTurnCap(o) {
+		return Decision{Action: Reprompt, Reason: TurnCapReason}
 	}
 	return Decision{Action: Reprompt, Reason: "error: " + string(classOrUnknown(o.ErrorClass))}
 }

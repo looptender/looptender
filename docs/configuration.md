@@ -185,7 +185,7 @@ looptender runs `claude -p --output-format json` itself, one turn per send. Each
 | `workdir` | required | Where the agent runs. |
 | `cli` | `claude` | Path to the executable. |
 | `model`, `effort`, `permission_mode` | none | Passed through as flags. A `CLAUDE_CODE_EFFORT_LEVEL` variable in the supervisor's environment or in `env` [overrides `effort`](routes.md). |
-| `max_budget_usd` | none | Passed as `--max-budget-usd`. |
+| `max_budget_usd` | none | Passed as `--max-budget-usd`: a cap on each turn, not on the loop. [What happens when a turn reaches it](operations.md#a-turn-stopped-by-its-spending-cap). |
 | `extra_args` | none | Appended as is. A native lane on this route gets them exactly as configured. Unreleased: with `loop.lanes_own_folders_only: true`, the lane drops every `--add-dir` here and narrows the two wildcard lane-handoff `Edit` rules to its own folder. |
 | `env` | none | Environment overrides for fresh and resumed turns, inherited by probes. For separate accounts, set `CLAUDE_CONFIG_DIR` (Claude) or `CODEX_HOME` (Codex). Values are literal; use absolute paths. A key-shaped name is refused (see below). |
 

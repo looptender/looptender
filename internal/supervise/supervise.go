@@ -1119,7 +1119,11 @@ func (t *tick) run() error {
 	t.decisionInput = in
 	d := t.decide("normal", in)
 	if d.Action == decide.AwaitUser && obs.State == decide.Error && !decide.Declined(obs.ErrorClass) && in.Reprompts >= in.MaxReprompts && t.st.UnconfirmedReprompts > 0 {
-		d.Reason = fmt.Sprintf("error persisted after re-prompts; %d of them were recorded but could not be confirmed as sent", t.st.UnconfirmedReprompts)
+		if decide.StoppedByTurnCap(obs) {
+			d.Reason += fmt.Sprintf("; %d re-prompts were recorded but could not be confirmed as sent", t.st.UnconfirmedReprompts)
+		} else {
+			d.Reason = fmt.Sprintf("error persisted after re-prompts; %d of them were recorded but could not be confirmed as sent", t.st.UnconfirmedReprompts)
+		}
 	}
 	recovering := obs.State == decide.Error || obs.State == decide.Active
 	needsNetwork := d.QueueDeferred || d.HeldNudge || d.Action == decide.Reprompt || d.Action == decide.Handoff || d.Action == decide.Nudge || (recovering && d.Action == decide.AwaitUser)
@@ -2242,6 +2246,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		mode := adapter.ModeAuto
 		if d.Action == decide.Nudge {
 			mode = adapter.ModeQueue
+		}
+		if d.Reason == decide.TurnCapReason {
+			text = prompt.WithTurnCap(text)
 		}
 		childErrors := decide.ChildErrorNote(t.decisionInput, d)
 		if d.ChildErrorWake {

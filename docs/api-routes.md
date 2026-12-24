@@ -263,7 +263,8 @@ looptender metered show                # today's estimated spend and any hold
   loop's own `claude.max_budget_usd` if that is lower. A metered route whose
   `extra_args` carries `--max-budget-usd` is refused (`metered_own_budget`),
   because it would replace that cap. Claude Code documents that a turn can end
-  slightly above the cap.
+  slightly above the cap. A turn that reaches its cap never moves the loop; see
+  [what happens then](operations.md#a-turn-stopped-by-its-spending-cap).
 - **The record.** Looptender writes the turn to `spend.json` in the loop's
   state directory before it starts, and its estimated cost (`total_cost_usd`)
   after it ends. A turn that was started and cannot be read afterwards, for
