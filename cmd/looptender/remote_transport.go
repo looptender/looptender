@@ -19,6 +19,8 @@ import (
 
 	"github.com/looptender/looptender/internal/remote"
 	"tailscale.com/client/local"
+	"tailscale.com/envknob"
+	"tailscale.com/tailcfg/nodecap"
 	"tailscale.com/tsnet"
 )
 
@@ -31,20 +33,33 @@ type remoteTransport interface {
 }
 
 var (
-	errRemoteTSEnv     = errors.New("a TS_ environment variable is set; unset it so nothing outside Looptender chooses the tailnet")
-	errRemoteNoPeer    = errors.New("the connecting tailnet login could not be read")
-	remoteControlURL   = ""
-	remoteNodeLogf     = func(string, ...any) {}
-	remoteHostnameSafe = regexp.MustCompile(`[^a-z0-9-]+`)
+	errRemoteTSEnv      = errors.New("a TS_ environment variable is set; unset it so nothing outside Looptender chooses the tailnet")
+	errRemoteLogsNeeded = errors.New("this tailnet requires Tailscale's log uploads, which Looptender turns off for its node; use --transport serve with your own Tailscale app instead")
+	errRemoteNoPeer     = errors.New("the connecting tailnet login could not be read")
+	remoteControlURL    = ""
+	remoteNodeLogf      = func(string, ...any) {}
+	remoteHostnameSafe  = regexp.MustCompile(`[^a-z0-9-]+`)
+	remoteNodeSettings  = map[string]string{"TS_USE_CACHED_NETMAP": "false", "TS_DEBUG_MAX_QUEUES": "1", "TS_NO_LOGS_NO_SUPPORT": "true"}
 )
 
 func remoteTSEnvSet(environ []string) bool {
 	for _, kv := range environ {
-		if strings.HasPrefix(kv, "TS_") {
+		name, value, _ := strings.Cut(kv, "=")
+		if own, ok := remoteNodeSettings[name]; ok && own == value {
+			continue
+		}
+		if strings.HasPrefix(name, "TS_") {
 			return true
 		}
 	}
 	return false
+}
+
+func newRemoteNode(state, authKey string) *tsnet.Server {
+	for name, value := range remoteNodeSettings {
+		envknob.Setenv(name, value)
+	}
+	return &tsnet.Server{Dir: state, Hostname: remoteNodeName(), AuthKey: authKey, ControlURL: remoteControlURL, Logf: remoteNodeLogf, UserLogf: remoteNodeLogf}
 }
 
 func remoteNodeName() string {
@@ -77,7 +92,7 @@ func startRemoteNode(ctx context.Context, dir, authKey string, report func(nodeS
 	if err := os.MkdirAll(state, 0o700); err != nil {
 		return nil, err
 	}
-	srv := &tsnet.Server{Dir: state, Hostname: remoteNodeName(), AuthKey: authKey, ControlURL: remoteControlURL, Logf: remoteNodeLogf, UserLogf: remoteNodeLogf}
+	srv := newRemoteNode(state, authKey)
 	if err := srv.Start(); err != nil {
 		return nil, err
 	}
@@ -90,6 +105,10 @@ func startRemoteNode(ctx context.Context, dir, authKey string, report func(nodeS
 		st, err := lc.StatusWithoutPeers(ctx)
 		if err == nil {
 			report(nodeStatus{State: st.BackendState, AuthURL: st.AuthURL})
+			if st.Self != nil && st.Self.HasCap(nodecap.DataPlaneAuditLogs) {
+				_ = srv.Close()
+				return nil, errRemoteLogsNeeded
+			}
 			if st.BackendState == "Running" {
 				break
 			}
@@ -137,7 +156,7 @@ func (n *nodeTransport) Close() error {
 func forgetRemoteNode(ctx context.Context, dir string) error {
 	state := filepath.Join(dir, remote.NodeDir)
 	if _, err := os.Stat(filepath.Join(state, "tailscaled.state")); err == nil && !remoteTSEnvSet(os.Environ()) {
-		srv := &tsnet.Server{Dir: state, Hostname: remoteNodeName(), ControlURL: remoteControlURL, Logf: remoteNodeLogf, UserLogf: remoteNodeLogf}
+		srv := newRemoteNode(state, "")
 		if srv.Start() == nil {
 			if lc, err := srv.LocalClient(); err == nil {
 				waitRemoteNodeLogin(ctx, lc, 10*time.Second)
