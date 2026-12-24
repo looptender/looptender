@@ -27,6 +27,7 @@ import (
 	"github.com/looptender/looptender/internal/router/login"
 	"github.com/looptender/looptender/internal/router/pointer"
 	"github.com/looptender/looptender/internal/router/route"
+	"github.com/looptender/looptender/internal/shellline"
 )
 
 var routerLoginStore = login.Config{}
@@ -709,15 +710,15 @@ func routerLoginText(state, dir, provider string) string {
 	open := "claude"
 	tool := "Claude Code"
 	if dir != "" {
-		signIn = "CLAUDE_CONFIG_DIR=" + shellQuote(dir) + " claude auth login"
-		open = "CLAUDE_CONFIG_DIR=" + shellQuote(dir) + " claude"
+		signIn = envCommand(signIn, shellline.Var{Name: "CLAUDE_CONFIG_DIR", Value: dir})
+		open = envCommand(open, shellline.Var{Name: "CLAUDE_CONFIG_DIR", Value: dir})
 	}
 	const pass = "; requests stay on each session's own login"
 	if provider == login.ProviderCodex {
 		signIn, open, tool = "codex login", "codex", "Codex"
 		if dir != "" {
-			signIn = "CODEX_HOME=" + shellQuote(dir) + " codex login"
-			open = "CODEX_HOME=" + shellQuote(dir) + " codex"
+			signIn = envCommand(signIn, shellline.Var{Name: "CODEX_HOME", Value: dir})
+			open = envCommand(open, shellline.Var{Name: "CODEX_HOME", Value: dir})
 		}
 		switch state {
 		case login.StateNoAccount:

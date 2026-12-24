@@ -94,8 +94,6 @@ func heldByAnother(err error) bool {
 	return errors.As(err, &code) && (code == syscall.ERROR_ACCESS_DENIED || code == 32)
 }
 
-const markerSuffix = ".present"
-
 func markerFor(path string) string { return path + markerSuffix }
 
 func ensureMarker(target string) error {

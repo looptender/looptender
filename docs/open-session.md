@@ -36,6 +36,8 @@ Every way lets a person type into the session, so every way waits for the same t
 | `antigravity-terminal` | Antigravity | terminal | unverified | `cd <workdir> && agy --conversation <id>` | [Antigravity CLI reference](https://antigravity.google/docs/cli/reference/) |
 | `grok-build-terminal` | Grok Build (ACP transport) | terminal | unverified | `cd <workdir> && GROK_HOME=<dir> grok --resume <id>`, or `env -u GROK_HOME` on the default home | [Grok Build CLI](https://docs.grok.com/build/cli/headless-scripting) |
 
+On Windows the command is printed for PowerShell (unreleased): `Set-Location` instead of `cd`, and the account variable set, or removed, only until the command ends. Those commands were run in Windows PowerShell and PowerShell 7 with stand-in programs, not with a provider's own.
+
 **Tried** means a person opened a loop's saved session that way on 2026-12-12. **Unverified** ways rest on the provider's documentation only, and `open`, Studio and the launch review label them so. For Antigravity and Grok Build nobody has yet checked that the ID the loop saves over ACP is the one `agy --conversation` and `grok --resume` accept.
 
 The route's own CLI and working directory are used. The account variable is always set or removed explicitly, in the printed command and in a launch alike, so a variable in the person's own shell cannot send the session to another folder. Other environment variables the route sets are not shown or passed; `open` says when there are any.
