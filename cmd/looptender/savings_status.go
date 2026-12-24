@@ -196,6 +196,21 @@ func describeSavings(journal *incident.Journal, spaced savingsSpaced, rollup *st
 	return out
 }
 
+func (s *savingsStatus) markHistoryMissing() {
+	const reason, text = "record_missing", "unavailable; incidents.json is missing, though this loop has run checks"
+	s.History.Reason, s.countsHistory.Reason = reason, reason
+	s.WithheldWakes.Reason, s.WithheldWakes.Text = reason, text
+	s.ChecksSentNothing.Reason, s.ChecksSentNothing.Text = reason, text
+	s.Sends.Reason, s.Sends.Text = reason, text
+	s.Resets.Reason, s.Resets.Text = reason, text
+	s.Estimate.Reason, s.Estimate.Text = reason, "estimate unavailable; incidents.json is missing"
+	s.Lines = savingsLines(*s)
+}
+
+func checksRecorded(st state.File, rollup *state.ActivityRollup) bool {
+	return !st.CheckedAt.IsZero() || st.LastCheck != nil || (rollup != nil && !rollup.Since.IsZero())
+}
+
 type savingsSpaced struct {
 	Availability string
 	Days         []savingsSpacedDay
