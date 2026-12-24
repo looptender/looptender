@@ -613,7 +613,9 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   default Claude Code login; their statement, not checked), with
   `defaultLoginHeldAt` when the provider refused a session on the default
   login (held until a person lifts it; the marked account is not restricted by
-  it) and `defaultLoginHeldUnsaved` while that hold is not saved yet, and
+  it) and `defaultLoginHeldUnsaved` while that hold is not saved yet (that the
+  default login's readings and this account's disagree is only in
+  `looptender router status` so far, not in this API), and
   optional `login`, what the last account check recorded about the entry's
   login (`state` `checked`, `same_as` or `changed`, `text`, `sameAs` labels,
   `checkedAt`, `changedFrom`; absent until a check records a login, which only
