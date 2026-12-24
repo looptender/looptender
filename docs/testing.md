@@ -323,7 +323,7 @@ Scenarios:
 - `TestScenarioNewConversationHandoff`, for each answer `bb thread spawn` can give: created; created but the answer lost, then found by its title; refused with an invocation code, so the attempt is uncounted, recorded in `runs` as `adapter_error`, and the next fallback takes the loop in the same check; and created but not listed under its title, so the loop is held for a person with one `await_user` report, no other fallback is tried, held checks run no `bb` command, `resume` looks again and holds again, and once the title is restored `resume` settles it on the created thread. Every case checks that later checks never create a second conversation, the first prompt continues the primary, the permission mode is explicit, and the `handoff` report says `newThread` without the thread ID.
 - `TestScenarioUpgradeFromEachRelease`, for v0.1.0 to v0.1.5: today's build runs on the state directory that release's own binary left behind (`internal/scenario/testdata/released/<version>/state`): a loop held for a person, with a wake and one re-prompt in its history. The first check honours the hold (no `bb` command, no send, no report), the note and the saved re-prompt count and last send time are intact, and for v0.1.3 and later the journal's earlier records are still in `timeline`. After `resume` the failed turn is retried once, the session is left to work, woken after progress, and completed: two sends in the whole journey, neither a repeat. `testdata/released/generate.sh` rebuilds the fixtures by checking out and building each tag and driving it through one journey against the stand-in `bb`; it needs the tags and a work directory outside the checkout. The fixtures hold no path and no real identifier; `control.json` and journal timestamps are the wall clock of the day they were generated.
 - `TestScenarioUpgradeFromV040`: today's build runs on five loops the published v0.4.0 binary (state format 8) left behind, committed under `internal/scenario/testdata/released/v0.4.0/loops` with their configuration and prompt: a BB loop held for a person after a re-prompt, with a fallback and a goal at revision 2; a paused BB loop; a completed BB loop whose completion names its goal revision; a BB loop with a working session and no hold; and a headless Claude Code loop stopped by a person. For each, `validate` passes, the first check honours the hold or leaves the working session alone, sends nothing and leaves `control.json` byte for byte, the note and the send allowance are kept, and the incident journal stays at schema 15 with its earlier records. Then the held loop's `resume` is followed by exactly one retry of the failed turn, the paused loop's `resume` leaves the working session alone, and the goal and completion records still agree. `testdata/released/v0.4.0/generate.sh` rebuilds the fixtures: it downloads the v0.4.0 macOS arm64 archive (or takes a copy), checks it against the pinned archive and executable SHA-256, and drives that binary against the stand-ins in a work directory outside the checkout, replacing that directory with `/fictional/upgrade` in what it writes. `testdata/released/v0.4.0/upgrade-proof.sh <work-directory>` continues from that work directory on macOS (it runs `lsof`): a v0.4.0 daemon started from an install layout (`builds/<id>`, a `current` link), a backup, `current` moved to a build of the checkout, the daemon's adoption and refusal to move back, `validate`, `status`, `doctor`, `timeline` and checks on every loop, then the rollback: what v0.4.0 does without the backup, and the documented restore. It needs network access to GitHub and is not run in CI; the result is in [release verification](release-verification.md#v050-candidate-upgrade-from-v040-and-rollback).
-- `TestScenarioUpgradeFromV050`: the same five loops as the published v0.5.0 binary (state format 11) left them, committed under `internal/scenario/testdata/released/v0.5.0/loops`, plus two more, with the same checks on each. `bb-queued` has a working session: after an hour with a message queued, the check skips the stall nudge, sends nothing and saves the skip (`queueDeferrals`, new in format 12). `headless-lanes` has a finished Looptender lane: checks leave its version 1 `lanes.json` byte for byte, `lanes list` shows the lane, and the first new lane writes the record as version 2 and keeps the old one. `TestScenarioAccountsCatalogFromV050` lists the schema 3 accounts catalog v0.5.0 wrote and checks that it is not rewritten. Mutations that fail them: the skip not counted, a version 1 lanes record refused, a schema 3 catalog refused. `testdata/released/v0.5.0/generate.sh <empty-directory>` and `upgrade-proof.sh <same-directory> [new-executable]` work as for v0.4.0 and run on macOS arm64 and Linux amd64. With an executable, such as one unpacked from a release archive, the proof upgrades to that file; without one it builds the checkout. The scripts and the rollback check turn [load admission](operations.md#load-admission) off in their scratch homes, so a busy computer does not defer the wakes they expect. `lanes enable` is a person's step and is refused from an agent's session, so `generate.sh` writes the enabled, empty version 1 record itself; v0.5.0 then spawns and settles the lane. The committed copy leaves out the lane's worktree. Pull-request CI does not run the scripts; the results are in [release verification](release-verification.md#v050-to-main-upgrade-and-rollback). The v0.4.0 fixtures stay: they are the only ones in state format 8 and with a prompt at wake policy version 9, and no test shows them redundant.
+- `TestScenarioUpgradeFromV050`: the same five loops as the published v0.5.0 binary (state format 11) left them, committed under `internal/scenario/testdata/released/v0.5.0/loops`, plus two more, with the same checks on each. `bb-queued` has a working session: after an hour with a message queued, the check skips the stall nudge, sends nothing and saves the skip (`queueDeferrals`, new in format 12). `headless-lanes` has a finished Looptender lane: checks leave its version 1 `lanes.json` byte for byte, `lanes list` shows the lane, and the first new lane writes the record as version 2 and keeps the old one. `TestScenarioAccountsCatalogFromV050` lists the schema 3 accounts catalog v0.5.0 wrote and checks that it is not rewritten. On Windows it reads a catalog the published Windows build wrote (`accounts-windows`, from `generate-windows-accounts.ps1`). Mutations that fail them: the skip not counted, a version 1 lanes record refused, a schema 3 catalog refused. `testdata/released/v0.5.0/generate.sh <empty-directory>` and `upgrade-proof.sh <same-directory> [new-executable]` work as for v0.4.0 and run on macOS arm64 and Linux amd64. With an executable, such as one unpacked from a release archive, the proof upgrades to that file; without one it builds the checkout. The scripts and the rollback check turn [load admission](operations.md#load-admission) off in their scratch homes, so a busy computer does not defer the wakes they expect. `lanes enable` is a person's step and is refused from an agent's session, so `generate.sh` writes the enabled, empty version 1 record itself; v0.5.0 then spawns and settles the lane. The committed copy leaves out the lane's worktree. Pull-request CI does not run the scripts; the results are in [release verification](release-verification.md#v050-to-main-upgrade-and-rollback). The v0.4.0 fixtures stay: they are the only ones in state format 8 and with a prompt at wake policy version 9, and no test shows them redundant.
 - `TestScenarioFilesFromANewerBuild`: the rollback direction. Old releases cannot be built in CI, so this build plays the older one against files given a schema or record kind it does not know. With the incident journal one schema ahead, a check still retries the failed turn but exits 1 with `tick: incident history unavailable; check private state storage`, `timeline` exits 1 with its source unavailable, `pause` is saved with a warning and exit 1 and then holds, and the journal is left byte for byte. With a run graph holding an unknown record kind, the check does the same work with exit 0 and one warning, `runs` exits 1 with `graph: corrupt`, and the graph is left byte for byte. The same commands were run once by hand with the real v0.1.5 binary against a state directory today's source had written to; the messages matched and are recorded in [operations](operations.md#upgrading-and-rolling-back). Mutations that fail these two: a hold not honoured, saved counters dropped on load, an older journal discarded on upgrade, and a newer journal silently reset.
 - `TestScenarioUnwritableStateDirectory` (macOS and Linux; it needs an ordinary user, because root can write a read-only directory): the state directory becomes read-only while the session is in error. Every check exits 1 and names the cause (`permission denied`). `status` still works, and `pause` fails with exit 1. `state.json`, `control.json`, the journal and the run graph are left byte for byte, and no temporary file is left. Once the directory is writable again, the next check retries the failed turn and counts it. The record of a send is saved before the send, with or without `limits.max_sends`, so it cannot be saved and nothing is sent. Before (v0.2.0), without a send allowance every check re-prompted and none was counted, so the re-prompt cap never ended in a hold: six checks, six retries.
 - `TestScenarioNoRoomToWrite` (macOS and Linux), with an idle session and with one in error: the disk is full. The harness runs `keepgoing` with a zero file-size limit, under which creating a file works and writing into it fails with `file too large`, as on a full disk; the stand-ins lift the limit for themselves. Checks exit 1 naming the cause and send nothing, `pause` fails with exit 1, `status` works, no record changes or is truncated, and no temporary file is left. With room again, the next check wakes the idle session or retries the failed turn. Nothing is sent because the record of the send cannot be saved before it is made (see [a send recorded before it is made](operations.md#a-send-recorded-before-it-is-made)); on a full disk the BB log cursor also fails to save first, which makes the retry state unverified, so either alone keeps the send from being made. Mutations that fail these two: a control file written in place instead of replaced, a temporary file not removed, a check that could not be recorded exiting 0, and a send allowed through when its reservation could not be saved.
@@ -407,8 +407,8 @@ runs in a separate job. The full suite also runs weekly on
 
 No scheduled or required check runs the whole Go suite on Windows. Temporary
 workflows ran it on hosted `windows-2022` (x64, Go 1.27.5, LF checkout) in
-parallel jobs. It has not passed. The jobs are green because they record results
-instead of failing.
+parallel jobs. In the latest run no test failed. Green jobs do not show that:
+they record results instead of failing.
 
 | Run | Source | Passed | Skipped | Failed | Top-level tests |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -416,36 +416,58 @@ instead of failing.
 | [Second](https://github.com/looptender/looptender/actions/runs/51656939537) | `47754c625`: #1533 and #1535 together | 5,639 | 253 | 94 | 5,986 |
 | [Third](https://github.com/looptender/looptender/actions/runs/51659756240) | `07970a1c1`: the second, with the fixes for seven more causes | 5,686 | 253 | 51 | 5,990 |
 | [Fourth](https://github.com/looptender/looptender/actions/runs/51662131954) | `350aaba2b`: the third, with second faults fixed in three tests | 5,689 | 253 | 48 | 5,990 |
+| [Fifth](https://github.com/looptender/looptender/actions/runs/51669049773) | `0a68d92a7`: the fourth, with two defects and the remaining test faults fixed, and unsupported behaviour skipped | 5,712 | 284 | 0 | 5,996 |
 
-The first three runs had Git's `sh` on the `PATH`. The fourth had the `PATH` that a
+The first three runs had Git's `sh` on the `PATH`. The later ones had the `PATH` that a
 default Git for Windows install gives, with no `sh`. No test failed because of it.
 
 Compared by exact test name, 136 of the first 225 no longer failed in the second
 run: 130 passed and six were skipped. The other 89 still failed, and five tests
 failed that had passed in the first run. No test newly failed in the third or the
-fourth run, and all 48 that are left also failed in the first.
+later runs. All 48 failures of the fourth run also failed in the first.
 Each failure of the second run has one cause:
 
-| Cause | Second run | Left |
-| --- | ---: | ---: |
-| Exit code or connection error after a process is killed | 13 | 0 |
-| A path written into JSON or configuration text without escaping | 10 | 0 |
-| The `.present` marker listed as an extra file, or a record deleted by hand without it | 9 | 0 |
-| An open file or folder removed or renamed | 6 | 0 |
-| Stand-in programs: no `.exe`, `/bin/bash`, a comma in a batch path | 5 | 0 |
-| Process 1 used as a process that is always running | 2 | 0 |
-| Two notes within one tick of the Windows clock | 1 | 0 |
-| A different operating system error for the same mistake | 3 | 3 |
-| File names: invalid characters, letter case | 2 | 2 |
-| An accounts catalog that v0.5.0 wrote on Windows is needed | 1 | 1 |
-| One-offs: only `HOME` set; a folder permission warning; file identity in the launcher's signature cache; Git resolving a relative worktree through a link | 4 | 4 |
-| Unsupported: subscription switching ([Studio API](studio-api.md), [router](design/router.md)) | 10 | 10 |
-| Unsupported: background services, Telegram's included ([services](services.md), [Windows](windows-services.md), [Telegram](telegram.md)) | 9 | 9 |
-| Unsupported: the panel's socket and launch ([dock](dock.md)) | 9 | 9 |
-| Unsupported: the `usage-overhead --export` reader ([availability](availability.md)) | 7 | 7 |
-| Unsupported: the check that a person is asking ([operations](operations.md)) | 2 | 2 |
-| Unsupported: an owned schedule's leftover-process guard ([owned schedules](design/owned-schedules.md)) | 1 | 1 |
-| **Total** | **94** | **48** |
+| Cause | Failed | Fixed | Skipped |
+| --- | ---: | ---: | ---: |
+| Exit code or connection error after a process is killed | 13 | 13 | 0 |
+| A path written into JSON or configuration text without escaping | 10 | 10 | 0 |
+| The `.present` marker listed as an extra file, or a record deleted by hand without it | 9 | 9 | 0 |
+| An open file or folder removed or renamed | 6 | 6 | 0 |
+| Stand-in programs: no `.exe`, `/bin/bash`, a comma in a batch path | 5 | 5 | 0 |
+| Process 1 used as a process that is always running | 2 | 2 | 0 |
+| Two notes within one tick of the Windows clock | 1 | 1 | 0 |
+| A different operating system error for the same mistake | 3 | 3 | 0 |
+| File names: invalid characters, letter case | 2 | 2 | 0 |
+| An accounts catalog that v0.5.0 wrote on Windows was needed | 1 | 1 | 0 |
+| One-offs: only `HOME` set; a folder permission warning; Git resolving a relative worktree through a link | 3 | 3 | 0 |
+| macOS paths in a fixture, first counted as unsupported | 2 | 2 | 0 |
+| Unsupported: subscription switching ([Studio API](studio-api.md)) | 10 | 0 | 10 |
+| Unsupported: background services, Telegram's included ([services](services.md), [Windows](windows.md#not-supported-on-windows)) | 9 | 0 | 9 |
+| Unsupported: Studio, and the panel's socket and launch ([dock](dock.md), [Windows](windows.md#not-supported-on-windows)) | 10 | 0 | 10 |
+| Unsupported: `usage-overhead` ([Windows](windows.md#not-supported-on-windows)) | 6 | 0 | 6 |
+| Unsupported: approving a local claim ([operations](operations.md#local-claim-enrollment-unreleased-macos-and-linux)) | 1 | 0 | 1 |
+| Unsupported: an owned schedule's leftover-process guard ([owned schedules](design/owned-schedules.md)) | 1 | 0 | 1 |
+| **Total** | **94** | **57** | **37** |
+
+Seven of the 37 skip only some of their subtests. One more test,
+`TestUsageOverheadExportRefusesBindings`, passed before and is now skipped. It
+expects a refusal, and on Windows `usage-overhead` refuses every file, so its pass
+showed nothing. The subtests of `TestUsageOverheadExportRefusesInvalidPinnedCapture`
+are skipped for the same reason.
+
+Two of the causes were defects in Looptender, not in a test:
+
+- **A claims folder that is not a folder.** Windows reports "not found" for a file
+  below a plain file, and Looptender read that as "no record". It now counts a
+  record as missing only if the nearest folder above it that exists really is a
+  folder. `TestAFolderThatCannotHoldRecordsIsNotReadAsNoRecord` and
+  `TestLaneOwnershipThatCannotBeConfirmedIsLeftAlone` cover it.
+- **A person's batch file in some folders.** `cmd.exe` cut the path at a comma,
+  semicolon, equals sign, ampersand, opening bracket or caret, and at a space when an argument
+  had a space too. A `status_command` then read as unknown, and a `busy_command`
+  as "not busy". Both now run, as do `resume_command` and `stop_command`. Other
+  programs Looptender starts from a `.cmd` or `.bat` file, such as an agent's
+  command line tool, are not changed or tested.
 
 The five that newly failed in the second run were faults in tests:
 
@@ -481,16 +503,13 @@ Use these helpers so that a test works on Windows:
 Skip a test on Windows only for a behaviour documented as unsupported, and name
 it in the skip message.
 
-A weekly run needs, in this order:
+A weekly run still needs, in this order:
 
-1. The 38 failures of unsupported behaviour skipped, each naming its page, and the
-   other 10 fixed. Or all 48 listed by exact test name, so that a new failure and
-   an unexpected pass both fail the run.
-2. A scheduled workflow outside the required checks, with an LF checkout and
+1. A scheduled workflow outside the required checks, with an LF checkout and
    the `PATH` a default Git for Windows install gives, which has no `sh`. It must
    fail on a failed test; the temporary workflows only recorded results.
-3. Separate jobs for `cmd/looptender`, the scenario suite, `internal/supervise`
-   and the other packages. The tests of the fourth run took about 32 minutes
+2. Separate jobs for `cmd/looptender`, the scenario suite, `internal/supervise`
+   and the other packages. The tests of the fifth run took about 28 minutes
    in total, in 21 jobs.
 
 ## Fault injection (T3)
