@@ -334,7 +334,7 @@ user) can only hold the loop, which errs towards a person. The state folder
 is never made writable.
 
 Later change: every headless Codex loop has this folder, not only one with
-Codex lanes. Without lanes enabled it takes await-user requests only. See
+Codex lanes. Without lanes enabled it takes only await-user requests and, since then, [completion requests](../native-lanes.md#a-codex-loop-says-it-is-finished-unreleased). See
 [the request folder](../native-lanes.md#the-request-folder-of-a-codex-loop-unreleased).
 
 ## 6. Questions for the owner

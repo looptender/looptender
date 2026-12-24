@@ -75,7 +75,7 @@ func holdsOnlyRequests(stateDir string) error {
 	}
 	for _, e := range entries {
 		n := e.Name()
-		if !e.Type().IsRegular() || n != AwaitRequestName && !strings.HasPrefix(n, ".tmp-") {
+		if !e.Type().IsRegular() || n != AwaitRequestName && n != CompletionRequestName && !strings.HasPrefix(n, ".tmp-") {
 			return ErrFolderHolds
 		}
 	}

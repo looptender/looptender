@@ -105,9 +105,15 @@ loop:
 - With `extra_args` set, `doctor` no longer checks the route's login. To keep that check, put the rules in `permissions.allow` in the account folder's `settings.json` instead.
 - The rules follow Claude Code's documentation. No live Claude Code turn has been checked with them.
 
-**Codex.** There is no setting to add. `workspace-write` lets a command write in the project and temporary folders, and `complete` writes to the loop's state folder, which setup puts elsewhere. On macOS, Codex's own sandbox [refused `await-user`](design/codex-lane-git.md#a-codex-coordinator), which takes the same lock. Whether a real Codex loop is refused in the same way, and what it does next, is not known.
+**Codex.** `complete` writes to the loop's state folder, which Codex's sandbox refuses. What the agent can do instead depends on the route's sandbox:
 
-Check the work and run `looptender complete` yourself, and set `--max-sends` or `--deadline` so the loop cannot run on. Do not make the state folder writable for the agent: it also holds the loop's stops, pauses and holds.
+- **`workspace-write`:** the agent can request completion. In unreleased builds the refused `complete` leaves a [completion request](native-lanes.md#a-codex-loop-says-it-is-finished-unreleased), and the loop's supervisor records it at its next check.
+- **`read-only`:** the agent cannot request it, because the request is a file too.
+- **No sandbox named:** Codex's own default applies, which is read-only unless its `config.toml` names another.
+
+A real Codex on macOS was checked in both sandboxes with a stand-in model. A live Codex turn, and Codex's sandboxes on Linux and Windows, were not.
+
+If the agent cannot complete the loop, check the work and run `looptender complete` yourself, and set `--max-sends` or `--deadline` so the loop cannot run on. Do not make the state folder writable for the agent: it also holds the loop's stops, pauses and holds.
 
 ### Standing wake policy
 
@@ -138,7 +144,7 @@ Review the generated task and configuration, then run the exact `start --foregro
 
 The generated prompt tells the agent to honor newer user instructions, finish and verify the entire task before calling `complete`, and call `await-user` when only human-dependent work remains. These commands need to run in a context that can write the loop's private state folder. Setup preserves the provider's current sandbox and permission settings; it does not bypass a permission request. Completion holds across supervisor restarts until an explicit `resume`.
 
-If permission to open the control lock is denied, a headless Codex session that may write its loop's [request folder](native-lanes.md#the-request-folder-of-a-codex-loop-unreleased) [requests the hold](native-lanes.md#a-codex-coordinator-asks-for-a-person-unreleased) instead, and the command says it is requested and not set yet. Anywhere else, the direct `await-user` request failed before it could save a hold. Check `looptender status -c FILE` with the same configuration before assuming a hold or retrying. Report the failure to the person. Never grant the agent write access to the state folder. A later error recording history can occur after the hold was saved.
+If permission to open the control lock is denied, a headless Codex session that may write its loop's [request folder](native-lanes.md#the-request-folder-of-a-codex-loop-unreleased) [requests the hold](native-lanes.md#a-codex-coordinator-asks-for-a-person-unreleased) instead, and the command says it is requested and not set yet. Anywhere else, the direct `await-user` request failed before it could save a hold. Check `looptender status -c FILE` with the same configuration before assuming a hold or retrying. Report the failure to the person. Never grant the agent write access to the state folder. A later error recording history can occur after the hold was saved. In the same way, `complete` in such a session [requests completion](native-lanes.md#a-codex-loop-says-it-is-finished-unreleased) and says it is not recorded yet; anywhere else a denied `complete` leaves the loop open.
 
 After a phase or lane finishes, new prompts ask the coordinator to verify the result and take a concrete independent authorized next step when one is available. Duplicate receipts and idle lanes are not completion or permission evidence. This is guidance for newly generated prompts, not automatic scheduling or a change to existing saved prompts; runtime holds still win.
 

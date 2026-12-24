@@ -414,10 +414,12 @@ loop's BB thread), it starts nothing.
 For a loop with a headless Codex route, the supervisor adds one folder,
 `<state_dir>/native-lanes/requests` (mode 0700), to each new Codex session
 with `--add-dir`. It is there so the session can
-[ask for a person](#a-codex-coordinator-asks-for-a-person-unreleased).
+[ask for a person](#a-codex-coordinator-asks-for-a-person-unreleased) or
+[say the loop is finished](#a-codex-loop-says-it-is-finished-unreleased).
 Nothing else in the state folder becomes writable.
 
-- **What it takes.** A request for a person. A lane request counts only while
+- **What it takes.** A request for a person and a completion request. A lane
+  request counts only while
   a person has lanes enabled on the loop.
 - **When a session has it.** Codex keeps a session's folders from its first
   turn, so a loop created before this build gets the folder at its next new
@@ -430,7 +432,7 @@ Nothing else in the state folder becomes writable.
   files through a link in the folder's place, or the files of a lane with one
   of those two names.
 - **The sandbox still decides.** With Codex's read-only sandbox, `--add-dir`
-  has no effect and the session still cannot ask. That is also what
+  has no effect and the session still cannot write a request. That is also what
   `codex exec` uses when neither the route's `codex.sandbox` nor your Codex
   configuration names a sandbox. Looptender does not change the sandbox.
 - **Where a person sees it.** Setup prints a `Request folder:` line before
@@ -484,6 +486,60 @@ lanes.
 A session that was not given the folder, or whose sandbox refuses it, still
 gets the failure: `await-user` exits 1 and says the request failed. A
 supervisor on a build without this feature sets no hold from the file.
+
+## A Codex loop says it is finished (unreleased)
+
+`looptender complete` also needs the control lock, so a sandboxed Codex
+session cannot mark its loop complete, and a finished loop would keep sending
+turns. When that permission is denied in the loop's current Codex session,
+the command writes a request to
+`<state_dir>/native-lanes/requests/complete.request` instead, in the same
+[request folder](#the-request-folder-of-a-codex-loop-unreleased).
+
+- **Requested is not recorded.** The command prints
+  `completion requested, not recorded yet` and exits 0. The loop's supervisor
+  records the completion at its next check, before that check decides anything
+  or sends. Until then the loop is not complete.
+- **The same completion.** The supervisor binds the declaration to the current
+  goal revision, sends the subscribed `complete` report with its usage summary
+  and holds the loop, as the [direct command](operations.md#completing-a-task)
+  does. It is a declaration, not verified success. A loop with
+  `assignment_completion` needs a reviewed declaration, which a request cannot
+  carry, so its request is refused.
+- **What it can ask for.** Only completion of this loop, with a note. It
+  cannot clear or change a hold, a control or a route.
+- **What wins.** The request is refused, not kept for later, when the loop is
+  stopped, paused, off, waiting for a person or for a condition,
+  being transferred, taken over by another loop, or already complete. A
+  pending await-user request, even one that cannot be used, also wins. The
+  command itself refuses in the same cases and writes nothing.
+- **What must not have changed.** The request names the control record, the
+  goal revision, the task text with the working agreement, and the Codex
+  session it was made under. The supervisor refuses it when any of them
+  differs. So a pause that was resumed, any other control save, a changed goal
+  or prompt, a handoff, a session reset or a new session ends the request. A
+  loop that is still finished can ask again on its next turn.
+- **Which session may ask.** The command compares the `CODEX_THREAD_ID` that
+  Codex gives its commands with the session recorded for the loop's current
+  route, and refuses when it is missing or different. Any process running as
+  the same user could still write the file, so this is a cooperative check.
+- **Bounds.** One request can be pending. The note limit, the 24-hour expiry
+  and the checks on links, size, dates and unknown fields are those of an
+  [await-user request](#a-codex-coordinator-asks-for-a-person-unreleased).
+- **Applied at most once.** The supervisor removes the file before it saves
+  the completion, and records none if it cannot remove it. If the save then
+  fails, or the supervisor ends in between, the loop is not complete and the
+  request is not retried. A copy of a used request is refused, because the
+  control record has changed since.
+- **Where it shows.** `status` has a `completion request:` line
+  (`completionRequest` in JSON) with the state `pending`, `applied` or
+  `unreadable`. The history records `complete_requested`. A refusal prints a
+  warning and is recorded in `runs.jsonl` as `complete_request_refused` with
+  the reason.
+
+A session without the folder, or whose sandbox refuses it, gets the failure:
+`complete` exits 1 and says nothing was requested. A supervisor on a build
+without this feature does not complete the loop from the file.
 
 ## Watch and finish
 

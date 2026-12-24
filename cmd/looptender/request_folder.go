@@ -60,12 +60,12 @@ func requestFolderOf(stateDir string, primary config.Agent, fb *config.Fallbacks
 		v.Text = v.Path + " is not there yet; the next check that opens a Codex route creates it, and new Codex sessions from then on may write it"
 	case err != nil:
 		v.State = requestFolderWithheld
-		v.Text = v.Path + " is not given to new Codex sessions: " + err.Error() + ". A Codex session kept out of the state folder cannot ask for a person itself"
+		v.Text = v.Path + " is not given to new Codex sessions: " + err.Error() + ". A Codex session kept out of the state folder cannot ask for a person or say the loop is finished"
 		return v
 	default:
 		v.Text = v.Path + " may be written by this loop's new Codex sessions; one that began without it gets it only when a new session starts"
 	}
-	v.Text += ". It takes requests to wait for a person"
+	v.Text += ". It takes requests to wait for a person or to mark the loop complete"
 	if v.LaneRequests {
 		v.Text += ", and lane requests while lanes are enabled"
 	} else {
@@ -82,7 +82,7 @@ func requestFolderSetupText(cfg *config.Config) string {
 		return ""
 	}
 	return "Request folder: this loop's new Codex sessions may also write " + nativelane.RequestsDir(cfg.Loop.StateDir) +
-		", to ask for a person with await-user; a lane request there is refused unless you enable lanes. The rest of the state folder is not made writable. Codex's read-only sandbox, its default when neither the route nor your Codex configuration names one, still refuses it."
+		", to ask for a person with await-user or to say the loop is finished with complete; a lane request there is refused unless you enable lanes. The rest of the state folder is not made writable. Codex's read-only sandbox, its default when neither the route nor your Codex configuration names one, still refuses it."
 }
 
 func printRequestFolderSetup(w io.Writer, cfg *config.Config) {
@@ -101,7 +101,7 @@ func doctorRequestFolder(r *doctorReport, id string, a config.Agent, stateDir st
 	case v.State == requestFolderWithheld:
 		r.add(check, "warning", "Request folder: "+v.Text+".", "Look at the folder and move aside anything Looptender did not put there; the next check looks again. Never grant write access to the state folder.")
 	case len(v.ReadOnlyRoutes) > 0:
-		r.add(check, "warning", "This route sets Codex's read-only sandbox, which refuses the loop's request folder "+v.Path+", so its session cannot ask for a person.", "To allow it, a person sets codex.sandbox to workspace-write for the route. Looptender changes no sandbox.")
+		r.add(check, "warning", "This route sets Codex's read-only sandbox, which refuses the loop's request folder "+v.Path+", so its session cannot ask for a person or say the loop is finished.", "To allow it, a person sets codex.sandbox to workspace-write for the route. Looptender changes no sandbox.")
 	case a.Codex.Sandbox == "":
 		r.add(check, "ok", "Request folder: "+v.Text+". This route names no sandbox: if your Codex configuration does not either, Codex runs read-only and refuses the folder.", "")
 	default:

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -13,8 +14,10 @@ import (
 
 const (
 	otherClaudeSettings   = "Project and managed settings can also hold rules and were not read"
-	codexCompletionRefuse = "Codex's sandbox is expected to refuse `looptender complete`, because it writes to the loop's state folder. A finished loop then keeps sending turns"
-	codexCompletionPerson = "Check the work and run `looptender complete` yourself, and set a send limit or a deadline. Do not make the state folder writable for the agent: it also holds the loop's stops, pauses and holds."
+	codexCompletionAsk    = "Codex's workspace-write sandbox is expected to refuse the loop's state folder, so `looptender complete` leaves a completion request instead and the loop's supervisor records it at its next check"
+	codexCompletionNone   = "Codex's read-only sandbox is expected to refuse both `looptender complete` and a completion request, so the agent cannot mark the loop complete and a finished loop keeps sending turns"
+	codexCompletionOwn    = "No sandbox is named, so Codex's own default applies: read-only, unless its config.toml, which was not read, names another. With workspace-write the agent can request completion with `looptender complete`; with read-only it cannot, and a finished loop keeps sending turns"
+	codexCompletionPerson = "Otherwise check the work and run `looptender complete` yourself, and set a send limit or a deadline. Do not make the state folder writable for the agent: it also holds the loop's stops, pauses and holds."
 )
 
 func headlessPermissionKey(a config.Agent) string {
@@ -90,9 +93,21 @@ func headlessCompletionNotice(a config.Agent, program, goos string) string {
 		}
 		return lead + "To allow it, add this under claude: in the configuration: `extra_args: [\"--allowedTools\", \"" + strings.Join(completionRules(program, []string{"complete", "await-user", "cortex recall"}), ",") + "\"]`."
 	case a.Codex != nil:
-		return codexCompletionRefuse + ". This has not been checked with a real Codex loop. " + codexCompletionPerson
+		return codexCompletionNotice(a.Codex.Sandbox)
 	}
 	return ""
+}
+
+func codexCompletionNotice(sandbox string) string {
+	switch sandbox {
+	case "danger-full-access":
+		return ""
+	case config.CodexWorkspaceWrite:
+		return codexCompletionAsk + "."
+	case "read-only":
+		return codexCompletionNone + ". To let it, use `sandbox: workspace-write`. " + codexCompletionPerson
+	}
+	return codexCompletionOwn + ". " + codexCompletionPerson
 }
 
 func completionRules(program string, commands []string) []string {
@@ -205,11 +220,19 @@ func doctorCodexCompletion(r *doctorReport, id string, a config.Agent, stateDir 
 		unchecked("the loop's state folder is inside a folder this route may write, where the agent can also change the loop's stops, pauses and holds")
 		return
 	}
-	message := codexCompletionRefuse + ". This has not been checked with a real Codex loop."
-	if a.Codex.Sandbox == "" {
-		message += " Codex's own config.toml, which can set another sandbox, was not read."
+	const allow = "To let the agent request completion, allow it the workspace-write sandbox, as this route's permission check describes. "
+	switch a.Codex.Sandbox {
+	case config.CodexWorkspaceWrite:
+		if err := nativelane.CheckRequestFolder(stateDir); err != nil && !errors.Is(err, nativelane.ErrNoRequestFolder) {
+			r.add(check, "warning", "This route's agent cannot mark the loop complete: Codex's sandbox is expected to refuse the loop's state folder, and new sessions are not given the request folder. A finished loop then keeps sending turns.", "Fix what this route's request_folder check names. "+codexCompletionPerson)
+			return
+		}
+		r.add(check, "ok", codexCompletionAsk+".", "")
+	case "read-only":
+		r.add(check, "warning", codexCompletionNone+".", allow+codexCompletionPerson)
+	default:
+		r.add(check, "warning", codexCompletionOwn+".", allow+codexCompletionPerson)
 	}
-	r.add(check, "warning", message, codexCompletionPerson)
 }
 
 func folderHolds(root, path string) bool {

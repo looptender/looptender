@@ -244,7 +244,7 @@ func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, l
 		if at.IsZero() {
 			at = time.Now()
 		}
-		settleAwaitRequest(e, cfg, at)
+		settleFixedRequests(e, cfg, at)
 	}
 	opts := tickOptions(e, cfg, dryRun)
 	if fixedNow {
@@ -677,6 +677,7 @@ type statusOut struct {
 	Wait                     *waitView                  `json:"wait,omitempty"`
 	Withdrawn                *withdrawnView             `json:"withdrawn,omitempty"`
 	AwaitRequest             *awaitRequestView          `json:"awaitRequest,omitempty"`
+	CompletionRequest        *awaitRequestView          `json:"completionRequest,omitempty"`
 	RequestFolder            *requestFolderView         `json:"requestFolder,omitempty"`
 	ArchiveLapsed            *archiveView               `json:"archiveLapsed,omitempty"`
 	Naming                   loopNaming                 `json:"naming"`
@@ -1152,6 +1153,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if r := out.AwaitRequest; r != nil {
 		fmt.Fprintf(w, "request:   %s\n", r.Text)
+	}
+	if r := out.CompletionRequest; r != nil {
+		fmt.Fprintf(w, "completion request: %s\n", r.Text)
 	}
 	if r := out.RequestFolder; r != nil && out.Archived == nil {
 		fmt.Fprintf(w, "request folder: %s\n", r.Text)
@@ -1764,6 +1768,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.Wait = waitOf(l.StateDir, out.Control)
 		out.Withdrawn = withdrawnOf(l.StateDir)
 		out.AwaitRequest = awaitRequestOf(cfg, out.Control)
+		out.CompletionRequest = completionRequestOf(cfg, out.Control)
 	}
 	out.RequestFolder = requestFolderOf(l.StateDir, l.Agent, effectiveRoutes(cfg, st))
 	targetProvider := ""
@@ -2105,16 +2110,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 				f.StopLanesAt, f.StopLanesDropQueued = &at, dropQueued
 			}
 		},
-		"complete": func(f *control.File) {
-			if !f.Completed {
-				completionDeclaredAt = f.Completion.DeclaredAt
-			}
-			f.Completed = true
-			if f.AwaitingUser {
-				f.OpenQuestion = &control.OpenQuestion{Note: f.Note, At: time.Now().UTC()}
-			}
-			f.AwaitingUser = false
-		},
+		"complete":   func(f *control.File) { completionDeclaredAt = markCompleted(f) },
 		"await-user": func(f *control.File) { f.AwaitingUser = true },
 	}[cmd]
 	bbPushAwaitTransition := false
@@ -2210,15 +2206,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			}
 		}
 		if cmd == "complete" && !f.Completed {
-			completion, err := control.RecordCompletion(cfg.Loop.StateDir, cfg.Loop.Name, time.Now().UTC())
-			if err != nil {
+			if err := bindCompletion(cfg, f, completionReview); err != nil {
 				return err
 			}
-			if completionReview != nil {
-				completion.Assignments = completionReview.declaration.Assignments
-				completion.AssignmentRevision = completionReview.declaration.AssignmentRevision
-			}
-			f.Completion = completion
 		}
 		wasAwaiting := f.AwaitingUser
 		if !transfer {
@@ -2254,6 +2244,13 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			e.errf("await-user request failed (permission denied opening the control lock). Check looptender status for this loop before assuming a hold or retrying. Report the failure to the person. Never grant write access to the state folder.")
 			return exitFailed
 		}
+		if cmd == "complete" && controlLockOpenDenied(cfg.Loop.StateDir, err) {
+			if code, handled := requestCompletion(e, cfg, note); handled {
+				return code
+			}
+			e.errf("complete failed (permission denied opening the control lock), so the loop is not marked complete and nothing was requested. Check looptender status for this loop before retrying. Report the failure to the person. Never grant write access to the state folder.")
+			return exitFailed
+		}
 		e.errf("%v", err)
 		if errors.Is(err, lock.ErrHeld) {
 			return exitSkipped
@@ -2275,14 +2272,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		e.errf("%v", err)
 		return exitFailed
 	}
-	if !completionDeclaredAt.IsZero() && cfg.Loop.Report != nil && cfg.Loop.Report.ReportsEvent("complete") {
-		event := report.Event{Type: "complete", Loop: cfg.Loop.Name, At: completionDeclaredAt,
-			Text: cfg.Loop.Name + ": completion declared; keepgoing has not independently verified success.",
-			Data: map[string]any{"basis": "explicit_declaration", "verification": "not_recorded"}}
-		if err := reporter(e, cfg).Report(e.ctx, event); err != nil {
-			e.errf("warning: completion hold saved; report delivery unconfirmed (no automatic retry): %v", err)
-		}
-	}
+	reportCompletion(e, cfg, completionDeclaredAt)
 	if cmd == "await-user" {
 		reportAwaitUser(e, cfg, f.Note, bbPushAwaitTransition)
 	}
