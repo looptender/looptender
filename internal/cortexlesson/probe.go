@@ -136,7 +136,7 @@ func Probe(memory []cortexrecall.File, acq cortexrecall.Acquisition, c Candidate
 	if boundExceeded(rec, c.Content) {
 		fail(CodeBoundExceeded)
 	}
-	if appliesTooBroad(rec.AppliesTo) {
+	if ProjectWide(rec.AppliesTo) {
 		fail(CodeAppliesTooBroad)
 	}
 	for _, q := range p.Positive {
@@ -212,7 +212,7 @@ func withoutRecordBlocks(body string) string {
 	return strings.TrimSpace(strings.Join(keep, "\n"))
 }
 
-func appliesTooBroad(applies []string) bool {
+func ProjectWide(applies []string) bool {
 	for _, a := range applies {
 		if prefix, ok := strings.CutSuffix(a, "/*"); ok && !strings.Contains(prefix, "/") {
 			return true

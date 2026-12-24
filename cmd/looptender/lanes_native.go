@@ -543,7 +543,7 @@ func lanesStatusLine(stateDir string) string {
 	case !exists:
 		return ""
 	case err != nil:
-		return "lanes: record unreadable"
+		return "lanes: record unreadable (" + nativelane.RecordFile + " in the state directory)"
 	}
 	c := f.Count()
 	line := fmt.Sprintf("lanes: %d running, %d finished (%d not yet announced), %d unknown", c.Running, c.Settled, c.Unannounced, c.Unknown)

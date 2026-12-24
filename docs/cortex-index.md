@@ -1,4 +1,9 @@
-# Cortex index check (unreleased)
+# Cortex index check and proposals (unreleased)
+
+Two commands look after the short `MEMORY.md` index. `cortex index check`, first
+below, finds where the index and the notes disagree.
+[`cortex index propose`](#proposing-lines-from-the-usage-log) suggests which
+notes to move into or out of the index, from the opt-in usage log.
 
 `looptender cortex index check` reads one Cortex memory directory, its short
 `MEMORY.md` index and the notes beside it, and reports where the two disagree.
@@ -170,3 +175,106 @@ real memory directory of about 90 notes it reported one duplicate index line
 and 13 notes with no index line. Before two lines linking different sections
 of one note were treated as distinct, it also wrongly reported those as
 duplicates. Whether people accept its proposals is unmeasured.
+
+## Proposing lines from the usage log
+
+```sh
+looptender cortex index propose --slug example-svc
+looptender cortex index propose --slug example-svc --private
+looptender cortex index propose --project /private/example/checkout --budget 80 --json
+```
+
+`cortex index propose` reads a registered project's memory directory and its
+[usage log](cortex-usage.md), and proposes index lines to add, remove or swap.
+It is read-only: it writes no note, no index line and no proposal file, calls no
+model and sends nothing. A person decides, then changes the index with
+[`cortex index line`](cortex-safe-writes.md#cortex-index-line-add--replace--digest)
+or by hand. Removing a line never removes the note. The rules are those of the
+[lessons design](design/cortex-lessons.md#2-index-promotion-and-demotion); the
+numbers are its starting values, not measured thresholds.
+
+| Proposal | When |
+| --- | --- |
+| `promote` | A note with no index line was opened in at least 5 distinct sessions in the last 30 days, or it holds an active `person_decision` record whose `appliesTo` covers the whole project. Search must also find it |
+| `demote` | An indexed note was not opened in the last 60 days or in the last 50 sessions, whichever reaches further back, and search still finds it once the line is gone |
+| `swap` | An addition would take the index over `--budget` lines (default 60), so it comes with the weakest removal: opened longest ago, then returned least by recall. With no removal to pair it with, the addition is withheld and counted as `over_budget_without_demotion` |
+
+**Search finds it** means its saved probe in `.proposals/` still passes. A note
+with no saved probe is searched for by the words of its index line, or its
+description for an addition, and must rank in the top three. That is a weaker
+test: the words come from the note itself.
+
+**Size.** The budget counts every line, blank ones included, with the same
+measurement as [index size](#index-size), and the report starts with the same
+size line. The budget is the person's choice; it is separate from Claude Code's
+load limit. An addition or swap that would leave the index over that limit is
+still offered, with a `notice:` saying so. A second notice says when all the
+additions together would pass it. `--json` has the size now in `indexSize`,
+after each proposal in `indexSizeAfter`, and after all additions in
+`indexSizeAfterAdditions`.
+
+### Too little data means no proposal
+
+With the log off or empty, or when a note could not be read, it proposes
+nothing. It proposes no removal, and says why, when:
+
+| Reason | Meaning |
+| --- | --- |
+| `log_shorter_than_window` | The oldest event is less than 60 days old |
+| `too_few_sessions` | Fewer than 50 sessions touched this memory; a session that only read conversation history does not count |
+| `recording_changed_in_window` | The log was turned on, or turned on again, inside the window |
+| `unread_log_lines` | A log line could not be read, and it could have been an open |
+| `records_unread` | The record validator refused the memory's records |
+
+The log keeps at most 90 days, less when it reaches its size limit, so a busy
+project can stay short of the window.
+
+### What is never proposed for removal
+
+Being rarely opened is no reason to remove a rule. A removal is considered only
+when the note is marked as something else: its front matter type is `reference`,
+or it is `project` and every record in it is a plain fact or work artifact with
+no person's words, cue or feedback stage, and none came from a
+[context import](cortex-import.md) a person accepted. Everything else keeps its line,
+including `feedback` and `user` notes, notes with no type and `project` notes
+with no records.
+
+A note that passes this still keeps its line when:
+
+- its path, text or index line has a word for a hold, approval, authority, rule,
+  decision, owner or obligation (`rule_hold_or_decision_words`);
+- an `observation` record in the same memory names it, which may be a miss
+  (`named_in_an_observation`);
+- the note changed inside the window (`changed_in_window`);
+- its line links anything else, continues on the next line, or is one of several
+  for that note (`line_is_not_one_note`);
+- it is superseded, which `cortex index check` handles.
+
+This errs towards keeping lines. Most notes in a memory without `reference`
+types or records are never offered.
+
+### Output
+
+Each proposal carries its evidence: sessions, opens, the window, recall counts
+and the search result. The report also counts the lines kept and the additions
+refused, by reason, and lists the limits below. Note paths and index lines
+appear only with `--private`, as `+` and `-` lines.
+
+### Limits
+
+- The log holds only what the installed hook saw. A note read through another
+  agent host, a shell command such as `cat`, or another copy of the memory
+  counts as not opened.
+- An index line can do its work without its note being opened.
+- An open does not show that the session was task work or that the note helped.
+- The log does not say when an index line was added. Only the note's own date is
+  checked, so a new line for an old note can be offered.
+- An observation record has no field naming the note it missed, so a miss blocks
+  a removal but never supports an addition.
+- The type and records are what the note's author wrote. A rule filed as
+  `reference` with none of the listed English words is not recognised; read the
+  note before removing its line.
+
+Rewording a line, writing proposals to `.proposals/`, standing `fireOn` lessons
+and pointer records are not built. It is tested on fictional memory only and has
+not been run against a real usage log.

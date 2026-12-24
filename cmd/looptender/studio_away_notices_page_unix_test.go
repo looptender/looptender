@@ -74,38 +74,19 @@ func (s studioAwayWorld) servedLoopTitle(t *testing.T, name string) string {
 	return ""
 }
 
-func (s studioAwayWorld) shownSummary(t *testing.T, node, jsdom string) studioAwayShown {
+func runStudioPage(t *testing.T, node, jsdom, script string, fixture any, into any, args ...string) {
 	t.Helper()
-	get := func(path string) []byte {
-		rec := s.w.request(http.MethodGet, path, "", nil)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("GET %s = %d %s", path, rec.Code, rec.Body.String())
-		}
-		return rec.Body.Bytes()
-	}
-	served := get(studioAwayPath)
-	studioValidateServed(t, "awayDoc", served)
-	base := s.w.h.state.pagePath()
-	fixture, err := json.Marshal(map[string]any{
-		"page":   string(get(studioPagePrefix)),
-		"script": string(get(studioPagePrefix + "assets/studio.js")),
-		"url":    "http://127.0.0.1:54329" + base + studioPagePrefix,
-		"now":    awayNow(),
-		"replies": map[string]json.RawMessage{
-			base + studioAwayPath:             served,
-			base + studioPagePrefix + "loops": get(studioPagePrefix + "loops"),
-		},
-	})
+	raw, err := json.Marshal(fixture)
 	if err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(t.TempDir(), "fixture.json")
-	if err := os.WriteFile(file, fixture, 0o600); err != nil {
+	if err := os.WriteFile(file, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, node, filepath.Join("testdata", "studio_away_notices.mjs"), file)
+	cmd := exec.CommandContext(ctx, node, append([]string{filepath.Join("testdata", script), file}, args...)...)
 	cmd.Env = append(os.Environ(), "DOCK_JSDOM_DIR="+jsdom, "TZ=UTC")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -113,10 +94,41 @@ func (s studioAwayWorld) shownSummary(t *testing.T, node, jsdom string) studioAw
 	if err != nil {
 		t.Fatalf("the pinned Studio page: %v\n%s%s", err, out, stderr.String())
 	}
-	var shown studioAwayShown
-	if err := json.Unmarshal(out, &shown); err != nil {
+	if err := json.Unmarshal(out, into); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
+}
+
+func (w studioWorld) mustGet(t *testing.T, path string) []byte {
+	t.Helper()
+	rec := w.request(http.MethodGet, path, "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d %s", path, rec.Code, rec.Body.String())
+	}
+	return rec.Body.Bytes()
+}
+
+func (w studioWorld) pageFixture(t *testing.T, page string, now time.Time, replies map[string]json.RawMessage) map[string]any {
+	t.Helper()
+	return map[string]any{
+		"page":    string(w.mustGet(t, studioPagePrefix+page)),
+		"script":  string(w.mustGet(t, studioPagePrefix+"assets/studio.js")),
+		"url":     "http://127.0.0.1:54329" + w.h.state.pagePath() + studioPagePrefix + page,
+		"now":     now,
+		"replies": replies,
+	}
+}
+
+func (s studioAwayWorld) shownSummary(t *testing.T, node, jsdom string) studioAwayShown {
+	t.Helper()
+	served := s.w.mustGet(t, studioAwayPath)
+	studioValidateServed(t, "awayDoc", served)
+	base := s.w.h.state.pagePath()
+	var shown studioAwayShown
+	runStudioPage(t, node, jsdom, "studio_away_notices.mjs", s.w.pageFixture(t, "", awayNow(), map[string]json.RawMessage{
+		base + studioAwayPath:             served,
+		base + studioPagePrefix + "loops": s.w.mustGet(t, studioPagePrefix+"loops"),
+	}), &shown)
 	if len(shown.Errors) != 0 {
 		t.Fatalf("the pinned Studio page threw: %v", shown.Errors)
 	}

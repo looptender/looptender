@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -28,6 +29,7 @@ var (
 	ErrNoteNameCollision = errors.New("a memory note with this name already exists; rename the proposal and run import check again")
 	ErrReviewChanged     = errors.New("the proposals changed since they were shown; review them again")
 	ErrDigestRequired    = errors.New("accepting needs the digest shown with the proposal, so only what was shown is written")
+	ErrMemoryUnread      = errors.New("some project memory could not be read, so what you accept cannot be checked against it; make every file and folder in project memory readable, then review again")
 	ErrGroupSplit        = errors.New("this proposal is linked to others by supersedes or conflictsWith; they are accepted or rejected together, and one of them cannot be")
 )
 
@@ -110,6 +112,9 @@ func DecideReview(check CheckResult, review ReviewFile, req ReviewRequest) ([]Di
 func decide(check CheckResult, review ReviewFile, req ReviewRequest) ([]Disposition, error) {
 	if !req.Person {
 		return nil, ErrReviewNotPerson
+	}
+	if req.Action != ActionReject && check.AcceptRefused() {
+		return nil, ErrMemoryUnread
 	}
 	find := func(name string) (Finding, bool) {
 		for _, f := range check.Findings {
@@ -243,10 +248,22 @@ func StateOf(f RunFacts) RunState {
 		return RunNotWritten
 	case f.Check == nil:
 		return RunToReview
-	case len(Remaining(*f.Check, f.Review)) > 0:
+	case len(Remaining(*f.Check, f.Review)) > 0 || undetermined(*f.Check, f.Review):
 		return RunToReview
 	}
 	return RunReviewed
+}
+
+func undetermined(check CheckResult, review ReviewFile) bool {
+	if !check.AcceptRefused() {
+		return false
+	}
+	for _, f := range check.Findings {
+		if _, done := review.Of(f.Name); !done && slices.Contains(f.Reasons, ReasonUnknownReference) {
+			return true
+		}
+	}
+	return false
 }
 
 func Pending(s RunState) bool {

@@ -23,9 +23,11 @@ const (
 )
 
 type agentRead struct {
-	target string
-	result string
-	err    error
+	target   string
+	identity string
+	result   string
+	pending  bool
+	err      error
 }
 
 func (t *tick) noteAgentRead(target string, agent config.Agent, obs decide.Observation, err error) {
@@ -36,10 +38,13 @@ func (t *tick) noteAgentRead(target string, agent config.Agent, obs decide.Obser
 	case obs.Gone || obs.SessionLost:
 		t.agentRead = &agentRead{target: target, result: agentReadGone}
 	case obs.State != decide.Unknown || agent.Adapter == config.SessionpipeAdapter:
-		t.agentRead = &agentRead{target: target, result: agentReadOK}
+		t.agentRead = &agentRead{target: target, result: agentReadOK, pending: obs.State == decide.Pending && !obs.AwaitingInput && !obs.DeferredInteraction}
 	case obs.AwaitingInput || obs.DeferredInteraction || len(obs.AwaitingChildren) > 0:
 	default:
 		t.agentRead = &agentRead{target: target, result: agentReadUnknown}
+	}
+	if t.agentRead != nil {
+		t.agentRead.identity = laneIdentity(target, agent)
 	}
 }
 

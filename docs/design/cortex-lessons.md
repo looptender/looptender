@@ -1,7 +1,7 @@
 # Cortex lessons: findable corrections, index upkeep and graduation to checks
 
-Status: decided by the owner on 2026-12-07 (D1–D5 below). Nothing here is
-implemented yet. The design changes no record schema, command, wake line or
+Status: decided by the owner on 2026-12-07 (D1–D5 below). Built parts are
+listed in the [roadmap](../roadmap.md#cortex-lessons-loop-planned). The design changes no record schema, command, wake line or
 state file today; each slice does so in its own pull request. It works
 within the index-plus-search model: a short `MEMORY.md` index read first, then
 `looptender cortex recall --query` for everything else
@@ -318,6 +318,14 @@ the agent did not open that record before the mistake. Misses are recorded as
 
 The numbers above are starting values for the owner to set, not measured
 thresholds.
+
+**First slice.** [`cortex index propose`](../cortex-index.md#proposing-lines-from-the-usage-log)
+applies the promote, demote and budget rules and prints the result; it writes no
+proposal file. It is stricter than the table in what it may demote: a rarely
+opened note is offered only when its type or records mark it as a reference or a
+plain fact. An observation record has no field that names the missed record, so a
+miss blocks a demotion but does not yet promote. Rewording, the held-back task
+score and writing to the proposals area are later slices.
 
 ## 3. Graduation to enforcement
 

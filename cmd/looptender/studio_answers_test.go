@@ -30,3 +30,19 @@ func TestStudioNotThereAnswersKeepTheTextsStudioCompares(t *testing.T) {
 		}
 	}
 }
+
+func TestStudioLaneFileAnswersSeparateMissingFromUnread(t *testing.T) {
+	for _, c := range []struct {
+		err    error
+		text   string
+		status int
+	}{
+		{errStudioNoReport, "This lane has no report.md yet.", http.StatusNotFound},
+		{errStudioReportUnread, "This lane's report.md cannot be read.", http.StatusServiceUnavailable},
+		{errStudioWorkEvents, "This lane's event log could not be read.", http.StatusServiceUnavailable},
+	} {
+		if got := studioLaneErrorStatus(c.err, http.StatusTeapot); c.err.Error() != c.text || got != c.status {
+			t.Errorf("%q is a %d, want %q as a %d", c.err, got, c.text, c.status)
+		}
+	}
+}

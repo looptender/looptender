@@ -264,11 +264,9 @@ Rules:
     also held is in both lists, for two separate reasons.
   - Approvals stay in `needsYou`, because they wait for a person. Studio's own
     To review list shows them beside these items.
-  - The field is not in
-    [`studio-api.schema.json`](studio-api.schema.json) yet: that file must
-    equal the pinned Studio's copy, so the field joins it when core pins a
-    Studio build that reads it. Until then Studio works these items out itself
-    from `sends`, by the same rule.
+  - Studio shows this list on Overview as served and works nothing out from
+    `sends`, so with an older core it lists no loop near its wake limit. The
+    field is in the [schema](studio-api.schema.json).
 - `state` values are the panel's existing loop states (`supervising`,
   `waiting_for_you`, `paused`, `waiting_on_limit`, `not_checked_recently`,
   `off`, `finished`, `archived` and the others listed in the schema). Surfaces
@@ -345,7 +343,11 @@ Rules:
   with `turnsVersionNotChecked` or `turnsTotalNotConfirmed` it may be too high,
   so "at least" is wrong. A turn in `turnsToAnswer` with an `estimatedCostUsd`
   says the same with `priceBasis` and `costCounted`; it is a plain estimate only
-  with `list` and `first_turn` or `difference`. Route
+  with `list` and `first_turn` or `difference`. Two newer `costCounted` values,
+  `full_version_failed_on_device` and `difference_checked_on_device`, come from
+  this device's [own version check](api-routes.md#check-the-installed-claude-code-yourself);
+  a surface that does not know them treats them as `full_total_not_confirmed`,
+  as the schema says. Route
   ids and the full `hold` need identifiers on. See
   [API routes](api-routes.md#where-the-spend-is-shown).
 - **Names.** `provider` is the identifier (`claude-code`, `codex`,
@@ -1028,8 +1030,11 @@ with `-2`, `-3`, …) and display name, and never returns host paths.
 accepts `?project=<slug>` (or `?slug=<slug>`), defaulting to the first project
 in sorted slug order when omitted. An unknown or invalid slug returns `404`
 ("No such memory store."); when no loop names a store, every memory
-path except `memory/shared` returns `404` ("No memory store is named."). Ask's memory tools read the
-default (first sorted) store when multiple projects exist.
+path except `memory/shared` returns `404` ("No memory store is named.").
+Studio's due badge reads the default store. It is hidden when that read says
+there is no store, or no such store, and shows "?" when the read failed. Ask's
+memory tools read the default (first sorted) store when multiple projects
+exist.
 [Not there, or not read](#not-there-or-not-read) says when a store cannot be
 read instead.
 
@@ -1064,7 +1069,12 @@ hold the thing:
 | `No such lane.` | the loop is not registered, its lane records were read and this lane is not in them, or the key or lane id is not a valid one |
 
 Studio compares these texts exactly. They are part of the contract, listed
-together in `cmd/looptender/studio_answers.go`, and a test pins them.
+together in `cmd/looptender/studio_answers.go`, and a test pins them. For a
+store that is not there, the Memory page shows one line saying so, with a link
+to Memory when other stores are named. For the shared rules file it says that
+there is none, and for a lane that Looptender has no record of it now. It
+offers no **Try again** for any of these. A lane's report follows the same rule
+with its own two texts ([a lane's files](#a-lanes-files)).
 
 A failed read is a `503` with its own text: `The memory store cannot be
 read.`, `The shared rules file cannot be read safely.` or `The lane record
@@ -1168,12 +1178,19 @@ something was left out, and omit it when everything was read:
   given, because reading stops at the first one refused.
 - `text` is a complete sentence to show as it is.
 - `memory/due` answers `503` with the same text when records are left out, and
-  so does `memory/record/<id>` for an id that is no note. The pinned Studio
-  shows the due text at the top of the Memory page ("Can't read due items.").
-  It does not show `unread` yet, so it says nothing there about `byte_limit`.
-- `unread` is not in the [schema](studio-api.schema.json) yet: that file must
-  match the pinned Studio's copy, so the field joins both when Studio reads it.
-  The schema allows additional fields, and the documents still validate.
+  so does `memory/record/<id>` for an id that is no note.
+- Studio's Memory page shows a short line above the search box for each thing
+  left out, with `text` under **Details**. When records are left out, the page
+  counts notes only and says that decisions are not shown and records were not
+  searched. A `byte_limit` notice on `recall` is shown under the results.
+- `unread` is in the [schema](studio-api.schema.json). An older core omits it.
+- A read that fails outright is a different case. Studio then names the list it
+  could not read, shows the error text with **Try again**, and never says that
+  the list is empty. After an earlier good read it keeps that index, due,
+  decisions, imports or shared rules list, marked "Not current", in its own
+  process memory until it stops. An answer that says a thing
+  [is not there](#not-there-or-not-read) is no failed read: Studio says so and
+  drops the list it kept.
 
 The `cortex` commands are unchanged: they refuse the whole input.
 
@@ -1192,6 +1209,16 @@ loop moved to another conversation before the wake), `not_written`,
 only reason codes, never the proposal's text. `loops[].refusal` is the reason
 a loop cannot take a request now (one import already pending, the daily cap,
 no conversation).
+
+While a run is `to_review`, the document also has `unread` when the check did
+not compare its proposals with all of project memory. The entries have the
+shape described [above](#memory-read-only), with `code` `memory_scan_incomplete`,
+`byte_limit` or `file_limit` and `recordsLeftOut` `false`. With
+`memory_scan_incomplete`, `prepare` and `confirm` refuse to accept anything and
+say why; rejecting works. The accept review's lines carry the same `text`. The
+pinned Studio does not show `unread` in the list yet, and it is not in the
+schema, for the reason given above. See
+[When not all memory was read](cortex-import.md#when-not-all-memory-was-read).
 
 A person's local Studio session changes imports through
 `memory-imports/prepare` and `memory-imports/confirm`, like
@@ -1410,9 +1437,45 @@ the lanes directory only, and a symbolic link is not followed.
 
 | Path | Document | What |
 | --- | --- | --- |
-| `work/<key>/lanes/<lane>` | `laneDoc` | the lane as in the snapshot, its brief (`prompt.md`) by state, size and `sha256` digest, never its text, whether `report.md` exists, and whether its transcript (`events.jsonl`) exists (`transcript`, by state only); locally with `?identifiers=1`, also the lane's session ([below](#a-lanes-session)) |
-| `work/<key>/lanes/<lane>/report` | `laneReport` | the lane's own `report.md`, read-only, up to 64 KiB; `truncated` says when it was cut on a character boundary. A missing report is a `404` |
+| `work/<key>/lanes/<lane>` | `laneDoc` | the lane as in the snapshot, its brief (`prompt.md`) by state, size and `sha256` digest, never its text, and its report (`report.md`) and transcript (`events.jsonl`), by state and size only ([states](#a-lanes-files)); locally with `?identifiers=1`, also the lane's session ([below](#a-lanes-session)) |
+| `work/<key>/lanes/<lane>/report` | `laneReport` | the lane's own `report.md`, read-only, up to 64 KiB; `truncated` says when it was cut on a character boundary. A missing report is a `404`, and one that cannot be read is a `503` ([texts](#a-lanes-files)) |
 | `work/<key>/lanes/<lane>/diff` | `laneDiff` | bounded read-only unified diff, changed file list with `+/-` stats, branch/base/ahead/behind/dirty status, cached PR delivery summary, and lane header (provider, account label, model, quota windows and personal reserve status) |
+
+### A lane's files
+
+`brief`, `report` and `transcript` in `laneDoc` each have a `state`:
+
+| `state` | Meaning |
+| --- | --- |
+| `available` | the file was opened |
+| `missing` | the lane's folder was reached and the file is not in it |
+| `unreadable` | anything else: no permission, a symbolic link in place of the file or its folder, not a regular file, a lane folder that is gone, or a file over its limit |
+
+A brief over 256 KiB or a transcript over 8 MiB is `unreadable` with `bytes`,
+its size; every other `unreadable` file has no `bytes`. A report over 64 KiB
+stays `available`, because the report document cuts it and says so in
+`truncated`.
+
+The requests that read these files agree with the state:
+
+- `report` answers `404` with "This lane has no report.md yet." only for
+  `missing`, and `503` with "This lane's report.md cannot be read." for
+  `unreadable`. A lane may write its report to its `out` folder or its own
+  folder. When `out` cannot be read, the report is `unreadable`, even if the
+  other place has one.
+- `events` answers with an empty list for a `missing` transcript. For an
+  `unreadable` one, `events`, the start of `events/stream`, and preparing an
+  action or a checkpoint answer `503` with "This lane's event log could not be
+  read." A transcript that opens but holds a damaged line is `available`.
+  `events` and preparing `approve`, `deny` or a checkpoint then give the same
+  `503`; the stream stays open and sends nothing, and the other actions fail
+  when they are confirmed.
+- `diff` reads the lane's worktree, not these files. When Git's answer is not
+  available, whether the worktree is absent or cannot be read, `diffError` is
+  "worktree unavailable" and the empty `files` and `diff` say nothing about
+  the lane's changes. A diff over its limit is cut and says so in `truncated`.
+
+None of these answers names a path or carries the system's error text.
 
 ### A lane's session
 
@@ -1558,9 +1621,10 @@ Build stream verification remain open):
   `actions.jsonl` and adds the corresponding event to the lane’s existing
   `events.jsonl`. Recording an action does not deliver it to the lane’s
   session. `lanes spawn` does not copy runner output into the event log.
-  If preparation finds no regular transcript file, it refuses the action
-  (`400`). If confirmation finds none when it checks again, it fails
-  (`500`). Both checks happen before recording. The check and the write
+  If preparation finds no transcript, it refuses the action (`400`). If the
+  transcript is there but [cannot be read](#a-lanes-files), the answer is a
+  `503` that says so. If confirmation finds either when it checks again, it
+  fails (`500`). Both checks happen before recording. The check and the write
   are separate, so a concurrent removal can still race the write.
 
 ### Starting a lane from Work
@@ -2380,6 +2444,21 @@ without side effects on `GET`.
   `addAccountsOmitted` counts the accounts the catalog records as metered or
   local, which Studio does not offer: those routes are added with
   `looptender routes add --billing` for now.
+  Unreleased, `addEfforts` says which efforts a new route may set: one entry
+  for each provider in `addAccounts`, with `provider`, `efforts` (lowest first)
+  and an optional `models`, each `id`, `name`, `default` and `efforts` as in
+  `moveChoices.providers[].models`. It applies to the default route order and
+  to a loop's own list. `efforts` are exactly the levels `prepare` accepts for
+  that provider now, without those above the owner's effort ceiling, and are
+  empty when the ceiling cannot be read. A model in `models` offers only its
+  own `efforts`; for any other model, offer the provider's. `models` is what
+  BB reports, is not a check of the account's access, and `prepare` does not
+  enforce it. Only a local read with `identifiers=1` asks BB, in the
+  background and at most once every ten minutes, so `models` is absent on the
+  first read, without BB, and remotely. An older core omits `addEfforts`: then
+  offer an effort only for a Claude Code route on the default route order. The
+  field is not in the [schema](studio-api.schema.json) yet, because that file
+  must match the pinned Studio's copy; it joins both with the Studio change.
 - `GET api/v2/routes/preview` evaluates the pure failover planner
   (`internal/routeplan`) with zero side effects. Accepts query parameters
   `scope` (`standard` or `loop`), `ladder` (`standard`), `loop` (`<key>`),
@@ -2429,8 +2508,12 @@ without side effects on `GET`.
   Review does not verify model access with the provider.
   On either list, set `behavior` to `headless` and omit `newConversation`
   or set it to `false`. A value of `true` is
-  refused before preview. Only a standard Claude Code route accepts an
-  optional `effort`. Studio requires an inherited or existing-directory
+  refused before preview. An optional `effort` is accepted on either list for
+  a Claude Code or Codex route, one of `addEfforts`; the refusal of any other
+  is the sentence `looptender routes add` gives. The review shows the effort
+  that will be written, and `confirm` answers `review_again` if the owner's
+  effort ceiling no longer allows it. The pinned Studio still offers an effort
+  only for a Claude Code route on the default route order. Studio requires an inherited or existing-directory
   subscription account. It refuses accounts whose folder holds an API key.
   Use `looptender routes add` for conversation routes or metered or local
   accounts on the standard list.
@@ -2457,9 +2540,10 @@ without side effects on `GET`.
   or stopped. The lines describe the moment of the review: a check or a
   control change after it can change them without a new review. The review's
   `lines` count unreadable loops separately from loops that gain the route,
-  and give no count when the loop registry cannot be read. The pinned Studio
-  does not show `loopsAtLimit` yet, and the shared schema gains it with the
-  Studio change.
+  and give no count when the loop registry cannot be read. Studio shows these
+  rows in the review under **At a limit, with this route added**, with a
+  `problem` row as a caveat. The [schema](studio-api.schema.json) has the
+  field; an older core omits it, and the section is then hidden.
   Studio refuses agent sessions even for a loop the thread owns. Nothing runs
   a model or probe, signs in, or reads a credential.
   `confirm` refuses with `review_again` if the account, the registration, the

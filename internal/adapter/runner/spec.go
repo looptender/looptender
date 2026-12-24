@@ -228,6 +228,7 @@ type Headless struct {
 	dir  Dir
 
 	capped           bool
+	underCheck       bool
 	turnEndedNano    int64
 	shapes           *unrecognizedShapesBox
 	credentialSource *credentialSourceBox

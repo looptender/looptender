@@ -45,7 +45,7 @@ internal/legacyretire       explicit manual legacy retirement: private attempt j
 internal/textfile           whole bounded regular-file reads for setup task imports; raw bytes only, caller-owned text policy
 internal/config             a loop's configuration file (looptender.yaml, or keepgoing.yaml) and fallbacks.yaml: loading, defaults, validation; at load it reads a Claude Code route's account settings.json by names and base-URL host, and the account router's pointer state read-only, to compare a route's billing
 internal/envvar             the environment variables' two names: LOOPTENDER_X, and the earlier KEEPGOING_X
-internal/billingenv         the one list of variables that can bill a headless Claude Code or Codex turn away from the subscription: doctor's notices, the turn audit's environment filter, and what a headless Claude Code turn or check drops from its inherited environment; names only, no values
+internal/billingenv         the one list of variables that can bill a headless Claude Code or Codex turn away from the subscription: doctor's notices, the turn audit's environment filter, and what a headless Claude Code turn or check, or a scheduled Codex session, drops from its inherited environment; names only, no values
 internal/billing            a route's billing basis (subscription, metered, local), the key-shaped variable names refused in a Looptender env, and the pure comparison of a declared basis with a Claude Code account directory's settings.json, read by names and the base URL's host only; it imports no other Looptender package but billingenv
 internal/userdir            the per-user directories and their name: looptender, or keepgoing where one already exists; the explicit move between them
 internal/sessionopen        pure provider table for opening a headless loop's saved session in a provider's app or terminal, and the rule that every way waits for a held loop with no running turn; command and Studio only, never imported by internal/decide or internal/supervise
@@ -70,7 +70,7 @@ internal/cloud              online Studio prototype client, off by default: the 
 internal/adapter            the Adapter interface and the code-to-class mapping
 internal/adapter/bb         BB threads over the bb CLI's JSON
 internal/adapter/process    any session described by three commands
-internal/adapter/runner     headless turns, run detached; one Spec per agent (Claude Code, Codex)
+internal/adapter/runner     headless turns, run detached; one Spec per agent (Claude Code, Codex); also the person-started check of an installed Claude Code version, against a fake loopback endpoint in the macOS sandbox. internal/config keeps its result (claude-versions.json, under its own lock)
 internal/adapter/contract   the runner contract as data: one declaration per registered adapter of start, resume, prompt, completion, waiting, errors, limits, stop, self-supervision and continuity; imports nothing from looptender and grants nothing
 internal/adapter/factory    builds the adapter for an agent definition
 internal/adapter/conformance  the adapter contract as cases that run against any adapter; used by the test suite and by `adapter check`, which runs only the case that reads; see adapters.md
@@ -104,6 +104,7 @@ internal/cortexrecords      pure optional Markdown record validation and conflic
 internal/cortexjournal      pure memory-journal entries for safe memory writes: the `by` shape, stamp line, digests and unattributed-write comparison; no IO, never note text
 internal/cortexgaps         pure structural memory check: decision-record note references, plus the index check's missing-target and unindexed-note findings; paths and links only, no IO or authority
 internal/cortexpack         pure built-in starter rules and the planned `AGENTS.md` section: which bytes change, and whether a person edited it; no IO, used only by `cortex pack`
+internal/cortexplacement    pure index proposals for `cortex index propose`: usage events, notes and records in, lines to add, remove or swap out, with evidence and reasons for proposing nothing; no IO or authority
 internal/cortexsync         pure metadata-only Cortex sync manifest builder and case-collision-aware diff (`BuildManifest`, `Diff`); no IO, no network, no credentials, no prose
 internal/state              state.json, sends.json, progress.json, runs.jsonl, the progress fingerprint, and read-only worktree listings
 internal/window             weekly time windows
@@ -342,6 +343,7 @@ Runtime records live in `state_dir`, outside any repository. Managed service def
 | `progress.json` | the tool | versioned Git source/fingerprint hashes, last verified change, observation time and excluded duration (time on hold, and time before a person's Resume renewed the limit) for the optional no-progress timeout, independent of diagnostic counters |
 | `progress-holds.json` | control updates | most recent 64 intervals paused or awaiting a person, for the [no-progress timeout](operations.md#no-progress-timeout) |
 | `agent-unread.json` | the tool | while checks cannot read the agent: the target, since when, the number of checks, the kinds of cause and the delivery of its report; removed when the agent is read again. No provider text; never a decision input |
+| `agent-pending.json` | the tool | while checks read the agent as `pending`: the target, a hash of its session, since when, the last such check and the number of checks; removed when another known state is read. Never a decision input |
 | `lane-progress.json` | the tool | with `progress.lanes`: an identity of the target and its session, when its continuous record began, the last verified direct-lane list (hashed lane keys and execution states) and lanes that left it with when they left (together at most 200, oldest departures dropped first), the newest lane activity seen, the check that held the loop, the lane activity that last extended `progress.json`, the extensions used, when the last was made, the last Git progress before them and when a check last saw Git progress; never lane ids, titles or text |
 | `lane-slots.json` | the tool | with `progress.lane_slots`: a version, a digest of the working lanes the last [free lane slots notice](operations.md#free-lane-slots) was about, and when; written before the send; names no lane; outside the adopt schema roots, so no state-format change |
 | `loop-messages.json` | the tool | present only while the loop's [messages](operations.md#messages-between-loops-unreleased) could not be carried: the time and a fixed problem code (`mailbox_unreadable`, `mailbox_unwritable`), read by `status`; removed at the next normal carry |

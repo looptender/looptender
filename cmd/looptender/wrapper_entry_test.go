@@ -49,6 +49,7 @@ func TestMain(m *testing.M) {
 	panelPeerAgent = func(net.Conn) bool { return false }
 	productionStartFirstSessionByPerson = startFirstSessionByPerson
 	startFirstSessionByPerson = func() bool { return true }
+	studioRouteAddListModels = func(context.Context, string) ([]bbModel, error) { return nil, os.ErrNotExist }
 	routerLiveStatus = func(context.Context) routerLive { return routerLive{} }
 	bbLoginSettings = func([]bbThreadRef, time.Time, bool) map[string]accountuse.BBSettings { return nil }
 	private, err := os.MkdirTemp("", "keepgoing-test-user")

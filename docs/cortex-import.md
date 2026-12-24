@@ -245,6 +245,37 @@ overlap its claim by at least 30%, using the turn audit's coverage scoring.
 It does not detect contradictions: the agent lists `conflictsWith` from its
 own recall, and the person catches the rest.
 
+### When not all memory was read
+
+The check compares proposals with project memory, so it says when it did not
+see all of it: a `Comparison incomplete (<code>)` line in the text output and in
+Studio's accept dialog, and an `unread` list in `check --json`, `done --json`,
+`review --json` (inside `check`) and [Studio's document](studio-api.md#imported-memory).
+Each entry has a `code`, the number of `files` when known, `acceptRefused` (not
+in Studio's document) and a `text` to show as it is. The codes are those of
+Studio's [unread memory](studio-api.md#memory-read-only):
+
+| `code` | When | Accepting |
+| --- | --- | --- |
+| `memory_scan_incomplete` | a memory file, a folder or the memory directory could not be read | refused, with nothing written, until all of it can be read; the review offers no accept digest |
+| `byte_limit` | files over 256 KiB, or past the 8 MiB that search reads in total | still works |
+| `file_limit` | files past the first 512 | still works |
+
+- An unread file may hold a record with the same id, or one a proposal refers
+  to, so nothing is accepted without it. A proposal that refers to a record in
+  it is listed as `unknown_reference`, and its import stays to review.
+- The two limits apply only to the overlap comparison. Typed records are read
+  past both of them, from every Markdown file up to 2 MiB, and an accept is
+  checked against them. A file over 2 MiB is counted under `byte_limit`: no
+  cortex command reads its records, so an accept is not checked against them.
+- Rejecting never depends on memory and works in every case.
+- Hidden files, symbolic links and folders below the fourth level are left out
+  by every cortex command and are not counted here.
+- The accept check keeps the [record set limits](cortex-records.md). In a
+  project over them (more than 32 record files, for example), or with more than
+  32 memory files and records the check already refuses, an accept is not
+  checked against the existing records.
+
 ## Review
 
 `looptender cortex import review` lists imports and their state. From an
@@ -268,6 +299,8 @@ looptender cortex import review --json
   command needs it, and is refused if the proposals changed since (`changed
   since you reviewed it`). The interactive walk binds the digest itself at
   the moment it shows the record.
+- Accepting re-reads project memory and is refused when
+  [some of it could not be read](#when-not-all-memory-was-read).
 - Accepting re-runs the check, writes the record rebuilt from its parsed
   fields into the memory directory under its own name (never over an existing
   file), and prints one proposed index line for `MEMORY.md`; it does not edit

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/billingenv"
 	"github.com/looptender/looptender/internal/control"
@@ -21,6 +22,7 @@ import (
 const (
 	maxOutputBytes          = 8 << 20
 	legacySupervisedLoopVar = "KEEPGOING_SUPERVISED_LOOP"
+	claudeFolderVar         = "CLAUDE_CONFIG_DIR"
 )
 
 type ProcessExecutor struct {
@@ -49,8 +51,11 @@ func (p ProcessExecutor) buildCommand(job Job, promptFile string, base []string)
 		set.Options["effort"] = job.Route.Effort
 	}
 	c := command{argv: spec.Argv(set, "", promptFile), env: envvar.WithoutSupervisorSession(base), spec: spec}
-	if job.Route.Provider == "claude-code" {
+	switch job.Route.Provider {
+	case "claude-code":
 		c.env = billingenv.WithoutBilling(billingenv.Claude, c.env)
+	case "codex":
+		c.env = billingenv.WithoutBilling(billingenv.Codex, c.env)
 	}
 	if spec.AccountEnv != "" && job.Route.AccountDir != "" {
 		c.env = append(c.env, spec.AccountEnv+"="+job.Route.AccountDir)
@@ -59,6 +64,21 @@ func (p ProcessExecutor) buildCommand(job Job, promptFile string, base []string)
 		c.stdin = job.Prompt
 	}
 	return c, nil
+}
+
+func DefaultClaudeFolder() (dir string, fromVariable bool, err error) {
+	dir, fromVariable = os.LookupEnv(claudeFolderVar)
+	if !fromVariable {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", false, err
+		}
+		dir = accounts.ClaudeDefaultDirectory(home)
+	}
+	if !filepath.IsAbs(dir) {
+		return "", fromVariable, errors.New("the default Claude Code folder is not an absolute path")
+	}
+	return dir, fromVariable, nil
 }
 
 type boundedBuffer struct {
