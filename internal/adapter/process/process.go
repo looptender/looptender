@@ -80,6 +80,9 @@ func reportsError(out []byte) bool {
 
 func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) error {
 	_, code, err := a.run(ctx, a.cfg.ResumeCommand, prompt, envvar.Mode.Both(nil, string(mode)))
+	if errors.Is(err, winbatch.ErrUnsafe) {
+		return adapter.ErrNotStarted{Reason: err.Error()}
+	}
 	if err != nil {
 		return fmt.Errorf("resume command (exit %d): %w", code, err)
 	}

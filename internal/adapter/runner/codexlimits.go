@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/winbatch"
 	"os"
 	"os/exec"
 	"time"
@@ -50,6 +51,7 @@ func readCodexLimits(ctx context.Context, cli string, env []string) (CodexLimits
 	if err != nil {
 		return CodexLimits{}, err
 	}
+	winbatch.Quote(cmd)
 	if err := cmd.Start(); err != nil {
 		return CodexLimits{}, err
 	}

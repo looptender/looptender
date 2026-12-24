@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 func accountCodexRead(ctx context.Context, cli string, env []string, workdir string) (raw []byte, resultErr error) {
@@ -41,6 +42,7 @@ func accountCodexRPC(ctx context.Context, cli string, env []string, workdir, met
 	if err != nil {
 		return nil, err
 	}
+	winbatch.Quote(cmd)
 	if err = cmd.Start(); err != nil {
 		return nil, err
 	}

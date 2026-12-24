@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"regexp"
 	"sort"
+
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 var placeIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
@@ -36,7 +38,7 @@ func endedOnItsOwn(ctx context.Context, err error) bool {
 func notStarted(err error) bool {
 	var start *exec.Error
 	var path *fs.PathError
-	return errors.As(err, &start) || errors.As(err, &path) || errors.Is(err, exec.ErrNotFound)
+	return errors.As(err, &start) || errors.As(err, &path) || errors.Is(err, exec.ErrNotFound) || errors.Is(err, winbatch.ErrUnsafe)
 }
 
 var invocationMistakes = map[string]bool{

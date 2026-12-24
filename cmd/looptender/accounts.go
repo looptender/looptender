@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/userdir"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 type accountRun func(context.Context, string, []string, []string, string) ([]byte, error)
@@ -547,6 +548,7 @@ func accountExec(ctx context.Context, cli string, args []string, env []string, w
 	b := &doctorBuffer{remaining: 64 * 1024}
 	cmd.Stdout = b
 	cmd.Stderr = io.Discard
+	winbatch.Quote(cmd)
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()

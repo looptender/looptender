@@ -17,6 +17,7 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 type bbLookup func(ctx context.Context, cli string, args ...string) ([]byte, error)
@@ -37,6 +38,7 @@ func runBBLookup(ctx context.Context, cli string, args ...string) ([]byte, error
 	cmd.WaitDelay = 2 * time.Second
 	out := &bbLimitedBuffer{}
 	cmd.Stdout = out
+	winbatch.Quote(cmd)
 	if err := cmd.Run(); err != nil {
 		return nil, err
 	}

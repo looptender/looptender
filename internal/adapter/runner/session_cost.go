@@ -15,6 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/snapshot"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const sessionCostFile = "session-cost.json"
@@ -226,6 +227,7 @@ func (h *Headless) version(ctx context.Context) string {
 	cmd.WaitDelay = time.Second
 	out := &boundedBuffer{limit: 128}
 	cmd.Stdout = out
+	winbatch.Quote(cmd)
 	if err := cmd.Run(); err != nil || out.over {
 		return ""
 	}

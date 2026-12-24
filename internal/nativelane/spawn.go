@@ -20,6 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 var ErrCap = errors.New("native lanes: at a cap")
@@ -63,6 +64,7 @@ func RunGit(ctx context.Context, dir string, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	winbatch.Quote(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(string(out))
@@ -84,6 +86,7 @@ func RunGitOutput(ctx context.Context, dir string, args ...string) (string, erro
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	winbatch.Quote(cmd)
 	if err := cmd.Run(); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if len(msg) > 400 {

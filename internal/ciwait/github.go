@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/netretry"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const (
@@ -31,6 +32,7 @@ func ExecGH(path string) GH {
 	return func(ctx context.Context, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, path, args...)
 		cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_PAGER=cat", "GH_FORCE_TTY=", "CLICOLOR_FORCE=0")
+		winbatch.Quote(cmd)
 		return cmd.Output()
 	}
 }

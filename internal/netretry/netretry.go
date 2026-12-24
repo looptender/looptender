@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const ExitNetworkGone = 75
@@ -82,8 +83,12 @@ func Command(ctx context.Context, opts Options, argv []string) int {
 	err := Do(ctx, opts, func() error {
 		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		winbatch.Quote(cmd)
 		err := cmd.Run()
 		code = exitCode(err)
+		if errors.Is(err, winbatch.ErrUnsafe) {
+			opts.Log(err.Error())
+		}
 		return err
 	})
 	if errors.Is(err, ErrNetworkGone) {
@@ -158,6 +163,7 @@ func (p Probe) Check(ctx context.Context) Finding {
 		cmd := exec.CommandContext(ctx, p.Command[0], p.Command[1:]...)
 		cmd.Env = envvar.WithoutSupervisorSession(os.Environ())
 		cmd.WaitDelay = 2 * time.Second
+		winbatch.Quote(cmd)
 		return commandFinding(ctx, cmd.Run())
 	case p.URL != "":
 		return fetch(ctx, p.URL)
