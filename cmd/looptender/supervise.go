@@ -1035,6 +1035,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printProbeHistory(w, out.ProbeHistory)
 		printUnrecognizedShapes(w, out.UnrecognizedShapes)
 		printSavings(w, out.Savings)
+		printUsageMeasurement(w, out.UsageMeasurement)
 	}
 	if out.Refusals.Text != "" && !out.stateUnreadable {
 		fmt.Fprintf(w, "refusals:  %s\n", out.Refusals.Text)

@@ -9,11 +9,14 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"time"
 )
 
 const usageEvidenceLimit = 128 << 10
+
+const usageExportAbsent = "Usage trend unavailable; no local usage-evidence.json export was read."
 
 var usageEvidenceLabel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_. -]{0,79}$`)
 
@@ -74,6 +77,20 @@ type usageMeasurement struct {
 func unavailableUsage(reason string) usageMeasurement {
 	return usageMeasurement{Availability: "unavailable", Details: []string{reason}, Trend: []string{}, Avoided: "Observed avoided redundant actions: unavailable; no identity-based evidence.", Estimate: []string{"Estimated token savings: unavailable; no accepted comparable baseline. Subscription quota savings: unknown."}}
 }
+
+func printUsageMeasurement(w io.Writer, m usageMeasurement) {
+	if m.Availability == "" || len(m.Details) == 0 || m.Details[0] == usageExportAbsent {
+		return
+	}
+	fmt.Fprintln(w, "usage measurement: "+m.Details[0])
+	if m.Availability != "recorded" {
+		return
+	}
+	for _, line := range slices.Concat(m.Details[1:], m.Trend, []string{m.Avoided}, m.Estimate) {
+		fmt.Fprintln(w, "  "+line)
+	}
+}
+
 func loadUsageEvidence(dir, loop string, now time.Time) usageMeasurement {
 	return loadUsageEvidenceWithOpen(dir, loop, now, openUsageEvidence)
 }
@@ -82,7 +99,7 @@ func loadUsageEvidenceWithOpen(dir, loop string, now time.Time, open func(string
 	p := filepath.Join(dir, "usage-evidence.json")
 	info, err := os.Lstat(p)
 	if err != nil {
-		return unavailableUsage("Usage trend unavailable; no local usage-evidence.json export was read.")
+		return unavailableUsage(usageExportAbsent)
 	}
 	if !info.Mode().IsRegular() || info.Size() > usageEvidenceLimit {
 		return unavailableUsage("Usage evidence unavailable; export exceeds bounds or is not a regular file.")
@@ -165,7 +182,7 @@ func projectUsageEvidence(raw []byte, loop string, now time.Time, capture func(u
 	}
 	out := unavailableUsage("")
 	out.Availability = "recorded"
-	out.Details = []string{fmt.Sprintf("Measured provider counters from local export %s: %s to %s (UTC). Method: %s; %d unique snapshots, %d streams.", x.Evidence, x.From.UTC().Format(time.RFC3339), x.To.UTC().Format(time.RFC3339), x.Method, len(identities), len(streams)), "Export coverage and quality are author-attested, not independently verified by the Panel. Only consecutive cumulative deltas are counted. First snapshots, missing fields and counter resets do not become zero usage. Cached input and reasoning are components, not extra tokens. This export does not measure subscription charge."}
+	out.Details = []string{fmt.Sprintf("Measured provider counters from local export %s: %s to %s (UTC). Method: %s; %d unique snapshots, %d streams.", x.Evidence, x.From.UTC().Format(time.RFC3339), x.To.UTC().Format(time.RFC3339), x.Method, len(identities), len(streams)), "Export coverage and quality are author-attested, not independently verified by Looptender. Only consecutive cumulative deltas are counted. First snapshots, missing fields and counter resets do not become zero usage. Cached input and reasoning are components, not extra tokens. This export does not measure subscription charge."}
 	totals := map[string]*usageAccum{}
 	days := map[string]*usageAccum{}
 	excluded := 0

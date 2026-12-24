@@ -113,7 +113,7 @@ func TestSavingsPhrasesFromTheirRecords(t *testing.T) {
 	f.NoteContext("primary", reading(20_000, time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)))
 	f.NoteContext("primary", reading(60_000, in.Add(-2*time.Hour)))
 	f.NoteContext("primary", reading(10_000, in.Add(-time.Minute)))
-	journal := &incident.Journal{Records: []incident.Record{
+	journal := &incident.Journal{SchemaVersion: incident.SchemaVersion, Records: []incident.Record{
 		savingsTick(in.Add(-3*time.Hour), "wake", "idle"),
 		savingsSeen(savingsTick(in.Add(-2*time.Hour), "none", "active"), "active"),
 		savingsTick(in.Add(-100*time.Minute), "none", "idle"),
@@ -169,7 +169,7 @@ func TestSavingsAbsentWhenNotRecorded(t *testing.T) {
 
 	var f state.File
 	f.NoteContext("primary", state.ContextReading{UsedTokens: 50_000, WindowTokens: 200_000, Estimated: true, At: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)})
-	j := &incident.Journal{Records: []incident.Record{savingsTick(savingsNow.Add(-time.Hour), "none", "idle")}}
+	j := &incident.Journal{SchemaVersion: incident.SchemaVersion, Records: []incident.Record{savingsTick(savingsNow.Add(-time.Hour), "none", "idle")}}
 	old := describeSavings(j, savingsSpaced{}, nil, f.Context, none, savingsNow)
 	if e := old.Estimate; e.Availability != "unavailable" || e.Reason != "no_readings" || e.LowTokens != nil || e.HighTokens != nil || e.WithheldWakes != nil {
 		t.Fatalf("estimate without a reading in the period: %+v", e)
@@ -197,7 +197,7 @@ func TestSavingsAbsentWhenNotRecorded(t *testing.T) {
 func TestSavingsWordsStayHonest(t *testing.T) {
 	var f state.File
 	f.NoteContext("primary", state.ContextReading{UsedTokens: 40_000, WindowTokens: 200_000, At: savingsNow.Add(-time.Hour)})
-	j := &incident.Journal{Records: []incident.Record{savingsTick(savingsNow.Add(-time.Hour), "none", "idle")}}
+	j := &incident.Journal{SchemaVersion: incident.SchemaVersion, Records: []incident.Record{savingsTick(savingsNow.Add(-time.Hour), "none", "idle")}}
 	s := describeSavings(j, savingsSpaced{}, nil, f.Context, describeContext(f.Context, "primary", true, savingsNow), savingsNow)
 	b, _ := json.Marshal(s)
 	all := strings.ToLower(string(b))
