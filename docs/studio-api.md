@@ -411,6 +411,40 @@ Rules:
     `GET api/v2/events`, Ask snapshots, and remote Studio snapshots/SSE streams.
 - Lists are capped; `omitted` says how many were left out.
 
+- **Loop history and wake (unreleased).** Each loop may also carry these. They
+  come from what the classic page already reads, with no new scan, file or
+  network read, and are the same with and without `?identifiers=1`, locally and
+  remotely. Each is absent when there is nothing to say; an older core omits
+  them all.
+  - `lineage`: `count`, how many earlier loops are in the chain, and `from`,
+    the key of the loop directly before this one. Absent when the loop
+    continues none or its succession was cancelled.
+  - `continuedIn`: on an archived loop that a later loop continues, that
+    loop's `key` and `at`, when the succession archived it.
+  - `migrationReview`: `availability` (`available`, `unavailable`,
+    `binding_changed`), `text`, and with `available` also `observedAt` and
+    `counts`, from the saved
+    [migration review](transfer.md#record-a-migration-review). It is historical and does not say which
+    lanes work now. The core leaves it out when no review is saved, so it never
+    sends `not_recorded`.
+  - `permissionHistory`: `permission_observed` or `unavailable`, for a current
+    or last headless turn.
+  - `sessionpipeWake`: `text`, and for a wake still being answered `since` and
+    `forSeconds` in whole minutes, so a running wake changes the snapshot at
+    most once a minute; for a held one `held`, `outcome`, `code` and `until`. A
+    `code` Looptender does not know is sent as `other`
+    ([one wake at a time](sessionpipe.md)).
+
+  `lineage` and `continuedIn` carry keys only, never a loop's name, thread or
+  path, and the loop a key names may not be in `loops`. No `text` carries a
+  name, path or id.
+- **Lane disk (unreleased).** `laneDisk` is on the snapshot itself while a
+  [lane cleanup](lane-disk.md#in-the-panel) request is pending: `usedBytes`,
+  `reclaimableBytes`, the same as words in `used` and `reclaimable`, `loops`
+  (how many loops the total covers) and `measuredAt`, the oldest measurement in
+  it. It is added up from the pending requests, is not a live reading, and
+  carries no path. Absent when none is pending.
+
 - **Work.** `work.items` has one entry per loop that is not archived, with
   `loop` set to its `loops[].key`. Its lanes are the loop's Looptender lanes
   from its lane record (`kind` `native`, `state` `running`, `settled`,
