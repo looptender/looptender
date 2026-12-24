@@ -74,11 +74,23 @@ account where you trust what runs.
 
 | | |
 | --- | --- |
-| View Studio (overview, accounts, memory) | signed in |
+| View Studio: overview, accounts, memory, routes, schedules, settings and notices | signed in |
+| Open a Looptender lane: its recorded transcript, code changes, and route and account details | signed in |
 | Pause, stop | signed in |
+| Deny a lane's request, interrupt a lane | signed in |
 | Resume | signed in, plus a fresh passkey check for that resume |
+| Approve a lane's request, reply to a lane, queue a message, or **Checkpoint & handoff**, which can start a successor lane | signed in, plus a fresh passkey check for that action |
 | Revoke a paired device, sign out | signed in |
-| Grants, pairing, account and route changes | not from a phone |
+| Grants, pairing, away mode, new lanes and coordinators, and account, route, schedule and settings changes | not from a phone |
+
+Lane actions are recorded for the lane; [recording one does not deliver it](studio-api.md#lane-events-and-actions)
+to the session.
+
+A phone sees loop names. Studio's snapshot never sends it this computer's name
+or a hold note, and notices say "A loop". The machine's tailnet name and address
+do include the computer's name. Text that looks like a known kind of secret is
+removed from a lane's transcript, but the rest is shown, and so are its code
+changes, so both can contain private names and paths.
 
 A session ends after 30 minutes without use, after 12 hours, when its device
 is revoked, when remote is turned off and when `serve` stops.

@@ -22,6 +22,7 @@ On `main`, unreleased:
 | `validate` | Nothing. |
 | `doctor --offline` | Nothing. |
 | `doctor` | A name lookup of `github.com` for `host.session`, and the loop's [connectivity check](operations.md#network-outages): by default one `GET https://api.github.com/zen`. `network: {check: "off"}` stops both. It also asks the daemon and the [account router](design/router.md) at loopback addresses, and runs the agents' own programs (`--version`, login status, BB's read-only queries), which can make requests of their own. |
+| `ci-wait`, `net-retry` | After a failure, the same connectivity check, repeated until the network is back or the wait ends. They read no loop configuration, so `network: {check: "off"}` does not stop it: set `LOOPTENDER_NET_PROBE` (a command) or `LOOPTENDER_NET_PROBE_URL` (an address) to [replace it](operations.md#net-retry). `ci-wait` also reads GitHub through `gh`, and `net-retry` runs your command. |
 
 Up to v0.5.0, `status`, `doctor --offline`, the panel and Studio also looked up
 `github.com`, whatever the loop's routes, to show whether names resolve. No
