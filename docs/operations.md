@@ -976,9 +976,11 @@ A check holds the loop for a person when a per-episode allowance is spent: the r
 | --- | --- |
 | the re-prompt count and its `errors.backoff` clock | `loop.limits.max_sends`: sends used stay used |
 | the nudge count, and the silent-retry clock of a loop without Git tracking | `loop.limits.deadline`: an absolute time |
-| rejected handoff and switch-back brief counts, and handoffs put off for lack of time (these on every `resume`, whatever was held) | `loop.limits.no_progress_timeout`: the ledger of the last Git change |
+| rejected handoff and switch-back brief counts, and handoffs put off for lack of time (these on every `resume`, whatever was held) | `loop.limits.no_progress_timeout`: the ledger of the last Git change, except when [a person resumes a loop held at this limit](#a-persons-resume-renews-the-no-progress-limit) |
 | attempts of a lane-error notice that was given up (on every `resume`) | the new-conversation cap (`loop.limits.max_new_threads`) and its spacing |
 | | the count of turn retries the provider answered with nothing to do |
+
+The no-progress exception covers only a person's Resume of a loop held at that limit: from Studio, a paired device or Telegram, or from an ordinary terminal or the menu, outside BB. A resume from a BB thread, a supervised session or a process one started, or an owning thread's self-resume, does not renew the limit. On Windows a terminal resume is not recognised as a person's, so use Studio there. [The full rules](#a-persons-resume-renews-the-no-progress-limit).
 
 The idle spacing count is separate from these episodes. It starts over on every `resume`, whatever was held, because any control change does; that is how a loop held under `idle_spacing.hold_after` (v0.4.0) is woken again at the next check with its count at zero. That hold is not a per-episode hold: resuming it starts no new error episode, and `max_sends` and the other loop-wide limits are not refunded.
 
@@ -1007,7 +1009,7 @@ Three optional limits apply across turns, targets, restarts and resume. Each per
 | --- | --- | --- |
 | [`max_sends`](#total-send-allowance) | automatic send attempts of every kind, including failed ones | progress, turn completion, handoff, restart, resume |
 | [`deadline`](#loop-deadline) | host-clock time against an absolute cutoff | restart, resume, retarget; only editing the configured value moves it |
-| [`no_progress_timeout`](#no-progress-timeout) | host-clock time since the Git fingerprint last changed; in v0.2.0, less [time in which nothing could run](#a-long-time-offline) | turn completion, recovery, handoff, restart, resume |
+| [`no_progress_timeout`](#no-progress-timeout) | host-clock time since the Git fingerprint last changed; in v0.2.0, less [time in which nothing could run](#a-long-time-offline) | turn completion, recovery, handoff, restart, or a resume, except [a person's Resume of a loop held at this limit](#a-persons-resume-renews-the-no-progress-limit), which starts a new period |
 
 `max_sends` is the only count-based bound on total sends. The two time limits bound how long checks continue, so the number of sends they allow depends on the check interval. `no_progress_timeout` also needs Git to be a meaningful progress signal for the task.
 
