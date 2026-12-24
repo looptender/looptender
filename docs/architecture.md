@@ -678,7 +678,7 @@ Neither path grants loop, route or BB provider authority. Cancellation never
 claims credential rollback; failed/uncertain directories remain private and are
 not automatically adopted. See [explicit connection limits](accounts.md#explicit-provider-sign-in).
 
-Since v0.4.0, `daemon-shutdown` keeps lifecycle authority in the command layer: daemoninfo authenticates the invocation-bound request, then the command validator rechecks sources, controls, owner lease and caller under tick/control locks. Acceptance retains tick.lock through loop return and only cancels that supervisor. Busy checks refuse. It never calls target Stop or updates controls; legacy processes need their original owned lifecycle manager. See [shutdown limits](operations.md#shut-down-only-the-supervisor).
+Since v0.4.0, `daemon-shutdown` keeps lifecycle authority in the command layer: daemoninfo authenticates the invocation-bound request, then the command validator rechecks the configuration file's path and current bytes, controls, owner lease and caller under tick/control locks. It never compares with the configuration loaded at start, so an edit does not block it, and a refusal carries one of a fixed set of reasons. The endpoint says which request form it understands; a build without it gets the earlier form. Acceptance retains tick.lock through loop return and only cancels that supervisor. Busy checks refuse. It never calls target Stop or updates controls; legacy processes need their original owned lifecycle manager. See [shutdown limits](operations.md#shut-down-only-the-supervisor).
 
 ### Opt-in usage diagnostics
 
