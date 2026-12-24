@@ -34,7 +34,7 @@ func TestClientResumeNamesWhereTheProgressLimitIsRenewed(t *testing.T) {
 	}
 }
 
-func TestProgressRenewalWordsPerPlatform(t *testing.T) {
+func TestClientProgressRenewalWordsPerPlatform(t *testing.T) {
 	person := progressRenewalWords{
 		need:   "See why, then resume, which continues it with a fresh limit of 24 h, or mark it finished.",
 		effect: "a check holds the loop for a person and sends nothing. It stays held until a person resumes it. Resume then continues it with a fresh limit of 24 h.",
@@ -66,7 +66,7 @@ func TestProgressRenewalWordsPerPlatform(t *testing.T) {
 	}
 }
 
-func TestDockUsesTheProgressRenewalWords(t *testing.T) {
+func TestClientDockUsesTheProgressRenewalWords(t *testing.T) {
 	want := progressRenewal(runtime.GOOS, "24 h")
 	changed := dockNow.Add(-54 * time.Hour)
 	st := statusOut{ProgressAllowance: &progressAllowanceStatus{Timeout: "24h0m0s", ChangedAt: &changed, Due: true}}
@@ -126,7 +126,7 @@ func spentLoop(t *testing.T) (dir, cfgPath string, entry registry.Entry, held co
 	return dir, cfgPath, entry, held, now
 }
 
-func TestStatusAndResumeReviewUseTheProgressRenewalWords(t *testing.T) {
+func TestClientStatusAndResumeReviewUseTheProgressRenewalWords(t *testing.T) {
 	dir, cfgPath, entry, _, now := spentLoop(t)
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
@@ -143,7 +143,7 @@ func TestStatusAndResumeReviewUseTheProgressRenewalWords(t *testing.T) {
 	}
 }
 
-func TestTelegramSaysItsResumeRenewsTheProgressLimit(t *testing.T) {
+func TestClientTelegramSaysItsResumeRenewsTheProgressLimit(t *testing.T) {
 	const tok = "123456789:EXAMPLE_RENEWAL_TOKEN"
 	dir, _, entry, _, now := spentLoop(t)
 	tgDir := setupPairedTelegramDir(t, tok, now.Truncate(time.Second))
