@@ -13,6 +13,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const MoveFileName = "move-request.json"
@@ -62,7 +63,7 @@ func TakeMove(stateDir string) (*MoveRequest, error) {
 	if m == nil && readErr == nil {
 		return nil, nil
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := snapshot.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	return m, readErr

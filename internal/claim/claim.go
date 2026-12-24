@@ -154,7 +154,7 @@ func Update(dir, kind string, fn func(cur *Record, unreadable bool) (Change, err
 		return cur, err
 	}
 	if c.Remove {
-		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := snapshot.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return cur, err
 		}
 		return nil, nil

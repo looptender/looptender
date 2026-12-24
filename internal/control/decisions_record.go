@@ -70,7 +70,7 @@ func SaveDecisionsRecord(stateDir string, r DecisionsRecord) error {
 }
 
 func ClearDecisionsRecord(stateDir string) error {
-	err := os.Remove(filepath.Join(stateDir, DecisionsRecordFileName))
+	err := snapshot.Remove(filepath.Join(stateDir, DecisionsRecordFileName))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

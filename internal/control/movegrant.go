@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -112,7 +113,7 @@ func IssueMove(stateDir string, m MoveRequest, ttl time.Duration) error {
 	}
 	l.Release()
 	if err := SaveMove(stateDir, m); err != nil {
-		os.Remove(path)
+		snapshot.Remove(path)
 		return err
 	}
 	return nil
@@ -125,7 +126,7 @@ func WithdrawMove(stateDir, id string) error {
 	}
 	defer l.Release()
 	if m, err := readMove(filepath.Join(stateDir, MoveFileName)); err == nil && m != nil && m.ID == id {
-		if err := os.Remove(filepath.Join(stateDir, MoveFileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := snapshot.Remove(filepath.Join(stateDir, MoveFileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
@@ -134,7 +135,7 @@ func WithdrawMove(stateDir, id string) error {
 		return err
 	}
 	if g, err := readMoveGrant(path); err == nil && g != nil && g.ID == id {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := snapshot.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
@@ -169,7 +170,7 @@ func ClaimMoveGrant(stateDir string, m MoveRequest, now time.Time) error {
 		g.Route != m.Route || g.From != m.From || !g.IssuedAt.Equal(m.RequestedAt) {
 		return ErrMoveNotIssued
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := snapshot.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	if !now.Before(g.ExpiresAt) || now.Before(g.IssuedAt) {
