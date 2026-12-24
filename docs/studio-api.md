@@ -2696,14 +2696,14 @@ out, and an older Studio ignores them.
 
 ## Approvals
 
-Handoff approvals (`continue`, `archive`, `lane_cleanup`), local-claim
+Handoff approvals (`continue`, `archive`, `lane-cleanup`), local-claim
 withdrawals, and enrollment grants (`enroll`, `advance`, `reenroll`) are
 surfaced in `Snapshot.needsYou` (counted in `summary.needsYou`) and through
 dedicated endpoints (roadmap S4):
 
 - **Additive `needsYou` items.** Pending handoff requests appear in
   `Snapshot.needsYou` with `kind: "handoff_approval"`, `approvalKind`
-  (`continue`, `archive`, `lane_cleanup`), `approvalId`, `digest`, `expiresAt`,
+  (`continue`, `archive`, `lane-cleanup`), `approvalId`, `digest`, `expiresAt`,
   `actionNote`, `grants: false`, `requiresPresence: false`, and
   `actions: ["approve", "reject"]`. Pending local-claim requests appear with
   `kind: "local_claim_approval"`, `approvalKind: "local_claim"`,

@@ -230,7 +230,12 @@
           }
         },
         "approvalKind": {
-          "type": "string"
+          "enum": [
+            "continue",
+            "archive",
+            "lane-cleanup",
+            "local_claim"
+          ]
         },
         "approvalId": {
           "type": "string"
@@ -473,6 +478,26 @@
           "items": {
             "$ref": "#/$defs/action"
           }
+        },
+        "lineage": {
+          "$ref": "#/$defs/loopLineage"
+        },
+        "continuedIn": {
+          "$ref": "#/$defs/loopContinuedIn"
+        },
+        "migrationReview": {
+          "$ref": "#/$defs/loopMigrationReview"
+        },
+        "permissionHistory": {
+          "type": "string",
+          "enum": [
+            "permission_observed",
+            "unavailable"
+          ],
+          "description": "Unreleased. What is known about permission requests in the loop's current or last headless turn. permission_observed: the runner saw a request; whether it was answered is unknown. Absent when nothing was seen or the loop has no such turn."
+        },
+        "sessionpipeWake": {
+          "$ref": "#/$defs/loopSessionpipeWake"
         },
         "sends": {
           "type": "object",
@@ -1194,6 +1219,10 @@
           "type": "boolean",
           "description": "True when that hold could not be saved yet, so a router restart would forget it."
         },
+        "defaultLoginReadingsDisagree": {
+          "type": "boolean",
+          "description": "On the marked account: true when the default login's rate-limit readings and this account's, taken close together, are too far apart to be one subscription. A hint to check the mark; it changes nothing."
+        },
         "updates": {
           "$ref": "#/$defs/accountUpdates"
         },
@@ -1446,6 +1475,174 @@
         }
       }
     },
+    "loopLineage": {
+      "type": "object",
+      "description": "Unreleased. The earlier loops this one continues. Absent when it continues none or the succession was cancelled. Never carries a loop's name, thread or path.",
+      "required": [
+        "count"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many earlier loops are in the chain."
+        },
+        "from": {
+          "type": "string",
+          "description": "The key of the loop directly before this one, as in loops[].key. Absent when it has none; that loop may not be listed."
+        }
+      }
+    },
+    "loopContinuedIn": {
+      "type": "object",
+      "description": "Unreleased. The later loop an archived loop is continued in. Never carries that loop's name, thread or path.",
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The later loop's key, as in loops[].key. Absent when it has none; that loop may not be listed."
+        },
+        "at": {
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "loopMigrationReview": {
+      "type": "object",
+      "description": "Unreleased. Counts from the saved review of the lanes an earlier coordinator left. Historical: it does not say which lanes work now.",
+      "required": [
+        "availability"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "availability": {
+          "type": "string",
+          "enum": [
+            "available",
+            "unavailable",
+            "binding_changed",
+            "not_recorded"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "observedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "counts": {
+          "type": "object",
+          "description": "Present only when availability is available.",
+          "required": [
+            "assignments",
+            "unfinished",
+            "dormant",
+            "unresolved",
+            "directLanes",
+            "absentAssignments"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "assignments": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unfinished": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "dormant": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unresolved": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "directLanes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "absentAssignments": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "loopSessionpipeWake": {
+      "type": "object",
+      "description": "Unreleased. A Sessionpipe wake that is still being answered, or a hold on the next one. Absent when neither applies.",
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "since": {
+          "$ref": "#/$defs/time"
+        },
+        "forSeconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        },
+        "held": {
+          "type": "boolean",
+          "description": "True when the next wake is held; until then says when it is tried again. Otherwise a wake has been running since since."
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "until": {
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "laneDisk": {
+      "type": "object",
+      "description": "Unreleased. Disk used by lanes, added up from the pending lane cleanup requests without a new scan. Absent when no such request is pending.",
+      "required": [
+        "usedBytes",
+        "reclaimableBytes",
+        "used",
+        "reclaimable",
+        "loops",
+        "measuredAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "usedBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reclaimableBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "used": {
+          "type": "string"
+        },
+        "reclaimable": {
+          "type": "string"
+        },
+        "loops": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many loops the total covers. Loops without a pending request are not in it."
+        },
+        "measuredAt": {
+          "$ref": "#/$defs/time",
+          "description": "When the oldest measurement in the total was taken."
+        }
+      }
+    },
     "snapshot": {
       "type": "object",
       "required": [
@@ -1471,8 +1668,16 @@
         "build": {
           "type": "string"
         },
+        "device": {
+          "type": "string",
+          "pattern": "^.{1,120}$",
+          "description": "Unreleased. The name of the device these loops run on. Only with identifiers, on local reads; absent on remote reads, when the name cannot be read, and in an older core."
+        },
         "host": {
           "$ref": "#/$defs/hostNotice"
+        },
+        "laneDisk": {
+          "$ref": "#/$defs/laneDisk"
         },
         "summary": {
           "$ref": "#/$defs/summary"
@@ -1602,8 +1807,93 @@
         },
         "away": {
           "$ref": "#/$defs/awayState"
+        },
+        "notices": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/notice"
+          },
+          "description": "Unreleased. The conditions worth a notice now, most severe first, then newest first. Empty when there are none; absent in an older core, where Studio shows no notices and asks for no browser permission."
         }
       }
+    },
+    "notice": {
+      "type": "object",
+      "description": "Unreleased. One condition worth a notice. Without identifiers, and on every remote read, name is absent or empty and text and endText say \"A loop\" or \"a loop\" where they would name one. id, kind, loop, group and groupText are the same with and without identifiers.",
+      "required": [
+        "id",
+        "kind",
+        "severity",
+        "text",
+        "since",
+        "group",
+        "groupText"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^.{1,256}$",
+          "description": "Stays the same while the condition lasts. Carries no loop, project, account or device name, path or thread id."
+        },
+        "kind": {
+          "type": "string",
+          "pattern": "^.+$",
+          "description": "A kind listed in settings notifications.kinds. A kind that is not listed there is shown in the list but never as a browser notification.",
+          "examples": [
+            "needs_you",
+            "limit",
+            "supervisor_gone",
+            "lane_failed",
+            "hold",
+            "install",
+            "disk",
+            "bound",
+            "host",
+            "model_step"
+          ]
+        },
+        "severity": {
+          "type": "string",
+          "examples": [
+            "urgent",
+            "high",
+            "normal",
+            "info"
+          ]
+        },
+        "loop": {
+          "type": "string",
+          "description": "The loop's key. Absent or empty when the notice is about the device."
+        },
+        "name": {
+          "type": "string",
+          "description": "The loop's display name. Only with identifiers, on local reads."
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^.+$",
+          "description": "One sentence. Never transcript, prompt or hold note text, a path or a thread id."
+        },
+        "since": {
+          "$ref": "#/$defs/time"
+        },
+        "group": {
+          "type": "string",
+          "pattern": "^.+$",
+          "description": "Notices with the same group that begin together are shown as one browser notification. Carries no name, as id."
+        },
+        "groupText": {
+          "type": "string",
+          "pattern": "^.+$",
+          "description": "The sentence for several notices of one group. {n} stands for their number. Names no loop."
+        },
+        "endText": {
+          "type": "string",
+          "description": "The sentence for when the condition ends. Absent when its end is not worth a line."
+        }
+      },
+      "additionalProperties": false
     },
     "actionRequest": {
       "type": "object",
@@ -2793,6 +3083,7 @@
     },
     "laneFile": {
       "type": "object",
+      "description": "missing: the lane's folder was reached and the file is not in it. unreadable: anything else, including a file over its limit. A brief or transcript over its limit has bytes, its size; any other unreadable file has none.",
       "required": [
         "state",
         "file"
@@ -3185,7 +3476,7 @@
         },
         "transcript": {
           "$ref": "#/$defs/laneFile",
-          "description": "The lane's events.jsonl by state only: missing means no transcript is recorded, and nothing sent from Studio would reach the lane."
+          "description": "The lane's events.jsonl by state and size only. missing: no transcript is recorded, and nothing sent from Studio would reach the lane. unreadable: it cannot be read, so events, events/stream and preparing an action or a checkpoint answer 503."
         },
         "checkpoint": {
           "$ref": "#/$defs/laneCheckpointMeta"
@@ -3194,7 +3485,7 @@
     },
     "laneReport": {
       "type": "object",
-      "description": "GET work/<loop>/lanes/<lane>/report: the lane's own report.md, on request only, read-only.",
+      "description": "GET work/<loop>/lanes/<lane>/report: the lane's own report.md, on request only, read-only. 404 when the lane has none yet, 503 when it cannot be read.",
       "required": [
         "schemaVersion",
         "readAt",
@@ -5171,7 +5462,8 @@
           "type": "boolean"
         },
         "diffError": {
-          "type": "string"
+          "type": "string",
+          "description": "Set when the lane's worktree is absent or cannot be read. The empty files and diff, and dirty false, then say nothing about the lane's changes."
         },
         "pr": {
           "$ref": "#/$defs/lanePR"
@@ -6973,6 +7265,10 @@
         },
         "disabled": {
           "type": "boolean"
+        },
+        "startsLane": {
+          "type": "boolean",
+          "description": "Unreleased. Whether checkpoint prepare with spawnSuccessor accepts this route for a successor lane, judged for the route alone. Every loop shares the row, so prepare can still refuse it on a loop whose lanes run on another provider, and a loop's enabled route with the same ID is used instead. Absent when it could not be worked out, and in an older core; that is not a false."
         }
       }
     },
@@ -7078,12 +7374,24 @@
           "description": "Only with identifiers=1."
         },
         "first": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "startsLane": {
+              "type": "boolean",
+              "description": "Unreleased. Whether checkpoint prepare with spawnSuccessor accepts this route for a successor lane, for this loop's lane settings, or for the route alone while lanes are off. Holds, caps and whether lanes are enabled are not part of it. Absent when it could not be worked out, for example when the loop's configuration or lanes record cannot be read or when the ID would reach a standard route because this one is off, and in an older core; that is not a false."
+            }
+          }
         },
         "routes": {
           "type": "array",
           "items": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "startsLane": {
+                "type": "boolean",
+                "description": "Unreleased. Whether checkpoint prepare with spawnSuccessor accepts this route for a successor lane, for this loop's lane settings, or for the route alone while lanes are off. Holds, caps and whether lanes are enabled are not part of it. Absent when it could not be worked out, for example when the loop's configuration or lanes record cannot be read or when the ID would reach a standard route because this one is off, and in an older core; that is not a false."
+              }
+            }
           }
         },
         "skipped": {
@@ -7226,6 +7534,13 @@
           "type": "integer",
           "minimum": 1,
           "description": "Unreleased. How many accounts the catalog records as metered or local; Studio does not offer them."
+        },
+        "addEfforts": {
+          "type": "array",
+          "description": "Unreleased. The efforts a new route may set, one entry for each provider in addAccounts, on the default route order and on a loop's own list. An older core omits it.",
+          "items": {
+            "$ref": "#/$defs/routeAddEfforts"
+          }
         }
       }
     },
@@ -7273,11 +7588,10 @@
           ]
         },
         "subkind": {
-          "type": "string",
-          "examples": [
+          "enum": [
             "continue",
             "archive",
-            "lane_cleanup",
+            "lane-cleanup",
             "enroll",
             "advance",
             "reenroll",
@@ -7615,6 +7929,9 @@
           "items": {
             "$ref": "#/$defs/memoryImportLoop"
           }
+        },
+        "unread": {
+          "$ref": "#/$defs/memoryUnreadList"
         }
       }
     },
@@ -7708,6 +8025,60 @@
         "limit": {
           "type": "string",
           "description": "The limit label the default route order's routes on this account already use; absent when none does."
+        }
+      },
+      "additionalProperties": false
+    },
+    "routeAddEfforts": {
+      "type": "object",
+      "description": "Unreleased. The efforts prepare accepts for a new route on one provider.",
+      "required": [
+        "provider",
+        "efforts"
+      ],
+      "properties": {
+        "provider": {
+          "enum": [
+            "claude-code",
+            "codex"
+          ]
+        },
+        "efforts": {
+          "type": "array",
+          "description": "Lowest first, without those above the owner's effort ceiling; empty when the ceiling cannot be read.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "models": {
+          "type": "array",
+          "description": "The models BB reports with efforts, for a local read with identifiers=1. Absent on the first read, without BB, and remotely. Not a check of the account's access, and prepare does not enforce it.",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "efforts"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "default": {
+                "type": "boolean"
+              },
+              "efforts": {
+                "type": "array",
+                "description": "The provider's efforts this model takes; empty when it takes none of them.",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false
@@ -7931,6 +8302,11 @@
             "extended",
             "unleashed"
           ]
+        },
+        "device": {
+          "type": "string",
+          "pattern": "^.{1,120}$",
+          "description": "Unreleased. The name of the device whose records this summary covers. Only with identifiers; absent when the name cannot be read and in an older core."
         },
         "extras": {
           "$ref": "#/$defs/awayExtras"
