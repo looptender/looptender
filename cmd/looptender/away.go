@@ -280,6 +280,7 @@ func backCommand(e env, args []string) int {
 		fmt.Fprintf(e.stdout, "the summary could not be read within %s; the away state has ended. Try `looptender away summary --id %s`\n", awaySummaryLimit, r.ID)
 		return exitOK
 	}
+	printDevice(e.stdout, "device: %s\n", awayDevice())
 	fmt.Fprint(e.stdout, awaySummaryText(s))
 	return settle()
 }
@@ -528,6 +529,7 @@ func awaySummaryCommand(e env, args []string) int {
 	if *asJSON {
 		return awayPrintJSON(e, s)
 	}
+	printDevice(e.stdout, "device: %s\n", awayDevice())
 	fmt.Fprint(e.stdout, awaySummaryText(s))
 	return exitOK
 }

@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"time"
 
 	"github.com/looptender/looptender/internal/claim"
@@ -28,11 +27,7 @@ var claimNow = time.Now
 var claimByPerson = replyByPerson
 
 var claimDevice = func() string {
-	h, err := os.Hostname()
-	if err != nil {
-		return ""
-	}
-	return h
+	return deviceName()
 }
 
 func claimCommand(e env, args []string) int {

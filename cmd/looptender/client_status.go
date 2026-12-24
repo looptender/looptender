@@ -22,6 +22,7 @@ var clientRegistrationID = regexp.MustCompile(`^loop_[0-9a-f]{32}$`)
 type clientStatusReport struct {
 	SchemaVersion  int             `json:"schemaVersion"`
 	RegistrationID string          `json:"registrationId"`
+	Device         string          `json:"device,omitempty"`
 	ReadAt         time.Time       `json:"readAt"`
 	Outcome        string          `json:"outcome"`
 	Issues         []string        `json:"issues"`
@@ -142,6 +143,7 @@ func clientCommand(e env, args []string) int {
 		return exitUsage
 	}
 	report := readClientStatus(e.ctx, *directory, *id, *private, *offline, *staleAfter, time.Now().UTC(), inspectDaemon)
+	report.Device = deviceName()
 	defer noteClient(*client, "")
 	if *asJSON {
 		if json.NewEncoder(e.stdout).Encode(report) != nil {
@@ -149,6 +151,7 @@ func clientCommand(e env, args []string) int {
 		}
 	} else {
 		fmt.Fprintf(e.stdout, "Registration %s: %s (read %s; independent snapshots)\n", report.RegistrationID, report.Outcome, report.ReadAt.Format(time.RFC3339))
+		printDevice(e.stdout, "device: %s\n", report.Device)
 		if s := report.Snapshot; s != nil {
 			fmt.Fprintf(e.stdout, "loop: %s\ncontrol: %s\ncompletion evidence: %s\n", s.Loop, s.ControlState, s.CompletionEvidence)
 			if s.Controls != nil {

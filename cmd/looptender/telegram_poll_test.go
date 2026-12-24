@@ -58,6 +58,14 @@ func TestTelegramPollStatusPauseStopAndGuards(t *testing.T) {
 	const tok = "123456789:EXAMPLE_POLL_TOKEN"
 	now := time.Now().UTC().Truncate(time.Second)
 	tgDir := setupPairedTelegramDir(t, tok, now)
+	labelled, _, err := telegram.LoadPairing(tgDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	labelled.DeviceLabel = "laptop"
+	if err := telegram.SavePairing(tgDir, labelled); err != nil {
+		t.Fatal(err)
+	}
 	regDir, entry := clientFixture(t)
 
 	if err := control.Save(entry.StateDir, control.File{
@@ -161,7 +169,7 @@ func TestTelegramPollStatusPauseStopAndGuards(t *testing.T) {
 		},
 	})
 	mu.Lock()
-	if len(sent) != 1 || len(answers) != 0 || !strings.Contains(sent[0].Text, "too old to act on") || sent[0].ReplyMarkup != nil {
+	if len(sent) != 1 || len(answers) != 0 || !strings.Contains(sent[0].Text, "too old to act on: it arrived while laptop was asleep") || sent[0].ReplyMarkup != nil {
 		t.Fatalf("unauthorized/stale updates produced output: sent=%+v answers=%+v", sent, answers)
 	}
 	sent = nil

@@ -271,6 +271,7 @@ A lookup answers `found`, `not_recorded`, `not_recorded_or_expired` when retenti
 | Field | Content |
 | --- | --- |
 | `schemaVersion`, `readAt`, `view` | `2`, the read time, and `loop`, `node` or `registry`. Schema 1 had a `blocker` that was always `unavailable`. |
+| `device` (optional) | The name of the device, also a line in the text. Absent with `--state-dir`, whose records may be a copy from another machine. |
 | `loops[]` | One entry per selected loop |
 | `loops[].registrationId`, `registration`, `registrationReason`, `binding`, `loop`, `registrations[]` | With a registry selector: the reference, its mapping state, reason when `not_recorded` (`registered_no_run_yet` or `not_recorded_in_graph`), and whether its configuration binding still holds; loop name when known; `registrations[]` lists matching entries when `--directory` is passed with `-c` or `--state-dir` |
 | `loops[].graph` | `availability` (`available`, `missing`, `unsupported`, `corrupt`), `loopId`, `updatedAt`, `dropped` counts |

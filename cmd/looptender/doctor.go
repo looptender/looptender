@@ -45,6 +45,7 @@ type doctorReport struct {
 	SchemaVersion int                    `json:"schemaVersion"`
 	Version       string                 `json:"version"`
 	Loop          string                 `json:"loop,omitempty"`
+	Device        string                 `json:"device,omitempty"`
 	Target        string                 `json:"target,omitempty"`
 	TargetAgent   *agentRef              `json:"targetAgent,omitempty"`
 	QuotaGroup    string                 `json:"quotaGroup,omitempty"`
@@ -114,7 +115,7 @@ func doctor(e env, args []string, run doctorRun) int {
 		e.errf("doctor: --telegram-dir requires --telegram")
 		return exitUsage
 	}
-	r := doctorReport{SchemaVersion: 1, Version: version, CheckedAt: time.Now().UTC(), StaleAfter: stale.String(), NextCheck: unknownNextCheck, Checks: []doctorCheck{}, offline: *offline}
+	r := doctorReport{SchemaVersion: 1, Device: deviceName(), Version: version, CheckedAt: time.Now().UTC(), StaleAfter: stale.String(), NextCheck: unknownNextCheck, Checks: []doctorCheck{}, offline: *offline}
 	if *telegramCheck {
 		doctorTelegram(&r, *telegramDir)
 	}
@@ -586,6 +587,7 @@ func printDoctor(e env, r doctorReport, asJSON bool) int {
 	if r.Loop != "" {
 		fmt.Fprintf(e.stdout, "loop: %s; control: %s; target: %s\n", r.Loop, r.ControlState, r.Target)
 	}
+	printDevice(e.stdout, "device: %s\n", r.Device)
 	if r.TargetAgent != nil {
 		fmt.Fprintf(e.stdout, "agent: %s; provider: %s; quota group: %s\n", r.TargetAgent.Adapter, r.TargetAgent.Provider, r.QuotaGroup)
 		if r.TargetAgent.BBThread != "" {

@@ -364,7 +364,7 @@ type dockCached struct {
 }
 
 func (d *dockReader) hostname() string {
-	d.hostOnce.Do(func() { d.host, _ = os.Hostname() })
+	d.hostOnce.Do(func() { d.host = deviceName() })
 	return d.host
 }
 

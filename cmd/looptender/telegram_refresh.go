@@ -388,7 +388,7 @@ func formatTelegramStatusCard(device string, selection telegramStatusSelection, 
 	rows = append(rows, picks...)
 	footer += fmt.Sprintf("\n%d examined rows omitted for message length.", omitted)
 	if len(items) == 0 && selection.Known && len(selection.Entries) == 0 {
-		lines = append(lines, "No registered loops on this device.")
+		lines = append(lines, telegram.NoLoopsText(device))
 	}
 	if len(pickButtons) > 0 {
 		lines = append(lines, "Tap a loop for its buttons.")
