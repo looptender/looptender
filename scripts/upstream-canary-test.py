@@ -226,12 +226,34 @@ class TestedVersionsTests(unittest.TestCase):
         self.assertEqual(res["driftReasons"], [])
         self.assertTrue(res["items"]["codex"]["unpinned"])
 
-    def test_npm_version_drift_detected_when_claude_outside_exact(self):
+    def test_npm_version_newer_than_recorded_is_not_drift(self):
         tested = CANARY.load_tested_versions()
         res = CANARY.evaluate_npm_versions(tested, {"claude": "9.9.9", "codex": "0.123.0"})
-        self.assertEqual(res["status"], "drift")
-        self.assertEqual(len(res["driftReasons"]), 1)
-        self.assertIn("9.9.9", res["driftReasons"][0])
+        self.assertEqual(res["status"], "newer")
+        self.assertEqual(res["driftReasons"], [])
+        self.assertEqual(len(res["newerNotes"]), 1)
+        self.assertIn("9.9.9 is newer than recorded, not tested", res["newerNotes"][0])
+
+    def test_npm_version_order_is_numeric_and_older_or_unreadable_is_drift(self):
+        tested = {
+            "claude": {"exact": ["2.1.9", "2.1.100"], "unpinned": False},
+            "codex": {"exact": [], "unpinned": True},
+        }
+        for latest, status in (
+            ("2.1.101", "newer"),
+            ("2.2.0", "newer"),
+            ("10.0.0", "newer"),
+            ("2.1.100", "ok"),
+            ("2.1.9", "ok"),
+            ("2.1.50", "drift"),
+            ("2.1.8", "drift"),
+            ("2.1.101-beta.1", "drift"),
+            ("latest", "drift"),
+        ):
+            with self.subTest(latest=latest):
+                res = CANARY.evaluate_npm_versions(tested, {"claude": latest, "codex": "0.100.0"})
+                self.assertEqual(res["status"], status)
+                self.assertEqual(res["items"]["claude"]["status"], status)
 
     def test_npm_version_transient_outage_is_unavailable(self):
         tested = CANARY.load_tested_versions()
@@ -478,27 +500,207 @@ class AcpRegistrySchemaTests(unittest.TestCase):
 
 
 class OfflineContractsTests(unittest.TestCase):
-    def test_contracts_pass_when_tests_run_and_pass(self):
-        def fake_runner(argv, timeout=120, cwd=None):
-            return {"returncode": 0, "stdout": "=== RUN   TestExample\n--- PASS: TestExample (0.01s)\nPASS\n", "stderr": ""}
+    PASSED = {"returncode": 0, "stdout": "=== RUN   TestExample\n--- PASS: TestExample (0.01s)\nPASS\n", "stderr": ""}
 
-        res = CANARY.check_offline_contracts(runner=fake_runner)
+    def check(self, build=None, run=None, **kwargs):
+        calls = []
+
+        def runner(argv, timeout=None, cwd=None):
+            calls.append({"argv": argv, "timeout": timeout, "cwd": cwd})
+            if argv[0] == "go":
+                return build or {"returncode": 0, "stdout": "", "stderr": ""}
+            return run or self.PASSED
+
+        return CANARY.check_offline_contracts(runner=runner, **kwargs), calls
+
+    def test_contracts_build_first_with_their_own_limit(self):
+        res, calls = self.check(timeout=7, build_timeout=70)
         self.assertEqual(res["status"], "ok")
+        self.assertEqual([c["argv"][:3] == ["go", "test", "-c"] for c in calls], [True, False, True, False])
+        self.assertEqual([c["timeout"] for c in calls], [70, 7, 70, 7])
+        for build, run in (calls[:2], calls[2:]):
+            self.assertEqual(run["argv"][0], build["argv"][4])
+            self.assertEqual(run["cwd"], ROOT / build["argv"][5])
+            self.assertTrue(run["cwd"].is_dir())
+        self.assertIn("buildSeconds", res["details"]["login_status_contracts"])
+        self.assertIn("runSeconds", res["details"]["login_status_contracts"])
+
+    def test_contract_patterns_name_tests_that_exist(self):
+        for _, package, pattern in CANARY.OFFLINE_CONTRACTS:
+            with self.subTest(package=package):
+                sources = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / package).glob("*_test.go"))
+                names = re.findall(r"^func (Test\w+)\(", sources, re.M)
+                self.assertTrue([n for n in names if re.search(pattern, n)])
+
+    def test_a_slow_build_is_unavailable_and_says_it_was_the_build(self):
+        res, calls = self.check(build={"unavailable": "command timed out after 300s"})
+        self.assertEqual(res["status"], "unavailable")
+        self.assertIn(
+            "login_status_contracts: building the tests: command timed out after 300s",
+            res["unavailableReasons"],
+        )
+        self.assertEqual(len(calls), 2)
+
+    def test_a_broken_build_is_drift(self):
+        res, _ = self.check(build={"returncode": 1, "stdout": "", "stderr": "example"})
+        self.assertEqual(res["status"], "drift")
+        self.assertIn("login_status_contracts did not build (exit 1)", res["driftReasons"])
+
+    def test_a_failed_contract_is_drift(self):
+        res, _ = self.check(run={"returncode": 1, "stdout": "--- FAIL: TestExample (0.01s)\nFAIL\n", "stderr": ""})
+        self.assertEqual(res["status"], "drift")
+        self.assertIn("login_status_contracts failed (exit 1)", res["driftReasons"])
 
     def test_contracts_drift_when_zero_tests_matched(self):
-        def fake_runner(argv, timeout=120, cwd=None):
-            return {"returncode": 0, "stdout": "testing: warning: no tests to run\nPASS\n", "stderr": ""}
-
-        res = CANARY.check_offline_contracts(runner=fake_runner)
+        res, _ = self.check(run={"returncode": 0, "stdout": "testing: warning: no tests to run\nPASS\n", "stderr": ""})
         self.assertEqual(res["status"], "drift")
         self.assertEqual(len(res["driftReasons"]), 2)
 
     def test_contracts_unavailable_when_go_missing(self):
-        def fake_runner(argv, timeout=120, cwd=None):
-            return {"unavailable": "executable not found: go"}
-
-        res = CANARY.check_offline_contracts(runner=fake_runner)
+        res, _ = self.check(build={"unavailable": "executable not found: go"})
         self.assertEqual(res["status"], "unavailable")
+
+
+class WholeRunTests(unittest.TestCase):
+    RECORDED = "2.1.100"
+    NEWER = "2.1.101"
+
+    def make_issue(self):
+        return {
+            "number": 7,
+            "title": CANARY.ISSUE_TITLE,
+            "body": CANARY.CANARY_MARKER,
+            "labels": [{"name": CANARY.ISSUE_LABEL}],
+            "state": "open",
+        }
+
+    def run_canary(self, latest=NEWER, installed=None, help_text=None, contracts=None, acp=None,
+                   previous=None, open_issues=(), flags=("--check-cli-help", "--check-contracts"), sync=True):
+        tested = {
+            "claude": {"exact": [self.RECORDED], "unpinned": False},
+            "codex": {"exact": [], "unpinned": True},
+        }
+        outputs = make_full_help_outputs()
+        outputs["claude_version"]["stdout"] = f"{installed or latest} (Claude Code)\n"
+        if help_text is not None:
+            outputs["claude_help"]["stdout"] = help_text
+        contracts = contracts or {
+            "name": "offline_contracts", "status": "ok", "details": {}, "driftReasons": [], "unavailableReasons": [],
+        }
+        transport = FakeGitHubTransport(open_issues=list(open_issues))
+        issue_opener = CANARY.sync_github_issue
+        with tempfile.TemporaryDirectory() as root:
+            argv = ["--json", "--repo", "example/repo", *flags]
+            if sync:
+                argv.append("--sync-issue")
+            if previous is not None:
+                path = Path(root, "previous.json")
+                path.write_text(previous if isinstance(previous, str) else json.dumps(previous), encoding="utf-8")
+                argv += ["--previous-report", str(path)]
+            summary = Path(root, "summary.md")
+            out = io.StringIO()
+            with (
+                mock.patch.object(CANARY, "check_npm_versions", lambda **_: CANARY.evaluate_npm_versions(
+                    tested, {"claude": latest, "codex": "0.100.0"})),
+                mock.patch.object(CANARY, "check_cli_help", lambda **_: CANARY.evaluate_cli_help(outputs)),
+                mock.patch.object(CANARY, "check_acp_schema", lambda **_: acp or CANARY.evaluate_acp_schema(make_valid_acp_schema())),
+                mock.patch.object(CANARY, "check_offline_contracts", lambda **_: json.loads(json.dumps(contracts))),
+                mock.patch.object(CANARY, "sync_github_issue", lambda *a, **k: issue_opener(*a, **k, opener=transport)),
+                mock.patch.dict(os.environ, {"GH_TOKEN": "fictional"}),
+                mock.patch("sys.stdout", out),
+            ):
+                self.assertEqual(CANARY.main([*argv, "--summary-out", str(summary)]), 0)
+            return json.loads(out.getvalue()), summary.read_text(encoding="utf-8"), transport
+
+    def unavailable_contracts(self, reason="login_status_contracts: command timed out after 120s"):
+        return {
+            "name": "offline_contracts", "status": "unavailable", "details": {},
+            "driftReasons": [], "unavailableReasons": [reason],
+        }
+
+    def test_newer_version_with_passing_checks_opens_nothing(self):
+        report, summary, transport = self.run_canary()
+        self.assertEqual(report["status"], "ok")
+        self.assertEqual(report["issueSync"]["action"], "no_open_issue")
+        self.assertEqual([r["method"] for r in transport.requests], ["GET"])
+        self.assertIn(
+            "| `npm_versions` | `newer` | @anthropic-ai/claude-code 2.1.101 is newer than recorded,"
+            " not tested (newest recorded: 2.1.100) |",
+            summary,
+        )
+
+    def test_newer_version_with_passing_checks_does_not_hold_an_issue_open(self):
+        report, _, transport = self.run_canary(open_issues=[self.make_issue()])
+        self.assertEqual(report["issueSync"]["action"], "closed")
+        comment = [r for r in transport.requests if r["method"] == "POST"][0]["body"]["body"]
+        self.assertIn("newer than recorded, not tested", comment)
+        self.assertNotIn("All upstream canary checks passed", comment)
+
+    def test_newer_version_with_a_missing_flag_still_opens(self):
+        report, _, _ = self.run_canary(help_text="Usage: claude [options]\n")
+        self.assertEqual(report["status"], "drift")
+        self.assertEqual(report["issueSync"]["action"], "opened")
+
+    def test_newer_version_with_a_failed_contract_still_opens(self):
+        failed = {
+            "name": "offline_contracts", "status": "drift", "details": {},
+            "driftReasons": ["login_status_contracts failed (exit 1)"], "unavailableReasons": [],
+        }
+        report, _, _ = self.run_canary(contracts=failed)
+        self.assertEqual(report["issueSync"]["action"], "opened")
+
+    def test_older_version_still_opens(self):
+        report, _, _ = self.run_canary(latest="2.1.99")
+        self.assertEqual(report["issueSync"]["action"], "opened")
+
+    def test_newer_version_whose_own_flags_were_not_checked_closes_nothing(self):
+        for kwargs, reason in (
+            ({"installed": self.RECORDED}, "the flags were checked on claude 2.1.100, not 2.1.101"),
+            ({"flags": ("--check-contracts",)}, "the flags of claude 2.1.101 were not checked"),
+            ({"flags": ("--check-cli-help",)}, "the offline contracts were not run"),
+        ):
+            with self.subTest(reason=reason):
+                report, summary, transport = self.run_canary(open_issues=[self.make_issue()], **kwargs)
+                self.assertEqual(report["status"], "unavailable")
+                self.assertEqual(report["issueSync"]["action"], "deferred_unavailable")
+                self.assertEqual(transport.requests, [])
+                self.assertIn(reason, summary)
+
+    def test_a_check_that_could_not_run_twice_in_a_row_opens_once(self):
+        first, summary, transport = self.run_canary(contracts=self.unavailable_contracts())
+        self.assertEqual(first["status"], "unavailable")
+        self.assertEqual(transport.requests, [])
+        self.assertIn("**Previous run**: no report to compare with", summary)
+
+        second, summary, transport = self.run_canary(contracts=self.unavailable_contracts(), previous=first)
+        self.assertEqual(second["status"], "drift")
+        self.assertEqual(second["issueSync"]["action"], "opened")
+        self.assertIn("could not run twice in a row", summary)
+        self.assertNotIn("Previous run", summary)
+
+        third, _, _ = self.run_canary(
+            contracts=self.unavailable_contracts("another reason"), previous=second, open_issues=transport.open_issues)
+        self.assertEqual(third["issueSync"]["action"], "unchanged")
+
+    def test_two_different_checks_that_could_not_run_are_not_twice(self):
+        first, _, _ = self.run_canary(contracts=self.unavailable_contracts())
+        acp = {"name": "acp_registry_schema", "status": "unavailable", "details": {},
+               "driftReasons": [], "unavailableReasons": ["example"]}
+        second, _, transport = self.run_canary(acp=acp, previous=first)
+        self.assertEqual(second["status"], "unavailable")
+        self.assertEqual(transport.requests, [])
+
+    def test_an_unreadable_previous_report_is_no_previous_report(self):
+        for previous in ("", "not json", "[]", '{"checks": 1}', '{"checks": ["example"]}'):
+            with self.subTest(previous=previous):
+                report, _, _ = self.run_canary(contracts=self.unavailable_contracts(), previous=previous)
+                self.assertEqual(report["status"], "unavailable")
+
+    def test_without_sync_nothing_is_asked_of_github(self):
+        report, _, transport = self.run_canary(latest="2.1.99", open_issues=[self.make_issue()], sync=False)
+        self.assertEqual(report["status"], "drift")
+        self.assertNotIn("issueSync", report)
+        self.assertEqual(transport.requests, [])
 
 
 class IssueLifecycleTests(unittest.TestCase):
@@ -617,11 +819,20 @@ class OfflineSelftestAndWorkflowTests(unittest.TestCase):
         self.assertIn("issues: write", wf)
         self.assertIn("github.repository == 'looptender/looptender'", wf)
         self.assertIn("persist-credentials: false", wf)
-        self.assertIn("timeout-minutes: 15", wf)
+        self.assertIn("timeout-minutes: 20", wf)
         self.assertIn("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", wf)
         self.assertIn("actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e", wf)
         self.assertIn("actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1", wf)
         self.assertIn("default: false", wf)
+        self.assertIn("actions: read", wf)
+        self.assertIn("group: upstream-canary-${{ github.ref }}", wf)
+        self.assertIn(
+            "SYNC_ISSUE: ${{ github.event_name == 'schedule' ||"
+            " (inputs.sync_issue == true && github.ref == 'refs/heads/main') }}",
+            wf,
+        )
+        self.assertIn('--previous-report "$RUNNER_TEMP/previous/upstream-canary-report.json"', wf)
+        self.assertIn("name: upstream-canary-report\n", wf)
 
 
 if __name__ == "__main__":

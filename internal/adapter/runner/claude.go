@@ -15,7 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/evidence"
 )
 
-var claudeSessionTotalVersions = []string{"2.1.337", "2.1.341", "2.1.346", "2.1.354", "2.1.355", "2.1.357"}
+var claudeSessionTotalVersions = []string{"2.1.337", "2.1.341", "2.1.346", "2.1.354", "2.1.355", "2.1.357", "2.1.358"}
 
 var claudeSpec = &Spec{
 	Name:                 "claude",
