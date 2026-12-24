@@ -34,6 +34,65 @@ func TestClientResumeNamesWhereTheProgressLimitIsRenewed(t *testing.T) {
 	}
 }
 
+func TestClientResumeLimitsTextPerPlatform(t *testing.T) {
+	const unchanged = "Loop-wide limits are unchanged."
+	const renewed = "If a person uses this ticket, the time without Git progress starts over: a fresh limit of 1 h. Other loop-wide limits are unchanged."
+	const notRenewed = "This resume does not renew the time without Git progress, which has reached its limit: only a person's Resume renews it, "
+	for goos, where := range map[string]string{
+		"windows": "and on Windows only from the paired Telegram chat. ",
+		"darwin":  "from an ordinary terminal outside BB or in Looptender Studio. ",
+		"linux":   "from an ordinary terminal outside BB or in Looptender Studio. ",
+	} {
+		for _, tc := range []struct {
+			limit  string
+			person bool
+			want   string
+		}{
+			{"", true, unchanged},
+			{"", false, unchanged},
+			{"1 h", true, renewed},
+			{"1 h", false, notRenewed + where + unchanged},
+		} {
+			if got := resumeLimitsText(goos, tc.limit, tc.person); got != tc.want {
+				t.Errorf("%s %+v: %q", goos, tc, got)
+			}
+		}
+	}
+}
+
+func prepareResumeText(t *testing.T, dir, id string) (text, ticket string) {
+	t.Helper()
+	var out, errs bytes.Buffer
+	if code := run(context.Background(), []string{"client", "prepare-resume", "--directory", dir, "--id", id}, &out, &errs); code != exitOK {
+		t.Fatalf("prepare: %d %s %s", code, out.String(), errs.String())
+	}
+	_, after, _ := strings.Cut(out.String(), "Prepared ticket: ")
+	ticket, _, _ = strings.Cut(after, " ")
+	return out.String(), ticket
+}
+
+func TestClientPrepareResumeSaysWhenTheProgressLimitIsNotRenewed(t *testing.T) {
+	dir, _, entry, _, now := spentLoop(t)
+	t.Setenv(control.SupervisedLoopVar, "/example/other-loop")
+	text, ticket := prepareResumeText(t, dir, entry.ID)
+	if !strings.Contains(text, "those counts start over. "+resumeLimitsText(runtime.GOOS, "1 h", false)+" It does not enable") {
+		t.Fatalf("review: %s", text)
+	}
+	var out, errs bytes.Buffer
+	if code := run(context.Background(), []string{"client", "resume", "--directory", dir, "--id", entry.ID, "--ticket", ticket}, &out, &errs); code != exitOK {
+		t.Fatalf("resume: %d %s %s", code, out.String(), errs.String())
+	}
+	if p, err := state.LoadProgress(entry.StateDir); err != nil || !p.Reached(now, time.Hour) {
+		t.Fatalf("renewed: %+v %v", p, err)
+	}
+	if err := control.Save(entry.StateDir, control.File{Enabled: true, Paused: true}); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ = prepareResumeText(t, dir, entry.ID); !strings.Contains(text, "those counts start over. Loop-wide limits are unchanged. It does not enable") {
+		t.Fatalf("review of a pause: %s", text)
+	}
+}
+
 func TestClientProgressRenewalWordsPerPlatform(t *testing.T) {
 	person := progressRenewalWords{
 		need:   "See why, then resume, which continues it with a fresh limit of 24 h, or mark it finished.",
