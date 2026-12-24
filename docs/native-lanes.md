@@ -374,7 +374,12 @@ loop's BB thread), it starts nothing.
   started. The 24 hours run from the date in the request or from when the
   supervisor first saw it, whichever is earlier; the supervisor keeps that
   first sighting in its own record, which the coordinator cannot write, and
-  refuses a request dated more than a minute in the future. A stopped loop refuses pending requests.
+  refuses a request dated more than a minute in the future. That record,
+  `native-lanes/request-seen.json`, sets only this limit. If it is missing,
+  damaged or written by a newer build, the 24 hours from first sighting start
+  again at the next check that reads the requests, and the date in the request
+  still applies. It does not decide whether a lane was already started; the
+  lanes record does. A stopped loop refuses pending requests.
 - **Incomplete scans.** The supervisor scans up to 4,096 request folder
   entries, including temporary files. If another entry exists, the scan
   is incomplete. Queued starts wait for a complete scan.
