@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func TestBackgroundLaunchPerPlatform(t *testing.T) {
@@ -53,7 +54,7 @@ func TestLaunchedChildTakesItsEnvironmentOnce(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	dir := t.TempDir()
 	envFile := filepath.Join(dir, "env.json")
-	if err := os.WriteFile(envFile, []byte(`["PATH=`+os.Getenv("PATH")+`","EXAMPLE_LAUNCH_VAR=kept"]`), 0o600); err != nil {
+	if err := os.WriteFile(envFile, []byte(`["PATH=`+testpath.InJSON(os.Getenv("PATH"))+`","EXAMPLE_LAUNCH_VAR=kept"]`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(launchLabelEnv, "")

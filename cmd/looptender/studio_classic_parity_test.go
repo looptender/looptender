@@ -95,13 +95,8 @@ func setupStudioClassicParityFixture(t *testing.T) studioClassicParityFixture {
 	if err := os.MkdirAll(binDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	claudeCLI := filepath.Join(binDir, "claude")
-	codexCLI := filepath.Join(binDir, "codex")
-	for _, p := range []string{claudeCLI, codexCLI} {
-		if err := os.WriteFile(p, []byte("fictional stand-in\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
+	claudeCLI := standInProgram(t, binDir, "claude")
+	codexCLI := standInProgram(t, binDir, "codex")
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	acctDir := filepath.Join(base, "accounts")
 	acctClaudeDir := filepath.Join(base, "acct-claude")

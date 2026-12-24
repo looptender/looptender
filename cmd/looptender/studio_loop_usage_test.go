@@ -12,6 +12,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/incident"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -200,7 +201,7 @@ func TestStudioLoopUsageMissingAndCorrupt(t *testing.T) {
 	checkStudioUsage(t, cfg, missing)
 	appendTimelineRecord(t, dir, savingsTick(usageAt(1), "wake", "idle"))
 	checkStudioUsage(t, cfg, studioLoopUsage{Silent: "0", Withheld: "0", Sent: "1", Context: "Unavailable", Breakdown: studioWakeFixture("1")})
-	if err := os.Remove(filepath.Join(dir, incident.FileName)); err != nil {
+	if err := snapshot.Remove(filepath.Join(dir, incident.FileName)); err != nil {
 		t.Fatal(err)
 	}
 	var st state.File

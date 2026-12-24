@@ -1,6 +1,7 @@
 package testpath
 
 import (
+	"encoding/json"
 	"regexp"
 	"runtime"
 	"strings"
@@ -36,4 +37,16 @@ func inTextFor(goos, text string, roots ...string) string {
 		})
 	}
 	return text
+}
+
+func InJSON(path string) string {
+	b, err := json.Marshal(path)
+	if err != nil {
+		panic(err)
+	}
+	return string(b[1 : len(b)-1])
+}
+
+func Named(text, path string) bool {
+	return strings.Contains(text, path) || strings.Contains(text, InJSON(path))
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func feedbackFixture(t *testing.T) (config.Loop, string, string) {
@@ -107,7 +108,7 @@ func TestFeedbackRecordsSetWakeCarriesPointerAndFixedLine(t *testing.T) {
 	if m.GoalForm != GoalFull {
 		t.Fatalf("form %q", m.GoalForm)
 	}
-	if !strings.Contains(m.Text, `"feedbackRecords": "`+file+`"`) {
+	if !strings.Contains(m.Text, `"feedbackRecords": "`+testpath.InJSON(file)+`"`) {
 		t.Fatalf("no pointer:\n%s", m.Text)
 	}
 	if n := strings.Count(m.Text, FeedbackRecordsLine); n != 1 {
@@ -141,7 +142,7 @@ func TestFeedbackRecordsSetWakeCarriesPointerAndFixedLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if short.GoalForm != GoalShort || strings.Contains(short.Text, FeedbackRecordsInstruction) || strings.Contains(short.Text, file) {
+	if short.GoalForm != GoalShort || strings.Contains(short.Text, FeedbackRecordsInstruction) || testpath.Named(short.Text, file) {
 		t.Fatalf("short wake: %q %q", short.GoalForm, short.Text)
 	}
 
@@ -164,7 +165,7 @@ func TestFeedbackRecordsUnusableIsNeverPointedAt(t *testing.T) {
 		if err != nil {
 			t.Fatal("an unusable file must not stop the wake:", err)
 		}
-		if strings.Contains(m.Text, file) || strings.Contains(m.Text, FeedbackRecordsInstruction) {
+		if testpath.Named(m.Text, file) || strings.Contains(m.Text, FeedbackRecordsInstruction) {
 			t.Fatalf("%s file pointed at:\n%s", state, m.Text)
 		}
 		if !strings.Contains(m.Text, `"feedbackRecordsUnusable": "a feedback records file is configured but cannot be used (`+state+`)"`) {

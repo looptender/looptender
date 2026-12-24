@@ -48,3 +48,24 @@ func TestAPathWithNoLeadingSlashPanics(t *testing.T) {
 	}()
 	Abs("example/repo")
 }
+
+func TestAPathInJSONTextIsFoundAsJSONWritesIt(t *testing.T) {
+	for _, path := range []string{"/example/repo", `C:\example\repo`} {
+		b, err := json.Marshal(map[string]string{"dir": path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := `{"dir":"` + InJSON(path) + `"}`; string(b) != want {
+			t.Errorf("%s, want %s", b, want)
+		}
+		if !Named(string(b), path) || !Named("Read "+path+" first.", path) {
+			t.Errorf("%s is not found", path)
+		}
+		if Named(string(b), path+"-other") {
+			t.Errorf("a path %s does not name is found", b)
+		}
+	}
+	if got := InJSON("/example/repo"); got != "/example/repo" {
+		t.Errorf("a POSIX path changed: %s", got)
+	}
+}

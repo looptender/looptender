@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/looptender/looptender/internal/testkill"
 )
 
 const (
@@ -553,7 +555,7 @@ func TestScenarioTransferInterruptedThenRecovered(t *testing.T) {
 	}
 	r := w.Run(append([]string{"transfer", "apply", "-c", w.Config, "--from", primaryThread, "--thread", transferDest}, providerChange...)...)
 	s := w.record("transfer apply (killed)", r, nil)
-	w.Check(s, "killed after two moves", all(check(r.Code == -1, "exit %d", r.Code), check(len(s.Moves) == 2, "%d moves", len(s.Moves))))
+	w.Check(s, "killed after two moves", all(check(r.Code == testkill.Code, "exit %d", r.Code), check(len(s.Moves) == 2, "%d moves", len(s.Moves))))
 	st := stateOf(w)
 	if st.ChildMove == nil || st.ChildMove.Transfer == "" {
 		t.Fatalf("the interrupted move is not on record: %+v", st.ChildMove)
@@ -587,7 +589,7 @@ func TestScenarioStopFindsAManualSuccessor(t *testing.T) {
 	w.killAfter("spawn")
 	r = w.Run("transfer", "replace-children", "-c", w.Config, "--model", childModel)
 	s = w.record("replace-children (killed)", r, nil)
-	w.Check(s, "killed after one spawn", all(check(r.Code == -1, "exit %d", r.Code), check(len(s.Sent) == 1 && s.Sent[0].Parent == transferDest, "sent %s", describeSends(s.Sent))))
+	w.Check(s, "killed after one spawn", all(check(r.Code == testkill.Code, "exit %d", r.Code), check(len(s.Sent) == 1 && s.Sent[0].Parent == transferDest, "sent %s", describeSends(s.Sent))))
 	if len(s.Sent) != 1 || s.Sent[0].Kind != "spawn" {
 		t.Fatalf("want one successor before stop, sent %s", describeSends(s.Sent))
 	}

@@ -2,7 +2,6 @@ package supervise
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +10,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -182,7 +182,9 @@ func TestASendRecordedWithoutAnOutcomeAtEachKillPoint(t *testing.T) {
 		w := newWorld(t, true, false)
 		p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown})
 		runTick(t, w, t0)
-		os.Remove(filepath.Join(w.dir, state.SendsName))
+		if err := snapshot.Remove(filepath.Join(w.dir, state.SendsName)); err != nil {
+			t.Fatal(err)
+		}
 		unsaved(t, w, t0.Add(11*time.Minute), "reprompt", state.Primary)
 		if l, _ := state.LoadLedger(w.dir); l.Seq != 2 {
 			t.Fatalf("numbering restarted: %+v", l)

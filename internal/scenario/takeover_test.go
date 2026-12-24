@@ -21,6 +21,7 @@ import (
 
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/testkill"
 )
 
 const (
@@ -311,7 +312,7 @@ func killDuringReport(w *World, typ, label string) *Step {
 			return
 		}
 		if p, err := os.FindProcess(int(pid.Load())); err == nil {
-			p.Kill()
+			testkill.Process(p)
 		}
 	})
 	if err := cmd.Start(); err != nil {
@@ -321,7 +322,7 @@ func killDuringReport(w *World, typ, label string) *Step {
 	cmd.Wait()
 	w.Hooks.OnReport(nil)
 	s := w.record(label, Result{Code: cmd.ProcessState.ExitCode(), Stdout: out.String(), Stderr: errb.String()}, nil)
-	if s.Result.Code != -1 {
+	if s.Result.Code != testkill.Code {
 		w.Failf(s, "the check was not killed: exit %d", s.Result.Code)
 	}
 	return s

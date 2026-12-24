@@ -22,15 +22,19 @@ import (
 
 func script(t *testing.T, sh, bat string) string {
 	t.Helper()
-	dir := t.TempDir()
 	if runtime.GOOS == "windows" {
+		dir, err := os.MkdirTemp("", "status-command-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(dir) })
 		p := filepath.Join(dir, "cmd.bat")
 		if err := os.WriteFile(p, []byte("@echo off\r\n"+bat+"\r\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		return p
 	}
-	p := filepath.Join(dir, "cmd.sh")
+	p := filepath.Join(t.TempDir(), "cmd.sh")
 	testexec.Script(t, p, "#!/bin/sh\n"+sh+"\n")
 	return p
 }

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/snapshot/snapshottest"
 )
 
 func TestIdleRepeatRecordCount(t *testing.T) {
@@ -48,9 +50,8 @@ func TestIdleRepeatRecordFile(t *testing.T) {
 	if err != nil || fmt.Sprint(got.Days) != fmt.Sprint(r.Days) || got.Last == nil || *got.Last != *r.Last {
 		t.Fatalf("after save: %+v %v", got, err)
 	}
-	entries, _ := os.ReadDir(dir)
-	if len(entries) != 1 || entries[0].Name() != IdleRepeatFileName {
-		t.Fatalf("files: %v", entries)
+	if files := snapshottest.Files(t, dir); len(files) != 1 || files[0] != IdleRepeatFileName {
+		t.Fatalf("files: %v", files)
 	}
 	if err := os.WriteFile(filepath.Join(dir, IdleRepeatFileName), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
