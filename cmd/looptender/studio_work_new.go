@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
@@ -152,6 +153,7 @@ type studioRouteSpec struct {
 	Provider string
 	Model    string
 	Effort   string
+	Unread   string
 }
 
 func isStudioWorkNewPath(rest string) bool {
@@ -356,6 +358,9 @@ func studioWorkAgentFromStandardRoute(cfg *config.Config, rt config.Route, repo 
 	if rt.Enter != config.EnterHeadless {
 		return config.Agent{}, fmt.Errorf("route %q uses enter %q; Looptender lanes require enter: headless", rt.ID, rt.Enter)
 	}
+	if billing.Of(rt.Billing) == billing.Metered {
+		return config.Agent{}, nativelane.ErrMetered
+	}
 	env := map[string]string{}
 	if rt.AccountDir != "" {
 		env["CLAUDE_CONFIG_DIR"] = rt.AccountDir
@@ -380,6 +385,7 @@ func studioWorkAgentFromStandardRoute(cfg *config.Config, rt config.Route, repo 
 		Provider: "claude-code",
 		Group:    rt.Group,
 		Account:  rt.Account,
+		Billing:  rt.Billing,
 		Claude: &config.Claude{
 			CLI:            cli,
 			Workdir:        repo,
@@ -445,13 +451,14 @@ func studioWorkRoutesFor(cfg *config.Config, accountsDir string) (*config.Routes
 	return narrowed, nil
 }
 
-func (c *panelChanges) resolveStudioWorkRoute(cfg *config.Config, requested, repo string) (routeID, source string, agent config.Agent, err error) {
+func (c *panelChanges) resolveStudioWorkRoute(cfg *config.Config, lanes nativelane.File, requested, repo string) (routeID, source string, agent config.Agent, err error) {
 	req := strings.TrimSpace(requested)
 	accountsDir := ""
 	if c.reader != nil {
 		accountsDir = c.reader.accountsDir
 	}
 	if req == "" || req == "default" || req == "standard" {
+		var refusal error
 		std, serr := studioWorkRoutesFor(cfg, accountsDir)
 		if serr == nil && std != nil {
 			for _, rt := range std.Routes {
@@ -460,19 +467,28 @@ func (c *panelChanges) resolveStudioWorkRoute(cfg *config.Config, requested, rep
 				}
 				a, aerr := studioWorkAgentFromStandardRoute(cfg, rt, repo)
 				if aerr == nil {
+					aerr = studioLaneSettingsRefusal(cfg, lanes, a, rt.ID)
+				}
+				if aerr == nil {
 					return rt.ID, "standard", a, nil
 				}
+				refusal = aerr
 			}
 		}
 		if a, ok := nativelane.RouteResolver(cfg)("primary"); ok {
-			if _, aerr := nativelane.LaneAgent(a, repo, filepath.Join(cfg.Loop.StateDir, "handoff.json"), "check"); aerr == nil {
+			aerr := studioLaneSettingsRefusal(cfg, lanes, a, "primary")
+			if aerr == nil {
 				return "primary", "loop", a, nil
 			}
+			refusal = aerr
+		}
+		if refusal != nil {
+			return "", "", config.Agent{}, studioPlainRefusal("Neither the standard route list nor this loop's first route can run a lane here. " + studioPlainLaneRefusal(refusal, "The first route").Error())
 		}
 		return "", "", config.Agent{}, errors.New("no supported enabled headless Claude Code or Codex route is available in the standard route list or on the parent loop")
 	}
 	if a, ok := nativelane.RouteResolver(cfg)(req); ok {
-		if _, aerr := nativelane.LaneAgent(a, repo, filepath.Join(cfg.Loop.StateDir, "handoff.json"), "check"); aerr != nil {
+		if aerr := studioLaneSettingsRefusal(cfg, lanes, a, req); aerr != nil {
 			return "", "", config.Agent{}, aerr
 		}
 		return req, "loop", a, nil
@@ -481,6 +497,9 @@ func (c *panelChanges) resolveStudioWorkRoute(cfg *config.Config, requested, rep
 	if serr == nil && std != nil {
 		if rt, ok := std.Find(req); ok {
 			a, aerr := studioWorkAgentFromStandardRoute(cfg, rt, repo)
+			if aerr == nil {
+				aerr = studioLaneSettingsRefusal(cfg, lanes, a, rt.ID)
+			}
 			if aerr != nil {
 				return "", "", config.Agent{}, aerr
 			}
@@ -500,7 +519,7 @@ func (c *panelChanges) resolveStudioWorkRouteFromSource(cfg *config.Config, sour
 		if !ok {
 			return config.Agent{}, fmt.Errorf("route %q is no longer an enabled route on this loop", routeID)
 		}
-		if _, err := nativelane.LaneAgent(a, repo, filepath.Join(cfg.Loop.StateDir, "handoff.json"), "check"); err != nil {
+		if err := studioLaneRouteRefusal(&a, routeID); err != nil {
 			return config.Agent{}, err
 		}
 		return a, nil
@@ -524,14 +543,16 @@ func (c *panelChanges) resolveStudioWorkRouteFromSource(cfg *config.Config, sour
 }
 
 func studioWorkAgentSpec(a config.Agent) studioRouteSpec {
-	spec := studioRouteSpec{Provider: a.Provider}
+	spec := studioRouteSpec{Provider: a.Provider, Effort: a.Effort()}
+	if !a.EffortReadable() {
+		spec.Unread = fmt.Sprintf("%q", a.Codex.ExtraArgs)
+	}
 	switch {
 	case a.Claude != nil:
 		if spec.Provider == "" {
 			spec.Provider = "claude-code"
 		}
 		spec.Model = a.Claude.Model
-		spec.Effort = a.Claude.Effort
 	case a.Codex != nil:
 		if spec.Provider == "" {
 			spec.Provider = "codex"
@@ -539,7 +560,6 @@ func studioWorkAgentSpec(a config.Agent) studioRouteSpec {
 		spec.Model = a.Codex.Model
 	case a.BB != nil:
 		spec.Model = a.BB.Model
-		spec.Effort = a.BB.Reasoning
 	case a.Cursor != nil:
 		if spec.Provider == "" {
 			spec.Provider = "cursor"
@@ -608,10 +628,30 @@ func studioRouteStrongerThan(lane, parent studioRouteSpec) (bool, string) {
 	}
 	sameModel := lane.Model != "" && parent.Model != "" && strings.EqualFold(lane.Model, parent.Model)
 	sameTier := lok && pok && lf == pf && lt == pt
-	if sameModel || sameTier {
-		lr := config.EffortRank(strings.ToLower(strings.TrimSpace(lane.Effort)))
-		pr := config.EffortRank(strings.ToLower(strings.TrimSpace(parent.Effort)))
-		if lr >= 0 && pr >= 0 && lr > pr {
+	sameProvider := lane.Provider != "" && lane.Provider == parent.Provider
+	laneUnnamed, parentUnnamed := strings.TrimSpace(lane.Model) == "", strings.TrimSpace(parent.Model) == ""
+	if sameProvider && laneUnnamed != parentUnnamed {
+		unnamed := "the parent loop"
+		if laneUnnamed {
+			unnamed = "the lane route"
+		}
+		return true, fmt.Sprintf("Looptender cannot compare the selected lane route (%s) with the parent loop (%s) because %s names no model. Explicit confirmation is required.", studioWorkSpecLabel(lane), studioWorkSpecLabel(parent), unnamed)
+	}
+	if sameModel || sameTier || (sameProvider && laneUnnamed && parentUnnamed) {
+		le, pe := strings.ToLower(strings.TrimSpace(lane.Effort)), strings.ToLower(strings.TrimSpace(parent.Effort))
+		if le == pe && lane.Unread == parent.Unread {
+			return false, ""
+		}
+		lr, pr := config.EffortRank(le), config.EffortRank(pe)
+		unranked := lane.Unread != "" || parent.Unread != "" || lr < 0 || pr < 0
+		if unranked && (lane.Provider == "codex" || parent.Provider == "codex") {
+			unknown := "the parent loop's"
+			if lane.Unread != "" || lr < 0 {
+				unknown = "the lane route's"
+			}
+			return true, fmt.Sprintf("Looptender cannot compare the effort of the selected lane route (%s) with the parent loop (%s) because %s effort is not stated or cannot be ranked. Explicit confirmation is required.", studioWorkSpecLabel(lane), studioWorkSpecLabel(parent), unknown)
+		}
+		if !unranked && lr > pr {
 			return true, fmt.Sprintf("Selected lane route (%s) uses higher effort than the parent loop (%s). Explicit confirmation is required.", studioWorkSpecLabel(lane), studioWorkSpecLabel(parent))
 		}
 		return false, ""
@@ -716,9 +756,12 @@ func (c *panelChanges) prepareStudioWorkNew(session string, req studioWorkNewPre
 	if admitted, reason := lanesAdmitted(); !admitted {
 		return studioWorkRefused("Deferred by machine load admission: " + strings.TrimPrefix(reason, "deferred: ") + ". Nothing was started.")
 	}
-	routeID, routeSource, agent, err := c.resolveStudioWorkRoute(cfg, req.Route, repo)
+	routeID, routeSource, agent, err := c.resolveStudioWorkRoute(cfg, lf, req.Route, repo)
 	if err != nil {
-		return studioWorkRefusedAt("route", "Route unavailable: "+err.Error()+". Nothing was started.")
+		return studioWorkRefusedAt("route", studioRouteUnavailable(err))
+	}
+	if err := studioRouteLimitRefusal(cfg.Loop.StateDir, routeID, now); err != nil {
+		return studioWorkRefusedAt("route", err.Error())
 	}
 	laneSpec := studioWorkAgentSpec(agent)
 	parentSpec := studioWorkAgentSpec(cfg.Loop.Agent)
@@ -728,7 +771,7 @@ func (c *panelChanges) prepareStudioWorkNew(session string, req studioWorkNewPre
 	controlDigest := studioWorkControlDigest(ctrl)
 
 	lines := []dockText{
-		txt(fmt.Sprintf("Creates a git worktree on new branch %s from %s and starts one bounded headless Claude Code lane (%s) under %s.", branch, base, id, entry.Loop)),
+		txt(fmt.Sprintf("Creates a git worktree on new branch %s from %s and starts one bounded headless %s lane (%s) under %s.", branch, base, studioProviderName(nativelane.RouteProvider(agent)), id, entry.Loop)),
 		txt(fmt.Sprintf("Route: %s (%s, from %s). Caps: %d of %d running · %d of %d today.", routeID, studioWorkSpecLabel(laneSpec), routeSource, running, lf.MaxActive, today, lf.MaxPerDay)),
 		txt("Brief digest: " + briefDigest + ". The lane receives no Looptender authority and cannot spawn lanes or widen permissions."),
 	}
@@ -850,6 +893,9 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 	if err != nil || studioWorkRouteDigest(rv.route, resolvedAgent) != rv.routeDigest {
 		return studioWorkReviewAgain("The chosen route changed since this review. Review again; nothing was started.")
 	}
+	if err := lf.CheckLaneRoute(cfg.Loop.StateDir, rv.agent); err != nil {
+		return studioWorkReviewAgain("The loop's lane settings no longer allow the chosen route. Review again; nothing was started.")
+	}
 	if strongerNow, _ := studioRouteStrongerThan(studioWorkAgentSpec(resolvedAgent), studioWorkAgentSpec(cfg.Loop.Agent)); strongerNow && !rv.strongerRoute {
 		return studioWorkReviewAgain(studioWorkStrongerSinceReview)
 	}
@@ -860,9 +906,8 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 	defer cancel()
 	deps := lanesNativeDeps
 	deps.Now = c.now
-	var spentUntil time.Time
-	if u, uerr := state.LoadUsageLimit(rv.stateDir); uerr == nil {
-		spentUntil, _ = nativelane.WindowSpent(u, rv.route, c.now())
+	if err := studioRouteLimitRefusal(rv.stateDir, rv.route, c.now()); err != nil {
+		return studioWorkRefused(err.Error())
 	}
 	lane, err := nativelane.Spawn(ctx, nativelane.Request{
 		StateDir:   rv.stateDir,
@@ -874,7 +919,6 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 		Base:       rv.base,
 		Branch:     rv.branch,
 		PromptText: rv.brief,
-		SpentUntil: spentUntil,
 		OwnFolders: cfg.Loop.LanesOwnFoldersOnly,
 		Agreement:  prompt.WorkingAgreementObserver(cfg.Loop.StateDir),
 	}, deps)
@@ -912,7 +956,7 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 		}
 		return studioWorkNewReply{
 			SchemaVersion: studioSchemaVersion,
-			Result:        &studioWorkNewResult{Outcome: "failed", Text: "The lane could not be started: " + err.Error()},
+			Result:        &studioWorkNewResult{Outcome: "failed", Text: studioLaneStartFailure("The lane could not be started", err)},
 		}
 	}
 	_ = recordStudioWorkLaunch(rv.stateDir, studioWorkAuditEntry{

@@ -4,7 +4,7 @@ import pathlib
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-FROZEN = ["score.py", "replay.py", "paired_check.py", "paired_tasks.json", "fixtures/key.json", "fixtures/short.md", "fixtures/long.md", "fixtures/compacted.md"]
+FROZEN = ["score.py", "replay.py", "run_trial.py", "paired_check.py", "paired_tasks.json", "fixtures/key.json", "fixtures/short.md", "fixtures/long.md", "fixtures/compacted.md"]
 
 
 def hashes():

@@ -51,7 +51,7 @@ var studioUpdatesLabel = map[string]string{
 	accounts.StatusNotChecked:  "needs a sign-in check",
 	accounts.StatusCheckFailed: "sign-in check failed",
 	accounts.StatusUnsupported: "no sign-in check here",
-	usageDefaultDeviceOff:      "off on this device",
+	usageDefaultDeviceOff:      "off by default",
 	usageDefaultAccountOff:     "turned off",
 	usageDefaultNoReader:       "no usage reading",
 	usageDefaultPaidOnly:       "only a paid probe here",
@@ -176,7 +176,7 @@ func studioFixFor(state, reason string, status accounts.Status, fc studioFixCont
 		}
 		return "", "No Claude Code launcher was found on PATH or at ~/.local/bin/claude. Install or update Claude Code, then use the fix here."
 	case reason == usageDefaultNoGrok:
-		return "", "Install Grok Build's grok command on this device's PATH; updates then start on their own."
+		return "", "Install Grok Build's grok command on the PATH of the computer running Looptender; updates then start on their own."
 	case reason == usageDefaultNeedsReview || status.Action == panelAccountSelectionAction:
 		return panelAccountSelectionAction, ""
 	case state == "stopped" && usageReadCannotHeal(reason):

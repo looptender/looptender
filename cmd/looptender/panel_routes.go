@@ -527,8 +527,8 @@ func (c *panelChanges) standardRouteAdd(f routeAddFields, base routeChangeReques
 	if f.Behavior != config.EnterHeadless {
 		return base, nil, nil, studioAddRefusalConversation
 	}
-	if a.Provider == "codex" && f.Effort != "" {
-		return base, nil, nil, "Codex CLI routes have no effort override. Leave effort empty."
+	if !byHandle && a.Provider == "codex" && f.Effort != "" {
+		return base, nil, nil, "This form does not set an effort for a Codex CLI route. Leave effort empty, or add the route with looptender routes add --effort."
 	}
 	if f.NewConversation {
 		return base, nil, nil, studioAddRefusalConversation
@@ -738,7 +738,7 @@ func panelLoopAddOut(p *fallbackAddPlan) routeChangeOut {
 	rows := []standardRouteRow{}
 	for _, candidate := range p.order {
 		after = append(after, candidate.ID)
-		rows = append(rows, standardRouteRow{ID: candidate.ID, Provider: candidate.Provider, Model: candidate.Model(), Effort: agentEffort(candidate.Agent), Group: candidate.Group, Enter: routeEnter(p.cfg.Loop, candidate), ProbeModel: candidate.Probe.Model, Disabled: candidate.Disabled})
+		rows = append(rows, standardRouteRow{ID: candidate.ID, Provider: candidate.Provider, Model: candidate.Model(), Effort: candidate.Agent.Effort(), Group: candidate.Group, Enter: routeEnter(p.cfg.Loop, candidate), ProbeModel: candidate.Probe.Model, Disabled: candidate.Disabled})
 	}
 	return routeChangeOut{SchemaVersion: 1, Kind: "route_change", Outcome: "preview", Op: "add", List: "own", Loop: p.cfg.Loop.Name, Route: p.candidate.ID, To: p.position, Before: before, After: after, Routes: rows, Warnings: []string{}}
 }
@@ -750,7 +750,7 @@ func (c *panelChanges) prepareLoopRouteAdd(session string, in panelRouteInput, r
 			return refuse
 		}
 	}
-	if in.ID != "" || in.To != 0 || in.Provider != "" || in.NewConversation || len(in.Loops) != 0 {
+	if in.ID != "" || in.To != 0 || in.Provider != "" || in.Effort != "" || in.NewConversation || len(in.Loops) != 0 {
 		return refuse
 	}
 	lines, p, failure := c.planLoopRouteAdd(routeAddFields{Account: in.Account, Model: in.Model, Effort: in.Effort, Limit: in.Limit, Behavior: in.Behavior, At: in.At}, review, false)
@@ -768,9 +768,6 @@ func (c *panelChanges) prepareLoopRouteAdd(session string, in panelRouteInput, r
 const loopRouteAddRefusal = "Choose a supported headless account context, model, limit and position. This context is unavailable or needs review; nothing was changed."
 
 func (c *panelChanges) planLoopRouteAdd(f routeAddFields, review *panelRouteReview, byHandle bool) ([]string, *fallbackAddPlan, string) {
-	if f.Effort != "" {
-		return nil, nil, studioAddRefusalLoopEffort
-	}
 	if f.Behavior != config.EnterHeadless || f.NewConversation {
 		return nil, nil, studioAddRefusalLoopHeadless
 	}
@@ -823,6 +820,12 @@ func (c *panelChanges) planLoopRouteAdd(f routeAddFields, review *panelRouteRevi
 	if !c.loopRouteAccountCurrent(a) {
 		return nil, nil, studioAddRefusalAccountChanged
 	}
+	if err := routeEffortRefusal(a.Provider, f.Effort); err != nil {
+		return nil, nil, err.Error() + " Nothing was changed."
+	}
+	if err := modelPolicyRefusalFor(cfg.Loop.ModelPolicy, newRouteName, config.PolicyRoleLoop, a.Provider, f.Model, f.Effort); err != nil {
+		return nil, nil, strings.Join(strings.Fields(err.Error()), " ")
+	}
 	id, err := panelRandom(12)
 	if err != nil {
 		return nil, nil, loopRouteAddRefusal
@@ -831,7 +834,7 @@ func (c *panelChanges) planLoopRouteAdd(f routeAddFields, review *panelRouteRevi
 	if a.Provider == "claude-code" {
 		kind = "claude"
 	}
-	o := fallbackAddOptions{cfgPath: cfg.Path(), agent: kind, accountID: a.ID, accountEntry: a, model: f.Model, group: f.Limit, id: "route-" + strings.ToLower(id), position: f.At, probeCap: 2, set: map[string]bool{}, panelReviewed: true, panelScheduledDisabled: true}
+	o := fallbackAddOptions{cfgPath: cfg.Path(), agent: kind, accountID: a.ID, accountEntry: a, model: f.Model, effort: f.Effort, group: f.Limit, id: "route-" + strings.ToLower(id), position: f.At, probeCap: 2, set: map[string]bool{}, panelReviewed: true, panelScheduledDisabled: true}
 	p, digest, err := planReviewedFallbackAdd(cfg, o, exec.LookPath)
 	if err != nil || !panelLoopAddContext(p, *a) {
 		return nil, nil, studioAddRefusalContext
@@ -846,7 +849,11 @@ func (c *panelChanges) planLoopRouteAdd(f routeAddFields, review *panelRouteRevi
 		return nil, nil, loopRouteAddRefusal
 	}
 	review.add = &fallbackAddReview{options: o, configPath: cfg.Path(), stateDir: stateDir, name: cfg.Loop.Name, expect: digest}
-	lines := []string{"Account selection: " + a.Label + " (" + a.Provider + "). Model: " + f.Model + ". Recorded limit label: " + f.Limit + ".", studioAddBillingLine, "Headless route uses the selected account context as configured; login, model access and quota are not verified. Effort uses the CLI default.", "Saving runs no model or probe and does not enable handoff or clear holds and allowances."}
+	effort := "Effort uses the CLI default."
+	if set := p.candidate.Effort(); set != "" {
+		effort = "Effort: " + set + "."
+	}
+	lines := []string{"Account selection: " + a.Label + " (" + a.Provider + "). Model: " + f.Model + ". Recorded limit label: " + f.Limit + ".", studioAddBillingLine, "Headless route uses the selected account context as configured; login, model access and quota are not verified. " + effort, "Saving runs no model or probe and does not enable handoff or clear holds and allowances."}
 	if len(p.warnings) > 0 {
 		lines = append(lines, "This context may share limits with an existing route. A different model does not establish an independent account-wide allowance.")
 	}

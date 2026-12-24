@@ -93,7 +93,7 @@ func TestPanelAccountSelectionClaudeRunningFixture(t *testing.T) {
 	server := &http.Server{Handler: h}
 	defer server.Close()
 	go func() { _ = server.Serve(ln) }()
-	address, _, err := s.mint("", false)
+	address, _, err := s.mint(classicOpenKey, false)
 	if err != nil {
 		t.Fatal(err)
 	}

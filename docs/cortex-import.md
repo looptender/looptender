@@ -56,17 +56,17 @@ Bring this conversation's context into project memory?
   excerpts, secrets or personal details. You review each item before
   any of it is saved.
 
-  Cost: about one ordinary turn of this conversation on your current
-  route. Nothing else reads this conversation.
+  Cost: about one ordinary turn of this conversation on its current
+  route. Estimate: each step of that turn reads about 84,000 tokens of
+  context (reported by BB, read just now), and the turn writes at most
+  64 KiB of proposals. This is usage, not money. Nothing else reads
+  this conversation.
 
   1. Yes, this conversation
   2. Not now (you can run it later: looptender cortex import)
 
 Choose 1-2 [2]:
 ```
-
-The cost line shows no number yet: the estimate from the loop's reported
-context size is a later step.
 
 A request is refused when:
 
@@ -90,6 +90,49 @@ counted as pending; a folder that appears in staging without one is ignored
 and reported as not requested. Nothing is sent then:
 the request rides on the next full wake. `init` applies the same pending and
 daily limits.
+
+### The cost estimate
+
+The estimate is made from recorded sizes. It reads no transcript text and makes
+no model call.
+
+- **Where the size comes from.** `init` asks BB for the thread's
+  [context size](operations.md#context-window-reading) once (`bb thread
+  context`, token counts only, at most 5 seconds), only to show the question or
+  when given `--context-import current`. `cortex import` and Studio's
+  **Import context** use the size the loop's last check recorded for its current
+  route, and ask BB nothing.
+- **What the number is.** The conversation's context size, rounded to two
+  figures, which each step of the import turn reads; providers usually serve
+  much of it from cache. The number of steps is not known, so there is no total.
+  The 64 KiB is the cap on proposals, not a prediction.
+- **When it says unknown.** The line reads `Estimate: unknown` with the reason,
+  and gives no number, when there is no usable reading, the last one is over 24
+  hours old, or the loop's agent does not report a size (every agent except a BB
+  thread). On a [metered route](api-routes.md) it says the turn costs money and
+  that the amount is unknown, because Looptender has no price for the route.
+- **Weekly usage.** When the loop has a `usage-watch` and it has a reading from
+  the last 24 hours, `cortex import` and Studio add the account's last weekly
+  percentage. It is context for the choice; no share of it is attributed to the
+  import. `init` has no loop to read it from.
+
+`init --non-interactive --json` reports it on a BB thread as `contextImport`:
+`choice` (`current`, `none` or `unset`) and, with `current`, `costEstimate`.
+With `--dry-run` that shows the cost and requests nothing. With `none` or no
+choice, setup asks BB nothing and reports no estimate. `cortex import --yes --json` has the same `costEstimate`:
+
+| Field | Meaning |
+| --- | --- |
+| `state` | `estimated` or `unknown` |
+| `reason` | With `unknown`: `no_context_size`, `context_size_too_old`, `context_size_not_reported` or `metered_price_unknown` |
+| `contextTokens`, `windowTokens` | The conversation's size and the model's window, unrounded; only with `estimated` |
+| `sizeSource` | `reported`, or `estimated` when BB marks its own figure as an estimate |
+| `readAt` | When the size was read |
+| `weeklyUsage` | `usedPercent`, `readAt` and `resetsAt`, when shown |
+| `text` | The sentence the question shows; do not parse it |
+
+`init --non-interactive --context-import current` without `--json` prints the
+same sentence as `Context import cost:`.
 
 ## What the agent gets
 
@@ -133,8 +176,8 @@ Every record's `provenance.sourceRef` is `import:<harness>:<digest>@<date>`,
 where the digest is the first 8 hex digits of a SHA-256 of the ID of the
 conversation the line was carried to. The check accepts only that exact
 value for the import: any other source, including another conversation's
-`import:` reference, is rejected (`source_ref_mismatch`). Until the record schema gains an `import` provenance kind, provenance is
-`agent_claim`, or `recorded_person_statement` for the person's words.
+`import:` reference, is rejected (`source_ref_mismatch`). The provenance kind
+is `agent_claim`, or `recorded_person_statement` for the person's words.
 
 Each proposal file is one `cortex-record` block and nothing else: no
 heading, no notes around it. A decision that replaced an earlier one is two
@@ -146,6 +189,23 @@ if its context was compacted). It writes `manifest.json` with the counts, the
 harness, the conversation digest, the time and the request, and prints the
 check. The manifest is the agent's own account and is shown as such; nothing
 is decided from it.
+
+### Provenance of accepted records
+
+An accepted record keeps the kind it was proposed with, and its `import:`
+source is what says it came from an import. This build also reads the `import`
+provenance kind ([record version 3](cortex-records.md#version-3-the-import-provenance-kind)),
+in the cortex commands and in Studio's Memory page, but does not write it. The
+check refuses a proposal that claims it (`refused_provenance`).
+
+Writing it waits because an older build, v0.5.0 included, would show none of a
+project's records in Studio's decisions and search, with no error. The order is:
+
+1. release a build that reads the kind;
+2. once every device that reads the memory directory runs that build or a later
+   one, change accepting to write `import` in place of `agent_claim`.
+
+Records accepted before step 2 are not rewritten.
 
 ## The check
 
@@ -159,7 +219,7 @@ that matched and never the text, when:
 - its status is anything but `active`, or `superseded` with a successor among
   the proposals;
 - its kind is `control_note` or `coordinator_identity`, or its provenance is
-  `control_reference` or `artifact_receipt`;
+  `control_reference`, `artifact_receipt` or `import`;
 - its source is not an `import:` reference, or not the exact reference the
   guide printed for this import;
 - a decision or a person's statement has no words, the words are over 300
@@ -185,6 +245,37 @@ overlap its claim by at least 30%, using the turn audit's coverage scoring.
 It does not detect contradictions: the agent lists `conflictsWith` from its
 own recall, and the person catches the rest.
 
+### When not all memory was read
+
+The check compares proposals with project memory, so it says when it did not
+see all of it: a `Comparison incomplete (<code>)` line in the text output and in
+Studio's accept dialog, and an `unread` list in `check --json`, `done --json`,
+`review --json` (inside `check`) and [Studio's document](studio-api.md#imported-memory).
+Each entry has a `code`, the number of `files` when known, `acceptRefused` (not
+in Studio's document) and a `text` to show as it is. The codes are those of
+Studio's [unread memory](studio-api.md#memory-read-only):
+
+| `code` | When | Accepting |
+| --- | --- | --- |
+| `memory_scan_incomplete` | a memory file, a folder or the memory directory could not be read | refused, with nothing written, until all of it can be read; the review offers no accept digest |
+| `byte_limit` | files over 256 KiB, or past the 8 MiB that search reads in total | still works |
+| `file_limit` | files past the first 512 | still works |
+
+- An unread file may hold a record with the same id, or one a proposal refers
+  to, so nothing is accepted without it. A proposal that refers to a record in
+  it is listed as `unknown_reference`, and its import stays to review.
+- The two limits apply only to the overlap comparison. Typed records are read
+  past both of them, from every Markdown file up to 2 MiB, and an accept is
+  checked against them. A file over 2 MiB is counted under `byte_limit`: no
+  cortex command reads its records, so an accept is not checked against them.
+- Rejecting never depends on memory and works in every case.
+- Hidden files, symbolic links and folders below the fourth level are left out
+  by every cortex command and are not counted here.
+- The accept check keeps the [record set limits](cortex-records.md). In a
+  project over them (more than 32 record files, for example), or with more than
+  32 memory files and records the check already refuses, an accept is not
+  checked against the existing records.
+
 ## Review
 
 `looptender cortex import review` lists imports and their state. From an
@@ -208,6 +299,8 @@ looptender cortex import review --json
   command needs it, and is refused if the proposals changed since (`changed
   since you reviewed it`). The interactive walk binds the digest itself at
   the moment it shows the record.
+- Accepting re-reads project memory and is refused when
+  [some of it could not be read](#when-not-all-memory-was-read).
 - Accepting re-runs the check, writes the record rebuilt from its parsed
   fields into the memory directory under its own name (never over an existing
   file), and prints one proposed index line for `MEMORY.md`; it does not edit

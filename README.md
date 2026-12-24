@@ -57,7 +57,7 @@ looptender init
 
 1. **Describe the goal.** Give the loop a name, a task and a way to verify it. For example, “Find the broken links in the guide, fix them and run the link checker.”
 2. **Choose the agent.** For BB, run `bb status` in the thread to find its ID. In v0.5.0, also enter the thread's provider label. Setup writes a disabled configuration outside the checkout. Nothing starts yet.
-3. **Check the setup.** Review the task and configuration, then run the `doctor` command that setup prints. Fix any errors and read the warnings before you continue.
+3. **Check the setup.** Review the task and configuration, then run the `doctor` command that setup prints. Fix any errors and read the warnings before you continue. A new Claude Code or Codex loop may need [permission to edit files](docs/setup.md#let-a-headless-agent-edit-files).
 4. **Start supervision.** Run the printed `start --foreground` command. Keep the quotes around the configuration path, especially on macOS.
 
 In a second terminal, check your loop with `looptender status -c "/path/to/looptender.yaml"` using the path from setup. On macOS and Linux, `looptender panel` (and `looptender studio` on `main`) opens **Looptender Studio**. On Windows, use `looptender dock` for the read-only view.
@@ -145,7 +145,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 | I want to… | Read |
 | --- | --- |
 | Understand a loop | [Tour](docs/overview.md) · [Glossary](docs/glossary.md) · [Architecture](docs/architecture.md) |
-| Run unattended | [Configuration](docs/configuration.md) · [Services](docs/services.md) · [Schedules](docs/schedules.md) · [Diagnostics](docs/diagnostics.md) · [Headless sign-in](docs/headless-signin.md) |
+| Run unattended | [Configuration](docs/configuration.md) · [Agent in a smolvm machine](docs/smolvm.md) · [Services](docs/services.md) · [Schedules](docs/schedules.md) · [Diagnostics](docs/diagnostics.md) · [Headless sign-in](docs/headless-signin.md) |
 | Choose where work runs | [Accounts](docs/accounts.md) · [Routes](docs/fallbacks.md) · [Accounts, plans and provider terms](docs/accounts-and-provider-terms.md) |
 | Coordinate a project | [One loop vs. a fleet](docs/fleet.md) · [Goals](docs/goals.md) · [Lanes](docs/coordinating-lanes.md) · [Project memory](docs/project-work.md) · [Shared engineering workflow](integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md) |
 | Use Studio | [Panel](docs/dock.md) · [Ask](docs/ask.md) · [Studio API](docs/studio-api.md) |

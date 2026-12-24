@@ -29,6 +29,7 @@ type awayPermissionPass struct {
 	stopped    bool
 	tried      map[string]bool
 	gap        away.PermissionGap
+	gapsUnread bool
 }
 
 func (p *awayPermissionPass) run() error {
@@ -43,7 +44,12 @@ func (p *awayPermissionPass) run() error {
 		}
 	}
 	var before away.PermissionGap
-	for _, g := range away.PermissionGaps(p.dir, p.record.ID) {
+	gaps, err := away.PermissionGaps(p.dir, p.record.ID)
+	if err != nil {
+		p.e.errf("warning: %v; it was left as it is, and prompts are still sent; a person moves it out of the away folder", err)
+	}
+	p.gapsUnread = err != nil
+	for _, g := range gaps {
 		if g.Thread == p.thread {
 			before = g
 		}
@@ -67,7 +73,7 @@ func (p *awayPermissionPass) run() error {
 			p.handle(id, false)
 		}
 	}
-	if before.Empty() && p.gap.Empty() {
+	if p.gapsUnread || before.Empty() && p.gap.Empty() {
 		return nil
 	}
 	return away.SetPermissionGap(p.dir, p.record.ID, p.gap)
@@ -86,7 +92,7 @@ func (p *awayPermissionPass) unsent(before away.PermissionGap) error {
 			p.gap.Waiting++
 		}
 	}
-	if before.Empty() && p.gap.Empty() {
+	if p.gapsUnread || before.Empty() && p.gap.Empty() {
 		return nil
 	}
 	return away.SetPermissionGap(p.dir, p.record.ID, p.gap)
@@ -275,7 +281,11 @@ func awayPermissionRows(r away.Record, now time.Time) []away.PermissionRow {
 			out = append(out, away.PermissionRow{Loop: n.Asked.Loop, State: n.State, Tries: n.Tries, Prompts: 1, LastAt: n.LastAt, RetryAt: n.RetryAt})
 		}
 	}
-	for _, g := range slices.Backward(away.PermissionGaps(dir, r.ID)) {
+	gaps, err := away.PermissionGaps(dir, r.ID)
+	if err != nil {
+		out = append(out, away.PermissionRow{State: awayPermissionUnread})
+	}
+	for _, g := range slices.Backward(gaps) {
 		if g.Unlisted {
 			out = append(out, away.PermissionRow{Loop: g.Loop, State: awayPermissionUnlisted, LastAt: g.At})
 		}
@@ -310,5 +320,5 @@ func awayPermissionText(v away.PermissionRow) string {
 	case awayPermissionUnlisted:
 		return fmt.Sprintf("%s: BB did not list this loop's prompts at the check at %s, so one may be waiting that your phone has not shown", v.Loop, at)
 	}
-	return "The permission prompt records could not be read, so a prompt may be waiting that your phone has not shown"
+	return "The permission prompt records (" + away.PermissionsName + " and " + away.PermissionGapName + " in the away folder) could not all be read, so a prompt may be waiting that your phone has not shown; answer in BB"
 }

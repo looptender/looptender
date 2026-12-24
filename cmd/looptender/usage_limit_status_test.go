@@ -140,3 +140,25 @@ func TestUsageLimitReadsTheCatalogOncePerRead(t *testing.T) {
 		t.Fatalf("%d catalog reads for two reads", n)
 	}
 }
+
+func TestStatusNamesAnotherRoutesLimitAndNothingElseReadsItAsTheLoops(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	env := newStudioWorkTestEnv(t, "claude-opus-5-5", "high", 2, 6)
+	reset := now.Add(26 * time.Hour)
+	if err := state.SaveUsageLimit(env.entry.StateDir, nil,
+		state.UsageLimit{Target: "example-b", Provider: "claude-code", ResetsAt: reset, ObservedAt: now},
+		state.UsageLimit{Target: "route-past-reset", Provider: "codex", ResetsAt: now.Add(-time.Hour), ObservedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := runCLIForCortexInitTest("status", "-c", env.entry.ConfigPath)
+	if code != exitOK || !strings.Contains(out, "usage limit on another route: example-b, resets "+reset.Format(time.RFC3339)) || strings.Contains(out, "route-past-reset") || strings.Contains(out, "usage limit: ") {
+		t.Fatalf("status: %d\n%s%s", code, out, errs)
+	}
+	cfg, err := config.Load(env.entry.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u, err := state.LoadUsageLimit(env.entry.StateDir); err != nil || describeUsageLimit(u, cfg, "", now) != nil {
+		t.Fatalf("shown as the loop's limit: %+v %v", u, err)
+	}
+}

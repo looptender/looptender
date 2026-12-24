@@ -3,6 +3,8 @@ package supervise
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -37,7 +39,7 @@ func TestADeferralIsRecordedAndEndsByItself(t *testing.T) {
 		t.Fatalf("record: %+v, %v", rec, err)
 	}
 	res2 := runTick(t, w, t0.Add(2*time.Hour))
-	if res2.Action != "none" || !strings.HasPrefix(res2.Reason, "deferred: this computer is overloaded (load 150.0 on 8 cores") || !strings.HasSuffix(res2.Reason, decide.AdmissionSuffix) || len(p.sent) != 1 {
+	if res2.Action != "none" || !strings.HasPrefix(res2.Reason, "deferred: the computer running Looptender is overloaded (load 150.0 on 8 cores") || !strings.HasSuffix(res2.Reason, decide.AdmissionSuffix) || len(p.sent) != 1 {
 		t.Fatalf("second overloaded check: %+v (%d sent)", res2, len(p.sent))
 	}
 	setHost(t, true, 20)
@@ -208,5 +210,35 @@ func TestAdmissionDefersOutageVerificationProbe(t *testing.T) {
 	setHost(t, true, 4)
 	if r, st := check(70, false); len(w.probes) != 1 || !st.NetworkDistrusted || r.Network != "down_untrusted" {
 		t.Fatalf("admitted check did not verify outage: %+v probes=%v distrusted=%v", r, w.probes, st.NetworkDistrusted)
+	}
+}
+
+func TestADamagedDeferralRecordDecidesNothing(t *testing.T) {
+	for _, damaged := range []string{"", `{"since":"20`, "not a record"} {
+		t.Run(damaged, func(t *testing.T) {
+			w := newWorld(t, true, false)
+			p := w.primary(decide.Observation{State: decide.Idle})
+			path := filepath.Join(w.dir, state.AdmissionFileName)
+			damage := func() {
+				if err := os.WriteFile(path, []byte(damaged), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			damage()
+			setHost(t, true, 4)
+			if res := runTick(t, w, t0); res.Action != "wake" || res.Admission.Deferred || len(p.sent) != 1 {
+				t.Fatalf("damage deferred work: %+v, %d sent", res, len(p.sent))
+			}
+			setHost(t, true, 150)
+			runTick(t, w, t0.Add(time.Hour))
+			told := len(p.sent)
+			damage()
+			if res := runTick(t, w, t0.Add(3*time.Hour)); !res.Admission.Deferred || len(p.sent) != told {
+				t.Fatalf("damage admitted work: %+v, %d sent", res, len(p.sent))
+			}
+			if rec, err := state.LoadDeferral(w.dir); err != nil || rec == nil || !rec.Since.Equal(t0.Add(3*time.Hour)) {
+				t.Fatalf("the record is not written again from the load: %+v %v", rec, err)
+			}
+		})
 	}
 }

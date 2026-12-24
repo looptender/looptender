@@ -146,7 +146,11 @@ func (a Agent) Effort() string {
 	case a.Claude != nil:
 		return a.Claude.Effort
 	case a.Codex != nil:
-		return codexDeclaredEffort(a.Codex.ExtraArgs)
+		if a.Codex.RouteEffort != "" {
+			return a.Codex.RouteEffort
+		}
+		effort, _ := codexDeclaredEffort(a.Codex.ExtraArgs)
+		return effort
 	case a.Custom != nil:
 		return a.Custom.Values["effort"]
 	case a.Antigravity != nil:
@@ -157,11 +161,100 @@ func (a Agent) Effort() string {
 
 var codexConfigKeyRE = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]*(\.[a-zA-Z0-9_-]+)*$`)
 
+var (
+	claudeEfforts = []string{"low", "medium", "high", "xhigh", "max"}
+	codexEfforts  = []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
+)
+
+func RouteEfforts(provider string) []string {
+	switch provider {
+	case "claude-code":
+		return slices.Clone(claudeEfforts)
+	case "codex":
+		return slices.Clone(codexEfforts)
+	}
+	return nil
+}
+
+func (a Agent) WithEffort(effort string) (Agent, bool) {
+	switch {
+	case a.Claude != nil:
+		claude := *a.Claude
+		claude.Effort = effort
+		a.Claude = &claude
+	case a.Codex != nil:
+		codex := *a.Codex
+		codex.RouteEffort = effort
+		a.Codex = codex.withDeclaredEffort()
+	}
+	return a, a.Effort() == effort
+}
+
 func CodexEffortArgs(effort string) []string {
 	return []string{"-c", "model_reasoning_effort=" + strconv.Quote(effort)}
 }
 
-func codexDeclaredEffort(args []string) string {
+func (a Agent) EffortReadable() bool {
+	if a.Codex == nil {
+		return true
+	}
+	_, ok := codexDeclaredEffort(a.Codex.ExtraArgs)
+	return ok
+}
+
+func (c *Codex) useRouteEffort(effort string) {
+	c.RouteEffort = effort
+	c.ExtraArgs = withoutCodexEffort(c.ExtraArgs)
+}
+
+func (c Codex) withDeclaredEffort() *Codex {
+	if c.RouteEffort != "" {
+		c.ExtraArgs = append(CodexEffortArgs(c.RouteEffort), withoutCodexEffort(c.ExtraArgs)...)
+		c.RouteEffort = ""
+	}
+	return &c
+}
+
+func (f *Fallbacks) OwnCopy() (*Fallbacks, error) {
+	out := *f
+	out.Candidates = slices.Clone(f.Candidates)
+	for i, c := range out.Candidates {
+		if c.Codex == nil {
+			continue
+		}
+		out.Candidates[i].Codex = c.Codex.withDeclaredEffort()
+		if out.Candidates[i].Effort() != c.Effort() {
+			return nil, fmt.Errorf("route %s sets effort %s, which Looptender could not read back beside the loop's codex.extra_args", c.ID, c.Effort())
+		}
+	}
+	return &out, nil
+}
+
+func withoutCodexEffort(args []string) []string {
+	var out []string
+	for i := 0; i < len(args); i++ {
+		arg, taken, setting := args[i], 1, ""
+		switch {
+		case arg == "--":
+			return append(out, args[i:]...)
+		case (arg == "-c" || arg == "--config") && i+1 < len(args):
+			setting, taken = args[i+1], 2
+		case strings.HasPrefix(arg, "--config="):
+			setting = strings.TrimPrefix(arg, "--config=")
+		case strings.HasPrefix(arg, "-c"):
+			setting = strings.TrimPrefix(arg[2:], "=")
+		}
+		key, _, _ := strings.Cut(setting, "=")
+		root, _, _ := strings.Cut(key, ".")
+		if strings.Trim(root, " \t\"'") != "model_reasoning_effort" {
+			out = append(out, args[i:i+taken]...)
+		}
+		i += taken - 1
+	}
+	return out
+}
+
+func codexDeclaredEffort(args []string) (string, bool) {
 	var effort string
 	for len(args) > 0 {
 		arg := args[0]
@@ -170,7 +263,7 @@ func codexDeclaredEffort(args []string) string {
 		switch {
 		case arg == "-c" || arg == "--config":
 			if len(args) == 0 {
-				return ""
+				return "", false
 			}
 			setting, args = args[0], args[1:]
 		case strings.HasPrefix(arg, "--config="):
@@ -178,32 +271,32 @@ func codexDeclaredEffort(args []string) string {
 		case strings.HasPrefix(arg, "-c"):
 			setting = strings.TrimPrefix(arg, "-c")
 		default:
-			return ""
+			return "", false
 		}
 		key, value, ok := strings.Cut(setting, "=")
 		key, value = strings.Trim(key, " \t"), strings.Trim(value, " \t")
 		if !ok || !codexConfigKeyRE.MatchString(key) || value == "" || strings.ContainsAny(value, "\r\n\x00") {
-			return ""
+			return "", false
 		}
 		root, _, nested := strings.Cut(key, ".")
 		switch root {
 		case "profile", "profiles":
-			return ""
+			return "", false
 		case "model_reasoning_effort":
 			if nested || effort != "" {
-				return ""
+				return "", false
 			}
 			effort = codexEffortLevel(value)
 			if effort == "" {
-				return ""
+				return "", false
 			}
 		}
 	}
-	return effort
+	return effort, true
 }
 
 func codexEffortLevel(value string) string {
-	for _, level := range []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"} {
+	for _, level := range codexEfforts {
 		switch value {
 		case level, `"` + level + `"`, "'" + level + "'":
 			return level

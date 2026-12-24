@@ -76,7 +76,9 @@ Enable lanes for example-coordinator? [y/N]
   predate the session fields refuse a record carrying them. That build
   cannot read the record, treats the loop's child work as
   unverified and never wakes the loop, and its `lanes enable` and
-  `lanes disable` cannot rewrite the record either. Restore that loop's
+  `lanes disable` cannot rewrite the record either. A damaged record is
+  treated the same way. The check's warning, `status` and the `lanes`
+  commands name `native-lanes/lanes.json` (unreleased). Restore that loop's
   `lanes.json` from a backup taken before the upgrade, or install the newer
   build again.
 
@@ -305,9 +307,14 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   in the same folder. Looptender never reads it to decide anything. Studio's
   Work page shows it read-only when a person asks for it
   ([Studio API](studio-api.md#work-read-only)).
+- Exit 1 with `usage-limit.json could not be read` (unreleased) means the
+  loop's usage-limit record is damaged, so no lane starts on any of its routes
+  until a person [clears it](operations.md#which-limit-which-account-and-what-you-can-do).
 - Exit 75 means the machine's load, `--max-active` or `--max-per-day` refused
-  the spawn, or the loop's latest structured usage-limit reading says the
-  route's window is spent until a time still in the future. Try again later. A lane whose turn could not be confirmed started
+  the spawn, or the loop's usage-limit record says the route's window is spent
+  until a time still in the future. The record keeps a route the loop has
+  [handed off from](operations.md#which-limit-which-account-and-what-you-can-do)
+  (unreleased). Try again later. A lane whose turn could not be confirmed started
   is recorded as `unknown`. It holds its slot and is never started again.
 - This build has no command that releases an `unknown` lane: `lanes stop`
   comes in slice 2, and `lanes disable` keeps lanes as they are. Until then,
@@ -338,16 +345,16 @@ loop's BB thread), it starts nothing.
   `<state_dir>/native-lanes/requests/<id>.json` and prints
   `lane <id> requested`. A pending request counts toward both caps. Lane IDs
   `requests` and `refused` are reserved.
-- **The request folder.** `lanes enable` creates it (mode 0700) when the lane
-  provider is Codex, and the supervisor creates it again if it is missing for
-  any loop that has a lanes record, because a sandboxed coordinator cannot. A
-  loop that never enabled lanes gets no folder. The supervisor starts any
-  valid request file in the folder, whoever wrote it and whatever the lane
-  provider; any process running as the same user could write one. For the coordinator to write there,
-  the supervisor adds that folder, and nothing else, to the loop's Codex
-  sessions with `--add-dir`. Enable shows the folder. Codex keeps a
-  session's folders from its first turn, so this takes effect from the
-  coordinator's next new session. Lanes are never given the request folder.
+- **The request folder.** Every loop with a headless Codex route has
+  [one](#the-request-folder-of-a-codex-loop-unreleased), with or without
+  lanes. `lanes enable` creates it when the lane provider is Codex, and the
+  supervisor creates it if it is missing, because a sandboxed coordinator
+  cannot. While lanes are enabled, the supervisor starts any valid request
+  file in the folder, whoever wrote it and whatever the lane provider; any
+  process running as the same user could write one. While they are not, it
+  refuses each lane request at its next check, held or not, and `lanes enable`
+  first refuses any that is still there, so turning lanes on never starts an
+  earlier request. Lanes are never given the request folder.
 - **When the supervisor starts it.** Only at a check that has made its
   decision, sent anything that decision sends, and found nothing to hold: the loop enabled, not stopped, paused,
   held, awaiting a person or past its deadline; inside the loop's window;
@@ -367,7 +374,12 @@ loop's BB thread), it starts nothing.
   started. The 24 hours run from the date in the request or from when the
   supervisor first saw it, whichever is earlier; the supervisor keeps that
   first sighting in its own record, which the coordinator cannot write, and
-  refuses a request dated more than a minute in the future. A stopped loop refuses pending requests.
+  refuses a request dated more than a minute in the future. That record,
+  `native-lanes/request-seen.json`, sets only this limit. If it is missing,
+  damaged or written by a newer build, the 24 hours from first sighting start
+  again at the next check that reads the requests, and the date in the request
+  still applies. It does not decide whether a lane was already started; the
+  lanes record does. A stopped loop refuses pending requests.
 - **Incomplete scans.** The supervisor scans up to 4,096 request folder
   entries, including temporary files. If another entry exists, the scan
   is incomplete. Queued starts wait for a complete scan.
@@ -388,7 +400,8 @@ loop's BB thread), it starts nothing.
   was incomplete. Inspect the folder for abandoned temporary files and
   verify the pending list while still stopped before resuming.
 - **Refusals.** A request that cannot start (expired, another repository, a
-  route no longer configured, a cap, a spent window, a failed
+  route no longer configured, a cap, a spent window, a usage-limit record that
+  cannot be read, a failed
   `git worktree add`, or an unreadable request file) is refused on its own,
   without blocking the others, and is never retried. `lanes list` shows
   pending requests with their expiry and refusals with the reason; refusals
@@ -399,8 +412,44 @@ loop's BB thread), it starts nothing.
   capitalized field names, null values and trailing non-whitespace data.
 - Requested lanes count as child work, so the coordinator is not woken for
   idleness while they wait or run; it is still woken when a lane finishes.
-- A person at a terminal starts the lane at once. A loop whose lanes run on
-  Claude Code takes the direct path, whatever its coordinator's provider.
+- A person at a terminal starts the lane at once. When a loop's lanes run on
+  Claude Code, `lanes spawn` takes the direct path, whatever its coordinator's
+  provider.
+
+## The request folder of a Codex loop (unreleased)
+
+For a loop with a headless Codex route, the supervisor adds one folder,
+`<state_dir>/native-lanes/requests` (mode 0700), to each new Codex session
+with `--add-dir`. It is there so the session can
+[ask for a person](#a-codex-coordinator-asks-for-a-person-unreleased) or
+[say the loop is finished](#a-codex-loop-says-it-is-finished-unreleased).
+Nothing else in the state folder becomes writable.
+
+- **What it takes.** A request for a person and a completion request. A lane
+  request counts only while
+  a person has lanes enabled on the loop.
+- **When a session has it.** Codex keeps a session's folders from its first
+  turn, so a loop created before this build gets the folder at its next new
+  session. No state file changes. v0.5.0 does not read the folder.
+- **When it is withheld.** The supervisor does not add the folder when it, or
+  `native-lanes` above it, is a symbolic link or not a folder, when the lanes
+  record cannot be read, or when a lane is named `requests` or `refused`.
+  Without lanes enabled it is also withheld while it holds anything but
+  requests and their temporary files. The supervisor never lists or removes
+  files through a link in the folder's place, or the files of a lane with one
+  of those two names.
+- **The sandbox still decides.** With Codex's read-only sandbox, `--add-dir`
+  has no effect and the session still cannot write a request. That is also what
+  `codex exec` uses when neither the route's `codex.sandbox` nor your Codex
+  configuration names a sandbox. Looptender does not change the sandbox.
+- **Where a person sees it.** Setup prints a `Request folder:` line before
+  anything is written (in `limitations` with `--json`). `status` has a
+  `request folder:` line (`requestFolder` in JSON: `state` is `ready`,
+  `pending` or `withheld`, with `path`, `laneRequests` and `readOnlyRoutes`).
+  `doctor` has `agent.<id>.request_folder` for each Codex route, a warning
+  when the folder is withheld or the route sets the read-only sandbox. These
+  describe what new sessions are given; Looptender does not record whether a
+  session that is already running has the folder.
 
 ## A Codex coordinator asks for a person (unreleased)
 
@@ -408,8 +457,9 @@ A sandboxed Codex coordinator cannot open its loop's control lock, so
 `looptender await-user` cannot set the hold. When that permission is denied
 in the loop's own session, the command writes a request to
 `<state_dir>/native-lanes/requests/await-user.request` instead. This is the
-request folder the session may already write, and the state folder stays
-closed to it.
+[request folder](#the-request-folder-of-a-codex-loop-unreleased) the session
+may already write, and the state folder stays closed to it. The loop needs no
+lanes.
 
 - **Requested is not held.** The command prints
   `hold requested, not set yet` and exits 0. The loop's supervisor sets the
@@ -440,11 +490,63 @@ closed to it.
   is recorded in `runs.jsonl` as `await-user_request_refused` with the reason;
   after it `status` shows neither a hold from the request nor a pending one.
 
-The folder exists only for a loop with a lanes record, and the supervisor
-adds it to Codex sessions while lanes are enabled on Codex, from the
-session's first turn. Elsewhere `await-user` fails as before and says so. A
-supervisor on a build without this feature refuses the file as an unknown
-lane request and sets no hold.
+A session that was not given the folder, or whose sandbox refuses it, still
+gets the failure: `await-user` exits 1 and says the request failed. A
+supervisor on a build without this feature sets no hold from the file.
+
+## A Codex loop says it is finished (unreleased)
+
+`looptender complete` also needs the control lock, so a sandboxed Codex
+session cannot mark its loop complete, and a finished loop would keep sending
+turns. When that permission is denied in the loop's current Codex session,
+the command writes a request to
+`<state_dir>/native-lanes/requests/complete.request` instead, in the same
+[request folder](#the-request-folder-of-a-codex-loop-unreleased).
+
+- **Requested is not recorded.** The command prints
+  `completion requested, not recorded yet` and exits 0. The loop's supervisor
+  records the completion at its next check, before that check decides anything
+  or sends. Until then the loop is not complete.
+- **The same completion.** The supervisor binds the declaration to the current
+  goal revision, sends the subscribed `complete` report with its usage summary
+  and holds the loop, as the [direct command](operations.md#completing-a-task)
+  does. It is a declaration, not verified success. A loop with
+  `assignment_completion` needs a reviewed declaration, which a request cannot
+  carry, so its request is refused.
+- **What it can ask for.** Only completion of this loop, with a note. It
+  cannot clear or change a hold, a control or a route.
+- **What wins.** The request is refused, not kept for later, when the loop is
+  stopped, paused, off, waiting for a person or for a condition,
+  being transferred, taken over by another loop, or already complete. A
+  pending await-user request, even one that cannot be used, also wins. The
+  command itself refuses in the same cases and writes nothing.
+- **What must not have changed.** The request names the control record, the
+  goal revision, the task text with the working agreement, and the Codex
+  session it was made under. The supervisor refuses it when any of them
+  differs. So a pause that was resumed, any other control save, a changed goal
+  or prompt, a handoff, a session reset or a new session ends the request. A
+  loop that is still finished can ask again on its next turn.
+- **Which session may ask.** The command compares the `CODEX_THREAD_ID` that
+  Codex gives its commands with the session recorded for the loop's current
+  route, and refuses when it is missing or different. Any process running as
+  the same user could still write the file, so this is a cooperative check.
+- **Bounds.** One request can be pending. The note limit, the 24-hour expiry
+  and the checks on links, size, dates and unknown fields are those of an
+  [await-user request](#a-codex-coordinator-asks-for-a-person-unreleased).
+- **Applied at most once.** The supervisor removes the file before it saves
+  the completion, and records none if it cannot remove it. If the save then
+  fails, or the supervisor ends in between, the loop is not complete and the
+  request is not retried. A copy of a used request is refused, because the
+  control record has changed since.
+- **Where it shows.** `status` has a `completion request:` line
+  (`completionRequest` in JSON) with the state `pending`, `applied` or
+  `unreadable`. The history records `complete_requested`. A refusal prints a
+  warning and is recorded in `runs.jsonl` as `complete_request_refused` with
+  the reason.
+
+A session without the folder, or whose sandbox refuses it, gets the failure:
+`complete` exits 1 and says nothing was requested. A supervisor on a build
+without this feature does not complete the loop from the file.
 
 ## Watch and finish
 
@@ -462,6 +564,21 @@ nothing here starts it. A coordinator that starts lanes, or is asked about
 them, lists them with their state and that place; the finished-lanes notice
 in its wake says so in one sentence. This is guidance only and grants
 nothing.
+
+### A lane that waits for CI
+
+A lane that opened a pull request waits for its runs in one command, not a
+polling loop:
+
+```sh
+looptender ci-wait --repo example-org/example-app --pr 42 --timeout 9m
+```
+
+It checks once a minute and waits out GitHub's API rate limit. Exit 124 means
+the time ran out: run it again in the same turn. The lane needs network access
+and a signed-in `gh`. A Codex lane with Git enabled has network off by default;
+there the coordinator pushes the branch and does the waiting. See
+[wait for CI with one command](coordinating-lanes.md#wait-for-ci-with-one-command).
 
 ### A lane's session
 

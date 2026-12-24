@@ -26,6 +26,8 @@ type meteredAmount struct {
 	TurnsNoBasis    int      `json:"turnsPriceNotReported,omitempty"`
 	TurnsNoVersion  int      `json:"turnsVersionNotChecked,omitempty"`
 	TurnsNoTotal    int      `json:"turnsTotalNotConfirmed,omitempty"`
+	TurnsFailed     int      `json:"-"`
+	TurnsOnDevice   int      `json:"-"`
 }
 
 type meteredStatus struct {
@@ -208,7 +210,8 @@ func meteredStatusOf(loaded *config.Config, now time.Time) *meteredStatus {
 			return a
 		}
 		a.SpentUSD = &spent
-		a.TurnsGuessed, a.TurnsNoBasis, a.TurnsNoVersion, a.TurnsNoTotal = marks.PriceGuessed, marks.PriceNotReported, marks.VersionNotChecked, marks.TotalNotConfirmed
+		a.TurnsGuessed, a.TurnsNoBasis, a.TurnsNoVersion, a.TurnsNoTotal = marks.PriceGuessed, marks.PriceNotReported, marks.VersionNotChecked+marks.VersionFailed, marks.TotalNotConfirmed
+		a.TurnsFailed, a.TurnsOnDevice = marks.VersionFailed, marks.CheckedOnDevice
 		for _, r := range rec.Turns {
 			switch {
 			case !ours(r.Route):
@@ -268,7 +271,7 @@ func meteredStatusOf(loaded *config.Config, now time.Time) *meteredStatus {
 }
 
 func (a meteredAmount) marks() decide.SpendMarks {
-	return decide.SpendMarks{PriceGuessed: a.TurnsGuessed, PriceNotReported: a.TurnsNoBasis, VersionNotChecked: a.TurnsNoVersion, TotalNotConfirmed: a.TurnsNoTotal}
+	return decide.SpendMarks{PriceGuessed: a.TurnsGuessed, PriceNotReported: a.TurnsNoBasis, VersionNotChecked: a.TurnsNoVersion - a.TurnsFailed, VersionFailed: a.TurnsFailed, TotalNotConfirmed: a.TurnsNoTotal, CheckedOnDevice: a.TurnsOnDevice}
 }
 
 func (a meteredAmount) notes() string {
@@ -308,7 +311,7 @@ func spendHoldNeed(reason string) (string, string) {
 	case decide.SpendUnknown:
 		return "What a metered turn cost is unknown, so no further metered turn starts.", "looptender metered show names each turn, or says the record cannot be read. Look up each cost on the provider's usage page, record it with looptender metered clear, or repair the record, and resume."
 	case decide.SpendClockBehind:
-		return "This device's clock reads earlier than its latest spend record.", "Check the clock first. If it is right, run looptender metered show, clear each turn dated ahead of it, and resume."
+		return "The clock of the computer running Looptender reads earlier than its latest spend record.", "Check the clock first. If it is right, run looptender metered show, clear each turn dated ahead of it, and resume."
 	case config.MeteredNotApproved, decide.MeteredNotAllowed, decide.MeteredNoCeiling:
 		return "It is on a metered route nobody has approved for this loop.", "Approve it with looptender metered approve from a terminal, or take the route out of the loop's order, and resume."
 	}
@@ -357,7 +360,7 @@ func printMeteredRoutes(w io.Writer, out *meteredStatus) {
 			what += ": " + why
 		}
 		if u.Ahead {
-			what += ", dated ahead of this device's clock"
+			what += ", dated ahead of the clock of the computer running Looptender"
 		}
 		name := "turn " + u.ID
 		if u.ID == "" {
@@ -395,6 +398,7 @@ func doctorMetered(r *doctorReport, cfg *config.Config, now time.Time) {
 		r.add(check, "ok", spent+" "+providerCapAdvice, "")
 	}
 	if len(out.Routes) > 0 {
+		doctorClaudeVersions(r, cfg)
 		return
 	}
 	if out.SpendUnreadable {

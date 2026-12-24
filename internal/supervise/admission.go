@@ -9,7 +9,7 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-var ErrDeferredByLoad = errors.New("new provider work deferred by this computer's load")
+var ErrDeferredByLoad = errors.New("new provider work deferred by the load of the computer running Looptender")
 
 type AdmissionNote struct {
 	Deferred bool    `json:"deferred"`

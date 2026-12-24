@@ -10,6 +10,8 @@ const (
 
 	FeedbackSchemaVersion = 2
 
+	ImportSchemaVersion = 3
+
 	TrustBoundary = "offline_supplied_claims_unverified"
 
 	RuntimeAuthority = "none"
@@ -62,6 +64,7 @@ const (
 	ProvenanceRecordedPersonStatement ProvenanceKind = "recorded_person_statement"
 	ProvenanceControlReference        ProvenanceKind = "control_reference"
 	ProvenanceArtifactReceipt         ProvenanceKind = "artifact_receipt"
+	ProvenanceImport                  ProvenanceKind = "import"
 )
 
 type EvidenceKind string

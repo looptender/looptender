@@ -12,7 +12,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/textfile"
 )
 
@@ -37,20 +36,14 @@ type Route struct {
 
 type RouteLookup func(id string) (Route, error)
 
-func StandardRoutes(id string) (Route, error) {
-	path, err := config.StandardRoutesPath()
-	if err != nil {
-		return Route{}, err
-	}
-	list, err := config.LoadRoutes(path)
-	if err != nil {
-		return Route{}, fmt.Errorf("standard route list: %w", err)
-	}
-	r, ok := list.Find(id)
-	if !ok {
-		return Route{}, fmt.Errorf("route %q is not in the standard route list", id)
-	}
-	return Route{ID: r.ID, Provider: r.Provider, Model: r.Model, Effort: r.Effort, AccountDir: r.AccountDir}, nil
+type RouteRefusal struct{ Route, Reason, Text string }
+
+func (r *RouteRefusal) Error() string { return r.Text }
+
+func RefusedRoute(err error) (*RouteRefusal, bool) {
+	var refused *RouteRefusal
+	ok := errors.As(err, &refused)
+	return refused, ok
 }
 
 func SupportsProvider(provider string) bool { return supportedProviders[provider] }
@@ -263,14 +256,14 @@ func (s Schedule) resolve(routes RouteLookup, read promptReader) (Resolved, erro
 	if err != nil {
 		return Resolved{}, atField(FieldPrompt, err)
 	}
-	r, err := routes(s.Route)
-	if err != nil {
+	r, refusal := routes(s.Route)
+	if refusal != nil && r.ID == "" {
+		return Resolved{}, atField(FieldRoute, refusal)
+	}
+	if err := checkRoute(r); refusal == nil && err != nil {
 		return Resolved{}, atField(FieldRoute, err)
 	}
-	if err := checkRoute(r); err != nil {
-		return Resolved{}, atField(FieldRoute, err)
-	}
-	return Resolved{Revision: revisionOf(s, digest, r), PromptSHA256: digest, PromptBytes: len(prompt), Prompt: prompt, Route: r}, nil
+	return Resolved{Revision: revisionOf(s, digest, r), PromptSHA256: digest, PromptBytes: len(prompt), Prompt: prompt, Route: r}, atField(FieldRoute, refusal)
 }
 
 func (s Schedule) CurrentRevision(routes RouteLookup) (string, error) {

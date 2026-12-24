@@ -24,6 +24,7 @@ type timelineReport struct {
 	SchemaVersion int               `json:"schemaVersion"`
 	ReadAt        time.Time         `json:"readAt"`
 	StaleAfter    string            `json:"staleAfter"`
+	Device        string            `json:"device,omitempty"`
 	Control       timelineControl   `json:"control"`
 	Filter        timelineFilter    `json:"filter"`
 	Sources       []timelineSource  `json:"sources"`
@@ -176,6 +177,9 @@ func timelineCommand(e env, args []string) int {
 		return exitUsage
 	}
 	r := readTimeline(*dir, now, *stale, *limit, filter)
+	if !explicitDir {
+		r.Device = deviceName()
+	}
 	if *asJSON {
 		enc := json.NewEncoder(e.stdout)
 		enc.SetIndent("", "  ")
@@ -677,6 +681,9 @@ func describeIncident(r incident.Record) string {
 		if r.ControlChange.Operation == opAwaitRequested {
 			text += "; set by the supervisor from a request file in the loop's request folder"
 		}
+		if r.ControlChange.Operation == opCompletionRequested {
+			text += "; recorded by the supervisor from a completion request in the loop's request folder"
+		}
 		if caller := r.ControlChange.Caller; caller != "" && caller != "unavailable" {
 			text += "; run by " + map[string]string{"owner_thread": "the owning BB thread", "other_thread": "another BB thread", "terminal": "a terminal with no BB thread identity", "client": "a registered local client"}[caller]
 		}
@@ -852,7 +859,9 @@ func describeDelivery(d report.Delivery) string {
 }
 
 func printTimeline(w io.Writer, r timelineReport) {
-	fmt.Fprintf(w, "looptender incident timeline (offline, read-only)\nread at: %s; stale after %s\ncurrent control: %s (%s; source control.json)\n", r.ReadAt.Format(time.RFC3339), r.StaleAfter, r.Control.State, r.Control.Availability)
+	fmt.Fprintln(w, "looptender incident timeline (offline, read-only)")
+	printDevice(w, "device: %s\n", r.Device)
+	fmt.Fprintf(w, "read at: %s; stale after %s\ncurrent control: %s (%s; source control.json)\n", r.ReadAt.Format(time.RFC3339), r.StaleAfter, r.Control.State, r.Control.Availability)
 	if r.Control.UpdatedAt != nil {
 		fmt.Fprintf(w, "control saved at: %s (local timestamp)\n", r.Control.UpdatedAt.Format(time.RFC3339))
 	}

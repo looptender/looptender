@@ -107,7 +107,7 @@ func TestLoadAppliesTheOwnerTimingSwitch(t *testing.T) {
 		t.Fatalf("switch off: active %v, own %v", c.Loop.TimingActive(), c.Loop.TimingOn())
 	}
 	ts := c.TimingSummary()
-	if ts == nil || !ts.OwnerOff || ts.ProbesPerWeek != 0 || !strings.Contains(ts.Collecting, "off on this device by the owner's timing switch") {
+	if ts == nil || !ts.OwnerOff || ts.ProbesPerWeek != 0 || !strings.Contains(ts.Collecting, "off by the owner's timing switch") {
 		t.Fatalf("summary: %+v", ts)
 	}
 	if err := os.WriteFile(path, []byte("[]"), 0o600); err != nil {

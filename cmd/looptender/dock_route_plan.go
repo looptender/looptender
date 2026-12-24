@@ -532,7 +532,7 @@ func loopRoutesRevision(fb *config.Fallbacks) string {
 	h := sha256.New()
 	for _, c := range fb.Candidates {
 		enter := routePlanTakeoverForAgent(c.Agent)
-		_, _ = io.WriteString(h, c.ID+"\x00"+c.Provider+"\x00"+c.Agent.Model()+"\x00"+agentEffort(c.Agent)+"\x00"+c.Group+"\x00"+enter+"\x00"+strconv.FormatFloat(c.SwitchAt, 'f', -1, 64)+"\x00")
+		_, _ = io.WriteString(h, c.ID+"\x00"+c.Provider+"\x00"+c.Agent.Model()+"\x00"+c.Agent.Effort()+"\x00"+c.Group+"\x00"+enter+"\x00"+strconv.FormatFloat(c.SwitchAt, 'f', -1, 64)+"\x00")
 		if c.Disabled {
 			_, _ = io.WriteString(h, "1\n")
 		} else {
@@ -904,7 +904,7 @@ func buildLoopRoutePlanInput(entries []registry.Entry, loopKey string, accts map
 		Group:        primaryCand.Agent.Group,
 		Host:         routePlanHostLabel(primaryCand.Agent.Adapter),
 		Model:        primaryCand.Agent.Model(),
-		Effort:       agentEffort(primaryCand.Agent),
+		Effort:       primaryCand.Agent.Effort(),
 		Takeover:     routePlanTakeoverForAgent(primaryCand.Agent),
 		Probe:        routeplan.ProbeState{Status: routeplan.ProbeNone},
 		Health:       routeplan.HealthOK,
@@ -954,7 +954,7 @@ func buildLoopRoutePlanInput(entries []registry.Entry, loopKey string, accts map
 				Group:        c.Agent.Group,
 				Host:         routePlanHostLabel(c.Agent.Adapter),
 				Model:        c.Agent.Model(),
-				Effort:       agentEffort(c.Agent),
+				Effort:       c.Agent.Effort(),
 				Takeover:     routePlanTakeoverForAgent(c.Agent),
 				Probe:        routeplan.ProbeState{Status: routeplan.ProbeNone},
 				Health:       routeplan.HealthOK,

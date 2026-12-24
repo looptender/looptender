@@ -325,3 +325,40 @@ func waitForTurn(t *testing.T, h *Headless) {
 		}
 	}
 }
+
+func capCrossed(session string, total float64, models ...standInModel) string {
+	return strings.Replace(standInResult(session, total, 0, models...), `"subtype":"success"`, `"subtype":"error_max_budget_usd","is_error":true,"terminal_reason":"budget_exhausted"`, 1)
+}
+
+func TestATurnWhoseFirstRequestCrossesItsCapCountsItsCost(t *testing.T) {
+	c := newStandInClaude(t)
+	wantSpend(t, "a new session", c.turn(t, capCrossed(sessionA, 0.4, listed(1200, 0.4)), 1), 0.4, decide.PriceListed, decide.CountedFirstTurn)
+	wantSpend(t, "the turn after it", c.turn(t, standInResult(sessionA, 0.61, 100, listed(1300, 0.61)), 0), 0.21, decide.PriceListed, decide.CountedDifference)
+	wantSpend(t, "a resumed session", c.turn(t, capCrossed(sessionA, 1.01, listed(2500, 1.01)), 1), 0.4, decide.PriceListed, decide.CountedDifference)
+	wantSpend(t, "a total that did not grow", c.turn(t, capCrossed(sessionA, 1.01, listed(2500, 1.01)), 1), 1.01, decide.PriceListed, decide.CountedTotalNotConfirmed)
+	wantSpend(t, "tokens that did not grow", c.turn(t, capCrossed(sessionA, 1.5, listed(2500, 1.5)), 1), 1.5, decide.PriceListed, decide.CountedTotalNotConfirmed)
+	wantSpend(t, "another session", c.turn(t, capCrossed(sessionB, 0.4, listed(9000, 0.4)), 1), 0.4, decide.PriceListed, decide.CountedTotalNotConfirmed)
+	c.version = "2.1.347 (Claude Code)"
+	wantSpend(t, "a version not checked", c.turn(t, capCrossed(sessionB, 0.8, listed(9900, 0.8)), 1), 0.8, decide.PriceListed, decide.CountedVersionNotChecked)
+	wantSpend(t, "a guessed price", newStandInClaude(t).turn(t, capCrossed(sessionA, 0.4, standInModel{"example-model", 1200, 0.4, "unknown"}), 1), 0.4, decide.PriceGuessed, decide.CountedFirstTurn)
+	for name, result := range map[string]string{
+		"no token counts at all": capCrossed(sessionA, 0.4, listed(0, 0.4)),
+		"no cost":                capCrossed(sessionA, 0, listed(1200, 0)),
+		"another ending":         strings.Replace(capCrossed(sessionA, 0.4, listed(1200, 0.4)), "error_max_budget_usd", "error_max_turns", 1),
+	} {
+		if s := newStandInClaude(t).turn(t, result, 1); s.CostUSD != nil || s.NoUsage != decide.NoUsageAfterError {
+			t.Errorf("%s: %+v", name, s)
+		}
+	}
+}
+
+func TestAnAccountWithoutCreditReadsLikeAnyOtherBadRequest(t *testing.T) {
+	answer := func(text string) Reading {
+		return claudeSpec.Read(Status{ExitCode: 1, Stdout: []byte(`{"type":"result","subtype":"success","is_error":true,"api_error_status":400,"api_error_type":"invalid_request_error","terminal_reason":"api_error","stop_reason":"stop_sequence","session_id":"` + sessionA + `","total_cost_usd":0,"usage":{"input_tokens":0},"modelUsage":{},"result":"` + text + `"}`)})
+	}
+	for _, text := range []string{"Credit balance is too low", "API Error: 400 example message"} {
+		if r := answer(text); r.Class != decide.ErrUnknown || r.Completed || r.NoUsage != "" || r.CostUSD == nil || *r.CostUSD != 0 {
+			t.Errorf("%q: %+v", text, r)
+		}
+	}
+}

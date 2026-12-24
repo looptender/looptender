@@ -233,10 +233,12 @@ never opens the files behind them:
 The lane runs on its route's model and effort. A route stronger than the
 parent's is allowed only when the person confirms it on the review screen
 ([decision 6](#decisions-for-the-owner)). The review asks for the same
-confirmation when it cannot compare the two because it does not recognise a
-Claude model's name. A successor started from a lane's checkpoint is a lane of
-the same parent, so its review asks by the same comparison with the parent's
-route.
+confirmation when it cannot compare the two, either because it does not
+recognise a Claude model's name, because both use the same provider and only
+one names a model, or because a Codex route's effort is not stated or cannot be
+read. When neither names a model it compares effort only. A
+successor started from a lane's checkpoint is a lane of the same parent, so its
+review asks by the same comparison with the parent's route.
 
 ## Decisions for the owner
 

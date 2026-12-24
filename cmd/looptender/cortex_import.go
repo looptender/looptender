@@ -38,7 +38,7 @@ var (
 	cortexImportTTY              = func() bool { return isTerminal(os.Stdin) }
 )
 
-const cortexImportQuestion = `Bring this conversation's context into project memory?
+const cortexImportQuestionIntro = `Bring this conversation's context into project memory?
 
   The agent in this conversation writes what a new session would need:
   decisions you made (with your words and the date), standing rules,
@@ -46,9 +46,9 @@ const cortexImportQuestion = `Bring this conversation's context into project mem
   excerpts, secrets or personal details. You review each item before
   any of it is saved.
 
-  Cost: about one ordinary turn of this conversation on your current
-  route. Nothing else reads this conversation.
+`
 
+const cortexImportQuestionChoices = `
   1. Yes, this conversation
   2. Not now (you can run it later: looptender cortex import)
 `
@@ -266,8 +266,9 @@ func cortexImportRequest(e env, cfgPath string, yes, asJSON bool) int {
 		e.errf("cortex import refused, nothing requested: %v", err)
 		return exitFailed
 	}
+	cost := importCostEstimate(l, now)
 	if !yes {
-		fmt.Fprint(e.stdout, cortexImportQuestion+"\nChoose 1-2 ["+cortexImportDefaultChoice+"]: ")
+		fmt.Fprint(e.stdout, cortexImportQuestion(cost)+"\nChoose 1-2 ["+cortexImportDefaultChoice+"]: ")
 		line, _ := bufio.NewReader(cortexImportStdin).ReadString('\n')
 		choice := strings.TrimSpace(line)
 		if choice == "" {
@@ -283,7 +284,7 @@ func cortexImportRequest(e env, cfgPath string, yes, asJSON bool) int {
 			return exitUsage
 		}
 	}
-	return saveImportRequest(e, l, now, asJSON)
+	return saveImportRequest(e, l, now, cost, asJSON)
 }
 
 var errImportBusy = errors.New("the loop's control record is being changed; try again")
@@ -404,7 +405,7 @@ func importConversation(l importLoop) (string, string) {
 	return target, ""
 }
 
-func saveImportRequest(e env, l importLoop, now time.Time, asJSON bool) int {
+func saveImportRequest(e env, l importLoop, now time.Time, cost contextimport.CostEstimate, asJSON bool) int {
 	runID, err := recordImportRequest(l, now)
 	if errors.Is(err, errImportBusy) {
 		e.errf("cortex import: the loop's control record is being changed; nothing requested, try again")
@@ -416,9 +417,10 @@ func saveImportRequest(e env, l importLoop, now time.Time, asJSON bool) int {
 	}
 	if asJSON {
 		return encodeImportJSON(e, struct {
-			Outcome string `json:"outcome"`
-			RunID   string `json:"runId"`
-		}{"requested", runID})
+			Outcome      string                     `json:"outcome"`
+			RunID        string                     `json:"runId"`
+			CostEstimate contextimport.CostEstimate `json:"costEstimate"`
+		}{"requested", runID, cost})
 	}
 	fmt.Fprintf(e.stdout, "Requested: the next full wake of loop %s asks its conversation to write proposals (import %s). Review them with looptender cortex import review.\n", l.cfg.Loop.Name, runID)
 	return exitOK
@@ -477,23 +479,52 @@ func readImportProposals(dir string) ([]contextimport.Proposal, error) {
 	return out, nil
 }
 
-func importMemory(memDir string) ([]cortexrecall.File, map[string]bool) {
-	files, _, err := acquireCortexRecall(memDir)
-	if err != nil {
-		return nil, nil
-	}
-	ids := map[string]bool{}
-	for _, f := range files {
-		if !cortexrecords.HasRecordFence(f.Content) {
-			continue
+type importMemory struct {
+	searched []cortexrecall.File
+	records  []cortexrecords.MarkdownFile
+	ids      map[string]bool
+	read     contextimport.MemoryRead
+}
+
+func readImportMemory(memDir string) importMemory {
+	m := importMemory{ids: map[string]bool{}}
+	searchedBytes, recordBytes := 0, 0
+	skipped, err := walkCortexMarkdown(memDir, func(p, rel string) error {
+		data, err := readCortexRecordFile(p, cortexrecords.MaxFileBytes)
+		if err != nil {
+			if info, serr := os.Lstat(p); serr == nil && info.Mode().IsRegular() && info.Size() > cortexrecords.MaxFileBytes {
+				m.read.TooLarge++
+			} else {
+				m.read.Unread++
+			}
+			return nil
 		}
-		if r, err := cortexrecords.Evaluate([]cortexrecords.MarkdownFile{{RelativePath: f.Path, Content: f.Content}}); err == nil {
-			for _, rec := range r.Records {
-				ids[rec.ID] = true
+		if cortexrecords.HasRecordFence(data) {
+			f := cortexrecords.MarkdownFile{RelativePath: rel, Content: data}
+			if len(m.records) <= cortexrecords.MaxFiles && recordBytes <= cortexrecords.MaxTotalBytes {
+				recordBytes += len(data)
+				m.records = append(m.records, f)
+			}
+			if r, err := cortexrecords.Evaluate([]cortexrecords.MarkdownFile{f}); err == nil {
+				for _, rec := range r.Records {
+					m.ids[rec.ID] = true
+				}
 			}
 		}
-	}
-	return files, ids
+		switch {
+		case len(data) > cortexrecall.MaxFileBytes || searchedBytes+len(data) > cortexrecall.MaxTotalBytes:
+			m.read.OverBytes++
+		case len(m.searched) == cortexrecall.MaxFiles:
+			m.read.OverFiles++
+		default:
+			searchedBytes += len(data)
+			m.searched = append(m.searched, cortexrecall.File{Path: rel, Content: data})
+		}
+		return nil
+	})
+	m.read.Unread += skipped
+	m.read.Failed = err != nil
+	return m
 }
 
 func importReviewDir(l importLoop) (string, error) {
@@ -576,8 +607,8 @@ func computeImportCheck(l importLoop, runID string, override map[string][]byte) 
 			props[i].Content = b
 		}
 	}
-	mem, ids := importMemory(l.memDir)
-	return contextimport.Check(contextimport.CheckInput{Proposals: props, Memory: mem, MemoryIDs: ids, Rejected: importRejectedBefore(l, runID), SourceRef: importExpectedSource(l, runID, rv)}), len(props), nil
+	mem := readImportMemory(l.memDir)
+	return contextimport.Check(contextimport.CheckInput{Proposals: props, Memory: mem.searched, Records: mem.records, MemoryIDs: mem.ids, Read: mem.read, Rejected: importRejectedBefore(l, runID), SourceRef: importExpectedSource(l, runID, rv)}), len(props), nil
 }
 
 func cortexImportCheck(e env, cfgPath, run string, done, compacted, asJSON bool) int {
@@ -643,6 +674,7 @@ func cortexImportCheck(e env, cfgPath, run string, done, compacted, asJSON bool)
 				fmt.Fprintf(e.stdout, "  rejected %s: %s\n", f.Name, strings.Join(f.Reasons, ", "))
 			}
 		}
+		printImportUnread(e, res)
 		if done {
 			fmt.Fprintln(e.stdout, "Manifest written. Fix or remove rejected proposals and run done again if you can; the person reviews the rest. Then continue the task.")
 		}
@@ -670,6 +702,10 @@ func cortexImportReview(e env, cfgPath, run, accept, edit, reject, digest string
 				run = v.RunID
 				break
 			}
+		}
+		if run == "" && (accept != "" || edit != "" || acceptRemaining) {
+			e.errf("cortex import review refused, nothing written: no import has a proposal left to review; name one with --run")
+			return exitFailed
 		}
 		if run == "" {
 			if asJSON {
@@ -716,11 +752,12 @@ func cortexImportReview(e env, cfgPath, run, accept, edit, reject, digest string
 			return exitFailed
 		}
 		rv, _ := readImportReview(l, run)
+		existing := importExisting(l.memDir, &check)
 		if asJSON {
-			return encodeImportJSON(e, importReviewView(run, check, rv, importExisting(l.memDir), now))
+			return encodeImportJSON(e, importReviewView(run, check, rv, existing, now))
 		}
 		m, _ := readImportManifest(dir)
-		printImportReview(e, run, m, check, rv, importExisting(l.memDir), now)
+		printImportReview(e, run, m, check, rv, existing, now)
 		return exitOK
 	}
 	if edit != "" {
@@ -741,6 +778,9 @@ func editImportProposal(l importLoop, run, name string, now time.Time) (importRe
 	}
 	if err != nil {
 		return importReviewOutcome{}, errImportStagingUnread
+	}
+	if check.AcceptRefused() {
+		return importReviewOutcome{}, importReviewRefusal{contextimport.ErrMemoryUnread}
 	}
 	f, ok := importFinding(check, name)
 	if !ok || f.Rendered == nil {
@@ -781,7 +821,8 @@ func editImportProposal(l importLoop, run, name string, now time.Time) (importRe
 		return importReviewOutcome{}, errImportStagingUnread
 	}
 	rv, _ := readImportReview(l, run)
-	plan, err := contextimport.PlanFor(shown, rv, contextimport.ReviewRequest{Person: true, Action: contextimport.ActionAccept, Name: name, Edited: true, Existing: importExisting(l.memDir), Now: now})
+	existing := importExisting(l.memDir, &shown)
+	plan, err := contextimport.PlanFor(shown, rv, contextimport.ReviewRequest{Person: true, Action: contextimport.ActionAccept, Name: name, Edited: true, Existing: existing, Now: now})
 	if err != nil {
 		return importReviewOutcome{}, importReviewRefusal{err}
 	}
@@ -856,12 +897,14 @@ type importReviewOutcome struct {
 	failed  error
 }
 
-func importExisting(memDir string) map[string]bool {
+func importExisting(memDir string, check *contextimport.CheckResult) map[string]bool {
 	existing := map[string]bool{}
-	if entries, err := os.ReadDir(memDir); err == nil {
-		for _, de := range entries {
-			existing[de.Name()] = true
-		}
+	entries, err := os.ReadDir(memDir)
+	if err != nil && !check.AcceptRefused() {
+		check.Unread = append(contextimport.MemoryRead{Failed: true}.Describe(), check.Unread...)
+	}
+	for _, de := range entries {
+		existing[de.Name()] = true
 	}
 	return existing
 }
@@ -890,7 +933,8 @@ func reviewImportRun(l importLoop, run, action, target string, person bool, want
 	if rv.SourceRef == "" {
 		rv.SourceRef = importExpectedSource(l, run, rv)
 	}
-	ds, err := contextimport.DecideReview(check, rv, contextimport.ReviewRequest{Person: person, Action: action, Name: target, Edited: override != nil, Want: want, Existing: importExisting(l.memDir), Now: now})
+	existing := importExisting(l.memDir, &check)
+	ds, err := contextimport.DecideReview(check, rv, contextimport.ReviewRequest{Person: person, Action: action, Name: target, Edited: override != nil, Want: want, Existing: existing, Now: now})
 	if err != nil {
 		return importReviewOutcome{}, importReviewRefusal{err}
 	}
@@ -905,8 +949,10 @@ func reviewImportRun(l importLoop, run, action, target string, person bool, want
 		}
 		notes = append(notes, cortexrecords.MarkdownFile{RelativePath: d.Name, Content: f.Rendered})
 	}
-	if len(notes) > 0 && !importKeepsMemoryValid(l.memDir, notes) {
-		return importReviewOutcome{}, importReviewRefusal{errImportBreaksMemory}
+	if len(notes) > 0 {
+		if err := importMemoryRefusal(l.memDir, notes); err != nil {
+			return importReviewOutcome{}, importReviewRefusal{err}
+		}
 	}
 	out := importReviewOutcome{decided: len(ds)}
 	for _, d := range ds {
@@ -928,19 +974,30 @@ func reviewImportRun(l importLoop, run, action, target string, person bool, want
 	return out, nil
 }
 
-func importKeepsMemoryValid(memDir string, notes []cortexrecords.MarkdownFile) bool {
-	mem, _ := importMemory(memDir)
-	files := make([]cortexrecords.MarkdownFile, 0, len(mem)+len(notes))
-	for _, m := range mem {
+func importMemoryRefusal(memDir string, notes []cortexrecords.MarkdownFile) error {
+	mem := readImportMemory(memDir)
+	if !mem.read.Complete() {
+		return contextimport.ErrMemoryUnread
+	}
+	files := make([]cortexrecords.MarkdownFile, 0, len(mem.searched))
+	for _, m := range mem.searched {
 		files = append(files, cortexrecords.MarkdownFile{RelativePath: m.Path, Content: m.Content})
 	}
-	if _, err := cortexrecords.Evaluate(files); err != nil {
-		var r *cortexrecords.RefusalError
-		return errors.As(err, &r) && (r.Code == cortexrecords.RefusalInputBound || r.Code == cortexrecords.RefusalRecordBound)
+	if _, err := cortexrecords.Evaluate(files); err != nil && !importOverRecordBound(err) {
+		return errImportBreaksMemory
 	}
-	_, err := cortexrecords.Evaluate(append(files, notes...))
+	if _, err := cortexrecords.Evaluate(mem.records); err != nil {
+		return nil
+	}
+	if _, err := cortexrecords.Evaluate(append(mem.records, notes...)); err != nil && !importOverRecordBound(err) {
+		return errImportBreaksMemory
+	}
+	return nil
+}
+
+func importOverRecordBound(err error) bool {
 	var r *cortexrecords.RefusalError
-	return err == nil || (errors.As(err, &r) && (r.Code == cortexrecords.RefusalInputBound || r.Code == cortexrecords.RefusalRecordBound))
+	return errors.As(err, &r) && (r.Code == cortexrecords.RefusalInputBound || r.Code == cortexrecords.RefusalRecordBound)
 }
 
 func importIndexLine(check contextimport.CheckResult, name string) string {
@@ -989,6 +1046,7 @@ func cortexImportInteractive(e env, l importLoop, run string) int {
 	if m.Compacted {
 		fmt.Fprintln(e.stdout, "This conversation was compacted; older context may be missing.")
 	}
+	told := ""
 	for {
 		check, _, err := computeImportCheck(l, run, nil)
 		if errors.Is(err, errImportUnrequested) {
@@ -1001,12 +1059,16 @@ func cortexImportInteractive(e env, l importLoop, run string) int {
 		}
 		rv, _ := readImportReview(l, run)
 		rest := contextimport.Remaining(check, rv)
+		now := cortexImportNow().UTC()
+		existing := importExisting(l.memDir, &check)
+		if text := check.UnreadText(); text != told {
+			printImportUnread(e, check)
+			told = text
+		}
 		if len(rest) == 0 {
 			fmt.Fprintln(e.stdout, "Nothing left to review in import "+run+".")
 			return exitOK
 		}
-		now := cortexImportNow().UTC()
-		existing := importExisting(l.memDir)
 		f := rest[0]
 		fmt.Fprintf(e.stdout, "\n%d left. ", len(rest))
 		printImportFinding(e, f)
@@ -1016,6 +1078,9 @@ func cortexImportInteractive(e env, l importLoop, run string) int {
 		if len(rv.Dispositions) > 0 {
 			allWant = importPlanDigest(check, rv, contextimport.ActionAcceptRemaining, "", existing, now)
 			opts = "[a]ccept, [e]dit then accept, [r]eject, accept [A]ll remaining, [q]uit"
+		}
+		if check.AcceptRefused() {
+			opts = "[r]eject, [q]uit"
 		}
 		fmt.Fprintf(e.stdout, "%s: ", opts)
 		line, err := in.ReadString('\n')
@@ -1041,6 +1106,12 @@ func cortexImportInteractive(e env, l importLoop, run string) int {
 		if code := reportImportReview(e, out, err, false); code != exitOK && choice != "e" {
 			return code
 		}
+	}
+}
+
+func printImportUnread(e env, check contextimport.CheckResult) {
+	if text := check.UnreadText(); text != "" {
+		fmt.Fprintln(e.stdout, text)
 	}
 }
 
@@ -1104,6 +1175,7 @@ func printImportReview(e env, run string, m contextimport.Manifest, check contex
 	if m.Compacted {
 		fmt.Fprintln(e.stdout, "This conversation was compacted; older context may be missing.")
 	}
+	printImportUnread(e, check)
 	for _, f := range check.Findings {
 		state := f.Status
 		if d, ok := rv.Of(f.Name); ok {

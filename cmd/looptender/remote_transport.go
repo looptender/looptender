@@ -63,8 +63,7 @@ func newRemoteNode(state, authKey string) *tsnet.Server {
 }
 
 func remoteNodeName() string {
-	h, _ := os.Hostname()
-	h = strings.ToLower(strings.SplitN(h, ".", 2)[0])
+	h := strings.ToLower(strings.SplitN(deviceName(), ".", 2)[0])
 	h = strings.Trim(remoteHostnameSafe.ReplaceAllString(h, "-"), "-")
 	if h == "" {
 		return "looptender"

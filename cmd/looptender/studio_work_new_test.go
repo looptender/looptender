@@ -21,6 +21,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/state"
 )
 
 type studioWorkTestEnv struct {
@@ -383,7 +384,7 @@ routes:
 	}
 }
 
-func TestStudioWorkNewFableAndUnrecognisedLanesAsk(t *testing.T) {
+func TestStudioWorkNewFableUnrecognisedAndUnnamedLanesAsk(t *testing.T) {
 	for _, tc := range []struct {
 		name, model, parent, warning string
 	}{
@@ -391,6 +392,7 @@ func TestStudioWorkNewFableAndUnrecognisedLanesAsk(t *testing.T) {
 		{"fable_under_sonnet", "claude-fable-5-2", "claude-sonnet-5-6", "stronger model"},
 		{"fable_under_haiku", "claude-fable-5-2", "claude-haiku-5-5", "stronger model"},
 		{"unrecognised_under_opus", "claude-example-9", "claude-opus-5-6", "does not recognise claude-example-9"},
+		{"named_under_unnamed", "claude-opus-5-6", "", "because the parent loop names no model"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := newStudioWorkTestEnv(t, tc.parent, "high", 2, 6)
@@ -664,6 +666,28 @@ func TestStudioWorkNewBoundsHoldsDriftAndUnknownOutcome(t *testing.T) {
 		}
 	})
 
+	t.Run("damaged_usage_limit_refused", func(t *testing.T) {
+		env := newStudioWorkTestEnv(t, "claude-opus-5-5", "high", 2, 6)
+		w := env.post(studioWorkNewPrepare, studioWorkNewPrepareRequest{
+			Parent: env.parentKey, ID: "limit-lane", Repo: env.repo, Branch: "cb/limit", Brief: "Fictional brief.",
+		}, env.formToken(), env.session)
+		var prep studioWorkNewReply
+		_ = json.Unmarshal(w.Body.Bytes(), &prep)
+		path := filepath.Join(env.entry.StateDir, state.UsageLimitFileName)
+		if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		wc := env.post(studioWorkNewConfirm, studioWorkNewConfirmRequest{Action: studioWorkNewAction}, prep.Preview.Form, env.session)
+		var conf studioWorkNewReply
+		if err := json.Unmarshal(wc.Body.Bytes(), &conf); err != nil || conf.Result == nil || conf.Result.Outcome != "refused" || !strings.Contains(conf.Result.Text, state.UsageLimitFileName) {
+			t.Fatalf("expected a refusal naming the record, got %d %s", wc.Code, wc.Body.String())
+		}
+		f, _, err := nativelane.Load(env.entry.StateDir)
+		if kept, rerr := os.ReadFile(path); err != nil || len(f.Lanes) != 0 || rerr != nil || string(kept) != "{" {
+			t.Fatalf("lanes %+v %v, record %q %v", f.Lanes, err, kept, rerr)
+		}
+	})
+
 	t.Run("unknown_outcome_holds_slot", func(t *testing.T) {
 		env := newStudioWorkTestEnv(t, "claude-opus-5-5", "high", 1, 6)
 		env.startErr = errors.New("runner start failed")
@@ -767,7 +791,30 @@ func TestStudioRouteStrongerThan(t *testing.T) {
 		{"unrecognised_parent", studioRouteSpec{Model: "claude-opus-5-6"}, studioRouteSpec{Model: "claude-example-9"}, true},
 		{"unrecognised_equal", studioRouteSpec{Model: "claude-example-9", Effort: "medium"}, studioRouteSpec{Model: "Claude-Example-9", Effort: "medium"}, false},
 		{"unrecognised_equal_higher_effort", studioRouteSpec{Model: "claude-example-9", Effort: "high"}, studioRouteSpec{Model: "claude-example-9", Effort: "medium"}, true},
-		{"unnamed_lane_model", studioRouteSpec{Provider: "claude-code"}, studioRouteSpec{Provider: "claude-code", Model: "claude-opus-5-6"}, false},
+		{"unnamed_lane_model", studioRouteSpec{Provider: "claude-code"}, studioRouteSpec{Provider: "claude-code", Model: "claude-opus-5-6"}, true},
+		{"unnamed_parent_model", studioRouteSpec{Provider: "claude-code", Model: "claude-haiku-5-5", Effort: "low"}, studioRouteSpec{Provider: "claude-code", Effort: "high"}, true},
+		{"unnamed_parent_model_codex", studioRouteSpec{Provider: "codex", Model: "gpt-example"}, studioRouteSpec{Provider: "codex"}, true},
+		{"both_unnamed_same_route", studioRouteSpec{Provider: "claude-code", Effort: "high"}, studioRouteSpec{Provider: "claude-code", Effort: "high"}, false},
+		{"both_unnamed_without_effort", studioRouteSpec{Provider: "codex"}, studioRouteSpec{Provider: "codex"}, false},
+		{"both_unnamed_higher_effort", studioRouteSpec{Provider: "claude-code", Effort: "high"}, studioRouteSpec{Provider: "claude-code", Effort: "medium"}, true},
+		{"both_unnamed_lower_effort", studioRouteSpec{Provider: "claude-code", Effort: "low"}, studioRouteSpec{Provider: "claude-code", Effort: "medium"}, false},
+		{"unnamed_lane_other_provider", studioRouteSpec{Provider: "codex"}, studioRouteSpec{Provider: "claude-code", Model: "claude-opus-5-6"}, false},
+		{"unnamed_parent_other_provider", studioRouteSpec{Provider: "claude-code", Model: "claude-opus-5-6"}, studioRouteSpec{Provider: "codex"}, false},
+		{"both_unnamed_other_provider", studioRouteSpec{Provider: "claude-code", Effort: "high"}, studioRouteSpec{Provider: "codex", Effort: "low"}, false},
+		{"unnamed_parent_unknown_provider", studioRouteSpec{Provider: "claude-code", Model: "claude-opus-5-6"}, studioRouteSpec{}, false},
+		{"codex_higher_effort", studioRouteSpec{Provider: "codex", Model: "gpt-example", Effort: "high"}, studioRouteSpec{Provider: "codex", Model: "gpt-example", Effort: "medium"}, true},
+		{"codex_lower_effort", studioRouteSpec{Provider: "codex", Model: "gpt-example", Effort: "low"}, studioRouteSpec{Provider: "codex", Model: "gpt-example", Effort: "medium"}, false},
+		{"codex_equal_effort", studioRouteSpec{Provider: "codex", Model: "gpt-example", Effort: "high"}, studioRouteSpec{Provider: "codex", Model: "gpt-example", Effort: "high"}, false},
+		{"codex_equal_effort_off_the_scale", studioRouteSpec{Provider: "codex", Model: "gpt-example", Effort: "ultra"}, studioRouteSpec{Provider: "codex", Model: "gpt-example", Effort: "ultra"}, false},
+		{"codex_effort_off_the_scale", studioRouteSpec{Provider: "codex", Model: "gpt-example", Effort: "ultra"}, studioRouteSpec{Provider: "codex", Model: "gpt-example", Effort: "high"}, true},
+		{"codex_unstated_lane_effort", studioRouteSpec{Provider: "codex", Model: "gpt-example"}, studioRouteSpec{Provider: "codex", Model: "gpt-example", Effort: "high"}, true},
+		{"codex_unstated_parent_effort", studioRouteSpec{Provider: "codex", Model: "gpt-example", Effort: "low"}, studioRouteSpec{Provider: "codex", Model: "gpt-example"}, true},
+		{"codex_both_efforts_unstated", studioRouteSpec{Provider: "codex", Model: "gpt-example"}, studioRouteSpec{Provider: "codex", Model: "gpt-example"}, false},
+		{"codex_unread_lane_effort", studioRouteSpec{Provider: "codex", Model: "gpt-example", Effort: "low", Unread: "a"}, studioRouteSpec{Provider: "codex", Model: "gpt-example", Effort: "high"}, true},
+		{"codex_same_unread_effort", studioRouteSpec{Provider: "codex", Model: "gpt-example", Unread: "a"}, studioRouteSpec{Provider: "codex", Model: "gpt-example", Unread: "a"}, false},
+		{"codex_different_unread_efforts", studioRouteSpec{Provider: "codex", Model: "gpt-example", Unread: "a"}, studioRouteSpec{Provider: "codex", Model: "gpt-example", Unread: "b"}, true},
+		{"codex_weaker_model", studioRouteSpec{Provider: "codex", Model: "gpt-example-mini", Effort: "high"}, studioRouteSpec{Provider: "codex", Model: "gpt-example", Effort: "low"}, false},
+		{"claude_unstated_parent_effort", studioRouteSpec{Provider: "claude-code", Model: "claude-opus-5-6", Effort: "high"}, studioRouteSpec{Provider: "claude-code", Model: "claude-opus-5-6"}, false},
 		{"other_provider_parent", studioRouteSpec{Model: "claude-example-9"}, studioRouteSpec{Provider: "codex", Model: "gpt-example"}, false},
 	}
 	for _, tc := range cases {

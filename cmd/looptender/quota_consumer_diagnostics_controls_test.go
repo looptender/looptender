@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -54,6 +56,30 @@ func TestAccountQuotaConsumerDiagnostics(t *testing.T) {
 		}
 		t.Log(r.String())
 	})
+	t.Run("slow-start", func(t *testing.T) {
+		delay := 8 * time.Second
+		delayNodeStart(t, delay)
+		r := runQuotaConsumer(context.Background(), executable, `require('node:assert/strict').equal(2+2,4);`, nil)
+		if !r.passed() || r.StoppedDuring != "none" || r.EntryElapsed < delay {
+			t.Fatalf("slow start not tolerated: %s", r)
+		}
+		t.Log(r.String())
+	})
+	t.Run("start-hang", func(t *testing.T) {
+		delayNodeStart(t, time.Minute)
+		r := runQuotaConsumerWithin(context.Background(), executable, "", nil, 500*time.Millisecond, quotaConsumerDeadline)
+		if r.passed() || !r.Started || !r.Settled || r.ZeroExit || r.Entry || r.Context != "deadline_exceeded" || r.StoppedDuring != "start" {
+			t.Fatalf("start hang not distinguished: %s", r)
+		}
+		t.Log(r.String())
+	})
+	t.Run("script-hang", func(t *testing.T) {
+		r := runQuotaConsumerWithin(context.Background(), executable, `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,60000);`, nil, quotaConsumerStartLimit, 500*time.Millisecond)
+		if r.passed() || !r.Started || !r.Settled || r.ZeroExit || !r.Entry || r.Complete || r.Context != "deadline_exceeded" || r.StoppedDuring != "script" {
+			t.Fatalf("script hang not distinguished: %s", r)
+		}
+		t.Log(r.String())
+	})
 	t.Run("pre-canceled", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
@@ -97,6 +123,16 @@ func TestAccountQuotaConsumerDiagnostics(t *testing.T) {
 		}
 		t.Log(r.String())
 	})
+}
+
+func delayNodeStart(t *testing.T, delay time.Duration) {
+	t.Helper()
+	preload := filepath.Join(t.TempDir(), "delay.cjs")
+	source := fmt.Sprintf("Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,%d);\n", delay.Milliseconds())
+	if err := os.WriteFile(preload, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NODE_OPTIONS", fmt.Sprintf("--require %q", filepath.ToSlash(preload)))
 }
 
 func TestAccountQuotaConsumerDiagnosticBounds(t *testing.T) {

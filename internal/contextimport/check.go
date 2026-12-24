@@ -53,7 +53,9 @@ type Proposal struct {
 type CheckInput struct {
 	Proposals []Proposal
 	Memory    []cortexrecall.File
+	Records   []cortexrecords.MarkdownFile
 	MemoryIDs map[string]bool
+	Read      MemoryRead
 	Rejected  map[string]bool
 	SourceRef string
 }
@@ -88,11 +90,12 @@ type Finding struct {
 }
 
 type CheckResult struct {
-	Version  int       `json:"version"`
-	OK       int       `json:"ok"`
-	Rejected int       `json:"rejected"`
-	Bytes    int       `json:"bytes"`
-	Findings []Finding `json:"findings"`
+	Version  int            `json:"version"`
+	OK       int            `json:"ok"`
+	Rejected int            `json:"rejected"`
+	Bytes    int            `json:"bytes"`
+	Findings []Finding      `json:"findings"`
+	Unread   []MemoryUnread `json:"unread,omitempty"`
 }
 
 func Digest(kind, claim string) string {
@@ -116,7 +119,7 @@ func Render(rec cortexrecords.Record) ([]byte, error) {
 func Check(in CheckInput) CheckResult {
 	props := append([]Proposal(nil), in.Proposals...)
 	sort.Slice(props, func(i, j int) bool { return props[i].Name < props[j].Name })
-	res := CheckResult{Version: Version}
+	res := CheckResult{Version: Version, Unread: in.Read.Describe()}
 	recs := make([]*cortexrecords.Record, len(props))
 	findings := make([]Finding, len(props))
 	total := 0
@@ -210,7 +213,7 @@ func checkRun(in CheckInput, recs []*cortexrecords.Record, findings []Finding) {
 		if changed {
 			continue
 		}
-		if code, id := evaluateTogether(in.Memory, recs, findings); code != "" {
+		if code, id := evaluateTogether(in.Records, recs, findings); code != "" {
 			i, found := byID[id]
 			if !found {
 				for j := range recs {
@@ -227,11 +230,8 @@ func checkRun(in CheckInput, recs []*cortexrecords.Record, findings []Finding) {
 	groupFindings(recs, findings)
 }
 
-func evaluateTogether(memory []cortexrecall.File, recs []*cortexrecords.Record, findings []Finding) (string, string) {
-	var files []cortexrecords.MarkdownFile
-	for _, m := range memory {
-		files = append(files, cortexrecords.MarkdownFile{RelativePath: m.Path, Content: m.Content})
-	}
+func evaluateTogether(memory []cortexrecords.MarkdownFile, recs []*cortexrecords.Record, findings []Finding) (string, string) {
+	files := append([]cortexrecords.MarkdownFile(nil), memory...)
 	if _, err := cortexrecords.Evaluate(files); err != nil {
 		return "", ""
 	}

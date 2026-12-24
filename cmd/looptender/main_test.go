@@ -357,18 +357,27 @@ func TestCIWaitAndNetRetryCommands(t *testing.T) {
 	sha := strings.Repeat("a", 40)
 	gh := filepath.Join(dir, "gh")
 	write(t, gh, `#!/bin/sh
-case "$1 $2" in
-"pr view")  echo '{"headRefName":"cb/example","headRefOid":"`+sha+`"}' ;;
-"run list") echo '[{"databaseId":3,"headSha":"`+sha+`","status":"completed","conclusion":"success","workflowName":"Checks"}]' ;;
-"run view") echo '{"jobs":[{"name":"Build and test","conclusion":"success"}]}' ;;
+if [ ! -e "`+filepath.Join(dir, "limited")+`" ]; then
+  : > "`+filepath.Join(dir, "limited")+`"
+  printf 'HTTP/2.0 429 Too Many Requests\nRetry-After: 1\r\n\r\n{}'
+  exit 1
+fi
+printf 'HTTP/2.0 200 OK\nContent-Type: application/json\r\n\r\n'
+case "$*" in
+*/jobs*) echo '{"total_count":1,"jobs":[{"name":"Build and test","conclusion":"success"}]}' ;;
+*/actions/runs*) echo '{"workflow_runs":[{"id":3,"head_sha":"`+sha+`","status":"completed","conclusion":"success","name":"Checks"}]}' ;;
+*/pulls/7) echo '{"head":{"ref":"cb/example","sha":"`+sha+`"}}' ;;
 esac
 `, 0o755)
-	var out bytes.Buffer
-	code := run(context.Background(), []string{"ci-wait", "--repo", "example-org/example-app", "--pr", "7", "--gh", gh}, &out, io.Discard)
-	if code != 0 || !strings.Contains(out.String(), "Build and test: success") {
-		t.Errorf("ci-wait: %d %s", code, out.String())
-	}
 	t.Setenv("LOOPTENDER_NET_PROBE", "true")
+	var out, progress bytes.Buffer
+	code := run(context.Background(), []string{"ci-wait", "--repo", "example-org/example-app", "--pr", "7", "--interval", "1ms", "--gh", gh}, &out, &progress)
+	if code != 0 || !strings.Contains(out.String(), "Build and test: success") {
+		t.Errorf("ci-wait: %d %s %s", code, out.String(), progress.String())
+	}
+	if !strings.Contains(progress.String(), "ci-wait: GitHub's API rate limit was reached; waiting until ") {
+		t.Errorf("ci-wait did not say it was waiting for the limit: %s", progress.String())
+	}
 	if code := run(context.Background(), []string{"net-retry", "--", "/bin/sh", "-c", "exit 4"}, io.Discard, io.Discard); code != 4 {
 		t.Errorf("net-retry exit = %d", code)
 	}

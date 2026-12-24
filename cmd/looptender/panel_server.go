@@ -30,6 +30,15 @@ const (
 	panelMaxOpenings = 16
 )
 
+const classicOpenKey = "classic"
+
+func classicOpeningKey(page string) string {
+	if page == "" {
+		return classicOpenKey
+	}
+	return classicOpenKey + "/" + page
+}
+
 const panelExpiredPage = `<!doctype html>
 <html lang="en">
 <head>
@@ -161,7 +170,10 @@ func panelOpeningKeyValid(key string) bool {
 	if page, ok := strings.CutPrefix(key, studioOpenKey+"/"); ok {
 		return page == studioAccountsPage || studioAccountPageValid(page) || studioWorkPageValid(page) || panelKeyPattern.MatchString(page)
 	}
-	return key == "" || key == studioOpenKey || panelPageKeyValid(key)
+	if page, ok := strings.CutPrefix(key, classicOpenKey+"/"); ok {
+		return panelPageKeyValid(page)
+	}
+	return key == "" || key == studioOpenKey || key == classicOpenKey || panelPageKeyValid(key)
 }
 
 func studioAccountPageValid(page string) bool {
@@ -174,25 +186,31 @@ func studioWorkPageValid(page string) bool {
 	return ok && panelKeyPattern.MatchString(key)
 }
 
-func panelOpeningTarget(pagePath, key string) string {
-	page, studio := strings.CutPrefix(key, studioOpenKey+"/")
-	switch {
-	case key == studioOpenKey:
-		return pagePath + studioPagePrefix
-	case studio && page == studioAccountsPage:
-		return pagePath + studioPagePrefix + studioAccountsPage
-	case studio && studioWorkPageValid(page):
-		return pagePath + studioPagePrefix + studioWorkPage + "?loop=" + strings.TrimPrefix(page, studioWorkPage+"/")
-	case studio && studioAccountPageValid(page):
-		return pagePath + studioPagePrefix + studioAccountsPage + "?account=" + strings.TrimPrefix(page, studioAccountsPage+"/")
-	case studio:
-		return pagePath + studioPagePrefix + "?loop=" + page
-	case strings.HasPrefix(key, "a"):
-		return pagePath + "#/accounts/" + strings.TrimPrefix(key, "a")
-	case key != "":
-		return pagePath + "#/loop/" + key
+func panelOpeningTarget(pagePath, key, accountsDir string) string {
+	if page, ok := strings.CutPrefix(key, classicOpenKey+"/"); ok {
+		if id, account := strings.CutPrefix(page, "a"); account {
+			return pagePath + "#/accounts/" + id
+		}
+		return pagePath + "#/loop/" + page
 	}
-	return pagePath
+	if key == classicOpenKey {
+		return pagePath
+	}
+	page := strings.TrimPrefix(strings.TrimPrefix(key, studioOpenKey), "/")
+	studio := pagePath + studioPagePrefix
+	switch {
+	case page == "":
+		return studio
+	case page == studioAccountsPage:
+		return studio + studioAccountsPage
+	case studioWorkPageValid(page):
+		return studio + studioWorkPage + "?loop=" + strings.TrimPrefix(page, studioWorkPage+"/")
+	case studioAccountPageValid(page):
+		return studio + studioAccountsPage + "?account=" + strings.TrimPrefix(page, studioAccountsPage+"/")
+	case strings.HasPrefix(page, "a"):
+		return studio + studioAccountsPage + "?account=" + panelAccountHandle(accountsDir, strings.TrimPrefix(page, "a"))
+	}
+	return studio + "?loop=" + page
 }
 
 func (s *panelState) mint(key string, asFile bool) (address, file string, err error) {
@@ -612,7 +630,11 @@ func (h *panelHandler) open(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: panelCookieName, Value: session, Path: h.state.pagePath(), HttpOnly: true, SameSite: http.SameSiteStrictMode})
-	target := panelOpeningTarget(h.state.pagePath(), opening.key)
+	accountsDir := panelAccountsDir
+	if h.page != nil && h.page.reader != nil {
+		accountsDir = h.page.reader.accountsDir
+	}
+	target := panelOpeningTarget(h.state.pagePath(), opening.key, accountsDir)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprintf(w, panelOpenedPage, target)
 }

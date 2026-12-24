@@ -184,6 +184,17 @@ def validate_cache_warm(warm, checks):
     minutes = re.search(r'^        timeout-minutes: (\d+)$', save, re.M)
     assert minutes and int(minutes[1]) <= 10, 'the Go cache save needs its own step limit'
     assert GO_CACHE_RESTORE in checks, 'checks must restore what cache warming saves'
+    downloads = jobs['downloads']
+    for name, setting in (('npm', r'^          (?:node-version|cache-dependency-path): .*$'),
+                          ('previous release', r'^          (?:path: .*/rollback-archive|key: rollback-release-.*)$')):
+        wanted = set(re.findall(setting, checks, re.M))
+        assert len(wanted) == 2 and wanted == set(re.findall(setting, downloads, re.M)), f'cache warming must save the {name} cache checks restore'
+    assert '          cache: npm\n' in downloads and '        run: npm ci --no-audit --no-fund\n' in downloads, 'cache warming must fill the npm cache'
+    archive = [s.split('\n', 1)[0] for s in job_steps(downloads)][-4:]
+    assert archive == ['name: Read the pinned previous release', 'name: Restore the checked previous release archive',
+                       'name: Download the previous release if needed, and check it against the pinned checksum',
+                       'name: Save the checked previous release archive'], 'cache warming must check the previous release before saving it'
+    assert "        if: steps.archive-cache.outputs.cache-hit != 'true'\n" in downloads, 'cache warming saves the previous release only when it is missing'
 
 
 def validate_continue_on_error(text):
@@ -293,6 +304,9 @@ def validate(text):
     assert gate and 'if: ${{ !cancelled() }}' in gate[1], 'the required name must gate on every job'
     assert 'fail-fast: false' in gate[1], 'a failing gate must not cancel the other'
     assert 'Build and test (${{ matrix.os }})' in gate[1], 'branch protection requires this name'
+    systems = re.search(r'^        os: \[([^\]]+)\]$', gate[1], re.M)
+    assert systems and GATE.GATES == tuple(f'Build and test ({system})' for system in systems[1].split(', ')), 'ci-gate.py GATES must be the names of the gate jobs'
+    assert f'    name: {GATE.PLAN}\n' in dict(workflow_jobs(text))['plan'], 'ci-gate.py PLAN must be the name of the plan job'
     assert not re.search(r'^        run: go test -race ./cmd/looptender -run', text, re.M), 'unwrapped go test -race -run is not allowed'
     jobs = set(re.findall(r'^  ([a-z][a-z-]*):\n', text.split('\njobs:\n', 1)[1], re.M)) - {'go'}
     needs = re.search(r'^    needs: \[([a-z, -]+)\]$', gate[1], re.M)
@@ -381,6 +395,10 @@ class WorkflowTests(unittest.TestCase):
                 ('go-extra', WARM.replace('      actions: write\n', '      actions: write\n      pull-requests: write\n', 1), 'needs only actions: write'),
                 ('key', WARM.replace(save_key, '${{ github.sha }}', 1), 'save under the key checks restore'),
                 ('fatal', WARM.replace('        continue-on-error: true\n', '', 1), 'cannot fail cache warming'),
+                ('npm-node', WARM.replace('node-version: "22"', 'node-version: "24"', 1), 'must save the npm cache checks restore'),
+                ('npm-empty', WARM.replace('run: npm ci --no-audit --no-fund', 'run: true', 1), 'must fill the npm cache'),
+                ('archive-key', WARM.replace('key: rollback-release-', 'key: previous-release-'), 'must save the previous release cache checks restore'),
+                ('archive-unchecked', WARM.replace('      - name: Download the previous release if needed, and check it against the pinned checksum\n', '      - name: Download nothing\n', 1), 'must check the previous release before saving it'),
                 ('unbounded', WARM.replace('        timeout-minutes: 10\n', '        timeout-minutes: 30\n', 1), 'its own step limit'),
                 ('swift-key', WARM.replace("integrations/macos/Tests/**') }}\n          restore-keys", "integrations/macos/Tests/**', 'go.sum') }}\n          restore-keys", 1), 'build the Swift cache checks restore')):
             with self.subTest(mutation=name), self.assertRaisesRegex(AssertionError, reason):
@@ -497,6 +515,8 @@ class WorkflowTests(unittest.TestCase):
     def test_a_gate_that_forgets_a_job_or_tolerates_failure_is_rejected(self):
         for old, new in (('run: python3 scripts/ci-gate.py', 'run: true'),
                          ('if: ${{ !cancelled() }}', ''),
+                         ('os: [ubuntu-24.04, macos-15]', 'os: [ubuntu-24.04, macos-16]'),
+                         ('name: Plan the run', 'name: Plan'),
                          ('fail-fast: false\n      matrix:\n        os: [ubuntu-24.04, macos-15]', 'matrix:\n        os: [ubuntu-24.04, macos-15]')):
             with self.subTest(old=old), self.assertRaises(AssertionError):
                 validate(WORKFLOW.replace(old, new, 1))

@@ -143,6 +143,7 @@ const (
 	Redirected    Finding = "redirected"
 	SignInNeeded  Finding = "sign_in_needed"
 	CommandFailed Finding = "command_failed"
+	Inconclusive  Finding = "inconclusive"
 )
 
 func (p Probe) Check(ctx context.Context) Finding {
@@ -157,24 +158,41 @@ func (p Probe) Check(ctx context.Context) Finding {
 		cmd := exec.CommandContext(ctx, p.Command[0], p.Command[1:]...)
 		cmd.Env = envvar.WithoutSupervisorSession(os.Environ())
 		cmd.WaitDelay = 2 * time.Second
-		if cmd.Run() != nil {
-			return CommandFailed
-		}
-		return Reached
+		return commandFinding(ctx, cmd.Run())
 	case p.URL != "":
 		return fetch(ctx, p.URL)
 	}
 	if probe := envvar.NetProbe.Get(); probe != "" {
-		if shell(ctx, probe).Run() != nil {
-			return CommandFailed
-		}
-		return Reached
+		return commandFinding(ctx, shell(ctx, probe).Run())
 	}
 	url := envvar.NetProbeURL.Get()
 	if url == "" {
 		url = DefaultURL
 	}
 	return fetch(ctx, url)
+}
+
+const (
+	exitNotExecutable = 126
+	exitNotFound      = 127
+)
+
+func commandFinding(ctx context.Context, err error) Finding {
+	if err == nil {
+		return Reached
+	}
+	if ctx.Err() != nil {
+		return CommandFailed
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return Inconclusive
+	}
+	switch exit.ExitCode() {
+	case -1, exitNotExecutable, exitNotFound:
+		return Inconclusive
+	}
+	return CommandFailed
 }
 
 var client = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -187,8 +205,8 @@ func get(ctx context.Context, url string) bool {
 
 func fetch(ctx context.Context, url string) Finding {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return Unreachable
+	if err != nil || (req.URL.Scheme != "http" && req.URL.Scheme != "https") || req.URL.Host == "" {
+		return Inconclusive
 	}
 	resp, err := client.Do(req)
 	if err != nil {

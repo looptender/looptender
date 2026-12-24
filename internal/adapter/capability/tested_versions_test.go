@@ -84,6 +84,11 @@ func TestEvaluateTestedVersion(t *testing.T) {
 		wantSubstr string
 	}{
 		{"claude tested", "claude", "2.1.341", TestedVersionTested, "2.1.341"},
+		{"claude 2.1.354", "claude", "2.1.354", TestedVersionTested, "2.1.354"},
+		{"claude 2.1.355", "claude", "2.1.355", TestedVersionTested, "2.1.355"},
+		{"claude 2.1.357", "claude", "2.1.357", TestedVersionTested, "2.1.357"},
+		{"claude 2.1.356 not checked", "claude", "2.1.356", TestedVersionOutside, "outside"},
+		{"claude between recorded versions", "claude", "2.1.353", TestedVersionOutside, "outside"},
 		{"claude outside", "claude", "2.2.0", TestedVersionOutside, "outside"},
 		{"claude empty", "claude", "", TestedVersionUnknown, "empty"},
 		{"cursor tested", "cursor", "2026.09.18-9a7762b", TestedVersionTested, "2026.09.18-9a7762b"},

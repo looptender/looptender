@@ -350,6 +350,7 @@ type cortexWriteResult struct {
 	By        cortexjournal.By      `json:"by"`
 	Journal   []cortexjournal.Entry `json:"journal"`
 	Digest    string                `json:"indexDigest,omitempty"`
+	IndexSize *cortexindex.Size     `json:"indexSize,omitempty"`
 
 	AwayEndedAt time.Time `json:"awayEndedAt,omitzero"`
 	AwayEndedBy string    `json:"awayEndedBy,omitempty"`
@@ -361,6 +362,15 @@ func cortexWriteText(r cortexWriteResult) string {
 		seqs = append(seqs, fmt.Sprintf("%s #%d", j.File, j.Seq))
 	}
 	return fmt.Sprintf("%s by %s: %s", r.Operation, r.By.Label(), strings.Join(seqs, ", "))
+}
+
+func cortexNoteIndexSize(r *cortexWriteResult, index []byte) string {
+	size := cortexindex.MeasureSize(index)
+	r.IndexSize = &size
+	if n := size.Notice(); n != "" {
+		return "\nnotice: " + n
+	}
+	return ""
 }
 
 func cortexNoteCommand(e env, args []string, nowFn func() time.Time) int {
@@ -589,7 +599,8 @@ func cortexIndexLineCommand(e env, args []string, nowFn func() time.Time) int {
 		return cortexSafeFail(e, name, *f.asJSON, err.Error())
 	}
 	r := cortexWriteResult{Operation: "index_line_" + verb, Files: []string{cortexindex.IndexName}, By: by, Journal: entries, Digest: cortexjournal.Digest(op.after)}
-	return cortexPrintResult(e, *f.asJSON, r, cortexWriteText(r)+"\nindex digest "+r.Digest)
+	text := cortexWriteText(r) + "\nindex digest " + r.Digest + cortexNoteIndexSize(&r, op.after)
+	return cortexPrintResult(e, *f.asJSON, r, text)
 }
 
 const (
@@ -735,6 +746,11 @@ func cortexDecisionCommand(e env, args []string, nowFn func() time.Time) int {
 		}
 	}
 	out := cortexWriteText(r)
+	for _, op := range ops {
+		if op.rel == cortexindex.IndexName && op.journal != "" {
+			out += cortexNoteIndexSize(&r, op.after)
+		}
+	}
 	if !r.AwayEndedAt.IsZero() {
 		out += "\n" + awayEndedDecisionText(*awayID, r.AwayEndedBy, r.AwayEndedAt)
 	}
@@ -826,7 +842,7 @@ func cortexCheckCommand(e env, args []string) int {
 }
 
 func cortexCheckRun(root string, records []string, named bool) (cortexCheckOutput, string) {
-	out := cortexCheckOutput{TrustBoundary: "paths and links only; no note text is judged"}
+	out := cortexCheckOutput{TrustBoundary: "paths, links and left-out marks only; note text is read only to judge a mark"}
 	index, err := readCortexRecordFile(filepath.Join(root, cortexindex.IndexName), cortexSafeMaxReadBytes)
 	if err != nil {
 		return out, "index_unavailable"
@@ -867,7 +883,8 @@ func cortexCheckRun(root string, records []string, named bool) (cortexCheckOutpu
 			return out, "record_unavailable"
 		}
 	}
-	out.Report = cortexgaps.Check(cortexgaps.Input{Index: index, Files: files, Records: records, Stat: cortexIndexStat(root)})
+	marks, _, _ := cortexLeftOutMarks(files)
+	out.Report = cortexgaps.Check(cortexgaps.Input{Index: index, Files: files, LeftOut: marks, Records: records, Stat: cortexIndexStat(root)})
 	return out, ""
 }
 

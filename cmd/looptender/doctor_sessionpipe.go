@@ -308,13 +308,21 @@ func pendingSessionpipeWake(stateDir, target string, configured config.Sessionpi
 	if !pending {
 		if held, outcome, code, until := sessionpipe.WakeHold(dir, configured, now, interval); held {
 			return &sessionpipeWakeStatus{Held: true, Outcome: outcome, Code: code, Until: &until,
-				Text: supervise.WakeHoldReason(outcome, code, until) + "; nothing is sent until then"}
+				Text: sessionpipeWakeHeldText(outcome, code, until)}
 		}
 		return nil
 	}
 	d := now.Sub(since).Round(time.Second)
 	return &sessionpipeWakeStatus{Since: since, ForSeconds: int64(d / time.Second),
-		Text: fmt.Sprintf("a wake has been running since %s (%s): the agent has not finished answering it, so the next wake waits. sessionpipe has no cancel; a wake still running after a day no longer holds the next one back.", since.Local().Format(time.RFC3339), d)}
+		Text: sessionpipeWakeRunningText(since, d)}
+}
+
+func sessionpipeWakeRunningText(since time.Time, d time.Duration) string {
+	return fmt.Sprintf("a wake has been running since %s (%s): the agent has not finished answering it, so the next wake waits. sessionpipe has no cancel; a wake still running after a day no longer holds the next one back.", since.Local().Format(time.RFC3339), d)
+}
+
+func sessionpipeWakeHeldText(outcome, code string, until time.Time) string {
+	return supervise.WakeHoldReason(outcome, code, until) + "; nothing is sent until then"
 }
 
 func doctorSessionpipeWake(r *doctorReport, id, stateDir string, configured config.Sessionpipe, now time.Time, interval time.Duration) {

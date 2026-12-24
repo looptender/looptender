@@ -14,10 +14,11 @@ import (
 
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/cortexindex"
+	"github.com/looptender/looptender/internal/cortexplacement"
 	"github.com/looptender/looptender/internal/cortexrecords"
 )
 
-const cortexIndexUsage = "usage: looptender cortex index check [-c looptender.yaml | --memory-dir DIR] [--propose] [--private] [--json]"
+const cortexIndexUsage = "usage: looptender cortex index check [-c looptender.yaml | --memory-dir DIR] [--propose] [--left-out] [--private] [--json]"
 
 const cortexIndexMaxFileBytes = 256 << 10
 
@@ -37,9 +38,10 @@ func cortexIndexCommand(e env, args []string) int {
 	if len(args) == 0 || args[0] != "check" {
 		if len(args) > 0 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {
 			fmt.Fprintln(e.stdout, cortexIndexUsage)
+			fmt.Fprintln(e.stdout, cortexIndexProposeUsage)
 			return exitOK
 		}
-		e.errf("%s", cortexIndexUsage)
+		e.errf("%s\n%s", cortexIndexUsage, cortexIndexProposeUsage)
 		return exitUsage
 	}
 	fl := flag.NewFlagSet("cortex index check", flag.ContinueOnError)
@@ -48,6 +50,7 @@ func cortexIndexCommand(e env, args []string) int {
 	memDir := fl.String("memory-dir", "", "memory directory to check instead of the loop's named one")
 	propose := fl.Bool("propose", false, "write one proposal per finding into .proposals/")
 	private := fl.Bool("private", false, "name the notes, index lines and evidence in the report")
+	leftOut := fl.Bool("left-out", false, "list the notes left out of the index on purpose, with their reasons")
 	asJSON := fl.Bool("json", false, "print the report as JSON")
 	if err := fl.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -80,6 +83,9 @@ func cortexIndexCommand(e env, args []string) int {
 		e.errf("cortex index: %s", code)
 		return 1
 	}
+	if !*leftOut {
+		out.LeftOutNotes = nil
+	}
 	if !*private {
 		redactIndexFindings(out.Findings)
 	}
@@ -102,7 +108,6 @@ func cortexIndexRun(dir string, propose bool) (cortexIndexOutput, string) {
 		return out, "index_unavailable"
 	}
 	var files []cortexindex.File
-	var recordFiles []cortexrecords.MarkdownFile
 	skipped, err := walkCortexMarkdown(dir, func(p, rel string) error {
 		if len(files) >= cortexindex.MaxFiles {
 			out.Truncated = true
@@ -114,25 +119,15 @@ func cortexIndexRun(dir string, propose bool) (cortexIndexOutput, string) {
 			return nil
 		}
 		files = append(files, cortexindex.File{Path: rel, Content: data})
-		if bytes.Contains(data, []byte("```cortex-record")) {
-			recordFiles = append(recordFiles, cortexrecords.MarkdownFile{RelativePath: rel, Content: data})
-		}
 		return nil
 	})
 	out.SkippedFiles += skipped
 	if err != nil {
 		return out, "read_refused"
 	}
-	var sup []cortexindex.Supersession
-	if len(recordFiles) > 0 {
-		res, err := cortexrecords.Evaluate(recordFiles)
-		if err != nil {
-			out.RecordsUnread = true
-		} else {
-			sup = recordFileSupersession(res.Records)
-		}
-	}
-	out.Report = cortexindex.Check(cortexindex.Input{Index: index, Files: files, Supersession: sup, Stat: cortexIndexStat(dir)})
+	marks, sup, unread := cortexLeftOutMarks(files)
+	out.RecordsUnread = unread
+	out.Report = cortexindex.Check(cortexindex.Input{Index: index, Files: files, Supersession: sup, LeftOut: marks, Stat: cortexIndexStat(dir)})
 	if !propose {
 		return out, ""
 	}
@@ -152,6 +147,34 @@ func cortexIndexRun(dir string, propose bool) (cortexIndexOutput, string) {
 	}
 	out.Written, out.AlreadyProposed = written, existing
 	return out, ""
+}
+
+func cortexLeftOutMarks(files []cortexindex.File) ([]cortexindex.LeftOut, []cortexindex.Supersession, bool) {
+	var readable []cortexindex.File
+	var recordFiles []cortexrecords.MarkdownFile
+	for _, f := range files {
+		if len(f.Content) > cortexIndexMaxFileBytes {
+			continue
+		}
+		readable = append(readable, f)
+		if bytes.Contains(f.Content, []byte("```cortex-record")) {
+			recordFiles = append(recordFiles, cortexrecords.MarkdownFile{RelativePath: f.Path, Content: f.Content})
+		}
+	}
+	records, unread := evaluateIndexRecords(recordFiles)
+	sup := recordFileSupersession(records)
+	return cortexplacement.LeftOut(readable, records, unread, sup), sup, unread
+}
+
+func evaluateIndexRecords(files []cortexrecords.MarkdownFile) ([]cortexrecords.EvaluatedRecord, bool) {
+	if len(files) == 0 {
+		return nil, false
+	}
+	res, err := cortexrecords.Evaluate(files)
+	if err != nil {
+		return nil, true
+	}
+	return res.Records, false
 }
 
 func recordFileSupersession(records []cortexrecords.EvaluatedRecord) []cortexindex.Supersession {
@@ -227,6 +250,14 @@ func redactIndexFindings(findings []cortexindex.Finding) {
 	}
 }
 
+func writeIndexSize(w io.Writer, s cortexindex.Size) {
+	fmt.Fprintf(w, "index size bytes=%d lines=%d limit_bytes=%d limit_lines=%d limit_source=%s state=%s lines_past=%d entries_past=%d first_line_past=%d\n",
+		s.Bytes, s.Lines, s.LimitBytes, s.LimitLines, s.LimitSource, s.State, s.LinesPast, s.EntriesPast, s.FirstLinePast)
+	if n := s.Notice(); n != "" {
+		fmt.Fprintf(w, "notice: %s\n", n)
+	}
+}
+
 func writeIndexText(w io.Writer, out cortexIndexOutput, private bool) {
 	fmt.Fprintf(w, "%s; runtime_authority=none\n", out.TrustBoundary)
 	var counts []string
@@ -236,6 +267,15 @@ func writeIndexText(w io.Writer, out cortexIndexOutput, private bool) {
 	fmt.Fprintf(w, "index lines=%d links=%d links_not_checked=%d notes=%d findings=%d %s skipped_pinned=%d skipped_superseded=%d skipped_files=%d truncated=%t records_unread=%t\n",
 		out.IndexLines, out.Links, out.LinksNotChecked, out.Notes, len(out.Findings), strings.Join(counts, " "),
 		out.SkippedPinned, out.SkippedSuperseded, out.SkippedFiles, out.Truncated, out.RecordsUnread)
+	writeIndexSize(w, out.Size)
+	fmt.Fprintf(w, "notes left out on purpose=%d", out.LeftOut)
+	if out.LeftOut > 0 && len(out.LeftOutNotes) == 0 {
+		fmt.Fprint(w, "; add --left-out to list them with their reasons")
+	}
+	fmt.Fprintln(w)
+	for _, n := range out.LeftOutNotes {
+		fmt.Fprintf(w, "  %s: %s\n", n.Path, n.Reason)
+	}
 	if out.Propose {
 		fmt.Fprintf(w, "proposals written=%d already_proposed=%d capped=%d dir=%s\n", out.Written, out.AlreadyProposed, out.Capped, cortexindex.ProposalDir)
 	} else {

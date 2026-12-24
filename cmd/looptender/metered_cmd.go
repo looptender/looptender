@@ -19,7 +19,8 @@ import (
 const meteredUsage = "usage: looptender metered show [-c looptender.yaml] [--json]\n" +
 	"       looptender metered approve [-c looptender.yaml] [--dry-run]\n" +
 	"       looptender metered withdraw [-c looptender.yaml]\n" +
-	"       looptender metered clear --turn ID [-c looptender.yaml]"
+	"       looptender metered clear --turn ID [-c looptender.yaml]\n" +
+	"       looptender metered check-version [--list | --remove VERSION]"
 
 const meteredPersonOnly = "only a person from an ordinary terminal outside BB, with no BB thread or supervised loop among its parent processes, can approve metered routes or clear unknown spend; withdrawing an approval is allowed for any caller"
 
@@ -33,6 +34,9 @@ func meteredRun(e env, args []string, lookup func(string) (string, bool), now ti
 		return exitUsage
 	}
 	sub := args[0]
+	if sub == "check-version" {
+		return meteredCheckVersion(e, args[1:], lookup, installedClaudeCheck)
+	}
 	fs := flag.NewFlagSet("metered "+sub, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	path := fs.String("c", "", configFlagHelp("configuration path"))
@@ -109,6 +113,11 @@ func meteredShow(e env, cfg *config.Config, asJSON bool, now time.Time) int {
 		fmt.Fprintf(e.stdout, "Loop %s, UTC day %s: %s.\n", cfg.Loop.Name, out.Day, out.text(" spent on metered routes"))
 	}
 	printMeteredRoutes(e.stdout, out)
+	if len(out.Routes)+len(out.Turns) > 0 {
+		for _, p := range claudeVersionProblems() {
+			fmt.Fprintf(e.stdout, "%s %s\n", p.text, p.fix)
+		}
+	}
 	return exitOK
 }
 

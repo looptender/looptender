@@ -20,7 +20,7 @@ func readers() Readers {
 
 func TestSessionIsUnavailableOnlyWhenAReadingSaysSo(t *testing.T) {
 	r := readers()
-	if s := r.ReadSession(context.Background()); !s.Available || s.Keychain != OK || s.DNS != OK || s.Console != OK {
+	if s := r.ReadSession(context.Background()); !s.Available || s.Keychain != OK || s.DNS != NotChecked || s.Console != OK {
 		t.Fatalf("%+v", s)
 	}
 	r.Keychain = func(context.Context) error { return errors.New("fictional: no security daemon") }
@@ -33,9 +33,12 @@ func TestSessionIsUnavailableOnlyWhenAReadingSaysSo(t *testing.T) {
 		t.Fatalf("console: %+v", s)
 	}
 	r = readers()
-	r.Resolve = func(context.Context) error { return errors.New("fictional: no such host") }
-	if s := r.ReadSession(context.Background()); !s.Available || s.DNS != Unavailable {
-		t.Fatalf("dns: %+v", s)
+	r.Resolve = func(context.Context) error {
+		t.Error("reading the session looked up a name")
+		return errors.New("fictional: no such host")
+	}
+	if s := r.ReadSession(context.Background()); !s.Available || s.DNS != NotChecked {
+		t.Fatalf("names: %+v", s)
 	}
 	r = readers()
 	r.Keychain = func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
@@ -48,6 +51,20 @@ func TestSessionIsUnavailableOnlyWhenAReadingSaysSo(t *testing.T) {
 	}
 	if s := (Readers{}).ReadSession(context.Background()); !s.Available || s.Keychain != NotHere || s.Console != NotHere {
 		t.Fatalf("none: %+v", s)
+	}
+}
+
+func TestNamesAreLookedUpOnlyWhenAsked(t *testing.T) {
+	r := readers()
+	if got := r.ReadNames(context.Background()); got != OK {
+		t.Fatal(got)
+	}
+	r.Resolve = func(context.Context) error { return errors.New("fictional: no such host") }
+	if got := r.ReadNames(context.Background()); got != Unavailable {
+		t.Fatal(got)
+	}
+	if got := (Readers{}).ReadNames(context.Background()); got != Unknown {
+		t.Fatal(got)
 	}
 }
 

@@ -141,6 +141,13 @@ func WithChildErrorsRetried(m Message, n, retried int) Message {
 	return m
 }
 
+func WithTurnCap(m Message) Message {
+	m.Text += "\n\n[keepgoing:turn-cap]\n" +
+		"looptender notice: your last turn reached its spending cap and was stopped before it finished. " +
+		"Check what it completed, then continue in smaller steps.\n"
+	return m
+}
+
 func WithLimitedLanes(m Message, n int, until time.Time, window string) Message {
 	if n <= 0 || until.IsZero() {
 		return m

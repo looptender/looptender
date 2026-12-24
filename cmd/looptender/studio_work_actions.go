@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,7 +27,6 @@ const (
 )
 
 var (
-	errStudioWorkEvents       = errors.New("This lane's event log could not be read.")
 	errStudioWorkBadAction    = errors.New("Unsupported lane action.")
 	errStudioWorkNoPending    = errors.New("No matching pending request was found for this lane.")
 	errStudioWorkEmptyText    = errors.New("A reply or queued message cannot be empty.")
@@ -188,6 +186,9 @@ func (w *studioWorkReader) Events(key, id string, after int64, limit int) (json.
 	if err != nil {
 		return nil, err
 	}
+	if studioLaneTranscriptError(stateDir, l.ID) == errStudioWorkEvents {
+		return nil, errStudioWorkEvents
+	}
 	store := worklog.NewStore(nativelane.LaneDir(stateDir, l.ID), w.now)
 	page, err := store.Read(after, limit)
 	if err != nil {
@@ -206,11 +207,6 @@ func (w *studioWorkReader) Events(key, id string, after int64, limit int) (json.
 	})
 }
 
-func studioWorkHasTranscript(store *worklog.Store) bool {
-	fi, err := os.Lstat(store.Path())
-	return err == nil && fi.Mode().IsRegular()
-}
-
 func (w *studioWorkReader) prepareAction(key, id string, req studioWorkPrepareRequest) (studioWorkPrepared, error) {
 	if !studioWorkActionValid(req.Action) {
 		return studioWorkPrepared{}, errStudioWorkBadAction
@@ -220,8 +216,8 @@ func (w *studioWorkReader) prepareAction(key, id string, req studioWorkPrepareRe
 		return studioWorkPrepared{}, err
 	}
 	store := worklog.NewStore(nativelane.LaneDir(stateDir, l.ID), w.now)
-	if !studioWorkHasTranscript(store) {
-		return studioWorkPrepared{}, errStudioWorkNoTranscript
+	if err := studioLaneTranscriptError(stateDir, l.ID); err != nil {
+		return studioWorkPrepared{}, err
 	}
 	now := w.now().UTC()
 	out := studioWorkPrepared{
@@ -269,8 +265,8 @@ func (w *studioWorkReader) confirmAction(key, id string, f studioWorkForm, origi
 		return studioWorkActionResult{}, err
 	}
 	store := worklog.NewStore(nativelane.LaneDir(stateDir, l.ID), w.now)
-	if !studioWorkHasTranscript(store) {
-		return studioWorkActionResult{}, errStudioWorkNoTranscript
+	if err := studioLaneTranscriptError(stateDir, l.ID); err != nil {
+		return studioWorkActionResult{}, err
 	}
 	by := "local"
 	if origin == remoteOrigin {
@@ -393,8 +389,12 @@ func (s *studioAPI) serveWorkEventsStream(w http.ResponseWriter, r *http.Request
 		http.Error(w, "refused", http.StatusMethodNotAllowed)
 		return
 	}
-	if _, _, err := s.work.find(loopKey, laneID); err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+	stateDir, l, err := s.work.find(loopKey, laneID)
+	if err == nil && studioLaneTranscriptError(stateDir, l.ID) == errStudioWorkEvents {
+		err = errStudioWorkEvents
+	}
+	if err != nil {
+		http.Error(w, err.Error(), studioLaneErrorStatus(err, http.StatusNotFound))
 		return
 	}
 	s.mu.Lock()
@@ -545,11 +545,7 @@ func (s *studioAPI) serveWorkPost(w http.ResponseWriter, r *http.Request, h *pan
 		}
 		prep, err := s.work.prepareAction(loopKey, laneID, req)
 		if err != nil {
-			code := http.StatusBadRequest
-			if errors.Is(err, errStudioNoLane) {
-				code = http.StatusNotFound
-			}
-			http.Error(w, err.Error(), code)
+			http.Error(w, err.Error(), studioLaneErrorStatus(err, http.StatusBadRequest))
 			return
 		}
 		token, err := panelRandom(32)

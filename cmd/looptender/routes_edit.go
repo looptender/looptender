@@ -227,7 +227,7 @@ func routesEdit(e env, op string, args []string, input io.Reader) int {
 	if op == "add" {
 		if *like != "" {
 			req.like = *like
-			base, ref := routeLike(*like, req.registry)
+			base, ref := routeLike(*like, req.registry, set["effort"])
 			if ref != nil {
 				return out(routeChangeRefused(req, ref), exitUsage)
 			}
@@ -468,6 +468,9 @@ func planStandardChange(req routeChangeRequest, path string, apply bool) (*stand
 		}
 		if req.at < 0 || req.at > len(cur.Routes)+1 {
 			return nil, refuseRoute("bad_position", "--at must be a place between 1 and %d.", len(cur.Routes)+1)
+		}
+		if err := routeEffortRefusal(req.route.Provider, req.route.Effort); err != nil {
+			return nil, refuseRoute(routeEffortRefused, "%v", err)
 		}
 		entry, err := flowRoute(req.route)
 		if err != nil {
@@ -875,7 +878,7 @@ func belowMinHealthy(cfg *config.Config, fb *config.Fallbacks, min int, current 
 	return s.Distinct < s.Min
 }
 
-func routeLike(like, dir string) (config.Route, *routeRefusal) {
+func routeLike(like, dir string, effortStated bool) (config.Route, *routeRefusal) {
 	name, id, ok := strings.Cut(like, ":")
 	if !ok || name == "" || id == "" {
 		return config.Route{}, refuseRoute("usage", "--like takes LOOP:ID, a registered loop and one of its routes")
@@ -895,6 +898,9 @@ func routeLike(like, dir string) (config.Route, *routeRefusal) {
 	rt, ok := config.RouteOf(cfg.Loop, c)
 	if !ok || (rt.Provider != "claude-code" && rt.Provider != "codex") {
 		return config.Route{}, refuseRoute("like_unavailable", "Route %s of loop %s cannot be described as a standard route; describe it with flags instead.", id, name)
+	}
+	if c.Codex != nil && rt.Effort == "" && !effortStated && !cfg.Loop.FollowsStandard() && !c.EffortReadable() {
+		return config.Route{}, refuseRoute("effort_unreadable", "Route %s of loop %s has codex.extra_args that Looptender cannot read an effort from, so the copy could run at another effort than that route. State the effort with --effort LEVEL, or pass --effort \"\" to set none.", id, name)
 	}
 	rt.Disabled = false
 	return rt, nil
@@ -1237,7 +1243,7 @@ func planOwnChange(req routeChangeRequest, cfg *config.Config) (*fallbackEdit, r
 	l := cfg.Loop
 	for _, c := range p.order {
 		out.After = append(out.After, c.ID)
-		out.Routes = append(out.Routes, standardRouteRow{ID: c.ID, Provider: c.Provider, Model: c.Model(), Effort: agentEffort(c.Agent), Group: c.Group, Enter: routeEnter(l, c), ProbeModel: c.Probe.Model, Disabled: c.Disabled})
+		out.Routes = append(out.Routes, standardRouteRow{ID: c.ID, Provider: c.Provider, Model: c.Model(), Effort: c.Agent.Effort(), Group: c.Group, Enter: routeEnter(l, c), ProbeModel: c.Probe.Model, Disabled: c.Disabled})
 	}
 	if out.Outcome == "unchanged" {
 		out.Before = append([]string{}, out.After...)

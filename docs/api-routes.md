@@ -127,6 +127,16 @@ than 1 MiB, or not a regular file), a `subscription` route is kept and used
 as before, with a warning in `validate` and `doctor`; a declared `metered` or
 `local` route fails `validate`.
 
+A Claude Code route that names no account directory uses the default login.
+Loops and `validate` do not read its settings, and the route is used as
+declared. `doctor` warns when they show a paid login
+([diagnostics](diagnostics.md#the-default-claude-code-login)).
+
+`doctor` also reads `permissions` in the same `settings.json`, to say whether a
+headless route may [edit files](diagnostics.md#permission-to-edit-files-unreleased)
+and run looptender's commands (unreleased). It prints no rule from the file and
+nothing else uses it.
+
 ## Add an API route
 
 1. **Make an account directory for it**, for example
@@ -249,6 +259,11 @@ looptender metered show                # today's estimated spend and any hold
   route does not, because the lower of the configured and approved amounts
   applies. `looptender metered withdraw` takes it back, from any session, and
   an approval that was being made at that moment is refused.
+- **When the approvals cannot be read.** A damaged `metered-approvals.json`
+  approves nothing: a loop on a metered route holds, a metered fallback is left
+  out, and `approve` and `withdraw` fail and leave the file as it was. It holds
+  the approvals of every loop on the device. Restore it from a copy, or move it
+  away and approve each loop again, then resume a held loop.
 - **What the approval does not cover.** It names the route ID, the ceilings and
   the account directory's path. It does not cover the route's model, or the
   endpoint and key helper in that directory's `settings.json`: changing those
@@ -263,7 +278,8 @@ looptender metered show                # today's estimated spend and any hold
   loop's own `claude.max_budget_usd` if that is lower. A metered route whose
   `extra_args` carries `--max-budget-usd` is refused (`metered_own_budget`),
   because it would replace that cap. Claude Code documents that a turn can end
-  slightly above the cap.
+  slightly above the cap. A turn that reaches its cap never moves the loop; see
+  [what happens then](operations.md#a-turn-stopped-by-its-spending-cap).
 - **The record.** Looptender writes the turn to `spend.json` in the loop's
   state directory before it starts, and its estimated cost (`total_cost_usd`)
   after it ends. A turn that was started and cannot be read afterwards, for
@@ -277,7 +293,7 @@ looptender metered show                # today's estimated spend and any hold
   (`session-cost.json`), so a restart does not lose it. Looptender subtracts
   only for a Claude Code version the [device
   check](testing.md#the-real-claude-code-against-a-fake-endpoint) has passed on
-  (2.1.337, 2.1.341 and 2.1.346), and only when the session is the same, the
+  (2.1.337, 2.1.341, 2.1.346, 2.1.354, 2.1.355 and 2.1.357), and only when the session is the same, the
   total did not go down and the token counts also add up as a running total.
   Otherwise it counts the whole amount reported, so a doubt counts too much
   rather than too little. After a turn with no cost, the next one's difference
@@ -288,8 +304,9 @@ looptender metered show                # today's estimated spend and any hold
   version not in that list, or one that cannot be read, every such turn counts
   the session's whole total again, marked "counted in full, version not
   checked", so the loop reaches its ceiling early and holds. Claude Code
-  updates itself often, so expect this until the new version is checked; a
-  Looptender release adds versions. Each turn's record says how its cost was
+  updates itself often, so expect this until the new version is checked: a
+  Looptender release adds versions, and on macOS you can [check the installed
+  one yourself](#check-the-installed-claude-code-yourself). Each turn's record says how its cost was
   taken (`costCounted`).
 - **A guessed price.** Claude Code reports an amount even for a model it has no
   price for, such as a gateway's or a local model, and marks it as a guess.
@@ -318,6 +335,14 @@ looptender metered show                # today's estimated spend and any hold
   usage for it". So a rate limit on a metered route can hold its metered routes
   for a person, not only until the limit resets. A request the provider
   rejected before any work, for example with a 402, counts as $0.00.
+- **The first request alone crosses the turn's cap.** Claude Code then ends the
+  turn with `error_max_budget_usd` and leaves the turn's own token counts
+  (`usage`) at zero, but the session's cost and token counts (`total_cost_usd`
+  and `modelUsage`) include the request. Looptender counts that cost by the same
+  rules as any other turn's: all of it in a new session, the difference in a
+  resumed one, and the whole total when the session's cost or tokens did not
+  grow. The endpoint did report usage, so this is not unknown spend. If the
+  session has no token counts either, the turn stays unknown and holds.
 - **Usage reported for only part of a turn.** If an endpoint reports usage for
   some of a turn's requests and not for others, only the reported part counts,
   and nothing marks it: Looptender sees the turn's sum, not its requests. **The
@@ -339,6 +364,14 @@ looptender metered show                # today's estimated spend and any hold
 - **Out of money.** An HTTP 402 holds the loop and never moves it. After a
   person adds credit and resumes, the loop tries again once, and holds again if
   the provider still reports 402.
+- **Out of credit, reported as HTTP 400.** An Anthropic account without credit
+  can be answered with a 400 whose `error.type` is `invalid_request_error`, the
+  same as any malformed request. Only the message's wording differs, and
+  Looptender never decides from wording. So it shows as an `unknown` error: the
+  loop re-prompts up to `errors.max_reprompts` times (3 by default), then holds
+  for a person with "error persisted after re-prompts". It never moves to
+  another route. If a metered route holds this way, check the credit with the
+  provider, add some, then resume.
 - **A held move.** When the only available routes are metered and held, the
   loop waits for a person instead of moving, even if the limit it met resets
   first.
@@ -351,6 +384,80 @@ looptender metered show                # today's estimated spend and any hold
   Looptender and is not counted against the ceilings.
 - **Lanes.** A lane is refused on a metered route, because its spend would not
   count against the loop's ceilings.
+
+### Check the installed Claude Code yourself
+
+Unreleased, macOS only: the check depends on the macOS sandbox. On Linux and
+Windows the command refuses, and unlisted versions keep counting in full.
+
+```sh
+looptender metered check-version                    # run the check, then ask to record a pass
+looptender metered check-version --list             # the release's versions and this device's
+looptender metered check-version --remove 2.1.350   # forget a pass recorded on this device
+```
+
+It checks the `claude` on your terminal's `PATH` against a fake endpoint on
+this device, with a fictional key and scratch home, account and state folders.
+The sandbox refuses every other connection, and that refusal is tested before
+Claude Code starts. No provider is reached and nothing is spent. The scratch
+folders, with the sessions in them, are deleted before you are asked anything.
+If the command is killed outright (`SIGKILL`), a `looptender-claude-check-`
+folder can stay in your temporary folder; it holds nothing of yours.
+
+- **A pass** is recorded only when you confirm. From then on, resumed turns on
+  that exact program (its version and SHA-256) count only their own cost on this
+  device, marked "counted by this device's own version check"; one on a version
+  the release lists is not marked. A device's check runs fewer cases than a
+  release's. If it is wrong, turns can count too little and a loop can spend past
+  its ceiling, up to the provider's own cap.
+- **A failure** is recorded without asking. That program then counts in full on
+  this device, even if a release lists its version, marked "counted in full,
+  version failed the check on this device". Only a later check that passes
+  clears it; `--remove` does not. `metered show` and `--list` keep naming it.
+  `doctor` names it only [while the program may still be here](#when-doctor-stops-naming-a-failure).
+- **A check that cannot finish** changes nothing. That includes a turn that
+  never asks the fake endpoint, or that ends in an error the endpoint did not
+  send: the sandbox may have caused it, so it says nothing about the version. Neither does one whose program
+  is a script or a launcher, or changed while it was being checked.
+- **The record** is `claude-versions.json` in your user configuration directory:
+  version, SHA-256, date, Looptender version, the check's revision, the result
+  and the case that failed. It has no key, path or output, and Looptender never
+  copies it to another device. If it cannot be read, every version counts in
+  full, and `metered show` and `doctor` name the file. Removing the file also
+  removes any failure in it, so check again afterwards. No file is the normal
+  case.
+- **Who may run it.** Running and removing are refused from a BB thread, a
+  supervised session or a terminal below one; `--list` is not. That is a
+  cooperative check: an agent that can write your files could write the record.
+- **What stays open.** Claude Code can update itself between Looptender's look
+  at the program and the turn's start.
+
+#### When doctor stops naming a failure
+
+Unreleased. A failure stays in the record after its program is uninstalled or
+updated. For a loop with a metered route, `doctor` looks for the Claude Code
+programs that this loop, every registered loop, their routes (disabled ones
+too) and the listed accounts use, and for the `claude` on its own `PATH`. It
+compares their SHA-256 with the failures:
+
+- **One matches:** `doctor` warns, as before.
+- **All were read and none matches:** `doctor` leaves the warning out. The
+  record is unchanged, so the warning returns if that program does.
+- **Any could not be read, or a search could not finish:** `doctor` warns and
+  says it could not be checked. That covers a program a loop or an account
+  names that is missing, a script (its hash would not identify what it runs), a
+  `PATH` folder that cannot be searched, and a loop's configuration, the
+  registry, the account list or a service record that cannot be read.
+
+This changes only what `doctor` lists, not how a turn is counted or whether
+one may start. What it can miss:
+
+- **A failed copy that is installed but not used** by any of these, and not
+  first on `PATH`. `metered show` and `--list` still name it.
+- **Another `PATH`.** When a loop names its program without a folder, `doctor`
+  uses the route's own `PATH`, then the one in the loop's service record, then
+  its own. A supervisor started by hand from a terminal with another `PATH` can
+  use a program `doctor` did not look at.
 
 ### Where the spend is shown
 
@@ -372,7 +479,11 @@ looptender metered show                # today's estimated spend and any hold
   says: "priced by guess (may be under the real bill)" (`turnsPriceGuessed`),
   "with no price basis reported" (`turnsPriceNotReported`), "counted in full,
   version not checked" (`turnsVersionNotChecked`) and "counted in full, running
-  total not confirmed" (`turnsTotalNotConfirmed`). The first two make the amount
+  total not confirmed" (`turnsTotalNotConfirmed`). "Counted in full, version
+  failed the check on this device" is in the JSON count of
+  `turnsVersionNotChecked`, and "counted by this device's own version check" is
+  only in the text for now; a turn listed on its own has them as `costCounted`
+  `full_version_failed_on_device` and `difference_checked_on_device`. The first two make the amount
   read "at least", unless a turn was counted in full, because the amount may
   then also be too high. A turn listed on its own has the same as `priceBasis`
   and `costCounted`.
@@ -380,7 +491,11 @@ looptender metered show                # today's estimated spend and any hold
   yet, and neither has an ended turn that the next check has still to record. A
   turn lost earlier on the same route keeps its ID and its hold while another
   turn runs, and can be cleared meanwhile.
-- **Names in Studio.** Studio leaves out route names, hosts and the full reason
+- **In a loop's detail in Studio (unreleased),** a **Billing** list shows each
+  route's basis and, for a metered route, the day's estimated spend against its
+  limit and why it is held. A loop with subscription routes only has no list,
+  and Studio says "Unknown" when the basis was not sent.
+- **Names in the Studio API.** It leaves out route names, hosts and the full reason
   unless identifiers are on; each entry then has its place in the order
   (`position`, 0 for the first route) and the reason's code (`holdCode`, or the code alone in
   `billingLeftOut` and `firstRouteBilling`). A loop held over spend or a missing
@@ -485,14 +600,13 @@ The rules every check applies to a metered route are in the decision engine
 ## What is not built yet
 
 A device-wide budget, and prices a person enters for a model Claude Code has
-none for. The Studio API
-sends `routeBilling` and `metered`; Studio's pages show them in a later Studio
-change. `billingLeftOut` and `firstRouteBilling` are in `status --json` and the
+none for. `billingLeftOut` and `firstRouteBilling` are in `status --json` and the
 panel's own report, not in the Studio API yet.
 
 ## What the real Claude Code reports
 
-Checked on macOS with Claude Code 2.1.337, 2.1.341 and 2.1.346 against a local fake endpoint and a
+Checked on macOS with Claude Code 2.1.337, 2.1.341, 2.1.346, 2.1.354, 2.1.355 and
+2.1.357 against a local fake endpoint and a
 fictional key, under a sandbox that refuses every connection but the one to
 that endpoint. No provider was reached and nothing was spent, so each row is
 still to be confirmed by a paid run. How to repeat it is in
@@ -504,12 +618,18 @@ still to be confirmed by a paid run. How to repeat it is in
 | The turn after one on a model without a known price | The earlier model is still listed, without a `costBasis` |
 | An endpoint that reports no tokens | Reports a cost of 0 for an unpriced model, with `costBasis` `unknown` |
 | `--max-budget-usd` on a resumed session | Applies to the turn alone. It stops after the request that crosses it (0.42 spent on a cap of 0.30), with `error_max_budget_usd` |
+| `--max-budget-usd` crossed by the turn's first request | Ends with `error_max_budget_usd` and `usage` all zero; `total_cost_usd` and `modelUsage` include the request (`TestDeviceTheFirstRequestAloneCrossesTheCap`, passed on 2.1.341, 2.1.346, 2.1.353, 2.1.354 and 2.1.355, 2026-12-24) |
 | A model without a known price, through a gateway or a local endpoint | Reports an amount, with `costBasis` `unknown` for that model |
 | HTTP 402 | Stops at once; `api_error_status` 402, cost 0 |
+| HTTP 400 for an account without credit | `api_error_status` 400, `api_error_type` `invalid_request_error`, cost 0: the same as any other 400 except for the text (2.1.341, 2.1.346 and 2.1.354 only, 2026-12-24, run by hand: not a `TestDevice` case) |
 | HTTP 401 or 403 | Retries for about four minutes, even when told not to, then reports the status |
 | HTTP 429 or 529 | Retries for about three minutes, or not at all when the endpoint sends `x-should-retry: false`, then reports the status |
 | A refusal | Tries once more, then reports `stop_reason` `refusal`; both tries cost |
 
-The body's `error.type` is not passed on. Claude Code also tried to send its own
+2.1.341, 2.1.346 and 2.1.354 pass the body's `error.type` on as `api_error_type`, which
+Looptender does not read. With `--output-format stream-json`, which Looptender's
+turns do not use, Claude Code also labels the 400 for no credit `billing_error`;
+the endpoint sent no such code, so that is Claude Code's own reading of the
+message. Claude Code also tried to send its own
 telemetry to `api.anthropic.com` although the endpoint was another host; the
 sandbox refused it. Its settings decide that, not Looptender.

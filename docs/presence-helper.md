@@ -1,6 +1,6 @@
 # Presence helper (Touch ID or password) for local claim grants
 
-Unreleased, macOS only. Granting a [local claim](operations.md#local-claim-enrollment-unreleased-macos-and-linux) (enroll, advance, re-enroll), which is done only in the dock or local Studio (`api/v2/approvals`), needs the operating system's device-owner check: Touch ID where the Mac has it, the account password otherwise. `looptender-presence` is the small native program that asks it. Withdraw, reject, pause and stop never ask it.
+macOS only. The helper is in the v0.5.0 source, but the v0.5.0 archives include no helper and name none, so [an archive build refuses every grant](releases/v0.5.0.md). Granting a [local claim](operations.md#local-claim-enrollment-unreleased-macos-and-linux) (enroll, advance, re-enroll), which is done only in the dock or local Studio (`api/v2/approvals`), needs the operating system's device-owner check: Touch ID where the Mac has it, the account password otherwise. `looptender-presence` is the small native program that asks it. Withdraw, reject, pause and stop never ask it.
 
 ## What a grant needs
 

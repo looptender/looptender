@@ -1,1 +1,1 @@
-- The operations, lanes and turn audit guides no longer call features that shipped in v0.5.0 unreleased, and say which parts are still unreleased.
+- The operations, lanes and turn audit guides no longer call features that shipped in v0.5.0 unreleased, and say which parts came after it.

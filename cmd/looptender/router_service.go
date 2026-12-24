@@ -410,7 +410,6 @@ func routerServiceDefinitions(h routerServiceHost, rec routerServiceRecord) (cor
 		b.WriteString("</array>\n<key>EnvironmentVariables</key><dict><key>PATH</key>")
 		str(h.searchPath)
 		b.WriteString("<key>BB_THREAD_ID</key><string></string><key>" + control.SupervisedLoopVar + "</key><string></string></dict>\n")
-		b.WriteString("<key>LimitLoadToSessionType</key><string>Background</string>\n")
 		b.WriteString("<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><true/>\n<key>ThrottleInterval</key><integer>30</integer>\n")
 		b.WriteString("<key>StandardOutPath</key><string>/dev/null</string><key>StandardErrorPath</key><string>/dev/null</string>\n</dict></plist>\n")
 		return b.Bytes(), xmlErr
@@ -423,25 +422,91 @@ func routerServiceDefinitions(h routerServiceHost, rec routerServiceRecord) (cor
 	return coreDef, frontDef, err
 }
 
-func (rec routerServiceRecord) launchdDomain() string { return fmt.Sprintf("user/%d", rec.UID) }
+func (h routerServiceHost) launchdPrint(ctx context.Context) func(string) (int, error) {
+	return func(target string) (int, error) { return h.run(ctx, "print", target) }
+}
+
+func (rec routerServiceRecord) launchdTargets(label string) []string {
+	return []string{launchdLoginDomain(rec.UID) + "/" + label, launchdBackgroundDomain(rec.UID) + "/" + label}
+}
+
+func routerServiceInstallCommand(rec routerServiceRecord) string {
+	cmd := "looptender router service install"
+	canonical := func(dir string, err error) string {
+		if err == nil {
+			dir, err = canonicalFuturePath(dir)
+		}
+		if err != nil {
+			return ""
+		}
+		return dir
+	}
+	if rec.Dir != canonical(resolveRouterDir("")) {
+		cmd += " --dir " + shellQuote(rec.Dir)
+	}
+	if rec.AccountsDir != "" && rec.AccountsDir != canonical(accountsDirectory("")) {
+		cmd += " --accounts " + shellQuote(rec.AccountsDir)
+	}
+	if rec.Port != routerDefaultPort(rec.UID) {
+		cmd += " --port " + strconv.Itoa(rec.Port)
+	}
+	if rec.Upstream != "" {
+		cmd += " --upstream " + shellQuote(rec.Upstream)
+	}
+	if rec.TLS {
+		cmd += " --tls"
+	}
+	return cmd
+}
+
+func routerServiceProblem(state string) string {
+	switch state {
+	case serviceAbsent:
+		return "installed but not loaded, for example after a restart"
+	case "partial":
+		return "installed but only partly loaded"
+	case serviceLoadedUntilRestart:
+		return "loaded by an earlier version, and not expected to load again after a restart"
+	}
+	return ""
+}
+
+func routerServiceAdvice(dir, state string) (problem, command string) {
+	problem = routerServiceProblem(state)
+	if problem == "" {
+		return "", ""
+	}
+	if canon, err := canonicalFuturePath(dir); err == nil {
+		dir = canon
+	}
+	rec, recorded, err := readRouterServiceRecord(dir)
+	if err != nil || !recorded {
+		return "", ""
+	}
+	return problem, routerServiceInstallCommand(rec)
+}
+
+func routerServiceCombined(core, front string) string {
+	loaded := func(s string) bool { return s == serviceLoaded || s == serviceLoadedUntilRestart }
+	switch {
+	case core == serviceLoaded && front == serviceLoaded:
+		return serviceLoaded
+	case loaded(core) && loaded(front):
+		return serviceLoadedUntilRestart
+	case core == serviceAbsent && front == serviceAbsent:
+		return serviceAbsent
+	case loaded(core) || loaded(front):
+		return "partial"
+	}
+	return serviceUnknown
+}
 
 func routerServiceRegistration(ctx context.Context, h routerServiceHost, rec routerServiceRecord, label, defPath string) string {
 	if rec.Backend == "systemd" {
 		p := servicePlan{Backend: "systemd", Label: label, Definition: defPath}
 		return inspectSystemd(ctx, serviceHost{platform: h.platform, query: h.query}, p).registration
 	}
-	target := rec.launchdDomain() + "/" + label
-	code, err := h.run(ctx, "print", target)
-	if err == nil && code == 0 {
-		return "loaded"
-	}
-	if err == nil && code == 113 {
-		code, err = h.run(ctx, "print", rec.launchdDomain())
-		if err == nil && code == 0 {
-			return "absent"
-		}
-	}
-	return "unknown"
+	return launchdServiceState(h.launchdPrint(ctx), rec.UID, label)
 }
 
 func routerServiceStatus(e env, h routerServiceHost, rec routerServiceRecord, recorded, asJSON bool) int {
@@ -477,11 +542,15 @@ func routerServiceStatus(e env, h routerServiceHost, rec routerServiceRecord, re
 		v := h.linger()
 		rep.Lingering = &v
 	}
+	state := routerServiceCombined(rep.Core.Registration, rep.Front.Registration)
+	problem := routerServiceProblem(state)
 	switch {
 	case !rep.Core.DefinitionPresent && !rep.Front.DefinitionPresent && !recorded:
 		rep.Message = "Router services are not installed."
-	case rep.Core.Registration == "loaded" && rep.Front.Registration == "loaded":
+	case state == serviceLoaded:
 		rep.Message = "Router core and front services are installed and loaded."
+	case problem != "":
+		rep.Message = "Router services: " + problem + ". Run this yourself, in Terminal: " + routerServiceInstallCommand(rec)
 	default:
 		rep.Message = fmt.Sprintf("Router services state: core %s, front %s.", rep.Core.Registration, rep.Front.Registration)
 	}
@@ -513,16 +582,7 @@ func routerServiceRegistrationSummary(ctx context.Context, dir string, offline b
 	defer cancel()
 	coreReg := routerServiceRegistration(queryCtx, h, rec, rec.CoreLabel, rec.CoreDefinition)
 	frontReg := routerServiceRegistration(queryCtx, h, rec, rec.FrontLabel, rec.FrontDefinition)
-	switch {
-	case coreReg == "loaded" && frontReg == "loaded":
-		return "loaded"
-	case coreReg == "absent" && frontReg == "absent":
-		return "absent"
-	case coreReg == "loaded" || frontReg == "loaded":
-		return "partial"
-	default:
-		return "unknown"
-	}
+	return routerServiceCombined(coreReg, frontReg)
 }
 
 func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, recorded, dryRun, asJSON bool) int {
@@ -549,6 +609,11 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 	if dryRun {
 		rep.Message = "Dry run: would write router core and front service definitions and register them."
 		return writeRouterServiceReport(e, rep, asJSON, exitOK)
+	}
+
+	if rec.Backend == "launchd" && launchdTargetState(h.launchdPrint(e.ctx), launchdLoginDomain(rec.UID)) == serviceAbsent {
+		e.errf("router service: not installed, nothing changed: this user is not logged in at the Mac's own screen, and the services run in that login session; log in there, then run it again")
+		return exitFailed
 	}
 
 	if err := ensurePrivateDir(rec.Dir); err != nil {
@@ -606,15 +671,19 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 	}
 
 	if rec.Backend == "launchd" {
-		_, _ = h.run(e.ctx, "bootout", rec.launchdDomain()+"/"+rec.FrontLabel)
-		_, _ = h.run(e.ctx, "bootout", rec.launchdDomain()+"/"+rec.CoreLabel)
+		routerServiceUnload(e.ctx, h, rec)
+		if !routerBackgroundUnloaded(e.ctx, h, rec) {
+			rollbackFiles()
+			e.errf("router service: not started: a copy an earlier install loaded in %s is still loaded, and a second one must not start beside it; run the same command again in a minute", launchdBackgroundDomain(rec.UID))
+			return exitFailed
+		}
 		if code, err := routerLaunchdBootstrap(e.ctx, h, rec, rec.CoreDefinition); err != nil || code != 0 {
 			rollbackFiles()
 			e.errf("router service: launchd bootstrap core failed (exit %d, err %v)", code, err)
 			return exitFailed
 		}
 		if code, err := routerLaunchdBootstrap(e.ctx, h, rec, rec.FrontDefinition); err != nil || code != 0 {
-			_, _ = h.run(e.ctx, "bootout", rec.launchdDomain()+"/"+rec.CoreLabel)
+			_, _ = h.run(e.ctx, "bootout", launchdLoginDomain(rec.UID)+"/"+rec.CoreLabel)
 			rollbackFiles()
 			e.errf("router service: launchd bootstrap front failed (exit %d, err %v)", code, err)
 			return exitFailed
@@ -677,23 +746,19 @@ func routerServiceRemove(e env, h routerServiceHost, rec routerServiceRecord, re
 	}
 
 	if rec.Backend == "launchd" {
-		if frontReg := routerServiceRegistration(e.ctx, h, rec, rec.FrontLabel, rec.FrontDefinition); frontReg == "loaded" {
-			if code, err := h.run(e.ctx, "bootout", rec.launchdDomain()+"/"+rec.FrontLabel); err != nil || code != 0 {
-				e.errf("router service: launchd bootout front failed (exit %d, err %v); files retained", code, err)
-				return exitFailed
+		for _, unit := range [][2]string{{"front", rec.FrontLabel}, {"core", rec.CoreLabel}} {
+			for _, target := range rec.launchdTargets(unit[1]) {
+				switch launchdTargetState(h.launchdPrint(e.ctx), target) {
+				case serviceLoaded:
+					if code, err := h.run(e.ctx, "bootout", target); err != nil || code != 0 {
+						e.errf("router service: launchd bootout %s failed (exit %d, err %v); files retained", unit[0], code, err)
+						return exitFailed
+					}
+				case serviceUnknown:
+					e.errf("router service: %s registration unknown; files retained", unit[0])
+					return exitFailed
+				}
 			}
-		} else if frontReg == "unknown" {
-			e.errf("router service: front registration unknown; files retained")
-			return exitFailed
-		}
-		if coreReg := routerServiceRegistration(e.ctx, h, rec, rec.CoreLabel, rec.CoreDefinition); coreReg == "loaded" {
-			if code, err := h.run(e.ctx, "bootout", rec.launchdDomain()+"/"+rec.CoreLabel); err != nil || code != 0 {
-				e.errf("router service: launchd bootout core failed (exit %d, err %v); files retained", code, err)
-				return exitFailed
-			}
-		} else if coreReg == "unknown" {
-			e.errf("router service: core registration unknown; files retained")
-			return exitFailed
 		}
 		if routerServiceRegistration(e.ctx, h, rec, rec.FrontLabel, rec.FrontDefinition) != "absent" ||
 			routerServiceRegistration(e.ctx, h, rec, rec.CoreLabel, rec.CoreDefinition) != "absent" {
@@ -992,9 +1057,9 @@ func routerServiceApplyFix(ctx context.Context, h routerServiceHost, fix routerS
 		}
 		before = append(before, saved{p, b, had})
 	}
-	wasLoaded := before[0].had && before[1].had &&
-		routerServiceRegistration(ctx, h, rec, rec.CoreLabel, rec.CoreDefinition) == "loaded" &&
-		routerServiceRegistration(ctx, h, rec, rec.FrontLabel, rec.FrontDefinition) == "loaded"
+	was := routerServiceCombined(routerServiceRegistration(ctx, h, rec, rec.CoreLabel, rec.CoreDefinition),
+		routerServiceRegistration(ctx, h, rec, rec.FrontLabel, rec.FrontDefinition))
+	wasLoaded := before[0].had && before[1].had && (was == serviceLoaded || was == serviceLoadedUntilRestart)
 	putBack := func(installed bool) string {
 		rctx, cancel := context.WithTimeout(context.Background(), routerFixRollback)
 		defer cancel()
@@ -1051,6 +1116,10 @@ func routerServiceApplyFix(ctx context.Context, h routerServiceHost, fix routerS
 }
 
 func routerLaunchdBootstrap(ctx context.Context, h routerServiceHost, rec routerServiceRecord, def string) (int, error) {
+	domain := launchdLoginDomain(rec.UID)
+	if body, _, err := readOptionalServiceBytes(def); err == nil && launchdBackgroundOnly(body) {
+		domain = launchdBackgroundDomain(rec.UID)
+	}
 	var code int
 	var err error
 	for attempt := 0; attempt < routerBootstrapTries; attempt++ {
@@ -1061,12 +1130,32 @@ func routerLaunchdBootstrap(ctx context.Context, h routerServiceHost, rec router
 			case <-time.After(routerBootstrapPause):
 			}
 		}
-		code, err = h.run(ctx, "bootstrap", rec.launchdDomain(), def)
+		code, err = h.run(ctx, "bootstrap", domain, def)
 		if err == nil && code == 0 {
 			return 0, nil
 		}
 	}
 	return code, err
+}
+
+func routerBackgroundUnloaded(ctx context.Context, h routerServiceHost, rec routerServiceRecord) bool {
+	for attempt := 0; attempt < routerBootstrapTries; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return false
+			case <-time.After(routerBootstrapPause):
+			}
+		}
+		left := false
+		for _, label := range []string{rec.FrontLabel, rec.CoreLabel} {
+			left = left || launchdTargetState(h.launchdPrint(ctx), launchdBackgroundDomain(rec.UID)+"/"+label) != serviceAbsent
+		}
+		if !left {
+			return true
+		}
+	}
+	return false
 }
 
 func routerServiceLoad(ctx context.Context, h routerServiceHost, rec routerServiceRecord) bool {
@@ -1091,8 +1180,11 @@ func routerServiceLoad(ctx context.Context, h routerServiceHost, rec routerServi
 
 func routerServiceUnload(ctx context.Context, h routerServiceHost, rec routerServiceRecord) {
 	if rec.Backend == "launchd" {
-		_, _ = h.run(ctx, "bootout", rec.launchdDomain()+"/"+rec.FrontLabel)
-		_, _ = h.run(ctx, "bootout", rec.launchdDomain()+"/"+rec.CoreLabel)
+		for _, label := range []string{rec.FrontLabel, rec.CoreLabel} {
+			for _, target := range rec.launchdTargets(label) {
+				_, _ = h.run(ctx, "bootout", target)
+			}
+		}
 		return
 	}
 	_, _ = h.run(ctx, "disable", "--now", rec.FrontLabel)

@@ -364,7 +364,7 @@ type dockCached struct {
 }
 
 func (d *dockReader) hostname() string {
-	d.hostOnce.Do(func() { d.host, _ = os.Hostname() })
+	d.hostOnce.Do(func() { d.host = deviceName() })
 	return d.host
 }
 
@@ -641,6 +641,7 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 	r.Host = &h
 	if rs, ok := readRouterSummary(ctx, d.routerDir, d.routerOffline); ok {
 		r.Router = &rs
+		r.Notices = append(routerNotices(r.Router), r.Notices...)
 	}
 	r.routerSwitching = routerSwitchingSummary(ctx, d.routerDir, d.accountsDir)
 	tgState := awayTelegramNotices()

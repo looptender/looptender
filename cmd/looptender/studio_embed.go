@@ -122,6 +122,10 @@ func (s *studioAPI) serveEmbedded(w http.ResponseWriter, r *http.Request, rest s
 	inner := *r.URL
 	inner.Path = strings.TrimPrefix(rest, "studio")
 	inner.RawPath = ""
+	if q := inner.Query(); panelAccountID.MatchString(q.Get("account")) {
+		q.Set("account", panelAccountHandle(s.reader.accountsDir, q.Get("account")))
+		inner.RawQuery = q.Encode()
+	}
 	req := r.Clone(r.Context())
 	req.URL = &inner
 	s.pages.ServeHTTP(w, req)
@@ -137,7 +141,7 @@ func (s *studioAPI) serveMemory(w http.ResponseWriter, r *http.Request, rest str
 	}
 	if err != nil {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(http.StatusNotFound)
+		w.WriteHeader(studioMemoryErrorStatus(err))
 		_, _ = w.Write([]byte(err.Error() + "\n"))
 		return true
 	}

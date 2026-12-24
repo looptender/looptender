@@ -643,6 +643,8 @@ func panelOpeningOrStudio(open func(key string) (string, error), key string) (st
 			key = accounts
 		case key == accounts:
 			key = studioOpenKey
+		case key == classicOpenKey || strings.HasPrefix(key, classicOpenKey+"/"):
+			key = strings.TrimPrefix(strings.TrimPrefix(key, classicOpenKey), "/")
 		default:
 			return opening, "", err
 		}
@@ -785,6 +787,7 @@ func runPanelCommand(e env, args []string, name string, allowClassic bool) int {
 	switch {
 	case useClassic:
 		fmt.Fprintln(e.stdout, panelClassicNotice)
+		key = classicOpeningKey(key)
 	case *account != "":
 		key = studioOpeningKey(studioAccountsPage + "/" + panelAccountHandle(panelAccountsDir, *account))
 	case *work:
@@ -1011,6 +1014,7 @@ type panelList struct {
 	AccountUse        []accountuse.AccountUse `json:"accountUse,omitempty"`
 	UsageLimitWords   *usageLimitWords        `json:"usageLimitWords,omitempty"`
 	SchemaVersion     int                     `json:"schemaVersion"`
+	Device            string                  `json:"device,omitempty"`
 	ReadAt            time.Time               `json:"readAt"`
 	Registry          string                  `json:"registry"`
 	Complete          bool                    `json:"complete"`
@@ -1171,6 +1175,7 @@ func panelListCommand(e env, args []string) int {
 	ctx, cancel := context.WithTimeout(e.ctx, dockReadTimeout)
 	defer cancel()
 	list := buildPanelList(reader.read(ctx, false))
+	list.Device = reader.hostname()
 	if legacy, running := panelLegacyRunning(); running {
 		list.EarlierBuildPanel = legacy
 	}
@@ -1184,6 +1189,9 @@ func panelListCommand(e env, args []string) int {
 		}
 	} else {
 		w := bufio.NewWriter(e.stdout)
+		if len(list.Loops) > 0 {
+			printDevice(w, "Loops on %s:\n", list.Device)
+		}
 		switch {
 		case list.Registry != "available":
 			fmt.Fprintln(w, "The registry could not be read.")

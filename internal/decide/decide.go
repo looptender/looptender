@@ -564,12 +564,21 @@ func decideRules(in Input) Decision {
 			if o.IdleUsageLimit {
 				asIdle.Obs.State = Idle
 			}
+			asIdle.NetworkDown = false
 			if d, wake := childrenWake(asIdle); wake {
 				if !o.IdleUsageLimit {
+					if in.NetworkDown {
+						return none(NetworkDownReason)
+					}
 					return d
 				}
 			} else if in.AssignmentReady <= 0 || !idle || o.ChildrenUnverified {
-				if in.AssignmentReady <= 0 && laneSlotsWake(in) {
+				online := in
+				online.NetworkDown = false
+				if in.AssignmentReady <= 0 && laneSlotsWake(online) {
+					if in.NetworkDown {
+						return none(NetworkDownReason)
+					}
 					return Decision{Action: Wake, Reason: LaneSlotsWakeReason, LaneSlotsWake: true}
 				}
 				return none("child work running")
@@ -845,10 +854,16 @@ func decideError(in Input) Decision {
 		return Decision{Action: AwaitUser, Reason: "auth error"}
 	}
 	if in.Reprompts >= in.MaxReprompts {
+		if StoppedByTurnCap(o) {
+			return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: turnCapHoldReason(in)}
+		}
 		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: "error persisted after re-prompts"}
 	}
 	if (in.Reprompts > 0 || in.BackoffKept) && in.SinceLastReprompt < in.Backoff {
 		return none("backing off after error")
+	}
+	if StoppedByTurnCap(o) {
+		return Decision{Action: Reprompt, Reason: TurnCapReason}
 	}
 	return Decision{Action: Reprompt, Reason: "error: " + string(classOrUnknown(o.ErrorClass))}
 }

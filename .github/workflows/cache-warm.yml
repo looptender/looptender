@@ -86,6 +86,46 @@ jobs:
               echo "Deleted the replaced cache $key" | tee -a "$GITHUB_STEP_SUMMARY"
             done
 
+  downloads:
+    name: Warm the npm and previous release caches (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: integrations/bb-plugin-keepgoing/package-lock.json
+      - name: Download the BB plugin packages
+        working-directory: integrations/bb-plugin-keepgoing
+        run: npm ci --no-audit --no-fund
+      - name: Read the pinned previous release
+        id: pin
+        run: cat .github/rollback-release.env >> "$GITHUB_OUTPUT"
+      - name: Restore the checked previous release archive
+        id: archive-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/rollback-archive
+          key: rollback-release-${{ steps.pin.outputs.ROLLBACK_RELEASE_SHA256 }}
+      - name: Download the previous release if needed, and check it against the pinned checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/ci-rollback-release.sh
+      - name: Save the checked previous release archive
+        if: steps.archive-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 4
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/rollback-archive
+          key: rollback-release-${{ steps.pin.outputs.ROLLBACK_RELEASE_SHA256 }}
+
   swift:
     name: Warm the SwiftPM cache (macos-26)
     runs-on: macos-26

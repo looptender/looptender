@@ -50,6 +50,7 @@ PLATFORM_PACKAGES = (
     './internal/telegram',
     './internal/adapter/sessionpipe',
     './internal/recordsign',
+    './tools/networkcut/cut',
 )
 
 UNIX_TEST_GLOBS = {
@@ -95,14 +96,17 @@ CMD_TEST_GLOBS = (
     'cmd/looptender/cortex_check_turn_config_test.go',
     'cmd/looptender/cortex_lesson_test.go',
     'cmd/looptender/cortex_obligations_test.go',
+    'cmd/looptender/cortex_import_provenance_test.go',
     'cmd/looptender/cortex_import_test.go',
     'cmd/looptender/cortex_import_untrusted_test.go',
+    'cmd/looptender/cortex_import_cost_test.go',
     'cmd/looptender/cortex_skills_test.go',
     'cmd/looptender/memory_upgrade_test.go',
     'cmd/looptender/memory_upgrade_file_test.go',
     'cmd/looptender/memory_upgrade_scope_test.go',
     'cmd/looptender/init_memory_create_test.go',
     'cmd/looptender/telegram_refresh_test.go',
+    'cmd/looptender/metered_check_version_test.go',
     'cmd/looptender/*_darwin*_test.go',
     'cmd/looptender/*_unix*_test.go',
     'cmd/looptender/service*_test.go',

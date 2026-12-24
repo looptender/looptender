@@ -202,7 +202,7 @@ func TestStudioSaysWhyASpendHoldWaits(t *testing.T) {
 	for code, want := range map[string]string{
 		decide.SpendCeiling:       "no money left",
 		decide.SpendUnknown:       "is unknown",
-		decide.SpendClockBehind:   "clock reads earlier",
+		decide.SpendClockBehind:   "reads earlier than its latest spend record",
 		config.MeteredNotApproved: "nobody has approved",
 		decide.MeteredNotAllowed:  "nobody has approved",
 		decide.MeteredNoCeiling:   "nobody has approved",
@@ -298,6 +298,7 @@ func TestTheStudioSnapshotServesBillingAndSpendAsTheSchemaSaysThem(t *testing.T)
 
 func TestAMarkedCostIsNeverAPlainEstimate(t *testing.T) {
 	const guess, noBasis, noVersion, noTotal = "priced by guess (may be under the real bill)", "with no price basis reported (may be under the real bill)", "counted in full, version not checked", "counted in full, running total not confirmed"
+	const failedHere, checkedHere = "counted in full, version failed the check on this device", "counted by this device's own version check"
 	for _, c := range []struct {
 		name, basis, counted string
 		least                string
@@ -308,6 +309,8 @@ func TestAMarkedCostIsNeverAPlainEstimate(t *testing.T) {
 		{"no basis", "", decide.CountedFirstTurn, "at least ", noBasis, []string{"turnsPriceNotReported"}},
 		{"version", decide.PriceListed, decide.CountedVersionNotChecked, "", noVersion, []string{"turnsVersionNotChecked"}},
 		{"total", decide.PriceListed, "", "", noTotal, []string{"turnsTotalNotConfirmed"}},
+		{"failed here", decide.PriceListed, decide.CountedVersionFailed, "", failedHere, []string{"turnsVersionNotChecked"}},
+		{"checked here", decide.PriceListed, decide.CountedDifferenceOnDevice, "", checkedHere, nil},
 		{"guessed and counted in full", decide.PriceGuessed, decide.CountedVersionNotChecked, "", guess + "|" + noVersion, []string{"turnsPriceGuessed", "turnsVersionNotChecked"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -335,7 +338,7 @@ func TestAMarkedCostIsNeverAPlainEstimate(t *testing.T) {
 				return map[string]string{"status": text, "metered show": show, "doctor": doctor}, st, loop
 			}
 			notes, turnNotes := "", ""
-			count := map[string]int{guess: 3, noBasis: 3, noVersion: 2, noTotal: 2, "turnsPriceGuessed": 3, "turnsPriceNotReported": 3, "turnsVersionNotChecked": 2, "turnsTotalNotConfirmed": 2}
+			count := map[string]int{guess: 3, noBasis: 3, noVersion: 2, noTotal: 2, failedHere: 2, checkedHere: 2, "turnsPriceGuessed": 3, "turnsPriceNotReported": 3, "turnsVersionNotChecked": 2, "turnsTotalNotConfirmed": 2}
 			for _, m := range strings.Split(c.marks, "|") {
 				notes, turnNotes = notes+fmt.Sprintf(", %d turns %s", count[m], m), turnNotes+", "+m
 			}
@@ -366,7 +369,7 @@ func TestAMarkedCostIsNeverAPlainEstimate(t *testing.T) {
 			settle("g", now.AddDate(0, 0, 400), &cost, c.basis, c.counted)
 			shown, st, loop = views()
 			for _, name := range []string{"status", "metered show"} {
-				if !strings.Contains(shown[name], ": an estimated $0.42"+turnNotes+", dated ahead of this device's clock") {
+				if !strings.Contains(shown[name], ": an estimated $0.42"+turnNotes+", dated ahead of the clock of the computer running Looptender") {
 					t.Errorf("the turn's row in %s:\n%s", name, shown[name])
 				}
 			}

@@ -299,7 +299,7 @@ func collectShortInit(e env, o *initOptions, p initPrompter, installed []string,
 		if err := collectShortThread(e, o, p, lookPath, visited); err != nil {
 			return err
 		}
-		if err := initAskContextImport(o, visited, p.ask, e.stdout); err != nil {
+		if err := initAskContextImport(e.ctx, o, lookPath, visited, p.ask, e.stdout); err != nil {
 			return err
 		}
 	}

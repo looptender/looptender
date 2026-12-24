@@ -244,6 +244,10 @@ Rules:
 - `needsYou[].actions` and `loops[].can` list the changes the loop's control
   record allows now. Whether this session may carry them out is decided at
   `prepare` (resume needs a person's session on a panel a person started).
+- **Device name.** Unreleased. `device` is the name of the device these loops
+  run on, at most 120 characters, sent only to a local read with
+  `?identifiers=1`. It is absent on every remote read, in what Ask reads, and
+  when the name cannot be read.
 - **To review.** `toReview` lists loops worth a look that are not waiting for
   anyone. It is left out when empty. Each item has `key`, `loop`, `kind`,
   `reason` and, for `wake_limit`, `thresholdPercent`:
@@ -264,11 +268,9 @@ Rules:
     also held is in both lists, for two separate reasons.
   - Approvals stay in `needsYou`, because they wait for a person. Studio's own
     To review list shows them beside these items.
-  - The field is not in
-    [`studio-api.schema.json`](studio-api.schema.json) yet: that file must
-    equal the pinned Studio's copy, so the field joins it when core pins a
-    Studio build that reads it. Until then Studio works these items out itself
-    from `sends`, by the same rule.
+  - Studio shows this list on Overview as served and works nothing out from
+    `sends`, so with an older core it lists no loop near its wake limit. The
+    field is in the [schema](studio-api.schema.json).
 - `state` values are the panel's existing loop states (`supervising`,
   `waiting_for_you`, `paused`, `waiting_on_limit`, `not_checked_recently`,
   `off`, `finished`, `archived` and the others listed in the schema). Surfaces
@@ -345,7 +347,11 @@ Rules:
   with `turnsVersionNotChecked` or `turnsTotalNotConfirmed` it may be too high,
   so "at least" is wrong. A turn in `turnsToAnswer` with an `estimatedCostUsd`
   says the same with `priceBasis` and `costCounted`; it is a plain estimate only
-  with `list` and `first_turn` or `difference`. Route
+  with `list` and `first_turn` or `difference`. Two newer `costCounted` values,
+  `full_version_failed_on_device` and `difference_checked_on_device`, come from
+  this device's [own version check](api-routes.md#check-the-installed-claude-code-yourself);
+  a surface that does not know them treats them as `full_total_not_confirmed`,
+  as the schema says. Route
   ids and the full `hold` need identifiers on. See
   [API routes](api-routes.md#where-the-spend-is-shown).
 - **Names.** `provider` is the identifier (`claude-code`, `codex`,
@@ -379,6 +385,25 @@ Rules:
   [Telegram notices cannot be sent](telegram.md#when-notices-cannot-be-sent),
   or when Telegram has been unreachable for 10 minutes. No filesystem paths, hostnames, or
   secrets are included.
+- **Notices.** `notices` (unreleased) is the [list the classic page and the
+  macOS menu read](dock.md#what-the-page-shows), most severe first, then newest first,
+  at most 64. It is `[]` when there are none; an older core leaves it out. The
+  embedded Studio uses it for browser notifications and the recent notices in
+  Settings. Each entry has `id`, `kind`, `severity`, `text`, `since`, `group`,
+  `groupText`, `loop` when it is about a loop and `endText` when its end is
+  worth a line.
+  - **Names.** `name` is sent, and the sentences name the loop, only with
+    `?identifiers=1` on this device. Every other read, and every remote read,
+    leaves `name` out and says "A loop" in `text` and `endText`. The other
+    fields are the same either way and carry no name, path or thread ID. A loop
+    named only after its thread is "A loop" on every read. A signed-in remote
+    session reads `GET /api/v2/snapshot`, always without identifiers.
+  - **`id` lasts as long as the condition**, so a reader finds a new notice by
+    comparing two reads. `kind` is one of the kinds in
+    [Settings](#settings-and-notices).
+  - **`since` can be the time of the read or of the last check** when the start
+    of a condition is not recorded, as for an overloaded device.
+  - No transcript, prompt or hold note text is sent.
 - No paths, transcript text, prompt text, thread IDs or hold notes on default
   reads; a hold note is sent only with `?identifiers=1` (above).
 - **Loop detail fields (S5).** Each loop in `loops` may also carry additive
@@ -404,6 +429,40 @@ Rules:
     `owner/repo` slug). Completely withheld on default `GET api/v2/snapshot`,
     `GET api/v2/events`, Ask snapshots, and remote Studio snapshots/SSE streams.
 - Lists are capped; `omitted` says how many were left out.
+
+- **Loop history and wake (unreleased).** Each loop may also carry these. They
+  come from what the classic page already reads, with no new scan, file or
+  network read, and are the same with and without `?identifiers=1`, locally and
+  remotely. Each is absent when there is nothing to say; an older core omits
+  them all.
+  - `lineage`: `count`, how many earlier loops are in the chain, and `from`,
+    the key of the loop directly before this one. Absent when the loop
+    continues none or its succession was cancelled.
+  - `continuedIn`: on an archived loop that a later loop continues, that
+    loop's `key` and `at`, when the succession archived it.
+  - `migrationReview`: `availability` (`available`, `unavailable`,
+    `binding_changed`), `text`, and with `available` also `observedAt` and
+    `counts`, from the saved
+    [migration review](transfer.md#record-a-migration-review). It is historical and does not say which
+    lanes work now. The core leaves it out when no review is saved, so it never
+    sends `not_recorded`.
+  - `permissionHistory`: `permission_observed` or `unavailable`, for a current
+    or last headless turn.
+  - `sessionpipeWake`: `text`, and for a wake still being answered `since` and
+    `forSeconds` in whole minutes, so a running wake changes the snapshot at
+    most once a minute; for a held one `held`, `outcome`, `code` and `until`. A
+    `code` Looptender does not know is sent as `other`
+    ([one wake at a time](sessionpipe.md)).
+
+  `lineage` and `continuedIn` carry keys only, never a loop's name, thread or
+  path, and the loop a key names may not be in `loops`. No `text` carries a
+  name, path or id.
+- **Lane disk (unreleased).** `laneDisk` is on the snapshot itself while a
+  [lane cleanup](lane-disk.md#in-the-panel) request is pending: `usedBytes`,
+  `reclaimableBytes`, the same as words in `used` and `reclaimable`, `loops`
+  (how many loops the total covers) and `measuredAt`, the oldest measurement in
+  it. It is added up from the pending requests, is not a live reading, and
+  carries no path. Absent when none is pending.
 
 - **Work.** `work.items` has one entry per loop that is not archived, with
   `loop` set to its `loops[].key`. Its lanes are the loop's Looptender lanes
@@ -612,6 +671,11 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   `defaultLoginHeldAt` when the provider refused a session on the default
   login (held until a person lifts it; the marked account is not restricted by
   it) and `defaultLoginHeldUnsaved` while that hold is not saved yet, and
+  `defaultLoginReadingsDisagree`, `true` when the router finds the default
+  login's readings and this account's
+  [too far apart](design/router.md#when-the-readings-disagree) to be one
+  subscription (left out otherwise, while switching is off and when the router
+  does not answer; a hint that changes nothing), and
   optional `login`, what the last account check recorded about the entry's
   login (`state` `checked`, `same_as` or `changed`, `text`, `sameAs` labels,
   `checkedAt`, `changedFrom`; absent until a check records a login, which only
@@ -1007,10 +1071,12 @@ account and route changes, and launching new lanes are refused remotely. See
 ## Memory (read-only)
 
 The documents behind the Memory page of Looptender Studio. The panel serves
-them from the existing Cortex code: the files are read as `cortex recall`
-reads them, search ranks files as `cortex recall --query` does, typed records
-are evaluated as `cortex records` evaluates them, and `due` uses `cortex due`
-at a wake. Nothing here adds search or writes.
+them from the existing Cortex code: search reads and ranks files as
+`cortex recall --query` does, typed records are read from files of up to 2 MiB
+and evaluated as `cortex records` evaluates them, and `due` uses `cortex due`
+at a wake. What could not be read is
+[said, not left out silently](#records-that-could-not-be-read). Nothing here
+adds search or writes.
 
 All six are `GET` only, behind the same guard and session as the rest of
 `api/v2`; a `POST` to any of them is a `405`. None writes, and none returns transcript text or prompt
@@ -1018,16 +1084,21 @@ text or a host path of its own; `file` is a name within the store, and
 `memory/shared` passes on paths written in the rules text, shortened as
 described under [Shared rules](#shared-rules).
 
-Which store: the core collects every distinct, stat-present Cortex memory
-directory named across registered loops, derives a deterministic slug (deduped
+Which store: the core collects every distinct Cortex memory directory named
+across registered loops, including one whose folder is absent now, derives a deterministic slug (deduped
 with `-2`, `-3`, …) and display name, and never returns host paths.
 `GET api/v2/memory/index` includes `store.slug` and `stores` (`[{slug, name},
 …]`) so Studio can switch between project memory stores. Every memory path
 accepts `?project=<slug>` (or `?slug=<slug>`), defaulting to the first project
 in sorted slug order when omitted. An unknown or invalid slug returns `404`
-("No such memory store."); when no loop names a readable store, every memory
-path except `memory/shared` returns `404` ("No memory store is named."). Ask's memory tools read the
-default (first sorted) store when multiple projects exist.
+("No such memory store."); when no loop names a store, every memory
+path except `memory/shared` returns `404` ("No memory store is named.").
+Studio's due badge reads the default store. It is hidden when that read says
+there is no store, or no such store, and shows "?" when the read failed. Ask's
+memory tools read the default (first sorted) store when multiple projects
+exist.
+[Not there, or not read](#not-there-or-not-read) says when a store cannot be
+read instead.
 
 Record ids follow `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` (`memoryRecordId` in
 the schema). A request for `record/<id>` with any other id, including one
@@ -1043,6 +1114,49 @@ system, so `..` cannot name a file outside the store.
 | `/s/<segment>/api/v2/memory/record/<id>` | `memoryRecord` | one record: claim, the person's words, provenance (source, time, author, file, digest), what it supersedes, what supersedes it, and related records |
 | `/s/<segment>/api/v2/memory/shared` | `memoryShared` | the shared owner rules beside the Cortex projects folder, one entry per numbered rule, with the revision, the file's modification time and each project's latest read receipt ([below](#shared-rules)) |
 | `/s/<segment>/api/v2/memory/imports` | `memoryImports` | context imports for the project: each run's state and counts, each proposal of a run still being reviewed, and each of the project's loops with whether it can take an import request ([below](#imported-memory)) |
+
+### Not there, or not read
+
+Studio drops what it showed when the core says a thing is not there, and keeps
+it, marked as not current, when a read failed. The core therefore gives one of
+these answers, always as a `404`, only after it read everything that could
+hold the thing:
+
+| Text | Meaning |
+| --- | --- |
+| `No memory store is named.` | every registered loop was read and none names a store |
+| `No such memory store.` | every registered loop was read and none names this store, or the slug is not a valid one |
+| `No such record.` | the store has no record or searchable note with this id |
+| `No shared rules file.` | the folder was reached and the file is not in it |
+| `No such lane.` | the loop is not registered, its lane records were read and this lane is not in them, or the key or lane id is not a valid one |
+
+Studio compares these texts exactly. They are part of the contract, listed
+together in `cmd/looptender/studio_answers.go`, and a test pins them. For a
+store that is not there, the Memory page shows one line saying so, with a link
+to Memory when other stores are named. For the shared rules file it says that
+there is none, and for a lane that Looptender has no record of it now. It
+offers no **Try again** for any of these. A lane's report follows the same rule
+with its own two texts ([a lane's files](#a-lanes-files)).
+
+A failed read is a `503` with its own text: `The memory store cannot be
+read.`, `The shared rules file cannot be read safely.` or `The lane record
+cannot be read.` None names a path. For memory stores:
+
+- A named store whose folder is absent or cannot be used is a failed read: a
+  person linked it and has not unlinked it. It stays in `stores` and keeps its
+  slug.
+- The link is in the loop's state folder, so a store is still read when the
+  loop's configuration cannot be. `memory/imports` needs the configuration and
+  answers that the store cannot be read.
+- When a loop's link cannot be read, or a loop has no link and a configuration
+  that cannot be read, a store that is not found "cannot be read". Stores named
+  by other loops still answer by slug.
+- The default is the first named store, whether or not it can be read, so
+  another project's memory never takes its place while its folder is away. When
+  a link is there but cannot be read, any store could be the first, and the
+  default cannot be read either. A loop with no link does not block the
+  default: otherwise one registration left behind by a deleted folder would
+  close it for every project.
 
 What the store holds: each Markdown note without a `cortex-record` fence is
 one record (a note that only mentions the word stays a note), with the id of
@@ -1086,6 +1200,62 @@ Example `memory/index`:
   memory change, Studio shows them as "confirm on your device" and changes
   nothing.
 
+### Records that could not be read
+
+`memory/index`, `memory/recall` and `memory/decisions` carry `unread` when
+something was left out, and omit it when everything was read:
+
+```json
+{
+  "unread": [
+    {
+      "code": "unsupported_schema",
+      "project": "example-invoices",
+      "files": 3,
+      "refusedFiles": 1,
+      "file": "later.md",
+      "recordsLeftOut": true,
+      "text": "Records in example-invoices are not shown: 1 of its 3 record files cannot be read, \"later.md\" (unsupported_schema: a record uses a record version this build does not read; a newer Looptender may read it). Decisions, due items, search and the record count leave out all of this project's records, because an unread record could replace one of them."
+    }
+  ]
+}
+```
+
+| `code` | When | Effect |
+| --- | --- | --- |
+| a [record refusal code](cortex-records.md), such as `unsupported_schema` or `malformed_json` | the record check refuses a record, or the records as one set (more than 32 record files, for example) | `recordsLeftOut` is `true` |
+| `memory_scan_incomplete` | a file or folder could not be read, a file is over 2 MiB, or there are more than 512 memory files | `recordsLeftOut` is `true` |
+| `byte_limit` | files over 256 KiB, or past the 8 MiB that search reads in total | `recordsLeftOut` is `false`: their typed records are still read and counted, but `recall` does not search the files, and `index` does not count or list the plain notes among them |
+
+- With `recordsLeftOut`, every typed record of the project is left out, not
+  only the unread one. The unread record may supersede or conflict with any
+  other, so showing the rest could present a superseded decision as current.
+  Plain notes are still listed, searched and counted, so `store.records` is
+  then a count of notes only.
+- `files` is how many files are affected: all the project's record files when
+  a refusal leaves them out, otherwise the files that were not read. It is
+  absent when unknown. `refusedFiles` is how many of them are refused on their
+  own for this code, and `file` names the first, inside the store; both are
+  absent when each file is valid alone. The number of unread records is not
+  given, because reading stops at the first one refused.
+- `text` is a complete sentence to show as it is.
+- `memory/due` answers `503` with the same text when records are left out, and
+  so does `memory/record/<id>` for an id that is no note.
+- Studio's Memory page shows a short line above the search box for each thing
+  left out, with `text` under **Details**. When records are left out, the page
+  counts notes only and says that decisions are not shown and records were not
+  searched. A `byte_limit` notice on `recall` is shown under the results.
+- `unread` is in the [schema](studio-api.schema.json). An older core omits it.
+- A read that fails outright is a different case. Studio then names the list it
+  could not read, shows the error text with **Try again**, and never says that
+  the list is empty. After an earlier good read it keeps that index, due,
+  decisions, imports or shared rules list, marked "Not current", in its own
+  process memory until it stops. An answer that says a thing
+  [is not there](#not-there-or-not-read) is no failed read: Studio says so and
+  drops the list it kept.
+
+The `cortex` commands are unchanged: they refuse the whole input.
+
 ### Imported memory
 
 `memory/imports` reads a project's [context imports](cortex-import.md) from
@@ -1101,6 +1271,16 @@ loop moved to another conversation before the wake), `not_written`,
 only reason codes, never the proposal's text. `loops[].refusal` is the reason
 a loop cannot take a request now (one import already pending, the daily cap,
 no conversation).
+
+While a run is `to_review`, the document also has `unread` when the check did
+not compare its proposals with all of project memory. The entries have the
+shape described [above](#memory-read-only), with `code` `memory_scan_incomplete`,
+`byte_limit` or `file_limit` and `recordsLeftOut` `false`. With
+`memory_scan_incomplete`, `prepare` and `confirm` refuse to accept anything and
+say why; rejecting works. The accept review's lines carry the same `text`.
+Studio shows `unread` above the list and offers no **Accept** with
+`memory_scan_incomplete`. See
+[When not all memory was read](cortex-import.md#when-not-all-memory-was-read).
 
 A person's local Studio session changes imports through
 `memory-imports/prepare` and `memory-imports/confirm`, like
@@ -1159,9 +1339,11 @@ Ask tool reads it.
   `- <revision> — <project> <thread id> — <YYYY-MM-DD>…` (the thread id
   optional) is a receipt; the
   document keeps each project's latest and drops thread ids.
-- No file is a `404` ("No shared rules file."). A file that is there but
-  cannot be read safely (a symbolic link on the path, not a regular file, or
-  over 256 KiB) is a `404` ("The shared rules file cannot be read safely.").
+- No file is a `404` ("No shared rules file."). A file that cannot be read
+  safely (a symbolic link on the path, even to a folder that is gone, not a
+  regular file, or over 256 KiB) is a `503` ("The shared rules file cannot be
+  read safely."). So is a Cortex folder that cannot be used, or one set with
+  `LOOPTENDER_CORTEX_ROOT` that is absent.
 - The file does not belong to a project, so `memory/shared` answers even when
   no loop names a memory store; the "No memory store is named." rule above
   applies to the other five paths. Receipts then are left out.
@@ -1309,14 +1491,53 @@ The documents behind a lane's detail on Studio's Work page. The read endpoints
 are `GET` only, behind the same guard and session as the rest of `api/v2`; a
 `POST` is a `405`. Only Looptender lanes (`kind` `native`) have them; any other
 lane, an unknown loop key or lane id, or a malformed one is a `404` with
-"No such lane.", and never reaches the file system. Files are opened inside
+"No such lane.". A malformed key or id never reaches the file system. When the
+loop registry, the loop's configuration, its lane records or its state folder
+cannot be read, the answer is a `503` with "The lane record cannot be read."
+([why](#not-there-or-not-read)). Files are opened inside
 the lanes directory only, and a symbolic link is not followed.
 
 | Path | Document | What |
 | --- | --- | --- |
-| `work/<key>/lanes/<lane>` | `laneDoc` | the lane as in the snapshot, its brief (`prompt.md`) by state, size and `sha256` digest, never its text, whether `report.md` exists, and whether its transcript (`events.jsonl`) exists (`transcript`, by state only); locally with `?identifiers=1`, also the lane's session ([below](#a-lanes-session)) |
-| `work/<key>/lanes/<lane>/report` | `laneReport` | the lane's own `report.md`, read-only, up to 64 KiB; `truncated` says when it was cut on a character boundary. A missing report is a `404` |
+| `work/<key>/lanes/<lane>` | `laneDoc` | the lane as in the snapshot, its brief (`prompt.md`) by state, size and `sha256` digest, never its text, and its report (`report.md`) and transcript (`events.jsonl`), by state and size only ([states](#a-lanes-files)); locally with `?identifiers=1`, also the lane's session ([below](#a-lanes-session)) |
+| `work/<key>/lanes/<lane>/report` | `laneReport` | the lane's own `report.md`, read-only, up to 64 KiB; `truncated` says when it was cut on a character boundary. A missing report is a `404`, and one that cannot be read is a `503` ([texts](#a-lanes-files)) |
 | `work/<key>/lanes/<lane>/diff` | `laneDiff` | bounded read-only unified diff, changed file list with `+/-` stats, branch/base/ahead/behind/dirty status, cached PR delivery summary, and lane header (provider, account label, model, quota windows and personal reserve status) |
+
+### A lane's files
+
+`brief`, `report` and `transcript` in `laneDoc` each have a `state`:
+
+| `state` | Meaning |
+| --- | --- |
+| `available` | the file was opened |
+| `missing` | the lane's folder was reached and the file is not in it |
+| `unreadable` | anything else: no permission, a symbolic link in place of the file or its folder, not a regular file, a lane folder that is gone, or a file over its limit |
+
+A brief over 256 KiB or a transcript over 8 MiB is `unreadable` with `bytes`,
+its size; every other `unreadable` file has no `bytes`. A report over 64 KiB
+stays `available`, because the report document cuts it and says so in
+`truncated`.
+
+The requests that read these files agree with the state:
+
+- `report` answers `404` with "This lane has no report.md yet." only for
+  `missing`, and `503` with "This lane's report.md cannot be read." for
+  `unreadable`. A lane may write its report to its `out` folder or its own
+  folder. When `out` cannot be read, the report is `unreadable`, even if the
+  other place has one.
+- `events` answers with an empty list for a `missing` transcript. For an
+  `unreadable` one, `events`, the start of `events/stream`, and preparing an
+  action or a checkpoint answer `503` with "This lane's event log could not be
+  read." A transcript that opens but holds a damaged line is `available`.
+  `events` and preparing `approve`, `deny` or a checkpoint then give the same
+  `503`; the stream stays open and sends nothing, and the other actions fail
+  when they are confirmed.
+- `diff` reads the lane's worktree, not these files. When Git's answer is not
+  available, whether the worktree is absent or cannot be read, `diffError` is
+  "worktree unavailable" and the empty `files` and `diff` say nothing about
+  the lane's changes. A diff over its limit is cut and says so in `truncated`.
+
+None of these answers names a path or carries the system's error text.
 
 ### A lane's session
 
@@ -1416,9 +1637,10 @@ Rules:
 - **Stronger route confirmation (Work decision 6).** With `spawnSuccessor: true`
   the successor's route is compared with the parent loop's route, not the
   source lane's, by the same rule as [a new lane](#starting-a-lane-from-work).
-  When it is stronger, or that rule asks because it does not recognise a model,
-  `prepare` sets `preview.strongerRoute: true` with
-  `preview.strongerRouteWarning`, and `confirm` refuses, locally and remotely,
+  When it is stronger, or that rule asks because it cannot compare the two
+  (a model it does not recognise, only one route naming a model, or a Codex
+  effort it cannot read), `prepare`
+  sets `preview.strongerRoute: true` with `preview.strongerRouteWarning`, and `confirm` refuses, locally and remotely,
   unless `confirmStrongerRoute: true` is sent; nothing is recorded or started.
   If the parent's route changed since the review so that the successor now needs
   it, `confirm` returns `review_again`. A checkpoint without a successor starts
@@ -1426,7 +1648,18 @@ Rules:
   checkbox, keeps Confirm disabled until it is ticked, and sends
   `confirmStrongerRoute` only when it asked.
 - **Bounded handoff and unknown outcomes.** Destination routes must be enabled
-  routes configured on the loop or in `routes.yaml`. When `spawnSuccessor` is
+  routes configured on the loop or in `routes.yaml`. A metered route never
+  starts a successor lane. With `spawnSuccessor`, `prepare` also refuses
+  (`400`) a route the loop's lane provider or lane Git setting does not allow,
+  by the check the lane start itself makes. `confirm` checks again before it
+  records anything and returns `review_again` if the settings changed.
+  With `spawnSuccessor`, a route the loop's usage-limit record says is spent is
+  refused with its reset time, by `prepare` (`409`) and again by `confirm`
+  (`refused`, nothing recorded or started). So is any route while
+  [that record cannot be read](operations.md#which-limit-which-account-and-what-you-can-do).
+  This is the check a new lane makes; a checkpoint without a successor is not
+  refused.
+  `GET api/v2/routes` says which routes can, as [`startsLane`](#routes). When `spawnSuccessor` is
   enabled, parent loop holds, `lanes enable`, `max-active`, `max-per-day`,
   record limits, and load admission are enforced; an unconfirmed successor start
   holds the successor lane as `unknown`, marks the checkpoint `uncertain`, and
@@ -1461,9 +1694,10 @@ Build stream verification remain open):
   `actions.jsonl` and adds the corresponding event to the lane’s existing
   `events.jsonl`. Recording an action does not deliver it to the lane’s
   session. `lanes spawn` does not copy runner output into the event log.
-  If preparation finds no regular transcript file, it refuses the action
-  (`400`). If confirmation finds none when it checks again, it fails
-  (`500`). Both checks happen before recording. The check and the write
+  If preparation finds no transcript, it refuses the action (`400`). If the
+  transcript is there but [cannot be read](#a-lanes-files), the answer is a
+  `503` that says so. If confirmation finds either when it checks again, it
+  fails (`500`). Both checks happen before recording. The check and the write
   are separate, so a concurrent removal can still race the write.
 
 ### Starting a lane from Work
@@ -1535,6 +1769,22 @@ Rules:
   `looptender lanes enable`. Running (`max-active`), daily (`max-per-day`),
   record, and load-admission bounds are enforced; cross-project repositories
   outside the parent's tracked list are refused.
+- **Spent routes.** `prepare` refuses a route the parent's usage-limit record
+  says is spent, with its reset time and `field: "route"`, and `confirm` checks
+  again before it starts anything. Both refuse any route while
+  [that record cannot be read](operations.md#which-limit-which-account-and-what-you-can-do).
+  The check and its words are the checkpoint's. A spent default route is
+  refused, not replaced; choose another.
+- **Lane settings.** `prepare` refuses a `route` the parent's lane provider or
+  lane Git setting does not allow, or a metered one, with the reason and
+  `field: "route"`, by the check the lane start itself makes. The reason is
+  in plain words, as in the checkpoint review; the terminal keeps its own
+  text. Without a
+  `route` it takes the first enabled headless Claude Code route of the
+  standard list these settings allow, then the parent's first route; when none
+  is allowed it says so and starts nothing. It does not choose the parent's
+  other routes by itself: name one. `confirm` checks the settings again and
+  returns `review_again` if they no longer allow the route.
 - **Stronger route confirmation (Work decision 6).** When the chosen lane route
   uses a stronger model tier or higher effort than the parent loop, `prepare`
   sets `preview.strongerRoute: true` with `preview.strongerRouteWarning` and a
@@ -1542,11 +1792,22 @@ Rules:
   Claude models rank Fable, Opus, Sonnet, Haiku, strongest first. The same
   fields ask for confirmation when both routes name a Claude model, the names
   differ and one is not recognised; the warning then says Looptender cannot
-  tell which is stronger. A route that names no model is not compared.
+  tell which is stronger. They also ask when both routes use the same provider
+  and exactly one names a model; the warning then says Looptender cannot compare
+  them and which one names no model. A loop attached to a BB thread names none
+  unless its configuration sets one. When neither names a model, only effort is
+  compared, so the same route never asks. Routes on different providers are not
+  compared when either names no model.
+  A Codex route's effort is the route's own `effort` or, without one, the
+  `model_reasoning_effort` in `extra_args`. When either route is on Codex and
+  effort decides the comparison, they also ask if the two efforts differ and
+  one is not stated, is not on the effort scale, or cannot be read beside the
+  other `extra_args` (a profile, for example). A Claude Code route that states
+  no effort does not ask.
 - **Freshness and unknown outcomes.** `confirm` returns `review_again` if the
   token is expired, reused, belongs to another session, or if the parent's
-  control record, native-lane caps, repositories, or resolved route changed
-  since `prepare`. If the headless turn cannot be confirmed started, the lane
+  control record, native-lane caps, lane settings, repositories, or resolved
+  route changed since `prepare`. If the headless turn cannot be confirmed started, the lane
   stays `unknown`, holds its slot, is never retried, and `confirm` returns
   `outcome: "uncertain"`. Each confirmed attempt writes one entry to
   `native-lanes/work-launches.json` (version 1) without raw session tokens or
@@ -1985,7 +2246,10 @@ document adds one root per such folder, after the user and project roots:
   inventory read of the new process is not recognised, and a path into it is
   sent, account folder name included, until the folder is back in its place.
   A copy, including a move to another disk, has a new identity and is not
-  recognised either. On a filesystem that reuses inode numbers, a new folder
+  recognised either. One more accepted limit: an account folder that the
+  catalog does not list, reached through a Linux bind mount outside the
+  accounts directory, is not recognised, so a location inside it is still
+  shown. On a filesystem that reuses inode numbers, a new folder
   can take a deleted account folder's identity, and its paths are then withheld
   until Studio restarts. Nothing inside the
   accounts directory is examined to decide, so a link that passes through an
@@ -2093,6 +2357,11 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   (account and route IDs), Approvals (handoff details) and Away (file names
   and, for a person who can start Away, question text). When you can edit
   routes, Studio requests route and account IDs even with identifiers hidden.
+  **Checkpoint & handoff** requests them too, to list the routes by name.
+  With the switch on, recent notices and browser notifications name their
+  loops; with it off they say "A loop".
+  With the switch on, Studio also shows this device's name when the snapshot
+  has [`device`](#snapshot).
   Studio stores a digest of the API path in tab session storage when enabled.
   A new session path or an old unscoped preference starts withheld.
   Settings omits secrets, tokens and webhook URLs. Neither the snapshot nor
@@ -2138,6 +2407,12 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   Looptender command and starts no agent) has an empty `target` in this
   version, and Studio does not offer `enable` for it: `prepare` refuses, and
   a person enables it from a terminal with `looptender schedule enable`.
+  While a schedule's [route is refused](design/owned-schedules.md#which-routes-a-schedule-may-use)
+  (switched off, metered or with unreadable account settings, for example), `definitionError` is one fixed
+  sentence with the reason, sent with or without identifiers. `enable` is not
+  offered, and an enabled schedule keeps its `state` with `nextRunBasis`
+  `unavailable` and no `nextRunAt`. A run the executor refused is a `lastRun`
+  with `state` `skipped` and the reason code in `reason`.
   `disable` works as for any schedule, and is offered only while a schedule
   is enabled; a run requested on a disabled schedule is cancelled with
   `looptender schedule disable`.
@@ -2266,6 +2541,47 @@ without side effects on `GET`.
   `addAccountsOmitted` counts the accounts the catalog records as metered or
   local, which Studio does not offer: those routes are added with
   `looptender routes add --billing` for now.
+  Unreleased, `addEfforts` says which efforts a new route may set: one entry
+  for each provider in `addAccounts`, with `provider`, `efforts` (lowest first)
+  and an optional `models`, each `id`, `name`, `default` and `efforts` as in
+  `moveChoices.providers[].models`. It applies to the default route order and
+  to a loop's own list. `efforts` are exactly the levels `prepare` accepts for
+  that provider now, without those above the owner's effort ceiling, and are
+  empty when the ceiling cannot be read. A model in `models` offers only its
+  own `efforts`; for any other model, offer the provider's. `models` is what
+  BB reports, is not a check of the account's access, and `prepare` does not
+  enforce it. Only a local read with `identifiers=1` asks BB, in the
+  background and at most once every ten minutes, so `models` is absent on the
+  first read, without BB, and remotely. An older core omits `addEfforts`: then
+  offer an effort only for a Claude Code route on the default route order.
+- **`startsLane` (unreleased).** An optional boolean on each `standard.routes`
+  row, each loop's `first` and each row of a loop's `routes`: whether
+  [checkpoint `prepare`](#turn-boundary-checkpoint--handoff) with
+  `spawnSuccessor: true` accepts that route for a successor lane. Both call the
+  same code, so they give the same answer for the same configuration.
+  - `false` means `prepare` refuses the route: a conversation route, a disabled
+    or metered one, an agent this build runs no lanes on, a Codex route whose
+    sandbox or extra arguments a lane may not have, or a standard route that is
+    not headless Claude Code. On a loop's rows it also means the loop's lane
+    settings refuse the route: another lane provider, or lane Git that cannot
+    be set up for it. The reason is not given here; `prepare` states it.
+  - Absent means it could not be worked out, for example when the loop's
+    configuration is not the one registered, when its lanes record cannot be
+    read, or when the route's ID would reach a standard route of the same name
+    because the loop's own is off. It is not a `false`.
+  - A `standard.routes` row is shared by every loop, so it answers for the
+    route alone and never for a loop's lane settings: `prepare` can still
+    refuse it on a loop whose lanes run on another provider. When a loop
+    has an enabled route with the same ID, `prepare` uses the loop's, so that
+    loop's row is the one that counts.
+  - While lanes are off, a loop's rows answer for the route alone, because its
+    lane settings are chosen when lanes are enabled.
+  - The loop's holds, whether lanes are enabled, their caps and machine load
+    are not part of the answer; `prepare` judges them.
+  - It is served remotely too, as the bare answer: no argument, path or reason.
+  - Studio's **Checkpoint & handoff** offers only the routes marked `true` when
+    a successor lane is asked for. It keeps a row without the field and leaves
+    that decision to `prepare`.
 - `GET api/v2/routes/preview` evaluates the pure failover planner
   (`internal/routeplan`) with zero side effects. Accepts query parameters
   `scope` (`standard` or `loop`), `ladder` (`standard`), `loop` (`<key>`),
@@ -2315,9 +2631,12 @@ without side effects on `GET`.
   Review does not verify model access with the provider.
   On either list, set `behavior` to `headless` and omit `newConversation`
   or set it to `false`. A value of `true` is
-  refused before preview. Only a standard Claude Code route accepts an
-  optional `effort`. Studio requires an inherited or existing-directory
-  subscription account. It refuses accounts whose folder holds an API key.
+  refused before preview. An optional `effort` is accepted on either list for
+  a Claude Code or Codex route, one of `addEfforts`; the refusal of any other
+  is the sentence `looptender routes add` gives. The review shows the effort
+  that will be written, and `confirm` answers `review_again` if the owner's
+  effort ceiling no longer allows it. Studio requires an inherited or
+  existing-directory subscription account. It refuses accounts whose folder holds an API key.
   Use `looptender routes add` for conversation routes or metered or local
   accounts on the standard list.
   The review names the route being added and its place, the order before and
@@ -2343,9 +2662,10 @@ without side effects on `GET`.
   or stopped. The lines describe the moment of the review: a check or a
   control change after it can change them without a new review. The review's
   `lines` count unreadable loops separately from loops that gain the route,
-  and give no count when the loop registry cannot be read. The pinned Studio
-  does not show `loopsAtLimit` yet, and the shared schema gains it with the
-  Studio change.
+  and give no count when the loop registry cannot be read. Studio shows these
+  rows in the review under **At a limit, with this route added**, with a
+  `problem` row as a caveat. The [schema](studio-api.schema.json) has the
+  field; an older core omits it, and the section is then hidden.
   Studio refuses agent sessions even for a loop the thread owns. Nothing runs
   a model or probe, signs in, or reads a credential.
   `confirm` refuses with `review_again` if the account, the registration, the
@@ -2374,7 +2694,7 @@ remote device yet: remote Studio returns `403` on all three.
   `projects` with registered loops, and the absence's `summary` when there is
   one. `state.digest` gives the cadence (`every`), digests `sent` (at most
   12), `lastAt` and notices `held` since the last, and `digests` lists each
-  digest's time, number, counts and whether a channel `accepted` it. Scope and decision file names are withheld unless the request adds
+  digest's time, number, counts and whether a channel `accepted` it. Scope, decision file names and the device's name (`summary.device`, unreleased) are withheld unless the request adds
   `?identifiers=1`. The chooser's project names are shown without it to a
   session that may start away mode, as the routes page shows a person what
   they may edit; a non-person or controls-only session gets none. Loop names
@@ -2463,20 +2783,20 @@ absence, and left out when every notice arrived. Each entry has:
 - **Reading only.** The list sends, retries and answers nothing, and does not
   change `allClear` or `counts`.
 
-An older core leaves both fields out, and an older Studio ignores them. The
-[schema](studio-api.schema.json) gains them when core pins the Studio build
-that uses them, because the two schema copies must match.
+Studio's away summary shows them under **Permission notices**, and the
+[schema](studio-api.schema.json) has both fields. An older core leaves them
+out, and an older Studio ignores them.
 
 ## Approvals
 
-Handoff approvals (`continue`, `archive`, `lane_cleanup`), local-claim
+Handoff approvals (`continue`, `archive`, `lane-cleanup`), local-claim
 withdrawals, and enrollment grants (`enroll`, `advance`, `reenroll`) are
 surfaced in `Snapshot.needsYou` (counted in `summary.needsYou`) and through
 dedicated endpoints (roadmap S4):
 
 - **Additive `needsYou` items.** Pending handoff requests appear in
   `Snapshot.needsYou` with `kind: "handoff_approval"`, `approvalKind`
-  (`continue`, `archive`, `lane_cleanup`), `approvalId`, `digest`, `expiresAt`,
+  (`continue`, `archive`, `lane-cleanup`), `approvalId`, `digest`, `expiresAt`,
   `actionNote`, `grants: false`, `requiresPresence: false`, and
   `actions: ["approve", "reject"]`. Pending local-claim requests appear with
   `kind: "local_claim_approval"`, `approvalKind: "local_claim"`,
@@ -2613,8 +2933,9 @@ requires, and it is not a redirect from the panel root.
 In v0.5.0, `looptender panel --account ID` opens that account on the classic
 page. On unreleased main, both `looptender panel --account ID` and
 `looptender studio --account ID` land on `studio/accounts?account=HANDLE`
-(the row of that account's login, scrolled to and marked; a value the catalog
-does not know shows the whole page with a "No such account" line, and an
+(the row of that account's login, scrolled to and marked; the page resolves
+the handle of any entry sharing that login to the same row, so a saved address
+keeps working; a value the catalog does not know, or a removed account, shows the whole page with a "No such account" line, and an
 account past the listed ones says it is not among those shown).
 `looptender panel --classic` still opens the old page, including when combined
 with `--account ID`. Retirement is tracked under S8. The

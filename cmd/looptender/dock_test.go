@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -360,9 +361,9 @@ func TestDockPhrasesFollowEvidence(t *testing.T) {
 			"checks_failing", "Checks are failing", "Checks are running but could not observe or act.", "", "In use now"},
 		{"on, deferring new work for this computer's load", dockEvidence{controls: on, status: func(s *statusOut) {
 			s.Admission = &state.Deferral{Since: dockNow.Add(-20 * time.Minute), CheckedAt: dockNow, Level: "overloaded", DeferAt: "high",
-				Reason: "deferred: this computer is overloaded (load 150.0 on 18 cores, 8.3 per core); new work waits until the load is below high"}
+				Reason: "deferred: the computer running Looptender is overloaded (load 150.0 on 18 cores, 8.3 per core); new work waits until the load is below high"}
 		}},
-			"supervising", "Deferring new work", "Deferring new work since " + dockNow.Add(-20*time.Minute).Local().Format("15:04") + " (last check " + dockNow.Local().Format("15:04") + "): this computer is overloaded (load 150.0 on 18 cores, 8.3 per core); new work waits until the load is below high; nothing sent, running work, stops and holds untouched.", "", "In use now"},
+			"supervising", "Deferring new work", "Deferring new work since " + dockNow.Add(-20*time.Minute).Local().Format("15:04") + " (last check " + dockNow.Local().Format("15:04") + "): the computer running Looptender is overloaded (load 150.0 on 18 cores, 8.3 per core); new work waits until the load is below high; nothing sent, running work, stops and holds untouched.", "", "In use now"},
 		{"on, recent check", dockEvidence{controls: on},
 			"supervising", "Supervising", "On, with a recent check.", "", "In use now"},
 		{"on, recent check that recorded lane work as its reason", dockEvidence{controls: on, blocker: blockerBlocked},
@@ -676,7 +677,7 @@ func TestDockRoutesAreCappedAndKeyedByAccount(t *testing.T) {
 	}
 	long := dockNow.Add(-54 * time.Hour)
 	limits = dockLimits(&statusOut{ProgressAllowance: &progressAllowanceStatus{Timeout: "24h0m0s", ChangedAt: &long, Due: true}}, dockNow)
-	if len(limits) != 1 || limits[0].Phrase != "2 days 6 h of 24 h" || !limits[0].Reached || limits[0].Effect != dockNoProgressLimitEffect {
+	if len(limits) != 1 || limits[0].Phrase != "2 days 6 h of 24 h" || !limits[0].Reached || limits[0].Effect != progressRenewal(runtime.GOOS, "24 h").effect {
 		t.Errorf("%+v", limits)
 	}
 	for d, want := range map[time.Duration]string{40 * time.Second: "1 min", 90 * time.Minute: "1 h 30 min", 54 * time.Hour: "2 days 6 h", 48 * time.Hour: "2 days", -time.Hour: "0 min"} {
@@ -2009,7 +2010,7 @@ func TestDockSupervisingNeedsASupervisor(t *testing.T) {
 	}
 	unavailAdm := dockEvidence{controls: on, status: func(s *statusOut) {
 		s.Admission = &state.Deferral{Since: dockNow.Add(-20 * time.Minute), CheckedAt: dockNow, Level: "overloaded", DeferAt: "high",
-			Reason: "deferred: this computer is overloaded (load 150.0 on 18 cores, 8.3 per core); new work waits until the load is below high"}
+			Reason: "deferred: the computer running Looptender is overloaded (load 150.0 on 18 cores, 8.3 per core); new work waits until the load is below high"}
 	}}.input()
 	unavailAdm.Daemon = daemonStatus{State: "unavailable"}
 	if l, _ := projectDockLoop(unavailAdm, dockNow, defaultStaleAfter, false); l.State != "unknown" || l.Phrase != "Supervisor did not answer just now" || l.Supervisor != "not_answering" {

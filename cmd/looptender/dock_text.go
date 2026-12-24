@@ -144,7 +144,7 @@ func dockAgo(now, t time.Time) string {
 	d := now.Sub(t)
 	switch {
 	case d < -time.Minute:
-		return "in the future (check this computer's clock)"
+		return "in the future (check the clock of the computer running Looptender)"
 	case d < 45*time.Second:
 		return "just now"
 	}

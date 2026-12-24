@@ -21,6 +21,8 @@ const (
 	envDir         = "CONFORMANCE_DIR"
 	standInSession = "00000000-0000-4000-8000-0000000000c0"
 	oversize       = 12 << 20
+
+	unreachable Situation = "unreachable"
 )
 
 func TestMain(m *testing.M) {
@@ -196,6 +198,9 @@ func standInProcess(dir string, situation Situation, args []string) int {
 	case ExitNonZero:
 		fmt.Println(`{"state":"idle"}`)
 		return 3
+	case unreachable:
+		fmt.Fprintln(os.Stderr, "the fictional machine did not answer")
+		return 1
 	case FailedUnmapped:
 		fmt.Println(`{"state":"error","errorClass":"E_FICTIONAL_17"}`)
 	case FailedStderr:

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -348,6 +349,40 @@ func (r *Router) DefaultLogin() DefaultLogin {
 		out.Held = &h
 	}
 	return out
+}
+
+const (
+	disagreeWithin = 2 * time.Minute
+	disagreeMargin = 30
+)
+
+func (r *Router) DefaultLoginDisagrees(marked string) bool {
+	now := r.cfg.Now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, s := range r.st.Order {
+		if s.ID == marked {
+			return readingsDisagree(r.stated.Windows, s.Windows, now)
+		}
+	}
+	return false
+}
+
+func readingsDisagree(a, b []route.Window, now time.Time) bool {
+	for _, x := range a {
+		for _, y := range b {
+			if x.Name != y.Name || x.Model != "" || y.Model != "" {
+				continue
+			}
+			if x.At.Sub(y.At).Abs() > disagreeWithin || !x.ResetsAt.After(now) || !y.ResetsAt.After(now) {
+				continue
+			}
+			if math.Abs(x.UsedPercent-y.UsedPercent) >= disagreeMargin {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (r *Router) isStated(client string) bool {

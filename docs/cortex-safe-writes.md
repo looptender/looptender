@@ -125,6 +125,14 @@ a line and write it back, losing the other's line.
   `--new` follows the same rules as `add`, ignoring the line it replaces.
 - `digest` prints `sha256:<hex>` of the index as it is now.
 
+`add` and `replace` never refuse because of size, since a refusal could lose a
+decision. When the index they wrote is over or close to
+[Claude Code's load limit](cortex-index.md#index-size), they print a `notice:`
+line with the size, how many lines fall past the limit and what helps. `--json`
+always has the size, as `indexSize`, with the same fields as
+`cortex index check`. `cortex decision add` does the same when it adds an index
+line.
+
 ## `cortex decision add`
 
 Records one decision in the project's decision record and, in the same locked
@@ -194,13 +202,14 @@ an older build ignores the field.
 
 ## `cortex check`
 
-Lists, from paths and links only, the structural gaps behind missing
-decisions. It never judges what a note says.
+Lists, from paths and links, the structural gaps behind missing decisions. It
+reads a note's text for one purpose: to judge whether a note marked as left out
+of the index may be.
 
 | Gap | When |
 | --- | --- |
 | `decision_note_missing` | A decision record names a note that does not exist |
-| `note_not_indexed` | A top-level note with a description that no index line links (the same rule as [`cortex index check`](cortex-index.md)'s `unindexed_note`) |
+| `note_not_indexed` | A top-level note with a description that no index line links (the same rule as [`cortex index check`](cortex-index.md)'s `unindexed_note`), unless the note has an accepted [`left_out_of_index` mark](cortex-index.md#leaving-a-note-out-on-purpose). A marked rule, hold, decision or obligation, a mark that cannot be read, and a mark in a note over 256 KiB still count. One difference remains for unmarked notes: a note whose Cortex records are all superseded is listed here and skipped by `cortex index check` |
 | `index_target_missing` | An index line links a file inside the memory that does not exist (`cortex index check`'s `missing_target`) |
 | `note_empty` | A Markdown file with nothing but white space |
 
