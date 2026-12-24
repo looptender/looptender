@@ -241,12 +241,19 @@ func laneEnv(base map[string]string, handoff, id string) map[string]string {
 }
 
 func SpentUntil(stateDir, route string, now time.Time) (time.Time, error) {
-	u, err := state.LoadUsageLimit(stateDir)
+	latest, others, err := state.LoadUsageLimits(stateDir)
 	if err != nil {
 		return time.Time{}, ErrWindowUnknown
 	}
-	until, _ := WindowSpent(u, route, now)
-	return until, nil
+	if until, spent := WindowSpent(latest, route, now); spent {
+		return until, nil
+	}
+	for i := range others {
+		if until, spent := WindowSpent(&others[i], route, now); spent {
+			return until, nil
+		}
+	}
+	return time.Time{}, nil
 }
 
 func WindowSpent(u *state.UsageLimit, route string, now time.Time) (time.Time, bool) {

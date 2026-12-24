@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
+	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/workcheckpoint"
 	"github.com/looptender/looptender/internal/workdiff"
 	"github.com/looptender/looptender/internal/worklog"
@@ -274,6 +275,17 @@ func studioLaneRouteRefusal(agent *config.Agent, route string) error {
 	}
 	_, err := nativelane.LaneAgent(*agent, "", "handoff.json", "check")
 	return err
+}
+
+func studioRouteLimitRefusal(stateDir, route string, now time.Time) error {
+	until, err := nativelane.SpentUntil(stateDir, route, now)
+	if err != nil {
+		return studioPlainRefusal("The loop's " + state.UsageLimitFileName + " could not be read, so whether this route is at a usage limit is unknown. Move the file out of the loop's state directory, then review again. Nothing was started.")
+	}
+	if until.After(now) {
+		return studioPlainRefusal(fmt.Sprintf("Route %s is at a usage limit until %s. Choose another route, or review again after the reset. Nothing was started.", route, until.UTC().Format(time.RFC3339)))
+	}
+	return nil
 }
 
 func studioLaneSettingsRefusal(cfg *config.Config, lanes nativelane.File, agent config.Agent, route string) error {
@@ -543,6 +555,9 @@ func (s *studioAPI) prepareWorkCheckpoint(ctx context.Context, loopKey, laneID s
 		if err := lf.CheckLaneRoute(cfg.Loop.StateDir, *destAgent); err != nil {
 			return studioWorkCheckpointPrepared{}, http.StatusBadRequest, studioPlainLaneRefusal(err, "This route")
 		}
+		if err := studioRouteLimitRefusal(cfg.Loop.StateDir, destSummary.Route, now); err != nil {
+			return studioWorkCheckpointPrepared{}, http.StatusConflict, err
+		}
 		running := nativelane.ActiveOrUnknown(lf)
 		today := nativelane.SpawnedSince(lf, now.Add(-24*time.Hour))
 		switch {
@@ -672,6 +687,9 @@ func (s *studioAPI) confirmWorkCheckpoint(ctx context.Context, loopKey, laneID s
 				Outcome: "refused",
 				Text:    "Deferred by machine load admission: " + strings.TrimPrefix(reason, "deferred: "),
 			}, nil
+		}
+		if err := studioRouteLimitRefusal(cfg.Loop.StateDir, f.packet.Destination.Route, now); err != nil {
+			return studioWorkCheckpointResult{Outcome: "refused", Text: err.Error()}, nil
 		}
 	}
 
