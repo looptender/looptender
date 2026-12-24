@@ -9,9 +9,10 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/cortexskills"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
-const studioSkillHome = "/home/example"
+var studioSkillHome = testpath.Abs("/home/example")
 
 func studioSkillDoc(name, description, body string) []byte {
 	return []byte("---\nname: " + name + "\ndescription: " + description + "\n---\n" + body + "\n")
@@ -24,7 +25,7 @@ func studioSkillFixture() *studioSkillSource {
 	return &studioSkillSource{
 		home: func() (string, error) { return studioSkillHome, nil },
 		projects: func() []studioSkillProject {
-			return []studioSkillProject{{Slug: "example-app", Path: "/work/example-app"}}
+			return []studioSkillProject{{Slug: "example-app", Path: testpath.Abs("/work/example-app")}}
 		},
 		now: func() time.Time { return dockNow },
 		scan: func(roots []cortexskills.Root) ([]cortexskills.Root, []cortexskills.Observation) {
@@ -101,7 +102,7 @@ func TestStudioSkillsShowPathsOnlyWithIdentifiers(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := out.Skills[0].Installations[0]
-	if !out.Identifiers || in.Path != "~/.claude/skills/deploy/SKILL.md" || out.Roots[11].Path != "/work/example-app/.claude/skills" {
+	if !out.Identifiers || in.Path != "~/.claude/skills/deploy/SKILL.md" || out.Roots[11].Path != testpath.Abs("/work/example-app/.claude/skills") {
 		t.Errorf("paths: %+v %+v", in, out.Roots[11])
 	}
 	if g := out.Skills[1].Installations[0]; g.LinkTarget != "/elsewhere/gone" {

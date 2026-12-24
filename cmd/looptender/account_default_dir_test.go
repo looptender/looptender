@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func TestAccountExplicitIsDefault(t *testing.T) {
@@ -128,11 +129,11 @@ func TestDoctorWarnsOnExplicitDefaultDirectory(t *testing.T) {
 	var flagged, second, inherited accounts.Entry
 	err = accounts.Update(dir, func(f *accounts.File) error {
 		now := time.Now().UTC()
-		flagged = accounts.NewEntry(*f, accounts.Entry{Label: "Example studio", Provider: "claude-code", Mode: "explicit_directory", CLI: "/example/bin/claude", Workdir: "/example/work", Directory: "/example/home/.claude"}, "thr_example_actual", now, nil)
+		flagged = accounts.NewEntry(*f, accounts.Entry{Label: "Example studio", Provider: "claude-code", Mode: "explicit_directory", CLI: testpath.Abs("/example/bin/claude"), Workdir: testpath.Abs("/example/work"), Directory: testpath.Abs("/example/home/.claude")}, "thr_example_actual", now, nil)
 		f.Entries = append(f.Entries, flagged)
-		second = accounts.NewEntry(*f, accounts.Entry{Label: "Example workshop", Provider: "claude-code", Mode: "explicit_directory", CLI: "/example/bin/claude", Workdir: "/example/work", Directory: "/example/home/.claude-work"}, "thr_example_actual", now, nil)
+		second = accounts.NewEntry(*f, accounts.Entry{Label: "Example workshop", Provider: "claude-code", Mode: "explicit_directory", CLI: testpath.Abs("/example/bin/claude"), Workdir: testpath.Abs("/example/work"), Directory: testpath.Abs("/example/home/.claude-work")}, "thr_example_actual", now, nil)
 		f.Entries = append(f.Entries, second)
-		inherited = accounts.NewEntry(*f, accounts.Entry{Label: "Example default", Provider: "claude-code", Mode: "inherited", CLI: "/example/bin/claude", Workdir: "/example/work"}, "thr_example_actual", now, nil)
+		inherited = accounts.NewEntry(*f, accounts.Entry{Label: "Example default", Provider: "claude-code", Mode: "inherited", CLI: testpath.Abs("/example/bin/claude"), Workdir: testpath.Abs("/example/work")}, "thr_example_actual", now, nil)
 		f.Entries = append(f.Entries, inherited)
 		return nil
 	})
@@ -140,7 +141,7 @@ func TestDoctorWarnsOnExplicitDefaultDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	var r doctorReport
-	doctorAccountDefaultDirectories(&r, dir, "/example/home")
+	doctorAccountDefaultDirectories(&r, dir, testpath.Abs("/example/home"))
 	if len(r.Checks) != 1 {
 		t.Fatalf("checks: %+v", r.Checks)
 	}
@@ -148,12 +149,12 @@ func TestDoctorWarnsOnExplicitDefaultDirectory(t *testing.T) {
 	if c.ID != "accounts."+flagged.ID+".directory" || c.Status != "warning" || !strings.Contains(c.Message, accountDefaultDirWarning) || c.Fix != accountDefaultDirFix {
 		t.Errorf("check: %+v", c)
 	}
-	if strings.Contains(c.Message+c.Fix, "/example/home") {
+	if strings.Contains(c.Message+c.Fix, testpath.Abs("/example/home")) {
 		t.Errorf("doctor printed a directory: %+v", c)
 	}
 
 	var none doctorReport
-	doctorAccountDefaultDirectories(&none, filepath.Join(root, "absent"), "/example/home")
+	doctorAccountDefaultDirectories(&none, filepath.Join(root, "absent"), testpath.Abs("/example/home"))
 	if len(none.Checks) != 0 {
 		t.Errorf("checks for a missing catalog: %+v", none.Checks)
 	}

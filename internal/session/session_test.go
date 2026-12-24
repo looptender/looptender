@@ -13,6 +13,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/testpath"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -164,26 +165,26 @@ func TestSupervisorsRecord(t *testing.T) {
 	id := Identity{Kind: "bb", ID: "thr_example_one"}
 	at := time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)
 	for i := 0; i < maxSupervisors+4; i++ {
-		s := Supervisor{Loop: "example-loop", Config: "/private/example/" + string(rune('a'+i)) + "/keepgoing.yaml", StateDir: "/private/example/" + string(rune('a'+i)) + "/state", SeenAt: at.Add(time.Duration(i) * time.Minute)}
+		s := Supervisor{Loop: "example-loop", Config: testpath.Abs("/private/example/" + string(rune('a'+i)) + "/keepgoing.yaml"), StateDir: testpath.Abs("/private/example/" + string(rune('a'+i)) + "/state"), SeenAt: at.Add(time.Duration(i) * time.Minute)}
 		if err := Note(dir, id, s, time.Second); err != nil {
 			t.Fatal(err)
 		}
 	}
 	list := Known(dir, id)
-	if len(list) != maxSupervisors || list[0].StateDir != "/private/example/"+string(rune('a'+maxSupervisors+3))+"/state" {
+	if len(list) != maxSupervisors || list[0].StateDir != testpath.Abs("/private/example/"+string(rune('a'+maxSupervisors+3))+"/state") {
 		t.Fatalf("%d entries, first %+v", len(list), list[0])
 	}
-	if err := Note(dir, id, Supervisor{Loop: "example-loop", Config: "/private/example/e/keepgoing.yaml", StateDir: "/private/example/e/state", SeenAt: at.Add(time.Hour)}, time.Second); err != nil {
+	if err := Note(dir, id, Supervisor{Loop: "example-loop", Config: testpath.Abs("/private/example/e/keepgoing.yaml"), StateDir: testpath.Abs("/private/example/e/state"), SeenAt: at.Add(time.Hour)}, time.Second); err != nil {
 		t.Fatal(err)
 	}
 	list = Known(dir, id)
 	count := 0
 	for _, s := range list {
-		if s.StateDir == "/private/example/e/state" {
+		if s.StateDir == testpath.Abs("/private/example/e/state") {
 			count++
 		}
 	}
-	if list[0].StateDir != "/private/example/e/state" || count != 1 {
+	if list[0].StateDir != testpath.Abs("/private/example/e/state") || count != 1 {
 		t.Fatalf("%+v", list[:2])
 	}
 	if got := All(dir, 100); len(got) != maxSupervisors {

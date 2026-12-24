@@ -10,6 +10,7 @@ import (
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/ask"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func TestStudioAskSettingsReadTheDefaultAccountsCatalog(t *testing.T) {
@@ -17,9 +18,9 @@ func TestStudioAskSettingsReadTheDefaultAccountsCatalog(t *testing.T) {
 	accountsDir, _ := isolateAccountUseTestUserDir(t, root)
 	now := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
 	add := []accounts.Entry{
-		{Label: "Example A", Provider: "claude-code", Mode: "inherited", CLI: "/example/bin/claude", Workdir: "/example/work"},
-		{Label: "Example B", Provider: "claude-code", Mode: "inherited", CLI: "/example/bin/claude", Workdir: "/example/work"},
-		{Label: "Example C", Provider: "codex", Mode: "inherited", CLI: "/example/bin/codex", Workdir: "/example/work"},
+		{Label: "Example A", Provider: "claude-code", Mode: "inherited", CLI: testpath.Abs("/example/bin/claude"), Workdir: testpath.Abs("/example/work")},
+		{Label: "Example B", Provider: "claude-code", Mode: "inherited", CLI: testpath.Abs("/example/bin/claude"), Workdir: testpath.Abs("/example/work")},
+		{Label: "Example C", Provider: "codex", Mode: "inherited", CLI: testpath.Abs("/example/bin/codex"), Workdir: testpath.Abs("/example/work")},
 	}
 	if err := accounts.Update(accountsDir, func(f *accounts.File) error {
 		for _, e := range add {
