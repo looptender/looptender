@@ -99,15 +99,6 @@ func runStudioPage(t *testing.T, node, jsdom, script string, fixture any, into a
 	}
 }
 
-func (w studioWorld) mustGet(t *testing.T, path string) []byte {
-	t.Helper()
-	rec := w.request(http.MethodGet, path, "", nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET %s = %d %s", path, rec.Code, rec.Body.String())
-	}
-	return rec.Body.Bytes()
-}
-
 func (w studioWorld) pageFixture(t *testing.T, page string, now time.Time, replies map[string]json.RawMessage) map[string]any {
 	t.Helper()
 	return map[string]any{
