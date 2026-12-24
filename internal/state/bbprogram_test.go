@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/looptender/looptender/internal/testaccess"
 	"github.com/looptender/looptender/internal/testpath"
 )
 
@@ -24,10 +25,7 @@ func TestBBProgramRecord(t *testing.T) {
 	if err != nil || rec == nil || rec.Path != program || rec.SearchPath != "/example/bin:/usr/bin" {
 		t.Fatalf("record %+v %v", rec, err)
 	}
-	info, err := os.Stat(filepath.Join(dir, BBProgramFileName))
-	if err != nil || info.Mode().Perm()&0o077 != 0 {
-		t.Fatalf("record mode %v %v", info, err)
-	}
+	testaccess.Private(t, filepath.Join(dir, BBProgramFileName))
 	for name, body := range map[string]string{
 		"another version":   testpath.InText(`{"version":2,"path":"/example/bin/bb","searchPath":""}`, "/example"),
 		"a relative path":   `{"version":1,"path":"bb","searchPath":""}`,

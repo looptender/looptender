@@ -1,6 +1,7 @@
 package main
 
 import (
+	"runtime"
 	"strings"
 
 	"github.com/looptender/looptender/internal/billingenv"
@@ -91,7 +92,12 @@ func doctorBillingEnvironment(r *doctorReport, id string, a config.Agent, lookup
 	}
 }
 
-func inheritedFix(name string) string {
+func inheritedFix(name string) string { return inheritedFixFor(runtime.GOOS, name) }
+
+func inheritedFixFor(goos, name string) string {
+	if goos == "windows" {
+		return "Remove " + name + " where you start supervision (Remove-Item Env:" + name + " in PowerShell, before looptender start --background in the same window). If a new window has it again, remove it from your user or system environment variables in Windows settings, or from your PowerShell profile. Then restart supervision. Doctor changes nothing."
+	}
 	return "Unset " + name + " where you start supervision (unset " + name + " before looptender start --background). If supervision runs as a service, first remove it from the service manager's environment (launchctl unsetenv " + name + " on macOS; systemctl --user unset-environment " + name + " on Linux, and from ~/.config/environment.d if it is set there, or it returns at the next login). Then restart supervision. Doctor changes nothing."
 }
 

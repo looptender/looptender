@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testaccess"
 )
 
 func TestReviewLevelLowers(t *testing.T) {
@@ -48,9 +50,7 @@ func TestReviewLevelRecordRoundTrip(t *testing.T) {
 	if err != nil || r == nil || r.Level != ReviewLight || r.By != "person" || !r.SetAt.Equal(at) {
 		t.Fatalf("load: %+v %v", r, err)
 	}
-	if info, _ := os.Stat(filepath.Join(dir, ReviewLevelFileName)); info.Mode().Perm() != 0o600 {
-		t.Fatalf("mode %v", info.Mode())
-	}
+	testaccess.Private(t, filepath.Join(dir, ReviewLevelFileName))
 	os.WriteFile(filepath.Join(dir, ReviewLevelFileName), []byte(`{"version":1,"level":"off","by":"person","setAt":"2030-01-02T03:04:05Z"}`), 0o600)
 	if r, err := LoadReviewLevel(dir); r != nil || err != ErrReviewLevelUnreadable {
 		t.Fatalf("unknown level: %v %v", r, err)

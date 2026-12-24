@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 )
 
+const ChecksCheckouts = false
+
 type Dir struct{ root *os.Root }
 
 func plainDir(info os.FileInfo) bool {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -137,6 +138,9 @@ func TestClaimNotInForceIsAVisibleHold(t *testing.T) {
 }
 
 func TestClaimFolderOpenToOthersNamesTheFolderFix(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/windows.md: Looptender does not check who can open the claims folder on Windows")
+	}
 	w := newWorld(t, true, false)
 	f := &fakeAdapter{name: "primary", obs: decide.Observation{State: decide.Idle}}
 	w.adapters["primary"] = f

@@ -597,12 +597,19 @@ func TestPanelRefusesAnOpeningThatIsNotItsOwn(t *testing.T) {
 			t.Errorf("%s was accepted as an address: %q", name, got)
 		}
 	}
+	t.Run("a file others can read", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("documented in docs/dock.md: looptender panel does not start on Windows")
+		}
+		if got, err := try(panelReply{OK: true, File: filepath.Base(open)}, true); err == nil {
+			t.Errorf("accepted as a launch page: %q", got)
+		}
+	})
 	for name, bad := range map[string]panelReply{
 		"a path outside the directory": {OK: true, File: "../" + goodFile},
 		"an absolute path":             {OK: true, File: "/etc/hosts"},
 		"another name":                 {OK: true, File: "panel.json"},
 		"a file that does not exist":   {OK: true, File: "open-" + strings.Repeat("d", 32) + ".html"},
-		"a file others can read":       {OK: true, File: filepath.Base(open)},
 		"an address":                   {OK: true, Address: good},
 		"both":                         {OK: true, Address: good, File: goodFile},
 	} {

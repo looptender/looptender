@@ -14,6 +14,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/testaccess"
 	"github.com/looptender/looptender/internal/testpath"
 )
 
@@ -298,25 +299,23 @@ func TestTheRequestFolderIsMadeByAPersonOrTheSupervisor(t *testing.T) {
 	if err := Enable(dir, 2, 10, "codex"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(Dir(dir), 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(Dir(dir), 0o700) })
+	writable := testaccess.ReadOnlyFolder(t, Dir(dir))
 	if _, err := RequestSpawn(codexRequest(t, dir, "docs"), now); !errors.Is(err, ErrNoRequestFolder) {
 		t.Fatalf("a coordinator that cannot create the folder: %v", err)
 	}
-	os.Chmod(Dir(dir), 0o700)
+	writable()
 	if err := EnsureRequestsDir(dir); err != nil {
 		t.Fatal(err)
 	}
-	if fi, err := os.Lstat(RequestsDir(dir)); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+	if fi, err := os.Lstat(RequestsDir(dir)); err != nil || !fi.IsDir() {
 		t.Fatalf("request folder: %v %v", fi, err)
 	}
-	os.Chmod(Dir(dir), 0o500)
+	testaccess.Private(t, RequestsDir(dir))
+	writable = testaccess.ReadOnlyFolder(t, Dir(dir))
 	if _, err := RequestSpawn(codexRequest(t, dir, "docs"), now); err != nil {
 		t.Fatalf("a coordinator that can write only the request folder: %v", err)
 	}
-	os.Chmod(Dir(dir), 0o700)
+	writable()
 	link := t.TempDir()
 	os.Remove(RequestsDir(link))
 	os.MkdirAll(Dir(link), 0o700)

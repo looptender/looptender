@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -604,6 +605,10 @@ func createOnce(dir, name string, b []byte, perm os.FileMode) error {
 			return ErrRecordExists
 		}
 		return err
+	}
+	if runtime.GOOS == "windows" && perm&0o200 == 0 {
+		_ = os.Remove(tmp)
+		_ = os.Chmod(final, perm)
 	}
 	if d, err := os.Open(dir); err == nil {
 		_ = d.Sync()

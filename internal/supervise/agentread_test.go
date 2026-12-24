@@ -16,6 +16,7 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/testaccess"
 )
 
 func unreadWorld(t *testing.T, events ...string) (*world, *fakeAdapter) {
@@ -240,8 +241,7 @@ func TestANoticeThatCannotBeRecordedIsNotSent(t *testing.T) {
 	w, _ := unreadWorld(t, "all")
 	tickAt(w, 0)
 	tickAt(w, 10*time.Minute)
-	os.Chmod(w.dir, 0o500)
-	t.Cleanup(func() { os.Chmod(w.dir, 0o700) })
+	testaccess.ReadOnlyFolder(t, w.dir)
 	tickAt(w, 15*time.Minute)
 	tickAt(w, 20*time.Minute)
 	if len(w.reports) != 0 {
