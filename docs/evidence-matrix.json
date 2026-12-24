@@ -70,7 +70,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "looptender v0.5.0 archive, Go 1.26.11; main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI covers ACLs, snapshots, runners, conformance, and selected takeover scenarios; full Go suite, daemon upgrade/rollback, native archive smoke, and live walkthrough unrun."
+      "verificationBoundary": "Scoped Windows CI covers ACLs, snapshots, runners, conformance, and selected takeover scenarios; daemon upgrade/rollback, native archive smoke, and live walkthrough unrun. The full Go suite first ran on hosted Windows Server 2022 (2026-12-24) and does not pass."
     },
     {
       "id": "linux-arm64",
@@ -350,7 +350,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI covers transfer, takeover scenarios without Unix hooks, and state/control replacement; full Go suite, Windows service backend, archive smoke, and live BB run unrun."
+      "verificationBoundary": "Scoped Windows CI covers transfer, takeover scenarios without Unix hooks, and state/control replacement; Windows service backend, archive smoke and live BB run unrun. The full Go suite first ran on hosted Windows Server 2022 (2026-12-24) and does not pass."
     },
     {
       "platformId": "windows-11-x64",
@@ -362,7 +362,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI covers transfer, takeover scenarios without Unix hooks, and state/control replacement; full Go suite, Windows service backend, archive smoke, and live BB run unrun."
+      "verificationBoundary": "Scoped Windows CI covers transfer, takeover scenarios without Unix hooks, and state/control replacement; Windows service backend, archive smoke and live BB run unrun. The full Go suite first ran on hosted Windows Server 2022 (2026-12-24) and does not pass."
     },
     {
       "platformId": "windows-11-x64",
@@ -374,7 +374,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI runs native headless runner lifecycle, owned cancellation, and conformance fixtures; full Go suite, Windows service backend, archive smoke, and live run unrun."
+      "verificationBoundary": "Scoped Windows CI runs native headless runner lifecycle, owned cancellation, and conformance fixtures; Windows service backend, archive smoke and live run unrun. The full Go suite first ran on hosted Windows Server 2022 (2026-12-24) and does not pass."
     },
     {
       "platformId": "windows-11-x64",
@@ -386,7 +386,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI runs native headless runner lifecycle, owned cancellation, and conformance fixtures; full Go suite, Windows service backend, archive smoke, and live run unrun."
+      "verificationBoundary": "Scoped Windows CI runs native headless runner lifecycle, owned cancellation, and conformance fixtures; Windows service backend, archive smoke and live run unrun. The full Go suite first ran on hosted Windows Server 2022 (2026-12-24) and does not pass."
     },
     {
       "platformId": "windows-11-x64",
@@ -398,7 +398,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI runs Cursor admission lock, guided setup, doctor, and recovery fixtures; full Go suite, archive smoke, and live Cursor/Grok Build run on Windows unrun."
+      "verificationBoundary": "Scoped Windows CI runs Cursor admission lock, guided setup, doctor, and recovery fixtures; archive smoke and live Cursor/Grok Build run on Windows unrun. The full Go suite first ran on hosted Windows Server 2022 (2026-12-24) and does not pass."
     },
     {
       "platformId": "windows-11-x64",
@@ -410,7 +410,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI runs Antigravity turn snapshot, detached runner, and conformance fixtures; full Go suite, installed agy CLI, and live run on Windows unrun."
+      "verificationBoundary": "Scoped Windows CI runs Antigravity turn snapshot, detached runner, and conformance fixtures; installed agy CLI and live run on Windows unrun. The full Go suite first ran on hosted Windows Server 2022 (2026-12-24) and does not pass."
     },
     {
       "platformId": "windows-11-x64",
@@ -422,7 +422,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI runs runner and adapter conformance fixtures; full Go suite, archive smoke, and live ACP run unrun."
+      "verificationBoundary": "Scoped Windows CI runs runner and adapter conformance fixtures; archive smoke and live ACP run unrun. The full Go suite first ran on hosted Windows Server 2022 (2026-12-24) and does not pass."
     },
     {
       "platformId": "windows-11-x64",
@@ -434,7 +434,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI runs process delivery history and detached background startup fixtures; full Go suite, archive smoke, and live run unrun."
+      "verificationBoundary": "Scoped Windows CI runs process delivery history and detached background startup fixtures; archive smoke and live run unrun. The full Go suite first ran on hosted Windows Server 2022 (2026-12-24) and does not pass."
     },
     {
       "platformId": "windows-11-x64",
@@ -446,7 +446,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI runs Sessionpipe report gate, explicit resume, and ACL diagnostic fixtures; full Go suite and live observed session on Windows unrun."
+      "verificationBoundary": "Scoped Windows CI runs Sessionpipe report gate, explicit resume, and ACL diagnostic fixtures; live observed session on Windows unrun. The full Go suite first ran on hosted Windows Server 2022 (2026-12-24) and does not pass."
     },
     {
       "platformId": "windows-11-x64",
@@ -458,7 +458,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI runs shared runner and conformance fixtures; Unix-only definition shell fixtures, full Go suite, and live run unrun."
+      "verificationBoundary": "Scoped Windows CI runs shared runner and conformance fixtures; Unix-only definition shell fixtures and live run unrun. The full Go suite first ran on hosted Windows Server 2022 (2026-12-24) and does not pass."
     },
     {
       "platformId": "linux-arm64",
