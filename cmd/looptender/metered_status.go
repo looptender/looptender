@@ -26,6 +26,8 @@ type meteredAmount struct {
 	TurnsNoBasis    int      `json:"turnsPriceNotReported,omitempty"`
 	TurnsNoVersion  int      `json:"turnsVersionNotChecked,omitempty"`
 	TurnsNoTotal    int      `json:"turnsTotalNotConfirmed,omitempty"`
+	TurnsFailed     int      `json:"-"`
+	TurnsOnDevice   int      `json:"-"`
 }
 
 type meteredStatus struct {
@@ -208,7 +210,8 @@ func meteredStatusOf(loaded *config.Config, now time.Time) *meteredStatus {
 			return a
 		}
 		a.SpentUSD = &spent
-		a.TurnsGuessed, a.TurnsNoBasis, a.TurnsNoVersion, a.TurnsNoTotal = marks.PriceGuessed, marks.PriceNotReported, marks.VersionNotChecked, marks.TotalNotConfirmed
+		a.TurnsGuessed, a.TurnsNoBasis, a.TurnsNoVersion, a.TurnsNoTotal = marks.PriceGuessed, marks.PriceNotReported, marks.VersionNotChecked+marks.VersionFailed, marks.TotalNotConfirmed
+		a.TurnsFailed, a.TurnsOnDevice = marks.VersionFailed, marks.CheckedOnDevice
 		for _, r := range rec.Turns {
 			switch {
 			case !ours(r.Route):
@@ -268,7 +271,7 @@ func meteredStatusOf(loaded *config.Config, now time.Time) *meteredStatus {
 }
 
 func (a meteredAmount) marks() decide.SpendMarks {
-	return decide.SpendMarks{PriceGuessed: a.TurnsGuessed, PriceNotReported: a.TurnsNoBasis, VersionNotChecked: a.TurnsNoVersion, TotalNotConfirmed: a.TurnsNoTotal}
+	return decide.SpendMarks{PriceGuessed: a.TurnsGuessed, PriceNotReported: a.TurnsNoBasis, VersionNotChecked: a.TurnsNoVersion - a.TurnsFailed, VersionFailed: a.TurnsFailed, TotalNotConfirmed: a.TurnsNoTotal, CheckedOnDevice: a.TurnsOnDevice}
 }
 
 func (a meteredAmount) notes() string {
@@ -395,6 +398,9 @@ func doctorMetered(r *doctorReport, cfg *config.Config, now time.Time) {
 		r.add(check, "ok", spent+" "+providerCapAdvice, "")
 	}
 	if len(out.Routes) > 0 {
+		for _, p := range claudeVersionProblems() {
+			r.add("routes.claude_versions", "warning", p.text, p.fix)
+		}
 		return
 	}
 	if out.SpendUnreadable {

@@ -76,7 +76,9 @@ Enable lanes for example-coordinator? [y/N]
   predate the session fields refuse a record carrying them. That build
   cannot read the record, treats the loop's child work as
   unverified and never wakes the loop, and its `lanes enable` and
-  `lanes disable` cannot rewrite the record either. Restore that loop's
+  `lanes disable` cannot rewrite the record either. A damaged record is
+  treated the same way. The check's warning, `status` and the `lanes`
+  commands name `native-lanes/lanes.json` (unreleased). Restore that loop's
   `lanes.json` from a backup taken before the upgrade, or install the newer
   build again.
 

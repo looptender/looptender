@@ -466,6 +466,56 @@ decoders or commands. See the [frozen case](#damaged-control-freeze-fixtures-v04
 
 Mutations that fail these: a hold saved after its report instead of before, a damaged `state.json` read as a new loop, and a damaged `health.json` read as empty.
 
+**Lanes and schedules (unreleased).** The same damage, and kills around a
+lane start, on the records added since the table above was written. The lane
+is a stand-in Codex lane requested through a request file. The scheduled run
+is a stand-in Claude Code session. No real agent, account or provider is used.
+
+| Killed | Afterwards | |
+| --- | --- | --- |
+| the check, after a requested lane's turn started and before its outcome was saved (`TestFaultKilledLaneStart`) | the lane stays `unknown`, its turn ran once, three later checks never start it again, and it keeps its `--max-active` slot | enforced |
+| the check, after the lane was recorded and before its turn started | the lane stays `unknown` and never runs; the request left behind is refused as a lane that already exists | enforced |
+| the check, before the lane was recorded | nothing runs; the request is refused because its lane folder exists | enforced |
+| `schedule tick`, while its session runs (`TestFaultKilledScheduleRun`) | the run is `unknown`, holds its schedule and is not run again by three later passes | enforced |
+
+The first case is placed by holding the lock on the lanes record from the
+test until the turn has started, so the check cannot save the outcome before
+it is killed.
+
+| Damaged | Check or pass | `status` | Other commands |
+| --- | --- | --- | --- |
+| `native-lanes/lanes.json` (`TestFaultDamagedLanesRecord`) | exits 0, sends nothing (`child status unverified`), starts no lane and names the file in a warning | works and names the file | `pause` works; `lanes list` and `lanes disable` exit 1 and name the file |
+| a lane request file (`TestFaultDamagedLaneRequest`) | left alone while the loop is held; otherwise refused by name, removed and never started, as [documented](native-lanes.md#a-codex-coordinator-requests-the-supervisor-starts) | works and counts it as requested | `pause` works; `lanes list` names the file, then shows the refusal |
+| `schedules.json`, which also holds every run record (`TestFaultDamagedSchedules`) | `schedule tick` exits 1, runs nothing and names the file | no loop reads it | `schedule list`, `show`, `history`, `enable`, `disable`, `run-now` and `reconcile` exit 1 and name the file |
+
+The damaged bytes of `lanes.json` and `schedules.json` are unchanged after
+every command. Once a good copy is put back, the unknown lane or run still
+holds, and work that was waiting starts once.
+
+Mutations that fail these: a damaged `lanes.json` or `schedules.json` read as
+an empty record, a lane saved as `running` before its turn starts, no check
+for an existing lane ID, an interrupted scheduled run requested again, and an
+unreadable request skipped without a refusal.
+
+**Records not covered here.** Other records that a check, `status`, `pause`,
+`stop` or the schedule executor reads, from reading the source on 2026-12-24. "Covered elsewhere" means a package test damages the record, not
+that it goes through the cases above. "No damage test found" means a search
+of the tests found none.
+
+| Record | Covered elsewhere | No damage test found |
+| --- | --- | --- |
+| Controls and holds | `archive.json`, `assignments.json`, `goal.json`, `own-question.json`, `person-threads.json`, `move-request.json`, `provider-restrictions.json`, session and project claims | `wait.json`, `await-user.request` (only its size limit) |
+| What a person or another loop left | `replies.json`, `pairs.json`, the away state (`state.json` in the away folder), `queue.jsonl` | `loop-messages.json`, `permissions.jsonl`, `permission-gaps.json`, `forwards-unrecorded.json`, `inbox.jsonl` |
+| Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `usage-limit.json`, `metered-approvals.json`, `model-step.json` and its setting and note, `usage-watch.json` and its setting, `admission.json`, `agreement-sent.json`, `host-episode.json`, `turned-away.json` |
+| Lanes | `bb-successor-lanes.json`, `lane-models.json`, `lane-progress.json`, `lane-slots.json`, `lane-titles.json` | `request-seen.json`, `spawn.json`, `bb-lanes.json` |
+| Kept mainly for display | `activity-rollup.json`, `probe-history.json`, `usage-ledger.json`, `wake-cache.json`, `error-evidence.json`, `unrecognized-shapes.json`, `route-account.json` | |
+| Schedule executor | the standard route list | |
+
+Two of these are known to read damage as absence. A damaged
+`request-seen.json` is replaced, so the 24 hours restart from the next
+sighting; the date in the request still limits it. A damaged
+`usage-limit.json` gives a requested lane's start no spent window to refuse.
+
 **Setup checks.** A fault scenario's setup relies on its first check to wake the session, and confirms it did (`setupWake`): action `wake` and one message to the session. A check that found the provider retry state unverified could not read what the stand-in `bb` serves (a `thread log` that failed gives exactly that), which is the host or the harness and not the step under test: it is run again a minute later, up to three checks in all, and then fails as `ENVIRONMENT FAILURE`. Any other answer fails the setup at once as `SETUP FAILURE`, with what the check said. The stand-in's `fail.<command>` file makes the next N calls of `bb thread <command>` fail, which is how `TestSetupWakeRunsAgainAfterAFailedRead` proves the retry.
 
 **External-command timeouts** (`TestCommandTimeoutFaults` in `internal/scenario/command_timeout_faults_test.go`, [#1326](https://github.com/looptender/looptender/pull/1326)). Runs the built binary against stand-in fixtures that hang each external command past its time limit: BB observe (`bb thread show`, including preserving a stop hold), BB send (`bb thread tell`), fallback probes, Git progress fingerprinting and webhook reporting, asserting bounded completion, preserved holds and no duplicate sends or reports.
@@ -2586,23 +2636,37 @@ version question included, with an
 empty environment, a scratch home and account folder, and an `apiKeyHelper` that
 prints a fictional key. `sandbox-exec` refuses every connection except the one
 to that endpoint, name lookups included. It also refuses reads of your home
-folder, the `security` command, and direct calls to the keychain services, which
-do not go through that command. The first test proves
+folder, the `security` command, direct calls to the keychain services, which do
+not go through that command, and the system programs that could open an address
+outside the sandbox (`open`, `osascript`, `launchctl`). The first test proves
 the connection rule with a connection that must fail and one that must work, and
 the keychain rule by asking for an item that does not exist: without the rule the
-keychain answers "not found", with it the keychain cannot be asked. It takes about five minutes, because Claude Code
+keychain answers "not found", with it the keychain cannot be asked. That question
+goes through `osascript`, which only the test's own copy of the rules allows. It
+takes about five minutes, because Claude Code
 retries a 401 and a 403 for that long. Looptender subtracts a resumed session's earlier total only for the Claude Code
 versions in `claudeSessionTotalVersions`
 (`internal/adapter/runner/claude.go`). To add one, point
 `LOOPTENDER_DEVICE_CLAUDE` at that version's program, run every `TestDevice`
-test, and add the version only if they all pass. While they run, the tests that
-depend on the list treat the version under test as listed, so a new version can
-pass. One then takes it off again and checks that a resumed turn is counted in
-full.
+test, and add the version only if they all pass. While they run, the tests
+treat the version under test as checked, so a new version can pass. One then
+takes a turn without that, with the version off the list and no device record,
+and checks that it is counted in full.
 
 2026-12-22, macOS arm64: Claude Code 2.1.354 (the installed program) and 2.1.355
 (unpacked from the official npm package, its published integrity checked) passed
 all four `TestDevice` tests and were added. No provider was contacted.
+
+`looptender metered check-version` runs the same cases, except the failure
+statuses and the refusal: both use `internal/adapter/runner/claude_check.go`.
+`TestTheCheck...` and its neighbours in `claude_check_darwin_test.go` run that
+code in the real macOS sandbox with a stand-in program (the test binary under
+another name), so they need no Claude Code and are not opt-in. They cover a
+program that passes, one that fails each case, one that tries another
+connection, one that is stopped and one that changes. They run on macOS only, so
+a draft pull request, which skips the Mac jobs, does not run them. If a change
+alters what the cases ask of Claude Code, raise `ClaudeCheckRevision` in
+`internal/config/claude_versions.go`: passes from another revision stop counting.
 
 ## Offline packaging and upstream canary checks in CI (unreleased)
 
