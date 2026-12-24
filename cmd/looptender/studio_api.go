@@ -277,6 +277,7 @@ type studioSnapshot struct {
 	ReadAt        time.Time         `json:"readAt"`
 	Complete      bool              `json:"complete"`
 	Build         string            `json:"build,omitempty"`
+	Device        string            `json:"device,omitempty"`
 	Host          *studioHostNotice `json:"host,omitempty"`
 	Summary       studioSummary     `json:"summary"`
 	NeedsYou      []studioNeed      `json:"needsYou"`
@@ -916,6 +917,9 @@ func (s *studioAPI) snapshotFor(ctx context.Context, identifiers bool) ([]byte, 
 	snap := buildStudioSnapshot(report, dockBuildLabel(version))
 	snap.Work = buildStudioWork(report, readStudioNativeLanes(s.reader.directory))
 	snap.Away = studioAwaySnapshot(identifiers)
+	if identifiers {
+		snap.Device = deviceName()
+	}
 	if err := json.NewEncoder(&buf).Encode(snap); err != nil {
 		return nil, err
 	}

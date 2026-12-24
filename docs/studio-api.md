@@ -244,6 +244,10 @@ Rules:
 - `needsYou[].actions` and `loops[].can` list the changes the loop's control
   record allows now. Whether this session may carry them out is decided at
   `prepare` (resume needs a person's session on a panel a person started).
+- **Device name.** Unreleased. `device` is the name of the device these loops
+  run on, at most 120 characters, sent only to a local read with
+  `?identifiers=1`. It is absent on every remote read, in what Ask reads, and
+  when the name cannot be read.
 - **To review.** `toReview` lists loops worth a look that are not waiting for
   anyone. It is left out when empty. Each item has `key`, `loop`, `kind`,
   `reason` and, for `wake_limit`, `thresholdPercent`:
@@ -2264,7 +2268,7 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   for its snapshot, events and lane detail. Its Skills inventory omits full
   file paths.
   Turning on the switch allows [loop diagnostics](#loop-diagnostics) on
-  request. It also affects Schedules (work and prompt paths), Routes
+  request and sends the [device's name](#snapshot). It also affects Schedules (work and prompt paths), Routes
   (account and route IDs), Approvals (handoff details) and Away (file names
   and, for a person who can start Away, question text). When you can edit
   routes, Studio requests route and account IDs even with identifiers hidden.
@@ -2601,7 +2605,7 @@ remote device yet: remote Studio returns `403` on all three.
   `projects` with registered loops, and the absence's `summary` when there is
   one. `state.digest` gives the cadence (`every`), digests `sent` (at most
   12), `lastAt` and notices `held` since the last, and `digests` lists each
-  digest's time, number, counts and whether a channel `accepted` it. Scope and decision file names are withheld unless the request adds
+  digest's time, number, counts and whether a channel `accepted` it. Scope, decision file names and the device's name (`summary.device`, unreleased) are withheld unless the request adds
   `?identifiers=1`. The chooser's project names are shown without it to a
   session that may start away mode, as the routes page shows a person what
   they may edit; a non-person or controls-only session gets none. Loop names
