@@ -236,6 +236,21 @@ A route that names no `cli` runs the program `PATH` finds: `claude`, `codex` and
 
 In `cmd/looptender`, `newFixture` puts its stand-ins first on `PATH`. In every guarded package (next section), a guard program also comes first for each provider command, `sessionpipe` and `bb`. The guard records the call and exits 127, as a missing program would, and the package fails at the end and lists the calls. A test that needs one of these programs installs its own stand-in ahead of the guard. The guard is not installed on Windows, where these scripts do not run.
 
+### Programs installed as .cmd files
+
+On Windows, a program Looptender does not ship may be a `.cmd` file. Build its
+`exec.Cmd` completely and call `winbatch.Quote(cmd)` last, just before the start:
+code that replaces `SysProcAttr` afterwards drops the quoted line, and `cmd.Path`
+is then `cmd.exe`. A refused command has `winbatch.ErrUnsafe` in `cmd.Err`, and
+starting it returns that error. Report it as not started, never as unknown.
+`TestEveryOutsideProgramIsQuotedOrListed` counts the starts in `cmd` and
+`internal` that are built for Windows. It fails when a function has one that is
+neither quoted nor on its list with a reason.
+
+`testnpm.Install` writes a stand-in in the form npm uses, a `.cmd` that calls a
+program with `%*`, and records the arguments and input that reach it. On macOS
+and Linux it is a shell script.
+
 ### Device folders
 
 A test must not read or write the Looptender, Claude, Codex or BB data of the computer it runs on. One that reads it passes or fails by what that computer holds, and can pass on a Mac with saved accounts and fail in CI.
@@ -469,9 +484,8 @@ Two of the causes were defects in Looptender, not in a test:
   `cmd.exe` also ran what followed an `&` in an argument without a space, and
   replaced a variable such as `%TEMP%`. Each argument now arrives exactly, also in
   a program the batch file calls with `%*`, or the command is refused and nothing
-  starts. `TestAnArgumentArrivesExactlyAndRunsNothing` covers it. Other
-  programs Looptender starts from a `.cmd` or `.bat` file, such as an agent's
-  command line tool, are not changed or tested.
+  starts. `TestAnArgumentArrivesExactlyAndRunsNothing` covers it. The other
+  programs Looptender starts are covered [below](#programs-installed-as-cmd-files).
 
 The five that newly failed in the second run were faults in tests:
 

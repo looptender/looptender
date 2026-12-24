@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const (
@@ -48,6 +50,7 @@ type Outcome struct {
 	TurnsSent    int
 	Calls        int
 	FailedCalls  int
+	StartRefused string
 	CostUSD      float64
 	StoppedAtCap bool
 	Findings     []Finding
@@ -91,6 +94,9 @@ func Run(ctx context.Context, judge Judge, candidates []Candidate, maxCostUSD fl
 		bytesSent += len(prompt)
 		if err != nil {
 			out.FailedCalls++
+			if errors.Is(err, winbatch.ErrUnsafe) {
+				out.StartRefused = err.Error()
+			}
 			if reply.CostUSD == 0 {
 				break
 			}

@@ -2,8 +2,10 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -52,5 +54,73 @@ func TestATurnReachesAnNpmProgram(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestAnUnsafeArgumentIsNotStartedForAnNpmProgram(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("only cmd.exe cannot take a line break")
+	}
+	patientStart(t)
+	root := t.TempDir()
+	done := `{"type":"result","subtype":"success","is_error":false,"session_id":"00000000-0000-4000-8000-0000000000aa","result":"done"}`
+	program := testnpm.Install(t, filepath.Join(root, "Example Person", "npm"), "claude", done, true)
+	dir := filepath.Join(root, "target")
+	if err := NewClaude(config.Claude{CLI: program.Path, Workdir: root}, dir).Send(context.Background(), "go", adapter.ModeAuto); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, Dir(dir), Finished)
+	before, err := Dir(dir).Status()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []config.Claude{
+		{CLI: program.Path, Workdir: root},
+		{CLI: "claude", Workdir: root, Env: map[string]string{"Path": filepath.Dir(program.Path)}},
+	} {
+		c.ExtraArgs = []string{"--append-system-prompt", "secret-text\n& echo.>planted"}
+		err := NewClaude(c, dir).Send(context.Background(), "again", adapter.ModeAuto)
+		var refused adapter.ErrNotStarted
+		if !errors.As(err, &refused) || !errors.As(err, new(notSpawned)) || !strings.Contains(refused.Reason, "line break") || strings.Contains(refused.Reason, "secret-text") {
+			t.Errorf("%s: err %v, want a refusal that names the line break and not the text", c.CLI, err)
+		}
+	}
+	after, err := Dir(dir).Status()
+	if err != nil || after.Phase != Finished || after.Record.StopKey != before.Record.StopKey {
+		t.Errorf("the previous turn changed: %+v, %v", after, err)
+	}
+	if calls := program.Calls(t); len(calls) != 1 {
+		t.Errorf("%d starts, want only the first turn", len(calls))
+	}
+}
+
+func TestAnACPTurnReachesAnNpmProgram(t *testing.T) {
+	patientStart(t)
+	root := t.TempDir()
+	program := testnpm.Install(t, filepath.Join(root, "Example Person", "npm"), "agent", "", false)
+	dir := filepath.Join(root, "target")
+	want := []string{"acp", "--label", "one & two"}
+	a := NewAntigravity(AntigravityConfig{Command: append([]string{program.Path}, want...), Workdir: root, Profile: ACPProfileGeneric}, dir)
+	if err := a.Send(context.Background(), "go", adapter.ModeAuto); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, Dir(dir), Finished)
+	if calls := program.Calls(t); len(calls) != 1 || !reflect.DeepEqual(calls[0].Args, want) {
+		t.Errorf("calls %q, want %q", calls, want)
+	}
+}
+
+func TestVersionAndLimitReadsReachAnNpmProgram(t *testing.T) {
+	root := t.TempDir()
+	program := testnpm.Install(t, filepath.Join(root, "Example Person", "npm"), "agent", "1.2.3 (Claude Code)\n", false)
+	NewClaude(config.Claude{CLI: program.Path, Workdir: root}, filepath.Join(root, "claude")).version(context.Background())
+	NewCursor(config.Cursor{CLI: program.Path, Workdir: root}, filepath.Join(root, "cursor")).version(context.Background())
+	_, _ = readCodexLimits(context.Background(), program.Path, nil)
+	var got []string
+	for _, c := range program.Calls(t) {
+		got = append(got, strings.Join(c.Args, " "))
+	}
+	if want := []string{"--version", "--version", "app-server"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("starts %q, want %q", got, want)
 	}
 }

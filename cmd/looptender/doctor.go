@@ -490,7 +490,7 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	if stateErr == nil && st.StartRefused != nil {
 		fix := "Stop the daemon, make sure the looptender binary at its path is the one you mean to run, and start the daemon again. Nothing is sent or counted until then."
-		if reason := st.StartRefused.Reason; reason != runner.ReasonWrapperDiffers && reason != runner.ReasonWrapperSilent {
+		if strings.Contains(st.StartRefused.Reason, winbatch.ErrUnsafe.Error()) {
 			fix = "Correct what the reason names in the loop's configuration. Nothing is sent or counted until then."
 		}
 		r.add("runner.wrapper", "error", fmt.Sprintf("No turn can be started, since %s: %s.", st.StartRefused.Since.Format(time.RFC3339), st.StartRefused.Reason), fix)

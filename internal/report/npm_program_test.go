@@ -2,11 +2,14 @@ package report
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/looptender/looptender/internal/testnpm"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 func TestABBPushReachesAnNpmProgramAsWritten(t *testing.T) {
@@ -26,5 +29,17 @@ func TestABBPushReachesAnNpmProgramAsWritten(t *testing.T) {
 				t.Error("the text of a notice ran as a command")
 			}
 		})
+	}
+}
+
+func TestAnUnsafeBBPushIsNotSentToAnNpmProgram(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("only cmd.exe cannot take a line break")
+	}
+	t.Setenv("BB_CLI", "")
+	program := testnpm.Install(t, filepath.Join(t.TempDir(), "npm"), "bb", "{}", false)
+	_, err := bbPushRun(context.Background(), program.Path, maxBBPushReply, "push-notifications", "send", "--body", "one\ntwo")
+	if !errors.Is(err, winbatch.ErrUnsafe) || len(program.Calls(t)) != 0 {
+		t.Errorf("err %v, calls %q, want a refusal", err, program.Calls(t))
 	}
 }
