@@ -180,6 +180,9 @@ func TestStudioNoticeKindsAreAllInSettings(t *testing.T) {
 	if err := json.Unmarshal(w.mustGet(t, studioSettingsPath), &settings); err != nil {
 		t.Fatal(err)
 	}
+	if !strings.Contains(settings.Identifiers.WithheldSummary, "Recent notices and this browser’s notifications then name their loops.") {
+		t.Errorf("Settings does not say that notices name loops: %s", settings.Identifiers.WithheldSummary)
+	}
 	listed := map[string]bool{}
 	for _, k := range settings.Notifications.Kinds {
 		listed[k.Kind] = false

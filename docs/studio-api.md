@@ -2295,6 +2295,8 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   and, for a person who can start Away, question text). When you can edit
   routes, Studio requests route and account IDs even with identifiers hidden.
   **Checkpoint & handoff** requests them too, to list the routes by name.
+  With the switch on, recent notices and browser notifications name their
+  loops; with it off they say "A loop".
   With the switch on, Studio also shows this device's name when the snapshot
   has `device`; this core does not send it yet.
   Studio stores a digest of the API path in tab session storage when enabled.
