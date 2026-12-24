@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedDate": "2026-12-19",
+  "updatedDate": "2026-12-24",
   "releaseReference": "v0.5.0",
   "tiers": [
     {
@@ -43,7 +43,7 @@
       "liveEvidenceLink": "docs/testing.md#sessionpipe-observed-sessions-first-live-run-2026-11-24",
       "liveEvidenceLabel": "Partial live runs (latest: Sessionpipe 2026-11-24)",
       "fullWalkthroughPassed": false,
-      "versionsTested": "looptender v0.5.0-rc.1 / main, Go 1.26.11, macOS 26.4 (macos-26 CI)",
+      "versionsTested": "looptender v0.5.0-rc.1, Go 1.26.11, macOS 26.4 (macos-26 CI); main da0cf3be, Go 1.27.5, macOS 26.7.3 (macos-26 CI)",
       "verificationBoundary": "Partial live observations exist for BB outage (2026-11-14), Cursor CLI C4 (2026-11-13), Antigravity (2026-11-19 to 2026-11-21), and Sessionpipe (2026-11-24); no M5 full install-to-reboot walkthrough has passed."
     },
     {
@@ -56,7 +56,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "looptender v0.5.0 rehearsal / main, Go 1.26.11, ubuntu-24.04 CI",
+      "versionsTested": "looptender v0.5.0 rehearsal, Go 1.26.11, ubuntu-24.04 CI; main da0cf3be, Go 1.27.5, ubuntu-24.04 CI",
       "verificationBoundary": "Full native CI race suite, scenario suite, rollback check, and release smoke pass with stand-ins only; no live provider walkthrough or installed systemd service/reboot check."
     },
     {
@@ -69,7 +69,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "looptender v0.5.0 archive, Go 1.26.11, windows-2022 scoped CI",
+      "versionsTested": "looptender v0.5.0 archive, Go 1.26.11; main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
       "verificationBoundary": "Scoped Windows CI covers ACLs, snapshots, runners, conformance, and selected takeover scenarios; full Go suite, daemon upgrade/rollback, native archive smoke, and live walkthrough unrun."
     },
     {
@@ -109,7 +109,7 @@
       "liveEvidenceLink": "docs/testing.md#observed-once-a-real-outage-2026-11-14",
       "liveEvidenceLabel": "Unplanned real outage (partial)",
       "fullWalkthroughPassed": false,
-      "versionsTested": "looptender v0.2.0-v0.5.0-rc.1, Go 1.26.11, macOS arm64",
+      "versionsTested": "looptender v0.2.0-v0.5.0-rc.1, Go 1.26.11, macOS arm64; main da0cf3be, Go 1.27.5 (macos-26 CI)",
       "verificationBoundary": "Native macOS CI fixtures and recovery smoke; partial live evidence (2026-11-14 outage wait/re-prompt on BB automation, scratch thread wake/stop/model switch, runs check). Timed 5-minute walkthrough, live lane outage recovery, and installed service/reboot unverified."
     },
     {
@@ -121,7 +121,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "looptender v0.2.0-v0.5.0-rc.1, Go 1.26.11, macOS arm64",
+      "versionsTested": "looptender v0.2.0-v0.5.0-rc.1, Go 1.26.11, macOS arm64; main da0cf3be, Go 1.27.5 (macos-26 CI)",
       "verificationBoundary": "Native macOS CI fixtures and recovery smoke; undated live coordinator observation, probes, and permissions noted in adapters matrix. No dated live walkthrough, live Codex BB limit classification, handoff, stop, or service/reboot run."
     },
     {
@@ -133,7 +133,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Claude Code 2.1.318 (undated probe), looptender v0.2.0-v0.5.0-rc.1, Go 1.26.11",
+      "versionsTested": "Claude Code 2.1.318 (undated probe), looptender v0.2.0-v0.5.0-rc.1, Go 1.26.11; main da0cf3be, Go 1.27.5 (macos-26 CI)",
       "verificationBoundary": "Native macOS CI fixtures and recovery smoke; undated live probe and doctor login check only. Multi-turn exact resume, real usage-limit capture, cross-account handoff, live outage, and service/reboot unverified."
     },
     {
@@ -145,7 +145,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Codex CLI (undated probe and rate-limit snapshot), looptender v0.2.0-v0.5.0-rc.1, Go 1.26.11",
+      "versionsTested": "Codex CLI (undated probe and rate-limit snapshot), looptender v0.2.0-v0.5.0-rc.1, Go 1.26.11; main da0cf3be, Go 1.27.5 (macos-26 CI)",
       "verificationBoundary": "Native macOS CI fixtures and recovery smoke; undated live probe and app-server rate-limit snapshot only. Multi-turn exact resume, cross-account handoff, live outage, and service/reboot unverified."
     },
     {
@@ -193,7 +193,7 @@
       "liveEvidenceLink": "docs/smolvm.md#what-was-tested",
       "liveEvidenceLabel": "Agent in a smolvm machine (partial)",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Local stand-in scripts, Go 1.26.11, macOS arm64; main build 3ea083971db2 with smolvm 1.45.0 and Claude Code 2.1.356 on one Mac",
+      "versionsTested": "Local stand-in scripts, main da0cf3be, Go 1.27.5, macOS arm64; main build 3ea083971db2 with smolvm 1.45.0 and Claude Code 2.1.356 on one Mac",
       "verificationBoundary": "Native macOS CI fixtures and recovery smoke; live, short pauses of Claude Code in a virtual machine and stand-in fault cases only. No full walkthrough."
     },
     {
@@ -217,7 +217,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Stand-in defined agent, Go 1.26.11, macOS arm64",
+      "versionsTested": "Stand-in defined agent, main da0cf3be, Go 1.27.5, macOS arm64",
       "verificationBoundary": "Native macOS CI fixtures only; no real agent has been run from a custom definition."
     },
     {
@@ -229,7 +229,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, Node 22 (BB plugin), ubuntu-24.04 CI",
+      "versionsTested": "main da0cf3be, Go 1.27.5, Node 22 (BB plugin), ubuntu-24.04 CI; v0.5.0 release rehearsal, Go 1.26.11",
       "verificationBoundary": "Native Linux race CI, scenario suite, BB plugin contract fixtures, rollback check, and release archive smoke with stand-ins only; no live BB or systemd/reboot run."
     },
     {
@@ -241,7 +241,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, Node 22 (BB plugin), ubuntu-24.04 CI",
+      "versionsTested": "main da0cf3be, Go 1.27.5, Node 22 (BB plugin), ubuntu-24.04 CI; v0.5.0 release rehearsal, Go 1.26.11",
       "verificationBoundary": "Native Linux race CI, scenario suite, BB plugin contract fixtures, rollback check, and release archive smoke with stand-ins only; no live BB or systemd/reboot run."
     },
     {
@@ -253,7 +253,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, ubuntu-24.04 CI, v0.5.0 release rehearsal",
+      "versionsTested": "main da0cf3be, Go 1.27.5, ubuntu-24.04 CI; v0.5.0 release rehearsal, Go 1.26.11",
       "verificationBoundary": "Native Linux race CI, scenario suite, and release archive setup/recovery smoke with stand-ins only; no live Claude Code walkthrough or installed systemd/reboot run."
     },
     {
@@ -265,7 +265,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, ubuntu-24.04 CI, v0.5.0 release rehearsal",
+      "versionsTested": "main da0cf3be, Go 1.27.5, ubuntu-24.04 CI; v0.5.0 release rehearsal, Go 1.26.11",
       "verificationBoundary": "Native Linux race CI, scenario suite, and release archive setup/recovery smoke with stand-ins only; no live Codex walkthrough or installed systemd/reboot run."
     },
     {
@@ -277,7 +277,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, ubuntu-24.04 CI",
+      "versionsTested": "main da0cf3be, Go 1.27.5, ubuntu-24.04 CI",
       "verificationBoundary": "Native Linux race CI, scenario suite, and recovery smoke (--include-cursor) with stand-ins only; no live Cursor/Grok Build CLI or systemd/reboot run on Linux."
     },
     {
@@ -289,7 +289,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, ubuntu-24.04 CI",
+      "versionsTested": "main da0cf3be, Go 1.27.5, ubuntu-24.04 CI",
       "verificationBoundary": "Native Linux race CI and adapter conformance fixtures with stand-in ACP agent only; no installed agy CLI or live run on Linux."
     },
     {
@@ -301,7 +301,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, ubuntu-24.04 CI",
+      "versionsTested": "main da0cf3be, Go 1.27.5, ubuntu-24.04 CI",
       "verificationBoundary": "Native Linux race CI and adapter conformance fixtures with stand-in stdio ACP agent only; no live run."
     },
     {
@@ -313,7 +313,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, ubuntu-24.04 CI, v0.5.0 release rehearsal",
+      "versionsTested": "main da0cf3be, Go 1.27.5, ubuntu-24.04 CI; v0.5.0 release rehearsal, Go 1.26.11",
       "verificationBoundary": "Native Linux race CI and release archive recovery smoke with stand-in scripts only; no live provider wrapper or systemd/reboot run."
     },
     {
@@ -325,7 +325,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, ubuntu-24.04 CI",
+      "versionsTested": "main da0cf3be, Go 1.27.5, ubuntu-24.04 CI",
       "verificationBoundary": "Native Linux race CI with fixture event files and stand-in sessionpipe CLI only; no live observed session or receiver run on Linux."
     },
     {
@@ -337,7 +337,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, ubuntu-24.04 CI",
+      "versionsTested": "main da0cf3be, Go 1.27.5, ubuntu-24.04 CI",
       "verificationBoundary": "Native Linux race CI and scenario suite with stand-in defined agent only; no real agent run."
     },
     {
@@ -349,7 +349,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, windows-2022 scoped CI",
+      "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
       "verificationBoundary": "Scoped Windows CI covers transfer, takeover scenarios without Unix hooks, and state/control replacement; full Go suite, Windows service backend, archive smoke, and live BB run unrun."
     },
     {
@@ -361,7 +361,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, windows-2022 scoped CI",
+      "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
       "verificationBoundary": "Scoped Windows CI covers transfer, takeover scenarios without Unix hooks, and state/control replacement; full Go suite, Windows service backend, archive smoke, and live BB run unrun."
     },
     {
@@ -373,7 +373,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, windows-2022 scoped CI",
+      "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
       "verificationBoundary": "Scoped Windows CI runs native headless runner lifecycle, owned cancellation, and conformance fixtures; full Go suite, Windows service backend, archive smoke, and live run unrun."
     },
     {
@@ -385,7 +385,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, windows-2022 scoped CI",
+      "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
       "verificationBoundary": "Scoped Windows CI runs native headless runner lifecycle, owned cancellation, and conformance fixtures; full Go suite, Windows service backend, archive smoke, and live run unrun."
     },
     {
@@ -397,7 +397,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, windows-2022 scoped CI",
+      "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
       "verificationBoundary": "Scoped Windows CI runs Cursor admission lock, guided setup, doctor, and recovery fixtures; full Go suite, archive smoke, and live Cursor/Grok Build run on Windows unrun."
     },
     {
@@ -409,7 +409,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, windows-2022 scoped CI",
+      "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
       "verificationBoundary": "Scoped Windows CI runs Antigravity turn snapshot, detached runner, and conformance fixtures; full Go suite, installed agy CLI, and live run on Windows unrun."
     },
     {
@@ -421,7 +421,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, windows-2022 scoped CI",
+      "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
       "verificationBoundary": "Scoped Windows CI runs runner and adapter conformance fixtures; full Go suite, archive smoke, and live ACP run unrun."
     },
     {
@@ -433,7 +433,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, windows-2022 scoped CI",
+      "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
       "verificationBoundary": "Scoped Windows CI runs process delivery history and detached background startup fixtures; full Go suite, archive smoke, and live run unrun."
     },
     {
@@ -445,7 +445,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, windows-2022 scoped CI",
+      "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
       "verificationBoundary": "Scoped Windows CI runs Sessionpipe report gate, explicit resume, and ACL diagnostic fixtures; full Go suite and live observed session on Windows unrun."
     },
     {
@@ -457,7 +457,7 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Go 1.26.11, windows-2022 scoped CI",
+      "versionsTested": "main da0cf3be, Go 1.27.5, windows-2022 scoped CI",
       "verificationBoundary": "Scoped Windows CI runs shared runner and conformance fixtures; Unix-only definition shell fixtures, full Go suite, and live run unrun."
     },
     {
