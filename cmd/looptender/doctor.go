@@ -332,8 +332,10 @@ func doctor(e env, args []string, run doctorRun) int {
 		if r.Archived == nil {
 			doctorBillingEnvironment(&r, id, a, os.LookupEnv, billing)
 			doctorAccountBilling(&r, id, a)
-			doctorCoordinatorAllowList(&r, id, a, cfg.Loop)
+			doctorHeadlessPermission(&r, id, a, id != state.Primary && cfg.Loop.FollowsStandard())
+			doctorAllowList(&r, id, a, cfg.Loop)
 			doctorRequestFolder(&r, id, a, cfg.Loop.StateDir)
+			doctorCodexCompletion(&r, id, a, cfg.Loop.StateDir)
 		}
 		if a.BB != nil {
 			hasBB = true

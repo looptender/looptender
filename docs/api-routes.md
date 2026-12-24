@@ -132,6 +132,11 @@ Loops and `validate` do not read its settings, and the route is used as
 declared. `doctor` warns when they show a paid login
 ([diagnostics](diagnostics.md#the-default-claude-code-login)).
 
+`doctor` also reads `permissions` in the same `settings.json`, to say whether a
+headless route may [edit files](diagnostics.md#permission-to-edit-files-unreleased)
+and run looptender's commands (unreleased). It prints no rule from the file and
+nothing else uses it.
+
 ## Add an API route
 
 1. **Make an account directory for it**, for example

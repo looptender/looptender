@@ -58,29 +58,38 @@ func DerivedRouteBilling(rt Route) string {
 	return string(d.Basis)
 }
 
-func ReadAccountSettings(dir string) (billing.ClaudeSettings, error) {
+func openAccountSettings(dir string) (*os.File, os.FileInfo, error) {
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		return billing.ClaudeSettings{}, errors.New("account directory unavailable")
+		return nil, nil, errors.New("account directory unavailable")
 	}
 	path := filepath.Join(dir, "settings.json")
 	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return billing.ClaudeSettings{}, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return billing.ClaudeSettings{}, err
+		return nil, nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return billing.ClaudeSettings{}, errors.New("not a regular file")
+		return nil, nil, errors.New("not a regular file")
 	}
 	f, err := openSettingsFile(path)
 	if err != nil {
+		return nil, nil, err
+	}
+	if opened, err := f.Stat(); err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		f.Close()
+		return nil, nil, errors.New("not a regular file")
+	}
+	return f, info, nil
+}
+
+func ReadAccountSettings(dir string) (billing.ClaudeSettings, error) {
+	f, info, err := openAccountSettings(dir)
+	if err != nil || f == nil {
 		return billing.ClaudeSettings{}, err
 	}
 	defer f.Close()
-	if opened, err := f.Stat(); err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
-		return billing.ClaudeSettings{}, errors.New("not a regular file")
-	}
 	s, err := billing.ReadClaudeSettings(f)
 	if err == nil && s.MayBeRouterFront() {
 		s.Router = routerFrontFor(info, s.BaseURL)
