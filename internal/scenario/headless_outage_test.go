@@ -48,11 +48,12 @@ func runHeadlessOutage(t *testing.T, cli string, o outage, known map[string][]Wa
 	s := w.Tick()
 	w.Check(s, "first turn", all(action(s, "wake"), sentExactly(s, Send{Kind: "turn", Thread: cli})))
 
-	w.Net.Offline()
+	w.Net.Drops()
 	w.Advance(10 * time.Minute)
 	drop := w.Now
 	s = w.Tick()
 	w.Check(s, "the turn the outage breaks", all(action(s, "wake"), sentExactly(s, Send{Kind: "turn", Thread: cli, Mode: headlessSession})))
+	w.Net.Offline()
 
 	var offline []*Step
 	for _, at := range o.checks {
@@ -193,10 +194,11 @@ func TestScenarioHeadlessOutageBudget(t *testing.T) {
 			s := w.Tick()
 			w.Check(s, "first turn", all(action(s, "wake"), sentExactly(s, Send{Kind: "turn", Thread: cli})))
 
-			w.Net.Offline()
+			w.Net.Drops()
 			w.Advance(10 * time.Minute)
 			s = w.Tick()
 			w.Check(s, "broken turn", all(action(s, "wake"), sentExactly(s, Send{Kind: "turn", Thread: cli, Mode: headlessSession})))
+			w.Net.Offline()
 
 			for i := 1; i <= 12; i++ {
 				w.Advance(30 * time.Minute)
@@ -257,10 +259,11 @@ func TestScenarioHeadlessOutageHoldPrecedence(t *testing.T) {
 			s := w.Tick()
 			w.Check(s, "first turn", all(action(s, "wake"), sentExactly(s, Send{Kind: "turn", Thread: cli})))
 
-			w.Net.Offline()
+			w.Net.Drops()
 			w.Advance(10 * time.Minute)
 			s = w.Tick()
 			w.Check(s, "broken turn", all(action(s, "wake"), sentExactly(s, Send{Kind: "turn", Thread: cli, Mode: headlessSession})))
+			w.Net.Offline()
 
 			w.Advance(5 * time.Minute)
 			s = w.Tick()
@@ -292,10 +295,11 @@ func TestScenarioHeadlessOutageHoldPrecedence(t *testing.T) {
 			s := w.Tick()
 			w.Check(s, "first turn", all(action(s, "wake"), sentExactly(s, Send{Kind: "turn", Thread: cli})))
 
-			w.Net.Offline()
+			w.Net.Drops()
 			w.Advance(10 * time.Minute)
 			s = w.Tick()
 			w.Check(s, "broken turn", all(action(s, "wake"), sentExactly(s, Send{Kind: "turn", Thread: cli, Mode: headlessSession})))
+			w.Net.Offline()
 
 			w.Advance(5 * time.Minute)
 			s = w.Tick()
@@ -311,6 +315,35 @@ func TestScenarioHeadlessOutageHoldPrecedence(t *testing.T) {
 			w.Advance(5 * time.Minute)
 			s = w.Tick()
 			w.Check(s, "stop remains held after connectivity returns", all(action(s, "none"), reasonIs(s, "stop requested; session not running"), nothingSent(s), holds(s, "stop"), noReports(s)))
+		})
+	}
+}
+
+func TestScenarioHeadlessIdleOutage(t *testing.T) {
+	t.Parallel()
+	for _, cli := range []string{"claude", "codex", "cursor"} {
+		t.Run(cli, func(t *testing.T) {
+			t.Parallel()
+			w := NewWorld(t, scenarioStart)
+			w.InitHeadless(cli, "await_user", "complete", "stop")
+			w.EditConfig(func(loop map[string]any) { loop["limits"] = map[string]any{"max_sends": 2} })
+			w.Control("enable")
+			w.Advance(time.Minute)
+			s := w.Tick()
+			w.Check(s, "first turn", all(action(s, "wake"), sentExactly(s, Send{Kind: "turn", Thread: cli})))
+
+			w.Net.Offline()
+			for i := 1; i <= 5; i++ {
+				w.Advance(10 * time.Minute)
+				s = w.Tick()
+				w.Check(s, fmt.Sprintf("offline check %d withholds the idle wake", i), all(
+					action(s, "none"), reasonIs(s, "network down; waiting for connectivity"), nothingSent(s), holds(s), noReports(s)))
+			}
+
+			w.Net.Online()
+			w.Advance(time.Minute)
+			s = w.Tick()
+			w.Check(s, "the withheld wake is sent once", all(action(s, "wake"), sentExactly(s, Send{Kind: "turn", Thread: cli, Mode: headlessSession}), holds(s)))
 		})
 	}
 }

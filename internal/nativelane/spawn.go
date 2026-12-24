@@ -18,11 +18,14 @@ import (
 	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/prompt"
+	"github.com/looptender/looptender/internal/state"
 )
 
 var ErrCap = errors.New("native lanes: at a cap")
 
 var ErrWindowSpent = errors.New("native lanes: the route's usage window is spent")
+
+var ErrWindowUnknown = errors.New("native lanes: " + state.UsageLimitFileName + " could not be read, so whether the route is at a usage limit is unknown; a person moves the file out of the loop's state directory, then the lane can be asked for again")
 
 var ErrDisabled = errors.New("native lanes: not enabled for this loop; a person runs `looptender lanes enable`")
 

@@ -206,4 +206,7 @@ func writePlacementChange(w io.Writer, label, mark string, c *cortexplacement.Ch
 	for _, ev := range c.Evidence {
 		fmt.Fprintf(w, "    evidence: %s\n", ev)
 	}
+	if c.MarkKey != "" {
+		fmt.Fprintf(w, "    to record that it is left out on purpose, add to the note's front matter: %s: <short reason>\n", c.MarkKey)
+	}
 }

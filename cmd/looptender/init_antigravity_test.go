@@ -131,6 +131,9 @@ func TestInitAntigravityWizardDiscoveryAndExistingDefaults(t *testing.T) {
 				if !strings.Contains(out.String(), initAntigravityNotice) || cfg.Loop.Antigravity.CLI != filepath.Join(f.root, "not-executable", "agy") || cfg.Loop.Group != "antigravity" {
 					t.Fatal("missing Antigravity identity or limits")
 				}
+				if !strings.Contains(out.String(), "Fallbacks are added after setup and need a model") {
+					t.Fatal("wizard does not say how fallbacks are added")
+				}
 			}
 		})
 	}
@@ -177,5 +180,37 @@ func TestFallbacksAddAntigravityNeedsAModel(t *testing.T) {
 	code = fallbacksAdd(env{context.Background(), &out, &errBuf}, []string{"-c", cfgPath, "--agent", "codex"}, strings.NewReader(""), f.lookPath, nil)
 	if code == 0 || !strings.Contains(errBuf.String(), "An Antigravity primary needs antigravity.model before it has fallbacks") {
 		t.Fatalf("fallbacks add on antigravity primary: %d %q %q", code, out.String(), errBuf.String())
+	}
+}
+
+func TestFallbacksAddAcceptsAnAntigravityPrimaryWithAModel(t *testing.T) {
+	f := newSetupFixture(t)
+	code, _, errOut := f.run(t, append(f.args(), "--agent", "antigravity", "--model", "gemini-4-carbon"), "")
+	if code != 0 {
+		t.Fatalf("init failed: %d %s", code, errOut)
+	}
+	path := filepath.Join(f.destination, config.FileName)
+	var out, errBuf bytes.Buffer
+	if code := fallbacksAdd(env{context.Background(), &out, &errBuf}, []string{"-c", path, "--non-interactive", "--agent", "codex", "--group", "other"}, strings.NewReader(""), f.lookPath, nil); code != 0 {
+		t.Fatalf("fallbacks add: %d %s", code, &errBuf)
+	}
+	cfg, err := config.Load(path)
+	if err != nil || cfg.FallbackSet == nil || len(cfg.FallbackSet.Candidates) != 1 {
+		t.Fatalf("config = %+v %v", cfg, err)
+	}
+}
+
+func TestDoctorSaysWhatAntigravityFallbacksNeed(t *testing.T) {
+	f := newDoctorFixture(t)
+	f.loop = map[string]any{
+		"name": "example-loop", "state_dir": f.state, "prompt": doctorPrivate, "adapter": "antigravity",
+		"antigravity": map[string]any{"cli": "example-missing-agy", "workdir": t.TempDir()},
+	}
+	f.save(t)
+	_, report, _ := f.run(t, func(context.Context, string, []string, map[string]string, string) ([]byte, error) {
+		return nil, os.ErrInvalid
+	}, "--offline")
+	if c := doctorCheckByID(t, report, "agent.primary.capabilities"); !strings.Contains(c.Message, "Fallbacks and switch-back need antigravity.model") || strings.Contains(c.Message, "are unavailable") {
+		t.Fatalf("capabilities = %+v", c)
 	}
 }

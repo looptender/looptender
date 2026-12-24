@@ -842,7 +842,7 @@ func cortexCheckCommand(e env, args []string) int {
 }
 
 func cortexCheckRun(root string, records []string, named bool) (cortexCheckOutput, string) {
-	out := cortexCheckOutput{TrustBoundary: "paths and links only; no note text is judged"}
+	out := cortexCheckOutput{TrustBoundary: "paths, links and left-out marks only; note text is read only to judge a mark"}
 	index, err := readCortexRecordFile(filepath.Join(root, cortexindex.IndexName), cortexSafeMaxReadBytes)
 	if err != nil {
 		return out, "index_unavailable"
@@ -883,7 +883,8 @@ func cortexCheckRun(root string, records []string, named bool) (cortexCheckOutpu
 			return out, "record_unavailable"
 		}
 	}
-	out.Report = cortexgaps.Check(cortexgaps.Input{Index: index, Files: files, Records: records, Stat: cortexIndexStat(root)})
+	marks, _, _ := cortexLeftOutMarks(files)
+	out.Report = cortexgaps.Check(cortexgaps.Input{Index: index, Files: files, LeftOut: marks, Records: records, Stat: cortexIndexStat(root)})
 	return out, ""
 }
 

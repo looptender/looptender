@@ -30,6 +30,7 @@ type daemonStatus struct {
 	version                string
 	inheritedBilling       []string
 	billingRecorded        bool
+	claudeFolder           *daemoninfo.ClaudeFolder
 	DryRun                 bool   `json:"dryRun"`
 	Adoption               string `json:"adoption,omitempty"`
 }
@@ -65,6 +66,7 @@ func inspectDaemon(ctx context.Context, dir, current string, offline bool) daemo
 	if s.InheritedBilling != nil {
 		d.inheritedBilling, d.billingRecorded = s.InheritedBilling.Names, true
 	}
+	d.claudeFolder = s.ClaudeFolder
 	d.NextCheck = "check in progress; the next interval starts after this pass finishes"
 	if s.Phase == "waiting" && s.NextCheckAt != nil {
 		d.NextCheck = "normally due " + s.NextCheckAt.UTC().Format(time.RFC3339) + "; control changes can trigger an earlier check"

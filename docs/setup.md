@@ -62,6 +62,53 @@ import explicitly. These checks are not a universal file-I/O deadline or an
 immutable snapshot against another process editing a regular file in place.
 No background reader, automatic splitting or input-file rewrite is performed.
 
+### Let a headless agent edit files
+
+A headless Claude Code or Codex turn cannot stop to ask you for permission. Setup writes no permission setting of its own, so unless the account's own settings allow edits, Claude Code refuses them and Codex runs read-only. The loop then keeps sending turns that change nothing. In unreleased builds, `doctor` warns about each headless route with no such permission ([what it checks](diagnostics.md#permission-to-edit-files-unreleased)).
+
+To allow edits in the project, add one line to the agent's block in `looptender.yaml` before you start:
+
+```yaml
+loop:
+    claude:
+        permission_mode: acceptEdits
+```
+
+```yaml
+loop:
+    codex:
+        sandbox: workspace-write
+```
+
+- **Commits and other commands.** `acceptEdits` covers file edits, not every shell command. Codex's `workspace-write` keeps `.git` read-only, so the agent cannot commit.
+- **Marking the task complete.** These settings do not cover it: see [let the agent mark the task complete](#let-the-agent-mark-the-task-complete).
+- **Fallbacks.** `fallbacks add` does not copy the setting. Add it to each fallback that should be able to edit.
+
+In unreleased builds, setup's plan says when no permission is set, and `fallbacks add` warns when the first route has a setting the new fallback lacks.
+
+### Let the agent mark the task complete
+
+The agent runs `looptender complete` itself when the work is done. If the command is refused, the loop does not know the task is finished and keeps sending turns, up to any send limit or deadline.
+
+**Claude Code.** `acceptEdits` approves file edits and a few file commands such as `mkdir` and `mv`. Any other command outside Claude Code's read-only set needs an allow rule ([permission modes](https://code.claude.com/docs/en/permission-modes), read 2026-12-24). Add rules for the three looptender commands the wake policy names, with the full path of your looptender:
+
+```yaml
+loop:
+    claude:
+        permission_mode: acceptEdits
+        extra_args: ["--allowedTools", "Bash(/opt/example/bin/looptender complete:*),Bash(/opt/example/bin/looptender await-user:*),Bash(/opt/example/bin/looptender cortex recall:*)"]
+```
+
+- In unreleased builds, setup and `doctor` print these rules with your path filled in. Neither adds them.
+- A rule for the bare name `looptender` does not match, because the agent runs the program by its path.
+- If the path contains a space or another character a rule cannot name, install looptender at a path without one.
+- With `extra_args` set, `doctor` no longer checks the route's login. To keep that check, put the rules in `permissions.allow` in the account folder's `settings.json` instead.
+- The rules follow Claude Code's documentation. No live Claude Code turn has been checked with them.
+
+**Codex.** There is no setting to add. `workspace-write` lets a command write in the project and temporary folders, and `complete` writes to the loop's state folder, which setup puts elsewhere. On macOS, Codex's own sandbox [refused `await-user`](design/codex-lane-git.md#a-codex-coordinator), which takes the same lock. Whether a real Codex loop is refused in the same way, and what it does next, is not known.
+
+Check the work and run `looptender complete` yourself, and set `--max-sends` or `--deadline` so the loop cannot run on. Do not make the state folder writable for the agent: it also holds the loop's stops, pauses and holds.
+
 ### Standing wake policy
 
 The guidance above the `Task:` line in a generated `prompt.md` (how to plan, delegate, finish, and ask for a person) is the standing wake policy. It can come from the looptender build instead of the file: then each wake sends the running build's current wording, followed by the text after the file's `Task:` line, and a loop gets newer guidance from its next wake after an upgrade without anyone editing its files. A wake never rewrites the file.
@@ -91,7 +138,7 @@ Review the generated task and configuration, then run the exact `start --foregro
 
 The generated prompt tells the agent to honor newer user instructions, finish and verify the entire task before calling `complete`, and call `await-user` when only human-dependent work remains. These commands need to run in a context that can write the loop's private state folder. Setup preserves the provider's current sandbox and permission settings; it does not bypass a permission request. Completion holds across supervisor restarts until an explicit `resume`.
 
-If permission to open the control lock is denied, a Codex session with a lane request folder [requests the hold](native-lanes.md#a-codex-coordinator-asks-for-a-person-unreleased) instead, and the command says it is requested and not set yet. Anywhere else, the direct `await-user` request failed before it could save a hold. Check `looptender status -c FILE` with the same configuration before assuming a hold or retrying. Report the failure to the person. Never grant the agent write access to the state folder. A later error recording history can occur after the hold was saved.
+If permission to open the control lock is denied, a headless Codex session that may write its loop's [request folder](native-lanes.md#the-request-folder-of-a-codex-loop-unreleased) [requests the hold](native-lanes.md#a-codex-coordinator-asks-for-a-person-unreleased) instead, and the command says it is requested and not set yet. Anywhere else, the direct `await-user` request failed before it could save a hold. Check `looptender status -c FILE` with the same configuration before assuming a hold or retrying. Report the failure to the person. Never grant the agent write access to the state folder. A later error recording history can occur after the hold was saved.
 
 After a phase or lane finishes, new prompts ask the coordinator to verify the result and take a concrete independent authorized next step when one is available. Duplicate receipts and idle lanes are not completion or permission evidence. This is guidance for newly generated prompts, not automatic scheduling or a change to existing saved prompts; runtime holds still win.
 
@@ -150,7 +197,7 @@ For a headless route it is a person's step. `init --role coordinator` is refused
 | Model and effort | `--model`; `--effort` as `claude.effort` (`low` to `max`) | `--model`; `--effort` as `-c model_reasoning_effort=...` in `codex.extra_args` (`minimal` to `xhigh`) |
 | Permissions | `permission_mode: acceptEdits` | `sandbox: workspace-write`, `network_access: true` |
 | Commands | `--allowedTools` with `Bash(NAME:*)` for `git`, `gh`, `looptender` and each toolchain's commands, each by bare name and by absolute path | none: the sandbox governs |
-| Writable outside the project | `--add-dir` for the loop's project memory directory (from `--memory-dir` or the bound Cortex project, if any) and the setup directory's `briefs/` | `writable_roots` for the same folders |
+| Writable outside the project | `--add-dir` for the loop's project memory directory (from `--memory-dir` or the bound Cortex project, if any) and the setup directory's `briefs/` | `writable_roots` for the same folders; the supervisor also adds the loop's [request folder](native-lanes.md#the-request-folder-of-a-codex-loop-unreleased) to each new session, for any Codex loop |
 | Lane handoff | `Edit(//STATE/native-lanes/*/out/handoff.json)` and `Edit(//STATE/native-lanes/*/out/report.md)` for the coordinator; with `lanes_own_folders_only`, a lane started on the route gets each of them narrowed to its own `out/` folder | nothing: a lane adds its own `out/` folder |
 | Lanes | `loop.lanes_own_folders_only: true`: lanes do not inherit the `--add-dir` folders | the same key; a Codex lane never gets `writable_roots` or `network_access` |
 | `PATH` | `env.PATH`: the folders of looptender, the agent's CLI, `git`, `gh` and each toolchain command, resolved at setup, then `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin` (on Windows, `System32`), then the folder of each `--path-tool` | the same |
@@ -169,7 +216,7 @@ What a route from the standard list inherits from the loop (`--routes standard`)
 
 A native lane never gets the coordinator's writable folders. The profile writes `loop.lanes_own_folders_only: true`, so a Claude Code lane drops every `--add-dir`, and each of the two wildcard lane-handoff rules is narrowed to the lane's own `out/` folder; the rest of `--allowedTools` stays as written. On a Codex route a lane never gets `writable_roots` or the network setting. The role itself is not written to the configuration. The Windows form of the lane handoff rules is unverified.
 
-`doctor` compares a Claude Code coordinator's allow-list with the looptender commands in its wake policy: see [the coordinator allow-list](diagnostics.md#coordinator-allow-list-unreleased).
+`doctor` compares each Claude Code route's allow-list with the looptender commands in the loop's wake policy: see [the allow-list check](diagnostics.md#allow-list-for-looptender-commands-unreleased).
 
 **Idle spacing in a new setup (v0.4.0).** `init` writes `progress.idle_spacing: {first: 10m, max: 50m}` into the configuration of a new loop, for every target it wakes: an idle session whose last wake changed nothing looptender can see is then woken after 10, 20 and 40 minutes and every 50 minutes after that, instead of at every check. See [spacing idle wakes that changed nothing](configuration.md#spacing-idle-wakes-that-changed-nothing). The plan says so before anything is written, in `--dry-run` too, and the written file carries a comment beside it. Three things to know:
 
@@ -216,7 +263,7 @@ This starts a separate CLI conversation on the first wake. Existing IDE chats, i
 
 ## Generic ACP setup (unreleased)
 
-Fixture-tested with stand-in agents only; no live third-party ACP agent has been verified end to end. `looptender init --agent acp` creates a primary-only `adapter: acp` loop with pinned `acp.command` argv and `acp.workdir`, using either an explicit local executable or a local `agentclientprotocol/registry` manifest file (`agent.json` or `registry.json`):
+Fixture-tested with stand-in agents only; no live third-party ACP agent has been verified end to end. `looptender init --agent acp` creates an `adapter: acp` loop with pinned `acp.command` argv and `acp.workdir`, using either an explicit local executable or a local `agentclientprotocol/registry` manifest file (`agent.json` or `registry.json`):
 
 ```sh
 looptender init --non-interactive --agent acp \
@@ -234,7 +281,9 @@ looptender init --non-interactive --agent acp \
   --task-file /private/example-task.md
 ```
 
-Looptender **never downloads or auto-installs** agent binaries or packages. If a registry entry points to an uninstalled binary archive or only offers `npx` / `uvx` auto-installers, `init` refuses cleanly without writing files and directs you to install the agent yourself and pass `--acp-command <executable>` (plus optional `--acp-arg`). Incompatible options (`--fallback`, `--routes standard`, `--account-dir`, `--account`, `--model`, `--role coordinator`, or combining `--acp-command` with `--acp-registry`) are refused without writing files.
+Looptender **never downloads or auto-installs** agent binaries or packages. If a registry entry points to an uninstalled binary archive or only offers `npx` / `uvx` auto-installers, `init` refuses cleanly without writing files and directs you to install the agent yourself and pass `--acp-command <executable>` (plus optional `--acp-arg`). Incompatible options (`--routes standard`, `--account-dir`, `--account`, `--model`, `--role coordinator`, or combining `--acp-command` with `--acp-registry`) are refused without writing files.
+
+`--fallback` works as it does for Claude Code and Codex: it adds only the Claude Code or Codex fallbacks you name, and none by default. Without `--fallback` you can add them later with `looptender fallbacks add`. The loop hands off at a limit only if its agent advertises the ACP `quota` capability; without it Looptender cannot recognize the limit, and setup cannot tell, because it never runs the agent. If the agent uses the same subscription as a fallback, pass that fallback's quota group as `--group`: setup then refuses the fallback, because it would share the limit. Switch-back is off until you [turn it on](fallbacks.md#switching-back), and an ACP agent as a fallback candidate is [written by hand](fallbacks.md#candidates).
 
 Run `looptender doctor -c <config>` afterwards to verify that `acp.command[0]` resolves to an executable and `acp.workdir` exists and is a directory; `doctor` never invokes the ACP agent and never prints environment variable values.
 

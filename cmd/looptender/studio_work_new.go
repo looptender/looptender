@@ -887,9 +887,9 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 	defer cancel()
 	deps := lanesNativeDeps
 	deps.Now = c.now
-	var spentUntil time.Time
-	if u, uerr := state.LoadUsageLimit(rv.stateDir); uerr == nil {
-		spentUntil, _ = nativelane.WindowSpent(u, rv.route, c.now())
+	spentUntil, err := nativelane.SpentUntil(rv.stateDir, rv.route, c.now())
+	if err != nil {
+		return studioWorkRefused("The loop's " + state.UsageLimitFileName + " could not be read, so whether this route is at a usage limit is unknown. Move the file out of the loop's state directory, then review again. Nothing was started.")
 	}
 	lane, err := nativelane.Spawn(ctx, nativelane.Request{
 		StateDir:   rv.stateDir,

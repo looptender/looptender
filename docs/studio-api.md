@@ -244,6 +244,10 @@ Rules:
 - `needsYou[].actions` and `loops[].can` list the changes the loop's control
   record allows now. Whether this session may carry them out is decided at
   `prepare` (resume needs a person's session on a panel a person started).
+- **Device name.** Unreleased. `device` is the name of the device these loops
+  run on, at most 120 characters, sent only to a local read with
+  `?identifiers=1`. It is absent on every remote read, in what Ask reads, and
+  when the name cannot be read.
 - **To review.** `toReview` lists loops worth a look that are not waiting for
   anyone. It is left out when empty. Each item has `key`, `loop`, `kind`,
   `reason` and, for `wake_limit`, `thresholdPercent`:
@@ -425,6 +429,40 @@ Rules:
     `owner/repo` slug). Completely withheld on default `GET api/v2/snapshot`,
     `GET api/v2/events`, Ask snapshots, and remote Studio snapshots/SSE streams.
 - Lists are capped; `omitted` says how many were left out.
+
+- **Loop history and wake (unreleased).** Each loop may also carry these. They
+  come from what the classic page already reads, with no new scan, file or
+  network read, and are the same with and without `?identifiers=1`, locally and
+  remotely. Each is absent when there is nothing to say; an older core omits
+  them all.
+  - `lineage`: `count`, how many earlier loops are in the chain, and `from`,
+    the key of the loop directly before this one. Absent when the loop
+    continues none or its succession was cancelled.
+  - `continuedIn`: on an archived loop that a later loop continues, that
+    loop's `key` and `at`, when the succession archived it.
+  - `migrationReview`: `availability` (`available`, `unavailable`,
+    `binding_changed`), `text`, and with `available` also `observedAt` and
+    `counts`, from the saved
+    [migration review](transfer.md#record-a-migration-review). It is historical and does not say which
+    lanes work now. The core leaves it out when no review is saved, so it never
+    sends `not_recorded`.
+  - `permissionHistory`: `permission_observed` or `unavailable`, for a current
+    or last headless turn.
+  - `sessionpipeWake`: `text`, and for a wake still being answered `since` and
+    `forSeconds` in whole minutes, so a running wake changes the snapshot at
+    most once a minute; for a held one `held`, `outcome`, `code` and `until`. A
+    `code` Looptender does not know is sent as `other`
+    ([one wake at a time](sessionpipe.md)).
+
+  `lineage` and `continuedIn` carry keys only, never a loop's name, thread or
+  path, and the loop a key names may not be in `loops`. No `text` carries a
+  name, path or id.
+- **Lane disk (unreleased).** `laneDisk` is on the snapshot itself while a
+  [lane cleanup](lane-disk.md#in-the-panel) request is pending: `usedBytes`,
+  `reclaimableBytes`, the same as words in `used` and `reclaimable`, `loops`
+  (how many loops the total covers) and `measuredAt`, the oldest measurement in
+  it. It is added up from the pending requests, is not a live reading, and
+  carries no path. Absent when none is pending.
 
 - **Work.** `work.items` has one entry per loop that is not archived, with
   `loop` set to its `loops[].key`. Its lanes are the loop's Looptender lanes
@@ -2186,7 +2224,10 @@ document adds one root per such folder, after the user and project roots:
   inventory read of the new process is not recognised, and a path into it is
   sent, account folder name included, until the folder is back in its place.
   A copy, including a move to another disk, has a new identity and is not
-  recognised either. On a filesystem that reuses inode numbers, a new folder
+  recognised either. One more accepted limit: an account folder that the
+  catalog does not list, reached through a Linux bind mount outside the
+  accounts directory, is not recognised, so a location inside it is still
+  shown. On a filesystem that reuses inode numbers, a new folder
   can take a deleted account folder's identity, and its paths are then withheld
   until Studio restarts. Nothing inside the
   accounts directory is examined to decide, so a link that passes through an
@@ -2298,7 +2339,7 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   With the switch on, recent notices and browser notifications name their
   loops; with it off they say "A loop".
   With the switch on, Studio also shows this device's name when the snapshot
-  has `device`; this core does not send it yet.
+  has [`device`](#snapshot).
   Studio stores a digest of the API path in tab session storage when enabled.
   A new session path or an old unscoped preference starts withheld.
   Settings omits secrets, tokens and webhook URLs. Neither the snapshot nor
@@ -2631,7 +2672,7 @@ remote device yet: remote Studio returns `403` on all three.
   `projects` with registered loops, and the absence's `summary` when there is
   one. `state.digest` gives the cadence (`every`), digests `sent` (at most
   12), `lastAt` and notices `held` since the last, and `digests` lists each
-  digest's time, number, counts and whether a channel `accepted` it. Scope and decision file names are withheld unless the request adds
+  digest's time, number, counts and whether a channel `accepted` it. Scope, decision file names and the device's name (`summary.device`, unreleased) are withheld unless the request adds
   `?identifiers=1`. The chooser's project names are shown without it to a
   session that may start away mode, as the routes page shows a person what
   they may edit; a non-person or controls-only session gets none. Loop names

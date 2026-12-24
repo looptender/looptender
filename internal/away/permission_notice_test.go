@@ -141,18 +141,18 @@ func TestAGapIsKeptPerThreadAndClearedWhenEmpty(t *testing.T) {
 	if err := SetPermissionGap(dir, "aw-7f3c", a); err != nil {
 		t.Fatal(err)
 	}
-	got := PermissionGaps(dir, "aw-7f3c")
-	if len(got) != 2 || got[1].Thread != "thr_a" || !got[1].Since.Equal(t0) {
+	got, err := PermissionGaps(dir, "aw-7f3c")
+	if err != nil || len(got) != 2 || got[1].Thread != "thr_a" || !got[1].Since.Equal(t0) {
 		t.Fatalf("gaps = %+v", got)
 	}
 	a.Waiting = 0
 	if err := SetPermissionGap(dir, "aw-7f3c", a); err != nil {
 		t.Fatal(err)
 	}
-	if got := PermissionGaps(dir, "aw-7f3c"); len(got) != 1 || got[0].Thread != "thr_b" {
+	if got, err := PermissionGaps(dir, "aw-7f3c"); err != nil || len(got) != 1 || got[0].Thread != "thr_b" {
 		t.Fatalf("gaps = %+v", got)
 	}
-	if got := PermissionGaps(dir, "aw-0e01"); got != nil {
+	if got, err := PermissionGaps(dir, "aw-0e01"); got != nil || err != nil {
 		t.Fatalf("another absence = %+v", got)
 	}
 }

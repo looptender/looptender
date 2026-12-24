@@ -254,6 +254,7 @@ func backCommand(e env, args []string) int {
 		}
 		return exitOK
 	}
+	s.Device = awayDevice()
 	if *asJSON {
 		var sum *away.Summary
 		if built {
@@ -280,7 +281,7 @@ func backCommand(e env, args []string) int {
 		fmt.Fprintf(e.stdout, "the summary could not be read within %s; the away state has ended. Try `looptender away summary --id %s`\n", awaySummaryLimit, r.ID)
 		return exitOK
 	}
-	printDevice(e.stdout, "device: %s\n", awayDevice())
+	printDevice(e.stdout, "device: %s\n", s.Device)
 	fmt.Fprint(e.stdout, awaySummaryText(s))
 	return settle()
 }
@@ -526,10 +527,11 @@ func awaySummaryCommand(e env, args []string) int {
 		return exitFailed
 	}
 	s = awayShowQuestions(dir, r.ID, s, awayQuestionGuard())
+	s.Device = awayDevice()
 	if *asJSON {
 		return awayPrintJSON(e, s)
 	}
-	printDevice(e.stdout, "device: %s\n", awayDevice())
+	printDevice(e.stdout, "device: %s\n", s.Device)
 	fmt.Fprint(e.stdout, awaySummaryText(s))
 	return exitOK
 }

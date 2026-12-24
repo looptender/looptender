@@ -202,13 +202,14 @@ an older build ignores the field.
 
 ## `cortex check`
 
-Lists, from paths and links only, the structural gaps behind missing
-decisions. It never judges what a note says.
+Lists, from paths and links, the structural gaps behind missing decisions. It
+reads a note's text for one purpose: to judge whether a note marked as left out
+of the index may be.
 
 | Gap | When |
 | --- | --- |
 | `decision_note_missing` | A decision record names a note that does not exist |
-| `note_not_indexed` | A top-level note with a description that no index line links (the same rule as [`cortex index check`](cortex-index.md)'s `unindexed_note`) |
+| `note_not_indexed` | A top-level note with a description that no index line links (the same rule as [`cortex index check`](cortex-index.md)'s `unindexed_note`), unless the note has an accepted [`left_out_of_index` mark](cortex-index.md#leaving-a-note-out-on-purpose). A marked rule, hold, decision or obligation, a mark that cannot be read, and a mark in a note over 256 KiB still count. One difference remains for unmarked notes: a note whose Cortex records are all superseded is listed here and skipped by `cortex index check` |
 | `index_target_missing` | An index line links a file inside the memory that does not exist (`cortex index check`'s `missing_target`) |
 | `note_empty` | A Markdown file with nothing but white space |
 

@@ -6,7 +6,10 @@ and manifest, the fixed wake line and the setup question exist; how they work
 is in [Bringing a conversation's context into Cortex](../cortex-import.md).
 Studio's **Imported, to review** list and **Import context** action are built
 too, and so is the [cost estimate](../cortex-import.md#the-cost-estimate). The
-`import` provenance kind, the BB plugin form and the trial are not built; the trial's fixtures and scorer are ready. Target: v0.6.0, with the
+`import` provenance kind is read but not written, and the BB plugin form is not
+built. The [trial](#the-trial) has not run; its fixtures, scorer, driver and the
+[command a person runs](../../tools/context-import-trial/README.md#running-the-trial)
+are ready. Target: v0.6.0, with the
 onboarding work. The questions are in
 [section 7](#7-slices-and-questions-for-the-owner).
 

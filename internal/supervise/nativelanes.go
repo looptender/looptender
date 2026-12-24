@@ -10,7 +10,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
-	"github.com/looptender/looptender/internal/state"
 )
 
 var LaneStartAdmitted = func() bool {
@@ -22,18 +21,10 @@ func (t *tick) startRequestedLanes(ctx context.Context) {
 	if _, exists, err := nativelane.Load(t.loop.StateDir); err != nil || !exists {
 		return
 	}
-	spent := func(route string) time.Time {
-		u, err := state.LoadUsageLimit(t.loop.StateDir)
-		if err != nil {
-			return time.Time{}
-		}
-		until, _ := nativelane.WindowSpent(u, route, t.now)
-		return until
-	}
 	results, err := nativelane.StartRequested(ctx, t.loop.StateDir, t.loop.Name, nativelane.RouteResolver(t.cfg), nativelane.StartDeps{
 		Deps:         nativelane.Deps{Now: func() time.Time { return t.now }, Git: nativelane.RunGit, Start: nativelane.StartHeadless},
 		Admitted:     func() bool { return LaneStartAdmitted() && t.controlAdmitsLanes() && t.claimAdmitsLanes() },
-		SpentUntil:   spent,
+		SpentUntil:   func(route string) (time.Time, error) { return nativelane.SpentUntil(t.loop.StateDir, route, t.now) },
 		AllowedRepos: nativelane.LoopRepos(t.cfg),
 		OwnFolders:   t.cfg.Loop.LanesOwnFoldersOnly,
 		Agreement:    func() prompt.WorkingAgreement { return prompt.WorkingAgreementObserver(t.loop.StateDir) },
@@ -75,25 +66,37 @@ func (t *tick) warnLaneRequests(results []nativelane.Started) {
 	}
 }
 
+func (t *tick) refuseLaneRequestsWhileOff() {
+	if t.opts.DryRun {
+		return
+	}
+	if f, _, err := nativelane.Load(t.loop.StateDir); err == nil && !f.Enabled {
+		t.refuseRequestedLanes("lanes are not enabled for this loop")
+	}
+}
+
 func coordinatorRequestFolder(a config.Agent, stateDir string) config.Agent {
 	if a.Adapter != "codex" || a.Codex == nil {
 		return a
 	}
-	f, _, err := nativelane.Load(stateDir)
-	if err != nil || !f.Enabled || f.Provider() != "codex" || f.HasReservedLane() || nativelane.EnsureRequestsDir(stateDir) != nil {
+	dir, err := nativelane.PrepareRequestFolder(stateDir)
+	if err != nil {
 		return a
 	}
 	c := *a.Codex
-	c.AddDirs = []string{nativelane.RequestsDir(stateDir)}
+	c.AddDirs = []string{dir}
 	a.Codex = &c
 	return a
 }
 
 func (t *tick) observeNativeLanes(ctx context.Context, obs decide.Observation) decide.Observation {
-	requested, scanErr := nativelane.PendingCount(t.loop.StateDir)
-	if scanErr != nil {
-		t.warn("lane request count unavailable: %v", scanErr)
-		obs.ChildrenUnverified = true
+	requested := 0
+	if f, _, err := nativelane.Load(t.loop.StateDir); err != nil || f.Enabled {
+		var scanErr error
+		if requested, scanErr = nativelane.PendingCount(t.loop.StateDir); scanErr != nil {
+			t.warn("lane request count unavailable: %v", scanErr)
+			obs.ChildrenUnverified = true
+		}
 	}
 	s, err := nativelane.Settle(ctx, t.loop.StateDir, nativelane.RouteResolver(t.cfg), t.now, !t.opts.DryRun)
 	if err != nil {
