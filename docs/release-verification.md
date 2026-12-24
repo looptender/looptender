@@ -11,18 +11,25 @@ Release preparation and live compatibility are separate evidence. A successful f
 
 **Fixture-level, run on macOS arm64 and Linux amd64.** Run on 2026-12-24 (UTC) with stand-in `bb`, `claude` and `codex`, fictional loops, and `HOME`, the XDG directories and `TMPDIR` in a scratch directory. This is not a release record: nothing was installed on a real device, tagged or published, and no provider, BB or real configuration directory was used.
 
-**Builds.** Old: the published v0.5.0 archives, checked against the release's `checksums.txt` and against the SHA-256 values pinned in `generate.sh`. The executable reported `v0.5.0` and `__adopt-build --probe` state format 11. New: `go build` of `8c47eaee`, a commit of this change on `main` at `080b6d95`, state format 12. The Linux run built `c146e5e1`, which adds only the throwaway workflow. The incident journal schema is 15 in both.
+**Builds.** Old: the published v0.5.0 archives, checked against the release's `checksums.txt` and against the SHA-256 values pinned in `generate.sh`. The executable reported `v0.5.0` and `__adopt-build --probe` state format 11. New: `go build` of `26e63161`, a commit of this change on `main` at `080b6d95`, state format 12. The Linux run built `79c23b15`, which adds only the throwaway workflow. The incident journal schema is 15 in both.
 
 | Platform | Archive | Result |
 | --- | --- | --- |
-| macOS arm64, run locally | `keepgoing_0.5.0_darwin_arm64.tar.gz` (`8731ef6b…`) | 101 checks passed, none failed |
-| Linux amd64, on a GitHub `ubuntu-24.04` runner | `keepgoing_0.5.0_linux_amd64.tar.gz` (`959c1618…`) | 101 checks passed, none failed ([job](https://github.com/looptender/looptender/actions/runs/51474154718/job/159070510558)) |
+| macOS arm64, run locally | `keepgoing_0.5.0_darwin_arm64.tar.gz` (`8731ef6b…`) | 107 checks passed, none failed, in two runs |
+| Linux amd64, on a GitHub `ubuntu-24.04` runner | `keepgoing_0.5.0_linux_amd64.tar.gz` (`959c1618…`) | 107 checks passed, none failed, twice in one [job](https://github.com/looptender/looptender/actions/runs/51483900909/job/159102918579) |
 
 **How to repeat it.** `internal/scenario/testdata/released/v0.5.0/generate.sh <empty-directory>`, then `upgrade-proof.sh <same-directory>`, which writes `report.txt` there. Repeat both on the release candidate.
 
 **State made by v0.5.0.** Seven loops: the five kinds used [for v0.4.0](#v050-candidate-upgrade-from-v040-and-rollback), a BB loop with a working session that is later given a queued message, and a headless Claude Code loop, paused, with one finished Looptender lane. Also an accounts catalog at schema 3. `lanes enable` is a person's step and is refused from an agent's session, so the script writes that loop's enabled, empty version 1 lanes record itself; v0.5.0 spawned and settled the lane.
 
-**Upgrade.**
+**Stop with the build that is running, then install.** v0.5.0's `daemon-shutdown` ended its own daemon, the directories were copied, and the new build was installed. Its daemon started on that state, ran a check, sent nothing, and was shut down by its own command.
+
+**Installing first.** The two builds refuse each other's `daemon-shutdown`, with no edit to the configuration:
+- The new build's command exited 1 (`shutdown refused: busy check or changed invocation, sources, controls or owner`) five times running, and the v0.5.0 daemon kept running. The message does not name the cause. With [#1491](https://github.com/looptender/looptender/pull/1491) at `3af5d125` merged in, it is refused the same way, and the message says to use the running build's own command; all 107 checks passed on that merge too, on macOS arm64.
+- A daemon started from the install's `current` link then moved to the new build after its next check. From then on the new build's command ends it, and v0.5.0's is refused. **A copy taken after that move is not a way back to v0.5.0**: the new build has already written to the state.
+- So stop and copy with v0.5.0 before installing. If the new build is already installed, run the v0.5.0 executable's own `daemon-shutdown` while its daemon has not moved, or end the daemon through the terminal or service that runs it.
+
+**Upgrade of a running daemon.**
 - A running v0.5.0 daemon adopted the new build in place, as the same process, and refused to move back.
 - `validate`, `status`, `timeline` and `doctor` exited 0 on every loop. Every hold and note, the goal revisions and the completion record were kept, and nothing was sent because of the upgrade.
 - The version 1 lanes record and the schema 3 catalog stayed byte for byte as v0.5.0 left them.
