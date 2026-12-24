@@ -343,7 +343,7 @@ func requestSpawn(r Request, now time.Time, steps requestSteps) (SpawnRequest, e
 	if f.HasReservedLane() {
 		return SpawnRequest{}, errors.New("native lanes: this loop has a lane named requests or refused, so it cannot take lane requests")
 	}
-	if err := CheckRoute(r.Agent, f.Provider()); err != nil {
+	if err := f.CheckLaneRoute(r.StateDir, r.Agent); err != nil {
 		return SpawnRequest{}, err
 	}
 	fi, err := os.Lstat(RequestsDir(r.StateDir))

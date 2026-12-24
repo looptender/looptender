@@ -613,9 +613,12 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   default Claude Code login; their statement, not checked), with
   `defaultLoginHeldAt` when the provider refused a session on the default
   login (held until a person lifts it; the marked account is not restricted by
-  it) and `defaultLoginHeldUnsaved` while that hold is not saved yet (that the
-  default login's readings and this account's disagree is only in
-  `looptender router status` so far, not in this API), and
+  it) and `defaultLoginHeldUnsaved` while that hold is not saved yet, and
+  `defaultLoginReadingsDisagree`, `true` when the router finds the default
+  login's readings and this account's
+  [too far apart](design/router.md#when-the-readings-disagree) to be one
+  subscription (left out otherwise, while switching is off and when the router
+  does not answer; a hint that changes nothing), and
   optional `login`, what the last account check recorded about the entry's
   login (`state` `checked`, `same_as` or `changed`, `text`, `sameAs` labels,
   `checkedAt`, `changedFrom`; absent until a check records a login, which only
@@ -1217,9 +1220,9 @@ not compare its proposals with all of project memory. The entries have the
 shape described [above](#memory-read-only), with `code` `memory_scan_incomplete`,
 `byte_limit` or `file_limit` and `recordsLeftOut` `false`. With
 `memory_scan_incomplete`, `prepare` and `confirm` refuse to accept anything and
-say why; rejecting works. The accept review's lines carry the same `text`. The
-pinned Studio does not show `unread` in the list yet, and it is not in the
-schema, for the reason given above. See
+say why; rejecting works. The accept review's lines carry the same `text`.
+Studio shows `unread` above the list and offers no **Accept** with
+`memory_scan_incomplete`. See
 [When not all memory was read](cortex-import.md#when-not-all-memory-was-read).
 
 A person's local Studio session changes imports through
@@ -1588,7 +1591,12 @@ Rules:
   checkbox, keeps Confirm disabled until it is ticked, and sends
   `confirmStrongerRoute` only when it asked.
 - **Bounded handoff and unknown outcomes.** Destination routes must be enabled
-  routes configured on the loop or in `routes.yaml`. When `spawnSuccessor` is
+  routes configured on the loop or in `routes.yaml`. A metered route never
+  starts a successor lane. With `spawnSuccessor`, `prepare` also refuses
+  (`400`) a route the loop's lane provider or lane Git setting does not allow,
+  by the check the lane start itself makes. `confirm` checks again before it
+  records anything and returns `review_again` if the settings changed.
+  `GET api/v2/routes` says which routes can, as [`startsLane`](#routes). When `spawnSuccessor` is
   enabled, parent loop holds, `lanes enable`, `max-active`, `max-per-day`,
   record limits, and load admission are enforced; an unconfirmed successor start
   holds the successor lane as `unknown`, marks the checkpoint `uncertain`, and
@@ -2270,6 +2278,9 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   (account and route IDs), Approvals (handoff details) and Away (file names
   and, for a person who can start Away, question text). When you can edit
   routes, Studio requests route and account IDs even with identifiers hidden.
+  **Checkpoint & handoff** requests them too, to list the routes by name.
+  With the switch on, Studio also shows this device's name when the snapshot
+  has `device`; this core does not send it yet.
   Studio stores a digest of the API path in tab session storage when enabled.
   A new session path or an old unscoped preference starts withheld.
   Settings omits secrets, tokens and webhook URLs. Neither the snapshot nor
@@ -2461,9 +2472,35 @@ without side effects on `GET`.
   enforce it. Only a local read with `identifiers=1` asks BB, in the
   background and at most once every ten minutes, so `models` is absent on the
   first read, without BB, and remotely. An older core omits `addEfforts`: then
-  offer an effort only for a Claude Code route on the default route order. The
-  field is not in the [schema](studio-api.schema.json) yet, because that file
-  must match the pinned Studio's copy; it joins both with the Studio change.
+  offer an effort only for a Claude Code route on the default route order.
+- **`startsLane` (unreleased).** An optional boolean on each `standard.routes`
+  row, each loop's `first` and each row of a loop's `routes`: whether
+  [checkpoint `prepare`](#turn-boundary-checkpoint--handoff) with
+  `spawnSuccessor: true` accepts that route for a successor lane. Both call the
+  same code, so they give the same answer for the same configuration.
+  - `false` means `prepare` refuses the route: a conversation route, a disabled
+    or metered one, an agent this build runs no lanes on, a Codex route whose
+    sandbox or extra arguments a lane may not have, or a standard route that is
+    not headless Claude Code. On a loop's rows it also means the loop's lane
+    settings refuse the route: another lane provider, or lane Git that cannot
+    be set up for it. The reason is not given here; `prepare` states it.
+  - Absent means it could not be worked out, for example when the loop's
+    configuration is not the one registered, when its lanes record cannot be
+    read, or when the route's ID would reach a standard route of the same name
+    because the loop's own is off. It is not a `false`.
+  - A `standard.routes` row is shared by every loop, so it answers for the
+    route alone and never for a loop's lane settings: `prepare` can still
+    refuse it on a loop whose lanes run on another provider. When a loop
+    has an enabled route with the same ID, `prepare` uses the loop's, so that
+    loop's row is the one that counts.
+  - While lanes are off, a loop's rows answer for the route alone, because its
+    lane settings are chosen when lanes are enabled.
+  - The loop's holds, whether lanes are enabled, their caps and machine load
+    are not part of the answer; `prepare` judges them.
+  - It is served remotely too, as the bare answer: no argument, path or reason.
+  - Studio's **Checkpoint & handoff** offers only the routes marked `true` when
+    a successor lane is asked for. It keeps a row without the field and leaves
+    that decision to `prepare`.
 - `GET api/v2/routes/preview` evaluates the pure failover planner
   (`internal/routeplan`) with zero side effects. Accepts query parameters
   `scope` (`standard` or `loop`), `ladder` (`standard`), `loop` (`<key>`),
@@ -2517,9 +2554,8 @@ without side effects on `GET`.
   a Claude Code or Codex route, one of `addEfforts`; the refusal of any other
   is the sentence `looptender routes add` gives. The review shows the effort
   that will be written, and `confirm` answers `review_again` if the owner's
-  effort ceiling no longer allows it. The pinned Studio still offers an effort
-  only for a Claude Code route on the default route order. Studio requires an inherited or existing-directory
-  subscription account. It refuses accounts whose folder holds an API key.
+  effort ceiling no longer allows it. Studio requires an inherited or
+  existing-directory subscription account. It refuses accounts whose folder holds an API key.
   Use `looptender routes add` for conversation routes or metered or local
   accounts on the standard list.
   The review names the route being added and its place, the order before and
@@ -2672,14 +2708,14 @@ out, and an older Studio ignores them.
 
 ## Approvals
 
-Handoff approvals (`continue`, `archive`, `lane_cleanup`), local-claim
+Handoff approvals (`continue`, `archive`, `lane-cleanup`), local-claim
 withdrawals, and enrollment grants (`enroll`, `advance`, `reenroll`) are
 surfaced in `Snapshot.needsYou` (counted in `summary.needsYou`) and through
 dedicated endpoints (roadmap S4):
 
 - **Additive `needsYou` items.** Pending handoff requests appear in
   `Snapshot.needsYou` with `kind: "handoff_approval"`, `approvalKind`
-  (`continue`, `archive`, `lane_cleanup`), `approvalId`, `digest`, `expiresAt`,
+  (`continue`, `archive`, `lane-cleanup`), `approvalId`, `digest`, `expiresAt`,
   `actionNote`, `grants: false`, `requiresPresence: false`, and
   `actions: ["approve", "reject"]`. Pending local-claim requests appear with
   `kind: "local_claim_approval"`, `approvalKind: "local_claim"`,

@@ -277,7 +277,7 @@ func routerSwitchingApply(ctx context.Context, routerDir, accountsDir string, wa
 }
 
 func studioRouterViewOf(catalog accounts.File, status routerStatusOut) *studioRouterView {
-	v := &studioRouterView{rooms: map[string]string{}, model: map[string]bool{}, held: map[string]bool{}, restricted: map[string]time.Time{}, unsaved: map[string]bool{}, stateHeld: map[string]time.Time{}, stateSafe: map[string]bool{}, nextState: status.NextState}
+	v := &studioRouterView{rooms: map[string]string{}, model: map[string]bool{}, held: map[string]bool{}, restricted: map[string]time.Time{}, unsaved: map[string]bool{}, stateHeld: map[string]time.Time{}, stateSafe: map[string]bool{}, disagrees: map[string]bool{}, nextState: status.NextState}
 	provider := map[string]string{}
 	for _, e := range catalog.Entries {
 		provider[e.ID] = e.Provider
@@ -294,6 +294,9 @@ func studioRouterViewOf(catalog accounts.File, status routerStatusOut) *studioRo
 		if s.DefaultLogin != nil && s.DefaultLogin.Held != nil {
 			v.stateHeld[h] = s.DefaultLogin.Held.At
 			v.stateSafe[h] = !s.DefaultLogin.HeldUnsaved
+		}
+		if s.DefaultLogin != nil && s.DefaultLogin.Disagrees {
+			v.disagrees[h] = true
 		}
 		if provider[s.ID] != login.ProviderClaude {
 			continue

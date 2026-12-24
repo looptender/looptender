@@ -464,7 +464,11 @@ one may start. What it can miss:
   yet, and neither has an ended turn that the next check has still to record. A
   turn lost earlier on the same route keeps its ID and its hold while another
   turn runs, and can be cleared meanwhile.
-- **Names in Studio.** Studio leaves out route names, hosts and the full reason
+- **In a loop's detail in Studio (unreleased),** a **Billing** list shows each
+  route's basis and, for a metered route, the day's estimated spend against its
+  limit and why it is held. A loop with subscription routes only has no list,
+  and Studio says "Unknown" when the basis was not sent.
+- **Names in the Studio API.** It leaves out route names, hosts and the full reason
   unless identifiers are on; each entry then has its place in the order
   (`position`, 0 for the first route) and the reason's code (`holdCode`, or the code alone in
   `billingLeftOut` and `firstRouteBilling`). A loop held over spend or a missing
@@ -569,9 +573,7 @@ The rules every check applies to a metered route are in the decision engine
 ## What is not built yet
 
 A device-wide budget, and prices a person enters for a model Claude Code has
-none for. The Studio API
-sends `routeBilling` and `metered`; Studio's pages show them in a later Studio
-change. `billingLeftOut` and `firstRouteBilling` are in `status --json` and the
+none for. `billingLeftOut` and `firstRouteBilling` are in `status --json` and the
 panel's own report, not in the Studio API yet.
 
 ## What the real Claude Code reports

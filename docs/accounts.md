@@ -232,7 +232,8 @@ rate-limit readings and the marked account's were taken close together and are
 far apart, the marked account's line says "readings disagree, check the default
 login mark". It compares only readings the router already has, so no hint does
 not mean the mark is right. It changes nothing: a person decides whether to
-change or clear the mark. The account's row in Studio does not show it yet. See
+change or clear the mark. While switching is on and the router answers, the
+account's row in Studio shows the same hint. See
 [when the readings disagree](design/router.md#when-the-readings-disagree).
 
 The mark promotes `accounts.json` to schema 4 while it is set. Clearing it

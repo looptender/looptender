@@ -1,6 +1,7 @@
 package nativelane
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -107,6 +108,18 @@ func CheckRoute(a config.Agent, laneProvider string) error {
 		return checkCodexRoute(*a.Codex)
 	}
 	return fmt.Errorf("native lanes: route adapter %q (provider %q) is not supported yet; this build runs headless Claude Code and Codex lanes only", a.Adapter, RouteProvider(a))
+}
+
+func (f File) CheckLaneRoute(stateDir string, a config.Agent) error {
+	if f.LaneGit {
+		if a.Adapter != "codex" {
+			return errors.New("native lanes: lane Git is for Codex lanes only")
+		}
+		if _, err := profileStateDir(stateDir); err != nil {
+			return err
+		}
+	}
+	return CheckRoute(a, f.Provider())
 }
 
 func checkCodexRoute(c config.Codex) error {
