@@ -91,6 +91,7 @@ type Reading struct {
 	TurnTokens         float64
 	SessionTokens      float64
 	NoUsage            string
+	CapCrossedAtOnce   bool
 	CredentialSource   string
 	UnrecognizedShapes []adapter.UnrecognizedShape
 }

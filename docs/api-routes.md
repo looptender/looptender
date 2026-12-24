@@ -329,6 +329,14 @@ looptender metered show                # today's estimated spend and any hold
   usage for it". So a rate limit on a metered route can hold its metered routes
   for a person, not only until the limit resets. A request the provider
   rejected before any work, for example with a 402, counts as $0.00.
+- **The first request alone crosses the turn's cap.** Claude Code then ends the
+  turn with `error_max_budget_usd` and leaves the turn's own token counts
+  (`usage`) at zero, but the session's cost and token counts (`total_cost_usd`
+  and `modelUsage`) include the request. Looptender counts that cost by the same
+  rules as any other turn's: all of it in a new session, the difference in a
+  resumed one, and the whole total when the session's cost or tokens did not
+  grow. The endpoint did report usage, so this is not unknown spend. If the
+  session has no token counts either, the turn stays unknown and holds.
 - **Usage reported for only part of a turn.** If an endpoint reports usage for
   some of a turn's requests and not for others, only the reported part counts,
   and nothing marks it: Looptender sees the turn's sum, not its requests. **The
@@ -350,6 +358,14 @@ looptender metered show                # today's estimated spend and any hold
 - **Out of money.** An HTTP 402 holds the loop and never moves it. After a
   person adds credit and resumes, the loop tries again once, and holds again if
   the provider still reports 402.
+- **Out of credit, reported as HTTP 400.** An Anthropic account without credit
+  can be answered with a 400 whose `error.type` is `invalid_request_error`, the
+  same as any malformed request. Only the message's wording differs, and
+  Looptender never decides from wording. So it shows as an `unknown` error: the
+  loop re-prompts up to `errors.max_reprompts` times (3 by default), then holds
+  for a person with "error persisted after re-prompts". It never moves to
+  another route. If a metered route holds this way, check the credit with the
+  provider, add some, then resume.
 - **A held move.** When the only available routes are metered and held, the
   loop waits for a person instead of moving, even if the limit it met resets
   first.
@@ -596,12 +612,18 @@ still to be confirmed by a paid run. How to repeat it is in
 | The turn after one on a model without a known price | The earlier model is still listed, without a `costBasis` |
 | An endpoint that reports no tokens | Reports a cost of 0 for an unpriced model, with `costBasis` `unknown` |
 | `--max-budget-usd` on a resumed session | Applies to the turn alone. It stops after the request that crosses it (0.42 spent on a cap of 0.30), with `error_max_budget_usd` |
+| `--max-budget-usd` crossed by the turn's first request | Ends with `error_max_budget_usd` and `usage` all zero; `total_cost_usd` and `modelUsage` include the request (2.1.341, 2.1.346 and 2.1.354 only, 2026-12-24, run by hand: not yet a `TestDevice` case) |
 | A model without a known price, through a gateway or a local endpoint | Reports an amount, with `costBasis` `unknown` for that model |
 | HTTP 402 | Stops at once; `api_error_status` 402, cost 0 |
+| HTTP 400 for an account without credit | `api_error_status` 400, `api_error_type` `invalid_request_error`, cost 0: the same as any other 400 except for the text (same three versions and date) |
 | HTTP 401 or 403 | Retries for about four minutes, even when told not to, then reports the status |
 | HTTP 429 or 529 | Retries for about three minutes, or not at all when the endpoint sends `x-should-retry: false`, then reports the status |
 | A refusal | Tries once more, then reports `stop_reason` `refusal`; both tries cost |
 
-The body's `error.type` is not passed on. Claude Code also tried to send its own
+Those three versions pass the body's `error.type` on as `api_error_type`, which
+Looptender does not read. With `--output-format stream-json`, which Looptender's
+turns do not use, Claude Code also labels the 400 for no credit `billing_error`;
+the endpoint sent no such code, so that is Claude Code's own reading of the
+message. Claude Code also tried to send its own
 telemetry to `api.anthropic.com` although the endpoint was another host; the
 sandbox refused it. Its settings decide that, not Looptender.
