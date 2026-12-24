@@ -1,0 +1,1 @@
+- The v0.6.0 release steps were [rehearsed](docs/release-verification.md#v060-release-rehearsal) on `main` before the freeze, with nothing tagged or published. The upgrade proof can now run on the executable from a release archive instead of building its own.
