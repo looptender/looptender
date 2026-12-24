@@ -409,6 +409,39 @@ func TestOutOfMoneyHoldsAndAResumeTriesOnce(t *testing.T) {
 	}
 }
 
+func TestABadRequestOnAMeteredRouteHoldsAndNeverMoves(t *testing.T) {
+	w := newWorld(t, true, true)
+	w.cfg.Loop.Agent = meteredAgent("/fictional/accounts/primary")
+	w.cfg.Loop.Metered = &config.Metered{DailyCeilingUSD: 10, Allow: []config.MeteredAllow{{Route: "primary", DailyCeilingUSD: 5}}}
+	approveMetered(t, w, 10, map[string]float64{"primary": 5})
+	for id := range w.adapters {
+		w.probeOK[id] = true
+	}
+	f := &meteredFake{fakeAdapter: w.primary(decide.Observation{State: decide.Idle})}
+	m := &meteredWorld{world: w, fakes: map[string]*meteredFake{state.Primary: f}}
+	m.check(t, t0)
+	f.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, Evidence: evidence.Detail{Source: "claude_result", HTTPStatus: evidence.Number(400)}}
+	at, reprompts := t0, 0
+	for range 10 {
+		f.cost, f.ended = dollars(0), at.Add(time.Minute)
+		at = at.Add(time.Hour)
+		res := m.check(t, at)
+		if res.Action == "handoff" || res.Target != state.Primary {
+			t.Fatalf("a bad request moved the loop: %+v", res)
+		}
+		if res.Action == "await_user" {
+			if reprompts != w.cfg.Loop.Errors.MaxReprompts || res.ErrorClass != "unknown" {
+				t.Fatalf("after %d re-prompts: %+v", reprompts, res)
+			}
+			return
+		}
+		if res.Action == "reprompt" {
+			reprompts++
+		}
+	}
+	t.Fatal("the loop never held")
+}
+
 func TestASubscriptionLoopWritesNoSpendRecord(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.primary(decide.Observation{State: decide.Idle})

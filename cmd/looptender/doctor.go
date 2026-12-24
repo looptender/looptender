@@ -25,6 +25,7 @@ import (
 	"github.com/looptender/looptender/internal/daemoninfo"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/health"
+	"github.com/looptender/looptender/internal/hostcheck"
 	"github.com/looptender/looptender/internal/netretry"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/report"
@@ -211,7 +212,11 @@ func doctor(e env, args []string, run doctorRun) int {
 	doctorFile(&r, "state.directory", cfg.Loop.StateDir, true)
 	doctorStateAccess(&r, cfg.Loop.StateDir, doctorOSAccess)
 	doctorDiskSpace(&r, cfg.Loop.StateDir)
-	doctorHost(&r, readHost(context.Background()))
+	host := readHost(context.Background())
+	if !*offline && cfg.Loop.Network.Enabled() {
+		host.Session.DNS = hostcheck.System.ReadNames(context.Background())
+	}
+	doctorHost(&r, host)
 	for _, name := range []string{control.FileName, state.FileName, "health.json", state.LogName, daemoninfo.FileName, report.DeliveryFile, "delivery.lock", report.SessionpipeGateFile, report.SessionpipeLock + ".lock"} {
 		p := filepath.Join(cfg.Loop.StateDir, name)
 		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
