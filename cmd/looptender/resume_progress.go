@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"runtime"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -10,6 +11,14 @@ import (
 )
 
 var errProgressRenewal = errors.New("the no-progress time limit could not be renewed")
+
+func progressNotRenewed(goos string) string {
+	where := "from an ordinary terminal outside BB or in Looptender Studio"
+	if goos == "windows" {
+		where = "and on Windows only from the paired Telegram chat"
+	}
+	return "the time without Git progress was not renewed: only a person's Resume renews it, " + where
+}
 
 func clientResumeByPerson(origin, caller string) func() bool {
 	return func() bool {
@@ -46,7 +55,7 @@ func renewProgressLimit(cfg *config.Config, f control.File, person func() bool, 
 	}
 	limit := dockLimitDuration(cfg.Loop.Limits.NoProgressTimeout.String())
 	if !person() {
-		return "the time without Git progress was not renewed: only a person's Resume renews it, from an ordinary terminal outside BB or in Looptender Studio", nil
+		return progressNotRenewed(runtime.GOOS), nil
 	}
 	if err := state.RenewProgress(cfg.Loop.StateDir, *p, at); err != nil {
 		return "", errProgressRenewal
