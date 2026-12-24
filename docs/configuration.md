@@ -267,7 +267,7 @@ loop:
 
 Setup and diagnostics:
 
-- `looptender init --agent acp` creates an `adapter: acp` configuration with pinned `acp.command` argv and `acp.workdir`, either from explicit `--acp-command` (plus repeatable `--acp-arg`) or from a local `agent.json` / `registry.json` manifest via `--acp-registry <file> --acp-agent <id>`.
+- `looptender init --agent acp` creates an `adapter: acp` configuration with pinned `acp.command` argv and `acp.workdir`, either from explicit `--acp-command` (plus repeatable `--acp-arg`) or from a local `agent.json` / `registry.json` manifest via `--acp-registry <file> --acp-agent <id>`. Repeatable `--fallback` adds the Claude Code or Codex fallbacks you name; see [Generic ACP setup](setup.md#acp-setup).
 - Local registry selection reads only the local file (zero background network fetches) and resolves `distribution.binary` for the current platform only when the executable is already installed locally. Uninstalled binary archives and `npx` / `uvx` auto-installers are refused cleanly; Looptender never downloads or auto-installs ACP agents or packages.
 - `looptender doctor` checks that `acp.command[0]` resolves to an executable and that `acp.workdir` exists and is a directory, without invoking the agent or displaying environment variable values.
 

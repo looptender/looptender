@@ -750,7 +750,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 	case a.Antigravity != nil:
 		cli, workdir, env = a.Antigravity.CLI, a.Antigravity.Workdir, a.Antigravity.Env
 		r.add(prefix+".account", "unavailable", "Antigravity login is inherited from the environment; doctor does not verify account identity or query /usage. Use `looptender accounts usage` for model-free quota reads.", "")
-		r.add(prefix+".capabilities", "unavailable", "Antigravity runs as a standalone primary ACP loop (`agy acp --stdio`). Permission requests hold the loop for a person; chat-only questions without ACP elicitation cannot be distinguished from a returned turn, and fallbacks/switch-back are unavailable.", "Review docs/antigravity.md before running unattended loops.")
+		r.add(prefix+".capabilities", "unavailable", "Antigravity runs as a standalone ACP loop (`agy acp --stdio`). Permission requests hold the loop for a person; chat-only questions without ACP elicitation cannot be distinguished from a returned turn. Fallbacks and switch-back need antigravity.model.", "Review docs/antigravity.md before running unattended loops.")
 	case a.ACP != nil:
 		doctorACP(r, prefix, a.ACP)
 		return
