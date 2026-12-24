@@ -121,14 +121,17 @@ func TestForbiddenRootsCaseVariant(t *testing.T) {
 	for _, bad := range []string{
 		filepath.Join(variant, "routes.yaml"),
 		filepath.Join(variant, "accounts", "accounts.json"),
-		filepath.Join(variant, "project-memory", "legacy-proj", "decisions.md"),
 	} {
 		if !pathInForbiddenRoots(bad, roots) {
 			t.Errorf("expected %s to be forbidden", bad)
 		}
 	}
-	if bad := filepath.Join(variant, "Shared", "Memory", "RULES.md"); !pathInForbiddenRootsExcept(bad, roots, true) {
-		t.Errorf("expected case variant %s of the shared/memory exception to be forbidden", bad)
+	exceptionIgnoresCase := runtime.GOOS == "windows"
+	if path := filepath.Join(variant, "project-memory", "legacy-proj", "decisions.md"); pathInForbiddenRoots(path, roots) == exceptionIgnoresCase {
+		t.Errorf("case variant %s of the project-memory exception: forbidden %v", path, !exceptionIgnoresCase)
+	}
+	if path := filepath.Join(variant, "Shared", "Memory", "RULES.md"); pathInForbiddenRootsExcept(path, roots, true) == exceptionIgnoresCase {
+		t.Errorf("case variant %s of the shared/memory exception: forbidden %v", path, !exceptionIgnoresCase)
 	}
 	sibling := filepath.Join(filepath.Dir(cfgHome), filepath.Base(cfgHome)+"-notes")
 	if err := os.MkdirAll(sibling, 0o700); err != nil {

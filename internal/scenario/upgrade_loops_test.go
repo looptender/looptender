@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -305,7 +306,11 @@ func TestScenarioAccountsCatalogFromV050(t *testing.T) {
 	var before struct {
 		SchemaVersion int `json:"schemaVersion"`
 	}
-	raw, err := os.ReadFile(filepath.Join("testdata", "released", "v0.5.0", "accounts", "accounts.json"))
+	catalog := "accounts"
+	if runtime.GOOS == "windows" {
+		catalog = "accounts-windows"
+	}
+	raw, err := os.ReadFile(filepath.Join("testdata", "released", "v0.5.0", catalog, "accounts.json"))
 	if err == nil {
 		err = json.Unmarshal(raw, &before)
 	}

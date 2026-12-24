@@ -132,7 +132,11 @@ func TestDoctorSessionpipeWalksTheSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, next = walk(&fakeSessionpipe{version: "0.18.2", status: sessionpipeStatusJSON("file:"+file, 0, "null", "null", "current")})
-	if next.Status != "ok" {
+	if runtime.GOOS == "windows" {
+		if next.Status != "warning" || !strings.Contains(next.Message, "(events_file.acl)") {
+			t.Fatalf("all but the access list, which doctor reports and does not judge: %+v", next)
+		}
+	} else if next.Status != "ok" {
 		t.Fatalf("all well: %+v", next)
 	}
 }
