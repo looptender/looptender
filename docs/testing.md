@@ -465,7 +465,11 @@ Two of the causes were defects in Looptender, not in a test:
 - **A person's batch file in some folders.** `cmd.exe` cut the path at a comma,
   semicolon, equals sign, ampersand, opening bracket or caret, and at a space when an argument
   had a space too. A `status_command` then read as unknown, and a `busy_command`
-  as "not busy". Both now run, as do `resume_command` and `stop_command`. Other
+  as "not busy". Both now run, as do `resume_command` and `stop_command`.
+  `cmd.exe` also ran what followed an `&` in an argument without a space, and
+  replaced a variable such as `%TEMP%`. Each argument now arrives exactly, also in
+  a program the batch file calls with `%*`, or the command is refused and nothing
+  starts. `TestAnArgumentArrivesExactlyAndRunsNothing` covers it. Other
   programs Looptender starts from a `.cmd` or `.bat` file, such as an agent's
   command line tool, are not changed or tested.
 
