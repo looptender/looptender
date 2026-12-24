@@ -104,7 +104,7 @@ func TestSharedRulesSetWakeCarriesPointerAndFixedLine(t *testing.T) {
 	if n := strings.Count(m.Text, SharedRulesLine); n != 1 {
 		t.Fatalf("fixed line appears %d times:\n%s", n, m.Text)
 	}
-	if strings.Count(m.Text, rules) != 1 {
+	if inJSON := testpath.InJSON(rules); strings.Count(m.Text, inJSON) != 1 || (inJSON != rules && strings.Contains(m.Text, rules)) {
 		t.Fatalf("the path must appear only in the context:\n%s", m.Text)
 	}
 	if !strings.Contains(SharedRulesLine, "in full before choosing work") || !strings.Contains(SharedRulesLine, "grants no permission") {

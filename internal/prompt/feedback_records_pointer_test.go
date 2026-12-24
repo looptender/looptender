@@ -117,7 +117,7 @@ func TestFeedbackRecordsSetWakeCarriesPointerAndFixedLine(t *testing.T) {
 	if n := strings.Count(m.Text, FeedbackRecordsInstruction); n != 1 {
 		t.Fatalf("instruction appears %d times:\n%s", n, m.Text)
 	}
-	if strings.Count(m.Text, file) != 1 {
+	if inJSON := testpath.InJSON(file); strings.Count(m.Text, inJSON) != 1 || (inJSON != file && strings.Contains(m.Text, file)) {
 		t.Fatalf("the path must appear only in the context:\n%s", m.Text)
 	}
 	for _, want := range []string{"at takeover and before handoff", "owner correction", "review finding", "your own check", "memory, continuity or process failure", "append one observation", "same turn"} {

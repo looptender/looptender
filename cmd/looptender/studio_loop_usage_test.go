@@ -29,9 +29,9 @@ func studioUsageFixture(t *testing.T) *config.Config {
 func checkStudioUsage(t *testing.T, cfg *config.Config, want studioLoopUsage) {
 	t.Helper()
 	root := filepath.Dir(cfg.Loop.StateDir)
-	before := treeDigest(t, root)
+	before, _ := dockPRObservedTree(t, root)
 	got := studioLoopUsageOf(cfg, dockNow.In(time.FixedZone("example", 13*3600)))
-	if treeDigest(t, root) != before {
+	if after, _ := dockPRObservedTree(t, root); after != before {
 		t.Fatal("usage changed the loop's files")
 	}
 	want.Period = "2030-02-26 – 2030-03-04 UTC"
