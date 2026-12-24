@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -88,7 +89,6 @@ func TestGenericACPRunnerStillFailsOnUnsafeTraffic(t *testing.T) {
 		frame string
 		count int
 	}{
-		"over the limit":             {acpAuthUpdate, acpIgnoredNotificationLimit + 1},
 		"unknown request":            {`{"jsonrpc":"2.0","id":7,"method":"_com.example/ask","params":{}}`, 1},
 		"auth update as a request":   {`{"jsonrpc":"2.0","id":7,"method":"auth/status_update","params":{"state":"authenticated"}}`, 1},
 		"null request id":            {`{"jsonrpc":"2.0","id":null,"method":"auth/status_update","params":{"state":"authenticated"}}`, 1},
@@ -113,22 +113,71 @@ func TestGenericACPRunnerStillFailsOnUnsafeTraffic(t *testing.T) {
 	}
 }
 
-func TestACPIgnoredNotificationsAreBounded(t *testing.T) {
-	g := acpTestGate(t, "")
-	for i := 0; i < acpIgnoredNotificationLimit; i++ {
-		acpTestReceive(t, g, acpAuthUpdate)
+func TestGenericACPRunnerBoundsIgnoredNotificationsOnlyDuringSetup(t *testing.T) {
+	over := acpIgnoredNotificationLimit + 1
+	for at, want := range map[string]decide.State{"after-initialize": decide.Error, "during-prompt": decide.Idle} {
+		t.Run(at, func(t *testing.T) {
+			obs, methods, _ := runGenericACPPush(t, at, acpAuthUpdate, over)
+			if obs.State != want {
+				t.Fatalf("obs = %+v, want %s", obs, want)
+			}
+			if want == decide.Error && (obs.ErrorClass != decide.ErrUnknown || slices.Contains(methods, "session/prompt")) {
+				t.Fatalf("setup flood: %+v, agent received %v", obs, methods)
+			}
+		})
 	}
-	if got := g.Outcome(); got.Failed {
-		t.Fatalf("failed within the bound: %+v", got)
+}
+
+func TestACPNotificationCountsApplyOnlyDuringSetup(t *testing.T) {
+	for name, tc := range map[string]struct {
+		frame string
+		limit int
+	}{
+		"ignored": {acpAuthUpdate, acpIgnoredNotificationLimit},
+		"quota":   {acpQuotaUpdate, antigravityACPQuotaUpdateLimit},
+	} {
+		t.Run(name+"/setup", func(t *testing.T) {
+			g := acpQuotaGate(t, acpQuotaInitResponse)
+			for i := 0; i < tc.limit; i++ {
+				acpTestReceive(t, g, tc.frame)
+			}
+			if _, err := g.Receive([]byte(tc.frame)); err == nil || !g.Outcome().Failed {
+				t.Fatal("setup notifications past the bound accepted")
+			}
+		})
+		t.Run(name+"/prompt", func(t *testing.T) {
+			g := acpQuotaGate(t, acpQuotaInitResponse)
+			for i := 0; i < tc.limit; i++ {
+				acpTestReceive(t, g, tc.frame)
+			}
+			acpQuotaOpenAndPrompt(t, g)
+			for i := 0; i < 4*tc.limit; i++ {
+				acpTestReceive(t, g, tc.frame)
+			}
+			acpTestReceive(t, g, acpResult("end_turn"))
+			if out := g.End(); out.Failed || !out.TurnReturned {
+				t.Fatalf("a long healthy turn failed: %+v", out)
+			}
+		})
+		t.Run(name+"/cancel drain", func(t *testing.T) {
+			g := acpQuotaGate(t, acpQuotaInitResponse)
+			acpQuotaOpenAndPrompt(t, g)
+			acpTestReceive(t, g, acpPermission(`1`, acpFixtureSession))
+			for i := 0; i < antigravityACPCancelFrameLimit; i++ {
+				acpTestReceive(t, g, tc.frame)
+			}
+			if _, err := g.Receive([]byte(tc.frame)); err == nil || !g.Outcome().NeedsUser {
+				t.Fatal("cancel drain unbounded or hold lost")
+			}
+		})
 	}
-	if _, err := g.Receive([]byte(acpPrivateAuthUpdate)); err == nil || !g.Outcome().Failed {
-		t.Fatal("notifications past the bound accepted")
-	}
-	g = acpTestGate(t, "")
-	oversized := strings.Replace(acpAuthUpdate, "Fictional plan", strings.Repeat("x", antigravityACPFrameLimit), 1)
-	if _, err := g.Receive([]byte(oversized)); err == nil || !g.Outcome().Failed {
-		t.Fatal("oversized notification accepted")
-	}
+	t.Run("oversized during the prompt", func(t *testing.T) {
+		g := acpTestGate(t, "")
+		oversized := strings.Replace(acpAuthUpdate, "Fictional plan", strings.Repeat("x", antigravityACPFrameLimit), 1)
+		if _, err := g.Receive([]byte(oversized)); err == nil || !g.Outcome().Failed {
+			t.Fatal("oversized notification accepted")
+		}
+	})
 }
 
 func TestACPIgnoredNotificationsDecideNothing(t *testing.T) {

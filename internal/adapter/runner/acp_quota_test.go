@@ -135,16 +135,6 @@ func TestACPQuotaStatusUpdateIsAcceptedOnlyWhenAdvertised(t *testing.T) {
 			}
 		})
 	}
-	t.Run("bounded", func(t *testing.T) {
-		g := acpQuotaGate(t, acpQuotaInitResponse)
-		acpQuotaOpenAndPrompt(t, g)
-		for i := 0; i < antigravityACPQuotaUpdateLimit; i++ {
-			acpTestReceive(t, g, acpQuotaUpdate)
-		}
-		if _, err := g.Receive([]byte(acpQuotaUpdate)); err == nil {
-			t.Fatal("updates past the bound accepted")
-		}
-	})
 }
 
 func TestGrokACPGateTakesAQuotaSnapshotOnlyWhenAdvertised(t *testing.T) {

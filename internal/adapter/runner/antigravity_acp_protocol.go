@@ -437,20 +437,29 @@ func acpNotificationParams(raw json.RawMessage) bool {
 	return len(raw) == 0 || raw[0] == '{' || raw[0] == '[' || string(raw) == "null"
 }
 
-func (g *AntigravityACPGate) ignoreNotification(params json.RawMessage) error {
-	if !acpNotificationParams(params) || g.ignored >= acpIgnoredNotificationLimit {
+func (g *AntigravityACPGate) countDuringSetup(count *int, limit int) error {
+	if g.phase == "prompting" || g.phase == "cancelling" {
+		return nil
+	}
+	if *count >= limit {
 		return g.fail()
 	}
-	g.ignored++
+	*count++
 	return nil
 }
 
-func (g *AntigravityACPGate) quotaUpdate(hasID bool, params json.RawMessage) error {
-	if _, err := cursorObject(params); err != nil || hasID || !g.quota || g.quotaUpdates >= antigravityACPQuotaUpdateLimit {
+func (g *AntigravityACPGate) ignoreNotification(params json.RawMessage) error {
+	if !acpNotificationParams(params) {
 		return g.fail()
 	}
-	g.quotaUpdates++
-	return nil
+	return g.countDuringSetup(&g.ignored, acpIgnoredNotificationLimit)
+}
+
+func (g *AntigravityACPGate) quotaUpdate(hasID bool, params json.RawMessage) error {
+	if _, err := cursorObject(params); err != nil || hasID || !g.quota {
+		return g.fail()
+	}
+	return g.countDuringSetup(&g.quotaUpdates, antigravityACPQuotaUpdateLimit)
 }
 
 func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id json.RawMessage, hasID bool) ([][]byte, error) {
