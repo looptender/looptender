@@ -155,7 +155,7 @@ device activity and daily BB context readings. See the open checks under
 | Versions: replace a loop's build, and Undo | [CLI replacement and Undo](../operations.md#replacing-a-loops-private-build) | 2 | Main adds `looptender build replace` and `looptender build undo` with the same guards and private backups as the classic page. Studio has no such action. A run on an active loop remains open. |
 | Versions: which build each loop, the BB plugin and the menu runs | [`looptender build list`](../operations.md#list-the-builds-in-use) | S8 | Main adds the command, compared row by row with classic on one fixture. Studio shows its own build and, in the loop detail, the build of the last check. |
 | Notification choices | Studio settings, one row each | 2 | shipped (#928): each kind of notice and the browser switch are saved |
-| Browser notifications: asking permission, showing them and the list of recent notices | Studio Settings, from the snapshot | S8 | Unreleased. [Studio #141](https://github.com/looptender/looptender-studio/pull/141) asks for permission when the person selects **Allow in this browser…**, shows new notices while a Studio page is open and lists recent ones. It shows nothing until Core serves the notices ([#1503](https://github.com/looptender/looptender/pull/1503), open). |
+| Browser notifications: asking permission, showing them and the list of recent notices | Studio Settings, from the snapshot | S8 | Unreleased. [Studio #141](https://github.com/looptender/looptender-studio/pull/141) asks for permission when the person selects **Allow in this browser…**, shows new notices while a Studio page is open and lists recent ones. Core serves the notices ([#1503](https://github.com/looptender/looptender/pull/1503)). Not yet seen in a real browser. |
 | Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 | shipped: state, reason, route, lanes, wakes, last check, and limits and build freshness (#930) |
 | Loop page: assignments | the detail drawer | 2 | shipped (#930) |
 | Loop page: saved PR observation (`api/v1/pr-delivery`) | **Activity and saved PR** in Overview or Work | S8 | Shows saved check and review summaries with freshness at read time, even without a [repository link](../testing.md#studio-repository-link). Reading again checks local records without contacting GitHub. |
@@ -206,10 +206,10 @@ support remains open. Recheck the table before the final removal pull request.
 
 ### Status on December 24, 2026
 
-Checked in source and on fictional fixtures against the pinned Studio
-(`f302ef205e94`). The table above also names later Studio work, which comes with
-[#1501](https://github.com/looptender/looptender/pull/1501), [#1502](https://github.com/looptender/looptender/pull/1502) and [#1503](https://github.com/looptender/looptender/pull/1503). Nothing here was checked on an installed build. For the six
-items in [#1080](https://github.com/looptender/looptender/issues/1080):
+Checked in source and on fictional fixtures against the Studio pinned
+then (`f302ef205e94`). The table above also covers the later Studio work that
+[#1501](https://github.com/looptender/looptender/pull/1501), [#1502](https://github.com/looptender/looptender/pull/1502) and [#1503](https://github.com/looptender/looptender/pull/1503) brought to Core.
+Nothing here was checked on an installed build. For the six items in [#1080](https://github.com/looptender/looptender/issues/1080):
 
 | Item | In source | Still open |
 | --- | --- | --- |
@@ -220,9 +220,10 @@ items in [#1080](https://github.com/looptender/looptender/issues/1080):
 | Open one account directly | Done | A click in the installed macOS menu |
 | A page on Windows | None in Studio, and not needed for v0.6.0 | Nothing for v0.6.0: [decided](#windows-keep-dock-or-wait-for-studio) that `dock` stays there until v0.7.0 |
 
-Three things in the table still block removal in source. Browser notifications
-and the loop details wait for the pull requests named there to land. The
-remaining Usage details wait for the owner's decision on the proposed omission.
+One thing in the table still blocks removal in source: the remaining Usage
+details wait for the owner's decision on the proposed omission. Browser
+notifications and the loop details are in source, and a real notification and an
+installed check are open.
 
 The removal pull request must keep two files from `dockui`: `dock.css`, which
 the opening page uses, and `expired.js`, which the expired-session page uses.
