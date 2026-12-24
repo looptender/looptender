@@ -151,6 +151,10 @@ For an agent inside a virtual machine, [Run an agent inside a smolvm machine](sm
 | `env` | none | Extra environment variables for all three commands. |
 | `timeout` | `20s` | Per command. |
 
+On Windows, a command can be a batch file (`.bat` or `.cmd`), in a folder whose
+name has spaces or characters such as `,` and `&`. A name that holds a variable,
+such as `%TEMP%`, does not work, because `cmd.exe` replaces it.
+
 The status object looks like this:
 
 ```json

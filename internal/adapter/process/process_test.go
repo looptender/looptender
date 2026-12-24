@@ -23,12 +23,7 @@ import (
 func script(t *testing.T, sh, bat string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
-		dir, err := os.MkdirTemp("", "status-command-")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { os.RemoveAll(dir) })
-		p := filepath.Join(dir, "cmd.bat")
+		p := filepath.Join(t.TempDir(), "cmd.bat")
 		if err := os.WriteFile(p, []byte("@echo off\r\n"+bat+"\r\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -195,5 +190,23 @@ func TestCommandsRunWithoutTheSupervisorsSession(t *testing.T) {
 	b, _ := os.ReadFile(out)
 	if got := strings.Join(strings.Fields(strings.ReplaceAll(string(b), "\r", "")), " "); got != "BB_PROJECT_ID CLAUDE_CONFIG_DIR" {
 		t.Fatalf("the command received %q", got)
+	}
+}
+
+func TestCommandsRunFromAnyFolderWithAnyArgument(t *testing.T) {
+	for _, folder := range []string{"a b", "a,b", "a&b", "a(b)"} {
+		dir := filepath.Join(t.TempDir(), folder)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		from := script(t, `echo "{\"state\":\"$1\"}"`, `echo {"state":"%~1"}`)
+		path := filepath.Join(dir, filepath.Base(from))
+		if err := os.Rename(from, path); err != nil {
+			t.Fatal(err)
+		}
+		obs, err := New(config.Process{StatusCommand: []string{path, "active", "example thread"}}).Observe(context.Background())
+		if err != nil || obs.State != decide.Active {
+			t.Errorf("%q: %+v %v", folder, obs, err)
+		}
 	}
 }
