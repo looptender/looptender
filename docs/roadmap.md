@@ -9,7 +9,7 @@ Looptender's direction is an operations layer for agent work and automations.
 Supervision is the current delivered foundation; unified automation management
 and scheduling are planned capabilities within that broader direction.
 
-For current installation and command names, see the [README](../README.md#install). Release **v0.5.0** and BB plugin **v0.6.0** are published from the same tag ([notes](releases/v0.5.0.md)); the [release record](release-verification.md#v050-release-preparation) says what was verified and what was not. The previous release, **v0.4.0** with BB plugin v0.5.0, has [published package evidence](release-verification.md#v040-release-and-package-evidence). Tagged plugin installation, live walkthroughs and other unverified acceptance gates remain open. Earlier milestone and verification records retain their original package labels, and no checkbox changes without closed acceptance evidence. Documentation and packaging changes do not close live acceptance gaps.
+For current installation and command names, see the [README](../README.md#install). Release **v0.5.0** and BB plugin **v0.6.0** are published from the same tag ([notes](releases/v0.5.0.md)); the [release record](release-verification.md#v050-release-and-package-evidence) says what was verified and what was not. The previous release, **v0.4.0** with BB plugin v0.5.0, has [published package evidence](release-verification.md#v040-release-and-package-evidence). Tagged plugin installation, live walkthroughs and other unverified acceptance gates remain open. Earlier milestone and verification records retain their original package labels, and no checkbox changes without closed acceptance evidence. Documentation and packaging changes do not close live acceptance gaps.
 
 ## Versions up to 1.0 (working plan)
 
@@ -500,7 +500,7 @@ Reconciled with main at `e8bfc754` (the [#1139](https://github.com/looptender/lo
 
 ### Current release and verification status
 
-The [release record](release-verification.md#v050-release-preparation) covers CLI v0.5.0 at `294eaddb`. The macOS menu app 0.3.0 is source only. See [remaining checks](#v060-what-is-left) for Homebrew, the separate plugin install and live walkthroughs.
+The [release record](release-verification.md#v050-release-and-package-evidence) covers the published CLI v0.5.0 archives at `294eaddb`; the [preparation record](release-verification.md#v050-release-preparation) covers the checks before the tag. The macOS menu app 0.3.0 is source only. See [remaining checks](#v060-what-is-left) for Homebrew, the separate plugin install and live walkthroughs.
 
 - [ ] Publish CLI v0.4.0 and BB plugin v0.5.0 from one tag, and verify CLI package parity. Left unchecked: CLI v0.4.0 and BB plugin v0.5.0 are tagged and published with verified downloaded archive checksums and offline smoke checks, while Homebrew tap publication, tagged plugin installation and live walkthroughs remain open ([release record](release-verification.md#v040-release-and-package-evidence)).
   - The [v0.5.0 release](releases/v0.5.0.md) supersedes this target. Closing the earlier item remains the owner's or coordinator's call.

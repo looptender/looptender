@@ -25,6 +25,34 @@ Every release archive is checked for three things:
 - **Third-party notices.** `THIRD_PARTY_NOTICES` reproduces the terms of the Go runtime and standard library and of every module linked into the executable. `scripts/build-release.sh` runs `scripts/third-party-notices.sh --check` first and stops when the file does not match the modules of the six release targets, so a module added without its notice cannot be released. Pull-request CI runs the same check. After adding or updating a module, run `scripts/third-party-notices.sh`, read the result and commit it.
 - **Homebrew formula.** The tap is a separate repository. Its license field names the Sustainable Use License, and its install check confirms these files are present ([v0.2.0 evidence](#v020-release-and-package-evidence)).
 
+## v0.5.0 release and package evidence
+
+[v0.5.0](https://github.com/looptender/looptender/releases/tag/v0.5.0) tags `294eaddbca7969901c1dc512e758f2125b3523fd`, the merge of #1088 (2026-12-13T01:05:48Z), and includes **BB plugin v0.6.0** and **macOS menu app 0.3.0** source. That commit passed merge-queue [Checks run 49049254234](https://github.com/looptender/looptender/actions/runs/49049254234), every job. The [Build and publish job](https://github.com/looptender/looptender/actions/runs/49051074301/job/150880035216) passed on it (published 2026-12-13T01:46:10Z): embedded memory resource check, `go test -timeout 20m ./...`, `scripts/build-release.sh`, archive verification with the native Linux amd64 package smoke check, and publication. The release has the six archives and `checksums.txt`, and no signing record.
+
+The published files were checked on 2026-12-24 (UTC), eleven days after publication, on macOS 26.4 arm64.
+
+**Downloaded assets.** All six published archives, downloaded with `gh release download` into a new empty directory, matched `checksums.txt` via `shasum -a 256 -c checksums.txt`. `tar -tzvf` and `unzip -Z1` listed exactly the six required files in each (`keepgoing` / `keepgoing.exe`, `README.md`, `LICENSE`, `LICENSING.md`, `LICENSES/Apache-2.0.txt`, `THIRD_PARTY_NOTICES`), with no AppleDouble or stray files, and `unzip -tq` reported no errors in either Windows ZIP. Published archive SHA-256 values:
+
+| Archive | SHA-256 |
+| --- | --- |
+| `keepgoing_0.5.0_darwin_amd64.tar.gz` | `d633f198b87ab1463c46297f1056f9ccaec63898d6551d92d618b369188d5af7` |
+| `keepgoing_0.5.0_darwin_arm64.tar.gz` | `8731ef6ba3db3a1df44db0bbb001731ef3bb208550f63d329f47242c6a5ba881` |
+| `keepgoing_0.5.0_linux_amd64.tar.gz` | `959c1618390b23043116f52dcebbe3790ff0e19ba511d422aaac6d3428f3ee5a` |
+| `keepgoing_0.5.0_linux_arm64.tar.gz` | `15e8871fbb02369656462738f07e331579a159004a5f66ee37f1506787fef50c` |
+| `keepgoing_0.5.0_windows_amd64.zip` | `911dbd401c44e7dbe92309d18be314f92ed6ff2d046598f6ae0a2eab666257cb` |
+| `keepgoing_0.5.0_windows_arm64.zip` | `2aae3b8b2b5a37ce9f22dfb952819f6f79e2754fc2bf908f6013ed9bc6e2585b` |
+
+The downloaded macOS arm64 executable has SHA-256 `7233a0c598f7155a788f6e0225938ca1fbf6242342422a864d9eec772e025cbb`. It reported `v0.5.0`, and its `__adopt-build --probe` `{"protocol":1,"stateFormat":11,"version":"v0.5.0","configArg":true}`. `go version -m` shows Go 1.26.11, `CGO_ENABLED=0`, `vcs.revision` `294eaddb` and `vcs.modified=false`. It is not the executable [built locally before the tag](#v050-release-preparation) (`6ea94119…cfd4cbc`); the two were not compared further.
+
+Against the downloaded executable, with the scripts from the `v0.5.0` tag, stand-in agents, and `HOME`, `XDG_*` and `TMPDIR` in an empty scratch directory that held no files afterwards:
+- `scripts/smoke-release.py` passed all six setup variants (`bb-prompt`, `bb-goal`, `claude-prompt`, `claude-goal`, `codex-prompt`, `codex-goal`), with zero provider commands;
+- `scripts/smoke-recovery.py --include-cursor` passed all five stand-in journeys (`bb`, `process`, `claude`, `codex`, `cursor`);
+- `scripts/smoke-memory-package.py --archives` passed all five packaged memory tests and verified all six release targets, with `resourceManifestSHA256` `b57c87d5f1ff09b588b13705f9218254a81171b4361e59a1e3ab2b38d197a952`, the value recorded before the tag.
+
+**Homebrew.** [Tap PR #10](https://github.com/looptender/homebrew-tap/pull/10) merged on 2026-12-23T23:02:01Z. The formula on the tap's `main` names v0.5.0, and its four URLs and SHA-256 values match the table above. The pull request's five macOS arm64 package jobs (`fresh`, `alias`, `upgrade`, `upgrade-v03`, `legacy-upgrade`) passed on head `3c8985b6` in [run 50222451745](https://github.com/looptender/homebrew-tap/actions/runs/50222451745). No install from the merged tap was run for this record.
+
+**Not run / remaining verification.** The tagged BB plugin installation; native execution of the Intel macOS, Linux (outside the release workflow's Linux amd64 smoke step) and Windows archives; Homebrew on Intel macOS and Linux; and the live provider and first-loop walkthroughs tracked in [availability](availability.md) and [the roadmap](roadmap.md).
+
 ## v0.5.0 release preparation
 
 The pre-tag record for **v0.5.0**, **BB plugin v0.6.0** and **macOS menu app 0.3.0** (source only). The candidate is `main` at `d27d897aea59b006e466dc8e63bfdfbed535e8d2`, the merge of #1081, which passed merge-queue [Checks run 49007669847](https://github.com/looptender/looptender/actions/runs/49007669847). The tag goes on the merge commit of the tag-preparation pull request, which changes documentation only. Nothing below is a claim about the published release. All runs were on 2026-12-12 (UTC), with fictional loops and stand-in agents; no provider, BB or real configuration directory was used.
@@ -76,7 +104,7 @@ The pre-tag record for **v0.5.0**, **BB plugin v0.6.0** and **macOS menu app 0.3
 - The plan asks for this citation on the merge commit of the tag-preparation pull request. That commit does not exist yet; its merge-queue run is the one to cite.
 
 **Not verified here.**
-- The published archives. They are built by the tag's workflow and checked after publication.
+- The published archives. They are built by the tag's workflow and checked after publication ([record](#v050-release-and-package-evidence)).
 - The archives' executables other than macOS arm64 (Linux amd64 is smoke-checked by the rehearsal and by the release workflow).
 - A Linux or Windows install, and Windows adoption and rollback.
 - The upgrade proof with an archive's executable.
