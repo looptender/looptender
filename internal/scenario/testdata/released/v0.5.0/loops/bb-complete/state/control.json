@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "paused": false,
+  "stop": false,
+  "awaitingUser": false,
+  "completed": true,
+  "completion": {
+    "goal_id": "goal_e5847ed9e7992eaffbaa427d9f583b07",
+    "goal_revision": 1,
+    "declared_at": "2026-12-24T00:28:25.435875Z"
+  },
+  "note": "Fictional task verified",
+  "updatedAt": "2026-12-24T00:28:25.435917Z"
+}

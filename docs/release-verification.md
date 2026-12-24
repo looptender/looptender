@@ -7,6 +7,48 @@ original spelling; see the [naming and compatibility boundary](cursor.md).
 
 Release preparation and live compatibility are separate evidence. A successful fixture run does not certify a provider login, paid turn, installed service, or a five-minute onboarding experience.
 
+## v0.5.0 to main: upgrade and rollback
+
+**Fixture-level, run on macOS arm64 and Linux amd64.** Run on 2026-12-24 (UTC) with stand-in `bb`, `claude` and `codex`, fictional loops, and `HOME`, the XDG directories and `TMPDIR` in a scratch directory. This is not a release record: nothing was installed on a real device, tagged or published, and no provider, BB or real configuration directory was used.
+
+**Builds.** Old: the published v0.5.0 archives, checked against the release's `checksums.txt` and against the SHA-256 values pinned in `generate.sh`. The executable reported `v0.5.0` and `__adopt-build --probe` state format 11. New: `go build` of `26e63161`, a commit of this change on `main` at `080b6d95`, state format 12. The Linux run built `79c23b15`, which adds only the throwaway workflow. The incident journal schema is 15 in both.
+
+| Platform | Archive | Result |
+| --- | --- | --- |
+| macOS arm64, run locally | `keepgoing_0.5.0_darwin_arm64.tar.gz` (`8731ef6b…`) | 107 checks passed, none failed, in two runs |
+| Linux amd64, on a GitHub `ubuntu-24.04` runner | `keepgoing_0.5.0_linux_amd64.tar.gz` (`959c1618…`) | 107 checks passed, none failed, twice in one [job](https://github.com/looptender/looptender/actions/runs/51483900909/job/159102918579) |
+
+**How to repeat it.** `internal/scenario/testdata/released/v0.5.0/generate.sh <empty-directory>`, then `upgrade-proof.sh <same-directory>`, which writes `report.txt` there. Repeat both on the release candidate.
+
+**State made by v0.5.0.** Seven loops: the five kinds used [for v0.4.0](#v050-candidate-upgrade-from-v040-and-rollback), a BB loop with a working session that is later given a queued message, and a headless Claude Code loop, paused, with one finished Looptender lane. Also an accounts catalog at schema 3. `lanes enable` is a person's step and is refused from an agent's session, so the script writes that loop's enabled, empty version 1 lanes record itself; v0.5.0 spawned and settled the lane.
+
+**Stop with the build that is running, then install.** v0.5.0's `daemon-shutdown` ended its own daemon, the directories were copied, and the new build was installed. Its daemon started on that state, ran a check, sent nothing, and was shut down by its own command.
+
+**Installing first.** The two builds refuse each other's `daemon-shutdown`, with no edit to the configuration:
+- The new build's command exited 1 (`shutdown refused: busy check or changed invocation, sources, controls or owner`) five times running, and the v0.5.0 daemon kept running. The message does not name the cause. With [#1491](https://github.com/looptender/looptender/pull/1491) at `3af5d125` merged in, it is refused the same way, and the message says to use the running build's own command; all 107 checks passed on that merge too, on macOS arm64.
+- A daemon started from the install's `current` link then moved to the new build after its next check. From then on the new build's command ends it, and v0.5.0's is refused. **A copy taken after that move is not a way back to v0.5.0**: the new build has already written to the state.
+- So stop and copy with v0.5.0 before installing. If the new build is already installed, run the v0.5.0 executable's own `daemon-shutdown` while its daemon has not moved, or end the daemon through the terminal or service that runs it.
+
+**Upgrade of a running daemon.**
+- A running v0.5.0 daemon adopted the new build in place, as the same process, and refused to move back.
+- `validate`, `status`, `timeline` and `doctor` exited 0 on every loop. Every hold and note, the goal revisions and the completion record were kept, and nothing was sent because of the upgrade.
+- The version 1 lanes record and the schema 3 catalog stayed byte for byte as v0.5.0 left them.
+
+**What v0.5.0 does with newer state, without the copy.** On every loop `status`, `validate` and `timeline` exited 0.
+
+| The new build wrote | v0.5.0 then |
+| --- | --- |
+| A skipped stall nudge in `state.json` (`queueDeferrals`), which its own next check kept | Its check exited 0, dropped the field, and sent a nudge although a message was still queued |
+| `lanes.json` at version 2, from the first new Claude Code lane | `lanes list` exited 1. After `resume`, a check exited 0 with `child status unverified` and did not wake the loop. The record was not changed |
+| The accounts catalog at schema 4 (a marked default login) | `accounts list` exited 1 with `catalog unavailable`; the file was not changed. After `accounts default-login --clear` on the new build it was at schema 3 and v0.5.0 listed it. The script wrote the mark into the file, because only Studio sets it |
+| The accounts catalog at schema 5 (a metered account) | The same refusal. After the account was set back to subscription, v0.5.0 listed the catalog |
+
+**The way back works.** After `daemon-shutdown`, every state directory and the `accounts` directory were restored from the copy. v0.5.0 then read all seven loops with their holds unchanged, listed the lanes and the accounts, sent nothing on a held loop, and its daemon ran checks. The lane loop, resumed as before, was now woken.
+
+**In CI.** [Checks](testing.md#damaged-control-freeze-fixtures-v040) runs the published Linux amd64 v0.5.0 against a frozen control, a version 2 lanes record, both catalog schemas and the skipped-nudge fields on every pull request that runs the checks. The control for the newer-state test is a [run on a throwaway branch](https://github.com/looptender/looptender/actions/runs/51474154718/job/159070511102) with this build in place of v0.5.0: it reads the newer state, and the job failed as it must.
+
+**Not tested.** Windows; Linux arm64 and Intel macOS; a daemon run by launchd or systemd; a live loop, provider or BB; lane Git, whose record is version 3; a lane still running at the upgrade; Studio, Cortex, schedules and the router; the release candidate's own archives.
+
 ## Release signing records from the next release
 
 Releases from the next one carry a Traceweave signing record ([what it shows and how to verify it](release-signing.md)). Before any release relied on it, trial tags ran `release.yml` on 2026-12-13, with tests, smoke checks and publishing skipped as trial tags do. The second pair ran the workflow as merged, with the release manifest check in Publish.
@@ -513,7 +555,7 @@ Ownership conflicts and takeover are covered by the binary smoke check using fic
 
 Before tagging, gather the changelog with `scripts/changelog-release.sh <version> <date>` in the release-prep pull request (it moves the `changelog.d/` fragments and the Unreleased entries under the new version heading), then review the selected version’s changelog, `docs/releases/<tag>.md` notes and limitations, run required checks on the chosen commit, build archives with `scripts/build-release.sh <version>`, and smoke-check unpacked native artifacts. Preserve the exact tested commit and archive checksums in release evidence. Cross-compilation alone is not a native run.
 
-After publishing, point the rollback check at the new release: set `.github/rollback-release.env` to its tag, its `linux_amd64` archive name and that archive's SHA-256 from the published `checksums.txt`. In the same change, set `previousReleaseTag` in `cmd/looptender/rollback_release_test.go` to that tag, and check the test's expected exit code and message for each command against the new release's actual output (the job's log shows them); the test fails until the tag matches. The `Rollback to the previous release` job in Checks runs that release against a control file frozen by the current build (`TestPreviousReleaseRefusesFrozenControlAndPausesItSafely`).
+After publishing, point the rollback check at the new release: set `.github/rollback-release.env` to its tag, its `linux_amd64` archive name and that archive's SHA-256 from the published `checksums.txt`. In the same change, set `previousReleaseTag` in `cmd/looptender/rollback_release_test.go` to that tag, and check the test's expected exit code and message for each command against the new release's actual output (the job's log shows them); the test fails until the tag matches. The `Rollback to the previous release` job in Checks runs that release against a control file frozen by the current build (`TestPreviousReleaseRefusesFrozenControlAndPausesItSafely`) and against state the current build has raised to newer versions (`TestPreviousReleaseNeedsTheStateCopiedBeforeTheUpgrade`). The second test names what the previous release cannot read, so review it for the new release too: once a release reads a version, that part of the test fails.
 
 Publish the accumulated maintenance release separately from claims that the usability milestone is live-verified. Update the Homebrew formula's version, platform URLs and checksums to the actual published assets, then verify a fresh install and its `version` output. Update the README/setup version guidance in step with publication; `go install ...@latest` selects a tagged release, not `main`. Keep archived documentation and examples attached to their matching tag. The BB plugin has its own build/install path and is not installed by the core archive or Homebrew formula.
 
