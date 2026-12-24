@@ -11,6 +11,7 @@ import (
 
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/shellline"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -181,11 +182,11 @@ func doctorCortexRoot(r *doctorReport, c cortexRootReport) {
 	for i, other := range c.Unread {
 		r.add(fmt.Sprintf("cortex.root.unread.%d", i+1), "warning",
 			"A project registry at "+other+" is not read while "+ch.Path+" is in effect, so projects registered only there are not seen by cortex commands or init's Cortex lookup.",
-			"Nothing is moved or removed. To use it, set "+envvar.CortexRoot.Name()+"="+other+", or register those projects again with looptender cortex init. "+guide)
+			"Nothing is moved or removed. To use it, set "+shellline.Setting(runtime.GOOS, envvar.CortexRoot.Name(), other, unquoted)+", or register those projects again with looptender cortex init. "+guide)
 	}
 	if len(c.Orphaned) > 0 {
 		r.add("cortex.root.canonical", "warning",
 			fmt.Sprintf("%s, the canonical Cortex location, holds %d project folder(s) (%s) but no registry, while %s is in effect, so cortex commands and init's Cortex lookup do not see them.", ch.Canonical, len(c.Orphaned), strings.Join(c.Orphaned, ", "), ch.Path),
-			"Nothing is moved. To make it the root, run "+envvar.CortexRoot.Name()+"="+ch.Canonical+" looptender cortex init --project DIR --slug NAME once for each project, using the folder's name as the slug; once it holds a registry it is used without the variable. "+guide)
+			"Nothing is moved. To make it the root, run "+shellline.Line{Set: []shellline.Var{{Name: envvar.CortexRoot.Name(), Value: ch.Canonical}}, Command: "looptender cortex init --project DIR --slug NAME"}.Text(runtime.GOOS, unquoted)+" once for each project, using the folder's name as the slug; once it holds a registry it is used without the variable. "+guide)
 	}
 }

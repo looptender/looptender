@@ -90,7 +90,7 @@ func TestCortexRootResolutionOrder(t *testing.T) {
 	var r doctorReport
 	doctorCortexRoot(&r, look)
 	if len(r.Checks) != 2 || r.Checks[0].Status != "ok" || r.Checks[1].ID != "cortex.root.canonical" || r.Checks[1].Status != "warning" ||
-		!strings.Contains(r.Checks[1].Fix, "LOOPTENDER_CORTEX_ROOT="+canonical) || !strings.Contains(r.Checks[1].Message, "example-notes") {
+		!strings.Contains(r.Checks[1].Fix, map[bool]string{false: "run LOOPTENDER_CORTEX_ROOT=" + canonical + " looptender cortex init --project DIR --slug NAME once", true: "$env:LOOPTENDER_CORTEX_ROOT = '" + canonical + "'; looptender cortex init --project DIR --slug NAME }"}[runtime.GOOS == "windows"]) || !strings.Contains(r.Checks[1].Message, "example-notes") {
 		t.Fatalf("doctor checks: %+v", r.Checks)
 	}
 

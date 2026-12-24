@@ -427,7 +427,7 @@ func wrapperAgrees(env []string) error {
 	if err != nil {
 		return adapter.ErrNotStarted{Reason: ReasonWrapperSilent}
 	}
-	info, err := os.Stat(self)
+	info, err := snapshot.Stat(self)
 	if err != nil {
 		return adapter.ErrNotStarted{Reason: ReasonWrapperSilent}
 	}
