@@ -349,6 +349,7 @@ Runtime records live in `state_dir`, outside any repository. Managed service def
 | `loop-messages.json` | the tool | present only while the loop's [messages](operations.md#messages-between-loops-unreleased) could not be carried: the time and a fixed problem code (`mailbox_unreadable`, `mailbox_unwritable`), read by `status`; removed at the next normal carry |
 | `check-executable.json` | the check | private path/build and executable identity, separate from status; written only when changed |
 | `state.json` | the tool | fingerprint, last progress, last send, re-prompt budget, active target, retry/recovery stall grace, last check decision/outcome and build label; latest returned automatic prompt provenance |
+| `network-wake.json` | the tool | present only while the [connectivity check is set aside for idle wakes](operations.md#idle-wakes-and-the-network): a version and the time; removed once the check passes; outside the state format, so an older build ignores it |
 | `admission.json` | the tool | active per-computer load deferral record (since, last check, level, threshold, reason); removed when load admits again |
 | `health.json` | the tool | probe evidence, the latest usage reading and its history per candidate |
 | `route-current.yaml` | the tool | for a loop that follows the [standard route list](routes.md): the template of the route it is on (never the loop's environment), so it can stay there if the list changes or cannot be read |
