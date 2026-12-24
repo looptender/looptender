@@ -1,7 +1,5 @@
 package main
 
-import ()
-
 const panelAccountUsageEnable = "enable_usage_updates"
 const panelAccountUsageDisable = "disable_usage_updates"
 
