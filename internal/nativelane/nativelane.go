@@ -27,6 +27,7 @@ const (
 	MaxPrompt    = 256 << 10
 	DirName      = "native-lanes"
 	fileName     = "lanes.json"
+	RecordFile   = DirName + "/" + fileName
 	lockName     = "lanes"
 	handoffName  = "handoff.json"
 	OutDirName   = "out"
@@ -132,7 +133,7 @@ func (f File) recordVersion() int {
 	return Version
 }
 
-var ErrRecord = errors.New("native lanes: the lanes record is unreadable or from a newer build")
+var ErrRecord = errors.New("native lanes: the lanes record " + RecordFile + " is unreadable or from a newer build")
 
 func Dir(stateDir string) string { return filepath.Join(stateDir, DirName) }
 

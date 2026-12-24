@@ -174,8 +174,8 @@ ADAPTER_PROBES = {
         id="runner_checked_version",
         invariant="Session cost differences require a checked version",
         rel_path="internal/adapter/runner/session_cost.go",
-        target="case !slices.Contains(checked, c.Version):",
-        replacement="case false && !slices.Contains(checked, c.Version):",
+        target="!slices.Contains(checked, c.Version) && c.Device != devicePassed:",
+        replacement="false && !slices.Contains(checked, c.Version) && c.Device != devicePassed:",
     ),
 }
 

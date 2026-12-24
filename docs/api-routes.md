@@ -288,8 +288,9 @@ looptender metered show                # today's estimated spend and any hold
   version not in that list, or one that cannot be read, every such turn counts
   the session's whole total again, marked "counted in full, version not
   checked", so the loop reaches its ceiling early and holds. Claude Code
-  updates itself often, so expect this until the new version is checked; a
-  Looptender release adds versions. Each turn's record says how its cost was
+  updates itself often, so expect this until the new version is checked: a
+  Looptender release adds versions, and on macOS you can [check the installed
+  one yourself](#check-the-installed-claude-code-yourself). Each turn's record says how its cost was
   taken (`costCounted`).
 - **A guessed price.** Claude Code reports an amount even for a model it has no
   price for, such as a gateway's or a local model, and marks it as a guess.
@@ -352,6 +353,52 @@ looptender metered show                # today's estimated spend and any hold
 - **Lanes.** A lane is refused on a metered route, because its spend would not
   count against the loop's ceilings.
 
+### Check the installed Claude Code yourself
+
+Unreleased, macOS only: the check depends on the macOS sandbox. On Linux and
+Windows the command refuses, and unlisted versions keep counting in full.
+
+```sh
+looptender metered check-version                    # run the check, then ask to record a pass
+looptender metered check-version --list             # the release's versions and this device's
+looptender metered check-version --remove 2.1.350   # forget a pass recorded on this device
+```
+
+It checks the `claude` on your terminal's `PATH` against a fake endpoint on
+this device, with a fictional key and scratch home, account and state folders.
+The sandbox refuses every other connection, and that refusal is tested before
+Claude Code starts. No provider is reached and nothing is spent. The scratch
+folders, with the sessions in them, are deleted before you are asked anything.
+If the command is killed outright (`SIGKILL`), a `looptender-claude-check-`
+folder can stay in your temporary folder; it holds nothing of yours.
+
+- **A pass** is recorded only when you confirm. From then on, resumed turns on
+  that exact program (its version and SHA-256) count only their own cost on this
+  device, marked "counted by this device's own version check"; one on a version
+  the release lists is not marked. A device's check runs fewer cases than a
+  release's. If it is wrong, turns can count too little and a loop can spend past
+  its ceiling, up to the provider's own cap.
+- **A failure** is recorded without asking. That program then counts in full on
+  this device, even if a release lists its version, marked "counted in full,
+  version failed the check on this device". Only a later check that passes
+  clears it; `--remove` does not. `metered show` and `doctor` keep naming it.
+- **A check that cannot finish** changes nothing. That includes a turn that
+  never asks the fake endpoint, or that ends in an error the endpoint did not
+  send: the sandbox may have caused it, so it says nothing about the version. Neither does one whose program
+  is a script or a launcher, or changed while it was being checked.
+- **The record** is `claude-versions.json` in your user configuration directory:
+  version, SHA-256, date, Looptender version, the check's revision, the result
+  and the case that failed. It has no key, path or output, and Looptender never
+  copies it to another device. If it cannot be read, every version counts in
+  full, and `metered show` and `doctor` name the file. Removing the file also
+  removes any failure in it, so check again afterwards. No file is the normal
+  case.
+- **Who may run it.** Running and removing are refused from a BB thread, a
+  supervised session or a terminal below one; `--list` is not. That is a
+  cooperative check: an agent that can write your files could write the record.
+- **What stays open.** Claude Code can update itself between Looptender's look
+  at the program and the turn's start.
+
 ### Where the spend is shown
 
 - **`status`** has a `billing:` line with each route's basis when any route is
@@ -372,7 +419,11 @@ looptender metered show                # today's estimated spend and any hold
   says: "priced by guess (may be under the real bill)" (`turnsPriceGuessed`),
   "with no price basis reported" (`turnsPriceNotReported`), "counted in full,
   version not checked" (`turnsVersionNotChecked`) and "counted in full, running
-  total not confirmed" (`turnsTotalNotConfirmed`). The first two make the amount
+  total not confirmed" (`turnsTotalNotConfirmed`). "Counted in full, version
+  failed the check on this device" is in the JSON count of
+  `turnsVersionNotChecked`, and "counted by this device's own version check" is
+  only in the text for now; a turn listed on its own has them as `costCounted`
+  `full_version_failed_on_device` and `difference_checked_on_device`. The first two make the amount
   read "at least", unless a turn was counted in full, because the amount may
   then also be too high. A turn listed on its own has the same as `priceBasis`
   and `costCounted`.

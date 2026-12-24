@@ -343,7 +343,11 @@ Rules:
   with `turnsVersionNotChecked` or `turnsTotalNotConfirmed` it may be too high,
   so "at least" is wrong. A turn in `turnsToAnswer` with an `estimatedCostUsd`
   says the same with `priceBasis` and `costCounted`; it is a plain estimate only
-  with `list` and `first_turn` or `difference`. Route
+  with `list` and `first_turn` or `difference`. Two newer `costCounted` values,
+  `full_version_failed_on_device` and `difference_checked_on_device`, come from
+  this device's [own version check](api-routes.md#check-the-installed-claude-code-yourself);
+  a surface that does not know them treats them as `full_total_not_confirmed`,
+  as the schema says. Route
   ids and the full `hold` need identifiers on. See
   [API routes](api-routes.md#where-the-spend-is-shown).
 - **Names.** `provider` is the identifier (`claude-code`, `codex`,
@@ -1204,6 +1208,16 @@ loop moved to another conversation before the wake), `not_written`,
 only reason codes, never the proposal's text. `loops[].refusal` is the reason
 a loop cannot take a request now (one import already pending, the daily cap,
 no conversation).
+
+While a run is `to_review`, the document also has `unread` when the check did
+not compare its proposals with all of project memory. The entries have the
+shape described [above](#memory-read-only), with `code` `memory_scan_incomplete`,
+`byte_limit` or `file_limit` and `recordsLeftOut` `false`. With
+`memory_scan_incomplete`, `prepare` and `confirm` refuse to accept anything and
+say why; rejecting works. The accept review's lines carry the same `text`. The
+pinned Studio does not show `unread` in the list yet, and it is not in the
+schema, for the reason given above. See
+[When not all memory was read](cortex-import.md#when-not-all-memory-was-read).
 
 A person's local Studio session changes imports through
 `memory-imports/prepare` and `memory-imports/confirm`, like
