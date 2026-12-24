@@ -29,9 +29,9 @@ func TestAdmit(t *testing.T) {
 		unknown bool
 		reason  string
 	}{
-		{"default level defers at high", "", high, true, false, "deferred: this computer is busy (load 40.0 on 18 cores, 2.2 per core)"},
+		{"default level defers at high", "", high, true, false, "deferred: the computer running Looptender is busy (load 40.0 on 18 cores, 2.2 per core)"},
 		{"default level admits ok", "", ok, false, false, "load below the admission level (high)"},
-		{"load 150 is deferred", DeferAtHigh, over, true, false, "deferred: this computer is overloaded (load 150.0 on 18 cores, 8.3 per core)"},
+		{"load 150 is deferred", DeferAtHigh, over, true, false, "deferred: the computer running Looptender is overloaded (load 150.0 on 18 cores, 8.3 per core)"},
 		{"memory pressure is high", DeferAtHigh, memory, true, false, "memory pressure level 5 of 100"},
 		{"overloaded level admits high", DeferAtOverloaded, high, false, false, "below the admission level (overloaded)"},
 		{"overloaded level defers overloaded", DeferAtOverloaded, over, true, false, "new work waits until the load is below overloaded"},

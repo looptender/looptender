@@ -62,13 +62,13 @@ func noProgressOf(cfg *config.Config, st state.File, ctl control.File, j *incide
 		v.Availability, v.Reason, v.Text = "not_available", "no_check", "Not available: no check has recorded its progress repositories yet."
 		return v
 	case since.After(now):
-		v.Availability, v.Reason, v.Text = "not_available", "clock_behind", "Not available: the progress time is ahead of this computer's clock."
+		v.Availability, v.Reason, v.Text = "not_available", "clock_behind", "Not available: the progress time is ahead of the clock of the computer running Looptender."
 		return v
 	case j == nil || g == nil:
 		v.Availability, v.Reason, v.Text = "not_available", "history_unavailable", "Not available: its history could not be read."
 		return v
 	case noProgressLatest(j, g).After(now):
-		v.Availability, v.Reason, v.Text = "not_available", "clock_behind", "Not available: some of its records are dated after this computer's clock."
+		v.Availability, v.Reason, v.Text = "not_available", "clock_behind", "Not available: some of its records are dated after the clock of the computer running Looptender."
 		return v
 	}
 	v.Since, v.SinceSeconds, v.Baseline = &since, secondsSince(now, since), st.ProgressBaseline

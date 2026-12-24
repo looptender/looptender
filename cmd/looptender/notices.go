@@ -43,6 +43,9 @@ type panelNotice struct {
 	Group     string    `json:"group"`
 	GroupText string    `json:"groupText"`
 	EndText   string    `json:"endText,omitempty"`
+
+	unnamedText    string
+	unnamedEndText string
 }
 
 func noticeID(kind, key string, since time.Time, what string) string {
@@ -65,12 +68,14 @@ var noticeActionWords = map[string]string{
 	"arm_takeover":       "Another provider can take over; see the panel.",
 }
 
+const noticeUnnamed = "A loop"
+
 func noticeName(l dockLoop) string {
 	if l.Naming != nil && l.Naming.DisplayName != "" {
 		return l.Naming.DisplayName
 	}
 	if noticeSlugIsThreadID(l.Name) {
-		return "A loop"
+		return noticeUnnamed
 	}
 	return l.Name
 }
@@ -80,7 +85,7 @@ var noticeThreadSlug = regexp.MustCompile(`^(bb-thr-|thr_)[0-9A-Za-z_-]+$`)
 func noticeSlugIsThreadID(name string) bool { return noticeThreadSlug.MatchString(name) }
 
 func noticeMid(name string) string {
-	if name == "A loop" {
+	if name == noticeUnnamed {
 		return "a loop"
 	}
 	return name
@@ -89,8 +94,15 @@ func noticeMid(name string) string {
 func archivedLoop(l dockLoop) bool { return l.Archived != nil || l.State == "archived" }
 
 func noticesOf(l dockLoop, needs bool, now time.Time) []panelNotice {
+	out := noticesNaming(l, noticeName(l), needs, now)
+	for i, n := range noticesNaming(l, noticeUnnamed, needs, now) {
+		out[i].unnamedText, out[i].unnamedEndText = n.Text, n.EndText
+	}
+	return out
+}
+
+func noticesNaming(l dockLoop, name string, needs bool, now time.Time) []panelNotice {
 	var out []panelNotice
-	name := noticeName(l)
 	mid := noticeMid(name)
 	add := func(n panelNotice) {
 		n.Loop, n.Name = l.Key, name
@@ -231,6 +243,16 @@ func noticesOf(l dockLoop, needs bool, now time.Time) []panelNotice {
 	return out
 }
 
+func sortNotices(ns []panelNotice) {
+	rank := map[string]int{sevUrgent: 0, sevHigh: 1, sevNormal: 2, sevInfo: 3}
+	sort.SliceStable(ns, func(i, j int) bool {
+		if rank[ns[i].Severity] != rank[ns[j].Severity] {
+			return rank[ns[i].Severity] < rank[ns[j].Severity]
+		}
+		return ns[i].Since.After(ns[j].Since)
+	})
+}
+
 func reportNotices(loops []dockLoop, needs []dockNeed, now time.Time) []panelNotice {
 	n := map[string]bool{}
 	for _, x := range needs {
@@ -240,13 +262,7 @@ func reportNotices(loops []dockLoop, needs []dockNeed, now time.Time) []panelNot
 	for _, l := range loops {
 		out = append(out, noticesOf(l, n[l.Key], now)...)
 	}
-	rank := map[string]int{sevUrgent: 0, sevHigh: 1, sevNormal: 2, sevInfo: 3}
-	sort.SliceStable(out, func(i, j int) bool {
-		if rank[out[i].Severity] != rank[out[j].Severity] {
-			return rank[out[i].Severity] < rank[out[j].Severity]
-		}
-		return out[i].Since.After(out[j].Since)
-	})
+	sortNotices(out)
 	if len(out) > maxNotices {
 		out = out[:maxNotices]
 	}

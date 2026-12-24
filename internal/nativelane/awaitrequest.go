@@ -37,10 +37,14 @@ type AwaitRequest struct {
 func (r AwaitRequest) ExpiresAt() time.Time { return r.RequestedAt.Add(RequestTTL) }
 
 func (r AwaitRequest) Expired(now time.Time) (bool, string) {
+	return fixedRequestExpired(r.RequestedAt, now)
+}
+
+func fixedRequestExpired(requestedAt, now time.Time) (bool, string) {
 	switch {
-	case r.RequestedAt.After(now.Add(RequestSkew)):
+	case requestedAt.After(now.Add(RequestSkew)):
 		return true, "it is dated in the future"
-	case !now.Before(r.ExpiresAt()):
+	case !now.Before(requestedAt.Add(RequestTTL)):
 		return true, fmt.Sprintf("it expired: not applied within %s of the request", RequestTTL)
 	}
 	return false, ""
@@ -51,8 +55,12 @@ func validAwaitNote(note string) bool {
 }
 
 func requestFolderPresent(stateDir string) bool {
-	fi, err := os.Lstat(RequestsDir(stateDir))
-	return err == nil && fi.IsDir()
+	for _, p := range []string{Dir(stateDir), RequestsDir(stateDir)} {
+		if fi, err := os.Lstat(p); err != nil || !fi.IsDir() {
+			return false
+		}
+	}
+	return true
 }
 
 func RequestAwait(stateDir, loop, note string, now time.Time) (AwaitRequest, error) {
@@ -75,24 +83,29 @@ func RequestAwait(stateDir, loop, note string, now time.Time) (AwaitRequest, err
 }
 
 func PendingAwait(stateDir, loop string) (req *AwaitRequest, bad string) {
+	return readFixedRequest(stateDir, AwaitRequestName, maxAwaitRequestBytes, func(r AwaitRequest) bool {
+		return r.Version == RequestVersion && r.Loop == loop && validAwaitNote(r.Note)
+	})
+}
+
+func readFixedRequest[T any](stateDir, name string, limit int64, valid func(T) bool) (*T, string) {
 	if !requestFolderPresent(stateDir) {
 		return nil, ""
 	}
-	b, _, err := textfile.ReadRegularNoFollow(filepath.Join(RequestsDir(stateDir), AwaitRequestName), maxAwaitRequestBytes)
+	b, _, err := textfile.ReadRegularNoFollow(filepath.Join(RequestsDir(stateDir), name), limit)
 	if errors.Is(err, textfile.ErrNotExist) {
 		return nil, ""
 	}
 	if err != nil {
 		return nil, "it is unreadable, not a regular file, or too large"
 	}
-	var r AwaitRequest
-	if !utf8.Valid(b) || json.Unmarshal(b, &r) != nil || !control.ExactJSONShape(json.NewDecoder(bytes.NewReader(b)), reflect.TypeOf(r)) ||
-		r.Version != RequestVersion || r.Loop != loop || !validAwaitNote(r.Note) {
+	var r T
+	if !utf8.Valid(b) || json.Unmarshal(b, &r) != nil || !control.ExactJSONShape(json.NewDecoder(bytes.NewReader(b)), reflect.TypeOf(r)) || !valid(r) {
 		return nil, "it is not a request for this loop that this build can read"
 	}
 	return &r, ""
 }
 
 func RemoveAwait(stateDir string) error {
-	return os.Remove(filepath.Join(RequestsDir(stateDir), AwaitRequestName))
+	return removeRequest(stateDir, AwaitRequestName)
 }

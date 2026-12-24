@@ -37,7 +37,7 @@ type studioUnknownLoop struct {
 var studioUnknownReasons = map[string][2]string{
 	accountuse.ReasonBBReadPending:        {"reading BB", "Studio has started reading BB's settings in the background. Reload in a minute."},
 	accountuse.ReasonBBUnreachable:        {"BB not read", "bb could not be run, or did not report exactly one machine, so BB's settings were not read."},
-	accountuse.ReasonBBSettingsUnverified: {"BB settings unverified", "BB did not list this thread once, on this machine and in an absolute folder, so its settings cannot be trusted."},
+	accountuse.ReasonBBSettingsUnverified: {"BB settings unverified", "BB did not list this thread once, on the computer running Looptender and in an absolute folder, so its settings cannot be trusted."},
 	"bb_login_variable":                   {"login variable in BB", "BB's settings name a variable that can choose the login."},
 	"login_setting":                       {"login setting", "A settings file can choose the login, or could not be read."},
 	"bb_settings_differ":                  {"BB disagrees", "The loop's record disagrees with BB's current settings."},

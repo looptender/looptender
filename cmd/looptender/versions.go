@@ -13,8 +13,8 @@ import (
 const productName = "looptender"
 
 const (
-	bundledPluginVersion = "0.6.0"
-	bundledMenuVersion   = "0.3.0"
+	bundledPluginVersion = "0.7.0"
+	bundledMenuVersion   = "0.4.0"
 )
 
 type dockVersions struct {

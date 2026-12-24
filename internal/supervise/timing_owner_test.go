@@ -50,7 +50,7 @@ func TestOwnerSwitchOffReturnsOnlyAtATurnBoundary(t *testing.T) {
 	if st := loadState(t, w); p.activated != 0 || st.Target() != "example-large" || st.TargetSetBy != state.SetByTiming {
 		t.Fatalf("moved during a turn: activated %d, %s by %s, %+v", p.activated, st.Target(), st.TargetSetBy, res.Timing)
 	}
-	if res.Timing == nil || res.Timing.Outcome != "stay" || res.Timing.Text != "return to primary: timing is off on this device by the owner's switch" {
+	if res.Timing == nil || res.Timing.Outcome != "stay" || res.Timing.Text != "return to primary: timing is off by the owner's switch" {
 		t.Fatalf("note: %+v", res.Timing)
 	}
 	w = stepsWorld(t)

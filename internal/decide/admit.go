@@ -57,13 +57,13 @@ func Admit(deferAt string, l LoadReading) Admission {
 	}
 	a := Admission{DeferAt: deferAt}
 	if deferAt == DeferAtOff {
-		a.Reason = "admission is off on this computer"
+		a.Reason = "admission is off"
 		return a
 	}
 	rank, known := loadRank(l.Level)
 	if !known {
 		a.Unknown = true
-		a.Reason = "this computer's load could not be read; new work is admitted"
+		a.Reason = "the load of the computer running Looptender could not be read; new work is admitted"
 		return a
 	}
 	limit, _ := loadRank(deferAt)
@@ -72,7 +72,7 @@ func Admit(deferAt string, l LoadReading) Admission {
 		return a
 	}
 	a.Defer = true
-	a.Reason = "deferred: this computer is " + loadWord(l.Level) + " (" + LoadSentence(l) + "); new work waits until the load is below " + deferAt
+	a.Reason = "deferred: the computer running Looptender is " + loadWord(l.Level) + " (" + LoadSentence(l) + "); new work waits until the load is below " + deferAt
 	return a
 }
 

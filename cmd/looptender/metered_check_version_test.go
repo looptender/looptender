@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -15,6 +17,29 @@ import (
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 )
+
+func putProgram(t *testing.T, path, body string) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(body))
+	return hex.EncodeToString(sum[:])
+}
+
+func claudeOnPath(t *testing.T, body string) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	name := "claude"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return putProgram(t, filepath.Join(dir, name), body)
+}
 
 type checkVersionFixture struct {
 	path   string
@@ -170,6 +195,7 @@ func TestAnUnreadableVersionRecordIsNamedAndNotReplaced(t *testing.T) {
 func TestShowAndDoctorNameAFailureAndAnUnreadableRecord(t *testing.T) {
 	f := newCheckVersionFixture(t)
 	_, path := meteredFixture(t)
+	f.result.SHA256 = claudeOnPath(t, "example 2.1.999")
 	views := func() map[string]string {
 		var show, doctor, e bytes.Buffer
 		run(context.Background(), []string{"metered", "show", "-c", path}, &show, &e)
@@ -187,7 +213,7 @@ func TestShowAndDoctorNameAFailureAndAnUnreadableRecord(t *testing.T) {
 	says("counts in full", false)
 	f.result.FailedCase = runner.CaseResumedSession
 	f.run(context.Background(), nil)
-	says("Claude Code 2.1.999 (program aaaaaaaaaaaa) failed this device's check on 2026-12-20: a resumed session's turns.", true)
+	says("Claude Code 2.1.999 (program "+f.result.SHA256[:12]+") failed this device's check on 2026-12-20: a resumed session's turns.", true)
 	if err := os.WriteFile(f.path, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}

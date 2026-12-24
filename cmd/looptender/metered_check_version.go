@@ -197,21 +197,21 @@ func claudeCaseText(name string) string {
 	return "case " + name
 }
 
-type claudeVersionProblem struct{ text, fix string }
+type claudeVersionProblem struct{ text, fix, failed string }
 
 func claudeVersionProblems() []claudeVersionProblem {
 	path, err := config.ClaudeVersionsPath()
 	if err != nil {
-		return []claudeVersionProblem{{"This device's record of checked Claude Code versions cannot be located, so every resumed metered turn counts in full.", "Make the user configuration directory available."}}
+		return []claudeVersionProblem{{"This device's record of checked Claude Code versions cannot be located, so every resumed metered turn counts in full.", "Make the user configuration directory available.", ""}}
 	}
 	known, err := config.LoadClaudeVersions(path)
 	if err != nil {
-		return []claudeVersionProblem{{fmt.Sprintf("%v, so every Claude Code version counts in full on this device.", err), versionRecordRepair}}
+		return []claudeVersionProblem{{fmt.Sprintf("%v, so every Claude Code version counts in full on this device.", err), versionRecordRepair, ""}}
 	}
 	var out []claudeVersionProblem
 	for _, p := range known.Programs {
 		if !p.Passed {
-			out = append(out, claudeVersionProblem{fmt.Sprintf("Claude Code %s (program %s) failed this device's check on %s: %s. That program counts in full here, even if the release lists its version.", p.Version, p.SHA256[:12], p.At.UTC().Format(time.DateOnly), claudeCaseText(p.FailedCase)), "Run looptender metered check-version again from an ordinary terminal; only a check that passes clears it."})
+			out = append(out, claudeVersionProblem{fmt.Sprintf("Claude Code %s (program %s) failed this device's check on %s: %s. That program counts in full here, even if the release lists its version.", p.Version, p.SHA256[:12], p.At.UTC().Format(time.DateOnly), claudeCaseText(p.FailedCase)), "Run looptender metered check-version again from an ordinary terminal; only a check that passes clears it.", p.SHA256})
 		}
 	}
 	return out

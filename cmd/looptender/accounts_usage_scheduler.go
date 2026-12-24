@@ -102,7 +102,7 @@ func startAccountUsageSchedulerWith(ctx context.Context, directory string, offli
 }
 
 var usageDefaultIdleText = map[string]string{
-	usageDefaultDeviceOff:      "Poll usage: off for this device",
+	usageDefaultDeviceOff:      "Poll usage: off by default",
 	usageDefaultAccountOff:     "Poll usage: off for this account",
 	usageDefaultUnsupported:    "Poll usage: no model-free usage read for this provider here",
 	usageDefaultNeedsReview:    "Usage updates not running: this selection needs review",
@@ -120,7 +120,7 @@ var usageDefaultIdleText = map[string]string{
 }
 
 var usageDefaultPausedWhy = map[string]string{
-	usageDefaultDeviceOff:      "default updates are off for this device",
+	usageDefaultDeviceOff:      "default updates are off",
 	usageDefaultNeedsReview:    "the selection needs review",
 	usageDefaultUnverifiable:   "the selected program or directory could not be verified",
 	usageDefaultNoProgram:      "the selected program no longer exists",

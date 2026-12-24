@@ -131,6 +131,21 @@ func describeUsageLimit(u *state.UsageLimit, cfg *config.Config, held string, no
 	return out
 }
 
+type otherUsageLimit struct {
+	Target   string    `json:"target"`
+	ResetsAt time.Time `json:"resetsAt"`
+}
+
+func describeOtherUsageLimits(others []state.UsageLimit, now time.Time) []otherUsageLimit {
+	var out []otherUsageLimit
+	for _, o := range others {
+		if o.ResetsAt.After(now) {
+			out = append(out, otherUsageLimit{Target: o.Target, ResetsAt: o.ResetsAt.UTC()})
+		}
+	}
+	return out
+}
+
 func usageLimitAgent(cfg *config.Config, target string) (config.Agent, string) {
 	if target == state.Primary || cfg.FallbackSet == nil {
 		return cfg.Loop.Agent, cfg.Loop.Agent.Account

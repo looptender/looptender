@@ -17,7 +17,7 @@ import (
 
 const initTaskLimit = 1 << 20
 
-const initCursorNotice = "Grok Build (formerly Cursor) starts a separate CLI conversation; existing IDE chats are not attached. Interactive permission bridging, quota/reset detection and fallback recovery are unavailable. Existing permissions are inherited. Doctor can check the stored login; models, quota and permissions stay unverified. One CLI version has been inspected and walked through live once on macOS; other versions and platforms are unverified."
+const initCursorNotice = "Grok Build (formerly Cursor) starts a separate CLI conversation; existing IDE chats are not attached. Interactive permission bridging, quota/reset detection and fallback recovery are unavailable in print mode; cursor.transport: acp, written by hand, can have fallbacks. Existing permissions are inherited. Doctor can check the stored login; models, quota and permissions stay unverified. One CLI version has been inspected and walked through live once on macOS; other versions and platforms are unverified."
 
 const initTaskBindingNotice = "Task binding: snapshot imported into prompt.md at creation. Later edits to the original task source are not tracked; supervision rereads the saved prompt.md when preparing task prompts."
 
@@ -190,9 +190,7 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	if o.succeeds != "" {
 		r.Limitations = append(r.Limitations, successionFreshText)
 	}
-	if notice := headlessPermissionNotice(cfg.Loop.Agent); notice != "" {
-		r.Limitations = append(r.Limitations, notice)
-	}
+	r.Limitations = append(r.Limitations, headlessNotices(cfg.Loop.Agent)...)
 	if o.agent == "cursor" {
 		r.Limitations = append(r.Limitations, initCursorNotice)
 	}
@@ -201,6 +199,9 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	}
 	if o.agent == "acp" {
 		r.Limitations = append(r.Limitations, initACPNotice)
+	}
+	if text := requestFolderSetupText(cfg); text != "" {
+		r.Limitations = append(r.Limitations, text)
 	}
 	if o.withGoal {
 		r.TaskPath = filepath.Join(o.directory, "task.md")

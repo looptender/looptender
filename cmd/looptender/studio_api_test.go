@@ -202,6 +202,15 @@ func (w studioWorld) request(method, rest, body string, mutate func(*http.Reques
 	return rec
 }
 
+func (w studioWorld) mustGet(t *testing.T, path string) []byte {
+	t.Helper()
+	rec := w.request(http.MethodGet, path, "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d %s", path, rec.Code, rec.Body.String())
+	}
+	return rec.Body.Bytes()
+}
+
 func TestStudioAPIGuardsAndChanges(t *testing.T) {
 	w, _ := newStudioWorld(t, "")
 	rec := w.request(http.MethodGet, studioAPIPrefix, "", nil)

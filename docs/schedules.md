@@ -1,6 +1,9 @@
 # Owned schedules
 
-**Alpha, since v0.5.0. Adding a schedule from Studio is unreleased.** An owned schedule is a job Looptender fires itself, on
+**Alpha, since v0.5.0.** Unreleased: adding a schedule from Studio, command
+schedules, the [check of a schedule's route](#when-a-route-is-refused), keeping
+[billing variables](#billing-variables-in-the-executors-environment) out of its
+session, and passing a Codex route's effort to its session. An owned schedule is a job Looptender fires itself, on
 macOS, Linux or Windows, without launchd, systemd timers, cron or any other
 scheduler: a route from your [standard route list](routes.md), a prompt file
 and a working directory, on a cron or interval trigger. The full contract is
@@ -44,7 +47,9 @@ looptender schedule enable sch_0123456789ab --revision r0123456789abcdef
 The revision covers the whole definition, including the prompt file's contents
 and the route's provider, model, effort and account directory. If any of them
 changes, the schedule stops running (`revision_changed`) until you enable it
-again at its new revision.
+again at its new revision. For a route that names no account folder, the folder
+of the [default login](#a-route-on-the-default-claude-code-login) is not part of
+the revision, so changing `CLAUDE_CONFIG_DIR` does not stop the schedule.
 
 Enabling works whether or not an [executor](#run-the-executor) runs. When none
 has made a pass in the last few minutes, `enable` says that the schedule will
@@ -52,6 +57,10 @@ not fire until one runs and names the command that starts one. If a run is
 recorded as going, the executor may only be busy, and it says that instead.
 
 ### When a route is refused
+
+Unreleased; v0.5.0 makes none of these checks. A schedule enabled in v0.5.0 on a
+route that is refused here stays enabled after the upgrade, but runs nothing
+until the route is usable.
 
 If a schedule's route is switched off, becomes metered, leaves the route list
 or cannot be read, the schedule starts no session on it. `enable` and `run-now`
@@ -101,11 +110,16 @@ A terminal, Studio and the executor each use their own environment. If
 executor then refuses, or the reverse. The executor's check decides whether a
 session starts.
 
+A loop on such a route is not refused; `doctor`
+[warns](diagnostics.md#the-default-claude-code-login) instead.
+
 The check does not see a Console login that Claude Code stores itself, a
 project's `.claude/settings.json` or managed settings. Declare such a login
 `metered` on a route with its own account folder.
 
 #### Billing variables in the executor's environment
+
+Unreleased; v0.5.0 passes all of these variables on to the session.
 
 A scheduled Claude Code session does not inherit `ANTHROPIC_API_KEY` or the
 other [billing variables](diagnostics.md#billing-variables-a-headless-turn-would-inherit);

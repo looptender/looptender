@@ -13,7 +13,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-const initACPNotice = "Generic ACP runs as a standalone primary stdio loop with a pinned command. Existing login and permissions are inherited; permission requests hold for a person; fallbacks, switch-back, and timing are unavailable; Looptender never downloads or auto-installs ACP agents. Generic ACP is fixture-tested only."
+const initACPNotice = "Generic ACP runs as a standalone stdio loop with a pinned command. Existing login and permissions are inherited; permission requests hold for a person. Fallbacks and switch-back need an agent that advertises the ACP quota capability; without it no usage limit is recognized, so the loop neither hands off at a limit nor switches back. Timing is unavailable. Looptender never downloads or auto-installs ACP agents. Generic ACP is fixture-tested only."
 
 func initACPFlagsGiven(visited map[string]bool) bool {
 	return visited["acp-command"] || visited["acp-arg"] || visited["acp-registry"] || visited["acp-agent"]
@@ -47,9 +47,6 @@ func validateInitACPFlags(o initOptions, visited map[string]bool) error {
 	}
 	if o.model != "" {
 		return errors.New("acp does not support --model; pass model arguments via --acp-arg or the agent's own configuration")
-	}
-	if len(o.fallbacks) > 0 {
-		return errors.New("acp does not support --fallback; configure a primary-only loop")
 	}
 	return nil
 }

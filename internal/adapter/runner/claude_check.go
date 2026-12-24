@@ -320,9 +320,13 @@ func (e *deviceEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"id":"msg_example%d","type":"message","role":"assistant","model":%q,"content":[{"type":"text","text":"example answer"}],"stop_reason":%q,"stop_sequence":null,"usage":{"input_tokens":%d,"output_tokens":%d}}`, n, in.Model, a.stop, a.input, a.output)
 		return
 	}
+	streamDeviceAnswer(w, a, n, in.Model, block, delta)
+}
+
+func streamDeviceAnswer(w http.ResponseWriter, a deviceAnswer, n int, model, block, delta string) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	for _, ev := range []struct{ name, data string }{
-		{"message_start", fmt.Sprintf(`{"type":"message_start","message":{"id":"msg_example%d","type":"message","role":"assistant","model":%q,"content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":%d,"output_tokens":%d}}}`, n, in.Model, a.input, min(a.output, 1))},
+		{"message_start", fmt.Sprintf(`{"type":"message_start","message":{"id":"msg_example%d","type":"message","role":"assistant","model":%q,"content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":%d,"output_tokens":%d}}}`, n, model, a.input, min(a.output, 1))},
 		{"content_block_start", `{"type":"content_block_start","index":0,"content_block":` + block + `}`},
 		{"content_block_delta", `{"type":"content_block_delta","index":0,"delta":` + delta + `}`},
 		{"content_block_stop", `{"type":"content_block_stop","index":0}`},

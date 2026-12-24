@@ -80,7 +80,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   model-step               Step the loop's conversation down a model at one model's weekly limit, and back after it resets (--models A,B, --off)
   route-account note       Record which Claude directory this BB thread runs with, for a loop (display only)
   usage-watch              Warn a loop's agent once before its account's weekly window runs out (--account ID, --off)
-  timing preview           What usage-aware timing would have done, from recorded readings only; no probe, no write (unreleased)
+  timing preview           What usage-aware timing would have done, from recorded readings only; no probe, no write
   timeline                 Explain retained incident history offline; filter with --kind, --target, --since, --until (text or --json)
 
 Transfer planning:
@@ -96,8 +96,8 @@ Transfer planning:
   records signing          Turn lane-record signing on or off for a loop (-c FILE on|off); only from a person's terminal
 
 Local client discovery:
-  usage-rank               Rank explicit local usage evidence as JSON (unreleased; usage-rank --help)
-  usage-overhead           Attribute lane overhead in an explicit lane work export as JSON (unreleased; usage-overhead --help)
+  usage-rank               Rank explicit local usage evidence as JSON (usage-rank --help)
+  usage-overhead           Attribute lane overhead in an explicit lane work export as JSON (usage-overhead --help)
   client status            Read a registered loop snapshot without controlling it
   client pause|stop        Save a restrictive hold for a registered loop
   client prepare-resume    Prepare a short-lived snapshot/ticket for review
@@ -116,6 +116,7 @@ Local client discovery:
                            --apply moves them and leaves a link, --undo --apply moves them back
   dock                     Windows only: serve the read-only old panel page on 127.0.0.1; elsewhere use panel
   panel                    Open Looptender Studio in your browser, starting it when needed; also status, stop, list
+  build list               List which build each registered loop, the BB plugin and the macOS menu runs, from saved records
   build replace|undo       Preview or confirm replacing a loop's private build with this executable, or undo it within 7 days (a person's terminal outside BB only)
   studio                   Open Looptender Studio in your browser, starting it when needed; also status, stop, list, remote
   studio remote            Reach Studio from your own devices over your tailnet with passkeys: enable, serve, pair, devices, revoke, off, forget, status
@@ -723,7 +724,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return unarchiveCmd(e, cfg, *f.asJSON)
 	case "complete":
 		code := completionCommand(e, cfg, *f.note, *f.reviewFile)
-		if code == exitOK {
+		if code == exitOK && completionRecorded(cfg.Loop.StateDir) {
 			printCompletionUsage(e.stdout, cfg.Loop.StateDir)
 			printDecisionsNotice(e, cfg, "the loop was marked complete")
 		}

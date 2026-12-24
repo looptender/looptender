@@ -249,23 +249,21 @@ func acpProbeCall(ctx context.Context, reader *bufio.Reader, w io.Writer, id, me
 		_, hasError := fields["error"]
 		_, hasParams := fields["params"]
 		if hasMethod {
-			if hasID || hasResult || hasError || !hasParams {
+			if hasID || hasResult || hasError {
 				return acpProbeReply{}, errors.New("unexpected request")
 			}
 			var noteMethod string
-			if !acpProbeString(fields, "method", &noteMethod) {
+			if !acpProbeString(fields, "method", &noteMethod) || noteMethod == "" || !acpProbeNotificationParams(fields["params"]) {
 				return acpProbeReply{}, errors.New("malformed notification")
 			}
-			switch noteMethod {
-			case "quota/status_update", "auth/status_update":
-				if notifications >= acpProbeNotificationLimit {
-					return acpProbeReply{}, errors.New("too many notifications")
-				}
-				notifications++
-				continue
-			default:
+			if noteMethod == "session/update" || noteMethod == "session/request_permission" {
 				return acpProbeReply{}, errors.New("unexpected notification")
 			}
+			if notifications >= acpProbeNotificationLimit {
+				return acpProbeReply{}, errors.New("too many notifications")
+			}
+			notifications++
+			continue
 		}
 		if !hasID || hasResult == hasError || hasParams {
 			return acpProbeReply{}, errors.New("malformed response")
@@ -287,6 +285,10 @@ func acpProbeCall(ctx context.Context, reader *bufio.Reader, w io.Writer, id, me
 		}
 		return acpProbeReply{result: resObj}, nil
 	}
+}
+
+func acpProbeNotificationParams(raw json.RawMessage) bool {
+	return len(raw) == 0 || raw[0] == '{' || raw[0] == '[' || string(raw) == "null"
 }
 
 func acpProbeReadFrame(ctx context.Context, r *bufio.Reader, limit int) ([]byte, error) {

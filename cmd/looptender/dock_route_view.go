@@ -608,7 +608,7 @@ func dockControlPhrase(r incident.Record) string {
 		by = " from the panel"
 	} else if c != nil && strings.HasPrefix(c.Operation, "telegram_") {
 		by = " from Telegram"
-	} else if c != nil && c.Operation == opAwaitRequested {
+	} else if c != nil && (c.Operation == opAwaitRequested || c.Operation == opCompletionRequested) {
 		by = " from a request file in the loop's folder"
 	}
 	return strings.ToUpper(s[:1]) + s[1:] + by

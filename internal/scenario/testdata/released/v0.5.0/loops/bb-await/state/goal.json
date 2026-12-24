@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "id": "goal_c5957deef81d762b1146faed6163dceb",
+  "owningLoop": "bb-await",
+  "state": "recorded",
+  "revisions": [
+    {
+      "revision": 1,
+      "recordedAt": "2026-12-24T00:28:21.502376Z",
+      "spec": {
+        "title": "Fictional release notes",
+        "objectiveRefs": [
+          "private/objective.md"
+        ],
+        "acceptanceRefs": [
+          "private/acceptance.md"
+        ]
+      }
+    },
+    {
+      "revision": 2,
+      "recordedAt": "2026-12-24T00:28:21.58313Z",
+      "spec": {
+        "title": "Fictional release notes",
+        "objectiveRefs": [
+          "private/objective.md"
+        ],
+        "acceptanceRefs": [
+          "private/acceptance.md",
+          "private/review.md"
+        ],
+        "nextAction": {
+          "summary": "Check the fictional notes",
+          "refs": [
+            "private/next-action.md"
+          ]
+        }
+      }
+    }
+  ]
+}

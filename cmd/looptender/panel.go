@@ -643,6 +643,8 @@ func panelOpeningOrStudio(open func(key string) (string, error), key string) (st
 			key = accounts
 		case key == accounts:
 			key = studioOpenKey
+		case key == classicOpenKey || strings.HasPrefix(key, classicOpenKey+"/"):
+			key = strings.TrimPrefix(strings.TrimPrefix(key, classicOpenKey), "/")
 		default:
 			return opening, "", err
 		}
@@ -785,6 +787,7 @@ func runPanelCommand(e env, args []string, name string, allowClassic bool) int {
 	switch {
 	case useClassic:
 		fmt.Fprintln(e.stdout, panelClassicNotice)
+		key = classicOpeningKey(key)
 	case *account != "":
 		key = studioOpeningKey(studioAccountsPage + "/" + panelAccountHandle(panelAccountsDir, *account))
 	case *work:

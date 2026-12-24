@@ -24,7 +24,7 @@ const (
 	rollbackRequiredEnv = "ROLLBACK_RELEASE_REQUIRED"
 )
 
-const previousReleaseTag = "v0.4.0"
+const previousReleaseTag = "v0.5.0"
 
 type previousReleaseOutcome struct {
 	command string
@@ -112,11 +112,16 @@ func newRollbackFixture(t *testing.T, binary string) (*fixture, rollbackRelease)
 
 func (r rollbackRelease) run(t *testing.T, f *fixture, args ...string) (int, string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
 	if len(args) > 0 && args[0] != "version" {
 		args = append(args, "-c", f.cfg)
 	}
+	return r.runExactly(t, f, args...)
+}
+
+func (r rollbackRelease) runExactly(t *testing.T, f *fixture, args ...string) (int, string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, r.binary, args...)
 	cmd.Env = r.env
 	cmd.Dir = f.dir

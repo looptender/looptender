@@ -235,7 +235,7 @@ loop:
 		if rec.Port == 0 {
 			t.Fatalf("panel %s did not start", modeName)
 		}
-		openURL, err := panelRequestOpening(context.Background(), pdir, rec, "", false)
+		openURL, err := panelRequestOpening(context.Background(), pdir, rec, classicOpenKey, false)
 		if err != nil {
 			t.Fatal(err)
 		}

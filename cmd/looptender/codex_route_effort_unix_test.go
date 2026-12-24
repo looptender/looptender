@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/testexec"
 )
@@ -62,7 +63,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "exec\n--json\n-m\nexample-model\n-c\nmodel_reasoning_effort=\"high\"\n-\n"; string(raw) != want {
+	if want := "exec\n--json\n-m\nexample-model\n--add-dir\n" + nativelane.RequestsDir(cfg.Loop.StateDir) + "\n-c\nmodel_reasoning_effort=\"high\"\n-\n"; string(raw) != want {
 		t.Errorf("argv:\n%s\nwant:\n%s", raw, want)
 	}
 

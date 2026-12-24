@@ -425,6 +425,13 @@ func TestStopOrCompletionHasItsOwnConfirmation(t *testing.T) {
 		t.Fatalf("restart: %+v %v\n%s", cb, ok, text)
 	}
 	r.Stop, r.Completed = false, true
+	if strings.Contains(text, "fresh limit") {
+		t.Fatalf("restart without a renewal: %s", text)
+	}
+	r.FreshProgressLimit = "1 h"
+	if text, _, _ := FormatRestartConfirmMessage(r); !strings.Contains(text, "The time without Git progress starts over: a fresh limit of 1 h.") {
+		t.Fatalf("restart with a renewal: %s", text)
+	}
 	if text, _, _ := FormatRestartConfirmMessage(r); !strings.Contains(text, "This loop was marked finished. Start it again?") {
 		t.Fatalf("finished: %s", text)
 	}
@@ -485,7 +492,7 @@ func TestFormatStatusMessageEnrichedFields(t *testing.T) {
 		},
 	}, now)
 	for _, want := range []string{
-		"looptender status (this computer) — 1 registered loop(s)",
+		"looptender status (the computer running Looptender) — 1 registered loop(s)",
 		"observed",
 		"wait: limit-reset",
 		"usage limit until 2026-11-28T05:00:00Z",

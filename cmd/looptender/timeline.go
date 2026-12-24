@@ -681,6 +681,9 @@ func describeIncident(r incident.Record) string {
 		if r.ControlChange.Operation == opAwaitRequested {
 			text += "; set by the supervisor from a request file in the loop's request folder"
 		}
+		if r.ControlChange.Operation == opCompletionRequested {
+			text += "; recorded by the supervisor from a completion request in the loop's request folder"
+		}
 		if caller := r.ControlChange.Caller; caller != "" && caller != "unavailable" {
 			text += "; run by " + map[string]string{"owner_thread": "the owning BB thread", "other_thread": "another BB thread", "terminal": "a terminal with no BB thread identity", "client": "a registered local client"}[caller]
 		}

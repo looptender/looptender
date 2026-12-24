@@ -311,7 +311,7 @@ func spendHoldNeed(reason string) (string, string) {
 	case decide.SpendUnknown:
 		return "What a metered turn cost is unknown, so no further metered turn starts.", "looptender metered show names each turn, or says the record cannot be read. Look up each cost on the provider's usage page, record it with looptender metered clear, or repair the record, and resume."
 	case decide.SpendClockBehind:
-		return "This device's clock reads earlier than its latest spend record.", "Check the clock first. If it is right, run looptender metered show, clear each turn dated ahead of it, and resume."
+		return "The clock of the computer running Looptender reads earlier than its latest spend record.", "Check the clock first. If it is right, run looptender metered show, clear each turn dated ahead of it, and resume."
 	case config.MeteredNotApproved, decide.MeteredNotAllowed, decide.MeteredNoCeiling:
 		return "It is on a metered route nobody has approved for this loop.", "Approve it with looptender metered approve from a terminal, or take the route out of the loop's order, and resume."
 	}
@@ -360,7 +360,7 @@ func printMeteredRoutes(w io.Writer, out *meteredStatus) {
 			what += ": " + why
 		}
 		if u.Ahead {
-			what += ", dated ahead of this device's clock"
+			what += ", dated ahead of the clock of the computer running Looptender"
 		}
 		name := "turn " + u.ID
 		if u.ID == "" {
@@ -398,9 +398,7 @@ func doctorMetered(r *doctorReport, cfg *config.Config, now time.Time) {
 		r.add(check, "ok", spent+" "+providerCapAdvice, "")
 	}
 	if len(out.Routes) > 0 {
-		for _, p := range claudeVersionProblems() {
-			r.add("routes.claude_versions", "warning", p.text, p.fix)
-		}
+		doctorClaudeVersions(r, cfg)
 		return
 	}
 	if out.SpendUnreadable {

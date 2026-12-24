@@ -32,6 +32,9 @@ func CarriesAwayLine(d Decision, in Input) bool {
 		if d.Reason == SpendAcknowledgedReason {
 			return in.Obs.ErrorClass == ErrSpend
 		}
+		if d.Reason == TurnCapReason {
+			return StoppedByTurnCap(in.Obs)
+		}
 		switch class := classOrUnknown(in.Obs.ErrorClass); class {
 		case ErrNone, ErrRateLimit, ErrAuth, ErrOverloaded, ErrNetwork, ErrUnknown, ErrSpend:
 			return d.Reason == "error: "+string(class)

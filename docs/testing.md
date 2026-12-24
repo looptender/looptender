@@ -11,7 +11,9 @@ For a built or unpacked executable, [release verification](release-verification.
 
 ## Go toolchain
 
-CI and release builds pin Go 1.26.11, the current patch of the older upstream-supported release line when selected. The module's `go 1.26.6` directive is the minimum toolchain, raised from `go 1.24.0` so the core can use current releases of its WebAuthn and tailnet libraries; its `godebug default=go1.24` line keeps the runtime defaults the binary had under `go 1.24.0`. The directive is not the CI compiler pin. Keep all setup-go steps on the same reviewed patch and update the pin as upstream support changes.
+CI, release and container builds pin Go 1.27.5, and the module's `go 1.27.5` directive makes it the minimum toolchain. `scripts/ci-workflow-test.py` fails when a workflow, the container recipe or `go.mod` names a different version, so change them together and update the pin as upstream support changes. Go 1.27 needs macOS 13 or newer, so binaries built with it do too.
+
+The module's `godebug default=go1.24` line keeps older runtime defaults where Go still offers them. Under Go 1.27.5 it keeps `SSL_CERT_FILE` and `SSL_CERT_DIR` from replacing the platform's certificate verification on macOS and Windows (`x509sslcertoverrideplatform=0`) and keeps goroutine labels out of tracebacks (`tracebacklabels=0`). It does not hold back changes that have no such setting, such as `encoding/json` running on the v2 implementation, whose error text can differ. Records elsewhere in these docs name the Go version they were made with.
 
 Go 1.24.0 has a known ARM64 compiler bug that can manufacture out-of-allocation temporary pointers ([Go issue 71932](https://github.com/golang/go/issues/71932), [fixed in 1.24.1](https://github.com/golang/go/issues/71938)). Do not select that initial compiler from the module directive for CI. The observed incident-journal GC crash is consistent with this bug, but the failure alone does not establish its exact cause. Keep race checks and platform coverage enabled; a successful retry is not a diagnosis.
 
@@ -308,6 +310,7 @@ Scenarios:
 - `TestScenarioFirstLoop`: `init`, a disabled check that runs no `bb` command, `enable`, a wake with the task, a working agent left alone, a wake after progress, the agent's own `complete` with one `complete` report, and completed checks that query nothing.
 - `TestScenarioOutage`, at 20 minutes, 4 hours, 3 days and 3 weeks: the network drops mid-turn while a child works, BB retries and gives up, the host sleeps so checks run irregularly or not at all, the network returns behind a captive portal, the portal clears and the work completes. At each length the suite checks both settings of `bb.children.retry_errored`. On the first check back online, enabled recovery retries the child once and then the parent once. By default, the child stays in error. The parent gets one retry followed by one automatic notice reporting one failed child and none running, without the task. Both paths recover without a person. The suite checks every send in order through completion, allowing only the initial wake and those recovery sends.
 - `TestScenarioOutageHungTurn`: the same outage with a turn that never fails, because the host sleeps mid-request and BB still shows it active. A session that looks stalled while offline is neither nudged nor held, and once the network is back it is not nudged for the time it could not work.
+- `TestScenarioNetworkCutRehearsal`: the legs of the [network-cut live check](live-network-cut.md) (an idle loop with a reply waiting, a failed turn with lanes retried and left alone, a pause and a stop during the cut), read by the same judge as the live run. `TestScenarioNetworkCutRehearsalFailsWithoutTheCheck` turns the connectivity check off and requires the judge to fail the run.
 - `TestScenarioDeclinedRetryNotice`: a BB turn fails while the provider still announces a retry. With nothing saying the retry is dead the notice is waited out; with a decline recorded by BB's retry plugin the next check retries the failed turn, without a second copy of the prompt.
 - `TestScenarioLimitHandoffSwitchBack`: a limit that resets within `wait_if_reset_within` is waited out with nothing sent or probed; one that resets in five hours hands off to a BB fallback on another account after an exact probe of its model, with the model switch before the brief and one `handoff` report; the fallback works while the primary is left alone and unprobed, and redundancy is reported `degraded`; a fallback turn that finishes before the reset is woken, not switched; after the reset the loop switches back after an exact probe of the primary, then reports `recovered`.
 - `TestScenarioBBSwitchReturnWithLaneRecovery` and `TestScenarioBBSwitchReturnR9cNegativeControls`: rehearse the full BB switch-and-return journey through the built binary with `bb.children.retry_errored` (R9c) enabled on both primary and fallback routes. When the primary route hits a structured usage limit (with a five-hour reset) while a seen-working direct lane is errored, the loop hands off to the confirmed fallback without retrying the primary lane during handoff. On the fallback route, lane recovery retries a transiently errored direct lane by reference once (no message body, no double-retry while active or inside backoff) and skips restricted (`declined`) and unreadable (`unknown`) lanes, reporting `child_recovery`. Before reset, an idle fallback continues on the fallback; after reset, a limited primary probe keeps the loop on the fallback until a confirmed probe triggers `switch_back`, after which redundancy recovers and lane recovery works cleanly on the primary through completion. Negative controls verify that a provider refusal (policy block) continues on the primary up to ten refusals and holds (`awaitingUser`) without failover, a restriction (HTTP 403) holds immediately without failover, an unclassified `unknown` error retries the primary up to `max_reprompts` and holds without failover, and `pause` and `stop` win over switch, lane retry and return on the next check. Offline stand-in fixtures only; live BB and real account acceptance remain open.
@@ -320,6 +323,7 @@ Scenarios:
 - `TestScenarioNewConversationHandoff`, for each answer `bb thread spawn` can give: created; created but the answer lost, then found by its title; refused with an invocation code, so the attempt is uncounted, recorded in `runs` as `adapter_error`, and the next fallback takes the loop in the same check; and created but not listed under its title, so the loop is held for a person with one `await_user` report, no other fallback is tried, held checks run no `bb` command, `resume` looks again and holds again, and once the title is restored `resume` settles it on the created thread. Every case checks that later checks never create a second conversation, the first prompt continues the primary, the permission mode is explicit, and the `handoff` report says `newThread` without the thread ID.
 - `TestScenarioUpgradeFromEachRelease`, for v0.1.0 to v0.1.5: today's build runs on the state directory that release's own binary left behind (`internal/scenario/testdata/released/<version>/state`): a loop held for a person, with a wake and one re-prompt in its history. The first check honours the hold (no `bb` command, no send, no report), the note and the saved re-prompt count and last send time are intact, and for v0.1.3 and later the journal's earlier records are still in `timeline`. After `resume` the failed turn is retried once, the session is left to work, woken after progress, and completed: two sends in the whole journey, neither a repeat. `testdata/released/generate.sh` rebuilds the fixtures by checking out and building each tag and driving it through one journey against the stand-in `bb`; it needs the tags and a work directory outside the checkout. The fixtures hold no path and no real identifier; `control.json` and journal timestamps are the wall clock of the day they were generated.
 - `TestScenarioUpgradeFromV040`: today's build runs on five loops the published v0.4.0 binary (state format 8) left behind, committed under `internal/scenario/testdata/released/v0.4.0/loops` with their configuration and prompt: a BB loop held for a person after a re-prompt, with a fallback and a goal at revision 2; a paused BB loop; a completed BB loop whose completion names its goal revision; a BB loop with a working session and no hold; and a headless Claude Code loop stopped by a person. For each, `validate` passes, the first check honours the hold or leaves the working session alone, sends nothing and leaves `control.json` byte for byte, the note and the send allowance are kept, and the incident journal stays at schema 15 with its earlier records. Then the held loop's `resume` is followed by exactly one retry of the failed turn, the paused loop's `resume` leaves the working session alone, and the goal and completion records still agree. `testdata/released/v0.4.0/generate.sh` rebuilds the fixtures: it downloads the v0.4.0 macOS arm64 archive (or takes a copy), checks it against the pinned archive and executable SHA-256, and drives that binary against the stand-ins in a work directory outside the checkout, replacing that directory with `/fictional/upgrade` in what it writes. `testdata/released/v0.4.0/upgrade-proof.sh <work-directory>` continues from that work directory on macOS (it runs `lsof`): a v0.4.0 daemon started from an install layout (`builds/<id>`, a `current` link), a backup, `current` moved to a build of the checkout, the daemon's adoption and refusal to move back, `validate`, `status`, `doctor`, `timeline` and checks on every loop, then the rollback: what v0.4.0 does without the backup, and the documented restore. It needs network access to GitHub and is not run in CI; the result is in [release verification](release-verification.md#v050-candidate-upgrade-from-v040-and-rollback).
+- `TestScenarioUpgradeFromV050`: the same five loops as the published v0.5.0 binary (state format 11) left them, committed under `internal/scenario/testdata/released/v0.5.0/loops`, plus two more, with the same checks on each. `bb-queued` has a working session: after an hour with a message queued, the check skips the stall nudge, sends nothing and saves the skip (`queueDeferrals`, new in format 12). `headless-lanes` has a finished Looptender lane: checks leave its version 1 `lanes.json` byte for byte, `lanes list` shows the lane, and the first new lane writes the record as version 2 and keeps the old one. `TestScenarioAccountsCatalogFromV050` lists the schema 3 accounts catalog v0.5.0 wrote and checks that it is not rewritten. Mutations that fail them: the skip not counted, a version 1 lanes record refused, a schema 3 catalog refused. `testdata/released/v0.5.0/generate.sh <empty-directory>` and `upgrade-proof.sh <same-directory>` work as for v0.4.0 and run on macOS arm64 and Linux amd64. `lanes enable` is a person's step and is refused from an agent's session, so `generate.sh` writes the enabled, empty version 1 record itself; v0.5.0 then spawns and settles the lane. The committed copy leaves out the lane's worktree. Pull-request CI does not run the scripts; the results are in [release verification](release-verification.md#v050-to-main-upgrade-and-rollback). The v0.4.0 fixtures stay: they are the only ones in state format 8 and with a prompt at wake policy version 9, and no test shows them redundant.
 - `TestScenarioFilesFromANewerBuild`: the rollback direction. Old releases cannot be built in CI, so this build plays the older one against files given a schema or record kind it does not know. With the incident journal one schema ahead, a check still retries the failed turn but exits 1 with `tick: incident history unavailable; check private state storage`, `timeline` exits 1 with its source unavailable, `pause` is saved with a warning and exit 1 and then holds, and the journal is left byte for byte. With a run graph holding an unknown record kind, the check does the same work with exit 0 and one warning, `runs` exits 1 with `graph: corrupt`, and the graph is left byte for byte. The same commands were run once by hand with the real v0.1.5 binary against a state directory today's source had written to; the messages matched and are recorded in [operations](operations.md#upgrading-and-rolling-back). Mutations that fail these two: a hold not honoured, saved counters dropped on load, an older journal discarded on upgrade, and a newer journal silently reset.
 - `TestScenarioUnwritableStateDirectory` (macOS and Linux; it needs an ordinary user, because root can write a read-only directory): the state directory becomes read-only while the session is in error. Every check exits 1 and names the cause (`permission denied`). `status` still works, and `pause` fails with exit 1. `state.json`, `control.json`, the journal and the run graph are left byte for byte, and no temporary file is left. Once the directory is writable again, the next check retries the failed turn and counts it. The record of a send is saved before the send, with or without `limits.max_sends`, so it cannot be saved and nothing is sent. Before (v0.2.0), without a send allowance every check re-prompted and none was counted, so the re-prompt cap never ended in a hold: six checks, six retries.
 - `TestScenarioNoRoomToWrite` (macOS and Linux), with an idle session and with one in error: the disk is full. The harness runs `keepgoing` with a zero file-size limit, under which creating a file works and writing into it fails with `file too large`, as on a full disk; the stand-ins lift the limit for themselves. Checks exit 1 naming the cause and send nothing, `pause` fails with exit 1, `status` works, no record changes or is truncated, and no temporary file is left. With room again, the next check wakes the idle session or retries the failed turn. Nothing is sent because the record of the send cannot be saved before it is made (see [a send recorded before it is made](operations.md#a-send-recorded-before-it-is-made)); on a full disk the BB log cursor also fails to save first, which makes the retry state unverified, so either alone keeps the send from being made. Mutations that fail these two: a control file written in place instead of replaced, a temporary file not removed, a check that could not be recorded exiting 0, and a send allowed through when its reservation could not be saved.
@@ -497,6 +501,34 @@ an empty record, a lane saved as `running` before its turn starts, no check
 for an existing lane ID, an interrupted scheduled run requested again, and an
 unreadable request skipped without a refusal.
 
+**Records that guard spending, limits or permission (unreleased).** For each,
+what a missing file means, what a damaged one does, and the test that damages
+it. "Fixed" means damage was read as nothing recorded before this change.
+
+| Record | Missing | Damaged | |
+| --- | --- | --- | --- |
+| `usage-limit.json` (`TestFaultDamagedUsageLimit`, `TestADamagedUsageLimitIsKeptAndDecidesNothing`) | no limit recorded; lanes may start | no lane starts on any route; the check otherwise decides as it does without the file, and names it; bytes kept | fixed: a lane started, and the next check deleted or replaced the file |
+| `permissions.jsonl` (`TestDamagedPermissionRecordsSendNoSecondAnswer`, `TestDamagedPermissionRecordsAnswerAndAskNothing`) | nothing asked or answered | the phone answers nothing and no notice is sent; bytes kept | fixed: a second answer was sent for a prompt whose first answer had an unknown outcome |
+| `permission-gaps.json` (`TestDamagedPermissionGapsAreShownAndKept`) | every prompt reached the phone | `away status` says a prompt may be waiting; prompts are still sent; bytes kept | fixed: nothing was shown and the file was replaced |
+| `metered-approvals.json` (`TestDamagedMeteredApprovalsStartNoMeteredTurn`) | no metered route is approved | the same, and `approve` and `withdraw` fail; bytes kept | already safe |
+| `model-step.json`, `model-step-setting.json` (`TestADamagedModelStepRecordChangesNoModel`) | no step in force; step-down off | no model is changed either way; the check names the file; bytes kept until a person runs `model-step` again | already safe |
+| `wait.json` (`TestADamagedWaitRecordKeepsTheHold`) | an ordinary hold for a person | the same: the wait does not end by itself and a person resumes it; bytes kept | already safe |
+| `admission.json` (`TestADamagedDeferralRecordDecidesNothing`) | no deferral shown | decides nothing: each check reads the load itself, then replaces or removes the file; the time the deferral began is lost | display only |
+| `turned-away.json` (`TestADamagedTurnedAwayRecordReadsAsNone`) | no check was turned away | read as missing, so `status` can blame the scheduler for a hung check; the next turned-away check replaces it | display only |
+
+Only `TestFaultDamagedUsageLimit` runs the built binary. The others are package
+tests.
+
+**Lanes on a spent route (unreleased).** `TestScenarioNoLaneStartsOnAnotherSpentRoute`
+runs the built binary: a healthy check on the loop's own route keeps another
+route's limit, a lane requested there is refused with the reset, and a new
+request starts at the reset. `TestASpentRouteStaysRecordedAfterAHandoff`,
+`TestALimitOnAnotherRouteKeepsTheEarlierOne` and
+`TestOnlyAHealthyCheckOfTheSameRouteClearsItsLimitEarly` cover the record, and
+`TestCheckpointReviewRefusesASuccessorOnASpentRoute` and
+`TestCheckpointConfirmRefusesASuccessorOnARouteSpentSinceTheReview` the
+checkpoint's successor lane. They use stand-in agents, not a real provider limit.
+
 **Records not covered here.** Other records that a check, `status`, `pause`,
 `stop` or the schedule executor reads, from reading the source on 2026-12-24. "Covered elsewhere" means a package test damages the record, not
 that it goes through the cases above. "No damage test found" means a search
@@ -504,17 +536,21 @@ of the tests found none.
 
 | Record | Covered elsewhere | No damage test found |
 | --- | --- | --- |
-| Controls and holds | `archive.json`, `assignments.json`, `goal.json`, `own-question.json`, `person-threads.json`, `move-request.json`, `provider-restrictions.json`, session and project claims | `wait.json`, `await-user.request` (only its size limit) |
-| What a person or another loop left | `replies.json`, `pairs.json`, the away state (`state.json` in the away folder), `queue.jsonl` | `loop-messages.json`, `permissions.jsonl`, `permission-gaps.json`, `forwards-unrecorded.json`, `inbox.jsonl` |
-| Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `usage-limit.json`, `metered-approvals.json`, `model-step.json` and its setting and note, `usage-watch.json` and its setting, `admission.json`, `agreement-sent.json`, `host-episode.json`, `turned-away.json` |
-| Lanes | `bb-successor-lanes.json`, `lane-models.json`, `lane-progress.json`, `lane-slots.json`, `lane-titles.json` | `request-seen.json`, `spawn.json`, `bb-lanes.json` |
+| Controls and holds | `archive.json`, `assignments.json`, `goal.json`, `own-question.json`, `person-threads.json`, `move-request.json`, `provider-restrictions.json`, session and project claims | `await-user.request` (only its size limit) |
+| What a person or another loop left | `replies.json`, `pairs.json`, the away state (`state.json` in the away folder), `queue.jsonl` | `loop-messages.json`, `forwards-unrecorded.json`, `inbox.jsonl` |
+| Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `model-step-note.json`, `usage-watch.json` and its setting, `agreement-sent.json`, `host-episode.json` |
+| Lanes | `bb-successor-lanes.json`, `lane-models.json`, `lane-progress.json`, `lane-slots.json`, `lane-titles.json`, `request-seen.json` | `spawn.json`, `bb-lanes.json` |
 | Kept mainly for display | `activity-rollup.json`, `probe-history.json`, `usage-ledger.json`, `wake-cache.json`, `error-evidence.json`, `unrecognized-shapes.json`, `route-account.json` | |
 | Schedule executor | the standard route list | |
 
-Two of these are known to read damage as absence. A damaged
+One of these is known to read damage as absence. A damaged
 `request-seen.json` is replaced, so the 24 hours restart from the next
-sighting; the date in the request still limits it. A damaged
-`usage-limit.json` gives a requested lane's start no spent window to refuse.
+sighting; the date in the request still limits it. The file holds only first
+sightings, not which requests were handled. The package tests in
+`internal/nativelane/seen_test.go` put it through absent, empty, cut, not JSON,
+newer version, oversized and unreadable: no lane starts twice, no refusal
+repeats, and an expired request is still refused. What is lost is that a
+waiting request rewritten with a later date gets a new 24 hours.
 
 **Setup checks.** A fault scenario's setup relies on its first check to wake the session, and confirms it did (`setupWake`): action `wake` and one message to the session. A check that found the provider retry state unverified could not read what the stand-in `bb` serves (a `thread log` that failed gives exactly that), which is the host or the harness and not the step under test: it is run again a minute later, up to three checks in all, and then fails as `ENVIRONMENT FAILURE`. Any other answer fails the setup at once as `SETUP FAILURE`, with what the check said. The stand-in's `fail.<command>` file makes the next N calls of `bb thread <command>` fail, which is how `TestSetupWakeRunsAgainAfterAFailedRead` proves the retry.
 
@@ -669,6 +705,24 @@ A local run of `TestStudioEmbeddedInThePanelEndToEnd` with a temporary fixture a
 
 The S3/S5 classic panel parity fixtures (`#1297`, `cmd/looptender/studio_classic_parity_test.go`: `TestStudioClassicParityS3StandardRouteAdd`, `TestStudioClassicParityS3LoopOwnListRouteAdd`, `TestStudioClassicParityS5LoopDetailAndRepositoryLink`) compare classic panel and Studio responses on identical fixtures. See the [route checks](#standard-route-list) for model names containing a slash. Live browser click-through, live provider sign-in, live macOS menu UI / VoiceOver verification, live private-build replacement/Undo on an active loop, classic panel retirement, and installed/live access remain unverified.
 
+## Lane cleanup in Studio
+
+`TestStudioApprovesALaneCleanupLikeTheClassicPage` files one fictional
+[lane cleanup](lane-disk.md#cleanup-a-person-frees-what-the-inventory-lists) and
+checks that Studio lists it, that its review matches the classic page's, that
+confirming frees only the listed items, and that a used confirmation is refused.
+With identifiers hidden, the list shows no path or thread.
+`TestStudioLaneCleanupNeedsAPersonsSession` checks the refusal for an agent's
+session. They use a stand-in for BB and Git. No person has approved a cleanup in
+an installed Studio.
+
+## Build list
+
+`TestBuildListMatchesTheClassicVersionsPage` compares `looptender build list`
+with the classic Versions rows on the same fictional loops and checks that no
+fixture file changes. `TestBuildListTextAndRefusals` covers the text output,
+bad arguments and an unreadable registry.
+
 ## Account connection labels
 
 `TestAccountLabelByteLimit` checks a fictional Codex label at 120 and 121
@@ -777,6 +831,15 @@ These tests give the pinned Studio documents Core builds from fictional data:
   whose configuration cannot be read, and the hidden section when no loop
   gains the route. It needs Node and jsdom, and the `BB plugin typecheck` job
   requires both.
+- `TestPinnedStudioShowsTheServedNotices`: Settings lists every notice Core
+  serves, none is shown as new when the page loads, and holding a loop then
+  shows one browser notification that names no loop. The Notification API is a
+  stand-in. It needs Node and jsdom, and the `BB plugin typecheck` job requires
+  both.
+- `TestPinnedStudioHintsWhenTheDefaultLoginsReadingsDisagree`: the router's
+  own status for fictional readings puts the hint on the marked account's row
+  of the Accounts page only, and nowhere when the readings agree or the mark
+  was cleared after the router read it.
 - `TestPinnedStudioMemoryPage…`: the Memory page with a record that cannot be
   read, with a file too large to search, with everything read, and with a
   memory folder that is gone, before and after a good read.
@@ -814,10 +877,10 @@ API checks leave browser, installed and live acceptance open.
 
 ## Classic diagnostics outside Studio
 
-Run the two comparisons on fictional local records.
+Run the three comparisons on fictional local records.
 
 ```sh
-go test -count=1 ./cmd/looptender -run '^TestClassic(SavedPRAndRunsDelivery|UsageParity)$'
+go test -count=1 ./cmd/looptender -run '^TestClassic(SavedPRAndRunsDelivery|UsageParity|UsageDetailsOutsideClassic)$'
 ```
 
 - `TestClassicSavedPRAndRunsDelivery` compares the selected classic loop's
@@ -832,9 +895,18 @@ go test -count=1 ./cmd/looptender -run '^TestClassic(SavedPRAndRunsDelivery|Usag
   withheld wakes. Both views show one wake sent and context readings
   rising from 12,000 to 48,000 tokens. Neither exposes the fictional prompt
   or treats context occupancy alone as measured consumption.
+- `TestClassicUsageDetailsOutsideClassic` (macOS and Linux) puts the remaining
+  Usage details of one loop on one fixture and compares classic with `status`
+  and with Studio's diagnostics and device activity. The fixture has seven
+  spaced wakes, two session resets with the context before and after, a
+  measurement export with one controlled pair, eight withheld wakes for seven
+  reasons, pruned history, and context readings on two UTC days, one of them
+  estimated. The device totals add a second loop with readable history and two
+  without, which neither page counts.
 
-These checks cover selected values. They do not test browser rendering,
-totals across loops, imported measurements, installed builds or live providers.
+These checks cover selected values. They do not test browser rendering, spaced
+wakes or measurements in Studio (it shows neither), installed builds or live
+providers.
 
 ## Studio diagnostics for one loop
 
@@ -874,6 +946,8 @@ Separate cases cover a late success after a short hold expires, a limit for anot
 The [headless account check](live-account-journey.md) exercises the loop's own handoff and return with the router off. Claude Code and Codex were rehearsed with stand-ins, and `TestScenarioBBSwitchReturnWithLaneRecovery` / `TestScenarioBBSwitchReturnR9cNegativeControls` rehearse the BB switch-and-return journey with `bb.children.retry_errored` (R9c) enabled through the built binary using offline stand-ins. Live account runs remain open. The [BB router check](design/router.md#live-check-of-subscription-switching-in-bb-to-run) switches subscriptions within a session and needs separate evidence.
 
 ## Live check: a long time offline
+
+To cut and restore the network on purpose inside a disposable macOS virtual machine, use [cut and restore the network](live-network-cut.md). The check below covers what that one does not: a closed lid, a captive portal, a second network and hours offline.
 
 On Unix, run `go test ./cmd/looptender -run '^TestNetworkLaneRecovery$' -count=1` to rehearse the checks below with a stand-in `bb`, a simulated clock and injected connectivity results. The in-process CLI fixture added in [#1271](https://github.com/looptender/looptender/pull/1271) waits through 25 minutes of simulated downtime, then retries the parent once. By default the parent gets one lane notice. With lane recovery enabled the failed lane gets one retry instead. Two later checks while the parent is active repeat neither retries nor notices. Pause and stop each prevent sends even after the simulated network returns. `TestOfflineForAnyLengthThenRecoversOnce` in `internal/supervise` covers longer gaps. The live procedure remains unverified. Use the scheduler or service already running the loop without reconfiguring it.
 
@@ -1069,6 +1143,10 @@ The [queue tests](../internal/nativelane/request_test.go) distinguish a bad file
 
 Requests for a person use the same folder. Run `go test -count=1 ./cmd/looptender -run 'AwaitRequest|SandboxedSession|StopPauseAnd|OwnSessionRequests|AssignmentLoopRequest|RequestedHold'` on Unix. The tests make the control lock read-only to stand in for the sandbox, and skip for an account that can write read-only files.
 
+The [request folder tests](../cmd/looptender/request_folder_unix_test.go) cover a Codex loop without lanes: `go test -count=1 ./cmd/looptender -run 'WithoutLanes|ClaudeLanesGetsTheFolder|NotItsOwnIsWithheld|EnablingLanesStarts|DryRunMakesNoRequest|NameTheRequestFolder'`. They use a stand-in Codex executable, so they check the arguments a session is started with, not what Codex's sandbox then allows.
+
+The [completion request tests](../cmd/looptender/completion_request_unix_test.go) run with `go test -count=1 ./cmd/looptender -run 'CompletionRequest|SessionRequestsCompletion'`. They cover one application with its report, each hold, a changed goal, task or session, unusable files, links and an end between removing the request and saving. The denied control lock is a read-only file, not Codex's sandbox.
+
 The [command tests](../cmd/looptender/lanes_codex_test.go) show that a request waits through a pause and starts after resume. A stop refuses it. On overflow, `TestIncompleteLaneRequestScan` checks that `lanes list` (text and JSON) and `lanes show` for a pending ID fail with empty stdout. The status line says `request count unavailable`. An idle check reports `child status unverified` without a wake or lane start.
 
 A separate local check of the [CLI](../cmd/looptender/lanes_native.go) at `b758405b` used one pending request and 4,096 temporary files. During overflow, `lanes show` still read an already recorded lane in text and JSON. Removing one temporary file restored the pending listing. These checks used fictional state and no live provider or installed supervisor.
@@ -1217,7 +1295,7 @@ Two required-check workflows produce the six checks on a pull request. The separ
 
 **Merge queue.** Both workflows also run on `merge_group`, the event of GitHub's merge queue, so every check that branch protection requires reports on a queued merge under the same name as on the pull request. A queue run checks the commit GitHub builds from `main` plus the queued pull requests, which is the tree that lands. `scripts/ci-scope.sh` answers "full" for that event, so the queue never skips the macOS or Windows work. Each queue run has a concurrency group of its own, so neither a push to a pull request nor another queue entry cancels it. `Contribution metadata` has no pull request in that event: it checks the commits and files between the queue's base and the commit that lands, and the title and body of the queued pull request as they are at that moment, read from the API by the number in the queue branch's name. If it cannot read them, it fails rather than check less; its job summary says what it checked. The queue's merge method should be a merge commit, as AGENTS.md asks of every merge: GitHub's merge commits are then exempt and each signed-off commit is checked as it was on the pull request.
 
-**CI time limits.** Each job has a time limit (`timeout-minutes`). A job that reaches it is stopped and reported as cancelled, the same as a job cancelled by a newer push, so the last step of the build-and-test and Windows jobs runs only when the job was cancelled and says which it was in the job summary: either "This job ran out of time: it is not a failing test", with how long it ran and the step it was in, or that it was cancelled before its limit. `scripts/ci-timeout-note.sh` reads the run's steps from GitHub (the jobs have `actions: read` for it) and never fails the job; `scripts/ci-timeout-note-test.sh` is its table test. It was run once at a real limit, on a scratch copy of the workflow with a 2-minute limit ([run 43481521177](https://github.com/connorburgess/keepgoing-agents/actions/runs/43481521177)), and named the step it stopped in. The limits sit about half again above the slowest passing run of the two days before 2026-12-10: 30 minutes for `Other checks` (raised in #947; macOS passes took up to 22 minutes), 18 for the Windows processes and storage jobs (up to 12.0 and 11.6 minutes against a 12-minute limit). `scripts/ci-workflow-test.py` fails if a job's timeout note names a different limit from the job. The macOS Swift cache is restored in one step and saved in another that may take at most 4 minutes and cannot fail the job, so a slow or failing upload after passing tests no longer cancels it. Merge queue runs never save a cache: a cache saved on a temporary queue branch can be read only by that branch, so the save gained no later run anything, and a hung Go cache save after passing tests used up a race partition's limit (queue run 48498085717). `checks.yml` only restores the Go caches (`setup-go` runs with `cache: false`, because its own save runs after the job's steps and cannot be given a time limit). The `Warm caches` workflow (`cache-warm.yml`) saves them, once a day and on request, on `main`, where every pull request and merge queue run can read them: it builds every package and compiles every test, plainly and under the race detector, on Ubuntu and Windows, saves the Go caches in a step limited to 10 minutes that cannot fail the job, then deletes the Go caches it replaces; on macOS it builds the Swift menu and saves its cache. A pull request merged through the queue leaves no cache of its own on `main`, because the push run that follows is a duplicate of the queue run and skips every job. So `Warm caches` also saves the two small caches that a full push run would save and that nothing else saves on `main`: the BB plugin's npm packages and the checked archive of the previous release. In 2026-12-08 to 2026-12-10 pull request runs, a Go cache hit took the median `Race partition 0` from 12.2 to 9.8 minutes, `Windows access diagnostics (processes)` from 11.6 to 7.9 and `Other checks (ubuntu-24.04)` from 8.8 to 7.2. `scripts/ci-workflow-test.py` fails if a Go job saves the Go caches or restores different paths or keys from those `Warm caches` saves, if `Warm caches` runs on anything but its schedule and a manual request (`pull_request_target` and `workflow_run` included), if any `Warm caches` job other than the Go one can write to Actions (which deleting a cache needs), and if any step other than a cache save may continue on error.
+**CI time limits.** Each job has a time limit (`timeout-minutes`). A job that reaches it is stopped and reported as cancelled, the same as a job cancelled by a newer push, so the last step of the build-and-test and Windows jobs runs only when the job was cancelled and says which it was in the job summary: either "This job ran out of time: it is not a failing test", with how long it ran and the step it was in, or that it was cancelled before its limit. `scripts/ci-timeout-note.sh` reads the run's steps from GitHub (the jobs have `actions: read` for it) and never fails the job; `scripts/ci-timeout-note-test.sh` is its table test. It was run once at a real limit, on a scratch copy of the workflow with a 2-minute limit ([run 43481521177](https://github.com/connorburgess/keepgoing-agents/actions/runs/43481521177)), and named the step it stopped in. The limits sit about half again above the slowest passing run of the two days before 2026-12-10: 30 minutes for `Other checks` (raised in #947; macOS passes took up to 22 minutes), 18 for the Windows processes and storage jobs (up to 12.0 and 11.6 minutes against a 12-minute limit). The race partitions got 30 minutes on 2026-12-24: a passing share took up to 18 of its 20, and [run 51530598224](https://github.com/looptender/looptender/actions/runs/51530598224) was stopped at 20 with no failing test. Their own budgets below did not change, so a hung test in the command or scenario share still stops there. `scripts/ci-workflow-test.py` fails if a job's timeout note names a different limit from the job. The macOS Swift cache is restored in one step and saved in another that may take at most 4 minutes and cannot fail the job, so a slow or failing upload after passing tests no longer cancels it. Merge queue runs never save a cache: a cache saved on a temporary queue branch can be read only by that branch, so the save gained no later run anything, and a hung Go cache save after passing tests used up a race partition's limit (queue run 48498085717). `checks.yml` only restores the Go caches (`setup-go` runs with `cache: false`, because its own save runs after the job's steps and cannot be given a time limit). The `Warm caches` workflow (`cache-warm.yml`) saves them, once a day and on request, on `main`, where every pull request and merge queue run can read them: it builds every package and compiles every test, plainly and under the race detector, on Ubuntu and Windows, saves the Go caches in a step limited to 10 minutes that cannot fail the job, then deletes the Go caches it replaces; on macOS it builds the Swift menu and saves its cache. A pull request merged through the queue leaves no cache of its own on `main`, because the push run that follows is a duplicate of the queue run and skips every job. So `Warm caches` also saves the two small caches that a full push run would save and that nothing else saves on `main`: the BB plugin's npm packages and the checked archive of the previous release. In 2026-12-08 to 2026-12-10 pull request runs, a Go cache hit took the median `Race partition 0` from 12.2 to 9.8 minutes, `Windows access diagnostics (processes)` from 11.6 to 7.9 and `Other checks (ubuntu-24.04)` from 8.8 to 7.2. `scripts/ci-workflow-test.py` fails if a Go job saves the Go caches or restores different paths or keys from those `Warm caches` saves, if `Warm caches` runs on anything but its schedule and a manual request (`pull_request_target` and `workflow_run` included), if any `Warm caches` job other than the Go one can write to Actions (which deleting a cache needs), and if any step other than a cache save may continue on error.
 
 **Early CI rule feedback.** Ubuntu runs the scope, contribution-file and timeout-note regressions before vet, build and the native race suite. The workflow regression also checks that Windows native test steps obey documentation-only selection. The command runner already executes the static panel read guards before its lifecycle partitions; no separate guard invocation repeats them.
 
@@ -1236,7 +1314,7 @@ The weights of 2026-12-23 come from merge queue runs 51195289873, 51199651919, 5
 
 **Compiling the command before the budget starts.** Some command tests build the command themselves with a plain `go build`, and two build it with `-trimpath -buildvcs=false`. Go caches the two forms apart, and neither shares compiled packages with the race build, so the first test in each partition to need one paid for a cold compile inside the 600 seconds. The daily cache holds the plain form, so that cost appeared only when no cache was found (35 to 85 seconds in the first such test of each partition in runs 51209381431 and 51238253368); it never holds the `-trimpath` form. `scripts/ci-race.py` now builds the command both ways once, without the race detector, before the budget starts, and prints how long each took; together they took 76 to 109 seconds in run 51255095084, which found the daily cache. The tests still run their own builds, which find the packages already compiled. The compile still counts toward the job's 20-minute limit. `ci-race-test.py` fails if a command test builds the command with other flags than these two forms.
 
-**Run plan and runner demand.** Full 3-partition Go race coverage (`cmd/looptender` plus every `internal/...` package) runs on `ubuntu-24.04` (`1x` billable multiplier). Because macOS runners carry a `10x` billable multiplier and org-wide macOS concurrency is tight (~5 concurrent slots), the macOS runner no longer launches three redundant full-repo race VMs: `scripts/ci-macos-race.py` runs every macOS/Unix `internal/` platform package and all `cmd/looptender` macOS/service/daemon/freeze/socket tests under `-race` on the single `Other checks (macos-26)` runner (`scripts/ci-macos-race.py --check` fails on Linux CI if a `*_darwin*.go` file falls outside that coverage). On pull requests, `Plan the run` (`scripts/ci-plan.py`) inspects the changed files and outputs per-area flags so `ci-gate.py` accepts explicitly planned skips while still failing unexpected skips:
+**Run plan and runner demand.** Full 3-partition Go race coverage (`cmd/looptender` plus every `internal/...` package) runs on `ubuntu-24.04` (`1x` billable multiplier). Because macOS runners carry a `10x` billable multiplier and org-wide macOS concurrency is tight (~5 concurrent slots), the macOS runner no longer launches three redundant full-repo race VMs: `scripts/ci-macos-race.py` runs every macOS/Unix `internal/` platform package, the [network-cut tool](live-network-cut.md) and all `cmd/looptender` macOS/service/daemon/freeze/socket tests under `-race` on the single `Other checks (macos-26)` runner (`scripts/ci-macos-race.py --check` fails on Linux CI if a `*_darwin*.go` file falls outside that coverage). On pull requests, `Plan the run` (`scripts/ci-plan.py`) inspects the changed files and outputs per-area flags so `ci-gate.py` accepts explicitly planned skips while still failing unexpected skips:
 - Docs/markdown-only PRs skip Go race, Windows, BB plugin, and `macos-26`, while `Other checks (ubuntu-24.04)` runs CI self-tests and `TestDocumentMatchesTheTable`.
 - BB-plugin-only PRs (`integrations/bb-plugin-keepgoing/`) run `BB plugin typecheck` (with npm caching) only.
 - PRs that change `tools/coordinator-workflow/`, `tools/continuation-handoff/` or `tools/cortex-feedback-workflow/` (other than Markdown alone) also run `BB plugin typecheck`, because that job runs those tests. Changes to the skill scripts they import, under `integrations/bb-plugin-keepgoing/`, already select it.
@@ -1806,7 +1884,15 @@ injection checks unchanged original versus published/unconfirmed outcomes. Child
 process exit immediately before/after rename checks no permissive crash
 intermediate; this is not power-loss/filesystem hardware testing.
 
-`TestPreviousReleaseRefusesFrozenControlAndPausesItSafely` checks rollback to the pinned Linux build of v0.4.0. The Checks job `Rollback to the previous release` downloads its amd64 archive, checks it against the SHA-256 pinned in `.github/rollback-release.env`, and caches the checked archive by that hash. A download that fails three times fails with a message naming the download; a checksum mismatch fails at once and is not retried. The test then runs the release with no network (its own network namespace with only loopback), an empty environment, a temporary home with no accounts and stand-in agents. The current build freezes a damaged control file with `pause`. The test pins what that release does with each command, exit code and message. For v0.4.0, `tick` and `stop` exit 1 saying they cannot decode the array in `control.json`; `daemon`, `enable`, `resume` and `validate` exit 1 with `ownership: control state unavailable`; `pause` exits 0 with `restrictive freeze persisted`, because pausing a frozen loop is safe. Any other exit, including a signal or an exit 1 for another reason, fails the test. For every command the frozen file must stay byte-identical and no stand-in agent may run. The release must also accept the healthy control file before the freeze and again once its original bytes are restored. Bump the pinned release after each release (see [release verification](release-verification.md#publish-a-matching-release)).
+`TestPreviousReleaseRefusesFrozenControlAndPausesItSafely` checks rollback to the pinned Linux build of v0.5.0. The Checks job `Rollback to the previous release` downloads its amd64 archive, checks it against the SHA-256 pinned in `.github/rollback-release.env`, and caches the checked archive by that hash. A download that fails three times fails with a message naming the download; a checksum mismatch fails at once and is not retried. The test then runs the release with no network (its own network namespace with only loopback), an empty environment, a temporary home with no accounts and stand-in agents. The current build freezes a damaged control file with `pause`. The test pins what that release does with each command, exit code and message. For v0.5.0, as for v0.4.0 before it, `tick` and `stop` exit 1 saying they cannot decode the array in `control.json`; `daemon`, `enable`, `resume` and `validate` exit 1 with `ownership: control state unavailable`; `pause` exits 0 with `restrictive freeze persisted`, because pausing a frozen loop is safe. Any other exit, including a signal or an exit 1 for another reason, fails the test. For every command the frozen file must stay byte-identical and no stand-in agent may run. The release must also accept the healthy control file before the freeze and again once its original bytes are restored. Bump the pinned release after each release (see [release verification](release-verification.md#publish-a-matching-release)).
+
+`TestPreviousReleaseNeedsTheStateCopiedBeforeTheUpgrade` runs in the same job, against the same v0.5.0 binary and with the same isolation. It pins what v0.5.0 does with state this build has written, and that putting back the copy is enough:
+
+- **Lanes record.** This build's first new lane writes `lanes.json` as version 2. v0.5.0's `lanes list` exits 1 (`the lanes record is unreadable or from a newer build`); its check exits 0 with `child status unverified`, wakes nothing and leaves the file as it was. With the copy back, the list exits 0 and the next check wakes the loop.
+- **Accounts catalog.** A marked default login (schema 4) and a metered account (schema 5) each make v0.5.0's `accounts list` exit 1 (`catalog unavailable`), with the file unchanged. With the copy back it exits 0.
+- **Skipped stall nudges.** This build's own check keeps `queueDeferrals`; v0.5.0's check exits 0 and drops it with `lastQueueDeferral`. With the copy back, `status` and a check exit 0.
+
+All three parts fail when the binary under test is a build that reads the newer state.
 
 This test replaced the old-reader fixtures (`TestFrozen*`, run with `FROZEN_CONTROL_READER` against v0.2.0 and source f35a0a94). Those builds predate the freeze, a rollback can no longer reach them, and the fixtures never had a valid isolated run, so they and their harness were removed.
 
@@ -2657,7 +2743,9 @@ Each added version passed
 all four `TestDevice` tests. No provider was contacted.
 
 `looptender metered check-version` runs the same cases, except the failure
-statuses and the refusal: both use `internal/adapter/runner/claude_check.go`.
+statuses, the refusal, a cap the first request alone crosses and the
+[permission cases](#what-the-real-claude-code-lets-an-agent-do): both use
+`internal/adapter/runner/claude_check.go`.
 `TestTheCheck...` and its neighbours in `claude_check_darwin_test.go` run that
 code in the real macOS sandbox with a stand-in program (the test binary under
 another name), so they need no Claude Code and are not opt-in. They cover a
@@ -2666,6 +2754,37 @@ connection, one that is stopped and one that changes. They run on macOS only, so
 a draft pull request, which skips the Mac jobs, does not run them. If a change
 alters what the cases ask of Claude Code, raise `ClaudeCheckRevision` in
 `internal/config/claude_versions.go`: passes from another revision stop counting.
+
+### What the real Claude Code lets an agent do
+
+The same `TestDevice` run also asks Claude Code's own permission engine
+(`internal/adapter/runner/claude_device_permissions_darwin_test.go`). The fake
+endpoint asks for one Bash, Edit or Write call after another, and `claude` runs
+with the permission mode and the kind of rules Looptender passes. A call counts as
+allowed only if its file exists, its tool result is not an error and the result's
+`permission_denials` does not list it; it counts as refused only if all three are
+the other way round. No wording is read. `looptender` is a stand-in script that
+writes a marker file, so these cases say what Claude Code lets run, not what
+Looptender then does.
+
+| Route | Allowed | Refused |
+| --- | --- | --- |
+| No permission mode | Nothing that was asked | Edit and Write in the project; `looptender complete` |
+| `acceptEdits` alone | Edit, Write and `touch` in the project | The same outside it; a lane's handoff; `looptender complete`, by path and by name |
+| `acceptEdits` with `Bash(looptender:*)` | `looptender complete` by name | The same command by path |
+| `acceptEdits` with `Bash(PATH complete:*)` | `complete` by path | Another command of the same program |
+| The rules `init --role coordinator` writes for `looptender`, lane handoffs and a memory folder | `looptender` by path and by name, also after `cd` into the memory folder; edits in the project and the memory folder; a lane's handoff | A program not listed, also after a listed one with `&&`; edits elsewhere; `lanes.json` |
+| A lane on that route, with `lanes_own_folders_only` | Edits in its worktree; its own handoff and report; a listed program | Another lane's handoff; `lanes.json`; the memory folder; a program not listed |
+
+One more case has Claude Code run a command that tries to connect: it reaches the
+fake endpoint, and the sandbox refuses a public address and the provider's name.
+
+2026-12-24, macOS arm64: these cases gave the same answers on Claude Code 2.1.219,
+2.1.341, 2.1.346, 2.1.353, 2.1.354 and 2.1.355. The case for a cap the first request
+alone crosses passed on all of them but 2.1.219, which reports a turn's cost
+instead of the session's total and gives no `costBasis`; Looptender does not list
+that version. Passing these cases does not put a version on the list. Not covered:
+Windows, and rules in a person's, project's or organisation's own settings.
 
 ## Offline packaging and upstream canary checks in CI (unreleased)
 

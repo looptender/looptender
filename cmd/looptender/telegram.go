@@ -79,7 +79,7 @@ func telegramSetupCommand(e env, args []string, stdin io.Reader) int {
 	dirFlag := fs.String("dir", "", "private state directory for Telegram pairing (default: user state dir)")
 	regFlag := fs.String("registry", "", "private loop registry directory for optional topic creation")
 	modeFlag := fs.String("mode", telegram.ModeAlerts, "channel mode: alerts (redacted default) or chat (explicit opt-in)")
-	deviceLabelFlag := fs.String("device-label", "", "optional non-identifying device label for Telegram alerts (default: \"this computer\")")
+	deviceLabelFlag := fs.String("device-label", "", "optional non-identifying device label for Telegram alerts (default: \""+telegram.DefaultDeviceLabel+"\")")
 	acceptNonE2E := fs.Bool("accept-non-e2e", false, "acknowledge Telegram Bot API is not end-to-end encrypted (required for --mode chat)")
 	tokenEnv := fs.String("token-env", telegram.TokenEnv, "environment variable to read the @BotFather token from")
 	tokenStdin := fs.Bool("token-stdin", false, "read the @BotFather token from standard input instead of the environment")
@@ -180,6 +180,9 @@ func telegramSetupCommand(e env, args []string, stdin io.Reader) int {
 	}
 
 	fmt.Fprintf(e.stdout, "Validated bot @%s (private-chat topics enabled: %t).\n", me.Username, me.HasTopicsEnabled)
+	if telegram.SanitizeDeviceLabel(*deviceLabelFlag) == "" {
+		fmt.Fprintf(e.stdout, "Telegram messages will call this device %q. To give it a name you choose, run telegram setup with --device-label NAME.\n", telegram.DefaultDeviceLabel)
+	}
 	printTelegramPairingLink(e.stdout, link, timeout.Round(time.Second), *showQR)
 	fmt.Fprintln(e.stdout, "Waiting for pairing confirmation...")
 

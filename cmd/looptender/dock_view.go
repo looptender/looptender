@@ -7,6 +7,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -1895,9 +1896,9 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 		n.Reason, n.Action = "It reached its limit on messages sent.", "Review the work, then resume, which renews the allowance, or mark it finished."
 	case "git_limit":
 		n.Waiting, n.By = "limit", "check"
-		n.Reason, n.Action = "No Git progress within its time limit.", "See why, then resume, which continues it with a fresh time limit, or mark it finished."
+		n.Reason, n.Action = "No Git progress within its time limit.", progressRenewal(runtime.GOOS, "").need
 		if st != nil && st.ProgressAllowance != nil && st.ProgressAllowance.Timeout != "" {
-			n.Action = "See why, then resume, which continues it with a fresh limit of " + dockLimitDuration(st.ProgressAllowance.Timeout) + ", or mark it finished."
+			n.Action = progressRenewal(runtime.GOOS, dockLimitDuration(st.ProgressAllowance.Timeout)).need
 		}
 		if st != nil && st.ProgressAllowance != nil && st.ProgressAllowance.Lanes {
 			n.Reason = "No Git or lane progress within its time limit."
@@ -2300,7 +2301,7 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 			}
 		}
 		if p.Due {
-			l.Effect = dockNoProgressLimitEffect + dockLimitDuration(p.Timeout) + "."
+			l.Effect = progressRenewal(runtime.GOOS, dockLimitDuration(p.Timeout)).effect
 			if p.Lanes {
 				l.Effect += dockLaneProgressLimitEffect
 			}
@@ -2321,8 +2322,6 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 	}
 	return out
 }
-
-const dockNoProgressLimitEffect = "a check holds the loop for a person and sends nothing. It stays held until a person resumes it. Resume then continues it with a fresh limit of "
 
 const dockLaneProgressLimitEffect = " Lane extensions already used stay used until Git progresses."
 

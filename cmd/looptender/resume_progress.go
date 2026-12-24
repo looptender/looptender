@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"runtime"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -10,6 +11,41 @@ import (
 )
 
 var errProgressRenewal = errors.New("the no-progress time limit could not be renewed")
+
+func progressNotRenewed(goos string) string {
+	where := "from an ordinary terminal outside BB or in Looptender Studio"
+	if goos == "windows" {
+		where = "and on Windows only from the paired Telegram chat"
+	}
+	return "the time without Git progress was not renewed: only a person's Resume renews it, " + where
+}
+
+type progressRenewalWords struct {
+	need, effect, status, review string
+}
+
+func progressRenewal(goos, timeout string) progressRenewalWords {
+	fresh, needed := "a fresh limit of "+timeout, "a fresh limit of "+timeout
+	if timeout == "" {
+		fresh, needed = "a fresh limit", "a fresh time limit"
+	}
+	held := "a check holds the loop for a person and sends nothing. It stays held until a person resumes it. "
+	reached := "The time limit without Git progress was reached. "
+	if goos == "windows" {
+		return progressRenewalWords{
+			need:   "See why, then resume from the paired Telegram chat, which continues it with " + needed + ", or mark it finished. No other resume on Windows renews the limit: without Telegram, raise loop.limits.no_progress_timeout before you resume.",
+			effect: held + "On Windows, only Resume from the paired Telegram chat then continues it with " + fresh + ".",
+			status: "once a check holds the loop for this limit, only Resume from the paired Telegram chat continues it with " + fresh + " on Windows",
+			review: reached + "This resume does not renew it: on Windows, only Resume from the paired Telegram chat continues with " + fresh + ".",
+		}
+	}
+	return progressRenewalWords{
+		need:   "See why, then resume, which continues it with " + needed + ", or mark it finished.",
+		effect: held + "Resume then continues it with " + fresh + ".",
+		status: "once a check holds the loop for this limit, a person's Resume continues it with " + fresh,
+		review: reached + "Resume continues with " + fresh + ".",
+	}
+}
 
 func clientResumeByPerson(origin, caller string) func() bool {
 	return func() bool {
@@ -46,7 +82,7 @@ func renewProgressLimit(cfg *config.Config, f control.File, person func() bool, 
 	}
 	limit := dockLimitDuration(cfg.Loop.Limits.NoProgressTimeout.String())
 	if !person() {
-		return "the time without Git progress was not renewed: only a person's Resume renews it, from an ordinary terminal outside BB or in Looptender Studio", nil
+		return progressNotRenewed(runtime.GOOS), nil
 	}
 	if err := state.RenewProgress(cfg.Loop.StateDir, *p, at); err != nil {
 		return "", errProgressRenewal
@@ -54,9 +90,17 @@ func renewProgressLimit(cfg *config.Config, f control.File, person func() bool, 
 	return "the time without Git progress starts over: a fresh limit of " + limit, nil
 }
 
-func progressRenewalLine(cfg *config.Config, f control.File) string {
+func progressLimitToRenew(cfg *config.Config, f control.File) string {
 	if _, due := progressAwaitsRenewal(cfg, f); !due {
 		return ""
 	}
-	return "The time limit without Git progress was reached. Resume continues with a fresh limit of " + dockLimitDuration(cfg.Loop.Limits.NoProgressTimeout.String()) + "."
+	return dockLimitDuration(cfg.Loop.Limits.NoProgressTimeout.String())
+}
+
+func progressRenewalLine(goos string, cfg *config.Config, f control.File) string {
+	limit := progressLimitToRenew(cfg, f)
+	if limit == "" {
+		return ""
+	}
+	return progressRenewal(goos, limit).review
 }

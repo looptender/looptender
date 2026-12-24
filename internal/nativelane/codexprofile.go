@@ -105,10 +105,18 @@ func NewProfileNonce() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-func LaneProfileArgs(stateDir string, l Lane) ([]string, error) {
+func profileStateDir(stateDir string) (string, error) {
 	canon, err := filepath.EvalSymlinks(stateDir)
 	if err != nil {
-		return nil, fmt.Errorf("native lanes: the state folder: %w", err)
+		return "", fmt.Errorf("native lanes: the state folder: %w", err)
+	}
+	return canon, checkProfilePath(canon)
+}
+
+func LaneProfileArgs(stateDir string, l Lane) ([]string, error) {
+	canon, err := profileStateDir(stateDir)
+	if err != nil {
+		return nil, err
 	}
 	return CodexLaneProfileArgs(canon, l.ID, l.ProfileNonce, l.ProfileNetwork)
 }

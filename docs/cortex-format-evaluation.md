@@ -1,4 +1,6 @@
-# Cortex dual-format evaluation (planned)
+# Cortex dual-format evaluation (stopped)
+
+**Work on `.ctx` stopped on 2026-12-24**, by the owner's decision ([D3](releases/v0.6.0-plan.md#4-decisions-decided-2026-12-24)), which answers "adopt, revise or stop" below. The [memory index plus search](cortex-recall.md#default-delivery-the-index-plus-search) stays the default delivery. The compact packet stays in source, experimental and opt-in. The rest of this page is the plan as it stood, kept as a record.
 
 This is a staged experiment plan, not an implemented format or a migration.
 Cortex stays in Looptender, with pure semantic/codec boundaries separated from
@@ -66,7 +68,7 @@ through `cortexrecords`, so there is one record system.
 Step 1 is the [compact packet](cortex-records.md#compact-packets-packet-compact-unreleased-source)
 (`--format packet-compact`): it decodes to the exact packet v3 bytes or refuses.
 Its size was compared with packet v3 only in approximate tokens on fictional
-fixtures, not with a model, and that is no saving claim. The next step is one
+fixtures, not with a model, and that is no saving claim. The next step was to be one
 bounded, predeclared pilot comparing packet v3 with the compact form on the same
 scenarios, reporting billed usage per session and whether the agent acts
 correctly; a pilot of that size is not a finding.

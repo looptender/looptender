@@ -64,3 +64,51 @@ func TestUsageLimitIsItsOwnRecord(t *testing.T) {
 		t.Fatalf("removing an absent record: %v", err)
 	}
 }
+
+func TestUsageLimitRecordHoldsOtherRoutes(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, UsageLimitFileName)
+	at := time.Date(2026, 1, 5, 9, 0, 0, 0, time.UTC)
+	own := UsageLimit{Target: "example-b", Provider: "codex", ResetsAt: at.Add(time.Hour), ObservedAt: at}
+	other := UsageLimit{Target: "primary", Provider: "claude-code", ResetsAt: at.Add(48 * time.Hour), ObservedAt: at}
+
+	if err := SaveUsageLimit(dir, &own, other); err != nil {
+		t.Fatal(err)
+	}
+	latest, others, err := LoadUsageLimits(dir)
+	if err != nil || latest == nil || *latest != own || len(others) != 1 || others[0] != other {
+		t.Fatalf("%+v %+v %v", latest, others, err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var older UsageLimit
+	if err := json.Unmarshal(b, &older); err != nil || older != own {
+		t.Fatalf("a build without the list reads %+v %v", older, err)
+	}
+
+	if err := SaveUsageLimit(dir, nil, other); err != nil {
+		t.Fatal(err)
+	}
+	latest, others, err = LoadUsageLimits(dir)
+	if err != nil || latest != nil || len(others) != 1 {
+		t.Fatalf("%+v %+v %v", latest, others, err)
+	}
+	if b, err = os.ReadFile(path); err != nil {
+		t.Fatal(err)
+	}
+	older = UsageLimit{}
+	if err := json.Unmarshal(b, &older); err != nil || older.Target != "" || !older.ResetsAt.IsZero() {
+		t.Fatalf("a build without the list reads another route's limit as the loop's: %+v %v", older, err)
+	}
+
+	for _, damaged := range []string{`{"others":[]}`, `{"others":[{}]}`, `{"others":[{"target":"primary"}]}`, `{"target":"primary","others":[{"target":"example-b","resetsAt":"2026-01-07T09:00:00Z"}]}`, string(b[:len(b)/2])} {
+		if err := os.WriteFile(path, []byte(damaged), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if latest, others, err := LoadUsageLimits(dir); err == nil {
+			t.Errorf("%s read as %+v %+v", damaged, latest, others)
+		}
+	}
+}

@@ -683,6 +683,7 @@ func (t *tick) run() error {
 		t.keepFailureCounters = true
 		return t.record(nil)
 	}
+	t.refuseLaneRequestsWhileOff()
 	if !gate.Enabled || gate.Paused || gate.AwaitingUser || gate.Completed {
 		switch {
 		case !gate.Enabled:
@@ -1124,7 +1125,11 @@ func (t *tick) run() error {
 	t.decisionInput = in
 	d := t.decide("normal", in)
 	if d.Action == decide.AwaitUser && obs.State == decide.Error && !decide.Declined(obs.ErrorClass) && in.Reprompts >= in.MaxReprompts && t.st.UnconfirmedReprompts > 0 {
-		d.Reason = fmt.Sprintf("error persisted after re-prompts; %d of them were recorded but could not be confirmed as sent", t.st.UnconfirmedReprompts)
+		if decide.StoppedByTurnCap(obs) {
+			d.Reason += fmt.Sprintf("; %d re-prompts were recorded but could not be confirmed as sent", t.st.UnconfirmedReprompts)
+		} else {
+			d.Reason = fmt.Sprintf("error persisted after re-prompts; %d of them were recorded but could not be confirmed as sent", t.st.UnconfirmedReprompts)
+		}
 	}
 	recovering := obs.State == decide.Error || obs.State == decide.Active
 	needsNetwork := d.QueueDeferred || d.HeldNudge || d.Action == decide.Reprompt || d.Action == decide.Handoff || d.Action == decide.Nudge || (recovering && d.Action == decide.AwaitUser)
@@ -2253,6 +2258,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if d.Action == decide.Nudge {
 			mode = adapter.ModeQueue
 		}
+		if d.Reason == decide.TurnCapReason {
+			text = prompt.WithTurnCap(text)
+		}
 		childErrors := decide.ChildErrorNote(t.decisionInput, d)
 		if d.ChildErrorWake {
 			text = prompt.ChildErrorsOnlyRetried(childErrors, t.decisionInput.Obs.ActiveChildren, t.lanesRetried)
@@ -3154,7 +3162,9 @@ func (t *tick) newAdapter(a config.Agent, stateDir, target string) (adapter.Adap
 	if t.opts.StopOnly {
 		a, _ = stopAgent(a, t.st)
 	}
-	a = coordinatorRequestFolder(a, stateDir)
+	if !t.opts.DryRun && !t.opts.StopOnly {
+		a = coordinatorRequestFolder(a, stateDir)
+	}
 	ad, err := t.opts.NewAdapter(a, stateDir, target)
 	if c, ok := ad.(adapter.CheckTimer); ok && err == nil {
 		c.CheckAt(t.now)
@@ -3415,7 +3425,7 @@ func (t *tick) verifyOutage() {
 	if t.fb != nil {
 		configured = t.fb.Probe.Timeout.Duration
 	}
-	how := "No probe is configured for this target, so keepgoing cannot tell a real outage from a check target this machine cannot reach."
+	how := "No probe is configured for this target, so keepgoing cannot tell a real outage from a check target that the computer running Looptender cannot reach."
 	look, tested := decide.LookCannotTell, false
 	if c.Probe.Kind != "" {
 		if t.admission.Defer {

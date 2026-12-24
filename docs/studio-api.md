@@ -244,6 +244,10 @@ Rules:
 - `needsYou[].actions` and `loops[].can` list the changes the loop's control
   record allows now. Whether this session may carry them out is decided at
   `prepare` (resume needs a person's session on a panel a person started).
+- **Device name.** Unreleased. `device` is the name of the device these loops
+  run on, at most 120 characters, sent only to a local read with
+  `?identifiers=1`. It is absent on every remote read, in what Ask reads, and
+  when the name cannot be read.
 - **To review.** `toReview` lists loops worth a look that are not waiting for
   anyone. It is left out when empty. Each item has `key`, `loop`, `kind`,
   `reason` and, for `wake_limit`, `thresholdPercent`:
@@ -381,6 +385,25 @@ Rules:
   [Telegram notices cannot be sent](telegram.md#when-notices-cannot-be-sent),
   or when Telegram has been unreachable for 10 minutes. No filesystem paths, hostnames, or
   secrets are included.
+- **Notices.** `notices` (unreleased) is the [list the classic page and the
+  macOS menu read](dock.md#what-the-page-shows), most severe first, then newest first,
+  at most 64. It is `[]` when there are none; an older core leaves it out. The
+  embedded Studio uses it for browser notifications and the recent notices in
+  Settings. Each entry has `id`, `kind`, `severity`, `text`, `since`, `group`,
+  `groupText`, `loop` when it is about a loop and `endText` when its end is
+  worth a line.
+  - **Names.** `name` is sent, and the sentences name the loop, only with
+    `?identifiers=1` on this device. Every other read, and every remote read,
+    leaves `name` out and says "A loop" in `text` and `endText`. The other
+    fields are the same either way and carry no name, path or thread ID. A loop
+    named only after its thread is "A loop" on every read. A signed-in remote
+    session reads `GET /api/v2/snapshot`, always without identifiers.
+  - **`id` lasts as long as the condition**, so a reader finds a new notice by
+    comparing two reads. `kind` is one of the kinds in
+    [Settings](#settings-and-notices).
+  - **`since` can be the time of the read or of the last check** when the start
+    of a condition is not recorded, as for an overloaded device.
+  - No transcript, prompt or hold note text is sent.
 - No paths, transcript text, prompt text, thread IDs or hold notes on default
   reads; a hold note is sent only with `?identifiers=1` (above).
 - **Loop detail fields (S5).** Each loop in `loops` may also carry additive
@@ -406,6 +429,40 @@ Rules:
     `owner/repo` slug). Completely withheld on default `GET api/v2/snapshot`,
     `GET api/v2/events`, Ask snapshots, and remote Studio snapshots/SSE streams.
 - Lists are capped; `omitted` says how many were left out.
+
+- **Loop history and wake (unreleased).** Each loop may also carry these. They
+  come from what the classic page already reads, with no new scan, file or
+  network read, and are the same with and without `?identifiers=1`, locally and
+  remotely. Each is absent when there is nothing to say; an older core omits
+  them all.
+  - `lineage`: `count`, how many earlier loops are in the chain, and `from`,
+    the key of the loop directly before this one. Absent when the loop
+    continues none or its succession was cancelled.
+  - `continuedIn`: on an archived loop that a later loop continues, that
+    loop's `key` and `at`, when the succession archived it.
+  - `migrationReview`: `availability` (`available`, `unavailable`,
+    `binding_changed`), `text`, and with `available` also `observedAt` and
+    `counts`, from the saved
+    [migration review](transfer.md#record-a-migration-review). It is historical and does not say which
+    lanes work now. The core leaves it out when no review is saved, so it never
+    sends `not_recorded`.
+  - `permissionHistory`: `permission_observed` or `unavailable`, for a current
+    or last headless turn.
+  - `sessionpipeWake`: `text`, and for a wake still being answered `since` and
+    `forSeconds` in whole minutes, so a running wake changes the snapshot at
+    most once a minute; for a held one `held`, `outcome`, `code` and `until`. A
+    `code` Looptender does not know is sent as `other`
+    ([one wake at a time](sessionpipe.md)).
+
+  `lineage` and `continuedIn` carry keys only, never a loop's name, thread or
+  path, and the loop a key names may not be in `loops`. No `text` carries a
+  name, path or id.
+- **Lane disk (unreleased).** `laneDisk` is on the snapshot itself while a
+  [lane cleanup](lane-disk.md#in-the-panel) request is pending: `usedBytes`,
+  `reclaimableBytes`, the same as words in `used` and `reclaimable`, `loops`
+  (how many loops the total covers) and `measuredAt`, the oldest measurement in
+  it. It is added up from the pending requests, is not a live reading, and
+  carries no path. Absent when none is pending.
 
 - **Work.** `work.items` has one entry per loop that is not archived, with
   `loop` set to its `loops[].key`. Its lanes are the loop's Looptender lanes
@@ -614,6 +671,11 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   `defaultLoginHeldAt` when the provider refused a session on the default
   login (held until a person lifts it; the marked account is not restricted by
   it) and `defaultLoginHeldUnsaved` while that hold is not saved yet, and
+  `defaultLoginReadingsDisagree`, `true` when the router finds the default
+  login's readings and this account's
+  [too far apart](design/router.md#when-the-readings-disagree) to be one
+  subscription (left out otherwise, while switching is off and when the router
+  does not answer; a hint that changes nothing), and
   optional `login`, what the last account check recorded about the entry's
   login (`state` `checked`, `same_as` or `changed`, `text`, `sameAs` labels,
   `checkedAt`, `changedFrom`; absent until a check records a login, which only
@@ -1215,9 +1277,9 @@ not compare its proposals with all of project memory. The entries have the
 shape described [above](#memory-read-only), with `code` `memory_scan_incomplete`,
 `byte_limit` or `file_limit` and `recordsLeftOut` `false`. With
 `memory_scan_incomplete`, `prepare` and `confirm` refuse to accept anything and
-say why; rejecting works. The accept review's lines carry the same `text`. The
-pinned Studio does not show `unread` in the list yet, and it is not in the
-schema, for the reason given above. See
+say why; rejecting works. The accept review's lines carry the same `text`.
+Studio shows `unread` above the list and offers no **Accept** with
+`memory_scan_incomplete`. See
 [When not all memory was read](cortex-import.md#when-not-all-memory-was-read).
 
 A person's local Studio session changes imports through
@@ -1586,7 +1648,18 @@ Rules:
   checkbox, keeps Confirm disabled until it is ticked, and sends
   `confirmStrongerRoute` only when it asked.
 - **Bounded handoff and unknown outcomes.** Destination routes must be enabled
-  routes configured on the loop or in `routes.yaml`. When `spawnSuccessor` is
+  routes configured on the loop or in `routes.yaml`. A metered route never
+  starts a successor lane. With `spawnSuccessor`, `prepare` also refuses
+  (`400`) a route the loop's lane provider or lane Git setting does not allow,
+  by the check the lane start itself makes. `confirm` checks again before it
+  records anything and returns `review_again` if the settings changed.
+  With `spawnSuccessor`, a route the loop's usage-limit record says is spent is
+  refused with its reset time, by `prepare` (`409`) and again by `confirm`
+  (`refused`, nothing recorded or started). So is any route while
+  [that record cannot be read](operations.md#which-limit-which-account-and-what-you-can-do).
+  This is the check a new lane makes; a checkpoint without a successor is not
+  refused.
+  `GET api/v2/routes` says which routes can, as [`startsLane`](#routes). When `spawnSuccessor` is
   enabled, parent loop holds, `lanes enable`, `max-active`, `max-per-day`,
   record limits, and load admission are enforced; an unconfirmed successor start
   holds the successor lane as `unknown`, marks the checkpoint `uncertain`, and
@@ -1696,6 +1769,22 @@ Rules:
   `looptender lanes enable`. Running (`max-active`), daily (`max-per-day`),
   record, and load-admission bounds are enforced; cross-project repositories
   outside the parent's tracked list are refused.
+- **Spent routes.** `prepare` refuses a route the parent's usage-limit record
+  says is spent, with its reset time and `field: "route"`, and `confirm` checks
+  again before it starts anything. Both refuse any route while
+  [that record cannot be read](operations.md#which-limit-which-account-and-what-you-can-do).
+  The check and its words are the checkpoint's. A spent default route is
+  refused, not replaced; choose another.
+- **Lane settings.** `prepare` refuses a `route` the parent's lane provider or
+  lane Git setting does not allow, or a metered one, with the reason and
+  `field: "route"`, by the check the lane start itself makes. The reason is
+  in plain words, as in the checkpoint review; the terminal keeps its own
+  text. Without a
+  `route` it takes the first enabled headless Claude Code route of the
+  standard list these settings allow, then the parent's first route; when none
+  is allowed it says so and starts nothing. It does not choose the parent's
+  other routes by itself: name one. `confirm` checks the settings again and
+  returns `review_again` if they no longer allow the route.
 - **Stronger route confirmation (Work decision 6).** When the chosen lane route
   uses a stronger model tier or higher effort than the parent loop, `prepare`
   sets `preview.strongerRoute: true` with `preview.strongerRouteWarning` and a
@@ -1717,8 +1806,8 @@ Rules:
   no effort does not ask.
 - **Freshness and unknown outcomes.** `confirm` returns `review_again` if the
   token is expired, reused, belongs to another session, or if the parent's
-  control record, native-lane caps, repositories, or resolved route changed
-  since `prepare`. If the headless turn cannot be confirmed started, the lane
+  control record, native-lane caps, lane settings, repositories, or resolved
+  route changed since `prepare`. If the headless turn cannot be confirmed started, the lane
   stays `unknown`, holds its slot, is never retried, and `confirm` returns
   `outcome: "uncertain"`. Each confirmed attempt writes one entry to
   `native-lanes/work-launches.json` (version 1) without raw session tokens or
@@ -2157,7 +2246,10 @@ document adds one root per such folder, after the user and project roots:
   inventory read of the new process is not recognised, and a path into it is
   sent, account folder name included, until the folder is back in its place.
   A copy, including a move to another disk, has a new identity and is not
-  recognised either. On a filesystem that reuses inode numbers, a new folder
+  recognised either. One more accepted limit: an account folder that the
+  catalog does not list, reached through a Linux bind mount outside the
+  accounts directory, is not recognised, so a location inside it is still
+  shown. On a filesystem that reuses inode numbers, a new folder
   can take a deleted account folder's identity, and its paths are then withheld
   until Studio restarts. Nothing inside the
   accounts directory is examined to decide, so a link that passes through an
@@ -2265,6 +2357,11 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
   (account and route IDs), Approvals (handoff details) and Away (file names
   and, for a person who can start Away, question text). When you can edit
   routes, Studio requests route and account IDs even with identifiers hidden.
+  **Checkpoint & handoff** requests them too, to list the routes by name.
+  With the switch on, recent notices and browser notifications name their
+  loops; with it off they say "A loop".
+  With the switch on, Studio also shows this device's name when the snapshot
+  has [`device`](#snapshot).
   Studio stores a digest of the API path in tab session storage when enabled.
   A new session path or an old unscoped preference starts withheld.
   Settings omits secrets, tokens and webhook URLs. Neither the snapshot nor
@@ -2456,9 +2553,35 @@ without side effects on `GET`.
   enforce it. Only a local read with `identifiers=1` asks BB, in the
   background and at most once every ten minutes, so `models` is absent on the
   first read, without BB, and remotely. An older core omits `addEfforts`: then
-  offer an effort only for a Claude Code route on the default route order. The
-  field is not in the [schema](studio-api.schema.json) yet, because that file
-  must match the pinned Studio's copy; it joins both with the Studio change.
+  offer an effort only for a Claude Code route on the default route order.
+- **`startsLane` (unreleased).** An optional boolean on each `standard.routes`
+  row, each loop's `first` and each row of a loop's `routes`: whether
+  [checkpoint `prepare`](#turn-boundary-checkpoint--handoff) with
+  `spawnSuccessor: true` accepts that route for a successor lane. Both call the
+  same code, so they give the same answer for the same configuration.
+  - `false` means `prepare` refuses the route: a conversation route, a disabled
+    or metered one, an agent this build runs no lanes on, a Codex route whose
+    sandbox or extra arguments a lane may not have, or a standard route that is
+    not headless Claude Code. On a loop's rows it also means the loop's lane
+    settings refuse the route: another lane provider, or lane Git that cannot
+    be set up for it. The reason is not given here; `prepare` states it.
+  - Absent means it could not be worked out, for example when the loop's
+    configuration is not the one registered, when its lanes record cannot be
+    read, or when the route's ID would reach a standard route of the same name
+    because the loop's own is off. It is not a `false`.
+  - A `standard.routes` row is shared by every loop, so it answers for the
+    route alone and never for a loop's lane settings: `prepare` can still
+    refuse it on a loop whose lanes run on another provider. When a loop
+    has an enabled route with the same ID, `prepare` uses the loop's, so that
+    loop's row is the one that counts.
+  - While lanes are off, a loop's rows answer for the route alone, because its
+    lane settings are chosen when lanes are enabled.
+  - The loop's holds, whether lanes are enabled, their caps and machine load
+    are not part of the answer; `prepare` judges them.
+  - It is served remotely too, as the bare answer: no argument, path or reason.
+  - Studio's **Checkpoint & handoff** offers only the routes marked `true` when
+    a successor lane is asked for. It keeps a row without the field and leaves
+    that decision to `prepare`.
 - `GET api/v2/routes/preview` evaluates the pure failover planner
   (`internal/routeplan`) with zero side effects. Accepts query parameters
   `scope` (`standard` or `loop`), `ladder` (`standard`), `loop` (`<key>`),
@@ -2512,9 +2635,8 @@ without side effects on `GET`.
   a Claude Code or Codex route, one of `addEfforts`; the refusal of any other
   is the sentence `looptender routes add` gives. The review shows the effort
   that will be written, and `confirm` answers `review_again` if the owner's
-  effort ceiling no longer allows it. The pinned Studio still offers an effort
-  only for a Claude Code route on the default route order. Studio requires an inherited or existing-directory
-  subscription account. It refuses accounts whose folder holds an API key.
+  effort ceiling no longer allows it. Studio requires an inherited or
+  existing-directory subscription account. It refuses accounts whose folder holds an API key.
   Use `looptender routes add` for conversation routes or metered or local
   accounts on the standard list.
   The review names the route being added and its place, the order before and
@@ -2572,7 +2694,7 @@ remote device yet: remote Studio returns `403` on all three.
   `projects` with registered loops, and the absence's `summary` when there is
   one. `state.digest` gives the cadence (`every`), digests `sent` (at most
   12), `lastAt` and notices `held` since the last, and `digests` lists each
-  digest's time, number, counts and whether a channel `accepted` it. Scope and decision file names are withheld unless the request adds
+  digest's time, number, counts and whether a channel `accepted` it. Scope, decision file names and the device's name (`summary.device`, unreleased) are withheld unless the request adds
   `?identifiers=1`. The chooser's project names are shown without it to a
   session that may start away mode, as the routes page shows a person what
   they may edit; a non-person or controls-only session gets none. Loop names
@@ -2667,14 +2789,14 @@ out, and an older Studio ignores them.
 
 ## Approvals
 
-Handoff approvals (`continue`, `archive`, `lane_cleanup`), local-claim
+Handoff approvals (`continue`, `archive`, `lane-cleanup`), local-claim
 withdrawals, and enrollment grants (`enroll`, `advance`, `reenroll`) are
 surfaced in `Snapshot.needsYou` (counted in `summary.needsYou`) and through
 dedicated endpoints (roadmap S4):
 
 - **Additive `needsYou` items.** Pending handoff requests appear in
   `Snapshot.needsYou` with `kind: "handoff_approval"`, `approvalKind`
-  (`continue`, `archive`, `lane_cleanup`), `approvalId`, `digest`, `expiresAt`,
+  (`continue`, `archive`, `lane-cleanup`), `approvalId`, `digest`, `expiresAt`,
   `actionNote`, `grants: false`, `requiresPresence: false`, and
   `actions: ["approve", "reject"]`. Pending local-claim requests appear with
   `kind: "local_claim_approval"`, `approvalKind: "local_claim"`,
