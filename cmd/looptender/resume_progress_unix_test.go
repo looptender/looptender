@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -395,7 +396,7 @@ func TestStudioSaysWhatResumeDoesAtTheProgressLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if line := progressRenewalLine(cfg, ctlOf(t, f)); line != "The time limit without Git progress was reached. Resume continues with a fresh limit of 1 h." {
+	if line := progressRenewalLine(runtime.GOOS, cfg, ctlOf(t, f)); line != "The time limit without Git progress was reached. Resume continues with a fresh limit of 1 h." {
 		t.Fatalf("review: %q", line)
 	}
 	now := time.Now()
@@ -406,7 +407,7 @@ func TestStudioSaysWhatResumeDoesAtTheProgressLimit(t *testing.T) {
 	if code, _, errs := f.run("resume"); code != exitOK {
 		t.Fatal(errs)
 	}
-	if line := progressRenewalLine(cfg, ctlOf(t, f)); line != "" {
+	if line := progressRenewalLine(runtime.GOOS, cfg, ctlOf(t, f)); line != "" {
 		t.Fatalf("offered after the renewal: %q", line)
 	}
 }

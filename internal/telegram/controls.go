@@ -394,6 +394,8 @@ type ResumeReview struct {
 	LastOutcome    string
 	SetBy          map[string]string
 	HasNote        bool
+
+	FreshProgressLimit string
 }
 
 const (
@@ -442,6 +444,9 @@ func FormatRestartConfirmMessage(r ResumeReview) (string, *InlineKeyboardMarkup,
 	}
 	lines := []string{fmt.Sprintf("[looptender] start again — %s", name), q, "Confirming clears every hold below; the next check decides what to send:"}
 	lines = append(lines, r.holdLines()...)
+	if r.FreshProgressLimit != "" {
+		lines = append(lines, "The time without Git progress starts over: a fresh limit of "+r.FreshProgressLimit+".")
+	}
 	if !r.ExpiresAt.IsZero() {
 		lines = append(lines, "Single-use ticket expires: "+r.ExpiresAt.UTC().Format(time.RFC3339))
 	}
@@ -500,6 +505,8 @@ func FormatResumeReviewMessage(r ResumeReview) (string, *InlineKeyboardMarkup, e
 	if r.Restarts() {
 		lines = append(lines, "It was stopped or marked finished: the next tap asks separately whether to start it again. Nothing is cleared yet.")
 		text = "Start again…"
+	} else if r.FreshProgressLimit != "" {
+		lines = append(lines, "Confirming clears these holds"+onDevice(r.Device)+", and the time without Git progress starts over: a fresh limit of "+r.FreshProgressLimit+". Other loop-wide limits are unchanged; supervision is not enabled or started.")
 	} else {
 		lines = append(lines, "Confirming clears these holds"+onDevice(r.Device)+". Loop-wide limits are unchanged; supervision is not enabled or started.")
 	}
