@@ -415,14 +415,15 @@ instead of failing.
 | [First, 2026-12-24](https://github.com/looptender/looptender/actions/runs/51619789238) | `4004b8df4` | 5,486 | 248 | 225 | 5,959 |
 | [Second](https://github.com/looptender/looptender/actions/runs/51656939537) | `47754c625`: #1533 and #1535 together | 5,639 | 253 | 94 | 5,986 |
 | [Third](https://github.com/looptender/looptender/actions/runs/51659756240) | `07970a1c1`: the second, with the fixes for five more causes | 5,686 | 253 | 51 | 5,990 |
+| [Fourth](https://github.com/looptender/looptender/actions/runs/51662131954) | `350aaba2b`: the third, with second faults fixed in three tests | 5,689 | 253 | 48 | 5,990 |
 
-Three of the 51 got past their first cause and failed on a second. They pass in
-[a later run of those tests](https://github.com/looptender/looptender/actions/runs/51661586313),
-which leaves 48. The whole suite has not run again with those three fixed.
+The first three runs had Git's `sh` on the `PATH`. The fourth had the `PATH` that a
+default Git for Windows install gives, with no `sh`. No test failed because of it.
 
 Compared by exact test name, 136 of the first 225 no longer failed in the second
 run: 130 passed and six were skipped. The other 89 still failed, and five tests
-failed that had passed in the first run. No test newly failed in the third run.
+failed that had passed in the first run. No test newly failed in the third or the
+fourth run, and all 48 that are left also failed in the first.
 Each failure of the second run has one cause:
 
 | Cause | Second run | Left |
@@ -489,8 +490,8 @@ A weekly run needs, in this order:
    the `PATH` a default Git for Windows install gives, which has no `sh`. It must
    fail on a failed test; the temporary workflows only recorded results.
 3. Separate jobs for `cmd/looptender`, the scenario suite, `internal/supervise`
-   and the other packages. The tests of the third run took about 35 minutes in
-   total, in 21 jobs.
+   and the other packages. The tests of the fourth run took about 32 minutes
+   in total, in 21 jobs.
 
 ## Fault injection (T3)
 
