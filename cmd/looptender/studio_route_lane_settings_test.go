@@ -66,7 +66,7 @@ func TestCheckpointReviewAndStartsLaneFollowTheLoopsLaneSettings(t *testing.T) {
 func TestCheckpointReviewSaysWhyTheLaneSettingsRefuseTheRoute(t *testing.T) {
 	env, base := newStartsLaneEnv(t)
 	w := env.post(base+"prepare", map[string]any{"route": "own-codex", "spawnSuccessor": true}, env.formToken(), env.session)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "lane provider") {
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "This route runs on Codex, but this loop's lanes run on Claude Code. Choose another route, or change the lane provider") {
 		t.Errorf("with a successor: %d %s", w.Code, w.Body.String())
 	}
 	if reply := env.prepareSuccessor(base, "own-codex", false); reply.Form == "" {

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/nativelane"
 )
 
 const meteredFirstStandardRoutes = `version: 1
@@ -23,10 +24,14 @@ func TestStudioLanesRefuseAMeteredStandardRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := env.handler.changes.resolveStudioWorkRoute(cfg, "std-metered", env.repo); err == nil {
+	lanes, _, err := nativelane.Load(env.entry.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := env.handler.changes.resolveStudioWorkRoute(cfg, lanes, "std-metered", env.repo); err == nil {
 		t.Error("a new lane was accepted on a metered standard route")
 	}
-	route, _, agent, err := env.handler.changes.resolveStudioWorkRoute(cfg, "", env.repo)
+	route, _, agent, err := env.handler.changes.resolveStudioWorkRoute(cfg, lanes, "", env.repo)
 	if err != nil || route != "std-local" || agent.Billing != "local" {
 		t.Errorf("default lane route %q billed as %q: %v", route, agent.Billing, err)
 	}
