@@ -469,9 +469,9 @@ func TestStudioClassicParityS3StandardRouteAdd(t *testing.T) {
 				studioBody:  fmt.Sprintf(`{"action":"add","account":%q,"model":"example model","limit":"grp-x","behavior":"headless"}`, fx.claudeHandle),
 			},
 			{
-				name:        "effort_on_codex",
-				classicBody: fmt.Sprintf(`{"op":"add","account":%q,"model":"gpt-5-codex","effort":"high","limit":"grp-x","behavior":"headless"}`, fx.codexID),
-				studioBody:  fmt.Sprintf(`{"action":"add","account":%q,"model":"gpt-5-codex","effort":"high","limit":"grp-x","behavior":"headless"}`, fx.codexHandle),
+				name:        "unknown_effort_on_codex",
+				classicBody: fmt.Sprintf(`{"op":"add","account":%q,"model":"gpt-5-codex","effort":"extreme","limit":"grp-x","behavior":"headless"}`, fx.codexID),
+				studioBody:  fmt.Sprintf(`{"action":"add","account":%q,"model":"gpt-5-codex","effort":"extreme","limit":"grp-x","behavior":"headless"}`, fx.codexHandle),
 			},
 			{
 				name:        "new_conversation_on_headless",
@@ -720,14 +720,14 @@ func TestStudioClassicParityS3LoopOwnListRouteAdd(t *testing.T) {
 				studioBody:  fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":%q,"limit":"grp-x","behavior":"headless"}`, fx.headlessOwnKey, fx.claudeHandle, strings.Repeat("m", 129)),
 			},
 			{
-				name:        "effort_on_claude_own_list",
-				classicBody: fmt.Sprintf(`{"op":"add","loop":%q,"account":%q,"model":"claude-haiku-4-5","effort":"high","limit":"grp-x","behavior":"headless"}`, fx.headlessOwnKey, fx.claudeID),
-				studioBody:  fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"claude-haiku-4-5","effort":"high","limit":"grp-x","behavior":"headless"}`, fx.headlessOwnKey, fx.claudeHandle),
+				name:        "unknown_effort_on_claude_own_list",
+				classicBody: fmt.Sprintf(`{"op":"add","loop":%q,"account":%q,"model":"claude-haiku-4-5","effort":"extreme","limit":"grp-x","behavior":"headless"}`, fx.headlessOwnKey, fx.claudeID),
+				studioBody:  fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"claude-haiku-4-5","effort":"extreme","limit":"grp-x","behavior":"headless"}`, fx.headlessOwnKey, fx.claudeHandle),
 			},
 			{
-				name:        "effort_on_codex_own_list",
-				classicBody: fmt.Sprintf(`{"op":"add","loop":%q,"account":%q,"model":"gpt-5-codex","effort":"medium","limit":"grp-x","behavior":"headless"}`, fx.headlessCodexKey, fx.codexID),
-				studioBody:  fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"gpt-5-codex","effort":"medium","limit":"grp-x","behavior":"headless"}`, fx.headlessCodexKey, fx.codexHandle),
+				name:        "unknown_effort_on_codex_own_list",
+				classicBody: fmt.Sprintf(`{"op":"add","loop":%q,"account":%q,"model":"gpt-5-codex","effort":"extreme","limit":"grp-x","behavior":"headless"}`, fx.headlessCodexKey, fx.codexID),
+				studioBody:  fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"gpt-5-codex","effort":"extreme","limit":"grp-x","behavior":"headless"}`, fx.headlessCodexKey, fx.codexHandle),
 			},
 			{
 				name:        "new_conversation_on_headless",
@@ -1191,4 +1191,21 @@ func TestStudioClassicParityS5LoopDetailAndRepositoryLink(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestOnlyStudioAddsACodexRouteWithAnEffort(t *testing.T) {
+	fx := setupStudioClassicParityFixture(t)
+	form := parityFormValue(t, fx)
+	before := mustRead(t, fx.routesPath)
+	code, classic, raw := parityClassicRoutesPost(fx, "prepare", fmt.Sprintf(`{"op":"add","account":%q,"model":"example-codex","effort":"high","limit":"grp-x","behavior":"headless"}`, fx.codexID), form)
+	if !parityClassicRefused(code, classic) {
+		t.Fatalf("the panel's form took a Codex effort: %d %s", code, raw)
+	}
+	code, studio, raw := parityStudioRoutesPost(fx, "prepare", fmt.Sprintf(`{"action":"add","account":%q,"model":"example-codex","effort":"high","limit":"grp-x","behavior":"headless"}`, fx.codexHandle), form)
+	if code != http.StatusOK || studio.Preview == nil {
+		t.Fatalf("Studio refused a Codex effort: %d %s", code, raw)
+	}
+	if !bytes.Equal(before, mustRead(t, fx.routesPath)) {
+		t.Fatal("a review changed routes.yaml")
+	}
 }

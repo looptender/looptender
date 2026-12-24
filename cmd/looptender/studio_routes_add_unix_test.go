@@ -98,7 +98,6 @@ func TestStudioRoutesAddToLoopRefusalsAreEachChecked(t *testing.T) {
 	}
 	handle := f.Handle(w.a.ID)
 	for name, tc := range map[string]struct{ body, want string }{
-		"effort":                                 {fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"m","effort":"high","limit":"pool-x","behavior":"headless"}`, w.key, handle), studioAddRefusalLoopEffort},
 		"new conversation":                       {fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"m","limit":"pool-x","behavior":"new_conversation","newConversation":true}`, w.key, handle), studioAddRefusalLoopHeadless},
 		"headless with new conversation consent": {fmt.Sprintf(`{"action":"add","loop":%q,"account":%q,"model":"m","limit":"pool-x","behavior":"headless","newConversation":true}`, w.key, handle), studioAddRefusalLoopHeadless},
 	} {
