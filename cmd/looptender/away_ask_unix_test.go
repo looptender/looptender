@@ -152,6 +152,9 @@ func TestQueuedQuestionsShowTheirTextToThePersonOnly(t *testing.T) {
 	}
 	awayByPerson = func() bool { return false }
 	_, out, _ := f.cmd("away", "summary")
+	if !strings.HasPrefix(out, "device: example-device\n") {
+		t.Fatalf("the summary does not name the device:\n%s", out)
+	}
 	_, doc, _ := f.cmd("away", "summary", "--json")
 	if strings.Contains(out+doc, "teal") || !strings.Contains(out, "shown to the person only") || !strings.Contains(out, "example-loop asks") {
 		t.Fatalf("an agent's summary = %s %s", out, doc)
