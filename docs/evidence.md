@@ -32,7 +32,7 @@ KEEPGOING_UPDATE_EVIDENCE_DOC=1 go test ./internal/evidence -run TestEvidenceDoc
 ## Evidence matrix
 
 <!-- BEGIN:EVIDENCE-MATRIX -->
-Updated: `2026-12-19` · Release reference: `v0.5.0` · Rows: 32 platform × agent entries across 5 M5 target platforms (`tier-1`: 0, `tier-2`: 20, `tier-3`: 10, `tier-4`: 2).
+Updated: `2026-12-24` · Release reference: `v0.5.0` · Rows: 41 platform × agent entries across 5 M5 target platforms (`tier-1`: 0, `tier-2`: 20, `tier-3`: 11, `tier-4`: 10).
 
 ### M5 target platforms
 
@@ -42,7 +42,7 @@ Updated: `2026-12-19` · Release reference: `v0.5.0` · Rows: 32 platform × age
 | Linux x86_64 headless server | Tier 2 — Native CI & fixture-verified | None recorded | looptender v0.5.0 rehearsal / main, Go 1.26.11, ubuntu-24.04 CI | CI: Race partitions 0-2 (full Go suite), Other checks (ubuntu-24.04), BB plugin typecheck, Rollback to previous release, release archive smoke. Install/service: Release archive smoke and v0.4.0-to-v0.5.0 upgrade proof ran in ubuntu-24.04 CI; deb/rpm/script install and systemd reboot unverified live. Boundary: Full native CI race suite, scenario suite, rollback check, and release smoke pass with stand-ins only; no live provider walkthrough or installed systemd service/reboot check. |
 | Windows 11 x64 | Tier 3 — Cross-compiled / partial | None recorded | looptender v0.5.0 archive, Go 1.26.11, windows-2022 scoped CI | CI: Four scoped Windows access diagnostics jobs on windows-2022 (storage/controls, tasks/setup, adapters/accounts/runs, processes). Install/service: Cross-compiled ZIP archive only; Scoop/winget install, Windows Task Scheduler service backend (research only), and reboot unverified. Boundary: Scoped Windows CI covers ACLs, snapshots, runners, conformance, and selected takeover scenarios; full Go suite, daemon upgrade/rollback, native archive smoke, and live walkthrough unrun. |
 | Linux arm64 | Tier 4 — Planned / unverified | None recorded | v0.5.0 cross-compiled archive (Go 1.26.11); no continuous native CI | CI: No hosted CI job; cross-compiled by scripts/build-release.sh only. Install/service: Cross-compiled tarball only; no native archive smoke or package install. One systemd user service survived a restart of a Debian 12 guest on one Mac (2026-12-23, stand-in agent). Boundary: Cross-compiled release archive only (historical M3 Ubuntu 26.04 ARM64 VM pass is not continuous CI or an M5 walkthrough). The systemd restart ran a main build in a virtual machine only; native hardware CI, service/reboot on a Linux device, and live run unverified. |
-| Container | Tier 4 — Planned / unverified | None recorded | None recorded | CI: No container image build or CI job. Install/service: Planned M2/M5 multi-architecture image with init/entrypoint; not yet built or published. Boundary: Planned target only; no published container image, entrypoint lifecycle check, CI run, or live walkthrough. |
+| Container | Tier 3 — Cross-compiled / partial | None recorded | looptender main, Go 1.27.5, Debian bookworm-slim image, hosted Ubuntu 24.04 Docker | CI: One scoped Container workflow, not a required check (ubuntu-24.04 linux/amd64 and ubuntu-24.04-arm linux/arm64): native image build and packaging/container/runtime-test.py, on recipe changes, weekly and by hand. Install/service: Image built from the checkout, never published. With Docker and a stand-in agent: init reaping, docker stop within the grace period, continuation in a new container on the same volume, second container refused; reboot unverified. Boundary: Stand-in agent and no network only; the full Go suite does not run in the container. No published image, container restart across a reboot, real provider, or live walkthrough. |
 
 ### Platform × agent matrix
 
@@ -79,7 +79,16 @@ Updated: `2026-12-19` · Release reference: `v0.5.0` · Rows: 32 platform × age
 | Windows 11 x64 | Sessionpipe (observed) | Tier 3 — Cross-compiled / partial | None recorded | Go 1.26.11, windows-2022 scoped CI | Scoped Windows CI runs Sessionpipe report gate, explicit resume, and ACL diagnostic fixtures; full Go suite and live observed session on Windows unrun. |
 | Windows 11 x64 | Agent defined in configuration | Tier 3 — Cross-compiled / partial | None recorded | Go 1.26.11, windows-2022 scoped CI | Scoped Windows CI runs shared runner and conformance fixtures; Unix-only definition shell fixtures, full Go suite, and live run unrun. |
 | Linux arm64 | All registered adapters | Tier 4 — Planned / unverified | None recorded | v0.5.0 cross-compiled archive (Go 1.26.11); no hosted CI | Cross-compiled release archive only; no hosted Linux arm64 CI, native archive smoke, installed systemd service/reboot on a Linux device, or live provider walkthrough. |
-| Container | All registered adapters | Tier 4 — Planned / unverified | None recorded | None recorded | Planned M2/M5 target; no published container image, init/entrypoint verification, CI run, or live walkthrough. |
+| Container | BB thread · Claude Code | Tier 4 — Planned / unverified | None recorded | None recorded | Not run in a container; the Container workflow uses the Claude Code headless adapter only. |
+| Container | BB thread · Codex | Tier 4 — Planned / unverified | None recorded | None recorded | Not run in a container; the Container workflow uses the Claude Code headless adapter only. |
+| Container | Claude Code headless | Tier 3 — Cross-compiled / partial | None recorded | looptender main, Go 1.27.5, Debian bookworm-slim image, hosted Ubuntu 24.04 Docker | The scoped Container workflow runs this adapter with a stand-in agent and no network on linux/amd64 and linux/arm64; no real Claude Code, sign-in, published image, reboot, or live walkthrough. |
+| Container | Codex headless | Tier 4 — Planned / unverified | None recorded | None recorded | Not run in a container; the Container workflow uses the Claude Code headless adapter only. |
+| Container | Grok Build (formerly Cursor) headless or ACP | Tier 4 — Planned / unverified | None recorded | None recorded | Not run in a container; the Container workflow uses the Claude Code headless adapter only. |
+| Container | Antigravity ACP | Tier 4 — Planned / unverified | None recorded | None recorded | Not run in a container; the Container workflow uses the Claude Code headless adapter only. |
+| Container | Generic ACP | Tier 4 — Planned / unverified | None recorded | None recorded | Not run in a container; the Container workflow uses the Claude Code headless adapter only. |
+| Container | Generic process | Tier 4 — Planned / unverified | None recorded | None recorded | Not run in a container; the Container workflow uses the Claude Code headless adapter only. |
+| Container | Sessionpipe (observed) | Tier 4 — Planned / unverified | None recorded | None recorded | Not run in a container; the Container workflow uses the Claude Code headless adapter only. |
+| Container | Agent defined in configuration | Tier 4 — Planned / unverified | None recorded | None recorded | Not run in a container; the Container workflow uses the Claude Code headless adapter only. |
 <!-- END:EVIDENCE-MATRIX -->
 
 ## Related records

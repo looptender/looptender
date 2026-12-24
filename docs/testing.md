@@ -2810,9 +2810,18 @@ script test suites in addition to the Go and continuity suites:
 - `python3 -m unittest scripts/upstream-canary-test.py` runs on Ubuntu Linux,
   verifying the upstream drift canary offline.
 
-Live GitHub release URL downloads, native `docker buildx` builds, live
-container runtime execution, and live upstream network probes remain separate
-from these offline CI checks.
+Live GitHub release URL downloads and live upstream network probes remain
+separate from these offline CI checks.
+
+The `Container` workflow (`.github/workflows/container.yml`) is separate and not
+a required check. It builds the container image natively on hosted
+`linux/amd64` and `linux/arm64` runners and runs
+`packaging/container/runtime-test.py` against it with a stand-in agent and no
+network, on pull requests that change `packaging/container`, weekly and by hand.
+Each run ends with a control: an image without `tini` must fail the reaping
+check and nothing else. [What it checks](../packaging/container/README.md#checks-in-a-real-container)
+is listed with the recipe. It does not cover a machine restart, a published
+image or a real provider.
 
 ## Fixture provenance
 

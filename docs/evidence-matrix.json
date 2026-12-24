@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedDate": "2026-12-19",
+  "updatedDate": "2026-12-24",
   "releaseReference": "v0.5.0",
   "tiers": [
     {
@@ -88,15 +88,15 @@
     {
       "id": "container",
       "name": "Container",
-      "tier": "tier-4",
-      "ciCoverage": "No container image build or CI job",
-      "installAndService": "Planned M2/M5 multi-architecture image with init/entrypoint; not yet built or published",
+      "tier": "tier-3",
+      "ciCoverage": "One scoped Container workflow, not a required check (ubuntu-24.04 linux/amd64 and ubuntu-24.04-arm linux/arm64): native image build and packaging/container/runtime-test.py, on recipe changes, weekly and by hand",
+      "installAndService": "Image built from the checkout, never published. With Docker and a stand-in agent: init reaping, docker stop within the grace period, continuation in a new container on the same volume, second container refused; reboot unverified",
       "lastLiveRunDate": "",
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "None recorded",
-      "verificationBoundary": "Planned target only; no published container image, entrypoint lifecycle check, CI run, or live walkthrough."
+      "versionsTested": "looptender main, Go 1.27.5, Debian bookworm-slim image, hosted Ubuntu 24.04 Docker",
+      "verificationBoundary": "Stand-in agent and no network only; the full Go suite does not run in the container. No published image, container restart across a reboot, real provider, or live walkthrough."
     }
   ],
   "entries": [
@@ -474,15 +474,123 @@
     },
     {
       "platformId": "container",
-      "agentId": "all-registered",
-      "agentName": "All registered adapters",
+      "agentId": "bb-claude",
+      "agentName": "BB thread · Claude Code",
       "tier": "tier-4",
       "lastLiveRunDate": "",
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "None recorded",
-      "verificationBoundary": "Planned M2/M5 target; no published container image, init/entrypoint verification, CI run, or live walkthrough."
+      "verificationBoundary": "Not run in a container; the Container workflow uses the Claude Code headless adapter only."
+    },
+    {
+      "platformId": "container",
+      "agentId": "bb-codex",
+      "agentName": "BB thread · Codex",
+      "tier": "tier-4",
+      "lastLiveRunDate": "",
+      "liveEvidenceLink": "",
+      "liveEvidenceLabel": "",
+      "fullWalkthroughPassed": false,
+      "versionsTested": "None recorded",
+      "verificationBoundary": "Not run in a container; the Container workflow uses the Claude Code headless adapter only."
+    },
+    {
+      "platformId": "container",
+      "agentId": "claude",
+      "agentName": "Claude Code headless",
+      "tier": "tier-3",
+      "lastLiveRunDate": "",
+      "liveEvidenceLink": "",
+      "liveEvidenceLabel": "",
+      "fullWalkthroughPassed": false,
+      "versionsTested": "looptender main, Go 1.27.5, Debian bookworm-slim image, hosted Ubuntu 24.04 Docker",
+      "verificationBoundary": "The scoped Container workflow runs this adapter with a stand-in agent and no network on linux/amd64 and linux/arm64; no real Claude Code, sign-in, published image, reboot, or live walkthrough."
+    },
+    {
+      "platformId": "container",
+      "agentId": "codex",
+      "agentName": "Codex headless",
+      "tier": "tier-4",
+      "lastLiveRunDate": "",
+      "liveEvidenceLink": "",
+      "liveEvidenceLabel": "",
+      "fullWalkthroughPassed": false,
+      "versionsTested": "None recorded",
+      "verificationBoundary": "Not run in a container; the Container workflow uses the Claude Code headless adapter only."
+    },
+    {
+      "platformId": "container",
+      "agentId": "cursor",
+      "agentName": "Grok Build (formerly Cursor) headless or ACP",
+      "tier": "tier-4",
+      "lastLiveRunDate": "",
+      "liveEvidenceLink": "",
+      "liveEvidenceLabel": "",
+      "fullWalkthroughPassed": false,
+      "versionsTested": "None recorded",
+      "verificationBoundary": "Not run in a container; the Container workflow uses the Claude Code headless adapter only."
+    },
+    {
+      "platformId": "container",
+      "agentId": "antigravity",
+      "agentName": "Antigravity ACP",
+      "tier": "tier-4",
+      "lastLiveRunDate": "",
+      "liveEvidenceLink": "",
+      "liveEvidenceLabel": "",
+      "fullWalkthroughPassed": false,
+      "versionsTested": "None recorded",
+      "verificationBoundary": "Not run in a container; the Container workflow uses the Claude Code headless adapter only."
+    },
+    {
+      "platformId": "container",
+      "agentId": "acp",
+      "agentName": "Generic ACP",
+      "tier": "tier-4",
+      "lastLiveRunDate": "",
+      "liveEvidenceLink": "",
+      "liveEvidenceLabel": "",
+      "fullWalkthroughPassed": false,
+      "versionsTested": "None recorded",
+      "verificationBoundary": "Not run in a container; the Container workflow uses the Claude Code headless adapter only."
+    },
+    {
+      "platformId": "container",
+      "agentId": "process",
+      "agentName": "Generic process",
+      "tier": "tier-4",
+      "lastLiveRunDate": "",
+      "liveEvidenceLink": "",
+      "liveEvidenceLabel": "",
+      "fullWalkthroughPassed": false,
+      "versionsTested": "None recorded",
+      "verificationBoundary": "Not run in a container; the Container workflow uses the Claude Code headless adapter only."
+    },
+    {
+      "platformId": "container",
+      "agentId": "sessionpipe",
+      "agentName": "Sessionpipe (observed)",
+      "tier": "tier-4",
+      "lastLiveRunDate": "",
+      "liveEvidenceLink": "",
+      "liveEvidenceLabel": "",
+      "fullWalkthroughPassed": false,
+      "versionsTested": "None recorded",
+      "verificationBoundary": "Not run in a container; the Container workflow uses the Claude Code headless adapter only."
+    },
+    {
+      "platformId": "container",
+      "agentId": "custom",
+      "agentName": "Agent defined in configuration",
+      "tier": "tier-4",
+      "lastLiveRunDate": "",
+      "liveEvidenceLink": "",
+      "liveEvidenceLabel": "",
+      "fullWalkthroughPassed": false,
+      "versionsTested": "None recorded",
+      "verificationBoundary": "Not run in a container; the Container workflow uses the Claude Code headless adapter only."
     }
   ]
 }

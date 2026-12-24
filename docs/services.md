@@ -160,7 +160,7 @@ Fixture tests and `linux/arm64` cross-compilation cover unit rendering, `root`/c
 
 ## Container image (unreleased source)
 
-For container deployments, [packaging/container/README.md](../packaging/container/README.md) documents the non-root (`10001:10001`), multi-architecture (`linux/amd64`, `linux/arm64`) image recipe (`packaging/container/Containerfile`) with `tini` PID-1 init and a `umask 077` fail-closed POSIX entrypoint (`packaging/container/entrypoint.sh`). Static `Containerfile` checks, `CGO_ENABLED=0` cross-builds, and offline POSIX entrypoint fixtures are verified (including in Ubuntu Linux CI); native `docker buildx` builds and live container runtime execution remain unverified.
+For container deployments, [packaging/container/README.md](../packaging/container/README.md) documents the non-root (`10001:10001`), multi-architecture (`linux/amd64`, `linux/arm64`) image recipe (`packaging/container/Containerfile`) with `tini` PID-1 init and a `umask 077` fail-closed POSIX entrypoint (`packaging/container/entrypoint.sh`). CI builds and runs it natively on both architectures with a stand-in agent: `docker stop` ends supervision within the grace period, a new container on the same volume continues the loop, and a second one is refused. A machine restart, a published image and a real provider remain unverified.
 
 ## macOS LaunchAgents
 
