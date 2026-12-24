@@ -492,7 +492,23 @@ The mark is a person's statement that the default login (`~/.claude`) is signed 
 
 Usage that a route or BB thread records on the default login is listed under the marked account in `accounts use` and Studio, labelled as the default login as stated, not checked.
 
-Drift cannot be proven without reading login metadata. The default login's files (`~/.claude.json`, `.credentials.json`, the keychain item) are rewritten on every token refresh and often in between, so neither a modification time nor a size tells a new sign-in from a refresh. Looptender does not read login content to decide anything, so a stale mark stays until a person changes or clears it. A possible follow-up, not built: a hint when the default login's readings and the marked account's, taken close together, disagree ([#1079](https://github.com/looptender/looptender/issues/1079)).
+Drift cannot be proven without reading login metadata. The default login's files (`~/.claude.json`, `.credentials.json`, the keychain item) are rewritten on every token refresh and often in between, so neither a modification time nor a size tells a new sign-in from a refresh. Looptender does not read login content to decide anything, so a stale mark stays until a person changes or clears it. What the router can do is say when its own readings make the mark doubtful.
+
+#### When the readings disagree
+
+`router status` adds "readings disagree, check the default login mark" to the marked account's line (`readingsDisagree` under that account's `defaultLogin` in `--json`) when the latest readings of the default login and of the marked account differ too much to be one subscription. Two readings are compared only when all of these hold:
+
+- they are of the same window (five-hour or seven-day), and not a window for one model;
+- they were recorded at most 2 minutes apart;
+- both give a reset time, and neither reset has passed.
+
+They disagree when the used shares are at least 30 percentage points apart in either window.
+
+**What the numbers rest on.** They are reasoned, not measured: no real account's readings were used. Two readings of one subscription should differ only by what was used between them. The router records a reading when the answer ends, although the provider sent it when the answer began, so a long answer's reading can be older than its recorded time by the length of that answer. With a 10-minute answer and the 2-minute interval, a false hint needs 30 points used in about 12 minutes, which is a whole five-hour window in about 40 minutes. The seven-day window moves far more slowly.
+
+**What it misses.** The choice is to miss a disagreement rather than report a false one. Nothing is said when the two subscriptions happen to be at similar use, when one of them has no reading, or when their latest readings are further apart in time. Only the latest readings are kept, so the hint can come and go as either side is used, and it ends at the reset. Differing reset times alone are not reported. If the provider resets a window early between the two readings, the hint can be wrong until either is read again.
+
+It is a hint only: it makes no request, reads no login or account identifier, and never changes routing, the mark or an account. The account's row in Studio does not show it yet ([#1079](https://github.com/looptender/looptender/issues/1079)).
 
 ### The idle-subscription problem
 
