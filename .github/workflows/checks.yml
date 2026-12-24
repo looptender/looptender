@@ -563,6 +563,9 @@ jobs:
       - name: Verify native headless runner lifecycle and owned cancellation
         if: steps.scope.outputs.scope != 'docs'
         run: go test -race -v ./internal/adapter/runner -count=1
+      - name: Verify that a batch file gets each argument exactly and runs nothing else on Windows
+        if: steps.scope.outputs.scope != 'docs'
+        run: python scripts/ci-go-test-ran.py go test -race -v ./internal/winbatch -count=1
       - name: Verify the full Cursor admission primitive on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -race -v ./internal/lock/admission -count=1
