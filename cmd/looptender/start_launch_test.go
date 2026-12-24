@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -16,23 +17,28 @@ func TestBackgroundLaunchPerPlatform(t *testing.T) {
 	found := func(name string) (string, error) { return "/example/bin/" + name, nil }
 	missing := func(string) (string, error) { return "", errors.New("not found") }
 	child := []string{"/example/looptender", "__start-background", "-c", "/example/looptender.yaml"}
-	p, ok := backgroundLaunch("darwin", found, "dev.looptender.loop.example", child, 501, "/example/state")
-	plist, script := "/example/state/launch-dev.looptender.loop.example.plist", "/example/state/launch-dev.looptender.loop.example.sh"
-	if !ok || p.Kind != "launchd" || p.Target != "user/501/dev.looptender.loop.example" ||
-		!reflect.DeepEqual(p.Argv, []string{"/example/bin/launchctl", "bootstrap", "user/501", plist}) || len(p.Files) != 2 {
-		t.Fatalf("%+v", p)
-	}
-	for _, want := range []string{"<key>Label</key><string>dev.looptender.loop.example</string>", "<key>LimitLoadToSessionType</key><string>Background</string>",
-		"<key>RunAtLoad</key><true/>", "<key>KeepAlive</key><false/>", "<string>/bin/sh</string><string>" + script + "</string>"} {
-		if !strings.Contains(string(p.Files[plist]), want) {
-			t.Fatalf("plist lacks %s: %s", want, p.Files[plist])
+	t.Run("launchd", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("documented in docs/services.md: background services are not supported on Windows")
 		}
-	}
-	if s := string(p.Files[script]); !strings.Contains(s, "'/example/looptender' '__start-background' '-c' '/example/looptender.yaml'\n") ||
-		!strings.HasSuffix(s, "rm -f '"+plist+"' '"+script+"'\nexec '/example/bin/launchctl' bootout 'user/501/dev.looptender.loop.example'\n") {
-		t.Fatalf("script: %s", s)
-	}
-	p, ok = backgroundLaunch("linux", found, "looptender-example", child, 1000, "/example/state")
+		p, ok := backgroundLaunch("darwin", found, "dev.looptender.loop.example", child, 501, "/example/state")
+		plist, script := "/example/state/launch-dev.looptender.loop.example.plist", "/example/state/launch-dev.looptender.loop.example.sh"
+		if !ok || p.Kind != "launchd" || p.Target != "user/501/dev.looptender.loop.example" ||
+			!reflect.DeepEqual(p.Argv, []string{"/example/bin/launchctl", "bootstrap", "user/501", plist}) || len(p.Files) != 2 {
+			t.Fatalf("%+v", p)
+		}
+		for _, want := range []string{"<key>Label</key><string>dev.looptender.loop.example</string>", "<key>LimitLoadToSessionType</key><string>Background</string>",
+			"<key>RunAtLoad</key><true/>", "<key>KeepAlive</key><false/>", "<string>/bin/sh</string><string>" + script + "</string>"} {
+			if !strings.Contains(string(p.Files[plist]), want) {
+				t.Fatalf("plist lacks %s: %s", want, p.Files[plist])
+			}
+		}
+		if s := string(p.Files[script]); !strings.Contains(s, "'/example/looptender' '__start-background' '-c' '/example/looptender.yaml'\n") ||
+			!strings.HasSuffix(s, "rm -f '"+plist+"' '"+script+"'\nexec '/example/bin/launchctl' bootout 'user/501/dev.looptender.loop.example'\n") {
+			t.Fatalf("script: %s", s)
+		}
+	})
+	p, ok := backgroundLaunch("linux", found, "looptender-example", child, 1000, "/example/state")
 	if !ok || p.Kind != "systemd" || !reflect.DeepEqual(p.Argv, append([]string{"/example/bin/systemd-run", "--user", "--unit", "looptender-example", "--collect", "--quiet", "--"}, child...)) {
 		t.Fatalf("%+v", p)
 	}

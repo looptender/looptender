@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -297,6 +298,9 @@ func TestStudioApprovalsLocalClaimLifecycleWithPresence(t *testing.T) {
 	})
 	if conf.Result == nil || conf.Result.Outcome != "refused" || !strings.Contains(conf.Result.Text, "not installed") {
 		t.Fatalf("confirm after presence disappeared must fail closed: %+v", conf)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/operations.md: local claim enrollment is for macOS and Linux")
 	}
 
 	w.h.changes.presence = studioFakePresence{available: true, ok: true, asked: &asked}

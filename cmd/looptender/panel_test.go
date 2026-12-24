@@ -424,6 +424,9 @@ func TestPanelFilesHoldNoSecretAndArePrivate(t *testing.T) {
 }
 
 func TestPanelIsFoundByItsLockNotItsRecord(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/dock.md: looptender panel does not start on Windows")
+	}
 	dir, rec, _ := panelServeInProcess(t, time.Hour)
 	record := filepath.Join(dir, panelRecordName)
 	status := func() (int, string) {
@@ -470,6 +473,9 @@ func TestPanelIsFoundByItsLockNotItsRecord(t *testing.T) {
 }
 
 func TestPanelWithNoServerClearsLeftoversAndSaysNotAnswering(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/dock.md: looptender panel does not start on Windows")
+	}
 	dir, err := panelDirectory(filepath.Join(panelShortDir(t), "panel"))
 	if err != nil {
 		t.Fatal(err)
@@ -1623,6 +1629,9 @@ func panelStoppedWithin(t *testing.T, done chan int, what string) {
 }
 
 func TestPanelStatusAndListReportTheOldLocationAndStopRetiresIt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/dock.md: looptender panel does not start on Windows")
+	}
 	registryDir, legacy, _ := panelTwoLocations(t)
 	done := panelServeAt(t, legacy, registryDir)
 	notice := "A panel started by an earlier build is running at " + legacy + "; looptender panel stop ends it."
@@ -1688,6 +1697,9 @@ func TestPanelStatusAndListReportTheOldLocationAndStopRetiresIt(t *testing.T) {
 }
 
 func TestPanelOpeningRetiresTheOldLocation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/dock.md: looptender panel does not start on Windows")
+	}
 	registryDir, legacy, current := panelTwoLocations(t)
 	old := panelServeAt(t, legacy, registryDir)
 	dir, err := panelDirectory("")
