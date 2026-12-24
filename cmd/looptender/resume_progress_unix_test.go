@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -384,6 +385,30 @@ func TestRegisteredResumeRenewsTheProgressLimitForAPersonOnly(t *testing.T) {
 			f.run("tick")
 			if held := ctlOf(t, f).AwaitingUser; held == tc.renewed {
 				t.Fatalf("held after the next check: %t", held)
+			}
+		})
+	}
+}
+
+func TestClientPrepareResumeSaysWhatItsResumeDoesToTheProgressLimit(t *testing.T) {
+	for name, agent := range map[string]bool{"a person's terminal": false, "a terminal under an agent": true} {
+		t.Run(name, func(t *testing.T) {
+			dir, _, entry, _, _ := spentLoop(t)
+			withReplyChain(t, agent)
+			before := progressBytes(t, entry.StateDir)
+			text, ticket := prepareResumeText(t, dir, entry.ID)
+			if !strings.Contains(text, resumeLimitsText(runtime.GOOS, "1 h", !agent)) {
+				t.Fatalf("review: %s", text)
+			}
+			if progressBytes(t, entry.StateDir) != before {
+				t.Fatal("preparing changed the limit")
+			}
+			var out, errs bytes.Buffer
+			if code := run(context.Background(), []string{"client", "resume", "--directory", dir, "--id", entry.ID, "--ticket", ticket}, &out, &errs); code != exitOK {
+				t.Fatalf("resume: %d %s %s", code, out.String(), errs.String())
+			}
+			if renewed := progressBytes(t, entry.StateDir) != before; renewed == agent {
+				t.Fatalf("renewed %t under an agent %t", renewed, agent)
 			}
 		})
 	}
