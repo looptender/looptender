@@ -20,7 +20,8 @@ Text output starts with a verdict line after the header: `verdict: ready to star
 - Where a BB thread works (v0.3.0): `agent.<id>.workspace` compares the working directory BB reports for a verified thread with the loop's `progress.repositories` and every worktree registered in them (`git worktree list --porcelain`, read-only). It is `ok` when the directory is inside one, `warning` when it is outside all of them, and `unavailable` with no progress repositories, an unverified thread, offline mode, or a repository whose worktrees cannot be listed. It only warns and never changes the exit status: an agent may work somewhere else on purpose. The warning catches a thread whose BB environment is a checkout of a different repository, so its work is invisible to progress detection. Paths are compared internally and never printed. Limitation: the comparison is case-sensitive after resolving symbolic links, so on a case-insensitive disk (the macOS default) a BB path and a configured path that spell the same folder with different letter case give a false `warning`.
 - Explicit headless account-directory overrides for existence and absolute paths. Account directory values and all other environment values are withheld. Directory existence does not verify credentials, subscription identity, or independent quota. Inherited account selection is reported as unverified.
 - Billing variables a headless Claude Code or Codex turn would inherit: `agent.<target>.environment.<name>`, an `ok` notice for a Claude Code variable Looptender removes, a warning for a Codex key, and a routing notice for `ANTHROPIC_BASE_URL`, from the running supervisor's recorded names when it answers, names only ([details](#billing-variables-a-headless-turn-would-inherit)).
-- Whether a headless Claude Code coordinator's allow-list covers the looptender commands in its wake policy: `agent.<target>.allow_list` ([details](#coordinator-allow-list-unreleased)).
+- Whether a headless Claude Code or Codex route has a permission to edit files: `agent.<target>.permission` ([details](#permission-to-edit-files-unreleased)).
+- Whether a headless route's agent can run the looptender commands in the wake policy: `agent.<target>.allow_list` for Claude Code ([details](#allow-list-for-looptender-commands-unreleased)) and `agent.<target>.completion` for Codex ([details](#codex-and-looptender-complete-unreleased)).
 - Whether new sessions on a headless Codex route are given the loop's request folder, which they need to ask for a person or say the loop is finished: `agent.<target>.request_folder` ([details](native-lanes.md#the-request-folder-of-a-codex-loop-unreleased), unreleased). It warns when the folder is withheld or the route sets the read-only sandbox. It reads the configuration and the folder, and does not ask Codex.
 - The recorded active target and quota group, current control state, and last completed tick. A missing or disabled active fallback is an error. Status history is not read from agent transcripts.
 - On Linux hosts with a recorded systemd user service (unreleased source), `service.boot_start` checks whether the unit is enabled and login lingering is on ([details](#linux-boot-start-and-lingering-unreleased-source)).
@@ -42,19 +43,44 @@ JSON has `schemaVersion: 1`, `version` (this doctor's binary), `checkedAt`, `sta
 
 For a headless Claude Code, Codex, Grok Build or Antigravity route whose working directory is missing or is not a directory, `agent.<target>.workdir` is an `error`, and doctor does not run the CLI there: its version and login checks are `unavailable`. Doctor never creates the directory. Before this check, the version check alone failed and did not say why.
 
-## Coordinator allow-list (unreleased)
+## Permission to edit files (unreleased)
 
-A wake policy tells the agent to run looptender by the program's path, for example `/opt/example/bin/looptender complete -c ...`. A Claude Code rule for the bare name, `Bash(looptender:*)`, does not match that, so the command can be refused. For each Claude Code route of a coordinator, `agent.<target>.allow_list` compares `--allowedTools` and `--disallowedTools` in the route's `extra_args` with the commands in the wake policy: `complete`, `await-user` and `cortex recall`. A loop is a coordinator here when its configuration has `lanes_own_folders_only: true`, which `init --role coordinator` writes, or its native lanes are on. The recorded role is a display label and is not read, so a coordinator set up by hand with neither is not checked.
+A headless turn cannot ask a person for permission. For each headless Claude Code or Codex route, `agent.<target>.permission` says whether the route has a setting that lets its agent change files. It is a warning, never an error, and the verdict line counts it.
+
+| Status | When |
+| --- | --- |
+| `ok` | The route sets a permission mode or sandbox that can allow edits, or an `--allowedTools` rule for them. For Claude Code, also when the account folder's `settings.json` has such a mode or rule |
+| `warning` | Nothing doctor read allows edits, the mode is `default`, `manual`, `plan` or `dontAsk` with no rule for edits, the sandbox is `read-only`, or a deny or ask rule names edits. The fix names the setting a person can add |
+| `unavailable` | The route passes `--settings`, or a Codex route sets no sandbox but has `extra_args` |
+
+What a warning does not know:
+
+- **Claude Code.** Doctor reads `permissions` in the `settings.json` of the account folder the route names, the same file as for [route billing](#route-billing), and prints no rule from it. A route that names no account folder uses the default login, whose settings are not read. Project and managed settings are not read either. Any of these can allow edits.
+- **Codex.** Its `config.toml` is not read and can set a sandbox.
+
+An `ok` means the setting is there. Neither program was asked what it allows. To add a permission, see [let a headless agent edit files](setup.md#let-a-headless-agent-edit-files).
+
+## Codex and `looptender complete` (unreleased)
+
+`agent.<target>.completion` warns that a Codex route's sandbox is expected to refuse `looptender complete`, because the command writes to the loop's state folder. No setting is offered: a writable state folder would also let the agent change the loop's stops, pauses and holds. A person [completes the loop](setup.md#let-the-agent-mark-the-task-complete) instead.
+
+There is no check for `sandbox: danger-full-access`. It is `unavailable` when the route sets no sandbox but has `extra_args`, or when the state folder is inside a folder the route may write. The refusal has not been checked with a real Codex loop.
+
+## Allow-list for looptender commands (unreleased)
+
+A wake policy tells the agent to run looptender by the program's path, for example `/opt/example/bin/looptender complete -c ...`. A Claude Code rule for the bare name, `Bash(looptender:*)`, does not match that, so the command can be refused. If `complete` is refused, a finished loop keeps sending turns. For each headless Claude Code route, `agent.<target>.allow_list` compares two sets of rules with the commands in the wake policy (`complete`, `await-user` and `cortex recall`): `--allowedTools` and `--disallowedTools` in the route's `extra_args`, and the allow, ask and deny rules in the `settings.json` of the account folder the route names.
+
+For a coordinator the fix names one rule for every looptender command, as `init --role coordinator` writes; for any other loop it names one rule for each missing command. A loop counts as a coordinator here when its configuration has `lanes_own_folders_only: true` or its native lanes are on.
 
 | Status | When |
 | --- | --- |
 | `ok` | Every command is covered, or the permission mode is `bypassPermissions` |
-| `warning` | A command is not covered, or a deny rule refuses it. The fix names the rule a person can add |
+| `warning` | A command is not covered, or a deny rule, or an ask rule in the account folder, refuses it. The fix names the rule a person can add |
 | `unavailable` | It could not be checked: an entry that might apply has a form looptender does not understand, the prompt does not hold the generated wake policy, the mode is `auto`, the route passes `--settings`, or the system is Windows |
 
 It reads the rule forms in [Claude Code's permission documentation](https://code.claude.com/docs/en/permissions): `Bash`, `Bash(command)`, a `*` anywhere, and `:*` at the end. An entry with a backslash, `$` or `~`, or with quotes that do not match the command as written, is not guessed at when it could name the program.
 
-Limits: the rules are compared as text and Claude Code is not asked. Its documentation does not say how quotes in a command are treated, so a rule counts when it matches the command with or without the quotes around the path. Claude Code's own settings files can hold rules too and are not read, so a warning can be wrong when the rule is there. The check only informs: it never changes an allow-list, a permission, `PATH` or the configuration, and it does not change doctor's exit status.
+Limits: the rules are compared as text and Claude Code is not asked. Its documentation does not say how quotes in a command are treated, so a rule counts when it matches the command with or without the quotes around the path. Project and managed settings can hold rules too and are not read, nor are the default login's settings when the route names no account folder, so a warning can be wrong when the rule is there. The check only informs: it never changes an allow-list, a permission, `PATH` or the configuration, and it does not change doctor's exit status.
 
 ## Grok Build diagnostics
 

@@ -190,6 +190,7 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	if o.succeeds != "" {
 		r.Limitations = append(r.Limitations, successionFreshText)
 	}
+	r.Limitations = append(r.Limitations, headlessNotices(cfg.Loop.Agent)...)
 	if o.agent == "cursor" {
 		r.Limitations = append(r.Limitations, initCursorNotice)
 	}

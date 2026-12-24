@@ -62,6 +62,53 @@ import explicitly. These checks are not a universal file-I/O deadline or an
 immutable snapshot against another process editing a regular file in place.
 No background reader, automatic splitting or input-file rewrite is performed.
 
+### Let a headless agent edit files
+
+A headless Claude Code or Codex turn cannot stop to ask you for permission. Setup writes no permission setting of its own, so unless the account's own settings allow edits, Claude Code refuses them and Codex runs read-only. The loop then keeps sending turns that change nothing. In unreleased builds, `doctor` warns about each headless route with no such permission ([what it checks](diagnostics.md#permission-to-edit-files-unreleased)).
+
+To allow edits in the project, add one line to the agent's block in `looptender.yaml` before you start:
+
+```yaml
+loop:
+    claude:
+        permission_mode: acceptEdits
+```
+
+```yaml
+loop:
+    codex:
+        sandbox: workspace-write
+```
+
+- **Commits and other commands.** `acceptEdits` covers file edits, not every shell command. Codex's `workspace-write` keeps `.git` read-only, so the agent cannot commit.
+- **Marking the task complete.** These settings do not cover it: see [let the agent mark the task complete](#let-the-agent-mark-the-task-complete).
+- **Fallbacks.** `fallbacks add` does not copy the setting. Add it to each fallback that should be able to edit.
+
+In unreleased builds, setup's plan says when no permission is set, and `fallbacks add` warns when the first route has a setting the new fallback lacks.
+
+### Let the agent mark the task complete
+
+The agent runs `looptender complete` itself when the work is done. If the command is refused, the loop does not know the task is finished and keeps sending turns, up to any send limit or deadline.
+
+**Claude Code.** `acceptEdits` approves file edits and a few file commands such as `mkdir` and `mv`. Any other command outside Claude Code's read-only set needs an allow rule ([permission modes](https://code.claude.com/docs/en/permission-modes), read 2026-12-24). Add rules for the three looptender commands the wake policy names, with the full path of your looptender:
+
+```yaml
+loop:
+    claude:
+        permission_mode: acceptEdits
+        extra_args: ["--allowedTools", "Bash(/opt/example/bin/looptender complete:*),Bash(/opt/example/bin/looptender await-user:*),Bash(/opt/example/bin/looptender cortex recall:*)"]
+```
+
+- In unreleased builds, setup and `doctor` print these rules with your path filled in. Neither adds them.
+- A rule for the bare name `looptender` does not match, because the agent runs the program by its path.
+- If the path contains a space or another character a rule cannot name, install looptender at a path without one.
+- With `extra_args` set, `doctor` no longer checks the route's login. To keep that check, put the rules in `permissions.allow` in the account folder's `settings.json` instead.
+- The rules follow Claude Code's documentation. No live Claude Code turn has been checked with them.
+
+**Codex.** There is no setting to add. `workspace-write` lets a command write in the project and temporary folders, and `complete` writes to the loop's state folder, which setup puts elsewhere. On macOS, Codex's own sandbox [refused `await-user`](design/codex-lane-git.md#a-codex-coordinator), which takes the same lock. Whether a real Codex loop is refused in the same way, and what it does next, is not known.
+
+Check the work and run `looptender complete` yourself, and set `--max-sends` or `--deadline` so the loop cannot run on. Do not make the state folder writable for the agent: it also holds the loop's stops, pauses and holds.
+
 ### Standing wake policy
 
 The guidance above the `Task:` line in a generated `prompt.md` (how to plan, delegate, finish, and ask for a person) is the standing wake policy. It can come from the looptender build instead of the file: then each wake sends the running build's current wording, followed by the text after the file's `Task:` line, and a loop gets newer guidance from its next wake after an upgrade without anyone editing its files. A wake never rewrites the file.
@@ -169,7 +216,7 @@ What a route from the standard list inherits from the loop (`--routes standard`)
 
 A native lane never gets the coordinator's writable folders. The profile writes `loop.lanes_own_folders_only: true`, so a Claude Code lane drops every `--add-dir`, and each of the two wildcard lane-handoff rules is narrowed to the lane's own `out/` folder; the rest of `--allowedTools` stays as written. On a Codex route a lane never gets `writable_roots` or the network setting. The role itself is not written to the configuration. The Windows form of the lane handoff rules is unverified.
 
-`doctor` compares a Claude Code coordinator's allow-list with the looptender commands in its wake policy: see [the coordinator allow-list](diagnostics.md#coordinator-allow-list-unreleased).
+`doctor` compares each Claude Code route's allow-list with the looptender commands in the loop's wake policy: see [the allow-list check](diagnostics.md#allow-list-for-looptender-commands-unreleased).
 
 **Idle spacing in a new setup (v0.4.0).** `init` writes `progress.idle_spacing: {first: 10m, max: 50m}` into the configuration of a new loop, for every target it wakes: an idle session whose last wake changed nothing looptender can see is then woken after 10, 20 and 40 minutes and every 50 minutes after that, instead of at every check. See [spacing idle wakes that changed nothing](configuration.md#spacing-idle-wakes-that-changed-nothing). The plan says so before anything is written, in `--dry-run` too, and the written file carries a comment beside it. Three things to know:
 
