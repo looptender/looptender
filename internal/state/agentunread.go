@@ -44,7 +44,7 @@ func LoadAgentUnread(dir string) (*AgentUnread, error) {
 
 func SaveAgentUnread(dir string, u *AgentUnread) error {
 	if u == nil {
-		err := os.Remove(filepath.Join(dir, AgentUnreadName))
+		err := snapshot.Remove(filepath.Join(dir, AgentUnreadName))
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}

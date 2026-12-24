@@ -49,7 +49,7 @@ func SaveAgreementSent(dir, revision string) error {
 		return nil
 	}
 	if revision == "" {
-		if err := os.Remove(filepath.Join(dir, AgreementSentName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := snapshot.Remove(filepath.Join(dir, AgreementSentName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return ErrAgreementSent
 		}
 		return nil

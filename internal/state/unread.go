@@ -63,7 +63,7 @@ func LoadUnread(dir string) (*UnreadRecord, error) {
 func SaveUnread(dir string, r *UnreadRecord) error {
 	path := filepath.Join(dir, UnreadName)
 	if r == nil {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := snapshot.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		return nil
