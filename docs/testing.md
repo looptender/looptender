@@ -596,9 +596,37 @@ The same holds for `-p`, which it never passes because that could start a turn.
 These runs get only `PATH`, a scratch home and account folder, and an endpoint
 address on the loopback interface where nothing should listen, so they have no
 login and call no model. They show that the parser accepts a flag, not that
-Claude Code enforces it. A version outside the recorded ones is still drift;
-the [device check](#the-real-claude-code-against-a-fake-endpoint) decides
-whether it can be added.
+Claude Code enforces it.
+
+**What opens the issue (unreleased, #1360).** A new Claude Code comes out almost
+daily, so a newer version alone does not need a person:
+
+| Finding | Summary | Issue |
+| --- | --- | --- |
+| The published version is recorded | `ok` | Not opened, not held open |
+| It is newer than every recorded version | `newer`: "newer than recorded, not tested" | Not opened, not held open |
+| It is older than the newest recorded version and not recorded, or cannot be read as three numbers | `drift` | Opened or held open |
+| A flag is refused or cannot be told, the schema changed, or a contract failed, did not build or matched no test | `drift` | Opened or held open |
+| A check could not run | `unavailable` | Left as it is |
+| The same check could not run in the previous run on that branch either | "could not run twice in a row" | Opened or held open |
+
+"Newer" is never "tested". The recorded list, `doctor` and `adapter check` stay as
+they are until the [device check](#the-real-claude-code-against-a-fake-endpoint)
+passes on that version. If the flags were checked on another version than the
+published one, or the contracts did not run, a newer version counts as
+`unavailable`. Each run keeps its report as an artifact for 14 days, and the next
+one reads it. Without one, the summary says there is no report to compare with.
+
+**Building before testing (unreleased, #1360).** The canary builds each contract's
+tests first, with a limit of its own, and then runs them within 120 seconds. On
+2026-12-24 the [scheduled run](https://github.com/looptender/looptender/actions/runs/51599732362)
+on `da0cf3be` ran out of those 120 seconds. That commit had just changed `go.sum`,
+so the run restored a Go cache warmed before the change and compiled the updated
+modules inside the limit. The report gives the build and run time of each contract.
+
+**Manual runs.** A manual run writes to the issue only from `main` and only with
+`sync_issue` ticked. On any other branch it never does, and it cannot cancel a run
+on `main`.
 
 The registry schema and offline contracts passed. The [ACP fixture](../internal/adapter/conformance/acp_generic_test.go)
 exchanges `initialize` with a stand-in. The upstream checks used help for
