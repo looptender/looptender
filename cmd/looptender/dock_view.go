@@ -1504,14 +1504,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			l.Detail = "A connectivity check found the network down " + dockAgo(now, st.State.NetworkDownSince) + ", and no connectivity check since has found it back. Work that needs the network waits until one does."
 		case l.LimitWait != nil && !l.LimitWait.Passed:
 			l.State, l.Phrase, l.Detail = "waiting_on_limit", "Waiting for a limit to reset", "A check recorded a provider usage limit with no other route able to take over. The loop is not held and keeps checking."
-			switch l.LimitWait.Told {
-			case "no_report_section":
-				l.Detail += " Nobody was told: the loop had no report section when the wait was recorded. Adding a route that can take over would let it continue before the reset."
-			case "not_subscribed":
-				l.Detail += " Nobody was told: limit_wait was not among the reported events."
-			case "report_failed":
-				l.Detail += " Its limit_wait report failed; delivery is not confirmed."
-			}
+			l.Detail += l.LimitWait.untold()
 		case l.UsageLimit != nil && !l.UsageLimit.ResetPassed:
 			u := l.UsageLimit
 			l.State, l.Phrase = "waiting_on_limit", "Waiting for a limit to reset"
@@ -2854,4 +2847,19 @@ func dockCurrentRouteAccount(entries []dockChainEntry) *observedAccount {
 		return entries[0].ObservedAccount
 	}
 	return nil
+}
+
+func (w *dockLimitWait) untold() string {
+	if w == nil || w.Passed {
+		return ""
+	}
+	switch w.Told {
+	case "no_report_section":
+		return " Nobody was told: the loop had no report section when the wait was recorded. Adding a route that can take over would let it continue before the reset."
+	case "not_subscribed":
+		return " Nobody was told: limit_wait was not among the reported events."
+	case "report_failed":
+		return " Its limit_wait report failed; delivery is not confirmed."
+	}
+	return ""
 }
