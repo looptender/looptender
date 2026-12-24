@@ -739,7 +739,7 @@ loop:
 
 ## network
 
-The connectivity check made before an error re-prompt, a handoff, a stall nudge and fallback probes, among the situations listed under network outages. See [network outages](operations.md#network-outages).
+The connectivity check made before an idle wake (unreleased), an error re-prompt, a handoff, a stall nudge and fallback probes, among the situations listed under network outages. See [network outages](operations.md#network-outages).
 
 | Field | Default | Meaning |
 | --- | --- | --- |

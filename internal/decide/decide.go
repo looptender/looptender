@@ -564,12 +564,21 @@ func decideRules(in Input) Decision {
 			if o.IdleUsageLimit {
 				asIdle.Obs.State = Idle
 			}
+			asIdle.NetworkDown = false
 			if d, wake := childrenWake(asIdle); wake {
 				if !o.IdleUsageLimit {
+					if in.NetworkDown {
+						return none(NetworkDownReason)
+					}
 					return d
 				}
 			} else if in.AssignmentReady <= 0 || !idle || o.ChildrenUnverified {
-				if in.AssignmentReady <= 0 && laneSlotsWake(in) {
+				online := in
+				online.NetworkDown = false
+				if in.AssignmentReady <= 0 && laneSlotsWake(online) {
+					if in.NetworkDown {
+						return none(NetworkDownReason)
+					}
 					return Decision{Action: Wake, Reason: LaneSlotsWakeReason, LaneSlotsWake: true}
 				}
 				return none("child work running")
