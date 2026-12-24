@@ -102,6 +102,7 @@ func TestCortexIndexProposeReadsTheUsageLogAndWritesNothing(t *testing.T) {
 		"lines kept: not_marked_reference_or_fact=1",
 		"proposal 1 promote\n  add one line\n    evidence: opened in 5 distinct sessions in the last 30 days",
 		"proposal 2 demote\n  remove one line\n    evidence: not opened since 2030-04-",
+		"add to the note's front matter: left_out_of_index: <short reason>",
 		"limits of this evidence:",
 		"nothing was written",
 	} {

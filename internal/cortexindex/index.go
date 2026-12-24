@@ -35,20 +35,27 @@ const (
 	FindingSameName           = "same_name"
 	FindingSameText           = "same_text"
 	FindingIndexOverLimit     = "index_over_limit"
+	FindingLeftOutIndexed     = "left_out_but_indexed"
+	FindingLeftOutRule        = "left_out_rule"
+	FindingLeftOutUnreadable  = "left_out_unreadable"
 
-	ActionFixOrRemoveLine = "fix_link_or_remove_index_line"
-	ActionFixLink         = "fix_link"
-	ActionRemoveLine      = "remove_index_line"
-	ActionRepointLine     = "repoint_index_line"
-	ActionAddLine         = "add_index_line"
-	ActionMergeSupersede  = "merge_by_supersession"
-	ActionShortenIndex    = "shorten_index"
-	TargetPresent         = "present"
-	TargetMissing         = "missing"
-	TargetNotChecked      = "not_checked"
+	ActionFixOrRemoveLine   = "fix_link_or_remove_index_line"
+	ActionFixLink           = "fix_link"
+	ActionRemoveLine        = "remove_index_line"
+	ActionRepointLine       = "repoint_index_line"
+	ActionAddLine           = "add_index_line"
+	ActionMergeSupersede    = "merge_by_supersession"
+	ActionShortenIndex      = "shorten_index"
+	ActionRemoveLineOrMark  = "remove_index_line_or_mark"
+	ActionRemoveMark        = "remove_mark"
+	ActionAddLineRemoveMark = "add_index_line_and_remove_mark"
+	ActionFixMark           = "fix_mark"
+	TargetPresent           = "present"
+	TargetMissing           = "missing"
+	TargetNotChecked        = "not_checked"
 )
 
-var FindingKinds = []string{FindingMissingTarget, FindingDuplicateIndexLine, FindingSupersededIndexed, FindingUnindexedNote, FindingSameName, FindingSameText, FindingIndexOverLimit}
+var FindingKinds = []string{FindingMissingTarget, FindingDuplicateIndexLine, FindingSupersededIndexed, FindingUnindexedNote, FindingSameName, FindingSameText, FindingIndexOverLimit, FindingLeftOutIndexed, FindingLeftOutRule, FindingLeftOutUnreadable}
 
 var (
 	markdownLink = regexp.MustCompile(`\[([^\]]*)\]\(([^)\s]+)\)`)
@@ -71,6 +78,7 @@ type Input struct {
 	Index        []byte
 	Files        []File
 	Supersession []Supersession
+	LeftOut      []LeftOut
 	Stat         func(rel string) string
 }
 
@@ -103,6 +111,8 @@ type Report struct {
 	Notes             int            `json:"notes"`
 	SkippedPinned     int            `json:"skippedPinned"`
 	SkippedSuperseded int            `json:"skippedSuperseded"`
+	LeftOut           int            `json:"leftOut"`
+	LeftOutNotes      []LeftOutNote  `json:"leftOutNotes,omitempty"`
 	Counts            map[string]int `json:"counts"`
 	Findings          []Finding      `json:"findings"`
 }
@@ -253,6 +263,7 @@ func Check(in Input) Report {
 		r.Findings = append(r.Findings, f)
 	}
 
+	leftOut := r.checkLeftOut(in.LeftOut, byPath, indexed)
 	for _, n := range notes {
 		if !n.topLevel || n.description == "" {
 			continue
@@ -262,6 +273,9 @@ func Check(in Input) Report {
 		}
 		if _, ok := superseded[n.path]; ok {
 			r.SkippedSuperseded++
+			continue
+		}
+		if leftOut[n.path] {
 			continue
 		}
 		r.Findings = append(r.Findings, Finding{Kind: FindingUnindexedNote, Action: ActionAddLine, Target: n.path, Paths: []string{n.path},
