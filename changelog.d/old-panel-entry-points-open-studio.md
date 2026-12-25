@@ -1,1 +1,0 @@
-- Open Studio from `looptender panel` and the macOS menu’s **Open in Studio** and **Open Account in Studio…** actions. The read-only `looptender dock` command remains available on Windows and refuses where `looptender panel` runs.

@@ -1,1 +1,0 @@
-- The earlier panel's Usage page and `status --json` now explain when a wake was withheld because an idle session had not changed. The page was later removed on macOS and Linux.

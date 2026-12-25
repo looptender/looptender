@@ -1,1 +1,0 @@
-- After a BB transfer, a registered enabled loop still blocks a second loop on the destination thread when its configuration is missing or invalid and its control record retains the binding.

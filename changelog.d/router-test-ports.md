@@ -1,1 +1,0 @@
-- Tests: Studio's subscription switching tests hold their local port for as long as they use it, so two test runs on one computer no longer pick the same port and fail.

@@ -1,1 +1,0 @@
-- Docs: release labels now match the v0.5.0 tag in the operations, accounts, Cortex check-turn, presence helper, schedules and availability pages, and the roadmap and availability records cover work merged since v0.5.0: the no-progress timeout and Resume, free lane slots, handoff commits, `await-user` requests, Telegram faults, `ci-wait` and process status exits.

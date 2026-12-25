@@ -1,1 +1,0 @@
-- Ask offers the current Claude models, Opus 5.6, Sonnet 5.6 and Fable 5.2, beside the earlier ones. The list is built in, so these can be chosen without BB. Ask still suggests Haiku 5.5 at low effort, and saved routes are unchanged.

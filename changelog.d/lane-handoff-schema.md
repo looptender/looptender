@@ -1,1 +1,0 @@
-- A Looptender lane is now told the format of the handoff it must write and a command that checks it. `lanes show` says why a handoff was not accepted: missing, unreadable, too large, not one JSON object, or which rule it breaks.

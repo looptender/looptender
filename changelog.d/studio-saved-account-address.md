@@ -1,1 +1,0 @@
-- A saved Studio address for one account (`studio/accounts?account=HANDLE`) now opens the account's row after another entry of the same login becomes that row, instead of saying there is no such account. `looptender panel --account ID` already did.

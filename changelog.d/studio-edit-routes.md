@@ -1,1 +1,0 @@
-- A loop's detail in Studio has **Edit routes…**, which opens the Routes page at that loop's row, where a route can be added. It is hidden from remote, agent, controls-only and read-only sessions ([Studio #123](https://github.com/looptender/looptender-studio/pull/123)).

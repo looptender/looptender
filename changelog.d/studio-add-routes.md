@@ -1,1 +1,0 @@
-- Studio can add a headless Claude Code or Codex route on a subscription account, to the standard route list or to a loop's own list, after a review. [Routes](docs/studio-api.md#routes).

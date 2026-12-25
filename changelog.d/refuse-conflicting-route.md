@@ -1,1 +1,0 @@
-- Studio and the earlier panel page now refuse a standard route that asks to run headless and start a new conversation. Previously, confirming the preview saved a headless route and ignored the conversation request. The page was later removed on macOS and Linux.

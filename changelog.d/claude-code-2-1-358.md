@@ -1,1 +1,0 @@
-- Claude Code 2.1.358 is in the recorded tested versions, checked on macOS arm64 against a local fake endpoint with no provider request. A metered turn in a resumed session counts only its own cost on it, and `doctor` and `adapter check` no longer warn about it (#1360).

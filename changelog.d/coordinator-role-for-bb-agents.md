@@ -1,1 +1,0 @@
-- Core: `init --role coordinator --agent bb` records a BB coordinator's role and name, so it is shown with its current provider like a headless coordinator. It writes no coordinator profile and grants nothing; `--toolchain` and `--effort` are refused with it. The refusals for headless routes and other agents are unchanged.

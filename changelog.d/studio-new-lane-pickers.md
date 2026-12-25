@@ -1,1 +1,0 @@
-- Studio: `GET api/v2/work/new/options` lists a coordinator's own repositories with their local branches and default base, read with local git only, for the New lane pickers. A lane launch now defaults its base to the repository's default branch, and a refusal names the field it is about, in plainer words.

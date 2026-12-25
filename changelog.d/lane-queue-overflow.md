@@ -1,1 +1,0 @@
-- A lane request folder with more than 4,096 entries now reports an incomplete scan. The supervisor starts no lanes from a partial list, and status no longer reports a guessed request count.

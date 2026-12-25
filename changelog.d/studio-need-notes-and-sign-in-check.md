@@ -1,1 +1,0 @@
-- Local Studio shows the note on a loop that waits for you, checks an account's sign-in in one click, and marks the caveats in a review. The sign-in check runs the provider's own status command once; it signs nothing in or out.

@@ -1,1 +1,0 @@
-- On macOS, cancelling a shared-paths command during worker startup now closes the guardian control pipe before signalling the group. The parent allows up to 100 milliseconds for guardian exit within its existing cleanup budget.

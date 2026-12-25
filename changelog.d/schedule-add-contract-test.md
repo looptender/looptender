@@ -1,1 +1,0 @@
-- Owned schedules: a test now checks Core's replies for adding a schedule in Studio, and for enabling it, against the pinned Studio's schema. It also checks that `looptender schedule list --json` shows the same schedule, disabled until it is enabled. No behavior changes. See [testing](docs/testing.md#adding-a-schedule-from-studio).
