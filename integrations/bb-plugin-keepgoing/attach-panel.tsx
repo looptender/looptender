@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { z } from "zod";
 import { attachInput, type AttachResult } from "./attach-contract.ts";
-import { labelOf } from "./loop-label.ts";
+import { labelOf, tellApart } from "./loop-label.ts";
 import { SetupStyles } from "./setup-style.tsx";
 
 type Call = (input: z.infer<typeof attachInput>) => Promise<AttachResult>;
@@ -23,6 +23,8 @@ export function AttachPanel({ threadId, call, onChanged }: { threadId: string; c
     } finally { setBusy(false); }
   }
   const readable = candidates.filter(c => !c.unreadable), chosen = candidates.find(c => c.registryId === id);
+  const shortIds = candidates.map(c => c.registryId.slice(5, 13));
+  const labels = tellApart(candidates, c => c.unreadable ? "A loop that cannot be read" : labelOf(c, readable), c => `registration ${shortIds.filter(s => s === c.registryId.slice(5, 13)).length > 1 ? c.registryId : c.registryId.slice(5, 13)}`);
   return <section className="kgs" aria-label="Attach an existing loop">
     <SetupStyles />
     <div>
@@ -34,7 +36,7 @@ export function AttachPanel({ threadId, call, onChanged }: { threadId: string; c
       <div className="field"><label htmlFor={`kgs-attach-${threadId}`}>Registered loop</label>
         <select id={`kgs-attach-${threadId}`} aria-label="Registered loop" value={id} disabled={busy} onChange={e => { setId(e.target.value); setResult(undefined); }}>
           <option value="">Choose a loop</option>
-          {candidates.map(c => <option key={c.registryId} value={c.registryId}>{c.unreadable ? "A loop that cannot be read" : labelOf(c, readable)}</option>)}
+          {candidates.map((c, at) => <option key={c.registryId} value={c.registryId}>{labels[at]}</option>)}
         </select></div>
       {chosen && <details><summary>Details</summary>
         <p style={{ userSelect: "text" }}>Loop ID: {chosen.loop}</p>

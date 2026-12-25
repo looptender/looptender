@@ -76,3 +76,16 @@ test("the attach list shows shown names, a plain label for a loop that cannot be
     assert.equal(ui.container.querySelector("details")!.textContent,`DetailsLoop ID: example-loop-oldprovider-2Registration: ${id}`);
   }finally{cleanup();}
 });
+
+test("attach list entries that would read the same are told apart by their registration",async()=>{
+  const a="loop_aaaaaaaa000000000000000000000001", b="loop_bbbbbbbb000000000000000000000002", c="loop_cccccccc000000000000000000000003", d="loop_dddddddd000000000000000000000004", e="loop_eeeeeeee000000000000000000000005", twin="loop_eeeeeeee000000000000000000000006";
+  const candidates=[{registryId:a,loop:"example-broken",unreadable:true as const},{registryId:b,loop:"example-other",unreadable:true as const},{registryId:c,loop:"example-loop"},{registryId:d,loop:"example-loop"},{registryId:e,loop:"example-notes",displayName:"Example Notes"},{registryId:twin,loop:"example-notes",displayName:"Example Notes"},{registryId:id,loop:"example-alone",displayName:"Example Alone"}];
+  const ui=render(<AttachPanel threadId="thr_successor" call={async()=>({ok:true,message:"Choose",candidates})} onChanged={()=>{}}/>);
+  try{
+    fireEvent.click(ui.getByRole("button",{name:"Find registered loops"}));
+    await ui.findByLabelText("Registered loop");
+    const labels=[...ui.container.querySelectorAll("option")].slice(1).map(o=>o.textContent);
+    assert.deepEqual(labels,["A loop that cannot be read · registration aaaaaaaa","A loop that cannot be read · registration bbbbbbbb","example-loop · registration cccccccc","example-loop · registration dddddddd",`Example Notes · registration ${e}`,`Example Notes · registration ${twin}`,"Example Alone"]);
+    assert.equal(new Set(labels).size,labels.length);
+  }finally{cleanup();}
+});

@@ -14,6 +14,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/coordname"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -354,5 +355,74 @@ func TestListLineageLeavesOutACancelledSuccession(t *testing.T) {
 	}
 	if got := listLineageOf(nil, nil); got != nil {
 		t.Fatalf("no succession: %+v", got)
+	}
+}
+
+func archivedSuccessorName(t *testing.T, old string) (text string, name string) {
+	t.Helper()
+	_, text, _ = runWith("status", "-c", old)
+	_, js, _ := runWith("status", "-c", old, "--json")
+	var st struct {
+		Archived *archiveView `json:"archived"`
+	}
+	if json.Unmarshal([]byte(js), &st) != nil || st.Archived == nil || st.Archived.ContinuedIn == nil || st.Archived.ContinuedIn.Loop != "example-loop" {
+		t.Fatalf("predecessor status: %s", js)
+	}
+	return text, st.Archived.ContinuedIn.DisplayName
+}
+
+func TestAnArchivedLoopNamesItsSuccessorAsTheSuccessorsOwnStatusDoes(t *testing.T) {
+	f, old, _, newCfg := successionWorld(t)
+	if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg); code != exitOK {
+		t.Fatal(errs)
+	}
+	if r := f.tick(); r["outcome"] == "failed" {
+		t.Fatalf("tick: %v", r)
+	}
+	if code, _, errs := f.run("display-name", "Example later work"); code != exitOK {
+		t.Fatal(errs)
+	}
+	text, name := archivedSuccessorName(t, old)
+	if name != "Example later work" || !strings.Contains(text, "continued in: Example later work (loop example-loop)") || !strings.Contains(text, "Example line of work") {
+		t.Fatalf("the successor's own name is not the one shown: %q\n%s", name, text)
+	}
+	roleDir, err := filepath.EvalSymlinks(newCfg.Loop.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if roleDir != newCfg.Loop.StateDir {
+		raw, err := os.ReadFile(f.cfg)
+		if err != nil || strings.Count(string(raw), "  state_dir: state\n") != 1 {
+			t.Fatalf("the fixture's configuration does not name its state folder as expected: %v", err)
+		}
+		if err := os.WriteFile(f.cfg, []byte(strings.Replace(string(raw), "  state_dir: state\n", "  state_dir: "+roleDir+"\n", 1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current, err := config.Load(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := coordname.Name("Example Notes", "Oldprovider", 1)
+	if err := state.SaveDisplayName(roleDir, stored, state.DisplayNameSet, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.SaveLoopRole(roleDir, state.LoopRole{Role: state.RoleCoordinator, Project: "Example Notes", Number: 1}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	own := namingForConfig(current).DisplayName
+	if own == stored || strings.Contains(own, "Oldprovider") {
+		t.Fatalf("the fixture does not show a changed route: %q", own)
+	}
+	_, ownJS, _ := f.run("status", "--json")
+	var ownSt struct {
+		Naming loopNaming `json:"naming"`
+	}
+	if json.Unmarshal([]byte(ownJS), &ownSt) != nil || ownSt.Naming.DisplayName != own {
+		t.Fatalf("the successor's own status shows %q, not %q", ownSt.Naming.DisplayName, own)
+	}
+	text, name = archivedSuccessorName(t, old)
+	if name != own || !strings.Contains(text, "continued in: "+own+" (loop example-loop)") {
+		t.Fatalf("the successor is shown as %q where its own status shows %q\n%s", name, own, text)
 	}
 }

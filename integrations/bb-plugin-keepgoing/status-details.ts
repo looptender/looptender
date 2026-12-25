@@ -181,9 +181,11 @@ export const archivedLine = (a: NonNullable<StatusDetails["archived"]>): string 
     : `Archived since ${dateLabel(a.at)} · unarchive to use it again`;
 const successorText = (c: { loop: string; displayName?: string; thread?: string }): string => `${c.displayName ?? c.loop}${c.thread ? ` (${c.thread})` : ""}`;
 const continuedInText = (c: { loop: string; displayName?: string; thread?: string }): string => `Continued in ${successorText(c)}`;
-export function listingState(controlState: string, d: StatusDetails | undefined): string {
+export function listingState(controlState: string, d: StatusDetails | undefined, withIds = false): string {
   const a = d?.archived;
-  if (a?.continuedIn && !a.unreadable) return `continued in ${successorText(a.continuedIn)}`;
+  if (a?.continuedIn && !a.unreadable) return withIds && a.continuedIn.displayName
+    ? `continued in ${a.continuedIn.displayName} (loop ${a.continuedIn.loop})${a.continuedIn.thread ? ` (${a.continuedIn.thread})` : ""}`
+    : `continued in ${successorText(a.continuedIn)}`;
   if (a) return "archived";
   if (controlState === "superseded" && d?.supersededBy) return `superseded (successor thread ${d.supersededBy})`;
   return controlState;

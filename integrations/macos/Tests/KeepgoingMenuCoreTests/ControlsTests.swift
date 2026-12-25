@@ -30,8 +30,29 @@ final class ControlsTests: XCTestCase {
         let shown = ConfirmationBuilder.build(try review(), loop: named)
         XCTAssertEqual(shown.messageText, "Stop Example API?")
         XCTAssertEqual(shown.buttons.map(\.title), ["Cancel", "Stop Example API"])
+        XCTAssertTrue(shown.informativeText.hasSuffix("\n\nLoop ID: example-api"), shown.informativeText)
+        let twin = PanelLoop(key: "l0123456789ac", name: "example-api-2", state: "supervising", phrase: "Supervising", needsYou: false, naming: PanelNaming(displayName: "Example API"))
+        var twinBody = try JSONSerialization.jsonObject(with: reviewJSON(key: "l0123456789ac")) as! [String: Any]
+        var twinPreview = twinBody["preview"] as! [String: Any]
+        twinPreview["title"] = "Stop example-api-2?"
+        twinPreview["confirm"] = "Stop example-api-2"
+        twinBody["preview"] = twinPreview
+        guard case .review(let twinReview) = try Contract.review(JSONSerialization.data(withJSONObject: twinBody), exit: 0, action: .stop, key: "l0123456789ac") else { return XCTFail("not a review") }
+        let second = ConfirmationBuilder.build(twinReview, loop: twin)
+        XCTAssertEqual(second.messageText, shown.messageText)
+        XCTAssertNotEqual(second.informativeText, shown.informativeText)
+        XCTAssertTrue(second.informativeText.hasSuffix("\n\nLoop ID: example-api-2"), second.informativeText)
         let unnamed = PanelLoop(key: key, name: "example-api", state: "supervising", phrase: "Supervising", needsYou: false)
         XCTAssertEqual(ConfirmationBuilder.build(try review(), loop: unnamed).messageText, "Stop example-api?")
+        var threadBody = try JSONSerialization.jsonObject(with: reviewJSON()) as! [String: Any]
+        var threadPreview = threadBody["preview"] as! [String: Any]
+        threadPreview["title"] = "Stop bb-thr-example1?"
+        threadPreview["confirm"] = "Stop bb-thr-example1"
+        threadBody["preview"] = threadPreview
+        guard case .review(let threadReview) = try Contract.review(JSONSerialization.data(withJSONObject: threadBody), exit: 0, action: .stop, key: key) else { return XCTFail("not a review") }
+        let threadNamed = ConfirmationBuilder.build(threadReview, loop: PanelLoop(key: key, name: "bb-thr-example1", state: "supervising", phrase: "Supervising", needsYou: false))
+        XCTAssertEqual(threadNamed.messageText, "Stop bb-thr-example1?")
+        XCTAssertEqual(threadNamed.buttons.map(\.title), ["Cancel", "Stop bb-thr-example1"])
         let other = PanelLoop(key: "l000000000000", name: "example-api", state: "supervising", phrase: "Supervising", needsYou: false, naming: PanelNaming(displayName: "Another loop"))
         XCTAssertEqual(ConfirmationBuilder.build(try review(), loop: other).messageText, "Stop example-api?")
         XCTAssertEqual(ConfirmationBuilder.build(try review()).buttons.map(\.title), ["Cancel", "Stop example-api"])

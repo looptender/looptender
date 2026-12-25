@@ -173,10 +173,10 @@ public struct Confirmation: Equatable {
 
 public enum ConfirmationBuilder {
     static func shownName(in text: String, ending: String, review: Review, loop: PanelLoop?) -> String {
-        guard let loop, loop.key == review.key else { return Contract.text(text) }
+        guard let loop, loop.key == review.key, let shown = MenuBuilder.shownName(loop) else { return Contract.text(text) }
         let id = " " + loop.name + ending
         guard text.hasSuffix(id) else { return Contract.text(text) }
-        return Contract.text(String(text.dropLast(id.count))) + " " + MenuBuilder.shortened(MenuBuilder.displayName(loop), to: 80) + ending
+        return Contract.text(String(text.dropLast(id.count))) + " " + MenuBuilder.shortened(shown, to: 80) + ending
     }
 
     public static func build(_ review: Review, loop: PanelLoop? = nil) -> Confirmation {
@@ -185,7 +185,8 @@ public enum ConfirmationBuilder {
         guard let action = LoopAction(rawValue: review.action) else {
             return Confirmation(messageText: Contract.text(review.title), informativeText: "", buttons: buttons)
         }
-        let lines = review.action == "resume" ? resumeLines(review.lines) : review.lines.map(Contract.text)
+        var lines = review.action == "resume" ? resumeLines(review.lines) : review.lines.map(Contract.text)
+        if let loop, loop.key == review.key { lines.append("Loop ID: " + Contract.text(loop.name)) }
         if action == .stop {
             let immediately = review.stop?.immediately ?? false
             if let options = review.stop?.offered, !options.isEmpty {

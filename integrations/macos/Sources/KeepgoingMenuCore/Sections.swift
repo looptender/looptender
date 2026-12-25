@@ -22,13 +22,16 @@ extension MenuBuilder {
         }
     }
 
+    static func shownName(_ loop: PanelLoop) -> String? {
+        guard let n = loop.naming else { return nil }
+        let short = n.shortName.map(Contract.text) ?? ""
+        if !short.isEmpty { return short }
+        let display = Contract.text(n.displayName)
+        return display.isEmpty ? nil : display
+    }
+
     static func displayName(_ loop: PanelLoop) -> String {
-        if let n = loop.naming {
-            let short = n.shortName.map(Contract.text) ?? ""
-            if !short.isEmpty { return short }
-            let display = Contract.text(n.displayName)
-            if !display.isEmpty { return display }
-        }
+        if let shown = shownName(loop) { return shown }
         let slug = Contract.text(loop.name)
         if isThreadIDSlug(slug) { return "A loop" }
         return slug

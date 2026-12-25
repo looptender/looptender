@@ -2,6 +2,7 @@ import { fromAppForm, moveByPerson, tooOldToMove, tooOldToRecover, VIA_APP_FORM 
 import { publicationMessage, type Publication } from "./registry-contract.ts";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { readWithin } from "./name-reads.ts";
 import { targetOf, type SetupRecord, type SetupTarget } from "./setup-contract.ts";
 import { holdsSchema, moveSummarySchema, transferInput, type MoveIntent, type TransferResult } from "./transfer-contract.ts";
 
@@ -16,7 +17,8 @@ export interface TransferDependencies {
   command(bin: string, record: SetupRecord, operation: "status"): Promise<{ code: number; data: unknown }>;
   transfer(intent: MoveIntent, operation: "preview" | "apply" | "recover", recoveryId?: string, via?: typeof VIA_APP_FORM): Promise<{ code: number; data: unknown; registration?: Publication; tooOld?: true }>;
   changed(): void;
-  shownName?(bin: string, record: SetupRecord): Promise<string | undefined>;
+  shownName?(bin: string, record: SetupRecord, signal: AbortSignal): Promise<string | undefined>;
+  nameReadsMs?: number;
 }
 const identity = z.object({ thread: z.string(), project: z.string(), environment: z.string(), host: z.string(), provider: z.string() });
 const previewSchema = z.object({
@@ -72,11 +74,11 @@ export function createTransferController(d: TransferDependencies) {
     if (!matches(p.data.from, i.record) || !matches(p.data.to, i.destination) || p.data.configuredProvider !== i.record.provider) throw new PolicyError("The CLI target differs from the registered setup. No move was performed.");
     return p.data;
   };
-  const shownName = async (bin: string, r: SetupRecord): Promise<{ displayName?: string }> => {
-    try {
-      const name = await d.shownName?.(bin, r);
-      return name ? { displayName: name.slice(0, 120) } : {};
-    } catch { return {}; }
+  const shownNames = async (asked: { bin: string; record: SetupRecord }[]): Promise<{ displayName?: string }[]> => {
+    const read = d.shownName;
+    if (!read) return asked.map(() => ({}));
+    const names = await readWithin(asked, (a, signal) => read(a.bin, a.record, signal), { ...(d.nameReadsMs !== undefined ? { deadlineMs: d.nameReadsMs } : {}) });
+    return names.map(name => typeof name === "string" && name ? { displayName: name.slice(0, 120) } : {});
   };
   const summary = (i: MoveIntent, p: z.infer<typeof previewSchema>) => ({ loop: i.record.loop, from: i.record.threadId, to: i.destination.threadId, provider: i.destination.provider, holds: p.controls, ...(p.owner ? { owner: p.owner } : {}), ...(p.goal ? { goal: p.goal } : {}) });
   const inspect = async (i: MoveIntent, publication?: Publication): Promise<TransferResult> => {
@@ -113,7 +115,7 @@ export function createTransferController(d: TransferDependencies) {
       const destination = await d.target(input.threadId);
       const offered = records.filter(r => (!r.registryId && compatible(r, destination)) || intents.some(i => i.record.id === r.id && i.destination.threadId === input.threadId));
       const bin = await d.binary();
-      const names = await Promise.all(offered.map(r => { const moving = intents.find(i => i.record.id === r.id); return shownName(moving?.bin ?? bin, r); }));
+      const names = await shownNames(offered.map(r => ({ bin: intents.find(i => i.record.id === r.id)?.bin ?? bin, record: r })));
       return { ok: true, message: "Choose a plugin-created loop in this environment. Manually configured loops use the CLI transfer commands.", choices: offered.map((r, at) => ({ id: r.id, loop: r.loop, ...names[at], from: intents.find(i => i.record.id === r.id)?.record.threadId ?? r.threadId, pending: intents.some(i => i.record.id === r.id) })) };
     }
     const pending = intents.find(i => i.record.id === input.recordId);
@@ -153,7 +155,7 @@ export function createTransferController(d: TransferDependencies) {
       if (tickets.size >= 64) throw new PolicyError("Too many previews. Wait five minutes before retrying.");
       const p = await preview(intent), ticket = randomUUID();
       tickets.set(ticket, { intent, preview: p, expires: Date.now() + 300_000 });
-      return { ok: true, ticket, summary: { ...summary(intent, p), ...(await shownName(intent.bin, record)) }, message: "Moving transfers loop ownership and adds an awaiting-user hold. Model and account identity are unverified. No thread or timer is created or stopped." };
+      return { ok: true, ticket, summary: { ...summary(intent, p), ...(await shownNames([{ bin: intent.bin, record }]))[0] }, message: "Moving transfers loop ownership and adds an awaiting-user hold. Model and account identity are unverified. No thread or timer is created or stopped." };
     }
     if (!fromAppForm(input.appForm, "move", input.ticket ?? "")) return { ok: false, message: moveByPerson(record.configPath, record.threadId, intent.destination.threadId, false) };
     const ticket = tickets.get(input.ticket ?? "");

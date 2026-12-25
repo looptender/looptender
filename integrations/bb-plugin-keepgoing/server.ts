@@ -860,7 +860,7 @@ export default async function plugin(bb: BbPluginApi) {
       if (blockingLoops(recognition).length) throw new Error("Existing or unverified supervision");
     },
     command: hostCommand,
-    shownName: async (bin, record) => shownNameOf((await hostCommand(bin, record, "status", undefined, AbortSignal.timeout(10_000))).data, record.loop),
+    shownName: async (bin, record, signal) => shownNameOf((await hostCommand(bin, record, "status", undefined, signal)).data, record.loop),
     transfer: (intent, operation, recoveryId, via) => host.call("transfer", { bin: intent.bin, record: intent.record, destination: intent.destination, operation, ...(recoveryId ? { recoveryId } : {}), ...(via && operation !== "preview" ? { via } : {}) }, { hostId: intent.record.hostId, signal: AbortSignal.timeout(30_000) }),
     changed: publishChanged,
   });
@@ -1132,8 +1132,8 @@ export default async function plugin(bb: BbPluginApi) {
   agentAddCall = (ctx, params) => agentAdd.call(ctx, params);
   bb.onDispose(() => { attachScans.clear(); localLoopThreads.clear(); wakeHints.dispose(); setup.dispose(); transfer.dispose(); attachment.dispose(); newThread.dispose(); handoffWorkflow.dispose(); });
   bb.rpc.register(rpcContract, {
-    attachment: input => serialize(() => attachment.call(input)),
-    transfer: input => serialize(() => transfer.call(input)),
+    attachment: input => input.action === "list" ? attachment.call(input) : serialize(() => attachment.call(input)),
+    transfer: input => input.action === "list" ? transfer.call(input) : serialize(() => transfer.call(input)),
     setup: input => setupCall(input),
     handoffWorkflow: input => serialize(() => handoffWorkflow.call(input)),
     newThread: input => newThread.call(input),
@@ -1209,7 +1209,7 @@ export default async function plugin(bb: BbPluginApi) {
       if (command === "usage-events") return usageEvents(bb.sdk, argv.slice(1));
       if (command === "status" && name === undefined) {
         const { loops, errors, stalePaths } = await allLoops(null);
-        const lines = loops.map((l) => `${l.loop}\t${recordsUnreadable(l.details) ? "records unreadable" : listingState(l.controlState, l.details)}\treference=${l.referenceSource ?? "unavailable"}\ttarget=${l.target}\tlast=${lastLabel(l.lastState, l.details)}${l.details?.schedule?.overdue ? "\tschedule=overdue" : ""}${l.details?.disk ? `\tdisk=${l.details.disk.level}` : ""}${limitWaitListingTag(l.details)}${l.note ? `\t(${shortNote(l.note)})` : ""}`);
+        const lines = loops.map((l) => `${l.loop}\t${recordsUnreadable(l.details) ? "records unreadable" : listingState(l.controlState, l.details, true)}\treference=${l.referenceSource ?? "unavailable"}\ttarget=${l.target}\tlast=${lastLabel(l.lastState, l.details)}${l.details?.schedule?.overdue ? "\tschedule=overdue" : ""}${l.details?.disk ? `\tdisk=${l.details.disk.level}` : ""}${limitWaitListingTag(l.details)}${l.note ? `\t(${shortNote(l.note)})` : ""}`);
         let notShown = "";
         const extraLines: string[] = [];
         try {

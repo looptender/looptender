@@ -22,7 +22,7 @@ final class NoticesTests: XCTestCase {
         let single = one.next(read([loop(1, "example-api-oldprovider-2", overdueSince: gap, shown: "Example API")]), format: format)
         XCTAssertEqual(single.map(\.title), ["Checks have stopped: Example API"])
         var unnamed = OverdueNotices()
-        XCTAssertEqual(unnamed.next(read([loop(1, "bb-thr-example1", overdueSince: gap)]), format: format).map(\.title), ["Checks have stopped: A loop"])
+        XCTAssertEqual(unnamed.next(read([loop(1, "bb-thr-example1", overdueSince: gap)]), format: format).map(\.title), ["Checks have stopped: bb-thr-example1"])
         var many = OverdueNotices()
         let loops = (1...(OverdueNotices.maxSeparate + 1)).map { loop($0, "example-\($0)-oldprovider", overdueSince: gap, shown: "Example \($0)") }
         let several = many.next(read(loops), format: format)

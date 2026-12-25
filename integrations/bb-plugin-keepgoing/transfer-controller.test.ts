@@ -149,3 +149,25 @@ test("the move list and preview carry the loop's shown name when its status has 
   const unnamed = await f.call("list");
   assert.equal(unnamed.ok, true); assert.equal(unnamed.choices?.[0].displayName, undefined); assert.ok(!JSON.stringify(unnamed).includes("PRIVATE"));
 });
+
+test("a name read that hangs or fails never fails or stalls the move list, and the reads run a few at a time", async () => {
+  const f = fixture();
+  const many: SetupRecord[] = [0, 1, 2, 3, 4, 5, 6].map(n => ({ ...record, id: `record-${n}`, loop: `example-${n}`, configPath: `/private/example-${n}/keepgoing.yaml` }));
+  f.d.records = async () => structuredClone(many);
+  f.d.nameReadsMs = 80;
+  let running = 0, most = 0; const stopped: string[] = [];
+  f.d.shownName = async (_bin, r, signal) => {
+    most = Math.max(most, ++running);
+    try {
+      if (r.loop === "example-2") await new Promise<never>((_, reject) => signal.addEventListener("abort", () => { stopped.push(r.loop); reject(new Error("aborted")); }, { once: true }));
+      await new Promise(done => setTimeout(done, 3));
+      if (r.loop === "example-4") throw new Error("PRIVATE status failure");
+      return r.loop === "example-6" ? undefined : `Example ${r.loop.slice(-1)}`;
+    } finally { running--; }
+  };
+  const started = Date.now();
+  const list = await f.call("list");
+  assert.ok(Date.now() - started < 5_000); assert.equal(list.ok, true, list.message);
+  assert.deepEqual(list.choices?.map(c => `${c.loop}=${c.displayName ?? ""}`), ["example-0=Example 0", "example-1=Example 1", "example-2=", "example-3=Example 3", "example-4=", "example-5=Example 5", "example-6="]);
+  assert.equal(most, 4); assert.deepEqual(stopped, ["example-2"]); assert.ok(!JSON.stringify(list).includes("PRIVATE"));
+});

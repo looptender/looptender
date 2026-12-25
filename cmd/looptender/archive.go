@@ -41,10 +41,16 @@ func successorShownName(c *control.LoopRef) string {
 	if c.Loop == "" || c.StateDir == "" {
 		return ""
 	}
-	if n := namingOf(config.Loop{Name: c.Loop, StateDir: c.StateDir}, c.Thread, ""); n.DisplayName != c.Loop {
-		return n.DisplayName
+	name := ""
+	if cfg, err := config.Load(c.Config); c.Config != "" && err == nil && cfg.Loop.Name == c.Loop && samePath(cfg.Loop.StateDir, c.StateDir) {
+		name = namingForConfig(cfg).DisplayName
+	} else if coordinator, _, _ := recordedCoordinatorRole(c.StateDir); !coordinator {
+		name = namingOf(config.Loop{Name: c.Loop, StateDir: c.StateDir}, c.Thread, "").DisplayName
 	}
-	return ""
+	if name == c.Loop {
+		return ""
+	}
+	return name
 }
 
 func archivedRefusal(cfg *config.Config, cmd string, f control.File) error {

@@ -105,7 +105,7 @@ test("an archived loop names its successor by the shown name, with the successor
     assert.equal(outside.textContent!.includes("next-coordinator-oldprovider-2"), false);
     assert.equal([...outside.querySelectorAll("[title]")].map(e => e.getAttribute("title")!.split("\n")[0]).join(" ").includes("next-coordinator-oldprovider-2"), false, "a tooltip's first line never leads with the successor's ID");
   } finally { ui.lifecycle.unmount(); cleanup(); }
-  assert.match((await listing(continued)).split("\n")[0]!, /^example-loop\tcontinued in Example Notes · Coordinator \(thr_next_example\)\t/);
+  assert.match((await listing(continued)).split("\n")[0]!, /^example-loop\tcontinued in Example Notes · Coordinator \(loop next-coordinator-oldprovider-2\) \(thr_next_example\)\t/, "command output keeps the ID a command takes");
 });
 
 test("a loop a succession archived says where its work continues, on the card and in bb looptender status", async () => {
