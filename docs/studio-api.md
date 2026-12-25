@@ -1635,7 +1635,8 @@ Rules:
   the checkpoint packet digest, `<key>/<lane>`, and policy action
   `work-checkpoint` (`403` without a valid assertion). Every remote checkpoint
   attempt appends one metadata-only entry to `remote-audit.jsonl` with no
-  transcript prose, note prose, or secrets.
+  transcript prose, note prose, or secrets; repeated refusals are
+  [counted in one entry](studio-remote.md#devices-audit-and-turning-it-off).
 - **Stronger route confirmation (Work decision 6).** With `spawnSuccessor: true`
   the successor's route is compared with the parent loop's route, not the
   source lane's, by the same rule as [a new lane](#starting-a-lane-from-work).

@@ -644,6 +644,7 @@ func remoteServeCommand(e env, dir string, args []string) int {
 		e.errf("studio remote: %v", err)
 		return exitFailed
 	}
+	defer svc.CloseAudit()
 	live.setService(svc)
 	reader := &dockReader{ctx: ctx, directory: registryDir, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, query: inspectDaemon, versions: true, accountsDir: panelAccountsDir}
 	if pd, err := panelDirectory(""); err == nil {

@@ -74,6 +74,7 @@ type Service struct {
 	settings Settings
 	wa       *webauthn.WebAuthn
 	audit    *Audit
+	repeats  *auditRepeats
 	now      func() time.Time
 	random   io.Reader
 	limits   *limiter
@@ -159,10 +160,12 @@ func New(o Options) (*Service, error) {
 	if err := CheckPairable(devices, o.CanPair); err != nil {
 		return nil, err
 	}
-	return &Service{
+	s := &Service{
 		dir: o.Dir, settings: o.Settings, wa: wa, audit: NewAudit(o.Dir), now: now, random: random,
 		limits: newLimiter(), devices: devices, challenges: map[string]*challenge{}, sessions: map[string]*Session{},
-	}, nil
+	}
+	s.repeats = newAuditRepeats(now, s.writeAudit)
+	return s, nil
 }
 
 func (s *Service) Audit() *Audit { return s.audit }
@@ -171,13 +174,18 @@ func (s *Service) Origin() string { return "https://" + s.settings.Host }
 
 func (s *Service) Host() string { return s.settings.Host }
 
-func (s *Service) record(e AuditEntry) {
-	e.Time = s.now()
+func (s *Service) record(e AuditEntry) { s.repeats.record(e) }
+
+func (s *Service) writeAudit(e AuditEntry) bool {
 	if s.audit.Append(e) != nil {
 		s.auditFailed.Add(1)
 		s.auditFailedAt.Store(e.Time.UnixNano())
+		return false
 	}
+	return true
 }
+
+func (s *Service) CloseAudit() { s.repeats.close() }
 
 func (s *Service) AuditFailures() (int, time.Time) {
 	n := int(s.auditFailed.Load())

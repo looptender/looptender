@@ -14,9 +14,9 @@ import (
 )
 
 func TestRemoteRecordsARefusedReadOfApprovalsOrAwayMode(t *testing.T) {
-	h := newRemoteHarness(t)
-	h.pairAndSignIn()
 	for _, path := range []string{"/api/v2/approvals", "/api/v2/approvals/example", "/" + studioAwayPath, "/" + studioAwayPrefix + "example"} {
+		h := newRemoteHarness(t)
+		h.pairAndSignIn()
 		if w := h.do(http.MethodGet, path, nil, nil); w.Code != http.StatusForbidden {
 			t.Fatalf("%s: %d", path, w.Code)
 		}
