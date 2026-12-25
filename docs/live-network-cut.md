@@ -1,6 +1,6 @@
 # Live check: cut and restore the network (EV3)
 
-This is the written procedure for the v0.6.0 network check: cut the network under a supervised loop and its lanes, restore it, and show from the loop's own records that nothing was spent and work went on. **No leg's result is recorded yet.** The first runs in a virtual machine, on 2026-12-25, corrected how the legs with lanes are started, timed and judged ([the lanes](#the-work), [the times](#how-long-a-leg-with-lanes-takes), [the turn after the return](#the-turn-after-the-return)). The steps were rehearsed with stand-in agents (see [Rehearsal](#rehearsal)).
+This is the written procedure for the v0.6.0 network check: cut the network under a supervised loop and its lanes, restore it, and show from the loop's own records that nothing was spent and work went on. It was run once, for Claude Code, on 2026-12-25: four legs passed, and the fifth failed two expectations of the judge as it then was ([results](#results)). Those runs corrected how the legs with lanes are started, timed and judged ([the lanes](#the-work), [the times](#how-long-a-leg-with-lanes-takes), [the turn after the return](#the-turn-after-the-return)). The steps were rehearsed with stand-in agents (see [Rehearsal](#rehearsal)).
 
 It runs inside a macOS virtual machine that can be thrown away. The longer check with a closed lid, a captive portal and a second network is separate: [a long time offline](testing.md#live-check-a-long-time-offline).
 
@@ -145,12 +145,16 @@ BB's own provider retry was not the cause: it declined all three turns as "not-r
 | The thread and both lanes are working | 3 to 15 seconds after the lanes are started |
 | The turns fail for the first time | a little over 3 minutes into the cut |
 | All three turns show an error at the same time | about 15 minutes into the cut |
+| The first check that waits for the network | 16m10s, 16m50s and 17m05s into the cut in three runs; 8m20s in one |
 | Two more checks have waited for the network, and the leg ends the cut | 18m33s and 19m11s into the cut |
 | The first check that acts | about a minute after the restore |
 | Two more checks | 4 minutes more |
 | **One failed-turn leg, start to end** | **24 to 25 minutes** |
+| One pause leg, one stop leg | 11 minutes, 20 minutes |
 
-These are two runs on one build. Another version of BB or of the agent may take longer, which is what the 40 minutes are for. The 60 minutes are only the limit: end the cut with `sudo networkcut stop` once the two checks have waited. Do not cut for longer than 60 minutes ([why](#what-it-spends)).
+**A working turn hides the outage from the checks.** While a turn runs, the thread reads as working, so the checks record `none` with no word about the network: seven checks in a row in three of the four runs. A check waits for the network only once the thread reads as in error. Only the idle leg's checks wait from the first one. So go by the first check that waits, not by the clock, and do not plan a cut shorter than about 20 minutes. One run reached that check after 8m20s; its thread events were not kept, so why it was quicker is not known.
+
+These are four runs on one build. Another version of BB or of the agent may take longer, which is what the 40 minutes are for. The 60 minutes are only the limit: end the cut with `sudo networkcut stop` once the leg's checks have waited. Do not cut for longer than 60 minutes ([why](#what-it-spends)).
 
 ### Failed turn, with lanes
 
@@ -227,4 +231,10 @@ Stop the whole run at once for a sign-in prompt, a 401 or 403, a warning from a 
 
 | Date | Provider | Leg | Build | Result |
 | --- | --- | --- | --- | --- |
-| none yet | | | | No result recorded. |
+| 2026-12-25 | Claude Code | Idle with a reply | `ef9e5a9a5` | Pass, 13 of 13. Cut 5m25s; three checks waited, then one wake carried the reply |
+| 2026-12-25 | Claude Code | Failed turn, lanes retried | `ef9e5a9a5` | Pass, 11 of 11. Cut 19m11s; one re-prompt and three sends after it |
+| 2026-12-25 | Claude Code | Failed turn, lanes left alone | `ef9e5a9a5` | Fail, 9 of 11, with the judge of that day: the retried turn ended early and two wakes followed, four sends ([why](#the-turn-after-the-return)). Nothing was sent during the 18m33s cut. The same numbers pass the corrected rule on a copy rebuilt from the kept records; the machine's own records have not been judged again |
+| 2026-12-25 | Claude Code | Pause | `ef9e5a9a5` | Pass, 9 of 9. Cut 8m37s; five checks during it and two after it sent nothing, and the pause held |
+| 2026-12-25 | Claude Code | Stop | `ef9e5a9a5` | Pass, 9 of 9. Cut 17m25s; nine checks during it and two after it sent nothing, and the stop request held |
+
+All five used Claude Code 2.1.354, BB 0.52.0, a two-minute check interval and one macOS 26.6.2 virtual machine. Four earlier attempts never reached a judged cut and are not results: one was ended at the old ten minute limit, and in three the lanes were not started properly ([the work](#the-work)). No Codex run was made.
