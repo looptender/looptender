@@ -105,12 +105,12 @@
       "agentId": "bb-claude",
       "agentName": "BB thread · Claude Code",
       "tier": "tier-2",
-      "lastLiveRunDate": "2026-11-14",
-      "liveEvidenceLink": "docs/testing.md#observed-once-a-real-outage-2026-11-14",
-      "liveEvidenceLabel": "Unplanned real outage (partial)",
+      "lastLiveRunDate": "2026-12-25",
+      "liveEvidenceLink": "docs/live-network-cut.md#results",
+      "liveEvidenceLabel": "Live network cut, five legs (partial)",
       "fullWalkthroughPassed": false,
-      "versionsTested": "looptender v0.2.0-v0.5.0-rc.1, Go 1.26.11, macOS arm64; main da0cf3be, Go 1.27.5 (macos-26 CI)",
-      "verificationBoundary": "Native macOS CI fixtures and recovery smoke; partial live evidence (2026-11-14 outage wait/re-prompt on BB automation, scratch thread wake/stop/model switch, runs check). Timed 5-minute walkthrough, live lane outage recovery, and installed service/reboot unverified."
+      "versionsTested": "looptender v0.2.0-v0.5.0-rc.1, Go 1.26.11, macOS arm64; main da0cf3be, Go 1.27.5 (macos-26 CI); main ef9e5a9a5 with BB 0.52.0 and Claude Code 2.1.354 in one macOS virtual machine (network cut)",
+      "verificationBoundary": "Native macOS CI fixtures and recovery smoke; partial live evidence (2026-11-14 outage wait/re-prompt on BB automation, scratch thread wake/stop/model switch, runs check; 2026-12-25 network cut run once in one macOS virtual machine, five legs, with lane recovery). Timed 5-minute walkthrough, the Codex network-cut run, the longer offline check, and installed service/reboot unverified."
     },
     {
       "platformId": "macos-arm64",
