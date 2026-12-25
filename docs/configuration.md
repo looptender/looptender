@@ -774,7 +774,7 @@ See [operations.md](operations.md).
 | `report.secret_file` | none |
 | `report.source` | the loop name for the generic webhook (`standard`, `text`), where it is the sender. None for `ntfy`, `slack`, `discord`, `pushover` and `bb-push`, which show it as the device label: without it they send no device line, and Looptender never fills in the host name (an [away mode](away-mode.md) notice is the exception). |
 | `report.scheme` | `standard-webhooks` (or `bearer`, required/default for `ntfy`; `telegram-bot` when `format: telegram`) |
-| `report.format` | `standard` (or `text`; unreleased `bb-push` selects the [explicit BB reporter](#bb-push-reporter-unreleased-source); since v0.3.0 `pushover` uses the [phone notification preset](#pushover-notification-preset), `discord` uses the [incoming webhook preset](#discord-notification-preset), `slack` uses the [incoming webhook preset](#slack-notification-preset), `ntfy` uses the [bounded phone notification preset](#ntfy-notification-preset), `sessionpipe` requires `scheme: bearer` — see [Sessionpipe setup and report-only authentication resume](sessionpipe.md), and `telegram` defaults to `scheme: telegram-bot` — see [Telegram remote channel](telegram.md)) |
+| `report.format` | `standard` (or `text`; since v0.5.0 `bb-push` selects the [explicit BB reporter](#bb-push-reporter-unreleased-source); since v0.3.0 `pushover` uses the [phone notification preset](#pushover-notification-preset), `discord` uses the [incoming webhook preset](#discord-notification-preset), `slack` uses the [incoming webhook preset](#slack-notification-preset), `ntfy` uses the [bounded phone notification preset](#ntfy-notification-preset), `sessionpipe` requires `scheme: bearer` — see [Sessionpipe setup and report-only authentication resume](sessionpipe.md), and `telegram` defaults to `scheme: telegram-bot` — see [Telegram remote channel](telegram.md)) |
 | `report.events` | `handoff, switch_back, timing, degraded, recovered, await_user, limit_wait, network_wait, child_error, child_recovery, refusal_streak, peer_overdue, complete, stop, error` (the `complete` event requires v0.1.3 or newer; `limit_wait`, `network_wait`, `child_error` and `child_recovery` are v0.2.0; `child_recovery` is sent only by a loop with `bb.children.retry_errored`; `timing` reports applied steps and failures; `refusal_streak` is sent when a streak of refused turns reaches 3, 10 and every 10 after; `peer_overdue` notifies once per overdue episode when a live peer check detects a stopped registered loop via shared `inbox.jsonl`; `check_gap`, also v0.2.0, is not a default and must be named) |
 | `report.timeout` | `20s` |
 | `yield.busy_command`, `yield.timeout` | required, `10s` |
@@ -1029,7 +1029,11 @@ token metadata collection. Default: false. Requires the matching BB plugin's
 fallback. See [scope, limits and freshness](design/usage-measurement.md#automatic-collection-opt-in).
 It does not change routes, models, controls, Accounts polling or subscription quota. Saved account quota has its own, separate default in v0.4.0 ([usage kept current by default](accounts.md#usage-kept-current-by-default)); it is a device setting, not a key of this file.
 
-### Sessionpipe pending reports (unreleased)
+<a id="sessionpipe-pending-reports-unreleased"></a>
+
+### Sessionpipe pending reports
+
+In v0.5.0.
 
 `loop.report.delivery: pending` is an opt-in Darwin/Linux-only one-slot journal
 for Sessionpipe bearer reporting. Omission preserves best effort. It supports
@@ -1041,7 +1045,11 @@ This setting does not certify receiver retention, start a worker or release a
 loop hold. Only durably published authentication/protocol blocks survive restart;
 a response whose block publication failed can remain an unknown attempt.
 
-## BB push reporter (unreleased source)
+<a id="bb-push-reporter-unreleased-source"></a>
+
+## BB push reporter
+
+In v0.5.0.
 
 An explicit `format: bb-push` selects the existing installed BB push plugin as
 this loop's **single** report destination. It replaces a webhook selection; it

@@ -1,4 +1,9 @@
-# Cortex index check and proposals (unreleased)
+<a id="cortex-index-check-and-proposals-unreleased"></a>
+
+# Cortex index check and proposals
+
+`cortex index check` is in v0.5.0. `cortex index propose`, the index size check and
+the marks for notes left out on purpose are unreleased.
 
 Two commands look after the short `MEMORY.md` index. `cortex index check`, first
 below, finds where the index and the notes disagree.

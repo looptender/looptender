@@ -1,4 +1,8 @@
-# Cortex obligations that fire (unreleased)
+<a id="cortex-obligations-that-fire-unreleased"></a>
+
+# Cortex obligations that fire
+
+In v0.5.0. The `reason`, `field` and limits shown when a list is refused are unreleased.
 
 An open obligation stored in Cortex memory reaches an agent only if the agent
 happens to read it. Pilots in December 2026 found obligations acted on in 0 of 8

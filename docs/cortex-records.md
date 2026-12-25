@@ -1,4 +1,8 @@
-# Offline Cortex records (unreleased)
+<a id="offline-cortex-records-unreleased"></a>
+
+# Offline Cortex records
+
+In v0.5.0. [Version 3 records](#version-3-the-import-provenance-kind) are unreleased.
 
 `looptender cortex records` inspects optional JSON annotations in explicitly
 selected Markdown files. It prints counts by default; `--private` reveals supplied
@@ -184,7 +188,11 @@ agent consumption, correctness improvement and paired evaluation remain separate
 acceptance gaps. This command is never invoked by supervision, prompt composition,
 a daemon or the panel; it is not a retrieval engine or a second WORK ledger.
 
-## Scope packets (unreleased source)
+<a id="scope-packets-unreleased-source"></a>
+
+## Scope packets
+
+In v0.5.0.
 
 ```sh
 looptender cortex records --file /private/example/decisions.md --private \
@@ -265,7 +273,11 @@ result occurs. An output-writer failure may still expose a prefix; it returns
 failure and is never retried. No new filesystem/discovery dependencies are added;
 the existing Darwin/Linux reader and its snapshot/platform limits still apply.
 
-### Compact packets: `packet-compact` (unreleased source)
+<a id="compact-packets-packet-compact-unreleased-source"></a>
+
+### Compact packets: `packet-compact`
+
+In v0.5.0.
 
 ```sh
 looptender cortex records --file /private/example/decisions.md --private \
@@ -360,7 +372,11 @@ This is scope-conditioned packet preparation, not autonomous semantic relevance,
 a retrieval engine, authority attestation or demonstrated coding improvement.
 Installed/live consumption and paired task evaluation remain unverified.
 
-## Manual feedback workflow (unreleased source)
+<a id="manual-feedback-workflow-unreleased-source"></a>
+
+## Manual feedback workflow
+
+In v0.5.0.
 
 `cortex records --format feedback --private` validates and shows a connected
 observation → proposal → evaluation → disposition, using the same selected
