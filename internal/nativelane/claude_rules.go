@@ -20,10 +20,22 @@ func ClaudeRulePathProblem(p, goos string) string {
 			s = s[2:]
 		}
 	}
-	for _, r := range s {
-		if strings.ContainsRune(claudeRuleSpecial, r) || unicode.IsSpace(r) || unicode.IsControl(r) {
-			return "contains a space, comma, parenthesis, quote, colon, backslash or a glob character (* ? [ ] { } ! #), which a Claude Code allow rule cannot name literally"
-		}
+	if strings.ContainsFunc(s, func(r rune) bool { return claudeRuleSpecialRune(r) || unicode.IsSpace(r) }) {
+		return "contains a space, comma, parenthesis, quote, colon, backslash or a glob character (* ? [ ] { } ! #), which a Claude Code allow rule cannot name literally"
+	}
+	return ""
+}
+
+func claudeRuleSpecialRune(r rune) bool {
+	return strings.ContainsRune(claudeRuleSpecial, r) || unicode.IsControl(r)
+}
+
+func ClaudeCommandPathProblem(p, goos string) string {
+	if goos == "windows" {
+		return ClaudeRulePathProblem(p, goos)
+	}
+	if strings.ContainsFunc(p, func(r rune) bool { return claudeRuleSpecialRune(r) || (unicode.IsSpace(r) && r != ' ') }) {
+		return "contains a comma, parenthesis, quote, colon, backslash or a glob character (* ? [ ] { } ! #), which a Claude Code allow rule cannot name literally"
 	}
 	return ""
 }

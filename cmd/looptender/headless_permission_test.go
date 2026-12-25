@@ -185,7 +185,7 @@ func TestInitSaysWhatEachCodexSandboxAllows(t *testing.T) {
 		"workspace-write":    "leaves a completion request",
 		"danger-full-access": "",
 	} {
-		got := headlessCompletionNotice(config.Agent{Adapter: "codex", Codex: &config.Codex{Sandbox: sandbox}}, "/opt/example/bin/looptender", "darwin")
+		got := headlessCompletionNotice(config.Agent{Adapter: "codex", Codex: &config.Codex{Sandbox: sandbox}}, "/opt/example/bin/looptender", "/opt/example/loop/looptender.yaml", "darwin")
 		if (want == "") != (got == "") || !strings.Contains(got, want) {
 			t.Errorf("sandbox %q: %s", sandbox, got)
 		}
@@ -193,15 +193,22 @@ func TestInitSaysWhatEachCodexSandboxAllows(t *testing.T) {
 }
 
 func TestInitNamesTheRuleThatLetsTheAgentFinish(t *testing.T) {
-	const program = "/opt/example/bin/looptender"
+	const cfgPath = "/opt/example/loop/looptender.yaml"
 	claude := config.Agent{Adapter: "claude", Claude: &config.Claude{PermissionMode: "acceptEdits"}}
-	if got := headlessCompletionNotice(claude, program, "darwin"); !strings.Contains(got, `extra_args: ["--allowedTools", "Bash(`+program+` complete:*),`) {
-		t.Errorf("no rule named: %s", got)
+	if runtime.GOOS != "windows" {
+		for _, program := range []string{"/opt/example/bin/looptender", "/opt/example tools/looptender"} {
+			want := `extra_args: ["--allowedTools", "Bash('` + program + `' complete -c '` + cfgPath + `' --note 'Task completed and verified')", "Bash('` + program + `' await-user -c '` + cfgPath + `' --note 'Human input required; see the conversation')"]`
+			if got := headlessCompletionNotice(claude, program, cfgPath, "darwin"); !strings.Contains(got, want) {
+				t.Errorf("no rule named: %s", got)
+			}
+		}
 	}
-	if got := headlessCompletionNotice(claude, "/opt/example (1)/looptender", "darwin"); strings.Contains(got, "extra_args") || !strings.Contains(got, "parenthesis") {
-		t.Errorf("a rule that cannot work was named: %s", got)
+	for _, paths := range [][2]string{{"/opt/example (1)/looptender", cfgPath}, {"/opt/example/looptender", "/opt/example (1)/looptender.yaml"}} {
+		if got := headlessCompletionNotice(claude, paths[0], paths[1], "darwin"); strings.Contains(got, "extra_args") || !strings.Contains(got, "parenthesis") {
+			t.Errorf("a rule that cannot work was named: %s", got)
+		}
 	}
-	if got := headlessCompletionNotice(claude, `C:\example\looptender.exe`, "windows"); strings.Contains(got, "extra_args") || !strings.Contains(got, "not verified") {
+	if got := headlessCompletionNotice(claude, `C:\example\looptender.exe`, `C:\example\looptender.yaml`, "windows"); strings.Contains(got, "extra_args") || !strings.Contains(got, "not verified") {
 		t.Errorf("an unverified Windows rule was named: %s", got)
 	}
 	for _, agent := range []string{"claude", "codex"} {

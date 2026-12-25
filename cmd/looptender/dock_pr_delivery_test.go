@@ -446,7 +446,6 @@ func TestDockPRDeliveryPanelSessionBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.auth = state
-	s.served.Changes = "off"
 	h := &panelHandler{state: state, guard: newDockGuard(7777), page: s}
 	ops := s.deliveryOps()
 	calls := 0
@@ -461,17 +460,16 @@ func TestDockPRDeliveryPanelSessionBoundary(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	dockPRResponse(t, request(cookie))
-	if calls != 1 {
-		t.Fatal(calls)
+	if got := request(cookie).Code; got != http.StatusNotFound || calls != 0 {
+		t.Fatalf("the panel still answers the old page's delivery read: %d, %d reads", got, calls)
 	}
-	if request("").Code != 403 || request("wrong").Code != 403 || calls != 1 {
+	if request("").Code != 403 || request("wrong").Code != 403 || calls != 0 {
 		t.Fatal("session bypass")
 	}
 	state.mu.Lock()
 	state.sessions = nil
 	state.mu.Unlock()
-	if request(cookie).Code != 403 || calls != 1 {
+	if request(cookie).Code != 403 || calls != 0 {
 		t.Fatal("expired session read")
 	}
 }

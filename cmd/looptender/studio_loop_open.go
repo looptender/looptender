@@ -15,6 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/sessionopen"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const (
@@ -343,6 +344,7 @@ func (c *panelChanges) confirmStudioLoopOpen(session, key string, req studioOpen
 		cmd = exec.Command(w.Argv[0], w.Argv[1:]...)
 		cmd.Dir = w.Dir
 		cmd.Env = openEnviron(w.Way)
+		winbatch.Quote(cmd)
 	}
 	if err := studioOpenStart(cmd); err != nil {
 		return studioAccountRefused(w.Label + " could not be started. Nothing was opened.")

@@ -2,7 +2,7 @@
 
 Status: **decided 2026-12-14** ([below](#decided-2026-12-14)). On main: slice
 1a, adding routes in Studio (slice 1b, #1163), and loops reading a profile from
-the list ([routes](../routes.md#profiles-unreleased)). Still open: the add
+the list ([routes](../routes.md#profiles)). Still open: the add
 review does not show each loop's new at-limit line, no command or Studio
 control writes a profile, and a profile cannot be assigned to a project. The
 sections after the decision describe the state when they were written.
@@ -29,7 +29,7 @@ So, in order of work:
 1. Slice 1a (the switch names its provider, followers count, "At a limit"
    line) shipped before this decision (#1144, looptender-studio #64).
 2. Slice 1b (add and order routes in Studio, empty-state wording) and Accounts
-   grouped by provider come next. Adding a route is in unreleased source
+   grouped by provider come next. Adding a route is in v0.6.0
    (#1163). That review also shows each affected loop's new at-limit line
    ([`loopsAtLimit`](../studio-api.md#routes)).
 3. Profiles (slice 2) come after those.
@@ -140,8 +140,9 @@ every file below.
 - docs/design/own-interface.md already records "Routes: standard routes …
   per-loop route arrangement — missing".
 
-**The classic panel can.** Open it outside BB with
-`looptender panel --classic --allow-changes`:
+**The classic panel could**, when this was written. That page is now
+[gone on macOS and Linux](../dock.md#if-you-used-the-old-page), and Studio adds
+both kinds of route. It had:
 
 - *Routes editor:* add a route to the standard list from an existing Claude
   Code or Codex account (docs/dock.md, "Configure routes in the panel");

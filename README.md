@@ -60,9 +60,9 @@ looptender init
 3. **Check the setup.** Review the task and configuration, then run the `doctor` command that setup prints. Fix any errors and read the warnings before you continue. A new Claude Code or Codex loop may need [permission to edit files](docs/setup.md#let-a-headless-agent-edit-files).
 4. **Start supervision.** Run the printed `start --foreground` command. Keep the quotes around the configuration path, especially on macOS.
 
-In a second terminal, check your loop with `looptender status -c "/path/to/looptender.yaml"` using the path from setup. On macOS and Linux, `looptender panel` (and `looptender studio` on `main`) opens **Looptender Studio**. On Windows, use `looptender dock` for the read-only view.
+In a second terminal, check your loop with `looptender status -c "/path/to/looptender.yaml"` using the path from setup. On macOS and Linux, `looptender panel` (and `looptender studio` from v0.6.0) opens **Looptender Studio**. On Windows, use `looptender dock` for the read-only view.
 
-The [setup guide](docs/setup.md#first-loop) covers scripted setup, custom limits and the shorter wizard on `main`. For a Windows console running a build of `main`, use `looptender init --advanced`.
+The [setup guide](docs/setup.md#first-loop) covers scripted setup, custom limits and the shorter wizard from v0.6.0. On a Windows console with v0.6.0 or later, use `looptender init --advanced`.
 
 ## Works with
 
@@ -102,7 +102,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 | When this happens | What Looptender does |
 | --- | --- |
 | A session goes idle or a turn fails | Wakes the session or retries within your limits. You can set a deadline, cap sends and limit time without progress. |
-| An active session stalls with input already queued | Unreleased Core [skips the extra nudge](docs/operations.md#bounds-on-repeated-work). The usual countdown to a hold continues. |
+| An active session stalls with input already queued | From v0.6.0, Looptender [skips the extra nudge](docs/operations.md#bounds-on-repeated-work). The usual countdown to a hold continues. |
 | A provider reports a usage limit | Waits for a reset or moves to the next of your [preferred routes](docs/fallbacks.md) after checking it. A route is a model on an account at an effort level. A check can send a real model request. |
 | The network drops | Waits for connectivity before trying to recover. Existing holds remain in place. |
 | A person needs to decide | Puts the loop on **hold**. Supervision sends nothing until a person acts. |
@@ -122,8 +122,8 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 
 **Stop and pause take priority at the next check.** Use Studio or the [command line](docs/operations.md) to manage the loop.
 
-- **Read activity** in unreleased local Studio. In Overview, [see seven days of device activity](docs/dock.md#read-device-activity-in-overview) across registered loops with identifiers hidden.
-- **Read diagnostics** on `main`. In local Studio, show identifiers and select a loop in Overview or Work to [see why wakes were withheld, what types of messages were sent, daily BB context readings and the saved PR](docs/dock.md#check-one-loops-diagnostics-outside-classic).
+- **Read activity** in local Studio, from v0.6.0. In Overview, [see seven days of device activity](docs/dock.md#read-device-activity-in-overview) across registered loops with identifiers hidden.
+- **Read diagnostics** in local Studio, from v0.6.0. There, show identifiers and select a loop in Overview or Work to [see why wakes were withheld, what types of messages were sent, daily BB context readings and the saved PR](docs/dock.md#check-one-loops-diagnostics-outside-classic).
 - **Pause** supervision to review work. Check the reason for each hold before using `resume`, which also clears stop and completion.
 - **Stop** the supervised session. The background daemon keeps running until you archive the loop or [shut down the supervisor](docs/operations.md#shut-down-only-the-supervisor).
 - **Complete** a loop once the whole task is verified. An agent can also mark its loop complete.
@@ -131,13 +131,13 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 
 ## Privacy and permissions
 
-- **Your code.** The agent edits the project. Looptender never edits project code, commits or merges. On `main`, [`cortex pack apply`](docs/cortex-pack.md) adds the starter rules you choose to `AGENTS.md`, for you to review and commit. Opt-in [lane launches](docs/native-lanes.md) can create branches and working trees. On `main`, confirming a [coordinator launch](docs/studio-api.md#starting-a-coordinator-from-work) creates a detached worktree.
+- **Your code.** The agent edits the project. Looptender never edits project code, commits or merges. From v0.6.0, [`cortex pack apply`](docs/cortex-pack.md), which `cortex init` offers to run, adds the starter rules you choose to `AGENTS.md`, for you to review and commit. Opt-in [lane launches](docs/native-lanes.md) can create branches and working trees. From v0.6.0, confirming a [coordinator launch](docs/studio-api.md#starting-a-coordinator-from-work) creates a detached worktree.
 - **Your conversations.** Supervision uses structured signals such as exit codes and provider status. It never reads transcript text to decide what to do. Optional [Cortex checks](docs/cortex-check-turn.md) can read recent turns. The optional [turn audit](docs/cortex-audit-turns.md) sends selected excerpts to a model through Claude Code.
 - **Opening a Looptender lane.** Even with identifiers hidden, Studio can load its [recorded transcript](docs/studio-api.md#lane-events-and-actions). In a person’s eligible local session or an authenticated remote session it can also load [code changes and route and account details](docs/studio-api.md#a-lanes-session) before you select **Diff & PR**. BB transcripts stay in BB.
 - **Your accounts.** You sign in and choose the routes. Studio can read login files to check expiry. The optional [account router](docs/design/router.md#the-boundary-with-its-evidence) reads access tokens from connected provider tools and keeps them only in memory.
 - **Provider safeguards.** Refusals, policy blocks, account restrictions and unclassified errors never trigger a route change. After a [refused turn](docs/operations.md#a-refused-or-restricted-turn), Looptender can send the usual continue prompt in the same session. An account restriction puts the loop on hold. See [accounts, plans and provider terms](docs/accounts-and-provider-terms.md) for the dated operational reading.
-- **Your skills.** On `main`, a local Studio session with changes enabled can [read and edit personal skills](docs/studio-api.md#personal-skill-documents) on macOS and Linux. Studio shows the destination and proposed file before saving. A configured agent may load the saved instructions.
-- **Your connections.** Studio opens locally. [Phone access](docs/studio-remote.md), [alerts](docs/integrations.md) and the [unreleased hosted prototype](docs/cloud-protocol.md) require separate setup.
+- **Your skills.** From v0.6.0, a local Studio session with changes enabled can [read and edit personal skills](docs/studio-api.md#personal-skill-documents) on macOS and Linux. Studio shows the destination and proposed file before saving. A configured agent may load the saved instructions.
+- **Your connections.** Studio opens locally. [Phone access](docs/studio-remote.md), [alerts](docs/integrations.md) and the [hosted prototype](docs/cloud-protocol.md) (from v0.6.0) require separate setup.
 - **One loop, not a fleet.** Looptender's supervision guarantees apply to one loop at a time. Across a fleet of loops and lanes, a coordinator or person still owns work decomposition, file ownership, code review, merging, cross-loop priority, shared host resources and release gates. See [One loop vs. a fleet](docs/fleet.md).
 
 ## Documentation
@@ -149,8 +149,8 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 | Choose where work runs | [Accounts](docs/accounts.md) · [Routes](docs/fallbacks.md) · [Accounts, plans and provider terms](docs/accounts-and-provider-terms.md) |
 | Coordinate a project | [One loop vs. a fleet](docs/fleet.md) · [Goals](docs/goals.md) · [Lanes](docs/coordinating-lanes.md) · [Project memory](docs/project-work.md) · [Shared engineering workflow](integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md) |
 | Use Studio | [Panel](docs/dock.md) · [Ask](docs/ask.md) · [Studio API](docs/studio-api.md) |
-| Preview work on `main` | [Answer a loop](docs/operations.md#answering-a-waiting-loop) · [Open a session](docs/open-session.md) · [Away mode](docs/away-mode.md) · [Context import](docs/cortex-import.md) · [Starter rules](docs/cortex-pack.md) · [API routes](docs/api-routes.md) · [Wake hints](docs/wake-hints.md) |
-| Track releases | [Roadmap](docs/roadmap.md) · [Changelog](CHANGELOG.md) · [Release notes](docs/releases/) · [Signing records from the next release](docs/release-signing.md) |
+| Use what is new in v0.6.0 | [Answer a loop](docs/operations.md#answering-a-waiting-loop) · [Open a session](docs/open-session.md) · [Away mode](docs/away-mode.md) · [Context import](docs/cortex-import.md) · [Starter rules](docs/cortex-pack.md) · [API routes](docs/api-routes.md) · [Wake hints](docs/wake-hints.md) |
+| Track releases | [Roadmap](docs/roadmap.md) · [Changelog](CHANGELOG.md) · [Release notes](docs/releases/) · [Signing records from v0.6.0](docs/release-signing.md) |
 | Check support status | [Support tiers and evidence](docs/evidence.md) |
 
 ## Contributing

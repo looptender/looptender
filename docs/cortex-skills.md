@@ -1,10 +1,14 @@
-# Offline Cortex skill inventory (unreleased)
+<a id="offline-cortex-skill-inventory-unreleased"></a>
+
+# Offline Cortex skill inventory
+
+In v0.5.0. Studio reading the `skills/` folders of account logins is from v0.6.0.
 
 `looptender cortex skills inventory` is an explicit, read-only observation of
 selected filesystem layouts. It is separate from Cortex memory records and does
 not load skills into prompts or supervision. It does not install, synchronize,
 copy, move, delete, execute instructions or scripts, contact providers, fetch
-sources, or change configuration. This capability is source-only and unreleased.
+sources, or change configuration.
 
 ```sh
 looptender cortex skills inventory
@@ -95,7 +99,7 @@ segments shortened), its `modifiedAt`, and each root's `skipped` and
 `stoppedAt`; this command shows names, `skipped` and `stoppedAt` only with
 `--private`. Full paths and link
 targets are identifiers there and are sent only when the reader asks for
-them. The inventory remains read-only. A separate unreleased
+them. The inventory remains read-only. From v0.6.0, a separate
 [personal skill document API](studio-api.md#personal-skill-documents) lets a
 person read instructions on demand and review creating or editing a direct
 personal copy in their local Studio session.

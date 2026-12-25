@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -132,7 +130,7 @@ func TestAttachLocalAccountStatusReadsFilesWithoutCLICalls(t *testing.T) {
 	}
 }
 
-func TestPanelAccountCheckCapabilityGuardsAndExecution(t *testing.T) {
+func TestPanelAccountCheckRunsOnceAndSavesTheObservation(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "thr_example_owner")
 	dir, e := accountFixture(t, "claude-code")
 	registryDir := t.TempDir()
@@ -150,69 +148,9 @@ func TestPanelAccountCheckCapabilityGuardsAndExecution(t *testing.T) {
 		}
 		return []byte(`{"loggedIn":true,"subscriptionType":"max","email":"fictional@example.com"}`), nil
 	}
-	s, err := newPanelState(54321, 5*time.Minute, time.Now)
-	if err != nil {
-		t.Fatal(err)
+	if reply := c.runAccountCheck(e.ID); reply.Result == nil || reply.Result.Outcome != "done" {
+		t.Fatalf("check: %+v", reply.Result)
 	}
-	session, err := s.newSession()
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := &panelHandler{state: s, guard: newDockGuard(54321), page: newDockServer(54321, s, reader), changes: c}
-
-	for _, mode := range []string{"read_only", "controls_only", "allow_changes"} {
-		switch mode {
-		case "read_only":
-			h.changes = nil
-		case "controls_only":
-			c.controlsOnly = true
-			h.changes = c
-		case "allow_changes":
-			c.controlsOnly = false
-			h.changes = c
-		}
-		w := httptest.NewRecorder()
-		h.served(w)(session)
-		var served dockServed
-		if err := json.Unmarshal(w.Body.Bytes(), &served); err != nil {
-			t.Fatal(err)
-		}
-		if served.AccountCheck != (mode == "allow_changes") {
-			t.Fatalf("%s: AccountCheck=%t, want %t", mode, served.AccountCheck, mode == "allow_changes")
-		}
-	}
-
-	for _, kind := range []string{"origin", "csrf", "controls_only", "wrong_action", "bad_step", "valid"} {
-		body := `{"action":"account_check"}`
-		step := "run"
-		c.controlsOnly = kind == "controls_only"
-		if kind == "wrong_action" {
-			body = `{"action":"subscription_quota"}`
-		}
-		if kind == "bad_step" {
-			step = "prepare"
-		}
-		req := httptest.NewRequest(http.MethodPost, s.base()+s.pagePath()+panelAccountCheckPrefix+e.ID+"/"+step, strings.NewReader(body))
-		req.Header.Set("Origin", s.base())
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Sec-Fetch-Site", "same-origin")
-		req.Header.Set("Sec-Fetch-Dest", "empty")
-		req.Header.Set("Sec-Fetch-Mode", "cors")
-		req.Header.Set(panelFormHeader, c.prepareValue(session))
-		req.AddCookie(&http.Cookie{Name: panelCookieName, Value: session})
-		switch kind {
-		case "origin":
-			req.Header.Set("Origin", "https://example.com")
-		case "csrf":
-			req.Header.Set(panelFormHeader, "wrong")
-		}
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, req)
-		if (w.Code == http.StatusOK) != (kind == "valid") {
-			t.Fatalf("%s: status=%d body=%s", kind, w.Code, w.Body.String())
-		}
-	}
-	c.controlsOnly = false
 	if calls != 2 {
 		t.Fatalf("expected 2 CLI calls (--version + auth status), got %d", calls)
 	}

@@ -37,8 +37,8 @@ const (
 	panelChangesPrefix    = "api/v1/loops/"
 	panelChangeOrigin     = "panel"
 	panelPrepareContext   = "keepgoing-panel-prepare\x00"
-	panelControlsExposure = "Anyone using this window can pause, stop or resume loops, as the conversation or person that started this panel could from a terminal; a resume is refused for a loop its own conversation, or anything its supervisor started, asks to clear. When opened outside BB, it can also approve or reject pending handoff requests and local claim requests. Replacing a loop's build, editing routes and account sign-in need looptender panel --allow-changes. On a panel a person started, resuming and approving a handoff request need a window a person opened: the process that asked for it, and its parents, carry no BB thread or supervisor marker, and so do approving and rejecting a local claim request. Any window can pause, stop or reject a handoff request."
-	panelExposure         = "While changes are allowed, anyone using this window can pause, stop or resume loops, replace their check builds with this panel's build, edit routes within the startup caller's authority, review send allowances when opened outside a supervised thread, review unchanged account selections in this panel's environment, start isolated provider sign-in for selected account rows, read selected Codex subscription quota or retrieve supported Claude usage (provider freshness unknown), and when opened outside BB approve or reject pending handoff requests and local claim requests. On a panel a person started, all of this except pause, stop and rejecting a handoff request needs a window a person opened: the process that asked for it, and its parents, carry no BB thread or supervisor marker."
+	panelControlsExposure = "Anyone using this window can pause or stop loops and end away mode. Resuming needs a window a person opened: the process that asked for it, and its parents, carry no BB thread or supervisor marker. A resume is refused for a loop its own conversation, or anything its supervisor started, asks to clear. Approving or rejecting handoff and local claim requests, archiving, and changing routes, accounts, schedules or settings need looptender panel --allow-changes."
+	panelExposure         = "While changes are allowed, anyone using this window can pause or stop loops, raise a usage reserve, and end away mode. Everything else needs a window a person opened: the process that asked for it, and its parents, carry no BB thread or supervisor marker. From such a window, Studio can resume, archive, move and start loops, edit routes, send allowances and timing, approve or reject handoff and local claim requests, review account selections, start isolated provider sign-in, read Codex subscription quota or Claude usage (provider freshness unknown), remove accounts from the catalog, and change schedules, skills and settings."
 )
 
 type panelChanges struct {
@@ -120,10 +120,6 @@ func (c *panelChanges) prepareValue(session string) string {
 	m := hmac.New(sha256.New, c.secret)
 	m.Write([]byte(panelPrepareContext + session))
 	return hex.EncodeToString(m.Sum(nil))
-}
-
-func panelAllowPost(r *http.Request, port int) bool {
-	return panelAllowPostLimit(r, port, panelMaxBody)
 }
 
 func panelAllowPostLimit(r *http.Request, port int, maxBody int64) bool {
@@ -254,9 +250,7 @@ var panelDone = map[string]string{"pause": "paused", "stop": "stopped", "resume"
 
 var panelAnyCallerActions = map[string]bool{"pause": true, "stop": true}
 
-var panelPersonOnlyPrefixes = []string{panelSendAllowancePrefix, panelAccountConnectPrefix, panelAccountRemovePrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountUsagePrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountOrderPrefix}
-
-const panelPersonOnlyRefusal = "refused: this window was not opened by a person. The process that asked for it, or one of its parents, carries a BB thread or supervisor marker, or could not be read. Pause, stop and rejecting a handoff request still work here; open the panel from an ordinary terminal outside BB for the rest."
+const panelPersonOnlyRefusal = "refused: this window was not opened by a person. The process that asked for it, or one of its parents, carries a BB thread or supervisor marker, or could not be read. Pause and stop still work here; open the panel from an ordinary terminal outside BB for the rest."
 
 func (c *panelChanges) personOpened(session string) bool {
 	if !c.isPersonCaller() {
@@ -293,7 +287,7 @@ func (c *panelChanges) nonPersonSessionReason(session string) string {
 
 func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, session string) {
 	if c.controlsOnly {
-		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioLoopMovePrefix, studioLoopOpenPrefix, studioLoopArchivePrefix, studioSchedulesPrefix, studioSettingsPrefix, studioApprovalsPrefix, studioRoutesPrefix, studioMemoryImportsPrefix} {
+		for _, p := range []string{panelRoutesPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioLoopMovePrefix, studioLoopOpenPrefix, studioLoopArchivePrefix, studioSchedulesPrefix, studioSettingsPrefix, studioApprovalsPrefix, studioRoutesPrefix, studioMemoryImportsPrefix} {
 			if strings.HasPrefix(rest, p) {
 				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopMovePrefix) || strings.HasPrefix(rest, studioLoopOpenPrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) || strings.HasPrefix(rest, studioApprovalsPrefix) || strings.HasPrefix(rest, studioRoutesPrefix) || strings.HasPrefix(rest, studioMemoryImportsPrefix) {
 					if !c.isPersonStudioSession(session) {
@@ -332,58 +326,12 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 			}
 		}
 	}
-	for _, p := range panelPersonOnlyPrefixes {
-		if strings.HasPrefix(rest, p) && !c.personOpened(session) {
+	if strings.HasPrefix(rest, panelRoutesPrefix) {
+		if !c.personOpened(session) {
 			http.Error(w, panelPersonOnlyRefusal, http.StatusForbidden)
 			return
 		}
-	}
-	if strings.HasPrefix(rest, panelLocalEnrollPrefix) {
-		c.serveLocalEnroll(w, r, rest, session)
-		return
-	}
-	if strings.HasPrefix(rest, panelHandoffRequestPrefix) {
-		c.serveHandoffRequests(w, r, rest, session)
-		return
-	}
-	if strings.HasPrefix(rest, panelSendAllowancePrefix) {
-		c.serveSendAllowance(w, r, rest, session)
-		return
-	}
-	if strings.HasPrefix(rest, panelTimingPrefix) {
-		c.serveTiming(w, r, rest, session)
-		return
-	}
-	if strings.HasPrefix(rest, panelAccountConnectPrefix) {
-		c.serveAccountConnect(w, r, rest, session)
-		return
-	}
-	if strings.HasPrefix(rest, panelAccountRemovePrefix) {
-		c.serveAccountRemove(w, r, rest, session)
-		return
-	}
-	if strings.HasPrefix(rest, panelRoutesPrefix) {
 		c.serveRoutes(w, r, rest, session)
-		return
-	}
-	if strings.HasPrefix(rest, panelAccountSelectionPrefix) {
-		c.serveAccountSelection(w, r, rest, session)
-		return
-	}
-	if strings.HasPrefix(rest, panelAccountUsagePrefix) {
-		c.serveAccountUsageUpdates(w, r, rest, session)
-		return
-	}
-	if strings.HasPrefix(rest, panelAccountQuotaPrefix) {
-		c.serveAccountQuota(w, r, rest, session)
-		return
-	}
-	if strings.HasPrefix(rest, panelAccountCheckPrefix) {
-		c.serveAccountCheck(w, r, rest, session)
-		return
-	}
-	if strings.HasPrefix(rest, panelAccountOrderPrefix) {
-		c.serveAccountOrder(w, r, rest, session)
 		return
 	}
 	if strings.HasPrefix(rest, studioAccountsPrefix) {

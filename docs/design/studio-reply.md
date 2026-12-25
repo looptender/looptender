@@ -1,7 +1,7 @@
 # Answering a waiting loop from Studio (design)
 
 Status: decided 2026-12-13. Slice 1, the command and delivery, is built
-(unreleased, tested with stand-in programs only; see
+(from v0.6.0, tested with stand-in programs only; see
 [answering a waiting loop](../operations.md#answering-a-waiting-loop) and
 [slice 1 as built](#slice-1-as-built)). Slice 2, Studio, is not built. The owner lifted the hold on answering a waiting loop from
 Studio on 2026-12-13 ("lift it"). Answering from a phone or a board stays

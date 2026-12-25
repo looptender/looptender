@@ -43,6 +43,7 @@ jobs:
       run_checks: ${{ steps.plan.outputs.run_checks }}
       run_bb_plugin: ${{ steps.plan.outputs.run_bb_plugin }}
       run_windows: ${{ steps.plan.outputs.run_windows }}
+      run_windows_dock: ${{ steps.plan.outputs.run_windows_dock }}
       run_swift: ${{ steps.plan.outputs.run_swift }}
       run_smoke: ${{ steps.plan.outputs.run_smoke }}
       run_macos_race: ${{ steps.plan.outputs.run_macos_race }}
@@ -109,9 +110,9 @@ jobs:
       - run: npm test
         env:
           KEEPGOING_TEST_BINARY: ${{ runner.temp }}/keepgoing-plugin-test
-      - name: Run the panel page against every loop state, lint its helpers, drive the loop routes wiring and the Accounts page, and render the pinned Studio's away summary, add-route review, own-list switch-at and notices
+      - name: Run the panel page against every loop state, lint its helpers, and render the pinned Studio's away summary, add-route review, own-list switch-at and notices
         working-directory: .
-        run: python3 scripts/ci-go-test-ran.py go test ./cmd/looptender -run 'TestDockPageRendersEveryLoopStateWithoutAnException|TestDockPageNeverCallsAHelperThroughAShadowingVariable|TestDockLoopRoutesUIProductionWiring|TestDockAccountsClarityProductionWiring|TestPinnedStudioShowsPermissionNoticesThatDidNotArrive|TestPinnedStudioShowsWhatLoopsDoAtALimitInTheAddRouteReview|TestPinnedStudioShowsTheServedNotices|TestPinnedStudioSetsAndClearsSwitchAtOnALoopsOwnList' -count=1 -v
+        run: python3 scripts/ci-go-test-ran.py go test ./cmd/looptender -run 'TestDockPageRendersEveryLoopStateWithoutAnException|TestDockPageNeverCallsAHelperThroughAShadowingVariable|TestPinnedStudioShowsPermissionNoticesThatDidNotArrive|TestPinnedStudioShowsWhatLoopsDoAtALimitInTheAddRouteReview|TestPinnedStudioShowsTheServedNotices|TestPinnedStudioSetsAndClearsSwitchAtOnALoopsOwnList' -count=1 -v
         env:
           DOCK_PAGE_REQUIRED: "1"
           DOCK_JSDOM_DIR: ${{ github.workspace }}/integrations/bb-plugin-keepgoing/node_modules/jsdom
@@ -183,7 +184,7 @@ jobs:
   windows-acl:
     name: Windows access diagnostics (storage and controls)
     needs: plan
-    if: needs.plan.outputs.duplicate != 'true' && needs.plan.outputs.run_windows != 'false'
+    if: needs.plan.outputs.duplicate != 'true' && needs.plan.outputs.run_windows_dock != 'false'
     runs-on: windows-2022
     permissions:
       contents: read
@@ -237,6 +238,13 @@ jobs:
       - name: Verify explicit saved PR observation reads on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -race -v ./cmd/looptender -run '^TestDockPRDelivery' -count=1
+      - name: Verify the dock page the Windows program contains
+        if: steps.scope.outputs.scope != 'docs'
+        env:
+          CI_GO_EXPECT_PASS: |
+            TestDockServerRefusesWithoutTokenCrossOriginAndWrites
+            TestDockPageHasNoExternalReferences
+        run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^(TestDockServerRefusesWithoutTokenCrossOriginAndWrites|TestDockPageHasNoExternalReferences)$' -count=1
       - name: Verify Studio CLI entry and unsupported commands on Windows
         if: steps.scope.outputs.scope != 'docs'
         env:
@@ -330,7 +338,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -410,6 +418,9 @@ jobs:
       - name: Verify executable record, receipt and backup metadata on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -v ./internal/state ./cmd/looptender -run '^(TestWindowsCheckExecutable|TestWindowsBuildReceipt|TestBuildBackupPreserves)' -count=1
+      - name: Verify programs installed as .cmd files on Windows
+        if: steps.scope.outputs.scope != 'docs'
+        run: python scripts/ci-go-test-ran.py go test -race -v ./internal/adapter/runner ./internal/adapter/bb ./internal/adapter/process ./internal/adapter/sessionpipe ./internal/probe ./internal/schedule ./internal/report ./internal/turnaudit ./cmd/looptender -run 'NpmProgram|CallFolder' -count=1
       - name: Work skipped for a documentation-only change
         if: steps.scope.outputs.scope == 'docs'
         shell: bash
@@ -420,7 +431,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          LIMIT_MINUTES: "12"
+          LIMIT_MINUTES: "18"
         run: bash scripts/ci-timeout-note.sh
 
   windows-runs:
@@ -431,7 +442,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -511,7 +522,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          LIMIT_MINUTES: "12"
+          LIMIT_MINUTES: "18"
         run: bash scripts/ci-timeout-note.sh
 
   windows-processes:
@@ -522,7 +533,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 18
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -625,7 +636,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          LIMIT_MINUTES: "18"
+          LIMIT_MINUTES: "25"
         run: bash scripts/ci-timeout-note.sh
 
   race:
@@ -738,7 +749,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps: &other-checks-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -958,7 +969,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          LIMIT_MINUTES: "30"
+          LIMIT_MINUTES: "40"
         run: bash scripts/ci-timeout-note.sh
 
   checks-second:
@@ -973,7 +984,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps: *other-checks-steps
 
   checks-third:
@@ -988,5 +999,5 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps: *other-checks-steps

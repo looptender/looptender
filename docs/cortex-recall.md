@@ -1,4 +1,8 @@
-# Cortex recall (unreleased)
+<a id="cortex-recall-unreleased"></a>
+
+# Cortex recall
+
+In v0.5.0.
 
 Agents in supervised loops sometimes search conversation history, such as BB
 threads, for a decision that is already written in the loop's Cortex memory.

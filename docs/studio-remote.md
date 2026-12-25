@@ -112,9 +112,12 @@ console at any time too.
 
 Every remote action is recorded, one JSON line each, in `remote-audit.jsonl`
 in Looptender's private `remote` directory: the time, the device, the tailnet
-login, the action and loop, and the outcome. No code, cookie, challenge or key
-is written there. The audit is not protected against a program running under
-your account, which can delete or rewrite it. A pause, stop or resume made
+login, the action and loop, the outcome and, for a refusal, the reason. Pairing,
+sign-in, revoking and confirming also record a short hash that identifies the
+passkey. No code, cookie, challenge or passkey is written there. At 1 MiB the file
+is renamed to `remote-audit.jsonl.1`, which replaces the one before it. The audit
+is not protected against a program running under your account, which can delete or
+rewrite it. A pause, stop or resume made
 from a phone shows in the loop's history as `studio_remote_pause`,
 `studio_remote_stop` or `studio_remote_resume`.
 
@@ -133,7 +136,7 @@ This covers Looptender's own tailnet node, the default transport.
 - **Sent to Tailscale.** What the node needs to join and reach your tailnet.
   The Tailscale library can also upload the node's own diagnostic log to
   `log.tailscale.com`. Looptender turns that off before it starts the node, and
-  has no setting to turn it on (unreleased; v0.5.0 uploads the log).
+  has no setting to turn it on (from v0.6.0; v0.5.0 uploads the log).
 
 Turning the uploads off has two costs:
 

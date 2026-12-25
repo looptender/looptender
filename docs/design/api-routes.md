@@ -1,6 +1,6 @@
 # API routes: provider APIs, gateways and local endpoints
 
-Status: decided 2026-12-13; slice 1 in progress, unreleased. Target: v0.6.0
+Status: decided 2026-12-13; slice 1 in progress, in v0.6.0. Target: v0.6.0
 for the first slice. Built so far: the billing basis on routes, the key
 hygiene and the comparison with the account directory ([API
 routes](../api-routes.md)). Choices made while building it: the inherited key
@@ -397,7 +397,7 @@ health checks, BB thread routes or the device-wide budget.
 
 Decided 2026-12-15 (questions 13 and 14 below). The command, the device record,
 how turns count by it, and what `metered show` and `doctor` say are built and
-unreleased ([how to use it](../api-routes.md#check-the-installed-claude-code-yourself)).
+From v0.6.0 ([how to use it](../api-routes.md#check-the-installed-claude-code-yourself)).
 They are tested with a stand-in program, and the shared cases have passed on
 Claude Code 2.1.354; nobody has run the command itself on a real one yet. Not built: counts of their own in the JSON output and
 Studio (`turnsVersionNotChecked` includes a failure there), a hold's text that

@@ -3,7 +3,7 @@
 Status: decided on 2026-12-06. The owner took option (a) for each of D1–D6
 (relayed by the project coordinator), so the shape below is the plan. Slice 1 (configuration, `validate`, `status`, `doctor`), slice 2
 (checks at `init`, transfer, `replace-children`, `fallbacks add`/`arm`, and route list changes that switch a route on; the wizard question and the carry-over through `init --succeeds`) and slice 3 (the wake pointer) are implemented,
-unreleased and fixture-tested only: see [`model_policy`](../configuration.md#model_policy).
+in v0.5.0 and fixture-tested only: see [`model_policy`](../configuration.md#model_policy).
 It answers the [roadmap item](../roadmap.md#high-priority-conserve-subscription-usage)
 "Make model/effort policy explicit and user-selected, with recorded scope and
 revisions". Each implementation slice lands as its own pull request with

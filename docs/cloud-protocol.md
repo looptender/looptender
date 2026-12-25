@@ -1,6 +1,6 @@
 # Online Studio protocol (prototype)
 
-Unreleased and off by default. This page is the public contract between a
+From v0.6.0, a prototype and off by default. This page is the public contract between a
 Looptender device and an online Studio service: what a device sends, how it
 proves which device sent it, and the little it reads back. The design and its
 decisions are in [accounts and an online Studio](https://github.com/looptender/looptender/pull/1122) (`docs/design/accounts-and-online-studio.md` on that pull request).

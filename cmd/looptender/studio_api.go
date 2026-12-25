@@ -603,7 +603,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 			Lineage: studioLineageOf(l.Lineage), ContinuedIn: studioContinuedInOf(l.Archived), MigrationReview: studioMigrationReviewOf(l.MigrationReview),
 			PermissionHistory: l.PermissionHistory, SessionpipeWake: studioSessionpipeWakeOf(l.SessionpipeWake)}
 		if w := l.Waiting; w != nil && w.Reason != "" {
-			row.Reason = w.Reason
+			row.Reason = w.Reason + l.LimitWait.untold()
 		}
 		if !row.Archived && !row.Inactive {
 			row.AtLimit = studioAtLimitOf(l.atLimit, r.routerSwitching, r.Identifiers)

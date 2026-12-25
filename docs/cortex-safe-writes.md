@@ -1,4 +1,8 @@
-# Safe memory writes (unreleased)
+<a id="safe-memory-writes-unreleased"></a>
+
+# Safe memory writes
+
+From v0.6.0.
 
 Agents and people edit a project's Cortex memory with their own file tools.
 When two writers do that at once, one can lose the other's change, and nobody
@@ -9,7 +13,7 @@ them, and `cortex check` and `cortex status` show what other writers did.
 
 They come from section 2 of the
 [one owner at a time design](https://github.com/looptender/looptender/pull/1108) (`docs/design/one-owner-at-a-time.md` on that pull request), decided by the
-owner on 2026-12-13. Unreleased source, fixture-tested only.
+owner on 2026-12-13. From v0.6.0, fixture-tested only.
 
 ```sh
 echo "Next: release notes for 0.6." | looptender cortex note append --memory /private/example/memory --file coordinator/WORK.md --loop example-coordinator

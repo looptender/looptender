@@ -14,7 +14,7 @@ Text output starts with a verdict line after the header: `verdict: ready to star
 
 ## What goes over the network
 
-On `main`, unreleased:
+From v0.6.0:
 
 | Command | What it sends |
 | --- | --- |
@@ -35,14 +35,14 @@ request followed the lookup and no decision used it.
 - BB thread identity from structured JSON, including explicit not-found, archived, and deleted results. A missing ID, mismatched ID, malformed JSON, or failed query is unverified. The configured primary differing from the caller's `BB_THREAD_ID` produces a warning; doctor never transfers the loop.
 - Where a BB thread works (v0.3.0): `agent.<id>.workspace` compares the working directory BB reports for a verified thread with the loop's `progress.repositories` and every worktree registered in them (`git worktree list --porcelain`, read-only). It is `ok` when the directory is inside one, `warning` when it is outside all of them, and `unavailable` with no progress repositories, an unverified thread, offline mode, or a repository whose worktrees cannot be listed. It only warns and never changes the exit status: an agent may work somewhere else on purpose. The warning catches a thread whose BB environment is a checkout of a different repository, so its work is invisible to progress detection. Paths are compared internally and never printed. Limitation: the comparison is case-sensitive after resolving symbolic links, so on a case-insensitive disk (the macOS default) a BB path and a configured path that spell the same folder with different letter case give a false `warning`.
 - Explicit headless account-directory overrides for existence and absolute paths. Account directory values and all other environment values are withheld. Directory existence does not verify credentials, subscription identity, or independent quota. Inherited account selection is reported as unverified.
-- For a loop with a metered route, whether a Claude Code program that failed this device's version check is still used here or on `PATH`: `routes.claude_versions`, a warning, absent when none is found (unreleased). To compare SHA-256 values it reads the registered loops' configurations, the account list and those program files, and shows none of their paths ([details](api-routes.md#when-doctor-stops-naming-a-failure)).
+- For a loop with a metered route, whether a Claude Code program that failed this device's version check is still used here or on `PATH`: `routes.claude_versions`, a warning, absent when none is found (from v0.6.0). To compare SHA-256 values it reads the registered loops' configurations, the account list and those program files, and shows none of their paths ([details](api-routes.md#when-doctor-stops-naming-a-failure)).
 - Billing variables a headless Claude Code or Codex turn would inherit: `agent.<target>.environment.<name>`, an `ok` notice for a Claude Code variable Looptender removes, a warning for a Codex key, and a routing notice for `ANTHROPIC_BASE_URL`, from the running supervisor's recorded names when it answers, names only ([details](#billing-variables-a-headless-turn-would-inherit)).
 - The default Claude Code login of a route that names no account folder: `agent.<target>.default_login` warns when its `settings.json` shows it is paid or cannot be read ([details](#the-default-claude-code-login)).
-- Whether a headless Claude Code or Codex route has a permission to edit files: `agent.<target>.permission` ([details](#permission-to-edit-files-unreleased)).
-- Whether a headless route's agent can run the looptender commands in the wake policy: `agent.<target>.allow_list` for Claude Code ([details](#allow-list-for-looptender-commands-unreleased)) and `agent.<target>.completion` for Codex ([details](#codex-and-looptender-complete-unreleased)).
-- Whether new sessions on a headless Codex route are given the loop's request folder, which they need to ask for a person or say the loop is finished: `agent.<target>.request_folder` ([details](native-lanes.md#the-request-folder-of-a-codex-loop-unreleased), unreleased). It warns when the folder is withheld or the route sets the read-only sandbox. It reads the configuration and the folder, and does not ask Codex.
+- Whether a headless Claude Code or Codex route has a permission to edit files: `agent.<target>.permission` ([details](#permission-to-edit-files)).
+- Whether a headless route's agent can run the looptender commands in the wake policy: `agent.<target>.allow_list` for Claude Code ([details](#allow-list-for-looptender-commands)) and `agent.<target>.completion` for Codex ([details](#codex-and-looptender-complete)).
+- Whether new sessions on a headless Codex route are given the loop's request folder, which they need to ask for a person or say the loop is finished: `agent.<target>.request_folder` ([details](native-lanes.md#the-request-folder-of-a-codex-loop), from v0.6.0). It warns when the folder is withheld or the route sets the read-only sandbox. It reads the configuration and the folder, and does not ask Codex.
 - The recorded active target and quota group, current control state, and last completed tick. A missing or disabled active fallback is an error. Status history is not read from agent transcripts.
-- On Linux hosts with a recorded systemd user service (unreleased source), `service.boot_start` checks whether the unit is enabled and login lingering is on ([details](#linux-boot-start-and-lingering-unreleased-source)).
+- On Linux hosts with a recorded systemd user service (from v0.6.0), `service.boot_start` checks whether the unit is enabled and login lingering is on ([details](#linux-boot-start-and-lingering)).
 
 Checks have stable IDs and one of four statuses:
 
@@ -61,7 +61,11 @@ JSON has `schemaVersion: 1`, `version` (this doctor's binary), `device` (this ma
 
 For a headless Claude Code, Codex, Grok Build or Antigravity route whose working directory is missing or is not a directory, `agent.<target>.workdir` is an `error`, and doctor does not run the CLI there: its version and login checks are `unavailable`. Doctor never creates the directory. Before this check, the version check alone failed and did not say why.
 
-## Permission to edit files (unreleased)
+<a id="permission-to-edit-files-unreleased"></a>
+
+## Permission to edit files
+
+From v0.6.0.
 
 A headless turn cannot ask a person for permission. For each headless Claude Code or Codex route, `agent.<target>.permission` says whether the route has a setting that lets its agent change files. It is a warning, never an error, and the verdict line counts it.
 
@@ -78,9 +82,28 @@ What a warning does not know:
 
 An `ok` means the setting is there. Neither program was asked what it allows. To add a permission, see [let a headless agent edit files](setup.md#let-a-headless-agent-edit-files).
 
-## Codex and `looptender complete` (unreleased)
+<a id="task-files-outside-the-project-unreleased"></a>
 
-`agent.<target>.completion` says whether a Codex route's agent can mark the loop complete. Codex's sandbox refuses the loop's state folder, so the agent can only leave a [completion request](native-lanes.md#a-codex-loop-says-it-is-finished-unreleased), and only where the sandbox lets it write one.
+## Task files outside the project
+
+From v0.6.0.
+
+A headless Claude Code turn refuses to read a file outside its working directory unless a rule allows it. When a loop shares a goal, `agent.<target>.task_access` says whether a Claude Code route's agent gets its task.
+
+| Status | When |
+| --- | --- |
+| `ok` | The task text is in the prompt file, so it is sent with every turn |
+| `warning` | The goal names an existing file outside the project that no rule allows; or the task text in the prompt file and in the task file differ |
+
+There is no check when every file the goal names is in the project or allowed by a rule, when a reference is not an absolute path to a file, or when the route passes `--settings` or `--add-dir` or uses the `auto` or `bypassPermissions` mode. The rules read are the same as for [the allow-list](#allow-list-for-looptender-commands). Of file rules, only `Read` and the exact rule setup writes are recognised.
+
+<a id="codex-and-looptender-complete-unreleased"></a>
+
+## Codex and `looptender complete`
+
+From v0.6.0.
+
+`agent.<target>.completion` says whether a Codex route's agent can mark the loop complete. Codex's sandbox refuses the loop's state folder, so the agent can only leave a [completion request](native-lanes.md#a-codex-loop-says-it-is-finished), and only where the sandbox lets it write one.
 
 | Status | When |
 | --- | --- |
@@ -90,21 +113,25 @@ An `ok` means the setting is there. Neither program was asked what it allows. To
 
 There is no check for `sandbox: danger-full-access`. After a warning, a person can allow `workspace-write` or [complete the loop](setup.md#let-the-agent-mark-the-task-complete). Do not make the state folder writable: that would also let the agent change the loop's stops, pauses and holds. The check reads the configuration and the folder, and does not ask Codex.
 
-## Allow-list for looptender commands (unreleased)
+<a id="allow-list-for-looptender-commands-unreleased"></a>
+
+## Allow-list for looptender commands
+
+From v0.6.0.
 
 A wake policy tells the agent to run looptender by the program's path, for example `/opt/example/bin/looptender complete -c ...`. A Claude Code rule for the bare name, `Bash(looptender:*)`, does not match that, so the command can be refused. If `complete` is refused, a finished loop keeps sending turns. For each headless Claude Code route, `agent.<target>.allow_list` compares two sets of rules with the commands in the wake policy (`complete`, `await-user` and `cortex recall`): `--allowedTools` and `--disallowedTools` in the route's `extra_args`, and the allow, ask and deny rules in the `settings.json` of the account folder the route names.
 
-For a coordinator the fix names one rule for every looptender command, as `init --role coordinator` writes; for any other loop it names one rule for each missing command. A loop counts as a coordinator here when its configuration has `lanes_own_folders_only: true` or its native lanes are on.
+For a coordinator the fix names one rule for every looptender command, as `init --role coordinator` writes; for any other loop it names one exact rule for each missing command, as `init` writes when a person [allows it](setup.md#let-a-headless-agent-edit-files). `cortex recall` counts for such a loop only when it has a project memory directory. A loop counts as a coordinator here when its configuration has `lanes_own_folders_only: true` or its native lanes are on.
 
 | Status | When |
 | --- | --- |
-| `ok` | Every command is covered, or the permission mode is `bypassPermissions` |
+| `ok` | Every command the loop needs is covered, or the permission mode is `bypassPermissions` |
 | `warning` | A command is not covered, or a deny rule, or an ask rule in the account folder, refuses it. The fix names the rule a person can add |
 | `unavailable` | It could not be checked: an entry that might apply has a form looptender does not understand, the prompt does not hold the generated wake policy, the mode is `auto`, the route passes `--settings`, or the system is Windows |
 
 It reads the rule forms in [Claude Code's permission documentation](https://code.claude.com/docs/en/permissions): `Bash`, `Bash(command)`, a `*` anywhere, and `:*` at the end. An entry with a backslash, `$` or `~`, or with quotes that do not match the command as written, is not guessed at when it could name the program.
 
-Limits: the rules are compared as text and Claude Code is not asked. Its documentation does not say how quotes in a command are treated, so a rule counts when it matches the command with or without the quotes around the path. Project and managed settings can hold rules too and are not read, nor are the default login's settings when the route names no account folder, so a warning can be wrong when the rule is there. The check only informs: it never changes an allow-list, a permission, `PATH` or the configuration, and it does not change doctor's exit status.
+Limits: the rules are compared as text and Claude Code is not asked. A rule counts when it matches the command with the quotes around the paths, or without them when the paths have no space. Claude Code 2.1.354 matched both forms for the program's path, and refused the unquoted form for a path with a space. Project and managed settings can hold rules too and are not read, nor are the default login's settings when the route names no account folder, so a warning can be wrong when the rule is there. The check only informs: it never changes an allow-list, a permission, `PATH` or the configuration, and it does not change doctor's exit status.
 
 ## Grok Build diagnostics
 
@@ -203,7 +230,7 @@ For primary and enabled fallback headless agents, doctor runs the provider's sta
 
 These checks report local provider status, not server validation, subscription identity, available quota, or model access. They do not sign in, sign out, or make model requests. Account identifiers, emails, org names/IDs, subscription types, tokens, paths returned by providers, unrecognized values, and raw output are withheld. Doctor does not open credential files itself. The provider may perform its own ordinary CLI housekeeping.
 
-`--offline` skips these commands. BB-managed provider authentication remains unavailable. A headless target with `extra_args` also has an unavailable login check: arbitrary turn arguments can override authentication settings, and doctor does not replay them. Disabled fallback agents are not queried. The doctor's inherited environment may differ from an external scheduler's; run diagnostics in that scheduler's context when checking its account selection.
+`--offline` skips these commands. BB-managed provider authentication remains unavailable. A headless target with `extra_args` also has an unavailable login check, except a Claude Code route whose `extra_args` holds only `--allowedTools` rules (from v0.6.0): arbitrary turn arguments can override authentication settings, and doctor does not replay them. Disabled fallback agents are not queried. The doctor's inherited environment may differ from an external scheduler's; run diagnostics in that scheduler's context when checking its account selection.
 
 ## Route billing
 
@@ -271,9 +298,9 @@ A last check older than `--stale-after` produces a warning. The default is 30 mi
 keepgoing doctor -c /private/example-loop/keepgoing.yaml --stale-after 2h
 ```
 
-`supervisor.failed_checks` warns while the last recorded checks in a row failed to observe or act, with the count and since when. Unreleased builds count a check that read the agent's state as `unknown` too, and say so. The reports a person gets are described in [when the agent cannot be read](operations.md#when-the-agent-cannot-be-read).
+`supervisor.failed_checks` warns while the last recorded checks in a row failed to observe or act, with the count and since when. v0.6.0 counts a check that read the agent's state as `unknown` too, and say so. The reports a person gets are described in [when the agent cannot be read](operations.md#when-the-agent-cannot-be-read).
 
-Unreleased: `supervisor.agent_pending` warns when the last check read the agent as `pending` and it had been so for 3 hours or more, with since when and what to look at. It is absent otherwise, and `unavailable` if the record of it cannot be read. See [when the agent stays pending](operations.md#when-the-agent-stays-pending).
+From v0.6.0: `supervisor.agent_pending` warns when the last check read the agent as `pending` and it had been so for 3 hours or more, with since when and what to look at. It is absent otherwise, and `unavailable` if the record of it cannot be read. See [when the agent stays pending](operations.md#when-the-agent-stays-pending).
 
 No history means no completed tick is recorded; enabling alone does not run a supervisor. A future timestamp warns about clock differences or a test using `--now`. A recent tick, including a dry-run tick, is historical evidence only: it does not prove the daemon or scheduler is still alive.
 
@@ -291,9 +318,13 @@ The query is capped at one second (a shorter doctor `--timeout` applies). Endpoi
 
 Older daemons and external schedulers, including BB automations, launchd, systemd, cron, and Task Scheduler, are **not inspected** by this interface. No endpoint does not mean no supervisor. Service installation is also unverified. The configured daemon interval is never used to invent an external scheduler's next-run time.
 
-## Linux boot-start and lingering (unreleased source)
+<a id="linux-boot-start-and-lingering-unreleased-source"></a>
 
-On Linux hosts, when a recorded systemd user service plan exists for the loop's state directory, `doctor` adds a read-only `service.boot_start` check using the same inspection as [`looptender service status`](services.md#boot-time-start-detection-and-system-unit-template-unreleased-source):
+## Linux boot-start and lingering
+
+From v0.6.0.
+
+On Linux hosts, when a recorded systemd user service plan exists for the loop's state directory, `doctor` adds a read-only `service.boot_start` check using the same inspection as [`looptender service status`](services.md#boot-time-start-detection-and-system-unit-template):
 
 - `ok`: the systemd user unit is enabled and login lingering is on for the current Linux user, so systemd can start it at boot without a login session.
 - `warning`: the user unit is absent or disabled, or login lingering is off. The check's `fix` prints the exact manual command to run (`sudo loginctl enable-linger <user>`, `systemctl --user enable <label>`, or `looptender service print-system-unit --user <user> -c <config>`).
@@ -377,7 +408,7 @@ Offline fixtures cover stall/nudge/hold reconstruction, all early engine paths, 
 
 ### Saved control changes
 
-Schema 4 distinguishes `kind: tick` from `kind: control`. The CLI records successful saves by `enable`, `disable`, `pause`, `resume`, `stop`, `complete`, `await-user`, `start`, and `daemon --take-over`. Since v0.3.0, a [`session reset`](operations.md#starting-a-new-conversation-on-purpose) is recorded the same way, as operation `session_reset_by_thread` or `session_reset_by_terminal`, with unchanged gate flags. Ownership that follows a handoff the supervisor made itself (see [fallbacks](fallbacks.md#hand-off-to-a-new-conversation)) is recorded as operation `supervisor_handoff`. An await-user hold the supervisor set from a [request file](native-lanes.md#a-codex-coordinator-asks-for-a-person-unreleased) is recorded as `await-user_requested`, with caller `unavailable`. A completion the supervisor recorded from a [completion request](native-lanes.md#a-codex-loop-says-it-is-finished-unreleased) is `complete_requested`, also with caller `unavailable`. Repeated commands are recorded even if their gate flags do not change. A control record contains the operation, build, before/after gate flags, owner-presence flags and whether the owner identity/generation changed. Private notes, owner/thread IDs, owner generations and previous-owner details are excluded. No adapter, target, decision inputs, progress counters or recovery metadata are inferred for a control save.
+Schema 4 distinguishes `kind: tick` from `kind: control`. The CLI records successful saves by `enable`, `disable`, `pause`, `resume`, `stop`, `complete`, `await-user`, `start`, and `daemon --take-over`. Since v0.3.0, a [`session reset`](operations.md#starting-a-new-conversation-on-purpose) is recorded the same way, as operation `session_reset_by_thread` or `session_reset_by_terminal`, with unchanged gate flags. Ownership that follows a handoff the supervisor made itself (see [fallbacks](fallbacks.md#hand-off-to-a-new-conversation)) is recorded as operation `supervisor_handoff`. An await-user hold the supervisor set from a [request file](native-lanes.md#a-codex-coordinator-asks-for-a-person) is recorded as `await-user_requested`, with caller `unavailable`. A completion the supervisor recorded from a [completion request](native-lanes.md#a-codex-loop-says-it-is-finished) is `complete_requested`, also with caller `unavailable`. Repeated commands are recorded even if their gate flags do not change. A control record contains the operation, build, before/after gate flags, owner-presence flags and whether the owner identity/generation changed. Private notes, owner/thread IDs, owner generations and previous-owner details are excluded. No adapter, target, decision inputs, progress counters or recovery metadata are inferred for a control save.
 
 The flags are copied inside the serialized control update, so an intervening writer cannot corrupt the before/after pair. `checkStartedAt` is the start of that locked update callback; `controlChange.saveObservedAt` is when the caller observed a successful save after the control lock was released. Neither is claimed as the exact filesystem commit time. `outcome: control_saved` says only that the save succeeded, not that a stop reached the agent, a daemon started, a report arrived or the overall CLI command succeeded. Rejected updates and failed saves produce no success record.
 
@@ -557,9 +588,9 @@ Incident schema 12 records [refused and restricted turns](operations.md#a-refuse
 
 The cause `idle_unchanged` (v0.3.0) is for a check that spaced an idle wake under [`progress.idle_spacing`](configuration.md#spacing-idle-wakes-that-changed-nothing). The schema is unchanged; a build that does not know the cause reads it as `unavailable`. The cause `idle_unchanged_hold` (v0.4.0) is for the check that holds a loop under `idle_spacing.hold_after`; the same applies.
 
-In v0.4.0, every loop keeps `wake-cache.json` in its state directory, the per-day counts behind the `idle wakes and the prompt cache:` line of `status` and `wakeCache` in `status --json` ([idle wakes and the prompt cache](configuration.md#idle-wakes-and-the-prompt-cache)). It holds a lifetime, the latest idle wake's time and label, and counts; no identifier and no text. The BB log summary (`bb-cursor.json`) gains `turnEndedAt`, the time BB gave the latest `turn/completed` event, absent when it gave none that is usable; an earlier build ignores the field and drops it when it saves the summary. In unreleased source, `TurnEndReader` extends `wakeCache` turn-end timing coverage beyond `bb` to `runner.Headless` (Claude Code, Codex, and custom headless), `runner.Cursor` (Grok Build), and `runner.Antigravity`, reading only the private turn-completion timestamp and never transcript or prompt text. None of these is read by a decision.
+In v0.4.0, every loop keeps `wake-cache.json` in its state directory, the per-day counts behind the `idle wakes and the prompt cache:` line of `status` and `wakeCache` in `status --json` ([idle wakes and the prompt cache](configuration.md#idle-wakes-and-the-prompt-cache)). It holds a lifetime, the latest idle wake's time and label, and counts; no identifier and no text. The BB log summary (`bb-cursor.json`) gains `turnEndedAt`, the time BB gave the latest `turn/completed` event, absent when it gave none that is usable; an earlier build ignores the field and drops it when it saves the summary. From v0.6.0, `TurnEndReader` extends `wakeCache` turn-end timing coverage beyond `bb` to `runner.Headless` (Claude Code, Codex, and custom headless), `runner.Cursor` (Grok Build), and `runner.Antigravity`, reading only the private turn-completion timestamp and never transcript or prompt text. None of these is read by a decision.
 
-Unreleased: the BB log summary also keeps `outputTurnSeq`, the log sequence of the latest turn in which agent output was seen; only event types, item IDs (not kept) and the provider thread are read, never message text. The loop's state directory gains `turn-episode.json` (version 1): a short hash of the turn the latest errored check saw fail, the target that check observed, whether the current episode was already started over once, and the count and time of those restarts, for the [error episode that a worked turn starts](operations.md#bounds-on-repeated-work). It is its own record, not part of `state.json`, so no build-adoption state format changes: an earlier build neither reads nor rewrites it and never starts such an episode. A record that cannot be read, or has another version, gives no earlier turn to compare with, which keeps the current episode, and is replaced by one that counts that episode as already started over, so it cannot allow a second restart; the next recovery clears it, and its count of restarts is lost. A restart whose record cannot be saved is not made.
+Since v0.5.0: the BB log summary also keeps `outputTurnSeq`, the log sequence of the latest turn in which agent output was seen; only event types, item IDs (not kept) and the provider thread are read, never message text. The loop's state directory gains `turn-episode.json` (version 1): a short hash of the turn the latest errored check saw fail, the target that check observed, whether the current episode was already started over once, and the count and time of those restarts, for the [error episode that a worked turn starts](operations.md#bounds-on-repeated-work). It is its own record, not part of `state.json`, so no build-adoption state format changes: an earlier build neither reads nor rewrites it and never starts such an episode. A record that cannot be read, or has another version, gives no earlier turn to compare with, which keeps the current episode, and is replaced by one that counts that episode as already started over, so it cannot allow a second restart; the next recovery clears it, and its count of restarts is lost. A restart whose record cannot be saved is not made.
 
 In v0.4.0, a loop with `progress.idle_spacing` off keeps `idle-repeat.json` in its state directory, the per-day counts behind the `idle spacing: off; ...` line of `status` and `idleSpacing.whileOff` in `status --json` ([before turning it on](configuration.md#spacing-idle-wakes-that-changed-nothing)). It is not part of the incident journal or of `state.json`, holds a version, a digest and counts only (no identifier and no text), and is read by no decision. A record this build cannot read or validate is shown as unavailable and left alone.
 
@@ -625,7 +656,7 @@ One decision cause is new without a schema change: `limit_reset_unknown`, a [lim
 
 ### Structured error evidence in `error-evidence.json`, `runs.jsonl` and `status`
 
-When a check observes a target in `error`, the supervisor writes the sanitized `evidence.Detail` (`source`, `category`, `code`, `httpStatus`, `exitCode`) into a private `error-evidence.json` sidecar in the loop's state directory (`<loop state dir>/error-evidence.json`, written atomically at mode `0600`, bound to that check's `checkAt` timestamp, 4096-byte read cap) and records `errorEvidence` on the `tick` event in `runs.jsonl` and `tick --json`. Non-error checks remove `error-evidence.json` and omit `errorEvidence` from `runs.jsonl`. The sidecar does not change `state.json` or the build-adoption state format, and earlier builds ignore it. `looptender status` prints an `error evidence:` line and exposes `errorEvidence` in `--json` only when `lastCheck` observed `error` and the sidecar's `checkAt` matches `lastCheck.at`; stale or mismatched sidecars are ignored, and loaded records are re-sanitized through `evidence.Clean`. Only strictly allowlisted structured tokens (such as `model_not_found`, `unsupported_model`, `invalid_request_error`, and on `main`, unreleased, `error_max_budget_usd` and `budget_exhausted` for [a turn stopped by its spending cap](operations.md#a-turn-stopped-by-its-spending-cap)) and numeric HTTP (`100`–`599`) or non-negative exit codes are kept; unrecognized or secret values normalize to `unavailable`. An older build reads a token it does not know the same way, and writes `unavailable` when it next saves the incident journal. Non-failover provider error codes remain `unknown` in the decision engine and never trigger failover.
+When a check observes a target in `error`, the supervisor writes the sanitized `evidence.Detail` (`source`, `category`, `code`, `httpStatus`, `exitCode`) into a private `error-evidence.json` sidecar in the loop's state directory (`<loop state dir>/error-evidence.json`, written atomically at mode `0600`, bound to that check's `checkAt` timestamp, 4096-byte read cap) and records `errorEvidence` on the `tick` event in `runs.jsonl` and `tick --json`. Non-error checks remove `error-evidence.json` and omit `errorEvidence` from `runs.jsonl`. The sidecar does not change `state.json` or the build-adoption state format, and earlier builds ignore it. `looptender status` prints an `error evidence:` line and exposes `errorEvidence` in `--json` only when `lastCheck` observed `error` and the sidecar's `checkAt` matches `lastCheck.at`; stale or mismatched sidecars are ignored, and loaded records are re-sanitized through `evidence.Clean`. Only strictly allowlisted structured tokens (such as `model_not_found`, `unsupported_model`, `invalid_request_error`, and, from v0.6.0, `error_max_budget_usd` and `budget_exhausted` for [a turn stopped by its spending cap](operations.md#a-turn-stopped-by-its-spending-cap)) and numeric HTTP (`100`–`599`) or non-negative exit codes are kept; unrecognized or secret values normalize to `unavailable`. An older build reads a token it does not know the same way, and writes `unavailable` when it next saves the incident journal. Non-failover provider error codes remain `unknown` in the decision engine and never trigger failover.
 
 ### Private diagnostic sidecars and privacy bounds
 

@@ -105,7 +105,13 @@ func TestInitOnARealTerminalDropsANameTypedBeforeTheConfirmation(t *testing.T) {
 	s.waitFor("how will you know it is done?", 1)
 	s.typeLines("Fictional task, done when checked.")
 	s.waitFor("Agent (number or name)", 1)
-	s.typeLines("2", "example-loop")
+	s.typeLines("2", "yes")
+	s.waitFor("Give the agent these permissions?", 1)
+	time.Sleep(300 * time.Millisecond)
+	if strings.Contains(s.out.String(), "To create this setup") {
+		t.Fatalf("a typed-ahead yes gave the permissions:\n%s", s.out.String())
+	}
+	s.typeLines("no", "example-loop")
 	s.waitFor("To create this setup", 1)
 	time.Sleep(300 * time.Millisecond)
 	select {

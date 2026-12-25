@@ -116,7 +116,7 @@ looptender ci-wait --repo example-org/example-app --pr 42 --timeout 9m
 - It checks once a minute. Lanes on one GitHub login share its hourly API limit,
   so do not shorten `--interval` or write a polling loop. At that limit it waits
   until the time GitHub states and says so; it does not report a failed check
-  (unreleased; an older build checks every 30 seconds and exits 1 at the limit).
+  (from v0.6.0; an older build checks every 30 seconds and exits 1 at the limit).
 - Set `--timeout` below the longest command the lane's agent may run. Exit 124 is
   the timed-out wait [described above](#use-lanes-to-advance-independent-work).
 - Exit 0 means every run passed, was skipped or was neutral. Exit 1 with a result
@@ -442,7 +442,7 @@ verify exactly one predecessor, recover canonical work and lanes, preview/apply
 state-preserving transfer to the current thread with destination takeover, verify
 lane IDs, reconcile references and retire only when idle and safe. No second
 generic migration confirmation is needed. Transfer remains held for person
-resume/start. This unreleased agent workflow does not add transcript discovery
+resume/start. This agent workflow does not add transcript discovery
 to the supervisor or plugin, and is distinct from the separate-state
 `init --succeeds` form described below. Installed/live acceptance is unverified.
 

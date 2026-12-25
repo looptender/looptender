@@ -19,7 +19,7 @@ Setup detects `codex`, `claude`, `bb`, Grok Build's `agent` and Antigravity's `a
 1. The loop's name (default: the project directory's name). A name already set up is refused here, before the plan.
 2. The task and how to tell it is done.
 3. Which agent to keep going, chosen from a numbered list of the CLIs found. There is no default when more than one is found.
-4. For a BB thread, its ID. Setup asks BB for the thread (`bb thread show`, read only) to learn its provider. If BB cannot confirm the thread, setup says so and asks for the ID again, or for the provider label to continue without confirming it. Then, in a person's terminal, it asks whether to bring that conversation's context into project memory (default Not now; see below).
+4. For a BB thread, its ID. Setup asks BB for the thread (`bb thread show`, read only) to learn its provider. If BB cannot confirm the thread, setup says so and asks for the ID again, or for the provider label to continue without confirming it. Then, in a person's terminal, it asks whether to bring that conversation's context into project memory (default Not now; see below). For a headless Claude Code or Codex agent in a person's terminal, the fourth question is instead whether to [let it change files and finish](#let-a-headless-agent-edit-files) (default no; from v0.6.0).
 
 The project is the current directory; setup asks for one only when that is not a Git checkout with a commit. Everything else takes a default: the agent's current login and configured model, no other routes, a goal recorded from the task, and the standard limits. For a BB thread, no takeover by a new conversation is set up and BB is not asked about one; `--new-thread-provider` or `init --advanced` sets one up. The plan lists the defaults that were used once; a default replaced by a flag such as `--model` or `--fallback` is not listed. `looptender init --advanced` asks every question instead: task file, goal, account, model, quota group, model policy, standard route list, takeover, fallbacks and limits. A setup that continues another loop (`--succeeds`) always asks every question.
 
@@ -64,9 +64,24 @@ No background reader, automatic splitting or input-file rewrite is performed.
 
 ### Let a headless agent edit files
 
-A headless Claude Code or Codex turn cannot stop to ask you for permission. Setup writes no permission setting of its own, so unless the account's own settings allow edits, Claude Code refuses them and Codex runs read-only. The loop then keeps sending turns that change nothing. In unreleased builds, `doctor` warns about each headless route with no such permission ([what it checks](diagnostics.md#permission-to-edit-files-unreleased)).
+A headless Claude Code or Codex turn cannot stop to ask you for permission. Unless the account's own settings allow edits, Claude Code refuses them and Codex runs read-only. The loop then keeps sending turns that change nothing.
 
-To allow edits in the project, add one line to the agent's block in `looptender.yaml` before you start:
+**From v0.6.0, setup asks once.** On a terminal, after you choose Claude Code or Codex, `init` lists the exact settings and asks whether to give them. Enter means no. Only `yes` or `y` writes them, and only to the new loop's configuration.
+
+| Agent | What a yes writes | What it lets the agent do |
+| --- | --- | --- |
+| Claude Code | `permission_mode: acceptEdits`, and `--allowedTools` with one exact rule each for this loop's `complete` and `await-user` commands. If the task is over 32 KiB, one more rule lets it read this loop's `task.md` | Create, change and delete files in the project, mark this loop complete, and ask for you |
+| Codex | `sandbox: workspace-write` | Change files in the project and run commands inside Codex's sandbox. It asks for completion [another way](#let-the-agent-mark-the-task-complete) |
+
+- **Not given.** Claude Code gets no other command that needs approval, such as your tests or `git commit`, and no other looptender command. Codex keeps `.git` read-only, so it cannot commit, and gets no network access. Setup never uses a mode that skips permission checks. Rules in the provider's own settings still apply.
+- **In a script.** `--agent-permissions edit` writes the same settings, and `none` writes nothing and asks nothing. Without the flag, non-interactive setup and answers piped on stdin write nothing.
+- **A person's step.** `edit` is refused in an agent's session, and the question is not asked there. This is a cooperative check.
+- **If you say no,** setup's plan and `doctor` say what will not work and name the settings to add ([what doctor checks](diagnostics.md#permission-to-edit-files)).
+- **When it does not apply.** With `--role coordinator` the profile sets the permissions. Setup with a WORK memory binding does not ask, and refuses the flag.
+- **Fallbacks.** The settings cover the first route only. `init` and `fallbacks add` warn when a fallback has none.
+- **Existing loops** do not change.
+
+To add the edit permission to an existing loop, put one line in the agent's block in `looptender.yaml`:
 
 ```yaml
 loop:
@@ -80,34 +95,35 @@ loop:
         sandbox: workspace-write
 ```
 
-- **Commits and other commands.** `acceptEdits` covers file edits, not every shell command. Codex's `workspace-write` keeps `.git` read-only, so the agent cannot commit.
-- **Marking the task complete.** These settings do not cover it: see [let the agent mark the task complete](#let-the-agent-mark-the-task-complete).
-- **Fallbacks.** `fallbacks add` does not copy the setting. Add it to each fallback that should be able to edit.
-
-In unreleased builds, setup's plan says when no permission is set, and `fallbacks add` warns when the first route has a setting the new fallback lacks.
-
 ### Let the agent mark the task complete
 
 The agent runs `looptender complete` itself when the work is done. If the command is refused, the loop does not know the task is finished and keeps sending turns, up to any send limit or deadline.
 
-**Claude Code.** `acceptEdits` approves file edits and a few file commands such as `mkdir` and `mv`. Any other command outside Claude Code's read-only set needs an allow rule ([permission modes](https://code.claude.com/docs/en/permission-modes), read 2026-12-24). Add rules for the three looptender commands the wake policy names, with the full path of your looptender:
+**Claude Code.** `acceptEdits` approves file edits and a few file commands such as `mkdir` and `rm` in the project. Any other command outside Claude Code's read-only set needs an allow rule ([permission modes](https://code.claude.com/docs/en/permission-modes), read 2026-12-24). A yes in setup writes the two rules. To add them by hand, copy each command from the loop's `prompt.md` exactly, quotes included:
 
 ```yaml
 loop:
     claude:
         permission_mode: acceptEdits
-        extra_args: ["--allowedTools", "Bash(/opt/example/bin/looptender complete:*),Bash(/opt/example/bin/looptender await-user:*),Bash(/opt/example/bin/looptender cortex recall:*)"]
+        extra_args:
+            - --allowedTools
+            - Bash('/opt/example/bin/looptender' complete -c '/opt/example/loop/looptender.yaml' --note 'Task completed and verified')
+            - Bash('/opt/example/bin/looptender' await-user -c '/opt/example/loop/looptender.yaml' --note 'Human input required; see the conversation')
 ```
 
-- In unreleased builds, setup and `doctor` print these rules with your path filled in. Neither adds them.
-- A rule for the bare name `looptender` does not match, because the agent runs the program by its path.
-- If the path contains a space or another character a rule cannot name, install looptender at a path without one.
-- With `extra_args` set, `doctor` no longer checks the route's login. To keep that check, put the rules in `permissions.allow` in the account folder's `settings.json` instead.
-- The rules follow Claude Code's documentation. No live Claude Code turn has been checked with them.
+- **Exact text only.** Another configuration, note, option or command is refused, so the rules cannot act on another loop. A loop set up with these permissions tells its agent to run the commands exactly as written.
+- **A wider rule covers every loop.** `Bash(/opt/example/bin/looptender complete:*)` also works when the path has no space, but it allows `complete` with any configuration.
+- **A space in the program's path** needs the quoted form. An unquoted rule does not match.
+- **Other characters.** Setup writes no rule when the program's or the configuration's path contains a comma, parenthesis, quote, colon, backslash or glob character, or on Windows, where the form is not verified. Run `looptender complete` yourself there.
+- **The bare name** `looptender` does not match, because the agent runs the program by its path.
+- **`cortex recall`** is not in the rules. `doctor` names a rule for it when the loop has project memory.
+- **The login check.** `doctor` still checks the login when `extra_args` holds only allow rules. Any other argument turns that check off.
+
+Checked on 2026-12-25 with Claude Code 2.1.354 on macOS and a real small model: each rule form above; and two loops made by the question above, one with a task sent in the prompt and one with a long task read from `task.md`. Each edited one file and completed in its first turn. The looptender program's path had a space. The person checks were stubbed in that build, because the run was not started from a person's terminal. A subscription login, Linux and Windows were not checked.
 
 **Codex.** `complete` writes to the loop's state folder, which Codex's sandbox refuses. What the agent can do instead depends on the route's sandbox:
 
-- **`workspace-write`:** the agent can request completion. In unreleased builds the refused `complete` leaves a [completion request](native-lanes.md#a-codex-loop-says-it-is-finished-unreleased), and the loop's supervisor records it at its next check.
+- **`workspace-write`:** the agent can request completion. From v0.6.0 the refused `complete` leaves a [completion request](native-lanes.md#a-codex-loop-says-it-is-finished), and the loop's supervisor records it at its next check.
 - **`read-only`:** the agent cannot request it, because the request is a file too.
 - **No sandbox named:** Codex's own default applies, which is read-only unless its `config.toml` names another.
 
@@ -144,7 +160,7 @@ Review the generated task and configuration, then run the exact `start --foregro
 
 The generated prompt tells the agent to honor newer user instructions, finish and verify the entire task before calling `complete`, and call `await-user` when only human-dependent work remains. These commands need to run in a context that can write the loop's private state folder. Setup preserves the provider's current sandbox and permission settings; it does not bypass a permission request. Completion holds across supervisor restarts until an explicit `resume`.
 
-If permission to open the control lock is denied, a headless Codex session that may write its loop's [request folder](native-lanes.md#the-request-folder-of-a-codex-loop-unreleased) [requests the hold](native-lanes.md#a-codex-coordinator-asks-for-a-person-unreleased) instead, and the command says it is requested and not set yet. Anywhere else, the direct `await-user` request failed before it could save a hold. Check `looptender status -c FILE` with the same configuration before assuming a hold or retrying. Report the failure to the person. Never grant the agent write access to the state folder. A later error recording history can occur after the hold was saved. In the same way, `complete` in such a session [requests completion](native-lanes.md#a-codex-loop-says-it-is-finished-unreleased) and says it is not recorded yet; anywhere else a denied `complete` leaves the loop open.
+If permission to open the control lock is denied, a headless Codex session that may write its loop's [request folder](native-lanes.md#the-request-folder-of-a-codex-loop) [requests the hold](native-lanes.md#a-codex-coordinator-asks-for-a-person) instead, and the command says it is requested and not set yet. Anywhere else, the direct `await-user` request failed before it could save a hold. Check `looptender status -c FILE` with the same configuration before assuming a hold or retrying. Report the failure to the person. Never grant the agent write access to the state folder. A later error recording history can occur after the hold was saved. In the same way, `complete` in such a session [requests completion](native-lanes.md#a-codex-loop-says-it-is-finished) and says it is not recorded yet; anywhere else a denied `complete` leaves the loop open.
 
 After a phase or lane finishes, new prompts ask the coordinator to verify the result and take a concrete independent authorized next step when one is available. Duplicate receipts and idle lanes are not completion or permission evidence. This is guidance for newly generated prompts, not automatic scheduling or a change to existing saved prompts; runtime holds still win.
 
@@ -154,15 +170,23 @@ After a phase or lane finishes, new prompts ask the coordinator to verify the re
 
 From v0.1.5, `init --with-goal` records a durable goal while creating the disabled setup. The interactive wizard asks whether to record and share a goal, suggesting yes; answer no or pass `--with-goal=false` to retain the existing prompt-only setup. Noninteractive callers must explicitly pass `--with-goal`; existing scripts retain their previous behavior. The rebuilt BB plugin exposes an explicit goal checkbox using the same flag; older plugins retain task-only setup. Published v0.1.4 does not support this flag.
 
-The task and completion criteria are copied once into private `task.md`. The goal title starts as the loop name; both objective and acceptance references point to that absolute snapshot path. `state/goal.json` holds the generated identity and revision 1, using the existing goal store. `prompt.md` contains stable operating instructions, and `loop.prompt_goal` explicitly shares the current goal specification in future automatic messages. Task text is not repeated in that scaffold or ordinary setup output. The agent must be able to read the private snapshot; setup does not grant filesystem access or change provider permissions. The supervisor does not read the goal's references or validate completion criteria.
+The task and completion criteria are copied once into private `task.md`. The goal title starts as the loop name; both objective and acceptance references point to that absolute snapshot path. `state/goal.json` holds the generated identity and revision 1, using the existing goal store. `prompt.md` contains stable operating instructions, and `loop.prompt_goal` explicitly shares the current goal specification in future automatic messages. Task text is not repeated in ordinary setup output, and in that scaffold only as described next. The supervisor does not read the goal's references or validate completion criteria.
+
+**How the agent gets the task.** The snapshot is outside the project. A BB thread, Codex, Grok Build or Antigravity agent must be able to read it. A headless Claude Code turn cannot, unless a rule allows it. From v0.6.0, when the loop has a headless Claude Code route:
+
+- **A task up to 32 KiB** is also copied into `prompt.md` and sent with every turn, so the agent needs no access. To change the task later, edit both copies; the agent gets the one in `prompt.md`, and `doctor` warns when they differ. An edited `prompt.md` no longer [follows policy updates](#standing-wake-policy).
+- **A longer task** stays in `task.md` only. The [permission question](#let-a-headless-agent-edit-files) then includes a rule to read that one file, never its folder. Without it, setup and `doctor` say the agent may not get its task. When no rule can name the path, and always on Windows, the whole task is sent instead.
+- **After `goal revise`,** the new references replace the copy, and the agent must be able to read them. Keep them in the project, or allow each file. `doctor` warns about a file it cannot read.
+
+Loops set up earlier keep their prompt. `doctor` warns when such a loop's task file cannot be read.
 
 Review the printed `doctor` command, then explicitly start. Goal creation never enables supervision, claims an owner, starts a daemon, or makes a provider call. Preview creates no files and allocates no goal ID. A normal write failure attempts to remove only this new setup's files; a crash or failed cleanup can leave a partial disabled directory. Inspect it privately before retrying; existing destinations are never overwritten.
 
 Use [goal revise](goals.md#revise-explicitly) to change the title or references with the expected ID/revision. Editing the original task file does not update the snapshot. Editing a referenced file does not increment the goal revision or track its contents; preserve new specifications in separate files and revise their references when history matters. Goal metadata does not bind completion to a revision or prove useful progress. The rebuilt BB setup flow now uses this contract; its live deployment, the timed first-loop walkthrough and revision-bound results remain unfinished.
 
-On an existing BB thread (`--agent bb`), the short and the `--advanced` wizard both ask whether to bring that conversation's context into Cortex, with an [estimate of what it costs](cortex-import.md#the-cost-estimate); the default is Not now. Non-interactive setup takes `--context-import current|none`; `current` is a person's choice, refused from an agent session, and needs the loop to name a project memory directory. See [context import](cortex-import.md) (unreleased).
+On an existing BB thread (`--agent bb`), the short and the `--advanced` wizard both ask whether to bring that conversation's context into Cortex, with an [estimate of what it costs](cortex-import.md#the-cost-estimate); the default is Not now. Non-interactive setup takes `--context-import current|none`; `current` is a person's choice, refused from an agent session, and needs the loop to name a project memory directory. See [context import](cortex-import.md) (from v0.6.0).
 
-When the new loop is bound to a registered Cortex project that has no [working agreement](working-agreement.md) yet, both wizards then ask for one: Standard or Local only (Enter takes Standard), and an optional goal (Enter decides later). Non-interactive setup takes `--agreement-preset standard|local`, `--goal` and `--done-when`, refused from an agent session; with none of them it sets nothing and `--json` reports `"workingAgreement": "unset"` (unreleased).
+When the new loop is bound to a registered Cortex project that has no [working agreement](working-agreement.md) yet, both wizards then ask for one: Standard or Local only (Enter takes Standard), and an optional goal (Enter decides later). Non-interactive setup takes `--agreement-preset standard|local`, `--goal` and `--done-when`, refused from an agent session; with none of them it sets nothing and `--json` reports `"workingAgreement": "unset"` (from v0.6.0).
 
 A coordinator's setup can also name a [decisions record](decisions-record.md): a private file outside every repository, where the agent keeps the person's standing decisions. Name an existing file with `init --decisions-record FILE`, have setup create it empty with `--create-decisions-record`, or name it later with `looptender decisions set -c CONFIG --path FILE`. With `--succeeds`, the earlier loop's record is carried over unless you replace or decline it. With `prompt_goal`, every full wake then points at it.
 
@@ -184,15 +208,15 @@ looptender init --non-interactive \
 
 Add `--dry-run` to preview without writing files. `looptender init --help` lists all flags. Input ending or cancellation while answering the wizard writes no setup. Existing setups are never overwritten; edit their private configuration or choose a new name/directory.
 
-In v0.1.3 or newer, optional `--no-progress-timeout 2h` holds after two hours without verified Git metadata changes. The baseline survives turns, restart and resume; in unreleased builds a person's Resume of this hold [starts a fresh period](operations.md#a-persons-resume-renews-the-no-progress-limit). Downtime counts through v0.1.5; v0.2.0 does not count time in which no check ran or the network was down. Choose it only when Git activity is a suitable progress signal. See [no-progress timeout](operations.md#no-progress-timeout).
+In v0.1.3 or newer, optional `--no-progress-timeout 2h` holds after two hours without verified Git metadata changes. The baseline survives turns, restart and resume; from v0.6.0 a person's Resume of this hold [starts a fresh period](operations.md#a-persons-resume-renews-the-no-progress-limit). Downtime counts through v0.1.5; v0.2.0 does not count time in which no check ran or the network was down. Choose it only when Git activity is a suitable progress signal. See [no-progress timeout](operations.md#no-progress-timeout).
 
-**Lane progress (unreleased, opt-in).** `init --lane-progress` writes `progress.lanes: true`, for a coordinator whose lanes do the work: lane activity may then extend `--no-progress-timeout` a bounded number of times without Git progress ([lane progress](design/lane-progress.md)). Without the flag the key is not written. A loop set up with `--succeeds`, including a handoff successor, carries the continued loop's `lanes` and `lane_extensions` and nothing else; the flag can still turn it on. The setup result's `limits.laneProgress` says whether it was written. A build from before this key refuses a configuration that has it.
+**Lane progress (since v0.5.0, opt-in).** `init --lane-progress` writes `progress.lanes: true`, for a coordinator whose lanes do the work: lane activity may then extend `--no-progress-timeout` a bounded number of times without Git progress ([lane progress](design/lane-progress.md)). Without the flag the key is not written. A loop set up with `--succeeds`, including a handoff successor, carries the continued loop's `lanes` and `lane_extensions` and nothing else; the flag can still turn it on. The setup result's `limits.laneProgress` says whether it was written. A build from before this key refuses a configuration that has it.
 
-**Lane slots (unreleased, opt-in).** `init --lane-slots 4` writes `progress.lane_slots`, the number of lanes a coordinator is expected to keep busy (2 to 50). An idle coordinator with fewer lanes working is then told once per change in its working lanes ([free lane slots](operations.md#free-lane-slots)). Without the flag the key is not written. `--succeeds` carries the continued loop's number unless the flag gives another.
+**Lane slots (from v0.6.0, opt-in).** `init --lane-slots 4` writes `progress.lane_slots`, the number of lanes a coordinator is expected to keep busy (2 to 50). An idle coordinator with fewer lanes working is then told once per change in its working lanes ([free lane slots](operations.md#free-lane-slots)). Without the flag the key is not written. `--succeeds` carries the continued loop's number unless the flag gives another.
 
-**Reports (unreleased).** `--report telegram` writes `loop.report` with `format: telegram`, so the loop's reports go to the Telegram chat paired on this device (see [Telegram](telegram.md)) from its first turn. `--report off`, the default, writes no report block. Any other value is refused before anything is written.
+**Reports (from v0.6.0).** `--report telegram` writes `loop.report` with `format: telegram`, so the loop's reports go to the Telegram chat paired on this device (see [Telegram](telegram.md)) from its first turn. `--report off`, the default, writes no report block. Any other value is refused before anything is written.
 
-**Coordinator profile (unreleased).** `init --role coordinator` with a headless `--agent claude` or `--agent codex` writes the coordinator profile into the new loop's configuration, from a fixed template and the flags given, inferring nothing from transcripts ([the design](design/studio-new-coordinator.md#the-coordinator-profile)). The default role, `task`, writes no profile. The working directory is the project. Other agents (`cursor`, `antigravity`, `sessionpipe`), `--fallback` and a WORK memory binding (`--memory-work`, or one carried by `--succeeds`) are refused, and nothing is written.
+**Coordinator profile (from v0.6.0).** `init --role coordinator` with a headless `--agent claude` or `--agent codex` writes the coordinator profile into the new loop's configuration, from a fixed template and the flags given, inferring nothing from transcripts ([the design](design/studio-new-coordinator.md#the-coordinator-profile)). The default role, `task`, writes no profile. The working directory is the project. Other agents (`cursor`, `antigravity`, `sessionpipe`), `--fallback` and a WORK memory binding (`--memory-work`, or one carried by `--succeeds`) are refused, and nothing is written.
 
 With `--agent bb`, `init --role coordinator` writes no profile: it records the loop's role, and the project and number of a name that follows the coordinator rule, so the name is shown with the current provider. The loop is otherwise set up exactly as a task loop with the same flags, so `--fallback` and memory bindings work as they do there, and the person check below does not apply because nothing is granted. `--toolchain`, `--path-tool` and `--effort` are refused with `--agent bb`.
 
@@ -203,7 +227,7 @@ For a headless route it is a person's step. `init --role coordinator` is refused
 | Model and effort | `--model`; `--effort` as `claude.effort` (`low` to `max`) | `--model`; `--effort` as `-c model_reasoning_effort=...` in `codex.extra_args` (`minimal` to `xhigh`) |
 | Permissions | `permission_mode: acceptEdits` | `sandbox: workspace-write`, `network_access: true` |
 | Commands | `--allowedTools` with `Bash(NAME:*)` for `git`, `gh`, `looptender` and each toolchain's commands, each by bare name and by absolute path | none: the sandbox governs |
-| Writable outside the project | `--add-dir` for the loop's project memory directory (from `--memory-dir` or the bound Cortex project, if any) and the setup directory's `briefs/` | `writable_roots` for the same folders; the supervisor also adds the loop's [request folder](native-lanes.md#the-request-folder-of-a-codex-loop-unreleased) to each new session, for any Codex loop |
+| Writable outside the project | `--add-dir` for the loop's project memory directory (from `--memory-dir` or the bound Cortex project, if any) and the setup directory's `briefs/` | `writable_roots` for the same folders; the supervisor also adds the loop's [request folder](native-lanes.md#the-request-folder-of-a-codex-loop) to each new session, for any Codex loop |
 | Lane handoff | `Edit(//STATE/native-lanes/*/out/handoff.json)` and `Edit(//STATE/native-lanes/*/out/report.md)` for the coordinator; with `lanes_own_folders_only`, a lane started on the route gets each of them narrowed to its own `out/` folder | nothing: a lane adds its own `out/` folder |
 | Lanes | `loop.lanes_own_folders_only: true`: lanes do not inherit the `--add-dir` folders | the same key; a Codex lane never gets `writable_roots` or `network_access` |
 | `PATH` | `env.PATH`: the folders of looptender, the agent's CLI, `git`, `gh` and each toolchain command, resolved at setup, then `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin` (on Windows, `System32`), then the folder of each `--path-tool` | the same |
@@ -222,7 +246,7 @@ What a route from the standard list inherits from the loop (`--routes standard`)
 
 A native lane never gets the coordinator's writable folders. The profile writes `loop.lanes_own_folders_only: true`, so a Claude Code lane drops every `--add-dir`, and each of the two wildcard lane-handoff rules is narrowed to the lane's own `out/` folder; the rest of `--allowedTools` stays as written. On a Codex route a lane never gets `writable_roots` or the network setting. The role itself is not written to the configuration. The Windows form of the lane handoff rules is unverified.
 
-`doctor` compares each Claude Code route's allow-list with the looptender commands in the loop's wake policy: see [the allow-list check](diagnostics.md#allow-list-for-looptender-commands-unreleased).
+`doctor` compares each Claude Code route's allow-list with the looptender commands in the loop's wake policy: see [the allow-list check](diagnostics.md#allow-list-for-looptender-commands).
 
 **Idle spacing in a new setup (v0.4.0).** `init` writes `progress.idle_spacing: {first: 10m, max: 50m}` into the configuration of a new loop, for every target it wakes: an idle session whose last wake changed nothing looptender can see is then woken after 10, 20 and 40 minutes and every 50 minutes after that, instead of at every check. See [spacing idle wakes that changed nothing](configuration.md#spacing-idle-wakes-that-changed-nothing). The plan says so before anything is written, in `--dry-run` too, and the written file carries a comment beside it. Three things to know:
 
@@ -267,7 +291,11 @@ This starts a separate CLI conversation on the first wake. Existing IDE chats, i
 
 <a id="acp-setup"></a>
 
-## Generic ACP setup (unreleased)
+<a id="generic-acp-setup-unreleased"></a>
+
+## Generic ACP setup
+
+From v0.6.0.
 
 Fixture-tested with stand-in agents only; no live third-party ACP agent has been verified end to end. `looptender init --agent acp` creates an `adapter: acp` loop with pinned `acp.command` argv and `acp.workdir`, using either an explicit local executable or a local `agentclientprotocol/registry` manifest file (`agent.json` or `registry.json`):
 
@@ -317,23 +345,24 @@ Schema version 1 has these fields:
 | `startJson` | v0.2.0. `true` when this build's `start` accepts `--background --json`, which reports a [second loop on one session](operations.md#one-loop-per-session) as a structured refusal. Absent in older results: do not pass the flag. |
 | `loop`, `project`, `configPath`, `stateDir`, `promptPath` | Resolved setup identity and paths. These paths are private metadata; handle the response accordingly. |
 | `taskPath`, `goal` | Additive fields in v0.1.5, present only with `--with-goal`. `taskPath` identifies the private snapshot; `goal` describes `promptContext: true`, `titleSource: "loop_name"`, `specificationSource: "task_snapshot"`, and, after creation only, `record` with generated ID/revision/state. Preview has no saved record. Private task text and goal references are omitted. |
-| `taskBinding` | `snapshot`: task input is imported once into `promptPath` (or `taskPath` for goal setup in v0.1.5); the original input is not tracked. Added in v0.1.4; absent in older results means this metadata is unavailable. |
+| `taskBinding` | `snapshot`: task input is imported once into `promptPath` (or `taskPath` for goal setup in v0.1.5; from v0.6.0: both, when a headless Claude Code route is sent the task); the original input is not tracked. Added in v0.1.4; absent in older results means this metadata is unavailable. |
 | `taskSource` | `inline`, `file`, or `stdin`; never the task text or source filename. |
 | `idleSpacing` | v0.4.0. What setup did about `progress.idle_spacing`: `written` (`true` with `first` and `max`, the waits written, for example `10m0s` and `50m0s`), or `false` with `reason`, `declined` (`--no-idle-spacing`) or `observed_session`. `text` is the sentence the terminal prints. Absent from a build that predates it, which writes no idle spacing. Also in the sessionpipe setup result. |
 | `primary` | An `agent` reference (adapter, provider, group, and applicable thread/workdir/model fields) and `account` selection (`inherited` or `explicit_directory`). BB inherits the existing thread's login/model. |
 | `fallbacks` | Ordered array of `{id, target}`, each target with the same shape as `primary`; empty array for a single agent. |
-| `limits` | `wakeEvery`, `stallAfter`, `interval`, `backoff` as Go duration strings; `maxNudges`, `maxReprompts`, and `failoverOn` (empty or rate-limit-only); optional `deadline`, `maxSends` and `noProgressTimeout` (v0.1.3+); unreleased: `laneProgress`, whether `progress.lanes` was written (opt-in, or carried by `--succeeds`). |
+| `limits` | `wakeEvery`, `stallAfter`, `interval`, `backoff` as Go duration strings; `maxNudges`, `maxReprompts`, and `failoverOn` (empty or rate-limit-only); optional `deadline`, `maxSends` and `noProgressTimeout` (v0.1.3+); since v0.5.0: `laneProgress`, whether `progress.lanes` was written (opt-in, or carried by `--succeeds`). |
 | `probes` | Present only with fallbacks: `every`, `ttl`, `dailyCapPerCandidate`, `exactOutsideCap`, and `manualOutsideCap`. The cap does not include exact/manual calls. No probe runs during setup. |
 | `next` | `doctor`, `startForeground`, and `startBackground` argv arrays, including the executable and exact config path. Execute as argument arrays, never concatenate into a shell command. These are suggestions, not actions performed by init. |
 | `limitations` | Human-readable scope and review reminders; do not parse these strings to make decisions. |
-| `contextImport` | Unreleased, with `--agent bb` only: `choice` (`current`, `none` or `unset`) and, with `current` only, `costEstimate`, the [estimated cost](cortex-import.md#the-cost-estimate) of importing the conversation's context. Making it asks BB for the thread's context size once; without `current`, setup asks BB nothing for it. |
-| `report` | Unreleased. `telegram` or `off`: whether setup wrote a Telegram report block. Absent from a build that predates it. |
-| `role` | Unreleased. `task` (the default) or `coordinator`. Absent from a build that predates it. |
-| `coordinatorProfile` | Unreleased, with `--role coordinator` only: `adapter`, `workdir`, `model`, `effort`, `permissionMode` (Claude Code) or `sandbox` and `networkAccess` (Codex), `toolchains` with `toolchainSource` (`flag` or `project_root`), `commands` (`{name, path}`), `allowedTools` and `laneHandoff` (Claude Code), `writableDirs`, `path`, `pathTools` (`{name, path}`, with `--path-tool` only) and `notes`. |
+| `contextImport` | From v0.6.0, with `--agent bb` only: `choice` (`current`, `none` or `unset`) and, with `current` only, `costEstimate`, the [estimated cost](cortex-import.md#the-cost-estimate) of importing the conversation's context. Making it asks BB for the thread's context size once; without `current`, setup asks BB nothing for it. |
+| `report` | From v0.6.0. `telegram` or `off`: whether setup wrote a Telegram report block. Absent from a build that predates it. |
+| `role` | From v0.6.0. `task` (the default) or `coordinator`. Absent from a build that predates it. |
+| `agentPermissions` | From v0.6.0, with `--agent-permissions edit` only: `adapter`, `permissionMode` and `allowedTools` (Claude Code) or `sandbox` (Codex), as written to the configuration. |
+| `coordinatorProfile` | From v0.6.0, with `--role coordinator` only: `adapter`, `workdir`, `model`, `effort`, `permissionMode` (Claude Code) or `sandbox` and `networkAccess` (Codex), `toolchains` with `toolchainSource` (`flag` or `project_root`), `commands` (`{name, path}`), `allowedTools` and `laneHandoff` (Claude Code), `writableDirs`, `path`, `pathTools` (`{name, path}`, with `--path-tool` only) and `notes`. |
 
 **Refused (v0.2.0).** When another enabled loop already supervises the same session (see [one loop per session](operations.md#one-loop-per-session)), `init --json` writes nothing, exits 1, and prints exactly `{"schemaVersion":1,"outcome":"refused","refusal":{"code":"second_loop_on_session","otherLoop":"example-loop"}}` on stdout: `outcome: "refused"`, a `refusal.code`, and the other loop's name in `refusal.otherLoop`, never its path. The sentence for people, which does name the other loop's configuration, is on stderr. Show `otherLoop`; do not parse stderr. `--allow-second-loop` sets the loop up anyway. Other codes may be added; treat an unknown code as a refusal without a reason.
 
-Unreleased builds also return this refusal for an unreadable registered configuration when a completed BB transfer still binds the enabled loop to the requested thread, or when that loop last acted on the requested session and is still supervised or was checked in the last 24 hours. The refusal can include the recorded hold in `refusal.held` and `refusal.archived` when true. See [the limits of this check](operations.md#one-loop-per-session).
+v0.6.0 also returns this refusal for an unreadable registered configuration when a completed BB transfer still binds the enabled loop to the requested thread, or when that loop last acted on the requested session and is still supervised or was checked in the last 24 hours. The refusal can include the recorded hold in `refusal.held` and `refusal.archived` when true. See [the limits of this check](operations.md#one-loop-per-session).
 
 The result omits task/prompt text, raw YAML, environment maps, and account-directory values. It does not verify the supplied BB identity, provider/model availability, authenticated subscription, independent quota, or scheduler state. After creation, an integration can use the existing `doctor --json` flow to display diagnostics, then offer an explicit start choice. Review the resolved target and limits before starting; do not automatically run `next` commands when parsing a result. Preview paths do not yet exist, and a preview does not reserve them or guarantee later creation will succeed.
 
@@ -401,7 +430,7 @@ Pairing writes the bot token to a private `0600` `token.env` file and locks `pai
 
 ### Continuing an existing loop (v0.4.0)
 
-`init --succeeds OLD_CONFIG` sets up a new loop that continues OLD, after OLD's coordinator declared the new thread as its successor and held OLD with `await-user` from its own thread (not `pause`, which is refused), and the BB plugin's **Continue existing** and **Continue <loop> here** run it. The new loop starts with its own limits and counters, and OLD's holds are not carried; the preview says so. With `--routes standard`, a [route profile](routes.md#profiles-unreleased) OLD keeps to is carried over and named in the preview; if the standard list no longer has it, init refuses. When OLD is held for a refused, restricted or policy-blocked turn, or has reached its deadline, send limit or no-progress timeout, init refuses and writes nothing, naming the reason: resolve it on OLD instead. It decides and records under OLD's locks. The same holds for an unexplained error, an unknown outcome, any hold OLD's own thread could not clear (anything but an await-user that thread set itself), and a fresh `init` on a thread a held loop declared as its successor. Only a person may override: `--accept-predecessor-hold` is accepted only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker, and every BB thread is refused. The override is recorded; see [a held predecessor](operations.md#a-held-predecessor-that-needs-a-person-first).
+`init --succeeds OLD_CONFIG` sets up a new loop that continues OLD, after OLD's coordinator declared the new thread as its successor and held OLD with `await-user` from its own thread (not `pause`, which is refused), and the BB plugin's **Continue existing** and **Continue <loop> here** run it. The new loop starts with its own limits and counters, and OLD's holds are not carried; the preview says so. With `--routes standard`, a [route profile](routes.md#profiles) OLD keeps to is carried over and named in the preview; if the standard list no longer has it, init refuses. When OLD is held for a refused, restricted or policy-blocked turn, or has reached its deadline, send limit or no-progress timeout, init refuses and writes nothing, naming the reason: resolve it on OLD instead. It decides and records under OLD's locks. The same holds for an unexplained error, an unknown outcome, any hold OLD's own thread could not clear (anything but an await-user that thread set itself), and a fresh `init` on a thread a held loop declared as its successor. Only a person may override: `--accept-predecessor-hold` is accepted only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker, and every BB thread is refused. The override is recorded; see [a held predecessor](operations.md#a-held-predecessor-that-needs-a-person-first).
 
 ### Successor naming (v0.4.0)
 

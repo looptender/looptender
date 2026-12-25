@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -120,7 +121,7 @@ func cortexPackCommand(e env, args []string) int {
 	}
 	answers := bufio.NewReader(cortexPackStdin)
 	if sub == "apply" && !named {
-		if ids, err = cortexPackChoose(e.stdout, answers, view.Entries); err != nil {
+		if ids, err = cortexPackChoose(e.ctx, e.stdout, answers, view.Entries); err != nil {
 			return cortexPackFail(e, name, false, err)
 		}
 	}
@@ -140,7 +141,7 @@ func cortexPackCommand(e env, args []string) int {
 		return cortexPackFinish(e, view, *asJSON, "Preview only; nothing was written. To choose entries: looptender cortex pack apply, or add --take ID,ID.")
 	}
 	if !named {
-		yes, err := cortexPackAsk(e.stdout, answers, "Write this to "+view.File+"?", false)
+		yes, err := cortexPackAsk(e.ctx, e.stdout, answers, "Write this to "+view.File+"?", false)
 		if err == nil && !yes {
 			err = errCortexPackStopped
 		}
@@ -226,13 +227,13 @@ func cortexPackWrite(root string, existed bool, change cortexpack.Change) error 
 	}})
 }
 
-func cortexPackChoose(w io.Writer, answers *bufio.Reader, entries []cortexPackEntryView) ([]string, error) {
+func cortexPackChoose(ctx context.Context, w io.Writer, answers *bufio.Reader, entries []cortexPackEntryView) ([]string, error) {
 	var ids []string
 	for _, entry := range entries {
 		if entry.Taken {
 			continue
 		}
-		yes, err := cortexPackAsk(w, answers, "Take "+entry.ID+"?", entry.Suggested)
+		yes, err := cortexPackAsk(ctx, w, answers, "Take "+entry.ID+"?", entry.Suggested)
 		if err != nil {
 			return nil, err
 		}
@@ -243,13 +244,13 @@ func cortexPackChoose(w io.Writer, answers *bufio.Reader, entries []cortexPackEn
 	return ids, nil
 }
 
-func cortexPackAsk(w io.Writer, answers *bufio.Reader, question string, suggested bool) (bool, error) {
+func cortexPackAsk(ctx context.Context, w io.Writer, answers *bufio.Reader, question string, suggested bool) (bool, error) {
 	choices := "[y/N]"
 	if suggested {
 		choices = "[Y/n]"
 	}
 	fmt.Fprintf(w, "%s %s: ", question, choices)
-	line, err := answers.ReadString('\n')
+	line, err := readInitLine(ctx, answers)
 	if err != nil {
 		fmt.Fprintln(w)
 		return false, errCortexPackStopped
@@ -304,7 +305,7 @@ func cortexPackFinish(e env, v cortexPackView, asJSON bool, text string) int {
 
 func cortexPackFail(e env, name string, asJSON bool, err error) int {
 	if errors.Is(err, errCortexPackStopped) {
-		fmt.Fprintln(e.stdout, "Nothing was written.")
+		fmt.Fprintln(e.stdout, "Nothing was added; "+cortexpack.File+" is unchanged.")
 		return exitOK
 	}
 	code := err.Error()

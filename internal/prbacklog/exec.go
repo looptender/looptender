@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"time"
+
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 func ExecGH(path string) Query {
@@ -19,6 +21,7 @@ func ExecGH(path string) Query {
 		b.remaining = MaxBytes
 		cmd.Stdout = &b
 		cmd.Stderr = io.Discard
+		winbatch.Quote(cmd)
 		err := cmd.Run()
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

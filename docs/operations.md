@@ -17,7 +17,7 @@ v0.2.0 on Windows opens control loads and content-poll snapshots with read, writ
 
 **Distinguishing a replacement from an absent record.** Before publishing a record, the Windows writer creates a zero-byte `<record>.present` file beside it, once, and refuses the save if that marker cannot be created or validated. The marker is never replaced. A save holds a marker handle without delete sharing through publication and any fallback; deletion must first acquire DELETE access on that marker, so it refuses before touching a record while publication is in progress. Readers whose false "missing" could allow a send, reset a cap or history, hide a hold, change routes or admit a second supervisor use `OpenRecord`, `ReadRecord` or `LstatRecord`. On "not found" they inspect the marker: without it they return immediately; with it they retry for about 255 ms. If the record is still absent they return an unavailable error, never a new empty record. The daemon endpoint and display-only readers use the plain shared calls and do not wait on "not found". A missing directory is not retried. To delete a record, the writer validates the marker as an empty regular file and acquires a guard excluding other removers and publishers. It refuses a record or marker identity that changed while it waited, removes the record, and marks that exact held marker for deletion through its handle. Malformed or symlink markers are refused before touching the record; a refused record deletion keeps its marker. Repeated removal of an absent record clears only its guarded marker and still reports not found. Abrupt process termination before rename leaves the old bytes intact, or a marker without a first record; termination after rename leaves the new record with its marker. A failed first save can leave a marker without a record: restore the record or deliberately remove both after inspecting the failure.
 
-**Moving a record away yourself.** On Windows, wherever this page says to move a record aside or out of the state directory, move its `<record>.present` file with it. While the marker stays, the record counts as unreadable, not as absent, so a record that vanished by accident is never taken for a new one. The steps Looptender prints on Windows name both files (unreleased). macOS and Linux have no such file.
+**Moving a record away yourself.** On Windows, wherever this page says to move a record aside or out of the state directory, move its `<record>.present` file with it. While the marker stays, the record counts as unreadable, not as absent, so a record that vanished by accident is never taken for a new one. The steps Looptender prints on Windows name both files (from v0.6.0). macOS and Linux have no such file.
 
 **Cost and compatibility.** Truly absent records such as a new loop's `state.json`, `sends.json`, `goal.json`, `turned-away.json` and `deliveries.json` incur no scheduled not-found delay. Markers add one metadata lookup on a missing record and one create-or-validate operation per save. An older record gets its marker before this build's first replacement; an older build still writing concurrently does not create markers, so its replacement window is not covered. Do not run old and new writers on the same records. Manually deleting only the record leaves a marker and therefore an unavailable read; inspect and remove the marker too when deliberately clearing that record. Markers are private runtime metadata, not loop entries. This ordering covers process termination and reported filesystem errors, not power-loss durability. The sleep budget bounds scheduled retry waits; OS calls and host scheduling can make wall-clock time longer. The POSIX rename remains necessary: a classic replacing rename measured with readers holding the destination refused saves even after its retry budget. These markers ship in v0.4.0.
 
@@ -149,13 +149,13 @@ Released in v0.2.0; fixture-tested only. The exit code of `keepgoing tick` says 
 | 1 | The check could not be recorded or could not start: `control.json`, `state.json`, the run log or incident history could not be read or written, the lock could not be taken, or loop ownership was refused. | Treat as a failure; a person should look. |
 | 2 | Usage or configuration error. | Treat as a failure. |
 
-Because such a failure no longer stops the scheduler, it must be visible another way. `status` prints `failed checks: N in a row since <time>` while consecutive checks fail, and `doctor` reports the same as a `supervisor.failed_checks` warning; both clear on the next completed check. A check whose agent answers but whose state reads `unknown` keeps the outcome `succeeded` and is counted in that line and warning too (unreleased); a [sessionpipe](sessionpipe.md) session that has only gone quiet is not. Nothing escalates on that count by itself; what is reported is [below](#when-the-agent-cannot-be-read).
+Because such a failure no longer stops the scheduler, it must be visible another way. `status` prints `failed checks: N in a row since <time>` while consecutive checks fail, and `doctor` reports the same as a `supervisor.failed_checks` warning; both clear on the next completed check. A check whose agent answers but whose state reads `unknown` keeps the outcome `succeeded` and is counted in that line and warning too (from v0.6.0); a [sessionpipe](sessionpipe.md) session that has only gone quiet is not. Nothing escalates on that count by itself; what is reported is [below](#when-the-agent-cannot-be-read).
 
 Before this change a check that could not observe or act exited 1. A scheduler that disables a job after a few consecutive failures (a BB automation does after three) was therefore switched off by an outage, and nothing ran when the network came back. Scripts that relied on exit 1 to detect a failed send should read `outcome` from the JSON line instead.
 
 ### When the agent cannot be read
 
-Unreleased. A check cannot read its agent when the status command or provider CLI fails, times out or prints something that is not a status, when the adapter cannot be built, or when the state reads `unknown`. The reports are:
+From v0.6.0. A check cannot read its agent when the status command or provider CLI fails, times out or prints something that is not a status, when the adapter cannot be built, or when the state reads `unknown`. The reports are:
 
 - **One `error` report** once at least two checks in a row could not read it, over at least 15 minutes. It says `could not observe <target>` with the cause and since when.
 - **At most one more a day** while it lasts, and one when a second kind of cause (the read fails, or the state reads `unknown`) first appears in the same outage.
@@ -167,7 +167,7 @@ Other failed checks, such as a send or stop that failed or Git progress that cou
 
 ### When the agent stays pending
 
-Unreleased. `pending` means the agent is queued or starting and has not begun to work: a BB thread waiting its turn, or a `process` status command that answers `pending`, `queued` or `starting`. Each check then waits and sends nothing, for as long as it lasts. A machine that is paused can read `pending` too, and would otherwise stop its loop with nothing to show for it.
+From v0.6.0. `pending` means the agent is queued or starting and has not begun to work: a BB thread waiting its turn, or a `process` status command that answers `pending`, `queued` or `starting`. Each check then waits and sends nothing, for as long as it lasts. A machine that is paused can read `pending` too, and would otherwise stop its loop with nothing to show for it.
 
 - **`status`** prints `pending:   since <time> (<how long> at the last check, seen by N checks)` once a second check in a row has read it. `status --json` has `agentPending` with `target`, `since`, `lastAt` and `checks`; it is absent otherwise. The line shows only while the last recorded check read `pending`.
 - **`doctor`** warns as `supervisor.agent_pending` from 3 hours, with what to look at: whether the agent's machine or environment is paused, whether it is queued behind other work, and what the status command prints. Where Looptender starts an agent itself, the limits on a start are minutes. A BB thread can also queue behind other threads' turns, for which Looptender knows no limit; 3 hours leaves room for that, though a very long queue can still warn. There is no setting.
@@ -297,7 +297,7 @@ A loop that names a [decisions record](decisions-record.md), a [shared rules rec
 
 ## Supervision context
 
-`keepgoing context -c <config>` prints what a supervised session may know about the loop that supervises it, built only from the loop's configuration, `control.json` and `state.json` (plus `sends.json`, `progress.json` and, in unreleased builds, `progress-holds.json` when those limits are set). It writes nothing, takes no lock, and queries neither a provider nor the daemon. `--json` prints the same with `schemaVersion: 1`; fields may be added within a version, and a field's meaning does not change within one.
+`keepgoing context -c <config>` prints what a supervised session may know about the loop that supervises it, built only from the loop's configuration, `control.json` and `state.json` (plus `sends.json`, `progress.json` and, from v0.6.0, `progress-holds.json` when those limits are set). It writes nothing, takes no lock, and queries neither a provider nor the daemon. `--json` prints the same with `schemaVersion: 1`; fields may be added within a version, and a field's meaning does not change within one.
 
 It shows:
 
@@ -487,7 +487,7 @@ Alongside `state.json`, each non-dry-run check that observes a settled finished 
 - **Checks that sent nothing.** Every check that succeeded without sending, whatever the session was doing, holds included, by fixed reason code.
 - **Sends.** By kind: `wake`, `nudge`, `reprompt`, `turn_retry` (BB retried the failed turn), `handoff` and `switch_back`. A held-back nudge is not a send. A dry run and a check that failed count in none of these. With [`loop.prompt_context`](#supervision-context-in-sends), `contextBlocks` and `contextBytes` count the checks whose sends carried the supervision context and its length in bytes; a check that failed counts here too, since its sends were made.
 - **Context window now.** The latest context window reading, with BB's estimated flag and its age, as in `context window`.
-- **Session resets.** Each `session reset` in the period, who ran it (`thread` or `terminal`), and the nearest of the last 8 context readings before and after it, or "not recorded". In unreleased source, when reset records may be missing from the period, the line reads "at least 2 resets: …" or "none in the available history; some reset records may be missing".
+- **Session resets.** Each `session reset` in the period, who ran it (`thread` or `terminal`), and the nearest of the last 8 context readings before and after it, or "not recorded". From v0.6.0, when reset records may be missing from the period, the line reads "at least 2 resets: …" or "none in the available history; some reset records may be missing".
 - **Token savings unavailable.** Context window occupancy and withheld-check counts do not measure consumption or subscription allowance. Prompt-cache reuse, output/thinking work and provider accounting are not established by these records. The former multiplication of checks by context size is no longer emitted, even for zero checks. The period's lowest/highest context readings remain independent diagnostics.
 
 When retention removed records from inside the period (`history_pruned`), or a run of folded checks crosses the period boundary (`collapsed_span`), `status` uses `activity-rollup.json` if its recorded span (`since` through `lastAt`) covers the full 7-day period without gaps, clearing those two partial reasons (any `history_dropped` remains partial). When a loop begins recording the rollup mid-window (`since` after the period's start) or has checks after `lastAt`, `status` combines journal entries outside the rollup's span with the rollup's counts without double-counting and keeps the counts marked as a floor ("at least" and the history line naming why). A missing or unreadable `activity-rollup.json` falls back to `incidents.json`.
@@ -518,7 +518,7 @@ If the retained silent checks or sends exceed the supported integer range,
 `withheldWakes`, `checksSentNothing`, `sends` and `estimate` report
 `count_out_of_range` and omit their counts. The journal can still be
 read, so history, resets and context keep their own coverage. A failed
-journal read gives `record_unreadable`. In unreleased source, when
+journal read gives `record_unreadable`. From v0.6.0, when
 `incidents.json` is missing but the saved state or the daily summary shows
 that the loop has run checks, the counts, resets and estimate read
 unavailable with `record_missing`. A loop that has never run a check has no
@@ -526,9 +526,9 @@ such file either: its counts are zero and `last check` says `never`. If every
 record is gone, `status` cannot tell the two apart. Version 1 readers should check
 `availability` and treat unfamiliar reasons as explanations of that state.
 
-`status --json` has the object `savings`, `version` 1: `period` (`from`, the start of the first UTC day, and `days`; it ends at status's `readAt`); `history` (`availability`, `reason` `record_unreadable`, `partial`, `partialReasons` from `history_pruned`, `history_dropped` and `collapsed_span`); `withheldWakes`, `spacedWakes` and `checksSentNothing`, each with `availability`, `reason`, `total`, `byReason` (`reason`, `count`, `text`) and `text`; `sends` (`availability`, `reason`, `total`, `byKind` of `kind` and `count`, `text`, `contextBlocks`, `contextBytes`); `contextNow` (`availability`, `reason`, `usedTokens`, `windowTokens`, `estimated`, `readAt`, `ageSeconds`, `text`); `resets` (`availability`, `partial` in unreleased source, `items` of `at`, `by`, `before` and `after` readings, `text`); `estimate` (`label` always `estimate`, `availability`, `reason` `consumption_not_measured`, `no_readings`, `count_out_of_range` or `record_unreadable`, `baseline`, `withheldWakes`, `lowestReading`, `highestReading`, `estimated`, `text`); and `lines`, the text status prints. The version-1 `estimate` object remains compatible but its availability is always `unavailable`; deprecated optional `lowTokens` and `highTokens` are omitted. Context ranges and withheld counts in that object remain occupancy/count metadata, not a savings estimate. A total that could not be counted is absent, not zero. The panel's Usage page words it in counted sentences ([Usage](dock.md#what-the-page-shows)) and computes nothing of its own.
+`status --json` has the object `savings`, `version` 1: `period` (`from`, the start of the first UTC day, and `days`; it ends at status's `readAt`); `history` (`availability`, `reason` `record_unreadable`, `partial`, `partialReasons` from `history_pruned`, `history_dropped` and `collapsed_span`); `withheldWakes`, `spacedWakes` and `checksSentNothing`, each with `availability`, `reason`, `total`, `byReason` (`reason`, `count`, `text`) and `text`; `sends` (`availability`, `reason`, `total`, `byKind` of `kind` and `count`, `text`, `contextBlocks`, `contextBytes`); `contextNow` (`availability`, `reason`, `usedTokens`, `windowTokens`, `estimated`, `readAt`, `ageSeconds`, `text`); `resets` (`availability`, `partial` from v0.6.0, `items` of `at`, `by`, `before` and `after` readings, `text`); `estimate` (`label` always `estimate`, `availability`, `reason` `consumption_not_measured`, `no_readings`, `count_out_of_range` or `record_unreadable`, `baseline`, `withheldWakes`, `lowestReading`, `highestReading`, `estimated`, `text`); and `lines`, the text status prints. The version-1 `estimate` object remains compatible but its availability is always `unavailable`; deprecated optional `lowTokens` and `highTokens` are omitted. Context ranges and withheld counts in that object remain occupancy/count metadata, not a savings estimate. A total that could not be counted is absent, not zero. The panel's Usage page words it in counted sentences ([Usage](dock.md#what-the-page-shows)) and computes nothing of its own.
 
-**Usage measurement (unreleased).** When the loop has a [measurement export](design/usage-measurement.md) or `loop.usage_collection: true`, `status` also prints a `usage measurement:` block: the source, period and coverage, the recorded intervals by UTC day, the duplicate actions suppressed, and the estimated token difference with its baseline. An export that cannot be used gives one line saying why. Without either, `status` prints nothing about it. `status --json` has carried the same lines as `usageMeasurement` since v0.4.0. They measure no subscription savings.
+**Usage measurement (from v0.6.0).** When the loop has a [measurement export](design/usage-measurement.md) or `loop.usage_collection: true`, `status` also prints a `usage measurement:` block: the source, period and coverage, the recorded intervals by UTC day, the duplicate actions suppressed, and the estimated token difference with its baseline. An export that cannot be used gives one line saying why. Without either, `status` prints nothing about it. `status --json` has carried the same lines as `usageMeasurement` since v0.4.0. They measure no subscription savings.
 
 ### When a record cannot be read
 
@@ -558,7 +558,7 @@ This sets `control.completed` in `control.json` and records a control event in `
 
 v0.4.0 also saves the goal ID/revision for each new declaration and, with assignment completion, the successful review’s assignment ID/revision. Repeated completion retains the original binding; a goal edit never clears its hold. See [completion declarations](goals.md#completion-declarations) for legacy records, unavailable goals and status comparison.
 
-In unreleased source, a headless Codex session whose sandbox denies the control lock [requests completion](native-lanes.md#a-codex-loop-says-it-is-finished-unreleased) instead. The loop is not complete until the supervisor records it at its next check, and any hold, control change or changed goal before then refuses the request.
+From v0.6.0, a headless Codex session whose sandbox denies the control lock [requests completion](native-lanes.md#a-codex-loop-says-it-is-finished) instead. The loop is not complete until the supervisor records it at its next check, and any hold, control change or changed goal before then refuses the request.
 
 The standard-format event is `keepgoing.complete`, with `basis: explicit_declaration` and `verification: not_recorded`. Both standard and text formats say that completion was declared and looptender has not independently verified success. When `<loop state dir>/usage-ledger.json` has at least one recorded turn, `keepgoing.complete` also includes structured numeric usage under `data.usage` (omitting `costUsd` when `turnsWithCost` is 0 and marking `partialCoverage` when any turn lacked tokens or cost) and appends a concise numeric `usage:` clause to the text; a missing or unreadable ledger is omitted without failing completion, and redacted formats (`bb-push`, `ntfy`, `pushover`, `slack`, `discord`, `sessionpipe`, and away mode) do not include usage figures. This does not contradict verification performed by the operator or agent; looptender has no independent acceptance evidence in this version. The private control note, task/prompt text and evidence descriptions are omitted from this notification.
 
@@ -804,7 +804,11 @@ automatic name; without a usable title the registered slug is shown.
 
 Identifier-shaped tokens in it are shown as `[hidden]`, as hold notes are. The JSON carries `naming` on `status` and `client status`: `displayName`, `nameSource` (`set`; `thread_title` for a title used as it was; `thread_title_trimmed` for legacy automatic provenance; `inherited` for pinned inheritance; `inherited_title` for temporary automatic inheritance; or `slug` when nothing is stored), `shortName` (the display name cut at the end to 32 characters, backing up to a separator when that loses at most 8, with "…"; absent when the display name fits), `slug`, `project` (the directory name of the first repository), `titleDiffers` (the BB thread's current title is not the display name), and, where private text is carried, `threadTitle` and `threadTitleReadAt`. Every `panel list` loop and dock loop carries the same `naming` without `slug`, which is the loop's `name` there, and without the unmasked title; it is absent when the display name is the loop's name and there is nothing more to say, so a reader shows `name`. Those responses hold up to 64 loops inside a fixed bound, so a field that repeats `name` is left out. No surface composes a name of its own. The thread's title is cached in `thread-title.json` from the `bb thread show` a check already runs; a list never asks BB, and a failed write changes nothing. Held/offline views use that last verified snapshot and its recorded read time. A BB rename made while observation is held is visible after the next permitted successful observation, not through a background title poll. The displayed suffix is saved title metadata; actual route/model fields remain separate. This source-only change does not update an installed supervisor or menu app.
 
-## Writing project memory (unreleased)
+<a id="writing-project-memory-unreleased"></a>
+
+## Writing project memory
+
+From v0.6.0.
 
 A loop's agent writes to its project's Cortex memory with its own file tools,
 and that keeps working. For a write that must not be lost to another writer,
@@ -819,7 +823,11 @@ when there are any; a scheduled sweep can run it. `cortex status` shows journale
 changed since by other means as unattributed. None of this is read by a check
 or a wake.
 
-## Messages between loops (unreleased)
+<a id="messages-between-loops-unreleased"></a>
+
+## Messages between loops
+
+From v0.6.0.
 
 One loop's agent can leave a short report for another loop on the same device, and receive one back, on any route whose agent can run a shell command: BB, headless Claude Code, and headless Codex where its sandbox allows the write (below). This is the first slice of the [design in pull request #1055](https://github.com/looptender/looptender/pull/1055). Nothing is configured in YAML.
 
@@ -867,9 +875,13 @@ The check marks the messages carried just before the send. If that write fails i
 
 **Storage.** `messages/` under the [per-user state directory](configuration.md#per-user-directories), mode 0700 ([Windows differs](windows.md#who-can-read-looptenders-files)): `pairs.json` (at most 256 pairs) and one `box-<key>.json` per receiving loop, where the key is derived from the loop's state directory, all mode 0600 under the `messages` lock. Read and expired messages are removed; a message expires 7 days after it was sent; nothing unread is ever dropped: while 64 carried messages wait unread, a new message to that loop is refused with that reason, and its `status` says the mailbox is at the cap. A mailbox holds at most 256 KiB: a new message is refused when it would leave less room than every message needs to change state later, and a change of state is never refused for size. A withdrawn pair's queued messages are no longer carried or readable, and expire unless the pair is allowed again. An entry that cannot be read is skipped and kept as it is, and the others are still delivered; a file that cannot be read as a whole is refused and left as it is, never rewritten. Bodies never go into reports, webhooks, Telegram, the incident history, `runs.jsonl` or `status`; a check's output carries only `loopMessages`, the count it carried. Studio shows nothing yet, and loops on other devices cannot be reached.
 
-## Looptender lane records (unreleased)
+<a id="looptender-lane-records-unreleased"></a>
 
-A writing check writes the [record](native-lanes.md#records-unreleased) of
+## Looptender lane records
+
+From v0.6.0.
+
+A writing check writes the [record](native-lanes.md#records) of
 each Looptender lane that has settled and has none yet: `record.json` (the
 publishable form) and `record.local.json` in `native-lanes/.records/<id>/`
 under the loop's state directory, beside `spawn.json`, which `lanes spawn`
@@ -893,13 +905,17 @@ with inherited `GIT_*` variables removed.
 - **Privacy.** The local form holds the route ID, the worktree path, any
   branch the lane switched to, and the remote URL with credentials, query and
   fragment removed. The publishable form holds none of these; see the field
-  list in [Looptender lanes](native-lanes.md#records-unreleased).
+  list in [Looptender lanes](native-lanes.md#records).
 
-### Signing lane records (unreleased)
+<a id="signing-lane-records-unreleased"></a>
+
+### Signing lane records
+
+From v0.6.0.
 
 Records are signed only after a person runs `looptender records key create`
 and `looptender records signing -c FILE on` for the loop; see
-[signing a record](native-lanes.md#signing-a-record-unreleased) for what is
+[signing a record](native-lanes.md#signing-a-record) for what is
 signed and what a signature shows.
 
 - **On disk.** Only new files. Per device: `records-key/device.json` (the
@@ -950,7 +966,7 @@ looptender repeats work by design: each ordinary check may send one message to t
 | Active, Git fingerprint unchanged for `stall_after` | nudge unless held back or skipped | `min_wake_interval` since the last send and since any later nudge held back or skipped | `max_nudges` | the fingerprint changes, or the session is seen in any state other than active |
 | Error | re-prompt (for a BB target in v0.2.0, a [retry of the failed turn](#recovering-a-failed-bb-turn-by-retry) with no new prompt) | `errors.backoff` | `max_reprompts` | the session is seen idle (a turn ended without an error), or it is active and the Git fingerprint changes |
 
-**Queued input on an active turn (unreleased Core).** If the usual checks allow a stall nudge and the adapter reports a positive queue count, looptender skips the nudge. Even input scheduled for later counts if the adapter includes it. Looptender uses only the count. It does not inspect message text, timing or identity, or track when an item leaves the queue. Idle wakes and error recovery follow their own rules.
+**Queued input on an active turn (from v0.6.0).** If the usual checks allow a stall nudge and the adapter reports a positive queue count, looptender skips the nudge. Even input scheduled for later counts if the adapter includes it. Looptender uses only the count. It does not inspect message text, timing or identity, or track when an item leaves the queue. Idle wakes and error recovery follow their own rules.
 
 The skip counts toward `max_nudges` and starts another `min_wake_interval`. Looptender reserves and sends nothing. It does not stop the turn or mark it as hung. Git progress or seeing the session outside the active state clears the skipped count and its spacing. The minimum gap since the last actual send attempt still applies. The incident timeline records `nudge_queued_input` for the skip and `stall_limit_queued_input` for the usual stall hold after skipped nudges. Older state files start with no recorded skips. Older builds can queue another nudge.
 
@@ -964,7 +980,7 @@ v0.2.0 makes that visible. `keepgoing validate` prints a `warning:` line on stde
 
 #### A turn stopped by its spending cap
 
-On `main`, unreleased. A Claude Code turn can end at a cap: the loop's own `claude.max_budget_usd`, or the [cap on a metered turn](api-routes.md#allow-a-metered-route). Looptender reads that from the result's `subtype` and `terminal_reason`, never from its text. It is not a provider's usage limit: the class stays `unknown`, so the loop never moves because of it.
+From v0.6.0. A Claude Code turn can end at a cap: the loop's own `claude.max_budget_usd`, or the [cap on a metered turn](api-routes.md#allow-a-metered-route). Looptender reads that from the result's `subtype` and `terminal_reason`, never from its text. It is not a provider's usage limit: the class stays `unknown`, so the loop never moves because of it.
 
 - **Re-prompts.** The same number as after any other unknown error, up to `errors.max_reprompts`, each with a new cap. So with the default of 3, up to four capped turns can run before the loop holds. The recorded reason is `the turn reached its spending cap`, and the message to the agent ends with a `[keepgoing:turn-cap]` notice: its last turn reached the spending cap, so check what it completed and continue in smaller steps.
 - **The hold.** `turns kept reaching their spending cap; raise claude.max_budget_usd or split the work, then resume`. A `resume` starts a new round, as [below](#what-resume-starts-over).
@@ -1100,12 +1116,12 @@ The first enabled ordinary tick saves a baseline in private `progress.json` befo
 
 The ledger is independent of diagnostic history, target identity and per-turn retry/nudge counts. Repeated idle turns, errors, handoffs, switch-back and restart do not reset it. Resume resets it only when [a person releases this limit's hold](#a-persons-resume-renews-the-no-progress-limit). Elapsed time includes operating-window closures while checks keep running. Time disabled, stopped or completed still counts while checks keep running. v0.2.0 no longer counts time in which no check ran at all (a host that slept, a stopped scheduler) beyond one ordinary interval, or time in which the connectivity check found the network down; see [a long time offline](#a-long-time-offline). It is still not active execution time. Reordering or duplicating repository entries does not alter the source identity. Changing the source list rebases the fingerprint while preserving elapsed time, so a configuration edit alone is not progress. Dry runs preview the result without changing this ledger or controls. Lane-completion polling skips provider queries when the saved timer is due, unavailable or lacks a baseline, leaving fresh Git verification to the next ordinary tick.
 
-**Time on hold (unreleased, offline fixtures).** The timeout stops while an enabled loop is paused or awaiting a person. If a loop uses 20 minutes of a one-hour timeout and then waits two days for an answer, it still has 40 minutes when it resumes. Overlapping holds count once. A timeout already reached stays reached until a person's Resume renews it. The deadline, sends, stall nudges and lane extension budget keep their own rules.
+**Time on hold (from v0.6.0, offline fixtures).** The timeout stops while an enabled loop is paused or awaiting a person. If a loop uses 20 minutes of a one-hour timeout and then waits two days for an answer, it still has 40 minutes when it resumes. Overlapping holds count once. A timeout already reached stays reached until a person's Resume renews it. The deadline, sends, stall nudges and lane extension budget keep their own rules.
 
 The control record provides the start of the current hold. When a control changes during a hold, Looptender records the interval in private `progress-holds.json`. Adjacent intervals join. The last 64 intervals are retained. Each Git check carries forward excluded time in `progress.json` as `heldNs` and counts only intervals since the previous observation. A missed check or network outage cannot exclude the same time twice. A verified Git change starts its own count. A lane extension counts from the lane's activity and still excludes later time on hold. Control changes can still proceed if the interval record cannot be saved. If saving the control itself fails, the interval it extended may lose its credit. Missing, invalid or discarded intervals give no extra time, and neither does a control record dated more than a minute after the check, as after a corrected clock jump. Older builds ignore these credits, and their next Git check removes `heldNs`, so after a rollback the excluded time counts again and the loop may hold at once. An upgrade cannot recover a hold already charged by an earlier check.
 
 <a id="a-persons-resume-renews-the-no-progress-limit"></a>
-**A person's Resume renews the limit (unreleased, offline fixtures).** When a person resumes a loop held at this limit, a new period of the configured length starts at the Resume. The loop holds again after that period unless Git changed. A person's Resume is one from Studio, a paired device or Telegram, or `resume` (also with `--await-user-only` or `--keep-stop`), `reply --resume`, `client resume` or `client apply resume` run from an ordinary terminal or the menu, outside BB. Where the calling processes cannot be inspected, as on Windows, a terminal resume is not recognised as a person's; see [the limit on Windows](#the-no-progress-limit-on-windows).
+**A person's Resume renews the limit (from v0.6.0, offline fixtures).** When a person resumes a loop held at this limit, a new period of the configured length starts at the Resume. The loop holds again after that period unless Git changed. A person's Resume is one from Studio, a paired device or Telegram, or `resume` (also with `--await-user-only` or `--keep-stop`), `reply --resume`, `client resume` or `client apply resume` run from an ordinary terminal or the menu, outside BB. Where the calling processes cannot be inspected, as on Windows, a terminal resume is not recognised as a person's; see [the limit on Windows](#the-no-progress-limit-on-windows).
 
 - **What never renews it:** a resume from a BB thread, a supervised session or any process started by one; an owning thread's self-resume; `await-user --withdraw`; `transfer --take-over`; and the end of a `wait`. These are cooperative checks, as for the other person-only steps. Where such a resume still clears the hold, it says the limit was not renewed, and the next check holds the loop again unless Git changed.
 - **Which holds count:** the last check that verified Git must have found the timeout reached, by the timeout configured now, and the loop must be awaiting a person without a question of its own thread. Any other resume leaves the elapsed time as it was.
@@ -1115,7 +1131,7 @@ The control record provides the start of the current hold. When a control change
 The renewal is saved in `progress.json` before the hold is cleared, so a restart keeps it, and a Resume that cannot save it changes no control. The format does not change: `changedAt` stays the last Git change, `heldNs` grows by the time spent, and `observedAt` becomes the time of the Resume. An older build that ignores `heldNs` counts from `changedAt` again and holds the loop at its next check.
 
 <a id="the-no-progress-limit-on-windows"></a>
-**On Windows, only Telegram's Resume renews the limit** (unreleased, fixture-tested). Studio does not start there, no device can be paired there, and a terminal resume is not recognised as a person's. Resume from the paired [Telegram](telegram.md) chat counts. It needs `looptender telegram poll` running in an ordinary terminal, because the background service is only for macOS and Linux. The poller itself has not been tried on Windows.
+**On Windows, only Telegram's Resume renews the limit** (from v0.6.0, fixture-tested). Studio does not start there, no device can be paired there, and a terminal resume is not recognised as a person's. Resume from the paired [Telegram](telegram.md) chat counts. It needs `looptender telegram poll` running in an ordinary terminal, because the background service is only for macOS and Linux. The poller itself has not been tried on Windows.
 
 Without Telegram, do one of these and then run `looptender resume -c <config>`. None of them renews the limit, but the loop continues:
 
@@ -1131,11 +1147,11 @@ Lane activity is read from `lane-progress.json`, which each ordinary observation
 
 When the timeout is reached and the records show no activity, the check first runs the busy check (`loop.yield`) and yields if it reports other work. Otherwise it looks once more before holding, and this writes: it settles its Looptender lanes in `lanes.json`, recording each finished lane with the time its turn ended where the turn record has it (else the check's time); it reads the direct-lane list from the adapter, read-only on the provider's side; and it writes `lane-progress.json`, then `progress.json` when activity extends the timer. Nothing is sent. A read that fails or is incomplete grants nothing. So, where a Resume does not [renew the limit](#a-persons-resume-renews-the-no-progress-limit), one after a lane started or finished within the last timeout is not held again at once, one with nothing new is, and one with the extensions spent is. The hold reads `no Git progress within loop.limits.no_progress_timeout, and no lane started or finished a turn; …` or `…, and the lane extensions allowed without Git progress (progress.lane_extensions) are spent; …`, and `status` shows the last Git progress (`gitChangedAt`) apart from any extension (`extendedUntil`), which evidence counted last (`changedBy`), and the extensions used (`laneExtensions`). See [lane progress](design/lane-progress.md).
 
-**Pending lane input at the timeout** (unreleased, offline fixtures). If that last read confirms a pending interaction, the same check handles it for the current target before another observation or retry. Even a partial list can confirm input. If the no-progress hold is due, it keeps its reason and the configured `await_user` report also names the waiting lanes. Otherwise the confirmed input holds the loop, even when a verified finish extends the timer. Stop, pause and existing holds take precedence. A dry run previews the decision.
+**Pending lane input at the timeout** (from v0.6.0, offline fixtures). If that last read confirms a pending interaction, the same check handles it for the current target before another observation or retry. Even a partial list can confirm input. If the no-progress hold is due, it keeps its reason and the configured `await_user` report also names the waiting lanes. Otherwise the confirmed input holds the loop, even when a verified finish extends the timer. Stop, pause and existing holds take precedence. A dry run previews the decision.
 
-Once held, new Git changes or a configuration edit alone do not reopen supervision. Inspect the work and tracking, then explicitly `resume`. In unreleased builds a person's Resume [starts a fresh period](#a-persons-resume-renews-the-no-progress-limit), even with unchanged Git. In released builds, and for any resume that is not a person's, an expired timer with unchanged Git holds again at once; with `progress.lanes`, it does not when a lane started or finished a turn within the last timeout and lane extensions remain. Re-enabling a disabled timeout uses the retained ledger. A fresh state directory starts a fresh baseline; deleting/rolling back the ledger loses the bound and is not a recovery method.
+Once held, new Git changes or a configuration edit alone do not reopen supervision. Inspect the work and tracking, then explicitly `resume`. From v0.6.0 a person's Resume [starts a fresh period](#a-persons-resume-renews-the-no-progress-limit), even with unchanged Git. In released builds, and for any resume that is not a person's, an expired timer with unchanged Git holds again at once; with `progress.lanes`, it does not when a lane started or finished a turn within the last timeout and lane extensions remain. Re-enabling a disabled timeout uses the retained ledger. A fresh state directory starts a fresh baseline; deleting/rolling back the ledger loses the bound and is not a recovery method.
 
-`status` reports `progressAllowance` with `timeout`, historical `changedAt` and `observedAt`, and `due`; unavailable evidence instead has `error`, and a new allowance has `baselinePending`. Status does not query Git or change the ledger. Unreleased builds also report `heldNs` when time on hold, or from before a person's Resume renewed the limit, is excluded, including the current hold up to the time of the status request. `due` means the interval has elapsed after those exclusions: a future tick may verify new progress, so it does not prove that a hold has been applied. The allowance summary adds no repository paths or fingerprint hashes; the existing diagnostic `state` fields are unchanged. Host-clock rollback before the last observation fails closed until corrected or caught up; forward jumps can cause an earlier hold. Persisted holds survive clock changes.
+`status` reports `progressAllowance` with `timeout`, historical `changedAt` and `observedAt`, and `due`; unavailable evidence instead has `error`, and a new allowance has `baselinePending`. Status does not query Git or change the ledger. v0.6.0 also reports `heldNs` when time on hold, or from before a person's Resume renewed the limit, is excluded, including the current hold up to the time of the status request. `due` means the interval has elapsed after those exclusions: a future tick may verify new progress, so it does not prove that a hold has been applied. The allowance summary adds no repository paths or fingerprint hashes; the existing diagnostic `state` fields are unchanged. Host-clock rollback before the last observation fails closed until corrected or caught up; forward jumps can cause an earlier hold. Persisted holds survive clock changes.
 
 The tick lock and synced replacement preserve accounting across process restarts; power loss, storage corruption, manual deletion/rollback, external writers ignoring the lock and older binaries are outside this guarantee. Manual commands remain outside the automatic bound. Verification uses offline state/decision/supervisor and CLI fixtures, including real Git metadata in a temporary fixture repository. No live model or installed service was used.
 
@@ -1279,13 +1295,13 @@ A candidate that fails stays refused until a different file is installed; the da
 | `control.json` | the holds (paused, stop, awaiting a person, completed), their note, and who owns the loop |
 | `state.json` | the active target, the re-prompt and nudge counts, the last send and the last check |
 | `sends.json`, `progress.json` | the total send allowance used and the no-progress evidence, when those limits are on |
-| `progress-holds.json` | unreleased, up to 64 recent intervals paused or awaiting a person for the no-progress timeout |
-| `lane-progress.json` | unreleased: with `progress.lanes`, the lane activity and extensions used against the no-progress timeout; an older build ignores the file |
-| `lane-slots.json` | unreleased: with `progress.lane_slots`, which working lanes the last free lane slots notice was about; an older build ignores the file |
-| `git-unread.json`, `bb-program.json` | unreleased: the unread-worktree record (with worktree paths) and the recorded `bb` program and PATH; private; an older build ignores them |
-| `agent-unread.json` | unreleased: since when checks could not [read the agent](#when-the-agent-cannot-be-read), and what was reported; an older build ignores it |
-| `agent-pending.json` | unreleased: since when the agent has [read pending](#when-the-agent-stays-pending); an older build ignores it |
-| `network-wake.json` | unreleased: when the connectivity check was [set aside for idle wakes](#idle-wakes-and-the-network); removed once the check passes; an older build ignores it |
+| `progress-holds.json` | From v0.6.0, up to 64 recent intervals paused or awaiting a person for the no-progress timeout |
+| `lane-progress.json` | Since v0.5.0: with `progress.lanes`, the lane activity and extensions used against the no-progress timeout; an older build ignores the file |
+| `lane-slots.json` | From v0.6.0: with `progress.lane_slots`, which working lanes the last free lane slots notice was about; an older build ignores the file |
+| `git-unread.json`, `bb-program.json` | Since v0.5.0: the unread-worktree record (with worktree paths) and the recorded `bb` program and PATH; private; an older build ignores them |
+| `agent-unread.json` | From v0.6.0: since when checks could not [read the agent](#when-the-agent-cannot-be-read), and what was reported; an older build ignores it |
+| `agent-pending.json` | From v0.6.0: since when the agent has [read pending](#when-the-agent-stays-pending); an older build ignores it |
+| `network-wake.json` | From v0.6.0: when the connectivity check was [set aside for idle wakes](#idle-wakes-and-the-network); removed once the check passes; an older build ignores it |
 | `health.json` | fallback probe evidence |
 | `targets/` | each target's saved session ID, the BB log cursor and headless turn files |
 | `incidents.json`, `deliveries.json`, `runs.jsonl`, `graph.json` | history and run references; diagnostic, but an older build stops on the journal (below) |
@@ -1413,7 +1429,7 @@ When `await-user` saves a question on an owned loop, check stderr for a warning.
 
 If the caller is the owner but Looptender cannot save or read back the withdrawal record, it warns about that failure instead. Check `looptender status` and ask a person for help. Withdrawal needs a readable record. [Owner self-resume](#the-owning-thread-can-clear-its-own-hold) checks the hold's origin separately.
 
-If permission to open the control lock is denied, no hold was set. In a headless Codex session that may write its loop's [request folder](native-lanes.md#the-request-folder-of-a-codex-loop-unreleased), with or without lanes, the command [requests the hold](native-lanes.md#a-codex-coordinator-asks-for-a-person-unreleased) and the supervisor sets it at its next check; the session cannot withdraw a hold set that way. Otherwise the request failed. Check `looptender status` before assuming a hold or retrying.
+If permission to open the control lock is denied, no hold was set. In a headless Codex session that may write its loop's [request folder](native-lanes.md#the-request-folder-of-a-codex-loop), with or without lanes, the command [requests the hold](native-lanes.md#a-codex-coordinator-asks-for-a-person) and the supervisor sets it at its next check; the session cannot withdraw a hold set that way. Otherwise the request failed. Check `looptender status` before assuming a hold or retrying.
 
 Only a person can lift a stop, a pause or a hold set by a person, a terminal, a client or another thread. The owning thread may take back its own question with `looptender await-user --withdraw -c CONFIG --note WHY` only when
 
@@ -1440,7 +1456,7 @@ runtime files.
 
 ## Answering a waiting loop
 
-Unreleased, tested with stand-in programs only; macOS and Linux only (Windows refuses it, because the person check cannot read the process tree there). `looptender reply` queues a person's answer to one loop, to go once, unchanged apart from one trailing line ending and any soft hyphens, with that loop's next wake that carries the standing wake prompt. It replaces appending to a file the loop's prompt tells it to read. Studio has no Reply control yet.
+From v0.6.0, tested with stand-in programs only; macOS and Linux only (Windows refuses it, because the person check cannot read the process tree there). `looptender reply` queues a person's answer to one loop, to go once, unchanged apart from one trailing line ending and any soft hyphens, with that loop's next wake that carries the standing wake prompt. It replaces appending to a file the loop's prompt tells it to read. Studio has no Reply control yet.
 
 ```text
 looptender reply (-c FILE | --loop NAME) [--resume]      text on standard input
@@ -1471,7 +1487,7 @@ looptender reply (-c FILE | --loop NAME) --withdraw ID
 
 ## When the person is away
 
-Unreleased. While a person's [away state](away-mode.md) covers a loop, each of
+From v0.6.0. While a person's [away state](away-mode.md) covers a loop, each of
 the loop's messages that carries the standing wake prompt (wakes, stall nudges
 and error re-prompts), and each handoff brief, also carries one fixed line:
 
@@ -1689,16 +1705,16 @@ v0.4.0. When a check finds the loop's active target at a provider usage limit, i
       you can: An armed takeover would move this work, with its lanes, to a new conversation on codex …
         looptender fallbacks arm -c CONFIG
 
-On Windows the commands that set an account folder are printed for PowerShell (unreleased). They put back the window's own value when the command ends:
+On Windows the commands that set an account folder are printed for PowerShell (from v0.6.0). They put back the window's own value when the command ends:
 
     & { $was1 = $env:CLAUDE_CONFIG_DIR; try { $env:CLAUDE_CONFIG_DIR = 'C:\example\claude-a'; claude auth login } finally { $env:CLAUDE_CONFIG_DIR = $was1 } }
 
-- **Another route's limit stays recorded** (unreleased). After a handoff away from a spent route, the record keeps that route in its `others` list, so no lane starts on it before its reset, however the lane is asked for.
+- **Another route's limit stays recorded** (from v0.6.0). After a handoff away from a spent route, the record keeps that route in its `others` list, so no lane starts on it before its reset, however the lane is asked for.
   - **It ends** when its reset has passed, or earlier when a check of that same route finds the session idle or working. A check of another route, a probe, or a check of the same route that finds a different error does not end it. Looptender starts no probe to find out.
   - **It is not the loop's own limit.** It moves nothing, holds nothing and starts no wait. `status` names it on a line of its own, `usage limit on another route: ROUTE, resets TIME`, and in `otherUsageLimits` (`status --json`). `usageLimit`, client status, the menu, notices and Studio's loop pages show only the limit the latest check found on the loop's own route.
   - **After you give that route another account**, or its limit is lifted early, the record still names the route until one of the above. To start a lane sooner, move `usage-limit.json` out of the state directory (on Windows, `usage-limit.json.present` too); that forgets every recorded limit until a check finds one again.
   - **An older build** reads the loop's own limit as before and ignores the list. When only other routes are listed, it shows no limit and its next check removes the file, so it can start a lane on a spent route, as it always could. No state format changes.
-- **When `usage-limit.json` cannot be read** (unreleased): it is empty, cut short, not JSON, without a target or reset (the loop's own or a listed route's), or cannot be opened. It is not read as "no limit". Its bytes stay as they are, and each check warns and names it.
+- **When `usage-limit.json` cannot be read** (from v0.6.0): it is empty, cut short, not JSON, without a target or reset (the loop's own or a listed route's), or cannot be opened. It is not read as "no limit". Its bytes stay as they are, and each check warns and names it.
   - **No lane starts** on any route of the loop, because the file cannot say which route it named: `lanes spawn` exits 1, Studio's New lane and a checkpoint's successor lane are refused, and the supervisor refuses a waiting lane request by name instead of starting it. Refused requests are not started later; ask again once the file is cleared.
   - **Everything else goes on.** Wakes, limit waits, handoffs and switch-backs use what the check itself observed, never this file, so damage neither counts as a limit nor moves the loop.
   - **`status`** says so on its `usage limit:` line and in `usageLimitRecord` (`status --json`), and exits as it otherwise would. Client status, the menu and Studio's loop pages show no limit and do not name the file.
@@ -1765,9 +1781,9 @@ looptender ci-wait --repo example-org/example-app --sha <40-char sha> --branch c
 
 This waits until the newest run of every workflow on the exact commit has finished. It looks at the 50 most recent runs on the branch, and it pins the pull request's head commit when it starts. A failed run makes it exit 1. When a run is replaced, for example cancelled by a pull request edit, the newer run of the same workflow is followed. Then it prints each run's jobs. It uses the `gh` CLI, so authentication stays with `gh`. Every `gh` call goes through the network retry below.
 
-**How often it asks.** Once a minute by default; `--interval` changes it. Every tool using one GitHub login shares that login's hourly API limit, so many waits at a short interval can use it up. Before this change (unreleased) the default was 30 seconds.
+**How often it asks.** Once a minute by default; `--interval` changes it. Every tool using one GitHub login shares that login's hourly API limit, so many waits at a short interval can use it up. Before v0.6.0 the default was 30 seconds.
 
-**At GitHub's API rate limit** (unreleased). The command waits and then carries on; a limit is never reported as a failed check.
+**At GitHub's API rate limit** (from v0.6.0). The command waits and then carries on; a limit is never reported as a failed check.
 
 - **What counts as a limit.** Only the HTTP status and headers, read with `gh api -i`: status 429, or status 403 with a readable `Retry-After` or with `X-RateLimit-Remaining: 0`. The message text is never read. Any other error, including a 403 without those headers, is not taken for a limit: the command exits 1 with the error and no result, as before.
 - **How long it waits.** Until the `Retry-After` time or the `X-RateLimit-Reset` time, the later if both are given; one minute if neither is; and never less than `--interval`.
@@ -1811,7 +1827,7 @@ Released in v0.2.0; **fixture-tested only**. A re-prompt, a handoff brief or a f
 
 **What looptender sends, by default.** One HTTP `GET https://api.github.com/zen`, with Go's standard `User-Agent` and no loop name, host name, thread ID, token or other identifier. looptender contacted no host by itself before this change. It is sent only when one of the following is about to happen, at most once per check, and never in a dry run:
 
-- a **wake** of an idle session (unreleased; [how a wake waits](#idle-wakes-and-the-network));
+- a **wake** of an idle session (from v0.6.0; [how a wake waits](#idle-wakes-and-the-network));
 - an error **re-prompt**, a **handoff**, or an **awaiting-user hold for a session in error** (a spent re-prompt cap, an auth error, or a [refused or restricted turn](#a-refused-or-restricted-turn)). While the check fails, that hold is not raised either: the loop waits for connectivity and holds on the first check after it returns;
 - a **stall nudge**, or an **awaiting-user hold for a stalled session** (`no progress after N nudges`, or a provider retry that went silent);
 - any check of an **active session while the last check found the network down**, so the outage is not forgotten and the stall clock stays paused;
@@ -1820,18 +1836,18 @@ Released in v0.2.0; **fixture-tested only**. A re-prompt, a handoff brief or a f
 - a **`no_progress_timeout` hold** that is about to be raised, so that time offline can be credited first;
 - a **`limit_wait` or `child_error` report** that is about to be sent.
 
-Stop, pause and the other holds do not trigger it. Before unreleased builds an idle wake did not either. To change it, set `loop.network`: `url` for another address, `command` for an argv whose exit 0 means online, or `check: "off"` for no check at all. With neither `url` nor `command`, the `net-retry` variables apply first: `LOOPTENDER_NET_PROBE`, a command line run by the platform's shell (`/bin/sh -c`, or `cmd /C` on Windows), or `LOOPTENDER_NET_PROBE_URL`. Both are also read under their [earlier name](configuration.md#environment-variables)s. Only `network.command` is run without a shell. Any HTTP response other than a redirect or a `511` means online (see captive portals below); a transport error means offline. No response body, error text or provider output is read. The check has `network.timeout` (8s), reserved inside the [check's hard limit](#check-time-budget).
+Stop, pause and the other holds do not trigger it. Before v0.6.0 an idle wake did not either. To change it, set `loop.network`: `url` for another address, `command` for an argv whose exit 0 means online, or `check: "off"` for no check at all. With neither `url` nor `command`, the `net-retry` variables apply first: `LOOPTENDER_NET_PROBE`, a command line run by the platform's shell (`/bin/sh -c`, or `cmd /C` on Windows), or `LOOPTENDER_NET_PROBE_URL`. Both are also read under their [earlier name](configuration.md#environment-variables)s. Only `network.command` is run without a shell. Any HTTP response other than a redirect or a `511` means online (see captive portals below); a transport error means offline. No response body, error text or provider output is read. The check has `network.timeout` (8s), reserved inside the [check's hard limit](#check-time-budget).
 
 **While it fails.**
 
 - An errored session is not re-prompted, not handed off and not held. The check records action `none` with the reason `network down; waiting for connectivity` (incident stage and cause `network_down`), outcome `succeeded`, exit 0. The re-prompt count, the backoff clock, the handoff-brief counts and the send allowance are untouched. A hold that has nothing to do with the session's error (a lane waiting on a person, a loop deadline, the send limit, a missing target) is raised as usual.
 - Due scheduled probes and a due switch-back probe are not run. They appear in the check's `probes` with `"skipped":"network_down"`, are not recorded as failures, do not count against the daily cap, and stay due.
 - An active session that looks stalled is not nudged and not held. A turn whose host slept in the middle of a request never fails: BB keeps showing it as active with no Git change, which is exactly what a stall looks like. The nudge count is untouched, and the stall clock and the silent-retry clock start again when the network is seen back, so the turn then has a full `stall_after` before its first nudge.
-- An idle session is not woken (unreleased), whatever the wake is for, and gets no switch-back brief. See [idle wakes and the network](#idle-wakes-and-the-network).
+- An idle session is not woken (from v0.6.0), whatever the wake is for, and gets no switch-back brief. See [idle wakes and the network](#idle-wakes-and-the-network).
 - The tick line has `"network":"down"`, a warning names `loop.network`, and `status` prints `network: down at the last connectivity check, failing since <time>`.
 
 <a id="idle-wakes-and-the-network"></a>
-**Idle wakes (unreleased; offline fixtures only).** Until this change a wake was sent without asking, so one wake went into each outage, failed, and still used a send and its spacing. Now the check is made just before a wake would be sent, and only then: a session that is not due a wake causes no request. It covers every wake of an idle session, including one for a person's reply, a finished lane or free lane slots.
+**Idle wakes (from v0.6.0; offline fixtures only).** Before v0.6.0 a wake was sent without asking, so one wake went into each outage, failed, and still used a send and its spacing. Now the check is made just before a wake would be sent, and only then: a session that is not due a wake causes no request. It covers every wake of an idle session, including one for a person's reply, a finished lane or free lane slots.
 
 - *While the check fails* the wake waits with the reason above. `max_sends` is not charged, `min_wake_interval` and idle spacing do not start, and a queued reply or loop message stays queued and goes once, with the wake that is finally sent. The first check after the network returns sends it.
 - *A check that cannot run* does not hold back a wake; the check's warnings say so. That means a command that is missing or not executable (exit 126 or 127 from a shell), a command ended by a signal, or an unusable `http` or `https` address. A command or request stopped at `network.timeout` counts as down, because that is how many outages look. Re-prompts, handoffs, nudges and probes still wait in all these cases, as before.
@@ -1909,7 +1925,7 @@ looptender now watches an active turn through an outage. It applies only to loop
 
 **Telling a held-back nudge from a sent one.**
 - `status` prints `last send attempt:` from the latest attempt that was not held back (`lastSentAt` in `state.json`; a failed or unsupported send still counts). It adds `last nudge held back: <time> (the turn looked hung; 2 of 3 nudges held back, not sent)` while any are counted. A held-back nudge still sets the time of the last wake (`lastWakeAt`), which keeps the stall rule's spacing.
-- The timeline gives the checks their own causes: `nudge_held` for a held-back nudge, `hung_wait` for a check that waits on the turn, and `stall_limit_held` for the stall rule's hold after nudges that were held back. In unreleased Core, if the same countdown also includes [skips for queued input](#bounds-on-repeated-work), the timeline records `stall_limit_queued_input` and the total number of intervals. The hold note and report give the separate skipped and held counts.
+- The timeline gives the checks their own causes: `nudge_held` for a held-back nudge, `hung_wait` for a check that waits on the turn, and `stall_limit_held` for the stall rule's hold after nudges that were held back. From v0.6.0, if the same countdown also includes [skips for queued input](#bounds-on-repeated-work), the timeline records `stall_limit_queued_input` and the total number of intervals. The hold note and report give the separate skipped and held counts.
 - The panel's hold says `No progress after 3 nudges, all held back because the turn looked hung.`, or how many of them were.
 - The count of held-back nudges (`heldNudges`) is kept with the nudge count. So if the turn logs again and is handed back, the stall rule's hold still says how many of its nudges were held back.
 
@@ -1953,7 +1969,7 @@ Stop, pause, the other holds and the loop-wide limits come first, as for every r
 - for the item bookkeeping, built from a real BB 0.48 log's event shapes, `TestTurnActivityFromRealItemShapes`.
 Not verified on a real hung turn.
 
-Limit: with a slow scheduler, a short outage may leave no gap long enough to be judged missed and no failed check; the ordinary stall rule then applies, including the [queued input check](#bounds-on-repeated-work) in unreleased Core.
+Limit: with a slow scheduler, a short outage may leave no gap long enough to be judged missed and no failed check; the ordinary stall rule then applies, including, from v0.6.0, the [queued input check](#bounds-on-repeated-work).
 
 #### Stopping a hung turn once (opt-in)
 
@@ -2011,7 +2027,7 @@ What each time-driven or counted mechanism does across such a gap:
 
 **`no_progress_timeout` across a gap.** It used to count all host-clock time, so a machine that slept past it was held on waking although nothing could have run. It now counts time in which supervised work was possible:
 
-- [Time in which no check ran](#time-in-which-no-check-ran) is not counted. Checks that run while the loop is disabled, stopped or completed are checks, so that time counts as before. Unreleased builds exclude [time paused or awaiting a person](#no-progress-timeout).
+- [Time in which no check ran](#time-in-which-no-check-ran) is not counted. Checks that run while the loop is disabled, stopped or completed are checks, so that time counts as before. v0.6.0 excludes [time paused or awaiting a person](#no-progress-timeout).
 - Time in which the connectivity check found the network down is not counted, including the interval in which it came back, and the limit does not hold while it is down.
 - Everything else counts as before, including time outside the operating window while checks run.
 
@@ -2105,7 +2121,7 @@ Opening a loop's session from Studio, moving a loop between headless and a deskt
 
 ### A person in the loop's session
 
-Unreleased, tested with stand-in programs only (headless Claude Code and Codex stand-ins, and the BB test double). macOS and Linux only: setting a claim is refused on Windows, because the person check cannot read the process tree there. No provider says whether another program has a session open ([#1103](https://github.com/looptender/looptender/issues/1103)), so a person says it:
+From v0.6.0, tested with stand-in programs only (headless Claude Code and Codex stand-ins, and the BB test double). macOS and Linux only: setting a claim is refused on Windows, because the person check cannot read the process tree there. No provider says whether another program has a session open ([#1103](https://github.com/looptender/looptender/issues/1103)), so a person says it:
 
 ```text
 looptender claim session (-c FILE | --loop NAME) [--for 2h]
@@ -2192,7 +2208,7 @@ An active thread whose retry notice has expired is handled by progress evidence,
 | about 1:00, 2:00, 3:00 | nudge intervals 1, 2 and 3 |
 | about 4:00 | awaiting-user hold after three intervals, one report |
 
-In unreleased Core, if the first nudge queues behind the stuck turn and the adapter still reports [queued input](#bounds-on-repeated-work) at 2:00 and 3:00, looptender skips both later nudges. The hold comes at the same time. Older builds can queue all three.
+From v0.6.0, if the first nudge queues behind the stuck turn and the adapter still reports [queued input](#bounds-on-repeated-work) at 2:00 and 3:00, looptender skips both later nudges. The hold comes at the same time. Older builds can queue all three.
 
 *Without `progress.repositories`.* There is no stall evidence and no nudge is sent. Instead, once the thread has been observed active with an expired notice for `stall_after` plus `max_nudges` times `min_wake_interval` without a break (3h30m at the defaults, counted from the first check that saw the notice expired), the loop is held for a person with reason `provider retry went silent on an active session` and one report. Any check that sees the thread retrying, logging provider events, or not active starts that period over. This bound applies only to a thread with an expired retry notice; an untracked active thread with no notice is still never nudged or held.
 
@@ -2224,11 +2240,11 @@ For a BB target, each observation discovers existing lanes with `bb thread list 
 
 A lane that has finished and is now idle no longer blocks its parent. An idle parent is eligible for its ordinary wake on the next supervisor check, subject to controls and pending interactions. Waiting for lanes does not spend the nudge budget. A plain stop applies to the supervised parent, not its lanes; [`stop --lanes`](#stopping-the-lanes-too) also stops the running ones. Pause, completion, disabled, and awaiting-user holds remain authoritative.
 
-**When the list fills a page** (unreleased, offline fixtures). BB 0.52.0 defaults to 200 rows. Below 200, Looptender lists the lanes once. If the first response exceeds 200 rows, it inspects none. At exactly 200 it checks the listed lanes and their pending interactions before reading any background work logs. It inspects each ID at most once. Missing, archived, deleted or re-parented lanes do not count as active and cannot verify a full page.
+**When the list fills a page** (from v0.6.0, offline fixtures). BB 0.52.0 defaults to 200 rows. Below 200, Looptender lists the lanes once. If the first response exceeds 200 rows, it inspects none. At exactly 200 it checks the listed lanes and their pending interactions before reading any background work logs. It inspects each ID at most once. Missing, archived, deleted or re-parented lanes do not count as active and cannot verify a full page.
 
 If an interaction check confirms pending input, Looptender skips both the background work logs and the extra listing and returns the verified lane IDs in sorted order for escalation. The listing’s `hasPendingInteraction` flag alone cannot trigger a hold. At any list size, a malformed flag or one that conflicts with the interaction check leaves discovery unverified. The same rule applies to a flag supplied by `thread show`.
 
-**Below 200 rows** (unreleased, offline fixtures), an ID alone still suffices to check a lane. The parent, status, archive and deletion fields must agree with the individual check when supplied. If `thread show` reports active background agents, the list must account for them. Malformed activity counts or conflicting evidence block an ordinary wake and leave the list incomplete for assignments and lane progress. Looptender tries again on the next check.
+**Below 200 rows** (from v0.6.0, offline fixtures), an ID alone still suffices to check a lane. The parent, status, archive and deletion fields must agree with the individual check when supplied. If `thread show` reports active background agents, the list must account for them. Malformed activity counts or conflicting evidence block an ordinary wake and leave the list incomplete for assignments and lane progress. Looptender tries again on the next check.
 
 At any list size, repeated or differently cased JSON keys for evidence used from a listing, its activity counts or a lane’s `thread show` response leave discovery unverified. This applies even when the values match. Unrelated metadata can repeat. Looptender skips ambiguous listing IDs and checks interactions only when the individual response clearly identifies a current direct lane. Ambiguity in one lane does not discard confirmed input from another.
 
@@ -2258,7 +2274,7 @@ This acceleration applies to `keepgoing daemon` only. Cron, BB automations, and 
 
 ### Free lane slots
 
-Unreleased, opt-in, fixture-tested only. While a lane works, an idle coordinator gets no ordinary wake, even when most of its lanes have finished. With `progress.lane_slots: 4` ([configuration](configuration.md)), a person says how many lanes the loop is expected to keep busy. `init --lane-slots 4` writes the key, and `--succeeds` carries it. **New coordinator** in Studio, with lanes on, writes 4 or its cap on running lanes when that is lower (2 today) and says so in the review; with lanes off it writes no key.
+From v0.6.0, opt-in, fixture-tested only. While a lane works, an idle coordinator gets no ordinary wake, even when most of its lanes have finished. With `progress.lane_slots: 4` ([configuration](configuration.md)), a person says how many lanes the loop is expected to keep busy. `init --lane-slots 4` writes the key, and `--succeeds` carries it. **New coordinator** in Studio, with lanes on, writes 4 or its cap on running lanes when that is lower (2 today) and says so in the review; with lanes off it writes no key.
 
 A check then sends the coordinator one short notice when at least one lane works but fewer than `lane_slots` do. The notice says how many slots are in use. It asks for a lane only if a separate, already authorized item is ready, says that nothing is asked otherwise, and grants no permission. Looptender cannot see whether work is ready. With a current [assignment record](assignments.md), the notice adds how many recorded assignments are marked unfinished, available and not blocked. It carries neither the task nor the wake policy.
 
@@ -2283,7 +2299,7 @@ Checks do not run while the computer sleeps, so a notice waits until it is awake
 
 For four or more lanes, the BB adapter checks up to four lanes concurrently. It processes results in listing order and updates background work records serially. If the discovery deadline expires, lane status stays unverified and ordinary wakes wait for a complete check.
 
-**Unreleased, offline fixtures.** Discovery uses at most three quarters of the caller’s remaining time, within the existing adapter timeout. This leaves time to record confirmed input or stop the parent when requested. When BB identifies a current direct lane but returns an unreadable status, Looptender checks that lane’s interactions after the other lanes, within the same deadline. A late reply cannot establish pending input. Cancellation and cleanup can still exhaust the caller’s time.
+**From v0.6.0, offline fixtures.** Discovery uses at most three quarters of the caller’s remaining time, within the existing adapter timeout. This leaves time to record confirmed input or stop the parent when requested. When BB identifies a current direct lane but returns an unreadable status, Looptender checks that lane’s interactions after the other lanes, within the same deadline. A late reply cannot establish pending input. Cancellation and cleanup can still exhaust the caller’s time.
 
 After verifying each lane's identity and parent relationship, looptender runs `bb thread interactions list <child-id> --json`. An interaction with that lane's `threadId` and `status: pending` means human input is needed. Permission prompts, questions, and other pending interaction forms all count; their text, commands, answers, and payloads are never used or included in reports. Only verified lane IDs are retained in the reason and report metadata.
 
@@ -2295,7 +2311,7 @@ Lane interaction queries share the existing lane-discovery timeout. A failed que
 
 Unverified input suppresses ordinary wakes and prevents a retry of that lane. `resolving` also suppresses wakes while a response is in flight, without asking the person to answer again. `resolved` and `interrupted` are terminal. Archived, deleted, missing, or re-parented lanes are excluded. Discovery is a snapshot of direct lanes.
 
-**Unreleased, verified with offline fixtures.** A confirmed pending interaction still triggers a hold when another record in the same array is malformed or another lane's status is unknown. Once the lane reads show pending input, Looptender skips background work log reads across the whole list, regardless of lane order. If it skips a log needed to check an idle lane's activity, the list stays incomplete and cannot establish lane progress.
+**From v0.6.0, verified with offline fixtures.** A confirmed pending interaction still triggers a hold when another record in the same array is malformed or another lane's status is unknown. Once the lane reads show pending input, Looptender skips background work log reads across the whole list, regardless of lane order. If it skips a log needed to check an idle lane's activity, the list stays incomplete and cannot establish lane progress.
 
 Offline fixtures cover permissions/questions, identity verification, stale relationships, terminal/resolving/unknown states, cancellation, control precedence, one report per hold, restart persistence, explicit resume, privacy, and a pending interaction concurrent with a completion wake signal. The field/status contract was inspected in BB 0.48.1; live lane permission and question flows remain unverified. Pending lane input is checked on ordinary ticks and during completion-driven early observations, not by a separate continuous interaction watcher.
 
@@ -2483,9 +2499,9 @@ Released in v0.2.0; offline fixtures and the two-loop scenario only. Two loops c
 
 Other loops are found two ways: the [registry](local-clients.md), and a supervisors record in the same private directory that every `enable`, `start` and check writes, so loops that were never registered are found once they have been enabled or checked by a build with this change. Normally the configuration must still load, name the same state directory and identify the same primary session. The control record must show that the loop is enabled.
 
-**After a BB transfer (unreleased).** If a registered loop’s configuration cannot be read, an enabled control record in its original state directory can still identify the thread bound by a completed transfer. In that case the same second-loop refusal applies to the destination thread. A hold or archive keeps that registration in place. Restore and inspect the configuration before deciding whether to reuse or disable the loop.
+**After a BB transfer (from v0.6.0).** If a registered loop’s configuration cannot be read, an enabled control record in its original state directory can still identify the thread bound by a completed transfer. In that case the same second-loop refusal applies to the destination thread. A hold or archive keeps that registration in place. Restore and inspect the configuration before deciding whether to reuse or disable the loop.
 
-**With a missing or broken configuration (unreleased).** A registered loop without a transfer binding also keeps its place when its configuration cannot be read. The same refusal applies while all of this holds:
+**With a missing or broken configuration (from v0.6.0).** A registered loop without a transfer binding also keeps its place when its configuration cannot be read. The same refusal applies while all of this holds:
 
 - its control record, in its original state directory, says enabled, with no transfer pending and no successor;
 - the supervisors record names this session as the one the loop acted on most recently, and the loop was on its primary target with no later handoff or move;
@@ -2520,7 +2536,7 @@ With the option on, a lane that a check saw working and a later check finds in e
 
 **Which lanes.**
 
-**Unreleased, offline fixtures.** A lane with conflicting evidence, including a disputed background count or pending flag, cannot count as working or qualify for a retry on that check. Other verified lanes remain eligible. The final `thread show` check rejects repeated or differently cased keys in the response envelope and in the lane’s identity, parent, status, archive, deletion, queue and pending fields. A retry requires an explicit integer zero in `queuedMessageCount` on that final read. If the list or the first `thread show` supplied `activeBackgroundAgentCount`, the final read must supply the same count. If both omitted it, the final read must also omit it. Consistent omission or an unchanged positive count still permits recovery. An invalid, repeated or differently cased count blocks the retry without hiding independently confirmed input. An empty interaction list at this point cannot clear an earlier unreadable result for the same lane.
+**From v0.6.0, offline fixtures.** A lane with conflicting evidence, including a disputed background count or pending flag, cannot count as working or qualify for a retry on that check. Other verified lanes remain eligible. The final `thread show` check rejects repeated or differently cased keys in the response envelope and in the lane’s identity, parent, status, archive, deletion, queue and pending fields. A retry requires an explicit integer zero in `queuedMessageCount` on that final read. If the list or the first `thread show` supplied `activeBackgroundAgentCount`, the final read must supply the same count. If both omitted it, the final read must also omit it. Consistent omission or an unchanged positive count still permits recovery. An invalid, repeated or differently cased count blocks the retry without hiding independently confirmed input. An empty interaction list at this point cannot clear an earlier unreadable result for the same lane.
 
 If the final inspection confirms a pending interaction, Looptender stops inspecting candidates for retry and uses the same `await_user` decision and report as during discovery. Earlier retries stand. If the lane has left `error`, has queued work or can no longer be verified, the check defers ordinary parent wakes and leaves the lane list incomplete for assignments and progress. Only confirmed input raises the lane input hold. A later conflict leaves intact any extension already earned by a verified finish during the separate timeout check.
 
@@ -2640,7 +2656,7 @@ How strong all of this is: every person-versus-agent decision above reads `BB_TH
 
 ### Clearing only the await-user hold
 
-Unreleased; macOS and Linux only (Windows refuses it, as it refuses `reply`). A person may answer a loop's question in the conversation itself and let the work go on there. Looptender never reads the conversation to find out, so the loop stays awaiting a person, and the session it supervises cannot clear its own hold. While the hold is set, `status` prints the state and the one command that clears it:
+From v0.6.0; macOS and Linux only (Windows refuses it, as it refuses `reply`). A person may answer a loop's question in the conversation itself and let the work go on there. Looptender never reads the conversation to find out, so the loop stays awaiting a person, and the session it supervises cannot clear its own hold. While the hold is set, `status` prints the state and the one command that clears it:
 
 ```text
 hold:      still set, for 3 h 5 min; an answer in the conversation does not lift it, and the loop continues when the hold is cleared. Clear only this hold: looptender resume --await-user-only --since 2026-12-14T09:00:00.123456789Z -c /example/looptender.yaml
@@ -2732,7 +2748,7 @@ New headless Claude Code and Codex turns run through a detached looptender wrapp
 
 **Upgrading and rolling back.** Stop supervision before replacing the binary on disk or restoring an older one. Let all old detached turns finish, or use their existing owned stop and confirm actual process exit; a stop acknowledgement alone is not that confirmation. Then replace the binary and restart supervision. Nothing forces a stop or migrates a running turn. A daemon starts each turn by running the binary at its own path as the turn's wrapper, and the two have to keep the same contract: what the wrapper locks, checks and writes. That contract has a protocol response (`keepgoing-turn-wrapper 3` in this build), which changes only when the contract does, not with every release. Protocol 3 requires completion publication and finishing cleanup under the turn lock, with the stop watcher drained before release; protocol 2 did not. Before a start, the daemon asks the binary on disk for its protocol response: one short run of the binary that starts no turn, repeated only when the file is replaced or changes.
 
-When the binary answers with another protocol response or does not know the question, or cannot be run or does not answer within ten seconds, no turn is started. The two cases are reported with different reasons. Nothing was sent, so nothing is counted: no send against `max_sends`, no re-prompt, no nudge, and so no hold however long it lasts. The check is recorded as succeeded with the reason, an `error` report with `cause: start_refused` is sent once when the refusal begins, `status` shows a `turns:` line with the reason and since when, and `doctor` reports it as `runner.wrapper`. The first start that is accepted ends it. A handoff or switch-back to a headless target that is refused this way still fails that check as before.
+When the binary answers with another protocol response or does not know the question, or cannot be run or does not answer within ten seconds, no turn is started. The two cases are reported with different reasons. Nothing was sent, so nothing is counted: no send against `max_sends`, no re-prompt, no nudge, and so no hold however long it lasts. The check is recorded as succeeded with the reason, an `error` report with `cause: start_refused` is sent once when the refusal begins, `status` shows a `turns:` line with the reason and since when, and `doctor` reports it as `runner.wrapper`. The first start that is accepted ends it. A handoff or switch-back to a headless target that is refused this way still fails that check as before. On Windows, a turn whose [command line `cmd.exe` cannot take](windows.md#programs-installed-as-cmd-files) is refused and reported in the same way.
 
 A daemon requiring protocol 3 refuses a protocol-2 binary before setup or sending. Builds with the same protocol can still interoperate; the check does not compare release labels. Older protocol-3 wrappers retain the stop/exit-publication race until they end; the new publication guard does not change the wire format or retrofit an existing wrapper. The handshake guards newly launched wrappers only and cannot retrofit already-running old processes. Older daemons may require an older protocol or predate the handshake entirely, so coordinated shutdown is required in either upgrade direction.
 
@@ -2748,11 +2764,10 @@ Legacy turns without the key remain observable but automatic stop refuses them. 
 
 ## List the builds in use
 
-**Unreleased.** `looptender build list` shows which Looptender build ran each
+**From v0.6.0.** `looptender build list` shows which Looptender build ran each
 registered loop's last check, and what the BB plugin and the macOS menu last
 reported. It compares them with the newest build it knows of and says which
-need a look. It is the command-line form of the classic page's
-**Versions** view.
+need a look. It replaces the **Versions** view of the old panel page.
 
 ```sh
 looptender build list
@@ -2765,15 +2780,15 @@ includes loop names. It exits with an error when the registry cannot be read.
 
 ## Replacing a loop's private build
 
-**CLI-only replacement and Undo are available in unreleased source on macOS and Linux.**
-Run `looptender build replace --loop <name|id|key>` from your own terminal outside BB and supervised sessions to preview the change with no writes, then confirm with the `--expect` value printed in the preview. Run `looptender build undo --loop <name|id|key>` to preview Undo and confirm with its `--expect` value. Both commands support `--json`, `--directory`, and `--panel-directory`, reuse the exact guards and private `build-replacements/<key>/` backup store of the classic Versions action, and refuse BB threads, supervised sessions, agent parent processes, and Windows. Studio shows build information in its header; the classic page (`looptender panel --classic --allow-changes`) still offers the same action until retired. The CLI commands `client review` and `client apply` reject build actions. Offline and fixture tests cover preview, replacement, Undo, and refusal guards; live replacement on an active machine has not been run for this CLI path.
+**CLI-only replacement and Undo are available from v0.6.0 on macOS and Linux.**
+Run `looptender build replace --loop <name|id|key>` from your own terminal outside BB and supervised sessions to preview the change with no writes, then confirm with the `--expect` value printed in the preview. Run `looptender build undo --loop <name|id|key>` to preview Undo and confirm with its `--expect` value. Both commands support `--json`, `--directory`, and `--panel-directory`, reuse the exact guards and private `build-replacements/<key>/` backup store the old panel page used, and refuse BB threads, supervised sessions, agent parent processes, and Windows. Studio shows build information in its header; the classic page (`looptender panel --classic --allow-changes`) still offers the same action until retired. The CLI commands `client review` and `client apply` reject build actions. Offline and fixture tests cover preview, replacement, Undo, and refusal guards; live replacement on an active machine has not been run for this CLI path.
 
 **Choose the right update.** For a shared or package-managed installation,
 use its installer. [Daemon adoption](#a-running-daemon-moves-to-the-installed-build)
 lets a running supervisor switch between checks to a compatible build already
 installed at its launch path. By default it follows a moved link. It never
-copies that build into a loop's private file. The classic action copies the
-running panel's own executable over the file that ran one registered loop's
+copies that build into a loop's private file. `build replace` copies its
+own executable over the file that ran one registered loop's
 checks. It downloads nothing and restarts nothing.
 
 1. **Check the loop first.** Substitute your configuration path and registered
@@ -2805,7 +2820,7 @@ checks. It downloads nothing and restarts nothing.
    looptender build replace --loop l0123456789ab --expect r1.<expires>.<digest>.<check>
    ```
 
-   Confirmation waits up to ten seconds for a check (exiting 75 if a check lock remains held), rechecks the reviewed change under the check and daemon locks, then backs up the binary, configuration and state before replacing the file. The classic page (`looptender panel --classic --allow-changes --loop example-loop`) remains available until retired and shares the same private backup directory.
+   Confirmation waits up to ten seconds for a check (exiting 75 if a check lock remains held), rechecks the reviewed change under the check and daemon locks, then backs up the binary, configuration and state before replacing the file.
 4. **Verify the next ordinary check.** A successful swap proves only that
    the file changed. Use the same scheduler and private executable as before
    when supervision is due. For a held standalone loop that should keep
@@ -2826,7 +2841,7 @@ a compatible build while supervision and checks are down. Let an ordinary
 check record the file. On an uncertain result inspect the file and backup
 before doing anything else.
 
-**Undo.** For seven days, preview Undo from your own terminal outside BB with `looptender build undo --loop example-loop`, check the backup time, and confirm with the printed `--expect` command (or use **Undo the replacement** on the classic page). Receipts and backups live privately under `build-replacements/<key>/`. Undo has the same caller, daemon, lock, and service restrictions and refuses if file identity, backup hash or record format changed. It preserves pause, stop, goals, sends and history.
+**Undo.** For seven days, preview Undo from your own terminal outside BB with `looptender build undo --loop example-loop`, check the backup time, and confirm with the printed `--expect` command. Receipts and backups live privately under `build-replacements/<key>/`. Undo has the same caller, daemon, lock, and service restrictions and refuses if file identity, backup hash or record format changed. It preserves pause, stop, goals, sends and history.
 
 **Manual recovery after a format change** requires stopping the scheduler,
 checks and daemon, saving the current configuration and state, then restoring
@@ -2884,7 +2899,7 @@ It refuses retired or transferring loops, foreign owners, another configuration
 file and busy checks. Caller identity is retained, with the same local-user trust
 boundary as existing CLI ownership checks; the endpoint is not person attestation.
 
-**An edited configuration does not block it.** Unreleased; v0.4.0 and v0.5.0
+**An edited configuration does not block it.** From v0.6.0; v0.4.0 and v0.5.0
 refuse for good once the file was edited after the daemon started. The command
 works whether or not the daemon has reloaded the edit, and also when the edit is
 invalid or the file is missing or unreadable. Ending the supervisor takes nothing

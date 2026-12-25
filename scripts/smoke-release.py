@@ -104,8 +104,10 @@ def main():
                 task_path = destination / "task.md"
                 require(spec["objectiveRefs"] == spec["acceptanceRefs"] == [str(task_path)] and
                         task_path.read_text() == task, "Goal did not reference the saved task snapshot.")
-                require(task.strip() not in (destination / "prompt.md").read_text(),
-                        "Goal setup duplicated the task in its wake policy.")
+                copies = (destination / "prompt.md").read_text().count(task.strip())
+                expected_copies = 1 if agent == "claude" else 0
+                require(copies == expected_copies,
+                        f"{label}: the task is in the prompt {copies} times, expected {expected_copies}.")
                 goal_bytes = goal_path.read_bytes()
             else:
                 require("goal" not in created and not goal_path.exists(),

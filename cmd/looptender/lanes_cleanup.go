@@ -18,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/diskspace"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/lanedisk"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const (
@@ -350,6 +351,7 @@ func gitWorktreeRemove(ctx context.Context, repo, path string) error {
 	cmd.Env = envvar.WithoutSupervisorSession(os.Environ())
 	cmd.WaitDelay = time.Second
 	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
+	winbatch.Quote(cmd)
 	return cmd.Run()
 }
 

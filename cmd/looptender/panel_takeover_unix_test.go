@@ -248,6 +248,7 @@ type takeoverHandlerWorld struct {
 	session string
 	catalog string
 	ids     []string
+	review  string
 }
 
 func newTakeoverHandlerWorld(t *testing.T) takeoverHandlerWorld {
@@ -269,24 +270,28 @@ func newTakeoverHandlerWorld(t *testing.T) takeoverHandlerWorld {
 		t.Fatal(err)
 	}
 	h := &panelHandler{state: s, guard: newDockGuard(54321), page: newDockServer(54321, s, reader), changes: c}
-	return takeoverHandlerWorld{state: s, handler: h, changes: c, session: session, catalog: dir, ids: ids}
+	review := c.prepareStudioAccount(session, studioAccountActionRequest{Action: studioActionAccountOrder, IDs: []string{ids[2], ids[1]}})
+	if review.Preview == nil {
+		t.Fatalf("order review: %+v", review.Result)
+	}
+	return takeoverHandlerWorld{state: s, handler: h, changes: c, session: session, catalog: dir, ids: ids, review: review.Preview.Form}
 }
 
 func (w takeoverHandlerWorld) orderRequest(body io.Reader) *http.Request {
 	s := w.state
-	req := httptest.NewRequest(http.MethodPost, s.base()+s.pagePath()+panelAccountOrderPrefix, body)
+	req := httptest.NewRequest(http.MethodPost, s.base()+s.pagePath()+studioAccountsPrefix+"confirm", body)
 	req.Header.Set("Origin", s.base())
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
 	req.Header.Set("Sec-Fetch-Dest", "empty")
 	req.Header.Set("Sec-Fetch-Mode", "cors")
-	req.Header.Set(panelFormHeader, w.changes.prepareValue(w.session))
+	req.Header.Set(panelFormHeader, w.review)
 	req.AddCookie(&http.Cookie{Name: panelCookieName, Value: w.session})
 	return req
 }
 
 func (w takeoverHandlerWorld) orderBody() string {
-	return `{"action":"account_order","ids":["` + w.ids[2] + `","` + w.ids[1] + `"]}`
+	return `{"action":"` + studioActionAccountOrder + `"}`
 }
 
 func TestPanelClosingRefusesChangeRequests(t *testing.T) {

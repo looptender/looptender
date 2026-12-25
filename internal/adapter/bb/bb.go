@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/evidence"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 type Adapter struct {
@@ -447,6 +448,9 @@ func (a *Adapter) call(ctx context.Context, stdin string, args ...string) error 
 	if code, ok := envelopeError(out); ok {
 		return fmt.Errorf("%s: %s", what, code)
 	}
+	if errors.Is(err, winbatch.ErrUnsafe) {
+		return adapter.ErrNotStarted{Reason: err.Error()}
+	}
 	if err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}
@@ -510,9 +514,11 @@ func (a *Adapter) exec(ctx context.Context, stdin string, args ...string) ([]byt
 		cmd.Stdout = &stdout
 	}
 	cmd.WaitDelay = 2 * time.Second
+	program := cmd.Path
+	winbatch.Quote(cmd)
 	err := cmd.Run()
 	if cmd.Process != nil {
-		if p, perr := filepath.Abs(cmd.Path); perr == nil {
+		if p, perr := filepath.Abs(program); perr == nil {
 			a.execMu.Lock()
 			a.cliPath = p
 			a.execMu.Unlock()

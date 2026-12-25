@@ -31,7 +31,7 @@ looptender doctor -c /private/example-loop/looptender.yaml --json
 | **ACP agents** (`adapter: acp`) | None (no generic login-status command) | Checks executable resolution and version/configuration; login verification depends on the underlying agent CLI. | Does not sign in or query provider login state. |
 | **BB** (`adapter: bb`) | None (`agent.<id>.login` is `unavailable`) | Reports that BB-managed provider authentication is not queried by `doctor`. | Does not inspect or change BB's provider login. |
 
-`--offline` skips all CLI status commands. Routes with `extra_args` also report `unavailable` for login status because arbitrary turn arguments can override authentication settings. See [Diagnostics](diagnostics.md#headless-login-status) for full check semantics.
+`--offline` skips all CLI status commands. Routes with `extra_args` also report `unavailable` for login status, except a Claude Code route with only `--allowedTools` rules there, because arbitrary turn arguments can override authentication settings. See [Diagnostics](diagnostics.md#headless-login-status) for full check semantics.
 
 ## By provider
 

@@ -31,8 +31,8 @@ func panelCallerWorld(t *testing.T, reg string) panelChangeWorld {
 		t.Fatal("panel unavailable")
 	}
 	page, cookie := panelSession(t, dir, rec)
-	_, body := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(cookie))
-	var served dockServed
+	_, body := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(cookie))
+	var served studioInfo
 	if err := json.Unmarshal([]byte(body), &served); err != nil {
 		t.Fatal(err)
 	}
@@ -256,12 +256,12 @@ func TestPanelCallerSubprocessRetainsOriginalThreadAcrossReuse(t *testing.T) {
 	}
 	t.Setenv("BB_THREAD_ID", "thr_example_startup")
 	page, cookie := panelSession(t, proc.dir, rec)
-	_, body := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(cookie))
-	var served dockServed
+	_, body := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(cookie))
+	var served studioInfo
 	if err := json.Unmarshal([]byte(body), &served); err != nil {
 		t.Fatal(err)
 	}
-	if served.RouteChanges != "bb_caller" || served.PersonActions {
+	if served.Changes != "all" || served.Person {
 		t.Fatalf("a reused panel promoted its caller: %+v", served)
 	}
 	w := panelChangeWorld{dir: proc.dir, page: page, cookie: cookie, rec: rec, form: served.Form, origin: "http://127.0.0.1:" + strconv.Itoa(rec.Port)}

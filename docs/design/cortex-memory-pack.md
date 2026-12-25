@@ -1,7 +1,7 @@
 # Cortex memory pack (first slice in source)
 
 Status: design note for a [roadmap entry](../roadmap.md#cortex-memory-pack-in-progress).
-The [first slice](#first-slice) is in unreleased source: the built-in pack's
+The [first slice](#first-slice) is in v0.6.0: the built-in pack's
 `AGENTS.md` entries, with [`cortex pack preview` and `cortex pack apply`](../cortex-pack.md).
 Everything else here is planned. No record schema has changed.
 
@@ -24,8 +24,9 @@ schema stays as it is.
   version and a digest of the section. The section must match, byte for byte
   apart from line endings, what this pack version writes for those entries.
   Anything else is a conflict. No state is kept outside the file.
-- **Left for later.** The offer inside `cortex init`, the line pointing agents
-  at Cortex, moving an entry between homes, `cortex` entries and their schema
+- **Offered at init.** `cortex init` ends by running `cortex pack apply` in a
+  terminal, unless `--no-pack` is given or the section is already there.
+- **Left for later.** The line pointing agents at Cortex, moving an entry between homes, `cortex` entries and their schema
   change, file and URL sources, updates between versions, and removal.
 
 ## Two homes: AGENTS.md and Cortex
@@ -90,8 +91,8 @@ it is still shown, and nothing is written until the person confirms.
 
 ## Opt-in at init, or later
 
-The separate `cortex pack` command is built. In a later slice, `looptender
-cortex init` offers the pack too, and waits for a clear yes or no to each entry.
+The `cortex pack` command is built, and `looptender cortex init` offers the
+built `agents-md` entries through it. Each waits for a clear yes or no to each entry.
 Before writing, both show a preview:
 
 - the pack name, version, digest and source;
@@ -161,7 +162,8 @@ the person accepts or rejects each one.
 ## Acceptance for the implementation
 
 The first slice covers the `AGENTS.md` item, and the no-terminal and
-nothing-without-a-yes items for `cortex pack apply`. The rest stays open.
+nothing-without-a-yes items for `cortex pack apply` and the offer in
+`cortex init`. The rest stays open.
 
 - The schema change for the `pack` provenance kind and the practice kind, with
   fixture tests that an older reader refuses the new version.

@@ -71,7 +71,7 @@ func wroteNothing(t *testing.T, f setupFixture) {
 func TestInitShortWizardAsksFourThingsAndConfirmsByName(t *testing.T) {
 	onTerminal(t, true)
 	f := newSetupFixture(t)
-	code, out, errOut := f.typed(t, f.shortArgs(), "", "", "Add a fictional README. Done when it is committed.", "", "7", "claude", "project")
+	code, out, errOut := f.typed(t, f.shortArgs(), "", "", "Add a fictional README. Done when it is committed.", "", "7", "claude", "maybe", "", "project")
 	if code != 0 {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}
@@ -82,7 +82,7 @@ func TestInitShortWizardAsksFourThingsAndConfirmsByName(t *testing.T) {
 	if cfg.Loop.Name != "project" || cfg.Loop.Adapter != "claude" || !cfg.Loop.PromptGoal || cfg.FallbackSet != nil {
 		t.Fatalf("defaults: %+v", cfg.Loop)
 	}
-	for _, want := range []string{"Four questions:", ") Claude Code, a new headless session", "Agent (number or name) []", "! task must not be empty", "! choose a number from 1 to", "Defaults used: the agent's current login; the model its CLI is configured with; no other routes; a goal recorded from the task; a check every", "To create this setup, type its name, project"} {
+	for _, want := range []string{"Four questions:", ") Claude Code, a new headless session", "Agent (number or name) []", "! task must not be empty", "! choose a number from 1 to", "Defaults used: the agent's current login; the model its CLI is configured with; no other routes; a goal recorded from the task; a check every", "! answer yes or no", "To create this setup, type its name, project"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
@@ -97,10 +97,11 @@ func TestInitShortWizardAsksFourThingsAndConfirmsByName(t *testing.T) {
 func TestInitShortWizardWritesNothingWithoutTheName(t *testing.T) {
 	onTerminal(t, true)
 	for name, answers := range map[string][]string{
-		"no":           {"", "Fictional task, done when checked.", "2", "no"},
-		"yes":          {"", "Fictional task, done when checked.", "2", "yes"},
-		"blank":        {"", "Fictional task, done when checked.", "2", ""},
-		"end of input": {"", "Fictional task, done when checked.", "2"},
+		"no":                            {"", "Fictional task, done when checked.", "2", "", "no"},
+		"yes":                           {"", "Fictional task, done when checked.", "2", "", "yes"},
+		"blank":                         {"", "Fictional task, done when checked.", "2", "", ""},
+		"end of input":                  {"", "Fictional task, done when checked.", "2", ""},
+		"only a yes to the permissions": {"", "Fictional task, done when checked.", "2", "yes"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newSetupFixture(t)
@@ -187,7 +188,7 @@ func TestInitShortWizardAsksForAProjectOnlyWhenTheDirectoryIsNotOne(t *testing.T
 	onTerminal(t, true)
 	f := newSetupFixture(t)
 	args := []string{"--project", f.root, "--directory", f.destination}
-	code, out, errOut := f.typed(t, args, filepath.Join(f.root, "missing"), f.project, "", "Fictional task.", "2", "project")
+	code, out, errOut := f.typed(t, args, filepath.Join(f.root, "missing"), f.project, "", "Fictional task.", "2", "", "project")
 	if code != 0 {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}
@@ -204,10 +205,10 @@ func TestInitShortWizardRefusesANameAlreadySetUp(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("AppData", filepath.Join(home, "AppData"))
 	first := []string{"--project", f.project}
-	if code, out, errOut := f.typed(t, first, "", "Fictional task.", "2", "project"); code != 0 {
+	if code, out, errOut := f.typed(t, first, "", "Fictional task.", "2", "", "project"); code != 0 {
 		t.Fatalf("first: %d %s %s", code, out, errOut)
 	}
-	code, out, errOut := f.typed(t, first, "", "project-two", "Fictional task.", "2", "project-two")
+	code, out, errOut := f.typed(t, first, "", "project-two", "Fictional task.", "2", "", "project-two")
 	if code != 0 || !strings.Contains(out, "! a loop named project is already set up") {
 		t.Fatalf("second: %d %s %s", code, out, errOut)
 	}
@@ -220,7 +221,7 @@ func TestInitShortWizardDefaultsLineFollowsTheFlags(t *testing.T) {
 	onTerminal(t, true)
 	f := newSetupFixture(t)
 	args := append(f.shortArgs(), "--model", "example-model", "--fallback", "codex", "--interval", "10m", "--with-goal=false")
-	code, out, errOut := f.typed(t, args, "", "Fictional task.", "claude", "project")
+	code, out, errOut := f.typed(t, args, "", "Fictional task.", "claude", "", "project")
 	if code != 0 {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}

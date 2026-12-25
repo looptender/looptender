@@ -20,6 +20,7 @@ import (
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const accountClaudeQuotaMinimumVersion = "2.1.326"
@@ -270,6 +271,7 @@ func accountClaudeQuotaProcessChecked(ctx context.Context, cli string, env []str
 			return nil, err
 		}
 	}
+	winbatch.Quote(cmd)
 	if err = cmd.Start(); err != nil {
 		return nil, err
 	}

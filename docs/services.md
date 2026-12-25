@@ -130,13 +130,17 @@ An interrupted install/removal returns failure and retains its private record fo
 
 Offline fixtures cover manager failures, recovery, identity checks, control preservation, and quoting; Linux tests validate the generated unit with systemd-analyze without starting it. **One live systemd user service has been installed, on December 23, 2026.** It ran in a Debian 12 guest inside a [smolvm](smolvm.md) 1.45.0 virtual machine on one Mac, from a build of `main` (`3ea083971db2`), with a stand-in agent and lingering already on. `service install`, `status` (with the [binding](#linux-service-to-daemon-binding) verified) and `remove` worked. After one full restart of the guest the service came back by itself with no login session, and sent nothing early. The guest's stop recorded no service shutdown, so the service was probably killed rather than stopped cleanly. systemd ran in its own process namespace there, not as the machine's first process. A Linux computer or server, login and logout, manager environment, a real agent's turn across a restart, detached-turn survival, and prolonged service operation remain unverified.
 
-### Boot-time start detection and system unit template (unreleased source)
+<a id="boot-time-start-detection-and-system-unit-template-unreleased-source"></a>
+
+### Boot-time start detection and system unit template
+
+From v0.6.0.
 
 On Linux, `looptender service status` performs a read-only boot-start check when a managed systemd user service is recorded or loaded. It inspects the unit's `UnitFileState` and probes whether login lingering is enabled for the current Linux user by checking `/var/lib/systemd/linger/<user>` and falling back to `loginctl show-user <user> --property=Linger --value`.
 
 - JSON output adds `bootStart` (`ok`, `no`, or `unknown`) and an optional `bootStartFix` string.
 - Text output adds a `boot start: <status>; <message>` line and, when action is needed, `Next: <command>` with the exact manual command to run (`sudo loginctl enable-linger <user>`, `systemctl --user enable <label>`, or `looptender service print-system-unit --user <user> -c <config>`).
-- `looptender doctor` exposes the same read-only assessment as [`service.boot_start`](diagnostics.md#linux-boot-start-and-lingering-unreleased-source).
+- `looptender doctor` exposes the same read-only assessment as [`service.boot_start`](diagnostics.md#linux-boot-start-and-lingering).
 
 Looptender never enables lingering, writes system unit files, or calls `systemctl` or `loginctl` to change host boot configuration.
 
@@ -158,7 +162,11 @@ looptender service print-system-unit \
 
 Fixture tests and `linux/arm64` cross-compilation cover unit rendering, `root`/control-character refusals, and boot-start/lingering assessment. The weekly [Linux ARM run](testing.md#native-linux-arm-run) executes these fixtures natively on a hosted runner. Installing the service on a Linux ARM64 device and reboot verification remain open.
 
-## Container image (unreleased source)
+<a id="container-image-unreleased-source"></a>
+
+## Container image
+
+The recipe is in the source from v0.6.0. No image is published.
 
 For container deployments, [packaging/container/README.md](../packaging/container/README.md) documents the non-root (`10001:10001`), multi-architecture (`linux/amd64`, `linux/arm64`) image recipe (`packaging/container/Containerfile`) with `tini` PID-1 init and a `umask 077` fail-closed POSIX entrypoint (`packaging/container/entrypoint.sh`). CI builds and runs it natively on both architectures with a stand-in agent: `docker stop` ends supervision within the grace period, a new container on the same volume continues the loop, and a second one is refused. A machine restart, a published image and a real provider remain unverified.
 
@@ -236,7 +244,11 @@ keepgoing service remove --state-dir /private/example-loop/state
 
 Offline manager fixtures cover these operations and failures. Native macOS tests validate plist syntax, and a read-only check verified the missing-service exit code. No live LaunchAgent was installed or removed for this implementation, and no real provider call was used. Installed-service lifecycle and soak verification remain roadmap acceptance work.
 
-## Opt-in service entry budget (unreleased source)
+<a id="opt-in-service-entry-budget-unreleased-source"></a>
+
+## Opt-in service entry budget
+
+In v0.5.0.
 
 Existing services keep their previous behavior. A newly installed service can opt
 in with `looptender service install -c looptender.yaml --max-starts 5
@@ -333,4 +345,4 @@ Linux has native CI production-reader smoke evidence from the reset fixture;
 adds explicit procfs/TID/namespace, process-comparison and error-path checks whose
 new native execution remains pending. Local cross-compilation is not execution.
 Physical suspend/reboot and installed service acceptance remain unverified. This
-unreleased slice does not install, enable or restart anything by itself.
+slice does not install, enable or restart anything by itself.

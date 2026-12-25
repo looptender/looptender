@@ -1,20 +1,15 @@
 package main
 
 import (
-	"crypto/subtle"
-	"encoding/json"
 	"errors"
-	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-const panelAccountSelectionPrefix = "api/v1/account-selections/"
 const panelAccountSelectionAction = "review_selection"
 
 type panelAccountSelectionReview struct {
@@ -58,33 +53,6 @@ func accountSelectionForReview(dir, id string, env []string) (accountQuotaSelect
 		}
 	}
 	return s, nil
-}
-
-func (c *panelChanges) serveAccountSelection(w http.ResponseWriter, r *http.Request, rest, session string) {
-	id, step, ok := strings.Cut(strings.TrimPrefix(rest, panelAccountSelectionPrefix), "/")
-	if !ok || !panelAccountID.MatchString(id) || (step != "prepare" && step != "confirm") {
-		http.NotFound(w, r)
-		return
-	}
-	req, ok := panelReadAction(http.MaxBytesReader(w, r.Body, panelMaxBody))
-	if !ok || req.Action != panelAccountSelectionAction || req.Lanes || req.Immediately || req.DropQueued {
-		http.Error(w, "refused", 400)
-		return
-	}
-	var reply panelChangeReply
-	if step == "prepare" {
-		value, want := r.Header.Get(panelFormHeader), c.prepareValue(session)
-		if len(value) != len(want) || subtle.ConstantTimeCompare([]byte(value), []byte(want)) != 1 {
-			http.Error(w, "refused", 403)
-			return
-		}
-		reply = c.prepareAccountSelection(session, id)
-	} else {
-		reply = c.confirmAccountSelection(session, id, r.Header.Get(panelFormHeader))
-	}
-	reply.SchemaVersion = 1
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(reply)
 }
 
 func (c *panelChanges) prepareAccountSelection(session, id string) panelChangeReply {

@@ -102,7 +102,7 @@ func TestClassicUsageDetailsOutsideClassic(t *testing.T) {
 
 	did, studio, status := readActivityParity(t, fx)
 	var page dockUsagePage
-	if r := fx.w.request("GET", dockUsagePath, "", nil); r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &page) != nil {
+	if r := fx.w.dockPage("GET", dockUsagePath, "", nil); r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &page) != nil {
 		t.Fatal("classic Usage unavailable")
 	}
 	i := slices.IndexFunc(page.Loops, func(l dockUsageLoop) bool { return l.Key == fx.bbOwnKey })

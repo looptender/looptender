@@ -1,6 +1,6 @@
 # Bringing a project in with its context (design)
 
-Status: **decided 2026-12-13; slice 1's command line is built (unreleased).**
+Status: **decided 2026-12-13; slice 1's command line is built (from v0.6.0).**
 `cortex import` with `guide`, `check`, `done` and `review`, the staging folder
 and manifest, the fixed wake line and the setup question exist; how they work
 is in [Bringing a conversation's context into Cortex](../cortex-import.md).
@@ -201,7 +201,7 @@ A new provenance kind `import` would be clearer than `agent_claim`, but it is
 a record schema version change, the same one the memory pack needs for `pack`.
 Both should land in one schema step (question 6).
 
-Built so far (unreleased): record version 3 and reading the `import` kind.
+Built so far (from v0.6.0): record version 3 and reading the `import` kind.
 Nothing writes it yet, because builds that cannot read it leave out all of a
 project's records in parts of Studio without an error. It is written only after
 a release that reads it ([the order](../cortex-import.md#provenance-of-accepted-records)).
@@ -358,7 +358,7 @@ A bounded fictional trial under the standing behaviour-test approval (about
 
 Setup is already growing: the working agreement adds a preset and a goal to
 the first loop on a project ([working agreement](working-agreement.md)), and
-a later slice of the [memory pack](cortex-memory-pack.md) has `cortex init` offer it. The import adds
+`cortex init` offers the [memory pack](cortex-memory-pack.md) in a terminal. The import adds
 at most one question, and only when there is a current conversation.
 
 Order at setup for the first loop on a project:

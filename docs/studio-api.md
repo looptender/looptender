@@ -7,8 +7,9 @@ surface gets a resource, field or word the others cannot get. The core
 produces every label and value; surfaces lay them out.
 
 Status: version 2, schema 2. Served by the panel process (`looptender panel`,
-or `looptender studio` in unreleased source) on `127.0.0.1` only. The older
-`api/v1/*` endpoints and `panel list --json` are unchanged.
+or `looptender studio` from v0.6.0) on `127.0.0.1` only. The older
+`api/v1/*` endpoints are gone from the panel from v0.6.0; `dock` still
+serves its read-only ones on Windows. `panel list --json` is unchanged.
 
 ## Where it is served
 
@@ -244,7 +245,7 @@ Rules:
 - `needsYou[].actions` and `loops[].can` list the changes the loop's control
   record allows now. Whether this session may carry them out is decided at
   `prepare` (resume needs a person's session on a panel a person started).
-- **Device name.** Unreleased. `device` is the name of the device these loops
+- **Device name.** From v0.6.0. `device` is the name of the device these loops
   run on, at most 120 characters, sent only to a local read with
   `?identifiers=1`. It is absent on every remote read, in what Ask reads, and
   when the name cannot be read.
@@ -385,7 +386,7 @@ Rules:
   [Telegram notices cannot be sent](telegram.md#when-notices-cannot-be-sent),
   or when Telegram has been unreachable for 10 minutes. No filesystem paths, hostnames, or
   secrets are included.
-- **Notices.** `notices` (unreleased) is the [list the classic page and the
+- **Notices.** `notices` (from v0.6.0) is the [list `panel list` and the
   macOS menu read](dock.md#what-the-page-shows), most severe first, then newest first,
   at most 64. It is `[]` when there are none; an older core leaves it out. The
   embedded Studio uses it for browser notifications and the recent notices in
@@ -430,8 +431,8 @@ Rules:
     `GET api/v2/events`, Ask snapshots, and remote Studio snapshots/SSE streams.
 - Lists are capped; `omitted` says how many were left out.
 
-- **Loop history and wake (unreleased).** Each loop may also carry these. They
-  come from what the classic page already reads, with no new scan, file or
+- **Loop history and wake (from v0.6.0).** Each loop may also carry these. They
+  come from what the page's report already reads, with no new scan, file or
   network read, and are the same with and without `?identifiers=1`, locally and
   remotely. Each is absent when there is nothing to say; an older core omits
   them all.
@@ -457,7 +458,7 @@ Rules:
   `lineage` and `continuedIn` carry keys only, never a loop's name, thread or
   path, and the loop a key names may not be in `loops`. No `text` carries a
   name, path or id.
-- **Lane disk (unreleased).** `laneDisk` is on the snapshot itself while a
+- **Lane disk (from v0.6.0).** `laneDisk` is on the snapshot itself while a
   [lane cleanup](lane-disk.md#in-the-panel) request is pending: `usedBytes`,
   `reclaimableBytes`, the same as words in `used` and `reclaimable`, `loops`
   (how many loops the total covers) and `measuredAt`, the oldest measurement in
@@ -897,7 +898,7 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     (`{"action": "pause_usage_updates"}`) updates private polling state to
     pause automatic updates for the account while leaving saved quota evidence
     and timestamps intact; re-enabling via `keep_usage_updated` continues to
-    work cleanly. Studio UI wiring is adopted in unreleased source
+    work cleanly. Studio UI wiring is adopted from v0.6.0
     (fixture/E2E-tested); live browser click-through acceptance remains open.
   - `{"action": "check_sign_in", "account": "<handle>"}` — strictly local
     person-only; runs the provider's own status command once (the panel's
@@ -958,8 +959,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     `GET api/v2/snapshot` exposes `accounts.connectProviders` with the
     providers eligible on this device (`codex` on macOS/Linux, `claude-code` on
     macOS arm64; omitted when unavailable), which Studio uses to offer the
-    **Connect account…** action. Studio UI wiring is adopted in unreleased
-    source (fixture/E2E-tested); live browser click-through and live acceptance
+    **Connect account…** action. Studio UI wiring is adopted from v0.6.0
+    (fixture/E2E-tested); live browser click-through and live acceptance
     against a real provider sign-in remain open.
   - `{"action": "remove", "account": "<handle>"}` — strictly local person-only;
     reuses the panel's catalog-removal review and guards. `prepare` writes
@@ -972,8 +973,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     a check or quota refresh is running), verifies the revision under the
     catalog lock (refusing with `retry: true` if the entry changed since
     `prepare`), removes only the catalog entry, and leaves loop configurations
-    and credential files untouched. Studio UI wiring is adopted in unreleased
-    source (fixture/E2E-tested); live browser click-through acceptance remains
+    and credential files untouched. Studio UI wiring is adopted from v0.6.0
+    (fixture/E2E-tested); live browser click-through acceptance remains
     open.
   - **Guards for `refresh`, `refresh_quota`, `review_selection`, `use_current_program`, `keep_usage_updated`, `pause_usage_updates`, `check_sign_in`, `reauth`, `connect_another_account`, and `remove`:** never auto-run on
     `GET`; `refresh`, `prepare`, `confirm`, `reauth/status`, `reauth/cancel`,
@@ -1373,7 +1374,7 @@ In-process, a core that serves these also implements Studio's optional
 
 ## Device activity
 
-In unreleased source, `GET api/v2/activity` reads the current device's
+From v0.6.0, `GET api/v2/activity` reads the current device's
 registered loops on request in a local Studio session, including read-only
 sessions. It takes no query parameters. Identifiers can stay hidden.
 Remote Studio, shared snapshots, events and cloud reports omit this read.
@@ -1480,7 +1481,7 @@ and a selection. They are separate reads of local records.
   reviewer comments again after requesting changes. This request
   neither contacts GitHub nor determines readiness or permission to merge.
 
-The local handler requires exactly `identifiers=1` and shares the classic
+The local handler requires exactly `identifiers=1` and shares the
 saved PR reader's single-request limit. A busy reader, missing or ambiguous
 key, or changed binding returns 409. Unavailable inputs can return 503.
 No partial response is returned on a failed binding recheck. An older
@@ -1819,7 +1820,7 @@ Rules:
 
 The fifth case in AGENTS.md: the first session of a new loop whose first route
 is a headless Claude Code route, started only when a person confirms a review
-in their own local Studio session (unreleased; Studio's page for it is New
+in their own local Studio session (from v0.6.0; Studio's page for it is New
 coordinator on Work). Since 2026-12-22 (owner direction) that first route is
 either a standard route or a signed-in account with a model and effort, used
 for that coordinator only. The page's **Runs on** picker lists both, so it
@@ -2271,7 +2272,7 @@ same inventory without the session-specific `documents` flag.
 
 ### Personal skill documents
 
-Unreleased core API, tested with fictional files only. On macOS and Linux,
+From v0.6.0, tested with fictional files only. On macOS and Linux,
 local `GET api/v2/skills` adds `documents: true` for a person's session with
 `changes: "all"`. Treat an absent flag as unavailable. The inventory stays
 body-free. The three POSTs below require the same local session, origin and
@@ -2522,17 +2523,17 @@ without side effects on `GET`.
   `model`, `effort`, `enter`, `source`, `switchAt`, `current`, `notInList`,
   `disabled`, `healthy`, `lastCheck`), `skipped`, `redundancy`, `warnings`,
   `sendAllowance` (`configured`, `used`, `max`, `remaining`, `unreadable`,
-  and, unreleased, `reserve`, `holdingIdleWakes`, `renewals`, `renewedBy`,
+  and, since v0.5.0, `reserve`, `holdingIdleWakes`, `renewals`, `renewedBy`,
   `renewedAt` and `lifetime`; see
   [renewing the send allowance](design/send-allowance-renewal.md)),
   `timing` (`switch`, `own`, `active`, `reservePercent`, `reserve`, `preview`,
-  `changes`), `can` and, unreleased, `addReason`. Unreleased: `can` lists
+  `changes`), `can` and, from v0.6.0, `addReason`. From v0.6.0: `can` lists
   `add` for a headless Claude Code or Codex loop with its own list or none;
   otherwise `addReason` says why not (`follows_standard`: give it its own list
   first; `conversation_loop`: a BB thread's account is BB's per project, so
   only the router moves it between subscriptions; `tool_unsupported`;
   `configuration_unavailable`; `ownership_or_transfer`: another device owns
-  the loop or it is being transferred). Unreleased, `addAccounts` lists the
+  the loop or it is being transferred). From v0.6.0, `addAccounts` lists the
   subscription Claude Code and Codex accounts a route can name, in the
   Accounts order: `account` (the same handle as the Accounts snapshot's
   `items[].id`), `label`, `provider`, `providerName`, `selection`
@@ -2543,7 +2544,7 @@ without side effects on `GET`.
   `addAccountsOmitted` counts the accounts the catalog records as metered or
   local, which Studio does not offer: those routes are added with
   `looptender routes add --billing` for now.
-  Unreleased, `addEfforts` says which efforts a new route may set: one entry
+  From v0.6.0, `addEfforts` says which efforts a new route may set: one entry
   for each provider in `addAccounts`, with `provider`, `efforts` (lowest first)
   and an optional `models`, each `id`, `name`, `default` and `efforts` as in
   `moveChoices.providers[].models`. It applies to the default route order and
@@ -2556,7 +2557,7 @@ without side effects on `GET`.
   background and at most once every ten minutes, so `models` is absent on the
   first read, without BB, and remotely. An older core omits `addEfforts`: then
   offer an effort only for a Claude Code route on the default route order.
-- **`startsLane` (unreleased).** An optional boolean on each `standard.routes`
+- **`startsLane` (from v0.6.0).** An optional boolean on each `standard.routes`
   row, each loop's `first` and each row of a loop's `routes`: whether
   [checkpoint `prepare`](#turn-boundary-checkpoint--handoff) with
   `spawnSuccessor: true` accepts that route for a successor lane. Both call the
@@ -2603,7 +2604,7 @@ without side effects on `GET`.
   1. `POST api/v2/routes/prepare` with `X-Keepgoing-Form: <Info.form>` and JSON
      body for one of:
      - `{"action": "ladder", "loop": "<optional key>", "order": [...], "disabled": [...], "switchAt": {"<id>": 0..1}, "expectedRevision": "..."}`
-     - `{"action": "add", "account": "<handle>", "model": "example-model", "limit": "example-group", "behavior": "headless", "at": 1}` (unreleased; see below)
+     - `{"action": "add", "account": "<handle>", "model": "example-model", "limit": "example-group", "behavior": "headless", "at": 1}` (from v0.6.0; see below)
      - `{"action": "move", "loop": "<optional key>", "id": "<route id>", "to": <1-based position>}`
      - `{"action": "off"|"on"|"remove", "loop": "<optional key>", "id": "<route id>"}`
      - `{"action": "follow_standard"|"own", "loop": "<key>"}`
@@ -2619,11 +2620,10 @@ without side effects on `GET`.
      mismatch, reuse, expiry, or underlying config drift since `prepare`
      returns `outcome: "review_again"` (or `409` `conflict` for stale
      `expectedRevision`) and changes nothing.
-- **Adding a route (unreleased).** Without `loop`, `add` adds a route to the
+- **Adding a route (from v0.6.0).** Without `loop`, `add` adds a route to the
   standard list and creates it if missing. The review shows the order before
   and after the addition and how many following loops gain the route.
-  With `loop`, it adds a headless route to that loop's own list as the
-  classic panel's **+ Add route** does. A loop that follows the standard
+  With `loop`, it adds a headless route to that loop's own list. A loop that follows the standard
   list must take its own list first. Studio refuses BB loops.
   The route ID is generated. The optional `at` is a one-based
   position. Omit it to append. Embedded Studio checks model, effort, limit
@@ -2648,7 +2648,7 @@ without side effects on `GET`.
   repeated. When routes already on the same account use a different limit
   label, the review's `summary` starts with "Warning:" and says so, before
   the lines: different labels record separate limits.
-  The review's `preview` also carries `loopsAtLimit` (unreleased): one row for
+  The review's `preview` also carries `loopsAtLimit` (from v0.6.0): one row for
   each loop that gains the route, with `key`, `loop` (its name) and either
   `atLimit`, what the loop would do at a usage limit with the reviewed list
   saved, or `problem` with a `text` sentence. `atLimit` has the shape of a
@@ -2696,7 +2696,7 @@ remote device yet: remote Studio returns `403` on all three.
   `projects` with registered loops, and the absence's `summary` when there is
   one. `state.digest` gives the cadence (`every`), digests `sent` (at most
   12), `lastAt` and notices `held` since the last, and `digests` lists each
-  digest's time, number, counts and whether a channel `accepted` it. Scope, decision file names and the device's name (`summary.device`, unreleased) are withheld unless the request adds
+  digest's time, number, counts and whether a channel `accepted` it. Scope, decision file names and the device's name (`summary.device`, from v0.6.0) are withheld unless the request adds
   `?identifiers=1`. The chooser's project names are shown without it to a
   session that may start away mode, as the routes page shows a person what
   they may edit; a non-person or controls-only session gets none. Loop names
@@ -2747,7 +2747,7 @@ reads.
 
 ### Permission notices that did not arrive
 
-`summary.permissionNotices` (unreleased) is served for a current and an ended
+`summary.permissionNotices` (from v0.6.0) is served for a current and an ended
 absence, and left out when every notice arrived. Each entry has:
 
 | Field | Meaning | Absent |
@@ -2926,21 +2926,21 @@ The panel listens on `127.0.0.1` only. Reaching Studio from another device is
 off by default and served separately by `looptender studio remote` over a
 private tailnet with WebAuthn passkeys ([Studio from your phone](studio-remote.md)).
 
-`looptender panel` (and `looptender studio` in unreleased source, which opens
+`looptender panel` (and `looptender studio` from v0.6.0, which opens
 and controls Studio directly and refuses `--classic`) opens a session that
 lands on `studio/` (and `looptender panel --loop NAME` or
 `looptender studio --loop NAME` on `studio/?loop=KEY`); the single-use opening
 page in between is what sets the session cookie, as the security review
 requires, and it is not a redirect from the panel root.
-In v0.5.0, `looptender panel --account ID` opens that account on the classic
-page. On unreleased main, both `looptender panel --account ID` and
+In v0.5.0, `looptender panel --account ID` opens that account on the old
+page. From v0.6.0, both `looptender panel --account ID` and
 `looptender studio --account ID` land on `studio/accounts?account=HANDLE`
 (the row of that account's login, scrolled to and marked; the page resolves
 the handle of any entry sharing that login to the same row, so a saved address
 keeps working; a value the catalog does not know, or a removed account, shows the whole page with a "No such account" line, and an
 account past the listed ones says it is not among those shown).
-`looptender panel --classic` still opens the old page, including when combined
-with `--account ID`. Retirement is tracked under S8. The
+`--classic` is refused from v0.6.0: the old page is gone on macOS and
+Linux. The panel's session root leads to `studio/`. The
 `studio` to `studio/` redirect stays only for old links.
 `looptender panel --studio-dir DIR` still serves a directory of static files
 at the same path instead of the embedded Studio, for development and

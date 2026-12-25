@@ -1,6 +1,6 @@
 # Owned schedules
 
-**Alpha, since v0.5.0.** Unreleased: adding a schedule from Studio, command
+**Alpha, since v0.5.0.** From v0.6.0: adding a schedule from Studio, command
 schedules, the [check of a schedule's route](#when-a-route-is-refused), keeping
 [billing variables](#billing-variables-in-the-executors-environment) out of its
 session, and passing a Codex route's effort to its session. An owned schedule is a job Looptender fires itself, on
@@ -58,7 +58,7 @@ recorded as going, the executor may only be busy, and it says that instead.
 
 ### When a route is refused
 
-Unreleased; v0.5.0 makes none of these checks. A schedule enabled in v0.5.0 on a
+From v0.6.0; v0.5.0 makes none of these checks. A schedule enabled in v0.5.0 on a
 route that is refused here stays enabled after the upgrade, but runs nothing
 until the route is usable.
 
@@ -119,7 +119,7 @@ project's `.claude/settings.json` or managed settings. Declare such a login
 
 #### Billing variables in the executor's environment
 
-Unreleased; v0.5.0 passes all of these variables on to the session.
+From v0.6.0; v0.5.0 passes all of these variables on to the session.
 
 A scheduled Claude Code session does not inherit `ANTHROPIC_API_KEY` or the
 other [billing variables](diagnostics.md#billing-variables-a-headless-turn-would-inherit);
@@ -136,7 +136,7 @@ Command schedules use no route and are not affected. The reason codes are in
 
 ### Add one in Studio
 
-**Add schedule** on Studio's Schedules page is in unreleased source. In a
+**Add schedule** on Studio's Schedules page is in v0.6.0. In a
 person's local Studio session that may make changes, you choose a route, a folder, a trigger and either type
 the prompt or name a prompt file, then review and confirm. The schedule is
 saved disabled, as from the terminal; enabling it is a separate review. Sessions
@@ -196,12 +196,11 @@ Studio's **Schedules** page shows the same list: each schedule's state,
 cadence, next and last run, caps and any hold. From a person's local Studio
 session it enables or disables an agent schedule after a review; the review and
 the result for enabling say the same about a missing executor as the terminal
-does. A command schedule is enabled from the terminal. The classic panel has no
-schedules card.
+does. A command schedule is enabled from the terminal.
 
 ## Command schedules
 
-**Unreleased.** A command schedule runs one fixed Looptender command directly. It starts no
+**From v0.6.0.** A command schedule runs one fixed Looptender command directly. It starts no
 agent session and creates no conversation. The command comes from a closed
 list that Looptender defines; this version has one, `cortex-audit-turns`, the
 daily [Cortex turn audit](cortex-audit-turns.md) for one registered Cortex

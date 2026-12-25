@@ -37,21 +37,18 @@ func TestBuildReviewAgentPanelCannotBecomePersonThroughReuse(t *testing.T) {
 	if w.rec.BuildAuthority != "agent" {
 		t.Fatalf("%+v", w.rec)
 	}
-	_, p := w.post(t, dockKey(e.ID), "prepare", w.form, `{"action":"replace_build"}`, nil)
-	if p.Preview != nil || p.Result == nil || p.Result.Outcome != "refused" {
-		t.Fatalf("%+v", p)
+	resp, p := w.post(t, dockKey(e.ID), "prepare", w.form, `{"action":"replace_build"}`, nil)
+	if resp.StatusCode != http.StatusBadRequest || p.Preview != nil {
+		t.Fatalf("%d %+v", resp.StatusCode, p)
 	}
 	t.Setenv("BB_THREAD_ID", "")
 	if address, err := panelRequestOpening(context.Background(), w.dir, w.rec, "", false); err == nil || address != "" {
 		t.Fatalf("person silently reused agent panel: %s %v", address, err)
 	}
-	_, p = w.post(t, dockKey(e.ID), "prepare", w.form, `{"action":"replace_build"}`, nil)
-	if p.Preview != nil || p.Result == nil || p.Result.Outcome != "refused" {
-		t.Fatalf("%+v", p)
-	}
-	_, body := dockRequest(t, http.MethodGet, w.page+dockAPIPath, withCookie(w.cookie))
-	if strings.Contains(body, `"action":"replace_build"`) {
-		t.Fatal("old agent session promoted to person")
+	for _, action := range []string{"resume", "archive"} {
+		if resp, p := w.post(t, dockKey(e.ID), "prepare", w.form, `{"action":"`+action+`"}`, nil); resp.StatusCode != http.StatusForbidden || p.Preview != nil {
+			t.Fatalf("old agent session promoted to person for %s: %d %+v", action, resp.StatusCode, p)
+		}
 	}
 	for _, caller := range []string{"person", ""} {
 		if reply, err := panelControl(context.Background(), w.dir, panelRequest{Op: "open", CallerKind: caller}); err == nil || reply.Address != "" {

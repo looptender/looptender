@@ -11,7 +11,7 @@ func TestPanelAccountReplyMalformedOutcome(t *testing.T) {
 	if err != nil {
 		t.Skip("Node unavailable: client response runtime regression not executed")
 	}
-	b, err := dockUI.ReadFile("dockui/dock.js")
+	b, err := dockFileForTest("dockui/dock.js")
 	if err != nil {
 		t.Fatal(err)
 	}

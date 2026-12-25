@@ -166,7 +166,7 @@ func TestInitMemoryCreateWithGoalAndFallback(t *testing.T) {
 		t.Fatal("task bytes")
 	}
 	raw, e = os.ReadFile(filepath.Join(f.destination, "prompt.md"))
-	if e != nil || string(raw) != initGoalPrompt(r.ConfigPath) {
+	if e != nil || string(raw) != initGoalPrompt(initOptions{directory: f.destination, task: task, taskInline: true}) {
 		t.Fatal("scaffold bytes")
 	}
 	if cfg.FallbackSet == nil || len(cfg.FallbackSet.Candidates) != 1 {

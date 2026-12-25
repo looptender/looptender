@@ -27,8 +27,8 @@ before you click (`Full mode`, `Controls mode`, `Read-only mode`, or
 separates per-card secondary identity/model details behind disclosure. In
 controls or read-only modes, unavailable sign-in and selection-review actions
 offer an explicit guidance panel naming the macOS account submenu entry
-(**Manage Account in Studio…** on unreleased main) and terminal commands
-for the classic page (`looptender panel --classic --allow-changes`). Sign-in actions and non-full guidance also render
+(**Manage Account in Studio…** from menu 0.4.0) and terminal commands
+for a panel with changes allowed. Sign-in actions and non-full guidance also render
 independently alongside any retained active, ended, or rejected historical quota
 without discarding cached readings or provenance. In v0.4.0, the panel and menu can service explicitly enabled
 [automatic usage](#automatic-selected-context-usage) through the running updated menu or a non-offline panel/dock process, including a read-only panel; the prior per-selection authorization permits
@@ -200,7 +200,7 @@ for older builds:
   relabel a schema-3 file or delete the entry by hand to make an older build
   accept it.
 
-**Catalog schema 4 (unreleased): the default login is a listed account.**
+**Catalog schema 4 (from v0.6.0): the default login is a listed account.**
 When this computer's default Claude Code login (`~/.claude`, CLAUDE_CONFIG_DIR
 unset) is signed in to the same subscription as a Claude Code account that has
 a login folder of its own, a person can say so from Studio instead of adding
@@ -249,7 +249,7 @@ build, clear the mark from Studio or with `looptender accounts default-login
 answer the step again after upgrading. Clearing while switching is on leaves
 sessions on the default login without switching until it is named again.
 
-**Catalog schema 5 (unreleased): an account's billing basis.** A Claude Code
+**Catalog schema 5 (from v0.6.0): an account's billing basis.** A Claude Code
 `explicit_directory` entry may record who pays for its turns and where the
 agent program finds the key, never the key itself:
 
@@ -355,7 +355,7 @@ The catalog holds at most 64 entries.
 
 ## Remove an account from the catalog
 
-In unreleased Studio, open **Accounts**, choose the provider and select
+From v0.6.0, in Studio, open **Accounts**, choose the provider and select
 **Remove…** under the account name. Review the references before confirming.
 This requires a local session with changes enabled. In a build without the
 button, use `looptender accounts list` to find the connection ID, then run
@@ -579,7 +579,7 @@ it, and it is not evidence of which account a context is signed in to. See
 dated operational reading of credentials, refusals, restrictions and
 multi-account plan rules.
 
-**Confirmation when configuring a second subscription of the same provider (unreleased).**
+**Confirmation when configuring a second subscription of the same provider (from v0.6.0).**
 Using multiple subscription accounts of the same provider may conflict with
 provider terms; a metered API route (`billing: metered`) or another provider
 avoids that risk. When `init`, `fallbacks add` or `routes add` would leave a
@@ -1190,7 +1190,7 @@ login/plan observations and invalidates prior quota. It makes no provider call,
 changes no login/default or loop control, and does not refresh quota. Review
 **Refresh subscription quota…** separately afterward. The native menu opens
 Studio with changes allowed through **Open Studio**. In v0.5.0,
-**Manage Account in Panel…** opens the classic page. On unreleased main,
+**Manage Account in Panel…** opens the old panel page. From v0.6.0,
 **Manage Account in Studio…** opens that account in Studio with changes
 allowed. The menu cannot revise a selection itself. Read-only panels offer guidance without a write action.
 
@@ -1611,7 +1611,8 @@ rows, source, dates, missing/partial state and failed-read context.
 
 The main web report advertises saved account availability, selected count and
 an opaque snapshot reference, without full account cards or duplicate quota
-summaries. Only the Accounts page reads `GET api/v1/saved-accounts?reference=…`
+summaries. From v0.6.0 this web report is served by `dock` on Windows only.
+Only its Accounts page reads `GET api/v1/saved-accounts?reference=…`
 under the same token/session, origin and read-method safeguards. That endpoint
 returns only the already-projected snapshot, never reads provider files, starts
 a registry read, queries a provider or writes anything. It keeps at most the

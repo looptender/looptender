@@ -47,7 +47,7 @@ Within a single supervised loop on one [device](glossary.md), each
   and route moves.
 - **Safeguard holds.** Refusals, policy blocks, account restrictions, and
   unclassified (`unknown`) errors never trigger a route change. An account
-  restriction holds the loop for a person (`await_user`). In unreleased source
+  restriction holds the loop for a person (`await_user`). From v0.6.0
   (`#1299`, `TOS1`, fixture-tested), a `restricted` error on a known canonical
   provider also records a [provider-wide restriction hold](accounts-and-provider-terms.md#provider-wide-restriction-holds)
   so other loops on that provider hold on their next check until a person clears
@@ -64,7 +64,7 @@ Within a single supervised loop on one [device](glossary.md), each
   [Looptender lanes](native-lanes.md), checks record settled lane outcomes and
   wake the coordinator once per finished lane.
 - **Private local records.** Supervision records state, send ledgers, incident
-  history, delivery history, and (in unreleased `B1` source) per-loop usage
+  history, delivery history, and (`B1`, from v0.6.0) per-loop usage
   ledger metadata outside the checkout.
 
 ## What a coordinator (or person) still owns across a fleet
@@ -125,12 +125,12 @@ verification boundary:
 
 | Helper | Status | What it does | What it does not do |
 | --- | --- | --- | --- |
-| **Studio overview & Needs attention** ([Panel](dock.md), [Studio API](studio-api.md)) | `v0.5.0` / unreleased `main`; handler, fixture, and browser-tested (live browser and installed acceptance open) | Shows registered loops on one device in a single local view, highlighting holds, route chains, and direct-lane summaries. | Does not discover unregistered conversations, coordinate work across loops, or aggregate multiple devices yet. |
-| **`looptender delivery`** ([FC1](pr-delivery.md)) | Unreleased source; offline and scoped native Darwin fixtures only | Explicitly tracks one PR per initialized loop, captures structured GitHub state on request, and shows cached observations in CLI `status`, `runs --delivery`, and an explicit selected-loop panel read. | Does not poll GitHub automatically, bind PRs per lane, notify the owning agent, or infer merge readiness. |
+| **Studio overview & Needs attention** ([Panel](dock.md), [Studio API](studio-api.md)) | `v0.5.0`, with more in v0.6.0; handler, fixture, and browser-tested (live browser and installed acceptance open) | Shows registered loops on one device in a single local view, highlighting holds, route chains, and direct-lane summaries. | Does not discover unregistered conversations, coordinate work across loops, or aggregate multiple devices yet. |
+| **`looptender delivery`** ([FC1](pr-delivery.md)) | Since v0.5.0; offline and scoped native Darwin fixtures only | Explicitly tracks one PR per initialized loop, captures structured GitHub state on request, and shows cached observations in CLI `status`, `runs --delivery`, and an explicit selected-loop panel read. | Does not poll GitHub automatically, bind PRs per lane, notify the owning agent, or infer merge readiness. |
 | **`looptender pr-ready`** ([FC5](pr-ready.md)) | Released conservative subset in `v0.4.0`; offline fixtures only | Performs a read-only, double-checked inspection of one PR's mergeability, synthetic-merge checks, and structured reviews, printing the head commit to pin on exit 0. | Does not merge, queue, read prose review comments, verify head-only Actions runs, or establish independent review acceptance. |
-| **`bb looptender shared-paths`** ([FC3](shared-paths.md)) | Unreleased source (`#761`); integrated fictional fixtures only | Reports pairwise counts of net changed tracked paths between a saved BB loop's primary conversation and its open direct lanes on an explicitly selected device. | Admits only a narrow macOS `/usr/bin/git` Apple Git 155 / Git 2.50.1 profile; performs no semantic conflict analysis, no automatic refresh, and no control actions. |
-| **`looptender goal duplicates`** ([FC9](goal-duplicates.md)) | Unreleased source; offline fixtures only (macOS and Linux) | Compares recorded current goal ID and revision metadata across 2–16 explicitly selected local loops and flags exact revision matches or identity conflicts. | Does not scan a fleet automatically, read task files or prose, or prove that work does not overlap. |
-| **Provider-wide restriction holds** ([TOS1](accounts-and-provider-terms.md#provider-wide-restriction-holds)) | Unreleased source (`#1299`); offline fixtures only | Records a `restricted` canonical provider in `provider-restrictions.json` so other loops on that provider hold on their next check until a person clears it. | Does not contact the provider to resolve the restriction, auto-clear holds, or apply across separate devices. |
+| **`bb looptender shared-paths`** ([FC3](shared-paths.md)) | Since plugin v0.6.0 (`#761`); integrated fictional fixtures only | Reports pairwise counts of net changed tracked paths between a saved BB loop's primary conversation and its open direct lanes on an explicitly selected device. | Admits only a narrow macOS `/usr/bin/git` Apple Git 155 / Git 2.50.1 profile; performs no semantic conflict analysis, no automatic refresh, and no control actions. |
+| **`looptender goal duplicates`** ([FC9](goal-duplicates.md)) | Since v0.5.0; offline fixtures only (macOS and Linux) | Compares recorded current goal ID and revision metadata across 2–16 explicitly selected local loops and flags exact revision matches or identity conflicts. | Does not scan a fleet automatically, read task files or prose, or prove that work does not overlap. |
+| **Provider-wide restriction holds** ([TOS1](accounts-and-provider-terms.md#provider-wide-restriction-holds)) | From v0.6.0 (`#1299`); offline fixtures only | Records a `restricted` canonical provider in `provider-restrictions.json` so other loops on that provider hold on their next check until a person clears it. | Does not contact the provider to resolve the restriction, auto-clear holds, or apply across separate devices. |
 
 ## What is not yet built
 

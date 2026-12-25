@@ -220,7 +220,7 @@ Mapped to today's commands. "Gap" means no command does it now.
 | Lanes | `lanes enable --max-active --max-per-day`, person-only, terminal only | The same function behind the review's Lanes line |
 | Messages | `messages allow`, person-only (#1063) | The same function behind the review's Talks to line |
 | Start | `start --background` | Called by the confirm. The supervisor is handed to the user's service manager, as a start from a BB thread already is, so closing Studio does not end it |
-| Check before starting | `doctor`, `validate` | `doctor` checks the profile: the wake's command prefix matches the allow-list, named tools resolve on the route's `PATH`, the working directory exists (#1059). Built: the working directory, and [the allow-list](../diagnostics.md#allow-list-for-looptender-commands-unreleased). Named tools on the route's `PATH` are resolved at setup only |
+| Check before starting | `doctor`, `validate` | `doctor` checks the profile: the wake's command prefix matches the allow-list, named tools resolve on the route's `PATH`, the working directory exists (#1059). Built: the working directory, and [the allow-list](../diagnostics.md#allow-list-for-looptender-commands). Named tools on the route's `PATH` are resolved at setup only |
 | First-turn status | `status` shows the observation taken before the wake | Say "first turn running" while the runner holds the turn lock (trial 2 finding) |
 | Launch record and cap | `work-launches.json` for lanes, 6 coordinator launches a day decided | Extend the record to coordinators; count every confirmed launch, including a replacement |
 

@@ -1,4 +1,8 @@
-# Starter rules for AGENTS.md: the memory pack (unreleased)
+<a id="starter-rules-for-agentsmd-the-memory-pack-unreleased"></a>
+
+# Starter rules for AGENTS.md: the memory pack
+
+From v0.6.0.
 
 `looptender cortex pack` offers a short built-in list of working rules and adds
 the ones you choose to your project's `AGENTS.md`. Each rule is a separate
@@ -35,10 +39,28 @@ people who read `AGENTS.md`; Looptender does not enforce them.
   before writing; Enter there means no. If input ends early, nothing is written.
 - **With `--take ID,ID`,** `apply` takes exactly the rules you name, prints the
   lines and writes them without asking.
+- **Ctrl-C** at a question stops there and writes nothing.
 - **Without a terminal, or with `--json`,** `apply` refuses unless `--take`
   names the rules. No rule is taken by default.
 
 The command cannot tell whether a person or an agent typed `--take`.
+
+## The offer in `cortex init`
+
+In a terminal, [`looptender cortex init`](project-work.md) runs `cortex pack apply`
+as its last step: the same preview, the same question for each rule, and the same
+diff and final confirmation.
+
+- **Your memory setup is already saved** when the offer starts. Saying no,
+  Ctrl-C or a refused write leaves it in place, and `init` still succeeds.
+- **`--no-pack`** skips the offer. Use it in a script you run from a terminal.
+- **It prints one line and asks nothing** when input or output is not a
+  terminal, with `--json` (the line goes to standard error), or in a BB thread
+  or supervised session. The line names the `cortex pack` commands. The session
+  check reads environment markers, so it does not prove who is typing.
+- **It is silent once `AGENTS.md` has the section,** even an edited one. To add
+  more rules, run `cortex pack apply`. If you said no, the next `cortex init`
+  offers again.
 
 ## What it writes
 
@@ -70,6 +92,5 @@ Nothing is written when:
 
 ## Not built yet
 
-`cortex init` does not offer the pack. The Cortex memory entries, packs from a
-file or URL, updates between versions and a remove command are also still to
-come. See the [roadmap](roadmap.md#cortex-memory-pack-in-progress).
+The Cortex memory entries, packs from a file or URL, updates between versions
+and a remove command are still to come. See the [roadmap](roadmap.md#cortex-memory-pack-in-progress).

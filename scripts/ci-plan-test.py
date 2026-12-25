@@ -173,6 +173,54 @@ class PlanTests(unittest.TestCase):
         self.assertFalse(got[4]['run_race'])
         self.assertFalse(got[4]['run_windows'])
 
+    def test_the_windows_dock_page_selects_only_the_windows_job_with_the_dock_tests(self):
+        off = ('run_race', 'run_windows', 'run_swift', 'run_smoke', 'run_macos_race')
+        for draft in ('true', 'false'):
+            for name in ('index.html', 'dock.js', 'routes-help.html'):
+                for others in ([], ['docs/dock.md'], ['cmd/looptender/dockui/dock.css', 'cmd/looptender/dockui/expired.js']):
+                    files = [*others, 'cmd/looptender/dockui/' + name]
+                    with self.subTest(draft=draft, files=files):
+                        got = plan.plan('pull_request', draft, NEVER, lambda: files)
+                        self.assertEqual((got[3], got[4]['scope']), (plan.UBUNTU_ONLY, 'dockui'))
+                        self.assertTrue(got[4]['run_windows_dock'])
+                        self.assertEqual([flag for flag in off if got[4][flag]], [])
+                        self.assertIn('the Windows job with the dock tests', got[2])
+                        with patch.object(plan, 'WINDOWS_DOCK_PAGE_FILES', ()):
+                            self.assertFalse(plan.plan('pull_request', draft, NEVER, lambda: files)[4]['run_windows_dock'])
+
+    def test_styles_and_the_expired_page_select_no_windows_job(self):
+        for draft in ('true', 'false'):
+            for files in (['cmd/looptender/dockui/dock.css'], ['cmd/looptender/dockui/expired.js', 'docs/dock.md']):
+                with self.subTest(draft=draft, files=files):
+                    got = plan.plan('pull_request', draft, NEVER, lambda: files)
+                    self.assertEqual((got[3], got[4]['scope']), (plan.UBUNTU_ONLY, 'dockui'))
+                    self.assertTrue(got[4]['run_checks'])
+                    self.assertFalse(got[4]['run_windows_dock'] or got[4]['run_windows'])
+
+    def test_the_dock_page_beside_other_files_still_selects_its_windows_job(self):
+        page = 'cmd/looptender/dockui/dock.js'
+        for draft in ('true', 'false'):
+            for other in ('cmd/looptender/router_processes_unix.go', 'integrations/macos/Package.swift', 'integrations/bb-plugin-keepgoing/src/index.ts'):
+                with self.subTest(draft=draft, other=other):
+                    got = plan.plan('pull_request', draft, NEVER, lambda: [page, other])
+                    self.assertEqual((got[4]['run_windows'], got[4]['run_windows_dock']), (False, True))
+                    self.assertFalse(plan.plan('pull_request', draft, NEVER, lambda: [other])[4]['run_windows_dock'])
+
+    def test_whatever_selects_every_windows_job_selects_the_dock_one(self):
+        for event, files in (('merge_group', []), ('workflow_dispatch', []), ('push', []), ('pull_request', ['cmd/looptender/dock.go']), ('pull_request', [])):
+            with self.subTest(event=event, files=files):
+                got = plan.plan(event, 'true', NEVER, lambda: files)
+                self.assertTrue(got[4]['run_windows'] and got[4]['run_windows_dock'])
+
+    def test_the_windows_dock_page_is_what_only_windows_embeds(self):
+        command = Path(__file__).parents[1] / 'cmd/looptender'
+        def embedded(name):
+            lines = [line for line in (command / name).read_text().splitlines() if line.startswith('//go:embed ')]
+            return sorted('cmd/looptender/' + path for line in lines for path in line.split()[1:] if path.startswith('dockui/'))
+        self.assertEqual(embedded('dock_page_windows.go'), sorted(plan.WINDOWS_DOCK_PAGE_FILES))
+        self.assertEqual(embedded('dock.go'), ['cmd/looptender/dockui/dock.css', 'cmd/looptender/dockui/expired.js'])
+        self.assertEqual(sorted(p.name for p in (command / 'dockui').iterdir()), ['dock.css', 'dock.js', 'expired.js', 'index.html', 'routes-help.html'])
+
     def test_macos_only_pr_skips_race_windows_and_plugin_and_runs_swift_on_macos(self):
         for draft in ('true', 'false'):
             got = plan.plan('pull_request', draft, NEVER, lambda: ['integrations/macos/Sources/KeepgoingMenu/App.swift', 'README.md'])
@@ -443,6 +491,7 @@ class OutputTests(unittest.TestCase):
                 'run_checks=true',
                 'run_bb_plugin=false',
                 'run_windows=true',
+                'run_windows_dock=true',
                 'run_swift=false',
                 'run_smoke=true',
                 'run_macos_race=false',
@@ -475,9 +524,18 @@ class GateTests(unittest.TestCase):
         self.assertTrue(gate.verdict(needs(race='skipped', checks='skipped', _duplicate='true'))[0])
         self.assertTrue(gate.verdict(needs(race='skipped', checks='success', _run_race='false'))[0])
         self.assertTrue(gate.verdict(needs(**{'race': 'skipped', 'bb-plugin': 'skipped', 'windows-acl': 'skipped', 'windows-runs': 'skipped', 'windows-processes': 'skipped', 'checks': 'success',
-                                              '_run_race': 'false', '_run_bb_plugin': 'false', '_run_windows': 'false'}))[0])
+                                              '_run_race': 'false', '_run_bb_plugin': 'false', '_run_windows': 'false', '_run_windows_dock': 'false'}))[0])
         self.assertFalse(gate.verdict(needs(race='skipped', checks='skipped', _run_race='false'))[0])
         self.assertFalse(gate.verdict(needs(race='failure', checks='skipped', _duplicate='true'))[0])
+
+    def test_the_gate_accepts_the_dock_page_plan_and_still_needs_its_windows_job(self):
+        def case(dock):
+            return needs(**{'windows-acl': dock, 'windows-tasks': 'skipped', 'windows-runs': 'skipped', 'windows-processes': 'skipped',
+                            'checks': 'success', '_run_windows': 'false', '_run_windows_dock': 'true'})
+        self.assertTrue(gate.verdict(case('success'))[0])
+        for bad in ('skipped', 'failure', 'cancelled'):
+            with self.subTest(bad=bad):
+                self.assertFalse(gate.verdict(case(bad))[0])
 
     def test_a_failed_or_missing_plan_fails(self):
         self.assertFalse(gate.verdict({'plan': {'result': 'failure'}, 'race': {'result': 'success'}})[0])

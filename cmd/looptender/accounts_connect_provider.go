@@ -20,6 +20,7 @@ import (
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/snapshot"
+	"github.com/looptender/looptender/internal/winbatch"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -316,6 +317,7 @@ func accountConnectClaudeStarted(ctx context.Context, e accounts.Entry, env []st
 	output := &signInURLScanner{remaining: 64 << 10, progress: progress}
 	cmd.Stdout = output
 	cmd.Stderr = output
+	winbatch.Quote(cmd)
 	if err = cmd.Start(); err != nil {
 		return errConnectProtocol
 	}
@@ -378,6 +380,7 @@ func accountConnectCodex(ctx context.Context, e accounts.Entry, env []string, pr
 	if err != nil {
 		return errConnectProtocol
 	}
+	winbatch.Quote(cmd)
 	if err = cmd.Start(); err != nil {
 		return errConnectProtocol
 	}

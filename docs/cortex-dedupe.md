@@ -1,4 +1,8 @@
-# Cortex duplicate finder (unreleased)
+<a id="cortex-duplicate-finder-unreleased"></a>
+
+# Cortex duplicate finder
+
+In v0.5.0.
 
 `looptender cortex dedupe propose` looks for near-duplicate records in a Cortex
 memory directory and writes one proposal per pair. It never merges, edits or

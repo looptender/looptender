@@ -2,7 +2,7 @@
 
 Status: decided on 2026-12-14 (see [Decided](#decided-2026-12-14)): questions 2
 to 5 as recommended; question 1 accepted in principle and blocked until the
-owner has his own Apple developer account. Slice 1 is built (unreleased);
+owner has his own Apple developer account. Slice 1 is built (from v0.6.0);
 nothing else here is built.
 It follows [Studio remote access, slice 1](remote.md), whose threat model
 states the limit this page is about. It shares a root problem with
@@ -279,7 +279,7 @@ spike should answer all three; #1138 stays parked.
 
 ## Slices
 
-1. **No list where pairing is impossible.** Built, unreleased: `remote.New`
+1. **No list where pairing is impossible.** Built, from v0.6.0: `remote.New`
    and `studio remote serve` both refuse. On a build without a pinned
    helper, or on a platform other than macOS, `serve` refuses a list with any
    active entry, since pairing could not have produced it, and says how to
