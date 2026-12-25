@@ -1776,8 +1776,9 @@ What it does, in order:
   usage` commands with the new entry's exact ID and catalog directory. Run the
   login check when needed, then request usage separately; neither command is run
   by the printed guidance. A login check establishes only the structured login
-  evidence it reports. Usage can remain unavailable or old, and automatic usage
-  updates require their separate opt-in. No routes or holds are changed.
+  evidence it reports. Usage can remain unavailable or old. Automatic usage
+  updates need no opt-in: they are [on by default](#usage-kept-current-by-default)
+  until you pause them for the device or the account. No routes or holds are changed.
   If the card's status is `needs_review`, review the selection for the
   intended execution environment first. With the binding holding, a check
   recorded elsewhere (`attention` `context_changed`) clears with `accounts
