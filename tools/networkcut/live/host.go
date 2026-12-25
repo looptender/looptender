@@ -443,7 +443,7 @@ func (s *session) Start(ctx context.Context) error {
 	}
 	report, _ := h.Exec(slow, h.Looptender, "doctor", "-c", s.config, "--json")
 	os.WriteFile(filepath.Join(s.dir, "doctor.json"), []byte(report), 0o600)
-	if !networkCheckOK([]byte(report)) {
+	if !NetworkCheckOK([]byte(report)) {
 		return errors.New("looptender doctor does not report that the connectivity check (network.check) is on and reached its target")
 	}
 	if err := ctx.Err(); err != nil {
@@ -454,7 +454,7 @@ func (s *session) Start(ctx context.Context) error {
 	return err
 }
 
-func networkCheckOK(report []byte) bool {
+func NetworkCheckOK(report []byte) bool {
 	var v any
 	if json.Unmarshal(report, &v) != nil {
 		return false

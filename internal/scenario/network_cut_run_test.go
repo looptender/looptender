@@ -240,3 +240,35 @@ func TestScenarioNetworkCutRunStopsALoopThatSendsIntoTheOutage(t *testing.T) {
 		t.Error("the stopped leg was judged")
 	}
 }
+
+func TestScenarioNetworkCutRunReadsTheRealDoctor(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		network map[string]any
+		offline bool
+		ready   bool
+	}{
+		"reached":      {ready: true},
+		"not reached":  {offline: true},
+		"check is off": {network: map[string]any{"check": "off"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := NewWorld(t, scenarioStart)
+			w.Init("await_user")
+			if c.network != nil {
+				w.EditConfig(func(loop map[string]any) { loop["network"] = c.network })
+			}
+			if c.offline {
+				w.Net.Offline()
+			}
+			r := w.Run("doctor", "-c", w.Config, "--json")
+			if !strings.Contains(r.Stdout, `"network.check"`) {
+				t.Fatalf("doctor has no network.check:\n%s%s", r.Stdout, r.Stderr)
+			}
+			if got := live.NetworkCheckOK([]byte(r.Stdout)); got != c.ready {
+				t.Errorf("networkcut run reads this doctor report as ready: %t, want %t. It matches the start of doctor's network.check message, so a reworded message in cmd/looptender/doctor.go needs the same change in tools/networkcut/live/host.go:\n%s", got, c.ready, r.Stdout)
+			}
+		})
+	}
+}
