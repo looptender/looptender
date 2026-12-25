@@ -57,7 +57,7 @@ func TestDeliveryOutcomesAndExistingAttemptPolicy(t *testing.T) {
 				defer srv.Close()
 				r := recordedWebhook(t, dir, srv.URL)
 				err := r.Report(context.Background(), Event{Type: event, Text: "fictional-private-text", Loop: "private-loop", Data: map[string]any{"note": "private-note"}})
-				accepted := code == 202 || (code == 307 && event != "complete")
+				accepted := code == 202
 				if (err == nil) != accepted {
 					t.Fatalf("err=%v", err)
 				}
@@ -76,8 +76,8 @@ func TestDeliveryOutcomesAndExistingAttemptPolicy(t *testing.T) {
 				if d.Outcome != want {
 					t.Fatal(d)
 				}
-				if event == "complete" && redirects.Load() != 0 {
-					t.Fatal("completion redirected")
+				if redirects.Load() != 0 {
+					t.Fatal("the report followed a redirect")
 				}
 				b, _ := os.ReadFile(filepath.Join(dir, DeliveryFile))
 				for _, private := range []string{srv.URL, secret, "fictional-private-text", "private-loop", "private-note", "authorization", "webhook-id"} {
