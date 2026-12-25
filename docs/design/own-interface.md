@@ -163,7 +163,7 @@ device activity and daily BB context readings. See the open checks under
 | Usage page per loop | The same selected loop's activity | S8 | Shows checks that sent nothing and how many were withheld wakes. In unreleased source, the optional **Activity breakdown** groups withheld wakes by reason and messages by type. The drawer also shows total sends and the latest available context reading. Counts can be lower bounds or unavailable. The same report shows daily BB context readings when recorded for the current target. |
 | Freeing disk used by finished lanes (a filed [lane cleanup](../lane-disk.md#cleanup-a-person-frees-what-the-inventory-lists)) | Needs-you list, as an approval | S8 | On main, Studio shows the request and gives the review the old page gave. A [fixture test](../testing.md#lane-cleanup-in-studio) frees only the listed items. Studio shows the total of disk used by lanes while a cleanup request is pending (unreleased, [#1501](https://github.com/looptender/looptender/pull/1501)). |
 | Loop page: earlier and later loops of the same work, migration review counts, permission history and the Sessionpipe wake line | the detail drawer | S8 | In the detail drawer (unreleased, [Studio #142](https://github.com/looptender/looptender-studio/pull/142) and [#1501](https://github.com/looptender/looptender/pull/1501)). Studio links the listed loops and calls others "a loop not listed here". |
-| Usage page: spaced wakes, individual resets and measurement exports of one loop | [`looptender status`](../operations.md#savings-figures), in full | S8 | Not in Studio. **Proposed** as deliberate omissions, because they are diagnostics for one loop; the owner has not decided. `status` prints measurement exports, and says when reset records may be missing, since [#1506](https://github.com/looptender/looptender/pull/1506) (unreleased), which compares each remaining Usage fact on one fixture. |
+| Usage page: spaced wakes, individual resets and measurement exports of one loop | [`looptender status`](../operations.md#savings-figures), in full | S8 | Not in Studio. The owner accepted this on 2026-12-25: they are diagnostics for one loop, and `status` shows them. `status` prints measurement exports, and says when reset records may be missing, since [#1506](https://github.com/looptender/looptender/pull/1506) (unreleased), which compares each remaining Usage fact on one fixture. |
 | Setup map, router card and terminal commands to copy | none | S8 | Not in Studio. Accepted as deliberate omissions on 2026-12-24 ([D10](../releases/v0.6.0-plan.md#4-decisions-decided-2026-12-24)). |
 | Host load and disk notices | one notice line in the screen's header, from the snapshot | 2 | shipped (#928), also on the Settings page |
 | A person's panel taking over one an agent started | the same process keeps its takeover rule | 1 | kept |
@@ -177,8 +177,9 @@ part to the panel and Studio does not read it. Windows keeps `looptender dock`.
 
 ### Jobs with no replacement
 
-A check of the old page's source against Studio and the command line found these.
-Neither covers them, and nobody has decided that they may go. The source of the
+A check of the old page's source against Studio and the command line found these
+ten jobs that neither covers. The owner accepted on 2026-12-25 that they go
+without a replacement. The source of the
 page (`dockui/dock.js`) stays, for Windows, and so does the route editor behind
 it (`panel_routes.go`), which nothing serves now.
 
@@ -204,7 +205,7 @@ of browser storage and clears it when you hide identifiers or change loops.
 The [CLI comparisons](../testing.md#classic-diagnostics-outside-studio)
 cover selected fields on one loop at a time. The remaining Usage details
 (spaced wakes, individual resets and measurement exports) are at the command
-line only, and need the owner's decision on the proposed omission in the table.
+line only, which the owner accepted on 2026-12-25.
 
 The S3/S5 tests in [studio_classic_parity_test.go](../../cmd/looptender/studio_classic_parity_test.go)
 compare standard and per-loop route additions, loop detail and repository
@@ -230,9 +231,9 @@ Nothing here was checked on an installed build. For the six items in [#1080](htt
 | Open one account directly | Done | A click in the installed macOS menu |
 | A page on Windows | None in Studio, and not needed for v0.6.0 | Nothing for v0.6.0: [decided](#windows-keep-dock-or-wait-for-studio) that `dock` stays there until v0.7.0 |
 
-The removal itself is in source, and two things hold it: the owner's decision on
-the remaining Usage details, and what to do about the
-[jobs with no replacement](#jobs-with-no-replacement). Browser notifications and
+The removal is in source. On 2026-12-25 the owner accepted what it takes away: the
+ten [jobs with no replacement](#jobs-with-no-replacement), and the remaining Usage
+details in Studio, which `looptender status` shows. Browser notifications and
 the loop details are in source; a real notification and an installed check are
 open.
 
