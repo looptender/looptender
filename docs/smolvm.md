@@ -52,6 +52,21 @@ smolvm machine exec --name example-agent -- mkdir -p /work/project
 smolvm machine exec -i --name example-agent -- sh -c 'cat > /work/turn.sh' < ~/example-loop/smolvm/turn.sh
 ```
 
+**The image has no Git.** `node:22-bookworm-slim` comes without it, and the example does not install it. The [one run with a real agent](#a-real-agent-overnight) needed Git for its project and did this, which is what that run did and not a tested step of the published scripts. It allowed two Debian hosts as well when it created the machine (`--allow-host deb.debian.org --allow-host security.debian.org`), installed Git, then stopped the machine, removed the two hosts and started it again:
+
+```sh
+smolvm machine exec --name example-agent -- sh -c \
+  'apt-get update && apt-get install -y --no-install-recommends git ca-certificates'
+
+smolvm machine stop --name example-agent
+smolvm machine update --name example-agent \
+  --remove-allow-host deb.debian.org --remove-allow-host security.debian.org
+ANTHROPIC_API_KEY="$(cat ~/example-keys/anthropic)" \
+  smolvm machine start --name example-agent
+```
+
+`update` changes a stopped machine only. A stop ends everything running in the machine, so do this before you start the loop.
+
 Copy or clone your project into `/work/project`. `turn.sh` starts Claude Code with its default permissions, so add the `--allowedTools` your work needs to its `claude` line, or [turn the prompts off](#run-without-permission-prompts).
 
 ### 4. Start the loop
