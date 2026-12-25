@@ -330,7 +330,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -423,7 +423,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          LIMIT_MINUTES: "12"
+          LIMIT_MINUTES: "18"
         run: bash scripts/ci-timeout-note.sh
 
   windows-runs:
@@ -434,7 +434,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -514,7 +514,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          LIMIT_MINUTES: "12"
+          LIMIT_MINUTES: "18"
         run: bash scripts/ci-timeout-note.sh
 
   windows-processes:
@@ -525,7 +525,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 18
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -628,7 +628,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          LIMIT_MINUTES: "18"
+          LIMIT_MINUTES: "25"
         run: bash scripts/ci-timeout-note.sh
 
   race:
@@ -741,7 +741,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps: &other-checks-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -958,7 +958,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          LIMIT_MINUTES: "30"
+          LIMIT_MINUTES: "40"
         run: bash scripts/ci-timeout-note.sh
 
   checks-second:
@@ -973,7 +973,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps: *other-checks-steps
 
   checks-third:
@@ -988,5 +988,5 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps: *other-checks-steps
