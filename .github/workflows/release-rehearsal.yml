@@ -1,0 +1,72 @@
+name: Release rehearsal
+
+on:
+  push:
+    branches: [cb/v060-final-rehearsal]
+
+permissions:
+  contents: read
+
+env:
+  MAIN_COMMIT: 35b237cdcd9d053f124821c0104c281b394c77ed
+  REHEARSAL_VERSION: v0.0.0-rehearsal.35b237cdcd9d
+
+jobs:
+  build:
+    name: Build and check, as release.yml
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.MAIN_COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.5"
+      - run: test -s docs/releases/v0.6.0.md
+      - run: python3 -B scripts/generate-memory-resources.py --check
+      - run: go test -timeout 30m ./...
+      - run: scripts/build-release.sh "$REHEARSAL_VERSION"
+      - run: (cd dist && shasum -a 256 -c checksums.txt)
+      - name: Smoke-check the native package
+        run: |
+          package="keepgoing_${REHEARSAL_VERSION#v}_linux_amd64"
+          tar -xzf "dist/$package.tar.gz" -C "$RUNNER_TEMP"
+          python3 scripts/smoke-release.py "$RUNNER_TEMP/$package/keepgoing"
+          python3 -B scripts/smoke-memory-package.py "$RUNNER_TEMP/$package/keepgoing" --archives dist
+          python3 -u scripts/smoke-recovery.py "$RUNNER_TEMP/$package/keepgoing"
+
+  proof:
+    name: Upgrade proof with the Linux amd64 archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.5"
+      - name: Build the archives from the main commit
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/main" "$MAIN_COMMIT"
+          "$RUNNER_TEMP/main/scripts/build-release.sh" "$REHEARSAL_VERSION"
+          package="keepgoing_${REHEARSAL_VERSION#v}_linux_amd64"
+          mkdir "$RUNNER_TEMP/new"
+          tar -xzf "$RUNNER_TEMP/main/dist/$package.tar.gz" -C "$RUNNER_TEMP/new"
+          echo "NEW=$RUNNER_TEMP/new/$package/keepgoing" >> "$GITHUB_ENV"
+          for t in darwin_arm64 darwin_amd64 linux_amd64 linux_arm64; do
+            tar -xzOf "$RUNNER_TEMP/main/dist/keepgoing_${REHEARSAL_VERSION#v}_$t.tar.gz" "keepgoing_${REHEARSAL_VERSION#v}_$t/keepgoing" | sha256sum | sed "s/-$/$t/"
+          done
+          go version -m "$RUNNER_TEMP/new/$package/keepgoing" | grep -v '	dep	'
+      - name: Upgrade and roll back
+        run: |
+          proof=internal/scenario/testdata/released/v0.5.0
+          "$proof/generate.sh" "$RUNNER_TEMP/proof"
+          git checkout -q -- "$proof"
+          "$proof/upgrade-proof.sh" "$RUNNER_TEMP/proof" "$NEW"
+          grep -c '^PASS' "$RUNNER_TEMP/proof/report.txt"
