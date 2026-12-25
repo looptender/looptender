@@ -129,24 +129,24 @@
       "agentId": "claude",
       "agentName": "Claude Code headless",
       "tier": "tier-2",
-      "lastLiveRunDate": "",
-      "liveEvidenceLink": "",
-      "liveEvidenceLabel": "",
+      "lastLiveRunDate": "2026-12-25",
+      "liveEvidenceLink": "docs/live-account-journey.md#a-live-move-from-codex-to-claude-code-2026-12-25",
+      "liveEvidenceLabel": "Move at a real Codex limit (partial)",
       "fullWalkthroughPassed": false,
       "versionsTested": "Claude Code 2.1.318 (undated probe), looptender v0.2.0-v0.5.0-rc.1, Go 1.26.11; main da0cf3be, Go 1.27.5 (macos-26 CI)",
-      "verificationBoundary": "Native macOS CI fixtures and recovery smoke; undated live probe and doctor login check only. Multi-turn exact resume, real usage-limit capture, cross-account handoff, live outage, and service/reboot unverified."
+      "verificationBoundary": "Native macOS CI fixtures and recovery smoke; undated live probe and doctor login check; took over live from a Codex loop at a Codex limit and ran two turns. Multi-turn exact resume, a real Claude limit, a move between two Claude accounts, switch-back, live outage, and service/reboot unverified."
     },
     {
       "platformId": "macos-arm64",
       "agentId": "codex",
       "agentName": "Codex headless",
       "tier": "tier-2",
-      "lastLiveRunDate": "",
-      "liveEvidenceLink": "",
-      "liveEvidenceLabel": "",
+      "lastLiveRunDate": "2026-12-25",
+      "liveEvidenceLink": "docs/live-account-journey.md#a-live-move-from-codex-to-claude-code-2026-12-25",
+      "liveEvidenceLabel": "Move at a real Codex limit (partial)",
       "fullWalkthroughPassed": false,
       "versionsTested": "Codex CLI (undated probe and rate-limit snapshot), looptender v0.2.0-v0.5.0-rc.1, Go 1.26.11; main da0cf3be, Go 1.27.5 (macos-26 CI)",
-      "verificationBoundary": "Native macOS CI fixtures and recovery smoke; undated live probe and app-server rate-limit snapshot only. Multi-turn exact resume, cross-account handoff, live outage, and service/reboot unverified."
+      "verificationBoundary": "Native macOS CI fixtures and recovery smoke; undated live probe and app-server rate-limit snapshot; one live move to Claude Code at a weekly limit already reached before the first turn. Multi-turn exact resume, a limit met during work, a second Codex account, switch-back, live outage, and service/reboot unverified."
     },
     {
       "platformId": "macos-arm64",
