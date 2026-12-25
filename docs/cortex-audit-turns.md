@@ -76,6 +76,8 @@ model finds as proposals. It never writes a memory record.
    project memory records there. The audit says so on standard error and goes
    on. A finding already in memory is proposed again and counts as unsaved, so
    the miss rate can be too high.
+   With Claude Code installed by npm, the audit does not run on Windows at all:
+   see [programs installed as `.cmd` files](windows.md#programs-installed-as-cmd-files).
 6. **Writes proposals.** Each standing finding that no record covers becomes
    one file in `.proposals/turn-audit/` inside the memory directory: front
    matter with `type: proposal`, the kind, the session, the turn start and

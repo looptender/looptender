@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const (
@@ -68,6 +69,7 @@ func runACP(ctx context.Context, c config.Candidate, res Result) Result {
 		_ = stdin.Close()
 		return fail(decide.ErrUnknown, "not runnable")
 	}
+	winbatch.Quote(cmd)
 	if err := cmd.Start(); err != nil {
 		_ = stdin.Close()
 		return fail(decide.ErrUnknown, "not runnable")

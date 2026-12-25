@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 func TestStatusAndDoctorSayWhyNoTurnCanBeStarted(t *testing.T) {
@@ -42,5 +44,13 @@ func TestStatusAndDoctorSayWhyNoTurnCanBeStarted(t *testing.T) {
 	_, doctor, _ := f.run("doctor", "--json")
 	if !strings.Contains(doctor, `"runner.wrapper"`) || !strings.Contains(doctor, runner.ReasonWrapperDiffers) || !strings.Contains(doctor, "start the daemon again") {
 		t.Fatalf("doctor does not say why no turn can be started:\n%s", doctor)
+	}
+	st.StartRefused.Reason = fmt.Sprintf("%v: a line break or another control character", winbatch.ErrUnsafe)
+	if err := state.Save(dir, st); err != nil {
+		t.Fatal(err)
+	}
+	_, doctor, _ = f.run("doctor", "--json")
+	if !strings.Contains(doctor, winbatch.ErrUnsafe.Error()) || !strings.Contains(doctor, "Correct what the reason names") || strings.Contains(doctor, "start the daemon again") {
+		t.Fatalf("doctor does not say what to correct:\n%s", doctor)
 	}
 }

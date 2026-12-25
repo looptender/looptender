@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const envTurnACP = "KEEPGOING_RUN_TURN_ACP"
@@ -120,6 +122,7 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	configureAgentProcess(cmd)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = agentIn, agentOut, agentErrPipe
 	cmd.Env = turnChildEnv()
+	winbatch.Quote(cmd)
 	err = cmd.Start()
 	agentIn.Close()
 	agentOut.Close()

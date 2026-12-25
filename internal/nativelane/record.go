@@ -23,6 +23,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/textfile"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const (
@@ -161,6 +162,7 @@ func ReadOriginURL(ctx context.Context, configFile string) (string, int, error) 
 	cmd.Env = HardenedGitEnv()
 	var out bytes.Buffer
 	cmd.Stdout = &out
+	winbatch.Quote(cmd)
 	err := cmd.Run()
 	code := 0
 	var exit *exec.ExitError

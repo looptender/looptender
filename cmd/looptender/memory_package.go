@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/memoryresources"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const memoryBootstrap = "import sys\nif sys.version_info < (3, 9) or sys.platform not in ('darwin', 'linux'): raise SystemExit(2)\nimport runpy\nentry = sys.argv[1]\nsys.argv = sys.argv[1:]\nrunpy.run_path(entry, run_name='__main__')\n"
@@ -300,6 +301,7 @@ func memoryRunStaged(ctx context.Context, stage *memoryStage, selection memorySe
 	stderr := &doctorBuffer{remaining: 8192}
 	cmd.Stdout = out
 	cmd.Stderr = stderr
+	winbatch.Quote(cmd)
 	if cmd.Run() != nil || ctx.Err() != nil || out.exceeded || stderr.exceeded {
 		return nil, errMemory
 	}

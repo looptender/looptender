@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 type Tier string
@@ -129,6 +130,9 @@ func Run(ctx context.Context, c config.Candidate, tier Tier, timeout time.Durati
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		res.ErrorClass, res.Detail, res.TimedOut = string(decide.ErrUnknown), "timeout", true
+		return res
+	case errors.Is(err, winbatch.ErrUnsafe):
+		res.ErrorClass, res.Detail = string(decide.ErrUnknown), "not runnable: "+err.Error()
 		return res
 	case errors.Is(err, exec.ErrNotFound) || code == -1:
 		res.ErrorClass, res.Detail = string(decide.ErrUnknown), "not runnable"
@@ -293,6 +297,7 @@ func run(ctx context.Context, argv []string, dir string, env, unset []string, st
 	stdout := &out.buf
 	cmd.Stdout = out
 	cmd.WaitDelay = 2 * time.Second
+	winbatch.Quote(cmd)
 	err := cmd.Run()
 	if err == nil {
 		return stdout.Bytes(), 0, nil

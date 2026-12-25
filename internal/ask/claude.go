@@ -15,6 +15,7 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const (
@@ -92,6 +93,7 @@ func (c Claude) Run(ctx context.Context, t EngineTurn) EngineResult {
 	if err != nil {
 		return EngineResult{Outcome: Unknown, ErrorClass: "start", NotStarted: true}
 	}
+	winbatch.Quote(cmd)
 	if err := cmd.Start(); err != nil {
 		class := "start"
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {

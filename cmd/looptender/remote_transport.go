@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/remote"
+	"github.com/looptender/looptender/internal/winbatch"
 	"tailscale.com/client/local"
 	"tailscale.com/envknob"
 	"tailscale.com/tailcfg/nodecap"
@@ -201,6 +202,7 @@ func remoteTailscaleCLI(ctx context.Context, args ...string) ([]byte, error) {
 	var out bytes.Buffer
 	cmd := exec.CommandContext(ctx, "tailscale", args...)
 	cmd.Stdout = &out
+	winbatch.Quote(cmd)
 	if err := cmd.Run(); err != nil {
 		return nil, err
 	}

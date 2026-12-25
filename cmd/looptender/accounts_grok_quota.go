@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 var accountGrokQuotaArgs = []string{"usage", "--json"}
@@ -52,6 +53,7 @@ func runBoundedGrokCmd(ctx context.Context, cli string, args, env []string, work
 	out := &doctorBuffer{remaining: 64 * 1024}
 	errOut := &doctorBuffer{remaining: 16 * 1024}
 	cmd.Stdout, cmd.Stderr = out, errOut
+	winbatch.Quote(cmd)
 	err = cmd.Run()
 	if ctx.Err() != nil {
 		return nil, nil, ctx.Err()

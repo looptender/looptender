@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const (
@@ -99,6 +100,7 @@ func runTurn(dir string, argv []string) int {
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	cmd.Env = turnChildEnv()
 	code := 0
+	winbatch.Quote(cmd)
 	if err := cmd.Run(); err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
