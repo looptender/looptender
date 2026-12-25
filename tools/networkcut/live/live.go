@@ -25,7 +25,9 @@ const (
 	HungAfter     = 40 * time.Minute
 	WorkingWithin = 7 * time.Minute
 	ReplyWithin   = 12 * time.Minute
-	DayMargin     = 30 * time.Minute
+	IdleLimit     = 6*Interval + ReplyWithin + time.Minute + 5*Interval + 2*Interval + time.Minute
+	DayMargin     = IdleLimit + 5*time.Minute
+	RestoreTries  = 10
 	Lanes         = 2
 	MaxSends      = 20
 
@@ -98,8 +100,8 @@ type Thread struct {
 }
 
 type Session interface {
-	Start() error
-	StartLane(n int) error
+	Start(ctx context.Context) error
+	StartLane(ctx context.Context, n int) error
 	Threads() ([]Thread, error)
 	Status() ([]byte, error)
 	Runs() ([]byte, error)
@@ -122,14 +124,15 @@ type Bench interface {
 }
 
 type Outcome struct {
-	Leg        string `json:"leg"`
-	Result     string `json:"result"`
-	Note       string `json:"note,omitempty"`
-	Saw        string `json:"saw,omitempty"`
-	Passed     int    `json:"passed"`
-	Findings   int    `json:"findings"`
-	CutSeconds int    `json:"cutSeconds"`
-	Seconds    int    `json:"seconds"`
+	Leg        string   `json:"leg"`
+	Result     string   `json:"result"`
+	Note       string   `json:"note,omitempty"`
+	Saw        string   `json:"saw,omitempty"`
+	Passed     int      `json:"passed"`
+	Findings   int      `json:"findings"`
+	CutSeconds int      `json:"cutSeconds"`
+	Seconds    int      `json:"seconds"`
+	Left       []string `json:"left,omitempty"`
 }
 
 func (o Outcome) Judged() bool { return o.Result == Pass || o.Result == Fail }
@@ -156,6 +159,9 @@ func (r *Runner) Run(ctx context.Context, legs []Leg) ([]Outcome, error) {
 		}
 		r.say(r.Out, "This is not a virtual machine, and you passed --outside-a-virtual-machine. The cut itself still refuses outside Apple's virtual Mac.")
 	}
+	if repo := Checkout(r.Dir); repo != "" {
+		return nil, fmt.Errorf("%w: the evidence folder %s would be inside the Git checkout at %s, and looptender init refuses a loop's folder inside a checkout. Pass --out with a folder outside every checkout", ErrRefused, r.Dir, repo)
+	}
 	if missing := r.Bench.Missing(legs); len(missing) > 0 {
 		for _, m := range missing {
 			fmt.Fprintln(r.Out, "missing  "+m)
@@ -175,6 +181,10 @@ func (r *Runner) Run(ctx context.Context, legs []Leg) ([]Outcome, error) {
 		outcomes[i] = Outcome{Leg: leg.Name, Result: NotRun}
 	}
 	for i, leg := range legs {
+		if ctx.Err() != nil {
+			outcomes[i] = Outcome{Leg: leg.Name, Result: Interrupted, Note: "The run was interrupted before this leg started anything."}
+			break
+		}
 		outcomes[i] = r.leg(ctx, leg)
 		if !outcomes[i].Judged() {
 			break
@@ -189,6 +199,31 @@ func (r *Runner) Run(ctx context.Context, legs []Leg) ([]Outcome, error) {
 	return outcomes, errors.Join(
 		os.WriteFile(filepath.Join(r.Dir, "summary.txt"), []byte(table), 0o600),
 		os.WriteFile(filepath.Join(r.Dir, "summary.json"), append(summary, '\n'), 0o600))
+}
+
+func Checkout(dir string) string {
+	at, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+	for {
+		if _, err := os.Lstat(filepath.Join(at, ".git")); err == nil {
+			return at
+		}
+		up := filepath.Dir(at)
+		if up == at {
+			return ""
+		}
+		at = up
+	}
+}
+
+type both struct{ first, second io.Writer }
+
+func (b both) Write(p []byte) (int, error) {
+	b.first.Write(p)
+	b.second.Write(p)
+	return len(p), nil
 }
 
 func ExitCode(outcomes []Outcome) int {
@@ -224,6 +259,9 @@ func Table(outcomes []Outcome) string {
 		note := o.Note
 		if o.Saw != "" {
 			note += " Saw: " + o.Saw
+		}
+		if len(o.Left) > 0 {
+			note += " LEFT FOR YOU: " + strings.Join(o.Left, " ")
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", o.Leg, o.Result, met, cut, took, strings.TrimSpace(note))
 	}
@@ -263,7 +301,7 @@ type attempt struct {
 	cutFor    time.Duration
 	sends     int64
 	atCut     int
-	atReturn  int
+	returned  time.Time
 	snapshots []evidence.Snapshot
 }
 
@@ -276,7 +314,7 @@ func (r *Runner) leg(ctx context.Context, leg Leg) Outcome {
 	}
 	if steps, err := os.OpenFile(filepath.Join(dir, "steps.txt"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
 		defer steps.Close()
-		a.out = io.MultiWriter(r.Out, steps)
+		a.out = both{steps, r.Out}
 	}
 	fmt.Fprintln(a.out)
 	a.note("Leg %s begins.", leg.Name)
@@ -292,7 +330,7 @@ func (r *Runner) leg(ctx context.Context, leg Leg) Outcome {
 }
 
 func (a *attempt) outcome() (o Outcome) {
-	defer a.finish()
+	defer func() { o.Left = a.finish() }()
 	o.Leg = a.leg.Name
 	report, err := a.run()
 	var h halt
@@ -340,17 +378,28 @@ func (a *attempt) keep(name string, body []byte) {
 	}
 }
 
-func (a *attempt) finish() {
+func (a *attempt) finish() []string {
+	var left []string
 	if a.cutting {
 		a.note("Restoring the network.")
-		if err := a.r.Bench.Restore(); err != nil {
-			a.note("THE NETWORK WAS NOT RESTORED by this command (%v). Run: sudo networkcut stop. The cut also ends by itself at its time limit.", err)
+		var err error
+		for try := 1; try <= RestoreTries; try++ {
+			if err = a.r.Bench.Restore(); err == nil {
+				break
+			}
+			a.note("The network is not back yet (try %d of %d): %v.", try, RestoreTries, err)
+			if try < RestoreTries {
+				a.r.Bench.Sleep(context.Background(), a.r.Poll)
+			}
+		}
+		if err != nil {
+			left = append(left, fmt.Sprintf("THE NETWORK WAS NOT RESTORED by this command after %d tries (%v). Run: sudo networkcut stop. The cut also ends by itself at its time limit.", RestoreTries, err))
 		} else {
 			a.restored()
 			a.note("The network is back.")
 		}
 	}
-	left := a.s.Close()
+	left = append(left, a.s.Close()...)
 	for _, line := range left {
 		a.note("%s", line)
 	}
@@ -367,6 +416,7 @@ func (a *attempt) finish() {
 			a.note("NOT KEPT: the cut log (%v).", err)
 		}
 	}
+	return left
 }
 
 func (a *attempt) restored() {
@@ -386,7 +436,10 @@ func (a *attempt) run() (evidence.Report, error) {
 			}
 		}
 	}
-	if err := a.s.Start(); err != nil {
+	if err := a.ctx.Err(); err != nil {
+		return none, err
+	}
+	if err := a.s.Start(a.ctx); err != nil {
 		return none, err
 	}
 	a.started = true
@@ -395,7 +448,10 @@ func (a *attempt) run() (evidence.Report, error) {
 		return a.idle()
 	}
 	for n := 1; n <= a.leg.Judge.Lanes; n++ {
-		if err := a.s.StartLane(n); err != nil {
+		if err := a.ctx.Err(); err != nil {
+			return none, err
+		}
+		if err := a.s.StartLane(a.ctx, n); err != nil {
 			return none, err
 		}
 	}
@@ -424,7 +480,7 @@ func (a *attempt) idle() (evidence.Report, error) {
 	if err := a.restore(); err != nil {
 		return none, err
 	}
-	if err := a.until("The first check after the return acted.", 2*Interval+time.Minute, a.since(&a.atReturn, 1, acting)); err != nil {
+	if err := a.until("The first check after the return acted.", 2*Interval+time.Minute, a.sinceReturn(1, acting)); err != nil {
 		return none, limit(err, "no check acted within %s of the network's return", 2*Interval+time.Minute)
 	}
 	return a.judge()
@@ -469,12 +525,12 @@ func (a *attempt) withLanes() (evidence.Report, error) {
 		return none, err
 	}
 	if held {
-		if err := a.until("Two checks ran with the network back.", 4*Interval, a.since(&a.atReturn, 2, every)); err != nil {
+		if err := a.until("Two checks ran with the network back.", 4*Interval, a.sinceReturn(2, every)); err != nil {
 			return none, limit(err, "two checks did not run within %s of the network's return", 4*Interval)
 		}
 		return a.judge()
 	}
-	if err := a.until("The first check after the return acted.", 2*Interval+time.Minute, a.since(&a.atReturn, 1, acting)); err != nil {
+	if err := a.until("The first check after the return acted.", 2*Interval+time.Minute, a.sinceReturn(1, acting)); err != nil {
 		return none, limit(err, "no check acted within %s of the network's return", 2*Interval+time.Minute)
 	}
 	mark, err := a.mark()
@@ -586,6 +642,16 @@ func (a *attempt) since(mark *int, n int, is func(evidence.Check) bool) func() (
 	}
 }
 
+func (a *attempt) sinceReturn(n int, is func(evidence.Check) bool) func() (bool, error) {
+	return func() (bool, error) {
+		checks, err := a.checks()
+		if err != nil {
+			return false, err
+		}
+		return tally(checks, func(c evidence.Check) bool { return !c.At.Before(a.returned) && is(c) }) >= n, nil
+	}
+}
+
 func (a *attempt) guard() error {
 	if !a.started {
 		return nil
@@ -679,10 +745,15 @@ func (a *attempt) restore() error {
 		return stopped("the network was not restored: %v", err)
 	}
 	a.restored()
-	var err error
-	if a.atReturn, err = a.mark(); err != nil {
-		return err
+	raw, err := a.r.Bench.Cuts()
+	if err != nil {
+		return stopped("the cut log could not be read: %v", err)
 	}
+	cuts, err := evidence.ReadCuts(raw)
+	if err != nil || len(cuts) == 0 || cuts[len(cuts)-1].To.IsZero() {
+		return stopped("the cut log does not record the restore")
+	}
+	a.returned = cuts[len(cuts)-1].To
 	a.note("The network is back, %s after the cut.", a.cutFor.Round(time.Second))
 	return nil
 }

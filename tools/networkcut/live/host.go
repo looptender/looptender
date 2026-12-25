@@ -9,12 +9,15 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/looptender/looptender/tools/networkcut/cut"
@@ -28,7 +31,18 @@ const (
 	modelWait = 30 * time.Second
 	keepSudo  = 50 * time.Second
 	shutdowns = 10
+	stops     = 3
+
+	checkReached = "The connectivity check reached "
 )
+
+var finished = []string{"idle", "error"}
+
+var Signals = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT}
+
+func Notify(parent context.Context) (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(parent, Signals...)
+}
 
 var Markers = []string{"BB_THREAD_ID", "LOOPTENDER_SUPERVISED_LOOP", "KEEPGOING_SUPERVISED_LOOP"}
 
@@ -41,7 +55,7 @@ type Host struct {
 	Attach     Attach
 	System     cut.System
 	Paths      cut.Paths
-	Getenv     func(string) string
+	Lookup     func(string) (string, bool)
 	Clock      func() time.Time
 	Pause      func(ctx context.Context, d time.Duration) error
 	Looptender string
@@ -52,12 +66,13 @@ type Host struct {
 	Self       string
 	Model      string
 
-	once sync.Once
-	done chan struct{}
+	once   sync.Once
+	done   chan struct{}
+	ticket bool
 }
 
 func NewHost(c cut.Cutter, self, looptender, bb, model string) *Host {
-	return &Host{Exec: run, Attach: attach, System: c.System, Paths: c.Paths, Getenv: os.Getenv, Clock: time.Now, Pause: pause,
+	return &Host{Exec: run, Attach: attach, System: c.System, Paths: c.Paths, Lookup: os.LookupEnv, Clock: time.Now, Pause: pause,
 		Looptender: looptender, BB: bb, Claude: "claude", Git: "git", Sudo: "sudo", Self: self, Model: model, done: make(chan struct{})}
 }
 
@@ -65,6 +80,7 @@ func run(timeout time.Duration, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
+	detach(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -93,7 +109,14 @@ func pause(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func (h *Host) Close() { h.once.Do(func() { close(h.done) }) }
+func (h *Host) Close() {
+	h.once.Do(func() {
+		close(h.done)
+		if h.ticket {
+			h.Exec(quick, h.Sudo, "-k")
+		}
+	})
+}
 
 func (h *Host) Now() time.Time { return h.Clock() }
 
@@ -106,7 +129,7 @@ func (h *Host) Virtual() bool {
 
 func (h *Host) Supervised() string {
 	for _, name := range Markers {
-		if h.Getenv(name) != "" {
+		if _, set := h.Lookup(name); set {
 			return name
 		}
 	}
@@ -156,7 +179,11 @@ func (h *Host) Missing(legs []Leg) []string {
 	if err := h.Attach(context.Background(), h.Sudo, "-v"); err != nil {
 		return []string{"No administrator rights: the cut needs this machine's password once."}
 	}
+	h.ticket = true
 	go h.keepRights()
+	if _, err := h.Exec(quick, h.Sudo, "-n", h.Self, "allowed"); err != nil {
+		return []string{fmt.Sprintf("The cut is not allowed on this machine (%v): a person runs sudo networkcut allow in the machine itself, not in a copy of it.", err)}
+	}
 	if out, err := h.Exec(quick, h.Sudo, "-n", h.Self, "status"); err != nil || !strings.HasPrefix(out, "No cut is active") {
 		return []string{"A cut is already active or its state cannot be read: run sudo networkcut stop."}
 	}
@@ -356,9 +383,12 @@ func (s *session) spawn(title string, extra ...string) (string, error) {
 	return id, nil
 }
 
-func (s *session) Start() error {
+func (s *session) Start(ctx context.Context) error {
 	h := s.h
 	if err := os.MkdirAll(s.root(), 0o700); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if _, err := s.step("the scratch repository could not be created", quick, h.Git, "-C", s.root(), "init", "-q"); err != nil {
@@ -375,10 +405,16 @@ func (s *session) Start() error {
 	if s.project = identifier(out); s.project == "" {
 		return errors.New("BB did not say which project it created")
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if s.thread, err = s.spawn("Network cut " + s.leg.Name); err != nil {
 		return err
 	}
 	if err := s.rightModel(s.thread); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	loop := filepath.Join(s.dir, "loop")
@@ -408,7 +444,10 @@ func (s *session) Start() error {
 	report, _ := h.Exec(slow, h.Looptender, "doctor", "-c", s.config, "--json")
 	os.WriteFile(filepath.Join(s.dir, "doctor.json"), []byte(report), 0o600)
 	if !networkCheckOK([]byte(report)) {
-		return errors.New("looptender doctor does not report the connectivity check (network.check) as ok")
+		return errors.New("looptender doctor does not report that the connectivity check (network.check) is on and reached its target")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	s.loop = true
 	_, err = s.step("the supervisor did not start", slow, h.Looptender, "start", "--background", "-c", s.config)
@@ -425,7 +464,8 @@ func networkCheckOK(report []byte) bool {
 		switch v := v.(type) {
 		case map[string]any:
 			if v["id"] == "network.check" {
-				return v["status"] == "ok"
+				message, _ := v["message"].(string)
+				return v["status"] == "ok" && strings.HasPrefix(message, checkReached)
 			}
 			for _, child := range v {
 				if find(child) {
@@ -493,7 +533,10 @@ func (s *session) rightModel(id string) error {
 	}
 }
 
-func (s *session) StartLane(n int) error {
+func (s *session) StartLane(ctx context.Context, n int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if _, err := s.spawn(fmt.Sprintf("Network cut %s lane %d", s.leg.Name, n), "--parent-thread", s.thread); err != nil {
 		return err
 	}
@@ -592,19 +635,68 @@ func (s *session) Close() []string {
 			left = append(left, fmt.Sprintf("The supervisor did not end. Run: %s daemon-shutdown -c %s", h.Looptender, s.config))
 		}
 	}
-	if s.thread == "" {
-		return left
+	ids, unlisted := s.owned()
+	if unlisted != "" {
+		left = append(left, unlisted)
 	}
-	if ids, err := s.listed(); err == nil {
-		s.lanes = ids
-	}
-	for _, id := range append([]string{s.thread}, s.lanes...) {
-		if v, err := s.show(id); err == nil && v.Thread.Status != "active" {
-			continue
-		}
-		if _, err := h.Exec(quick, h.BB, "thread", "stop", id); err != nil {
-			left = append(left, fmt.Sprintf("A thread did not accept a stop. Run: %s thread stop %s", h.BB, id))
+	for _, id := range ids {
+		if line := s.stop(id); line != "" {
+			left = append(left, line)
 		}
 	}
 	return left
+}
+
+func (s *session) owned() ([]string, string) {
+	var ids []string
+	add := func(more ...string) {
+		for _, id := range more {
+			if id != "" && !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+	}
+	add(s.thread)
+	add(s.lanes...)
+	if s.project == "" {
+		return ids, ""
+	}
+	if s.thread != "" {
+		if lanes, err := s.listed(); err == nil {
+			add(lanes...)
+		}
+	}
+	out, err := s.h.Exec(quick, s.h.BB, "thread", "list", "--project", s.project, "--include-hidden", "--json")
+	var threads []struct {
+		ID string `json:"id"`
+	}
+	if err != nil || json.Unmarshal([]byte(out), &threads) != nil {
+		return ids, fmt.Sprintf("BB did not list the threads of the scratch project %s, so a thread that was still starting may be running. Look for it in BB and stop it.", s.project)
+	}
+	for _, t := range threads {
+		add(t.ID)
+	}
+	return ids, ""
+}
+
+func (s *session) stop(id string) string {
+	state := func() string {
+		v, err := s.show(id)
+		if err != nil || v.Thread.Status == "" {
+			return "unreadable"
+		}
+		return v.Thread.Status
+	}
+	for try := 0; try < stops; try++ {
+		if slices.Contains(finished, state()) {
+			return ""
+		}
+		s.h.Exec(quick, s.h.BB, "thread", "stop", id)
+		s.h.Pause(context.Background(), Poll)
+	}
+	last := state()
+	if slices.Contains(finished, last) {
+		return ""
+	}
+	return fmt.Sprintf("A thread still shows as %s after %d stops. Run: %s thread stop %s", last, stops, s.h.BB, id)
 }

@@ -9,9 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/looptender/looptender/tools/networkcut/cut"
@@ -24,6 +22,7 @@ const usage = `usage:
   networkcut cut --minutes N       cut this machine's network for N minutes, 1 to 120 (sudo)
   networkcut stop                  restore the network now (sudo)
   networkcut status                show whether a cut is active (sudo)
+  networkcut allowed               say whether cut would be allowed here, by cut's own checks (sudo)
   networkcut snapshot --step before|during|after --config FILE --looptender FILE --out FILE
   networkcut judge --leg idle|failed-turn|pause|stop --snapshots FILE --runs FILE --report FILE
                    [--cuts FILE] [--lanes N] [--retry-lanes]
@@ -77,6 +76,12 @@ func run(c cut.Cutter, args []string, stdout, stderr io.Writer) int {
 				fmt.Fprintf(stdout, "A cut is active until %s.\n", st.Until.Format(time.RFC3339))
 			} else if err == nil {
 				fmt.Fprintln(stdout, "No cut is active.")
+			}
+		}
+	case "allowed":
+		if err = parse(fs, args[1:]); err == nil {
+			if err = c.Allowed(); err == nil {
+				fmt.Fprintln(stdout, "This machine's network may be cut.")
 			}
 		}
 	case "watch":
@@ -238,7 +243,7 @@ func legs(c cut.Cutter, fs *flag.FlagSet, args []string, stdout, stderr io.Write
 	}
 	host := live.NewHost(c, self, *looptender, *bb, *model)
 	defer host.Close()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := live.Notify(context.Background())
 	defer stop()
 	r := live.Runner{Bench: host, Out: stdout, Dir: *out, Poll: live.Poll, OutsideMachine: *outside}
 	outcomes, err := r.Run(ctx, chosen)

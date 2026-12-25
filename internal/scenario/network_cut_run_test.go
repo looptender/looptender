@@ -98,7 +98,7 @@ func (c *cutRun) Restore() error {
 	return nil
 }
 
-func (c *cutRun) Start() error {
+func (c *cutRun) Start(context.Context) error {
 	w := c.w
 	w.Init("await_user")
 	w.EditConfig(func(loop map[string]any) {
@@ -129,7 +129,7 @@ func (c *cutRun) Start() error {
 	return nil
 }
 
-func (c *cutRun) StartLane(n int) error {
+func (c *cutRun) StartLane(_ context.Context, n int) error {
 	if n < 1 || n > 2 {
 		return errors.New("the rehearsal has two lanes")
 	}

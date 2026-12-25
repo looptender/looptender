@@ -26,6 +26,17 @@ type programs struct {
 	answers  map[string]string
 	virtual  bool
 	spawned  int
+	states   map[string]string
+}
+
+var exampleThreads = []string{"thr_example_parent", "thr_example_lane_one", "thr_example_lane_two"}
+
+func (p *programs) listed(ids []string) string {
+	var rows []string
+	for _, id := range ids {
+		rows = append(rows, `{"id":"`+id+`"}`)
+	}
+	return "[" + strings.Join(rows, ",") + "]"
 }
 
 func (p *programs) Virtual() (bool, error)                        { return p.virtual, nil }
@@ -56,12 +67,16 @@ func (p *programs) exec(_ time.Duration, name string, args ...string) (string, e
 		return `{"id":"proj_example"}`, nil
 	case strings.HasPrefix(call, "bb thread spawn"):
 		p.spawned++
-		return `{"thread":{"id":"` + []string{"thr_example_parent", "thr_example_lane_one", "thr_example_lane_two"}[p.spawned-1] + `"}}`, nil
+		p.states[exampleThreads[p.spawned-1]] = "active"
+		return `{"thread":{"id":"` + exampleThreads[p.spawned-1] + `"}}`, nil
 	case strings.HasPrefix(call, "bb thread show"):
-		return `{"thread":{"status":"active"},"executionOptions":{"model":"` + exampleModel + `"}}`, nil
+		return `{"thread":{"status":"` + p.states[args[2]] + `"},"executionOptions":{"model":"` + exampleModel + `"}}`, nil
+	case strings.HasPrefix(call, "bb thread stop"):
+		p.states[args[2]] = "idle"
 	case strings.HasPrefix(call, "bb thread list --parent-thread"):
-		lanes := []string{`{"id":"thr_example_lane_one"}`, `{"id":"thr_example_lane_two"}`}[:max(0, p.spawned-1)]
-		return "[" + strings.Join(lanes, ",") + "]", nil
+		return p.listed(exampleThreads[min(1, p.spawned):p.spawned]), nil
+	case strings.HasPrefix(call, "bb thread list --project"):
+		return p.listed(exampleThreads[:p.spawned]), nil
 	case strings.HasPrefix(call, "bb thread list"):
 		return `[{"status":"idle"}]`, nil
 	case strings.HasPrefix(call, "bb provider models"):
@@ -77,7 +92,7 @@ func (p *programs) exec(_ time.Duration, name string, args ...string) (string, e
 			p.t.Fatal(err)
 		}
 	case strings.HasPrefix(call, "looptender doctor"):
-		return `{"checks":[{"id":"agent.cli","status":"ok"},{"id":"network.check","status":"ok"}]}`, nil
+		return `{"checks":[{"id":"agent.cli","status":"ok"},{"id":"network.check","status":"ok","message":"The connectivity check reached http://203.0.113.7/ from this process."}]}`, nil
 	case strings.HasPrefix(call, "sudo -n networkcut status"):
 		return "No cut is active.\n", nil
 	}
@@ -106,7 +121,7 @@ func (p *programs) called(prefix string) []string {
 
 func newPrograms(t *testing.T) (*programs, *Host) {
 	t.Helper()
-	p := &programs{t: t, fail: map[string]int{}, answers: map[string]string{}, virtual: true}
+	p := &programs{t: t, fail: map[string]int{}, answers: map[string]string{}, states: map[string]string{}, virtual: true}
 	dir := t.TempDir()
 	allow := filepath.Join(dir, "allow")
 	if err := os.WriteFile(allow, []byte("example\n"), 0o600); err != nil {
@@ -114,7 +129,7 @@ func newPrograms(t *testing.T) (*programs, *Host) {
 	}
 	h := NewHost(cut.Cutter{System: p, Paths: cut.Paths{Allow: allow, Log: filepath.Join(dir, "log.jsonl")}}, "networkcut", "looptender", "bb", exampleModel)
 	h.Exec, h.Attach = p.exec, p.attach
-	h.Getenv = func(string) string { return "" }
+	h.Lookup = func(string) (string, bool) { return "", false }
 	h.Pause = func(context.Context, time.Duration) error { return nil }
 	t.Cleanup(h.Close)
 	return p, h
@@ -124,11 +139,11 @@ func TestTheCommandStartsTheLanesWithProjectAndParentNamed(t *testing.T) {
 	p, h := newPrograms(t)
 	dir := t.TempDir()
 	s := h.Open(All[1], dir)
-	if err := s.Start(); err != nil {
+	if err := s.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	for n := 1; n <= Lanes; n++ {
-		if err := s.StartLane(n); err != nil {
+		if err := s.StartLane(context.Background(), n); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -179,7 +194,7 @@ func TestTheCommandStartsTheLanesWithProjectAndParentNamed(t *testing.T) {
 func TestALegLeftAloneKeepsLaneRetriesOff(t *testing.T) {
 	_, h := newPrograms(t)
 	dir := t.TempDir()
-	if err := h.Open(All[2], dir).Start(); err != nil {
+	if err := h.Open(All[2], dir).Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if config, err := os.ReadFile(filepath.Join(dir, "loop", "looptender.yaml")); err != nil || string(config) != exampleConfig {
@@ -200,6 +215,7 @@ func TestStartStopsOnAnotherModelOrAFailedCheck(t *testing.T) {
 	}{
 		"another model":         {map[string]string{"bb thread show": `{"thread":{"status":"active"},"executionOptions":{"model":"example-larger-model"}}`}, "a thread uses the model example-larger-model, not example-model"},
 		"no connectivity check": {map[string]string{"looptender doctor": `{"checks":[{"id":"network.check","status":"warning"}]}`}, "network.check"},
+		"the check turned off":  {map[string]string{"looptender doctor": `{"checks":[{"id":"network.check","status":"ok","message":"The connectivity check is off; wakes are attempted whatever the network is doing."}]}`}, "is on and reached its target"},
 		"no thread id":          {map[string]string{"bb thread spawn": `{}`}, "BB did not say which thread it started"},
 	}
 	for name, c := range cases {
@@ -207,7 +223,7 @@ func TestStartStopsOnAnotherModelOrAFailedCheck(t *testing.T) {
 			p, h := newPrograms(t)
 			p.answers = c.answers
 			s := h.Open(All[0], t.TempDir())
-			if err := s.Start(); err == nil || !strings.Contains(err.Error(), c.want) {
+			if err := s.Start(context.Background()); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("start: %v", err)
 			}
 			if len(p.called("looptender start")) != 0 {
@@ -221,7 +237,7 @@ func TestStartStopsOnAnotherModelOrAFailedCheck(t *testing.T) {
 func TestCloseSaysWhatAPersonMustStillDo(t *testing.T) {
 	p, h := newPrograms(t)
 	s := h.Open(All[3], t.TempDir())
-	if err := s.Start(); err != nil {
+	if err := s.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	p.fail["looptender daemon-shutdown"] = -1
@@ -230,9 +246,102 @@ func TestCloseSaysWhatAPersonMustStillDo(t *testing.T) {
 	if got := len(p.called("looptender daemon-shutdown")); got != shutdowns {
 		t.Errorf("the supervisor was asked to end %d times, want %d", got, shutdowns)
 	}
-	for _, want := range []string{"The supervisor did not end. Run: looptender daemon-shutdown -c ", "A thread did not accept a stop. Run: bb thread stop thr_example_parent"} {
+	if got := len(p.called("bb thread stop thr_example_parent")); got != stops {
+		t.Errorf("the thread was asked to stop %d times, want %d", got, stops)
+	}
+	for _, want := range []string{"The supervisor did not end. Run: looptender daemon-shutdown -c ", "A thread still shows as active after 3 stops. Run: bb thread stop thr_example_parent"} {
 		if !strings.Contains(left, want) {
 			t.Errorf("lacks %q:\n%s", want, left)
+		}
+	}
+}
+
+func TestCloseStopsEveryThreadThatHasNotFinished(t *testing.T) {
+	p, h := newPrograms(t)
+	s := h.Open(All[1], t.TempDir())
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for n := 1; n <= Lanes; n++ {
+		if err := s.StartLane(context.Background(), n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.states = map[string]string{"thr_example_parent": "error", "thr_example_lane_one": "starting", "thr_example_lane_two": "pending"}
+	if left := s.Close(); len(left) != 0 {
+		t.Fatalf("left for a person: %q", left)
+	}
+	if stopped := p.called("bb thread stop"); !slices.Equal(stopped, []string{"bb thread stop thr_example_lane_one", "bb thread stop thr_example_lane_two"}) {
+		t.Errorf("stopped %q", stopped)
+	}
+
+	p, h = newPrograms(t)
+	s = h.Open(All[0], t.TempDir())
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	p.answers["bb thread show"] = `{}`
+	left := strings.Join(s.Close(), "\n")
+	if len(p.called("bb thread stop thr_example_parent")) != stops || !strings.Contains(left, "A thread still shows as unreadable after 3 stops") {
+		t.Errorf("a thread whose state BB did not show was taken for stopped: %q\n%s", left, strings.Join(p.calls, "\n"))
+	}
+}
+
+func TestCloseFindsAThreadWhoseStartWasNotReported(t *testing.T) {
+	p, h := newPrograms(t)
+	p.fail["bb thread spawn"] = 1
+	s := h.Open(All[0], t.TempDir())
+	if err := s.Start(context.Background()); err == nil {
+		t.Fatal("a failed spawn was accepted")
+	}
+	p.spawned, p.states["thr_example_parent"] = 1, "starting"
+	if left := s.Close(); len(left) != 0 {
+		t.Fatalf("left for a person: %q", left)
+	}
+	if len(p.called("bb thread list --project proj_example --include-hidden --json")) != 1 || len(p.called("bb thread stop thr_example_parent")) != 1 {
+		t.Fatalf("the thread BB started was not found and stopped:\n%s", strings.Join(p.calls, "\n"))
+	}
+
+	p, h = newPrograms(t)
+	p.fail["bb thread spawn"] = 1
+	p.fail["bb thread list --project"] = -1
+	s = h.Open(All[0], t.TempDir())
+	s.Start(context.Background())
+	if left := s.Close(); len(left) != 1 || !strings.Contains(left[0], "BB did not list the threads of the scratch project proj_example") {
+		t.Fatalf("an unlisted project is reported as stopped: %q", left)
+	}
+}
+
+func TestStartChecksForAnInterruptBeforeEachStep(t *testing.T) {
+	for _, after := range []string{"", "bb project create", "bb thread spawn", "looptender doctor"} {
+		p, h := newPrograms(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		real := h.Exec
+		h.Exec = func(d time.Duration, name string, args ...string) (string, error) {
+			out, err := real(d, name, args...)
+			if after != "" && strings.HasPrefix(p.calls[len(p.calls)-1], after) {
+				cancel()
+			}
+			return out, err
+		}
+		if after == "" {
+			cancel()
+		}
+		s := h.Open(All[1], t.TempDir())
+		if err := s.Start(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("after %q: %v", after, err)
+		}
+		if err := s.StartLane(ctx, 1); !errors.Is(err, context.Canceled) {
+			t.Fatalf("after %q: a lane was started: %v", after, err)
+		}
+		cancel()
+		want := map[string][3]int{"": {0, 0, 0}, "bb project create": {1, 0, 0}, "bb thread spawn": {1, 1, 0}, "looptender doctor": {1, 1, 0}}[after]
+		got := [3]int{len(p.called("bb project create")), len(p.called("bb thread spawn")), len(p.called("looptender start"))}
+		if got != want {
+			t.Errorf("after %q: projects, threads and supervisors started %v, want %v", after, got, want)
+		}
+		if left := s.Close(); len(left) != 0 || len(p.called("bb thread stop")) != want[1] {
+			t.Errorf("after %q: left %q, stops %q", after, left, p.called("bb thread stop"))
 		}
 	}
 }
@@ -244,6 +353,20 @@ func TestReadinessNamesEachMissingThingOnce(t *testing.T) {
 	}
 	if !slices.Equal(p.attached, []string{"sudo -v"}) {
 		t.Fatalf("the password is asked for once, after everything else: %q", p.attached)
+	}
+	if len(p.called("sudo -n networkcut allowed")) != 1 {
+		t.Fatalf("readiness did not ask the cut's own check:\n%s", strings.Join(p.calls, "\n"))
+	}
+	h.Close()
+	h.Close()
+	if len(p.called("sudo -k")) != 1 {
+		t.Errorf("the administrator rights were not given up once at the end: %q", p.called("sudo"))
+	}
+
+	p, h = newPrograms(t)
+	p.fail["sudo -n networkcut allowed"] = -1
+	if missing := h.Missing(All); len(missing) != 1 || !strings.Contains(missing[0], "The cut is not allowed on this machine") {
+		t.Fatalf("a machine the cut would refuse is ready: %q", missing)
 	}
 
 	p, h = newPrograms(t)
@@ -266,6 +389,10 @@ func TestReadinessNamesEachMissingThingOnce(t *testing.T) {
 	}
 	if len(p.attached) != 0 {
 		t.Errorf("the password was asked for on a machine that is not ready: %q", p.attached)
+	}
+	h.Close()
+	if len(p.called("sudo")) != 0 {
+		t.Errorf("sudo ran without a password having been asked for: %q", p.called("sudo"))
 	}
 	if only := h.Missing(All[:1]); slices.ContainsFunc(only, func(l string) bool { return strings.Contains(l, "more threads at once") }) {
 		t.Errorf("the idle leg alone needs one thread: %q", only)
@@ -296,9 +423,11 @@ func TestTheHostRefusesAnAgentsSessionAndAnOrdinaryMachine(t *testing.T) {
 		t.Fatal("a person's terminal in a virtual machine was refused")
 	}
 	for _, marker := range Markers {
-		h.Getenv = func(name string) string { return map[string]string{marker: "example"}[name] }
-		if h.Supervised() != marker {
-			t.Errorf("%s was not noticed", marker)
+		for _, value := range []string{"example", ""} {
+			h.Lookup = func(name string) (string, bool) { return value, name == marker }
+			if h.Supervised() != marker {
+				t.Errorf("%s=%q was not noticed", marker, value)
+			}
 		}
 	}
 	p.virtual = false

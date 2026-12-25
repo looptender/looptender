@@ -72,6 +72,7 @@ func TestRunRefusesBeforeItStartsAnything(t *testing.T) {
 		"unexpected argument":           {"run", "--model", "example-model", "extra"},
 		"refused: ":                     {"run", "--model", "example-model", "--out", out},
 		"flag provided but not defined": {"run", "--model", "example-model", "--provider", "example"},
+		"not a virtual machine":         {"allowed"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if code := run(cut.Cutter{System: ordinaryMachine{}}, args, &stdout, &stderr); code != 2 || !strings.Contains(stderr.String(), want) {

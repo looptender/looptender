@@ -32,6 +32,9 @@ type standIn struct {
 	noReply   bool
 	noLanes   bool
 	stuck     int
+	gap       bool
+	cutFails  bool
+	onStart   func()
 	each      func(*standIn)
 	sessions  []*standInLoop
 }
@@ -99,6 +102,9 @@ func (w *standIn) entry(e cut.Entry) {
 func (w *standIn) Cut(limit time.Duration) error {
 	w.offline, w.until = true, w.now.Add(limit)
 	w.entry(cut.Entry{At: w.now, Event: "cut", Until: &w.until})
+	if w.cutFails {
+		return errors.New("the cut could not be recorded")
+	}
 	return nil
 }
 
@@ -111,6 +117,15 @@ func (w *standIn) Restore() error {
 		w.entry(cut.Entry{At: w.now, Event: "restored", By: cut.ByStop})
 	}
 	w.offline = false
+	if w.gap {
+		w.now = w.now.Add(2 * time.Second)
+		for _, s := range w.sessions {
+			if s.started && !s.closed {
+				s.next = w.now.Add(Interval)
+				s.check()
+			}
+		}
+	}
 	return nil
 }
 
@@ -120,7 +135,10 @@ func (w *standIn) Open(leg Leg, dir string) Session {
 	return s
 }
 
-func (s *standInLoop) Start() error {
+func (s *standInLoop) Start(context.Context) error {
+	if s.w.onStart != nil {
+		s.w.onStart()
+	}
 	s.started, s.state, s.next = true, "active", s.w.now.Add(7*time.Second)
 	if !s.leg.WithLanes() {
 		s.turnEnds = s.w.now.Add(10 * time.Second)
@@ -128,7 +146,7 @@ func (s *standInLoop) Start() error {
 	return nil
 }
 
-func (s *standInLoop) StartLane(n int) error {
+func (s *standInLoop) StartLane(_ context.Context, n int) error {
 	if s.w.offline {
 		return errors.New("a lane was started during a cut")
 	}
@@ -457,15 +475,180 @@ func TestStopsThatNeedAPerson(t *testing.T) {
 	}
 }
 
-func TestARestoreThatFailsIsSaidPlainly(t *testing.T) {
+func TestARestoreIsTriedAgainAndWhatIsLeftIsSaid(t *testing.T) {
 	w := newStandIn(t)
-	w.stuck = 2
+	w.stuck = 4
 	outcomes, out, _, err := runLegs(t, w, All[:1], context.Background())
-	if err != nil || outcomes[0].Result != Stopped {
+	if err != nil || outcomes[0].Result != Stopped || len(outcomes[0].Left) != 0 {
 		t.Fatalf("%v %+v", err, outcomes)
 	}
-	if !strings.Contains(out, "THE NETWORK WAS NOT RESTORED by this command") || !strings.Contains(out, "sudo networkcut stop") {
-		t.Fatalf("the person is not told to restore the network:\n%s", out)
+	requireClean(t, w)
+	if !strings.Contains(out, "The network is not back yet (try 3 of 10)") || !strings.Contains(out, "The network is back.") {
+		t.Fatalf("the restore was not tried again:\n%s", out)
+	}
+
+	w = newStandIn(t)
+	w.stuck = 1000
+	outcomes, out, dir, err := runLegs(t, w, All[:2], context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := outcomes[0]
+	if len(o.Left) != 1 || !strings.Contains(o.Left[0], "THE NETWORK WAS NOT RESTORED by this command after 10 tries") || !strings.Contains(o.Left[0], "sudo networkcut stop") {
+		t.Fatalf("the person is not told to restore the network: %+v\n%s", o, out)
+	}
+	if !w.sessions[0].closed {
+		t.Error("the loop and threads were left running because the restore failed")
+	}
+	if strings.Contains(out, "its threads are stopped") {
+		t.Errorf("the run says everything is stopped:\n%s", out)
+	}
+	table, _ := os.ReadFile(filepath.Join(dir, "summary.txt"))
+	if !strings.Contains(string(table), "LEFT FOR YOU: THE NETWORK WAS NOT RESTORED") || outcomes[1].Result != NotRun {
+		t.Errorf("the table does not say what is left:\n%s", table)
+	}
+}
+
+func TestACutThatFailsAfterTakingEffectIsRestored(t *testing.T) {
+	for _, leg := range All[:2] {
+		w := newStandIn(t)
+		w.cutFails = true
+		outcomes, out, _, err := runLegs(t, w, []Leg{leg}, context.Background())
+		if err != nil || outcomes[0].Result != Stopped || !strings.Contains(outcomes[0].Note, "The network was not cut") {
+			t.Fatalf("%v %+v\n%s", err, outcomes, out)
+		}
+		requireClean(t, w)
+	}
+}
+
+func TestAnInterruptStartsNothingMore(t *testing.T) {
+	w := newStandIn(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	w.onStart = cancel
+	outcomes, out, _, err := runLegs(t, w, All[1:3], ctx)
+	if err != nil || outcomes[0].Result != Interrupted || outcomes[1].Result != NotRun {
+		t.Fatalf("%v %+v\n%s", err, outcomes, out)
+	}
+	if len(w.sessions) != 1 || len(w.sessions[0].lanes) != 0 || len(w.log) != 0 {
+		t.Errorf("after the interrupt %d legs and %d lanes were started", len(w.sessions), len(w.sessions[0].lanes))
+	}
+	requireClean(t, w)
+
+	w = newStandIn(t)
+	ctx, cancel = context.WithCancel(context.Background())
+	cancel()
+	outcomes, out, _, err = runLegs(t, w, All, ctx)
+	if err != nil || outcomes[0].Result != Interrupted || outcomes[1].Result != NotRun || ExitCode(outcomes) != 130 {
+		t.Fatalf("%v %+v\n%s", err, outcomes, out)
+	}
+	for _, s := range w.sessions {
+		if s.started {
+			t.Error("a leg was started after the interrupt")
+		}
+	}
+
+	w = newStandIn(t)
+	ctx, cancel = context.WithCancel(context.Background())
+	first := true
+	w.onStart = func() {
+		if !first {
+			t.Error("the second leg was started after the interrupt")
+		}
+		first = false
+	}
+	closing := &closeHook{standIn: w, cancel: cancel}
+	var buf bytes.Buffer
+	r := &Runner{Bench: closing, Out: &buf, Dir: filepath.Join(t.TempDir(), "run"), Poll: Poll}
+	outcomes, err = r.Run(ctx, All[:2])
+	if err != nil || outcomes[0].Result != Pass || outcomes[1].Result != Interrupted || !strings.Contains(outcomes[1].Note, "before this leg started anything") {
+		t.Fatalf("%v %+v\n%s", err, outcomes, &buf)
+	}
+	if len(w.sessions) != 1 {
+		t.Errorf("%d legs were opened", len(w.sessions))
+	}
+}
+
+type closeHook struct {
+	*standIn
+	cancel context.CancelFunc
+}
+
+func (c *closeHook) Open(leg Leg, dir string) Session {
+	return &closing{Session: c.standIn.Open(leg, dir), cancel: c.cancel}
+}
+
+type closing struct {
+	Session
+	cancel context.CancelFunc
+}
+
+func (c *closing) Close() []string {
+	left := c.Session.Close()
+	c.cancel()
+	return left
+}
+
+func TestACheckRecordedWhileTheRestoreRunsIsCounted(t *testing.T) {
+	for _, leg := range []Leg{All[0], All[1], All[3]} {
+		w := newStandIn(t)
+		w.gap = true
+		outcomes, out, _, err := runLegs(t, w, []Leg{leg}, context.Background())
+		if err != nil || outcomes[0].Result != Pass {
+			t.Fatalf("%s: %v %+v\n%s", leg.Name, err, outcomes, out)
+		}
+	}
+}
+
+func TestTheIdleLegStaysInsideOneUTCDay(t *testing.T) {
+	if DayMargin < IdleLimit {
+		t.Fatalf("the margin %s is shorter than the idle leg's limits %s", DayMargin, IdleLimit)
+	}
+	for start, waits := range map[time.Duration]bool{23*time.Hour + 10*time.Minute: false, 23*time.Hour + 20*time.Minute: true, 23*time.Hour + 58*time.Minute: true} {
+		w := newStandIn(t)
+		w.now = time.Date(2030, 3, 4, 0, 0, 0, 0, time.UTC).Add(start)
+		w.noReply = true
+		outcomes, out, _, err := runLegs(t, w, All[:1], context.Background())
+		if err != nil || outcomes[0].Result != Stopped {
+			t.Fatalf("%v %+v\n%s", err, outcomes, out)
+		}
+		if waited := strings.Contains(out, "Waiting for the next one"); waited != waits {
+			t.Errorf("started at %s: waited for the next day: %t, want %t", start, waited, waits)
+		}
+		if day := w.sessions[0].w.now.Day(); !waits && day != 4 {
+			t.Errorf("started at %s: a leg at its limits ended on day %d", start, day)
+		}
+	}
+}
+
+func TestAnEvidenceFolderInsideACheckoutIsRefused(t *testing.T) {
+	repo := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repo, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w := newStandIn(t)
+	var out bytes.Buffer
+	r := &Runner{Bench: w, Out: &out, Dir: filepath.Join(repo, "evidence", "run"), Poll: Poll}
+	outcomes, err := r.Run(context.Background(), All)
+	if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "inside the Git checkout") || outcomes != nil || w.asked || len(w.sessions) != 0 {
+		t.Fatalf("%v %+v, asked %t, %d legs", err, outcomes, w.asked, len(w.sessions))
+	}
+}
+
+type lostTerminal struct{}
+
+func (lostTerminal) Write([]byte) (int, error) { return 0, errors.New("input/output error") }
+
+func TestStepsAreKeptWhenTheTerminalIsGone(t *testing.T) {
+	w := newStandIn(t)
+	dir := filepath.Join(t.TempDir(), "run")
+	r := &Runner{Bench: w, Out: lostTerminal{}, Dir: dir, Poll: Poll}
+	outcomes, err := r.Run(context.Background(), All[:1])
+	if err != nil || outcomes[0].Result != Pass {
+		t.Fatalf("%v %+v", err, outcomes)
+	}
+	steps, err := os.ReadFile(filepath.Join(dir, "idle", "steps.txt"))
+	if err != nil || !strings.Contains(string(steps), "Leg idle: pass") || !strings.Contains(string(steps), "its threads are stopped") {
+		t.Fatalf("%v\n%s", err, steps)
 	}
 }
 
