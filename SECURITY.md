@@ -38,7 +38,7 @@ If you keep Looptender's memory or records in a repository, it writes those file
 - **Remote Studio, off by default.** [Its default setup](docs/studio-remote.md#turn-it-on) embeds Tailscale's library. While it runs, the library contacts Tailscale's coordination service and may pass encrypted traffic through Tailscale's relays. It also uploads its own diagnostic logs to `log.tailscale.com`; in v0.5.0 Looptender does not switch this off and has no setting for it. From v0.6.0, Looptender [switches these uploads off](docs/studio-remote.md#what-the-node-stores-and-sends), so Tailscale support cannot see that node's logs. The library gets the HTTPS certificate from Let's Encrypt, whose certificates are listed in public logs with the machine's tailnet name, which includes this computer's name. With [`--transport serve`](docs/studio-remote.md#using-tailscale-serve-instead), your own Tailscale app makes these connections instead.
 - **GitHub reads.** Some commands and checks read pull requests and CI results through your `gh` login.
 - **No update check.** Neither the menu nor any command checks for a new Looptender release. The provider tools, `bb`, `gh` and other programs it runs can make requests of their own.
-- **Hosted Studio prototype, off by default (from v0.6.0).** It sends a [fixed list of fields](docs/cloud-protocol.md#the-field-list) to the address you give it.
+- **Hosted Studio prototype, off by default (from v0.6.0).** Each push sends a [fixed list of fields](docs/cloud-protocol.md#the-field-list) to the address you give it. Connecting also sends the platform, a public key and, only if you chose to send names, the device's name; turning it off sends one note with the time.
 
 ### What it starts and listens on
 
