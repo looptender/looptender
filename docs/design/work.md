@@ -41,14 +41,18 @@ What each harness can start and message today:
 
 | Harness | Start a coordinator | Start a lane | Send a person's message |
 | --- | --- | --- | --- |
-| BB thread | No. A person creates the thread in BB and adds it to Looptender. Looptender creates a BB thread only for an opted-in `bb.new_thread` handoff. | No. BB lanes are child threads that Looptender observes and never creates. | No. Wakes reach the thread; there is no path for a person's own text. |
-| Claude Code headless | Yes, in two steps: `init` writes a disabled loop and `start` enables it. The first wake starts the session. From v0.6.0, also [from Work](../studio-api.md#starting-a-coordinator-from-work) (fixtures only). | Yes, `lanes spawn` or [from Work](../studio-api.md#starting-a-lane-from-work) (fixtures only). | No. Each wake resumes the saved session exactly, but nothing carries a person's text. |
+| BB thread | No. A person creates the thread in BB and adds it to Looptender. Looptender creates a BB thread only for an opted-in `bb.new_thread` handoff. | No. BB lanes are child threads that Looptender observes and never creates. | No. Wakes reach the thread. |
+| Claude Code headless | Yes, in two steps: `init` writes a disabled loop and `start` enables it. The first wake starts the session. From v0.6.0, also [from Work](../studio-api.md#starting-a-coordinator-from-work) (fixtures only). | Yes, `lanes spawn` or [from Work](../studio-api.md#starting-a-lane-from-work) (fixtures only). | No. Each wake resumes the saved session exactly. |
 | Codex headless | Yes, with `init` and `start`. Not from Work. | From v0.6.0, for a loop that has a Codex route (fixtures only). | No. As Claude Code. |
 | Grok Build (formerly Cursor) headless | First route only (`init --agent cursor`). It cannot be a fallback, and its errors are unclassified. | No. | No. Exact resume exists. |
 | Antigravity (ACP runner) | First route only (`init --agent antigravity`). Permission requests become holds. | No. Planned for slice 3. | No. `session/resume` exists. |
 | Other ACP agents | Not registered. The ACP runner is used only by Antigravity. | No. | No. |
 | Agent defined in configuration | As its definition declares. | No. | No. |
 | Sessionpipe (observed) | No. Observed only. | No. | No, by decision. Answering from a board, phone or panel stays held. |
+
+The last column is about Work. From v0.6.0, `looptender reply` in a terminal
+[carries a person's text](../operations.md#answering-a-waiting-loop) with the
+loop's next wake.
 
 So Studio starts headless Claude Code and Codex lanes, and headless Claude Code
 coordinators. It starts nothing in BB, and no coordinator on Codex, Grok Build
