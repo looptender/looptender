@@ -78,6 +78,17 @@ What a warning does not know:
 
 An `ok` means the setting is there. Neither program was asked what it allows. To add a permission, see [let a headless agent edit files](setup.md#let-a-headless-agent-edit-files).
 
+## Task files outside the project (unreleased)
+
+A headless Claude Code turn refuses to read a file outside its working directory unless a rule allows it. When a loop shares a goal, `agent.<target>.task_access` says whether a Claude Code route's agent gets its task.
+
+| Status | When |
+| --- | --- |
+| `ok` | The task text is in the prompt file, so it is sent with every turn |
+| `warning` | The goal names an existing file outside the project that no rule allows; or the task text in the prompt file and in the task file differ |
+
+There is no check when every file the goal names is in the project or allowed by a rule, when a reference is not an absolute path to a file, or when the route passes `--settings` or `--add-dir` or uses the `auto` or `bypassPermissions` mode. The rules read are the same as for [the allow-list](#allow-list-for-looptender-commands-unreleased). Of file rules, only `Read` and the exact rule setup writes are recognised.
+
 ## Codex and `looptender complete` (unreleased)
 
 `agent.<target>.completion` says whether a Codex route's agent can mark the loop complete. Codex's sandbox refuses the loop's state folder, so the agent can only leave a [completion request](native-lanes.md#a-codex-loop-says-it-is-finished-unreleased), and only where the sandbox lets it write one.
@@ -94,17 +105,17 @@ There is no check for `sandbox: danger-full-access`. After a warning, a person c
 
 A wake policy tells the agent to run looptender by the program's path, for example `/opt/example/bin/looptender complete -c ...`. A Claude Code rule for the bare name, `Bash(looptender:*)`, does not match that, so the command can be refused. If `complete` is refused, a finished loop keeps sending turns. For each headless Claude Code route, `agent.<target>.allow_list` compares two sets of rules with the commands in the wake policy (`complete`, `await-user` and `cortex recall`): `--allowedTools` and `--disallowedTools` in the route's `extra_args`, and the allow, ask and deny rules in the `settings.json` of the account folder the route names.
 
-For a coordinator the fix names one rule for every looptender command, as `init --role coordinator` writes; for any other loop it names one rule for each missing command. A loop counts as a coordinator here when its configuration has `lanes_own_folders_only: true` or its native lanes are on.
+For a coordinator the fix names one rule for every looptender command, as `init --role coordinator` writes; for any other loop it names one exact rule for each missing command, as `init` writes when a person [allows it](setup.md#let-a-headless-agent-edit-files). `cortex recall` counts for such a loop only when it has a project memory directory. A loop counts as a coordinator here when its configuration has `lanes_own_folders_only: true` or its native lanes are on.
 
 | Status | When |
 | --- | --- |
-| `ok` | Every command is covered, or the permission mode is `bypassPermissions` |
+| `ok` | Every command the loop needs is covered, or the permission mode is `bypassPermissions` |
 | `warning` | A command is not covered, or a deny rule, or an ask rule in the account folder, refuses it. The fix names the rule a person can add |
 | `unavailable` | It could not be checked: an entry that might apply has a form looptender does not understand, the prompt does not hold the generated wake policy, the mode is `auto`, the route passes `--settings`, or the system is Windows |
 
 It reads the rule forms in [Claude Code's permission documentation](https://code.claude.com/docs/en/permissions): `Bash`, `Bash(command)`, a `*` anywhere, and `:*` at the end. An entry with a backslash, `$` or `~`, or with quotes that do not match the command as written, is not guessed at when it could name the program.
 
-Limits: the rules are compared as text and Claude Code is not asked. Its documentation does not say how quotes in a command are treated, so a rule counts when it matches the command with or without the quotes around the path. Project and managed settings can hold rules too and are not read, nor are the default login's settings when the route names no account folder, so a warning can be wrong when the rule is there. The check only informs: it never changes an allow-list, a permission, `PATH` or the configuration, and it does not change doctor's exit status.
+Limits: the rules are compared as text and Claude Code is not asked. A rule counts when it matches the command with the quotes around the paths, or without them when the paths have no space. Claude Code 2.1.354 matched both forms for the program's path, and refused the unquoted form for a path with a space. Project and managed settings can hold rules too and are not read, nor are the default login's settings when the route names no account folder, so a warning can be wrong when the rule is there. The check only informs: it never changes an allow-list, a permission, `PATH` or the configuration, and it does not change doctor's exit status.
 
 ## Grok Build diagnostics
 
@@ -203,7 +214,7 @@ For primary and enabled fallback headless agents, doctor runs the provider's sta
 
 These checks report local provider status, not server validation, subscription identity, available quota, or model access. They do not sign in, sign out, or make model requests. Account identifiers, emails, org names/IDs, subscription types, tokens, paths returned by providers, unrecognized values, and raw output are withheld. Doctor does not open credential files itself. The provider may perform its own ordinary CLI housekeeping.
 
-`--offline` skips these commands. BB-managed provider authentication remains unavailable. A headless target with `extra_args` also has an unavailable login check: arbitrary turn arguments can override authentication settings, and doctor does not replay them. Disabled fallback agents are not queried. The doctor's inherited environment may differ from an external scheduler's; run diagnostics in that scheduler's context when checking its account selection.
+`--offline` skips these commands. BB-managed provider authentication remains unavailable. A headless target with `extra_args` also has an unavailable login check, except a Claude Code route whose `extra_args` holds only `--allowedTools` rules (unreleased): arbitrary turn arguments can override authentication settings, and doctor does not replay them. Disabled fallback agents are not queried. The doctor's inherited environment may differ from an external scheduler's; run diagnostics in that scheduler's context when checking its account selection.
 
 ## Route billing
 

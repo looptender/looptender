@@ -109,7 +109,8 @@ func TestDoctorAllowListChecksATaskLoopToo(t *testing.T) {
 		t.Skip("the rule form for a Windows path is reported as unchecked")
 	}
 	got := allowListCheck(t, allowListFixture(t, false, "acceptEdits", nil))
-	rules := "Bash(" + exampleLooptender + " complete:*),Bash(" + exampleLooptender + " await-user:*),Bash(" + exampleLooptender + " cortex recall:*)"
+	const quoted, tail = "Bash('" + exampleLooptender + "' ", " -c '/opt/example/loop/looptender.yaml' --note "
+	rules := quoted + "complete" + tail + "'Task completed and verified')," + quoted + "await-user" + tail + "'Human input required; see the conversation')"
 	if got == nil || got.Status != "warning" || !strings.HasPrefix(got.Message, "This route's") || !strings.Contains(got.Message, "keeps sending turns") || !strings.Contains(got.Fix, rules) {
 		t.Fatalf("got %+v", got)
 	}
@@ -122,6 +123,36 @@ func TestDoctorAllowListChecksATaskLoopToo(t *testing.T) {
 	}
 	if got := allowListCheck(t, f); got == nil || !strings.HasPrefix(got.Message, "This coordinator's") {
 		t.Fatalf("a loop with native lanes on is not called a coordinator: %+v", got)
+	}
+}
+
+func TestDoctorAllowListComparesQuotesAndConfiguration(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the rule form for a Windows path is reported as unchecked")
+	}
+	const cfgPath, other = "/opt/example loop/looptender.yaml", "/opt/other loop/looptender.yaml"
+	exact := func(program, cfgPath string) []string {
+		return bashRules(policyCommandLines(prompt.PolicyHead("'"+program+"'", "'"+cfgPath+"'"), "'"+program+"'"))
+	}
+	for _, c := range []struct {
+		name, program string
+		rules         []string
+		want          string
+	}{
+		{"exact", exampleLooptender, exact(exampleLooptender, cfgPath), "ok"},
+		{"exact, a space in the program's path", "/opt/example tools/looptender", exact("/opt/example tools/looptender", cfgPath), "ok"},
+		{"unquoted", exampleLooptender, []string{"Bash(" + exampleLooptender + " complete:*)", "Bash(" + exampleLooptender + " await-user:*)"}, "ok"},
+		{"unquoted, a space in the program's path", "/opt/example tools/looptender", []string{"Bash(/opt/example tools/looptender complete:*)", "Bash(/opt/example tools/looptender await-user:*)"}, "warning"},
+		{"another loop's configuration", exampleLooptender, exact(exampleLooptender, other), "unavailable"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := allowListFixture(t, false, "acceptEdits", append([]string{"--allowedTools"}, c.rules...))
+			f.loop["prompt"] = prompt.GeneratedPrompt("'"+c.program+"'", "'"+cfgPath+"'", "Finish the fictional example task.")
+			f.save(t)
+			if got := allowListCheck(t, f); got == nil || got.Status != c.want {
+				t.Errorf("got %+v, want %s", got, c.want)
+			}
+		})
 	}
 }
 

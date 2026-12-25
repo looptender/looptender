@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
@@ -78,6 +79,11 @@ func doctorAllowList(r *doctorReport, id string, a config.Agent, l config.Loop) 
 		r.add(check, "ok", "The allow rules in the account folder's settings.json and "+subject+"'s --allowedTools cover the looptender commands in its wake policy: "+strings.Join(covered, ", ")+". The rules were compared as text; Claude Code was not asked.", "")
 		return
 	}
+	recallOptional := !coordinator && !recallNeeded(l)
+	if recallOptional && slices.Contains(covered, "complete") && slices.Contains(covered, "await-user") {
+		r.add(check, "ok", capital+"'s allow rules cover the looptender commands this loop needs: complete, await-user. They do not cover `"+recallCommand+"`, which this loop has no project memory for. The rules were compared as text; Claude Code was not asked.", "")
+		return
+	}
 	switch {
 	case unread > 0:
 		unchecked(unreadRules(unread, "--allowedTools"))
@@ -92,20 +98,39 @@ func doctorAllowList(r *doctorReport, id string, a config.Agent, l config.Loop) 
 		unchecked("the route passes --settings, whose rules are not read")
 		return
 	}
-	var missing []string
+	var missing, rules []string
 	for _, c := range commands {
-		if !slices.Contains(covered, c.name) {
+		if !slices.Contains(covered, c.name) && (c.name != recallCommand || !recallOptional) {
 			missing = append(missing, c.name)
+			rules = append(rules, c.rule())
 		}
 	}
 	fix := "Looptender changes no permission. To allow them, a person adds Bash(" + program + ":*) to the route's --allowedTools, the rule init --role coordinator writes."
 	if !coordinator {
-		fix = "Looptender changes no permission. To allow them, a person adds " + strings.Join(completionRules(program, missing), ",") + " to the route's --allowedTools, which goes in claude.extra_args, or to permissions.allow in the account folder's settings.json."
+		fix = "Looptender changes no permission. To allow them, a person adds " + strings.Join(rules, ",") + " to the route's --allowedTools, which goes in claude.extra_args, or to permissions.allow in the account folder's settings.json."
 	}
-	if problem := nativelane.ClaudeRulePathProblem(program, runtime.GOOS); problem != "" {
+	pathProblem := nativelane.ClaudeCommandPathProblem
+	if coordinator {
+		pathProblem = nativelane.ClaudeRulePathProblem
+	}
+	if problem := pathProblem(program, runtime.GOOS); problem != "" {
 		fix = "Looptender changes no permission. The program's path " + problem + ", so run looptender from a path without them, then allow that path."
 	}
 	r.add(check, "warning", capital+"'s --allowedTools does not cover looptender commands its wake policy tells it to run as "+program+": "+strings.Join(missing, ", ")+". Claude Code can refuse them; a rule for the bare name does not match a command given by path."+consequence+" "+account.note, fix)
+}
+
+const recallCommand = "cortex recall"
+
+func recallNeeded(l config.Loop) bool {
+	p := prompt.ObserveSharedPointers(l)
+	return p.MemoryDir != "" || p.MemoryDirUnusable != ""
+}
+
+func (c wakeCommand) rule() string {
+	if c.name == recallCommand {
+		return "Bash(" + c.texts[0] + " *)"
+	}
+	return "Bash(" + c.texts[0] + ")"
 }
 
 func coordinatesLanes(l config.Loop) bool {
@@ -141,22 +166,22 @@ func wakePolicyCommands(l config.Loop) (program string, commands []wakeCommand, 
 		head = prompt.PolicyHead(m.Prefix, m.ConfigPath)
 	}
 	add := func(name, rest string) {
-		commands = append(commands, wakeCommand{name, []string{
-			m.Prefix + rest,
-			program + rest,
-			program + strings.ReplaceAll(rest, m.ConfigPath, strings.Trim(m.ConfigPath, "'")),
-		}})
-	}
-	for _, line := range strings.Split(head, "\n") {
-		rest, ok := strings.CutPrefix(line, m.Prefix+" ")
-		if !ok {
-			continue
+		texts := []string{m.Prefix + rest}
+		if !strings.ContainsFunc(program, unicode.IsSpace) {
+			texts = append(texts, program+rest)
+			if !strings.ContainsFunc(m.ConfigPath, unicode.IsSpace) {
+				texts = append(texts, program+strings.ReplaceAll(rest, m.ConfigPath, strings.Trim(m.ConfigPath, "'")))
+			}
 		}
-		name, _, _ := strings.Cut(rest, " ")
-		add(name, " "+rest)
+		commands = append(commands, wakeCommand{name, texts})
+	}
+	for _, line := range policyCommandLines(head, m.Prefix) {
+		rest := strings.TrimPrefix(line, m.Prefix)
+		name, _, _ := strings.Cut(strings.TrimSpace(rest), " ")
+		add(name, rest)
 	}
 	if strings.Contains(head, "run cortex recall with the command prefix") {
-		add("cortex recall", " cortex recall -c "+m.ConfigPath)
+		add(recallCommand, " cortex recall -c "+m.ConfigPath)
 	}
 	if len(commands) == 0 {
 		return "", nil, "no looptender command was found in the wake policy"
