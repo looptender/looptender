@@ -24,7 +24,7 @@ If you keep Looptender's memory or records in a repository, it writes those file
 - Its own configuration, state and records, in its own directories or the ones you name.
 - [Cortex](docs/project-work.md) project memory. `cortex link` replaces a Claude Code memory folder with a link to it and keeps a backup of a folder that held files.
 - Account folders made by [`accounts connect`](docs/accounts.md#connect-a-subscription-from-a-terminal). For Codex, it writes one setting there before the provider's sign-in.
-- While the [account router](docs/design/router.md#the-boundary-with-its-evidence) is on, a pointer in Claude Code's `settings.json` or a profile file in a Codex home. Turning it off restores what was there when nothing else changed the file since. In a `settings.json` you edited meanwhile, it removes only its own keys. If the pointer itself was changed, or the Codex profile was edited, it leaves the file as it is and does not say so.
+- While the [account router](docs/design/router.md#the-boundary-with-its-evidence) is on, a pointer in Claude Code's `settings.json` or a profile file in a Codex home. Turning it off restores what was there when nothing else changed the file since. In a `settings.json` you edited meanwhile, it removes only its own keys. If the pointer itself was changed, or the Codex profile was edited, it leaves the file as it is and names that file, so that you can check it.
 - Service files for launchd or systemd, when a service is installed.
 - [Personal skill files](docs/studio-api.md#personal-skill-documents) you create or edit in Studio, after a review (from v0.6.0).
 

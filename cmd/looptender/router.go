@@ -642,6 +642,7 @@ func routerOffCommand(e env, args []string) int {
 	}
 
 	var failed int
+	var left []string
 	codexProfiles := 0
 	for path, entry := range ps.Entries {
 		if entry.Record.Kind == pointer.KindCodex {
@@ -652,6 +653,12 @@ func routerOffCommand(e env, args []string) int {
 			if errors.Is(err, pointer.ErrChanged) {
 				_ = ps.Clients.Rotate(entry.ClientID)
 				delete(ps.Entries, path)
+				if _, statErr := os.Lstat(entry.Path); statErr == nil {
+					left = append(left, entry.Path)
+					if entry.Record.Kind == pointer.KindCodex {
+						codexProfiles--
+					}
+				}
 				continue
 			}
 			failed++
@@ -682,6 +689,10 @@ func routerOffCommand(e env, args []string) int {
 		return exitFailed
 	}
 	fmt.Fprintln(e.stdout, "router: off")
+	sort.Strings(left)
+	for _, path := range left {
+		fmt.Fprintf(e.stdout, "Changed since the router wrote it, so left as it is: %s\nCheck that file yourself: it may still name the router's address.\n", path)
+	}
 	if codexProfiles > 0 {
 		fmt.Fprintf(e.stdout, "Codex launches that still pass -p %s no longer find its profile. Remove -p %s and %s from them, headless loops' extra_args and env included.\n", pointer.CodexProfile, pointer.CodexProfile, pointer.CodexTrustEnv)
 	}
