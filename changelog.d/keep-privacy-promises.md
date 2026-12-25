@@ -2,3 +2,4 @@
 - Ask refuses a question, and says why, when it cannot read its usage record. Before, an unreadable `ask/usage.json` started the day's count again from zero.
 - After connecting an account, `accounts connect` and Studio's review say that usage updates are on by default and how to pause them. They used to call automatic updates a separate opt-in, which has not been true since usage was kept current by default.
 - `looptender router off` names each settings file or Codex profile it left as it is because something else changed it since the router wrote it. It used to print only `router: off`.
+- The remote audit also records a request refused while sign-in is paused after repeated failures, a refused read of approvals or away mode, and a confirmation that could not begin. When a record cannot be written, `looptender studio remote status` says how many were lost since serving started and when the latest was; before, such a record was dropped without a notice.

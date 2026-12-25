@@ -96,6 +96,8 @@ type remoteStatusOut struct {
 	LoginURL  string   `json:"login_url,omitempty"`
 	Devices   int      `json:"devices"`
 	Locked    string   `json:"sign_in_paused_until,omitempty"`
+	AuditLost int      `json:"audit_records_not_written,omitempty"`
+	AuditAt   string   `json:"audit_last_not_written_at,omitempty"`
 	Tailscale *struct {
 		Installed bool   `json:"installed"`
 		Running   bool   `json:"running"`
@@ -127,6 +129,7 @@ func remoteStatusCommand(e env, dir string, args []string) int {
 	var live remoteSocketReply
 	if remoteAsk(e.ctx, dir, remoteSocketRequest{Op: "status"}, &live) == nil {
 		out.Serving, out.Node, out.LoginURL, out.Locked = true, live.Node, live.LoginURL, live.Locked
+		out.AuditLost, out.AuditAt = live.AuditLost, live.AuditAt
 		if live.Host != "" {
 			out.Host = live.Host
 		}
@@ -162,6 +165,9 @@ func remoteStatusCommand(e env, dir string, args []string) int {
 	}
 	if out.Locked != "" {
 		fmt.Fprintf(e.stdout, "remote sign-in is paused after repeated failures until %s\n", out.Locked)
+	}
+	if out.AuditLost > 0 {
+		fmt.Fprintf(e.stdout, "remote audit: %d record(s) could not be written since serving started, the latest at %s; check that remote-audit.jsonl in Looptender's remote directory can be written\n", out.AuditLost, out.AuditAt)
 	}
 	if t := out.Tailscale; t != nil && out.Enabled && t.Running {
 		fmt.Fprintf(e.stdout, "then run: tailscale serve --bg --https=443 http://127.0.0.1:%d\n", remotePortOf(st))
@@ -400,6 +406,8 @@ type remoteSocketReply struct {
 	Node       string `json:"node,omitempty"`
 	LoginURL   string `json:"login_url,omitempty"`
 	Locked     string `json:"locked,omitempty"`
+	AuditLost  int    `json:"audit_lost,omitempty"`
+	AuditAt    string `json:"audit_at,omitempty"`
 	Link       string `json:"link,omitempty"`
 	Name       string `json:"name,omitempty"`
 	Synced     bool   `json:"synced,omitempty"`
@@ -469,6 +477,9 @@ func (l *remoteLive) answer(ctx context.Context, q remoteSocketRequest) remoteSo
 		if svc != nil {
 			if t := svc.LockedUntil(); t.After(l.now()) {
 				r.Locked = t.UTC().Format(time.RFC3339)
+			}
+			if n, at := svc.AuditFailures(); n > 0 {
+				r.AuditLost, r.AuditAt = n, at.Format(time.RFC3339)
 			}
 		}
 		return r

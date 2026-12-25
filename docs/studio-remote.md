@@ -110,10 +110,13 @@ looptender studio remote forget
 revokes every paired device. You can remove the node in your tailnet's admin
 console at any time too.
 
-Remote actions are recorded, refusals included, with these exceptions. Not recorded: a request refused while sign-in is
-locked after repeated failures, a refused read of approvals or away mode, and
-a confirmation that could not begin. A record that cannot be written is
-dropped without a notice. Each record is one JSON line in `remote-audit.jsonl`
+Every remote action is recorded, refusals included: also a request refused
+while sign-in is paused after repeated failures, a refused read of approvals
+or away mode, and a confirmation that could not begin. If a record cannot be
+written, the action is not undone; `studio remote status` then says how many
+records were lost since serving started and when the latest was. In v0.6.0
+and earlier those three refusals were not recorded, and a record that could
+not be written was dropped without a notice. Each record is one JSON line in `remote-audit.jsonl`
 in Looptender's private `remote` directory: the time, the device, the tailnet
 login, the action and loop, the outcome and, for a refusal, the reason. Pairing,
 sign-in, revoking and confirming also record a short hash that identifies the

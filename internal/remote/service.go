@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
@@ -83,6 +84,9 @@ type Service struct {
 	challenges  map[string]*challenge
 	sessions    map[string]*Session
 	lockedUntil time.Time
+
+	auditFailed   atomic.Int64
+	auditFailedAt atomic.Int64
 }
 
 type pairing struct {
@@ -169,7 +173,18 @@ func (s *Service) Host() string { return s.settings.Host }
 
 func (s *Service) record(e AuditEntry) {
 	e.Time = s.now()
-	_ = s.audit.Append(e)
+	if s.audit.Append(e) != nil {
+		s.auditFailed.Add(1)
+		s.auditFailedAt.Store(e.Time.UnixNano())
+	}
+}
+
+func (s *Service) AuditFailures() (int, time.Time) {
+	n := int(s.auditFailed.Load())
+	if n == 0 {
+		return 0, time.Time{}
+	}
+	return n, time.Unix(0, s.auditFailedAt.Load()).UTC()
 }
 
 func (s *Service) token(n int) (string, error) {
@@ -447,6 +462,7 @@ func (s *Service) check(p Peer, count bool) error {
 	locked := now.Before(s.lockedUntil)
 	s.mu.Unlock()
 	if locked {
+		s.record(AuditEntry{Action: "connect", Login: p.Login, Outcome: "refused", Reason: ErrLockedOut.Error()})
 		return ErrLockedOut
 	}
 	if count && (!s.limits.allow("login:"+p.Login, signInWindow, now) || !s.limits.allow("addr:"+p.Addr, signInWindow, now)) {
@@ -640,6 +656,20 @@ func confirmChallenge(nonce []byte, session, binding string) []byte {
 }
 
 func (s *Service) ConfirmBegin(sessionID string, p Peer, digest, loop, action string) (string, *protocol.CredentialAssertion, error) {
+	id, assertion, err := s.confirmBegin(sessionID, p, digest, loop, action)
+	if err != nil {
+		s.mu.Lock()
+		var deviceID string
+		if ss, ok := s.sessions[sessionID]; ok {
+			deviceID = ss.DeviceID
+		}
+		s.mu.Unlock()
+		s.record(AuditEntry{Action: "confirm " + action, Device: s.DeviceName(deviceID), Login: p.Login, Loop: loop, Outcome: "refused", Reason: err.Error()})
+	}
+	return id, assertion, err
+}
+
+func (s *Service) confirmBegin(sessionID string, p Peer, digest, loop, action string) (string, *protocol.CredentialAssertion, error) {
 	if NeedFor(action) != NeedPasskey {
 		return "", nil, fmt.Errorf("%q does not take a passkey check here", action)
 	}
