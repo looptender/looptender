@@ -1736,7 +1736,7 @@ What it does, in order:
    `config.toml`, so the login is kept in that directory's `auth.json`.
 2. It runs the provider's own sign-in in that directory (`claude auth login`,
    or Codex's sign-in). You finish it in your browser. looptender does not see,
-   ask for or copy the login. For Codex it prints the provider's sign-in
+   ask for or copy the login. It prints the provider's sign-in
    address in case no browser opens.
 3. It asks the provider's tool whether the sign-in worked.
 4. It adds the directory to the catalog under your label, as an
@@ -1797,8 +1797,9 @@ What it does, in order:
   the sign-in has to reach the provider from your network. No token variable
   is passed.
 - **If no browser opens:** for Codex the command prints the provider's sign-in
-  address. For Claude Code it does not read the tool's output, so it tells you
-  at the start to press Ctrl-C after a minute. It then keeps the private
+  address. For Claude Code it reads the tool's output, up to 64 KiB, only to
+  find the sign-in address and print it, and keeps nothing else from it. It
+  also tells you at the start to press Ctrl-C after a minute. It then keeps the private
   directory and prints the two commands that finish by hand: the provider's
   sign-in in that directory, and `accounts add` for it.
 - **If the sign-in fails, is cancelled or takes longer than ten minutes:**
