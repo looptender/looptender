@@ -33,11 +33,11 @@ func (j ClaudeCLI) Judge(ctx context.Context, system, prompt string, budgetUSD f
 	if err != nil {
 		return Reply{}, errors.New("claude is not on PATH")
 	}
-	work, err := os.MkdirTemp("", "looptender-turn-audit-")
+	own, err := newCallFolder(system)
 	if err != nil {
 		return Reply{}, err
 	}
-	defer os.RemoveAll(work)
+	defer own.remove()
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "-p",
@@ -48,16 +48,16 @@ func (j ClaudeCLI) Judge(ctx context.Context, system, prompt string, budgetUSD f
 		"--setting-sources", "",
 		"--strict-mcp-config",
 		"--max-budget-usd", strconv.FormatFloat(budgetUSD, 'f', 4, 64),
-		"--system-prompt", system,
+		"--system-prompt-file", own.instructions,
 	)
-	cmd.Dir = work
+	cmd.Dir = own.work
 	cmd.Env = SubscriptionOnlyEnv(os.Environ())
 	cmd.Stdin = strings.NewReader(prompt)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = io.Discard
 	winbatch.Quote(cmd)
-	runErr := cmd.Run()
+	runErr := runTree(cmd)
 	if errors.Is(runErr, winbatch.ErrUnsafe) {
 		return Reply{}, runErr
 	}

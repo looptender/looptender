@@ -66,6 +66,9 @@ func TestTheAuditInstructsAnNpmProgram(t *testing.T) {
 				if call.Files[file] != system || call.Stdin != npmAuditTurns {
 					t.Errorf("instructions %q, input %q", call.Files[file], call.Stdin)
 				}
+				if filepath.Base(call.Folder) != "work" || filepath.Base(filepath.Dir(call.Folder)) != filepath.Base(filepath.Dir(file)) {
+					t.Errorf("started in %q with instructions in %q", call.Folder, file)
+				}
 				wantNothingLeft(t, temp)
 			})
 		}
