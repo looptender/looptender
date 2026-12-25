@@ -40,14 +40,9 @@ func TestMain(m *testing.M) {
 		}
 	}
 	guard := testhome.Isolate()
-	dir, err := os.MkdirTemp("", "keepgoing-scenario-build-")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
-	}
+	dir := guard.Folder("keepgoing-scenario-build-")
 	buildScratch = dir
 	code := func() int {
-		defer os.RemoveAll(dir)
 		keepgoingBin = os.Getenv("KEEPGOING_TEST_BINARY")
 		if keepgoingBin == "" {
 			built, err := testexec.NewDir(filepath.Join(dir, "built"))

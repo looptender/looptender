@@ -37,10 +37,7 @@ func TestMain(m *testing.M) {
 	}
 	guard := testhome.Isolate()
 	os.Setenv(envvar.NetProbe.Name(), "exit 0")
-	switchDir, err := os.MkdirTemp("", "timing-switch-")
-	if err != nil {
-		panic(err)
-	}
+	switchDir := guard.Folder("timing-switch-")
 	config.TimingSwitchPath = func() (string, error) { return filepath.Join(switchDir, config.TimingSwitchFileName), nil }
 	config.EffortCeilingPath = func() (string, error) { return filepath.Join(switchDir, config.EffortCeilingFileName), nil }
 	config.MeteredApprovalsPath = func() (string, error) { return filepath.Join(switchDir, config.MeteredApprovalsFileName), nil }
@@ -52,10 +49,7 @@ func TestMain(m *testing.M) {
 	studioRouteAddListModels = func(context.Context, string) ([]bbModel, error) { return nil, os.ErrNotExist }
 	routerLiveStatus = func(context.Context) routerLive { return routerLive{} }
 	bbLoginSettings = func([]bbThreadRef, time.Time, bool) map[string]accountuse.BBSettings { return nil }
-	private, err := os.MkdirTemp("", "keepgoing-test-user")
-	if err != nil {
-		panic(err)
-	}
+	private := guard.Folder("keepgoing-test-user")
 	os.Setenv(registryDirEnv, filepath.Join(private, "registry"))
 	awayDir = func() (string, error) { return filepath.Join(private, "away"), nil }
 	awayTelegramDir = func() (string, error) { return filepath.Join(private, "telegram"), nil }
@@ -97,10 +91,7 @@ func TestMain(m *testing.M) {
 	coordinatorProfileByPerson = enrollByPerson
 	code := m.Run()
 	panelTestCleanup()
-	code = guard.Finish(code)
-	os.RemoveAll(private)
-	os.RemoveAll(switchDir)
-	os.Exit(code)
+	os.Exit(guard.Finish(code))
 }
 
 var productionAgreementByPerson func() bool
