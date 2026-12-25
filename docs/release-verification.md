@@ -44,6 +44,14 @@ This is one run. The [last v0.5.0 rehearsal](#v050-release-preparation) took 22 
 
 The rollback check in CI could also fail on a busy runner. In [one run](https://github.com/looptender/looptender/actions/runs/51603697054/job/159498646403) the load was 8.3 on 4 cores, so v0.5.0 deferred the wake the test expected. The check and the upgrade proof now turn load admission off in their scratch homes. The proof was then repeated on macOS arm64 with a build of the checkout: 107 checks passed.
 
+**Repeated on the release files, 2026-12-25 (UTC).** The source is `bccdb999`, the last v0.6.0 pull request ([#1540](https://github.com/looptender/looptender/pull/1540)) with everything on `main` up to [#1548](https://github.com/looptender/looptender/pull/1548). Its files are the same as after merging `main` at `8a458507`. Only this record and the plan changed after it. The archives carry the version `v0.0.0-rehearsal.bccdb999c6db`. Nothing was tagged, published, signed or installed.
+
+- **The workflow's test run**, with the limits `release.yml` has now: [every step passed](https://github.com/looptender/looptender/actions/runs/51735896685/job/159935371766) in 17 min 59 s of 50 minutes. `go test ./...` took 14 min 45 s, with `cmd/looptender` at 722.2 s and `internal/scenario` at 446.2 s, of 1,800 s each.
+- **Archives**, built on macOS arm64 with Go 1.27.5: all six checksums matched, each archive held six files, both Windows ZIPs passed their integrity check, and both macOS executables need macOS 13.0. The macOS arm64 executable has SHA-256 `8ad3fbaa…7dc5e8`. The macOS and Linux executables built on a Linux runner were byte-identical to the local ones.
+- **Smoke scripts** on macOS arm64: `smoke-release.py`, `smoke-memory-package.py --archives` and `smoke-recovery.py --include-cursor` passed. The CI job passed the same three on Linux amd64, without `--include-cursor`.
+- **Upgrade from the published v0.5.0 and back**, with the archives' executables: 107 checks passed and none failed on macOS arm64, and the same on [Linux amd64](https://github.com/looptender/looptender/actions/runs/51735896685/job/159935372196). State format 12 and incident journal schema 15.
+- **One failed try, caused by where it ran.** On macOS, a first proof under `/private/tmp` failed 4 of its 107 checks. All four follow from one refusal: a daemon does not adopt a build when other users can write to a directory of its launch path. From a private folder, the same executable passed all 107. Run the proof from a folder only you can write to.
+
 **Not run.** Signing and publishing, a tag push, the macOS amd64, Linux arm64 and Windows executables, any install, a service, and every live or person's step.
 
 ## v0.5.0 to main: upgrade and rollback
