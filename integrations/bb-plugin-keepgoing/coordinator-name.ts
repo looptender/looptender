@@ -171,13 +171,16 @@ export function proposeSuccessor(predecessor: { loop: string; displayName?: stri
   const parsed = parseCoordinatorName(predecessor.displayName);
   if (!parsed) return undefined;
   const taken = new Set([...loops.map(l => l.loop), predecessor.loop]);
+  const name = coordinatorName(parsed.project, provider || parsed.provider, parsed.number);
   const stem = predecessor.loop.replace(/-r\d+$/, "");
   const role = stem.match(/^(.*?)(-coordinator(?:-\d+)?)$/);
+  const project = slugOf(parsed.project);
+  if (!role && project) return { name, id: coordinatorId(project, parsed.number, taken) };
   const base = role ? role[1]! : stem;
   const kept = role ? role[2]! : "";
   for (let run = 2; run < 1000; run++) {
     const id = joinId(base, `${kept}-r${run}`);
-    if (!taken.has(id)) return { name: coordinatorName(parsed.project, provider || parsed.provider, parsed.number), id };
+    if (!taken.has(id)) return { name, id };
   }
   return undefined;
 }

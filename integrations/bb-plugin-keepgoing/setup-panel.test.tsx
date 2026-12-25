@@ -432,7 +432,7 @@ test("focus rings and error text meet the contrast the form needs in both themes
   assert.match(css, /\.kgs-chip\{min-height:44px !important/);
 });
 
-test("slugFromTitle, providerSlugToken, and slugFromPredecessor derive clean provider-aware slugs and enforce 64-char ceiling", async () => {
+test("slugFromTitle, providerSlugToken, and slugFromPredecessor derive loop IDs with no provider or model word and enforce 64-char ceiling", async () => {
   const { providerSlugToken, slugFromTitle, slugFromPredecessor } = await import("./setup-contract.ts");
   assert.equal(slugFromTitle("Fix auth token refresh (Claude 4)", "thr_example"), "fix-auth-token-refresh");
   assert.equal(slugFromTitle("Add continuation UI · Gemini 4 Hydrogen (Medium)", "thr_example"), "add-continuation-ui");
@@ -459,42 +459,31 @@ test("slugFromTitle, providerSlugToken, and slugFromPredecessor derive clean pro
   assert.equal(slugFromPredecessor({ loop: "looptender-coordinator-codex" }, ["looptender-coordinator-codex"], { provider: "---" }), "looptender-coordinator-2");
 
   const agMeta = { provider: "acp-antigravity", providerLabel: "Antigravity" };
-  assert.equal(
-    slugFromPredecessor({ loop: "looptender-coordinator-codex" }, ["looptender-coordinator-codex"], agMeta),
-    "looptender-coordinator-antigravity",
-  );
-  assert.equal(
-    slugFromPredecessor({ loop: "bb-thr_old", displayName: "looptender · COORDINATOR (Codex)" }, [], agMeta),
-    "looptender-coordinator-antigravity",
-  );
-  assert.equal(
-    slugFromPredecessor({ loop: "looptender-coordinator-claude-code" }, [], { provider: "codex" }),
-    "looptender-coordinator-codex",
-  );
-  assert.equal(
-    slugFromPredecessor({ loop: "looptender-coordinator-antigravity" }, ["looptender-coordinator-antigravity"], agMeta),
-    "looptender-coordinator-antigravity-2",
-  );
-  assert.equal(
-    slugFromPredecessor({ loop: "looptender-coordinator-antigravity" }, [], agMeta),
-    "looptender-coordinator-antigravity-2",
-  );
-  assert.equal(
-    slugFromPredecessor(
-      { loop: "looptender-coordinator-antigravity-2" },
-      ["looptender-coordinator-antigravity", "looptender-coordinator-antigravity-2"],
-      agMeta,
-    ),
-    "looptender-coordinator-antigravity-3",
-  );
+  const noProvider = (id: string) => assert.doesNotMatch(id, /(^|-)(claude|codex|antigravity|cursor|grok|gemini|gpt|opus|sonnet|neon|zed)(-|$)/, id);
+  const successors = [
+    [slugFromPredecessor({ loop: "looptender-coordinator-codex" }, ["looptender-coordinator-codex"], agMeta), "looptender-coordinator-2"],
+    [slugFromPredecessor({ loop: "bb-thr_old", displayName: "looptender · COORDINATOR (Codex)" }, [], agMeta), "looptender-coordinator-2"],
+    [slugFromPredecessor({ loop: "looptender-coordinator-claude-code" }, [], { provider: "codex" }), "looptender-coordinator-2"],
+    [slugFromPredecessor({ loop: "looptender-coordinator-antigravity" }, ["looptender-coordinator-antigravity"], agMeta), "looptender-coordinator-2"],
+    [slugFromPredecessor({ loop: "example-coordinator-antigravity-2" }, ["example-coordinator-antigravity", "example-coordinator-antigravity-2"], { provider: "claude-code" }), "example-coordinator-3"],
+    [slugFromPredecessor({ loop: "example-coordinator-antigravity-2" }, ["example-coordinator-3"], { provider: "claude-code" }), "example-coordinator-4"],
+    [slugFromPredecessor({ loop: "example-notes-zed" }, ["example-notes-zed"], { provider: "acp-zed", providerLabel: "Zed" }), "example-notes-2"],
+    [slugFromPredecessor({ loop: "bb-thr_old", displayName: "Example Notes · Coordinator (Zed Agent)" }, [], { provider: "custom", providerLabel: "Zed Agent" }), "example-notes-coordinator-2"],
+  ] as const;
+  for (const [got, want] of successors) { assert.equal(got, want); noProvider(got); }
+  assert.equal(slugFromPredecessor({ loop: "codex" }, ["codex"], { provider: "codex" }), "codex-2", "a project named after a provider keeps its name");
 
-  assert.equal(slugFromTitle("Auth Work (Gemini 4 Neon)", "thr_example", ["other-loop"], agMeta), "auth-work");
-  assert.equal(slugFromTitle("Auth Work (Gemini 4 Neon)", "thr_example", ["auth-work"], agMeta), "auth-work-antigravity");
-  assert.equal(
-    slugFromTitle("Auth Work (Gemini 4 Neon)", "thr_example", ["auth-work", "auth-work-antigravity"], agMeta),
-    "auth-work-2",
-  );
-  assert.equal(slugFromTitle("Auth Work", "thr_example", ["auth-work"]), "auth-work-2");
+  const fresh = [
+    [slugFromTitle("Auth Work (Gemini 4 Neon)", "thr_example", ["other-loop"], agMeta), "auth-work"],
+    [slugFromTitle("Auth Work (Gemini 4 Neon)", "thr_example", ["auth-work"], agMeta), "auth-work-2"],
+    [slugFromTitle("Auth Work (Gemini 4 Neon)", "thr_example", ["auth-work", "auth-work-2"], agMeta), "auth-work-3"],
+    [slugFromTitle("Auth Work", "thr_example", ["auth-work"]), "auth-work-2"],
+    [slugFromTitle("Example Notes · Coordinator (Zed Agent)", "thr_example", [], { provider: "custom", providerLabel: "Zed Agent" }), "example-notes-coordinator"],
+    [slugFromTitle("Example Notes - Zed Agent", "thr_example", ["example-notes"], { provider: "custom", providerLabel: "Zed Agent" }), "example-notes-2"],
+  ] as const;
+  for (const [got, want] of fresh) { assert.equal(got, want); noProvider(got); }
+  assert.equal(slugFromTitle("Codex Tools · Coordinator (Codex)", "thr_example", ["codex-tools-coordinator"], { provider: "codex" }), "codex-tools-coordinator-2", "a provider word inside the project's own name stays");
+  assert.equal(slugFromTitle("Example Notes (Second Draft)", "thr_example", [], agMeta), "example-notes-second-draft");
 
   const longStem = "word-".repeat(10) + "xy";
   const longContinuation = slugFromPredecessor(
@@ -504,12 +493,12 @@ test("slugFromTitle, providerSlugToken, and slugFromPredecessor derive clean pro
   );
   assert.ok(longContinuation.length <= 64, `expected <= 64 chars, got ${longContinuation.length}`);
   assert.match(longContinuation, /^[a-z0-9][a-z0-9-]{0,63}$/);
-  assert.ok(longContinuation.endsWith("-antigravity-2"));
+  assert.equal(longContinuation, `${longStem}-2`);
 
   const longFresh = slugFromTitle("a".repeat(52), "thr_example", ["a".repeat(52)], { provider: "acp-very-long-provider-name" });
   assert.ok(longFresh.length <= 64, `expected <= 64 chars, got ${longFresh.length}`);
   assert.match(longFresh, /^[a-z0-9][a-z0-9-]{0,63}$/);
-  assert.ok(longFresh.endsWith("-very-long-provid"));
+  assert.equal(longFresh, `${"a".repeat(52)}-2`);
 
   const { cleanDisplayName, displayNameFromTitle, displayNameFromPredecessor, planSchema, setupInput, slugFromDisplayName } = await import("./setup-contract.ts");
   assert.equal(cleanDisplayName("  Example · COORDINATOR\n(Antigravity)  "), "Example · COORDINATOR (Antigravity)");
@@ -529,7 +518,7 @@ test("slugFromTitle, providerSlugToken, and slugFromPredecessor derive clean pro
     { value: "Example · COORDINATOR (Antigravity)", fromTitle: true },
   );
   assert.equal(slugFromDisplayName("Example · COORDINATOR (Antigravity)", "thr_example", [], agMeta), "example-coordinator");
-  assert.equal(slugFromDisplayName("Example · COORDINATOR (Antigravity)", "thr_example", ["example-coordinator"], agMeta), "example-coordinator-antigravity");
+  assert.equal(slugFromDisplayName("Example · COORDINATOR (Antigravity)", "thr_example", ["example-coordinator"], agMeta), "example-coordinator-2");
   assert.equal(slugFromDisplayName("custom-loop-slug", "thr_example", ["custom-loop-slug"], agMeta), "custom-loop-slug");
   assert.equal(slugFromDisplayName("···", "thr_example"), "");
 });
@@ -571,7 +560,7 @@ test("Continue a loop mode selects a predecessor, shows readable name, derives s
   } finally { cleanup(); }
 });
 
-test("SetupPanel prefills readable display names and derives provider-aware continuation and collided fresh-setup slugs while keeping Loop name editable", async () => {
+test("SetupPanel prefills readable display names and derives continuation and collided fresh-setup loop IDs with no provider while keeping Loop name editable", async () => {
   const seen: Array<Record<string, unknown>> = [];
   const meta = { provider: "acp-antigravity", providerLabel: "Antigravity", model: "gemini-4-neon", modelLabel: "Gemini 4 Neon", reasoningLevel: "high" };
   const candidates = [
@@ -591,17 +580,17 @@ test("SetupPanel prefills readable display names and derives provider-aware cont
     await ui.findByText("No loop yet");
     const nameInput = ui.getByLabelText("Loop name") as HTMLInputElement;
     assert.equal(nameInput.value, "Coordinator Work · Gemini 4 Neon (High)");
-    assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): coordinator-work-antigravity"));
+    assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): coordinator-work-2"));
 
     fireEvent.click(ui.getByRole("tab", { name: /Continue existing/ }));
     fireEvent.change(ui.getByLabelText("Loop to continue"), { target: { value: candidates[0]!.configPath } });
-    assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): looptender-coordinator-antigravity"));
+    assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): looptender-coordinator-2"));
     fireEvent.change(ui.getByLabelText("Loop to continue"), { target: { value: candidates[1]!.configPath } });
-    assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): looptender-coordinator-antigravity"));
+    assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): looptender-coordinator-2"));
 
     fireEvent.click(ui.getByRole("tab", { name: "New loop" }));
     assert.equal(nameInput.value, "Coordinator Work · Gemini 4 Neon (High)");
-    assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): coordinator-work-antigravity"));
+    assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): coordinator-work-2"));
     fireEvent.change(nameInput, { target: { value: "custom-loop-slug" } });
     assert.equal(nameInput.value, "custom-loop-slug");
     fireEvent.click(ui.getByRole("tab", { name: /Continue existing/ }));

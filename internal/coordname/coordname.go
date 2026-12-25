@@ -327,6 +327,9 @@ func Successor(predecessorLoop, predecessorName, provider string, loops []string
 	base, kept := stem, ""
 	if m := roleSuffix.FindStringSubmatch(stem); m != nil {
 		base, kept = m[1], m[2]
+	} else if project := SlugOf(p.Project); project != "" {
+		candidate := ID(project, p.Number, taken)
+		return Name(p.Project, provider, p.Number), candidate, candidate != ""
 	}
 	for run := 2; run < 1000; run++ {
 		candidate := joinID(base, fmt.Sprintf("%s-r%d", kept, run))
