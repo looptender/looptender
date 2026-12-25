@@ -1,0 +1,1 @@
+- Docs: a [design page](docs/design/old-panel-removal.md) lists every way the old panel page can still be reached (on Windows, `looptender dock`), what it does that Looptender Studio does not, what Studio needs on Windows, and an order of small pull requests to remove the rest. Nothing is removed or changed yet.
