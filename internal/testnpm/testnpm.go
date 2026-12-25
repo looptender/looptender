@@ -19,8 +19,10 @@ func init() {
 }
 
 type Call struct {
-	Args  []string
-	Stdin string
+	Args   []string
+	Stdin  string
+	Folder string
+	Files  map[string]string
 }
 
 type Program struct {
@@ -55,6 +57,13 @@ func Install(t testing.TB, folder, name, reply string, readStdin bool) Program {
 	return p
 }
 
+func (p Program) Hang(t testing.TB, d time.Duration) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(p.folder, "hang"), []byte(d.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (p Program) Calls(t testing.TB) []Call {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(p.folder, "call-*"))
@@ -77,7 +86,16 @@ func (p Program) Calls(t testing.TB) []Call {
 }
 
 func run(folder string, args []string) int {
-	call := Call{Args: args}
+	call := Call{Args: args, Files: map[string]string{}}
+	call.Folder, _ = os.Getwd()
+	for _, arg := range args {
+		if !filepath.IsAbs(arg) {
+			continue
+		}
+		if content, err := os.ReadFile(arg); err == nil {
+			call.Files[arg] = string(content)
+		}
+	}
 	if _, err := os.Stat(filepath.Join(folder, "read-stdin")); err == nil {
 		b, err := io.ReadAll(os.Stdin)
 		if err != nil {
@@ -89,8 +107,19 @@ func run(folder string, args []string) int {
 	if err != nil {
 		return 3
 	}
-	if err := os.WriteFile(filepath.Join(folder, "call-"+time.Now().UTC().Format("20060102T150405.000000000")), raw, 0o600); err != nil {
+	name := time.Now().UTC().Format("20060102T150405.000000000")
+	if err := os.WriteFile(filepath.Join(folder, "new-"+name), raw, 0o600); err != nil {
 		return 3
+	}
+	if err := os.Rename(filepath.Join(folder, "new-"+name), filepath.Join(folder, "call-"+name)); err != nil {
+		return 3
+	}
+	if raw, err := os.ReadFile(filepath.Join(folder, "hang")); err == nil {
+		d, err := time.ParseDuration(string(raw))
+		if err != nil {
+			return 3
+		}
+		time.Sleep(d)
 	}
 	reply, err := os.ReadFile(filepath.Join(folder, "reply"))
 	if err != nil {
