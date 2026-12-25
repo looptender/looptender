@@ -303,12 +303,11 @@ func (w *Webhook) report(ctx context.Context, e Event, observe func(Delivery)) (
 		}
 	}
 	attempts := 2
-	client := w.client
+	noRedirect := *w.client
+	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	client := &noRedirect
 	if w.cfg.Format == "ntfy" || w.cfg.Format == "slack" || w.cfg.Format == "discord" || w.cfg.Format == "pushover" || (e.Type == "error" && (e.Data["cause"] == "configuration_unavailable" || e.Data["cause"] == "disk_space_low" || e.Data["cause"] == "disk_space_critical")) || e.Type == "complete" || e.Type == "limit_wait" || e.Type == "child_error" || e.Type == "child_recovery" || e.Type == "network_wait" || e.Type == "check_gap" || e.Type == "hung_turn" || e.Type == "refusal_streak" || e.Type == "peer_overdue" {
 		attempts = 1
-		copy := *w.client
-		copy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		client = &copy
 	}
 	var last error
 	for attempt := 0; attempt < attempts; attempt++ {

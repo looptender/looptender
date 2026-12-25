@@ -110,7 +110,7 @@ Ask's own routes and caps) are dropped before the answer is stored or returned.
 | --- | --- | --- |
 | Tool calls per question | 8 | further reads are refused and the answer says what it could not read; a turn far past the cap is stopped |
 | Time per question | 120 s | the turn is stopped |
-| Questions per day | 60 | Ask says so until 00:00 UTC. If `ask/usage.json` cannot be read, the day's count starts again from zero |
+| Questions per day | 60 | Ask says so until 00:00 UTC. If `ask/usage.json` cannot be read, Ask answers nothing and says so, until the file is repaired or removed |
 | Questions at once | 1 | the send button waits; nothing is queued |
 
 A person can change each cap in Studio's Ask settings; Ask and agents cannot.

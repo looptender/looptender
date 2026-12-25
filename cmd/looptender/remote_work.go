@@ -212,7 +212,6 @@ func (s *remoteServer) prepareWorkCheckpoint(w http.ResponseWriter, r *http.Requ
 	target := loopKey + "/" + laneID
 	cid, opts, err := s.svc.ConfirmBegin(sess.ID, peer, prep.digest, target, policyAction)
 	if err != nil {
-		s.svc.Record(remote.AuditEntry{Action: policyAction, Loop: loopKey, Device: device, Login: peer.Login, Outcome: "refused", Reason: "passkey begin refused"})
 		remoteRefuse(w, http.StatusForbidden, err.Error())
 		return
 	}

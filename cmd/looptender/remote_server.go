@@ -355,8 +355,10 @@ func (s *remoteServer) get(w http.ResponseWriter, r *http.Request, sess *remote.
 	case path == "/api/v2/routes/preview":
 		s.studio.serveRoutesPreview(w, r, false)
 	case path == "/api/v2/approvals" || strings.HasPrefix(path, "/api/v2/approvals/"):
+		s.svc.Record(remote.AuditEntry{Action: "get " + path, Device: device, Login: sess.Login, Outcome: "refused", Reason: "not available remotely"})
 		remoteRefuse(w, http.StatusForbidden, "Approvals and grants are not available from a remote device. "+openStudioLocally)
 	case path == "/"+studioAwayPath || strings.HasPrefix(path, "/"+studioAwayPrefix):
+		s.svc.Record(remote.AuditEntry{Action: "get " + path, Device: device, Login: sess.Login, Outcome: "refused", Reason: "not available remotely"})
 		remoteRefuse(w, http.StatusForbidden, "Away mode is not available from a remote device yet. "+openStudioLocally)
 	case path == "/devices":
 		var out []remoteDeviceView

@@ -21,6 +21,8 @@ type AuditEntry struct {
 	Loop    string    `json:"loop,omitempty"`
 	Outcome string    `json:"outcome"`
 	Reason  string    `json:"reason,omitempty"`
+
+	Repeated int `json:"repeated,omitempty"`
 }
 
 type Audit struct {
