@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { noteSchema, type SetupResult } from "./setup-contract.ts";
 import { DEFAULT_BOUNDS, boundsPhrase, loopName, planBounds, sameBounds, type Bounds } from "./new-thread-contract.ts";
+import { labelOf } from "./loop-label.ts";
 import { blocksSecondLoop, missingText, notAttachableText, recordedText, supervises, unknownText, unreadableLoops, type Recognition } from "./attach-contract.ts";
 
 export const AGENT_ADD_TOOL = "looptender_add_this_thread";
@@ -42,7 +43,7 @@ export function createAgentAdd(d: AgentAddDependencies) {
 
     const listed = await d.listed(ctx.threadId);
     if (listed.loops.length) {
-      const names = listed.loops.map(l => `${l.displayName ?? l.loop} (${l.controlState})`).join(", ");
+      const names = listed.loops.map(l => `${labelOf(l, listed.loops)} (${l.controlState})`).join(", ");
       return { outcome: "already", text: `This thread is already supervised by ${names}, and it is on the thread's card. Nothing was created, started or resumed; a hold on it stays until a person resumes it.` };
     }
     if (listed.errors) return { outcome: "refused", text: "Nothing was changed: looptender could not read every loop this plugin knows of, so it cannot rule out that this thread already has one. Run bb looptender status to see which, then try again once it reads." };

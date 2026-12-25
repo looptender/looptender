@@ -19,6 +19,7 @@ import { heldSentence, isWait, isObserved, waitFor, resumeCommand, PhoneResumeLi
 import { SetupPanel } from "./setup-panel";
 import { SetupStyles } from "./setup-style";
 import { AttachPanel } from "./attach-panel";
+import { idBeside, labelOf, nameOf } from "./loop-label";
 import { NamedUnreadable, RegisteredLoops, RegisteredNotice, StaleConfigNotice, registeredChip } from "./attach-banner";
 import type { AttachableLoop, Recognition } from "./attach-contract";
 import { blockingLoops } from "./attach-contract";
@@ -136,12 +137,15 @@ function useLineage(threadId: string, loopsKey = "") {
   const rpc = useRpc<typeof rpcContract>();
   const [, bump] = useState(0);
   useEffect(() => {
+    const coveringName = ({ threadId: parent, loop }: { threadId: string; loop: string }) => rpc.call("forThread", { threadId: parent })
+      .then(r => r.loops.find(l => l.loop === loop)?.displayName ?? loop, () => loop);
     const check = (force: boolean) => {
       const entry = lineageCache.get(threadId);
       if (!force && !lineageDue(entry, Date.now())) return;
       if (entry?.inflight) return;
       lineageCache.set(threadId, { ...(entry ?? { at: 0, failures: 0 }), inflight: true, key: loopsKey });
       rpc.call("lineage", { threadId })
+        .then(async value => ({ ...value, coveredName: value.coveredBy && await coveringName(value.coveredBy) }))
         .then(value => lineageCache.set(threadId, { value, at: Date.now(), failures: 0, inflight: false, key: loopsKey }))
         .catch(() => lineageCache.set(threadId, { value: entry?.value, at: Date.now(), failures: (entry?.failures ?? 0) + 1, inflight: false, key: loopsKey }))
         .finally(() => bump(n => n + 1));
@@ -152,7 +156,7 @@ function useLineage(threadId: string, loopsKey = "") {
     return () => clearInterval(timer);
   }, [rpc, threadId, loopsKey]);
   const e = lineageCache.get(threadId);
-  return e?.value ? { ...e.value, pending: false } : { child: false as boolean, coveredBy: undefined, pending: !e || (e.inflight && e.failures === 0) };
+  return e?.value ? { ...e.value, pending: false } : { child: false as boolean, coveredBy: undefined, coveredName: undefined, pending: !e || (e.inflight && e.failures === 0) };
 }
 
 type PredecessorEntry = { value?: Predecessor | null; at: number; failures: number; inflight: boolean };
@@ -306,9 +310,9 @@ function stateLabel(loop: LoopView, starting = false): string {
 
 const sameBuild = (a: string, b: string) => a.startsWith(b) || b.startsWith(a);
 
-function describe(loop: LoopView): string[] {
+function describe(loop: LoopView, name = nameOf(loop)): string[] {
   return [
-    `Loop ${nameOf(loop)}${loop.displayName ? ` (${loop.loop})` : ""}`,
+    `Loop ${name}`,
     loop.referenceSource === "plugin_setting" ? "Reference: plugin setting; CLI menu registration checked separately" : loop.referenceSource === "registry_attachment" ? "Reference: explicitly attached from CLI registry" : loop.referenceSource === "plugin_setup" ? "Reference: saved BB setup" : "Reference source: unavailable",
     loop.publication?.state === "registered" ? "Last explicit CLI menu publication: registered; current health checked separately" : loop.referenceSource === "plugin_setup" ? "CLI menu publication: unverified; use explicit registry reconcile on the host" : null,
     ...diagnosticLines(loop.details, loop.target, loop.supervising).map(l => l.startsWith("Build: ") && freshnessToShow(loop.details)?.detail ? `${l} · ${freshnessToShow(loop.details)!.detail}` : l),
@@ -365,7 +369,7 @@ function canStartChecks(loop: LoopView, starting = false): boolean {
   return !starting && isOverdueEnabledLoop(loop) && loop.details?.daemon?.state !== "responsive";
 }
 
-function StartChecksButton({ loop, threadId, starting = false, onDone }: { loop: LoopView; threadId: string; starting?: boolean; onDone: () => void }) {
+function StartChecksButton({ loop, name, threadId, starting = false, onDone }: { loop: LoopView; name: string; threadId: string; starting?: boolean; onDone: () => void }) {
   const rpc = useRpc<typeof rpcContract>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -390,12 +394,12 @@ function StartChecksButton({ loop, threadId, starting = false, onDone }: { loop:
       .finally(() => { setBusy(false); onDone(); });
   };
   return <>
-    <button type="button" {...kg} aria-label={`Start checks ${nameOf(loop)}`} title="Install user service (or start background checks) so checks resume and survive reboot" disabled={busy} onClick={act} style={buttonStyle}>{busy ? "Starting…" : "Start checks"}</button>
+    <button type="button" {...kg} aria-label={`Start checks ${name}`} title="Install user service (or start background checks) so checks resume and survive reboot" disabled={busy} onClick={act} style={buttonStyle}>{busy ? "Starting…" : "Start checks"}</button>
     {error && <span role="alert">{error}</span>}
   </>;
 }
 
-function ToggleButton({ loop, threadId, onDone }: { loop: LoopView; threadId: string; onDone: () => void }) {
+function ToggleButton({ loop, name, threadId, onDone }: { loop: LoopView; name: string; threadId: string; onDone: () => void }) {
   const rpc = useRpc<typeof rpcContract>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -423,14 +427,14 @@ function ToggleButton({ loop, threadId, onDone }: { loop: LoopView; threadId: st
     {paused
       ? <ResumeNote loop={loop} />
       : askFirst && confirming
-        ? <span role="group" aria-label={`Confirm pausing ${nameOf(loop)}`} style={{ display: "grid", gap: 8 }}>
-            <span>{isObserved(loop) ? `Pause checking ${nameOf(loop)}?` : `Pause loop ${nameOf(loop)}?`} {!watching ? "A person resumes it from a terminal." : loop.details?.targetThread ? `It supervises ${loop.details.targetThread}, not this thread.` : `Its current target is ${loop.details?.targetSession ?? loop.details?.targetAdapter ?? loop.target}, not this thread.`}</span>
+        ? <span role="group" aria-label={`Confirm pausing ${name}`} style={{ display: "grid", gap: 8 }}>
+            <span>{isObserved(loop) ? `Pause checking ${name}?` : `Pause loop ${name}?`} {!watching ? "A person resumes it from a terminal." : loop.details?.targetThread ? `It supervises ${loop.details.targetThread}, not this thread.` : `Its current target is ${loop.details?.targetSession ?? loop.details?.targetAdapter ?? loop.target}, not this thread.`}</span>
             <span className="kg-actions" style={actionsStyle}>
-              <button type="button" {...kg} disabled={busy} onClick={act} style={buttonStyle}>{isObserved(loop) ? `Pause checking ${nameOf(loop)}` : `Pause loop ${nameOf(loop)}`}</button>
+              <button type="button" {...kg} disabled={busy} onClick={act} style={buttonStyle}>{isObserved(loop) ? `Pause checking ${name}` : `Pause loop ${name}`}</button>
               <button type="button" {...kg} disabled={busy} onClick={() => setConfirming(false)} style={buttonStyle}>Cancel</button>
             </span>
           </span>
-        : <button type="button" {...kg} aria-label={`${askFirst ? `${pauseVerb}…` : pauseVerb} ${nameOf(loop)}`} disabled={busy} onClick={askFirst ? () => setConfirming(true) : act} style={buttonStyle}>{askFirst ? `${pauseVerb}…` : pauseVerb}</button>}
+        : <button type="button" {...kg} aria-label={`${askFirst ? `${pauseVerb}…` : pauseVerb} ${name}`} disabled={busy} onClick={askFirst ? () => setConfirming(true) : act} style={buttonStyle}>{askFirst ? `${pauseVerb}…` : pauseVerb}</button>}
     {error && <span role="alert">{error}</span>}
   </>;
 }
@@ -472,12 +476,9 @@ function ThreadSetup({ threadId, onChanged, onClose, onHandoffActiveChange, hide
     </details>}</>;
 }
 
-const predecessorName = (p: Predecessor) => p.displayName ?? p.loop;
-
 function PredecessorSentence({ predecessor }: { predecessor: Predecessor }) {
   const nav = useBbNavigate();
-  const name = predecessorName(predecessor);
-  const loop = <>Loop <strong>{name}</strong>{predecessor.displayName ? <span style={{ opacity: 0.7 }}> ({predecessor.loop})</span> : null}</>;
+  const loop = <>Loop <strong>{nameOf(predecessor)}</strong></>;
   const earlier = predecessor.threadId ? <a href={`#thread-${predecessor.threadId}`} onClick={e => { e.preventDefault(); nav.toThread(predecessor.threadId!); }}>an earlier thread</a> : "an earlier thread";
   return predecessor.via === "declared"
     ? <div>{loop}, on {earlier}, declares this thread as the one its work was handed to. It is {predecessor.controlState} and does not supervise this thread.</div>
@@ -497,7 +498,7 @@ function ContinueHere({ threadId, surface, predecessor, onChanged, onClose, onOt
   if (open && open.surface !== surface) return <div className="kg-t" role="status" style={{ padding: "4px 12px 8px", fontSize: 12 }}>{`Continuing ${open.name} in the ${open.surface === "banner" ? "banner above the composer" : "thread's context card"}.`}</div>;
   if (open) return <ThreadSetup key={`continue-${threadId}`} threadId={threadId} onChanged={onChanged} onClose={close} onHandoffActiveChange={onHandoffActiveChange} continueFrom={open.configPath} />;
   if (!predecessor && !other) return null;
-  const name = predecessor ? predecessorName(predecessor) : "loop";
+  const name = predecessor ? nameOf(predecessor) : "loop";
   return <section aria-label={`${name} on an earlier thread`} className="kg-t" style={{ display: "grid", gap: 8, padding: "4px 12px 8px", fontSize: 12, overflowWrap: "anywhere", minWidth: 0 }}>
     {predecessor && <>
       <PredecessorSentence predecessor={predecessor} />
@@ -548,14 +549,13 @@ function observationAge(loop: LoopView): string {
 }
 function loopKey(loop: LoopView) { return JSON.stringify([loop.configPath, loop.managedId ?? null, loop.managedHostId ?? null, loop.managedThreadId ?? null]); }
 
-const nameOf = (l: LoopView) => l.displayName ?? l.loop;
-
 function referenceName(loop: LoopView, loops: LoopView[], references: Map<string, number>) {
   return loops.filter(l => nameOf(l) === nameOf(loop)).length > 1 ? `${nameOf(loop)} · reference ${references.get(loopKey(loop))}` : nameOf(loop);
 }
 
-function Slug({ loop }: { loop: LoopView }) {
-  return loop.displayName ? <span style={{ opacity: 0.7 }}> ({loop.loop})</span> : null;
+function IdBeside({ loop, loops }: { loop: LoopView; loops: LoopView[] }) {
+  const id = idBeside(loop, loops);
+  return id ? <span style={{ opacity: 0.7 }}>{id}</span> : null;
 }
 
 function ReferenceDetails({ loop, name }: { loop: LoopView; name: string }) {
@@ -614,7 +614,9 @@ function Attention({ attention, command, padding = "0 12px 4px" }: { attention: 
 
 const openedDetails = new Set<string>();
 
-function LoopDetails({ id, lines, technical, padding = "0 12px 6px" }: { id: string; lines: string[]; technical: string[]; padding?: string }) {
+const selectable = { userSelect: "text", WebkitUserSelect: "text" } as const;
+
+function LoopDetails({ id, loopId, lines, technical, padding = "0 12px 6px" }: { id: string; loopId: string; lines: string[]; technical: string[]; padding?: string }) {
   const [open, setOpen] = useState(() => openedDetails.has(id));
   const toggled = (next: boolean) => {
     if (next) openedDetails.add(id); else openedDetails.delete(id);
@@ -622,6 +624,7 @@ function LoopDetails({ id, lines, technical, padding = "0 12px 6px" }: { id: str
   };
   return <details open={open} onToggle={e => toggled(e.currentTarget.open)} className="kg-t" style={{ padding, fontSize: 12 }}><summary {...kg}>Details</summary>
     <ul aria-label="Details" style={{ ...plainList, overflowWrap: "anywhere" }}>
+      <li style={selectable}>Loop ID: <span style={selectable}>{loopId}</span></li>
       {lines.map((line, i) => <li key={i}>{line}</li>)}
     </ul>
     {technical.length > 0 && <details style={{ paddingTop: 4 }}><summary {...kg}>Technical details</summary>
@@ -636,20 +639,21 @@ function ObservedRole({ loop }: { loop: LoopView }) {
   return <div className="kg-t" style={{ margin: 0, padding: "0 12px 4px 12px", fontSize: 12, opacity: 0.85, overflowWrap: "anywhere" }}>{role}</div>;
 }
 
-function CardLoop({ loop, name, threadId, starting, refresh, failed, created, showName, freshness, completeAt }: { loop: LoopView; name: string; threadId: string; starting: boolean; refresh(): void; failed: boolean; created: string | null; showName: boolean; freshness: string; completeAt: number }) {
+function CardLoop({ loop, loops, name, threadId, starting, refresh, failed, created, showName, freshness, completeAt }: { loop: LoopView; loops: LoopView[]; name: string; threadId: string; starting: boolean; refresh(): void; failed: boolean; created: string | null; showName: boolean; freshness: string; completeAt: number }) {
   const split = splitDetails(loop, reasonLines(loop.controlState, loop.note, loop.details, failed, loop.imported), freshness);
+  const told = labelOf(loop, loops);
   return <section aria-label={`Loop ${name}`} style={{ overflowWrap: "anywhere", minWidth: 0 }}>
-    {(showName || loop.displayName) && <strong style={{ fontSize: 12 }}>{name}<Slug loop={loop} /></strong>}
+    {(showName || loop.displayName) && <strong style={{ fontSize: 12 }}>{name}<IdBeside loop={loop} loops={loops} /></strong>}
     <ReferenceDetails loop={loop} name={name} />
     <ContextRow icon="Repeat" label={failed ? "looptender: status unavailable (previous snapshot)" : created ?? cardLabel(loop, starting)}
-      title={boundedTitle(describe(loop).filter(line => !line.startsWith("Note: ")).join("\n"), 800)} trailing={loop.handoffs > 0 ? `${loop.handoffs} handoffs` : undefined}
-      action={<>{!failed && created !== KEEPING_GOING && <><StartChecksButton loop={loop} threadId={threadId} starting={starting} onDone={refresh} /><ToggleButton loop={loop} threadId={threadId} onDone={refresh} /></>}</>} />
+      title={boundedTitle(describe(loop, told).filter(line => !line.startsWith("Note: ")).join("\n"), 800)} trailing={loop.handoffs > 0 ? `${loop.handoffs} handoffs` : undefined}
+      action={<>{!failed && created !== KEEPING_GOING && <><StartChecksButton loop={loop} name={told} threadId={threadId} starting={starting} onDone={refresh} /><ToggleButton loop={loop} name={told} threadId={threadId} onDone={refresh} /></>}</>} />
     {!failed && <ObservedRole loop={loop} />}
     {!failed && <BuildFreshness loop={loop} />}
     <LoopOutOfDate loop={loop} completeAt={completeAt} failed={failed} />
     <Reasons loop={loop} failed={failed} />
     <Attention attention={split.attention} command={split.command} />
-    <LoopDetails id={`card:${threadId}:${loopKey(loop)}`} lines={split.lines} technical={split.technical} />
+    <LoopDetails id={`card:${threadId}:${loopKey(loop)}`} loopId={loop.loop} lines={split.lines} technical={split.technical} />
   </section>;
 }
 
@@ -680,7 +684,7 @@ function CardRow({ threadId }: { threadId: string }) {
   if (quiet) return <div>
     <SetupStyles />
     <NamedUnreadable recognition={discovered.recognition} />
-    {lineage.coveredBy && <ContextRow icon="Repeat" label={<>Covered by <a href={`#thread-${lineage.coveredBy.threadId}`} onClick={e => { e.preventDefault(); nav.toThread(lineage.coveredBy!.threadId); }}>{lineage.coveredBy.loop}</a></>} title="This thread is covered through its parent thread's loop" />}
+    {lineage.coveredBy && <ContextRow icon="Repeat" label={<>Covered by <a href={`#thread-${lineage.coveredBy.threadId}`} onClick={e => { e.preventDefault(); nav.toThread(lineage.coveredBy!.threadId); }}>{lineage.coveredName}</a></>} title="This thread is covered through its parent thread's loop" />}
     <details ref={childMoreRef} className="kgs-more"><summary>Set up a loop for this thread anyway</summary>
       <ThreadSetup key={threadId} threadId={threadId} onChanged={refresh} onClose={() => { if (childMoreRef.current) childMoreRef.current.open = false; }} hideStart={false} />
     </details>
@@ -694,7 +698,7 @@ function CardRow({ threadId }: { threadId: string }) {
   if (takeOver.predecessor || otherHandoffActive) return <div>
     <SetupStyles />
     <FocusStyle />
-    {takeOver.predecessor && <ContextRow icon="Repeat" label={`looptender: ${predecessorName(takeOver.predecessor)} is on an earlier thread`} title={takeOver.predecessor.via === "declared" ? "A held loop declares this thread as the one its work was handed to" : "This thread was forked from a supervised thread; its loop has not been continued here"} />}
+    {takeOver.predecessor && <ContextRow icon="Repeat" label={`looptender: ${nameOf(takeOver.predecessor)} is on an earlier thread`} title={takeOver.predecessor.via === "declared" ? "A held loop declares this thread as the one its work was handed to" : "This thread was forked from a supervised thread; its loop has not been continued here"} />}
     <NamedUnreadable recognition={discovered.recognition} />
     <ContinueHere threadId={threadId} surface="card" predecessor={takeOver.predecessor} onChanged={refresh} onClose={() => setOtherHandoffActive(false)} onOtherHandoffActiveChange={setOtherHandoffActive} />
   </div>;
@@ -704,9 +708,9 @@ function CardRow({ threadId }: { threadId: string }) {
     {loaded && (failed || loops.length > 0) && <OutOfDate at={completeAt} failed={failed} />}
     {failed && <StatusWarning refresh={refresh} />}
     {warnings.length > 0 && <StaleConfigNotice warnings={warnings} />}
-    {loaded && !failed && <NewThreadOutcome threadId={threadId} outcome={outcome} controlState={loop?.controlState} supervising={loop?.supervising} start={start} control={control} onChanged={refresh} showLabel={false} />}
+    {loaded && !failed && <NewThreadOutcome threadId={threadId} outcome={outcome} name={loop && loop.loop === outcome.loop ? nameOf(loop) : undefined} controlState={loop?.controlState} supervising={loop?.supervising} start={start} control={control} onChanged={refresh} showLabel={false} />}
     {loaded && !failed && !loops.length && <RegisteredNotice threadId={threadId} recognition={discovered.settled ? discovered.recognition : undefined} attachable={attachableLoop} call={callAttach} recheck={discovered.recheck} onAttached={() => { attachableCache.delete(threadId); refresh(); }} />}
-    {!loaded ? <ContextRow icon="Repeat" label="looptender: checking status" /> : !loops.length ? <ContextRow icon="Repeat" label="looptender" action={!failed && <button type="button" className="kgs-chip" {...kg} style={buttonStyle} onClick={() => setOpen(!open)} aria-expanded={open}>Add to Looptender</button>} /> : loops.map(l => <CardLoop key={loopKey(l)} freshness={freshness} completeAt={completeAt} loop={l} name={referenceName(l, loops, references)} threadId={threadId} starting={!!starting?.has(loopKey(l))} refresh={refresh} failed={failed} created={l === loop ? created : null} showName={loops.length > 1} />)}
+    {!loaded ? <ContextRow icon="Repeat" label="looptender: checking status" /> : !loops.length ? <ContextRow icon="Repeat" label="looptender" action={!failed && <button type="button" className="kgs-chip" {...kg} style={buttonStyle} onClick={() => setOpen(!open)} aria-expanded={open}>Add to Looptender</button>} /> : loops.map(l => <CardLoop key={loopKey(l)} freshness={freshness} completeAt={completeAt} loop={l} loops={loops} name={referenceName(l, loops, references)} threadId={threadId} starting={!!starting?.has(loopKey(l))} refresh={refresh} failed={failed} created={l === loop ? created : null} showName={loops.length > 1} />)}
     {!failed && loops.some(l => l.managedId) && <button type="button" className="kgs-chip" {...kg} style={buttonStyle} onClick={() => setOpen(!open)} aria-expanded={open}>{loops.length > 1 ? "Thread setup" : "Setup"}</button>}
     {open && <div hidden={failed}><ThreadSetup key={threadId} threadId={threadId} onChanged={refresh} onClose={() => setOpen(false)} hideStart={created === READY_NOT_STARTED} /></div>}
   </div>;
@@ -782,10 +786,10 @@ function BannerSummary({ threadId, isExpanded, onToggle }: { threadId: string; i
       <span style={chipTextStyle}>{registered.text}</span>
     </button></>;
   if (noLoop && (lineage.pending || takeOver.pending)) return null;
-  const childText = noLoop && lineage.child ? (lineage.coveredBy ? `Covered by ${lineage.coveredBy.loop}` : "looptender") : undefined;
-  const continueText = noLoop && takeOver.predecessor ? `looptender: continue ${predecessorName(takeOver.predecessor)} here` : undefined;
+  const childText = noLoop && lineage.child ? (lineage.coveredBy ? `Covered by ${lineage.coveredName}` : "looptender") : undefined;
+  const continueText = noLoop && takeOver.predecessor ? `looptender: continue ${nameOf(takeOver.predecessor)} here` : undefined;
   const text = failed ? "looptender: status unavailable" : !loaded ? "looptender: checking status" : loops.length > 1 ? `looptender: ${loops.length} matching loops` : created ?? (only ? chipLabel(only, !!starting?.has(loopKey(only))) : childText ?? continueText ?? "Add to Looptender");
-  const baseTitle = failed ? "Status could not be refreshed. Open details to retry." : loops.length ? summaryTitle(loops, starting) : childText ? "This thread is a child; setup is in the details" : takeOver.predecessor ? (takeOver.predecessor.via === "declared" ? `Loop ${predecessorName(takeOver.predecessor)} (${takeOver.predecessor.controlState}) declares this thread as the one its work was handed to. Open to continue it here.` : `Loop ${predecessorName(takeOver.predecessor)} supervises the thread this one was forked from (${takeOver.predecessor.controlState}). Open to continue it here.`) : "Set up a loop for this thread";
+  const baseTitle = failed ? "Status could not be refreshed. Open details to retry." : loops.length ? summaryTitle(loops, starting) : childText ? "This thread is a child; setup is in the details" : takeOver.predecessor ? (takeOver.predecessor.via === "declared" ? `Loop ${nameOf(takeOver.predecessor)} (${takeOver.predecessor.controlState}) declares this thread as the one its work was handed to. Open to continue it here.` : `Loop ${nameOf(takeOver.predecessor)} supervises the thread this one was forked from (${takeOver.predecessor.controlState}). Open to continue it here.`) : "Set up a loop for this thread";
   const chipTitle = `${boundedTitle(baseTitle, 480)}\n\n${freshness}`;
   return <><FocusStyle />
     <button type="button" data-kg="chip" onClick={onToggle} aria-expanded={isExpanded} title={chipTitle}
@@ -794,7 +798,7 @@ function BannerSummary({ threadId, isExpanded, onToggle }: { threadId: string; i
     </button>
     {compactFreshness && <span role="status" aria-live="off" aria-label={`Status freshness: ${freshness}`} title={freshness} className="kg-t" style={{ fontSize: 12, marginLeft: 8, opacity: 0.78, overflowWrap: "anywhere" }}>{compactFreshness}</span>}
     {loops.filter(l => isCheckFailing(l.controlState, l.details, l.imported)).map(l => {
-      const prefix = loops.length > 1 ? `${nameOf(l)} · ` : "";
+      const prefix = loops.length > 1 ? `${labelOf(l, loops)} · ` : "";
       const chip = checkFailureChip(l.controlState, l.details, failed, l.imported);
       if (!chip) return null;
       const fullSummary = `${prefix}${checkFailureSummary(l.details, failed)}`;
@@ -802,7 +806,7 @@ function BannerSummary({ threadId, isExpanded, onToggle }: { threadId: string; i
       return <span key={`fail-${loopKey(l)}`} role="status" aria-label={fullSummary} title={boundedTitle(fullLine, 400)} className="kg-t" style={{ display: "inline-flex", alignItems: "center", fontSize: 12, marginLeft: 8, padding: "1px 7px", borderRadius: 999, border: "1px solid rgba(180, 83, 9, 0.55)", overflowWrap: "anywhere" }}>{prefix}{chip}</span>;
     })}
     {loops.filter(l => l.details?.disk).map(l => {
-      const prefix = loops.length > 1 ? `${nameOf(l)} · ` : "";
+      const prefix = loops.length > 1 ? `${labelOf(l, loops)} · ` : "";
       const fullSummary = `${prefix}${diskSummary(l.details, failed)}`;
       const fullLine = `${prefix}${diskLine(l.details!, failed)}`;
       return <span key={`disk-${loopKey(l)}`} role="status" aria-label={fullSummary} title={boundedTitle(fullLine, 400)} className="kg-t" style={{ display: "inline-flex", alignItems: "center", fontSize: 12, marginLeft: 8, padding: "1px 7px", borderRadius: 999, border: "1px solid rgba(128, 128, 128, 0.35)", overflowWrap: "anywhere" }}>{prefix}{diskChip(l.details, failed)}</span>;
@@ -844,7 +848,7 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
   if (childNoLoop) return <div className="kg-banner-body">
     <SetupStyles />
     <NamedUnreadable recognition={discovered.recognition} />
-    {lineage.coveredBy && <div style={{ padding: "4px 12px", fontSize: 12 }}>Covered by <a href={`#thread-${lineage.coveredBy.threadId}`} onClick={e => { e.preventDefault(); nav.toThread(lineage.coveredBy!.threadId); }}>{lineage.coveredBy.loop}</a>, a loop on a parent thread.</div>}
+    {lineage.coveredBy && <div style={{ padding: "4px 12px", fontSize: 12 }}>Covered by <a href={`#thread-${lineage.coveredBy.threadId}`} onClick={e => { e.preventDefault(); nav.toThread(lineage.coveredBy!.threadId); }}>{lineage.coveredName}</a>, a loop on a parent thread.</div>}
     <details className="kgs-more"><summary>Set up a loop for this thread anyway</summary>
       <ThreadSetup key={threadId} threadId={threadId} onChanged={refresh} onClose={onToggle} hideStart={false} />
     </details>
@@ -855,7 +859,7 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
     {loaded && (failed || loops.length > 0) && <OutOfDate at={completeAt} failed={failed} />}
     {failed && <StatusWarning refresh={refresh} />}
     {warnings.length > 0 && <StaleConfigNotice warnings={warnings} />}
-    {loaded && !failed && <NewThreadOutcome threadId={threadId} outcome={outcome} controlState={loop?.controlState} supervising={loop?.supervising} start={start} control={control} onChanged={refresh} showLabel={false} />}
+    {loaded && !failed && <NewThreadOutcome threadId={threadId} outcome={outcome} name={loop && loop.loop === outcome.loop ? nameOf(loop) : undefined} controlState={loop?.controlState} supervising={loop?.supervising} start={start} control={control} onChanged={refresh} showLabel={false} />}
     {loaded && !failed && !loops.length && <RegisteredNotice threadId={threadId} recognition={discovered.settled ? discovered.recognition : undefined} attachable={attachableLoop} call={callAttach} recheck={discovered.recheck} onAttached={() => { attachableCache.delete(threadId); refresh(); }} />}
     {loops.map(l => {
       const name = referenceName(l, loops, references);
@@ -865,7 +869,7 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
       return <section key={loopKey(l)} aria-label={`Loop ${name}`} style={{ display: "grid", gap: 8, padding: "4px 12px 8px", fontSize: 12, overflowWrap: "anywhere", minWidth: 0 }}>
         <div className="kg-t" style={{ minWidth: 0, opacity: 0.9 }}>
           {failed && <div>Previous snapshot</div>}
-          <div><strong>Loop {name}</strong><Slug loop={l} />{loops.length > 1 || failed ? <>: {l === loop ? created ?? label(l, isStarting) : label(l, isStarting)}</> : null}</div>
+          <div><strong>Loop {name}</strong><IdBeside loop={l} loops={loops} />{loops.length > 1 || failed ? <>: {l === loop ? created ?? label(l, isStarting) : label(l, isStarting)}</> : null}</div>
           {!failed && observedRoleLabel(l.details) && <div>{observedRoleLabel(l.details)}</div>}
           <LoopOutOfDate loop={l} completeAt={completeAt} failed={failed} />
           <ReferenceDetails loop={l} name={name} />
@@ -873,8 +877,8 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
           {reasons.length > 0 && <ul aria-label="Why" style={{ ...plainList, paddingTop: 4 }}>{reasons.map((line, i) => <li key={i}>{line}</li>)}</ul>}
           <Attention attention={split.attention} command={split.command} padding="4px 0 0" />
         </div>
-        {!failed && !(l === loop && created === KEEPING_GOING) && <div className="kg-actions" style={actionsStyle}><StartChecksButton loop={l} threadId={threadId} starting={isStarting} onDone={refresh} /><ToggleButton loop={l} threadId={threadId} onDone={refresh} /></div>}
-        <LoopDetails id={`banner:${threadId}:${loopKey(l)}`} lines={split.lines} technical={split.technical} padding="0" />
+        {!failed && !(l === loop && created === KEEPING_GOING) && <div className="kg-actions" style={actionsStyle}><StartChecksButton loop={l} name={labelOf(l, loops)} threadId={threadId} starting={isStarting} onDone={refresh} /><ToggleButton loop={l} name={labelOf(l, loops)} threadId={threadId} onDone={refresh} /></div>}
+        <LoopDetails id={`banner:${threadId}:${loopKey(l)}`} loopId={l.loop} lines={split.lines} technical={split.technical} padding="0" />
       </section>;
     })}
     {loaded && (!loops.length || loops.some(l => l.managedId) || handoffActive) && <div hidden={failed}><ThreadSetup key={threadId} threadId={threadId} onChanged={refresh} onClose={() => { setHandoffActive(false); onToggle(); }} onHandoffActiveChange={setHandoffActive} hideStart={created === READY_NOT_STARTED} /></div>}

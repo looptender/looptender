@@ -9,7 +9,7 @@ const guardHoldCodes = ["unavailable", "restricted", "refused", "refusal_unrecov
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://example.com" });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
 Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
-const { render, fireEvent, waitFor, cleanup } = await import("@testing-library/react");
+const { within, render, fireEvent, waitFor, cleanup } = await import("@testing-library/react");
 const { SetupPanel } = await import("./setup-panel.tsx");
 const plan = { loop: "example-loop", project: "/projects/example", configPath: "/private/example-loop/keepgoing.yaml", stateDir: "/private/example-loop/state", threadId: "thr_example", provider: "codex", limits: { interval: "5m", wakeEvery: "1h", stallAfter: "30m", backoff: "10m", maxNudges: 3, maxReprompts: 3 } };
 const record = { id: "example-record", loop: plan.loop, configPath: plan.configPath, threadId: plan.threadId, project: plan.project, provider: plan.provider, environmentId: "env_example", projectId: "proj_example", hostId: "host_example" };
@@ -371,7 +371,10 @@ test("human-readable loop names derive valid slugs automatically, and invalid na
     assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): example-coordinator"));
     assert.equal((ui.getByRole("button", { name: "Preview setup" }) as HTMLButtonElement).disabled, false);
     fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
-    await ui.findByText("Example · COORDINATOR (Antigravity) (example-coordinator)");
+    await ui.findByText("Example · COORDINATOR (Antigravity)");
+    const planned = within(ui.getByRole("group", { name: "Setup preview" }));
+    assert.equal(planned.getByText("example-coordinator").previousElementSibling!.textContent, "Loop ID");
+    assert.equal(planned.getByText("example-coordinator").closest("details")!.open, false);
     const preview = seen.find(i => i.action === "preview")!;
     assert.equal(preview.name, "example-coordinator");
     assert.equal(preview.displayName, "Example · COORDINATOR (Antigravity)");
@@ -555,7 +558,7 @@ test("Continue a loop mode selects a predecessor, shows readable name, derives s
     assert.equal(nameInput.value, "Continue auth work (Codex)");
     assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): auth-work-2"));
     fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
-    await ui.findByText(/Auth Work \(auth-work\) — archived automatically after first completed check/);
+    await ui.findByText(/^Auth Work — archived automatically after first completed check/);
     assert.ok(ui.getByText(/a deadline or send limit reached there is not inherited/));
     fireEvent.click(ui.getByRole("button", { name: "Create setup" }));
     await ui.findByText("init: warning: fictional notice");
