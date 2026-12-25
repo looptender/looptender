@@ -10,7 +10,7 @@ release.
 **Release boundary:** the latest release is
 [v0.5.0](releases/v0.5.0.md). Several safeguards described below (provider-wide
 restriction holds, expanded Claude Code account categories, second-account
-confirmation and metered API routes) are in **unreleased source on `main`** and
+confirmation and metered API routes) are **from v0.6.0** and
 fixture-tested only. See [Availability](availability.md) and the
 [status summary](#release-status-and-open-items) below.
 
@@ -45,7 +45,7 @@ The exact code and test evidence for every statement below is in
 
 - **Credentials stay with the provider's tool.** Outside the two read-only cases
   below, Looptender never reads a stored login. For metered or local
-  [API routes](api-routes.md) (unreleased), keys live with the agent program
+  [API routes](api-routes.md) (from v0.6.0), keys live with the agent program
   (for example through `apiKeyHelper` in the route's account directory) and
   never enter Looptender's files, logs, arguments or reports.
 - **Account router (opt-in, off by default).** When a person turns on
@@ -88,15 +88,15 @@ account. See [a refused or restricted turn](operations.md#a-refused-or-restricte
 ### Account restrictions (`restricted` and `auth`)
 
 *Base P8 signals released in v0.4.0 / v0.5.0; expanded Claude Code categories in
-unreleased source (`#1281`, TOS2), fixture-tested only.* An account or
+v0.6.0 (`#1281`, TOS2), fixture-tested only.* An account or
 permission denial holds the loop immediately for a person (`await_user`,
 question kind `restricted`) with no handoff and no automatic retry.
 
 - **Signals classified as `restricted`:** HTTP `403`, `permission_denied`,
-  `permission_error`, `forbidden`, and — in unreleased source (`#1281`) — Claude
+  `permission_error`, `forbidden`, and — from v0.6.0 (`#1281`) — Claude
   Code's documented categories `account_on_hold`, `oauth_org_not_allowed` and
   `billing_error`.
-- **Authentication failure (`#1281`, unreleased):** Claude Code's
+- **Authentication failure (`#1281`, from v0.6.0):** Claude Code's
   `authentication_failed` classifies as `auth` and outranks `rate_limit` when
   paired with HTTP `429` or a rate-limit code in the same event, so it holds for
   a person rather than failing over.
@@ -106,7 +106,7 @@ question kind `restricted`) with no handoff and no automatic retry.
 
 ### Provider-wide restriction holds
 
-*Unreleased source (`#1299`, TOS1); fixture-tested only.* An account restriction
+*From v0.6.0 (`#1299`, TOS1); fixture-tested only.* An account restriction
 is about the person, not a single login. When any non-dry-run check observes
 `restricted` on a route with a known canonical provider (`claude-code`, `codex`,
 `antigravity`, `cursor`), Looptender atomically records that canonical provider
@@ -148,7 +148,7 @@ Not all multi-route configurations carry the same terms risk:
   credits:** Moving work from one provider to another (for example, a Claude
   Code subscription to a Codex route), or from a subscription to the same
   provider's metered API key or prepaid usage credits (`billing: metered` in
-  unreleased [API routes](api-routes.md)), follows the paths providers
+  [API routes](api-routes.md), from v0.6.0), follows the paths providers
   themselves describe. When using a metered route, set a spend cap with the
   provider in addition to Looptender's local daily ceilings, because Looptender
   cannot stop a provider bill.
@@ -162,7 +162,7 @@ Not all multi-route configurations carry the same terms risk:
 
 ### Second-account confirmation and `doctor` notice
 
-*Unreleased source (`#1287`, TOS5); fixture-tested only.* So that a multi-account
+*From v0.6.0 (`#1287`, TOS5); fixture-tested only.* So that a multi-account
 same-provider setup is never configured silently:
 
 - When `looptender init`, `looptender fallbacks add` or `looptender routes add`
@@ -193,7 +193,7 @@ threshold or its usage reading is old
 ## Release status and open items
 
 Items below distinguish what shipped in **v0.5.0**, what is merged in
-**unreleased source on `main`**, and what remains **open** pending owner
+**v0.6.0**, and what remains **open** pending owner
 decisions or release review. See the [Provider terms roadmap](roadmap.md#provider-terms)
 for full tracking.
 
@@ -201,11 +201,11 @@ for full tracking.
 | --- | --- | --- |
 | Core refusal and restriction holds (P8) | Released in v0.4.0 / v0.5.0 | Fixture-tested only; live provider captures and panel question answering remain open. |
 | Account router boundary and plan-terms notice | Released in v0.5.0 | Stand-ins plus two dated live Codex checks on test directories; live BB Claude switching at a natural limit remains open. |
-| Provider-wide restriction holds (`provider-restrictions.json`, `accounts clear-restriction`) (TOS1, `#1299`) | Unreleased on `main` | Fixture-tested only; live provider verification remains open. |
-| Claude Code account categories (`account_on_hold`, `oauth_org_not_allowed`, `billing_error`, `authentication_failed`) (TOS2, `#1281`) | Unreleased on `main` | Fixture-tested only; live provider verification remains open. |
-| Second-account confirmation (`init`, `fallbacks add`, `routes add`) and `doctor` `routes.second_account` warning (TOS5, `#1287`) | Unreleased on `main` | Fixture-tested only; installed and live walkthrough remains open. |
-| Subscription + same-provider metered API / credits as standard second route (TOS4) | Partial foundation in unreleased [API routes](api-routes.md) | Stand-ins and local fake endpoint only; no real charge verified; full recommendation ships with P7. |
+| Provider-wide restriction holds (`provider-restrictions.json`, `accounts clear-restriction`) (TOS1, `#1299`) | From v0.6.0 | Fixture-tested only; live provider verification remains open. |
+| Claude Code account categories (`account_on_hold`, `oauth_org_not_allowed`, `billing_error`, `authentication_failed`) (TOS2, `#1281`) | From v0.6.0 | Fixture-tested only; live provider verification remains open. |
+| Second-account confirmation (`init`, `fallbacks add`, `routes add`) and `doctor` `routes.second_account` warning (TOS5, `#1287`) | From v0.6.0 | Fixture-tested only; installed and live walkthrough remains open. |
+| Subscription + same-provider metered API / credits as standard second route (TOS4) | Partial foundation in v0.6.0's [API routes](api-routes.md) | Stand-ins and local fake endpoint only; no real charge verified; full recommendation ships with P7. |
 | Same-provider consumer handoff opt-in per pair in supervisor (TOS3) | Open (owner decision) | For the account router, turning it on is the opt-in for its set (decided 2026-12-12); supervisor candidate handoff remains open. |
 | Limits on moving before the limit (P2) and spreading lanes across allowances (P4) outside the router (TOS6) | Open (owner decision) | Router spreading is covered by turning the router on; P2 and P4 outside the router remain open. |
 | Terms review before Grok Build (formerly Cursor) and Antigravity tracks release (TOS7) | Open (owner decision and review) | Terms are less clear than their CLI docs; whether those tracks continue and release is an owner decision. |
-| This page (TOS8) | Unreleased on `main`, reviewed 2026-12-19 | Reviewed at each release; not legal advice. |
+| This page (TOS8) | From v0.6.0, reviewed 2026-12-19 | Reviewed at each release; not legal advice. |

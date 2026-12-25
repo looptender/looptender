@@ -3,7 +3,7 @@
 # Cortex turn audit
 
 In v0.5.0. The `--command cortex-audit-turns` schedule, and removing every
-billing variable `doctor` warns about, are unreleased.
+billing variable `doctor` warns about, are from v0.6.0.
 
 [`cortex check-turn`](cortex-check-turn.md) catches standing commitments and
 corrections by fixed phrases, and prefers a miss to a wrong block. The turn

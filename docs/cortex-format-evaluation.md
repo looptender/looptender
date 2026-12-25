@@ -147,12 +147,12 @@ Cortex installed/live, consumption, privacy or outcome acceptance.
 
 ## Feedback foundation alongside the experiment
 
-The unreleased [manual record workflow](cortex-records.md#manual-feedback-workflow-unreleased-source)
+The [manual record workflow](cortex-records.md#manual-feedback-workflow-unreleased-source)
 can retain an observed failure, bounded proposal, revision-bound comparison
 receipt and explicit recorded disposition using existing Markdown annotations.
 It does not implement the experimental JSON reference or `.ctx` codec, run this
 protocol, authenticate outcomes or promote canonical guidance. Partial evidence
-remains inconclusive. An unreleased [explicit coordinator procedure](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/cortex-feedback-workflow.md)
+remains inconclusive. An [explicit coordinator procedure](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/cortex-feedback-workflow.md)
 connects local review and bounded execution through the agent, with deterministic
 CLI fixtures only. Installed consumption, agent behavior and recurring benefit
 remain open; no CXT acceptance is closed by saving a receipt.

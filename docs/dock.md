@@ -4,7 +4,7 @@
 
 **Display name (v0.3.0).** The panel and dock label themselves as looptender, including browser titles and expired-link pages. Commands use `looptender panel` and `looptender dock` (alongside `keepgoing panel` and `keepgoing dock`). To see a newer build's page, use an updated executable; an older running panel continues serving its own page until restarted. Restarting the panel leaves supervision running.
 
-This guide describes the old panel page, called "classic" here. In unreleased source it is gone on macOS and Linux, where [Looptender Studio](design/own-interface.md#retiring-the-panel) replaces it; see [what to use instead](#if-you-used-the-old-page). Windows keeps the page, read-only, through `looptender dock`. The `keepgoing dock` examples below apply to Windows and to released builds through v0.5.0. That command serves a read-only page on this computer only. It shows every [registered](local-clients.md) loop: which ones need you, and for each loop its state, the routes it prefers and the one its records name as current, its lanes, its last check and its limits. Words such as loop, lane and route are defined in the [glossary](glossary.md); where a configuration key is named (`primary`, a fallback's `id`), the configuration word is kept.
+This guide describes the old panel page, called "classic" here. From v0.6.0 it is gone on macOS and Linux, where [Looptender Studio](design/own-interface.md#retiring-the-panel) replaces it; see [what to use instead](#if-you-used-the-old-page). Windows keeps the page, read-only, through `looptender dock`. The `keepgoing dock` examples below apply to Windows and to released builds through v0.5.0. That command serves a read-only page on this computer only. It shows every [registered](local-clients.md) loop: which ones need you, and for each loop its state, the routes it prefers and the one its records name as current, its lanes, its last check and its limits. Words such as loop, lane and route are defined in the [glossary](glossary.md); where a configuration key is named (`primary`, a fallback's `id`), the configuration word is kept.
 
 ```sh
 keepgoing registry add -c /private/example-loop/keepgoing.yaml   # once per loop
@@ -115,8 +115,8 @@ session path, `api/v2/`: `api/v2/` (what this session may do), `api/v2/snapshot`
 (the snapshot as server-sent events, first at once and then on each change) and
 `api/v2/loops/<key>/prepare|confirm` for pause, stop and resume. It is the same
 guard and session. Each action has its own review and permission checks.
-Studio also offers [Work](studio-api.md#work-read-only) and, on unreleased
-main, [personal skill documents](studio-api.md#personal-skill-documents).
+Studio also offers [Work](studio-api.md#work-read-only) and, from v0.6.0,
+[personal skill documents](studio-api.md#personal-skill-documents).
 The Skills inventory never includes file bodies. Opening a document requires
 a separate request from a person's local session with full changes enabled
 on macOS or Linux.
@@ -128,7 +128,7 @@ In **v0.5.0**, `looptender panel` and `panel --loop NAME` open Studio.
 **Manage Account in Panel…** open the classic page. The `studio` command
 only accepts the `remote` subcommand.
 
-In **unreleased source**, `looptender studio` and `looptender panel` open
+From v0.6.0, `looptender studio` and `looptender panel` open
 Studio, including for accounts. The old page is gone on macOS and Linux:
 `--classic` is refused, says so and opens nothing. `dock` refuses where
 `panel` runs.
@@ -217,7 +217,7 @@ Two panel processes cannot persist. Each removes only the socket and the record 
 
 ### Access through `keepgoing panel`
 
-In unreleased source the authenticated local session root `/s/<segment>/`
+From v0.6.0 the authenticated local session root `/s/<segment>/`
 redirects to Studio at `/s/<segment>/studio/`. The old page's files and its
 `api/v1` reads answer `404`, and its `api/v1` changes answer `403`, in every
 panel mode. An opening from an older command, whether for the old page, a loop
@@ -309,7 +309,7 @@ On the loop page under **Preferred routes**, a panel started with `--allow-chang
 
 With **Show identifiers** on, the end of **Checks and limits** lists the loop's registration and, when the loop's target is a BB thread, its configured thread with the command that opens it, `bb thread open <thread-id>`, and a **Copy the command** button. The page only copies the text to the clipboard; nothing is sent and nothing is run, and you run the command yourself. The command is built in the page from the thread ID already shown, only when the ID has the form `thr_` followed by letters, digits and underscores. BB documents no link format, so the page makes no link to BB. Where the browser cannot copy, the button is left out and the command stays as selectable text. "Copied" is announced to screen readers. With identifiers off, nothing about the thread is shown, and a loop whose target is not a BB thread shows no command.
 
-**Notices.** The dock report and `panel list --json` carry `notices` (in unreleased source, Studio's [snapshot](studio-api.md#snapshot) does too, without loop names unless identifiers are on): the one list of events a person is told about, derived in one function (`notices.go`) from what the read found, so the panel page, the macOS menu and anything else that notifies cannot disagree. Each is `{id, kind, severity, loop, name, text, since, group, groupText, endText?}`. It is a list of conditions that are true now, not of things that happened: `id` stays the same for as long as the condition lasts (kind, loop and when it began, or what it is), so a reader makes it edge-triggered by diffing the ids of each read against the ids of the read before it: an id that was not there is new, and an id that is gone is forgotten, so a condition that ends and comes back (a disk that fills again, an install refused again) is new again. A reader must not keep every id it has ever seen. The id never includes the time of the last check, which moves at every check: a usage limit is keyed on its window (`usageLimit.windowKey`) and a coarse twelve-hour bucket of its reset time (the text says the real reset, to the minute; a group's sentence names no time, since loops in a group can reset hours apart), so a reset read seconds or minutes differently at the next check, even across the top of an hour, is the same limit and loops on one window group, a failed lane and a supervisor that does not answer on the loop alone. The first read a reader makes is its baseline and notifies nothing; a later read notifies once for each id it has not seen; an id that disappears ends the condition (`endText`, for a hold lifted). Kinds: `needs_you` (a loop starts needing a person; `urgent` when an agent asked a question), `limit` (a usage limit was hit: until when, or that it moved on to its next route), `supervisor_gone` (nothing answers for a loop that should be supervised; not for stopped, finished, off or paused loops; also when a loop's daemon stopped because its owner changed, for any loop that is not stopped or off), `lane_failed`, `hold` (a hold that is not a request for a person), `install` (a supervisor switched to the installed build, or did not), `disk` (low or critical), `bound` (a deadline or send limit reached), `host` (this computer, not a loop: its login session is unavailable to background processes, or it is overloaded, or its [Telegram notices cannot be sent](telegram.md#when-notices-cannot-be-sent); `loop` is empty, except when one loop reports to Telegram on a device that has no pairing). The report and `panel list --json` also carry `host`: `{session: {available, keychain, dns, console}, load: {level, load1, cores, perCore, memoryFreePercent}}`. Defaults for a reader that pushes: `needs_you`, `limit`, `supervisor_gone` and `host` (this computer's session or load, which belongs to no loop) on; the others listed but quiet. `text` is one fixed sentence with the loop's display name: never a note, path, thread ID, account or model name. A loop whose only name is a slug that carries a thread ID in disguise (`bb-thr-…`) is "a loop". An archived loop has no notices. Several notices that begin together and share a `group` read as one: `groupText` with `{n}` the count ("5 loops stopped: usage limit."). The list is ordered urgent first, then newest. Nothing here sends anything; delivery is the reader's.
+**Notices.** The dock report and `panel list --json` carry `notices` (from v0.6.0, Studio's [snapshot](studio-api.md#snapshot) does too, without loop names unless identifiers are on): the one list of events a person is told about, derived in one function (`notices.go`) from what the read found, so the panel page, the macOS menu and anything else that notifies cannot disagree. Each is `{id, kind, severity, loop, name, text, since, group, groupText, endText?}`. It is a list of conditions that are true now, not of things that happened: `id` stays the same for as long as the condition lasts (kind, loop and when it began, or what it is), so a reader makes it edge-triggered by diffing the ids of each read against the ids of the read before it: an id that was not there is new, and an id that is gone is forgotten, so a condition that ends and comes back (a disk that fills again, an install refused again) is new again. A reader must not keep every id it has ever seen. The id never includes the time of the last check, which moves at every check: a usage limit is keyed on its window (`usageLimit.windowKey`) and a coarse twelve-hour bucket of its reset time (the text says the real reset, to the minute; a group's sentence names no time, since loops in a group can reset hours apart), so a reset read seconds or minutes differently at the next check, even across the top of an hour, is the same limit and loops on one window group, a failed lane and a supervisor that does not answer on the loop alone. The first read a reader makes is its baseline and notifies nothing; a later read notifies once for each id it has not seen; an id that disappears ends the condition (`endText`, for a hold lifted). Kinds: `needs_you` (a loop starts needing a person; `urgent` when an agent asked a question), `limit` (a usage limit was hit: until when, or that it moved on to its next route), `supervisor_gone` (nothing answers for a loop that should be supervised; not for stopped, finished, off or paused loops; also when a loop's daemon stopped because its owner changed, for any loop that is not stopped or off), `lane_failed`, `hold` (a hold that is not a request for a person), `install` (a supervisor switched to the installed build, or did not), `disk` (low or critical), `bound` (a deadline or send limit reached), `host` (this computer, not a loop: its login session is unavailable to background processes, or it is overloaded, or its [Telegram notices cannot be sent](telegram.md#when-notices-cannot-be-sent); `loop` is empty, except when one loop reports to Telegram on a device that has no pairing). The report and `panel list --json` also carry `host`: `{session: {available, keychain, dns, console}, load: {level, load1, cores, perCore, memoryFreePercent}}`. Defaults for a reader that pushes: `needs_you`, `limit`, `supervisor_gone` and `host` (this computer's session or load, which belongs to no loop) on; the others listed but quiet. `text` is one fixed sentence with the loop's display name: never a note, path, thread ID, account or model name. A loop whose only name is a slug that carries a thread ID in disguise (`bb-thr-…`) is "a loop". An archived loop has no notices. Several notices that begin together and share a `group` read as one: `groupText` with `{n}` the count ("5 loops stopped: usage limit."). The list is ordered urgent first, then newest. Nothing here sends anything; delivery is the reader's.
 
 **Notifications on the page.** The Overview has a Notifications area under its lede: the last ten events from `notices`, newest first, with a mark on those not yet seen (**Mark all read** clears them) and the unread count in the page title (`(2) looptender · 3 new`; the parenthesised number is still the loops that need you). The list opens when something new arrives and is never closed for the person. The page keeps the ids it has seen: its first read is a baseline and lists nothing, later reads list each new id once, a hold lifted is listed when a complete read sees it end, and notices that begin together and share a group are one line told by the group's real total. **Notify me when…** chooses the kinds (needs you, a usage limit and a supervisor that stopped answering are on; the rest are listed but quiet). The choices are the shared ones: the panel directory keeps `notify-settings.json` (per-kind on or off, and the browser opt-in) and the menu's heartbeat `menu-notifying.json`, and every read carries them as `notify` (`kinds`, `browser`, `menu.notifying`, `menu.lastRunningAt`), so the page, the macOS menu and later BB push read one set and a reload keeps them. The page saves a choice with `POST api/v1/notify` (`{"kind", "on"}` or `{"browser"}`), available on a read-only panel too because it changes no loop, behind the same guard as any change (host, origin, fetch metadata, JSON, the session) and its own anti-forgery value (`notifyForm` in `api/v1/server`); `looptender panel notify set --kind K --on|--off` and `panel notify heartbeat --notifying=true|false --pid=N` write the same files for the menu; a beat names the menu that wrote it, and a "not notifying" from a menu that is quitting is ignored when another menu has written since, so a relaunch is never retracted by the menu it replaced. Browser notifications are made only after the person clicks **Notify me**, which asks the browser and saves the opt-in; a click on one focuses the page on the loop. While the menu on this computer is notifying (its heartbeat is under six minutes old) the browser stays quiet, since the menu pushes every kind that is on, and the page says so beside the button; the list still fills. Nothing is sent off the computer, and the page stores nothing in the browser (a test holds it to that).
 
@@ -366,7 +366,7 @@ It records one report per client name, the newest, and no path. The rules:
 
 **Usage.** On Windows, choose **Usage** after **Versions** in the picker.
 The second line counts this week’s withheld wakes across loops with
-readable history. On unreleased main, incomplete activity records give
+readable history. From v0.6.0, incomplete activity records give
 a lower bound or “No withheld wakes in the available history this week”.
 A gap in session reset records alone leaves that count unchanged.
 For allowance readings, open **Routes**.
@@ -385,7 +385,7 @@ The page words the `savings` and `contextWindow` values of `status --json` (see 
 - under **Estimated token difference against a stated baseline** (formerly "Estimated savings against a baseline"), only an estimate from a supplied [measurement export](#usage-measurement-exports), with its baseline, otherwise unavailable; token savings explicitly unavailable: context size and withheld-check counts do not measure consumption or subscription allowance, and cache reuse/provider accounting are unknown; even an older status producer's numeric estimate is not displayed;
 - under **Context window** (BB threads only): the latest reading and its age, the week's lowest and highest, the last readings, each session reset with the size before and after where recorded, and a table of the week's readings by UTC day.
 
-In unreleased Core, a [stall nudge skipped because input is queued](operations.md#bounds-on-repeated-work)
+From v0.6.0, a [stall nudge skipped because input is queued](operations.md#bounds-on-repeated-work)
 counts toward `max_nudges`. Classic Usage and Studio loop diagnostics
 count each skip and the resulting stall hold as checks that sent nothing.
 Neither adds a withheld wake or a message. For example, one sent nudge,
@@ -400,7 +400,7 @@ you whether its count was zero. When retention removed
 records from inside the week, the page qualifies the affected counts and
 explains why. A loop on another agent says it reports no context window size.
 
-In unreleased classic, device totals count only loops with readable check
+From v0.6.0, in classic, device totals count only loops with readable check
 history. An empty history counts as zero activity. If the history file is
 missing, the page leaves the loop out of the total and shows no reset count.
 It can still show context readings and spaced wakes recorded separately.
@@ -505,7 +505,7 @@ It is shown only for a loop that is on. An off, stopped or finished loop reads "
 - Without `progress.repositories`: "Not available: no progress source is configured".
 - Before any check has recorded the repositories: "Not available: no check has recorded its progress repositories yet".
 - **When the flag and the limit disagree.** The flag's start (`progressChangedAt`, in the loop's state) is written only by a check that gets as far as looking at the session. `no_progress_timeout` keeps its own record (`progress.json`), written earlier in each check. A check of a held loop, or one that stops because the limit is reached, ends before the flag's step. So a loop that was held, or reached its limit, before its state first recorded `progressChangedAt` can show "Time without Git progress: 2 days 6 h of 24 h" and no flag. The flag then does not say that no check has recorded the repositories. It says "Not counted yet: checks start this count only once they look at the session, and they do not while the loop is held" (or "…they stop before that while its no-progress limit is reached", or "no check has looked at the session since this count began"), followed, when the limit has a record, by "The time without Git progress under its limits comes from the limit's own record". The timeout excludes credit for sleep, outages, recorded time paused or awaiting a person, and time before a person's Resume renewed the limit. The flag shows elapsed time including those intervals.
-- **A loop that counts lanes.** Unreleased. With `progress.lanes`, the limit's row is named "Time without Git or lane progress" and adds what last moved it ("last: a lane finished a turn", or "a Git change or the start of the count"), while an extension is in force how long ago Git last progressed, and the lane extensions used ("lane extensions 1 of 3"); Needs you says "No Git or lane progress within its time limit." or, with the extensions spent, "No Git progress within its time limit, and its lane extensions are spent."; and history labels the hold "no progress within its time limit (Git, and lanes where they count)". The flag does not count lanes: it still counts messages and errors against Git changes only, so a coordinator whose lanes keep the limit extended can show the flag raised. See [lane progress](design/lane-progress.md).
+- **A loop that counts lanes.** Since v0.5.0. With `progress.lanes`, the limit's row is named "Time without Git or lane progress" and adds what last moved it ("last: a lane finished a turn", or "a Git change or the start of the count"), while an extension is in force how long ago Git last progressed, and the lane extensions used ("lane extensions 1 of 3"); Needs you says "No Git or lane progress within its time limit." or, with the extensions spent, "No Git progress within its time limit, and its lane extensions are spent."; and history labels the hold "no progress within its time limit (Git, and lanes where they count)". The flag does not count lanes: it still counts messages and errors against Git changes only, so a coordinator whose lanes keep the limit extended can show the flag raised. See [lane progress](design/lane-progress.md).
 - With the change time ahead of the computer's clock: "Not available: the progress time is ahead of the clock of the computer running Looptender".
 - With any record it reads dated after the clock (the clock stepped back): "Not available: some of its records are dated after the clock of the computer running Looptender". No count or span measured to now could be exact then.
 - A window under a minute reads "in the last minute".
@@ -561,7 +561,7 @@ The report's `usagePicker` is the Usage row's line. The Usage page and each loop
 
 ## Changes from the page: `keepgoing panel`
 
-In unreleased source the page is Studio, and its requests go to `api/v2`. The
+From v0.6.0 the page is Studio, and its requests go to `api/v2`. The
 reviews, guards and refusals below are the same ones; where Studio is
 stricter or words a review differently, this section says so.
 
@@ -578,7 +578,7 @@ Since v0.3.0, the panel `looptender panel` opens lets the page pause, stop and r
 - **Opening it again.** A running server never changes mode while it runs:
   - Opening the panel in a stronger mode than the running one (the default against a `--read-only` panel, or `--allow-changes` against the default) stops it and starts one in that mode, never two at once. A page already open on the old one ends; the command says so.
   - The default against a panel started with `--allow-changes` opens it as it is.
-  - On unreleased main, every row of the macOS menu that opens Studio asks for `--allow-changes`, and the menu [asks before it replaces a weaker panel](../integrations/macos/README.md). The command itself does not ask.
+  - From menu 0.4.0, every row of the macOS menu that opens Studio asks for `--allow-changes`, and the menu [asks before it replaces a weaker panel](../integrations/macos/README.md). The command itself does not ask.
   - `--read-only` against a panel that changes loops is refused and asks for `keepgoing panel stop` first: weakening is a deliberate stop. The exception is a person's `--read-only` against an idle panel an agent started: it takes that panel over (see **One caller** below) and starts a read-only panel in its place.
 - **One caller.** A panel that changes loops acts as the BB thread that started it, or as a person outside BB, so it opens only for that same caller. Another conversation, or a conversation opening a person's panel, is refused and asked to stop it first. A person opening a panel an agent started takes it over instead, when that panel is idle: the panel itself checks that the process asking is a person's, as the system shows it (see the next point; the caller a client declares is not trusted), and that no change request is being answered and no provider sign-in is running. It then refuses new changes, writes `takeover.json` (when, the stopped panel's instance, start time, mode and build) in its private directory, and stops; the person's own panel starts in its place, the command says so, and a page open on the old panel ends. While an action is in flight, or when the opener is not shown to be a person's, the takeover is refused with the reason and the agent's panel keeps running. A person's panel is never taken over, by anyone. `looptender panel stop` still ends any panel, as before. A process the loop's supervisor started (a headless turn has no BB thread) counts as an agent, and the background panel keeps the supervised-loop marker, so the resume refusal below holds there too.
 - **A person opens the window, as the system shows it.** The caller a client declares on the panel's socket is not trusted for what grants authority. When the panel opens a window, it asks the system for the process that connected and reads that process's environment and the environments of its parents run by the same user. A BB thread or supervisor marker anywhere in that chain makes the window an agent's. So does a process that cannot be read, unless another user's process started it: on Linux, the sshd process of an SSH session hides its environment and is started by the root sshd, so a person on SSH (`looptender panel --no-open` with a forwarded port) still opens a person's window. On a panel a person started, an agent's window can still pause and stop and, with `--allow-changes`, raise a usage reserve; it can also end away mode. In Studio it can no longer reject a handoff request or turn timing off: `looptender timing off` still works from any session. Everything else is refused with a message saying why: resume, archive and unarchive, approving or rejecting a handoff request, and with `--allow-changes` routes, send allowances, account selections, sign-in, quota and usage reads, account checks, usage-update choices, removing and reordering accounts. Quota, usage and account checks are included because they run provider requests with the credentials in the panel's environment; what the page already shows stays readable. This is cooperative evidence, not a security boundary. A process that detaches from its agent's process tree (a double fork) leaves the chain. A process started through another user's program (`sudo`, for example) ends it at that program. And when the panel opens in a browser it writes a private launch page holding the person's opening: an agent running as the same user can read that page and redeem the opening before the browser does, and gets a person's window. The opening is single-use, so the person's browser then fails to open and they must ask for a new window. Systems other than macOS and Linux cannot report the connecting process, so every window there counts as an agent's for these actions. A panel an agent started acts with that agent's own authority and opens only for that caller, except that it refuses resume, archive and unarchive for every session.
@@ -619,14 +619,14 @@ Nothing is retried by itself; a new attempt is a new review. A saved hold is not
 
 **Caller parity (since v0.3.0):** the panel retains the exact `BB_THREAD_ID` that started the background panel, or no thread when started outside BB. Pause and stop may still place a hold on any registered loop without taking over ownership. Resume checks that retained caller before offering a review and again under the resume locks: an agent cannot resume a loop owned by another conversation; the owning conversation and a person outside BB retain the CLI behavior. The private resume ticket binds the same caller. A stop carried out immediately stops that caller last when it is included, and Stop Every Loop carries out that caller’s own loop last. Later openings of the same caller class reuse the original startup identity, even when another BB thread opens the page; they do not adopt the opener’s thread. Stop the panel and start a new process to change that identity. This is environment-based CLI parity, not human authentication. A resume of a hold looptender raised for a spent allowance starts a new error episode, as `client resume` does. The resume ticket never leaves the server. The history records each change as `panel_pause`, `panel_stop` or `panel_resume`, and the page words it "from the panel". The origin is part of the operation's value, not a separate field, because the history is decoded strictly: a binary from before such a field would refuse the whole history. **An older binary reads these values as "unavailable", and overwrites them on its next write to the history**: it saves the record back with the operation "unavailable" and without a resume's new-episode marker, so that record no longer says the change came from the panel or started an episode; its holds before and after are kept. After upgrading, restart any looptender daemon or scheduled check that still runs an older binary.
 
-**Replacing the build that runs a loop's checks.** In v0.5.0 a person can use the old page with `--allow-changes`; in unreleased source only the [build CLI](operations.md#replacing-a-loops-private-build) can replace a loop's own copy of looptender, after a review and confirmation. The file must be inside the directory containing that loop's configuration, after resolving symlinks. Shared installs (`~/go/bin`, `~/.local/bin`, GOBIN, asdf, mise and package trees) are updated with the tool that installed them. A file named by another registered loop is refused, with those loops named. The selected registry and relevant default registries are all checked, with duplicate references collapsed and unreadable registries refused.
+**Replacing the build that runs a loop's checks.** In v0.5.0 a person can use the old page with `--allow-changes`; from v0.6.0 only the [build CLI](operations.md#replacing-a-loops-private-build) can replace a loop's own copy of looptender, after a review and confirmation. The file must be inside the directory containing that loop's configuration, after resolving symlinks. Shared installs (`~/go/bin`, `~/.local/bin`, GOBIN, asdf, mise and package trees) are updated with the tool that installed them. A file named by another registered loop is refused, with those loops named. The selected registry and relevant default registries are all checked, with duplicate references collapsed and unreadable registries refused.
 
 - At startup the panel opens its running executable and retains that handle, its SHA-256 and its build label. It copies only from that handle, checking the hash again. Renaming another build over the source path or re-pointing a source symlink cannot change what it installs. If opening or hashing fails, this feature is unavailable.
 - Each check privately records its startup-bound executable's path, build label, size, modification time, device, inode and link count in `check-executable.json`. The process retains its executing image and SHA-256 from initialization, verifies that image and pathname before recording, and omits a mismatched record rather than labeling a newly installed file with old running code. Unchanged identity and label cause no rewrite. The offer requires the file still to match that identity. If it changed since its last check, the page says its build is unknown until another check. Dirty or unversioned builds and downgrades are refused.
 - **Older builds never write this record.** An existing loop must have its file replaced by hand once with a build that records it before this feature can be used. A check on an older build does not add it.
 - Symlinks, hard-linked files, files not owned by the current user, the panel's own file, shared and package-managed files, and a loop with a running daemon or service are refused. The daemon's actual lock is checked even with `--offline`, including a stopped or unresponsive daemon. Windows is refused; the panel does not start there.
 - Build actions are neither offered nor accepted when the panel process has `BB_THREAD_ID`. The background panel retains that startup identity. Change-enabled panel openings must match its immutable startup caller class: a person-started panel refuses agent openings, and an agent-started panel refuses person openings. Missing/old opening or server authority is refused. Automatic legacy-location retirement also refuses an ambiguous or cross-class change-enabled restart. Explicitly stop the panel and start a new process from the intended caller to change that class; existing agent sessions are never promoted. Pause/stop hold authority stays broad; resume and immediate-stop ordering use the retained startup caller described above.
-- No panel offers a build action in unreleased source, and `keepgoing dock` never did.
+- From v0.6.0 no panel offers a build action, and `keepgoing dock` never did.
 - The review alone names source and target paths, shortening a resolved home directory to `~`. Preparation and confirmation bind the loaded configuration to the registered loop name and canonical state directory. Confirmation rereads that binding under the locks after it waits up to **10 seconds** for a running check, holds the tick and daemon locks, and reviews again. A daemon starting during the wait refuses the change.
 - The binary, configuration and state (at most 64 MiB) are backed up under the panel's private `build-replacements/<key>/upgrade-backups/<time>/`, not the loop's state directory. The replacement receipt is also private to the panel. The newest three backups plus any older backup needed by a live Undo are retained; failed swaps remove their partial backup.
 - The swap creates and flushes a file relative to an opened, verified directory and renames relative to the same directory handle. It rechecks the directory and target identity first. A substituted ancestor cannot redirect the swap. Nothing is downloaded or restarted; the next scheduled check runs the replacement.
@@ -660,7 +660,7 @@ If a confirmation reply is lost, read the loop and inspect its configuration bef
 
 ## Timing: the switch and the reserve
 
-A loop with a `loop.timing` section shows its **Timing** in Studio's Routes, and on the read-only Windows page (unreleased): the owner's switch for this device (on, off or unreadable), the loop's own setting, its reserve, the last week's [preview](configuration.md#timing) as counts (steps up, down and back, and hours off the first route) and the five newest recorded changes of the switch and the reserve, each with from and to, the kind of caller, whether it came from the panel, and how long ago. What the numbers rest on is in their tooltips. Missing readings read "Can't tell". The view is built from the same records as `looptender timing show` and `timing preview`: the switch file, the loop's configuration, its `timing-reserve-changes.json` and its recorded readings. It runs no probe and writes nothing.
+A loop with a `loop.timing` section shows its **Timing** in Studio's Routes, and on the read-only Windows page (since v0.5.0): the owner's switch for this device (on, off or unreadable), the loop's own setting, its reserve, the last week's [preview](configuration.md#timing) as counts (steps up, down and back, and hours off the first route) and the five newest recorded changes of the switch and the reserve, each with from and to, the kind of caller, whether it came from the panel, and how long ago. What the numbers rest on is in their tooltips. Missing readings read "Can't tell". The view is built from the same records as `looptender timing show` and `timing preview`: the switch file, the loop's configuration, its `timing-reserve-changes.json` and its recorded readings. It runs no probe and writes nothing.
 
 On a panel that allows changes the panel also offers **Turn timing off…** or **Turn timing on…**, and a reserve slider from 0% to 95%, starting at the loop's current reserve, with **Review reserve…**. Each opens the usual review, then a single-use confirmation, at `api/v2/routes/{prepare,confirm}`, and goes through the same review and apply steps as `looptender timing off|on` and `timing set --reserve`: the reserve edit takes the loop's check lock and ownership guards and is refused if the configuration changed since the review. Every timing change in Studio needs `--allow-changes` and a session a person opened on a panel a person started. `looptender timing off` still works from any session. Each change is recorded with the kind of caller and `panel`. Covered by fictional HTTP and page fixtures; no live loop was changed.
 
@@ -780,7 +780,7 @@ The persistent Accounts view (v0.3.0; refined in v0.4.0) is backed by a private 
 
 ## Configure routes in the panel
 
-In unreleased source this is Studio's [Routes](studio-api.md#routes), one change
+From v0.6.0 this is Studio's [Routes](studio-api.md#routes), one change
 per review. The old page's own editor, described from **Choose Read current
 configuration** on, is in v0.5.0 and earlier: Studio has no batch of several
 changes, no Undo and no enrolling of several loops in one review
@@ -873,9 +873,9 @@ prior login/plan observations. Earlier quota is invalidated. Authentication may
 differ from a terminal; identity is not verified. No provider call, login,
 default change, route or loop-control write is part of this action. Quota read
 remains a separate review afterward; the review's result offers **Refresh
-quota now…** as that next step. On unreleased main, **Manage Account in Studio…** opens that account in Studio with changes allowed (`panel --allow-changes --studio --account ID`). Opening it starts no sign-in.
+quota now…** as that next step. From menu 0.4.0, **Manage Account in Studio…** opens that account in Studio with changes allowed (`panel --allow-changes --studio --account ID`). Opening it starts no sign-in.
 
-In unreleased source the session- and origin-protected `api/v2/accounts/prepare`
+From v0.6.0 the session- and origin-protected `api/v2/accounts/prepare`
 and `/confirm` take this as the fixed `review_selection` action. The bounded single-use ticket
 binds the exact catalog revision, startup context/caller and canonical native
 path identities. Confirm revalidates under the catalog writer lock and refuses
@@ -927,7 +927,7 @@ and native projections each have a 1 MiB cap. See the
 
 ### Read device activity in Overview
 
-In unreleased local Studio, choose **Overview → Device activity → Read activity**.
+From v0.6.0, in local Studio, choose **Overview → Device activity → Read activity**.
 You can leave identifiers hidden and changes off. Studio requests this report
 only when you ask. **Refresh** updates the report, **Cancel** stops waiting
 and **Hide** clears the report. Studio keeps the report out of browser
@@ -952,7 +952,7 @@ a lower bound.
 
 ### Check one loop's diagnostics outside classic
 
-In unreleased local Studio, open **Settings → Identifiers** and turn on
+From v0.6.0, in local Studio, open **Settings → Identifiers** and turn on
 **Show identifiers in this tab**. Expand **Affected API endpoints** to see
 [which requests support identifiers](studio-api.md#settings-and-notices).
 Schedules can show work folders and prompt file paths, Routes can request
@@ -970,13 +970,13 @@ In **Overview** select a loop, or in
 The drawer shows checks that sent nothing, wakes withheld and messages
 sent over seven UTC dates. Withheld wakes already count toward checks
 that sent nothing. The drawer also shows the latest available context
-reading and a [saved PR summary](#saved-pr-observations-unreleased-source).
+reading and a [saved PR summary](#saved-pr-observations).
 **Refresh diagnostics** reads the local records again. **Hide** clears
 the report. Changing loops or withholding identifiers clears it too.
 Studio keeps the report out of browser storage. The identifier choice
 lasts for the local session in that tab. Remote Studio omits this read.
 
-**Activity breakdown (unreleased).** Expand this section under **Activity** to see
+**Activity breakdown (from v0.6.0).** Expand this section under **Activity** to see
 why wakes were withheld and which types of messages were sent. Opening it
 makes no further request. The rows come with the selected loop’s local
 report and stay out of routine snapshots, remote Studio and browser storage.
@@ -992,7 +992,7 @@ cover the missing checks. Only positive counts have rows. If both totals
 are zero or activity is unavailable, the drawer omits the breakdown.
 Older versions can show positive totals without rows.
 
-**Daily context readings (unreleased).** With identifiers shown,
+**Daily context readings (from v0.6.0).** With identifiers shown,
 **Read diagnostics** also shows daily readings already recorded on
 this device for the selected loop’s current BB target. Showing identifiers
 alone does not fetch the report. The rows stay out of routine
@@ -1037,7 +1037,7 @@ BB Codex record and labels source, configured primary-thread scope, freshness,
 last read outcome and bounded coverage. Imported exports stay intact. Empty or
 unsupported sources do not become zero usage, and no baseline estimate is created.
 
-In unreleased source, `looptender status -c example.yaml` prints the
+From v0.6.0, `looptender status -c example.yaml` prints the
 [same lines](operations.md#savings-figures) for one loop. Studio does not show
 them.
 
@@ -1060,7 +1060,11 @@ or started either way. The already-running menu owns only its authorized foregro
 contract](accounts.md#automatic-selected-context-usage).
 
 
-## Saved PR observations (unreleased source)
+<a id="saved-pr-observations-unreleased-source"></a>
+
+## Saved PR observations
+
+In v0.5.0.
 
 On the read-only Windows page, a selected loop's “Checks and diagnostics” includes an explicit
 [read of saved PR evidence](pr-delivery.md#explicit-selected-loop-panel-read-unreleased).

@@ -136,7 +136,7 @@ nothing to the provider and does not move to the next route.
   nothing else leaves the device. Ask's snapshot tools read Studio's snapshot
   with identifiers withheld (so lane titles, native lane route names and the
   routes of a person's move are not sent to Ask; a move shows only whether one
-  is waiting and its outcome as a fixed sentence; unreleased, a loop's
+  is waiting and its outcome as a fixed sentence; from v0.6.0, a loop's
   [history and wake](studio-api.md#snapshot) and the lane disk total are in it,
   as keys, counts, times and fixed sentences), and its memory tools read the default (first sorted)
   project store when multiple Cortex stores are registered.

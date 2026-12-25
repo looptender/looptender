@@ -1,4 +1,8 @@
-# Starter rules for AGENTS.md: the memory pack (unreleased)
+<a id="starter-rules-for-agentsmd-the-memory-pack-unreleased"></a>
+
+# Starter rules for AGENTS.md: the memory pack
+
+From v0.6.0.
 
 `looptender cortex pack` offers a short built-in list of working rules and adds
 the ones you choose to your project's `AGENTS.md`. Each rule is a separate

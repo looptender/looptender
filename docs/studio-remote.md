@@ -136,7 +136,7 @@ This covers Looptender's own tailnet node, the default transport.
 - **Sent to Tailscale.** What the node needs to join and reach your tailnet.
   The Tailscale library can also upload the node's own diagnostic log to
   `log.tailscale.com`. Looptender turns that off before it starts the node, and
-  has no setting to turn it on (unreleased; v0.5.0 uploads the log).
+  has no setting to turn it on (from v0.6.0; v0.5.0 uploads the log).
 
 Turning the uploads off has two costs:
 

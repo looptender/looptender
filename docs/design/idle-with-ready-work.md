@@ -1,6 +1,6 @@
 # Tell an idle coordinator that lane slots are free
 
-**Decided on 2026-12-22.** In unreleased source, opt-in and fixture-tested only: [free lane slots](../operations.md#free-lane-slots) describes what is built. Setup of a new coordinator in Studio proposes the number when its lanes are on. The owner approved all three recommendations, [listed at the end](#decided-2026-12-22).
+**Decided on 2026-12-22.** From v0.6.0, opt-in and fixture-tested only: [free lane slots](../operations.md#free-lane-slots) describes what is built. Setup of a new coordinator in Studio proposes the number when its lanes are on. The owner approved all three recommendations, [listed at the end](#decided-2026-12-22).
 
 ## The gap
 

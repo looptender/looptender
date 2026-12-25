@@ -6,15 +6,15 @@ Use GitHub private vulnerability reporting on this repository. Do not open a pub
 
 ## What this tool touches
 
-This is a summary for people reviewing Looptender's reach. "Unreleased" means on `main` and not in v0.5.0. The linked pages have the details and limits.
+This is a summary for people reviewing Looptender's reach. "From v0.6.0" means not in v0.5.0 or earlier. The linked pages have the details and limits.
 
 ### Your repositories
 
 Looptender never edits project code, commits, pushes or merges. The agents it runs can do these things, within the permissions you give them. Looptender itself changes a repository only in these ways:
 
-- **Starter rules (unreleased).** `cortex pack apply`, which `cortex init` offers to run in a terminal, adds the [rules you choose](docs/cortex-pack.md) to a marked section of the project's `AGENTS.md`, and stages and commits nothing.
-- **Lanes.** Once a person enables [Looptender lanes](docs/native-lanes.md) for a loop, `lanes spawn` creates a branch and a Git worktree for each lane. For a Codex lane with [lane Git](docs/native-lanes.md#git-for-codex-lanes-unreleased) on (unreleased), it creates a separate repository in the lane's folder instead, which reads your repository's objects and writes nothing in your repository.
-- **Coordinator launch (unreleased).** Confirming a [coordinator launch](docs/studio-api.md#starting-a-coordinator-from-work) in Studio creates one detached worktree.
+- **Starter rules (from v0.6.0).** `cortex pack apply`, which `cortex init` offers to run in a terminal, adds the [rules you choose](docs/cortex-pack.md) to a marked section of the project's `AGENTS.md`, and stages and commits nothing.
+- **Lanes.** Once a person enables [Looptender lanes](docs/native-lanes.md) for a loop, `lanes spawn` creates a branch and a Git worktree for each lane. For a Codex lane with [lane Git](docs/native-lanes.md#git-for-codex-lanes) on (from v0.6.0), it creates a separate repository in the lane's folder instead, which reads your repository's objects and writes nothing in your repository.
+- **Coordinator launch (from v0.6.0).** Confirming a [coordinator launch](docs/studio-api.md#starting-a-coordinator-from-work) in Studio creates one detached worktree.
 - **Lane cleanup.** After a person approves it in the panel, [lane cleanup](docs/lane-disk.md#cleanup-a-person-frees-what-the-inventory-lists) removes finished lanes' worktrees with `git worktree remove`, never forced. Ignored files in a worktree go with it; branches and commits stay. It also deletes those lanes' build-cache folders in thread storage.
 
 If you keep Looptender's memory or records in a repository, it writes those files there too.
@@ -26,19 +26,19 @@ If you keep Looptender's memory or records in a repository, it writes those file
 - Account folders made by [`accounts connect`](docs/accounts.md#connect-a-subscription-from-a-terminal). For Codex, it writes one setting there before the provider's sign-in.
 - While the [account router](docs/design/router.md#the-boundary-with-its-evidence) is on, a pointer in Claude Code's `settings.json` or a profile file in a Codex home. Turning it off restores what was there.
 - Service files for launchd or systemd, when a service is installed.
-- [Personal skill files](docs/studio-api.md#personal-skill-documents) you create or edit in Studio, after a review (unreleased).
+- [Personal skill files](docs/studio-api.md#personal-skill-documents) you create or edit in Studio, after a review (from v0.6.0).
 
 ### What it sends
 
 - **Agent prompts.** Wakes, handoffs and lane briefs go to the agents and providers you configured, through their own tools, BB or sessionpipe. [Ask](docs/ask.md#privacy-and-history) sends your question and what its tools read. The optional [turn audit](docs/cortex-audit-turns.md) sends selected excerpts of your Claude Code conversations to a model.
 - **Account router, off by default.** It forwards the requests of the sessions you point at it to that session's provider.
-- **Reports, when configured.** [Webhook reports](docs/operations.md#webhook-reports) go to the address you set. The default scheme signs them; the others use a token or a secret URL. Since v0.5.0, reports can also go through BB's push plugin. In unreleased source, [away mode](docs/away-mode.md) notices sent through Slack, Discord, ntfy, Pushover or BB push carry this computer's name.
-- **Telegram, when paired.** [Alerts and status cards](docs/telegram.md#modes-and-privacy-boundaries) go to the Telegram Bot API, which is not end-to-end encrypted. If you run the poller, the paired user can also pause, stop and resume loops. In unreleased source they can start and end away mode and answer some [permission prompts](docs/away-mode.md#permission-prompts-from-the-phone).
-- **A connectivity check, on by default.** Before a wake (unreleased) and certain recovery steps, in `doctor` unless you pass `--offline`, and after a failure in `ci-wait` or `net-retry`, it sends one `GET https://api.github.com/zen` with no identifier. `doctor` also looks up the name `github.com`. For loops and `doctor` you can [change the check or turn both off](docs/operations.md#network-outages); for `ci-wait` and `net-retry` you can only [replace it](docs/operations.md#net-retry). [What `status`, `validate` and `doctor` send](docs/diagnostics.md#what-goes-over-the-network) is listed.
-- **Remote Studio, off by default.** [Its default setup](docs/studio-remote.md#turn-it-on) embeds Tailscale's library. While it runs, the library contacts Tailscale's coordination service and may pass encrypted traffic through Tailscale's relays. It also uploads its own diagnostic logs to `log.tailscale.com`; in v0.5.0 Looptender does not switch this off and has no setting for it. Unreleased source [switches these uploads off](docs/studio-remote.md#what-the-node-stores-and-sends), so Tailscale support cannot see that node's logs. The library gets the HTTPS certificate from Let's Encrypt, whose certificates are listed in public logs with the machine's tailnet name, which includes this computer's name. With [`--transport serve`](docs/studio-remote.md#using-tailscale-serve-instead), your own Tailscale app makes these connections instead.
+- **Reports, when configured.** [Webhook reports](docs/operations.md#webhook-reports) go to the address you set. The default scheme signs them; the others use a token or a secret URL. Since v0.5.0, reports can also go through BB's push plugin. From v0.6.0, [away mode](docs/away-mode.md) notices sent through Slack, Discord, ntfy, Pushover or BB push carry this computer's name.
+- **Telegram, when paired.** [Alerts and status cards](docs/telegram.md#modes-and-privacy-boundaries) go to the Telegram Bot API, which is not end-to-end encrypted. If you run the poller, the paired user can also pause, stop and resume loops. From v0.6.0 they can start and end away mode and answer some [permission prompts](docs/away-mode.md#permission-prompts-from-the-phone).
+- **A connectivity check, on by default.** Before a wake (from v0.6.0) and certain recovery steps, in `doctor` unless you pass `--offline`, and after a failure in `ci-wait` or `net-retry`, it sends one `GET https://api.github.com/zen` with no identifier. `doctor` also looks up the name `github.com`. For loops and `doctor` you can [change the check or turn both off](docs/operations.md#network-outages); for `ci-wait` and `net-retry` you can only [replace it](docs/operations.md#net-retry). [What `status`, `validate` and `doctor` send](docs/diagnostics.md#what-goes-over-the-network) is listed.
+- **Remote Studio, off by default.** [Its default setup](docs/studio-remote.md#turn-it-on) embeds Tailscale's library. While it runs, the library contacts Tailscale's coordination service and may pass encrypted traffic through Tailscale's relays. It also uploads its own diagnostic logs to `log.tailscale.com`; in v0.5.0 Looptender does not switch this off and has no setting for it. From v0.6.0, Looptender [switches these uploads off](docs/studio-remote.md#what-the-node-stores-and-sends), so Tailscale support cannot see that node's logs. The library gets the HTTPS certificate from Let's Encrypt, whose certificates are listed in public logs with the machine's tailnet name, which includes this computer's name. With [`--transport serve`](docs/studio-remote.md#using-tailscale-serve-instead), your own Tailscale app makes these connections instead.
 - **GitHub reads.** Some commands and checks read pull requests and CI results through your `gh` login.
 - **No update check.** Neither the menu nor any command checks for a new Looptender release. The provider tools, `bb`, `gh` and other programs it runs can make requests of their own.
-- **Hosted Studio prototype, off by default (unreleased).** It sends a [fixed list of fields](docs/cloud-protocol.md#the-field-list) to the address you give it.
+- **Hosted Studio prototype, off by default (from v0.6.0).** It sends a [fixed list of fields](docs/cloud-protocol.md#the-field-list) to the address you give it.
 
 ### What it starts and listens on
 
@@ -50,5 +50,5 @@ If you keep Looptender's memory or records in a repository, it writes those file
 
 - Webhook secrets come from environment variables or a file you name. The Telegram bot token comes from the environment or a private file that `telegram setup` writes.
 - The router reads access tokens from the provider tools' own stores, including the macOS Keychain. It keeps them in memory only and never refreshes or copies a login. Studio can read a login file to check its expiry.
-- Looptender stores secrets of its own only for features you turn on: an optional [key for signing lane records](docs/native-lanes.md#signing-a-record-unreleased) (unreleased), the hosted prototype's device secrets (unreleased), the router's local certificate key and client secrets, and remote Studio's tailnet identity.
+- Looptender stores secrets of its own only for features you turn on: an optional [key for signing lane records](docs/native-lanes.md#signing-a-record) (from v0.6.0), the hosted prototype's device secrets (from v0.6.0), the router's local certificate key and client secrets, and remote Studio's tailnet identity.
 - It does not write the secrets it reads to logs or reports. Do not put secrets in prompts or hold notes: prompts go to the provider, and a report can carry a hold's note.

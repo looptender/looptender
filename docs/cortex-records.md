@@ -2,7 +2,7 @@
 
 # Offline Cortex records
 
-In v0.5.0. [Version 3 records](#version-3-the-import-provenance-kind) are unreleased.
+In v0.5.0. [Version 3 records](#version-3-the-import-provenance-kind) are from v0.6.0.
 
 `looptender cortex records` inspects optional JSON annotations in explicitly
 selected Markdown files. It prints counts by default; `--private` reveals supplied
@@ -111,7 +111,7 @@ them with record IDs. Write the work that triggers an obligation into its claim
 
 ### Version 3: the `import` provenance kind
 
-Status: read by unreleased source; nothing writes it yet.
+Status: read from v0.6.0; nothing writes it yet.
 
 A record with `schemaVersion: 3` has `provenance.kind` `import`: an agent wrote
 it from its conversation and a person accepted it in a
@@ -709,7 +709,7 @@ Change the source claim afterward while retaining the receipts: every inspection
 mode refuses the stale binding. To record partial results, use `coverage: partial`
 and `outcome: inconclusive`, and do not append an accepted disposition.
 
-The unreleased [coordinator feedback workflow](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/cortex-feedback-workflow.md)
+The [coordinator feedback workflow](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/cortex-feedback-workflow.md)
 connects explicit review to an already-authorized bounded local comparison and
 its revision decision. It supports existing prose WORK through agent review;
 typed WORK is optional. Complete relevant history and exclusive ownership are
