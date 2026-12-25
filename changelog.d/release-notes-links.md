@@ -1,0 +1,1 @@
+- `scripts/release-notes-links.py` checks that every relative link in the release notes names a file and section in the repository, and makes the links absolute for a tag, because GitHub does not resolve them on the release page. The [v0.6.0 notes](docs/releases/v0.6.0.md) now cover the changes merged since they were written.

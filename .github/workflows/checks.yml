@@ -812,6 +812,9 @@ jobs:
       - name: Check that release files must match the signed release manifest
         if: runner.os == 'Linux'
         run: python3 -I scripts/check-release-manifest-test.py
+      - name: Check that broken links in release notes are refused
+        if: runner.os == 'Linux'
+        run: python3 -I scripts/release-notes-links-test.py
       - name: Check the release install script offline
         if: steps.scope.outputs.scope != 'docs' && needs.plan.outputs.scope != 'docs' && needs.plan.outputs.scope != 'dockui'
         run: sh scripts/install-test.sh
