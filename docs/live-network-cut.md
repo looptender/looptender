@@ -121,10 +121,10 @@ Before it starts anything it refuses, with the reason:
 
 It follows [Set up a loop](#set-up-a-loop) and [Run a leg](#run-a-leg) below, with these rules from the first run built in:
 
-1. **It starts the two lanes itself**, with `bb thread spawn --project <project> --parent-thread <thread>` and the fixed task from [the work](#the-work). The agent is never asked to start them.
+1. **It starts the two lanes itself**, with `bb thread spawn --project <project> --parent-thread <thread>` and the fixed task from [the work](#the-work). The agent is never asked to start them. It cuts only when BB shows the thread and both lanes working and the loop has recorded its first check; after seven minutes without that it stops the leg.
 2. **It goes by the first check that waits for the network, not by the clock.** After the cut it waits up to 40 minutes for that check, and says every five minutes what it sees. An idle loop's first check already waits.
 3. **It ends the cut itself** once the leg's checks are recorded. The limit given to `networkcut cut` (20 minutes for the idle leg, 60 for the others) is only the backstop.
-4. **It watches the loop during the cut.** A check that acts, a send that is counted, a control state other than `enabled`, `paused` or `stop requested`, or a thread on another model than `--model` stops the leg.
+4. **It watches the loop during the cut.** A check that acts, a send that is counted, a control state other than `enabled`, `paused` or `stop requested`, or a thread that BB shows on another model than `--model` stops the leg.
 5. **It always cleans up**, also on Control-C and when a step fails: it restores the network, runs `looptender stop` and `daemon-shutdown` for the leg's loop, and stops the leg's threads that are still working. If the restore fails it says so in capitals with the command to run; the cut's own time limit still ends it.
 
 Each leg ends in one of these ways:

@@ -718,6 +718,9 @@ func (a *attempt) judge() (evidence.Report, error) {
 }
 
 func (a *attempt) working() (bool, error) {
+	if checked, err := a.mark(); err != nil || checked == 0 {
+		return false, err
+	}
 	threads, err := a.s.Threads()
 	if err != nil {
 		return false, err
