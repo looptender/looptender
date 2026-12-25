@@ -1755,8 +1755,9 @@ What it does, in order:
   - a label another account already uses
   - a shell that sets a provider's authentication variable (run it from a plain
     terminal);
-  - a provider executable it cannot admit. For Claude Code that is any build
-    other than the one this release was checked against; the message names it
+  - a provider executable it cannot admit. For Claude Code that is a program
+    without Anthropic's signature, or a version older than 2.1.326; any signed
+    later version is admitted, checked against this release or not. The message names it
     and says how to sign in yourself and use `accounts add` instead.
 - **Antigravity:** Looptender does not implement isolated Antigravity sign-in.
   Use the provider's own sign-in interface; changing its shared login may affect
