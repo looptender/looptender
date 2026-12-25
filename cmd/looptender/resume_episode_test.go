@@ -445,3 +445,20 @@ func TestResumeReleasesTheGrokBuildAuthenticateLatch(t *testing.T) {
 		t.Fatal("a person's resume left the authenticate latch in place")
 	}
 }
+
+func TestStatusSaysTheRepromptCountIsThisEpisodes(t *testing.T) {
+	f := newFixture(t)
+	if code, _, errs := f.run("enable"); code != 0 {
+		t.Fatal(errs)
+	}
+	cfg, err := config.Load(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Save(cfg.Loop.StateDir, state.File{Reprompts: 1, LastRepromptAt: time.Now().Add(-time.Minute).UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, out, _ := f.run("status"); !strings.Contains(out, "reprompts: 1 in this error episode (last ") || !strings.Contains(out, "not a total") {
+		t.Fatalf("status does not say what the count covers:\n%s", out)
+	}
+}
