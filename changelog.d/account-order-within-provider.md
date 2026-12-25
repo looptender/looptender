@@ -1,0 +1,1 @@
+- When the default route order follows the order of your accounts, moving an account now moves its routes only among routes of the same provider. In v0.5.0, moving a Codex account above a Claude Code account also moved its routes above the Claude Code routes. Change the order between providers in the default route order.
