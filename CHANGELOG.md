@@ -4,6 +4,8 @@
 
 ## 0.6.0 (RELEASE-DATE)
 
+- The BB card, banner and setup form name a loop by its shown name alone. The loop ID, which is permanent and can name a provider the loop has left, is now one selectable **Loop ID** line in the closed Details, and stands beside the shown name only when two listed loops share it. A lane's card names its parent's loop by its shown name too. A loop without a shown name still goes by its ID, and commands still take the ID.
+
 - The adapter table, the evidence page and the availability page now record one [live move from Codex to Claude Code](docs/live-account-journey.md#a-live-move-from-codex-to-claude-code-2026-12-25) at a real usage limit, and what it does not show.
 
 - The guides, README, security summary and roadmap no longer call work in this release unreleased. They say "from v0.6.0" where it matters to a reader on an older version, and "since v0.5.0" for features that release already had. What was only tested with fixtures or stand-ins, or not checked live, is still described that way. Links to the old section names keep working.
