@@ -238,6 +238,13 @@ jobs:
       - name: Verify explicit saved PR observation reads on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -race -v ./cmd/looptender -run '^TestDockPRDelivery' -count=1
+      - name: Verify the dock page the Windows program contains
+        if: steps.scope.outputs.scope != 'docs'
+        env:
+          CI_GO_EXPECT_PASS: |
+            TestDockServerRefusesWithoutTokenCrossOriginAndWrites
+            TestDockPageHasNoExternalReferences
+        run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^(TestDockServerRefusesWithoutTokenCrossOriginAndWrites|TestDockPageHasNoExternalReferences)$' -count=1
       - name: Verify Studio CLI entry and unsupported commands on Windows
         if: steps.scope.outputs.scope != 'docs'
         env:
