@@ -2,7 +2,7 @@
 
 A headless loop (Claude Code, Codex, Antigravity, or Grok Build on the ACP transport) runs its agent with no window, so no app shows it by default. `looptender open` shows whether a turn is running now, the saved session ID, and how to open that session in the provider's own app or terminal.
 
-> Unreleased, planned for 0.6. Do not rely on it before then.
+> From v0.6.0.
 
 ```
 looptender open -c looptender.yaml              # show the session and the ways to open it
@@ -36,7 +36,7 @@ Every way lets a person type into the session, so every way waits for the same t
 | `antigravity-terminal` | Antigravity | terminal | unverified | `cd <workdir> && agy --conversation <id>` | [Antigravity CLI reference](https://antigravity.google/docs/cli/reference/) |
 | `grok-build-terminal` | Grok Build (ACP transport) | terminal | unverified | `cd <workdir> && GROK_HOME=<dir> grok --resume <id>`, or `env -u GROK_HOME` on the default home | [Grok Build CLI](https://docs.grok.com/build/cli/headless-scripting) |
 
-On Windows the command is printed for PowerShell (unreleased): `Set-Location` instead of `cd`, and the account variable set, or removed, only until the command ends. Those commands were run in Windows PowerShell and PowerShell 7 with stand-in programs, not with a provider's own.
+On Windows the command is printed for PowerShell (from v0.6.0): `Set-Location` instead of `cd`, and the account variable set, or removed, only until the command ends. Those commands were run in Windows PowerShell and PowerShell 7 with stand-in programs, not with a provider's own.
 
 **Tried** means a person opened a loop's saved session that way on 2026-12-12. **Unverified** ways rest on the provider's documentation only, and `open`, Studio and the launch review label them so. For Antigravity and Grok Build nobody has yet checked that the ID the loop saves over ACP is the one `agy --conversation` and `grok --resume` accept.
 

@@ -5,7 +5,7 @@ provider's own API, or a gateway) or a local model server, instead of a plan
 login. The [design](design/api-routes.md) has the reasons and the owner's
 decisions; this page says what is built and how to add one.
 
-Status: slice 1 in progress, unreleased. A route can declare its billing
+Status: slice 1 in progress, in v0.6.0. A route can declare its billing
 basis, Looptender checks the declaration against the route's account
 directory wherever routes are resolved, and keys are kept out of Looptender's
 files and out of the environment a Claude Code session inherits. A loop can
@@ -133,8 +133,8 @@ declared. `doctor` warns when they show a paid login
 ([diagnostics](diagnostics.md#the-default-claude-code-login)).
 
 `doctor` also reads `permissions` in the same `settings.json`, to say whether a
-headless route may [edit files](diagnostics.md#permission-to-edit-files-unreleased)
-and run looptender's commands (unreleased). It prints no rule from the file and
+headless route may [edit files](diagnostics.md#permission-to-edit-files)
+and run looptender's commands (from v0.6.0). It prints no rule from the file and
 nothing else uses it.
 
 ## Add an API route
@@ -213,7 +213,7 @@ flags are local estimates and **cannot stop a provider bill**:
 
 ### `doctor` advisory warning (`routes.metered_provider_cap`)
 
-*Unreleased on `main`; fixture-tested only.* Whenever a loop configures one or
+*From v0.6.0; fixture-tested only.* Whenever a loop configures one or
 more `billing: metered` routes — on its primary route, in its fallback
 candidates, or in the standard route list when `loop.routes: standard` is used
 — `looptender doctor` emits one advisory check:
@@ -387,7 +387,7 @@ looptender metered show                # today's estimated spend and any hold
 
 ### Check the installed Claude Code yourself
 
-Unreleased, macOS only: the check depends on the macOS sandbox. On Linux and
+From v0.6.0, macOS only: the check depends on the macOS sandbox. On Linux and
 Windows the command refuses, and unlisted versions keep counting in full.
 
 ```sh
@@ -434,7 +434,7 @@ folder can stay in your temporary folder; it holds nothing of yours.
 
 #### When doctor stops naming a failure
 
-Unreleased. A failure stays in the record after its program is uninstalled or
+From v0.6.0. A failure stays in the record after its program is uninstalled or
 updated. For a loop with a metered route, `doctor` looks for the Claude Code
 programs that this loop, every registered loop, their routes (disabled ones
 too) and the listed accounts use, and for the `claude` on its own `PATH`. It
@@ -491,7 +491,7 @@ one may start. What it can miss:
   yet, and neither has an ended turn that the next check has still to record. A
   turn lost earlier on the same route keeps its ID and its hold while another
   turn runs, and can be cleared meanwhile.
-- **In a loop's detail in Studio (unreleased),** a **Billing** list shows each
+- **In a loop's detail in Studio (from v0.6.0),** a **Billing** list shows each
   route's basis and, for a metered route, the day's estimated spend against its
   limit and why it is held. A loop with subscription routes only has no list,
   and Studio says "Unknown" when the basis was not sent.

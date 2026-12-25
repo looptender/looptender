@@ -622,7 +622,7 @@ and exactly one stderr line, `control.json freeze unsupported on this platform; 
 It must reread the original damaged bytes even for the empty file.
 This scenario never calls `stop`.
 
-**Stop before any freeze.** In unreleased source (#1349),
+**Stop before any freeze.** In v0.6.0 (#1349),
 [`TestFaultStopDamagedControl`](../internal/scenario/fault_test.go) runs the
 built binary's `stop` directly on an empty file, truncated JSON, two garbage
 inputs and a record with an invalid timestamp. It requires exit 1, empty stdout and only
@@ -639,7 +639,7 @@ decoders or commands. See the [frozen case](#damaged-control-freeze-fixtures-v04
 
 Mutations that fail these: a hold saved after its report instead of before, a damaged `state.json` read as a new loop, and a damaged `health.json` read as empty.
 
-**Lanes and schedules (unreleased).** The same damage, and kills around a
+**Lanes and schedules.** The same damage, and kills around a
 lane start, on the records added since the table above was written. The lane
 is a stand-in Codex lane requested through a request file. The scheduled run
 is a stand-in Claude Code session. No real agent, account or provider is used.
@@ -670,7 +670,7 @@ an empty record, a lane saved as `running` before its turn starts, no check
 for an existing lane ID, an interrupted scheduled run requested again, and an
 unreadable request skipped without a refusal.
 
-**Records that guard spending, limits or permission (unreleased).** For each,
+**Records that guard spending, limits or permission.** For each,
 what a missing file means, what a damaged one does, and the test that damages
 it. "Fixed" means damage was read as nothing recorded before this change.
 
@@ -688,7 +688,7 @@ it. "Fixed" means damage was read as nothing recorded before this change.
 Only `TestFaultDamagedUsageLimit` runs the built binary. The others are package
 tests.
 
-**Lanes on a spent route (unreleased).** `TestScenarioNoLaneStartsOnAnotherSpentRoute`
+**Lanes on a spent route.** `TestScenarioNoLaneStartsOnAnotherSpentRoute`
 runs the built binary: a healthy check on the loop's own route keeps another
 route's limit, a lane requested there is refused with the reset, and a new
 request starts at the reset. `TestASpentRouteStaysRecordedAfterAHandoff`,
@@ -744,7 +744,7 @@ omitted `--max-turns`. The [Claude probe](../internal/adapter/runner/claude.go)
 requests one turn with that option. Help output alone cannot establish
 whether the CLI accepts or enforces it. Keep the turn limit in place.
 
-**A flag missing from the help text (unreleased, #1360).** For each required
+**A flag missing from the help text (#1360).** For each required
 Claude Code flag that `claude --help` does not list, the canary asks the
 program's own argument parser. It runs `claude <flag> auth status --json`,
 which reports the login state and starts no session. It compares three runs:
@@ -767,7 +767,7 @@ address on the loopback interface where nothing should listen, so they have no
 login and call no model. They show that the parser accepts a flag, not that
 Claude Code enforces it.
 
-**What opens the issue (unreleased, #1360).** A new Claude Code comes out almost
+**What opens the issue (#1360).** A new Claude Code comes out almost
 daily, so a newer version alone does not need a person:
 
 | Finding | Summary | Issue |
@@ -786,7 +786,7 @@ published one, or the contracts did not run, a newer version counts as
 `unavailable`. Each run keeps its report as an artifact for 14 days, and the next
 one reads it. Without one, the summary says there is no report to compare with.
 
-**Building before testing (unreleased, #1360).** The canary builds each contract's
+**Building before testing (#1360).** The canary builds each contract's
 tests first, within 300 seconds, and then runs them within 120 seconds. On
 2026-12-24 the [scheduled run](https://github.com/looptender/looptender/actions/runs/51599732362)
 on `da0cf3be` ran out of those 120 seconds. That commit had just changed `go.sum`,
@@ -1141,7 +1141,7 @@ go test -count=1 ./cmd/looptender -run '^TestClassic(SavedPRAndRunsDelivery|Usag
 ```
 
 - `TestClassicSavedPRAndRunsDelivery` compares the selected classic loop's
-  [saved observation](dock.md#saved-pr-observations-unreleased-source) with
+  [saved observation](dock.md#saved-pr-observations) with
   `runs --delivery --json`. One failed head check belongs to the latest
   capture at five minutes and to history a nanosecond later. A second loop
   has no capture. Ordinary `runs` omits the field. The reads leave the
@@ -1194,7 +1194,7 @@ path in the same tab starts with identifiers withheld.
 
 ## Router retry and return
 
-Run `go test ./internal/router/core ./internal/router/route -run '^TestRetryReset' -count=1` for the unreleased change in [#1272](https://github.com/looptender/looptender/pull/1272). For one conversation, `TestRetryResetOrder` reports a usage-limit 429 on the preferred subscription and a successful retry on the spare in both orders. It checks the same hold deadline and subsequent subscription choices in each order, including multiple usage windows, a retry delay alone and missing headers. A quiet conversation can return when the hold ends and the windows allow it.
+Run `go test ./internal/router/core ./internal/router/route -run '^TestRetryReset' -count=1` for the change in [#1272](https://github.com/looptender/looptender/pull/1272). For one conversation, `TestRetryResetOrder` reports a usage-limit 429 on the preferred subscription and a successful retry on the spare in both orders. It checks the same hold deadline and subsequent subscription choices in each order, including multiple usage windows, a retry delay alone and missing headers. A quiet conversation can return when the hold ends and the windows allow it.
 
 Separate cases cover a late success after a short hold expires, a limit for another conversation and an existing longer wait. These fixtures leave concurrent requests, missing reports and a full BB switch and return with lane recovery unverified.
 
@@ -1315,7 +1315,7 @@ This default campaign is also available as `--mutation-target decide`.
 Omitting `--mode` runs both coverage and mutation. The mutation target has
 no effect on coverage package selection.
 
-This unreleased example tests the process adapter without measuring coverage.
+This example tests the process adapter without measuring coverage.
 
 ```sh
 python3 -B scripts/t6-coverage-mutation.py --mode mutation --mutation-target process --fail-on-survivor
@@ -1669,7 +1669,7 @@ Control-snapshot fixtures deliberately hold the production reader open across `c
 ### Cursor admission helper prerequisite
 
 The `internal/lock/admission` helper retains separate qualification from its
-unreleased Cursor integration.
+Cursor integration.
 Focused race tests cover actual OS ownership and independent nonmutating queries,
 separate-process reader isolation, owner exit/surviving child, incomplete and
 corrupt sentinel bytes, detected replacement, pre/post acquisition cancellation,
@@ -1709,7 +1709,7 @@ The Linux-only substitution fixture requires generic flock to fail that refusal
 oracle; compilation does not execute it. Local native and hosted evidence must
 be recorded separately. K1 and live acceptance remain open.
 
-The unreleased operation-race fixtures in `cursor_operation_test.go` pause real
+The operation-race fixtures in `cursor_operation_test.go` pause real
 Observe/Send paths at sampling, session writing, version lookup and final
 publication. They assert competing methods are excluded, exact resume/delivery
 and marker bytes, defensive generation replacement (including NeverRun),
@@ -1736,7 +1736,7 @@ cross-compilation and live provider acceptance. These fixtures do not certify
 mixed binaries/direct writers, network filesystems or orphan-output finality.
 
 
-The unreleased send-admission extraction adds production-path fixtures in
+The send-admission extraction adds production-path fixtures in
 `send_admission_test.go`: private policy isolation, reconstruction and allowlist
 updates after construction; refusal before even a version query with unchanged
 records; no missing-session policy on new/initialized sends or observation; lost
@@ -1747,7 +1747,7 @@ This shares admission only, with no new launch, persistence, reset or registry
 authority.
 
 
-The unreleased partial Spec port shares stopped-turn parsing and identity
+The partial Spec port shares stopped-turn parsing and identity
 admission with Headless while retaining Cursor's concrete adapter, observation
 mapping and version gate. `turn_identity_test.go` exercises the production
 Observe/Send boundaries: never-run observation versus send metadata checks,
@@ -1967,7 +1967,7 @@ two-process CLI demo passed against both. Legacy parse exports have a separate
 contract fixture, not real-package acceptance. The demo installs nothing and
 provides no GUI or provider acceptance evidence; see its [commands and pins](sessionpipe.md#repeatable-local-demo-and-upstream-documentation-preparation).
 
-Unreleased report-stream lifecycle regression: real `await-user` and `complete`
+Report-stream lifecycle regression: real `await-user` and `complete`
 commands followed by repeated `report test` calls retain control bytes and opaque
 identity, with one initial start and sequences 1/2, 4, 6. Running
 `go test ./cmd/looptender -run '^TestSessionpipeReportTestRetainsControlAndStream$' -count=1`
@@ -2010,7 +2010,7 @@ execution. The full command-package suite and upstream conformance were not run
 for this focused change.
 
 
-`internal/report/sessionpipe_state_test.go` covers unreleased strict restart
+`internal/report/sessionpipe_state_test.go` covers strict restart
 snapshot validation. Duplicate fields (including escaped duplicates) and case
 aliases reproduced unwanted POSTs before the fix. Fictional loopback regressions
 now require refusal without a POST or changed snapshot bytes across two fresh
@@ -2188,7 +2188,7 @@ unknown, truncated and wrongly bound arrays. The commands leave the record
 unchanged and omit the literal fictional evidence string. Only `status --json`
 is checked for the distinction between `frozen_control` and `unsupported_control`.
 
-In unreleased source (#1350), `Windows access diagnostics (storage and controls)`
+In v0.6.0 (#1350), `Windows access diagnostics (storage and controls)`
 ran [`TestControlFreezeUnsupported`](../cmd/looptender/control_freeze_other_test.go)
 [successfully on `a4d1302e`](https://github.com/looptender/looptender/actions/runs/50594809499/job/156116435956). It calls `pauseDamagedControl` directly with empty,
 truncated and garbage files and requires an explicit unsupported result,
@@ -2274,7 +2274,9 @@ no-follow/nonblocking open plus descriptor validation; other platforms return
 unavailable until a native reader is implemented. Linux/amd64 and Windows/amd64 test binaries cross-compiled after the fixes.
 Cross-compilation is not native fixture execution or live acceptance.
 
-### Offline lane work export (unreleased)
+<a id="offline-lane-work-export-unreleased"></a>
+
+### Offline lane work export
 
 `TestUsageOverheadExportRoundTrip` runs the [fictional capture and bindings](design/usage-measurement.md#build-a-lane-work-export-offline)
 through export, attribution and comparison. Two of three attempts report 49
@@ -2554,7 +2556,9 @@ compilation, later hosted execution and skips separately. Windows acquisition an
 upgrade remain unsupported. No test establishes installed all-loop coverage,
 resident compatibility, recurring consumption or lifecycle deployment acceptance.
 
-## Coordinator continuation handoff audit (unreleased)
+<a id="coordinator-continuation-handoff-audit-unreleased"></a>
+
+## Coordinator continuation handoff audit
 
 The packaged continuation workflow is an agent action under the person's explicit
 continuation request. It uses existing state-preserving CLI transfer/takeover and
@@ -2580,7 +2584,9 @@ installed rollout and native Linux/Windows execution remain separate acceptance.
 No supervisor, adapter, process lifecycle, installer or person-only authority
 changes are made by this source guidance/audit repair.
 
-## Optional offline Cortex records (unreleased)
+<a id="optional-offline-cortex-records-unreleased"></a>
+
+## Optional offline Cortex records
 
 `go test ./internal/cortexrecords` covers the five fictional continuity fixtures,
 strict JSON/fences, references, scopes, cycles, ambiguity, input bounds and the
@@ -2637,7 +2643,9 @@ Record local Python/OS and exact executed checks separately from unrun Linux,
 Windows, installed/live handoffs and external pilot results. No supervision,
 provider, native-memory configuration or roadmap acceptance changes.
 
-## Service entry budget (unreleased)
+<a id="service-entry-budget-unreleased"></a>
+
+## Service entry budget
 
 `internal/servicebudget` tests exercise exact reservation/window/latch policy,
 failed-publication aging versus durable latch semantics, strict records, checked
@@ -2685,7 +2693,9 @@ unsupported cases through the existing Sessionpipe inventory. Cross-compilation
 is not native execution. These tests do not certify remote retention, pre-dedup
 hooks, power loss, installed receivers, GUI/phone or live provider behavior.
 
-### Exact-scope Cortex packet checks (unreleased)
+<a id="exact-scope-cortex-packet-checks-unreleased"></a>
+
+### Exact-scope Cortex packet checks
 
 `go test -race ./internal/cortexrecords` covers complete-set validation, exact
 scope membership, record/relationship preservation, source/request binding and
@@ -2749,7 +2759,9 @@ head before claiming the newly added boundaries qualified. Existing smoke is
 retained; hostile procfs/namespace ABA, physical suspend/reboot, installed service
 and live-provider acceptance remain outside these fixtures.
 
-## Cached per-loop PR delivery fixtures (unreleased)
+<a id="cached-per-loop-pr-delivery-fixtures-unreleased"></a>
+
+## Cached per-loop PR delivery fixtures
 
 `TestDockSkipsDeliveryReaderPreservesStatusAndProjection` checks that ordinary
 dock aggregate reads do not invoke the optional delivery reader, while default
@@ -2776,7 +2788,9 @@ not establish native Linux/Windows, hosted pinned-toolchain, installed binary or
 live acceptance. See [delivery qualification limits](pr-delivery.md#bounds-and-qualification-limits).
 
 
-### Saved PR observation browser checks (unreleased)
+<a id="saved-pr-observation-browser-checks-unreleased"></a>
+
+### Saved PR observation browser checks
 
 `testdata/dock_pr_delivery_check.mjs` is called by the existing actual-page
 `dock_page_check.mjs` harness, so the required-mode page test executes the finite
@@ -2796,7 +2810,9 @@ HTTP tests do not establish installed-session or live-GitHub behavior.
 `tools/panel-pr-delivery-browser-fixture` prepares fictional rendered QA only;
 its presence is not an executed browser, native-platform or installed/live pass.
 
-### Manual Cortex feedback records (unreleased)
+<a id="manual-cortex-feedback-records-unreleased"></a>
+
+### Manual Cortex feedback records
 
 `go test -race ./internal/cortexrecords` covers v1/v2 separation, the sequential
 observation/proposal/evaluation/disposition lifecycle, exact normalized binding
@@ -2818,7 +2834,9 @@ or establish memory improvement. No lifecycle, installation, provider, control,
 transcript, UI or daemon behavior changes. Native Linux/Windows and installed/live
 acceptance must be reported separately from local macOS execution.
 
-### Explicit Cortex coordinator consumer (unreleased source)
+<a id="explicit-cortex-coordinator-consumer-unreleased-source"></a>
+
+### Explicit Cortex coordinator consumer
 
 The plugin's `cortex-feedback-workflow.test.ts` wrapper selects
 `tools/cortex-feedback-workflow/test_workflow.py` with the existing explicit
@@ -2840,7 +2858,9 @@ previous-skill/no-skill comparisons were not admitted for this source slice.
 Skill effectiveness, installed adoption, native Linux/Windows execution and
 recurring live improvement remain separate unverified acceptance.
 
-## Sessionpipe start hooks preserve unresolved input (unreleased)
+<a id="sessionpipe-start-hooks-preserve-unresolved-input-unreleased"></a>
+
+## Sessionpipe start hooks preserve unresolved input
 
 `TestAttentionSurvivesSessionStart` reads fictional tier-0 JSONL through the
 actual adapter and persisted cursor. Permission, question and elicitation cases
@@ -2959,7 +2979,9 @@ The Windows workflow selects portable usage/unsupported-platform, pair-bound,
 strict-Unicode and real help-dispatch tests under race; selector controls reject
 missing or narrowed selection. Platform selection is not hosted execution.
 
-## BB push existing-event reporter (unreleased source)
+<a id="bb-push-existing-event-reporter-unreleased-source"></a>
+
+## BB push existing-event reporter
 
 `TestBBPush*` exercises the actual NewRecorded transport and command/supervisor
 callers with fictional executables. Strict metadata/preference tests cover exact
@@ -3075,7 +3097,9 @@ instead of the session's total and gives no `costBasis`; Looptender does not lis
 that version. Passing these cases does not put a version on the list. Not covered:
 Windows, and rules in a person's, project's or organisation's own settings.
 
-## Offline packaging and upstream canary checks in CI (unreleased)
+<a id="offline-packaging-and-upstream-canary-checks-in-ci-unreleased"></a>
+
+## Offline packaging and upstream canary checks in CI
 
 The `Other checks` job in `.github/workflows/checks.yml` runs three offline
 script test suites in addition to the Go and continuity suites:

@@ -186,7 +186,11 @@ A registry selector checks the binding first, as registered status does: the reg
 
 Add `--json` for the versioned report, `--limit N` (1–256, default 10) and `--stale-after D` (default 30m) for how old the last check's lane listing may be. The limit bounds earlier runs, each run's chat/session references and goal revisions, a reference's links, a chat's sends, the lanes a loop is waiting on and registered loops. Omitted counts are always printed.
 
-### Current cached PR observation (unreleased)
+<a id="current-cached-pr-observation-unreleased"></a>
+
+### Current cached PR observation
+
+In v0.5.0.
 
 `looptender runs -c example.yaml --delivery` adds a separate current-loop cache
 view; `--registry-id` with a verified config binding is also supported. Default

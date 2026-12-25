@@ -1,6 +1,6 @@
 # Worktrees Git could not read in time
 
-Unreleased, fixture-tested only.
+Since v0.5.0, fixture-tested only.
 
 ## The gap
 

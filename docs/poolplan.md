@@ -1,6 +1,6 @@
 # Supplied-evidence allocation preview
 
-`internal/poolplan.Preview(Input) Result` is an unreleased, unconsumed pure Go package.
+`internal/poolplan.Preview(Input) Result` is an unconsumed pure Go package.
 It evaluates a finite supplied snapshot and suggests one-slot placements on
 configured routes. There is no command, evidence reader, runtime caller,
 reservation, account switch or dispatch. It does not change running work or

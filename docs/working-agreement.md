@@ -1,4 +1,8 @@
-# A project's working agreement (unreleased)
+<a id="a-projects-working-agreement-unreleased"></a>
+
+# A project's working agreement
+
+From v0.6.0.
 
 A registered Cortex project can hold a **working agreement**: the person's answer to how agents work on it. It says how often work is pushed, who merges, what may leave the project, and which provider lanes use, with an optional goal. Built so far from the [design](design/working-agreement.md): the record, two presets, the two setup questions, and [delivery](#how-it-reaches-the-coordinator-and-its-lanes) to the project's coordinators and their Looptender lanes. The rest is under [Not built yet](#not-built-yet).
 

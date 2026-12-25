@@ -1,4 +1,8 @@
-# Bringing a conversation's context into Cortex (unreleased)
+<a id="bringing-a-conversations-context-into-cortex-unreleased"></a>
+
+# Bringing a conversation's context into Cortex
+
+From v0.6.0.
 
 A new project's Cortex starts empty, while the decisions, rules and open work
 that matter sit in the conversation the person already has. `looptender

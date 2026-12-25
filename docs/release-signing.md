@@ -1,6 +1,6 @@
 # Release signing records
 
-From the next release, each release published by [`release.yml`](../.github/workflows/release.yml) carries a Traceweave CI signing record next to its archives. Releases up to and including v0.5.0 have none. The record is made by Traceweave's reusable signing workflow, called at a pinned commit of [`connorburgess/traceweave-spec`](https://github.com/connorburgess/traceweave-spec) (`3e5140be11ef244bf7e3d04f81d6b4edcaef3e5d`). That workflow is a draft on Traceweave's side: its formats, inputs and reason codes are not frozen.
+From v0.6.0, each release published by [`release.yml`](../.github/workflows/release.yml) carries a Traceweave CI signing record next to its archives. Releases up to and including v0.5.0 have none. The record is made by Traceweave's reusable signing workflow, called at a pinned commit of [`connorburgess/traceweave-spec`](https://github.com/connorburgess/traceweave-spec) (`3e5140be11ef244bf7e3d04f81d6b4edcaef3e5d`). That workflow is a draft on Traceweave's side: its formats, inputs and reason codes are not frozen.
 
 ## What a record shows, and what it does not
 

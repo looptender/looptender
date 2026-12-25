@@ -6,7 +6,7 @@ lifecycle proposal, which is still a draft
 implemented below; no runtime installation or live control change is implied.
 The Panel reads a bounded explicit `usage-evidence.json` export from each loop's
 state directory during its existing status read. Missing evidence is unavailable.
-In unreleased source, `looptender status` prints the same lines as the Panel for
+From v0.6.0, `looptender status` prints the same lines as the Panel for
 one loop when an export or an opt-in collection exists.
 The producer must publish an entire export atomically with private permissions.
 Do not put private exports in the repository. The reader never follows source
@@ -296,7 +296,7 @@ subscription saving.
 
 ### Build a lane work export offline
 
-The unreleased `--export` mode reads two private files on macOS and Linux.
+The `--export` mode, from v0.6.0, reads two private files on macOS and Linux.
 The following example uses the
 fictional [assignment capture](../../cmd/looptender/testdata/laneoverhead/capture.json)
 and [coordinator bindings](../../cmd/looptender/testdata/laneoverhead/bindings.json)

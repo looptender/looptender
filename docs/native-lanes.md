@@ -5,7 +5,7 @@
 **What v0.5.0 has:** headless Claude Code lanes, off until a person enables
 them with both caps, `lanes spawn` in a new branch and worktree, `lanes list`
 and `lanes show`, the `lanes:` status line and the finished-lane wake. The
-rest of this page is unreleased, including Codex lanes and lane requests, the
+rest of this page is from v0.6.0, including Codex lanes and lane requests, the
 review that `lanes enable` prints, `--provider`, lane sessions, the `out/`
 handoff folder, the usage-window check at spawn, and records.
 
@@ -78,11 +78,15 @@ Enable lanes for example-coordinator? [y/N]
   unverified and never wakes the loop, and its `lanes enable` and
   `lanes disable` cannot rewrite the record either. A damaged record is
   treated the same way. The check's warning, `status` and the `lanes`
-  commands name `native-lanes/lanes.json` (unreleased). Restore that loop's
+  commands name `native-lanes/lanes.json` (from v0.6.0). Restore that loop's
   `lanes.json` from a backup taken before the upgrade, or install the newer
   build again.
 
-### Git for a Codex coordinator (unreleased)
+<a id="git-for-a-codex-coordinator-unreleased"></a>
+
+### Git for a Codex coordinator
+
+From v0.6.0.
 
 To review a suggested permission profile for the primary Codex route, run
 
@@ -136,7 +140,11 @@ It cannot tell whether a named profile exists, grants Git access or takes
 effect. Lane eligibility stays the same. A route carrying
 `default_permissions` still cannot run a Codex lane.
 
-### Git for Codex lanes (unreleased)
+<a id="git-for-codex-lanes-unreleased"></a>
+
+### Git for Codex lanes
+
+From v0.6.0.
 
 By default a Codex lane cannot commit (below). `--lane-git` gives each Codex
 lane its own repository and a permission profile that lets it commit there.
@@ -225,7 +233,7 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   `adapter: codex`). The route's account, model, effort, permission mode,
   budget and environment are used as configured. Only its working directory
   becomes the lane's worktree.
-- Unreleased, for a Claude Code route:
+- From v0.6.0, for a Claude Code route:
   - Without `loop.lanes_own_folders_only: true`, nothing changes: the
     route's `extra_args`, including every `--add-dir` and every allow rule,
     reach the lane exactly as configured. `validate` and `doctor` say when
@@ -242,7 +250,7 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   - `init --role coordinator` writes the key, so its memory directory and
     `briefs/` never reach a lane and no lane may edit another lane's handoff
     or report. For any other loop, a person opts in by adding it.
-- Unreleased: a Codex lane never gets the route's `writable_roots` or
+- From v0.6.0: a Codex lane never gets the route's `writable_roots` or
   `network_access`, whatever the key says; both are new.
 - A Codex lane route needs `sandbox: workspace-write`. Any other value, or
   none (Codex's own default is read-only), is refused. The route's
@@ -271,13 +279,13 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   the lane could edit files and write its handoff. It could not stage or
   commit because the linked worktree's Git files were outside its writable
   folders. Network fetch and push were blocked with network off.
-- With [lane Git](#git-for-codex-lanes-unreleased), the generated profile
+- With [lane Git](#git-for-codex-lanes), the generated profile
   sets the writable folders and network access for the lane instead.
 - Grok Build, Antigravity and other ACP routes are refused as not supported
   yet.
 - `--branch` must be ASCII letters, digits, `-`, `_`, `.` and `/`, at most
   100 characters, in parts that start with a letter or digit. It is
-  published in the lane's [record](#records-unreleased), so name branches
+  published in the lane's [record](#records), so name branches
   after the work, never an account, person or path; a pattern cannot tell a
   token from a word.
 - The brief is copied into the lane's directory. Where the loop's project has
@@ -307,14 +315,14 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   in the same folder. Looptender never reads it to decide anything. Studio's
   Work page shows it read-only when a person asks for it
   ([Studio API](studio-api.md#work-read-only)).
-- Exit 1 with `usage-limit.json could not be read` (unreleased) means the
+- Exit 1 with `usage-limit.json could not be read` (from v0.6.0) means the
   loop's usage-limit record is damaged, so no lane starts on any of its routes
   until a person [clears it](operations.md#which-limit-which-account-and-what-you-can-do).
 - Exit 75 means the machine's load, `--max-active` or `--max-per-day` refused
   the spawn, or the loop's usage-limit record says the route's window is spent
   until a time still in the future. The record keeps a route the loop has
   [handed off from](operations.md#which-limit-which-account-and-what-you-can-do)
-  (unreleased). Try again later. A lane whose turn could not be confirmed started
+  (from v0.6.0). Try again later. A lane whose turn could not be confirmed started
   is recorded as `unknown`. It holds its slot and is never started again.
 - This build has no command that releases an `unknown` lane: `lanes stop`
   comes in slice 2, and `lanes disable` keeps lanes as they are. Until then,
@@ -346,7 +354,7 @@ loop's BB thread), it starts nothing.
   `lane <id> requested`. A pending request counts toward both caps. Lane IDs
   `requests` and `refused` are reserved.
 - **The request folder.** Every loop with a headless Codex route has
-  [one](#the-request-folder-of-a-codex-loop-unreleased), with or without
+  [one](#the-request-folder-of-a-codex-loop), with or without
   lanes. `lanes enable` creates it when the lane provider is Codex, and the
   supervisor creates it if it is missing, because a sandboxed coordinator
   cannot. While lanes are enabled, the supervisor starts any valid request
@@ -416,13 +424,17 @@ loop's BB thread), it starts nothing.
   Claude Code, `lanes spawn` takes the direct path, whatever its coordinator's
   provider.
 
-## The request folder of a Codex loop (unreleased)
+<a id="the-request-folder-of-a-codex-loop-unreleased"></a>
+
+## The request folder of a Codex loop
+
+From v0.6.0.
 
 For a loop with a headless Codex route, the supervisor adds one folder,
 `<state_dir>/native-lanes/requests` (mode 0700), to each new Codex session
 with `--add-dir`. It is there so the session can
-[ask for a person](#a-codex-coordinator-asks-for-a-person-unreleased) or
-[say the loop is finished](#a-codex-loop-says-it-is-finished-unreleased).
+[ask for a person](#a-codex-coordinator-asks-for-a-person) or
+[say the loop is finished](#a-codex-loop-says-it-is-finished).
 Nothing else in the state folder becomes writable.
 
 - **What it takes.** A request for a person and a completion request. A lane
@@ -451,13 +463,17 @@ Nothing else in the state folder becomes writable.
   describe what new sessions are given; Looptender does not record whether a
   session that is already running has the folder.
 
-## A Codex coordinator asks for a person (unreleased)
+<a id="a-codex-coordinator-asks-for-a-person-unreleased"></a>
+
+## A Codex coordinator asks for a person
+
+From v0.6.0.
 
 A sandboxed Codex coordinator cannot open its loop's control lock, so
 `looptender await-user` cannot set the hold. When that permission is denied
 in the loop's own session, the command writes a request to
 `<state_dir>/native-lanes/requests/await-user.request` instead. This is the
-[request folder](#the-request-folder-of-a-codex-loop-unreleased) the session
+[request folder](#the-request-folder-of-a-codex-loop) the session
 may already write, and the state folder stays closed to it. The loop needs no
 lanes.
 
@@ -494,14 +510,18 @@ A session that was not given the folder, or whose sandbox refuses it, still
 gets the failure: `await-user` exits 1 and says the request failed. A
 supervisor on a build without this feature sets no hold from the file.
 
-## A Codex loop says it is finished (unreleased)
+<a id="a-codex-loop-says-it-is-finished-unreleased"></a>
+
+## A Codex loop says it is finished
+
+From v0.6.0.
 
 `looptender complete` also needs the control lock, so a sandboxed Codex
 session cannot mark its loop complete, and a finished loop would keep sending
 turns. When that permission is denied in the loop's current Codex session,
 the command writes a request to
 `<state_dir>/native-lanes/requests/complete.request` instead, in the same
-[request folder](#the-request-folder-of-a-codex-loop-unreleased).
+[request folder](#the-request-folder-of-a-codex-loop).
 
 - **Requested is not recorded.** The command prints
   `completion requested, not recorded yet` and exits 0. The loop's supervisor
@@ -532,7 +552,7 @@ the command writes a request to
   the same user could still write the file, so this is a cooperative check.
 - **Bounds.** One request can be pending. The note limit, the 24-hour expiry
   and the checks on links, size, dates and unknown fields are those of an
-  [await-user request](#a-codex-coordinator-asks-for-a-person-unreleased).
+  [await-user request](#a-codex-coordinator-asks-for-a-person).
 - **Applied at most once.** The supervisor removes the file before it saves
   the completion, and records none if it cannot remove it. If the save then
   fails, or the supervisor ends in between, the loop is not complete and the
@@ -680,12 +700,16 @@ Looptender lane docs: settled, outcome complete. Details: looptender lanes show 
 A send the agent did not accept is tried again at later wakes, up to
 `loop.errors.max_reprompts` times.
 
-## Records (unreleased)
+<a id="records-unreleased"></a>
+
+## Records
+
+From v0.6.0.
 
 When a lane has settled (`settled`, `no_handoff` or `error`), the next
 writing check writes one record of what the lane produced. A record is
 unsigned unless a person created this device's signing key and turned
-signing on for the loop ([signing](#signing-a-record-unreleased)). Nothing is
+signing on for the loop ([signing](#signing-a-record)). Nothing is
 sent anywhere. The design is in
 [lane records and Traceweave signing](design/traceweave-support.md).
 
@@ -709,7 +733,7 @@ never used, nothing is fetched, and the repository is not written.
 
 The same reading covers a lane whose worktree has its own repository in the
 lane's folder (`native-lanes/<id>/git`, a Codex lane with
-[lane Git](#git-for-codex-lanes-unreleased)):
+[lane Git](#git-for-codex-lanes)):
 its `.git` link names that folder, which is both its Git folder and its
 common folder, and the URL is read from that repository's own config file.
 The common folder saved at spawn is the one read at settle, so a
@@ -794,7 +818,11 @@ that path, the lane gets no record and `lanes show` says the facts known at
 spawn could not be saved; an existing file is never adopted. Any `record.failed` in the records folder, whatever it holds, means the
 record is not written.
 
-### Signing a record (unreleased)
+<a id="signing-a-record-unreleased"></a>
+
+### Signing a record
+
+From v0.6.0.
 
 Off by default. Two steps turn it on, both a person's, from an ordinary
 terminal:
@@ -944,7 +972,7 @@ either store.
 
 ## Not yet
 
-The [lane Git sandbox checks](#git-for-codex-lanes-unreleased) leave real
+The [lane Git sandbox checks](#git-for-codex-lanes) leave real
 Codex turns and resume unverified. Other open checks include the shape of
 a real usage limit in `exec --json`, interference between sessions in one
 `CODEX_HOME` and pushing to a real remote.

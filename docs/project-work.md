@@ -62,7 +62,7 @@ session discovered or read its contents.
   default before the Cortex root, exists, the output says so; it is written
   only when named with `--to`.
 - **Canonical project memory & Claude Code linking (`looptender cortex`, operator-invoked only):**
-  Building on `memory-dir` and `memory migrate`, unreleased source adds
+  Building on `memory-dir` and `memory migrate`, v0.5.0 adds
   `looptender cortex` to manage one canonical, provider-independent project
   memory directory at `<Cortex root>/<slug>/memory`
   (`0700` dirs) backed by a metadata-only project registry at
@@ -222,13 +222,13 @@ computer, and moves no file:
 To keep the platform root instead, do nothing, or set the variable to it.
 
 A registered project can also hold a [working agreement](working-agreement.md)
-(unreleased) in `agreement.json`, beside its `memory` folder:
+(from v0.6.0) in `agreement.json`, beside its `memory` folder:
 `looptender project agreement show` reads it, and a person sets it with
 `looptender project agreement set` or while setting up the project's first
 loop.
 
 How this device spells a project folder's name, such as "Example Notes" for
-`example-notes`, is kept by `looptender project name` (unreleased):
+`example-notes`, is kept by `looptender project name` (from v0.6.0):
 `show`, `set --name NAME` and `forget`, each for `--project DIR` (the current
 folder by default), with `--json` for `show`. Studio proposes the kept spelling
 when it names a new coordinator for that folder. The spelling is keyed by the
@@ -251,7 +251,11 @@ The spellings are kept in `project-names.json` under Looptender's state folder
 folders (the oldest is dropped first), and a change that would make it larger
 than its 512 KiB read limit is refused, leaving the record as it was.
 
-## Optional Cortex memory records (unreleased)
+<a id="optional-cortex-memory-records-unreleased"></a>
+
+## Optional Cortex memory records
+
+In v0.5.0.
 
 The separate [`looptender cortex records --file FILE`](cortex-records.md) command
 reads explicitly selected Markdown files offline. It supports optional fenced

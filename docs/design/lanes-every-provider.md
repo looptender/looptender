@@ -127,7 +127,7 @@ not writable. Case 2 is false too: with the common directory as a writable
 root, Codex still refuses the worktree's admin folder inside it, so the
 commit fails, and the repository's hooks, config and alternates become
 writable. The owner withdrew decision 4 and chose an opt-in
-[per-lane repository](../native-lanes.md#git-for-codex-lanes-unreleased).
+[per-lane repository](../native-lanes.md#git-for-codex-lanes).
 
 ## 2. The smallest first slice: Codex lanes for a Codex coordinator
 
@@ -180,7 +180,7 @@ coordinator route with no Codex sandbox, is refused (question 5).
 
 This table describes the linked-worktree design without lane Git. For the
 generated profile and its separate network setting, see
-[Git for Codex lanes](../native-lanes.md#git-for-codex-lanes-unreleased).
+[Git for Codex lanes](../native-lanes.md#git-for-codex-lanes).
 
 | Setting | Value | From |
 | --- | --- | --- |

@@ -74,7 +74,7 @@ record.
   no question. [Status](../../cmd/looptender/supervise.go) shows goal
   metadata when present. “No goal” on the [last prompt](../../cmd/looptender/prompt_status.go)
   describes what that message carried. A saved goal can still exist.
-- There is already a **project** answer too. The unreleased
+- There is already a **project** answer too. From v0.6.0 the
   [working agreement](../working-agreement.md) stores optional `goal` and
   `doneWhen` beside the preset in a person-confirmed `agreement.json`.
   [Init](../../cmd/looptender/init_agreement.go) can ask once for a registered

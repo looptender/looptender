@@ -141,7 +141,7 @@ Looptender never sets this, never changes it and never adds it to a prompt.
 
 ### When the machine cannot be reached
 
-`status.sh` exits 1 and prints nothing. In unreleased source, Looptender [reads that as a failed check](configuration.md#when-the-status-command-fails): it does not prompt the agent, `status` and `doctor` show the count, and a loop with a [`report`](configuration.md#report-yield-daemon) section that includes `error` sends [one notice per outage](operations.md#when-the-agent-cannot-be-read), after at least two failed checks in a row over at least 15 minutes, and at most one more a day while it lasts.
+`status.sh` exits 1 and prints nothing. From v0.6.0, Looptender [reads that as a failed check](configuration.md#when-the-status-command-fails): it does not prompt the agent, `status` and `doctor` show the count, and a loop with a [`report`](configuration.md#report-yield-daemon) section that includes `error` sends [one notice per outage](operations.md#when-the-agent-cannot-be-read), after at least two failed checks in a row over at least 15 minutes, and at most one more a day while it lasts.
 
 **On v0.5.0 and earlier, change the script first.** Those versions take exit 1 for an agent error, prompt an agent that may still be working, and then hold. Replace `cannot_read` in `status.sh` with:
 
