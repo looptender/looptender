@@ -735,9 +735,7 @@ reference receiver's source entry was still a placeholder when read. The demo
 therefore uses our fixture HTTP endpoint with real core validation, not a claim
 that the upstream receiver accepted events.
 
-The [upstream integration contribution draft](sessionpipe-upstream.md) is ready
-for review. It is not submitted or published. Since v0.5.0, OUT provides
-[opt-in one-slot pending recovery](#pending-report-recovery-source-only) and
+Since v0.5.0, OUT provides [opt-in one-slot pending recovery](#pending-report-recovery-source-only) and
 explicit restart flush with the same identity, sequences and bytes, subject to
 retained receiver deduplication. The default remains best effort. Automatic
 worker retries, coverage beyond one pending slot and full sender conformance

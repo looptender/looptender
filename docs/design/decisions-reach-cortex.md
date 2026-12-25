@@ -1,7 +1,7 @@
 # Decisions reach Cortex, on every harness
 
-Status: decided 2026-12-13, planned. Nothing here is built beyond what
-[What exists today](#what-exists-today) lists.
+Status: decided 2026-12-13, mostly not built. The daily sweep
+([slice 3](#slices)) is in unreleased source.
 
 ## Decided 2026-12-13
 
