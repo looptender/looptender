@@ -103,10 +103,7 @@ func run(world string, args []string) int {
 	}
 	if b, err := os.ReadFile(filepath.Join(world, "kill.next")); err == nil && len(args) > 1 && strings.TrimSpace(string(b)) == args[1] {
 		os.Remove(filepath.Join(world, "kill.next"))
-		if p, err := os.FindProcess(os.Getpid()); err == nil {
-			p.Kill()
-		}
-		select {}
+		killSelf()
 	}
 	if len(args) >= 3 && args[0] == "provider-retry" {
 		switch args[1] {
@@ -181,6 +178,13 @@ func run(world string, args []string) int {
 	}
 	fmt.Println(`{"ok":true}`)
 	return 0
+}
+
+func killSelf() {
+	if p, err := os.FindProcess(os.Getpid()); err == nil {
+		p.Kill()
+	}
+	select {}
 }
 
 func killDue(path string) bool {
@@ -505,6 +509,12 @@ func turn(world, cli string, args []string) int {
 		mark(world, "standin.ended")
 		killParent()
 		os.Exit(1)
+	}
+	if lasts, err := time.ParseDuration(readMode(filepath.Join(world, "turn.lasts"), "0s")); err == nil {
+		time.Sleep(lasts)
+	}
+	if os.Remove(filepath.Join(world, "turn.killed")) == nil {
+		killSelf()
 	}
 	mode := accountMode(world, account)
 	if mode == "" {

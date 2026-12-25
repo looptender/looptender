@@ -24,6 +24,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/testexec"
 	"github.com/looptender/looptender/internal/testhome"
@@ -407,26 +408,51 @@ func (w *World) Tick() *Step {
 	return w.record("tick", r, line)
 }
 
+const turnEndLimit = 30 * time.Second
+
 func (w *World) settle() {
 	w.t.Helper()
-	if w.Headless == "" {
-		return
+	if err := w.turnsEnd(turnEndLimit); err != nil {
+		w.t.Fatal(err)
 	}
-	targets, _ := filepath.Glob(filepath.Join(filepath.Dir(w.Config), "state", "targets", "*"))
-	for _, target := range targets {
-		dir := runner.Dir(target)
-		deadline := time.Now().Add(30 * time.Second)
+}
+
+func (w *World) turnsEnd(limit time.Duration) error {
+	if w.Config == "" {
+		return nil
+	}
+	turns, err := filepath.Glob(nativelane.TurnDir(w.runtimeDir(), "*"))
+	if err != nil {
+		return err
+	}
+	if w.Headless != "" {
+		targets, err := filepath.Glob(filepath.Join(w.runtimeDir(), "targets", "*"))
+		if err != nil {
+			return err
+		}
+		turns = append(turns, targets...)
+	}
+	deadline := time.Now().Add(limit)
+	for _, turn := range turns {
 		for {
-			st, err := dir.Status()
+			st, err := runner.Dir(turn).Status()
 			if err == nil && st.Phase != runner.Running {
 				break
 			}
 			if time.Now().After(deadline) {
-				w.t.Fatalf("the headless turn in %s did not end: %v %+v", filepath.Base(target), err, st)
+				name, _ := filepath.Rel(w.runtimeDir(), turn)
+				return fmt.Errorf("the headless turn in %s did not end in %s: %v %+v", filepath.ToSlash(name), limit, err, st)
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
+	return nil
+}
+
+func (w *World) environmentTrouble(stderr string) string {
+	w.t.Helper()
+	w.settle()
+	return standinTrouble(w.world, stderr)
 }
 
 func (w *World) InitHeadless(cli string, events ...string) {
@@ -650,8 +676,7 @@ func (r Runs) Attempts() int {
 
 func (w *World) record(label string, r Result, line map[string]any) *Step {
 	w.t.Helper()
-	w.settle()
-	if trouble := standinTrouble(w.world, r.Stderr); trouble != "" && !w.AllowSignalExits {
+	if trouble := w.environmentTrouble(r.Stderr); trouble != "" && !w.AllowSignalExits {
 		w.t.Fatalf("ENVIRONMENT FAILURE in %s at %s (%s): %s. Nothing in keepgoing or in this harness ends a stand-in early, so this step's result says nothing about the product. Run the scenario again; if it keeps happening, look for what is killing processes on this machine.",
 			w.Name, w.stamp(), label, trouble)
 	}
