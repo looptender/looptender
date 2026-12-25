@@ -387,7 +387,7 @@ func studioAskStatus(err error) int {
 	switch {
 	case errors.Is(err, ask.ErrBusy), errors.Is(err, ask.ErrDailyCap):
 		return http.StatusTooManyRequests
-	case errors.Is(err, ask.ErrOff):
+	case errors.Is(err, ask.ErrOff), errors.Is(err, ask.ErrUsageUnreadable):
 		return http.StatusConflict
 	case errors.Is(err, ask.ErrNoSuchThread):
 		return http.StatusNotFound
