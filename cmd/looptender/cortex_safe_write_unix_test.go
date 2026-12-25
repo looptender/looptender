@@ -47,10 +47,35 @@ func cortexSafeWriteHelper() {
 	}
 	switch mode {
 	case "race":
-		cortexSafeAfterRead = func() { time.Sleep(3 * time.Millisecond) }
 		writer := args[0]
 		n, _ := strconv.Atoi(args[1])
+		round := 0
+		cortexSafeAfterRead = func() { time.Sleep(3 * time.Millisecond) }
+		if nolock {
+			writers, _ := strconv.Atoi(args[3])
+			meet := cortexSafeMeetingDir(args[2])
+			cortexSafeAfterRead = func() {
+				if err := os.WriteFile(filepath.Join(meet, fmt.Sprintf("%d-%s", round, writer)), nil, 0600); err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					os.Exit(93)
+				}
+				deadline := time.Now().Add(time.Minute)
+				for w := 0; w < writers; w++ {
+					for {
+						if _, err := os.Stat(filepath.Join(meet, fmt.Sprintf("%d-%d", round, w))); err == nil {
+							break
+						}
+						if time.Now().After(deadline) {
+							fmt.Fprintf(os.Stderr, "writer %s: writer %d never read in round %d\n", writer, w, round)
+							os.Exit(93)
+						}
+						time.Sleep(time.Millisecond)
+					}
+				}
+			}
+		}
 		for i := 0; i < n; i++ {
+			round = i
 			for attempt := 0; ; attempt++ {
 				var errOut bytes.Buffer
 				code := cortexCommandWithClock(env{ctx: context.Background(), stdout: &bytes.Buffer{}, stderr: &errOut},
@@ -81,6 +106,10 @@ func cortexSafeWriteHelper() {
 		os.Exit(code)
 	}
 	os.Exit(92)
+}
+
+func cortexSafeMeetingDir(memory string) string {
+	return filepath.Join(filepath.Dir(memory), "meeting")
 }
 
 func cortexSafeSub(t *testing.T, mode, extra string, args ...string) *exec.Cmd {
@@ -143,10 +172,15 @@ func cortexSafeJournal(t *testing.T, dir string) []cortexjournal.Entry {
 func raceAppends(t *testing.T, mode string) (missing int, dupSeq bool) {
 	dir := cortexSafeMemory(t)
 	const writers, each = 2, 15
+	if mode == "nolock" {
+		if err := os.Mkdir(cortexSafeMeetingDir(dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var wg sync.WaitGroup
 	errs := make(chan error, writers)
 	for w := 0; w < writers; w++ {
-		cmd := cortexSafeSub(t, "race", mode, strconv.Itoa(w), strconv.Itoa(each), dir)
+		cmd := cortexSafeSub(t, "race", mode, strconv.Itoa(w), strconv.Itoa(each), dir, strconv.Itoa(writers))
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -186,8 +220,7 @@ func TestCortexNoteAppendTwoProcessesLoseNothing(t *testing.T) {
 }
 
 func TestCortexNoteAppendWithoutTheLockLosesAppends(t *testing.T) {
-	missing, dup := raceAppends(t, "nolock")
-	if missing == 0 && !dup {
+	if missing, _ := raceAppends(t, "nolock"); missing == 0 {
 		t.Fatal("control: unlocked writers lost nothing, so the race test cannot see a lost update")
 	}
 }
