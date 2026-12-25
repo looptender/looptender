@@ -2,10 +2,14 @@
 
 package main
 
-import "os"
+import (
+	"os"
+
+	"github.com/looptender/looptender/internal/testkill"
+)
 
 func killParent() {
 	if p, err := os.FindProcess(os.Getppid()); err == nil {
-		p.Kill()
+		testkill.Process(p)
 	}
 }

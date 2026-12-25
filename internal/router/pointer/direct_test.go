@@ -4,9 +4,21 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+func refusedOnWindows(t *testing.T, err error) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		return
+	}
+	if !errors.Is(err, ErrFile) {
+		t.Fatalf("err = %v, want %v", err, ErrFile)
+	}
+	t.Skip("documented in docs/studio-api.md: subscription switching is not available on Windows")
+}
 
 func pointedFile(t *testing.T, original string) (string, Record, *Clients) {
 	t.Helper()
@@ -21,6 +33,7 @@ func pointedFile(t *testing.T, original string) (string, Record, *Clients) {
 		}
 	}
 	rec, err := PointFile(path, made)
+	refusedOnWindows(t, err)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +148,7 @@ func TestDirectAndRepointACodexProfile(t *testing.T) {
 	p := made
 	p.Codex = true
 	rec, err := PointFile(path, p)
+	refusedOnWindows(t, err)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -296,6 +297,9 @@ func TestPanelListSaysWhichChangesFitAndStatusTheExposure(t *testing.T) {
 	raw, _ := json.Marshal(list)
 	if !strings.Contains(string(raw), `"can":[`) {
 		t.Fatalf("%s", raw)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/dock.md: looptender panel does not start on Windows")
 	}
 	var out, errs bytes.Buffer
 	if code := panelStatusCommand(env{context.Background(), &out, &errs}, []string{"--json", "--panel-directory", filepath.Join(panelShortDir(t), "panel")}); code != exitOK {

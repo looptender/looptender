@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 var (
@@ -224,7 +226,7 @@ func TestCortexCheckTurnCore(t *testing.T) {
 		}
 	}
 	code, out, _ = runCheckTurnWithStdin(t, "", "--text", checkTurnCommitted, "--since", since, "--slug", "example-svc", "--json")
-	if code != exitOK || !strings.Contains(out, `"checkedPaths":["`+f.memoryDir+`"]`) {
+	if code != exitOK || !strings.Contains(out, `"checkedPaths":["`+testpath.InJSON(f.memoryDir)+`"]`) {
 		t.Fatalf("slug: %d %q", code, out)
 	}
 	if code, _, _ := runCheckTurnWithStdin(t, "", "--text", "x", "--since", since, "-c", "a.yaml", "--slug", "example-svc"); code != exitUsage {

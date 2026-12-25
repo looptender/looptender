@@ -6,6 +6,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / '.github/workflows/checks.yml').read_text()
 WARM = (ROOT / '.github/workflows/cache-warm.yml').read_text()
+LINUX_ARM = (ROOT / '.github/workflows/linux-arm.yml').read_text()
 _spec = importlib.util.spec_from_file_location('ci_gate', ROOT / 'scripts/ci-gate.py')
 GATE = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(GATE)
@@ -55,6 +56,14 @@ WINDOWS_STUDIO_CLI = (
     'TestStudioCLIHelpDocumentsStudioAndRemote', 'TestStudioCLIRemoteUntouched',
     'TestStudioCLIRefusesClassicAndBadPositional', 'TestStudioCLIDelegatesOfflineList',
     'TestStudioCLIWindowsUnsupported', 'TestStudioCLIClassicGuidance',
+)
+
+
+WINDOWS_CLAIM_AND_CORTEX = (
+    'TestAClaimEndsWithItsProcess', 'TestALeftoverHolderFileIsNotBelieved',
+    'TestWindowsProcessLiveness', 'TestWindowsUnknownClaimIsBelieved',
+    'TestCortexRegistryLockingAndConcurrency', 'TestCortexRegistryOpensWhileBeingReplaced',
+    'TestCortexRegistryReaderDoesNotBlockReplacement',
 )
 
 
@@ -197,6 +206,26 @@ def validate_cache_warm(warm, checks):
     assert "        if: steps.archive-cache.outputs.cache-hit != 'true'\n" in downloads, 'cache warming saves the previous release only when it is missing'
 
 
+def validate_linux_arm(text):
+    trigger = text.split('\npermissions:', 1)[0].split('\non:', 1)[1]
+    assert re.fullmatch(r'\n  schedule:\n    - cron: "\d+ \d+ \* \* \d"\n  workflow_dispatch:\n', trigger), 'the Linux ARM run is weekly and by hand only'
+    assert re.findall(r'^    runs-on: (.*)$', text, re.M) == ['ubuntu-24.04-arm'] * 2, 'the Linux ARM run uses only the free hosted ARM runner'
+    assert 'actions/cache' not in text and re.findall(r'^          cache: (.*)$', text, re.M) == ['false'] * 2, 'the Linux ARM run must not use the Go caches of the pull request checks'
+    assert 'write' not in re.findall(r'^ +[a-z-]+: (read|write)$', text, re.M), 'the Linux ARM run grants no write permission'
+    assert 'continue-on-error' not in text, 'a Linux ARM failure cannot be optional'
+    assert '        suite: [command, packages, scenario]\n' in text and '      fail-fast: false\n' in text, 'the Linux ARM run must keep every share of the tests'
+    assert text.count('test "$(uname -m)" = aarch64\n') == 2 and 'GOARCH=arm64$' in text, 'the Linux ARM run must prove it is native'
+    for command in (
+            'cat "$RUNNER_TEMP"/{command,scenario,packages}.txt | sort | diff - <(sort "$RUNNER_TEMP/all.txt")\n',
+            'xargs python3 scripts/ci-go-test-ran.py go test -v -count=1 -timeout=30m < "$RUNNER_TEMP/$SUITE.txt" | tee',
+            'python3 scripts/smoke-release.py "${{ steps.archives.outputs.binary }}"\n',
+            'python3 -B scripts/smoke-memory-package.py "${{ steps.archives.outputs.binary }}" --archives dist\n',
+            'python3 -u scripts/smoke-recovery.py "${{ steps.archives.outputs.binary }}" --include-cursor\n'):
+        assert text.count(command) == 1, f'the Linux ARM run must keep: {command.strip()}'
+    piped = [step for step in job_steps(text) if '| tee' in step]
+    assert piped and all('        shell: bash\n' in step for step in piped), 'a piped step needs bash so a failure is not lost'
+
+
 def validate_continue_on_error(text):
     for name, body in workflow_jobs(text):
         for step in job_steps(body):
@@ -283,6 +312,11 @@ def validate(text):
             selected = [step for step in steps if command in step.splitlines()]
             assert len(selected) == 1, 'missing or duplicate Windows Studio CLI selection'
             assert pass_guard(WINDOWS_STUDIO_CLI) + command in selected[0], 'missing Windows Studio CLI guard'
+            selector = '^(' + '|'.join(WINDOWS_CLAIM_AND_CORTEX) + ')$'
+            command = f"        run: python scripts/ci-go-test-ran.py go test -v ./internal/session ./cmd/looptender -run '{selector}' -count=1"
+            selected = [step for step in steps if command in step.splitlines()]
+            assert len(selected) == 1, 'missing or duplicate Windows claim and cortex init selection'
+            assert pass_guard(WINDOWS_CLAIM_AND_CORTEX) + command in selected[0], 'missing Windows claim and cortex init guard'
         if job == 'windows-processes':
             validate_windows_scenarios(steps)
         native = [step for step in steps if re.search(r'go (test|vet) ', step)]
@@ -404,6 +438,27 @@ class WorkflowTests(unittest.TestCase):
             with self.subTest(mutation=name), self.assertRaisesRegex(AssertionError, reason):
                 validate_cache_warm(changed, WORKFLOW)
 
+    def test_linux_arm_run_and_mutations(self):
+        validate_linux_arm(LINUX_ARM)
+        validate_time_limit_notes(LINUX_ARM)
+        for name, old, new, reason in (
+                ('pull-request', '  workflow_dispatch:\n', '  workflow_dispatch:\n  pull_request:\n', 'weekly and by hand'),
+                ('daily', '* * 0"', '* * *"', 'weekly and by hand'),
+                ('other-runner', 'runs-on: ubuntu-24.04-arm', 'runs-on: ubuntu-24.04', 'free hosted ARM runner'),
+                ('shared-cache', 'cache: false', 'cache: true', 'must not use the Go caches'),
+                ('write', 'actions: read', 'actions: write', 'no write permission'),
+                ('optional', '    timeout-minutes: 45\n', '    timeout-minutes: 45\n    continue-on-error: true\n', 'cannot be optional'),
+                ('not-native', 'test "$(uname -m)" = aarch64', 'uname -m', 'prove it is native'),
+                ('no-scenarios', 'packages, scenario]', 'packages]', 'every share'),
+                ('narrowed', '-timeout=30m <', "-timeout=30m -run '^TestScenarioFirstLoop$' <", 'must keep'),
+                ('no-recovery', 'scripts/smoke-recovery.py', 'scripts/smoke-recovery-test.py', 'must keep'),
+                ('lost-failure', '        shell: bash\n        env:\n          SUITE', '        env:\n          SUITE', 'needs bash')):
+            changed = LINUX_ARM.replace(old, new, 1)
+            with self.subTest(mutation=name):
+                self.assertNotEqual(changed, LINUX_ARM)
+                with self.assertRaisesRegex(AssertionError, reason):
+                    validate_linux_arm(changed)
+
     def test_only_cache_saves_continue_on_error(self):
         validate_continue_on_error(WORKFLOW)
         validate_continue_on_error(WARM)
@@ -413,7 +468,7 @@ class WorkflowTests(unittest.TestCase):
             validate_continue_on_error(WORKFLOW.replace(step, step + '        continue-on-error: true\n', 1))
 
     def test_every_windows_scenario_guard_is_required(self):
-        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS) + 1)
+        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS) + 2)
         for names in WINDOWS_SCENARIOS.values():
             guard = pass_guard(names)
             with self.subTest(name=names[0]), self.assertRaisesRegex(AssertionError, 'missing Windows scenario guard'):
@@ -424,6 +479,12 @@ class WorkflowTests(unittest.TestCase):
             validate(WORKFLOW.replace('|TestStudioCLIWindowsUnsupported', '', 1))
         with self.assertRaisesRegex(AssertionError, 'missing Windows Studio CLI guard'):
             validate(WORKFLOW.replace(pass_guard(WINDOWS_STUDIO_CLI), '', 1))
+
+    def test_windows_claim_and_cortex_init_requires_all_passes(self):
+        with self.assertRaisesRegex(AssertionError, 'missing or duplicate Windows claim and cortex init selection'):
+            validate(WORKFLOW.replace('|TestCortexRegistryLockingAndConcurrency', '', 1))
+        with self.assertRaisesRegex(AssertionError, 'missing Windows claim and cortex init guard'):
+            validate(WORKFLOW.replace(pass_guard(WINDOWS_CLAIM_AND_CORTEX), '', 1))
 
     def test_windows_lifecycle_selector_cannot_drop_a_journey(self):
         with self.assertRaisesRegex(AssertionError, 'missing or duplicate Windows scenario selection'):

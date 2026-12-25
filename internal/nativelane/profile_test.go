@@ -12,6 +12,8 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/testaccess"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func codexRoute(sandbox string, extra ...string) config.Agent {
@@ -100,15 +102,16 @@ func TestCheckRouteKeepsTheProfileShownAtEnable(t *testing.T) {
 
 func TestCodexLaneAgentAddsOnlyTheHandoffFolder(t *testing.T) {
 	route := codexRoute("workspace-write", "-c", "model_reasoning_effort=medium")
-	a, err := LaneAgent(route, "/example/state/native-lanes/docs/worktree", "/example/state/native-lanes/docs/out/handoff.json", "docs")
+	worktree, handoff := testpath.Abs("/example/state/native-lanes/docs/worktree"), testpath.Abs("/example/state/native-lanes/docs/out/handoff.json")
+	a, err := LaneAgent(route, worktree, handoff, "docs")
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := a.Codex
-	if c.Workdir != "/example/state/native-lanes/docs/worktree" || c.Sandbox != "workspace-write" || c.Env[EnvHandoff] != "/example/state/native-lanes/docs/out/handoff.json" || c.Env[EnvLaneID] != "docs" || c.Env["CODEX_HOME"] != "/example/codex-home" {
+	if c.Workdir != worktree || c.Sandbox != "workspace-write" || c.Env[EnvHandoff] != handoff || c.Env[EnvLaneID] != "docs" || c.Env["CODEX_HOME"] != "/example/codex-home" {
 		t.Fatalf("lane agent %+v", c)
 	}
-	if len(c.AddDirs) != 1 || c.AddDirs[0] != "/example/state/native-lanes/docs/out" {
+	if len(c.AddDirs) != 1 || c.AddDirs[0] != testpath.Abs("/example/state/native-lanes/docs/out") {
 		t.Fatalf("added folders %v", c.AddDirs)
 	}
 	if route.Codex.AddDirs != nil || route.Codex.Env[EnvLaneID] != "" {
@@ -119,7 +122,8 @@ func TestCodexLaneAgentAddsOnlyTheHandoffFolder(t *testing.T) {
 func TestCodexLaneAgentDropsTheCoordinatorsWritableRootsAndNetwork(t *testing.T) {
 	route := codexRoute("workspace-write")
 	route.Codex.WritableRoots, route.Codex.NetworkAccess = []string{"/example/notes"}, true
-	a, err := LaneAgent(route, "/example/state/native-lanes/docs/worktree", "/example/state/native-lanes/docs/out/handoff.json", "docs")
+	worktree, handoff := testpath.Abs("/example/state/native-lanes/docs/worktree"), testpath.Abs("/example/state/native-lanes/docs/out/handoff.json")
+	a, err := LaneAgent(route, worktree, handoff, "docs")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,9 +311,10 @@ func TestSpawnChecksTheLaneProviderAndTheWindow(t *testing.T) {
 	if err != nil || lane.State != Running || lane.Adapter != "codex" {
 		t.Fatalf("codex lane: %+v %v", lane, err)
 	}
-	if fi, err := os.Stat(OutDir(dir, "docs")); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+	if fi, err := os.Stat(OutDir(dir, "docs")); err != nil || !fi.IsDir() {
 		t.Fatalf("handoff folder: %v", err)
 	}
+	testaccess.Private(t, OutDir(dir, "docs"))
 	c := f.started[0].Codex
 	if c.Env[EnvHandoff] != filepath.Join(OutDir(dir, "docs"), "handoff.json") || c.AddDirs[0] != OutDir(dir, "docs") {
 		t.Fatalf("lane agent %+v", c)

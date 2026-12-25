@@ -24,6 +24,7 @@ import (
 	"github.com/looptender/looptender/internal/cortexjournal"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/report"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/telegram"
 )
@@ -372,7 +373,7 @@ func awayReadLoop(l awayLoopRef, since time.Time, journals map[string]bool) away
 var awayTailChecked = func(string) {}
 
 func awayOpenRegular(path string) (*os.File, os.FileInfo, error) {
-	before, err := os.Lstat(path)
+	before, err := snapshot.Lstat(path)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -10,14 +10,15 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/cortexskills"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func TestStudioSkillRouteFoldersOnlyCatalogFoldersInsideTheAccountsDirectory(t *testing.T) {
-	dir := "/home/example/.config/looptender/accounts"
+	dir := testpath.Abs("/home/example/.config/looptender/accounts")
 	catalog := accounts.File{Entries: []accounts.Entry{
 		{Provider: "claude-code", Mode: "explicit_directory", Directory: dir + "/acct-a", Label: "Example Ship A"},
 		{Provider: "codex", Mode: "explicit_directory", Directory: dir + "/acct-b/", Label: "Example Ship B"},
-		{Provider: "claude-code", Mode: "explicit_directory", Directory: "/home/example/elsewhere", Label: "Example Ship C"},
+		{Provider: "claude-code", Mode: "explicit_directory", Directory: testpath.Abs("/home/example/elsewhere"), Label: "Example Ship C"},
 		{Provider: "cursor", Mode: "explicit_directory", Directory: dir + "/acct-d", Label: "Example Ship D"},
 		{Provider: "claude-code", Mode: "inherited", Label: "Example Ship E"},
 		{Provider: "claude-code", Mode: "explicit_directory", Directory: dir, Label: "Example Ship F"},
@@ -27,7 +28,7 @@ func TestStudioSkillRouteFoldersOnlyCatalogFoldersInsideTheAccountsDirectory(t *
 		{ID: "claude-plain", Provider: "claude-code", Model: "example-large"},
 		{ID: "codex-b", Provider: "codex", Model: "example-codex", AccountDir: dir + "/acct-b"},
 		{ID: "claude-a-small", Provider: "claude-code", Model: "example-small", AccountDir: dir + "/acct-a/"},
-		{ID: "claude-elsewhere", Provider: "claude-code", Model: "example-large", AccountDir: "/home/example/elsewhere"},
+		{ID: "claude-elsewhere", Provider: "claude-code", Model: "example-large", AccountDir: testpath.Abs("/home/example/elsewhere")},
 		{ID: "codex-on-a", Provider: "codex", Model: "example-codex", AccountDir: dir + "/acct-a"},
 		{ID: "claude-not-listed", Provider: "claude-code", Model: "example-large", AccountDir: dir + "/acct-z"},
 		{ID: "claude-root", Provider: "claude-code", Model: "example-large", AccountDir: dir},
@@ -38,10 +39,10 @@ func TestStudioSkillRouteFoldersOnlyCatalogFoldersInsideTheAccountsDirectory(t *
 		t.Fatalf("folders: %+v", got)
 	}
 	a, b := got[0], got[1]
-	if a.Path != dir+"/acct-a/skills" || a.Layout != "claude" || len(a.Routes) != 2 || a.Routes[0].Rank != 1 || a.Routes[1].Rank != 4 || a.Routes[1].ID != "claude-a-small" || a.Routes[0].ProviderName != "Claude Code" {
+	if a.Path != filepath.Join(dir, "acct-a", "skills") || a.Layout != "claude" || len(a.Routes) != 2 || a.Routes[0].Rank != 1 || a.Routes[1].Rank != 4 || a.Routes[1].ID != "claude-a-small" || a.Routes[0].ProviderName != "Claude Code" {
 		t.Errorf("claude folder: %+v", a)
 	}
-	if b.Path != dir+"/acct-b/skills" || b.Layout != "codex" || len(b.Routes) != 1 || b.Routes[0].Rank != 3 {
+	if b.Path != filepath.Join(dir, "acct-b", "skills") || b.Layout != "codex" || len(b.Routes) != 1 || b.Routes[0].Rank != 3 {
 		t.Errorf("codex folder: %+v", b)
 	}
 	if studioSkillRouteLabel(a.Routes) != "Routes 1, 4 · skills" || studioSkillRouteLabel(b.Routes) != "Route 3 · skills" {
@@ -54,7 +55,7 @@ func TestStudioSkillRouteFoldersOnlyCatalogFoldersInsideTheAccountsDirectory(t *
 }
 
 func TestStudioSkillRouteFoldersCountWhatTheCapLeavesOut(t *testing.T) {
-	dir := "/home/example/accounts"
+	dir := testpath.Abs("/home/example/accounts")
 	catalog := accounts.File{}
 	routes := []config.Route{}
 	for i := range studioSkillsMaxRoutes + 2 {
@@ -80,7 +81,7 @@ func studioSkillRouteFixture() *studioSkillSource {
 	deploy := studioSkillDoc("deploy", "Ship the example app to staging.", "Run the deploy steps.")
 	extra := studioSkillDoc("route-only", "Only this route has it.", "Route steps.")
 	src.routes = func() studioSkillRouteRead {
-		return studioSkillRouteRead{AccountsDir: "/home/example/.config/looptender/accounts", Folders: []studioSkillRouteFolder{{Path: "/home/example/.config/looptender/accounts/acct-example/skills", Layout: "claude",
+		return studioSkillRouteRead{AccountsDir: testpath.Abs("/home/example/.config/looptender/accounts"), Folders: []studioSkillRouteFolder{{Path: testpath.Abs("/home/example/.config/looptender/accounts/acct-example/skills"), Layout: "claude",
 			Routes: []studioSkillRoute{{Rank: 2, ID: "claude-second", ProviderName: "Claude Code", Model: "example-large", Effort: "medium"}}}}}
 	}
 	src.scan = func(roots []cortexskills.Root) ([]cortexskills.Root, []cortexskills.Observation) {

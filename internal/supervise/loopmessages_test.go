@@ -14,6 +14,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/loopmsg"
+	"github.com/looptender/looptender/internal/testaccess"
 )
 
 const messageBody = "fictional body text that must never appear in a wake"
@@ -259,10 +260,7 @@ func TestAnUnwritableMailboxCarriesNothingAndSaysSo(t *testing.T) {
 	}
 	m := newMessageWorld(t, true)
 	m.send(t, t0)
-	if err := os.Chmod(m.dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(m.dir, 0o700) })
+	writable := testaccess.ReadOnlyFolder(t, m.dir)
 	for i := range 2 {
 		runTick(t, m.world, t0.Add(time.Duration(i)*2*time.Hour))
 	}
@@ -275,9 +273,7 @@ func TestAnUnwritableMailboxCarriesNothingAndSaysSo(t *testing.T) {
 	if err != nil || p == nil || p.Problem != loopmsg.ProblemUnwritable {
 		t.Fatalf("problem record %+v %v", p, err)
 	}
-	if err := os.Chmod(m.dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writable()
 	runTick(t, m.world, t0.Add(5*time.Hour))
 	if p, _ := loopmsg.LoadCarryProblem(m.cfg.Loop.StateDir); p != nil {
 		t.Fatalf("problem kept after a good carry: %+v", p)

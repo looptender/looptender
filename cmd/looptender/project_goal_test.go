@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/pinneddir"
 	"github.com/looptender/looptender/internal/prompt"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 const exampleProjectGoalID = "goal_1234567890abcdef1234567890abcdef"
@@ -202,7 +203,7 @@ func TestProjectGoalLeavesTwoLoopGoalsAndPromptsUnchanged(t *testing.T) {
 			t.Fatal(err)
 		}
 		before, err := prompt.ComposeWake(cfg.Loop)
-		if err != nil || before.GoalID == "" || !strings.Contains(before.Text, filepath.Join(dir, "task.md")) || !strings.Contains(before.Text, filepath.Join(f.projectDir, "memory")) {
+		if err != nil || before.GoalID == "" || !testpath.Named(before.Text, filepath.Join(dir, "task.md")) || !testpath.Named(before.Text, filepath.Join(f.projectDir, "memory")) {
 			t.Fatalf("missing loop goal or project pointer: %v %s", err, before.Text)
 		}
 		record, err := os.ReadFile(filepath.Join(cfg.Loop.StateDir, control.GoalName))

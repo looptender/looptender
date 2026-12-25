@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/looptender/looptender/internal/testaccess"
 )
 
 func permissionAsk(prompt string, shown bool) PermissionEntry {
@@ -21,10 +23,7 @@ func TestAPermissionPromptIsAskedOnceAndAnsweredOnce(t *testing.T) {
 	if err != nil || !fresh || !permissionRef.MatchString(p.Ref) {
 		t.Fatalf("ask = %+v %t %v", p, fresh, err)
 	}
-	info, err := os.Stat(PermissionDetailsPath(dir, p))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("details = %v %v", info, err)
-	}
+	testaccess.Private(t, PermissionDetailsPath(dir, p))
 	again, fresh, err := AskPermission(dir, permissionAsk("int_example", true), []byte(`{"command":"git status"}`), t0)
 	if err != nil || fresh || again.Ref != p.Ref {
 		t.Fatalf("asked twice = %+v %t %v", again, fresh, err)

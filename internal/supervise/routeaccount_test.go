@@ -182,6 +182,7 @@ func TestCheckRecordsNothingWhenClaudeSettingsChooseTheLogin(t *testing.T) {
 				w := newWorld(t, true, false)
 				home := t.TempDir()
 				t.Setenv("HOME", home)
+				t.Setenv("USERPROFILE", home)
 				clearLoginOverrides(t)
 				routeAccountCapturedAt = func() time.Time { return t0.Add(-time.Hour) }
 				t.Cleanup(func() { routeAccountCapturedAt = func() time.Time { return processStart } })

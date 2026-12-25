@@ -221,14 +221,7 @@ func TestSendReservationSurvivesMissingCheckRecord(t *testing.T) {
 	opts.NewAdapter = func(config.Agent, string, string) (adapter.Adapter, error) {
 		return &crashSend{fakeAdapter: fakeAdapter{obs: decide.Observation{State: decide.Idle}}, t: t, dir: w.dir}, nil
 	}
-	func() {
-		defer func() {
-			if recover() == nil {
-				t.Fatal("did not reach send")
-			}
-		}()
-		Tick(context.Background(), w.cfg, opts)
-	}()
+	crashes(t, w, func() { Tick(context.Background(), w.cfg, opts) })
 	st, err := state.Load(w.dir)
 	if err != nil || st.LastCheck != nil {
 		t.Fatal("unexpected completed check")

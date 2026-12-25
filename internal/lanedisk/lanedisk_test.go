@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func write(t *testing.T, p string, n int) {
@@ -110,7 +112,7 @@ func TestCachesListsOnlyNamedDirectories(t *testing.T) {
 }
 
 func TestIsCachePath(t *testing.T) {
-	root := filepath.Join(string(filepath.Separator), "example", "thread-storage")
+	root := testpath.Abs("/example/thread-storage")
 	for p, want := range map[string]bool{
 		filepath.Join(root, "thr_example", "gocache"):            true,
 		filepath.Join(root, "thr_example", "npm-cache"):          true,

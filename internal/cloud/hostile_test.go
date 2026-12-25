@@ -20,6 +20,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testaccess"
 )
 
 const testToken = "tok_fictional_device_token_0123456789abcdef"
@@ -339,9 +341,7 @@ func TestPushIsSignedAndSequenced(t *testing.T) {
 	if err != nil || PushFields().Check(last) != nil {
 		t.Fatalf("last payload: %v", err)
 	}
-	if info, _ := os.Stat(filepath.Join(r.dir.Path, lastPayloadFile)); info.Mode().Perm() != 0o600 {
-		t.Fatalf("last payload mode %v", info.Mode())
-	}
+	testaccess.Private(t, filepath.Join(r.dir.Path, lastPayloadFile))
 }
 
 func TestDecide(t *testing.T) {

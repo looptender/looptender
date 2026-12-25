@@ -57,8 +57,25 @@ func TestFaultDamagedUsageLimit(t *testing.T) {
 			w.Check(s, "pause works", all(exit(s, 0), holds(s, "paused")))
 			unchanged(s, "status and pause")
 
-			if err := os.Remove(path); err != nil {
-				t.Fatal(err)
+			away := t.TempDir()
+			_, steps, _ := strings.Cut(st.Stdout, "Move ")
+			steps, _, printed := strings.Cut(steps, " out of the state directory")
+			if !printed {
+				t.Fatalf("status prints no step to take: %s", st.Stdout)
+			}
+			steps = strings.ReplaceAll(steps, "the file", state.UsageLimitFileName)
+			moved := 0
+			for _, name := range strings.Fields(steps) {
+				if !strings.HasPrefix(name, state.UsageLimitFileName) {
+					continue
+				}
+				if err := os.Rename(filepath.Join(w.runtimeDir(), name), filepath.Join(away, name)); err != nil {
+					t.Fatal(err)
+				}
+				moved++
+			}
+			if moved == 0 {
+				t.Fatalf("status names no file to move: %s", steps)
 			}
 			w.Control("resume")
 			w.requestLane("notes")
@@ -66,7 +83,7 @@ func TestFaultDamagedUsageLimit(t *testing.T) {
 			s = w.Tick()
 			w.laneTurnEnds("notes")
 			w.standinsEnd()
-			w.Check(s, "once a person removes the record a new request starts once", all(exit(s, 0),
+			w.Check(s, "once a person does what status says a new request starts once", all(exit(s, 0),
 				check(w.laneTurns("notes") == 1 && w.laneTurns("docs") == 0, "notes ran %d turns, docs %d", w.laneTurns("notes"), w.laneTurns("docs"))))
 		})
 	}

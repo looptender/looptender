@@ -276,7 +276,7 @@ No installed-loop, Windows execution or power-loss durability is claimed.
 
 - **Verification evidence:** Most recovery, router, Telegram, fallback, and panel behaviours are tested offline against fixtures and stand-in agents. The full live walkthrough (setup through multiple turns, hold, restart, recovery and completion) remains unfinished.
 - **Observed network outage:** One unplanned real outage was observed on 14 November 2026 on one machine (down 1h 21m 57s): four checks waited and sent nothing, and the first check after recovery sent one re-prompt. The [CLI rehearsal](testing.md#live-check-a-long-time-offline) covers lane recovery on and off with a stand-in. Live lane recovery and the planned VM network cut remain unverified.
-- **Remote Studio** ships in [v0.5.0](releases/v0.5.0.md). Access over a private tailnet requires opt-in and a passkey. Live phone and tailnet acceptance remain open.
+- **Remote Studio** ships in [v0.5.0](releases/v0.5.0.md). Access over a private tailnet requires opt-in and a passkey. **Unreleased:** Tailscale 1.106.7, with [the library's diagnostic log uploads off](studio-remote.md#what-the-node-stores-and-sends) ([#1443](https://github.com/looptender/looptender/pull/1443)), fixture-tested only; v0.5.0 uploads them. Live phone and tailnet acceptance remain open.
 
 ### Other notes
 

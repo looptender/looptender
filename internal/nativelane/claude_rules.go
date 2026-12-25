@@ -13,7 +13,7 @@ import (
 const claudeRuleSpecial = ",()*?[]{}!\\#:\"'"
 
 func ClaudeRulePathProblem(p, goos string) string {
-	s := filepath.ToSlash(p)
+	s := p
 	if goos == "windows" {
 		s = strings.ReplaceAll(s, "\\", "/")
 		if len(s) >= 2 && s[1] == ':' {

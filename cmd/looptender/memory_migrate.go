@@ -302,7 +302,7 @@ func validateMigrateSource(raw string) (string, error) {
 const migrateCopyBufferBytes = 32 << 10
 
 func openBoundedRegularFile(path string, maxBytes int64) (*os.File, os.FileInfo, error) {
-	linfo, err := os.Lstat(path)
+	linfo, err := snapshot.Lstat(path)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -401,7 +401,7 @@ func copyMigratedFile(item scannedMigrateFile, dstPath string, maxBytes int64) e
 }
 
 func readDirNoFollow(dir string) ([]fs.DirEntry, error) {
-	linfo, err := os.Lstat(dir)
+	linfo, err := snapshot.Lstat(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -427,7 +427,7 @@ func readDirNoFollow(dir string) ([]fs.DirEntry, error) {
 }
 
 func verifyMigrateRootDir(root string) (os.FileInfo, error) {
-	info, err := os.Lstat(root)
+	info, err := snapshot.Lstat(root)
 	if err != nil {
 		return nil, err
 	}

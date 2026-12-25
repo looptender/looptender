@@ -9,6 +9,7 @@ import (
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 const (
@@ -32,13 +33,13 @@ func acctReading(ago time.Duration, used int, resets *time.Time) dockUsageTarget
 func TestDockAccountUses(t *testing.T) {
 	catalog := &accounts.File{Entries: []accounts.Entry{
 		{ID: acctWork, Label: "Work Codex", Provider: "codex", Mode: "inherited"},
-		{ID: acctOther, Label: "Side Claude", Provider: "claude-code", Mode: "explicit_directory", Directory: "/home/example/.claude-side"},
+		{ID: acctOther, Label: "Side Claude", Provider: "claude-code", Mode: "explicit_directory", Directory: testpath.Abs("/home/example/.claude-side")},
 	}}
 	view := accounts.View{State: "available", Complete: true, Cards: []accounts.Card{{ID: acctWork, Label: "Work Codex"}, {ID: acctOther, Label: "Side Claude"}}}
 	reset := dockNow.Add(3 * time.Hour)
 	codexBound := config.Agent{Provider: "codex", Group: "codex", Account: acctWork, Codex: &config.Codex{}}
 	codexBB := config.Agent{Provider: "codex", Group: "codex", Account: acctWork, BB: &config.BB{}}
-	claudeUnnamed := config.Agent{Provider: "claude-code", Group: "claude-side", Claude: &config.Claude{Env: map[string]string{"CLAUDE_CONFIG_DIR": "/home/example/.claude-side"}}}
+	claudeUnnamed := config.Agent{Provider: "claude-code", Group: "claude-side", Claude: &config.Claude{Env: map[string]string{"CLAUDE_CONFIG_DIR": testpath.Abs("/home/example/.claude-side")}}}
 	bbUnnamed := config.Agent{Provider: "claude-code", Group: "claude-code", BB: &config.BB{}}
 
 	loop := func(name string, entries ...dockChainEntry) dockLoop {
@@ -81,8 +82,8 @@ func TestDockAccountUses(t *testing.T) {
 		wantAdd := "looptender accounts add --label ACCOUNT_LABEL --provider claude-code --selection explicit_directory --account-dir ACCOUNT_DIRECTORY"
 		wantDir := ""
 		if ids {
-			wantAdd = strings.Replace(wantAdd, "ACCOUNT_DIRECTORY", "/home/example/.claude-side", 1)
-			wantDir = "/home/example/.claude-side"
+			wantAdd = strings.Replace(wantAdd, "ACCOUNT_DIRECTORY", shellQuote(testpath.Abs("/home/example/.claude-side")), 1)
+			wantDir = testpath.Abs("/home/example/.claude-side")
 		}
 		if unnamedClaude.Add != wantAdd || unnamedClaude.Directory != wantDir {
 			t.Errorf("identifiers %t: add %q, directory %q", ids, unnamedClaude.Add, unnamedClaude.Directory)
@@ -135,8 +136,8 @@ func TestDockUnknownAccountDoesNotInferBinding(t *testing.T) {
 		agent := config.Agent{Provider: "codex", Group: "codex", Codex: &config.Codex{}}
 		if selection == "explicit_directory" {
 			catalog.Entries[0].Mode = selection
-			catalog.Entries[0].Directory = "/home/example/.codex"
-			agent.Codex.Env = map[string]string{"CODEX_HOME": "/home/example/.codex"}
+			catalog.Entries[0].Directory = testpath.Abs("/home/example/.codex")
+			agent.Codex.Env = map[string]string{"CODEX_HOME": testpath.Abs("/home/example/.codex")}
 		}
 		if selection == "bb_thread" {
 			agent.BB = &config.BB{}

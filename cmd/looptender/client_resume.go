@@ -48,6 +48,7 @@ type clientResumeReport struct {
 	Snapshot  *clientSnapshot `json:"snapshot,omitempty"`
 
 	progressRenewal string
+	limitsText      string
 }
 
 func clientResumeCommand(e env, args []string) int {
@@ -82,7 +83,7 @@ func clientResumeCommand(e env, args []string) int {
 			fmt.Fprintf(e.stdout, "Prepared ticket: %s (expires %s)\n", r.Ticket, r.ExpiresAt.Format(time.RFC3339))
 			b, _ := json.MarshalIndent(r.Snapshot, "", "  ")
 			fmt.Fprintf(e.stdout, "Snapshot to review:\n%s\n", b)
-			fmt.Fprintln(e.stdout, "Resume explicitly clears pause, stop, awaiting-user and completion, and when the hold was raised because re-prompts or nudges were spent it starts a new error episode: those counts start over. Loop-wide limits are unchanged. It does not enable or start supervision.")
+			fmt.Fprintln(e.stdout, "Resume explicitly clears pause, stop, awaiting-user and completion, and when the hold was raised because re-prompts or nudges were spent it starts a new error episode: those counts start over. "+r.limitsText+" It does not enable or start supervision.")
 		}
 		for _, issue := range r.Issues {
 			fmt.Fprintf(e.stdout, "issue: %s\n", issue)
@@ -272,6 +273,7 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			r.Ticket = t.ID
 			r.ExpiresAt = &t.ExpiresAt
 			r.Snapshot = snapshot.Snapshot
+			r.limitsText = resumeLimitsText(runtime.GOOS, progressLimitToRenew(cfg, checked), clientResumeByPerson(origin, caller)())
 			return nil
 		}
 		var initial control.File

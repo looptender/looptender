@@ -323,7 +323,7 @@ Scenarios:
 - `TestScenarioNewConversationHandoff`, for each answer `bb thread spawn` can give: created; created but the answer lost, then found by its title; refused with an invocation code, so the attempt is uncounted, recorded in `runs` as `adapter_error`, and the next fallback takes the loop in the same check; and created but not listed under its title, so the loop is held for a person with one `await_user` report, no other fallback is tried, held checks run no `bb` command, `resume` looks again and holds again, and once the title is restored `resume` settles it on the created thread. Every case checks that later checks never create a second conversation, the first prompt continues the primary, the permission mode is explicit, and the `handoff` report says `newThread` without the thread ID.
 - `TestScenarioUpgradeFromEachRelease`, for v0.1.0 to v0.1.5: today's build runs on the state directory that release's own binary left behind (`internal/scenario/testdata/released/<version>/state`): a loop held for a person, with a wake and one re-prompt in its history. The first check honours the hold (no `bb` command, no send, no report), the note and the saved re-prompt count and last send time are intact, and for v0.1.3 and later the journal's earlier records are still in `timeline`. After `resume` the failed turn is retried once, the session is left to work, woken after progress, and completed: two sends in the whole journey, neither a repeat. `testdata/released/generate.sh` rebuilds the fixtures by checking out and building each tag and driving it through one journey against the stand-in `bb`; it needs the tags and a work directory outside the checkout. The fixtures hold no path and no real identifier; `control.json` and journal timestamps are the wall clock of the day they were generated.
 - `TestScenarioUpgradeFromV040`: today's build runs on five loops the published v0.4.0 binary (state format 8) left behind, committed under `internal/scenario/testdata/released/v0.4.0/loops` with their configuration and prompt: a BB loop held for a person after a re-prompt, with a fallback and a goal at revision 2; a paused BB loop; a completed BB loop whose completion names its goal revision; a BB loop with a working session and no hold; and a headless Claude Code loop stopped by a person. For each, `validate` passes, the first check honours the hold or leaves the working session alone, sends nothing and leaves `control.json` byte for byte, the note and the send allowance are kept, and the incident journal stays at schema 15 with its earlier records. Then the held loop's `resume` is followed by exactly one retry of the failed turn, the paused loop's `resume` leaves the working session alone, and the goal and completion records still agree. `testdata/released/v0.4.0/generate.sh` rebuilds the fixtures: it downloads the v0.4.0 macOS arm64 archive (or takes a copy), checks it against the pinned archive and executable SHA-256, and drives that binary against the stand-ins in a work directory outside the checkout, replacing that directory with `/fictional/upgrade` in what it writes. `testdata/released/v0.4.0/upgrade-proof.sh <work-directory>` continues from that work directory on macOS (it runs `lsof`): a v0.4.0 daemon started from an install layout (`builds/<id>`, a `current` link), a backup, `current` moved to a build of the checkout, the daemon's adoption and refusal to move back, `validate`, `status`, `doctor`, `timeline` and checks on every loop, then the rollback: what v0.4.0 does without the backup, and the documented restore. It needs network access to GitHub and is not run in CI; the result is in [release verification](release-verification.md#v050-candidate-upgrade-from-v040-and-rollback).
-- `TestScenarioUpgradeFromV050`: the same five loops as the published v0.5.0 binary (state format 11) left them, committed under `internal/scenario/testdata/released/v0.5.0/loops`, plus two more, with the same checks on each. `bb-queued` has a working session: after an hour with a message queued, the check skips the stall nudge, sends nothing and saves the skip (`queueDeferrals`, new in format 12). `headless-lanes` has a finished Looptender lane: checks leave its version 1 `lanes.json` byte for byte, `lanes list` shows the lane, and the first new lane writes the record as version 2 and keeps the old one. `TestScenarioAccountsCatalogFromV050` lists the schema 3 accounts catalog v0.5.0 wrote and checks that it is not rewritten. Mutations that fail them: the skip not counted, a version 1 lanes record refused, a schema 3 catalog refused. `testdata/released/v0.5.0/generate.sh <empty-directory>` and `upgrade-proof.sh <same-directory>` work as for v0.4.0 and run on macOS arm64 and Linux amd64. `lanes enable` is a person's step and is refused from an agent's session, so `generate.sh` writes the enabled, empty version 1 record itself; v0.5.0 then spawns and settles the lane. The committed copy leaves out the lane's worktree. Pull-request CI does not run the scripts; the results are in [release verification](release-verification.md#v050-to-main-upgrade-and-rollback). The v0.4.0 fixtures stay: they are the only ones in state format 8 and with a prompt at wake policy version 9, and no test shows them redundant.
+- `TestScenarioUpgradeFromV050`: the same five loops as the published v0.5.0 binary (state format 11) left them, committed under `internal/scenario/testdata/released/v0.5.0/loops`, plus two more, with the same checks on each. `bb-queued` has a working session: after an hour with a message queued, the check skips the stall nudge, sends nothing and saves the skip (`queueDeferrals`, new in format 12). `headless-lanes` has a finished Looptender lane: checks leave its version 1 `lanes.json` byte for byte, `lanes list` shows the lane, and the first new lane writes the record as version 2 and keeps the old one. `TestScenarioAccountsCatalogFromV050` lists the schema 3 accounts catalog v0.5.0 wrote and checks that it is not rewritten. On Windows it reads a catalog the published Windows build wrote (`accounts-windows`, from `generate-windows-accounts.ps1`). Mutations that fail them: the skip not counted, a version 1 lanes record refused, a schema 3 catalog refused. `testdata/released/v0.5.0/generate.sh <empty-directory>` and `upgrade-proof.sh <same-directory> [new-executable]` work as for v0.4.0 and run on macOS arm64 and Linux amd64. With an executable, such as one unpacked from a release archive, the proof upgrades to that file; without one it builds the checkout. The scripts and the rollback check turn [load admission](operations.md#load-admission) off in their scratch homes, so a busy computer does not defer the wakes they expect. `lanes enable` is a person's step and is refused from an agent's session, so `generate.sh` writes the enabled, empty version 1 record itself; v0.5.0 then spawns and settles the lane. The committed copy leaves out the lane's worktree. Pull-request CI does not run the scripts; the results are in [release verification](release-verification.md#v050-to-main-upgrade-and-rollback). The v0.4.0 fixtures stay: they are the only ones in state format 8 and with a prompt at wake policy version 9, and no test shows them redundant.
 - `TestScenarioFilesFromANewerBuild`: the rollback direction. Old releases cannot be built in CI, so this build plays the older one against files given a schema or record kind it does not know. With the incident journal one schema ahead, a check still retries the failed turn but exits 1 with `tick: incident history unavailable; check private state storage`, `timeline` exits 1 with its source unavailable, `pause` is saved with a warning and exit 1 and then holds, and the journal is left byte for byte. With a run graph holding an unknown record kind, the check does the same work with exit 0 and one warning, `runs` exits 1 with `graph: corrupt`, and the graph is left byte for byte. The same commands were run once by hand with the real v0.1.5 binary against a state directory today's source had written to; the messages matched and are recorded in [operations](operations.md#upgrading-and-rolling-back). Mutations that fail these two: a hold not honoured, saved counters dropped on load, an older journal discarded on upgrade, and a newer journal silently reset.
 - `TestScenarioUnwritableStateDirectory` (macOS and Linux; it needs an ordinary user, because root can write a read-only directory): the state directory becomes read-only while the session is in error. Every check exits 1 and names the cause (`permission denied`). `status` still works, and `pause` fails with exit 1. `state.json`, `control.json`, the journal and the run graph are left byte for byte, and no temporary file is left. Once the directory is writable again, the next check retries the failed turn and counts it. The record of a send is saved before the send, with or without `limits.max_sends`, so it cannot be saved and nothing is sent. Before (v0.2.0), without a send allowance every check re-prompted and none was counted, so the re-prompt cap never ended in a hold: six checks, six retries.
 - `TestScenarioNoRoomToWrite` (macOS and Linux), with an idle session and with one in error: the disk is full. The harness runs `keepgoing` with a zero file-size limit, under which creating a file works and writing into it fails with `file too large`, as on a full disk; the stand-ins lift the limit for themselves. Checks exit 1 naming the cause and send nothing, `pause` fails with exit 1, `status` works, no record changes or is truncated, and no temporary file is left. With room again, the next check wakes the idle session or retries the failed turn. Nothing is sent because the record of the send cannot be saved before it is made (see [a send recorded before it is made](operations.md#a-send-recorded-before-it-is-made)); on a full disk the BB log cursor also fails to save first, which makes the retry state unverified, so either alone keeps the send from being made. Mutations that fail these two: a control file written in place instead of replaced, a temporary file not removed, a check that could not be recorded exiting 0, and a send allowed through when its reservation could not be saved.
@@ -331,7 +331,7 @@ Scenarios:
 - `TestScenarioHeadlessFirstTurnFails`: the initial silent attempt is followed by an identity hold without another turn. Repeated checks and resume alone send nothing. Explicit session reset preserves the hold; after resume it permits one fresh attempt, whose missing identity holds again. `TestHeadlessMissingIdentityRefusesFreshReplay` also exercises direct-send refusal across adapter reconstruction and known-ID exact resume with fictional executables. Boundary fixtures cover running, crashed, malformed/oversized output, successful output without identity, abandoned-before-start, and unreadable turn records. These are offline fixtures, not evidence that a real provider created or recovered any conversation.
 - `TestScenarioChildFailureNoticeAndReport`, with lane recovery off (the default): a conversation hands work to two children and waits. One fails while the other works: the owner gets one `child_error` report at once, carrying counts and no child identity, and the waiting conversation is told an hour after its last message with the notice alone (`[keepgoing:child-errors count=1 running=1]`, no task prompt). A re-failure 38 minutes after recovery says nothing; a failure 80 minutes after recovery is reported again and the notice ends the next ordinary wake, after the task. A third child that fails during a pause is neither observed nor reported until `resume`, when the first check reports it. At every step no child is sent anything, and over the whole journey the only `bb` commands naming a child read its status or pending interactions. Mutations that fail it: forgetting a recovered child at once, dropping the spacing of the notice-only wake, never adding the notice, and a pause that does not stop the check.
 - `TestScenarioTwoSupervisorsOnOneLoop`: two callers for one loop. A check held in the middle of observing the session (the stand-in `bb` can hold `thread show` until the test releases it) makes a second check exit 75, `another tick holds the lock; skipping`, before it runs any `bb` command, and the session gets one wake. A second daemon exits 75, `another daemon is running for example-loop`. A check from another BB thread is refused with exit 1. After `enable --take-over` from that thread (which waits for the tick lock the old owner's daemon takes for each control poll), the daemon the old owner started stops by itself within seconds, sending nothing, and the new owner's daemon starts; a check from the old owner then does no work (exit 1 for its ownership, or 75 when the new daemon is in the middle of a check, because the tick lock is taken before ownership is checked). Mutations that fail it: no tick lock, no daemon lock, a daemon that ignores a takeover, and checks that do not verify their owner.
-- `TestScenarioTwoLoopsOnOneSession`: two separately configured loops, each with its own state directory, are set up on one BB thread. Enabling the second is refused, naming the first, and succeeds with `--allow-second-loop` and a warning. Checked one after the other, the second sees the session working and sends nothing. Checked at the same moment (the first held at `thread show`), the second finds the session claimed, sends nothing and exits 75 naming the first; the session is woken once. The same holds the other way round. Unit tests in `internal/session`, `internal/supervise` (`session_claim_test.go`) and `cmd/keepgoing` (`sessions_test.go`) cover the rest: the claim is held from observing until sending (a test that releases it in between fails), a stuck holder is reported once and a stop goes past it, a daemon retries a skipped stop within one control poll, a too-open directory is made `0700`, a planted file or symlink makes the check act on nothing, two spellings of one directory on the case-insensitive macOS disk are one session, a leftover holder file is not believed, and degraded and recovered reports are retried until delivered.
+- `TestScenarioTwoLoopsOnOneSession`: two separately configured loops, each with its own state directory, are set up on one BB thread. Enabling the second is refused, naming the first, and succeeds with `--allow-second-loop` and a warning. Checked one after the other, the second sees the session working and sends nothing. Checked at the same moment (the first held at `thread show`), the second finds the session claimed, sends nothing and exits 75 naming the first; the session is woken once. The same holds the other way round. Unit tests in `internal/session`, `internal/supervise` (`session_claim_test.go`) and `cmd/keepgoing` (`sessions_test.go`) cover the rest: the claim is held from observing until sending (a test that releases it in between fails), a stuck holder is reported once and a stop goes past it, a daemon retries a skipped stop within one control poll, a too-open directory is made `0700`, a planted file or symlink makes the check act on nothing, two spellings of one directory on the case-insensitive macOS disk are one session, a leftover holder file is not believed (on Windows too, where the claim's lock and the process are each asked for, and a claim that cannot be examined is still believed), and degraded and recovered reports are retried until delivered.
 
 - **The takeover incident** (`TestScenarioIncident*`, in `takeover_test.go` and `takeover_daemon_test.go`). Five changes reviewed one at a time (ownership follows a supervisor-made handoff, children follow it, the long limit wait is shown, the wake policy comes from the build, a running daemon adopts the installed build) run together on the incident they were made for: a coordinator loop on a BB thread, enabled from that thread so it owns the loop, with five direct children (two in error on its provider), a usage limit resetting in 132 hours, and one fallback that starts a new BB thread on another provider. The stand-in `bb` moves a child when asked (`thread update <child> --parent-thread <parent>`, recorded in `moves.jsonl` and shown in each step's `Moves`), and a number in a `kill.<command>` file lets that many calls through before the kill.
   - `TestScenarioIncidentTakeover`: one thread is created, once. The loop targets it, ownership moves to it (generation 2), all five children are moved to it and none is sent anything, and its first prompt says ownership follows and carries the counts (`5 direct child thread(s), 2 of them in error`). The `handoff` report names no thread. `resume`, `enable` and `retarget` from the coordinator are refused with the "moved with the supervisor's handoff" message and change nothing. For the 132 hours and after the reset, nothing is sent to the coordinator and nothing switches back.
@@ -400,7 +400,123 @@ ran and passed all eight refusal cases on `0316b779`.
 Both commands exited 1 and left the damaged bytes unchanged. Neither Stop
 nor Pause took effect. The three `KNOWN FAILURE` markers on Pause track
 only the missing Windows freeze. The [direct helper test](#damaged-control-freeze-fixtures-v040)
-runs in a separate job. Full macOS and Windows scenario runs remain open.
+runs in a separate job. The full suite also runs weekly on
+[Linux ARM](#native-linux-arm-run). Full macOS and Windows scenario runs remain open.
+
+### Full suite on Windows
+
+No scheduled or required check runs the whole Go suite on Windows. Temporary
+workflows ran it on hosted `windows-2022` (x64, Go 1.27.5, LF checkout) in
+parallel jobs. In the latest run no test failed. Green jobs do not show that:
+they record results instead of failing.
+
+| Run | Source | Passed | Skipped | Failed | Top-level tests |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [First, 2026-12-24](https://github.com/looptender/looptender/actions/runs/51619789238) | `4004b8df4` | 5,486 | 248 | 225 | 5,959 |
+| [Second](https://github.com/looptender/looptender/actions/runs/51656939537) | `47754c625`: #1533 and #1535 together | 5,639 | 253 | 94 | 5,986 |
+| [Third](https://github.com/looptender/looptender/actions/runs/51659756240) | `07970a1c1`: the second, with the fixes for seven more causes | 5,686 | 253 | 51 | 5,990 |
+| [Fourth](https://github.com/looptender/looptender/actions/runs/51662131954) | `350aaba2b`: the third, with second faults fixed in three tests | 5,689 | 253 | 48 | 5,990 |
+| [Fifth](https://github.com/looptender/looptender/actions/runs/51669049773) | `0a68d92a7`: the fourth, with two defects and the remaining test faults fixed, and unsupported behaviour skipped | 5,712 | 284 | 0 | 5,996 |
+| [Sixth](https://github.com/looptender/looptender/actions/runs/51675439178) | `257f2aa68`: the fifth, with `main` after #1535 merged and exact batch file arguments | 5,719 | 284 | 0 | 6,003 |
+
+The first three runs had Git's `sh` on the `PATH`. The later ones had the `PATH` that a
+default Git for Windows install gives, with no `sh`. No test failed because of it.
+
+Compared by exact test name, 136 of the first 225 no longer failed in the second
+run: 130 passed and six were skipped. The other 89 still failed, and five tests
+failed that had passed in the first run. No test newly failed in the third or the
+later runs. All 48 failures of the fourth run also failed in the first.
+Each failure of the second run has one cause:
+
+| Cause | Failed | Fixed | Skipped |
+| --- | ---: | ---: | ---: |
+| Exit code or connection error after a process is killed | 13 | 13 | 0 |
+| A path written into JSON or configuration text without escaping | 10 | 10 | 0 |
+| The `.present` marker listed as an extra file, or a record deleted by hand without it | 9 | 9 | 0 |
+| An open file or folder removed or renamed | 6 | 6 | 0 |
+| Stand-in programs: no `.exe`, `/bin/bash`, a comma in a batch path | 5 | 5 | 0 |
+| Process 1 used as a process that is always running | 2 | 2 | 0 |
+| Two notes within one tick of the Windows clock | 1 | 1 | 0 |
+| A different operating system error for the same mistake | 3 | 3 | 0 |
+| File names: invalid characters, letter case | 2 | 2 | 0 |
+| An accounts catalog that v0.5.0 wrote on Windows was needed | 1 | 1 | 0 |
+| One-offs: only `HOME` set; a folder permission warning; Git resolving a relative worktree through a link | 3 | 3 | 0 |
+| macOS paths in a fixture, first counted as unsupported | 2 | 2 | 0 |
+| Unsupported: subscription switching ([Studio API](studio-api.md)) | 10 | 0 | 10 |
+| Unsupported: background services, Telegram's included ([services](services.md), [Windows](windows.md#not-supported-on-windows)) | 9 | 0 | 9 |
+| Unsupported: Studio, and the panel's socket and launch ([dock](dock.md), [Windows](windows.md#not-supported-on-windows)) | 10 | 0 | 10 |
+| Unsupported: `usage-overhead` ([Windows](windows.md#not-supported-on-windows)) | 6 | 0 | 6 |
+| Unsupported: approving a local claim ([operations](operations.md#local-claim-enrollment-unreleased-macos-and-linux)) | 1 | 0 | 1 |
+| Unsupported: an owned schedule's leftover-process guard ([owned schedules](design/owned-schedules.md)) | 1 | 0 | 1 |
+| **Total** | **94** | **57** | **37** |
+
+Seven of the 37 skip only some of their subtests. One more test,
+`TestUsageOverheadExportRefusesBindings`, passed before and is now skipped. It
+expects a refusal, and on Windows `usage-overhead` refuses every file, so its pass
+showed nothing. The subtests of `TestUsageOverheadExportRefusesInvalidPinnedCapture`
+are skipped for the same reason.
+
+Two of the causes were defects in Looptender, not in a test:
+
+- **A claims folder that is not a folder.** Windows reports "not found" for a file
+  below a plain file, and Looptender read that as "no record". It now counts a
+  record as missing only if the nearest folder above it that exists really is a
+  folder. `TestAFolderThatCannotHoldRecordsIsNotReadAsNoRecord` and
+  `TestLaneOwnershipThatCannotBeConfirmedIsLeftAlone` cover it.
+- **A person's batch file in some folders.** `cmd.exe` cut the path at a comma,
+  semicolon, equals sign, ampersand, opening bracket or caret, and at a space when an argument
+  had a space too. A `status_command` then read as unknown, and a `busy_command`
+  as "not busy". Both now run, as do `resume_command` and `stop_command`.
+  `cmd.exe` also ran what followed an `&` in an argument without a space, and
+  replaced a variable such as `%TEMP%`. Each argument now arrives exactly, also in
+  a program the batch file calls with `%*`, or the command is refused and nothing
+  starts. `TestAnArgumentArrivesExactlyAndRunsNothing` covers it, and runs in the required
+  Windows checks. Other
+  programs Looptender starts from a `.cmd` or `.bat` file, such as an agent's
+  command line tool, are not changed or tested.
+
+The five that newly failed in the second run were faults in tests:
+
+- Two lane tests claimed a lane for process 1, which Windows does not have. Since
+  Looptender checks on Windows that a claim's process is still running, it
+  rightly ignored the claim. They now use a process that is running.
+- Two tests that simulate a crash left a claim's lock file open until Go's
+  garbage collector closed it. Whether they passed depended on timing.
+- One wrote two notes within one tick of the Windows clock, and the later note is
+  ignored. It failed in some earlier runs too.
+
+Use these helpers so that a test works on Windows:
+
+- `internal/testpath`: `testpath.Abs("/example/project")` is unchanged on macOS
+  and Linux and gains a drive on Windows. Use it wherever a path must be
+  absolute. `testpath.InJSON(path)` is the path as JSON text contains it.
+- `internal/testaccess`: `testaccess.Private(t, path)` checks for exactly `0600`
+  or `0700` on macOS and Linux. On Windows it reads the access list, and fails
+  when the path grants anyone more than its folder does.
+  `testaccess.ReadOnlyFolder(t, dir)` makes a folder refuse new, removed and
+  renamed files. On Windows it adds deny rules, and gives up the restore
+  privilege while they stand. An administrator's shell, such as Git Bash on a
+  hosted runner, can pass that privilege on, and it overrides the rules.
+- `internal/testkill`: `testkill.Process(p)` kills a process so that its exit
+  code is `testkill.Code`. Windows has no signals, and Go's own `Kill` gives exit
+  code 1 there, the same as an ordinary failure.
+  `testkill.ConnectionEnded(err)` accepts the end of a connection to a killed
+  process, which Windows reports as a reset.
+- `snapshottest.Files(t, dir)` lists a folder without the empty `.present` marker
+  of a record that is there. Delete a record with `snapshot.Remove`, which
+  removes its marker too.
+
+Skip a test on Windows only for a behaviour documented as unsupported, and name
+it in the skip message.
+
+A weekly run still needs, in this order:
+
+1. A scheduled workflow outside the required checks, with an LF checkout and
+   the `PATH` a default Git for Windows install gives, which has no `sh`. It must
+   fail on a failed test; the temporary workflows only recorded results.
+2. Separate jobs for `cmd/looptender`, the scenario suite, `internal/supervise`
+   and the other packages. The tests of the fifth run took about 28 minutes
+   in total, in 21 jobs.
 
 ## Fault injection (T3)
 
@@ -596,9 +712,39 @@ The same holds for `-p`, which it never passes because that could start a turn.
 These runs get only `PATH`, a scratch home and account folder, and an endpoint
 address on the loopback interface where nothing should listen, so they have no
 login and call no model. They show that the parser accepts a flag, not that
-Claude Code enforces it. A version outside the recorded ones is still drift;
-the [device check](#the-real-claude-code-against-a-fake-endpoint) decides
-whether it can be added.
+Claude Code enforces it.
+
+**What opens the issue (unreleased, #1360).** A new Claude Code comes out almost
+daily, so a newer version alone does not need a person:
+
+| Finding | Summary | Issue |
+| --- | --- | --- |
+| The published version is recorded | `ok` | Not opened, not held open |
+| It is newer than every recorded version | `newer`: "newer than recorded, not tested" | Not opened, not held open |
+| It is older than the newest recorded version and not recorded, or cannot be read as three numbers | `drift` | Opened or held open |
+| A flag is refused or cannot be told, the schema changed, or a contract failed, did not build or matched no test | `drift` | Opened or held open |
+| A check could not run | `unavailable` | Left as it is |
+| The same check could not run in the previous run on that branch either | "could not run twice in a row" | Opened or held open |
+
+"Newer" is never "tested". The recorded list, `doctor` and `adapter check` stay as
+they are until the [device check](#the-real-claude-code-against-a-fake-endpoint)
+passes on that version. If the flags were checked on another version than the
+published one, or the contracts did not run, a newer version counts as
+`unavailable`. Each run keeps its report as an artifact for 14 days, and the next
+one reads it. Without one, the summary says there is no report to compare with.
+
+**Building before testing (unreleased, #1360).** The canary builds each contract's
+tests first, within 300 seconds, and then runs them within 120 seconds. On
+2026-12-24 the [scheduled run](https://github.com/looptender/looptender/actions/runs/51599732362)
+on `da0cf3be` ran out of those 120 seconds. That commit had just changed `go.sum`,
+so the run restored a Go cache warmed before the change and compiled the updated
+modules inside the limit. With the same old cache, a [manual run](https://github.com/looptender/looptender/actions/runs/51612037859)
+took 125.7 seconds to build the login tests and 0.3 seconds to run them. The report
+gives the build and run time of each contract.
+
+**Manual runs.** A manual run writes to the issue only from `main` and only with
+`sync_issue` ticked. On any other branch it never does, and it cannot cancel a run
+on `main`.
 
 The registry schema and offline contracts passed. The [ACP fixture](../internal/adapter/conformance/acp_generic_test.go)
 exchanges `initialize` with a stand-in. The upstream checks used help for
@@ -630,9 +776,9 @@ Eight causes were found behind intermittent failures. Six were reproduced on a m
 
 - **A deadline that times the host, not the code.** macOS assesses a file the first time it is executed and serialises those assessments across the machine. A new shell script takes about half a second to start on an idle machine and many seconds when other processes are also starting new executables; later runs take milliseconds. CPU load alone does not reproduce this. Stand-in CLIs are therefore installed with `internal/testexec`, which runs each script once in a mode that exits before its body while the fixture is built, and hard-links scripts whose content is shared by many fixtures. Replace such a script with the same helper, never by writing through its path. New fixtures that execute a script under a deadline should use it. Compiled programs go in a `testexec.Dir`; scripts in service tests are not covered.
 - **One deadline over a program's start and its work.** A test that runs a JavaScript program with Node waits for the operating system to load Node before any JavaScript runs. In [one macOS job](https://github.com/looptender/looptender/actions/runs/51201235969/job/158185064385), `TestQuotaProvenanceOldConsumersAndNativeFixture` was killed at its five-second limit before its first line of JavaScript, while later Node tests in the same job finished in under 0.3 seconds. It was the first test in that test process to run Node. On a development Mac, the first run of a new copy of the Node executable took about 1.2 seconds and later runs 0.03 seconds. That fits a first-run cost, but the hosted runner's log does not show what the system was doing, so the cause there is unproven. `runQuotaConsumer` now allows one minute until the script's entry marker arrives, then five seconds for the script. Its result names the part that was stopped (`stopped_during=start` or `script`) and gives `launch_elapsed` (until the system reported the program started) and `entry_elapsed` (until the marker), so another slow start shows which part was slow. Other Node scripts use `runNodeScript`, whose one-minute limit covers both parts.
-- **A retry budget that is a deadline in disguise.** A fixed number of short retries measures how slow the filesystem is. Retry on the condition itself and let the test timeout bound a real hang.
+- **A retry budget that is a deadline in disguise.** A fixed number of short retries measures how slow the filesystem is. Retry on the condition itself and let the test timeout bound a real hang. `TestCortexRegistryLockingAndConcurrency` gave each `cortex init` 40 tries, 5 ms apart, to find the registry lock free; on a hosted Windows runner under disk load it ran out in 2 of 1,200 runs although every refused command had correctly said to try again.
 - **Two ready cases in one `select`.** Go chooses at random, so code that must not act after cancellation has to check the context when it receives the other event. `TestDaemonWaitNeverPollsAfterCancellation` holds a poll past several ticks to force both cases ready.
-- **A reader blocking a writer on Windows.** An ordinary open handle prevents a file from being replaced. A polling test per record (`Test…SnapshotSavesWhileReadersPoll` for state, the send and progress ledgers, health, the incident and delivery journals, the registry and the daemon endpoint, plus `TestStateSnapshotSaveReplacesFileHeldByReader` and `TestTransferRecordReadsDoNotBlockControlOrStateSaves`) runs natively in the Windows job. The fallback for an unsupported rename and the reader's short retry are covered by injected error codes there, not by a real exFAT or network volume; the retry was added after the health polling test failed a read with access denied in two of five runs. A replacement can also outlast that retry: on a hosted Windows runner one save in a few thousand took 0.3 to 0.6 s, and for that whole time the record's name read as missing, so a read in about one run in thirty gave up as unavailable (seen as intermittent failures of `TestTransferRecordReadsDoNotBlockControlOrStateSaves`). That is the documented answer, never "missing", so on Windows the test now counts reads that end that wait (`errRecordBusy` in `readTransferRecord`) in its log. It fails on any other failed read, a torn or undecodable one included, on a read that returns a missing or wrong record, on a save that fails, on a run where either record was not read at least eight times while saves were being made, and on a read that still fails once the saves stop. Elsewhere it fails on any failed read. A program outside keepgoing that opens these files without delete sharing can still block a save; one such failure of a control save was seen in a hundred Windows iterations and is not explained. Local macOS execution and cross-compilation say nothing about these tests.
+- **A reader blocking a writer on Windows.** An ordinary open handle prevents a file from being replaced. A polling test per record (`Test…SnapshotSavesWhileReadersPoll` for state, the send and progress ledgers, health, the incident and delivery journals, the registry and the daemon endpoint, plus `TestStateSnapshotSaveReplacesFileHeldByReader` and `TestTransferRecordReadsDoNotBlockControlOrStateSaves`) runs natively in the Windows job. The fallback for an unsupported rename and the reader's short retry are covered by injected error codes there, not by a real exFAT or network volume; the retry was added after the health polling test failed a read with access denied in two of five runs. A replacement can also outlast that retry: on a hosted Windows runner one save in a few thousand took 0.3 to 0.6 s, and for that whole time the record's name read as missing, so a read in about one run in thirty gave up as unavailable (seen as intermittent failures of `TestTransferRecordReadsDoNotBlockControlOrStateSaves`). That is the documented answer, never "missing", so on Windows the test now counts reads that end that wait (`errRecordBusy` in `readTransferRecord`) in its log. It fails on any other failed read, a torn or undecodable one included, on a read that returns a missing or wrong record, on a save that fails, on a run where either record was not read at least eight times while saves were being made, and on a read that still fails once the saves stop. Elsewhere it fails on any failed read. A program outside keepgoing that opens these files without delete sharing can still block a save; one such failure of a control save was seen in a hundred Windows iterations and is not explained. The Cortex project registry had the same fault from the other side: its reader opened the file without delete sharing, so it failed with "projects registry could not be opened" while another `cortex init` was replacing it. `TestCortexRegistryOpensWhileBeingReplaced` and `TestCortexRegistryReaderDoesNotBlockReplacement` hold each side open and fail every time against the old open. Local macOS execution and cross-compilation say nothing about these tests.
 - **Two writers on a lock that does not wait.** The incident journal's lock gave up at once when held, so a control command and the daemon appending at the same moment left one of them with "incident history write failed" and exit 1 after the control was already saved. `TestDaemonFollowsSupervisorMadeOwnershipMove` failed this way once under `-race` on Linux CI, when `enable --take-over` and the daemon's stop record met; 600 local macOS iterations of that test did not reproduce it. `TestConcurrentAppendsWaitForTheJournalLock` reproduces it every time against the old code: eight goroutines appending at once. The journal now waits for its lock as the inbox, run log and run graph locks already did.
 - **A turn that outlives the test that started it.** A confirmed start means the turn wrapper runs, not that the turn ended: the wrapper is a separate process that goes on writing `stdout`, `stderr` and `exit` in the turn directory. A test that starts a real turn and returns races that process, and removing the temporary folder can fail with `directory not empty`, as `TestTheSupervisorPutsTheWorkingAgreementInARequestedLane` did. Its missing agent program does not prevent this, because the wrapper still records exit code 127. The test now collects the wrapper through `runner.ObserveSpawnsForTest`, waits for that process to exit before its folder is removed, and checks that the turn reads as finished. Register such a wait after the temporary folder is created, so that it runs before the removal.
 - **A production budget that times the test host's filesystem.** A Cursor send reserves admission and takes the operation lock under a one-second budget, and that budget covers the file calls as well as any wait for another observer. A test fixture makes a new target directory, so every send there creates the admission and operation lock files, and on a busy hosted Windows runner those calls can take more than a second. Which call stalled, and why (on-access scanning of a new file is one candidate), was not measured. The send then ends as a no-start, `cursor: sender admission did not complete: context deadline exceeded`: `TestCursorConformanceInitializedFailureResumesExactly` failed this way in run 49074827645, and `TestCursorSendAdmissionRejectsBeforeVersion/exit` in run 49164406939. In production that is the documented outcome ([operation ownership](cursor.md#operation-ownership-unreleased)): nothing starts, the send is refunded and the next check tries again, and only a target's first send creates those files. Test binaries that send through Cursor call `runner.SetCursorAdmissionBudgetForTest(time.Hour)` in `TestMain`, longer than any test timeout, so only a hang fails them. The tests of the budget itself still use the one-second production value, with a clock they control or a lock they hold. `TestCursorTestAdmissionOutlastsSlowFilesystem` fails without the call. The scenario suite runs a built binary and keeps the production budget.
@@ -676,6 +822,31 @@ What was looked for and not found, or not done:
 The second and third need the Go toolchain and say they were not run when it is absent, as in the test bundle for machines without Go; the scenario suite as a whole says the same there.
 
 Each was run against a broken build: a command that calls the switch behind an environment variable fails the first and third; a switch without its guard fails the second. What they do not cover: someone deliberately building the command with a linker flag that sets `testing.testBinary` and adding a call to the switch, which is a source change the first test catches; and whether a flush that is requested reaches the device, which depends on the operating system and disk.
+
+## Checks that a file was replaced
+
+Looptender often looks at a file, opens it, and refuses if the two are not the
+same file. On Windows, Go's `os.Lstat` and `os.Stat` keep only the path of an
+ordinary file or folder and read its identity when `os.SameFile` is first
+called. If the file was replaced in between, the new file is compared with
+itself. A replacement check must therefore use `snapshot.Lstat` or
+`snapshot.Stat`, which read the identity with the file. On macOS and Linux they
+are `os.Lstat` and `os.Stat`.
+
+In `internal/snapshot`:
+
+- `TestIdentityIsReadWithTheFile` replaces a file, a folder and the target of a
+  link after reading them, and requires the replacement to be noticed.
+- `TestReplacedFileChecksReadIdentityFirst` reads the source of every package
+  under `cmd` and `internal` that builds on Windows and fails when a result of
+  `os.Lstat` or `os.Stat` reaches `os.SameFile`. It follows variables, struct
+  fields, lists, parameters and return values within one package, not between
+  packages. A use that is safe is listed by function in `lateIdentityAllowed`
+  with its reason, and an entry that is no longer needed also fails.
+
+The Windows storage and controls job runs `TestCortexRegistryReadRetriesWhenReplaced`
+and `TestStudioDeviceActivityRechecks`, which replace a registry file and a
+loop's state folder while they are being read.
 
 ## Studio commands on Windows
 
@@ -1322,7 +1493,33 @@ These results come from runs of the full bundle. A VM result covers that configu
 | Ubuntu 26.04 LTS ARM64 | test bundle in a Parallels VM, run as an ordinary user | all 18 test packages pass, including end-to-end, headless runner, and lock tests | x86-64 |
 | Windows 11 Arm (build 26300) | test bundle in a Parallels VM | all 18 test packages pass, including the Windows lock and the headless runner's lifecycle, error, and stop tests | the end-to-end CLI tests (POSIX only), x64 |
 
-The full workflow runs the Go suite on Ubuntu x86-64, selects native macOS tests, cross-compiles for Windows and runs selected diagnostics, control/storage, transfer and startup tests plus [takeover, loop lifecycle and damaged-control scenarios](#native-scenario-coverage-t4) on Windows, in four jobs: `Windows access diagnostics (storage and controls)`, `Windows access diagnostics (tasks and setup)`, `Windows access diagnostics (adapters, accounts and runs)` and `Windows access diagnostics (processes)`. None of them is the full POSIX CLI suite. Cite the specific Actions run and jobs when reporting results.
+### Native Linux ARM run
+
+The [Linux ARM workflow](../.github/workflows/linux-arm.yml) runs on Sundays and by hand, on `ubuntu-24.04-arm`, a hosted runner GitHub lists as [free for public repositories](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories). It is not a required check and does not run on pull requests. Every job first requires an `aarch64` machine and an `arm64` Go toolchain. Four jobs run in parallel:
+
+- `Tests (command)`, `Tests (packages)` and `Tests (scenario)` run `cmd/looptender`, the full scenario suite and every other Go package, without the race detector. The step fails if a package is in no share or in two.
+- `Release smoke` builds the release archives with `scripts/build-release.sh`, unpacks `linux/arm64`, and runs `smoke-release.py`, `smoke-memory-package.py --archives` and `smoke-recovery.py --include-cursor` on its executable.
+
+It neither restores nor saves a cache. The Go caches of the other workflows are keyed by operating system only, so an ARM cache would share their prefix. The repository was already at its 10 GB limit on 2026-12-24, and GitHub removes a cache unused for 7 days, so a weekly run would rarely find one. Without a cache the slowest job took 13 minutes against a limit of 45.
+
+**First run, 2026-12-24.** [Run 51611609070](https://github.com/looptender/looptender/actions/runs/51611609070) passed all four jobs. It ran from a temporary branch, since deleted, that added only a push trigger to this workflow on top of `main` at `4d8873e7a`. No product code or test needed a change for ARM.
+
+| Job | Passed | Failed | Skipped | Job time |
+| --- | --- | --- | --- | --- |
+| [Tests (command)](https://github.com/looptender/looptender/actions/runs/51611609070/job/159525068228) | 3,597 | 0 | 34 | 13 min 6 s |
+| [Tests (packages)](https://github.com/looptender/looptender/actions/runs/51611609070/job/159525068749) | 3,938 | 0 | 12 | 3 min 12 s |
+| [Tests (scenario)](https://github.com/looptender/looptender/actions/runs/51611609070/job/159525068605) | 88 | 0 | 0 | 6 min 44 s |
+| [Release smoke](https://github.com/looptender/looptender/actions/runs/51611609070/job/159525068734) | all three scripts | none | none | 5 min 44 s |
+
+The counts are top-level tests. The skipped tests are subprocess helpers, tests for another platform or a case-insensitive disk, and tests that need an input this run does not give them: jsdom or TypeScript, the previous release, a Traceweave checkout, a browser fixture or a live provider.
+
+**Control.** [Run 51611617810](https://github.com/looptender/looptender/actions/runs/51611617810) had one deliberately failing test in `internal/decide` and one in `internal/scenario`. `Tests (packages)` and `Tests (scenario)` failed, each naming its broken test; the other two jobs passed.
+
+These are fixtures and stand-ins on a hosted machine, not a live check, so they support [Tier 2](evidence.md#how-support-tiers-work) at most. The race detector, the BB plugin tests and the rollback check do not run on ARM. No device, service, reboot or provider was tested.
+
+### What the full workflow runs
+
+The full workflow runs the Go suite on Ubuntu x86-64, selects native macOS tests, cross-compiles for Windows and runs selected diagnostics, control/storage, transfer and startup tests plus [takeover, loop lifecycle and damaged-control scenarios](#native-scenario-coverage-t4) on Windows, in four jobs: `Windows access diagnostics (storage and controls)`, `Windows access diagnostics (tasks and setup)`, `Windows access diagnostics (adapters, accounts and runs)` and `Windows access diagnostics (processes)`. None of them is the full Go suite, which [does not pass on Windows yet](#full-suite-on-windows). Cite the specific Actions run and jobs when reporting results.
 
 Two required-check workflows produce the six checks on a pull request. The separate panel web-guidance workflow is advisory and is described below. `checks.yml` runs the build, test, four Windows and plugin jobs when a pull request is opened, pushed to or reopened, on pushes to `main`, and on manual dispatch. `contributions.yml` runs only `Contribution metadata`, the one check that reads the title and description, and also runs when those are edited. The same check refuses a pull request that adds or changes a file which is larger than 1 MB or begins like a compiled executable (Mach-O, ELF or PE), naming the path and its size, unless the path is listed in `scripts/contribution-file-allowlist.txt`. That list is empty: when the rule was added nothing on `main` was over 1 MB (the largest file was 140 KB) or began like an executable. It also refuses a text file the change adds or changes that has git conflict markers (a line beginning `<<<<<<< ` or `>>>>>>> `, or exactly `=======`), naming the lines, unless the path is in `scripts/conflict-marker-allowlist.txt`, which is empty too. A merge committed with its conflicts unresolved had put markers in `docs/roadmap.md` on `main` (#162) without any check noticing. It also refuses a title or description that names a BB thread ID (`thr_` and exactly ten lowercase letters or digits, unless it contains `example`) or an absolute home path (`/Users/<name>` or `/home/<name>`, with or without a trailing slash, except `example`, `runner`, `linuxbrew` and `Shared`), giving the line but not the match. It reads the literal `\n` with which the workflow joins title and body as a line break, so the body's first line is checked like any other, attribution credits included. No rule tries to recognise a description pasted from another repository's pull request: no signal in the text says reliably where it came from, and links to other repositories' pull requests are legitimate citations. It fails closed if either revision is unavailable or the revisions have no common ancestor. It also refuses removal or alteration of the exact `## Unreleased` heading, a line added under it in `CHANGELOG.md`, and a `changelog.d/` fragment that is empty, has a Markdown ATX heading, is not a regular file with Git mode `100644`, or is not a lower-case `.md` file directly in that directory: entries go in fragments so pull requests stop conflicting on the top of one file (see [changelog.d/README.md](../changelog.d/README.md)). `scripts/check-contributions.sh --scan-tree <commit>` applies the rule to every file of a commit, and `scripts/check-contributions-test.sh` is its table test, run by the Ubuntu job. Editing a description therefore re-runs that one job and leaves the other five results on the head commit untouched; it does not start or cancel a build. The two results come from different runs, so cite both run links when the metadata check matters. Changing a pull request's base branch does not by itself re-run the build jobs: merge the new base into the branch, which branch protection requires anyway, or close and reopen the pull request.
 
@@ -2772,8 +2969,10 @@ and checks that it is counted in full.
 (unpacked from the official npm package, its published integrity checked) passed.
 2026-12-24, macOS arm64: 2.1.357 (unpacked and checked the same way) passed, with
 the four tests run at the same time in separate processes. 2.1.356 was not checked.
+2.1.358 (unpacked and checked the same way) passed the same day, with each `TestDevice`
+test, the permission cases included, in its own process at the same time.
 Each added version passed
-all four `TestDevice` tests. No provider was contacted.
+the four cost and failure tests. No provider was contacted.
 
 `looptender metered check-version` runs the same cases, except the failure
 statuses, the refusal, a cap the first request alone crosses and the
@@ -2813,7 +3012,7 @@ One more case has Claude Code run a command that tries to connect: it reaches th
 fake endpoint, and the sandbox refuses a public address and the provider's name.
 
 2026-12-24, macOS arm64: these cases gave the same answers on Claude Code 2.1.219,
-2.1.341, 2.1.346, 2.1.353, 2.1.354 and 2.1.355. The case for a cap the first request
+2.1.341, 2.1.346, 2.1.353, 2.1.354, 2.1.355 and 2.1.358. The case for a cap the first request
 alone crosses passed on all of them but 2.1.219, which reports a turn's cost
 instead of the session's total and gives no `costBasis`; Looptender does not list
 that version. Passing these cases does not put a version on the list. Not covered:
@@ -2837,9 +3036,18 @@ script test suites in addition to the Go and continuity suites:
 - `python3 -m unittest scripts/upstream-canary-test.py` runs on Ubuntu Linux,
   verifying the upstream drift canary offline.
 
-Live GitHub release URL downloads, native `docker buildx` builds, live
-container runtime execution, and live upstream network probes remain separate
-from these offline CI checks.
+Live GitHub release URL downloads and live upstream network probes remain
+separate from these offline CI checks.
+
+The `Container` workflow (`.github/workflows/container.yml`) is separate and not
+a required check. It builds the container image natively on hosted
+`linux/amd64` and `linux/arm64` runners and runs
+`packaging/container/runtime-test.py` against it with a stand-in agent and no
+network, on pull requests that change `packaging/container`, weekly and by hand.
+Each run ends with a control: an image without `tini` must fail the reaping
+check and nothing else. [What it checks](../packaging/container/README.md#checks-in-a-real-container)
+is listed with the recipe. It does not cover a machine restart, a published
+image or a real provider.
 
 ## Fixture provenance
 

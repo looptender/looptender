@@ -97,7 +97,7 @@ func SaveBBConcurrency(stateDir string, c *BBConcurrency) error {
 	}
 	path := filepath.Join(stateDir, BBConcurrencyFileName)
 	if c == nil {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := snapshot.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		return nil

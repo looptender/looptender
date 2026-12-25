@@ -77,7 +77,7 @@ func LoadUsageWatchSetting(stateDir string) (*UsageWatchSetting, error) {
 
 func SaveUsageWatchSetting(stateDir string, s *UsageWatchSetting) error {
 	if s == nil {
-		if err := os.Remove(filepath.Join(stateDir, UsageWatchSettingName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := snapshot.Remove(filepath.Join(stateDir, UsageWatchSettingName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		return nil

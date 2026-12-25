@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -633,11 +634,8 @@ func TestFingerprintKeysMatchTheEarlierListing(t *testing.T) {
 	if err := os.Symlink(repo, link); err != nil {
 		t.Fatal(err)
 	}
-	relative := filepath.Join(filepath.Dir(repo), "lane-relative")
-	if exec.Command("git", "-C", repo, "-c", "worktree.useRelativePaths=true", "worktree", "add", "-q", relative).Run() != nil {
-		t.Log("this Git cannot add a worktree with relative paths; that case is not covered here")
-	}
-	for _, configured := range []string{repo, filepath.Join(repo, "sub"), link, filepath.Join(filepath.Dir(repo), "lane one")} {
+	matches := func(configured string) {
+		t.Helper()
 		r, err := ReadProgress(context.Background(), []string{configured}, ReadPlan{})
 		if err != nil || len(r.Unread) != 0 {
 			t.Fatalf("%s: %v %+v", configured, err, r.Unread)
@@ -656,5 +654,17 @@ func TestFingerprintKeysMatchTheEarlierListing(t *testing.T) {
 		if fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Fatalf("%s: keys %v, the earlier listing gives %v", configured, got, want)
 		}
+	}
+	matches(link)
+	relative := filepath.Join(filepath.Dir(repo), "lane-relative")
+	if exec.Command("git", "-C", repo, "-c", "worktree.useRelativePaths=true", "worktree", "add", "-q", relative).Run() != nil {
+		t.Log("this Git cannot add a worktree with relative paths; that case is not covered here")
+	}
+	folders := []string{repo, filepath.Join(repo, "sub"), filepath.Join(filepath.Dir(repo), "lane one")}
+	if runtime.GOOS != "windows" {
+		folders = append(folders, link)
+	}
+	for _, configured := range folders {
+		matches(configured)
 	}
 }

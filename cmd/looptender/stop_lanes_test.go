@@ -194,7 +194,7 @@ func TestStopNowAfterAResumeDoesNothing(t *testing.T) {
 
 func TestStopNowOutcomesAndExitCodes(t *testing.T) {
 	f := laneFixture(t)
-	claim, err := session.Take(os.Getenv(session.DirEnv), session.Identity{Kind: "bb", ID: "thr_primary"}, session.Holder{Loop: "other-loop", PID: 1, Since: time.Now(), Until: time.Now().Add(time.Hour)})
+	claim, err := session.Take(os.Getenv(session.DirEnv), session.Identity{Kind: "bb", ID: "thr_primary"}, session.Holder{Loop: "other-loop", PID: os.Getppid(), Since: time.Now(), Until: time.Now().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}

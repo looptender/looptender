@@ -170,7 +170,7 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	if s.invalid {
 		return unknown(), errors.New("the sessionpipe reader record cannot be interpreted")
 	}
-	before, err := os.Stat(a.file)
+	before, err := snapshot.Stat(a.file)
 	if err != nil {
 		return unknown(), fmt.Errorf("the sessionpipe events file cannot be read: %w", pathless(err))
 	}

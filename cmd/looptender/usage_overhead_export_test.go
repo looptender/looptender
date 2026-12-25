@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/laneoverhead"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func laneWorkFile(t *testing.T, name string) []byte {
@@ -22,7 +24,7 @@ func laneWorkFile(t *testing.T, name string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return raw
+	return bytes.ReplaceAll(raw, []byte("/private/example"), []byte(testpath.InJSON(testpath.Abs("/private/example"))))
 }
 
 func runLaneWorkExport(t *testing.T, capture, bindings []byte, want int) []byte {
@@ -38,6 +40,12 @@ func runLaneWorkExport(t *testing.T, capture, bindings []byte, want int) []byte 
 	}
 	var out, diag bytes.Buffer
 	code := run(context.Background(), []string{"usage-overhead", "--export", "--assignments", files[0], "--bindings", files[1]}, &out, &diag)
+	if runtime.GOOS == "windows" {
+		if code != exitFailed || out.Len() != 0 || diag.Len() == 0 {
+			t.Fatalf("exit %d stdout %s stderr %s", code, &out, &diag)
+		}
+		t.Skip("documented in docs/windows.md: usage-overhead reads no files on Windows")
+	}
 	if code != want || (want != 0 && (out.Len() != 0 || diag.Len() == 0)) || (want == 0 && diag.Len() != 0) {
 		t.Fatalf("exit %d stdout %s stderr %s", code, &out, &diag)
 	}

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -16,6 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/testexec"
+	"github.com/looptender/looptender/internal/testkill"
 )
 
 func TestScenarioProcessResumeTimeout(t *testing.T) {
@@ -135,7 +135,7 @@ func TestScenarioProcessResumeTimeout(t *testing.T) {
 			}
 			conn.SetReadDeadline(time.Now().Add(30 * time.Second))
 			var b [1]byte
-			if n, err := conn.Read(b[:]); n != 0 || err != io.EOF {
+			if n, err := conn.Read(b[:]); n != 0 || !testkill.ConnectionEnded(err) {
 				t.Fatalf("resume helper did not terminate: n=%d err=%v", n, err)
 			}
 			r := <-done

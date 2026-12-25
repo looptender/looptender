@@ -21,7 +21,7 @@ type ErrorEvidenceRecord struct {
 func SaveErrorEvidence(dir string, checkAt time.Time, detail *evidence.Detail) error {
 	path := filepath.Join(dir, ErrorEvidenceFileName)
 	if detail == nil || checkAt.IsZero() {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := snapshot.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		return nil

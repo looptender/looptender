@@ -30,7 +30,7 @@ type deliveryLocation struct {
 
 func deliveryLocate(path string) (deliveryLocation, error) {
 	l := deliveryLocation{path: path}
-	i, e := os.Lstat(path)
+	i, e := snapshot.Lstat(path)
 	if e != nil || !i.IsDir() || i.Mode()&os.ModeSymlink != 0 {
 		return l, errDelivery
 	}
@@ -209,7 +209,7 @@ func openDelivery(cfg *config.Config, ops deliveryOps) (tx *deliveryTransaction,
 	}
 	for _, name := range []string{lock.Tick, lock.Control} {
 		p := filepath.Join(cfg.Loop.StateDir, name+".lock")
-		before, e := os.Lstat(p)
+		before, e := snapshot.Lstat(p)
 		if e != nil || !before.Mode().IsRegular() {
 			return nil, errDelivery
 		}
@@ -253,7 +253,7 @@ func (t *deliveryTransaction) check() error {
 	}
 	for i, h := range t.handles {
 		held, e := h.FileInfo()
-		current, se := os.Lstat(t.paths[i])
+		current, se := snapshot.Lstat(t.paths[i])
 		if e != nil || se != nil || !current.Mode().IsRegular() || !os.SameFile(held, t.infos[i]) || !os.SameFile(held, current) {
 			return errDelivery
 		}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -264,7 +265,7 @@ func TestStudioCoordinatorRefusesRepositorySettingsThatReachADriver(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, werr := f.WriteString(strings.ReplaceAll(tc.config, "MARK", mark))
+			_, werr := f.WriteString(strings.ReplaceAll(tc.config, "MARK", filepath.ToSlash(mark)))
 			if err := errors.Join(werr, f.Close()); err != nil {
 				t.Fatal(err)
 			}
@@ -595,11 +596,18 @@ func TestStudioCoordinatorLaunchRecordNeverGoesThroughALink(t *testing.T) {
 		}
 		defer held.Release()
 		moved := dir + "-moved"
-		if err := os.Rename(dir, moved); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(elsewhere, dir); err != nil {
-			t.Fatal(err)
+		err = os.Rename(dir, moved)
+		if runtime.GOOS == "windows" {
+			if err == nil {
+				t.Fatal("the folder was moved while its lock was held")
+			}
+		} else {
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(elsewhere, dir); err != nil {
+				t.Fatal(err)
+			}
 		}
 		_ = held.save(coordinatorLaunchEntry{ID: "example", At: time.Now(), Outcome: coordinatorLaunchDone})
 		untouched(t, elsewhere)

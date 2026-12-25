@@ -18,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
@@ -200,15 +201,15 @@ func TestRunLaneCleanupChecksEachItemAgain(t *testing.T) {
 
 func TestLaneCleanupSpecRefusesPathsOutsideItsBounds(t *testing.T) {
 	head := strings.Repeat("a", 40)
-	good := laneCleanupSpec{ReadAt: time.Now(), ThreadStorage: "/example/storage", UsedBytes: 100, ReclaimableBytes: 30, Worktrees: []laneCleanupWorktree{{Repository: "/example/repo", Path: "/example/tree", Branch: "b", Head: head, Bytes: 20}}, Caches: []laneCleanupCache{{Thread: "thr_lane", Path: "/example/storage/thr_lane/gocache", Bytes: 10}}}
+	good := laneCleanupSpec{ReadAt: time.Now(), ThreadStorage: testpath.Abs("/example/storage"), UsedBytes: 100, ReclaimableBytes: 30, Worktrees: []laneCleanupWorktree{{Repository: testpath.Abs("/example/repo"), Path: testpath.Abs("/example/tree"), Branch: "b", Head: head, Bytes: 20}}, Caches: []laneCleanupCache{{Thread: "thr_lane", Path: testpath.Abs("/example/storage/thr_lane/gocache"), Bytes: 10}}}
 	if !good.valid() {
 		t.Fatal("a valid spec is refused")
 	}
 	for name, mutate := range map[string]func(s *laneCleanupSpec){
-		"notes as a cache":       func(s *laneCleanupSpec) { s.Caches[0].Path = "/example/storage/thr_lane/notes" },
+		"notes as a cache":       func(s *laneCleanupSpec) { s.Caches[0].Path = testpath.Abs("/example/storage/thr_lane/notes") },
 		"another lane's cache":   func(s *laneCleanupSpec) { s.Caches[0].Thread = "thr_other" },
-		"cache outside storage":  func(s *laneCleanupSpec) { s.Caches[0].Path = "/example/elsewhere/thr_lane/gocache" },
-		"the repository itself":  func(s *laneCleanupSpec) { s.Worktrees[0].Path = "/example/repo" },
+		"cache outside storage":  func(s *laneCleanupSpec) { s.Caches[0].Path = testpath.Abs("/example/elsewhere/thr_lane/gocache") },
+		"the repository itself":  func(s *laneCleanupSpec) { s.Worktrees[0].Path = testpath.Abs("/example/repo") },
 		"relative worktree path": func(s *laneCleanupSpec) { s.Worktrees[0].Path = "tree" },
 		"empty":                  func(s *laneCleanupSpec) { s.Worktrees, s.Caches = nil, nil },
 		"inflated total":         func(s *laneCleanupSpec) { s.ReclaimableBytes, s.UsedBytes = 900<<30, 1000<<30 },

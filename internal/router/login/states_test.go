@@ -131,6 +131,7 @@ func TestClaudeAccountRead(t *testing.T) {
 		dir := t.TempDir()
 		write(t, dir, accountJSON)
 		got, err := read(t, dir, "")
+		refusedOnWindows(t, err, ErrNoAccount)
 		if err != nil || got != acct {
 			t.Fatalf("account = %q, %v", got, err)
 		}
@@ -139,6 +140,7 @@ func TestClaudeAccountRead(t *testing.T) {
 		home := t.TempDir()
 		write(t, home, accountJSON)
 		got, err := read(t, "", home)
+		refusedOnWindows(t, err, ErrNoAccount)
 		if err != nil || got != acct {
 			t.Fatalf("account = %q, %v", got, err)
 		}
@@ -148,6 +150,7 @@ func TestClaudeAccountRead(t *testing.T) {
 		pad := strings.Repeat("x", maxCredentialBytes*4)
 		write(t, dir, fmt.Sprintf(`{"pad":%q,"oauthAccount":{"accountUuid":%q}}`, pad, acct))
 		got, err := read(t, dir, "")
+		refusedOnWindows(t, err, ErrNoAccount)
 		if err != nil || got != acct {
 			t.Fatalf("account = %q, %v", got, err)
 		}

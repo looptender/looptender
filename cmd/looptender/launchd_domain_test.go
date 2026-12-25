@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -119,6 +120,9 @@ func TestLaunchdServiceState(t *testing.T) {
 }
 
 func TestTelegramServiceComesBackAfterARestart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/windows.md: a background service for the Telegram poller is not supported on Windows")
+	}
 	tgDir := setupPairedTelegramDir(t, "123456789:EXAMPLE_FIRST_USE_TOKEN", time.Now().UTC())
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -230,6 +234,9 @@ func TestTelegramServiceComesBackAfterARestart(t *testing.T) {
 }
 
 func TestTelegramSystemdInstallReplacesItsOwnUnit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/windows.md: a background service for the Telegram poller is not supported on Windows")
+	}
 	root := t.TempDir()
 	tgDir := filepath.Join(root, `100% "example" state`)
 	if err := os.Rename(setupPairedTelegramDir(t, "123456789:EXAMPLE_FIRST_USE_TOKEN", time.Now().UTC()), tgDir); err != nil {

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func TestMeteredAllowance(t *testing.T) {
@@ -35,7 +37,7 @@ func TestMeteredAllowance(t *testing.T) {
 }
 
 func TestAStandardListRouteIsUsedOnlyByTheLoopThatAllowsIt(t *testing.T) {
-	r, err := ParseRoutes([]byte(`version: 1
+	r, err := ParseRoutes([]byte(testpath.InText(`version: 1
 routes:
   - id: never-seen-gateway
     provider: claude-code
@@ -44,7 +46,7 @@ routes:
     enter: headless
     billing: metered
     account_dir: /private/example/accounts/never-seen-gateway
-`))
+`, "/private")))
 	if err != nil {
 		t.Fatal(err)
 	}

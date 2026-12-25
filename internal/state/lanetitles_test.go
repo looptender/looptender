@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testaccess"
 )
 
 func laneKey(i int) string { return fmt.Sprintf("%024x", i) }
@@ -31,10 +33,7 @@ func TestLaneTitlesFile(t *testing.T) {
 	if err := SaveLaneTitles(dir, at, titles); err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Stat(filepath.Join(dir, LaneTitlesName))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("%v %v", info, err)
-	}
+	testaccess.Private(t, filepath.Join(dir, LaneTitlesName))
 	f, err := LoadLaneTitles(dir)
 	if err != nil || !f.CheckedAt.Equal(at) || len(f.Titles) != MaxLaneTitles {
 		t.Fatalf("%v %d", err, len(f.Titles))
