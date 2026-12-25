@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const (
@@ -128,7 +129,7 @@ func truncateUTF8(s string, n int) string {
 }
 
 func lstatRegularOrMissing(p string) (os.FileInfo, error) {
-	fi, err := os.Lstat(p)
+	fi, err := snapshot.Lstat(p)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

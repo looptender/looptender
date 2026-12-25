@@ -257,6 +257,13 @@ func refusal(b []byte) string {
 	return "other"
 }
 
+func KnownWakeCode(code string) string {
+	if code == "" || code == "usage" || code == "no_daemon" || refusalCodes[code] {
+		return code
+	}
+	return "other"
+}
+
 func WakeHold(dir string, target config.Sessionpipe, now time.Time, interval time.Duration) (held bool, outcome, code string, until time.Time) {
 	mu := askLock(dir)
 	mu.Lock()

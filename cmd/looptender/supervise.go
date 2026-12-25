@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -244,7 +245,7 @@ func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, l
 		if at.IsZero() {
 			at = time.Now()
 		}
-		settleAwaitRequest(e, cfg, at)
+		settleFixedRequests(e, cfg, at)
 	}
 	opts := tickOptions(e, cfg, dryRun)
 	if fixedNow {
@@ -349,6 +350,7 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 	}
 	clearStartRefused(cfg.Loop.StateDir)
 	publishLease(monitor, lease)
+	noteClaudeFolder(monitor)
 	monitor.SetAdoption(adopter.followMode(cfg))
 	adopter.watch(monitor)
 	defer func() {
@@ -381,6 +383,7 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 			adopter.disk = disk
 		}
 	}
+	pointers := newRouterPointerWatch()
 	stopDone := ""
 	var configUnavailableSince *time.Time
 	for {
@@ -403,6 +406,9 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 		publishLease(monitor, lease)
 		sig := waitSignature(cfg.Loop.StateDir)
 		monitor.Update("checking", nil)
+		if !dryRun {
+			pointers.check(e)
+		}
 		pass := e
 		pass.ctx = daemonPassContext(e.ctx, monitor)
 		stop := stopRequested(cfg.Loop.StateDir)
@@ -631,6 +637,8 @@ type statusOut struct {
 	WakePolicy               *wakePolicyStatus          `json:"wakePolicy,omitempty"`
 	LimitWait                limitWaitStatus            `json:"limitWait"`
 	UsageLimit               *usageLimitStatus          `json:"usageLimit,omitempty"`
+	UsageLimitRecord         string                     `json:"usageLimitRecord,omitempty"`
+	OtherUsageLimits         []otherUsageLimit          `json:"otherUsageLimits,omitempty"`
 	RouteAccount             *observedAccount           `json:"routeAccount,omitempty"`
 	TurnRetry                turnRetryStatus            `json:"turnRetry"`
 	ContextWindow            contextStatus              `json:"contextWindow"`
@@ -662,6 +670,7 @@ type statusOut struct {
 	SendAllowance            *sendAllowanceStatus       `json:"sendAllowance,omitempty"`
 	SendRecord               string                     `json:"sendRecord,omitempty"`
 	Loop                     string                     `json:"loop"`
+	Device                   string                     `json:"device,omitempty"`
 	Primary                  string                     `json:"primary"`
 	Target                   string                     `json:"target"`
 	Control                  control.File               `json:"control"`
@@ -670,6 +679,8 @@ type statusOut struct {
 	Wait                     *waitView                  `json:"wait,omitempty"`
 	Withdrawn                *withdrawnView             `json:"withdrawn,omitempty"`
 	AwaitRequest             *awaitRequestView          `json:"awaitRequest,omitempty"`
+	CompletionRequest        *awaitRequestView          `json:"completionRequest,omitempty"`
+	RequestFolder            *requestFolderView         `json:"requestFolder,omitempty"`
 	ArchiveLapsed            *archiveView               `json:"archiveLapsed,omitempty"`
 	Naming                   loopNaming                 `json:"naming"`
 	ContinuedFrom            *continuedFromView         `json:"continuedFrom,omitempty"`
@@ -717,6 +728,7 @@ type statusOut struct {
 	SupervisorStartRefused   *startRefusal              `json:"supervisorStartRefused,omitempty"`
 	ErrorEvidence            *evidence.Detail           `json:"errorEvidence,omitempty"`
 	ProviderRestriction      *providerRestrictionStatus `json:"providerRestriction,omitempty"`
+	AgentPending             *agentPendingOut           `json:"agentPending,omitempty"`
 	GitProgress              *state.ProgressUnavailable `json:"gitProgress,omitempty"`
 	UnreadWorktrees          []unreadWorktreeOut        `json:"unreadWorktrees,omitempty"`
 	DiskSpace                diskSpaceStatus            `json:"diskSpace"`
@@ -825,6 +837,8 @@ type laneExtensionsStatus struct {
 	Max  int `json:"max"`
 }
 
+var usageLimitRecordProblem = state.UsageLimitFileName + " cannot be read, so whether a route is at a usage limit is unknown and no lane starts; checks and sends go on. Move " + snapshot.FileWords("the file", state.UsageLimitFileName) + " out of the state directory; the next check that finds a limit records it again"
+
 const sendRecordProblem = "sends.json cannot be read, so no check sends anything; restore it from a copy. Deleting it loses the record of sends not yet counted, which may then be repeated, and resets the count against loop.limits.max_sends"
 
 type sendAllowanceStatus struct {
@@ -918,6 +932,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if !out.stateUnreadable && !out.controlUnreadable && out.Archived == nil && out.TargetConfigured {
 		out.AccountShare = statusAccountShare(cfg, st, now)
 	}
+	out.Device = deviceName()
 	if asJSON {
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Fprintln(e.stdout, string(b))
@@ -926,6 +941,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	w := e.stdout
 	printStatusSummary(w, out, st)
 	fmt.Fprintf(w, "loop:      %s\n", out.Loop)
+	printDevice(w, "device:    %s\n", out.Device)
 	for _, s := range out.SharedWith {
 		fmt.Fprintf(w, "shared:    %s\n", s)
 	}
@@ -1004,6 +1020,12 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		}
 		fmt.Fprintln(w, ". The blocked lanes were left as they were")
 	}
+	if out.UsageLimitRecord != "" {
+		fmt.Fprintf(w, "usage limit: %s\n", out.UsageLimitRecord)
+	}
+	for _, o := range out.OtherUsageLimits {
+		fmt.Fprintf(w, "usage limit on another route: %s, resets %s; no lane starts on it before then\n", o.Target, o.ResetsAt.Format(time.RFC3339))
+	}
 	if !out.stateUnreadable {
 		printLimitWait(w, out.LimitWait)
 		printUsageLimit(w, out.UsageLimit, now)
@@ -1030,6 +1052,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printProbeHistory(w, out.ProbeHistory)
 		printUnrecognizedShapes(w, out.UnrecognizedShapes)
 		printSavings(w, out.Savings)
+		printUsageMeasurement(w, out.UsageMeasurement)
 	}
 	if out.Refusals.Text != "" && !out.stateUnreadable {
 		fmt.Fprintf(w, "refusals:  %s\n", out.Refusals.Text)
@@ -1135,6 +1158,12 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if r := out.AwaitRequest; r != nil {
 		fmt.Fprintf(w, "request:   %s\n", r.Text)
+	}
+	if r := out.CompletionRequest; r != nil {
+		fmt.Fprintf(w, "completion request: %s\n", r.Text)
+	}
+	if r := out.RequestFolder; r != nil && out.Archived == nil {
+		fmt.Fprintf(w, "request folder: %s\n", r.Text)
 	}
 	if r := ctl.SelfResumed; r != nil {
 		fmt.Fprintf(w, "self-resumed: %s\n", selfResumeText(*r))
@@ -1297,7 +1326,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 				fmt.Fprintf(w, "           excluded %s paused or awaiting a person, or from before a person's Resume renewed the limit\n", a.Held.Round(time.Second))
 			}
 			if a.Due {
-				fmt.Fprintf(w, "           once a check holds the loop for this limit, a person's Resume continues it with a fresh limit of %s\n", dockLimitDuration(a.Timeout))
+				fmt.Fprintf(w, "           %s\n", progressRenewal(runtime.GOOS, dockLimitDuration(a.Timeout)).status)
 			}
 		}
 	}
@@ -1319,6 +1348,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			fmt.Fprintf(w, "observed:  %s (historical)\n", c.ObservedState)
 		} else {
 			fmt.Fprintf(w, "observed:  %s; target %s (historical)\n", c.ObservedState, c.ObservedTarget)
+		}
+		if p := out.AgentPending; p != nil {
+			fmt.Fprintf(w, "pending:   %s\n", p.line())
 		}
 		if line := errorEvidenceLine(out.ErrorEvidence); c.ObservedState == string(decide.Error) && line != "" {
 			fmt.Fprintf(w, "error evidence: %s\n", line)
@@ -1612,8 +1644,11 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.PromptSend.GoalCopy = st.GoalCopy
 	}
 	out.LimitWait = describeLimitWait(st.LimitWaitReport, l, loopHeld(ctl, out.controlUnreadable), now)
-	if u, err := state.LoadUsageLimit(l.StateDir); err == nil {
+	if u, others, err := state.LoadUsageLimits(l.StateDir); err == nil {
 		out.UsageLimit = describeUsageLimit(u, cfg, loopHeld(ctl, out.controlUnreadable), now)
+		out.OtherUsageLimits = describeOtherUsageLimits(others, now)
+	} else {
+		out.UsageLimitRecord = usageLimitRecordProblem
 	}
 	routeAgent := cfg.Loop.Agent
 	if !out.stateUnreadable {
@@ -1653,7 +1688,15 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.UsageMeasurement = loadUsageEvidence(l.StateDir, l.Name, now)
 	}
 	activityRollup, _ := state.LoadActivityRollup(l.StateDir)
-	out.Savings = describeSavings(journal, loadSavingsSpaced(l.StateDir), activityRollup, st.Context, out.ContextWindow, now)
+	countsJournal := journal
+	historyLost := out.journalMissing && (out.stateUnreadable || checksRecorded(st, activityRollup))
+	if historyLost {
+		countsJournal = nil
+	}
+	out.Savings = describeSavings(countsJournal, loadSavingsSpaced(l.StateDir), activityRollup, st.Context, out.ContextWindow, now)
+	if historyLost {
+		out.Savings.markHistoryMissing()
+	}
 	out.Refusals = describeRefusals(st.Refusals, ctl.Question, now)
 	out.Lanes = describeLanes(st.Lanes, activeBB(cfg, st.Target()))
 	out.State.Lanes = nil
@@ -1739,7 +1782,9 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.Wait = waitOf(l.StateDir, out.Control)
 		out.Withdrawn = withdrawnOf(l.StateDir)
 		out.AwaitRequest = awaitRequestOf(cfg, out.Control)
+		out.CompletionRequest = completionRequestOf(cfg, out.Control)
 	}
+	out.RequestFolder = requestFolderOf(l.StateDir, l.Agent, effectiveRoutes(cfg, st))
 	targetProvider := ""
 	if out.TargetConfigured {
 		targetProvider = out.TargetAgent.Provider
@@ -1812,6 +1857,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	if !out.stateUnreadable && st.LastCheck != nil && st.LastCheck.ObservedState == string(decide.Error) {
 		out.ErrorEvidence = state.LoadErrorEvidence(l.StateDir, st.LastCheck.At)
 	}
+	out.AgentPending = agentPendingOf(l.StateDir, st.LastCheck)
 	out.GitProgress = state.LoadProgressUnavailable(l.StateDir, st.CheckedAt)
 	out.UnreadWorktrees, _ = loadUnreadWorktrees(l.StateDir)
 	out.DiskSpace = describeDiskSpace(l.StateDir)
@@ -2078,16 +2124,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 				f.StopLanesAt, f.StopLanesDropQueued = &at, dropQueued
 			}
 		},
-		"complete": func(f *control.File) {
-			if !f.Completed {
-				completionDeclaredAt = f.Completion.DeclaredAt
-			}
-			f.Completed = true
-			if f.AwaitingUser {
-				f.OpenQuestion = &control.OpenQuestion{Note: f.Note, At: time.Now().UTC()}
-			}
-			f.AwaitingUser = false
-		},
+		"complete":   func(f *control.File) { completionDeclaredAt = markCompleted(f) },
 		"await-user": func(f *control.File) { f.AwaitingUser = true },
 	}[cmd]
 	bbPushAwaitTransition := false
@@ -2183,15 +2220,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			}
 		}
 		if cmd == "complete" && !f.Completed {
-			completion, err := control.RecordCompletion(cfg.Loop.StateDir, cfg.Loop.Name, time.Now().UTC())
-			if err != nil {
+			if err := bindCompletion(cfg, f, completionReview); err != nil {
 				return err
 			}
-			if completionReview != nil {
-				completion.Assignments = completionReview.declaration.Assignments
-				completion.AssignmentRevision = completionReview.declaration.AssignmentRevision
-			}
-			f.Completion = completion
 		}
 		wasAwaiting := f.AwaitingUser
 		if !transfer {
@@ -2227,6 +2258,13 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			e.errf("await-user request failed (permission denied opening the control lock). Check looptender status for this loop before assuming a hold or retrying. Report the failure to the person. Never grant write access to the state folder.")
 			return exitFailed
 		}
+		if cmd == "complete" && controlLockOpenDenied(cfg.Loop.StateDir, err) {
+			if code, handled := requestCompletion(e, cfg, note); handled {
+				return code
+			}
+			e.errf("complete failed (permission denied opening the control lock), so the loop is not marked complete and nothing was requested. Check looptender status for this loop before retrying. Report the failure to the person. Never grant write access to the state folder.")
+			return exitFailed
+		}
 		e.errf("%v", err)
 		if errors.Is(err, lock.ErrHeld) {
 			return exitSkipped
@@ -2248,14 +2286,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		e.errf("%v", err)
 		return exitFailed
 	}
-	if !completionDeclaredAt.IsZero() && cfg.Loop.Report != nil && cfg.Loop.Report.ReportsEvent("complete") {
-		event := report.Event{Type: "complete", Loop: cfg.Loop.Name, At: completionDeclaredAt,
-			Text: cfg.Loop.Name + ": completion declared; keepgoing has not independently verified success.",
-			Data: map[string]any{"basis": "explicit_declaration", "verification": "not_recorded"}}
-		if err := reporter(e, cfg).Report(e.ctx, event); err != nil {
-			e.errf("warning: completion hold saved; report delivery unconfirmed (no automatic retry): %v", err)
-		}
-	}
+	reportCompletion(e, cfg, completionDeclaredAt)
 	if cmd == "await-user" {
 		reportAwaitUser(e, cfg, f.Note, bbPushAwaitTransition)
 	}
@@ -2507,7 +2538,7 @@ func unreadableControl(cfg *config.Config, err error) unreadableRecord {
 		r.Remedy = "Checks send nothing, and pause, stop and resume cannot be saved, until it can be read. " + cannotReadRemedy(r)
 		return r
 	}
-	r.Remedy = "Checks send nothing, and pause, stop and resume cannot be saved, until it is repaired. Stop the daemon, service or scheduler, then restore control.json from a copy of the state directory. Moving it aside instead makes the loop read as disabled and loses what the record held: a stop or pause (issue it again), a hold for a person, a completion, an open question, a pending transfer and the bbTarget binding, the note and the owner; the next enable, pause or stop writes a new one."
+	r.Remedy = "Checks send nothing, and pause, stop and resume cannot be saved, until it is repaired. Stop the daemon, service or scheduler, then restore control.json from a copy of the state directory. Moving " + snapshot.FileWords("it", control.FileName) + " aside instead makes the loop read as disabled and loses what the record held: a stop or pause (issue it again), a hold for a person, a completion, an open question, a pending transfer and the bbTarget binding, the note and the owner; the next enable, pause or stop writes a new one."
 	return r
 }
 
@@ -2517,7 +2548,7 @@ func unreadableState(dir string, err error) unreadableRecord {
 		r.Remedy = "Checks fail and send nothing until it can be read. " + cannotReadRemedy(r)
 		return r
 	}
-	r.Remedy = "Checks fail and send nothing until it is repaired. Stop the daemon, service or scheduler, then restore state.json from a copy of the state directory. Moving it aside instead makes the next check start a new one, without the re-prompt and nudge counts, the active target, the record of the last check and send, and the new-thread count, the spacing between created threads and the hold on a thread creation whose outcome is unknown."
+	r.Remedy = "Checks fail and send nothing until it is repaired. Stop the daemon, service or scheduler, then restore state.json from a copy of the state directory. Moving " + snapshot.FileWords("it", state.FileName) + " aside instead makes the next check start a new one, without the re-prompt and nudge counts, the active target, the record of the last check and send, and the new-thread count, the spacing between created threads and the hold on a thread creation whose outcome is unknown."
 	return r
 }
 

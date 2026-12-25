@@ -53,7 +53,7 @@ func LoadDeferral(stateDir string) (*Deferral, error) {
 func SaveDeferral(stateDir string, d *Deferral) error {
 	path := filepath.Join(stateDir, AdmissionFileName)
 	if d == nil {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := snapshot.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		return nil

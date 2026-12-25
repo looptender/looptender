@@ -1,4 +1,9 @@
-# Cortex index check (unreleased)
+# Cortex index check and proposals (unreleased)
+
+Two commands look after the short `MEMORY.md` index. `cortex index check`, first
+below, finds where the index and the notes disagree.
+[`cortex index propose`](#proposing-lines-from-the-usage-log) suggests which
+notes to move into or out of the index, from the opt-in usage log.
 
 `looptender cortex index check` reads one Cortex memory directory, its short
 `MEMORY.md` index and the notes beside it, and reports where the two disagree.
@@ -10,6 +15,7 @@ accepting one means editing memory by hand.
 ```sh
 looptender cortex index check -c /private/example-loop/looptender.yaml
 looptender cortex index check --memory-dir /private/example/memory --private
+looptender cortex index check --memory-dir /private/example/memory --left-out
 looptender cortex index check --memory-dir /private/example/memory --propose --json
 ```
 
@@ -22,8 +28,8 @@ It is the index half of the [lessons loop](design/cortex-lessons.md) upkeep.
 To change the index without losing another writer's line, use
 [`cortex index line add` and `replace`](cortex-safe-writes.md#cortex-index-line-add--replace--digest);
 [`cortex check`](cortex-safe-writes.md#cortex-check) reports this check's
-`missing_target` and `unindexed_note` findings together with decision rows
-that name a missing note.
+`missing_target` and `unindexed_note` findings, following left-out marks as this check does,
+together with decision rows that name a missing note.
 Near-duplicate wording between notes and records is the
 [duplicate finder](cortex-dedupe.md)'s job; this check matches only exact,
 deterministic signals. No model is called and nothing leaves the machine.
@@ -38,6 +44,10 @@ deterministic signals. No model is called and nothing leaves the machine.
 | `unindexed_note` | A top-level note with a `description` that no index line links | `add_index_line`, with a proposed line built from its name and description |
 | `same_name` | Two or more notes share a front matter `name` (compared as a slug) | `merge_by_supersession`, with a suggested survivor |
 | `same_text` | Two or more notes have the same description once lower-cased, with dates and punctuation removed, and at least three words left | `merge_by_supersession`, with a suggested survivor |
+| `index_over_limit` | `MEMORY.md` is over a load limit of Claude Code ([size](#index-size)) | `shorten_index`; the finding lists the lines past the limit |
+| `left_out_but_indexed` | A note is [marked as left out on purpose](#leaving-a-note-out-on-purpose), but an index line links it | `remove_index_line_or_mark`; `remove_mark` only when the note reads as a rule or the line is pinned |
+| `left_out_rule` | A note marked as left out holds, or reads as, a rule, hold, decision or obligation | `add_index_line_and_remove_mark` |
+| `left_out_unreadable` | The mark has no usable reason, so the note counts as not marked | `fix_mark` |
 
 Each finding carries its evidence: the note paths, the index lines with their
 numbers, and the marker or field that matched. The suggested survivor of a
@@ -54,6 +64,112 @@ is out of date" does not:
 - a file whose [Cortex records](cortex-records.md) are all superseded, by
   their `status` or by another record's `supersedes`. The superseding file is
   the one that holds the superseding record.
+
+## Index size
+
+Claude Code loads only the start of `MEMORY.md` at session start, so notes at
+the end of a long index are never seen. Its documentation gives the limit as
+"the first 200 lines or 25KB of `MEMORY.md`, whichever comes first"
+([memory](https://code.claude.com/docs/en/memory#how-it-works)) and says
+everything past it is dropped
+([errors](https://code.claude.com/docs/en/errors#memory-index-is-over-its-read-limit)),
+read on 2026-12-23. These are Claude Code's limits, not Cortex's: Cortex search
+reads the notes whatever the index size, and nothing here describes another
+provider.
+
+The documentation does not say how many bytes 25KB is. Claude Code has printed
+the limit as "24.4KB", which is 25,000 bytes divided by 1,024, so the check uses
+25,000 bytes, the stricter reading. Size is counted in bytes, not characters: an
+accented letter or a dash takes two or three.
+
+| State | When |
+| --- | --- |
+| `ok` | Below 90% of both limits |
+| `close` | From 90% of either limit (180 lines or 22,500 bytes) up to and including the limit. A notice, not a finding |
+| `over` | More than 200 lines or 25,000 bytes. An `index_over_limit` finding |
+
+```text
+index size bytes=15210 lines=203 limit_bytes=25000 limit_lines=200 limit_source=claude_code state=over lines_past=3 entries_past=3 first_line_past=201
+```
+
+A line counts as past the limit when any of it is, including its line ending.
+Blank lines count as lines but not as entries. With `--private` the finding
+shows each entry past the limit. `--json` has the same values in `indexSize`:
+`bytes`, `lines`, `limitBytes`, `limitLines`, `limitSource`, `state`,
+`firstLinePast` (0 when nothing is past), `linesPast` and `entriesPast`.
+
+The whole file is measured. Claude Code 2.1.211 and later leave front matter and
+block-level HTML comments out of their count, so for an index that has them this
+check can warn early.
+
+**What helps:** shorter lines, merging entries, or leaving a note out of the
+index. Removing a line never removes the note, and search still reads it. A
+top-level note left out is listed as `unindexed_note` while it has a
+`description`, unless it is
+[marked as left out on purpose](#leaving-a-note-out-on-purpose). Nothing
+shortens the index for you.
+
+## Leaving a note out on purpose
+
+Some notes do not need an index line: old results, history, or a note reached
+from another note. Say so in the note's own front matter, with a short reason:
+
+```yaml
+---
+name: spring-results
+description: Example results from spring
+left_out_of_index: old results, reached from the results note
+metadata:
+  type: project
+---
+```
+
+The check then counts the note in one line instead of listing it:
+
+```text
+notes left out on purpose=1; add --left-out to list them with their reasons
+```
+
+`--left-out` prints each note's path and reason, with or without `--private`.
+`--json` always has the count as `leftOut`, and the list as `leftOutNotes` with
+`--left-out`.
+
+The key is one line of plain text, like `superseded_by`, and the reason is its
+value, so a mark cannot be written without one. It is separate from `status`,
+which says whether a note still holds: a note left out of the index can be
+current. It is read at the top level or directly under `metadata`. The reason
+is words, at most 200 bytes, on one line.
+
+**A mark that cannot be read counts as no mark.** An empty value, `true` or
+another bare yes or no, a number, a list, block text, an unclosed quote, a
+reason that is too long or continues on the next line, a character that cannot
+be shown, or the key written twice is reported as `left_out_unreadable`. The
+note is then also listed as `unindexed_note` when that applies. A misspelled key
+is not recognised, so the note is listed as before.
+
+**A rule cannot be left out.** Leaving it out would hide it from a session, so
+a marked note is reported as `left_out_rule`, and not counted as left out, when:
+
+- it holds a [record](cortex-records.md) that is not superseded and is anything
+  but a plain fact or work artifact, or its records could not be read;
+- its type is not `reference` or `project`. `feedback` and `user` notes, and
+  notes with no type or an unknown one, are refused;
+- its path, name or description has one of the words that keep a line in
+  [`cortex index propose`](#what-is-never-proposed-for-removal);
+- its text has one of those words, except everyday ones such as "only", "should"
+  and "until", which most result notes contain.
+
+Unlike `cortex index propose`, this accepts a `project` note with no records,
+because a person wrote the mark and the reason. The words are English, so a rule
+filed as `project` or `reference` with none of them is not recognised. A fully
+superseded note is not reported as a rule.
+
+[`cortex check`](cortex-safe-writes.md#cortex-check) judges marks the same way:
+an accepted mark means no `note_not_indexed` gap, and a marked rule or a mark
+that cannot be read still gives one. It does not list marked notes or report a
+mark that disagrees with the index; this check does. `cortex index propose`
+follows the same judgement. Search, records and the duplicate finder ignore the
+key. No command writes it; a person or an agent edits the note.
 
 ## What is not a finding
 
@@ -76,11 +192,16 @@ is out of date" does not:
 
 ## Report
 
-Text and JSON give the counts (index lines, links, links not checked, notes,
-each finding kind, pinned and superseded skips, files skipped, whether the walk
+Exit status: `0` when the check ran, whatever it found; `1` when it could not
+run, for example without `MEMORY.md`; `2` for wrong arguments. Findings,
+including those about marks, never change it, so a script must read the counts.
+
+Text and JSON give the [index size](#index-size) and the counts (index lines, links, links not checked, notes,
+each finding kind, pinned and superseded skips, notes left out on purpose, files skipped, whether the walk
 was truncated at 4,096 files, and whether the records could not be read), then
 one line per finding with its kind, action and proposal file name. Note paths,
-index lines and evidence appear only with `--private`. A record set the
+index lines and evidence appear only with `--private`, except the list
+`--left-out` asks for. A record set the
 validator refuses does not stop the check: it reports `records_unread=true`
 and checks the rest.
 
@@ -127,3 +248,115 @@ real memory directory of about 90 notes it reported one duplicate index line
 and 13 notes with no index line. Before two lines linking different sections
 of one note were treated as distinct, it also wrongly reported those as
 duplicates. Whether people accept its proposals is unmeasured.
+
+## Proposing lines from the usage log
+
+```sh
+looptender cortex index propose --slug example-svc
+looptender cortex index propose --slug example-svc --private
+looptender cortex index propose --project /private/example/checkout --budget 80 --json
+```
+
+`cortex index propose` reads a registered project's memory directory and its
+[usage log](cortex-usage.md), and proposes index lines to add, remove or swap.
+It is read-only: it writes no note, no index line and no proposal file, calls no
+model and sends nothing. A person decides, then changes the index with
+[`cortex index line`](cortex-safe-writes.md#cortex-index-line-add--replace--digest)
+or by hand. Removing a line never removes the note. The rules are those of the
+[lessons design](design/cortex-lessons.md#2-index-promotion-and-demotion); the
+numbers are its starting values, not measured thresholds.
+
+| Proposal | When |
+| --- | --- |
+| `promote` | A note with no index line was opened in at least 5 distinct sessions in the last 30 days, or it holds an active `person_decision` record whose `appliesTo` covers the whole project. Search must also find it |
+| `demote` | An indexed note was not opened in the last 60 days or in the last 50 sessions, whichever reaches further back, and search still finds it once the line is gone |
+| `swap` | An addition would take the index over `--budget` lines (default 60), so it comes with the weakest removal: opened longest ago, then returned least by recall. With no removal to pair it with, the addition is withheld and counted as `over_budget_without_demotion` |
+
+**Search finds it** means its saved probe in `.proposals/` still passes. A note
+with no saved probe is searched for by the words of its index line, or its
+description for an addition, and must rank in the top three. That is a weaker
+test: the words come from the note itself.
+
+**Size.** The budget counts every line, blank ones included, with the same
+measurement as [index size](#index-size), and the report starts with the same
+size line. The budget is the person's choice; it is separate from Claude Code's
+load limit. An addition or swap that would leave the index over that limit is
+still offered, with a `notice:` saying so. A second notice says when all the
+additions together would pass it. `--json` has the size now in `indexSize`,
+after each proposal in `indexSizeAfter`, and after all additions in
+`indexSizeAfterAdditions`.
+
+**Left out on purpose.** A note with a readable
+[`left_out_of_index`](#leaving-a-note-out-on-purpose) mark is not proposed as an
+addition. The report counts each one that would have been, under `notes used
+enough but not proposed`: `left_out_on_purpose`, or `left_out_rule` when
+`cortex index check` reports the mark as a finding. A mark that cannot be read
+does not count, and the proposal's evidence says so. Each proposed removal names
+the key to add to the note, so that the check does not then report the note as
+missing; `--json` has it as `frontMatterKey`. Nothing adds it for you.
+
+### Too little data means no proposal
+
+With the log off or empty, or when a note could not be read, it proposes
+nothing. It proposes no removal, and says why, when:
+
+| Reason | Meaning |
+| --- | --- |
+| `log_shorter_than_window` | The oldest event is less than 60 days old |
+| `too_few_sessions` | Fewer than 50 sessions touched this memory; a session that only read conversation history does not count |
+| `recording_changed_in_window` | The log was turned on, or turned on again, inside the window |
+| `unread_log_lines` | A log line could not be read, and it could have been an open |
+| `records_unread` | The record validator refused the memory's records |
+
+The log keeps at most 90 days, less when it reaches its size limit, so a busy
+project can stay short of the window.
+
+### What is never proposed for removal
+
+Being rarely opened is no reason to remove a rule. A removal is considered only
+when the note is marked as something else: its front matter type is `reference`,
+or it is `project` and every record in it is a plain fact or work artifact with
+no person's words, cue or feedback stage, and none came from a
+[context import](cortex-import.md) a person accepted. Everything else keeps its line,
+including `feedback` and `user` notes, notes with no type and `project` notes
+with no records.
+
+A note that passes this still keeps its line when:
+
+- its path, text or index line has a word for a hold, approval, authority, rule,
+  decision, owner or obligation (`rule_hold_or_decision_words`);
+- an `observation` record in the same memory names it, which may be a miss
+  (`named_in_an_observation`);
+- the note changed inside the window (`changed_in_window`);
+- its line links anything else, continues on the next line, or is one of several
+  for that note (`line_is_not_one_note`);
+- it is superseded, which `cortex index check` handles.
+
+This errs towards keeping lines. Most notes in a memory without `reference`
+types or records are never offered.
+
+### Output
+
+Each proposal carries its evidence: sessions, opens, the window, recall counts
+and the search result. The report also counts the lines kept and the additions
+refused, by reason, and lists the limits below. Note paths and index lines
+appear only with `--private`, as `+` and `-` lines.
+
+### Limits
+
+- The log holds only what the installed hook saw. A note read through another
+  agent host, a shell command such as `cat`, or another copy of the memory
+  counts as not opened.
+- An index line can do its work without its note being opened.
+- An open does not show that the session was task work or that the note helped.
+- The log does not say when an index line was added. Only the note's own date is
+  checked, so a new line for an old note can be offered.
+- An observation record has no field naming the note it missed, so a miss blocks
+  a removal but never supports an addition.
+- The type and records are what the note's author wrote. A rule filed as
+  `reference` with none of the listed English words is not recognised; read the
+  note before removing its line.
+
+Rewording a line, writing proposals to `.proposals/`, standing `fireOn` lessons
+and pointer records are not built. It is tested on fictional memory only and has
+not been run against a real usage log.

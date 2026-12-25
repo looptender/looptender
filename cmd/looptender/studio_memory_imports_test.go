@@ -93,7 +93,43 @@ func (f studioImportFixture) act(t *testing.T, body string) panelChangeReply {
 	return done
 }
 
+func needsImports(t *testing.T) {
+	t.Helper()
+	if !importSupported {
+		t.Skip("documented in docs/cortex-import.md: importing a conversation's context is not supported on Windows")
+	}
+}
+
+func TestMemoryImportUnsupported(t *testing.T) {
+	was := importSupported
+	importSupported = false
+	t.Cleanup(func() { importSupported = was })
+	f := newStudioImportFixture(t)
+	doc := f.imports(t)
+	if len(doc.Loops) == 0 {
+		t.Fatal("no loop is listed")
+	}
+	for _, l := range doc.Loops {
+		if l.CanRequest || !strings.Contains(l.Refusal, "not supported on Windows") {
+			t.Fatalf("loop %+v", l)
+		}
+	}
+	for _, body := range []string{
+		fmt.Sprintf(`{"action":"request","project":%q,"loop":%q}`, doc.Project, f.loop),
+		fmt.Sprintf(`{"action":"accept","project":%q,"run":"20300104T090000Z","name":"example.md"}`, doc.Project),
+		fmt.Sprintf(`{"action":"reject","project":%q,"run":"20300104T090000Z","name":"example.md"}`, doc.Project),
+	} {
+		if _, r := f.post(t, "prepare", body, f.form); r.Preview != nil || r.Result == nil || r.Result.Outcome != "refused" || !strings.Contains(r.Result.Text, "not supported on Windows") {
+			t.Fatalf("%s: %+v", body, r)
+		}
+	}
+	if r, err := control.LoadContextImport(f.stateDir); r != nil || err != nil {
+		t.Fatalf("a refused request was recorded: %+v %v", r, err)
+	}
+}
+
 func TestStudioMemoryImportsRequestReviewAndAccept(t *testing.T) {
+	needsImports(t)
 	f := newStudioImportFixture(t)
 	doc := f.imports(t)
 	if doc.Project == "" || len(doc.Runs) != 0 || len(doc.Items) != 0 {
@@ -120,6 +156,9 @@ func TestStudioMemoryImportsRequestReviewAndAccept(t *testing.T) {
 	}
 
 	request := fmt.Sprintf(`{"action":"request","project":%q,"loop":%q}`, doc.Project, f.loop)
+	if _, r := f.post(t, "prepare", request, f.form); r.Preview == nil || !strings.Contains(fmt.Sprint(r.Preview.Lines), "about one ordinary turn of that conversation on its current route. Estimate: unknown") {
+		t.Fatalf("no cost before asking: %+v", r)
+	}
 	done := f.act(t, request)
 	if done.Result.Outcome != "done" || !strings.Contains(done.Result.Text, f.loop) {
 		t.Fatalf("request: %+v", done.Result)
@@ -272,6 +311,7 @@ func studioImportDelivered(t *testing.T, stateDir, thread string) *control.Conte
 }
 
 func TestStudioAcceptsOnlyTheRecordItShowedAndIgnoresStagingFiles(t *testing.T) {
+	needsImports(t)
 	f := newStudioImportFixture(t)
 	doc := f.imports(t)
 	f.act(t, fmt.Sprintf(`{"action":"request","project":%q,"loop":%q}`, doc.Project, f.loop))
@@ -355,6 +395,7 @@ func TestStudioAcceptsOnlyTheRecordItShowedAndIgnoresStagingFiles(t *testing.T) 
 }
 
 func TestStudioListsOnlyImportsAPersonRequested(t *testing.T) {
+	needsImports(t)
 	const planted = "20300101T000000Z"
 	f := newStudioImportFixture(t)
 	plantImportRun(t, f.memDir, planted, contextimport.SourceRef("bb", control.ContextImportDigest("thr_example"), dockNow))

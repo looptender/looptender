@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +36,9 @@ func standInLookups(t *testing.T, platform string, answers map[string]string) *[
 const fictionalPage = "/private/example panel/open-0123456789abcdef0123456789abcdef.html"
 
 func TestPanelOpensTheLaunchPageWithTheWebLinkHandlerOnMacOS(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/dock.md: looptender panel does not start on Windows")
+	}
 	asked := standInLookups(t, "darwin", map[string]string{"osascript": "/Applications/Example Browser.app"})
 	browser, err := panelBrowser(context.Background())
 	if err != nil {
@@ -139,6 +143,9 @@ func TestPanelOpenerOverrideGetsOnlyThePage(t *testing.T) {
 }
 
 func TestPanelWithoutABrowserPrintsTheAddressAndLaunchesNothing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/dock.md: looptender panel does not start on Windows")
+	}
 	dir, rec, _ := panelServeInProcess(t, time.Hour)
 	for _, platform := range []string{"darwin", "linux"} {
 		asked := standInLookups(t, platform, nil)

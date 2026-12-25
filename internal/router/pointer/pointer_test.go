@@ -237,6 +237,23 @@ func TestRemoveAfterThePersonEditedTheFile(t *testing.T) {
 	}
 }
 
+func TestAnEditMadeWhilePointedSurvivesUnpointAndRemove(t *testing.T) {
+	pointed, rec, err := Point([]byte(layouts["two-space indent"]), made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(pointed), `"model": "example"`, `"model": "another"`, 1)
+	direct, rec, err := Unpoint([]byte(edited), rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, _, err := Remove(direct, rec)
+	want := strings.Replace(layouts["two-space indent"], `"model": "example"`, `"model": "another"`, 1)
+	if err != nil || string(back) != want {
+		t.Fatalf("%v\n%s\nwant\n%s", err, back, want)
+	}
+}
+
 func TestClients(t *testing.T) {
 	var c Clients
 	first, err := c.Issue("client-one")

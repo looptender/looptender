@@ -30,10 +30,11 @@ func bbPushContent(e Event, source string) (title, body string) {
 			b.WriteRune(r)
 			units += n
 		}
-		if b.Len() == 0 {
-			return "unspecified"
-		}
 		return b.String()
+	}
+	device := ""
+	if name := label(source); name != "" {
+		device = " · Device: " + name
 	}
 	if e.Type == "away" {
 		if digest, _ := e.Data["digest"].(bool); digest {
@@ -41,11 +42,11 @@ func bbPushContent(e Event, source string) (title, body string) {
 			if _, ended := awayDigestEnded(e.Data); ended {
 				title = "Looptender: away mode ended"
 			}
-			return title, awayDigestBody(e.Data) + " · Device: " + label(source)
+			return title, awayDigestBody(e.Data) + device
 		}
-		return "Looptender: away", AwayText(e.Data) + " · Device: " + label(source)
+		return "Looptender: away", AwayText(e.Data) + device
 	}
-	return "Looptender: " + eventName(e.Type), "Loop: " + label(e.Loop) + " · Device: " + label(source)
+	return "Looptender: " + eventName(e.Type), "Loop: " + labelOr(label(e.Loop), "unspecified") + device
 }
 
 var awayPushLevels = map[string]string{"quiet": "Quiet", "routine": "Routine", "extended": "Extended", "unleashed": "Unleashed"}

@@ -16,6 +16,7 @@ func Code(raw string) string {
 		"auth", "unauthorized", "unauthenticated", "authentication_error", "permission_denied", "permission_error", "restricted", "forbidden", "oauth_org_not_allowed", "refusal", "refused", "policy", "cyberpolicy", "misalignmentpolicyviolation", "invalid_api_key", "oauth_token_expired", "no_credential",
 		"overloaded", "overloaded_error", "service_unavailable", "capacity", "server_overloaded",
 		"thread_command_failed",
+		"error_max_budget_usd", "budget_exhausted",
 		"model_not_allowed", "model_not_found", "unsupported_model", "invalid_model",
 		"invalid_request_error", "not_found_error", "bad_request", "billing_error", "context_length_exceeded", "api_error", "server_error", "internal_server_error",
 		"account_on_hold", "authentication_failed",

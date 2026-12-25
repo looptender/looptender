@@ -50,11 +50,6 @@ var studioLaneNeedsPerson = map[string]bool{"error": true, "unknown": true, "no_
 
 var studioGroupOrder = map[string]int{studioGroupLive: 0, studioGroupPaused: 1, studioGroupHandedOff: 2}
 
-var (
-	errStudioNoLane   = errors.New("No such lane.")
-	errStudioNoReport = errors.New("This lane has no report.md yet.")
-)
-
 var studioNativePhrases = map[string]string{
 	nativelane.Running:   "Running",
 	nativelane.Settled:   "Settled",
@@ -341,7 +336,7 @@ func (w *studioWorkReader) findWithConfig(key, id string) (*config.Config, nativ
 	}
 	entries, ok := studioRegistryEntries(w.directory)
 	if !ok {
-		return nil, nativelane.Lane{}, errStudioNoLane
+		return nil, nativelane.Lane{}, errStudioLaneUnread
 	}
 	for _, e := range entries {
 		if dockKey(e.ID) != key {
@@ -349,11 +344,16 @@ func (w *studioWorkReader) findWithConfig(key, id string) (*config.Config, nativ
 		}
 		cfg, ok := clientConfig(e)
 		if !ok {
-			break
+			return nil, nativelane.Lane{}, errStudioLaneUnread
 		}
-		f, _, err := nativelane.Load(cfg.Loop.StateDir)
+		f, exists, err := nativelane.Load(cfg.Loop.StateDir)
 		if err != nil {
-			break
+			return nil, nativelane.Lane{}, errStudioLaneUnread
+		}
+		if !exists {
+			if info, err := os.Stat(cfg.Loop.StateDir); err != nil || !info.IsDir() {
+				return nil, nativelane.Lane{}, errStudioLaneUnread
+			}
 		}
 		if l, ok := f.Find(id); ok {
 			return cfg, l, nil
@@ -371,22 +371,44 @@ func (w *studioWorkReader) find(key, id string) (string, nativelane.Lane, error)
 	return cfg.Loop.StateDir, l, nil
 }
 
-func studioOpenLaneFile(stateDir, id, name string) (*os.File, int64, error) {
-	if name == nativelane.ReportName {
-		f, size, err := studioOpenLaneFileAt(stateDir, path.Join(id, nativelane.OutDirName, name))
-		if !errors.Is(err, fs.ErrNotExist) {
-			return f, size, err
-		}
+func studioLaneFolder(root *os.Root, rel string) error {
+	info, err := root.Lstat(rel)
+	if err != nil {
+		return err
 	}
-	return studioOpenLaneFileAt(stateDir, path.Join(id, name))
+	if !info.IsDir() {
+		return fs.ErrInvalid
+	}
+	return nil
 }
 
-func studioOpenLaneFileAt(stateDir, rel string) (*os.File, int64, error) {
+func studioOpenLaneFile(stateDir, id, name string) (*os.File, int64, error) {
 	root, err := os.OpenRoot(nativelane.Dir(stateDir))
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, fs.ErrInvalid
 	}
 	defer root.Close()
+	if studioLaneFolder(root, id) != nil {
+		return nil, 0, fs.ErrInvalid
+	}
+	if name == nativelane.ReportName {
+		out := path.Join(id, nativelane.OutDirName)
+		err := studioLaneFolder(root, out)
+		if err == nil {
+			var f *os.File
+			var size int64
+			if f, size, err = studioOpenLaneFileAt(root, path.Join(out, name)); err == nil {
+				return f, size, nil
+			}
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, 0, err
+		}
+	}
+	return studioOpenLaneFileAt(root, path.Join(id, name))
+}
+
+func studioOpenLaneFileAt(root *os.Root, rel string) (*os.File, int64, error) {
 	before, err := root.Lstat(rel)
 	if err != nil {
 		return nil, 0, err
@@ -428,13 +450,17 @@ func studioLaneFileOf(stateDir, id, name string, limit int64, digest bool) studi
 	}
 	defer f.Close()
 	out.State, out.Bytes = "available", size
+	if name != nativelane.ReportName && size > limit {
+		out.State = "unreadable"
+		return out
+	}
 	if !digest {
 		return out
 	}
 	h := sha256.New()
 	n, err := io.Copy(h, io.LimitReader(f, limit+1))
 	if err != nil || n > limit {
-		out.State = "unreadable"
+		out.State, out.Bytes = "unreadable", 0
 		return out
 	}
 	out.Digest = "sha256:" + hex.EncodeToString(h.Sum(nil))
@@ -453,7 +479,17 @@ func studioLaneDetail(l nativelane.Lane, identifiers bool) studioWorkLane {
 }
 
 func studioLaneTranscriptOf(stateDir, id string) studioLaneFile {
-	return studioLaneFileOf(stateDir, id, worklog.FileName, 0, false)
+	return studioLaneFileOf(stateDir, id, worklog.FileName, worklog.MaxReadBytes, false)
+}
+
+func studioLaneTranscriptError(stateDir, id string) error {
+	switch studioLaneTranscriptOf(stateDir, id).State {
+	case "available":
+		return nil
+	case "missing":
+		return errStudioWorkNoTranscript
+	}
+	return errStudioWorkEvents
 }
 
 func (w *studioWorkReader) Lane(key, id string, identifiers bool) (json.RawMessage, error) {
@@ -478,8 +514,11 @@ func (w *studioWorkReader) Report(key, id string) (json.RawMessage, error) {
 		return nil, err
 	}
 	b, size, err := studioReadLaneFile(stateDir, l.ID, nativelane.ReportName, studioReportMax)
-	if err != nil {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
 		return nil, errStudioNoReport
+	case err != nil:
+		return nil, errStudioReportUnread
 	}
 	truncated := int64(len(b)) > studioReportMax
 	if truncated {
@@ -547,7 +586,7 @@ func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, h *panelHa
 			body, err := s.workLane(r.Context(), loopKey, laneID, !remoteAuthed && r.URL.Query().Get("identifiers") == "1")
 			if err != nil {
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-				w.WriteHeader(http.StatusNotFound)
+				w.WriteHeader(studioLaneErrorStatus(err, http.StatusNotFound))
 				_, _ = w.Write([]byte(err.Error() + "\n"))
 				return true
 			}
@@ -568,7 +607,7 @@ func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, h *panelHa
 			body, err := s.workDiff(r.Context(), loopKey, laneID)
 			if err != nil {
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-				code := http.StatusNotFound
+				code := studioLaneErrorStatus(err, http.StatusNotFound)
 				if errors.Is(err, errStudioWorkDiffContainment) {
 					code = http.StatusForbidden
 				}
@@ -585,11 +624,7 @@ func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, h *panelHa
 			body, err := s.work.Events(loopKey, laneID, after, limit)
 			if err != nil {
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-				code := http.StatusNotFound
-				if errors.Is(err, errStudioWorkEvents) {
-					code = http.StatusInternalServerError
-				}
-				w.WriteHeader(code)
+				w.WriteHeader(studioLaneErrorStatus(err, http.StatusNotFound))
 				_, _ = w.Write([]byte(err.Error() + "\n"))
 				return true
 			}
@@ -607,7 +642,7 @@ func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, h *panelHa
 	}
 	if err != nil {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(http.StatusNotFound)
+		w.WriteHeader(studioLaneErrorStatus(err, http.StatusNotFound))
 		_, _ = w.Write([]byte(err.Error() + "\n"))
 		return true
 	}
@@ -618,14 +653,14 @@ func (s *studioAPI) serveWork(w http.ResponseWriter, r *http.Request, h *panelHa
 
 func (b studioBackend) WorkLane(ctx context.Context, loop, lane string) (json.RawMessage, error) {
 	if b.api == nil || b.api.work == nil {
-		return nil, errStudioNoLane
+		return nil, errStudioLaneUnread
 	}
 	return b.api.workLane(ctx, loop, lane, true)
 }
 
 func (b studioBackend) WorkReport(_ context.Context, loop, lane string) (json.RawMessage, error) {
 	if b.api == nil || b.api.work == nil {
-		return nil, errStudioNoLane
+		return nil, errStudioLaneUnread
 	}
 	return b.api.work.Report(loop, lane)
 }

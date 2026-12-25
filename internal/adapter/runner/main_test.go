@@ -13,6 +13,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	runCheckStandIn()
 	SetCursorAdmissionBudgetForTest(time.Hour)
 	if os.Getenv(envTurnProbe) != "" {
 		switch os.Getenv("KEEPGOING_TEST_WRAPPER") {

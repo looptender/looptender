@@ -941,3 +941,74 @@ func TestRetryResetAfterShortHoldExpired(t *testing.T) {
 		t.Fatalf("late success restarted the hold: %+v", d)
 	}
 }
+
+func TestDefaultLoginDisagrees(t *testing.T) {
+	type reading struct {
+		client string
+		after  time.Duration
+		window string
+		used   string
+		reset  time.Duration
+	}
+	const week, day = 72 * time.Hour, 24 * time.Hour
+	cases := []struct {
+		name     string
+		unmarked bool
+		readings []reading
+		asked    time.Duration
+		want     bool
+	}{
+		{name: "agree", readings: []reading{{"client-default", 0, "7d", "0.42", week}, {"client-main", time.Minute, "7d", "0.44", week}}},
+		{name: "disagree", readings: []reading{{"client-default", 0, "7d", "0.80", week}, {"client-main", time.Minute, "7d", "0.10", day}}, want: true},
+		{name: "disagree, marked account read first", readings: []reading{{"client-main", 0, "7d", "0.80", week}, {"client-default", time.Minute, "7d", "0.10", day}}, want: true},
+		{name: "one of two windows disagrees", readings: []reading{{"client-main", 0, "5h", "0.10", 2 * time.Hour}, {"client-main", time.Second, "7d", "0.10", week}, {"client-default", time.Minute, "7d", "0.80", week}}, want: true},
+		{name: "just under the margin", readings: []reading{{"client-default", 0, "5h", "0.39", time.Hour}, {"client-main", 0, "5h", "0.10", time.Hour}}},
+		{name: "at the margin and the interval", readings: []reading{{"client-default", 0, "5h", "0.75", time.Hour}, {"client-main", 2 * time.Minute, "5h", "0.25", time.Hour}}, want: true},
+		{name: "stale", readings: []reading{{"client-default", 0, "7d", "0.80", week}, {"client-main", 2*time.Minute + time.Second, "7d", "0.10", week}}},
+		{name: "different window", readings: []reading{{"client-default", 0, "7d", "0.80", week}, {"client-main", time.Minute, "5h", "0.10", time.Hour}}},
+		{name: "reset in between", readings: []reading{{"client-default", 0, "5h", "0.80", 30 * time.Second}, {"client-main", time.Minute, "5h", "0.02", 5 * time.Hour}}, asked: time.Minute},
+		{name: "reset since both readings", readings: []reading{{"client-default", 0, "5h", "0.80", time.Hour}, {"client-main", time.Minute, "5h", "0.10", 2 * time.Hour}}, asked: 90 * time.Minute},
+		{name: "reset unknown", readings: []reading{{"client-default", 0, "7d", "0.80", 0}, {"client-main", time.Minute, "7d", "0.10", week}}},
+		{name: "no reading of the marked account", readings: []reading{{"client-default", 0, "7d", "0.80", week}, {"client-spare", 0, "7d", "0.10", week}}},
+		{name: "no reading of the default login", readings: []reading{{"client-main", 0, "7d", "0.80", week}}},
+		{name: "no mark", unmarked: true, readings: []reading{{"client-default", 0, "7d", "0.80", week}, {"client-main", time.Minute, "7d", "0.10", week}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			now := t0
+			home := map[string]string{"client-default": "main", "client-main": "main", "client-spare": "spare"}
+			if c.unmarked {
+				delete(home, "client-default")
+			}
+			r := core.New(core.Config{
+				Order:  []string{"main", "spare"},
+				Home:   home,
+				Stated: func(client string) bool { return !c.unmarked && client == "client-default" },
+				Logins: &logins{now: &now},
+				Now:    func() time.Time { return now },
+			})
+			for _, x := range c.readings {
+				now = t0.Add(x.after)
+				h := map[string]string{"anthropic-ratelimit-unified-" + x.window + "-utilization": x.used}
+				if x.reset > 0 {
+					h["anthropic-ratelimit-unified-"+x.window+"-reset"] = strconv.FormatInt(t0.Add(x.reset).Unix(), 10)
+				}
+				r.Report(front.Outcome{Client: x.client, Conversation: "c1", Status: 200, Limits: h})
+			}
+			if c.asked > 0 {
+				now = t0.Add(c.asked)
+			}
+			if got := r.DefaultLoginDisagrees("main"); got != c.want {
+				t.Fatalf("disagrees %v, want %v", got, c.want)
+			}
+			if d := decide(t, r, front.Ask{Client: "client-default", Conversation: "c2"}); !d.Own {
+				t.Fatalf("the readings moved a session: %+v", d)
+			}
+			for _, s := range r.Standings() {
+				if s.Off != "" {
+					t.Fatalf("the readings changed what is offered: %+v", s)
+				}
+			}
+		})
+	}
+}

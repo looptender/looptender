@@ -288,7 +288,7 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 			_, _ = sendTelegramReply(e.ctx, cfg.Client, telegram.SendMessageRequest{
 				ChatID:             current.AllowedChatID,
 				MessageThreadID:    u.Message.MessageThreadID,
-				Text:               "That message was too old to act on: it arrived while this computer was asleep or offline. Send /status again.",
+				Text:               "That message was too old to act on: it arrived while " + device + " was asleep or offline. Send /status again.",
 				LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: true},
 			})
 			return
@@ -443,6 +443,7 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 				var ctl control.File
 				if readTransferRecord(entry.StateDir, control.FileName, &ctl) == nil {
 					rev.HasNote = strings.TrimSpace(ctl.Note) != ""
+					rev.FreshProgressLimit = telegramFreshProgressLimit(entry, ctl)
 				}
 			}
 			if report.ExpiresAt != nil {
@@ -695,6 +696,9 @@ func formatTelegramPrepareResumeFailure(r clientResumeReport, code int) (toast, 
 
 func formatTelegramResumeOutcome(r clientResumeReport, code int) (toast, summary string) {
 	if r.ControlSave == "confirmed" {
+		if r.progressRenewal != "" {
+			return "Resumed", "Resume saved from Telegram using the single-use ticket; " + r.progressRenewal + ". Other loop-wide limits are unchanged; send /status to inspect."
+		}
 		return "Resumed", "Resume saved from Telegram using the single-use ticket. Loop-wide limits are unchanged; send /status to inspect."
 	}
 	for _, issue := range r.Issues {
@@ -715,6 +719,14 @@ func formatTelegramResumeOutcome(r clientResumeReport, code int) (toast, summary
 	return "Resume refused", "Resume could not be saved; inspect loop status locally."
 }
 
+func telegramFreshProgressLimit(entry registry.Entry, ctl control.File) string {
+	cfg, ok := clientConfig(entry)
+	if !ok {
+		return ""
+	}
+	return progressLimitToRenew(cfg, ctl)
+}
+
 func telegramRestartQuestion(cfg telegramPollConfig, device string, action telegram.ControlCallback, loopName string) (string, *telegram.InlineKeyboardMarkup, bool) {
 	entry, found := clientEntry(cfg.RegistryDir, action.RegistrationID)
 	if !found {
@@ -730,7 +742,7 @@ func telegramRestartQuestion(cfg telegramPollConfig, device string, action teleg
 		return "", nil, false
 	}
 	r := telegram.ResumeReview{Device: device, Loop: loopName, RegistrationID: action.RegistrationID, TicketID: t.ID, ExpiresAt: t.ExpiresAt,
-		Paused: ctl.Paused, Stop: ctl.Stop, AwaitingUser: ctl.AwaitingUser, Completed: ctl.Completed, SetBy: holdSetters(entry.StateDir)}
+		Paused: ctl.Paused, Stop: ctl.Stop, AwaitingUser: ctl.AwaitingUser, Completed: ctl.Completed, SetBy: holdSetters(entry.StateDir), FreshProgressLimit: telegramFreshProgressLimit(entry, ctl)}
 	if !r.Restarts() {
 		return "", nil, false
 	}

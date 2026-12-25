@@ -11,20 +11,24 @@ import (
 	"github.com/looptender/looptender/internal/prompt"
 )
 
-const allowListSettingsNote = " Only the route's own arguments were compared: Claude Code's settings files, which can also hold rules, were not read."
-
 type wakeCommand struct {
 	name  string
 	texts []string
 }
 
-func doctorCoordinatorAllowList(r *doctorReport, id string, a config.Agent, l config.Loop) {
-	if a.Claude == nil || !coordinatesLanes(l) {
+func doctorAllowList(r *doctorReport, id string, a config.Agent, l config.Loop) {
+	if a.Claude == nil {
 		return
 	}
 	check := "agent." + id + ".allow_list"
+	coordinator := coordinatesLanes(l)
+	subject, consequence := "this route", " If `complete` is refused, a finished loop keeps sending turns."
+	if coordinator {
+		subject, consequence = "this coordinator", ""
+	}
+	capital := "T" + subject[1:]
 	unchecked := func(why string) {
-		r.add(check, "unavailable", "Whether this coordinator's allow-list covers the looptender commands in its wake policy could not be checked: "+why+".", "")
+		r.add(check, "unavailable", "Whether "+subject+"'s allow-list covers the looptender commands in its wake policy could not be checked: "+why+".", "")
 	}
 	if runtime.GOOS == "windows" {
 		unchecked("the form of a rule for a Windows program path is not verified")
@@ -36,33 +40,55 @@ func doctorCoordinatorAllowList(r *doctorReport, id string, a config.Agent, l co
 		return
 	}
 	args := a.Claude.ExtraArgs
+	account := claudeAccountPermissionsOf(a)
 	refused, unread := matchWakeCommands(nativelane.ClaudeToolRules(args, "--disallowedTools", "--disallowed-tools"), commands, true)
 	if len(refused) > 0 {
-		r.add(check, "warning", "This coordinator's --disallowedTools refuses looptender commands its wake policy tells it to run: "+strings.Join(refused, ", ")+"."+allowListSettingsNote, "Review the route's --disallowedTools; looptender does not change it. A deny rule wins over every allow rule.")
+		r.add(check, "warning", capital+"'s --disallowedTools refuses looptender commands its wake policy tells it to run: "+strings.Join(refused, ", ")+"."+consequence, "Review the route's --disallowedTools; looptender does not change it. A deny rule wins over every allow rule.")
 		return
 	}
 	if unread > 0 {
 		unchecked(unreadRules(unread, "--disallowedTools"))
 		return
 	}
-	mode := claudePermissionMode(*a.Claude)
-	if mode == "bypassPermissions" {
-		r.add(check, "ok", "This coordinator's permission mode does not consult an allow-list for the looptender commands in its wake policy.", "")
+	refused, unread = matchWakeCommands(account.Refuse, commands, true)
+	if len(refused) > 0 {
+		r.add(check, "warning", "The account folder's settings.json refuses or asks about looptender commands "+subject+"'s wake policy tells it to run: "+strings.Join(refused, ", ")+"."+consequence, "Review the deny and ask rules there; looptender does not change them. They win over every allow rule, and a headless turn cannot ask.")
 		return
 	}
-	covered, unread := matchWakeCommands(nativelane.ClaudeToolRules(args, "--allowedTools", "--allowed-tools"), commands, false)
+	if unread > 0 {
+		unchecked(unreadRules(unread, "the deny and ask rules of the account folder's settings.json"))
+		return
+	}
+	mode, settingsGiven := claudePermissionMode(*a.Claude), claudeArgGiven(args, "--settings")
+	if mode == "" && !settingsGiven {
+		mode = account.Mode
+	}
+	if mode == "bypassPermissions" {
+		r.add(check, "ok", capital+"'s permission mode does not consult an allow-list for the looptender commands in its wake policy.", "")
+		return
+	}
+	routeRules := nativelane.ClaudeToolRules(args, "--allowedTools", "--allowed-tools")
+	covered, unread := matchWakeCommands(routeRules, commands, false)
 	if len(covered) == len(commands) {
-		r.add(check, "ok", "This coordinator's --allowedTools covers the looptender commands in its wake policy: "+strings.Join(covered, ", ")+". The rules were compared as text; Claude Code was not asked.", "")
+		r.add(check, "ok", capital+"'s --allowedTools covers the looptender commands in its wake policy: "+strings.Join(covered, ", ")+". The rules were compared as text; Claude Code was not asked.", "")
+		return
+	}
+	covered, accountUnread := matchWakeCommands(append(slices.Clone(routeRules), account.Allow...), commands, false)
+	if len(covered) == len(commands) {
+		r.add(check, "ok", "The allow rules in the account folder's settings.json and "+subject+"'s --allowedTools cover the looptender commands in its wake policy: "+strings.Join(covered, ", ")+". The rules were compared as text; Claude Code was not asked.", "")
 		return
 	}
 	switch {
 	case unread > 0:
 		unchecked(unreadRules(unread, "--allowedTools"))
 		return
+	case accountUnread > 0:
+		unchecked(unreadRules(accountUnread, "the allow rules of the account folder's settings.json"))
+		return
 	case mode == "auto":
 		unchecked("in the auto permission mode Claude Code decides on a command no rule covers")
 		return
-	case claudeArgGiven(args, "--settings"):
+	case settingsGiven:
 		unchecked("the route passes --settings, whose rules are not read")
 		return
 	}
@@ -73,10 +99,13 @@ func doctorCoordinatorAllowList(r *doctorReport, id string, a config.Agent, l co
 		}
 	}
 	fix := "Looptender changes no permission. To allow them, a person adds Bash(" + program + ":*) to the route's --allowedTools, the rule init --role coordinator writes."
+	if !coordinator {
+		fix = "Looptender changes no permission. To allow them, a person adds " + strings.Join(completionRules(program, missing), ",") + " to the route's --allowedTools, which goes in claude.extra_args, or to permissions.allow in the account folder's settings.json."
+	}
 	if problem := nativelane.ClaudeRulePathProblem(program, runtime.GOOS); problem != "" {
 		fix = "Looptender changes no permission. The program's path " + problem + ", so run looptender from a path without them, then allow that path."
 	}
-	r.add(check, "warning", "This coordinator's --allowedTools does not cover looptender commands its wake policy tells it to run as "+program+": "+strings.Join(missing, ", ")+". Claude Code can refuse them; a rule for the bare name does not match a command given by path."+allowListSettingsNote, fix)
+	r.add(check, "warning", capital+"'s --allowedTools does not cover looptender commands its wake policy tells it to run as "+program+": "+strings.Join(missing, ", ")+". Claude Code can refuse them; a rule for the bare name does not match a command given by path."+consequence+" "+account.note, fix)
 }
 
 func coordinatesLanes(l config.Loop) bool {
@@ -182,6 +211,9 @@ func matchWakeCommands(rules []string, commands []wakeCommand, deny bool) (match
 
 func claudeRuleMatches(rule string, texts []string, deny bool) (match, understood bool) {
 	tool, body, scoped := strings.Cut(rule, "(")
+	if strings.HasPrefix(tool, "mcp__") {
+		return false, true
+	}
 	if tool != "Bash" {
 		if deny && rule == "*" {
 			return true, true

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -343,25 +344,6 @@ func TestObserveFailureTakesNoAction(t *testing.T) {
 	res, err := Tick(context.Background(), w.cfg, w.opts(t0))
 	if err == nil || res.Action != "none" || len(p.sent) != 0 {
 		t.Errorf("%+v %v", res, err)
-	}
-}
-
-func TestUnobservableSessionSendsOneErrorReport(t *testing.T) {
-	w := newWorld(t, true, false)
-	w.cfg.Loop.Report = &config.Report{Events: []string{"all"}}
-	p := w.primary(decide.Observation{})
-	p.obsErr = errors.New("fictional observation failure")
-	for i := 1; i <= 3; i++ {
-		if _, err := Tick(context.Background(), w.cfg, w.opts(t0.Add(time.Duration(i)*time.Minute))); err == nil {
-			t.Fatal("the failed observation was not returned")
-		}
-		if got := strings.Count(w.reportTypes(), "error"); got != i {
-			t.Fatalf("check %d: %d error reports in all (%s)", i, got, w.reportTypes())
-		}
-	}
-	e := w.reports[0]
-	if e.Type != "error" || e.Text != "example-loop: could not observe primary: fictional observation failure" || e.Data["target"] != "primary" {
-		t.Fatalf("%+v", e)
 	}
 }
 
@@ -839,5 +821,32 @@ func TestDisabledFailoverObservesCooldownWithoutSpendingRetries(t *testing.T) {
 				t.Fatalf("recovery=%+v sends=%d probes=%v", res, len(p.sent), w.probes)
 			}
 		})
+	}
+}
+
+func crashes(t *testing.T, w *world, check func()) {
+	t.Helper()
+	t.Cleanup(func() { closeCrashedFiles(t, w.sessions, w.dir) })
+	defer func() {
+		if recover() == nil {
+			t.Fatal("the check did not crash")
+		}
+	}()
+	check()
+}
+
+func closeCrashedFiles(t *testing.T, dirs ...string) {
+	t.Helper()
+	for _, dir := range dirs {
+		var err error
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			runtime.GC()
+			if err = os.RemoveAll(dir); err == nil {
+				break
+			}
+		}
+		if err != nil {
+			t.Errorf("a file the crashed check opened stays open: %v", err)
+		}
 	}
 }

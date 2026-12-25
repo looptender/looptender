@@ -41,6 +41,28 @@ func TestClaudeUnrecognizedShapes(t *testing.T) {
 	}
 }
 
+func TestATurnStoppedByItsSpendingCapIsRecognized(t *testing.T) {
+	stopped := func(reason string) ClaudeResult {
+		t.Helper()
+		r, ok := ParseClaudeResult([]byte(`{"type":"result","subtype":"error_max_budget_usd","is_error":true,"api_error_status":null,"session_id":"00000000-0000-4000-8000-000000000001","stop_reason":"tool_use","terminal_reason":"` + reason + `"}`))
+		if !ok {
+			t.Fatalf("ParseClaudeResult(%s) failed", reason)
+		}
+		return r
+	}
+	r := stopped("budget_exhausted")
+	if shapes := r.UnrecognizedShapes(); len(shapes) != 0 {
+		t.Errorf("a turn stopped by its cap produced unrecognized shapes: %+v", shapes)
+	}
+	if r.Class() != decide.ErrUnknown {
+		t.Errorf("a turn stopped by its cap is classed %q, want %q", r.Class(), decide.ErrUnknown)
+	}
+	want := []adapter.UnrecognizedShape{{Source: "claude_result", Kind: "enum_value", Key: "terminal_reason:budget_example"}}
+	if got := stopped("budget_example").UnrecognizedShapes(); !reflect.DeepEqual(got, want) {
+		t.Errorf("an unknown reason beside a known subtype: %+v, want %+v", got, want)
+	}
+}
+
 func TestCodexUnrecognizedShapes(t *testing.T) {
 	known := ParseCodexEvents([]byte(
 		`{"type":"thread.started","thread_id":"00000000-0000-4000-8000-0000000000c1"}` + "\n" +

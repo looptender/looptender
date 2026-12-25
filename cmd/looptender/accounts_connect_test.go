@@ -361,7 +361,7 @@ func TestAccountsDisconnect(t *testing.T) {
 	if _, err := os.Stat(added.Directory); err != nil {
 		t.Fatal("disconnect removed the login's directory")
 	}
-	for _, want := range []string{`Disconnected "Example spare"`, "CODEX_HOME=" + shellQuote(added.Directory) + " codex logout", "not signed out"} {
+	for _, want := range []string{`Disconnected "Example spare"`, printedForTest("CODEX_HOME", added.Directory, "codex logout"), "not signed out"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
@@ -397,7 +397,7 @@ func TestDisconnectingAGrokBuildDirectorySaysItStaysSignedIn(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("exit %d: %s", code, errs.String())
 	}
-	for _, want := range []string{`Disconnected "Example grok"`, "still signed in under GROK_HOME=" + shellQuote(home), "not signed out"} {
+	for _, want := range []string{`Disconnected "Example grok"`, "still signed in under " + envSetting("GROK_HOME", home), "not signed out"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out.String())
 		}
@@ -590,8 +590,8 @@ func TestAccountsConnectClaudeByHandAfterCancel(t *testing.T) {
 	if err != nil || st.Mode().Perm() != 0700 {
 		t.Fatalf("the directory was not kept private: %v %v", st, err)
 	}
-	signIn := "CLAUDE_CONFIG_DIR=" + shellQuote(dir) + " claude auth login"
-	add := "looptender accounts add --provider claude-code --selection explicit_directory --account-dir " + shellQuote(dir) + " --label 'Example spare'"
+	signIn := printedForTest("CLAUDE_CONFIG_DIR", dir, "claude auth login")
+	add := "looptender accounts add --provider claude-code --selection explicit_directory --account-dir " + printedArgument(dir) + " --label 'Example spare'"
 	for _, want := range []string{"was kept: " + dir, signIn, add} {
 		if !strings.Contains(said, want) {
 			t.Fatalf("said %q, lacks %q", said, want)

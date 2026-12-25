@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/looptender/looptender/internal/shellline"
 )
 
 type Kind string
@@ -235,7 +237,7 @@ func build(e entry, in Input) Way {
 		default:
 			w.Env = []EnvVar{{Name: e.accountEnv, Value: folder}}
 		}
-		w.Command = commandLine(w.Dir, w.Env, w.Unset, w.Argv)
+		w.Command = commandLine(in.GOOS, w.Dir, w.Env, w.Unset, w.Argv)
 	}
 	if other && e.setup != "" {
 		w.Setup = e.setup
@@ -267,24 +269,21 @@ func opener(goos string) string {
 	return ""
 }
 
-func commandLine(dir string, env []EnvVar, unset, argv []string) string {
-	var parts []string
-	if dir != "" {
-		parts = append(parts, "cd "+quote(dir)+" &&")
-	}
-	if len(unset) > 0 {
-		parts = append(parts, "env")
-		for _, name := range unset {
-			parts = append(parts, "-u", name)
-		}
-	}
+func commandLine(goos, dir string, env []EnvVar, unset, argv []string) string {
+	line := shellline.Line{Dir: dir, Unset: unset}
 	for _, v := range env {
-		parts = append(parts, v.Name+"="+quote(v.Value))
+		line.Set = append(line.Set, shellline.Var{Name: v.Name, Value: v.Value})
 	}
-	for _, a := range argv {
-		parts = append(parts, quote(a))
+	if goos == "windows" {
+		line.Command = shellline.PowerShellCommand(argv)
+	} else {
+		quoted := make([]string, len(argv))
+		for i, a := range argv {
+			quoted[i] = quote(a)
+		}
+		line.Command = strings.Join(quoted, " ")
 	}
-	return strings.Join(parts, " ")
+	return line.Text(goos, quote)
 }
 
 var plain = regexp.MustCompile(`^[A-Za-z0-9_./:@%+,-][A-Za-z0-9_./:@%+=,-]*$`)

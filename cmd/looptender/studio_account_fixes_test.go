@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -159,6 +160,9 @@ func TestStudioUseCurrentClaudeCodeRefusesABuildTheReaderWouldNotRun(t *testing.
 }
 
 func TestStudioLauncherOfferChecksTheSignatureOncePerBuild(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/windows.md: Looptender Studio does not start on Windows")
+	}
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

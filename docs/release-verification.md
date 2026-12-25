@@ -7,6 +7,87 @@ original spelling; see the [naming and compatibility boundary](cursor.md).
 
 Release preparation and live compatibility are separate evidence. A successful fixture run does not certify a provider login, paid turn, installed service, or a five-minute onboarding experience.
 
+## v0.6.0 release rehearsal
+
+**Rehearsed on 2026-12-24 (UTC), before the freeze. This is not a release record.** Nothing was tagged, published, signed or installed. The source is `main` at `c54fd6af`, which passed merge-queue [Checks run 51573127531](https://github.com/looptender/looptender/actions/runs/51573127531). The archives carry the version `v0.0.0-rehearsal.c54fd6afa79c`. All loops were fictional, the agents were stand-ins, and every home was a scratch directory. The [plan](releases/v0.6.0-plan.md#6-tag-time-steps) repeats these steps on the final candidate.
+
+**The workflow's test run.** The job [Build and check, as release.yml](https://github.com/looptender/looptender/actions/runs/51587797565/job/159445410617) ran on `ubuntu-24.04` from a throwaway branch. It checked out `c54fd6af` and ran the build job's steps with the limits `release.yml` had at the time and no Go cache. Every step passed.
+
+| Part | Time | Limit | Margin |
+| --- | --- | --- | --- |
+| Whole job | 27 min 18 s | 35 min | 7 min 42 s |
+| `go test -timeout 20m ./...` | 18 min 54 s | none of its own | |
+| `cmd/looptender`, the slowest package | 902.4 s | 1,200 s | 297.6 s |
+| `internal/scenario` | 530.5 s | 1,200 s | 669.5 s |
+| `internal/supervise` | 255.6 s | 1,200 s | 944.4 s |
+| `internal/adapter/runner` | 94.5 s | 1,200 s | 1,105.5 s |
+| `internal/adapter/conformance` | 85.2 s | 1,200 s | 1,114.8 s |
+| `build-release.sh` | 6 min 53 s | none of its own | |
+
+This is one run. The [last v0.5.0 rehearsal](#v050-release-preparation) took 22 min 18 s, with `cmd/looptender` at 625.5 s, and that package varied by about 100 s between runs. The limits in `release.yml` are therefore raised to 30 minutes a package and 50 a job. The rehearsal did not run with the new limits.
+
+**Archives.** `scripts/build-release.sh` with Go 1.27.5 built all six on macOS arm64.
+- The memory resource and third-party notice checks passed, all six checksums matched, each archive held exactly the six [required files](#archive-contents-and-packaging-from-the-next-release), and both Windows ZIPs passed their integrity check.
+- The macOS arm64 executable has SHA-256 `0d81a882…3ab51`. The macOS and Linux executables built on a Linux runner from the same commit were byte-identical to the local ones.
+- Both macOS executables carry a minimum of macOS 13.0 (`LC_BUILD_VERSION`), as the [draft notes](releases/v0.6.0.md#upgrading-from-v050) say.
+- On macOS arm64, `smoke-release.py` passed all six setups, `smoke-memory-package.py --archives` passed 5 tests and verified all six targets, and `smoke-recovery.py --include-cursor` passed all five journeys. The scratch homes held no files afterwards. The CI job ran the same three scripts on Linux amd64, without `--include-cursor`, and they passed.
+
+**State format 12, incident journal schema 15.** The format comes from the archive executable's own `__adopt-build --probe`, and the schema from the journals of five loops after that executable had checked them.
+
+**Upgrade from the published v0.5.0 and back, with the archives' executables.** 107 checks passed and none failed on macOS arm64, and the same on Linux amd64 in [CI](https://github.com/looptender/looptender/actions/runs/51587797565/job/159445410257), which built its archive from the same commit. `upgrade-proof.sh` used to build its own executable; it now takes one as a second argument. As a control, giving it v0.5.0 as the new build failed at the refused shutdown and at the adoption, with exit 1.
+
+**Repeated on a later `main`.** `da0cf3be` includes [#1443](https://github.com/looptender/looptender/pull/1443), which updates Tailscale. On macOS arm64 only, the archive build and its checks, the macOS 13.0 minimum, the three smoke scripts and the upgrade proof (107 checks) passed again. The workflow's test run was not repeated there.
+
+**Also tried.** `scripts/changelog-release.sh 0.6.0` moved all 296 fragments of `c54fd6af` into one section, in a scratch clone. The pinned Traceweave commit is reachable.
+
+**Found.** The relative links in the release notes will not work on the release page. On the published v0.5.0 page, the changelog link and the link to v0.4.0's notes return 404. The plan now has a step for it.
+
+The rollback check in CI could also fail on a busy runner. In [one run](https://github.com/looptender/looptender/actions/runs/51603697054/job/159498646403) the load was 8.3 on 4 cores, so v0.5.0 deferred the wake the test expected. The check and the upgrade proof now turn load admission off in their scratch homes. The proof was then repeated on macOS arm64 with a build of the checkout: 107 checks passed.
+
+**Not run.** Signing and publishing, a tag push, the macOS amd64, Linux arm64 and Windows executables, any install, a service, and every live or person's step.
+
+## v0.5.0 to main: upgrade and rollback
+
+**Fixture-level, run on macOS arm64 and Linux amd64.** Run on 2026-12-24 (UTC) with stand-in `bb`, `claude` and `codex`, fictional loops, and `HOME`, the XDG directories and `TMPDIR` in a scratch directory. This is not a release record: nothing was installed on a real device, tagged or published, and no provider, BB or real configuration directory was used.
+
+**Builds.** Old: the published v0.5.0 archives, checked against the release's `checksums.txt` and against the SHA-256 values pinned in `generate.sh`. The executable reported `v0.5.0` and `__adopt-build --probe` state format 11. New: `go build` of `26e63161`, a commit of this change on `main` at `080b6d95`, state format 12. The Linux run built `79c23b15`, which adds only the throwaway workflow. The incident journal schema is 15 in both.
+
+| Platform | Archive | Result |
+| --- | --- | --- |
+| macOS arm64, run locally | `keepgoing_0.5.0_darwin_arm64.tar.gz` (`8731ef6b…`) | 107 checks passed, none failed, in two runs |
+| Linux amd64, on a GitHub `ubuntu-24.04` runner | `keepgoing_0.5.0_linux_amd64.tar.gz` (`959c1618…`) | 107 checks passed, none failed, twice in one [job](https://github.com/looptender/looptender/actions/runs/51483900909/job/159102918579) |
+
+**How to repeat it.** `internal/scenario/testdata/released/v0.5.0/generate.sh <empty-directory>`, then `upgrade-proof.sh <same-directory>`, which writes `report.txt` there. Repeat both on the release candidate.
+
+**State made by v0.5.0.** Seven loops: the five kinds used [for v0.4.0](#v050-candidate-upgrade-from-v040-and-rollback), a BB loop with a working session that is later given a queued message, and a headless Claude Code loop, paused, with one finished Looptender lane. Also an accounts catalog at schema 3. `lanes enable` is a person's step and is refused from an agent's session, so the script writes that loop's enabled, empty version 1 lanes record itself; v0.5.0 spawned and settled the lane.
+
+**Stop with the build that is running, then install.** v0.5.0's `daemon-shutdown` ended its own daemon, the directories were copied, and the new build was installed. Its daemon started on that state, ran a check, sent nothing, and was shut down by its own command.
+
+**Installing first.** The two builds refuse each other's `daemon-shutdown`, with no edit to the configuration:
+- The new build's command exited 1 (`shutdown refused: busy check or changed invocation, sources, controls or owner`) five times running, and the v0.5.0 daemon kept running. The message does not name the cause. With [#1491](https://github.com/looptender/looptender/pull/1491) at `3af5d125` merged in, it is refused the same way, and the message says to use the running build's own command; all 107 checks passed on that merge too, on macOS arm64.
+- A daemon started from the install's `current` link then moved to the new build after its next check. From then on the new build's command ends it, and v0.5.0's is refused. **A copy taken after that move is not a way back to v0.5.0**: the new build has already written to the state.
+- So stop and copy with v0.5.0 before installing. If the new build is already installed, run the v0.5.0 executable's own `daemon-shutdown` while its daemon has not moved, or end the daemon through the terminal or service that runs it.
+
+**Upgrade of a running daemon.**
+- A running v0.5.0 daemon adopted the new build in place, as the same process, and refused to move back.
+- `validate`, `status`, `timeline` and `doctor` exited 0 on every loop. Every hold and note, the goal revisions and the completion record were kept, and nothing was sent because of the upgrade.
+- The version 1 lanes record and the schema 3 catalog stayed byte for byte as v0.5.0 left them.
+
+**What v0.5.0 does with newer state, without the copy.** On every loop `status`, `validate` and `timeline` exited 0.
+
+| The new build wrote | v0.5.0 then |
+| --- | --- |
+| A skipped stall nudge in `state.json` (`queueDeferrals`), which its own next check kept | Its check exited 0, dropped the field, and sent a nudge although a message was still queued |
+| `lanes.json` at version 2, from the first new Claude Code lane | `lanes list` exited 1. After `resume`, a check exited 0 with `child status unverified` and did not wake the loop. The record was not changed |
+| The accounts catalog at schema 4 (a marked default login) | `accounts list` exited 1 with `catalog unavailable`; the file was not changed. After `accounts default-login --clear` on the new build it was at schema 3 and v0.5.0 listed it. The script wrote the mark into the file, because only Studio sets it |
+| The accounts catalog at schema 5 (a metered account) | The same refusal. After the account was set back to subscription, v0.5.0 listed the catalog |
+
+**The way back works.** After `daemon-shutdown`, every state directory and the `accounts` directory were restored from the copy. v0.5.0 then read all seven loops with their holds unchanged, listed the lanes and the accounts, sent nothing on a held loop, and its daemon ran checks. The lane loop, resumed as before, was now woken.
+
+**In CI.** [Checks](testing.md#damaged-control-freeze-fixtures-v040) runs the published Linux amd64 v0.5.0 against a frozen control, a version 2 lanes record, both catalog schemas and the skipped-nudge fields on every pull request that runs the checks. The control for the newer-state test is a [run on a throwaway branch](https://github.com/looptender/looptender/actions/runs/51474154718/job/159070511102) with this build in place of v0.5.0: it reads the newer state, and the job failed as it must.
+
+**Not tested.** Windows; Linux arm64 and Intel macOS; a daemon run by launchd or systemd; a live loop, provider or BB; lane Git, whose record is version 3; a lane still running at the upgrade; Studio, Cortex, schedules and the router; the release candidate's own archives.
+
 ## Release signing records from the next release
 
 Releases from the next one carry a Traceweave signing record ([what it shows and how to verify it](release-signing.md)). Before any release relied on it, trial tags ran `release.yml` on 2026-12-13, with tests, smoke checks and publishing skipped as trial tags do. The second pair ran the workflow as merged, with the release manifest check in Publish.
@@ -24,6 +105,34 @@ Every release archive is checked for three things:
 - **Archive inventory.** Every archive holds exactly: the executable, `README.md`, `LICENSE` (Sustainable Use License 1.0), `LICENSING.md`, `LICENSES/Apache-2.0.txt` and `THIRD_PARTY_NOTICES`. Nothing else.
 - **Third-party notices.** `THIRD_PARTY_NOTICES` reproduces the terms of the Go runtime and standard library and of every module linked into the executable. `scripts/build-release.sh` runs `scripts/third-party-notices.sh --check` first and stops when the file does not match the modules of the six release targets, so a module added without its notice cannot be released. Pull-request CI runs the same check. After adding or updating a module, run `scripts/third-party-notices.sh`, read the result and commit it.
 - **Homebrew formula.** The tap is a separate repository. Its license field names the Sustainable Use License, and its install check confirms these files are present ([v0.2.0 evidence](#v020-release-and-package-evidence)).
+
+## v0.5.0 release and package evidence
+
+[v0.5.0](https://github.com/looptender/looptender/releases/tag/v0.5.0) tags `294eaddbca7969901c1dc512e758f2125b3523fd`, the merge of #1088 (2026-12-13T01:05:48Z), and includes **BB plugin v0.6.0** and **macOS menu app 0.3.0** source. That commit passed merge-queue [Checks run 49049254234](https://github.com/looptender/looptender/actions/runs/49049254234), every job. The [Build and publish job](https://github.com/looptender/looptender/actions/runs/49051074301/job/150880035216) passed on it (published 2026-12-13T01:46:10Z): embedded memory resource check, `go test -timeout 20m ./...`, `scripts/build-release.sh`, archive verification with the native Linux amd64 package smoke check, and publication. The release has the six archives and `checksums.txt`, and no signing record.
+
+The published files were checked on 2026-12-24 (UTC), eleven days after publication, on macOS 26.4 arm64.
+
+**Downloaded assets.** All six published archives, downloaded with `gh release download` into a new empty directory, matched `checksums.txt` via `shasum -a 256 -c checksums.txt`. `tar -tzvf` and `unzip -Z1` listed exactly the six required files in each (`keepgoing` / `keepgoing.exe`, `README.md`, `LICENSE`, `LICENSING.md`, `LICENSES/Apache-2.0.txt`, `THIRD_PARTY_NOTICES`), with no AppleDouble or stray files, and `unzip -tq` reported no errors in either Windows ZIP. Published archive SHA-256 values:
+
+| Archive | SHA-256 |
+| --- | --- |
+| `keepgoing_0.5.0_darwin_amd64.tar.gz` | `d633f198b87ab1463c46297f1056f9ccaec63898d6551d92d618b369188d5af7` |
+| `keepgoing_0.5.0_darwin_arm64.tar.gz` | `8731ef6ba3db3a1df44db0bbb001731ef3bb208550f63d329f47242c6a5ba881` |
+| `keepgoing_0.5.0_linux_amd64.tar.gz` | `959c1618390b23043116f52dcebbe3790ff0e19ba511d422aaac6d3428f3ee5a` |
+| `keepgoing_0.5.0_linux_arm64.tar.gz` | `15e8871fbb02369656462738f07e331579a159004a5f66ee37f1506787fef50c` |
+| `keepgoing_0.5.0_windows_amd64.zip` | `911dbd401c44e7dbe92309d18be314f92ed6ff2d046598f6ae0a2eab666257cb` |
+| `keepgoing_0.5.0_windows_arm64.zip` | `2aae3b8b2b5a37ce9f22dfb952819f6f79e2754fc2bf908f6013ed9bc6e2585b` |
+
+The downloaded macOS arm64 executable has SHA-256 `7233a0c598f7155a788f6e0225938ca1fbf6242342422a864d9eec772e025cbb`. It reported `v0.5.0`, and its `__adopt-build --probe` `{"protocol":1,"stateFormat":11,"version":"v0.5.0","configArg":true}`. `go version -m` shows Go 1.26.11, `CGO_ENABLED=0`, `vcs.revision` `294eaddb` and `vcs.modified=false`. It is not the executable [built locally before the tag](#v050-release-preparation) (`6ea94119…cfd4cbc`); the two were not compared further.
+
+Against the downloaded executable, with the scripts from the `v0.5.0` tag, stand-in agents, and `HOME`, `XDG_*` and `TMPDIR` in an empty scratch directory that held no files afterwards:
+- `scripts/smoke-release.py` passed all six setup variants (`bb-prompt`, `bb-goal`, `claude-prompt`, `claude-goal`, `codex-prompt`, `codex-goal`), with zero provider commands;
+- `scripts/smoke-recovery.py --include-cursor` passed all five stand-in journeys (`bb`, `process`, `claude`, `codex`, `cursor`);
+- `scripts/smoke-memory-package.py --archives` passed all five packaged memory tests and verified all six release targets, with `resourceManifestSHA256` `b57c87d5f1ff09b588b13705f9218254a81171b4361e59a1e3ab2b38d197a952`, the value recorded before the tag.
+
+**Homebrew.** [Tap PR #10](https://github.com/looptender/homebrew-tap/pull/10) merged on 2026-12-23T23:02:01Z. The formula on the tap's `main` names v0.5.0, and its four URLs and SHA-256 values match the table above. The pull request's five macOS arm64 package jobs (`fresh`, `alias`, `upgrade`, `upgrade-v03`, `legacy-upgrade`) passed on head `3c8985b6` in [run 50222451745](https://github.com/looptender/homebrew-tap/actions/runs/50222451745). No install from the merged tap was run for this record.
+
+**Not run / remaining verification.** The tagged BB plugin installation; native execution of the Intel macOS, Linux (outside the release workflow's Linux amd64 smoke step) and Windows archives; Homebrew on Intel macOS and Linux; and the live provider and first-loop walkthroughs tracked in [availability](availability.md) and [the roadmap](roadmap.md).
 
 ## v0.5.0 release preparation
 
@@ -72,11 +181,11 @@ The pre-tag record for **v0.5.0**, **BB plugin v0.6.0** and **macOS menu app 0.3
 - **Linux amd64:** [Race partition 0](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036924), [Race partition 1](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036892) and [Race partition 2](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036978) run the Go suite under the race detector, including `TestScenarioUpgradeFromV040`. [Other checks (ubuntu-24.04)](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036919) runs `go vet ./...` and named checks.
 - **macOS arm64:** [Other checks (macos-26)](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036893) runs the platform packages under the race detector and the macOS-only checks.
 - **Windows amd64:** the four Windows access diagnostics jobs, [storage and controls](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036909), [tasks and setup](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036865), [adapters, accounts and runs](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036866) and [processes](https://github.com/looptender/looptender/actions/runs/49007669847/job/150739036868), run `go vet ./cmd/looptender` and named Windows tests. They do not run the whole suite, and run no daemon move or rollback.
-- **macOS amd64, Linux arm64 and Windows arm64:** no CI job. They are only cross-compiled, by `build-release.sh`.
+- **macOS amd64, Linux arm64 and Windows arm64:** no CI job. They were only cross-compiled, by `build-release.sh`. Since 2026-12-24 a [weekly run](testing.md#native-linux-arm-run) tests Linux arm64 natively on `main`; it did not test this release.
 - The plan asks for this citation on the merge commit of the tag-preparation pull request. That commit does not exist yet; its merge-queue run is the one to cite.
 
 **Not verified here.**
-- The published archives. They are built by the tag's workflow and checked after publication.
+- The published archives. They are built by the tag's workflow and checked after publication ([record](#v050-release-and-package-evidence)).
 - The archives' executables other than macOS arm64 (Linux amd64 is smoke-checked by the rehearsal and by the release workflow).
 - A Linux or Windows install, and Windows adoption and rollback.
 - The upgrade proof with an archive's executable.
@@ -464,7 +573,7 @@ The script supplies a minimal environment and explicit stand-in commands, withou
 Run each row separately with an explicitly selected build, scratch project, existing login and authorized spend. A blocked provider or platform leaves that row unverified. Never deliberately exhaust quota, create accounts, change logins or repoint an existing loop to make a check pass.
 
 1. Record artifact/tag/checksum, OS, provider/BB CLI versions, start time and whether this is a fresh installation. Use a new private loop directory and a Git scratch project with an initial commit. Keep real prompts, thread/session IDs and account paths in private evidence, outside the repository.
-2. Run `init` with the selected binary. For BB select an existing authorized scratch thread; for headless select Claude Code or Codex with its existing account. Use a small fictional task with observable acceptance criteria. Preview, then create with no fallbacks. Confirm status says disabled and inspect `doctor`; resolve errors and record unavailable checks.
+2. Run `init` with the selected binary. For BB select an existing authorized scratch thread; for headless select Claude Code or Codex with its existing account. Use a small fictional task with observable acceptance criteria. Preview, then create with no fallbacks. For a headless agent, set the [permission it needs to edit files](setup.md#let-a-headless-agent-edit-files). Confirm status says disabled and inspect `doctor`; resolve errors and record unavailable checks.
 3. Start in the foreground using the printed command. Have the first turn perform only the first part of the task and leave the second part pending. Observe a second supervised turn. For headless runners confirm the saved session ID is reused, and independently inspect the scratch result; a saved ID alone does not prove resume.
 4. Pause between turns, check status, and verify no new wake across an ordinary interval. Exercise `await-user` separately, verify its hold and report, then explicitly resume. Record any permission interaction and verify that it is surfaced to the person without an automatic answer.
 5. Stop the supervisor process cleanly, then restart the same loop and verify its hold/session metadata persists. Separately request `stop` while an authorized scratch turn is active, and observe cancellation and no subsequent wake. Record platform/provider cancellation limits.
@@ -485,7 +594,7 @@ Ownership conflicts and takeover are covered by the binary smoke check using fic
 
 Before tagging, gather the changelog with `scripts/changelog-release.sh <version> <date>` in the release-prep pull request (it moves the `changelog.d/` fragments and the Unreleased entries under the new version heading), then review the selected version’s changelog, `docs/releases/<tag>.md` notes and limitations, run required checks on the chosen commit, build archives with `scripts/build-release.sh <version>`, and smoke-check unpacked native artifacts. Preserve the exact tested commit and archive checksums in release evidence. Cross-compilation alone is not a native run.
 
-After publishing, point the rollback check at the new release: set `.github/rollback-release.env` to its tag, its `linux_amd64` archive name and that archive's SHA-256 from the published `checksums.txt`. In the same change, set `previousReleaseTag` in `cmd/looptender/rollback_release_test.go` to that tag, and check the test's expected exit code and message for each command against the new release's actual output (the job's log shows them); the test fails until the tag matches. The `Rollback to the previous release` job in Checks runs that release against a control file frozen by the current build (`TestPreviousReleaseRefusesFrozenControlAndPausesItSafely`).
+After publishing, point the rollback check at the new release: set `.github/rollback-release.env` to its tag, its `linux_amd64` archive name and that archive's SHA-256 from the published `checksums.txt`. In the same change, set `previousReleaseTag` in `cmd/looptender/rollback_release_test.go` to that tag, and check the test's expected exit code and message for each command against the new release's actual output (the job's log shows them); the test fails until the tag matches. The `Rollback to the previous release` job in Checks runs that release against a control file frozen by the current build (`TestPreviousReleaseRefusesFrozenControlAndPausesItSafely`) and against state the current build has raised to newer versions (`TestPreviousReleaseNeedsTheStateCopiedBeforeTheUpgrade`). The second test names what the previous release cannot read, so review it for the new release too: once a release reads a version, that part of the test fails.
 
 Publish the accumulated maintenance release separately from claims that the usability milestone is live-verified. Update the Homebrew formula's version, platform URLs and checksums to the actual published assets, then verify a fresh install and its `version` output. Update the README/setup version guidance in step with publication; `go install ...@latest` selects a tagged release, not `main`. Keep archived documentation and examples attached to their matching tag. The BB plugin has its own build/install path and is not installed by the core archive or Homebrew formula.
 

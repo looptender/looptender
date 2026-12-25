@@ -3,12 +3,14 @@ package accountuse
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func testSalt() string {
@@ -146,21 +148,21 @@ func TestSummarizeLoginFingerprintGrouping(t *testing.T) {
 
 func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 	now := time.Date(2030, 6, 10, 12, 0, 0, 0, time.UTC)
-	dirA := "/private/example/claude-a"
-	dirB := "/private/example/claude-b"
+	dirA := testpath.Abs("/private/example/claude-a")
+	dirB := testpath.Abs("/private/example/claude-b")
 	eA := testEntry("claude-a", "Alpha", "claude-code", "explicit_directory", dirA)
 	eB := testEntry("claude-b", "Beta", "claude-code", "explicit_directory", dirB)
 	eDup := testEntry("claude-dup", "Alpha Dup", "claude-code", "explicit_directory", dirA)
 	cat := testCatalog(eA, eB)
 	catAmb := testCatalog(eA, eDup)
-	home := "/private/example/home"
+	home := testpath.Abs("/private/example/home")
 	eDefault := testEntry("claude-default", "Default", "claude-code", "inherited", "")
 	catDefault := testCatalog(eA, eDefault)
-	eHomeDir := testEntry("claude-home-dir", "Home dir", "claude-code", "explicit_directory", home+"/.claude")
+	eHomeDir := testEntry("claude-home-dir", "Home dir", "claude-code", "explicit_directory", filepath.Join(home, ".claude"))
 	catHomeDir := testCatalog(eA, eHomeDir)
 	catBoth := testCatalog(eDefault, eHomeDir)
 	eCodexDefault := testEntry("codex-default", "Codex Default", "codex", "inherited", "")
-	eCodexExplicit := testEntry("codex-explicit", "Codex Explicit", "codex", "explicit_directory", home+"/.codex")
+	eCodexExplicit := testEntry("codex-explicit", "Codex Explicit", "codex", "explicit_directory", filepath.Join(home, ".codex"))
 	eCodexOther := testEntry("codex-other", "Codex Other", "codex", "explicit_directory", "/private/example/codex-b")
 	catCodex := testCatalog(eA, eCodexDefault, eCodexOther)
 	catCodexBoth := testCatalog(eCodexDefault, eCodexExplicit)
@@ -272,7 +274,7 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 		{
 			name:       "a directory set to ~/.claude is not the default login",
 			cat:        catDefault,
-			lo:         LoopObservation{Loop: "l9", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkRec(home+"/.claude", now.Add(-time.Hour))},
+			lo:         LoopObservation{Loop: "l9", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkRec(filepath.Join(home, ".claude"), now.Add(-time.Hour))},
 			wantPlaced: "",
 			wantBasis:  BasisUnknown,
 			wantReason: "no_entry",
@@ -288,7 +290,7 @@ func TestLoopPlacementStatedObservedAndUnknownTable(t *testing.T) {
 		{
 			name:       "a directory set to ~/.claude is the explicit entry naming it",
 			cat:        catBoth,
-			lo:         LoopObservation{Loop: "l11", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkRec(home+"/.claude", now.Add(-time.Hour))},
+			lo:         LoopObservation{Loop: "l11", ActiveProvider: "claude-code", ActiveIsBB: true, Home: home, Observed: mkRec(filepath.Join(home, ".claude"), now.Add(-time.Hour))},
 			wantPlaced: "Home dir",
 			wantBasis:  BasisObserved,
 		},

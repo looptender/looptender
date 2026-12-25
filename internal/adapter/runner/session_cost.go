@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/snapshot"
@@ -26,6 +28,7 @@ type sessionCost struct {
 	Turn    string               `json:"turn"`
 	New     bool                 `json:"newSession,omitempty"`
 	Version string               `json:"version,omitempty"`
+	Device  string               `json:"device,omitempty"`
 	Session string               `json:"session,omitempty"`
 	USD     float64              `json:"estimatedUsd"`
 	Tokens  float64              `json:"tokens"`
@@ -39,18 +42,81 @@ func (c sessionCost) turnCost(r Reading, checked []string) (cost *float64, basis
 	full := func(counted string) (*float64, string, string) {
 		return r.CostUSD, priceBasis(*r.CostUSD, r.Models, nil, c.Models), counted
 	}
+	if r.CapCrossedAtOnce && !c.New && (*r.CostUSD <= c.USD || r.SessionTokens <= c.Tokens) {
+		return full(decide.CountedTotalNotConfirmed)
+	}
 	switch {
 	case c.New:
 		return full(decide.CountedFirstTurn)
 	case c.Session == "" || c.Session != r.Session:
 		return full(decide.CountedTotalNotConfirmed)
-	case !slices.Contains(checked, c.Version):
+	case c.Device == deviceFailed:
+		return full(decide.CountedVersionFailed)
+	case c.Device == deviceUnreadable, !slices.Contains(checked, c.Version) && c.Device != devicePassed:
 		return full(decide.CountedVersionNotChecked)
 	case c.Tokens <= 0 || *r.CostUSD < c.USD || r.SessionTokens < c.Tokens+r.TurnTokens:
 		return full(decide.CountedTotalNotConfirmed)
 	}
 	own := *r.CostUSD - c.USD
-	return &own, priceBasis(own, r.Models, c.Models, c.Models), decide.CountedDifference
+	counted = decide.CountedDifference
+	if !slices.Contains(checked, c.Version) {
+		counted = decide.CountedDifferenceOnDevice
+	}
+	return &own, priceBasis(own, r.Models, c.Models, c.Models), counted
+}
+
+const (
+	devicePassed     = "passed"
+	deviceFailed     = "failed"
+	deviceUnreadable = "unreadable"
+)
+
+func (h *Headless) deviceRecord(version string) string {
+	if h.underCheck {
+		return devicePassed
+	}
+	path, err := config.ClaudeVersionsPath()
+	if err != nil {
+		return deviceUnreadable
+	}
+	known, err := config.LoadClaudeVersions(path)
+	if err != nil {
+		return deviceUnreadable
+	}
+	if len(known.Programs) == 0 {
+		return ""
+	}
+	sum, err := fileSHA256(h.program())
+	if err != nil {
+		return deviceUnreadable
+	}
+	switch p, ok := known.Find(sum); {
+	case ok && !p.Passed:
+		return deviceFailed
+	case ok && p.Counts() && p.Version == version:
+		return devicePassed
+	}
+	return ""
+}
+
+func (h *Headless) program() string {
+	cli := h.set.CLI
+	if filepath.IsAbs(cli) {
+		return cli
+	}
+	if filepath.Base(cli) != cli {
+		return filepath.Join(h.set.Workdir, cli)
+	}
+	path, ok := h.set.Env["PATH"]
+	if !ok {
+		path = os.Getenv("PATH")
+	}
+	for _, dir := range filepath.SplitList(path) {
+		if found, err := exec.LookPath(filepath.Join(dir, cli)); err == nil && filepath.IsAbs(found) {
+			return found
+		}
+	}
+	return ""
 }
 
 const unexplainedUSD = 1e-6
@@ -125,9 +191,10 @@ func (h *Headless) sessionCostForNext(ctx context.Context, st Status, session, k
 			next = sessionCost{Session: r.Session, USD: *r.CostUSD, Tokens: r.SessionTokens, Models: models}
 		}
 	}
-	next.Turn, next.New, next.Version = key, false, ""
+	next.Turn, next.New, next.Version, next.Device = key, false, "", ""
 	if h.capped {
 		next.Version = h.version(ctx)
+		next.Device = h.deviceRecord(next.Version)
 	}
 	return next
 }

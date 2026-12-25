@@ -10,6 +10,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const ChecksCheckouts = true
+
 type Dir struct{ fd int }
 
 var beforeStep = func(string) {}

@@ -395,7 +395,13 @@ health checks, BB thread routes or the device-wide budget.
 
 ## Checking a Claude Code version on your own device
 
-Decided 2026-12-15 (questions 13 and 14 below); not built yet.
+Decided 2026-12-15 (questions 13 and 14 below). The command, the device record,
+how turns count by it, and what `metered show` and `doctor` say are built and
+unreleased ([how to use it](../api-routes.md#check-the-installed-claude-code-yourself)).
+They are tested with a stand-in program, and the shared cases have passed on
+Claude Code 2.1.354; nobody has run the command itself on a real one yet. Not built: counts of their own in the JSON output and
+Studio (`turnsVersionNotChecked` includes a failure there), a hold's text that
+names the command, and a check on Linux or Windows.
 
 Looptender subtracts a resumed session's earlier total only on Claude Code
 versions its release lists. After Claude Code updates itself, a resumed metered
@@ -460,7 +466,8 @@ looptender metered check-version --remove 2.1.350   # forget a pass recorded her
 - **Where it shows.** A turn counted by a device record says so in `metered
   show`, apart from one counted by the release's list. A failure shows in
   `--list`, `metered show` and `doctor`, with the version, the date and the case
-  that failed, and a turn counted in full because of it says "counted in full,
+  that failed (`doctor` leaves it out once [the program is no longer
+  found](../api-routes.md#when-doctor-stops-naming-a-failure)), and a turn counted in full because of it says "counted in full,
   version failed the check on this device".
 - **Devices.** Looptender never copies a record to another device. **macOS only
   at first**, because the check depends on its sandbox; on Linux and Windows

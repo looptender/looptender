@@ -18,7 +18,7 @@ import (
 func TestPanelAccountOpeningSelectsOnlyThatAccount(t *testing.T) {
 	dir, rec, _ := panelServeInProcess(t, time.Hour)
 	id := strings.Repeat("a", 32)
-	address := panelOpenAddress(t, dir, rec, "a"+id)
+	address := panelOpenAddress(t, dir, rec, classicOpeningKey("a"+id))
 	target, _ := panelRedeem(t, address)
 	if !strings.HasSuffix(target, "/#/accounts/"+id) {
 		t.Fatalf("wrong account target: %q", target)
@@ -37,18 +37,21 @@ func TestPanelOpeningsLandOnStudioUnlessClassic(t *testing.T) {
 		studioOpeningKey("accounts"):           "/s/x/studio/accounts",
 		studioOpeningKey("accounts/" + id):     "/s/x/studio/accounts?account=" + id,
 		studioOpeningKey("work/l0123456789ab"): "/s/x/studio/work?loop=l0123456789ab",
-		"":                                     "/s/x/",
-		"l0123456789ab":                        "/s/x/#/loop/l0123456789ab",
-		"a" + id:                               "/s/x/#/accounts/" + id,
+		classicOpeningKey(""):                  "/s/x/",
+		classicOpeningKey("l0123456789ab"):     "/s/x/#/loop/l0123456789ab",
+		classicOpeningKey("a" + id):            "/s/x/#/accounts/" + id,
+		"":                                     "/s/x/studio/",
+		"l0123456789ab":                        "/s/x/studio/?loop=l0123456789ab",
+		"a" + id:                               "/s/x/studio/accounts?account=" + id,
 	} {
 		if !panelOpeningKeyValid(key) {
 			t.Errorf("%q refused", key)
 		}
-		if got := panelOpeningTarget("/s/x/", key); got != want {
+		if got := panelOpeningTarget("/s/x/", key, t.TempDir()); got != want {
 			t.Errorf("%q opens %q, want %q", key, got, want)
 		}
 	}
-	for _, key := range []string{studioOpenKey + "/", studioOpenKey + "/studio", studioOpenKey + "/../x", "lnothex", "studio/l0123456789ab/x", studioOpeningKey("a" + id), studioOpeningKey("accounts/x"), studioOpeningKey("Accounts"), studioOpeningKey("accounts/" + id + "/x"), studioOpeningKey("accounts/" + strings.ToUpper(id)), studioOpeningKey("accounts/a" + id), studioOpeningKey("accounts/"), studioOpeningKey("work"), studioOpeningKey("work/"), studioOpeningKey("work/x"), studioOpeningKey("work/l0123456789ab/x")} {
+	for _, key := range []string{studioOpenKey + "/", studioOpenKey + "/studio", studioOpenKey + "/../x", "lnothex", "anothex", "example", classicOpenKey + "/", classicOpeningKey("lnothex"), classicOpeningKey(studioOpenKey), classicOpeningKey("work/l0123456789ab"), classicOpeningKey("l0123456789ab/x"), "studio/l0123456789ab/x", studioOpeningKey("a" + id), studioOpeningKey("accounts/x"), studioOpeningKey("Accounts"), studioOpeningKey("accounts/" + id + "/x"), studioOpeningKey("accounts/" + strings.ToUpper(id)), studioOpeningKey("accounts/a" + id), studioOpeningKey("accounts/"), studioOpeningKey("work"), studioOpeningKey("work/"), studioOpeningKey("work/x"), studioOpeningKey("work/l0123456789ab/x")} {
 		if panelOpeningKeyValid(key) {
 			t.Errorf("%q accepted", key)
 		}
@@ -112,6 +115,9 @@ func TestNewerCLIOpensStudioOnAPanelFromAnEarlierBuild(t *testing.T) {
 		{"accounts-page panel, one account", accountsPageBuildOpeningKeyValid, one, []string{one, accounts}, accounts},
 		{"earlier panel, one account", earlierBuildOpeningKeyValid, one, []string{one, accounts, studioOpenKey}, studioOpenKey},
 		{"current panel, work", panelOpeningKeyValid, studioOpeningKey("work/l0123456789ab"), []string{studioOpeningKey("work/l0123456789ab")}, ""},
+		{"current panel, classic loop", panelOpeningKeyValid, classicOpeningKey("l0123456789ab"), []string{classicOpeningKey("l0123456789ab")}, ""},
+		{"earlier panel, classic loop", earlierBuildOpeningKeyValid, classicOpeningKey("l0123456789ab"), []string{classicOpeningKey("l0123456789ab"), "l0123456789ab"}, "l0123456789ab"},
+		{"earlier panel, classic", earlierBuildOpeningKeyValid, classicOpeningKey(""), []string{classicOpenKey, ""}, ""},
 		{"earlier panel, work", earlierBuildOpeningKeyValid, studioOpeningKey("work/l0123456789ab"), []string{studioOpeningKey("work/l0123456789ab"), studioOpeningKey("l0123456789ab")}, studioOpeningKey("l0123456789ab")},
 	} {
 		var sent []string
@@ -144,11 +150,11 @@ func TestEarlierCLIOpeningsStillWorkOnThisPanel(t *testing.T) {
 	dir, rec, _ := panelServeInProcess(t, time.Hour)
 	id := strings.Repeat("d", 32)
 	for key, want := range map[string]string{
-		"":                                "/",
+		"":                                "/studio/",
 		studioOpenKey:                     "/studio/",
 		studioOpeningKey("l0123456789ab"): "/studio/?loop=l0123456789ab",
-		"l0123456789ab":                   "/#/loop/l0123456789ab",
-		"a" + id:                          "/#/accounts/" + id,
+		"l0123456789ab":                   "/studio/?loop=l0123456789ab",
+		"a" + id:                          "/studio/accounts?account=" + id,
 	} {
 		if !earlierBuildOpeningKeyValid(key) {
 			t.Fatalf("%q is not a key an earlier CLI sends", key)
@@ -156,6 +162,11 @@ func TestEarlierCLIOpeningsStillWorkOnThisPanel(t *testing.T) {
 		target, _ := panelRedeem(t, panelOpenAddress(t, dir, rec, key))
 		if !strings.HasSuffix(target, want) {
 			t.Errorf("%q opens %q, want suffix %q", key, target, want)
+		}
+	}
+	for _, key := range []string{"example", "lnothex", "a" + id + "/x"} {
+		if address, err := panelRequestOpening(context.Background(), dir, rec, key, false); address != "" || err == nil || err.Error() != panelEarlierRefusal {
+			t.Errorf("unknown key %q: %q, %v", key, address, err)
 		}
 	}
 }

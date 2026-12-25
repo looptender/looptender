@@ -248,6 +248,17 @@ type LoopStatusItem struct {
 	CanResume      bool
 }
 
+func onDevice(device string) string {
+	if dev := sanitizeInline(device); dev != "" {
+		return " on " + dev
+	}
+	return ""
+}
+
+func NoLoopsText(device string) string {
+	return "No registered loops" + onDevice(device) + "."
+}
+
 func FormatStatusMessage(device string, items []LoopStatusItem, now time.Time) (string, *InlineKeyboardMarkup) {
 	dev := sanitizeInline(device)
 	var header string
@@ -260,7 +271,7 @@ func FormatStatusMessage(device string, items []LoopStatusItem, now time.Time) (
 		header += " | " + now.UTC().Format(time.RFC3339)
 	}
 	if len(items) == 0 {
-		return TruncateRunes(header+"\nNo registered loops on this device.", MaxMessageRunes), nil
+		return TruncateRunes(header+"\n"+NoLoopsText(dev), MaxMessageRunes), nil
 	}
 
 	var lines []string
@@ -383,6 +394,8 @@ type ResumeReview struct {
 	LastOutcome    string
 	SetBy          map[string]string
 	HasNote        bool
+
+	FreshProgressLimit string
 }
 
 const (
@@ -431,6 +444,9 @@ func FormatRestartConfirmMessage(r ResumeReview) (string, *InlineKeyboardMarkup,
 	}
 	lines := []string{fmt.Sprintf("[looptender] start again — %s", name), q, "Confirming clears every hold below; the next check decides what to send:"}
 	lines = append(lines, r.holdLines()...)
+	if r.FreshProgressLimit != "" {
+		lines = append(lines, "The time without Git progress starts over: a fresh limit of "+r.FreshProgressLimit+".")
+	}
 	if !r.ExpiresAt.IsZero() {
 		lines = append(lines, "Single-use ticket expires: "+r.ExpiresAt.UTC().Format(time.RFC3339))
 	}
@@ -489,8 +505,10 @@ func FormatResumeReviewMessage(r ResumeReview) (string, *InlineKeyboardMarkup, e
 	if r.Restarts() {
 		lines = append(lines, "It was stopped or marked finished: the next tap asks separately whether to start it again. Nothing is cleared yet.")
 		text = "Start again…"
+	} else if r.FreshProgressLimit != "" {
+		lines = append(lines, "Confirming clears these holds"+onDevice(r.Device)+", and the time without Git progress starts over: a fresh limit of "+r.FreshProgressLimit+". Other loop-wide limits are unchanged; supervision is not enabled or started.")
 	} else {
-		lines = append(lines, "Confirming clears these holds on this device. Loop-wide limits are unchanged; supervision is not enabled or started.")
+		lines = append(lines, "Confirming clears these holds"+onDevice(r.Device)+". Loop-wide limits are unchanged; supervision is not enabled or started.")
 	}
 	markup := &InlineKeyboardMarkup{
 		InlineKeyboard: [][]InlineKeyboardButton{{{

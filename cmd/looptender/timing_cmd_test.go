@@ -88,7 +88,7 @@ func TestTimingSwitchOffIsSaid(t *testing.T) {
 	if _, err := config.SetTimingSwitch(path, true, config.TimingChanger{By: "person", Caller: "person", Via: "command"}, time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
-	want := "timing: off on this device by the owner's timing switch (looptender timing on turns it back on); this loop's own setting stays on and applies again then"
+	want := "timing: off by the owner's timing switch (looptender timing on turns it back on); this loop's own setting stays on and applies again then"
 	for _, cmd := range []string{"validate", "status"} {
 		if code, out, errs := f.run(cmd); code != exitOK || !strings.Contains(out, want) || strings.Contains(out, "small paid probes") {
 			t.Fatalf("%s: %d %s %s", cmd, code, out, errs)

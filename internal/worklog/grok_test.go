@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testaccess"
 )
 
 func TestGrokBuildLookupAndRegistration(t *testing.T) {
@@ -421,13 +423,7 @@ func TestGrokBuildStreamAndBoundedStorage(t *testing.T) {
 	if _, err := store.AppendBatch(evs); err != nil {
 		t.Fatalf("AppendBatch: %v", err)
 	}
-	info, err := os.Stat(store.Path())
-	if err != nil {
-		t.Fatalf("stat events.jsonl: %v", err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("events.jsonl mode = %o, want 0600", info.Mode().Perm())
-	}
+	testaccess.Private(t, store.Path())
 	raw, err := os.ReadFile(store.Path())
 	if err != nil {
 		t.Fatalf("read events.jsonl: %v", err)

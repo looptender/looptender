@@ -26,38 +26,58 @@ type UsageLimit struct {
 	ConfigDir  string             `json:"configDir,omitempty"`
 }
 
+type usageLimitRecord struct {
+	*UsageLimit
+	Others []UsageLimit `json:"others,omitempty"`
+}
+
+func (u UsageLimit) valid() bool { return u.Target != "" && !u.ResetsAt.IsZero() }
+
 func LoadUsageLimit(stateDir string) (*UsageLimit, error) {
+	latest, _, err := LoadUsageLimits(stateDir)
+	return latest, err
+}
+
+func LoadUsageLimits(stateDir string) (latest *UsageLimit, others []UsageLimit, err error) {
 	r, err := snapshot.OpenRecord(filepath.Join(stateDir, UsageLimitFileName))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	b, err := io.ReadAll(io.LimitReader(r, maxUsageLimitBytes+1))
 	r.Close()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(b) > maxUsageLimitBytes {
-		return nil, fmt.Errorf("%s: too large", UsageLimitFileName)
+		return nil, nil, fmt.Errorf("%s: too large", UsageLimitFileName)
 	}
-	var u UsageLimit
-	if err := json.Unmarshal(b, &u); err != nil {
-		return nil, fmt.Errorf("%s: %w", UsageLimitFileName, err)
+	var rec usageLimitRecord
+	if err := json.Unmarshal(b, &rec); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", UsageLimitFileName, err)
 	}
-	return &u, nil
+	if rec.UsageLimit == nil && len(rec.Others) == 0 || rec.UsageLimit != nil && !rec.UsageLimit.valid() {
+		return nil, nil, fmt.Errorf("%s: not a usage limit record", UsageLimitFileName)
+	}
+	for _, o := range rec.Others {
+		if !o.valid() {
+			return nil, nil, fmt.Errorf("%s: not a usage limit record", UsageLimitFileName)
+		}
+	}
+	return rec.UsageLimit, rec.Others, nil
 }
 
-func SaveUsageLimit(stateDir string, u *UsageLimit) error {
+func SaveUsageLimit(stateDir string, latest *UsageLimit, others ...UsageLimit) error {
 	path := filepath.Join(stateDir, UsageLimitFileName)
-	if u == nil {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if latest == nil && len(others) == 0 {
+		if err := snapshot.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		return nil
 	}
-	b, err := json.Marshal(u)
+	b, err := json.Marshal(usageLimitRecord{latest, others})
 	if err != nil {
 		return err
 	}

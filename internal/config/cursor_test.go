@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 const cursorConfig = `version: 1
@@ -68,12 +70,13 @@ candidates:
     provider: cursor
     cursor: {transport: acp, workdir: ./project, model: example-model, env: {GROK_HOME: /home/example/grok-b}}
 `
+	acp = testpath.InText(acp, "/home")
 	fb, err := ParseFallbacks([]byte(acp))
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := fb.Candidates[0]
-	if c.Probe.Kind != "grok" || c.ProbeCLI() != "grok" || c.ProbeEnv()["GROK_HOME"] != "/home/example/grok-b" || c.ProbeWorkdir() == "" {
+	if c.Probe.Kind != "grok" || c.ProbeCLI() != "grok" || c.ProbeEnv()["GROK_HOME"] != testpath.Abs("/home/example/grok-b") || c.ProbeWorkdir() == "" {
 		t.Fatalf("%+v", c)
 	}
 	if _, err := ParseFallbacks([]byte(strings.Replace(acp, "    provider: cursor\n", "    provider: cursor\n    probe: {kind: antigravity}\n", 1))); err == nil {
@@ -215,13 +218,13 @@ func TestCursorGrokHomeIsAbsolute(t *testing.T) {
 		home string
 		ok   bool
 	}{
-		{"/home/example/grok-b", true},
+		{testpath.Abs("/home/example/grok-b"), true},
 		{"~/example/grok-b", true},
 		{"example/grok-b", false},
 		{"./grok-b", false},
 		{"", false},
 	} {
-		raw := strings.Replace(acp, "    model: example-model\n", "    model: example-model\n    env: {GROK_HOME: \""+tc.home+"\"}\n", 1)
+		raw := strings.Replace(acp, "    model: example-model\n", "    model: example-model\n    env: {GROK_HOME: '"+tc.home+"'}\n", 1)
 		if _, err := Parse([]byte(raw)); (err == nil) != tc.ok {
 			t.Errorf("%q: %v", tc.home, err)
 		}

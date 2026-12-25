@@ -8,12 +8,28 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/state"
 )
+
+func waitForLaneTurnAtCleanup(t *testing.T, stateDir, id string) {
+	t.Helper()
+	var wrappers []*os.Process
+	remove := runner.ObserveSpawnsForTest(func(p *os.Process, _ string) { wrappers = append(wrappers, p) })
+	t.Cleanup(func() {
+		remove()
+		for _, p := range wrappers {
+			_, _ = p.Wait()
+		}
+		if st, err := runner.Dir(nativelane.TurnDir(stateDir, id)).Status(); err != nil || st.Phase != runner.Finished {
+			t.Errorf("lane %s: its turn did not finish: phase %q, %d started, %v", id, st.Phase, len(wrappers), err)
+		}
+	})
+}
 
 func TestTheSupervisorPutsTheWorkingAgreementInARequestedLane(t *testing.T) {
 	w := newWorld(t, false, false)
@@ -47,6 +63,7 @@ func TestTheSupervisorPutsTheWorkingAgreementInARequestedLane(t *testing.T) {
 		}
 		return prompt.WorkingAgreement{Project: "example-app", Items: "  Merging: person (preset)\n"}
 	}
+	waitForLaneTurnAtCleanup(t, w.dir, "docs")
 	tk := &tick{ctx: context.Background(), cfg: w.cfg, loop: w.cfg.Loop, now: t0, opts: w.opts(t0)}
 	tk.startRequestedLanes(context.Background())
 	brief, err := os.ReadFile(filepath.Join(nativelane.LaneDir(w.dir, "docs"), nativelane.PromptName))

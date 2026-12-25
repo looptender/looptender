@@ -50,7 +50,7 @@ func TestStudioScheduleAddMatchesThePinnedStudioAndTheTerminal(t *testing.T) {
 		if r, err := x.routes(id); err == nil {
 			return r, nil
 		}
-		return schedule.StandardRoutes(id)
+		return scheduleCheckedRoute(id)
 	}
 
 	options := x.w.request(http.MethodGet, studioScheduleAddOptions, "", nil)

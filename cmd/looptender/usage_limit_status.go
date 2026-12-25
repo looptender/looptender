@@ -12,6 +12,7 @@ import (
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/shellline"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -61,6 +62,10 @@ var usageAccountUnknownText = map[string]string{
 }
 
 const usageLoginText = "Log BB's Claude directory in to another Claude account that has quota, then quit and reopen BB so its Claude threads restart under the new login. This moves every Claude thread BB runs, not only this loop's, and supervisors started from BB threads stop when BB quits: run them as a service first (looptender service install)."
+
+func usageLoginCommand(dir string) string {
+	return envCommand("claude auth login", shellline.Var{Name: "CLAUDE_CONFIG_DIR", Value: dir})
+}
 
 func usageArmText(provider string) string {
 	return "An armed takeover would move this work, with its lanes, to a new conversation on " + provider + " at a limit like this one. Arming it is your decision: it starts a conversation on another subscription."
@@ -121,12 +126,27 @@ func describeUsageLimit(u *state.UsageLimit, cfg *config.Config, held string, no
 		}
 		out.Actions = append(out.Actions, usageAction{Kind: "login_bb_directory",
 			Text:    usageLoginText,
-			Command: "CLAUDE_CONFIG_DIR=" + shellQuote(dir) + " claude auth login", PublicCommand: "CLAUDE_CONFIG_DIR=" + shellQuote(bbClaudeDirPlaceholder) + " claude auth login"})
+			Command: usageLoginCommand(dir), PublicCommand: usageLoginCommand(bbClaudeDirPlaceholder)})
 	}
 	if other := usageOtherProvider(out.Others, out.Provider); other != "" && !takeoverArmed(cfg) && agent.Adapter == "bb" {
 		out.Actions = append(out.Actions, usageAction{Kind: "arm_takeover",
 			Text:    usageArmText(other),
 			Command: "looptender fallbacks arm -c CONFIG", PublicCommand: "looptender fallbacks arm -c CONFIG"})
+	}
+	return out
+}
+
+type otherUsageLimit struct {
+	Target   string    `json:"target"`
+	ResetsAt time.Time `json:"resetsAt"`
+}
+
+func describeOtherUsageLimits(others []state.UsageLimit, now time.Time) []otherUsageLimit {
+	var out []otherUsageLimit
+	for _, o := range others {
+		if o.ResetsAt.After(now) {
+			out = append(out, otherUsageLimit{Target: o.Target, ResetsAt: o.ResetsAt.UTC()})
+		}
 	}
 	return out
 }
@@ -303,7 +323,7 @@ func usageLimitGlossary() *usageLimitWords {
 		},
 		AccountUnknown: usageAccountUnknownText,
 		Actions: map[string]usageActionWord{
-			"login_bb_directory": {Text: usageLoginText, Command: "CLAUDE_CONFIG_DIR=" + shellQuote(bbClaudeDirPlaceholder) + " claude auth login"},
+			"login_bb_directory": {Text: usageLoginText, Command: usageLoginCommand(bbClaudeDirPlaceholder)},
 			"arm_takeover":       {Text: usageArmText("another configured provider"), Command: "looptender fallbacks arm -c CONFIG"},
 		},
 	}

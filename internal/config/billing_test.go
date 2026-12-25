@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/looptender/looptender/internal/billing"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 const plantedKey = "example-anthropic-key-value-0000"
@@ -128,8 +129,8 @@ routes:
 		refused string
 	}{
 		{"subscription by default", route(""), ""},
-		{"metered with an account directory", route("    billing: metered\n    account_dir: /private/example/accounts/example-gateway\n"), ""},
-		{"local with an account directory", route("    billing: local\n    account_dir: /private/example/accounts/example-local\n"), ""},
+		{"metered with an account directory", route(testpath.InText("    billing: metered\n    account_dir: /private/example/accounts/example-gateway\n", "/private")), ""},
+		{"local with an account directory", route(testpath.InText("    billing: local\n    account_dir: /private/example/accounts/example-local\n", "/private")), ""},
 		{"metered without an account directory", route("    billing: metered\n"), "needs account_dir"},
 		{"unknown basis", route("    billing: prepaid\n"), "billing must be subscription, metered or local"},
 		{"metered codex", strings.Replace(route("    billing: metered\n    account_dir: /private/example/codex-home\n"), "provider: claude-code", "provider: codex", 1), "headless claude-code route"},
@@ -148,7 +149,7 @@ routes:
 }
 
 func TestResolvedRouteCarriesBilling(t *testing.T) {
-	r, err := ParseRoutes([]byte(`version: 1
+	r, err := ParseRoutes([]byte(testpath.InText(`version: 1
 routes:
   - id: never-seen-gateway
     provider: claude-code
@@ -164,7 +165,7 @@ routes:
     enter: headless
     billing: local
     account_dir: /private/example/accounts/example-local
-`))
+`, "/private")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +181,7 @@ routes:
 		t.Fatal("the local route was not resolved")
 	}
 	c := fb.Candidates[0]
-	if c.BillingBasis() != billing.Local || c.Claude.Env["CLAUDE_CONFIG_DIR"] != "/private/example/accounts/example-local" {
+	if c.BillingBasis() != billing.Local || c.Claude.Env["CLAUDE_CONFIG_DIR"] != testpath.Abs("/private/example/accounts/example-local") {
 		t.Fatalf("candidate %+v", c.Agent)
 	}
 	back, ok := RouteOf(cfg.Loop, c)

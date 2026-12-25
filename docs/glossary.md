@@ -62,8 +62,9 @@ Under preferred routes, work moves to wherever it can continue. That is delibera
 ## Naming the device
 
 - A loop is always shown with its device: `example-app · release prep` on `laptop`. This holds in status, timelines, reports and the panel, including when there is only one device, so that a report read somewhere else still says where the loop is.
-- A device is named by its own name everywhere. "This device" means the device that runs the loops the text is about, and is used only where the reader is certainly on that machine: command output in a terminal there, and the panel when it is opened on the same machine. It may follow the name, as in `laptop (this device)`; it never replaces it.
-- Text that may be read elsewhere (reports, a panel opened from another machine or a phone) never says "this device": on a phone, which is a device with the panel role only, a reader would take it to mean the phone.
+- A device is named by its own name everywhere. "This device" means the device that runs the loops the text is about, and is used only where the reader is certainly on that machine: command output in a terminal there, the macOS menu and its notifications, and the panel when it is opened on the same machine. It may follow the name, as in `laptop (this device)`; it never replaces it.
+- Text that may be read elsewhere (reports, a panel opened from another machine or a phone) never says "this device" or "this computer": on a phone, which is a device with the panel role only, a reader would take it to mean the phone. Where the name is not shown, such text says "the computer running Looptender".
+- The name is private by default. The panel shows it once a person shows identifiers, and a report carries only a label the person set, or none; the host name in an away mode notice is the exception. Local commands print it.
 
 ## Names
 

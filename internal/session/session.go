@@ -106,7 +106,7 @@ func Lookup() (dir string, exists bool, err error) {
 	}
 	info, err := os.Lstat(dir)
 	switch {
-	case errors.Is(err, os.ErrNotExist):
+	case snapshot.Missing(dir, err):
 		return dir, false, nil
 	case err != nil:
 		return "", false, &UnsafeError{Path: dir, Problem: "cannot be read"}
@@ -409,7 +409,7 @@ func Recorded(dir string, id Identity) ([]Supervisor, error) {
 
 func recorded(dir string, id Identity) ([]Supervisor, error) {
 	path := filepath.Join(dir, id.Key()+".json")
-	if _, err := snapshot.LstatRecord(path); errors.Is(err, os.ErrNotExist) {
+	if _, err := snapshot.LstatRecord(path); snapshot.Missing(path, err) {
 		return nil, nil
 	} else if err != nil {
 		return nil, fmt.Errorf("the session record of %s cannot be read", id.Describe())

@@ -64,7 +64,10 @@ The turn gets exactly one tool server, Ask's own, and nothing else:
 owner rules, as `sharedRules` (`{title, line}`), and `record` marks a record
 that names that file with `sharedRules: true`, writing its path as
 `shared/memory/RULES.md`. Ask has no tool that reads the rules themselves
-(`memory/shared`).
+(`memory/shared`). When a project's records could not be read,
+`memory_index`, `cortex_recall` and `decisions` carry
+[`unread`](studio-api.md#records-that-could-not-be-read), which says what was
+left out and why.
 
 The tools run inside the core, behind a private per-turn socket; the
 `looptender ask-tools --mcp` process the CLI starts only relays to it. The
@@ -133,7 +136,9 @@ nothing to the provider and does not move to the next route.
   nothing else leaves the device. Ask's snapshot tools read Studio's snapshot
   with identifiers withheld (so lane titles, native lane route names and the
   routes of a person's move are not sent to Ask; a move shows only whether one
-  is waiting and its outcome as a fixed sentence), and its memory tools read the default (first sorted)
+  is waiting and its outcome as a fixed sentence; unreleased, a loop's
+  [history and wake](studio-api.md#snapshot) and the lane disk total are in it,
+  as keys, counts, times and fixed sentences), and its memory tools read the default (first sorted)
   project store when multiple Cortex stores are registered.
 - Ask answers a person's local Studio session only. A panel opened by a BB
   thread or a supervised loop, and Studio pages served from a directory, get

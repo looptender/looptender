@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"errors"
 	"net/http"
 
 	"github.com/looptender/looptender/internal/remote"
@@ -73,12 +72,8 @@ func (s *remoteServer) prepareWork(w http.ResponseWriter, r *http.Request, peer 
 	}
 	prep, err := s.studio.work.prepareAction(loopKey, laneID, req)
 	if err != nil {
-		code := http.StatusBadRequest
-		if errors.Is(err, errStudioNoLane) {
-			code = http.StatusNotFound
-		}
 		s.svc.Record(remote.AuditEntry{Action: policyAction, Loop: loopKey, Device: device, Login: peer.Login, Outcome: "refused", Reason: cutRunes(err.Error(), 120)})
-		remoteRefuse(w, code, err.Error())
+		remoteRefuse(w, studioLaneErrorStatus(err, http.StatusBadRequest), err.Error())
 		return
 	}
 	token, err := panelRandom(32)

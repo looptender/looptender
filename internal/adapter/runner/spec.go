@@ -91,6 +91,7 @@ type Reading struct {
 	TurnTokens         float64
 	SessionTokens      float64
 	NoUsage            string
+	CapCrossedAtOnce   bool
 	CredentialSource   string
 	UnrecognizedShapes []adapter.UnrecognizedShape
 }
@@ -228,6 +229,7 @@ type Headless struct {
 	dir  Dir
 
 	capped           bool
+	underCheck       bool
 	turnEndedNano    int64
 	shapes           *unrecognizedShapesBox
 	credentialSource *credentialSourceBox

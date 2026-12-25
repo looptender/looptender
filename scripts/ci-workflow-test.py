@@ -1,4 +1,3 @@
-"""Regressions for native docs scope, plan-based skipping, and the race runner entry point."""
 from pathlib import Path
 import re
 import importlib.util
@@ -7,6 +6,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / '.github/workflows/checks.yml').read_text()
 WARM = (ROOT / '.github/workflows/cache-warm.yml').read_text()
+LINUX_ARM = (ROOT / '.github/workflows/linux-arm.yml').read_text()
 _spec = importlib.util.spec_from_file_location('ci_gate', ROOT / 'scripts/ci-gate.py')
 GATE = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(GATE)
@@ -59,6 +59,14 @@ WINDOWS_STUDIO_CLI = (
 )
 
 
+WINDOWS_CLAIM_AND_CORTEX = (
+    'TestAClaimEndsWithItsProcess', 'TestALeftoverHolderFileIsNotBelieved',
+    'TestWindowsProcessLiveness', 'TestWindowsUnknownClaimIsBelieved',
+    'TestCortexRegistryLockingAndConcurrency', 'TestCortexRegistryOpensWhileBeingReplaced',
+    'TestCortexRegistryReaderDoesNotBlockReplacement',
+)
+
+
 def pass_guard(names):
     return '        env:\n          CI_GO_EXPECT_PASS: |\n' + ''.join(f'            {name}\n' for name in names)
 
@@ -100,12 +108,27 @@ GO_CACHE_RESTORE = """        uses: actions/cache/restore@55cc8345863c7cc4c66a32
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
 """
-GO_CACHE_SAVE_KEY = "          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-${{ github.run_id }}\n"
+GO_CACHE_SAVE_KEY = "          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-${{ github.run_id }}\n"
+
+
+def go_pins():
+    pins = [('go.mod', version) for version in re.findall(r'^go (\S+)$', (ROOT / 'go.mod').read_text(), re.M)]
+    for path in sorted((ROOT / '.github/workflows').glob('*.yml')):
+        text = path.read_text()
+        pins += [(path.name, version) for version in re.findall(r'^\s+go-version: "?([^"\s]+)"?$', text, re.M)]
+        pins += [(path.name, version) for version in re.findall(r'go-\$\{\{ runner\.os \}\}-([0-9.]+)-', text)]
+    containerfile = (ROOT / 'packaging/container/Containerfile').read_text()
+    return pins + [('Containerfile', version) for version in re.findall(r'golang:([0-9.]+)-', containerfile)]
+
+
+def validate_go_pins(pins):
+    assert {'go.mod', 'checks.yml', 'release.yml', 'Containerfile'} <= {place for place, _ in pins}, 'missing a Go pin'
+    assert len({version for _, version in pins}) == 1, f'Go pins differ: {sorted(set(pins))}'
 
 
 def job_steps(body):
@@ -134,7 +157,7 @@ def validate_go_caches(text):
     assert len(checks_setup) == 1, 'Other checks requires one setup-go step'
     step, restore = checks_setup[0]
     assert step.splitlines()[0] == 'uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0', 'Other checks setup-go pin changed'
-    assert re.search(r'^          go-version: "1\.26\.11"$', step, re.M), 'Other checks Go version changed'
+    assert re.search(r'^          go-version: "1\.27\.5"$', step, re.M), 'Other checks Go version changed'
     assert "        if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'\n" in step, 'Other checks setup condition changed'
     assert "        if: runner.os != 'macOS' && (" in restore, 'Other checks must not restore the Go caches on macOS'
 
@@ -170,6 +193,37 @@ def validate_cache_warm(warm, checks):
     minutes = re.search(r'^        timeout-minutes: (\d+)$', save, re.M)
     assert minutes and int(minutes[1]) <= 10, 'the Go cache save needs its own step limit'
     assert GO_CACHE_RESTORE in checks, 'checks must restore what cache warming saves'
+    downloads = jobs['downloads']
+    for name, setting in (('npm', r'^          (?:node-version|cache-dependency-path): .*$'),
+                          ('previous release', r'^          (?:path: .*/rollback-archive|key: rollback-release-.*)$')):
+        wanted = set(re.findall(setting, checks, re.M))
+        assert len(wanted) == 2 and wanted == set(re.findall(setting, downloads, re.M)), f'cache warming must save the {name} cache checks restore'
+    assert '          cache: npm\n' in downloads and '        run: npm ci --no-audit --no-fund\n' in downloads, 'cache warming must fill the npm cache'
+    archive = [s.split('\n', 1)[0] for s in job_steps(downloads)][-4:]
+    assert archive == ['name: Read the pinned previous release', 'name: Restore the checked previous release archive',
+                       'name: Download the previous release if needed, and check it against the pinned checksum',
+                       'name: Save the checked previous release archive'], 'cache warming must check the previous release before saving it'
+    assert "        if: steps.archive-cache.outputs.cache-hit != 'true'\n" in downloads, 'cache warming saves the previous release only when it is missing'
+
+
+def validate_linux_arm(text):
+    trigger = text.split('\npermissions:', 1)[0].split('\non:', 1)[1]
+    assert re.fullmatch(r'\n  schedule:\n    - cron: "\d+ \d+ \* \* \d"\n  workflow_dispatch:\n', trigger), 'the Linux ARM run is weekly and by hand only'
+    assert re.findall(r'^    runs-on: (.*)$', text, re.M) == ['ubuntu-24.04-arm'] * 2, 'the Linux ARM run uses only the free hosted ARM runner'
+    assert 'actions/cache' not in text and re.findall(r'^          cache: (.*)$', text, re.M) == ['false'] * 2, 'the Linux ARM run must not use the Go caches of the pull request checks'
+    assert 'write' not in re.findall(r'^ +[a-z-]+: (read|write)$', text, re.M), 'the Linux ARM run grants no write permission'
+    assert 'continue-on-error' not in text, 'a Linux ARM failure cannot be optional'
+    assert '        suite: [command, packages, scenario]\n' in text and '      fail-fast: false\n' in text, 'the Linux ARM run must keep every share of the tests'
+    assert text.count('test "$(uname -m)" = aarch64\n') == 2 and 'GOARCH=arm64$' in text, 'the Linux ARM run must prove it is native'
+    for command in (
+            'cat "$RUNNER_TEMP"/{command,scenario,packages}.txt | sort | diff - <(sort "$RUNNER_TEMP/all.txt")\n',
+            'xargs python3 scripts/ci-go-test-ran.py go test -v -count=1 -timeout=30m < "$RUNNER_TEMP/$SUITE.txt" | tee',
+            'python3 scripts/smoke-release.py "${{ steps.archives.outputs.binary }}"\n',
+            'python3 -B scripts/smoke-memory-package.py "${{ steps.archives.outputs.binary }}" --archives dist\n',
+            'python3 -u scripts/smoke-recovery.py "${{ steps.archives.outputs.binary }}" --include-cursor\n'):
+        assert text.count(command) == 1, f'the Linux ARM run must keep: {command.strip()}'
+    piped = [step for step in job_steps(text) if '| tee' in step]
+    assert piped and all('        shell: bash\n' in step for step in piped), 'a piped step needs bash so a failure is not lost'
 
 
 def validate_continue_on_error(text):
@@ -258,6 +312,11 @@ def validate(text):
             selected = [step for step in steps if command in step.splitlines()]
             assert len(selected) == 1, 'missing or duplicate Windows Studio CLI selection'
             assert pass_guard(WINDOWS_STUDIO_CLI) + command in selected[0], 'missing Windows Studio CLI guard'
+            selector = '^(' + '|'.join(WINDOWS_CLAIM_AND_CORTEX) + ')$'
+            command = f"        run: python scripts/ci-go-test-ran.py go test -v ./internal/session ./cmd/looptender -run '{selector}' -count=1"
+            selected = [step for step in steps if command in step.splitlines()]
+            assert len(selected) == 1, 'missing or duplicate Windows claim and cortex init selection'
+            assert pass_guard(WINDOWS_CLAIM_AND_CORTEX) + command in selected[0], 'missing Windows claim and cortex init guard'
         if job == 'windows-processes':
             validate_windows_scenarios(steps)
         native = [step for step in steps if re.search(r'go (test|vet) ', step)]
@@ -279,6 +338,9 @@ def validate(text):
     assert gate and 'if: ${{ !cancelled() }}' in gate[1], 'the required name must gate on every job'
     assert 'fail-fast: false' in gate[1], 'a failing gate must not cancel the other'
     assert 'Build and test (${{ matrix.os }})' in gate[1], 'branch protection requires this name'
+    systems = re.search(r'^        os: \[([^\]]+)\]$', gate[1], re.M)
+    assert systems and GATE.GATES == tuple(f'Build and test ({system})' for system in systems[1].split(', ')), 'ci-gate.py GATES must be the names of the gate jobs'
+    assert f'    name: {GATE.PLAN}\n' in dict(workflow_jobs(text))['plan'], 'ci-gate.py PLAN must be the name of the plan job'
     assert not re.search(r'^        run: go test -race ./cmd/looptender -run', text, re.M), 'unwrapped go test -race -run is not allowed'
     jobs = set(re.findall(r'^  ([a-z][a-z-]*):\n', text.split('\njobs:\n', 1)[1], re.M)) - {'go'}
     needs = re.search(r'^    needs: \[([a-z, -]+)\]$', gate[1], re.M)
@@ -331,7 +393,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_go_caches_restore_only_and_mutations(self):
         validate_go_caches(WORKFLOW)
-        restore_key = "          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}\n"
+        restore_key = "          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}\n"
         macos_guard = "        if: runner.os != 'macOS' && (steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04')\n        uses: actions/cache/restore@"
         mutations = (
             ('setup-go-saves', WORKFLOW.replace('          cache: false\n', '          cache: true\n', 1), 'must not save its own Go cache'),
@@ -343,6 +405,15 @@ class WorkflowTests(unittest.TestCase):
         for name, changed, reason in mutations:
             with self.subTest(mutation=name), self.assertRaisesRegex(AssertionError, reason):
                 validate_go_caches(changed)
+
+    def test_every_go_pin_matches_go_mod(self):
+        pins = go_pins()
+        validate_go_pins(pins)
+        self.assertGreaterEqual(len(pins), 13)
+        for index, (place, version) in enumerate(pins):
+            changed = pins[:index] + [(place, '1.0.0')] + pins[index + 1:]
+            with self.subTest(place=place, index=index), self.assertRaisesRegex(AssertionError, 'Go pins differ'):
+                validate_go_pins(changed)
 
     def test_cache_warm_saves_what_checks_restore(self):
         validate_cache_warm(WARM, WORKFLOW)
@@ -358,10 +429,35 @@ class WorkflowTests(unittest.TestCase):
                 ('go-extra', WARM.replace('      actions: write\n', '      actions: write\n      pull-requests: write\n', 1), 'needs only actions: write'),
                 ('key', WARM.replace(save_key, '${{ github.sha }}', 1), 'save under the key checks restore'),
                 ('fatal', WARM.replace('        continue-on-error: true\n', '', 1), 'cannot fail cache warming'),
+                ('npm-node', WARM.replace('node-version: "22"', 'node-version: "24"', 1), 'must save the npm cache checks restore'),
+                ('npm-empty', WARM.replace('run: npm ci --no-audit --no-fund', 'run: true', 1), 'must fill the npm cache'),
+                ('archive-key', WARM.replace('key: rollback-release-', 'key: previous-release-'), 'must save the previous release cache checks restore'),
+                ('archive-unchecked', WARM.replace('      - name: Download the previous release if needed, and check it against the pinned checksum\n', '      - name: Download nothing\n', 1), 'must check the previous release before saving it'),
                 ('unbounded', WARM.replace('        timeout-minutes: 10\n', '        timeout-minutes: 30\n', 1), 'its own step limit'),
                 ('swift-key', WARM.replace("integrations/macos/Tests/**') }}\n          restore-keys", "integrations/macos/Tests/**', 'go.sum') }}\n          restore-keys", 1), 'build the Swift cache checks restore')):
             with self.subTest(mutation=name), self.assertRaisesRegex(AssertionError, reason):
                 validate_cache_warm(changed, WORKFLOW)
+
+    def test_linux_arm_run_and_mutations(self):
+        validate_linux_arm(LINUX_ARM)
+        validate_time_limit_notes(LINUX_ARM)
+        for name, old, new, reason in (
+                ('pull-request', '  workflow_dispatch:\n', '  workflow_dispatch:\n  pull_request:\n', 'weekly and by hand'),
+                ('daily', '* * 0"', '* * *"', 'weekly and by hand'),
+                ('other-runner', 'runs-on: ubuntu-24.04-arm', 'runs-on: ubuntu-24.04', 'free hosted ARM runner'),
+                ('shared-cache', 'cache: false', 'cache: true', 'must not use the Go caches'),
+                ('write', 'actions: read', 'actions: write', 'no write permission'),
+                ('optional', '    timeout-minutes: 45\n', '    timeout-minutes: 45\n    continue-on-error: true\n', 'cannot be optional'),
+                ('not-native', 'test "$(uname -m)" = aarch64', 'uname -m', 'prove it is native'),
+                ('no-scenarios', 'packages, scenario]', 'packages]', 'every share'),
+                ('narrowed', '-timeout=30m <', "-timeout=30m -run '^TestScenarioFirstLoop$' <", 'must keep'),
+                ('no-recovery', 'scripts/smoke-recovery.py', 'scripts/smoke-recovery-test.py', 'must keep'),
+                ('lost-failure', '        shell: bash\n        env:\n          SUITE', '        env:\n          SUITE', 'needs bash')):
+            changed = LINUX_ARM.replace(old, new, 1)
+            with self.subTest(mutation=name):
+                self.assertNotEqual(changed, LINUX_ARM)
+                with self.assertRaisesRegex(AssertionError, reason):
+                    validate_linux_arm(changed)
 
     def test_only_cache_saves_continue_on_error(self):
         validate_continue_on_error(WORKFLOW)
@@ -372,7 +468,7 @@ class WorkflowTests(unittest.TestCase):
             validate_continue_on_error(WORKFLOW.replace(step, step + '        continue-on-error: true\n', 1))
 
     def test_every_windows_scenario_guard_is_required(self):
-        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS) + 1)
+        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS) + 2)
         for names in WINDOWS_SCENARIOS.values():
             guard = pass_guard(names)
             with self.subTest(name=names[0]), self.assertRaisesRegex(AssertionError, 'missing Windows scenario guard'):
@@ -383,6 +479,12 @@ class WorkflowTests(unittest.TestCase):
             validate(WORKFLOW.replace('|TestStudioCLIWindowsUnsupported', '', 1))
         with self.assertRaisesRegex(AssertionError, 'missing Windows Studio CLI guard'):
             validate(WORKFLOW.replace(pass_guard(WINDOWS_STUDIO_CLI), '', 1))
+
+    def test_windows_claim_and_cortex_init_requires_all_passes(self):
+        with self.assertRaisesRegex(AssertionError, 'missing or duplicate Windows claim and cortex init selection'):
+            validate(WORKFLOW.replace('|TestCortexRegistryLockingAndConcurrency', '', 1))
+        with self.assertRaisesRegex(AssertionError, 'missing Windows claim and cortex init guard'):
+            validate(WORKFLOW.replace(pass_guard(WINDOWS_CLAIM_AND_CORTEX), '', 1))
 
     def test_windows_lifecycle_selector_cannot_drop_a_journey(self):
         with self.assertRaisesRegex(AssertionError, 'missing or duplicate Windows scenario selection'):
@@ -474,6 +576,8 @@ class WorkflowTests(unittest.TestCase):
     def test_a_gate_that_forgets_a_job_or_tolerates_failure_is_rejected(self):
         for old, new in (('run: python3 scripts/ci-gate.py', 'run: true'),
                          ('if: ${{ !cancelled() }}', ''),
+                         ('os: [ubuntu-24.04, macos-15]', 'os: [ubuntu-24.04, macos-16]'),
+                         ('name: Plan the run', 'name: Plan'),
                          ('fail-fast: false\n      matrix:\n        os: [ubuntu-24.04, macos-15]', 'matrix:\n        os: [ubuntu-24.04, macos-15]')):
             with self.subTest(old=old), self.assertRaises(AssertionError):
                 validate(WORKFLOW.replace(old, new, 1))

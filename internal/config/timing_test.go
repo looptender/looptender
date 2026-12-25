@@ -75,7 +75,7 @@ func TestTimingSummaryWords(t *testing.T) {
 	if s.Cost != want {
 		t.Errorf("cost:\n got  %q\n want %q", s.Cost, want)
 	}
-	if len(s.Warnings) != 1 || s.Warnings[0] != "timing: readings come from this computer's CLI sign-in, which may not be the account BB uses for this thread" {
+	if len(s.Warnings) != 1 || s.Warnings[0] != "timing: readings come from the CLI sign-in on the computer running Looptender, which may not be the account BB uses for this thread" {
 		t.Errorf("warnings: %q", s.Warnings)
 	}
 	cfg.Loop.Probe.Model = ""
@@ -197,7 +197,7 @@ func TestTimingStepsNeedTheLoopsOwnBBThread(t *testing.T) {
 }
 
 func TestTimingStepsWithChangingStandardRoutes(t *testing.T) {
-	list := standardList
+	list := nativePaths(standardList)
 	path := writeRoutes(t, list)
 	body := bbLoop + "  timing:\n    enabled: true\n    windows: [seven_day]\n    steps: [primary]\n"
 	p := loopFile(t, body)

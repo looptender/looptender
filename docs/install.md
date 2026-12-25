@@ -8,11 +8,15 @@ How to install a release or a development build, and which name the executable h
 
 **Upgrading an existing installation?** Only v0.4.0 supports a direct upgrade to v0.5.0. Follow the [upgrade instructions](releases/v0.5.0.md#upgrading-from-v040) to stop supervision and back up your loops and accounts before replacing the executable. Saved state moves one way. For older releases, follow the [v0.4.0 upgrade notes](releases/v0.4.0.md#upgrading-from-v030) first.
 
+### macOS version
+
+v0.5.0 runs on macOS 12 or newer. The next release needs **macOS 13 or newer**, and so do current builds of `main`: they are built with Go 1.27, which no longer supports macOS 12. The menu app already needs macOS 13. On macOS 12, stay on v0.5.0.
+
 ### Release archive
 
 1. Download the archive for your platform (macOS, Linux or Windows) and `checksums.txt` from the [v0.5.0 release](https://github.com/looptender/looptender/releases/tag/v0.5.0).
 2. [Verify the SHA-256 checksum](releases/v0.5.0.md#unsigned-archives-and-the-checksum) before unpacking. The archives are unsigned and not notarized.
-3. Unpack the archive and put its executable on your `PATH`. Check that `keepgoing version` prints `v0.5.0`. Use `keepgoing` (`keepgoing.exe` on Windows) in place of `looptender` in the examples.
+3. Unpack the archive and put its executable on your `PATH`. Check that `keepgoing version` prints `v0.5.0`. Use `keepgoing` (`keepgoing.exe` on Windows) in place of `looptender` in the examples. On Windows, read [who can open Looptender's files, and what is not supported](windows.md).
 
 The [package verification record](release-verification.md) identifies the paths tested. Some platforms still lack a native installation walkthrough.
 
@@ -22,7 +26,7 @@ The [package verification record](release-verification.md) identifies the paths 
 go install github.com/looptender/looptender/cmd/looptender@v0.5.0
 ```
 
-The Go command above installs the released v0.5.0 source as `looptender`; `@main` installs the current source the same way, and `@latest` selects the newest tagged release. v0.3.0 and later declare the module path `github.com/looptender/looptender`; v0.2.0 and earlier declared `github.com/connorburgess/keepgoing-agents`, which this command does not install.
+The Go command above installs the released v0.5.0 source as `looptender`; `@main` installs the current source the same way but needs Go 1.27.5 or newer, and `@latest` selects the newest tagged release. v0.3.0 and later declare the module path `github.com/looptender/looptender`; v0.2.0 and earlier declared `github.com/connorburgess/keepgoing-agents`, which this command does not install.
 
 **Before using `@main` with existing loops**, stop supervision and back up
 each loop’s state directory and the accounts directory. Unreleased Core
@@ -55,7 +59,7 @@ The [Homebrew formula](https://github.com/looptender/homebrew-tap) installs a pr
 The following installers, recipes and manifest generators live on `main` ahead of `v0.5.0`. None of them are live-verified on native release installs yet; treat them as source-only previews until their native install checks pass.
 
 - [POSIX release installer (`scripts/install.sh`)](../scripts/install.sh) — checksum-verifying POSIX release installer; offline loopback fixtures are verified on Ubuntu Linux and macOS in CI, while live GitHub release URL download remains unverified.
-- [Multi-architecture container recipe (`packaging/container/README.md`)](../packaging/container/README.md) — non-root `linux/amd64` and `linux/arm64` container recipe with `tini` init; static and entrypoint tests are verified on Ubuntu Linux CI, while live `docker buildx` builds and container runtime execution remain unverified.
+- [Multi-architecture container recipe (`packaging/container/README.md`)](../packaging/container/README.md) — non-root `linux/amd64` and `linux/arm64` container recipe with `tini` init; built and run in CI on both architectures with a stand-in agent and no network. No image is published; a machine restart and a real provider remain unverified.
 - [Windows Scoop and Winget manifest generator (`packaging/windows/README.md`)](../packaging/windows/README.md) — renders checksum-pinned Scoop `looptender.json` and Winget `1.6.0` manifests; offline unit-tested only, while native Windows `scoop` and `winget` installs remain unverified.
 - [Linux `.deb` and `.rpm` packaging (`packaging/linux/README.md`)](../packaging/linux/README.md) — reproducible `.deb` builder and `.rpm` `.spec` generator with no service-enabling maintainer scripts; offline unit-tested only, while native `dpkg`/`apt` and `rpmbuild`/`dnf` installs remain unverified.
 

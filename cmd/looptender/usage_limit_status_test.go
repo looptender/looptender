@@ -61,13 +61,13 @@ func TestUsageLimitSaysWhatIsLimitedAndWhatToDo(t *testing.T) {
 	if len(st.Others) != 1 || st.Others[0].Label != "Example Codex" || st.Others[0].SameProvider || st.Others[0].Quota == "" {
 		t.Fatalf("others %+v", st.Others)
 	}
-	if len(st.Actions) != 2 || st.Actions[0].Kind != "login_bb_directory" || st.Actions[0].Command != "CLAUDE_CONFIG_DIR="+claudeDir+" claude auth login" ||
+	if len(st.Actions) != 2 || st.Actions[0].Kind != "login_bb_directory" || st.Actions[0].Command != printedForTest("CLAUDE_CONFIG_DIR", claudeDir, "claude auth login") ||
 		st.Actions[1].Kind != "arm_takeover" || !strings.Contains(st.Actions[1].Text, "codex") || st.Actions[1].Command != "looptender fallbacks arm -c CONFIG" {
 		t.Fatalf("actions %+v", st.Actions)
 	}
 	pub := st.public()
 	raw, _ := json.Marshal(pub)
-	if strings.Contains(string(raw), claudeDir) || strings.Contains(string(raw), "Example") || strings.Contains(string(raw), `"others"`) || pub.Account.Handle != st.Account.Handle || pub.Actions[0].Command != "CLAUDE_CONFIG_DIR='<BB'\\''s Claude directory>' claude auth login" {
+	if strings.Contains(string(raw), filepath.Base(claudeDir)) || strings.Contains(string(raw), "Example") || strings.Contains(string(raw), `"others"`) || pub.Account.Handle != st.Account.Handle || pub.Actions[0].Command != printedForTest("CLAUDE_CONFIG_DIR", "<BB's Claude directory>", "claude auth login") {
 		t.Fatalf("public form carries a path or the wrong command: %s", raw)
 	}
 	catalog, err := accounts.Load(catalogDir)
@@ -138,5 +138,27 @@ func TestUsageLimitReadsTheCatalogOncePerRead(t *testing.T) {
 	describeUsageLimit(u, cfg, "", dockNow.Add(time.Minute))
 	if n := usageCatalogReads - before; n != 2 {
 		t.Fatalf("%d catalog reads for two reads", n)
+	}
+}
+
+func TestStatusNamesAnotherRoutesLimitAndNothingElseReadsItAsTheLoops(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	env := newStudioWorkTestEnv(t, "claude-opus-5-5", "high", 2, 6)
+	reset := now.Add(26 * time.Hour)
+	if err := state.SaveUsageLimit(env.entry.StateDir, nil,
+		state.UsageLimit{Target: "example-b", Provider: "claude-code", ResetsAt: reset, ObservedAt: now},
+		state.UsageLimit{Target: "route-past-reset", Provider: "codex", ResetsAt: now.Add(-time.Hour), ObservedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := runCLIForCortexInitTest("status", "-c", env.entry.ConfigPath)
+	if code != exitOK || !strings.Contains(out, "usage limit on another route: example-b, resets "+reset.Format(time.RFC3339)) || strings.Contains(out, "route-past-reset") || strings.Contains(out, "usage limit: ") {
+		t.Fatalf("status: %d\n%s%s", code, out, errs)
+	}
+	cfg, err := config.Load(env.entry.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u, err := state.LoadUsageLimit(env.entry.StateDir); err != nil || describeUsageLimit(u, cfg, "", now) != nil {
+		t.Fatalf("shown as the loop's limit: %+v %v", u, err)
 	}
 }

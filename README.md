@@ -24,13 +24,13 @@ Give your agent a task and a way to check the result. If the session goes idle h
 
 ## Install
 
-**macOS, Linux and Windows** · Download your platform’s archive and `checksums.txt` from the [v0.5.0 release](https://github.com/looptender/looptender/releases/tag/v0.5.0). [Verify the SHA-256 checksum](docs/releases/v0.5.0.md#unsigned-archives-and-the-checksum) before unpacking. The archives are unsigned and not notarized.
+**macOS, Linux and Windows** · Download your platform’s archive and `checksums.txt` from the [v0.5.0 release](https://github.com/looptender/looptender/releases/tag/v0.5.0). [Verify the SHA-256 checksum](docs/releases/v0.5.0.md#unsigned-archives-and-the-checksum) before unpacking. The archives are unsigned and not notarized. v0.5.0 runs on macOS 12 or newer; the next release needs macOS 13 or newer, as builds of `main` already do.
 
 If you’re [upgrading from v0.4.0](docs/releases/v0.5.0.md#upgrading-from-v040), stop supervision and back up your loops and accounts first.
 
 Put the unpacked executable on your `PATH`. Run `keepgoing version` to check for `v0.5.0`. Use `keepgoing` (`keepgoing.exe` on Windows) in place of `looptender` in the quick start.
 
-**Go 1.26.6 or newer** · Build the same release as `looptender`. Go builds report `dev`.
+**Go 1.26.6 or newer** (1.27.5 for `@main`) · Build the same release as `looptender`. Go builds report `dev`.
 
 ```sh
 go install github.com/looptender/looptender/cmd/looptender@v0.5.0
@@ -45,7 +45,7 @@ looptender version
 
 [Installation guide](docs/install.md) · [BB plugin](integrations/bb-plugin-keepgoing/README.md#install) · [Upgrades and rollback](docs/operations.md#upgrading-and-rolling-back)
 
-On `main` (ahead of `v0.5.0`, offline-tested only): `scripts/install.sh` provides a checksum-verifying POSIX release installer, and [packaging/container/README.md](packaging/container/README.md) documents the non-root multi-architecture (`linux/amd64`, `linux/arm64`) container recipe with `tini` init. Live GitHub release downloads and native `docker buildx`/container runtime execution remain unverified.
+On `main` (ahead of `v0.5.0`): `scripts/install.sh` provides a checksum-verifying POSIX release installer, and [packaging/container/README.md](packaging/container/README.md) documents the non-root multi-architecture (`linux/amd64`, `linux/arm64`) container recipe with `tini` init. The installer is tested offline only, so live GitHub release downloads remain unverified. The container is built and run in CI with a stand-in agent; no image is published, and a machine restart and a real provider remain unverified.
 
 ## Quick start
 
@@ -57,7 +57,7 @@ looptender init
 
 1. **Describe the goal.** Give the loop a name, a task and a way to verify it. For example, “Find the broken links in the guide, fix them and run the link checker.”
 2. **Choose the agent.** For BB, run `bb status` in the thread to find its ID. In v0.5.0, also enter the thread's provider label. Setup writes a disabled configuration outside the checkout. Nothing starts yet.
-3. **Check the setup.** Review the task and configuration, then run the `doctor` command that setup prints. Fix any errors and read the warnings before you continue.
+3. **Check the setup.** Review the task and configuration, then run the `doctor` command that setup prints. Fix any errors and read the warnings before you continue. A new Claude Code or Codex loop may need [permission to edit files](docs/setup.md#let-a-headless-agent-edit-files).
 4. **Start supervision.** Run the printed `start --foreground` command. Keep the quotes around the configuration path, especially on macOS.
 
 In a second terminal, check your loop with `looptender status -c "/path/to/looptender.yaml"` using the path from setup. On macOS and Linux, `looptender panel` (and `looptender studio` on `main`) opens **Looptender Studio**. On Windows, use `looptender dock` for the read-only view.
@@ -145,7 +145,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 | I want to… | Read |
 | --- | --- |
 | Understand a loop | [Tour](docs/overview.md) · [Glossary](docs/glossary.md) · [Architecture](docs/architecture.md) |
-| Run unattended | [Configuration](docs/configuration.md) · [Services](docs/services.md) · [Schedules](docs/schedules.md) · [Diagnostics](docs/diagnostics.md) · [Headless sign-in](docs/headless-signin.md) |
+| Run unattended | [Configuration](docs/configuration.md) · [Agent in a smolvm machine](docs/smolvm.md) · [Services](docs/services.md) · [Schedules](docs/schedules.md) · [Diagnostics](docs/diagnostics.md) · [Headless sign-in](docs/headless-signin.md) |
 | Choose where work runs | [Accounts](docs/accounts.md) · [Routes](docs/fallbacks.md) · [Accounts, plans and provider terms](docs/accounts-and-provider-terms.md) |
 | Coordinate a project | [One loop vs. a fleet](docs/fleet.md) · [Goals](docs/goals.md) · [Lanes](docs/coordinating-lanes.md) · [Project memory](docs/project-work.md) · [Shared engineering workflow](integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md) |
 | Use Studio | [Panel](docs/dock.md) · [Ask](docs/ask.md) · [Studio API](docs/studio-api.md) |

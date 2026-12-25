@@ -9,6 +9,7 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/textfile"
 )
@@ -132,7 +133,7 @@ func historicalPermission(cfg *config.Config, displayedSession string) string {
 	}
 	var observed bool
 	path := before[0]
-	initial, err := os.Lstat(path)
+	initial, err := snapshot.Lstat(path)
 	if !os.IsNotExist(err) {
 		if err != nil {
 			return "unavailable"
@@ -146,7 +147,7 @@ func historicalPermission(cfg *config.Config, displayedSession string) string {
 	if !ok || !slices.Equal(before, after) {
 		return "unavailable"
 	}
-	final, err := os.Lstat(path)
+	final, err := snapshot.Lstat(path)
 	if initial == nil {
 		if !os.IsNotExist(err) {
 			return "unavailable"

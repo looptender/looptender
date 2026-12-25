@@ -82,7 +82,7 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   end time (with the day, as in "Tue 15 Dec 09:00", when the end falls on
   another day, and "until you're back, at most until" the ceiling when no end
   was set), a count of loops and the device label (on Telegram, the pairing's
-  label, "this computer" unless you set one); no project or loop name and no
+  label, "the computer running Looptender" unless you set one); no project or loop name and no
   away id leave the device. Slack, Discord, ntfy and Pushover get the same
   text as a `Summary:` line under their usual loop, device and event lines. Generic webhooks and Sessionpipe get nothing and do
   not count as a channel. A notice is reported as accepted by the channel,
@@ -373,11 +373,27 @@ Allow may cover the rest of this agent's turn in BB.
   not list its prompts. `away status --json`, `away summary --json` and the
   [Studio API](studio-api.md#permission-notices-that-did-not-arrive) have them
   as `permissionNotices`; the summary and the API list at most 50.
-  A notice that is not sent again also counts in `forwardsFailed`, which
-  Studio's away summary shows under Telegram. Studio's page does not show the
-  other cases yet; the loop itself is under Needs you once a check sees the
-  prompt. The last known state stays in an absence's summary after it ends, and
+  Studio's away summary lists them under **Permission notices**, by the loop's
+  title, with the loop name in the note. A notice that is not sent again also
+  counts in `forwardsFailed`, which Studio shows under Telegram. The loop itself
+  is under Needs you once a check sees the prompt. The last known state stays in an absence's summary after it ends, and
   a notice still to be sent again then counts as not sent again.
+- **When the records cannot be read** (unreleased). Looptender never reads
+  damage as "nothing asked" or "nothing answered", and leaves the bytes as they
+  are.
+  - `permissions.jsonl` is damaged when it is empty, or when a line cannot be
+    read and does not clearly belong to another absence. The phone then answers
+    no prompt, because an earlier answer may be on the damaged line, and no
+    notice is sent. Entries of a kind only a later build writes are skipped
+    and are not damage.
+  - `permission-gaps.json` only says which prompts have not reached you.
+    Prompts are still sent and answered while it is damaged.
+  - The check warns and names the file, and `away status` and `away summary`
+    say a prompt may be waiting.
+  - **To clear either,** answer the waiting prompts in BB, then move the file
+    out of the `away` folder. Moving `permissions.jsonl` forgets the answers
+    and the count of prompts for this absence: a prompt still waiting in BB is
+    sent again, and buttons on older notices answer nothing.
 - **Time.** One check reads at most 5 prompts and spends at most 30 seconds,
   the last 10 kept for sending. It sends each notice before it reads the next
   prompt, so slow BB calls delay later prompts and not all of them. A prompt

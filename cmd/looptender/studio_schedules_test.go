@@ -638,8 +638,8 @@ func TestStudioSchedulesCommandJobShowsAndOnlyDisables(t *testing.T) {
 }
 
 func TestStudioScheduleEnableSaysWhetherAnExecutorRuns(t *testing.T) {
-	const neverRan = "No schedule executor has ever run on this device, so no schedule runs, even when enabled. Start one in your own terminal and keep it running: looptender schedule daemon."
-	const notRunning = "No schedule executor is running on this device, so no schedule runs, even when enabled. Start one in your own terminal and keep it running: looptender schedule daemon."
+	const neverRan = "No schedule executor has ever run on the computer running Looptender, so no schedule runs, even when enabled. Start one in a terminal there and keep it running: looptender schedule daemon."
+	const notRunning = "No schedule executor is running on the computer running Looptender, so no schedule runs, even when enabled. Start one in a terminal there and keep it running: looptender schedule daemon."
 	const maybeBusy = "If none is running, no schedule runs until you start one: looptender schedule daemon."
 	for _, tc := range []struct {
 		name            string

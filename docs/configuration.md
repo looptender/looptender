@@ -140,6 +140,8 @@ and recurring all-loop consumption remain separate acceptance work.
 
 ## process
 
+For an agent inside a virtual machine, [Run an agent inside a smolvm machine](smolvm.md) has a worked setup with status, send and stop scripts.
+
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `status_command` | required | argv. Prints a JSON status object on stdout. |
@@ -149,13 +151,22 @@ and recurring all-loop consumption remain separate acceptance work.
 | `env` | none | Extra environment variables for all three commands. |
 | `timeout` | `20s` | Per command. |
 
+On Windows, a command can be a batch file (`.bat` or `.cmd`), in a folder whose
+name has spaces or characters such as `,` and `&`. `&`, `|` and `%` in an argument
+start no second command and are not replaced. A program the batch file calls with
+`%*` at the end of the line receives each argument exactly as you wrote it. Inside
+the batch file itself, `%~1` is right for an argument without a double quote. A
+command with a line break or another control character in an argument, or longer
+than 8,191 characters once quoted, is refused with an error, because `cmd.exe`
+cannot take it. `cmd.exe` runs without its `AutoRun` command.
+
 The status object looks like this:
 
 ```json
 {"state": "idle", "errorClass": "rate_limit", "queued": 0, "background": 0, "gone": false, "awaitingInput": false}
 ```
 
-`state` is one of `active`, `idle`, `error`, `stopping`, or `pending`. Common synonyms are accepted too: `running`, `busy`, and `working` mean active, `completed`, `done`, and `waiting` mean idle, `failed` means error, and `queued` and `starting` mean pending. Anything else is `unknown`. `awaitingInput: true` means the session is blocked on a person, and nothing is sent to it. `errorClass` is read only when the state is `error`. It may be a class name or a well-known code such as `429`. Stderr is never captured.
+`state` is one of `active`, `idle`, `error`, `stopping`, or `pending`. Common synonyms are accepted too: `running`, `busy`, and `working` mean active, `completed`, `done`, and `waiting` mean idle, `failed` means error, and `queued` and `starting` mean pending. While it reads `pending` nothing is sent, and `status` and `doctor` show [for how long](operations.md#when-the-agent-stays-pending) (unreleased). Anything else is `unknown`: nothing is sent, the check is counted as one that could not read the agent, and an outage of 15 minutes or more [is reported](operations.md#when-the-agent-cannot-be-read) (unreleased). `awaitingInput: true` means the session is blocked on a person, and nothing is sent to it. `errorClass` is read only when the state is `error`. It may be a class name or a well-known code such as `429`. Stderr is never captured.
 
 ### When the status command fails
 
@@ -172,7 +183,7 @@ The second row covers no output, text, an object without a recognised `state`, a
 
 The second row is unreleased. Through v0.5.0 such an exit was an error of class `unknown`, so looptender re-prompted an agent that might still be working and then held the loop for a person. If your status command uses a bare exit code to say that the agent failed, map the code to keep that: `exit_codes: {1: unknown}`.
 
-While the read keeps failing, `status` prints `failed checks: N in a row since <time>`, `doctor` warns with `supervisor.failed_checks`, Studio and the menu show the loop's checks as failing, and every failed check sends one `error` report if the loop has a `report` section that includes `error`. Nothing sets a hold or escalates after a number of failures. See [exit codes for external schedulers](operations.md#exit-codes-for-external-schedulers).
+While the read keeps failing, `status` prints `failed checks: N in a row since <time>`, `doctor` warns with `supervisor.failed_checks`, Studio and the menu show the loop's checks as failing, and a loop whose `report` section includes `error` gets [one report per outage](operations.md#when-the-agent-cannot-be-read), not one per check. Nothing sets a hold or escalates after a number of failures. See [exit codes for external schedulers](operations.md#exit-codes-for-external-schedulers).
 
 ## claude
 
@@ -182,8 +193,8 @@ looptender runs `claude -p --output-format json` itself, one turn per send. Each
 | --- | --- | --- |
 | `workdir` | required | Where the agent runs. |
 | `cli` | `claude` | Path to the executable. |
-| `model`, `effort`, `permission_mode` | none | Passed through as flags. |
-| `max_budget_usd` | none | Passed as `--max-budget-usd`. |
+| `model`, `effort`, `permission_mode` | none | Passed through as flags. A `CLAUDE_CODE_EFFORT_LEVEL` variable in the supervisor's environment or in `env` [overrides `effort`](routes.md). |
+| `max_budget_usd` | none | Passed as `--max-budget-usd`: a cap on each turn, not on the loop. [What happens when a turn reaches it](operations.md#a-turn-stopped-by-its-spending-cap). |
 | `extra_args` | none | Appended as is. A native lane on this route gets them exactly as configured. Unreleased: with `loop.lanes_own_folders_only: true`, the lane drops every `--add-dir` here and narrows the two wildcard lane-handoff `Edit` rules to its own folder. |
 | `env` | none | Environment overrides for fresh and resumed turns, inherited by probes. For separate accounts, set `CLAUDE_CONFIG_DIR` (Claude) or `CODEX_HOME` (Codex). Values are literal; use absolute paths. A key-shaped name is refused (see below). |
 
@@ -202,7 +213,7 @@ looptender runs `codex exec --json` itself, one turn per send. Later turns resum
 | `model` | none | Passed as `-m`. |
 | `sandbox` | none | Passed as `-s` on the first turn, and as a `sandbox_mode` override on resumed turns. |
 | `skip_git_repo_check` | `false` | Passes `--skip-git-repo-check`. |
-| `writable_roots` | none | Unreleased. Up to 16 absolute folders, passed on every turn as `-c sandbox_workspace_write.writable_roots=[...]`. Needs `sandbox: workspace-write`. A `-c` value may replace a list kept in Codex's own `config.toml`. Not given to a native lane started on this route. |
+| `writable_roots` | none | Unreleased. The loop's [request folder](native-lanes.md#the-request-folder-of-a-codex-loop-unreleased) is added to new sessions without being listed here. Up to 16 absolute folders, passed on every turn as `-c sandbox_workspace_write.writable_roots=[...]`. Needs `sandbox: workspace-write`. A `-c` value may replace a list kept in Codex's own `config.toml`. Not given to a native lane started on this route. |
 | `network_access` | `false` | Unreleased. `true` passes `-c sandbox_workspace_write.network_access=true` on every turn. Needs `sandbox: workspace-write`. Not given to a native lane started on this route. |
 | `extra_args` | none | Appended as is. See [declared effort](#declared-codex-effort). |
 | `env` | none | Environment overrides for fresh and resumed turns, inherited by probes. For separate accounts, set `CLAUDE_CONFIG_DIR` (Claude) or `CODEX_HOME` (Codex). Values are literal; use absolute paths. |
@@ -223,13 +234,20 @@ Looptender reads a single top-level `model_reasoning_effort` in a list of config
 
 Omitted, unrecognized, repeated or malformed declarations, profile settings and argument lists with other flags or positional arguments leave effort unstated. Looptender does not read Codex profiles or infer a default. The arguments passed to Codex stay unchanged.
 
+A route from the [standard list](routes.md) that sets its own `effort` uses that instead, for its turns and for these checks: the loop's `model_reasoning_effort` is taken out of the arguments the route inherits.
+
 <a id="cursor"></a>
 
 ## cursor
 
-The Grok Build CLI adapter is in v0.2.0, not v0.1.5. It accepts `transport` (`print`, the default, or `acp`), `cli` (default `agent`, or `grok` with `transport: acp`), required `workdir`, optional `model`, optional `env`, and optional `fresh_start_versions` (print transport only): up to 16 further CLI versions, written as the CLI prints them, for which you have confirmed that it writes its first stream records before submitting a prompt. That list only widens [when a new conversation may follow a turn that failed before starting](cursor.md#turns-identity-and-controls); leave it out unless you have checked. There is no `extra_args` or automatic approval flag. Use guided `init --agent cursor` or write the YAML directly.
+The Grok Build CLI adapter is in v0.2.0, not v0.1.5. It accepts `transport` (`print`, the default, or `acp`), `cli` (default `agent`, or `grok` with `transport: acp`), required `workdir`, optional `model`, optional `env`, optional `authenticate` (`acp` transport only, [off by default](cursor.md#the-acp-transport)), and optional `fresh_start_versions` (print transport only): up to 16 further CLI versions, written as the CLI prints them, for which you have confirmed that it writes its first stream records before submitting a prompt. That list only widens [when a new conversation may follow a turn that failed before starting](cursor.md#turns-identity-and-controls); leave it out unless you have checked. There is no `extra_args` or automatic approval flag. Use guided `init --agent cursor` or write the YAML directly.
 
-Only standalone primary loops are accepted: no `fallbacks`, enabled `switch_back`, or Grok Build fallback candidates. In print mode failures remain unknown because the reviewed print schema lacks structured error classes/reset times. With `transport: acp`, Grok Build runs through ACP and a rate limit and a refusal are classified; see [the ACP transport](cursor.md#the-acp-transport). See [Grok Build supervision](cursor.md) for stdin transport, exact identity, output bounds, permission behavior and unverified live acceptance.
+Fallbacks and switch-back depend on the transport:
+
+- **`print`:** the loop runs alone. A route list, an enabled `switch_back` and a print-mode Grok Build fallback candidate are refused, because print mode reports no structured error classes or reset times and every failure stays `unknown`. `init --agent cursor` writes this transport.
+- **`acp`:** the loop may have `fallbacks` and `switch_back`, and Grok Build may be a fallback candidate, written by hand ([candidates](fallbacks.md#candidates)). A refusal is classified, and so is a rate limit that carries a structured sign of one. Experimental: tested only with stand-in agents. See [the ACP transport](cursor.md#the-acp-transport).
+
+See [Grok Build supervision](cursor.md) for stdin transport, exact identity, output bounds, permission behavior and unverified live acceptance.
 
 <a id="generic-acp-agent"></a>
 
@@ -263,7 +281,7 @@ loop:
 
 Setup and diagnostics:
 
-- `looptender init --agent acp` creates an `adapter: acp` configuration with pinned `acp.command` argv and `acp.workdir`, either from explicit `--acp-command` (plus repeatable `--acp-arg`) or from a local `agent.json` / `registry.json` manifest via `--acp-registry <file> --acp-agent <id>`.
+- `looptender init --agent acp` creates an `adapter: acp` configuration with pinned `acp.command` argv and `acp.workdir`, either from explicit `--acp-command` (plus repeatable `--acp-arg`) or from a local `agent.json` / `registry.json` manifest via `--acp-registry <file> --acp-agent <id>`. Repeatable `--fallback` adds the Claude Code or Codex fallbacks you name; see [Generic ACP setup](setup.md#acp-setup).
 - Local registry selection reads only the local file (zero background network fetches) and resolves `distribution.binary` for the current platform only when the executable is already installed locally. Uninstalled binary archives and `npx` / `uvx` auto-installers are refused cleanly; Looptender never downloads or auto-installs ACP agents or packages.
 - `looptender doctor` checks that `acp.command[0]` resolves to an executable and that `acp.workdir` exists and is a directory, without invoking the agent or displaying environment variable values.
 
@@ -272,6 +290,7 @@ Protocol rules (verified against stand-in fixtures):
 - **Session resume:** turn 1 opens with `session/new` and saves `sessionId`; later turns resume with `session/resume`. If `session/resume` answers `-32002` (session discarded/not found), Looptender reports `SessionLost` and holds for a person; it never falls back to `session/new`.
 - **Quota limits (`-32003`):** classified as `rate_limit` (reading a future RFC 3339 `data.resetsAt` at most 35 days ahead) only when `initialize` advertised `agentCapabilities.quota`; an unadvertised `-32003` stays `unknown`.
 - **Auth (`-32000`), refusals (`stopReason: "refusal"`), and unclassified errors:** `-32000` classifies as `auth`; `stopReason: "refusal"` classifies as `refused` (distinct from limits); `-32603` and non-JSON noise stay `unknown`.
+- **Notifications Looptender does not handle:** a message with a method and no `id` that Looptender does not handle, such as `auth/status_update` or an agent's own `_`-prefixed notification, is ignored at any point in the turn, as ACP asks. Each must fit the 1 MiB frame limit. Before the prompt is sent, at most 256 are accepted and one more fails the turn as `unknown`; while the agent works on the prompt there is no count limit, as for `session/update`. Their content is never read or logged, so no sign-in state, limit or handoff comes from them. A request (with an `id`) Looptender does not handle, a malformed message, a `session/update` for another session, and a `quota/status_update` from an agent that did not advertise `quota` still fail the turn as `unknown`.
 - **Permission prompts and owned stop:** `session/request_permission` cancels the turn and saves a durable `DeferredInteraction` hold across restarts until adopted; `stop` terminates only Looptender's owned worker process group.
 
 <a id="sessionpipe-observed"></a>
@@ -632,7 +651,7 @@ Rules 3 to 5 wait `min_on_step` after the last timing move (`too_soon`). A missi
 
 **The owner's switch for all timing.** `looptender timing off` turns timing off for every loop on this device at once; `looptender timing on` lets each loop's own `loop.timing` setting act again, and `looptender timing show` says which, who changed it and when (`-c CONFIG` or `--loop NAME` adds that loop's own setting and reserve). The switch is one file of its own, `timing-switch.json` beside the standard route list in looptender's user configuration directory, holding the state, who changed it (`person`, `thread <id>` or `supervised session`), when, and the last 20 changes, each with the state it changed from, the kind of caller (`person`, `bb_thread`, `supervised_session`, or `unverified_session` for a panel session not shown to be a person's) and whether it came from the `command` or the `panel`. `timing show` lists the recent changes by kind of caller, never a thread. It never edits a loop's configuration: with it off, `enabled: true` stays as written and `validate` still checks it. Each check reads the switch when it loads the configuration, so a change applies from the next check: no timing probe and no step up or down. A loop timing left on a step returns to `primary` at its next turn boundary, as when its own timing is turned off, never in the middle of a turn. `validate`, `status` and `doctor` say timing is off by the switch. A switch file that cannot be read counts as off, the cautious side, and `timing off` replaces it. Off is allowed for any caller, as a pause is (an agent in a sandbox that cannot write the user configuration directory cannot save it); `on`, which lets timing spend allowances again, is refused from a BB thread or a supervised process and is a person's, from an ordinary terminal. `--dry-run` previews either. The panel offers the switch and the reserve on a loop's page, through the same review and apply steps as the command (see [the panel](dock.md#timing-the-switch-and-the-reserve)); the BB plugin shows a read-only line in the loop's status.
 
-**The owner's effort ceiling (unreleased, in source).** `looptender effort-ceiling set high` sets one effort level that no loop on this device may be configured above; `effort-ceiling show` says which, who changed it and when, and the recent changes by kind of caller, never a thread; `effort-ceiling clear` removes it. It is not `loop.timing.ceiling`, the highest timing step of one loop. The ceiling is one file of its own, `effort-ceiling.json` beside the standard route list and the timing switch, keeping the level, who changed it, when, and the last 20 changes, each with the level it changed from, the kind of caller and `command`. No file is no ceiling. Levels are compared along one fixed scale, `minimal < low < medium < high < xhigh < max`; this is the only place looptender orders effort levels, models are never ordered, and with no ceiling nothing is compared. `validate` refuses a loop, naming the rule (`owner effort ceiling (effort-ceiling.json)`) and the route, when its first route, any route in its list (its own fallbacks or the standard list it follows, a switched-off route included) or the lanes a new-conversation route starts (`bb.child_model`/`bb.child_reasoning`, or the route's own) is configured above the ceiling, or at a level not on the scale, which cannot be shown to be within it. The ceiling skips routes with unstated effort, including [Codex arguments it cannot interpret](#declared-codex-effort). A ceiling file that cannot be read refuses every loop, the cautious side. `doctor` reports the same as warnings. A check does not read the ceiling: lowering it under a running loop never moves, stops or re-routes it, and the loop is reported until its routes are changed. Lowering the ceiling, including setting one where there was none, is open to any caller, as `timing off` is; raising it, clearing it or replacing an unreadable file is a person's, refused from a BB thread or a supervised process. A person is judged as the panel judges a session (#796): a BB thread identity or a loop supervisor marker in this process's environment or in any of its same-user parent processes marks the caller as an agent, so `env -u BB_THREAD_ID` in an agent's shell does not pass; a lowering from such a caller is recorded as `unverified_session`. This is cooperative evidence: a double-forked process that leaves its agent's chain is not caught. Where the chain cannot be read, including every platform other than macOS and Linux (Windows), a raise or clear is refused, the cautious side, so a person there cannot raise or clear the ceiling from the command. `--dry-run` previews a change. The panel and the BB plugin do not show it yet, and the change points (`init`, transfer, fallbacks and routes commands) do not check it yet.
+**The owner's effort ceiling (unreleased, in source).** `looptender effort-ceiling set high` sets one effort level that no loop on this device may be configured above; `effort-ceiling show` says which, who changed it and when, and the recent changes by kind of caller, never a thread; `effort-ceiling clear` removes it. It is not `loop.timing.ceiling`, the highest timing step of one loop. The ceiling is one file of its own, `effort-ceiling.json` beside the standard route list and the timing switch, keeping the level, who changed it, when, and the last 20 changes, each with the level it changed from, the kind of caller and `command`. No file is no ceiling. Levels are compared along one fixed scale, `minimal < low < medium < high < xhigh < max`; this is the only place looptender orders effort levels, models are never ordered, and with no ceiling nothing is compared. `validate` refuses a loop, naming the rule (`owner effort ceiling (effort-ceiling.json)`) and the route, when its first route, any route in its list (its own fallbacks or the standard list it follows, a switched-off route included) or the lanes a new-conversation route starts (`bb.child_model`/`bb.child_reasoning`, or the route's own) is configured above the ceiling, or at a level not on the scale, which cannot be shown to be within it. The ceiling skips routes with unstated effort, including [Codex arguments it cannot interpret](#declared-codex-effort). A ceiling file that cannot be read refuses every loop, the cautious side. `doctor` reports the same as warnings. A check does not read the ceiling: lowering it under a running loop never moves, stops or re-routes it, and the loop is reported until its routes are changed. Lowering the ceiling, including setting one where there was none, is open to any caller, as `timing off` is; raising it, clearing it or replacing an unreadable file is a person's, refused from a BB thread or a supervised process. A person is judged as the panel judges a session (#796): a BB thread identity or a loop supervisor marker in this process's environment or in any of its same-user parent processes marks the caller as an agent, so `env -u BB_THREAD_ID` in an agent's shell does not pass; a lowering from such a caller is recorded as `unverified_session`. This is cooperative evidence: a double-forked process that leaves its agent's chain is not caught. Where the chain cannot be read, including every platform other than macOS and Linux (Windows), a raise or clear is refused, the cautious side, so a person there cannot raise or clear the ceiling from the command. `--dry-run` previews a change. The panel and the BB plugin do not show it yet, and most change points (`init`, transfer and the fallbacks commands) do not check it yet; [`routes add`](routes.md) and Studio's add-route review do.
 
 **Failover, switch-back and a person's choice.**
 
@@ -735,7 +754,7 @@ loop:
 
 ## network
 
-The connectivity check made before an error re-prompt, a handoff, a stall nudge and fallback probes, among the situations listed under network outages. See [network outages](operations.md#network-outages).
+The connectivity check made before an idle wake (unreleased), an error re-prompt, a handoff, a stall nudge and fallback probes, among the situations listed under network outages. See [network outages](operations.md#network-outages).
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -753,7 +772,7 @@ See [operations.md](operations.md).
 | --- | --- |
 | `report.url_env`, `report.secret_env` | `LOOPTENDER_WEBHOOK_URL`, `LOOPTENDER_WEBHOOK_SECRET`; each is also read under its [earlier name](#environment-variables). With `format: telegram`, defaults to `LOOPTENDER_TELEGRAM_API_URL` (optional, defaults to `https://api.telegram.org`) and `LOOPTENDER_TELEGRAM_BOT_TOKEN` (or the paired `token.env` from `telegram setup`). |
 | `report.secret_file` | none |
-| `report.source` | the loop name |
+| `report.source` | the loop name for the generic webhook (`standard`, `text`), where it is the sender. None for `ntfy`, `slack`, `discord`, `pushover` and `bb-push`, which show it as the device label: without it they send no device line, and Looptender never fills in the host name (an [away mode](away-mode.md) notice is the exception). |
 | `report.scheme` | `standard-webhooks` (or `bearer`, required/default for `ntfy`; `telegram-bot` when `format: telegram`) |
 | `report.format` | `standard` (or `text`; unreleased `bb-push` selects the [explicit BB reporter](#bb-push-reporter-unreleased-source); since v0.3.0 `pushover` uses the [phone notification preset](#pushover-notification-preset), `discord` uses the [incoming webhook preset](#discord-notification-preset), `slack` uses the [incoming webhook preset](#slack-notification-preset), `ntfy` uses the [bounded phone notification preset](#ntfy-notification-preset), `sessionpipe` requires `scheme: bearer` — see [Sessionpipe setup and report-only authentication resume](sessionpipe.md), and `telegram` defaults to `scheme: telegram-bot` — see [Telegram remote channel](telegram.md)) |
 | `report.events` | `handoff, switch_back, timing, degraded, recovered, await_user, limit_wait, network_wait, child_error, child_recovery, refusal_streak, peer_overdue, complete, stop, error` (the `complete` event requires v0.1.3 or newer; `limit_wait`, `network_wait`, `child_error` and `child_recovery` are v0.2.0; `child_recovery` is sent only by a loop with `bb.children.retry_errored`; `timing` reports applied steps and failures; `refusal_streak` is sent when a streak of refused turns reaches 3, 10 and every 10 after; `peer_overdue` notifies once per overdue episode when a live peer check detects a stopped registered loop via shared `inbox.jsonl`; `check_gap`, also v0.2.0, is not a default and must be named) |
@@ -940,7 +959,7 @@ for query bounds, historical completed-lane absence and hold/source checks.
 
 Set `LOOPTENDER_NTFY_URL` to a full HTTPS topic URL (for example `https://example.com/example-topic`) and `LOOPTENDER_NTFY_TOKEN` to your bearer access token through the environment or existing private `report.secret_file`. Never commit the token or a private topic URL. Custom `url_env` and `secret_env` names are supported. The scheme defaults to and requires `bearer`. Anonymous publishing is not supported by this preset. Topic paths are limited to one 1–64 character ASCII letter/digit/underscore/hyphen name; credentials in the URL, encoded path aliases, queries and fragments are refused. HTTP is allowed only for local loopback fixtures.
 
-The UTF-8 body contains the loop label, configured source/device label and an allowlisted event name. Labels are bounded to 120 characters with control/format characters removed; choose labels you intend to disclose. Unknown event names become `unknown`. An [away mode](away-mode.md) notice adds one `Summary:` line with its fixed away text (level, end, counts; no project, loop name or away id), bounded to 400 characters. Otherwise event text, arbitrary data, task content, transcripts, paths and account details are not copied into the preset. There are no click/action/attachment headers or inbound controls.
+The UTF-8 body contains the loop label, configured source/device label (left out when `source` is unset) and an allowlisted event name. Labels are bounded to 120 characters with control/format characters removed; choose labels you intend to disclose. Unknown event names become `unknown`. An [away mode](away-mode.md) notice adds one `Summary:` line with its fixed away text (level, end, counts; no project, loop name or away id), bounded to 400 characters. Otherwise event text, arbitrary data, task content, transcripts, paths and account details are not copied into the preset. There are no click/action/attachment headers or inbound controls.
 
 Every selected event makes one attempt, without redirects or automatic retry after an uncertain result. Existing delivery history records HTTP acceptance/rejection or transport failure with receipt still unverified; it never retains the topic, token or response body. HTTP acceptance does not establish notification delivery to a phone. Bearer authentication does not establish subscriber privacy: configure the topic's access controls at your ntfy service. Local stand-in tests are the current evidence; live delivery remains unverified.
 

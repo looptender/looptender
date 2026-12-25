@@ -42,9 +42,12 @@ var (
 	ErrPermissionCap      = fmt.Errorf("this absence has already asked about %d permission prompts", MaxPermissionAsks)
 	ErrPermissionAnswered = errors.New("this permission prompt was already answered from here")
 	ErrPermissionUnknown  = errors.New("no such permission prompt in this absence")
+	ErrPermissionsDamaged = errors.New(PermissionsName + " has a damaged line or is empty, so what was asked and answered is unknown")
 )
 
 var permissionRef = regexp.MustCompile(`^[0-9a-f]{10}$`)
+
+var absenceField = regexp.MustCompile(`"absence":"([^"]*)"`)
 
 var permissionEvents = []string{PermissionAsked, PermissionClaimed, PermissionDone, PermissionUnknown}
 
@@ -232,19 +235,40 @@ func permissionLines(dir, absence string) ([]PermissionEntry, error) {
 	if data == nil || err != nil {
 		return nil, err
 	}
+	if len(data) == 0 {
+		return nil, ErrPermissionsDamaged
+	}
 	var out []PermissionEntry
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 4096), maxBytes)
 	for sc.Scan() {
 		var p PermissionEntry
 		if json.Unmarshal(sc.Bytes(), &p) != nil || !p.valid() {
+			if !fromLaterBuild(sc.Bytes()) && !ofAnotherAbsence(sc.Bytes(), absence) {
+				return nil, ErrPermissionsDamaged
+			}
 			continue
 		}
 		if absence == "" || p.Absence == absence {
 			out = append(out, p)
 		}
 	}
-	return out, sc.Err()
+	if err := sc.Err(); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrPermissionsDamaged, err)
+	}
+	return out, nil
+}
+
+func fromLaterBuild(line []byte) bool {
+	var p struct {
+		Event string `json:"event"`
+	}
+	return json.Unmarshal(line, &p) == nil && p.Event != "" && !slices.Contains(permissionEvents, p.Event) && !slices.Contains(noticeEvents, p.Event)
+}
+
+func ofAnotherAbsence(line []byte, absence string) bool {
+	named := absenceField.FindAllSubmatch(line, -1)
+	return absence != "" && len(named) > 0 && !slices.ContainsFunc(named, func(m [][]byte) bool { return string(m[1]) == absence || !ValidID(string(m[1])) })
 }
 
 func pruneDetails(dir, sub, current string, now time.Time) {

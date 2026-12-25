@@ -412,13 +412,7 @@ func dockLaneSummary(c dockChildren, omitted int, when string) string {
 }
 
 func dockEffort(a config.Agent) string {
-	switch {
-	case a.BB != nil:
-		return clip(a.BB.Reasoning, 40)
-	case a.Claude != nil:
-		return clip(a.Claude.Effort, 40)
-	}
-	return ""
+	return clip(a.Effort(), 40)
 }
 
 type dockRouteNames map[string]string
@@ -614,7 +608,7 @@ func dockControlPhrase(r incident.Record) string {
 		by = " from the panel"
 	} else if c != nil && strings.HasPrefix(c.Operation, "telegram_") {
 		by = " from Telegram"
-	} else if c != nil && c.Operation == opAwaitRequested {
+	} else if c != nil && (c.Operation == opAwaitRequested || c.Operation == opCompletionRequested) {
 		by = " from a request file in the loop's folder"
 	}
 	return strings.ToUpper(s[:1]) + s[1:] + by

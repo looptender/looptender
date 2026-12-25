@@ -201,6 +201,10 @@ func requestedHoldAt(stateDir string, f control.File) *time.Time {
 	if !f.AwaitingUser {
 		return nil
 	}
+	return requestedAt(stateDir, opAwaitRequested, "await-user", func(c *incident.Controls) bool { return c.AwaitingUser })
+}
+
+func requestedAt(stateDir, requested, direct string, set func(*incident.Controls) bool) *time.Time {
 	j, err := incident.Load(stateDir)
 	if err != nil {
 		return nil
@@ -210,16 +214,16 @@ func requestedHoldAt(stateDir string, f control.File) *time.Time {
 		if r.ControlAfter == nil {
 			continue
 		}
-		if !r.ControlAfter.AwaitingUser {
+		if !set(r.ControlAfter) {
 			return nil
 		}
-		if c := r.ControlChange; c != nil && c.Operation == opAwaitRequested {
+		if c := r.ControlChange; c != nil && c.Operation == requested {
 			at := c.SaveObservedAt
 			return &at
-		} else if c != nil && c.Operation == "await-user" {
+		} else if c != nil && direct != "" && c.Operation == direct {
 			return nil
 		}
-		if r.ControlBefore != nil && !r.ControlBefore.AwaitingUser {
+		if r.ControlBefore != nil && !set(r.ControlBefore) {
 			return nil
 		}
 	}

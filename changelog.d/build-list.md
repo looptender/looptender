@@ -1,0 +1,1 @@
+- Added `looptender build list`, which shows the build that ran each registered loop's last check and the builds the BB plugin and the macOS menu last reported. It covers the Versions list of the classic panel page at the command line and changes nothing.

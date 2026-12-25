@@ -58,6 +58,9 @@ func routerSwitchingPointed(st routerStateFile, ps *pointerStateFile) (bool, []s
 	}
 	dirs := make([]string, 0, len(ps.Entries))
 	for _, pe := range ps.Entries {
+		if pe.Record.Unpointed {
+			continue
+		}
 		dirs = append(dirs, canonicalDir(filepath.Dir(pe.Path)))
 	}
 	return true, dirs
@@ -98,11 +101,21 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 	step := routerSwitchingNeedStep(in, need)
 	switch {
 	case out.On:
-		dirs := []string{}
+		dirs, direct := []string{}, []string{}
 		for _, pe := range ps.Entries {
+			if pe.Record.Unpointed {
+				direct = append(direct, filepath.Dir(pe.Path))
+				continue
+			}
 			dirs = append(dirs, filepath.Dir(pe.Path))
 		}
 		out.Text = "On for Claude Code sessions in " + strings.Join(dirs, ", ") + "."
+		if len(dirs) == 0 {
+			out.Text = "On, but no session is switched now."
+		}
+		if len(direct) > 0 {
+			out.Problems = append(out.Problems, "The router's front could not be used, so sessions in "+strings.Join(direct, ", ")+" go direct to the provider and are not switched. Turn switching off and on again to repair it.")
+		}
 		if refusal == "" {
 			out.Text += " Order: " + strings.Join(plan.Order, ", ") + "."
 		}
@@ -264,7 +277,7 @@ func routerSwitchingApply(ctx context.Context, routerDir, accountsDir string, wa
 }
 
 func studioRouterViewOf(catalog accounts.File, status routerStatusOut) *studioRouterView {
-	v := &studioRouterView{rooms: map[string]string{}, model: map[string]bool{}, held: map[string]bool{}, restricted: map[string]time.Time{}, unsaved: map[string]bool{}, stateHeld: map[string]time.Time{}, stateSafe: map[string]bool{}, nextState: status.NextState}
+	v := &studioRouterView{rooms: map[string]string{}, model: map[string]bool{}, held: map[string]bool{}, restricted: map[string]time.Time{}, unsaved: map[string]bool{}, stateHeld: map[string]time.Time{}, stateSafe: map[string]bool{}, disagrees: map[string]bool{}, nextState: status.NextState}
 	provider := map[string]string{}
 	for _, e := range catalog.Entries {
 		provider[e.ID] = e.Provider
@@ -281,6 +294,9 @@ func studioRouterViewOf(catalog accounts.File, status routerStatusOut) *studioRo
 		if s.DefaultLogin != nil && s.DefaultLogin.Held != nil {
 			v.stateHeld[h] = s.DefaultLogin.Held.At
 			v.stateSafe[h] = !s.DefaultLogin.HeldUnsaved
+		}
+		if s.DefaultLogin != nil && s.DefaultLogin.Disagrees {
+			v.disagrees[h] = true
 		}
 		if provider[s.ID] != login.ProviderClaude {
 			continue

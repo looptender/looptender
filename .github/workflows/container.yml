@@ -1,0 +1,54 @@
+name: Container
+
+on:
+  pull_request:
+    paths:
+      - 'packaging/container/**'
+      - '.github/workflows/container.yml'
+  schedule:
+    - cron: "43 5 * * 2"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: container-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  container:
+    name: Container (${{ matrix.platform }})
+    if: github.repository == 'looptender/looptender'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      IMAGE: localhost/looptender-container-check
+      PLATFORM: ${{ matrix.platform }}
+      VERSION: v0.0.0-container.${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image from this checkout
+        run: |
+          docker buildx build --load --platform "$PLATFORM" \
+            --file packaging/container/Containerfile \
+            --build-arg VERSION="$VERSION" --tag "$IMAGE:built" .
+          docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE:built" | grep -Fx "$PLATFORM"
+      - name: Run the image with a stand-in agent
+        run: python3 -I packaging/container/runtime-test.py "$IMAGE:built" --version "$VERSION"
+      - name: Check that an image without the init fails
+        run: |
+          printf 'FROM %s\nENTRYPOINT ["/usr/local/bin/looptender-entrypoint"]\n' "$IMAGE:built" |
+            docker build --pull=false --tag "$IMAGE:without-init" -
+          python3 -I packaging/container/runtime-test.py "$IMAGE:without-init" --version "$VERSION" --expect-failure reaping

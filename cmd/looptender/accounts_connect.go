@@ -15,6 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/shellline"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -279,8 +280,8 @@ func accountsConnect(e env, dir string, o accountConnectOptions, d accountConnec
 		cancelled := ctx.Err() != nil && !errors.Is(ctx.Err(), context.DeadlineExceeded)
 		switch {
 		case o.provider == "claude-code" && cancelled:
-			kept += fmt.Sprintf("\nTo finish by hand, sign in in that directory and add it:\n  %s=%s claude auth login\n  looptender accounts add --provider claude-code --selection explicit_directory --account-dir %s --label %s",
-				accountDirectoryVariable(o.provider), shellQuote(contextDir), shellQuote(contextDir), shellQuote(o.label))
+			kept += fmt.Sprintf("\nTo finish by hand, sign in in that directory and add it:\n  %s\n  looptender accounts add --provider claude-code --selection explicit_directory --account-dir %s --label %s",
+				envCommand("claude auth login", shellline.Var{Name: accountDirectoryVariable(o.provider), Value: contextDir}), printedArgument(contextDir), printedArgument(o.label))
 		default:
 			accountConnectRemoveOwn(contextDir, o.provider)
 			if os.Remove(contextDir) == nil {
@@ -514,7 +515,7 @@ func accountsDisconnect(e env, dir, id, label string, force, asJSON bool, uses f
 	case signOut != "":
 		fmt.Fprintf(e.stdout, "Its login was not signed out and its directory was not removed. To sign it out yourself:\n  %s\n", signOut)
 	case removed.Directory != "":
-		fmt.Fprintf(e.stdout, "Its login was not signed out and its directory was not removed: it is still signed in under %s=%s. looptender knows no sign-out command for it; use the provider's own tool.\n", accountDirectoryVariable(removed.Provider), shellQuote(removed.Directory))
+		fmt.Fprintf(e.stdout, "Its login was not signed out and its directory was not removed: it is still signed in under %s. looptender knows no sign-out command for it; use the provider's own tool.\n", envSetting(accountDirectoryVariable(removed.Provider), removed.Directory))
 	}
 	if force {
 		fmt.Fprintln(e.stdout, "A loop that names this account still names it; `looptender doctor` reports such a route.")
@@ -535,7 +536,7 @@ func accountSignOutCommand(e accounts.Entry) string {
 	if e.Mode != "explicit_directory" || e.Directory == "" {
 		return ""
 	}
-	return variable + "=" + shellQuote(e.Directory) + " " + command
+	return envCommand(command, shellline.Var{Name: variable, Value: e.Directory})
 }
 
 func accountDirectoryVariable(provider string) string {

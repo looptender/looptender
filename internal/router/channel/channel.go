@@ -71,6 +71,7 @@ type DefaultLoginStatus struct {
 	LimitedUntil time.Time `json:"limitedUntil,omitzero"`
 	Held         *Refusal  `json:"held,omitempty"`
 	HeldUnsaved  bool      `json:"heldUnsaved,omitempty"`
+	Disagrees    bool      `json:"readingsDisagree,omitempty"`
 }
 
 type Window struct {

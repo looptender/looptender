@@ -458,7 +458,7 @@ func clean(r Record) Record {
 				"question_raised", "question_answered", "question_withdrawn",
 				"panel_replace_build", "panel_undo_replace_build", "session_reset_by_thread", "session_reset_by_terminal",
 				"supervisor_handoff",
-				"wait", "wait_cleared", "wait_expired", "await-user_withdrawn", "await-user_requested", "self_resume", "completion_renewal", "resume_await_user",
+				"wait", "wait_cleared", "wait_expired", "await-user_withdrawn", "await-user_requested", "complete_requested", "self_resume", "completion_renewal", "resume_await_user",
 				"succession_override", "open_pause", "open_hand_back")
 			c.Caller = oneOf(c.Caller, "unavailable", "owner_thread", "other_thread", "terminal", "client")
 			c.NewEpisode = c.NewEpisode && (c.Operation == "resume" || c.Operation == "panel_resume" || c.Operation == "studio_remote_resume" || c.Operation == "resume_await_user")

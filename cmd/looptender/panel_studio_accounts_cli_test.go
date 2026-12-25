@@ -38,6 +38,9 @@ func setupStudioAccountCLIFixture(t *testing.T, allowChanges, person bool) (stud
 		quotaCalls.Add(1)
 		return []byte(quotaResponse), nil
 	}
+	w.h.changes.checkRun = func(context.Context, string, []string, []string, string) ([]byte, error) {
+		return nil, nil
+	}
 	w.h.changes.connectAdmit = func(_ context.Context, entry accounts.Entry) (string, error) {
 		admitCalls.Add(1)
 		raw, err := os.ReadFile(entry.CLI)

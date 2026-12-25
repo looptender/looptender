@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -25,10 +26,12 @@ func TestDefaultPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantDefault(t, "", ErrDefaultAmbiguous)
-	if err := os.WriteFile(FileName+"|"+LegacyFileName, nil, 0o600); err != nil {
-		t.Fatal(err)
+	if runtime.GOOS != "windows" {
+		if err := os.WriteFile(FileName+"|"+LegacyFileName, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		wantDefault(t, "", ErrDefaultAmbiguous)
 	}
-	wantDefault(t, "", ErrDefaultAmbiguous)
 	if err := os.Remove(LegacyFileName); err != nil {
 		t.Fatal(err)
 	}

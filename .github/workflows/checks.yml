@@ -84,7 +84,7 @@ jobs:
         run: python3 -B scripts/generate-memory-resources.py --check
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.5"
           cache: false
       - name: Restore the Go caches saved on main
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -93,10 +93,10 @@ jobs:
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
       - name: Download the Go modules, retrying a broken download
         shell: bash
         working-directory: .
@@ -109,9 +109,9 @@ jobs:
       - run: npm test
         env:
           KEEPGOING_TEST_BINARY: ${{ runner.temp }}/keepgoing-plugin-test
-      - name: Run the panel page against every loop state, lint its helpers, and drive the loop routes wiring and the Accounts page
+      - name: Run the panel page against every loop state, lint its helpers, drive the loop routes wiring and the Accounts page, and render the pinned Studio's away summary, add-route review, own-list switch-at and notices
         working-directory: .
-        run: python3 scripts/ci-go-test-ran.py go test ./cmd/looptender -run 'TestDockPageRendersEveryLoopStateWithoutAnException|TestDockPageNeverCallsAHelperThroughAShadowingVariable|TestDockLoopRoutesUIProductionWiring|TestDockAccountsClarityProductionWiring' -count=1 -v
+        run: python3 scripts/ci-go-test-ran.py go test ./cmd/looptender -run 'TestDockPageRendersEveryLoopStateWithoutAnException|TestDockPageNeverCallsAHelperThroughAShadowingVariable|TestDockLoopRoutesUIProductionWiring|TestDockAccountsClarityProductionWiring|TestPinnedStudioShowsPermissionNoticesThatDidNotArrive|TestPinnedStudioShowsWhatLoopsDoAtALimitInTheAddRouteReview|TestPinnedStudioShowsTheServedNotices|TestPinnedStudioSetsAndClearsSwitchAtOnALoopsOwnList' -count=1 -v
         env:
           DOCK_PAGE_REQUIRED: "1"
           DOCK_JSDOM_DIR: ${{ github.workspace }}/integrations/bb-plugin-keepgoing/node_modules/jsdom
@@ -131,7 +131,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.5"
           cache: false
       - name: Restore the Go caches saved on main
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -140,10 +140,10 @@ jobs:
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
       - name: Download the Go modules, retrying a broken download
         shell: bash
         working-directory: .
@@ -171,13 +171,14 @@ jobs:
         with:
           path: ${{ runner.temp }}/rollback-archive
           key: rollback-release-${{ steps.pin.outputs.ROLLBACK_RELEASE_SHA256 }}
-      - name: Run the previous release against a control frozen by this build, with no network (pausing a frozen loop is allowed and must change nothing)
+      - name: Run the previous release against a control frozen by this build and against newer state, with no network (pausing a frozen loop is allowed and must change nothing)
         working-directory: cmd/looptender
         run: |
           set -euo pipefail
-          sudo unshare --net -- sh -c 'ip link set lo up && exec setpriv --reuid="$1" --regid="$2" --init-groups env -i PATH=/usr/bin:/bin HOME="$3" ROLLBACK_RELEASE_BINARY="$4" ROLLBACK_RELEASE_TAG="$5" ROLLBACK_RELEASE_REQUIRED=1 "$6" -test.run "^TestPreviousReleaseRefusesFrozenControlAndPausesItSafely$" -test.count=1 -test.v' \
+          sudo unshare --net -- sh -c 'ip link set lo up && exec setpriv --reuid="$1" --regid="$2" --init-groups env -i PATH=/usr/bin:/bin HOME="$3" ROLLBACK_RELEASE_BINARY="$4" ROLLBACK_RELEASE_TAG="$5" ROLLBACK_RELEASE_REQUIRED=1 "$6" -test.run "^(TestPreviousReleaseRefusesFrozenControlAndPausesItSafely|TestPreviousReleaseNeedsTheStateCopiedBeforeTheUpgrade)$" -test.count=1 -test.v' \
             sh "$(id -u)" "$(id -g)" "$HOME" "$ROLLBACK_RELEASE_BINARY" "$ROLLBACK_RELEASE_TAG" "$RUNNER_TEMP/looptender.test" 2>&1 | tee "$RUNNER_TEMP/rollback-release.log"
           grep -q '^--- PASS: TestPreviousReleaseRefusesFrozenControlAndPausesItSafely ' "$RUNNER_TEMP/rollback-release.log"
+          grep -q '^--- PASS: TestPreviousReleaseNeedsTheStateCopiedBeforeTheUpgrade ' "$RUNNER_TEMP/rollback-release.log"
 
   windows-acl:
     name: Windows access diagnostics (storage and controls)
@@ -206,7 +207,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: steps.scope.outputs.scope != 'docs'
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.5"
           cache: false
       - name: Restore the Go caches saved on main
         if: steps.scope.outputs.scope != 'docs'
@@ -216,10 +217,10 @@ jobs:
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs'
         shell: bash
@@ -247,6 +248,9 @@ jobs:
             TestStudioCLIWindowsUnsupported
             TestStudioCLIClassicGuidance
         run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^(TestStudioCLIHelpDocumentsStudioAndRemote|TestStudioCLIRemoteUntouched|TestStudioCLIRefusesClassicAndBadPositional|TestStudioCLIDelegatesOfflineList|TestStudioCLIWindowsUnsupported|TestStudioCLIClassicGuidance)$' -count=1
+      - name: Verify file privacy and the documented refusals on Windows
+        if: steps.scope.outputs.scope != 'docs'
+        run: python scripts/ci-go-test-ran.py go test -v ./internal/testaccess ./cmd/looptender -run '^(TestReadOnlyFolderRefusesNewRemovedAndRenamedFiles|TestPrivateAcceptsWhatAProgramCreatesForItself|TestPrivateRefusesAFileSharedOnItsOwnOnWindows|TestARecordIsOnlyAsPrivateAsItsFolderOnWindows|TestMemoryImportUnsupported|TestTurnAuditMemoryUnsupported|TestCoordinatorRenameUnsupported|TestInheritedBillingFixPerSystem)$' -count=1
       - name: Verify Pause refuses to freeze damaged control records on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^TestControlFreezeUnsupported$' -count=1
@@ -262,6 +266,9 @@ jobs:
       - name: Verify route list edits and their replacement while read on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test ./internal/config ./cmd/looptender -run '^TestRouteEdit' -count=1
+      - name: Verify a replaced registry file or state folder is noticed on Windows
+        if: steps.scope.outputs.scope != 'docs'
+        run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^(TestCortexRegistryReadRetriesWhenReplaced|TestStudioDeviceActivityRechecks)$' -count=1
       - name: Verify route profiles on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -v ./internal/config ./internal/supervise ./cmd/looptender -run '^TestRouteProfile' -count=1
@@ -271,6 +278,18 @@ jobs:
       - name: Verify the per-user directories, their name and their move on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -v ./internal/userdir ./internal/session ./internal/config ./internal/lock ./internal/registry ./cmd/looptender -run '^(TestMove|TestASwapThatStopped|TestOneDirectoryUnderTwoSpellings|TestRewriteMatches|TestRenameProblem|TestRegistryAddThroughAnotherSpelling|TestARecordFromBeforeARename|TestPlaceAt|TestOnePlaceMoved|TestAnInterruptedMove|TestACurrentPlace|TestLookAfterAMove|TestEveryMomentOfAMove|TestOnlyAMoveBetween|TestMigrate|TestRegistryRebase|TestNameIn|TestThisPlatform|TestDirKeepsTheEarlierDirectory|TestClaimsAndRecordsAreHonouredUnderBothNames|TestAClaimIsTakenWhenTheTwoNamesAreOneDirectory|TestLookWhenTheTwoNamesAreOneDirectory|TestHeld|TestStandardRoutesPath|TestInitDefaultDirectory|TestDoctorUserDirectory|TestRegistriesUnderBothNames)' -count=1
+      - name: Verify a crashed supervisor's claim and concurrent cortex init on Windows
+        if: steps.scope.outputs.scope != 'docs'
+        env:
+          CI_GO_EXPECT_PASS: |
+            TestAClaimEndsWithItsProcess
+            TestALeftoverHolderFileIsNotBelieved
+            TestWindowsProcessLiveness
+            TestWindowsUnknownClaimIsBelieved
+            TestCortexRegistryLockingAndConcurrency
+            TestCortexRegistryOpensWhileBeingReplaced
+            TestCortexRegistryReaderDoesNotBlockReplacement
+        run: python scripts/ci-go-test-ran.py go test -v ./internal/session ./cmd/looptender -run '^(TestAClaimEndsWithItsProcess|TestALeftoverHolderFileIsNotBelieved|TestWindowsProcessLiveness|TestWindowsUnknownClaimIsBelieved|TestCortexRegistryLockingAndConcurrency|TestCortexRegistryOpensWhileBeingReplaced|TestCortexRegistryReaderDoesNotBlockReplacement)$' -count=1
       - run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^(TestWindowsACL|TestDoctorACL|TestWindowsAccess|TestDoctorAccess)' -count=1
         if: steps.scope.outputs.scope != 'docs'
       - name: Verify allowance persistence and replacement on Windows
@@ -330,7 +349,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: steps.scope.outputs.scope != 'docs'
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.5"
           cache: false
       - name: Restore the Go caches saved on main
         if: steps.scope.outputs.scope != 'docs'
@@ -340,10 +359,10 @@ jobs:
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs'
         shell: bash
@@ -431,7 +450,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: steps.scope.outputs.scope != 'docs'
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.5"
           cache: false
       - name: Restore the Go caches saved on main
         if: steps.scope.outputs.scope != 'docs'
@@ -441,10 +460,10 @@ jobs:
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs'
         shell: bash
@@ -522,7 +541,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: steps.scope.outputs.scope != 'docs'
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.5"
           cache: false
       - name: Restore the Go caches saved on main
         if: steps.scope.outputs.scope != 'docs'
@@ -532,10 +551,10 @@ jobs:
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs'
         shell: bash
@@ -544,6 +563,9 @@ jobs:
       - name: Verify native headless runner lifecycle and owned cancellation
         if: steps.scope.outputs.scope != 'docs'
         run: go test -race -v ./internal/adapter/runner -count=1
+      - name: Verify that a batch file gets each argument exactly and runs nothing else on Windows
+        if: steps.scope.outputs.scope != 'docs'
+        run: python scripts/ci-go-test-ran.py go test -race -v ./internal/winbatch -count=1
       - name: Verify the full Cursor admission primitive on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -race -v ./internal/lock/admission -count=1
@@ -619,7 +641,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -638,7 +660,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.5"
           cache: false
       - name: Restore the Go caches saved on main
         if: runner.os != 'macOS' && (steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04')
@@ -648,10 +670,10 @@ jobs:
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
         shell: bash
@@ -677,7 +699,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          LIMIT_MINUTES: "20"
+          LIMIT_MINUTES: "30"
         run: bash scripts/ci-timeout-note.sh
 
   go:
@@ -735,7 +757,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.5"
           cache: false
       - name: Restore the Go caches saved on main
         if: runner.os != 'macOS' && (steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04')
@@ -745,10 +767,10 @@ jobs:
             ~/.cache/go-build
             ~/AppData/Local/go-build
             ~/go/pkg/mod
-          key: go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-1.26.11-${{ hashFiles('go.sum') }}-
-            go-${{ runner.os }}-1.26.11-
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
       - name: Download the Go modules, retrying a broken download
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
         shell: bash

@@ -60,7 +60,7 @@ func recordClient(panelDir, name, ver string, now time.Time) {
 	if dir == "" {
 		return
 	}
-	before, err := os.Lstat(dir)
+	before, err := snapshot.Lstat(dir)
 	if err != nil || !before.IsDir() || registry.CheckDirectory(dir) != nil {
 		return
 	}
@@ -69,7 +69,7 @@ func recordClient(panelDir, name, ver string, now time.Time) {
 		return
 	}
 	defer l.Release()
-	if after, err := os.Lstat(dir); err != nil || !os.SameFile(before, after) {
+	if after, err := snapshot.Lstat(dir); err != nil || !os.SameFile(before, after) {
 		l.Release()
 		_ = os.Remove(filepath.Join(dir, clientsLock+".lock"))
 		_ = os.Remove(dir)

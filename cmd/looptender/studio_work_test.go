@@ -124,7 +124,7 @@ func TestStudioWorkListsLanesAndReadsReportsOnRequest(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil || doc.Brief.State != "missing" || doc.Report.State != "unreadable" {
 		t.Errorf("a symlinked report is not read: %s", raw)
 	}
-	if _, err := reader.Report(key, "flaky-test"); err != errStudioNoReport {
+	if _, err := reader.Report(key, "flaky-test"); err != errStudioReportUnread {
 		t.Errorf("symlinked report: %v", err)
 	}
 	writeStudioLaneFile(t, entry.StateDir, "docs-page", nativelane.ReportName, strings.Repeat("é", studioReportMax))

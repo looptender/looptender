@@ -1,6 +1,9 @@
 # Owned schedules
 
-**Alpha, since v0.5.0. Adding a schedule from Studio is unreleased.** An owned schedule is a job Looptender fires itself, on
+**Alpha, since v0.5.0.** Unreleased: adding a schedule from Studio, command
+schedules, the [check of a schedule's route](#when-a-route-is-refused), keeping
+[billing variables](#billing-variables-in-the-executors-environment) out of its
+session, and passing a Codex route's effort to its session. An owned schedule is a job Looptender fires itself, on
 macOS, Linux or Windows, without launchd, systemd timers, cron or any other
 scheduler: a route from your [standard route list](routes.md), a prompt file
 and a working directory, on a cron or interval trigger. The full contract is
@@ -21,11 +24,13 @@ looptender schedule enable sch_0123456789ab --revision r0123456789abcdef
 ```
 
 - `--route` names a route in the standard list. A route that is switched off,
-  metered (an owned schedule has no spending limit) or whose declared billing
-  does not match its account folder is refused with the reason, and nothing is
-  saved. This is checked only when you add: switching a route off, or making it
-  metered, does not stop a schedule that already uses it. Use
-  `schedule disable` for that.
+  metered (an owned schedule has no spending limit), whose declared billing
+  does not match its account folder (or the
+  [default Claude Code login](#a-route-on-the-default-claude-code-login), if it
+  names none), or whose account settings cannot be read is refused with the
+  reason, and nothing is saved. The same check runs again when you enable, when
+  you use `run-now` and before each run; see
+  [when a route is refused](#when-a-route-is-refused).
 - `--cron` takes five fields (minute hour day-of-month month day-of-week) and
   needs `--timezone`, an IANA name such as `Europe/Berlin` or `UTC`. A wall
   time skipped by a daylight-saving change does not fire that day; a time that
@@ -42,12 +47,92 @@ looptender schedule enable sch_0123456789ab --revision r0123456789abcdef
 The revision covers the whole definition, including the prompt file's contents
 and the route's provider, model, effort and account directory. If any of them
 changes, the schedule stops running (`revision_changed`) until you enable it
-again at its new revision.
+again at its new revision. For a route that names no account folder, the folder
+of the [default login](#a-route-on-the-default-claude-code-login) is not part of
+the revision, so changing `CLAUDE_CONFIG_DIR` does not stop the schedule.
 
 Enabling works whether or not an [executor](#run-the-executor) runs. When none
 has made a pass in the last few minutes, `enable` says that the schedule will
 not fire until one runs and names the command that starts one. If a run is
 recorded as going, the executor may only be busy, and it says that instead.
+
+### When a route is refused
+
+Unreleased; v0.5.0 makes none of these checks. A schedule enabled in v0.5.0 on a
+route that is refused here stays enabled after the upgrade, but runs nothing
+until the route is usable.
+
+If a schedule's route is switched off, becomes metered, leaves the route list
+or cannot be read, the schedule starts no session on it. `enable` and `run-now`
+are refused with the reason. An enabled schedule stays enabled, and each run
+that falls due is recorded `skipped` with a reason such as `route_off` or
+`route_metered`. Nothing moves to another route and there is nothing to
+reconcile. `schedule list` and `schedule history` show the reason.
+
+To fix it:
+
+- **Switched off:** `looptender routes on ROUTE_ID`.
+- **Metered:** a schedule cannot run on it. Add a new schedule on another route
+  and disable this one, or point the route at a subscription login. A different
+  account directory changes the revision, so enable the schedule again.
+- **Account settings cannot be read:** correct `settings.json` in the route's
+  account folder, or its permissions. If the folder is missing, restore it or
+  correct the route.
+- **The default login is paid or cannot be read:** see
+  [below](#a-route-on-the-default-claude-code-login).
+- **Anything else:** correct the route in the [standard route list](routes.md).
+
+Once the route is usable the next slot runs; the skipped ones do not. If you
+want the schedule to stay off, use `schedule disable`.
+
+Looptender reads the `settings.json` in a Claude Code route's account folder to
+tell whether the route is paid. When it cannot, no run starts, and the reason is
+`route_billing_unreadable`, not the one for a metered route. A folder without a
+`settings.json` is fine. A route list that cannot be read has its own reason,
+`route_list_unreadable`.
+
+#### A route on the default Claude Code login
+
+A Claude Code route that names no account folder runs in the folder
+`CLAUDE_CONFIG_DIR` names in the executor's environment, or in `~/.claude` when
+that variable is not set. Looptender reads the `settings.json` there, by the
+same rule and with the same two reasons, and reads no other folder:
+
+- An API key, a key helper or a custom endpoint gives `route_billing_mismatch`.
+  Remove it there, or use a route with its own subscription account folder.
+  The address [subscription switching](accounts.md) writes there is accepted.
+- A file that cannot be read, or a `CLAUDE_CONFIG_DIR` that is empty or not an
+  absolute path, gives `route_billing_unreadable`.
+- A folder that does not exist yet, or has no `settings.json`, is fine.
+
+A terminal, Studio and the executor each use their own environment. If
+`CLAUDE_CONFIG_DIR` differs between them, `enable` can accept a route that the
+executor then refuses, or the reverse. The executor's check decides whether a
+session starts.
+
+A loop on such a route is not refused; `doctor`
+[warns](diagnostics.md#the-default-claude-code-login) instead.
+
+The check does not see a Console login that Claude Code stores itself, a
+project's `.claude/settings.json` or managed settings. Declare such a login
+`metered` on a route with its own account folder.
+
+#### Billing variables in the executor's environment
+
+Unreleased; v0.5.0 passes all of these variables on to the session.
+
+A scheduled Claude Code session does not inherit `ANTHROPIC_API_KEY` or the
+other [billing variables](diagnostics.md#billing-variables-a-headless-turn-would-inherit);
+`ANTHROPIC_BASE_URL` is inherited and not checked. A scheduled Codex session does
+not inherit `CODEX_API_KEY`, which Codex would use before the saved login. It
+does inherit `OPENAI_API_KEY`: `codex exec` does not sign in with that variable
+on its own, but a provider in Codex's `config.toml` can name it as its key.
+
+Looptender reads neither `config.toml` nor Codex's login file for a schedule's
+billing, so a Codex route is refused as metered only when it declares it.
+
+Command schedules use no route and are not affected. The reason codes are in
+[the design](design/owned-schedules.md#which-routes-a-schedule-may-use).
 
 ### Add one in Studio
 
@@ -76,7 +161,9 @@ occurrence starts one fresh headless session of the route's provider
 (`claude-code` or `codex`) in the working directory, with the route's model,
 effort and account directory. A route that names no effort leaves it to that
 account's own setting. Claude Code lets a `CLAUDE_CODE_EFFORT_LEVEL` variable in
-the executor's environment override the route's effort. One attempt runs at a time; nothing is retried. The agent runs in
+the executor's environment override the route's effort
+([its documentation](https://code.claude.com/docs/en/env-vars)); the same is true
+of [a loop's routes](routes.md). One attempt runs at a time; nothing is retried. The agent runs in
 its own process group, so it can outlive an executor that died; on macOS and
 Linux no schedule runs while such an agent is still alive, until it ends or you
 reconcile its occurrence. Windows has no such check yet.
@@ -114,7 +201,7 @@ schedules card.
 
 ## Command schedules
 
-A command schedule runs one fixed Looptender command directly. It starts no
+**Unreleased.** A command schedule runs one fixed Looptender command directly. It starts no
 agent session and creates no conversation. The command comes from a closed
 list that Looptender defines; this version has one, `cortex-audit-turns`, the
 daily [Cortex turn audit](cortex-audit-turns.md) for one registered Cortex

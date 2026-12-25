@@ -1,9 +1,10 @@
 package lock
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 type Inspection struct {
@@ -20,8 +21,8 @@ func Inspect(dir, name string) Inspection {
 		return out
 	}
 	path := filepath.Join(dir, name+".lock")
-	before, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
+	before, err := snapshot.Lstat(path)
+	if snapshot.Missing(path, err) {
 		out.Availability, out.Reason, out.Metadata = "none", "lock_file_absent", "not_recorded"
 		return out
 	}

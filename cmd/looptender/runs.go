@@ -53,6 +53,7 @@ type runsReport struct {
 	SchemaVersion int        `json:"schemaVersion"`
 	ReadAt        time.Time  `json:"readAt"`
 	View          string     `json:"view"`
+	Device        string     `json:"device,omitempty"`
 	Loops         []runsLoop `json:"loops"`
 	Node          *runsNode  `json:"node,omitempty"`
 	Omitted       int        `json:"omitted"`
@@ -267,6 +268,9 @@ func runsCommandWithDelivery(e env, args []string, deliveryReader func(*config.C
 		return exitUsage
 	}
 	r := runsReport{SchemaVersion: runsSchemaVersion, ReadAt: runsNow(), View: "loop", Loops: []runsLoop{}, Limitations: runsLimitations}
+	if !set["state-dir"] {
+		r.Device = deviceName()
+	}
 	failed := false
 	sampleDir := ""
 	var deliveryCfg *config.Config
@@ -762,6 +766,7 @@ func runsSafe(s string) string {
 
 func printRuns(w io.Writer, r runsReport) {
 	fmt.Fprintf(w, "Recorded run references (read %s). Graph records are historical; lock states are point-in-time inspections.\n", r.ReadAt.Format(time.RFC3339))
+	printDevice(w, "device: %s\n", r.Device)
 	for _, l := range r.Loops {
 		fmt.Fprintln(w)
 		if l.RegistrationID != "" {

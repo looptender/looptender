@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -51,7 +52,7 @@ func doctorUnreadWorktrees(r *doctorReport, l config.Loop) {
 	}
 	trees, err := loadUnreadWorktrees(l.StateDir)
 	if err != nil {
-		r.add("progress.worktree_unread", "warning", "The record of worktrees Git could not read (git-unread.json) cannot be read, so a no-progress hold is not deferred for an unread worktree.", "Remove git-unread.json from the loop's state directory; the next check writes it again.")
+		r.add("progress.worktree_unread", "warning", "The record of worktrees Git could not read (git-unread.json) cannot be read, so a no-progress hold is not deferred for an unread worktree.", "Remove "+snapshot.FileWords(state.UnreadName, state.UnreadName)+" from the loop's state directory; the next check writes it again.")
 		return
 	}
 	bound := l.Progress.UnreadChecksAllowed()

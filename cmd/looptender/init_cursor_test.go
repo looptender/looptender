@@ -161,6 +161,14 @@ func TestInitCursorWizardDiscoveryAndExistingDefaults(t *testing.T) {
 				if !strings.Contains(out.String(), initCursorNotice) || cfg.Loop.Cursor.CLI != filepath.Join(f.root, "not-executable", "agent") || cfg.Loop.Group != "cursor" {
 					t.Fatal("missing Cursor identity or limits")
 				}
+				for _, want := range []string{"Setup writes print mode, which has no separate account directories or fallbacks", "unavailable in print mode; cursor.transport: acp, written by hand, can have fallbacks"} {
+					if !strings.Contains(out.String(), want) {
+						t.Fatalf("wizard does not limit the missing fallbacks to print mode: want %q in %s", want, &out)
+					}
+				}
+				if cfg.Loop.Cursor.ACP() {
+					t.Fatal("setup did not write print mode")
+				}
 			}
 		})
 	}
@@ -173,7 +181,7 @@ func TestInitCursorRejectsUnsupportedOptionsWithoutWrites(t *testing.T) {
 		reason string
 	}{
 		{"account", []string{"--account-dir", "fictional-account"}, "does not support --account-dir"},
-		{"fallback", []string{"--fallback", "codex:another-pool"}, "does not support --fallback"},
+		{"fallback", []string{"--fallback", "codex:another-pool"}, "does not support --fallback in init, which writes print mode"},
 		{"cursor fallback", []string{"--agent", "codex", "--fallback", "cursor:another-pool"}, "fallback must be claude or codex"},
 		{"thread", []string{"--thread", "thr_fixture"}, "only used with bb"},
 	} {

@@ -270,6 +270,9 @@ func TestPanelAccountHandleIsTheRowStudioShows(t *testing.T) {
 		if got != want || !rows[got] {
 			t.Errorf("%q opens Studio on %q, want the row %q", value, got, want)
 		}
+		if got := panelOpeningTarget("/s/x/", "a"+value, dir); got != "/s/x/studio/accounts?account="+want {
+			t.Errorf("an older command's key for %q opens %q, want the row %q", value, got, want)
+		}
 	}
 }
 

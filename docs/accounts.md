@@ -166,7 +166,7 @@ choose it when `--selection` is left out; any other selection is refused with a
 message naming the flag. BB and other cards say external or unsupported; use
 their own controls. This is not generic API authentication.
 
-**A second Grok Build login (unreleased).** Grok Build keeps each login in its
+**A second Grok Build login (since v0.5.0).** Grok Build keeps each login in its
 own `GROK_HOME`. Sign in with Grok Build's own login command in a new folder
 (`GROK_HOME=FOLDER grok login`), then add that folder:
 
@@ -183,11 +183,11 @@ each conversation was started under and never resumes it under another, so
 moving to another login always starts a new conversation, and changing a
 route's `GROK_HOME` holds the loop until a person resets its session.
 
-**Catalog schema 3 (unreleased).** Adding the first Grok Build account
+**Catalog schema 3 (since v0.5.0).** Adding the first Grok Build account
 directory promotes the private `accounts.json` to schema 3, and it stays at 3
 even if that entry is removed later. Only such an entry promotes it: a
 catalog without one keeps its schema, and reading a catalog never rewrites it.
-A build from before this change refuses a schema-3 catalog as a whole, so
+v0.4.0 and earlier refuse a schema-3 catalog as a whole, so
 every account command and the panel's Accounts view fail under it, including
 `accounts remove`. That makes adding a Grok Build account directory one-way
 for older builds:
@@ -227,14 +227,20 @@ where being wrong is harmless:
 Drift cannot be proven without reading login metadata. The default login's
 files change on every token refresh, so a new sign-in cannot be told from a
 refresh by modification time or size, and Looptender does not read login
-content. A hint when the default login's readings and the marked account's
-disagree is a possible follow-up
-([#1079](https://github.com/looptender/looptender/issues/1079)).
+content. `looptender router status` does give a hint: when the default login's
+rate-limit readings and the marked account's were taken close together and are
+far apart, the marked account's line says "readings disagree, check the default
+login mark". It compares only readings the router already has, so no hint does
+not mean the mark is right. It changes nothing: a person decides whether to
+change or clear the mark. While switching is on and the router answers, the
+account's row in Studio shows the same hint. See
+[when the readings disagree](design/router.md#when-the-readings-disagree).
 
 The mark promotes `accounts.json` to schema 4 while it is set. Clearing it
 writes the lowest schema the remaining catalog needs: 1, or 2 with plan
-evidence, or 3 with a Grok Build home. v0.4.0 reads schemas 1 and 2 and
-refuses 3 and 4 as a whole, so after clearing, v0.4.0 can read the catalog
+evidence, or 3 with a Grok Build home. v0.4.0 reads schemas 1 and 2, v0.5.0 reads
+1 to 3, and each refuses anything newer as a whole. After clearing, v0.5.0 can
+read the catalog again unless an entry needs schema 5, and v0.4.0 can read the catalog
 again unless a Grok Build home keeps it at schema 3. Leaving schema 4 is the
 one time a catalog can drop below 3: a Grok Build home added and removed while
 the mark was set no longer counts, so clearing writes 1 or 2. Before installing an older
@@ -321,7 +327,7 @@ the mark with it.
 
 No migration or rollback has been run for this change.
 
-**Grok Build (unreleased).** `accounts check` on an externally_managed Grok Build entry
+**Grok Build (since v0.5.0).** `accounts check` on an externally_managed Grok Build entry
 (an account directory naming a `GROK_HOME` records not checked and runs nothing) finds `agent` on
 the PATH of the environment the check runs in, runs `agent --version` and
 `agent status --format json`, and names the executable it ran in its output
@@ -417,6 +423,10 @@ receive the variables of the session that ran the check (the list below). Versio
 match the existing diagnostic version format. A recognized version string is
 not a guarantee about every release's behavior. No sign-in, explicit token
 refresh or model request runs.
+
+For an entry with no check yet, the Accounts page can show that a login file is
+missing or expired. On Windows it shows neither, because Looptender does not
+read login files there. Run the check instead.
 The provider's own status command may contact its account service.
 
 Claude uses the existing diagnostic loggedIn/exit semantics; Codex exit zero
@@ -1228,8 +1238,8 @@ existing publication marker with a missing primary means unavailable, never a
 new empty catalog. The opened handle is validated and read with a hard byte
 limit; checked shared handles allow atomic replacement while a reader remains
 open. Genuine never-created absence stays empty without creating files.
-Windows uses existing private-file/ownership conventions and filesystem ACLs.
-No new Windows ACL policy is claimed.
+On Windows, Looptender sets no permissions: the catalog has
+[those of its folder](windows.md#who-can-read-looptenders-files).
 
 The display order chosen with `accounts order` is display-order.json in the
 same directory (0600, at most 64 KiB, IDs only), written by its own lock.
@@ -2316,7 +2326,11 @@ provider identity proof. Existing usage refresh, polling permissions, holds, rou
 and public quota/provenance schemas are unchanged; source updates do not adopt this
 bridge in an installed application or make pooling operational.
 
-## Cross-loop account use summary (unreleased)
+<a id="cross-loop-account-use-summary-unreleased"></a>
+
+## Cross-loop account use summary
+
+Released in v0.5.0.
 
 `looptender accounts use [--json]` and the `accountUse` field of
 `looptender panel list --json` summarize which registered loops draw on each

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +59,12 @@ func runProbeACPStandIn() {
 		os.Exit(0)
 	}
 
+	push := func() {
+		count, _ := strconv.Atoi(os.Getenv("KEEPGOING_PROBE_ACP_PUSH_COUNT"))
+		for i := 0; i < count; i++ {
+			_, _ = os.Stdout.WriteString(os.Getenv("KEEPGOING_PROBE_ACP_PUSH") + "\n")
+		}
+	}
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 0, 64*1024), 2<<20)
 	for sc.Scan() {
@@ -71,6 +78,7 @@ func runProbeACPStandIn() {
 		if req.Method != "" {
 			note(req.Method)
 		}
+		push()
 		switch req.Method {
 		case "initialize":
 			if mode == "init-auth-error" {
@@ -416,5 +424,36 @@ func TestACPProbeTimeoutAndMissingConfig(t *testing.T) {
 	resMissing := Run(context.Background(), missing, Exact, 2*time.Second)
 	if resMissing.OK || resMissing.ErrorClass != "unknown" || !strings.Contains(resMissing.Detail, "not an ACP agent") {
 		t.Fatalf("missing config result = %+v", resMissing)
+	}
+}
+
+func TestACPProbeIgnoresUnhandledNotifications(t *testing.T) {
+	for name, tc := range map[string]struct {
+		frame  string
+		count  int
+		wantOK bool
+	}{
+		"auth":                     {`{"jsonrpc":"2.0","method":"auth/status_update","params":{"state":"unauthenticated"}}`, 3, true},
+		"private auth":             {`{"jsonrpc":"2.0","method":"_auth/status_update","params":{"state":"unauthenticated"}}`, 3, true},
+		"custom without params":    {`{"jsonrpc":"2.0","method":"_com.example/note"}`, 1, true},
+		"at the limit":             {`{"jsonrpc":"2.0","method":"_auth/status_update","params":{}}`, acpProbeNotificationLimit, true},
+		"over the limit":           {`{"jsonrpc":"2.0","method":"_auth/status_update","params":{}}`, acpProbeNotificationLimit + 1, false},
+		"unknown request":          {`{"jsonrpc":"2.0","id":7,"method":"_com.example/ask","params":{}}`, 1, false},
+		"auth update as a request": {`{"jsonrpc":"2.0","id":7,"method":"_auth/status_update","params":{}}`, 1, false},
+		"session update":           {`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"another-example-session"}}`, 1, false},
+		"scalar params":            {`{"jsonrpc":"2.0","method":"_auth/status_update","params":"example"}`, 1, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := acpProbeCandidate(t, "healthy", "", "")
+			c.Agent.ACP.Env["KEEPGOING_PROBE_ACP_PUSH"] = tc.frame
+			c.Agent.ACP.Env["KEEPGOING_PROBE_ACP_PUSH_COUNT"] = strconv.Itoa(tc.count)
+			res := Run(context.Background(), c, Exact, 10*time.Second)
+			if res.OK != tc.wantOK || !tc.wantOK && res.ErrorClass != "unknown" {
+				t.Fatalf("got %+v, want OK=%v", res, tc.wantOK)
+			}
+			if strings.Contains(res.Detail, "unauthenticated") {
+				t.Fatalf("detail repeats notification content: %q", res.Detail)
+			}
+		})
 	}
 }

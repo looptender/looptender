@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/looptender/looptender/internal/router/channel"
 	"github.com/looptender/looptender/internal/router/core"
 	"github.com/looptender/looptender/internal/router/pointer"
+	"github.com/looptender/looptender/internal/shellline"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -42,6 +44,8 @@ type pointerEntry struct {
 	Path         string         `json:"path"`
 	OriginalMode os.FileMode    `json:"originalMode"`
 	Record       pointer.Record `json:"record"`
+	DirectAt     *time.Time     `json:"directAt,omitempty"`
+	DirectReason string         `json:"directReason,omitempty"`
 }
 
 type pointerStateFile struct {
@@ -64,7 +68,13 @@ type routerStatusOut struct {
 	Next             string                  `json:"next,omitempty"`
 	NextState        string                  `json:"nextState,omitempty"`
 	DefaultLoginHeld string                  `json:"defaultLoginHeld,omitempty"`
+	Service          string                  `json:"service,omitempty"`
+	DirectCount      int                     `json:"directCount,omitempty"`
+	FrontProblems    []string                `json:"frontProblems,omitempty"`
+	direct           []pointerEntry
 }
+
+var routerStatusHost = localRouterServiceHost
 
 type stringListFlag []string
 
@@ -125,6 +135,7 @@ func routerRetryCommand(e env, args []string) int {
 		e.errf("router: cannot resolve state directory")
 		return exitFailed
 	}
+	checkRouterPointers(e.ctx, dir)
 	ctx, cancel := context.WithTimeout(e.ctx, 2*time.Second)
 	defer cancel()
 	c := channel.NewClient(dir)
@@ -192,7 +203,14 @@ func routerStatusCommand(e env, args []string) int {
 		return exitFailed
 	}
 
+	found := observeRouterPointers(e.ctx, dir)
 	out := readRouterStatus(dir)
+	out.FrontProblems = append(found.Silent, found.Problems...)
+	problem, command := "", ""
+	if out.Directory == "private" {
+		out.Service = routerServiceRegistrationSummary(e.ctx, dir, false, routerStatusHost())
+		problem, command = routerServiceAdvice(dir, out.Service)
+	}
 
 	if *asJSON {
 		enc := json.NewEncoder(e.stdout)
@@ -205,6 +223,18 @@ func routerStatusCommand(e env, args []string) int {
 		stateWord = "on"
 	}
 	fmt.Fprintf(e.stdout, "router: %s (directory %s, answering %v, pointed %d)\n", stateWord, out.Directory, out.Answering, out.PointedCount)
+	if problem != "" {
+		fmt.Fprintf(e.stdout, "  service: %s. Run this yourself, in Terminal: %s\n", problem, command)
+	}
+	for _, p := range out.FrontProblems {
+		fmt.Fprintf(e.stdout, "  front: %s\n", p)
+	}
+	if len(out.FrontProblems) > 0 {
+		fmt.Fprintf(e.stdout, "  %s\n", routerDirectNow)
+	}
+	for _, d := range out.direct {
+		fmt.Fprintf(e.stdout, "  direct: %s\n", routerDirectLine(d))
+	}
 	if out.DefaultLoginHeld != "" {
 		fmt.Fprintf(e.stdout, "  default login: %s\n", out.DefaultLoginHeld)
 	}
@@ -215,6 +245,24 @@ func routerStatusCommand(e env, args []string) int {
 		fmt.Fprintf(e.stdout, "  decisions %d, routed %d, login not usable %d\n", out.Decisions, out.Routed, out.LoginUnavailable)
 	}
 	return exitOK
+}
+
+func routerDirectLine(d pointerEntry) string {
+	why := "the front was not answering"
+	if d.DirectReason == frontOther {
+		why = "the front's port was held by another program, or its certificate was not trusted"
+	}
+	when := ""
+	if d.DirectAt != nil {
+		when = " since " + d.DirectAt.Local().Format("Jan 2 15:04")
+	}
+	again := "looptender router on"
+	if d.Record.Kind == pointer.KindCodex {
+		again += " --codex-home " + shellQuote(filepath.Dir(d.Path))
+	} else if home, err := os.UserHomeDir(); err != nil || filepath.Dir(d.Path) != filepath.Join(home, ".claude") {
+		again += " --claude-dir " + shellQuote(filepath.Dir(d.Path))
+	}
+	return d.Path + " goes to the provider" + when + ", because " + why + ". Its sessions are not switched. When the router answers again, run this yourself, in Terminal: " + again
 }
 
 func readRouterStatus(dir string) routerStatusOut {
@@ -229,7 +277,15 @@ func readRouterStatus(dir string) routerStatusOut {
 			out.Enabled = st.Enabled
 		}
 		if ps, err := readPointerState(dir); err == nil {
-			out.PointedCount = len(ps.Entries)
+			for _, pe := range ps.Entries {
+				if pe.Record.Unpointed {
+					out.direct = append(out.direct, pe)
+				} else {
+					out.PointedCount++
+				}
+			}
+			sort.Slice(out.direct, func(i, j int) bool { return out.direct[i].Path < out.direct[j].Path })
+			out.DirectCount = len(out.direct)
 		}
 		if _, err := os.Lstat(filepath.Join(dir, routerFrontCertName)); err == nil {
 			out.HasFrontCert = true
@@ -267,14 +323,23 @@ func readRouterSummary(ctx context.Context, flagDir string, offline bool) (route
 	}
 	svc := "unavailable"
 	if st.Directory == "private" {
-		svc = routerServiceRegistrationSummary(ctx, dir, offline, localRouterServiceHost())
+		svc = routerServiceRegistrationSummary(ctx, dir, offline, routerStatusHost())
+	}
+	var directAt time.Time
+	for _, d := range st.direct {
+		if d.DirectAt != nil && d.DirectAt.After(directAt) {
+			directAt = *d.DirectAt
+		}
 	}
 	return routerSummary{
+		DirectCount:  st.DirectCount,
+		directAt:     directAt,
 		Directory:    st.Directory,
 		Answering:    st.Answering,
 		Enabled:      st.Enabled,
 		PointedCount: st.PointedCount,
 		Service:      svc,
+		path:         dir,
 	}, true
 }
 
@@ -414,6 +479,12 @@ func routerOnCommand(e env, args []string) int {
 		}
 	}
 
+	held, err := acquirePointerLock(dir)
+	if err != nil {
+		e.errf("router: not turned on, nothing changed: another looptender process is changing the pointer, or the router's directory cannot be locked; try again")
+		return exitFailed
+	}
+	defer held.Release()
 	psPath := filepath.Join(dir, pointerStateFileName)
 	prevPointerBytes, prevPointerErr := os.ReadFile(psPath)
 	ps, err := readPointerState(dir)
@@ -423,10 +494,14 @@ func routerOnCommand(e env, args []string) int {
 	}
 
 	var applied []pointerEntry
+	var repointed []*pointer.Written
 	rollback := func() {
 		for i := len(applied) - 1; i >= 0; i-- {
 			a := applied[i]
 			_ = pointer.RemoveFile(a.Path, a.Record, a.OriginalMode)
+		}
+		for _, w := range repointed {
+			_ = w.Undo()
 		}
 		if os.IsNotExist(prevPointerErr) {
 			_ = os.Remove(psPath)
@@ -442,7 +517,8 @@ func routerOnCommand(e env, args []string) int {
 			e.errf("router: invalid settings path")
 			return exitFailed
 		}
-		if _, already := ps.Entries[absPath]; already {
+		was, already := ps.Entries[absPath]
+		if already && !was.Record.Unpointed {
 			continue
 		}
 		origMode := os.FileMode(0o600)
@@ -456,12 +532,24 @@ func routerOnCommand(e env, args []string) int {
 			e.errf("router: could not issue client secret")
 			return exitFailed
 		}
-		rec, err := pointer.PointFile(absPath, pointer.Pointer{
+		target := pointer.Pointer{
 			BaseURL:   *frontURL,
 			Secret:    secret,
 			TrustFile: trustFile,
 			Codex:     codexPlan != nil,
-		})
+		}
+		if already {
+			rec, written, err := pointer.RepointFile(absPath, was.Record, target)
+			if err != nil {
+				rollback()
+				e.errf("router: could not point %s: %v", absPath, err)
+				return exitFailed
+			}
+			ps.Entries[absPath] = pointerEntry{ClientID: clientID, Path: absPath, OriginalMode: was.OriginalMode, Record: rec}
+			repointed = append(repointed, written)
+			continue
+		}
+		rec, err := pointer.PointFile(absPath, target)
 		if err != nil {
 			rollback()
 			e.errf("router: could not point %s: %v", absPath, err)
@@ -501,7 +589,7 @@ func routerOnCommand(e env, args []string) int {
 	}
 	if codexPlan != nil {
 		fmt.Fprintf(e.stdout, "Subscription switching is on for Codex sessions that use %s and start with its looptender profile and the router's certificate:\n", codexPlan.CodexHome)
-		fmt.Fprintf(e.stdout, "  CODEX_HOME=%s %s=%s codex -p %s\n", shellQuote(codexPlan.CodexHome), pointer.CodexTrustEnv, shellQuote(trustFile), pointer.CodexProfile)
+		fmt.Fprintf(e.stdout, "  %s\n", envCommand("codex -p "+pointer.CodexProfile, shellline.Var{Name: "CODEX_HOME", Value: codexPlan.CodexHome}, shellline.Var{Name: pointer.CodexTrustEnv, Value: trustFile}))
 		fmt.Fprintf(e.stdout, "A headless Codex loop uses it with extra_args [\"-p\", %q] and env %s: %s.\n", pointer.CodexProfile, pointer.CodexTrustEnv, trustFile)
 		fmt.Fprintln(e.stdout, "Sessions started without the profile, BB's Codex threads among them, are not switched and are unchanged.")
 		fmt.Fprintf(e.stdout, "A launch with -p %s goes only through the router's front: while the front is not running it fails and does not fall back to its own login. After `looptender router off`, remove -p %s and %s from those launches.\n", pointer.CodexProfile, pointer.CodexProfile, pointer.CodexTrustEnv)
@@ -541,6 +629,12 @@ func routerOffCommand(e env, args []string) int {
 		return exitFailed
 	}
 
+	held, err := acquirePointerLock(dir)
+	if err != nil {
+		e.errf("router: not turned off, nothing changed: another looptender process is changing the pointer, or the router's directory cannot be locked; try again")
+		return exitFailed
+	}
+	defer held.Release()
 	ps, err := readPointerState(dir)
 	if err != nil {
 		e.errf("router: cannot read pointer state: %v", err)

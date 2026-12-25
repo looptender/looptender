@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "id": "goal_e5847ed9e7992eaffbaa427d9f583b07",
+  "owningLoop": "bb-complete",
+  "state": "recorded",
+  "revisions": [
+    {
+      "revision": 1,
+      "recordedAt": "2026-12-24T00:28:25.139605Z",
+      "spec": {
+        "title": "Fictional release notes",
+        "objectiveRefs": [
+          "private/objective.md"
+        ],
+        "acceptanceRefs": [
+          "private/acceptance.md"
+        ]
+      }
+    }
+  ]
+}

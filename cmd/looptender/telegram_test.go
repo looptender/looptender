@@ -163,6 +163,9 @@ func telegramCLIWorkflowAgainstStandIn(t *testing.T, showQR bool) {
 	if !strings.Contains(outBuf.String(), "Pairing does not start the incoming poller") {
 		t.Fatal("setup did not explain incoming polling")
 	}
+	if out := outBuf.String(); !strings.Contains(out, `will call this device "the computer running Looptender"`) || strings.Index(out, "--device-label NAME") > strings.Index(out, "https://t.me/") {
+		t.Fatalf("setup did not say how to name the device before the pairing link: %s", out)
+	}
 	if !commandsSet {
 		t.Fatal("expected setMyCommands to be called during setup")
 	}

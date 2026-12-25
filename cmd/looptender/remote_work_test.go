@@ -15,6 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/remote"
 	"github.com/looptender/looptender/internal/remote/remotetest"
+	"github.com/looptender/looptender/internal/testpath"
 	"github.com/looptender/looptender/internal/worklog"
 )
 
@@ -36,7 +37,7 @@ func setupRemoteWorkHarness(t *testing.T) (*remoteHarness, string, string, strin
 		Route:     "acp-a",
 		Adapter:   "acp",
 		Backend:   nativelane.BackendHeadless,
-		Repo:      "/private/example/app",
+		Repo:      testpath.Abs("/private/example/app"),
 		Base:      "origin/main",
 		Branch:    "lt/acp-remote",
 		Worktree:  "/private/example/wt",

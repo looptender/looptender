@@ -858,6 +858,7 @@ type Thread struct {
 	status     string
 	events     []map[string]any
 	children   []string
+	queued     int
 	OnSend     func(th *Thread, m Send)
 }
 
@@ -929,7 +930,9 @@ func (th *Thread) Set(status string) {
 	t := map[string]any{"id": th.ID, "status": status, "projectId": exampleProject, "environmentId": exampleEnvironment, "archivedAt": nil, "deletedAt": nil}
 	if th.Parent != "" {
 		t["parentThreadId"] = th.Parent
-		t["queuedMessageCount"] = 0
+	}
+	if th.Parent != "" || th.queued > 0 {
+		t["queuedMessageCount"] = th.queued
 	}
 	if th.Provider != "" {
 		t["providerId"] = th.Provider
@@ -939,6 +942,11 @@ func (th *Thread) Set(status string) {
 	}
 	env := map[string]any{"id": exampleEnvironment, "projectId": exampleProject, "hostId": "host_example", "path": th.w.Project}
 	th.w.writeJSON(th.ID+".show", map[string]any{"thread": t, "environment": env})
+}
+
+func (th *Thread) Queue(n int) {
+	th.queued = n
+	th.Set(th.status)
 }
 
 func (th *Thread) Event(typ string, data map[string]any) {
@@ -1057,6 +1065,7 @@ func newConnectivity(t *testing.T) *Connectivity {
 func (c *Connectivity) Online()  { c.set("online") }
 func (c *Connectivity) Offline() { c.set("offline") }
 func (c *Connectivity) Portal()  { c.set("portal") }
+func (c *Connectivity) Drops()   { c.set("drops") }
 
 func (c *Connectivity) set(mode string) {
 	c.mode.Store(mode)

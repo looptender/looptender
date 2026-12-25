@@ -183,6 +183,12 @@ type studioLoop struct {
 	SelfResumed    *selfResumeView       `json:"selfResumed,omitempty"`
 	RouteBilling   []routeBasis          `json:"routeBilling,omitempty"`
 	Metered        *meteredStatus        `json:"metered,omitempty"`
+
+	Lineage           *listLineage           `json:"lineage,omitempty"`
+	ContinuedIn       *studioContinuedIn     `json:"continuedIn,omitempty"`
+	MigrationReview   *dockMigrationReview   `json:"migrationReview,omitempty"`
+	PermissionHistory string                 `json:"permissionHistory,omitempty"`
+	SessionpipeWake   *studioSessionpipeWake `json:"sessionpipeWake,omitempty"`
 }
 
 type studioBurn struct {
@@ -226,6 +232,7 @@ type studioAccount struct {
 	RestrictionUnsaved  bool                 `json:"restrictionUnsaved,omitempty"`
 	DefaultLoginHeldAt  *time.Time           `json:"defaultLoginHeldAt,omitempty"`
 	DefaultLoginUnsaved bool                 `json:"defaultLoginHeldUnsaved,omitempty"`
+	ReadingsDisagree    bool                 `json:"defaultLoginReadingsDisagree,omitempty"`
 	Windows             []studioWindow       `json:"windows"`
 	Login               *accounts.LoginView  `json:"login,omitempty"`
 	SignInCheck         *studioSignInCheck   `json:"signInCheck,omitempty"`
@@ -254,6 +261,7 @@ type studioRouterView struct {
 	unsaved    map[string]bool
 	stateHeld  map[string]time.Time
 	stateSafe  map[string]bool
+	disagrees  map[string]bool
 	next       string
 	nextState  string
 }
@@ -277,6 +285,7 @@ type studioSnapshot struct {
 	ReadAt        time.Time         `json:"readAt"`
 	Complete      bool              `json:"complete"`
 	Build         string            `json:"build,omitempty"`
+	Device        string            `json:"device,omitempty"`
 	Host          *studioHostNotice `json:"host,omitempty"`
 	Summary       studioSummary     `json:"summary"`
 	NeedsYou      []studioNeed      `json:"needsYou"`
@@ -285,6 +294,8 @@ type studioSnapshot struct {
 	Accounts      studioAccounts    `json:"accounts"`
 	Work          studioWork        `json:"work"`
 	Away          *studioAwayState  `json:"away,omitempty"`
+	Notices       []studioNotice    `json:"notices"`
+	LaneDisk      *dockLaneDisk     `json:"laneDisk,omitempty"`
 }
 
 type studioInfo struct {
@@ -533,7 +544,7 @@ func studioNeedNote(need *studioNeed, n dockNeed, identifiers bool) {
 
 func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out := studioSnapshot{SchemaVersion: studioSchemaVersion, ReadAt: r.ReadAt, Complete: r.Complete, Build: build,
-		NeedsYou: []studioNeed{}, Loops: []studioLoop{}}
+		NeedsYou: []studioNeed{}, Loops: []studioLoop{}, LaneDisk: r.LaneDisk}
 	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth, r.accountUpdating, r.claudeLauncher, r.ReadAt, r.accountLogins, r.accountSignInChecks)
 	out.Accounts.ConnectProviders = panelConnectProvidersFor(runtime.GOOS, runtime.GOARCH)
 	out.Accounts.Switching = r.routerSwitching
@@ -588,7 +599,9 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 			Can: studioCan(l.Can), RouteMode: studioLoopRouteMode(l), RouteCan: studioLoopRouteCan(l), Sends: studioSendsOf(l),
 			Limits: studioLoopLimitsOf(l), BuildFreshness: studioBuildFreshnessOf(l.BuildFreshness), Assignments: studioAssignmentsOf(l.Assignments),
 			Repository: studioLoopRepositoryOf(l, r.Identifiers),
-			Inactive:   l.Inactive, Archived: l.Archived != nil, Ignored: l.Archived != nil, SelfResumed: studioSelfResumeOf(l.SelfResumed, r.Identifiers), RouteBilling: l.RouteBilling, Metered: l.Metered}
+			Inactive:   l.Inactive, Archived: l.Archived != nil, Ignored: l.Archived != nil, SelfResumed: studioSelfResumeOf(l.SelfResumed, r.Identifiers), RouteBilling: l.RouteBilling, Metered: l.Metered,
+			Lineage: studioLineageOf(l.Lineage), ContinuedIn: studioContinuedInOf(l.Archived), MigrationReview: studioMigrationReviewOf(l.MigrationReview),
+			PermissionHistory: l.PermissionHistory, SessionpipeWake: studioSessionpipeWakeOf(l.SessionpipeWake)}
 		if w := l.Waiting; w != nil && w.Reason != "" {
 			row.Reason = w.Reason
 		}
@@ -642,6 +655,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out.Summary.NeedsYou = len(out.NeedsYou)
 	out.ToReview = studioToReviewOf(out.Loops)
 	out.Work = buildStudioWork(r, studioNativeLanes{})
+	out.Notices = studioNoticesOf(r.Notices, r.Identifiers)
 	hasDiskNotice := false
 	for _, l := range r.Loops {
 		if !archivedLoop(l) && l.DiskSpace != nil {
@@ -857,6 +871,7 @@ type studioAPI struct {
 	skills          *studioSkillSource
 	telegramDir     string
 	schedules       *studioScheduleSource
+	addModels       studioRouteAddModelLists
 	pages           http.Handler
 	touch           func()
 
@@ -915,6 +930,9 @@ func (s *studioAPI) snapshotFor(ctx context.Context, identifiers bool) ([]byte, 
 	snap := buildStudioSnapshot(report, dockBuildLabel(version))
 	snap.Work = buildStudioWork(report, readStudioNativeLanes(s.reader.directory))
 	snap.Away = studioAwaySnapshot(identifiers)
+	if identifiers {
+		snap.Device = deviceName()
+	}
 	if err := json.NewEncoder(&buf).Encode(snap); err != nil {
 		return nil, err
 	}

@@ -27,6 +27,7 @@ import (
 	"github.com/looptender/looptender/internal/router/login"
 	"github.com/looptender/looptender/internal/router/pointer"
 	"github.com/looptender/looptender/internal/router/route"
+	"github.com/looptender/looptender/internal/shellline"
 )
 
 var routerLoginStore = login.Config{}
@@ -225,6 +226,7 @@ func (h *routerHandler) Status() channel.Status {
 		if e.DefaultLogin {
 			sub.DefaultLogin = routerDefaultLoginStatus(h.Router.DefaultLogin())
 			sub.DefaultLogin.HeldUnsaved = sub.DefaultLogin.Held != nil && h.restrictionUnsaved(core.DefaultLoginKey)
+			sub.DefaultLogin.Disagrees = h.Router.DefaultLoginDisagrees(id)
 		}
 		if r, ok := readings[id]; ok {
 			sub.ReadAt, sub.ServedAt = r.ReadAt, r.ServedAt
@@ -615,6 +617,9 @@ func routerDefaultLoginText(d channel.DefaultLoginStatus) string {
 	for _, w := range d.Windows {
 		text += fmt.Sprintf(", %s %.0f%%", w.Name, w.UsedPercent)
 	}
+	if d.Disagrees {
+		text += "; readings disagree, check the default login mark"
+	}
 	switch {
 	case d.Held != nil:
 		text += "; the provider refused the default login"
@@ -705,15 +710,15 @@ func routerLoginText(state, dir, provider string) string {
 	open := "claude"
 	tool := "Claude Code"
 	if dir != "" {
-		signIn = "CLAUDE_CONFIG_DIR=" + shellQuote(dir) + " claude auth login"
-		open = "CLAUDE_CONFIG_DIR=" + shellQuote(dir) + " claude"
+		signIn = envCommand(signIn, shellline.Var{Name: "CLAUDE_CONFIG_DIR", Value: dir})
+		open = envCommand(open, shellline.Var{Name: "CLAUDE_CONFIG_DIR", Value: dir})
 	}
 	const pass = "; requests stay on each session's own login"
 	if provider == login.ProviderCodex {
 		signIn, open, tool = "codex login", "codex", "Codex"
 		if dir != "" {
-			signIn = "CODEX_HOME=" + shellQuote(dir) + " codex login"
-			open = "CODEX_HOME=" + shellQuote(dir) + " codex"
+			signIn = envCommand(signIn, shellline.Var{Name: "CODEX_HOME", Value: dir})
+			open = envCommand(open, shellline.Var{Name: "CODEX_HOME", Value: dir})
 		}
 		switch state {
 		case login.StateNoAccount:
@@ -985,6 +990,7 @@ func routerAccountCommand(e env, args []string) int {
 		e.errf("router: %v", err)
 		return exitFailed
 	}
+	checkRouterPointers(e.ctx, dir)
 	accDir := *accountsFlag
 	if accDir == "" {
 		if rec, ok, err := readRouterServiceRecord(dir); err == nil && ok {

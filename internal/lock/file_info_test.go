@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 )
@@ -45,7 +46,8 @@ func TestFileInfoStatFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := &Lock{f: f}
-	if info, err := l.FileInfo(); info != nil || !errors.Is(err, os.ErrClosed) {
+	info, err := l.FileInfo()
+	if info != nil || err == nil || (runtime.GOOS != "windows" && !errors.Is(err, os.ErrClosed)) {
 		t.Fatalf("stat failure: info=%v err=%v", info, err)
 	}
 }

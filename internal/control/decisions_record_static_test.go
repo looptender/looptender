@@ -51,7 +51,7 @@ func init() {
 		"errors.New", "errors.Is", "fmt.Errorf", "fmt.Fprintf", "fmt.Fprintln", "fmt.Sprintf",
 		"flag.NewFlagSet", "flag.ContinueOnError", "flag.ErrHelp", "io.Discard",
 		"io/fs.ErrNotExist", "io/fs.ModeSymlink", "io/fs.FileInfo",
-		"os.Lstat", "os.MkdirAll", "os.Remove", "os.ErrNotExist", "os.Getenv",
+		"os.Lstat", "os.MkdirAll", "os.ErrNotExist", "os.Getenv",
 		"path/filepath.Join", "path/filepath.Dir", "path/filepath.Base", "path/filepath.Clean", "path/filepath.IsAbs", "path/filepath.Rel", "path/filepath.Separator",
 		"strconv.QuoteToGraphic", "strings.HasPrefix", "strings.TrimPrefix", "io.Writer",
 		"time.Time", "time.Now", "unicode.IsGraphic", "unicode/utf8.ValidString",
@@ -68,6 +68,10 @@ var decisionsScopedRefs = map[string]map[string]bool{
 	"LoadDecisionsRecord":    {"github.com/looptender/looptender/internal/snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
 	"LoadMemoryDir":          {"github.com/looptender/looptender/internal/snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
 	"LoadSharedRulesRecord":  {"github.com/looptender/looptender/internal/snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
+	"ClearDecisionsRecord":   {"github.com/looptender/looptender/internal/snapshot.Remove": true},
+	"ClearMemoryDir":         {"github.com/looptender/looptender/internal/snapshot.Remove": true},
+	"ClearSharedRulesRecord": {"github.com/looptender/looptender/internal/snapshot.Remove": true},
+	"ClearFeedbackRecords":   {"github.com/looptender/looptender/internal/snapshot.Remove": true},
 	"sharedRulesCommand":     {"strings.Replace": true},
 	"LoadFeedbackRecords":    {"github.com/looptender/looptender/internal/snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
 	"feedbackRecordsCommand": {"strings.Replace": true},
@@ -86,7 +90,7 @@ var decisionsScopedRefs = map[string]map[string]bool{
 	"planInitMemoryDir": {"strings.Join": true},
 	"composeGoal":       {"strings.TrimRight": true},
 	"createDecisionsRecordEmpty": {
-		"os.OpenFile": true, "os.SameFile": true, "os.O_WRONLY": true, "os.O_CREATE": true, "os.O_EXCL": true,
+		"os.OpenFile": true, "os.Remove": true, "os.SameFile": true, "os.O_WRONLY": true, "os.O_CREATE": true, "os.O_EXCL": true,
 		"golang.org/x/sys/unix.Open": true, "golang.org/x/sys/unix.Openat": true, "golang.org/x/sys/unix.Close": true,
 		"golang.org/x/sys/unix.O_RDONLY": true, "golang.org/x/sys/unix.O_WRONLY": true, "golang.org/x/sys/unix.O_DIRECTORY": true, "golang.org/x/sys/unix.O_NOFOLLOW": true,
 		"golang.org/x/sys/unix.O_CLOEXEC": true, "golang.org/x/sys/unix.O_CREAT": true, "golang.org/x/sys/unix.O_EXCL": true, "strings.Split": true,
@@ -266,10 +270,10 @@ func TestMemoryDirLoadedOnlyInCheckedFiles(t *testing.T) {
 func TestCortexObligationsReaderIsOnlyTheCommand(t *testing.T) {
 	found := nonTestReferences(t, "loadCortexObligations(", "walkCortexMarkdown(", "cortexDueCommand(", "cortexObligationCommand(", "cortexDueRun(")
 	want := []string{
-		"cortex.go:cortexDueCommand(", "cortex.go:cortexObligationCommand(", "cortex_dedupe.go:walkCortexMarkdown(", "cortex_index.go:walkCortexMarkdown(",
+		"cortex.go:cortexDueCommand(", "cortex.go:cortexObligationCommand(", "cortex_dedupe.go:walkCortexMarkdown(", "cortex_import.go:walkCortexMarkdown(", "cortex_index.go:walkCortexMarkdown(",
 		"cortex_obligations.go:cortexDueCommand(", "cortex_obligations.go:cortexDueRun(", "cortex_obligations.go:cortexObligationCommand(",
 		"cortex_obligations.go:loadCortexObligations(", "cortex_obligations.go:walkCortexMarkdown(",
-		"cortex_recall.go:walkCortexMarkdown(", "cortex_safe_write.go:walkCortexMarkdown(",
+		"cortex_recall.go:walkCortexMarkdown(", "cortex_safe_write.go:walkCortexMarkdown(", "studio_memory_unread.go:walkCortexMarkdown(",
 	}
 	if strings.Join(found, " ") != strings.Join(want, " ") {
 		t.Fatalf("obligations reader referenced from %v, want only %v", found, want)
@@ -317,7 +321,7 @@ func TestCortexRecallReaderIsOnlyTheCommand(t *testing.T) {
 		return nil
 	})
 	sort.Strings(found)
-	want := []string{"cortex.go:cortexRecallCommand(", "cortex_audit.go:acquireCortexRecall(", "cortex_import.go:acquireCortexRecall(", "cortex_lesson.go:acquireCortexRecall(", "cortex_recall.go:acquireCortexRecall(", "cortex_recall.go:cortexRecallCommand(", "cortex_recall.go:cortexRecallRun(", "studio_memory.go:acquireCortexRecall("}
+	want := []string{"cortex.go:cortexRecallCommand(", "cortex_audit.go:acquireCortexRecall(", "cortex_index_propose.go:acquireCortexRecall(", "cortex_lesson.go:acquireCortexRecall(", "cortex_recall.go:acquireCortexRecall(", "cortex_recall.go:cortexRecallCommand(", "cortex_recall.go:cortexRecallRun("}
 	if strings.Join(found, " ") != strings.Join(want, " ") {
 		t.Fatalf("recall reader referenced from %v, want only %v", found, want)
 	}

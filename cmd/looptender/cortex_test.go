@@ -121,14 +121,17 @@ func TestForbiddenRootsCaseVariant(t *testing.T) {
 	for _, bad := range []string{
 		filepath.Join(variant, "routes.yaml"),
 		filepath.Join(variant, "accounts", "accounts.json"),
-		filepath.Join(variant, "project-memory", "legacy-proj", "decisions.md"),
 	} {
 		if !pathInForbiddenRoots(bad, roots) {
 			t.Errorf("expected %s to be forbidden", bad)
 		}
 	}
-	if bad := filepath.Join(variant, "Shared", "Memory", "RULES.md"); !pathInForbiddenRootsExcept(bad, roots, true) {
-		t.Errorf("expected case variant %s of the shared/memory exception to be forbidden", bad)
+	exceptionIgnoresCase := runtime.GOOS == "windows"
+	if path := filepath.Join(variant, "project-memory", "legacy-proj", "decisions.md"); pathInForbiddenRoots(path, roots) == exceptionIgnoresCase {
+		t.Errorf("case variant %s of the project-memory exception: forbidden %v", path, !exceptionIgnoresCase)
+	}
+	if path := filepath.Join(variant, "Shared", "Memory", "RULES.md"); pathInForbiddenRootsExcept(path, roots, true) == exceptionIgnoresCase {
+		t.Errorf("case variant %s of the shared/memory exception: forbidden %v", path, !exceptionIgnoresCase)
 	}
 	sibling := filepath.Join(filepath.Dir(cfgHome), filepath.Base(cfgHome)+"-notes")
 	if err := os.MkdirAll(sibling, 0o700); err != nil {
@@ -339,7 +342,7 @@ func TestCortexRegistryLockingAndConcurrency(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for attempt := 0; attempt < 40; attempt++ {
+			for {
 				var o, eb bytes.Buffer
 				c := cortexCommand(env{ctx: context.Background(), stdout: &o, stderr: &eb}, []string{"init", "--project", repo, "--json"})
 				if c == exitOK {
@@ -352,7 +355,6 @@ func TestCortexRegistryLockingAndConcurrency(t *testing.T) {
 				errs <- eb.String()
 				return
 			}
-			errs <- "exceeded lock retries"
 		}()
 	}
 	wg.Wait()
@@ -378,7 +380,7 @@ func TestCortexRegistryLockingAndConcurrency(t *testing.T) {
 		rwg.Add(1)
 		go func(i int, repo string) {
 			defer rwg.Done()
-			for attempt := 0; attempt < 20; attempt++ {
+			for {
 				var o, eb bytes.Buffer
 				c := cortexCommand(env{ctx: context.Background(), stdout: &o, stderr: &eb}, []string{"init", "--project", repo, "--slug", "contested-slug"})
 				if c == exitSkipped {
@@ -388,7 +390,6 @@ func TestCortexRegistryLockingAndConcurrency(t *testing.T) {
 				codes[i] = c
 				return
 			}
-			codes[i] = exitSkipped
 		}(idx, r)
 	}
 	rwg.Wait()
@@ -418,7 +419,7 @@ func TestCortexRegistryReadRetriesWhenReplaced(t *testing.T) {
 	if err := saveCortexRegistry(projectsBase, entry("first-app")); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cortexRegistryOpen = openMigrateNoFollow })
+	t.Cleanup(func() { cortexRegistryOpen = openCortexRegistry })
 
 	for _, tc := range []struct {
 		name     string
@@ -438,7 +439,7 @@ func TestCortexRegistryReadRetriesWhenReplaced(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				return openMigrateNoFollow(path)
+				return openCortexRegistry(path)
 			}
 			reg, err := loadCortexRegistry(projectsBase)
 			if opens != tc.wantOpen {

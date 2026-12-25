@@ -185,10 +185,8 @@ func TestStudioRoutesAddRefusalsAreEachChecked(t *testing.T) {
 	codex := studioRoutesHandle(t, fx, "codex")
 	form := studioRoutesInfoForm(t, fx)
 	for name, tc := range map[string]struct{ body, want string }{
-		"codex headless effort": {fmt.Sprintf(`{"action":"add","account":%q,"model":"m","effort":"high","limit":"grp-x","behavior":"headless"}`, codex), "Codex CLI routes have no effort override. Leave effort empty. Nothing was changed."},
-		"effort with conflict":  {fmt.Sprintf(`{"action":"add","account":%q,"model":"m","effort":"high","limit":"grp-x","behavior":"headless","newConversation":true}`, codex), "Codex CLI routes have no effort override. Leave effort empty. Nothing was changed."},
-		"same conversation":     {fmt.Sprintf(`{"action":"add","account":%q,"model":"m","limit":"grp-x","behavior":"same_conversation"}`, codex), studioAddRefusalConversation},
-		"new conversation":      {fmt.Sprintf(`{"action":"add","account":%q,"model":"m","limit":"grp-x","behavior":"new_conversation","newConversation":true}`, codex), studioAddRefusalConversation},
+		"same conversation": {fmt.Sprintf(`{"action":"add","account":%q,"model":"m","limit":"grp-x","behavior":"same_conversation"}`, codex), studioAddRefusalConversation},
+		"new conversation":  {fmt.Sprintf(`{"action":"add","account":%q,"model":"m","limit":"grp-x","behavior":"new_conversation","newConversation":true}`, codex), studioAddRefusalConversation},
 	} {
 		code, reply, raw := studioRoutesPost(fx, "prepare", tc.body, form)
 		if code != http.StatusOK || reply.Result == nil || reply.Result.Text != tc.want {

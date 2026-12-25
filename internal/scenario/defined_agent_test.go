@@ -123,10 +123,11 @@ func TestDefinedAgentOutage(t *testing.T) {
 	s := w.Tick()
 	w.Check(s, "first turn", all(action(s, "wake"), sentExactly(s, Send{Kind: "turn", Thread: "example-agent"})))
 
-	w.Net.Offline()
+	w.Net.Drops()
 	w.Advance(10 * time.Minute)
 	s = w.Tick()
 	w.Check(s, "the turn the outage breaks", all(action(s, "wake"), sentExactly(s, Send{Kind: "turn", Thread: "example-agent", Mode: exampleSession})))
+	w.Net.Offline()
 
 	for i, wait := range []time.Duration{time.Minute, 10 * time.Minute, time.Hour, 6 * time.Hour, 48 * time.Hour} {
 		w.Advance(wait)

@@ -173,7 +173,7 @@ func placeIn(t *testing.T, repo, tree string) int {
 	parent, _ := filepath.EvalSymlinks(filepath.Dir(tree))
 	want := filepath.Join(parent, filepath.Base(tree))
 	for i, entry := range strings.Split(strings.TrimSpace(string(out)), "\n\n") {
-		path := strings.TrimPrefix(strings.SplitN(entry, "\n", 2)[0], "worktree ")
+		path := filepath.FromSlash(strings.TrimPrefix(strings.SplitN(entry, "\n", 2)[0], "worktree "))
 		if path == tree || path == want {
 			return i + 1
 		}

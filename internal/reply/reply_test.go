@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testaccess"
 )
 
 var t0 = time.Date(2026, 12, 13, 14, 2, 0, 0, time.UTC)
@@ -373,10 +375,7 @@ func TestStoreRoundTripPrivateAndStrict(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Stat(filepath.Join(dir, FileName))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("mode %v %v", info.Mode(), err)
-	}
+	testaccess.Private(t, filepath.Join(dir, FileName))
 	if Signature(dir) == "" {
 		t.Fatal("no signature")
 	}

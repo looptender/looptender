@@ -30,16 +30,24 @@ func ntfyLabel(s string, max int) string {
 		b.WriteRune(r)
 		n++
 	}
-	if b.Len() == 0 {
-		return "unspecified"
-	}
 	return b.String()
 }
 
+func labelOr(label, fallback string) string {
+	if label == "" {
+		return fallback
+	}
+	return label
+}
+
 func ntfyBody(e Event, source string) []byte {
-	body := "Loop: " + ntfyLabel(e.Loop, 120) + "\nDevice label: " + ntfyLabel(source, 120) + "\nEvent: " + eventName(e.Type)
+	body := "Loop: " + labelOr(ntfyLabel(e.Loop, 120), "unspecified")
+	if device := ntfyLabel(source, 120); device != "" {
+		body += "\nDevice label: " + device
+	}
+	body += "\nEvent: " + eventName(e.Type)
 	if e.Type == "away" {
-		body += "\nSummary: " + ntfyLabel(e.Text, 400)
+		body += "\nSummary: " + labelOr(ntfyLabel(e.Text, 400), "unspecified")
 	}
 	return []byte(body)
 }

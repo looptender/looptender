@@ -1,0 +1,1 @@
+- `looptender status` says the check and send counts are unavailable when a loop has run checks but its history file is missing. It reported them as zero before.

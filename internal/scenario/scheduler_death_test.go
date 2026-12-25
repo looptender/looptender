@@ -79,16 +79,20 @@ func TestScenarioSchedulerDeathAndRestart(t *testing.T) {
 
 	w.bbDown(true)
 	firstFailure := w.Now.Add(5 * time.Minute)
-	for i := 1; i <= 3; i++ {
+	for i := 1; i <= 5; i++ {
 		w.Advance(5 * time.Minute)
 		s = sch.fire()
-		w.Check(s, fmt.Sprintf("failed check %d is recorded and reported", i), all(
+		w.Check(s, fmt.Sprintf("failed check %d is recorded", i), all(
 			exit(s, 0), action(s, "none"), outcome(s, "failed"), nothingSent(s), holds(s),
-			onlyErrorReports(s), failedChecks(s, i), failedSince(s, firstFailure),
+			failedChecks(s, i), failedSince(s, firstFailure),
 		))
-		w.Check(s, "a failed check sends one error report", reported(s, "keepgoing.error"))
+		if i == 4 {
+			w.Check(s, "one error report once the outage has lasted 15 minutes", reported(s, "keepgoing.error"))
+		} else {
+			w.Check(s, "no report at the other failed checks", noReports(s))
+		}
 	}
-	w.Check(s, "the scheduler is still running after three failed checks", check(!sch.disabled && sch.failures == 0, "disabled=%t failures=%d", sch.disabled, sch.failures))
+	w.Check(s, "the scheduler is still running after five failed checks", check(!sch.disabled && sch.failures == 0, "disabled=%t failures=%d", sch.disabled, sch.failures))
 
 	w.bbDown(false)
 	w.Commit("feat: fictional first step")
@@ -149,18 +153,6 @@ func TestScenarioSchedulerDeathAndRestart(t *testing.T) {
 	s = sch.fire()
 	w.Check(s, "the session it woke is left to work", all(action(s, "none"), reasonIs(s, "active"), nothingSent(s), noReports(s)))
 	w.Check(s, "three wakes in the whole journey", journeySends(w, primaryThread, "tell", "tell", "tell"))
-}
-
-func onlyErrorReports(s *Step) error {
-	if len(s.Reports) == 0 {
-		return fmt.Errorf("nothing was reported")
-	}
-	for _, r := range s.Reports {
-		if r.Type != "keepgoing.error" {
-			return fmt.Errorf("reported %v", reportTypes(s.Reports))
-		}
-	}
-	return nil
 }
 
 func outcome(s *Step, want string) error {

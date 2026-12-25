@@ -11,6 +11,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const cortexRecordReads = true
+
 func readCortexRecordFile(path string, max int64) (data []byte, err error) {
 	refused := errors.New("file_read_refused")
 	if max <= 0 || max > 2<<20 || !strings.HasPrefix(path, "/") {
