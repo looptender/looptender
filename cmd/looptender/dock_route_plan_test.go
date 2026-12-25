@@ -447,41 +447,6 @@ func TestDockRoutePlanPostDraftReadOnlyAndValidation(t *testing.T) {
 		t.Fatalf("read-only draft preview mutated routes.yaml on disk!")
 	}
 
-	pState, err := newPanelState(9090, time.Minute, func() time.Time { return fx.now })
-	if err != nil {
-		t.Fatal(err)
-	}
-	openingAddr, _, err := pState.mint("", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	code := strings.TrimPrefix(openingAddr, pState.base()+"/open/")
-	if _, ok := pState.redeem(code); !ok {
-		t.Fatal("redeem failed")
-	}
-	session, err := pState.newSession()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ph := &panelHandler{
-		state: pState,
-		guard: newDockGuard(9090),
-		page:  fx.server,
-	}
-	panelPost := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9090"+pState.pagePath()+"api/routes/plan", strings.NewReader(body))
-	panelPost.Host = "127.0.0.1:9090"
-	panelPost.Header.Set("Origin", "http://127.0.0.1:9090")
-	panelPost.Header.Set("Sec-Fetch-Site", "same-origin")
-	panelPost.Header.Set("Sec-Fetch-Mode", "cors")
-	panelPost.Header.Set("Sec-Fetch-Dest", "empty")
-	panelPost.Header.Set("Content-Type", "application/json")
-	panelPost.AddCookie(&http.Cookie{Name: panelCookieName, Value: session})
-	panelRec := httptest.NewRecorder()
-	ph.ServeHTTP(panelRec, panelPost)
-	if panelRec.Code != http.StatusOK {
-		t.Fatalf("read-only panel POST route plan status = %d, body = %s", panelRec.Code, panelRec.Body.String())
-	}
-
 	badOriginRec := httptest.NewRecorder()
 	fx.server.ServeHTTP(badOriginRec, makePost(body, false))
 	if badOriginRec.Code != http.StatusForbidden {

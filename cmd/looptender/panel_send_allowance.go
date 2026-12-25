@@ -2,15 +2,10 @@ package main
 
 import (
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
-	"net/http"
 	"path/filepath"
-	"strconv"
-	"strings"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -96,112 +91,4 @@ func (c *panelChanges) sendAllowanceChange(key string, proposed int64, expected 
 	return review, nil
 }
 
-const panelSendAllowancePrefix = "api/v1/send-allowance/"
 const panelSendAllowanceAction = "set_send_allowance"
-
-func panelReadSendAllowance(body io.Reader, prepare bool) (int64, bool) {
-	d := json.NewDecoder(body)
-	d.UseNumber()
-	if v, err := d.Token(); err != nil || v != json.Delim('{') {
-		return 0, false
-	}
-	seen := map[string]bool{}
-	var allowance int64
-	for d.More() {
-		token, err := d.Token()
-		key, ok := token.(string)
-		if err != nil || !ok || seen[key] {
-			return 0, false
-		}
-		seen[key] = true
-		value, err := d.Token()
-		if err != nil {
-			return 0, false
-		}
-		switch key {
-		case "action":
-			if value != panelSendAllowanceAction {
-				return 0, false
-			}
-		case "allowance":
-			number, ok := value.(json.Number)
-			if !prepare || !ok {
-				return 0, false
-			}
-			allowance, err = number.Int64()
-			if err != nil || allowance <= 0 {
-				return 0, false
-			}
-		default:
-			return 0, false
-		}
-	}
-	if v, err := d.Token(); err != nil || v != json.Delim('}') {
-		return 0, false
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return 0, false
-	}
-	return allowance, seen["action"] && (!prepare || seen["allowance"])
-}
-
-func (c *panelChanges) serveSendAllowance(w http.ResponseWriter, r *http.Request, rest, session string) {
-	key, step, ok := strings.Cut(strings.TrimPrefix(rest, panelSendAllowancePrefix), "/")
-	if !ok || !panelKeyPattern.MatchString(key) || (step != "prepare" && step != "confirm") {
-		http.NotFound(w, r)
-		return
-	}
-	proposed, ok := panelReadSendAllowance(http.MaxBytesReader(w, r.Body, panelMaxBody), step == "prepare")
-	if !ok {
-		http.Error(w, "refused", http.StatusBadRequest)
-		return
-	}
-	reply := panelChangeReply{SchemaVersion: 1}
-	if step == "prepare" {
-		want := c.prepareValue(session)
-		if subtle.ConstantTimeCompare([]byte(r.Header.Get(panelFormHeader)), []byte(want)) != 1 {
-			http.Error(w, "refused", http.StatusForbidden)
-			return
-		}
-		reply = c.prepareSendAllowance(session, key, proposed)
-	} else {
-		reply = c.confirmSendAllowance(session, key, r.Header.Get(panelFormHeader))
-	}
-	reply.SchemaVersion = 1
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(reply)
-}
-
-func (c *panelChanges) prepareSendAllowance(session, key string, proposed int64) panelChangeReply {
-	review, err := c.sendAllowanceChange(key, proposed, nil)
-	if err != nil {
-		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "This allowance cannot be edited here. Open a controls panel outside a supervised thread and check the loop's configuration and send records. Nothing was changed."}}
-	}
-	value, err := panelRandom(32)
-	if err != nil {
-		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "A review could not be created. Nothing was changed."}}
-	}
-	expires := c.now().Add(panelHoldFormTTL)
-	c.keep(value, panelForm{session: session, key: key, action: panelSendAllowanceAction, expires: expires, allowance: review})
-	current := strconv.FormatInt(review.current, 10)
-	if review.current == 0 {
-		current = "unlimited"
-	}
-	remaining := max(int64(0), proposed-review.used)
-	return panelChangeReply{Preview: &panelPreview{Action: panelSendAllowanceAction, Key: key, Title: "Change send allowance for " + review.entry.Loop + "?", Form: value, ExpiresAt: expires, Confirm: "Save send allowance", Lines: []dockText{
-		txt("Current allowance: " + current + ". Proposed allowance: " + strconv.FormatInt(proposed, 10) + "."),
-		txt("Counted attempts: " + strconv.FormatInt(review.used, 10) + ". Remaining under the proposed allowance: " + strconv.FormatInt(remaining, 10) + "."),
-		txt("Existing holds stay in place. This does not resume the loop or reset counted attempts. Attempts made while no allowance was configured were not counted toward this limit."),
-	}, Lost: "Whether the allowance was saved is unknown. Read the loop before reviewing again; do not repeat the confirmation.", Refused: "Nothing was changed. Read the loop and review again."}}
-}
-
-func (c *panelChanges) confirmSendAllowance(session, key, value string) panelChangeReply {
-	form, ok := c.take(value)
-	if !ok || form.session != session || form.key != key || form.action != panelSendAllowanceAction || form.allowance == nil || !c.now().Before(form.expires) {
-		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This review expired or was already used. Nothing was changed."}}
-	}
-	if _, err := c.sendAllowanceChange(key, form.allowance.proposed, form.allowance); err != nil {
-		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "The loop changed or its records are unavailable. Nothing was changed; read and review again."}}
-	}
-	return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Send allowance saved. Existing holds and counted attempts are unchanged."}}
-}

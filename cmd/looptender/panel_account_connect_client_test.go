@@ -11,7 +11,7 @@ func TestPanelAccountConnectClientBindingAndUnknownOutcome(t *testing.T) {
 	if err != nil {
 		t.Skip("Node unavailable")
 	}
-	raw, err := dockUI.ReadFile("dockui/dock.js")
+	raw, err := dockFileForTest("dockui/dock.js")
 	if err != nil {
 		t.Fatal(err)
 	}

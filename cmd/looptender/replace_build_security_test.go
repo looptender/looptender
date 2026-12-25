@@ -304,17 +304,21 @@ func TestBuildSecuritySwapsAndRunsRealBinary(t *testing.T) {
 	}
 }
 
-func TestBuildSecurityAgentHTTPRefusal(t *testing.T) {
-	t.Setenv("BB_THREAD_ID", "thr_example_agent")
-	w := newPanelChangeWorld(t, true)
-	e := w.entry(t, "docs-site-refresh")
-	_, p := w.post(t, dockKey(e.ID), "prepare", w.form, `{"action":"replace_build"}`, nil)
-	if p.Preview != nil || p.Result == nil || p.Result.Outcome != "refused" {
-		t.Fatalf("%+v", p)
-	}
-	_, body := dockRequest(t, http.MethodGet, w.page+dockAPIPath, withCookie(w.cookie))
-	if strings.Contains(body, `"action":"replace_build"`) {
-		t.Fatal("agent page offers build action")
+func TestBuildSecurityNoPanelWindowTakesABuildChange(t *testing.T) {
+	for _, caller := range []string{"", "thr_example_agent"} {
+		t.Setenv("BB_THREAD_ID", caller)
+		w := newPanelChangeWorld(t, true)
+		e := w.entry(t, "docs-site-refresh")
+		for _, action := range []string{buildReplaceAction, buildUndoAction} {
+			for _, step := range []string{"prepare", "confirm"} {
+				for _, key := range []string{dockKey(e.ID), panelGroupKey} {
+					resp, p := w.post(t, key, step, w.form, `{"action":"`+action+`"}`, nil)
+					if resp.StatusCode != http.StatusBadRequest || p.Preview != nil || p.Result != nil {
+						t.Errorf("caller %q, %s %s: %d %+v", caller, action, step, resp.StatusCode, p)
+					}
+				}
+			}
+		}
 	}
 }
 

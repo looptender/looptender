@@ -116,12 +116,16 @@ func TestOnlyStudioGetsTheShortHoldReview(t *testing.T) {
 				}
 				return reply.Preview
 			}
-			short, full := read(studioLoopsPrefix), read(panelChangesPrefix)
+			short := read(studioLoopsPrefix)
+			full := w.h.changes.prepare(w.session, key, action).Preview
+			if full == nil {
+				t.Fatalf("no full %s review of %s", action, key)
+			}
 			if len(short.Lines) != 2 || len(short.Details) < 3 {
 				t.Errorf("Studio's %s of %s: %q, %q", action, key, reviewTexts(short.Lines), reviewTexts(short.Details))
 			}
 			if len(full.Lines) < 4 || len(full.Details) != 0 {
-				t.Errorf("the panel's %s of %s changed: %q, %q", action, key, reviewTexts(full.Lines), reviewTexts(full.Details))
+				t.Errorf("the full %s review of %s changed: %q, %q", action, key, reviewTexts(full.Lines), reviewTexts(full.Details))
 			}
 			if short.Title != full.Title {
 				t.Errorf("titles differ: %q, %q", short.Title, full.Title)

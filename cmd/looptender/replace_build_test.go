@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -400,58 +399,5 @@ func TestAFailedCheckAfterAReplacementIsANeed(t *testing.T) {
 	in.BuildChange.updatedAt = dockNow
 	if r := buildDockReport([]dockInput{in}, dockNow, time.Minute, defaultStaleAfter, false, true, 0, true); len(r.NeedsYou) == 1 && r.NeedsYou[0].Kind == "build_replaced" {
 		t.Errorf("%+v", r.NeedsYou)
-	}
-}
-
-func TestBuildReplaceThroughThePage(t *testing.T) {
-
-	source := filepath.Join(t.TempDir(), "panel-keepgoing")
-	if err := os.WriteFile(source, []byte("#!/bin/sh\n# fictional v0.2.2\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	prevVersion, prevSource := version, buildSource
-	version, buildSource = "v0.2.2", func() (string, error) { return source, nil }
-	t.Cleanup(func() { version, buildSource = prevVersion, prevSource })
-	w := newPanelChangeWorld(t, true)
-	e := w.entry(t, "docs-site-refresh")
-	key := dockKey(e.ID)
-	target := filepath.Join(filepath.Dir(e.ConfigPath), "Bïn 二进制 files", "keepgoing")
-	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(target, []byte("#!/bin/sh\n# fictional v0.2.1\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := state.SaveCheckExecutable(e.StateDir, target, "v0.2.1", time.Now().Add(-time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-
-	_, body := dockRequest(t, http.MethodGet, w.page+dockAPIPath, withCookie(w.cookie))
-	var r dockReport
-	if err := json.Unmarshal([]byte(body), &r); err != nil {
-		t.Fatal(err)
-	}
-	if bc := dockLoopNamed(t, r, "docs-site-refresh").BuildChange; bc == nil || bc.Action != buildReplaceAction {
-		t.Fatalf("not offered: %+v", bc)
-	}
-	if strings.Contains(body, "二进制") {
-		t.Error("the read carries the file's path")
-	}
-	if resp, _ := w.post(t, panelGroupKey, "prepare", w.form, `{"action":"replace_build"}`, nil); resp.StatusCode != http.StatusBadRequest {
-		t.Errorf("a change to every loop: %d", resp.StatusCode)
-	}
-	_, p := w.post(t, key, "prepare", w.form, `{"action":"replace_build"}`, nil)
-	if p.Preview == nil || p.Preview.Confirm != "Replace the file" || !strings.Contains(p.Preview.Lines[0].render(time.Now()), "二进制") {
-		t.Fatalf("%+v", p)
-	}
-	_, done := w.post(t, key, "confirm", p.Preview.Form, `{"action":"replace_build"}`, nil)
-	if done.Result == nil || done.Result.Outcome != "done" {
-		t.Fatalf("%+v", done)
-	}
-	if read(t, target) != read(t, source) || lastOperation(t, e) != "panel_replace_build" {
-		t.Fatalf("not replaced: %q", lastOperation(t, e))
-	}
-	if _, again := w.post(t, key, "confirm", p.Preview.Form, `{"action":"replace_build"}`, nil); again.Result == nil || again.Result.Outcome != "review_again" {
-		t.Errorf("%+v", again)
 	}
 }

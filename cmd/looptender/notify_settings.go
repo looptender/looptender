@@ -1,15 +1,11 @@
 package main
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
 	"github.com/looptender/looptender/internal/lock"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -19,7 +15,6 @@ const (
 	notifySettingsFile = "notify-settings.json"
 	notifyMenuFile     = "menu-notifying.json"
 	notifyMenuFresh    = 6 * time.Minute
-	notifyPath         = "api/v1/notify"
 	notifyMenuLock     = "menu-notifying"
 )
 
@@ -202,45 +197,4 @@ func panelNotifyCommand(e env, args []string) int {
 		return usage()
 	}
 	return exitOK
-}
-
-const notifyContext = "keepgoing-panel-notify\x00"
-
-func notifyFormValue(secret []byte, session string) string {
-	m := hmac.New(sha256.New, secret)
-	m.Write([]byte(notifyContext + session))
-	return hex.EncodeToString(m.Sum(nil))
-}
-
-type notifyRequest struct {
-	Kind    string `json:"kind,omitempty"`
-	On      *bool  `json:"on,omitempty"`
-	Browser *bool  `json:"browser,omitempty"`
-}
-
-func (h *panelHandler) serveNotify(w http.ResponseWriter, r *http.Request, session string) {
-	want := notifyFormValue(h.notifySecret, session)
-	got := r.Header.Get(panelFormHeader)
-	if len(got) != len(want) || !hmac.Equal([]byte(got), []byte(want)) {
-		http.Error(w, "refused", http.StatusForbidden)
-		return
-	}
-	var req notifyRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
-	dec.DisallowUnknownFields()
-	if dec.Decode(&req) != nil || (req.Browser == nil) == (req.On == nil) || (req.Browser != nil && req.Kind != "") || (req.On != nil && !notifyKindKnown(req.Kind)) {
-		http.Error(w, "refused", http.StatusBadRequest)
-		return
-	}
-	dir := h.notifyDir
-	on := false
-	if req.On != nil {
-		on = *req.On
-	}
-	if err := setNotify(dir, req.Kind, req.Browser, on, h.state.now()); err != nil {
-		http.Error(w, "unavailable", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(readNotifyState(dir, h.state.now()))
 }

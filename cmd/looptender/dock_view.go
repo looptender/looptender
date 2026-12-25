@@ -1504,14 +1504,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			l.Detail = "A connectivity check found the network down " + dockAgo(now, st.State.NetworkDownSince) + ", and no connectivity check since has found it back. Work that needs the network waits until one does."
 		case l.LimitWait != nil && !l.LimitWait.Passed:
 			l.State, l.Phrase, l.Detail = "waiting_on_limit", "Waiting for a limit to reset", "A check recorded a provider usage limit with no other route able to take over. The loop is not held and keeps checking."
-			switch l.LimitWait.Told {
-			case "no_report_section":
-				l.Detail += " Nobody was told: the loop had no report section when the wait was recorded. Adding a route that can take over would let it continue before the reset."
-			case "not_subscribed":
-				l.Detail += " Nobody was told: limit_wait was not among the reported events."
-			case "report_failed":
-				l.Detail += " Its limit_wait report failed; delivery is not confirmed."
-			}
+			l.Detail += l.LimitWait.untold()
 		case l.UsageLimit != nil && !l.UsageLimit.ResetPassed:
 			u := l.UsageLimit
 			l.State, l.Phrase = "waiting_on_limit", "Waiting for a limit to reset"
@@ -1567,11 +1560,11 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		when := bc.updatedAt
 		switch {
 		case need != nil && need.Kind == "overdue":
-			need.Reason += " The file that runs its checks was replaced from this panel before they stopped."
-			need.Action = "Look at the loop's page, where the replacement can be undone, and start its scheduler again if it stopped."
+			need.Reason += " The file that runs its checks was replaced with another build before they stopped."
+			need.Action = "Start its scheduler again if it stopped. To put the earlier build back, run looptender build undo from your own terminal."
 		case need == nil && st != nil && st.State.LastCheck != nil && st.State.LastCheck.At.After(when) && st.State.LastCheck.Outcome == "failed":
-			need = &dockNeed{Kind: "build_replaced", Reason: "Its last check, since the file that runs its checks was replaced from this panel, failed.",
-				Action: "Look at the check on the loop's page; undo the replacement there if the new build is the cause.", Since: &when, SinceEvidence: "last_check"}
+			need = &dockNeed{Kind: "build_replaced", Reason: "Its last check, since the file that runs its checks was replaced with another build, failed.",
+				Action: "Look at that check. If the new build is the cause, run looptender build undo from your own terminal.", Since: &when, SinceEvidence: "last_check"}
 		}
 	}
 	if snap != nil && snap.ControlState == "superseded" {
@@ -2854,4 +2847,19 @@ func dockCurrentRouteAccount(entries []dockChainEntry) *observedAccount {
 		return entries[0].ObservedAccount
 	}
 	return nil
+}
+
+func (w *dockLimitWait) untold() string {
+	if w == nil || w.Passed {
+		return ""
+	}
+	switch w.Told {
+	case "no_report_section":
+		return " Nobody was told: the loop had no report section when the wait was recorded. Adding a route that can take over would let it continue before the reset."
+	case "not_subscribed":
+		return " Nobody was told: limit_wait was not among the reported events."
+	case "report_failed":
+		return " Its limit_wait report failed; delivery is not confirmed."
+	}
+	return ""
 }

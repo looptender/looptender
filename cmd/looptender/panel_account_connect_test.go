@@ -6,8 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -226,10 +224,18 @@ func TestPanelAccountConnectFailureCancelAndDrift(t *testing.T) {
 	}
 }
 func TestPanelAccountConnectStrictRequestsAndEnvironment(t *testing.T) {
-	for _, body := range []string{`{"action":"connect_account","Action":"connect_account"}`, `{"action":"connect_account","action":"connect_account"}`, `{"action":"connect_account","token":"secret"}`, `null`, `{"action":null}`} {
-		_, _, _, ok := panelReadConnect(strings.NewReader(body))
-		if ok {
-			t.Fatalf("accepted %s", body)
+	const connect = `"action":"connect_another_account","provider":"codex","label":"Example"`
+	if _, ok := decodeStudioAccountRequest(strings.NewReader(`{`+connect+`}`), true); !ok {
+		t.Fatal("the control request was refused")
+	}
+	for _, body := range []string{`{` + connect + `,"Action":"connect_another_account"}`, `{` + connect + `,"action":"connect_another_account"}`, `{` + connect + `,"token":"secret"}`, `{` + connect + `,"attemptId":"0123456789abcdef0123456789abcdef"}`, `{"action":"connect_another_account","provider":"codex"}`, `{"action":"connect_another_account","label":"Example"}`, `null`, `{"action":null}`} {
+		if _, ok := decodeStudioAccountRequest(strings.NewReader(body), true); ok {
+			t.Errorf("accepted %s", body)
+		}
+	}
+	for _, body := range []string{`{"provider":"codex","attemptId":"bad"}`, `{"provider":"codex"}`, `{"provider":"codex","attemptId":"0123456789abcdef0123456789abcdef","label":"bad"}`, `{"provider":"codex","attemptId":"0123456789abcdef0123456789abcdef","attemptId":"0123456789abcdef0123456789abcdef"}`} {
+		if _, _, ok := decodeStudioAccountConnectAttempt(strings.NewReader(body)); ok {
+			t.Errorf("accepted %s", body)
 		}
 	}
 	for _, key := range []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_IDENTITY_TOKEN_FILE", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "NODE_OPTIONS", "CODEX_ACCESS_TOKEN"} {
@@ -241,15 +247,6 @@ func TestPanelAccountConnectStrictRequestsAndEnvironment(t *testing.T) {
 		t.Fatal("safe context refused")
 	}
 	c, _, e := connectFixture(t)
-	for _, body := range []string{`{"action":"connect_account","attemptId":"bad"}`, `{"action":"connect_another_account"}`, `{"action":"connect_account","label":"Example"}`, `{"action":"connect_account","attemptId":"0123456789abcdef0123456789abcdef","label":"bad"}`} {
-		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
-		r.Header.Set(panelFormHeader, c.prepareValue("s"))
-		w := httptest.NewRecorder()
-		c.serveAccountConnect(w, r, panelAccountConnectPrefix+e.ID+"/prepare", "s")
-		if w.Code == 200 {
-			t.Fatalf("accepted %s", body)
-		}
-	}
 	for _, label := range []string{" Example", "Example workshop", "example WORKSHOP", "x\n", ""} {
 		if label != "" && c.prepareAccountConnectLabel("s", e.ID, label).Preview != nil {
 			t.Fatal("bad/duplicate label", label)
@@ -319,55 +316,6 @@ func TestAccountConnectCodexProtocolAndPrivacy(t *testing.T) {
 				if len(frames) != 5 || len(links) != 1 || !strings.Contains(requests.String(), `"refreshToken":false`) {
 					t.Fatal(requests.String())
 				}
-			}
-		})
-	}
-}
-
-func TestPanelAccountConnectAuthenticatedHTTPBoundary(t *testing.T) {
-	c, _, e := connectFixture(t)
-	state, err := newPanelState(54321, time.Hour, time.Now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	session, _ := state.newSession()
-	handler := &panelHandler{state: state, guard: newDockGuard(54321), page: newDockServer(54321, state, c.reader), changes: c}
-	for _, kind := range []string{"valid", "wrong-origin", "no-cookie", "no-csrf", "no-metadata", "read-only"} {
-		t.Run(kind, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodPost, state.base()+state.pagePath()+panelAccountConnectPrefix+e.ID+"/prepare", strings.NewReader(`{"action":"connect_account"}`))
-			r.Header.Set("Origin", state.base())
-			r.Header.Set("Content-Type", "application/json")
-			r.Header.Set("Sec-Fetch-Site", "same-origin")
-			r.Header.Set("Sec-Fetch-Dest", "empty")
-			r.Header.Set("Sec-Fetch-Mode", "cors")
-			r.Header.Set(panelFormHeader, c.prepareValue(session))
-			r.AddCookie(&http.Cookie{Name: panelCookieName, Value: session})
-			switch kind {
-			case "wrong-origin":
-				r.Header.Set("Origin", "https://example.com")
-			case "no-cookie":
-				r.Header.Del("Cookie")
-			case "no-csrf":
-				r.Header.Del(panelFormHeader)
-			case "no-metadata":
-				r.Header.Del("Sec-Fetch-Site")
-			case "read-only":
-				handler.changes = nil
-			}
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, r)
-			handler.changes = c
-			var reply panelChangeReply
-			_ = json.Unmarshal(w.Body.Bytes(), &reply)
-			if kind == "valid" {
-				if w.Code != 200 || reply.Preview == nil {
-					t.Fatal(w.Code, w.Body.String())
-				}
-			} else if w.Code == 200 {
-				t.Fatal("guard bypass", kind)
-			}
-			if len(c.connectAttempts) != 0 {
-				t.Fatal("prepare/guard starts provider")
 			}
 		})
 	}

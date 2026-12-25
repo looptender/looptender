@@ -241,6 +241,9 @@ Offline fixtures only: resolution for conversation and headless loops, which set
 
 ## Per-loop panel API
 
+In unreleased source nothing serves this API: it was the old panel page's, and
+Studio uses [`api/v2/routes`](studio-api.md#routes). The rest describes v0.5.0 and earlier.
+
 A panel started with `--allow-changes` accepts an optional `loop` field on
 `api/v1/routes/read`, `prepare`, and `confirm`. Its value is the opaque loop
 key returned in the editor's `loops` list, never a loop name or file path.

@@ -3,12 +3,10 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -25,9 +23,8 @@ import (
 )
 
 const (
-	panelHandoffRequestPrefix = "api/v1/handoff-requests/"
-	panelHandoffApprove       = "approve"
-	panelHandoffReject        = "reject"
+	panelHandoffApprove = "approve"
+	panelHandoffReject  = "reject"
 )
 
 type dockHandoffRequest struct {
@@ -140,42 +137,6 @@ func projectDockHandoffRequests(dir string, entries []registry.Entry, identifier
 	return out
 }
 
-func panelReadHandoffAction(body io.Reader) (string, bool) {
-	d := json.NewDecoder(body)
-	if v, err := d.Token(); err != nil || v != json.Delim('{') {
-		return "", false
-	}
-	seen := map[string]bool{}
-	var action string
-	for d.More() {
-		tok, err := d.Token()
-		key, ok := tok.(string)
-		if err != nil || !ok || seen[key] {
-			return "", false
-		}
-		seen[key] = true
-		val, err := d.Token()
-		if err != nil {
-			return "", false
-		}
-		if key != "action" {
-			return "", false
-		}
-		s, ok := val.(string)
-		if !ok || (s != panelHandoffApprove && s != panelHandoffReject) {
-			return "", false
-		}
-		action = s
-	}
-	if v, err := d.Token(); err != nil || v != json.Delim('}') {
-		return "", false
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return "", false
-	}
-	return action, seen["action"]
-}
-
 func (c *panelChanges) isPersonCaller() bool {
 	return c != nil && c.caller == "" && !c.supervised
 }
@@ -192,38 +153,6 @@ func (c *panelChanges) handoffLookPath() func(string) (string, error) {
 		return c.lookPath
 	}
 	return exec.LookPath
-}
-
-func (c *panelChanges) serveHandoffRequests(w http.ResponseWriter, r *http.Request, rest, session string) {
-	id, step, ok := strings.Cut(strings.TrimPrefix(rest, panelHandoffRequestPrefix), "/")
-	if !ok || !handoffRequestIDPattern.MatchString(id) || (step != "prepare" && step != "confirm") {
-		http.NotFound(w, r)
-		return
-	}
-	action, ok := panelReadHandoffAction(http.MaxBytesReader(w, r.Body, panelMaxBody))
-	if !ok {
-		http.Error(w, "refused", http.StatusBadRequest)
-		return
-	}
-	if action != panelHandoffReject && !c.personOpened(session) {
-		http.Error(w, panelPersonOnlyRefusal, http.StatusForbidden)
-		return
-	}
-	value := r.Header.Get(panelFormHeader)
-	var reply panelChangeReply
-	if step == "prepare" {
-		want := c.prepareValue(session)
-		if len(value) != len(want) || subtle.ConstantTimeCompare([]byte(value), []byte(want)) != 1 {
-			http.Error(w, "refused", http.StatusForbidden)
-			return
-		}
-		reply = c.prepareHandoffRequest(session, id, action)
-	} else {
-		reply = c.confirmHandoffRequest(session, id, action, value)
-	}
-	reply.SchemaVersion = 1
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(reply)
 }
 
 func sanitizeHandoffPreviewText(raw string, maxRunes int) string {

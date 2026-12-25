@@ -404,9 +404,10 @@ func parityFormValue(t *testing.T, fx studioClassicParityFixture) string {
 }
 
 func parityClassicRoutesPost(fx studioClassicParityFixture, step, body, form string) (int, panelRouteReply, string) {
-	rec := fx.w.request(http.MethodPost, panelRoutesPrefix+step, body, func(r *http.Request) {
-		r.Header.Set(panelFormHeader, form)
-	})
+	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/", strings.NewReader(body))
+	r.Header.Set(panelFormHeader, form)
+	rec := httptest.NewRecorder()
+	fx.w.h.changes.serveRoutes(rec, r, panelRoutesPrefix+step, fx.w.session)
 	var reply panelRouteReply
 	_ = json.Unmarshal(rec.Body.Bytes(), &reply)
 	return rec.Code, reply, rec.Body.String()
@@ -867,7 +868,7 @@ func TestStudioClassicParityS5LoopDetailAndRepositoryLink(t *testing.T) {
 	t.Run("on_disk_end_to_end_classic_vs_studio_and_pr_delivery_contrast", func(t *testing.T) {
 		fx := setupStudioClassicParityFixture(t)
 
-		recClassic := fx.w.request(http.MethodGet, dockAPIPath+"?identifiers=1", "", nil)
+		recClassic := fx.w.dockPage(http.MethodGet, dockAPIPath+"?identifiers=1", "", nil)
 		var classicReport dockReport
 		if recClassic.Code != http.StatusOK || json.Unmarshal(recClassic.Body.Bytes(), &classicReport) != nil {
 			t.Fatalf("classic dock api: %d %s", recClassic.Code, recClassic.Body.String())
@@ -877,11 +878,11 @@ func TestStudioClassicParityS5LoopDetailAndRepositoryLink(t *testing.T) {
 			classicByKey[l.Key] = l
 		}
 
-		recPRNoID := fx.w.request(http.MethodGet, dockPRDeliveryPath+"?loop="+fx.headlessStdKey, "", nil)
+		recPRNoID := fx.w.dockPage(http.MethodGet, dockPRDeliveryPath+"?loop="+fx.headlessStdKey, "", nil)
 		if recPRNoID.Code != http.StatusBadRequest {
 			t.Errorf("classic pr-delivery without identifiers=1 expected 400, got %d", recPRNoID.Code)
 		}
-		recPR := fx.w.request(http.MethodGet, dockPRDeliveryPath+"?loop="+fx.headlessStdKey+"&identifiers=1", "", nil)
+		recPR := fx.w.dockPage(http.MethodGet, dockPRDeliveryPath+"?loop="+fx.headlessStdKey+"&identifiers=1", "", nil)
 		var prResp dockPRDeliveryResponse
 		if recPR.Code != http.StatusOK || json.Unmarshal(recPR.Body.Bytes(), &prResp) != nil {
 			t.Fatalf("classic pr-delivery: %d %s", recPR.Code, recPR.Body.String())

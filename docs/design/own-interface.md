@@ -124,9 +124,9 @@ the contract and recorded fixtures.
 ## Retiring the panel
 
 The owner approved retiring the panel on 2026-12-07. From now on the panel
-gets no new features; fixes only. It is removed in one final pull request
-after checking each replacement or deliberate omission against the panel
-on the same fictional fixtures. The comparison below distinguishes v0.5.0
+gets no new features; fixes only. Unreleased source removes it on macOS and
+Linux; Windows keeps the read-only `dock`. See [what a former user should
+use](../dock.md#if-you-used-the-old-page). The comparison below distinguishes v0.5.0
 (Studio `1406698971b7`) from unreleased source. Selected loop diagnostics
 first appeared in [Studio #100](https://github.com/looptender/looptender-studio/pull/100)
 at `4fff5152`. The [embedded Studio](../../go.mod) also shows
@@ -141,19 +141,19 @@ device activity and daily BB context readings. See the open checks under
 | Lanes of each loop | Overview and Work | 1 | v0.5.0: embedded local Studio shows recorded BB lane titles. The API withholds them by default. |
 | Account quotas and usage | the Accounts screen with usage burn; every account listed with its provider, "no reading" when there is none | 1 | shipped |
 | Opening from the menu | **Open Studio** (`--allow-changes --studio`) | 1 | v0.5.0 opens Studio, but its two account items open classic. On main, **Open Account in Studio…** and **Manage Account in Studio…** open Accounts. Every menu row that opens Studio adds `--allow-changes` and asks before replacing a weaker panel. The running-lane count opens Work for that loop. |
-| Opening from the CLI | [Opening the panel](../dock.md#opening-it-with-one-command-keepgoing-panel) | 1 | v0.5.0 opens Studio for `panel` and `panel --loop`, classic for `panel --account`. Only `studio remote` exists under `studio`. Main adds local `studio`, `status`, `stop` and `list`. Both commands open Studio for accounts and accept `--loop NAME --work`. |
+| Opening from the CLI | [Opening the panel](../dock.md#opening-it-with-one-command-keepgoing-panel) | 1 | v0.5.0 opens Studio for `panel` and `panel --loop`, classic for `panel --account`. Only `studio remote` exists under `studio`. Main adds local `studio`, `status`, `stop` and `list`. Both commands open Studio for accounts and accept `--loop NAME --work`, and refuse `--classic`. |
 | Accounts: add, sign in, review selection, check, remove, order | Accounts screen | 2 | v0.5.0 includes reauthentication, quota refresh, ordering and reserves. Main adds **Connect account…** and **Remove…**. Opening Accounts starts no sign-in. |
 | Account usage updates on and off (`api/v1/account-usage-updates`) | Accounts row | 2 | Main adds **Pause polling** and **Keep usage updated**. |
 | Saved-accounts snapshot (`api/v1/accounts`) | Studio snapshot | 2 | Studio shows usage and placement. Main also reports login and sign-in checks when available. This is a separate view of the catalog. |
-| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 | shipped (#932): ranked standard routes with switch thresholds, reorder, off, on and remove, and each loop's follow-standard or own list. In unreleased source, [Add route](../studio-api.md#routes) lets a person review and confirm a Claude Code or Codex subscription route for the standard list or a headless loop’s own list. [Offline checks](../testing.md#standard-route-list) cover model names containing a slash on both lists. Installed browser and provider checks remain open |
+| Routes: standard routes, switch thresholds, per-loop route arrangement (the reviewed route forms from #344) | Routes screen | 2 | shipped (#932): ranked standard routes with switch thresholds, reorder, off and on, and each loop's follow-standard or own list. Studio has no remove button: use `looptender routes remove` or `fallbacks remove`. Unreleased source also [sets and clears switch-at](../fallbacks.md#proactive-quota-switch-switch_at) for a Claude Code or Codex route on a loop's own list ([Studio #143](https://github.com/looptender/looptender-studio/pull/143)). In unreleased source, [Add route](../studio-api.md#routes) lets a person review and confirm a Claude Code or Codex subscription route for the standard list or a headless loop’s own list. [Offline checks](../testing.md#standard-route-list) cover model names containing a slash on both lists. Installed browser and provider checks remain open |
 | Route plan preview (`api/v1/routes/plan`) | the Routes screen's "what if" view, from the same planner | 2 | shipped (#932), read-only |
 | Send allowance and timing (switch, reserve) | Routes screen, per loop | 2 | shipped (#932): each loop's send allowance and timing reserve, and the device's timing switch |
 | Handoff and local claim approvals (`api/v1/handoff-requests`, `api/v1/local-enrollment`) | Needs-you list, as approvals | 2 | shipped (#936) |
 | Enrollment grants (enroll, advance, re-enroll) | the same approvals, each with the OS presence check; withdraw never prompts | 2 | shipped (#936), with the macOS presence helper (#820); no person has confirmed the real prompt |
 | Ignoring a loop (`api/v1/loops/ignored`) | a loop action in the detail drawer | 2 | shipped (#930), labelled Archive |
 | Showing identifiers on request | a switch in local [Settings](../studio-api.md#settings-and-notices) | 2 | shipped (#928). Unreleased source explains what can load with identifiers hidden and lists affected API endpoints on request |
-| Versions: replace a loop's build, and Undo | [CLI replacement and Undo](../operations.md#replacing-a-loops-private-build) | 2 | Main adds `looptender build replace` and `looptender build undo` with the same guards and private backups as the classic page. Studio has no such action. A run on an active loop remains open. |
-| Versions: which build each loop, the BB plugin and the menu runs | [`looptender build list`](../operations.md#list-the-builds-in-use) | S8 | Main adds the command, compared row by row with classic on one fixture. Studio shows its own build and, in the loop detail, the build of the last check. |
+| Versions: replace a loop's build, and Undo | [CLI replacement and Undo](../operations.md#replacing-a-loops-private-build) | 2 | Main adds `looptender build replace` and `looptender build undo` with the guards and private backups the old page had. Studio has no such action. A run on an active loop remains open. |
+| Versions: which build each loop, the BB plugin and the menu runs | [`looptender build list`](../operations.md#list-the-builds-in-use) | S8 | Main adds the command, compared row by row with the old page's report on one fixture. Studio shows its own build and, in the loop detail, the build of the last check. |
 | Notification choices | Studio settings, one row each | 2 | shipped (#928): each kind of notice and the browser switch are saved |
 | Browser notifications: asking permission, showing them and the list of recent notices | Studio Settings, from the snapshot | S8 | Unreleased. [Studio #141](https://github.com/looptender/looptender-studio/pull/141) asks for permission when the person selects **Allow in this browser…**, shows new notices while a Studio page is open and lists recent ones. Core serves the notices ([#1503](https://github.com/looptender/looptender/pull/1503)). Not yet seen in a real browser. |
 | Loop page: detail, limits, last check, build freshness | a loop detail drawer from the Loops table (state, limits, last check, build) | 2 | shipped: state, reason, route, lanes, wakes, last check, and limits and build freshness (#930) |
@@ -161,19 +161,40 @@ device activity and daily BB context readings. See the open checks under
 | Loop page: saved PR observation (`api/v1/pr-delivery`) | **Activity and saved PR** in Overview or Work | S8 | Shows saved check and review summaries with freshness at read time, even without a [repository link](../testing.md#studio-repository-link). Reading again checks local records without contacting GitHub. |
 | Usage page (`api/v1/usage`) device totals | [Device activity](../dock.md#read-device-activity-in-overview) in local Overview | S8 | Unreleased. With identifiers hidden, **Read activity** shows coverage and seven UTC dates of totals. Checks that sent nothing include withheld wakes. Studio flags gaps in check and send records separately from gaps in reset records. |
 | Usage page per loop | The same selected loop's activity | S8 | Shows checks that sent nothing and how many were withheld wakes. In unreleased source, the optional **Activity breakdown** groups withheld wakes by reason and messages by type. The drawer also shows total sends and the latest available context reading. Counts can be lower bounds or unavailable. The same report shows daily BB context readings when recorded for the current target. |
-| Freeing disk used by finished lanes (a filed [lane cleanup](../lane-disk.md#cleanup-a-person-frees-what-the-inventory-lists)) | Needs-you list, as an approval | S8 | On main, Studio shows the request and gives the same review as classic. A [fixture test](../testing.md#lane-cleanup-in-studio) frees only the listed items. Studio shows the total of disk used by lanes while a cleanup request is pending (unreleased, [#1501](https://github.com/looptender/looptender/pull/1501)). |
+| Freeing disk used by finished lanes (a filed [lane cleanup](../lane-disk.md#cleanup-a-person-frees-what-the-inventory-lists)) | Needs-you list, as an approval | S8 | On main, Studio shows the request and gives the review the old page gave. A [fixture test](../testing.md#lane-cleanup-in-studio) frees only the listed items. Studio shows the total of disk used by lanes while a cleanup request is pending (unreleased, [#1501](https://github.com/looptender/looptender/pull/1501)). |
 | Loop page: earlier and later loops of the same work, migration review counts, permission history and the Sessionpipe wake line | the detail drawer | S8 | In the detail drawer (unreleased, [Studio #142](https://github.com/looptender/looptender-studio/pull/142) and [#1501](https://github.com/looptender/looptender/pull/1501)). Studio links the listed loops and calls others "a loop not listed here". |
-| Usage page: spaced wakes, individual resets and measurement exports of one loop | [`looptender status`](../operations.md#savings-figures), in full | S8 | Not in Studio. **Proposed** as deliberate omissions, because they are diagnostics for one loop; the owner has not decided. `status` prints measurement exports, and says when reset records may be missing, since [#1506](https://github.com/looptender/looptender/pull/1506) (unreleased), which compares each remaining Usage fact on one fixture. |
+| Usage page: spaced wakes, individual resets and measurement exports of one loop | [`looptender status`](../operations.md#savings-figures), in full | S8 | Not in Studio. The owner accepted this on 2026-12-25: they are diagnostics for one loop, and `status` shows them. `status` prints measurement exports, and says when reset records may be missing, since [#1506](https://github.com/looptender/looptender/pull/1506) (unreleased), which compares each remaining Usage fact on one fixture. |
 | Setup map, router card and terminal commands to copy | none | S8 | Not in Studio. Accepted as deliberate omissions on 2026-12-24 ([D10](../releases/v0.6.0-plan.md#4-decisions-decided-2026-12-24)). |
 | Host load and disk notices | one notice line in the screen's header, from the snapshot | 2 | shipped (#928), also on the Settings page |
 | A person's panel taking over one an agent started | the same process keeps its takeover rule | 1 | kept |
 
-On main, `looptender studio` refuses `--classic`. Use
-`looptender panel --classic` for the old page and `looptender dock` for read-only access on
-Windows. The [authenticated local root](../dock.md#access-through-keepgoing-panel)
-still serves classic, including older loop and account links. Its **Open Studio**
-link keeps the current session and can carry a known loop into the detail
-drawer. Accounts and Routes open their lists without a row selection.
+In unreleased source `looptender panel` and `looptender studio` refuse
+`--classic` and open nothing. The [authenticated local root](../dock.md#access-through-keepgoing-panel)
+leads to Studio. An opening an older command asks for, whether for the old page,
+a loop or an account, lands in Studio. An old address that ends in `#/loop/KEY`
+or `#/accounts/ID` opens Studio's Overview, because a browser never sends that
+part to the panel and Studio does not read it. Windows keeps `looptender dock`.
+
+### Jobs with no replacement
+
+A check of the old page's source against Studio and the command line found these
+ten jobs that neither covers. The owner accepted on 2026-12-25 that they go
+without a replacement. The source of the
+page (`dockui/dock.js`) stays, for Windows, and so does the route editor behind
+it (`panel_routes.go`), which nothing serves now.
+
+| What the old page did | Nearest thing now |
+| --- | --- |
+| Make several route changes in one review and one save | One review per change. Core accepts a whole order at once; Studio's page sends one change |
+| Undo a route change for 30 seconds after saving | Make the opposite change |
+| Make up to 64 loops follow the standard list in one review | One loop at a time in Studio, or `looptender routes follow-standard` for each |
+| One feed of recent activity across all loops | A loop's own activity, or `looptender timeline` for each |
+| A "next step" sentence on each thing that needs you | The reason and the actions Studio offers |
+| Which loops use or hold each route | Each loop's own route |
+| Other routes to pick when two routes share an account near its limit | The warning alone |
+| One "inspect supervision" verdict for a loop | The facts in the loop's detail, or `looptender status` |
+| Pause this page's updates, and read now | Reload the page |
+| A prompt that the page is from an older build | None |
 
 In local Studio, show identifiers in Settings, then choose
 [Read diagnostics](../dock.md#check-one-loops-diagnostics-outside-classic)
@@ -182,19 +203,9 @@ include the repository, PR number and short commit ID. Studio keeps it out
 of browser storage and clears it when you hide identifiers or change loops.
 
 The [CLI comparisons](../testing.md#classic-diagnostics-outside-studio)
-cover selected fields on one loop at a time. Before removal, verify the
-device totals and loop counts against classic on the same records, including
-missing histories and incomplete reset records. Compare the selected loop too.
-For daily context, check the seven UTC dates through today against classic.
-Verify that missing dates have no row, that the window belongs to the last
-reading and that any estimate marks the whole day.
-Compare withheld wakes by reason and sends by kind on the same records.
-Check grouped reasons, queued re-prompts counted as retries and the
-“At least” labels on totals and rows with and without a history warning.
-Account for old links. The remaining Usage details (spaced wakes, individual
-resets and measurement exports) need the owner's decision on the proposed
-omission in the table. The plan is to remove the menu's per-loop controls and
-keep the Needs you count and **Open Studio**.
+cover selected fields on one loop at a time. The remaining Usage details
+(spaced wakes, individual resets and measurement exports) are at the command
+line only, which the owner accepted on 2026-12-25.
 
 The S3/S5 tests in [studio_classic_parity_test.go](../../cmd/looptender/studio_classic_parity_test.go)
 compare standard and per-loop route additions, loop detail and repository
@@ -202,7 +213,7 @@ links on matched fixtures. They leave browser interaction, provider sign-in,
 installed builds, macOS menu and VoiceOver, and replacement and Undo on
 an active loop unverified. [Windows command tests](../testing.md#studio-commands-on-windows)
 cover offline listing and the refusal to open local Studio. Windows Studio
-support remains open. Recheck the table before the final removal pull request.
+support remains open.
 
 ### Status on December 24, 2026
 
@@ -220,13 +231,15 @@ Nothing here was checked on an installed build. For the six items in [#1080](htt
 | Open one account directly | Done | A click in the installed macOS menu |
 | A page on Windows | None in Studio, and not needed for v0.6.0 | Nothing for v0.6.0: [decided](#windows-keep-dock-or-wait-for-studio) that `dock` stays there until v0.7.0 |
 
-One thing in the table still blocks removal in source: the remaining Usage
-details wait for the owner's decision on the proposed omission. Browser
-notifications and the loop details are in source, and a real notification and an
-installed check are open.
+The removal is in source. On 2026-12-25 the owner accepted what it takes away: the
+ten [jobs with no replacement](#jobs-with-no-replacement), and the remaining Usage
+details in Studio, which `looptender status` shows. Browser notifications and
+the loop details are in source; a real notification and an installed check are
+open.
 
-The removal pull request must keep two files from `dockui`: `dock.css`, which
-the opening page uses, and `expired.js`, which the expired-session page uses.
+Two files from `dockui` stay on every platform: `dock.css`, which the opening
+page uses, and `expired.js`, which the expired-session page uses. `index.html`,
+`dock.js` and `routes-help.html` are built into the Windows program only.
 
 ### Windows: keep dock or wait for Studio
 

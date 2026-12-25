@@ -55,7 +55,7 @@ func runBuildList(t *testing.T, args ...string) (int, string, string) {
 
 func TestBuildListMatchesTheClassicVersionsPage(t *testing.T) {
 	fx, panelDir := buildListFixture(t)
-	classic := fx.w.request(http.MethodGet, dockAPIPath, "", nil)
+	classic := fx.w.dockPage(http.MethodGet, dockAPIPath, "", nil)
 	var page dockReport
 	if classic.Code != http.StatusOK || json.Unmarshal(classic.Body.Bytes(), &page) != nil || page.Versions == nil {
 		t.Fatalf("classic Versions unavailable: %d", classic.Code)

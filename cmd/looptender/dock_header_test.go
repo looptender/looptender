@@ -8,7 +8,7 @@ import (
 
 func dockUIText(t *testing.T, name string) string {
 	t.Helper()
-	b, err := dockUI.ReadFile("dockui/" + name)
+	b, err := dockFileForTest("dockui/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
