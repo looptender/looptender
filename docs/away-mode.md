@@ -1,6 +1,6 @@
 # Away mode
 
-Status: unreleased. Looptender records that you are away, tells the agents in
+Status: from v0.6.0. Looptender records that you are away, tells the agents in
 scope with their next wake, sends a digest of counts on a cadence you choose,
 and builds a summary for when you come back. There are three levels,
 Quiet, Routine and Extended. None changes an agent's permissions, a route, a
@@ -378,7 +378,7 @@ Allow may cover the rest of this agent's turn in BB.
   counts in `forwardsFailed`, which Studio shows under Telegram. The loop itself
   is under Needs you once a check sees the prompt. The last known state stays in an absence's summary after it ends, and
   a notice still to be sent again then counts as not sent again.
-- **When the records cannot be read** (unreleased). Looptender never reads
+- **When the records cannot be read** (from v0.6.0). Looptender never reads
   damage as "nothing asked" or "nothing answered", and leaves the bytes as they
   are.
   - `permissions.jsonl` is damaged when it is empty, or when a line cannot be

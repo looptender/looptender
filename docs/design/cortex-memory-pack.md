@@ -1,7 +1,7 @@
 # Cortex memory pack (first slice in source)
 
 Status: design note for a [roadmap entry](../roadmap.md#cortex-memory-pack-in-progress).
-The [first slice](#first-slice) is in unreleased source: the built-in pack's
+The [first slice](#first-slice) is in v0.6.0: the built-in pack's
 `AGENTS.md` entries, with [`cortex pack preview` and `cortex pack apply`](../cortex-pack.md).
 Everything else here is planned. No record schema has changed.
 

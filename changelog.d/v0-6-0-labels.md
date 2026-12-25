@@ -1,0 +1,1 @@
+- The guides, README, security summary and roadmap no longer call work in this release unreleased. They say "from v0.6.0" where it matters to a reader on an older version, and "since v0.5.0" for features that release already had. What was only tested with fixtures or stand-ins, or not checked live, is still described that way. Links to the old section names keep working.

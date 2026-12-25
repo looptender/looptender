@@ -280,7 +280,7 @@ looptender status -c "$C" | grep -E '^(reason|daemon):'
   - `status` shows a reason that starts with `stop requested`.
   - A few seconds after `archive`, the `daemon` line says `not_recorded`: the daemon has ended.
 
-`archive` ends the daemon and also takes the finished loop off the active lists. [`daemon-shutdown`](operations.md#shut-down-only-the-supervisor) only ends the daemon. In unreleased builds it works after step 10's edit too; up to v0.5.0 it refuses once the configuration was edited after the daemon started.
+`archive` ends the daemon and also takes the finished loop off the active lists. [`daemon-shutdown`](operations.md#shut-down-only-the-supervisor) only ends the daemon. From v0.6.0 it works after step 10's edit too; up to v0.5.0 it refuses once the configuration was edited after the daemon started.
 
 Keep the accounts you had before this run. If step 1 connected one that you do not want to keep, remove that one with `looptender accounts disconnect --id ID`. Remove only what this run created.
 

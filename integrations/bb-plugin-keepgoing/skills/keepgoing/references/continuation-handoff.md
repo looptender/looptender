@@ -1,4 +1,4 @@
-# Continue an existing supervised coordinator (unreleased agent workflow)
+# Continue an existing supervised coordinator
 
 An explicit person instruction to continue a supervised coordinator authorizes
 this agent workflow, including transfer to the already-existing current thread.

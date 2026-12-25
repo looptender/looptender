@@ -1,9 +1,9 @@
 # Owned schedules: contract for the first slice
 
 Status: approved by the owner on 2026-12-07 (decisions 1-3 below). Slice 1
-(store, commands and executor) implements it in unreleased source; see
+(store, commands and executor) implements it, since v0.5.0; see
 [owned schedules](../schedules.md). [Command jobs](#command-jobs) are added
-in unreleased source. Nothing is installed or enabled by it.
+from v0.6.0. Nothing is installed or enabled by it.
 
 This is the concrete contract the
 [unified scheduling track](orchestration-policy.md#unified-automation-management-and-scheduling-planned)

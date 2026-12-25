@@ -1,4 +1,4 @@
-# Explicit coordinator feedback review (unreleased source)
+# Explicit coordinator feedback review
 
 Use this procedure in the current coordinator when asked to review a named
 Cortex feedback obligation, or when existing owner direction already authorizes

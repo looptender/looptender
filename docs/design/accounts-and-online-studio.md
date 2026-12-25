@@ -1111,7 +1111,7 @@ recommended; question 11 is decided as closed; question 6 was settled by the AGE
   serverless driver or a TCP socket) was not tried.
 - Provider pages change; every figure is as of 2026-12-13 and is read again
   before the prototype starts.
-- The presence helper is macOS only and unreleased; connect elsewhere waits
+- The presence helper is macOS only and not in the release archives; connect elsewhere waits
   for it.
 - Whether a Cortex project folder that is itself a git checkout passes
   Cortex's outside-a-checkout checks was not tested; the 0.7 slice must.

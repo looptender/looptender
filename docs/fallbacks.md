@@ -19,7 +19,7 @@ keepgoing fallbacks add --loop example-loop
 keepgoing fallbacks move claude-pool-b --to 1 --loop example-loop
 ```
 
-**Permissions are not copied.** When the loop's first route sets a Claude Code permission mode or a Codex sandbox, the new headless fallback starts without one, and after a handoff the agent may not be able to change files. Unreleased builds warn about this in the preview. Add the setting to the fallback yourself ([how](setup.md#let-a-headless-agent-edit-files)).
+**Permissions are not copied.** When the loop's first route sets a Claude Code permission mode or a Codex sandbox, the new headless fallback starts without one, and after a handoff the agent may not be able to change files. v0.6.0 warns about this in the preview. Add the setting to the fallback yourself ([how](setup.md#let-a-headless-agent-edit-files)).
 
 The [panel](dock.md#what-the-page-shows)'s loop page shows `fallbacks add`, `check`, `handoff on` and `move` with `--loop` and the loop's name filled in, to copy and run in Terminal; the page runs none of them.
 
@@ -180,7 +180,7 @@ A BB candidate may name the same thread as the primary with a different `model`.
 
 In v0.2.0 a BB candidate may instead set `bb: {new_thread: true, ...}` and name no thread. See [hand off to a new conversation](#hand-off-to-a-new-conversation).
 
-In unreleased source a candidate may be an Antigravity session. It must name a model of a known family (`gemini-`, `claude-` or `gpt-`), which decides which quota windows count, must use the `antigravity` probe, and is written by hand:
+Since v0.5.0 a candidate may be an Antigravity session. It must name a model of a known family (`gemini-`, `claude-` or `gpt-`), which decides which quota windows count, must use the `antigravity` probe, and is written by hand:
 
 ```yaml
 candidates:
@@ -192,7 +192,7 @@ candidates:
 
 The first takeover starts a new ACP conversation with the brief, and a later one resumes it; see [Antigravity routes and probes](antigravity.md#routes-and-probes). Opus is refused. One Antigravity login per device: Antigravity routes share one subscription and, by default, the `antigravity` group, so one never hands off to another, even between the Gemini and the Claude and GPT windows. An Antigravity route hands off only at a limit read from `/usage` before a send, never because a turn failed.
 
-In unreleased source a candidate may also be Grok Build (formerly Cursor) through ACP. It is written by hand, with its own `GROK_HOME` when it uses another login:
+Since v0.5.0 a candidate may also be Grok Build (formerly Cursor) through ACP. It is written by hand, with its own `GROK_HOME` when it uses another login:
 
 ```yaml
 candidates:
@@ -204,7 +204,7 @@ candidates:
 
 A takeover starts a new ACP conversation with the brief. A print-mode (`transport: print`) Grok Build candidate is refused. See [the ACP transport](cursor.md#the-acp-transport).
 
-In unreleased source a candidate may also be a [generic stdio ACP agent](configuration.md#generic-acp-agent) (`adapter: acp`, fixture-tested with stand-in agents only). It must use `probe.kind: acp` (the default):
+From v0.6.0 a candidate may also be a [generic stdio ACP agent](configuration.md#generic-acp-agent) (`adapter: acp`, fixture-tested with stand-in agents only). It must use `probe.kind: acp` (the default):
 
 ```yaml
 candidates:
@@ -228,9 +228,9 @@ A probe is one tiny real request: "Reply with exactly: OK", with no tools, one t
 | --- | --- | --- |
 | `claude` | `claude -p` with JSON output (`stream-json` in v0.2.0), no session persistence, restricted tools | exit 0 and the result is not an error |
 | `codex` | `codex exec --json --ephemeral` in a read-only sandbox | exit 0 and a `turn.completed` event. On failure without a recognized code, the Codex app-server's `account/rateLimits/read` decides whether it was a usage limit, and when it resets. |
-| `antigravity` | `agy login --status`, `agy models` and the `/usage` reading; nothing is sent to the model (unreleased) | signed in, the model listed, and no spent window in the model's family. A spent window fails as `rate_limit` with its reset. |
-| `grok` | `grok agent --no-leader stdio`: `initialize` only, in its `GROK_HOME`; never `authenticate`, no session is opened and nothing is sent to the model (unreleased) | the handshake completes and the model is in the `initialize` model list. It cannot see whether sign-in is needed; a turn finds that out. |
-| `acp` | the route's `acp.command` argv directly (no shell): `initialize`, optional `auth/status` when advertised, and `quota/status` when `agentCapabilities.quota` is advertised; never opens a session or sends a prompt (unreleased, fixture-tested only) | `initialize` succeeds (and `auth/status`, if checked, is authenticated), `agentCapabilities.quota` is advertised, and `quota/status` reports available headroom. Fails closed as `unknown` when `quota` is not advertised or no meters are reported; exhausted meters or `-32003` fail as `rate_limit` with the earliest valid future RFC 3339 `resetsAt`; `-32000` or unauthenticated status fails as `auth`. Notifications the agent sends meanwhile, such as `auth/status_update`, are ignored and not read, up to 256 for each reply; a request from the agent, or a `session/update`, fails as `unknown`. |
+| `antigravity` | `agy login --status`, `agy models` and the `/usage` reading; nothing is sent to the model (since v0.5.0) | signed in, the model listed, and no spent window in the model's family. A spent window fails as `rate_limit` with its reset. |
+| `grok` | `grok agent --no-leader stdio`: `initialize` only, in its `GROK_HOME`; never `authenticate`, no session is opened and nothing is sent to the model (since v0.5.0) | the handshake completes and the model is in the `initialize` model list. It cannot see whether sign-in is needed; a turn finds that out. |
+| `acp` | the route's `acp.command` argv directly (no shell): `initialize`, optional `auth/status` when advertised, and `quota/status` when `agentCapabilities.quota` is advertised; never opens a session or sends a prompt (from v0.6.0, fixture-tested only) | `initialize` succeeds (and `auth/status`, if checked, is authenticated), `agentCapabilities.quota` is advertised, and `quota/status` reports available headroom. Fails closed as `unknown` when `quota` is not advertised or no meters are reported; exhausted meters or `-32003` fail as `rate_limit` with the earliest valid future RFC 3339 `resetsAt`; `-32000` or unauthenticated status fails as `auth`. Notifications the agent sends meanwhile, such as `auth/status_update`, are ignored and not read, up to 256 for each reply; a request from the agent, or a `session/update`, fails as `unknown`. |
 | `command` | your `probe.command` | exit 0, unless stdout says `{"ok": false}` |
 
 The kind defaults from the adapter or provider: `adapter: acp` uses `acp`, `claude-code` uses `claude`, `codex` uses `codex`, `antigravity` uses `antigravity`, and `cursor` with `cursor.transport: acp` uses `grok`. Other providers need `kind: command`. The `antigravity` probe proves the login, the model and the quota, not that the model answers. The `grok` probe proves the sign-in handshake and that the model is offered, not that the model answers or that a limit has lifted: Grok Build has no usage reading. The `acp` probe checks handshake, optional `auth/status`, and advertised `quota/status` headroom without sending a model request; an ACP agent that does not advertise `quota` never reports healthy for switch-back.
@@ -448,7 +448,7 @@ In v0.2.0, a candidate that passes its exact probe but then rejects the takeover
 
 ## Switch in place on the same thread
 
-**Unreleased; offline fixtures with a fake `bb` only, nothing live.** BB 0.38.0 and later can change a thread's model and reasoning level in place: `bb thread update <id> --model <m> --reasoning-level <l>` is sticky and applies from the thread's next turn, within the thread's own provider, and `bb thread show <id> --json` reports what the next turn will use under `executionOptions`. A BB loop therefore has two ways to move to another route BB can run:
+**Since v0.5.0; offline fixtures with a fake `bb` only, nothing live.** BB 0.38.0 and later can change a thread's model and reasoning level in place: `bb thread update <id> --model <m> --reasoning-level <l>` is sticky and applies from the thread's next turn, within the thread's own provider, and `bb thread show <id> --json` reports what the next turn will use under `executionOptions`. A BB loop therefore has two ways to move to another route BB can run:
 
 - **a new thread** (`bb.new_thread`), for a route on another provider; see [hand off to a new conversation](#hand-off-to-a-new-conversation);
 - **a switch in place** (`bb.switch_in_place`), for a route on the same provider with another model or reasoning level, in the same conversation with the same history.
@@ -650,7 +650,7 @@ An Antigravity primary (`provider: antigravity`, with `antigravity.model`) is pr
 
 A Grok Build primary through ACP is probed with the model-free `grok` probe, which cannot see whether its limit has lifted, and Grok Build reports no reset time. So a return happens on `min_after` and the growing `retry_every` spacing alone; if the primary is still limited, the first turn there ends in another rate limit (a `-32003` after Grok Build's own retries, marked `rate_limited` in its retry state) and the loop moves on again; a `-32003` without that mark is `unknown` and does not move the loop. Leave switch-back off for such a primary unless returning on that schedule is what you want.
 
-A generic ACP primary (`adapter: acp`, unreleased, fixture-tested only) is probed with the model-free `acp` probe (`initialize`, optional `auth/status`, and `quota/status` when `agentCapabilities.quota` is advertised). While `quota/status` reports exhausted meters or `-32003`, the loop stays on its fallback; once `quota/status` reports available headroom, switch-back returns to the primary. If the agent does not advertise `quota`, the probe fails closed as `unknown` so switch-back never fabricates quota headroom.
+A generic ACP primary (`adapter: acp`, from v0.6.0, fixture-tested only) is probed with the model-free `acp` probe (`initialize`, optional `auth/status`, and `quota/status` when `agentCapabilities.quota` is advertised). While `quota/status` reports exhausted meters or `-32003`, the loop stays on its fallback; once `quota/status` reports available headroom, switch-back returns to the primary. If the agent does not advertise `quota`, the probe fails closed as `unknown` so switch-back never fabricates quota headroom.
 
 Switch-back returns the loop to the **most preferred route available**: the primary, or a fallback listed before the one the loop is on. On a check it probes at most one route, the most preferred one that is due, and moves only when all of these hold:
 
@@ -673,4 +673,4 @@ Defaults: `min_after` 1h, `retry_every` 30m, `retry_max` 4h (never below `retry_
 
 Optional per-target `switch_at` (a fraction in `(0, 1]`, `0` by default) on `loop` in `looptender.yaml`, a candidate in `fallbacks.yaml`, or a route in `routes.yaml` switches to the next confirmed fallback at turn end (`idle`) when the active route's recorded usage reading meets or exceeds `switch_at` on any non-reset window. When a route states `account:` and probe-recorded usage is absent, unusable, or older than the saved account quota cache, ticks also read fresh non-stale local account quota evidence read-only without spawning provider CLIs. Missing, stale (older than `probe.ttl` or after reset), or identity-mismatched readings never switch; stop, pause, holds, refusals, and restrictions keep precedence, and keepgoing never reads credentials to obtain a reading.
 
-A person can set or clear the value on Studio's Routes page, under **Switch at**: for a route in the standard list, and (unreleased) for a Claude Code or Codex route on a loop's own list. **Set…** opens a review that names the change, and saving it writes `routes.yaml` or the loop's `fallbacks.yaml` and keeps the other routes' values. Empty, 0 or 100 means no early switch. Two values are still edited in the file: the first route's, which is `switch_at` in the loop's `looptender.yaml`, and any value Studio shows without a field, such as while the loop is on a route that is off or no longer in its list.
+A person can set or clear the value on Studio's Routes page, under **Switch at**: for a route in the standard list, and (from v0.6.0) for a Claude Code or Codex route on a loop's own list. **Set…** opens a review that names the change, and saving it writes `routes.yaml` or the loop's `fallbacks.yaml` and keeps the other routes' values. Empty, 0 or 100 means no early switch. Two values are still edited in the file: the first route's, which is `switch_at` in the loop's `looptender.yaml`, and any value Studio shows without a field, such as while the loop is on a route that is off or no longer in its list.

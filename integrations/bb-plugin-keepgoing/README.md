@@ -63,7 +63,7 @@ A stamped build is a distinct plugin version (`0.7.0-build.<label>`; labels that
 ## Add to Looptender
 
 The form uses the thread's workspace as its project; it does not offer a different
-project directory for new setup. Unreleased source reports an actionable refusal
+project directory for new setup. plugin v0.6.0 reports an actionable refusal
 when validated BB metadata explicitly says that workspace is not a Git repository.
 Unknown metadata remains unavailable. This metadata check does not detect a missing
 initial commit: the CLI still verifies readable Git worktree metadata and an initial
@@ -98,7 +98,7 @@ Existing configured supervision or a failed status lookup blocks creating anothe
 
 **Takeover on a usage limit (v0.4.0; bounded detection in v0.5.0).** Inside the collapsed **Options** accordion (when not following the standard route list), **Check cross-provider takeover** asks the host's looptender whether another usable provider is available for the thread (see [a takeover for a BB loop](../../docs/setup.md#a-takeover-for-a-bb-loop)). When one is reported, it is offered as an opt-in checkbox (off by default, so threads on Antigravity, Codex, or any other provider never default to another provider's model), and the preview details show looptender's own sentence for what happens. Creation uses exactly the previewed choice. When takeover is off, the plugin passes `--new-thread-provider none` directly instead of probing with `--detect-takeover` on every preview, and asks `--detect-takeover` only when takeover detection is requested without a cached offer; an older CLI that refuses either flag is asked again without it and offers nothing, so nothing changes with it. Only the provider and model labels cross from the host.
 
-**Explicit agent continuation (unreleased guidance).** A person’s request to
+**Explicit agent continuation (since plugin v0.6.0).** A person’s request to
 continue an existing supervised coordinator includes the packaged
 [continuation handoff workflow](skills/keepgoing/references/continuation-handoff.md).
 The agent verifies one predecessor, recovers canonical work and lanes, uses CLI
@@ -143,7 +143,7 @@ The guard's refusal comes from its structured report, in its own words, never fr
 
 This works across BB projects and providers on the same host: the new loop is set up on the new thread in its own project, so no transfer between environments is involved. Continuing a loop on another host is not covered: the plugin lists and continues only loops registered on the new thread's own host. Continuing is not offered on a child lane. Limits, check spacing, the goal and the task are the new setup's own, not carried from the earlier loop.
 
-**End-to-End Looptender Handoff Workflow (unreleased source).** Opening **Continue existing** or **Continue `<loop>` here** presents an explicit 5-step **End-to-End Looptender Handoff Workflow** checklist with live status badges (`Pending`, `Running…`, `Awaiting Dock approval`, `Done`, `Blocked`, `Skipped`):
+**End-to-End Looptender Handoff Workflow (since plugin v0.6.0).** Opening **Continue existing** or **Continue `<loop>` here** presents an explicit 5-step **End-to-End Looptender Handoff Workflow** checklist with live status badges (`Pending`, `Running…`, `Awaiting Dock approval`, `Done`, `Blocked`, `Skipped`):
 
 1. **Rename new thread.** Checked by default when the new thread's current BB title is missing, generic (`New thread`, `Untitled`), or starts with `Continue from`. Runs only after Step 2 latches (never before), bound to the latched handoff session and cooperative `appForm` marker, and refuses archived or deleted threads.
 2. **Latch Looptender.** Runs the reviewed `setup` create flow for the successor loop. If the earlier loop is held (`predecessor_held`), the plugin never passes `--accept-predecessor-hold`; instead it files a read-only panel handoff approval request (`Awaiting Dock approval`) and polls/checks status until you approve it in Looptender's panel outside BB. Latching issues a server-side handoff session ticket bound strictly to `(threadId, predecessorConfigPath, predecessorThreadId)`.
@@ -228,7 +228,7 @@ The lifecycle operation, registry publication and plugin persistence are separat
 
 ## Attach an existing loop (plugin v0.4.0)
 
-The CLI registry and the plugin's registrations are separate. A loop registered for a thread but absent from the plugin is still recognised (see [Registered loops are recognised](#registered-loops-are-recognised-unreleased)): while it supervises, the card shows it and offers **Attach existing loop**, or says why it cannot, never **Add to Looptender**. Attachment imports the reference; it never creates a loop, starts or resumes supervision, changes a login, or transfers ownership.
+The CLI registry and the plugin's registrations are separate. A loop registered for a thread but absent from the plugin is still recognised (see [Registered loops are recognised](#registered-loops-are-recognised)): while it supervises, the card shows it and offers **Attach existing loop**, or says why it cannot, never **Add to Looptender**. Attachment imports the reference; it never creates a loop, starts or resumes supervision, changes a login, or transfers ownership.
 
 1. On the loop's current BB target, open **Add to Looptender** (or **Setup**). Under **Already have a loop for this thread?**, choose **Find registered loops**. This reads only the CLI registry on the thread's verified host; it does not search directories. For a loop missing from that registry, first use the explicit bound registry reconciliation procedure above on its host.
 2. Select the existing loop and choose **Preview attachment**. The preview verifies the registry/name/runtime binding, config digest, primary/current BB target, provider and recorded ownership. BB supplies the exact project, environment, host and working directory, checked again before saving. Review the configuration, current control state, daemon response and check evidence. Registry presence and a responsive daemon do not establish operational supervision.
@@ -245,7 +245,11 @@ Registration writes share the plugin-instance mutation queue with setup and tran
 
 Evidence is local host/controller/SDK/DOM fixtures, including lost responses, concurrent imports, cross-provider existing-target metadata and failed-check diagnostics. No installed plugin, live BB loop, account, service or scheduler was changed. Remote deployment, native platform/browser acceptance, automatic successor detection, generic cross-IDE continuity and startup permission repair remain open.
 
-## Registered loops are recognised (unreleased)
+<a id="registered-loops-are-recognised-unreleased"></a>
+
+## Registered loops are recognised
+
+From plugin v0.7.0.
 
 A thread's card, the banner, the New thread switch and **Add to Looptender** treat a thread as supervised when any loop in the thread's host CLI registry has that thread as its current BB target, whether or not the loop is in the **Loop configs** setting or saved by this plugin. The host reads `looptender registry list` and each entry's offline `client status`; it starts nothing and changes nothing.
 
@@ -266,7 +270,11 @@ A thread's card, the banner, the New thread switch and **Add to Looptender** tre
 
 `looptender init` for an existing BB thread now registers the loop it writes (switched off), so a loop is recognised before it is first started; `start` and `enable` already registered it. A transfer or a handoff into a new BB thread changes the loop's target, so the destination thread recognises it and the source no longer does.
 
-## Add Looptender from chat (unreleased)
+<a id="add-looptender-from-chat-unreleased"></a>
+
+## Add Looptender from chat
+
+From plugin v0.7.0.
 
 An agent in a BB thread has a `looptender_add_this_thread` tool. When the person asks it to "add Looptender", one call sets up a loop for that thread, saves it as a plugin setup so the card shows it, starts supervision, and reads status back to confirm the daemon answers and control is enabled. It uses the same setup path as **Add to Looptender**, with the defaults of the New thread switch: a name from the project folder, the task "continue the work in this conversation" plus an optional one-line note, the thread's own provider and model, at most 40 automatic messages and a 24-hour no-progress timeout.
 
@@ -331,7 +339,7 @@ Under each state word the card lists, as a short "Why" list, what is not visible
 
 **Build freshness** is a visible line on the card, rendered from the `buildFreshness` object looptender sends in `status --json` (`cmd/looptender/build_freshness.go`, the one place the dock, the menu and status word it): its `text` (nothing extra when current), its `command` where one is true for that supervisor or its `action` in words, and its `detail` (for an update, `Installed <date time> · was <old> · now <new>`) in the card's Details. A looptender that does not send the field shows no freshness. Plugin v0.5.0 preserves a supplied command exactly up to 4,096 UTF-8 bytes, including quoting, Unicode and whitespace. Oversized, non-text, blank-only, incomplete-Unicode or non-displayable control-character commands are omitted whole, with a visible reason and guidance to inspect `looptender status --json` for that loop in a terminal; no partial command or ellipsis is offered. This display bound keeps a command small within the existing status/RPC transport and does not limit the CLI's original command. The plugin does not parse shell syntax or verify that a command is safe to run. Command absence still uses the CLI's action text. This requires plugin v0.5.0; DOM and SDK fixtures do not establish installed/browser/platform acceptance. Nothing on the card restarts or resumes anything. The card's label adds only `build differs`; the build the loop's last check ran is in Details (the banner chip still shows it); the plugin's own build (what this card's code was built from) is named separately in the Details when it differs from the installed one.
 
-Each loop's **Details** are a disclosure inside the card (not only a tooltip). It is closed until a person opens it, on every screen size. Their choice is kept per loop, separately for the card and the banner, through refreshes and until BB's window reloads. What needs a person stays outside it: the "Why" list, a held loop's resume command, an archive record that cannot be read, a target that is missing or disabled in the configuration, and a supervisor that could not be confirmed for an enabled loop. Details include `Last check state` (what `bb looptender status` prints as `last=`, apart from the last recorded action) and the raised no-progress flag, qualified as `looptender status` qualifies it for a held loop. A note never hides a held loop's resume command. An archive record that cannot be read (malformed, flagged unreadable, or without a usable date) says so, offers no resume command, and shows no date; a record left on a loop that supervises again (`archiveLapsed`) is one line in Details; the card names a loop by its `naming.displayName` with the slug beside it. An archived loop (`archived` in `status --json`) says `Archived since … · unarchive to use it again` and shows no resume command. A loop a succession archived (`archived.continuedIn`) says `looptender: continued in <loop> (<thread>)` instead, with `Continued in <loop> (<thread>): archived since …; its successor carries the work, so this loop is not resumed`. `bb looptender status` lists it as `continued in <loop> (<thread>)` rather than by the hold it kept, lists another archived loop as `archived`, and names a superseded loop's successor thread (`superseded (successor thread <thread>)`). For a loop whose own usage-aware timing is on, Details add one read-only line from `status --json`: `Timing: on · reserve 15%`, or that the owner's device-wide switch keeps it off, with the newest recorded change of the switch or the reserve (from, to, the kind of caller, whether it came from the panel, and when). The card changes neither; the switch and the reserve are changed with `looptender timing` or in the panel (unreleased). Pause is at least 28 px high, has a focus ring and names the loop (`Pause <loop>`).
+Each loop's **Details** are a disclosure inside the card (not only a tooltip). It is closed until a person opens it, on every screen size. Their choice is kept per loop, separately for the card and the banner, through refreshes and until BB's window reloads. What needs a person stays outside it: the "Why" list, a held loop's resume command, an archive record that cannot be read, a target that is missing or disabled in the configuration, and a supervisor that could not be confirmed for an enabled loop. Details include `Last check state` (what `bb looptender status` prints as `last=`, apart from the last recorded action) and the raised no-progress flag, qualified as `looptender status` qualifies it for a held loop. A note never hides a held loop's resume command. An archive record that cannot be read (malformed, flagged unreadable, or without a usable date) says so, offers no resume command, and shows no date; a record left on a loop that supervises again (`archiveLapsed`) is one line in Details; the card names a loop by its `naming.displayName` with the slug beside it. An archived loop (`archived` in `status --json`) says `Archived since … · unarchive to use it again` and shows no resume command. A loop a succession archived (`archived.continuedIn`) says `looptender: continued in <loop> (<thread>)` instead, with `Continued in <loop> (<thread>): archived since …; its successor carries the work, so this loop is not resumed`. `bb looptender status` lists it as `continued in <loop> (<thread>)` rather than by the hold it kept, lists another archived loop as `archived`, and names a superseded loop's successor thread (`superseded (successor thread <thread>)`). For a loop whose own usage-aware timing is on, Details add one read-only line from `status --json`: `Timing: on · reserve 15%`, or that the owner's device-wide switch keeps it off, with the newest recorded change of the switch or the reserve (from, to, the kind of caller, whether it came from the panel, and when). The card changes neither; the switch and the reserve are changed with `looptender timing` or in the panel (since v0.5.0). Pause is at least 28 px high, has a focus ring and names the loop (`Pause <loop>`).
 
 Both read:
 
@@ -381,7 +389,7 @@ bb looptender stop <loop>
 bb looptender free-slots [<loop>]   # frees setup slots whose loop directory is gone; deletes nothing
 ```
 
-`free-slots` (unreleased; fixture-tested only) checks each saved setup (all of them, or those for the named loop) on the setup's own host. It frees a setup's slot only when that host reports that the loop directory, the one that held its configuration, no longer exists while the directory above it does. A missing parent, such as a volume that is not mounted, counts as unknown. It drops only the reference in the plugin's storage. No file, loop, registry entry, thread, setting or pending move is touched. A setup is kept when its directory exists, when its host cannot be reached or cannot tell, or when it has a move pending. The output names each setup with what happened to it and the count of slots in use, and never shows configuration paths. A missing configuration file inside a directory that still exists does not count as gone.
+`free-slots` (since plugin v0.6.0; fixture-tested only) checks each saved setup (all of them, or those for the named loop) on the setup's own host. It frees a setup's slot only when that host reports that the loop directory, the one that held its configuration, no longer exists while the directory above it does. A missing parent, such as a volume that is not mounted, counts as unknown. It drops only the reference in the plugin's storage. No file, loop, registry entry, thread, setting or pending move is touched. A setup is kept when its directory exists, when its host cannot be reached or cannot tell, or when it has a move pending. The output names each setup with what happened to it and the count of slots in use, and never shows configuration paths. A missing configuration file inside a directory that still exists does not count as gone.
 
 ## License
 
@@ -396,7 +404,7 @@ subscription-cost conversion. It returns pseudonymous cumulative samples, never
 transcripts. Unsupported providers fail closed. The supervisor owns persistence,
 spacing and configured target scope; the bridge starts no background work.
 
-**Explicit Cortex feedback review (unreleased source).** The packaged skill routes
+**Explicit Cortex feedback review (since plugin v0.6.0).** The packaged skill routes
 a named, already-authorized feedback obligation to the
 [coordinator procedure](skills/keepgoing/references/cortex-feedback-workflow.md).
 The current agent consumes the private CLI report and chooses execute, review,
@@ -406,7 +414,11 @@ does not automatically apply guidance. This adds no production parser, scheduler
 model call or store. Fictional real-CLI tests are not installed adoption or
 measured skill effectiveness.
 
-## Explicit shared-path observation (unreleased source)
+<a id="explicit-shared-path-observation-unreleased-source"></a>
+
+## Explicit shared-path observation
+
+In plugin v0.6.0.
 
 The [shared-path command](../../docs/shared-paths.md) connects a saved reference
 and explicit enrolled device to bounded tracked-path counts. Describe supplies

@@ -1,7 +1,7 @@
 # Decisions reach Cortex, on every harness
 
 Status: decided 2026-12-13, mostly not built. The daily sweep
-([slice 3](#slices)) is in unreleased source.
+([slice 3](#slices)) is in v0.6.0.
 
 ## Decided 2026-12-13
 
@@ -26,7 +26,7 @@ The owner accepted every recommended answer in the
 Next: command jobs for owned schedules, then the daily sweep as one
 (slice 3); the Codex Stop hook (slice 1) follows its captured payload.
 
-Slice 3 is in unreleased source: an owned schedule can be a
+Slice 3 is in v0.6.0: an owned schedule can be a
 [command job](owned-schedules.md#command-jobs), and the sweep is
 `schedule add --command cortex-audit-turns --slug PROJECT`
 ([command schedules](../schedules.md#command-schedules)). Nothing is
@@ -207,7 +207,7 @@ None of these become defaults on a claim. Before any check is on by default:
 2. **Structural signal** in `status` and Studio. The wake line comes after
    question 1 and is measured as above.
 3. **Command jobs for owned schedules**, then the sweep as one. Depends on
-   question 4. In unreleased source; see [command jobs](owned-schedules.md#command-jobs).
+   question 4. From v0.6.0; see [command jobs](owned-schedules.md#command-jobs).
 4. **The audit reads Codex rollouts.** Depends on question 5.
 5. **Retire the BB sweep automations** after the side-by-side week.
 

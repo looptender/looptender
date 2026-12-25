@@ -291,7 +291,7 @@ can wake it: BB, headless Claude Code, and headless Codex where the sandbox
 allows the write (below).
 
 **As built.** Pull request #1063 built this slice; the
-[operations guide](../operations.md#messages-between-loops-unreleased) is the
+[operations guide](../operations.md#messages-between-loops) is the
 description of what it does. The paragraphs below match it.
 
 **What it stores.**
