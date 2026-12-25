@@ -46,3 +46,5 @@ func observeSpawnForTest(process *os.Process, workdir string) {
 		func() { defer entry.active.Done(); entry.fn(process, workdir) }()
 	}
 }
+
+func WrapperAliveForTest(rec Record) bool { return alive(rec.PID) }

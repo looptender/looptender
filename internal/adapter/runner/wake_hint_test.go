@@ -122,6 +122,19 @@ func TestWakeHintHeadlessClaudeAndCodexEmitAfterExit(t *testing.T) {
 	}
 }
 
+func waitForRunnerExit(t *testing.T, d Dir) {
+	t.Helper()
+	rec, err := d.record()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(30 * time.Second); alive(rec.PID); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the runner of the turn in %s did not end", d)
+		}
+	}
+}
+
 func TestWakeHintSkipsNonLoopDir(t *testing.T) {
 	patientStart(t)
 
@@ -135,6 +148,7 @@ func TestWakeHintSkipsNonLoopDir(t *testing.T) {
 				t.Fatalf("send: %v", err)
 			}
 			waitFor(t, h.dir, Finished)
+			waitForRunnerExit(t, h.dir)
 			if _, err := os.Stat(filepath.Join(root, wakehint.FileName)); !os.IsNotExist(err) {
 				t.Fatalf("unexpected wake-hint.json in non-loop root %s", root)
 			}
@@ -163,6 +177,7 @@ func TestWakeHintCorruptSidecarDoesNotBreakTurn(t *testing.T) {
 		t.Fatalf("send: %v", err)
 	}
 	waitFor(t, h.dir, Finished)
+	waitForRunnerExit(t, h.dir)
 
 	st, err := h.dir.Status()
 	if err != nil || st.Phase != Finished || st.ExitCode != 0 {

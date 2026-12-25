@@ -45,7 +45,7 @@ func laneLoop(t *testing.T, maxActive int) *World {
 `), func(l map[string]any) {
 		l["limits"] = map[string]any{"no_progress_timeout": "240h"}
 	})
-	w.installGitProxy(t)
+	w.installGitProxy()
 	w.otherLoops = true
 	if err := nativelane.Enable(w.runtimeDir(), maxActive, 10, "codex"); err != nil {
 		t.Fatal(err)

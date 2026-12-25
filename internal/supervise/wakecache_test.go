@@ -15,6 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/testexec"
+	"github.com/looptender/looptender/internal/testturn"
 	"github.com/looptender/looptender/internal/wakecache"
 )
 
@@ -311,6 +312,7 @@ func TestWakeCacheLabelsHeadlessIdleWakesFromTurnTimes(t *testing.T) {
 			t.Skip("uses POSIX shell stand-in CLI")
 		}
 		stateDir := t.TempDir()
+		testturn.EndAtCleanup(t, stateDir)
 		cli := filepath.Join(t.TempDir(), "fake-claude")
 		testexec.Script(t, cli, "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"stop_reason\":\"end_turn\",\"terminal_reason\":\"completed\",\"session_id\":\"00000000-0000-4000-8000-000000000001\"}'\n")
 		if err := control.Save(stateDir, control.File{Enabled: true}); err != nil {
