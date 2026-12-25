@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -74,31 +73,9 @@ func (w *World) replaceEnv(name, value string) {
 	w.env = append(w.env, prefix+value)
 }
 
-func (w *World) installGitProxy(t *testing.T) {
-	t.Helper()
-	dir := filepath.Join(t.TempDir(), "gitbin")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	src := filepath.Join(w.bin, "bb"+exe)
-	dst := filepath.Join(dir, "git"+exe)
-	in, err := os.Open(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		t.Fatal(err)
-	}
-	if err := out.Close(); err != nil {
-		t.Fatal(err)
-	}
-	w.replaceEnv("PATH", dir+string(os.PathListSeparator)+w.bin)
+func (w *World) installGitProxy() {
+	w.t.Helper()
+	w.replaceEnv("PATH", gitProxyDir+string(os.PathListSeparator)+w.bin)
 	w.replaceEnv("SCENARIO_REAL_GIT", filepath.Join(w.bin, "git"+exe))
 }
 
@@ -314,7 +291,7 @@ func TestCommandTimeoutFaults(t *testing.T) {
 			t.Fatalf("parse baseline progress.json: %v", err)
 		}
 
-		w.installGitProxy(t)
+		w.installGitProxy()
 		w.hangNext("git")
 		w.Advance(20 * time.Minute)
 

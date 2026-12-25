@@ -1,0 +1,1 @@
+- Tests: scenarios that watch `git` commands share one stand-in `git` that has already run once. On a busy Mac, the first run of a new copy per scenario could outlast the time a check gives Git, and the scenario stopped in setup.

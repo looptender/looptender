@@ -29,7 +29,7 @@ import (
 	"github.com/looptender/looptender/internal/testhome"
 )
 
-var keepgoingBin, standinDir, buildScratch string
+var keepgoingBin, standinDir, gitProxyDir, buildScratch string
 
 func TestMain(m *testing.M) {
 	os.Setenv("LOOPTENDER_BACKGROUND_LAUNCH", "child")
@@ -99,6 +99,14 @@ func installStandins(bin, scratch string) error {
 		return err
 	}
 	standinDir = d.Path
+	proxy, err := testexec.NewDir(bin + "-git-proxy")
+	if err != nil {
+		return err
+	}
+	if _, err := proxy.Build("git", "./standin", append(env, "SCENARIO_REAL_GIT="+d.File("git")), "--version"); err != nil {
+		return err
+	}
+	gitProxyDir = proxy.Path
 	return testexec.RunOnce(keepgoingBin, nil, "version")
 }
 
