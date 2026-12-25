@@ -269,6 +269,7 @@ type tick struct {
 	budgetWarned             bool
 	networkChecked           bool
 	reserveNetwork           time.Duration
+	heldCheck                bool
 	networkOffline           bool
 	networkGated             bool
 	networkInconclusive      bool
@@ -697,6 +698,7 @@ func (t *tick) run() error {
 			res.Reason = "completed"
 		}
 		res.State, res.Window = "not observed", "not checked"
+		t.heldCheck = true
 		return t.record(nil)
 	}
 	if loop.Limits.DeadlineReached(t.now) {
@@ -1353,6 +1355,7 @@ func (t *tick) run() error {
 }
 
 func (t *tick) stop(target string, agent config.Agent, gate decide.Control) error {
+	t.heldCheck = true
 	t.refuseRequestedLanes("the loop was stopped")
 	res := t.res
 	res.Window = "not checked"
@@ -2637,6 +2640,7 @@ func (t *tick) record(actErr error) error {
 	if actErr != nil {
 		outcome = "failed"
 	}
+	t.lookWhileHeld()
 	t.noteNetwork()
 	switch {
 	case t.keepFailureCounters:
@@ -3299,6 +3303,22 @@ func (t *tick) checkNetwork() {
 	cancel()
 	t.networkOffline, t.networkInconclusive = found != netretry.Reached, found == netretry.Inconclusive
 	t.releaseNetworkReserve()
+}
+
+func (t *tick) lookWhileHeld() {
+	if !t.heldCheck || t.networkChecked || t.opts.CheckNetwork == nil || t.opts.DryRun || t.st.NetworkDownSince.IsZero() {
+		return
+	}
+	timeout := min(t.reserveNetwork, t.deadline.Sub(t.opts.Clock()))
+	if timeout <= 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(t.ctx, timeout)
+	found := t.opts.CheckNetwork(ctx)
+	cancel()
+	if found == netretry.Reached {
+		t.networkChecked, t.networkOffline = true, false
+	}
 }
 
 func (t *tick) networkHoldsWake() bool {

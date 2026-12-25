@@ -547,3 +547,65 @@ func TestStallClockDoesNotCountTheOutage(t *testing.T) {
 		t.Fatalf("an ordinary stall is no longer nudged: %+v", r)
 	}
 }
+
+func TestHeldLoopClearsARecordedOutageWhenTheNetworkIsBack(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		hold   func(*control.File)
+		holds  func(control.File) bool
+		action string
+	}{
+		{"paused", func(f *control.File) { f.Paused = true }, func(f control.File) bool { return f.Paused }, "none"},
+		{"stopped", func(f *control.File) { f.Stop = true }, func(f control.File) bool { return f.Stop }, "none"},
+		{"disabled", func(f *control.File) { f.Enabled = false }, func(f control.File) bool { return !f.Enabled }, "none"},
+		{"awaiting user", func(f *control.File) { f.AwaitingUser = true }, func(f control.File) bool { return f.AwaitingUser }, "none"},
+		{"completed", func(f *control.File) { f.Completed = true }, func(f control.File) bool { return f.Completed }, "none"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t, true, false)
+			p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown})
+			online, looks := false, 0
+			run := func(minute int, dry bool) (Result, state.File) {
+				t.Helper()
+				opts := w.opts(t0.Add(time.Duration(minute) * time.Minute))
+				opts.DryRun = dry
+				opts.Online = func(context.Context) bool { looks++; return online }
+				r, err := Tick(context.Background(), w.cfg, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				st, _ := state.Load(w.dir)
+				return r, st
+			}
+			if _, st := run(0, false); st.NetworkDownSince.IsZero() || len(p.sent) != 0 {
+				t.Fatalf("outage not recorded: since=%v sent=%d", st.NetworkDownSince, len(p.sent))
+			}
+			if _, err := control.Update(w.dir, tc.hold); err != nil {
+				t.Fatal(err)
+			}
+			before := looks
+			if r, st := run(2, false); st.NetworkDownSince.IsZero() || looks != before+1 || r.Network != "" {
+				t.Fatalf("held, still offline: since=%v looks=%d network=%q", st.NetworkDownSince, looks-before, r.Network)
+			}
+			online = true
+			before = looks
+			if _, st := run(3, true); st.NetworkDownSince.IsZero() || looks != before {
+				t.Fatalf("a dry run looked or cleared: since=%v looks=%d", st.NetworkDownSince, looks-before)
+			}
+			r, st := run(4, false)
+			if !st.NetworkDownSince.IsZero() || looks != before+1 || r.Network != "restored" {
+				t.Fatalf("held, back online: since=%v looks=%d network=%q", st.NetworkDownSince, looks-before, r.Network)
+			}
+			if r.Action != tc.action || len(p.sent) != 0 || st.SendsRecorded != 0 || st.Reprompts != 0 {
+				t.Fatalf("the held check acted: %+v sent=%d recorded=%d reprompts=%d", r, len(p.sent), st.SendsRecorded, st.Reprompts)
+			}
+			before = looks
+			if _, st := run(6, false); !st.NetworkDownSince.IsZero() || looks != before {
+				t.Fatalf("no outage on record: since=%v looks=%d", st.NetworkDownSince, looks-before)
+			}
+			if ctl, _ := control.Load(w.dir); !tc.holds(ctl) || len(p.sent) != 0 {
+				t.Fatalf("the control no longer holds: %+v sent=%d", ctl, len(p.sent))
+			}
+		})
+	}
+}

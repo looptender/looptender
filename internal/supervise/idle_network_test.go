@@ -264,9 +264,10 @@ func TestStopPauseAndHoldsWinOverAWithheldWake(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := n.checks
-			for _, found := range []netretry.Finding{netretry.Unreachable, netretry.Reached} {
+			for i, found := range []netretry.Finding{netretry.Unreachable, netretry.Reached, netretry.Reached} {
 				n.found = found
-				if r, _ := n.check(t, 10); r.Action != "none" || r.Reason != reason || len(n.p.sent) != 0 || n.checks != before {
+				looks := min(i+1, 2)
+				if r, _ := n.check(t, 10+i); r.Action != "none" || r.Reason != reason || len(n.p.sent) != 0 || n.checks != before+looks {
 					t.Fatalf("%s: %+v checks=%d", found, r, n.checks-before)
 				}
 			}
