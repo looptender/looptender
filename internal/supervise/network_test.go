@@ -11,6 +11,7 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/incident"
+	"github.com/looptender/looptender/internal/netretry"
 	"github.com/looptender/looptender/internal/probe"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -548,64 +549,91 @@ func TestStallClockDoesNotCountTheOutage(t *testing.T) {
 	}
 }
 
-func TestHeldLoopClearsARecordedOutageWhenTheNetworkIsBack(t *testing.T) {
+func TestHeldLoopClearsARecordedOutageOnlyFromTheDaemonsFinding(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		hold   func(*control.File)
-		holds  func(control.File) bool
-		action string
+		name  string
+		hold  func(*control.File)
+		holds func(control.File) bool
 	}{
-		{"paused", func(f *control.File) { f.Paused = true }, func(f control.File) bool { return f.Paused }, "none"},
-		{"stopped", func(f *control.File) { f.Stop = true }, func(f control.File) bool { return f.Stop }, "none"},
-		{"disabled", func(f *control.File) { f.Enabled = false }, func(f control.File) bool { return !f.Enabled }, "none"},
-		{"awaiting user", func(f *control.File) { f.AwaitingUser = true }, func(f control.File) bool { return f.AwaitingUser }, "none"},
-		{"completed", func(f *control.File) { f.Completed = true }, func(f control.File) bool { return f.Completed }, "none"},
+		{"paused", func(f *control.File) { f.Paused = true }, func(f control.File) bool { return f.Paused }},
+		{"stopped", func(f *control.File) { f.Stop = true }, func(f control.File) bool { return f.Stop }},
+		{"disabled", func(f *control.File) { f.Enabled = false }, func(f control.File) bool { return !f.Enabled }},
+		{"awaiting user", func(f *control.File) { f.AwaitingUser = true }, func(f control.File) bool { return f.AwaitingUser }},
+		{"completed", func(f *control.File) { f.Completed = true }, func(f control.File) bool { return f.Completed }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t, true, false)
-			p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown})
-			online, looks := false, 0
-			run := func(minute int, dry bool) (Result, state.File) {
+			n := newIdleNetwork(t, w, w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown}))
+			n.found = netretry.Unreachable
+			if _, st := n.check(t, 0); st.NetworkDownSince.IsZero() || !state.NetworkSeenDownAt(n.dir).Equal(t0) || len(n.p.sent) != 0 {
+				t.Fatalf("outage not recorded: since=%v seen=%v sent=%d", st.NetworkDownSince, state.NetworkSeenDownAt(n.dir), len(n.p.sent))
+			}
+			if _, err := control.Update(n.dir, tc.hold); err != nil {
+				t.Fatal(err)
+			}
+			n.found = netretry.Reached
+			requests, probes := n.checks, len(n.probes)
+			held := func(minute int, dry bool, seenBack time.Time) (Result, state.File) {
 				t.Helper()
-				opts := w.opts(t0.Add(time.Duration(minute) * time.Minute))
-				opts.DryRun = dry
-				opts.Online = func(context.Context) bool { looks++; return online }
-				r, err := Tick(context.Background(), w.cfg, opts)
+				opts := n.opts(t0.Add(time.Duration(minute) * time.Minute))
+				opts.DryRun, opts.NetworkSeenBack = dry, seenBack
+				opts.CheckNetwork = func(context.Context) netretry.Finding { n.checks++; return n.found }
+				opts.Probe = func(_ context.Context, c config.Candidate, tier probe.Tier, _ time.Duration) probe.Result {
+					n.probes = append(n.probes, c.ID+":"+string(tier))
+					return n.answer
+				}
+				r, err := Tick(context.Background(), n.cfg, opts)
 				if err != nil {
 					t.Fatal(err)
 				}
-				st, _ := state.Load(w.dir)
+				st, err := state.Load(n.dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if n.checks != requests || len(n.probes) != probes || len(n.p.sent) != 0 || st.SendsRecorded != 0 || st.Reprompts != 0 {
+					t.Fatalf("+%dm: the held check reached the network or sent: requests=%d probes=%v sent=%d recorded=%d", minute, n.checks-requests, n.probes[probes:], len(n.p.sent), st.SendsRecorded)
+				}
 				return r, st
 			}
-			if _, st := run(0, false); st.NetworkDownSince.IsZero() || len(p.sent) != 0 {
-				t.Fatalf("outage not recorded: since=%v sent=%d", st.NetworkDownSince, len(p.sent))
+			for _, c := range []struct {
+				name     string
+				minute   int
+				dry      bool
+				seenBack time.Time
+			}{
+				{"no finding, as under an external scheduler", 90, false, time.Time{}},
+				{"a finding from before the outage", 91, false, t0.Add(-time.Minute)},
+				{"a dry run", 92, true, t0.Add(92 * time.Minute)},
+			} {
+				if r, st := held(c.minute, c.dry, c.seenBack); st.NetworkDownSince.IsZero() || r.Network != "" || !state.NetworkSeenDownAt(n.dir).Equal(t0) {
+					t.Fatalf("%s: since=%v network=%q seen=%v", c.name, st.NetworkDownSince, r.Network, state.NetworkSeenDownAt(n.dir))
+				}
 			}
-			if _, err := control.Update(w.dir, tc.hold); err != nil {
-				t.Fatal(err)
+			r, st := held(93, false, t0.Add(93*time.Minute))
+			if !st.NetworkDownSince.IsZero() || r.Network != "restored" || r.NetworkDownFor != "1h33m0s" || !state.NetworkSeenDownAt(n.dir).IsZero() {
+				t.Fatalf("the daemon's finding: since=%v network=%q for %q seen=%v", st.NetworkDownSince, r.Network, r.NetworkDownFor, state.NetworkSeenDownAt(n.dir))
 			}
-			before := looks
-			if r, st := run(2, false); st.NetworkDownSince.IsZero() || looks != before+1 || r.Network != "" {
-				t.Fatalf("held, still offline: since=%v looks=%d network=%q", st.NetworkDownSince, looks-before, r.Network)
+			if r, st := held(95, false, t0.Add(95*time.Minute)); !st.NetworkDownSince.IsZero() || r.Network != "" {
+				t.Fatalf("no outage on record: since=%v network=%q", st.NetworkDownSince, r.Network)
 			}
-			online = true
-			before = looks
-			if _, st := run(3, true); st.NetworkDownSince.IsZero() || looks != before {
-				t.Fatalf("a dry run looked or cleared: since=%v looks=%d", st.NetworkDownSince, looks-before)
-			}
-			r, st := run(4, false)
-			if !st.NetworkDownSince.IsZero() || looks != before+1 || r.Network != "restored" {
-				t.Fatalf("held, back online: since=%v looks=%d network=%q", st.NetworkDownSince, looks-before, r.Network)
-			}
-			if r.Action != tc.action || len(p.sent) != 0 || st.SendsRecorded != 0 || st.Reprompts != 0 {
-				t.Fatalf("the held check acted: %+v sent=%d recorded=%d reprompts=%d", r, len(p.sent), st.SendsRecorded, st.Reprompts)
-			}
-			before = looks
-			if _, st := run(6, false); !st.NetworkDownSince.IsZero() || looks != before {
-				t.Fatalf("no outage on record: since=%v looks=%d", st.NetworkDownSince, looks-before)
-			}
-			if ctl, _ := control.Load(w.dir); !tc.holds(ctl) || len(p.sent) != 0 {
-				t.Fatalf("the control no longer holds: %+v sent=%d", ctl, len(p.sent))
+			if ctl, _ := control.Load(n.dir); !tc.holds(ctl) {
+				t.Fatalf("the control no longer holds: %+v", ctl)
 			}
 		})
+	}
+}
+
+func TestLoopThatIsNotHeldIgnoresTheDaemonsFinding(t *testing.T) {
+	w := newWorld(t, true, false)
+	n := newIdleNetwork(t, w, w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown}))
+	n.found = netretry.Unreachable
+	n.check(t, 0)
+	opts := n.opts(t0.Add(5 * time.Minute))
+	opts.NetworkSeenBack = opts.Now
+	opts.CheckNetwork = func(context.Context) netretry.Finding { n.checks++; return netretry.Unreachable }
+	r, err := Tick(context.Background(), n.cfg, opts)
+	st, _ := state.Load(n.dir)
+	if err != nil || st.NetworkDownSince.IsZero() || r.Network != "down" || n.checks != 2 || len(n.p.sent) != 0 || !state.NetworkSeenDownAt(n.dir).Equal(opts.Now) {
+		t.Fatalf("%+v since=%v looks=%d sent=%d seen=%v %v", r, st.NetworkDownSince, n.checks, len(n.p.sent), state.NetworkSeenDownAt(n.dir), err)
 	}
 }

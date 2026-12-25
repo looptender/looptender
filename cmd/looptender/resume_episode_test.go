@@ -462,3 +462,43 @@ func TestStatusSaysTheRepromptCountIsThisEpisodes(t *testing.T) {
 		t.Fatalf("status does not say what the count covers:\n%s", out)
 	}
 }
+
+func TestStatusOfAHeldLoopSaysWhenTheOutageWasLastSeen(t *testing.T) {
+	f := newFixture(t)
+	if code, _, errs := f.run("enable"); code != 0 {
+		t.Fatal(errs)
+	}
+	cfg, err := config.Load(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := cfg.Loop.StateDir
+	since := time.Date(2030, 3, 4, 9, 5, 0, 0, time.UTC)
+	seen := since.Add(20 * time.Minute)
+	if err := state.Save(dir, state.File{NetworkDownSince: since}); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.NoteNetworkSeenDown(dir, seen); err != nil {
+		t.Fatal(err)
+	}
+	current := "network:   down at the last connectivity check, failing since 2030-03-04T09:05:00Z"
+	asOf := "network:   down as of 2030-03-04T09:25:00Z, the last check that looked (failing since 2030-03-04T09:05:00Z"
+	if _, out, _ := f.run("status"); !strings.Contains(out, current) || strings.Contains(out, "down as of") {
+		t.Fatalf("a loop that is not held:\n%s", out)
+	}
+	if code, _, errs := f.run("pause"); code != 0 {
+		t.Fatal(errs)
+	}
+	if _, out, _ := f.run("status"); !strings.Contains(out, asOf) || !strings.Contains(out, "This loop is paused, so its checks make no connectivity check") || strings.Contains(out, current) {
+		t.Fatalf("a paused loop:\n%s", out)
+	}
+	if _, out, _ := f.run("status", "--json"); !strings.Contains(out, `"networkSeenDownAt": "2030-03-04T09:25:00Z"`) || !strings.Contains(out, `"networkDownSince": "2030-03-04T09:05:00Z"`) {
+		t.Fatalf("status --json:\n%s", out)
+	}
+	if err := state.ForgetNetworkSeenDown(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, out, _ := f.run("status"); !strings.Contains(out, "network:   down as of 2030-03-04T09:05:00Z, the last check that looked") {
+		t.Fatalf("a record from an older build:\n%s", out)
+	}
+}
