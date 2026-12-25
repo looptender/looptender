@@ -23,7 +23,7 @@ SCOPE = "steps.scope.outputs.scope != 'docs'"
 
 JOB_FLAGS = {
     'bb-plugin': 'run_bb_plugin',
-    'windows-acl': 'run_windows',
+    'windows-acl': 'run_windows_dock',
     'windows-tasks': 'run_windows',
     'windows-runs': 'run_windows',
     'windows-processes': 'run_windows',
@@ -594,7 +594,7 @@ class WorkflowTests(unittest.TestCase):
             validate_continue_on_error(WORKFLOW.replace(step, step + '        continue-on-error: true\n', 1))
 
     def test_every_windows_scenario_guard_is_required(self):
-        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS) + 2)
+        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS) + 3)
         for names in WINDOWS_SCENARIOS.values():
             guard = pass_guard(names)
             with self.subTest(name=names[0]), self.assertRaisesRegex(AssertionError, 'missing Windows scenario guard'):

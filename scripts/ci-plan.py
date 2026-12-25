@@ -18,6 +18,7 @@ BB_PLUGIN_PREFIX = 'integrations/bb-plugin-keepgoing/'
 PLUGIN_TESTED_TOOLS = ('tools/continuation-handoff/', 'tools/coordinator-workflow/', 'tools/cortex-feedback-workflow/')
 CHECKS_WORKFLOW = '.github/workflows/checks.yml'
 DOCKUI_PREFIX = 'cmd/looptender/dockui/'
+WINDOWS_DOCK_PAGE_FILES = tuple(DOCKUI_PREFIX + name for name in ('index.html', 'dock.js', 'routes-help.html'))
 FILE_LIST_LIMIT = 3000
 
 DOC_NOT_PREFIXES = ('.github/', 'cmd/', 'internal/', 'scripts/', 'schema/', 'examples/', '.bb/')
@@ -168,6 +169,10 @@ def needs_windows(files):
     return False
 
 
+def needs_windows_dock(files):
+    return any(f in WINDOWS_DOCK_PAGE_FILES for f in files)
+
+
 def needs_bb_plugin(files):
     for f in files:
         if is_doc_file(f) or f.startswith(MACOS_ONLY_PREFIXES):
@@ -178,13 +183,14 @@ def needs_bb_plugin(files):
 
 
 def _flags(scope='full', run_race=True, run_checks=True, run_bb_plugin=True,
-           run_windows=True, run_swift=True, run_smoke=True, run_macos_race=True):
+           run_windows=True, run_swift=True, run_smoke=True, run_macos_race=True, windows_dock=False):
     return {
         'scope': scope,
         'run_race': run_race,
         'run_checks': run_checks,
         'run_bb_plugin': run_bb_plugin,
         'run_windows': run_windows,
+        'run_windows_dock': run_windows or windows_dock,
         'run_swift': run_swift,
         'run_smoke': run_smoke,
         'run_macos_race': run_macos_race,
@@ -219,10 +225,13 @@ def plan(event, draft, passed_merge_group, changed_files=None, action='', passed
             checks_systems = UBUNTU_ONLY
             reason = 'BB-plugin-only pull request: running BB plugin typecheck and contract tests only.'
         elif all(f.startswith(DOCKUI_PREFIX) or is_doc_file(f) for f in files):
+            dock = needs_windows_dock(files)
             flags = _flags(scope='dockui', run_race=False, run_checks=True, run_bb_plugin=True,
-                           run_windows=False, run_swift=False, run_smoke=False, run_macos_race=False)
+                           run_windows=False, run_swift=False, run_smoke=False, run_macos_race=False,
+                           windows_dock=dock)
             checks_systems = UBUNTU_ONLY
-            reason = 'Panel UI (dockui)-only pull request: running panel JS checks and dock/panel Go tests on Ubuntu.'
+            reason = 'Panel UI (dockui)-only pull request: running panel JS checks and dock/panel Go tests on Ubuntu'
+            reason += ', and the Windows job with the dock tests.' if dock else '.'
         elif all(f.startswith(MACOS_ONLY_PREFIXES) or is_doc_file(f) for f in files):
             flags = _flags(scope='macos-only', run_race=False, run_checks=True, run_bb_plugin=False,
                            run_windows=False, run_swift=True, run_smoke=False, run_macos_race=False)
@@ -235,7 +244,7 @@ def plan(event, draft, passed_merge_group, changed_files=None, action='', passed
             checks_systems = FULL if macos_files else UBUNTU_ONLY
             flags = _flags(scope='full' if macos_files else 'go-no-macos', run_race=True, run_checks=True,
                            run_bb_plugin=plugin, run_windows=win, run_swift=macos_files,
-                           run_smoke=True, run_macos_race=False)
+                           run_smoke=True, run_macos_race=False, windows_dock=needs_windows_dock(files))
             if macos_files:
                 reason = ('Draft pull request with macOS menu changes: running macOS Other checks alongside Ubuntu '
                           '(race partitions on Ubuntu only; full macOS checks run on ready/merge queue).')
@@ -250,7 +259,8 @@ def plan(event, draft, passed_merge_group, changed_files=None, action='', passed
             checks_systems = FULL if mac_checks else UBUNTU_ONLY
             scope = 'full' if mac_checks else 'go-no-macos'
             flags = _flags(scope=scope, run_race=True, run_checks=True, run_bb_plugin=plugin,
-                           run_windows=win, run_swift=swift, run_smoke=True, run_macos_race=mac_race)
+                           run_windows=win, run_swift=swift, run_smoke=True, run_macos_race=mac_race,
+                           windows_dock=needs_windows_dock(files))
             if mac_checks:
                 reason = 'Ready pull request: running macOS Other checks (and full Ubuntu race); full macOS platform race runs in the merge queue.'
             else:
@@ -343,7 +353,7 @@ def main():
         f'duplicate={"true" if duplicate else "false"}',
         f'scope={flags["scope"]}',
     ]
-    for key in ('run_race', 'run_checks', 'run_bb_plugin', 'run_windows', 'run_swift', 'run_smoke', 'run_macos_race'):
+    for key in ('run_race', 'run_checks', 'run_bb_plugin', 'run_windows', 'run_windows_dock', 'run_swift', 'run_smoke', 'run_macos_race'):
         lines.append(f'{key}={"true" if flags[key] else "false"}')
     out = os.environ.get('GITHUB_OUTPUT')
     with open(out, 'a') if out else sys.stderr as target:
