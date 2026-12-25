@@ -1,0 +1,1 @@
+- Design proposal, nothing built: record which Claude directory a BB loop's thread runs with at each turn, from a hook the person adds to Claude Code, so a loop supervised by a service no longer reads "unknown" ([design](docs/design/route-account-turn-hook.md)). Opt-in and read-only, with no credential read and no switch; Codex has no verified marker.
