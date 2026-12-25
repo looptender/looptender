@@ -59,7 +59,7 @@ export const detailsSchema = z.object({
   unreadable: z.array(z.object({ file: z.string().max(64), problem: z.string().max(40), offset: z.number().int().nonnegative().optional(), remedy: z.string().max(1200) })).max(8).optional(),
   unparsed: z.array(z.string().max(32)).max(8).optional(),
   noProgress: z.object({ text: z.string().max(400) }).optional(),
-  archived: z.object({ at: z.string().max(40).optional(), hold: z.string().max(40).optional(), unreadable: z.boolean().optional(), continuedIn: z.object({ loop: z.string().max(64), thread: z.string().max(200).optional() }).optional() }).optional(),
+  archived: z.object({ at: z.string().max(40).optional(), hold: z.string().max(40).optional(), unreadable: z.boolean().optional(), continuedIn: z.object({ loop: z.string().max(64), displayName: z.string().max(120).optional(), thread: z.string().max(200).optional() }).optional() }).optional(),
   archiveLapsed: z.object({ at: z.string().max(40).optional() }).optional(),
   wait: z.object({ until: z.string().max(60), untilTime: z.string().max(40).optional(), expiresAt: z.string().max(40).optional() }).optional(),
   buildFreshness: z.object({
@@ -179,10 +179,11 @@ export const archivedLine = (a: NonNullable<StatusDetails["archived"]>): string 
   a.unreadable || !a.at || dateLabel(a.at) === "unavailable" ? ARCHIVE_UNREADABLE
     : a.continuedIn ? `${continuedInText(a.continuedIn)}: archived since ${dateLabel(a.at)}; its successor carries the work, so this loop is not resumed`
     : `Archived since ${dateLabel(a.at)} · unarchive to use it again`;
-const continuedInText = (c: { loop: string; thread?: string }): string => `Continued in ${c.loop}${c.thread ? ` (${c.thread})` : ""}`;
+const successorText = (c: { loop: string; displayName?: string; thread?: string }): string => `${c.displayName ?? c.loop}${c.thread ? ` (${c.thread})` : ""}`;
+const continuedInText = (c: { loop: string; displayName?: string; thread?: string }): string => `Continued in ${successorText(c)}`;
 export function listingState(controlState: string, d: StatusDetails | undefined): string {
   const a = d?.archived;
-  if (a?.continuedIn && !a.unreadable) return `continued in ${a.continuedIn.loop}${a.continuedIn.thread ? ` (${a.continuedIn.thread})` : ""}`;
+  if (a?.continuedIn && !a.unreadable) return `continued in ${successorText(a.continuedIn)}`;
   if (a) return "archived";
   if (controlState === "superseded" && d?.supersededBy) return `superseded (successor thread ${d.supersededBy})`;
   return controlState;
@@ -337,6 +338,7 @@ export function diagnosticLines(d: StatusDetails | undefined, target: string, su
     ...(d.targetProvider ? [`Provider: ${d.targetProvider}${d.targetModel ? ` · model ${d.targetModel}` : ""} (configured)`] : []),
     ...(d.moved ? [`Moved: ${d.moved.text}`] : []),
     ...(d.archived ? [archivedLine(d.archived)] : []),
+    ...(d.archived?.continuedIn?.displayName && !d.archived.unreadable ? [`Continued in loop ID: ${d.archived.continuedIn.loop}`] : []),
     ...(d.archiveLapsed ? [archiveLapsedLine(d.archiveLapsed)] : []),
     ...(d.supersededBy !== undefined ? [`Superseded: successor reference is recorded${d.supersededBy ? ` (${d.supersededBy})` : ""}; resume and takeover are refused`] : []),
     d.runtime ? `Check evidence: ${d.runtime.state} · ${d.runtime.freshness} · source ${d.runtime.source}` : "Check evidence: unavailable from this build",

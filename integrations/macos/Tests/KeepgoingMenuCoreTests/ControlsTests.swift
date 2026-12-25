@@ -25,6 +25,18 @@ final class ControlsTests: XCTestCase {
         return r
     }
 
+    func testAConfirmationNamesTheLoopByItsShownNameNotItsID() throws {
+        let named = PanelLoop(key: key, name: "example-api", state: "supervising", phrase: "Supervising", needsYou: false, naming: PanelNaming(displayName: "Example API"))
+        let shown = ConfirmationBuilder.build(try review(), loop: named)
+        XCTAssertEqual(shown.messageText, "Stop Example API?")
+        XCTAssertEqual(shown.buttons.map(\.title), ["Cancel", "Stop Example API"])
+        let unnamed = PanelLoop(key: key, name: "example-api", state: "supervising", phrase: "Supervising", needsYou: false)
+        XCTAssertEqual(ConfirmationBuilder.build(try review(), loop: unnamed).messageText, "Stop example-api?")
+        let other = PanelLoop(key: "l000000000000", name: "example-api", state: "supervising", phrase: "Supervising", needsYou: false, naming: PanelNaming(displayName: "Another loop"))
+        XCTAssertEqual(ConfirmationBuilder.build(try review(), loop: other).messageText, "Stop example-api?")
+        XCTAssertEqual(ConfirmationBuilder.build(try review()).buttons.map(\.title), ["Cancel", "Stop example-api"])
+    }
+
     func testReviewContract() throws {
         let r = try review()
         XCTAssertEqual(r.title, "Stop example-api?")

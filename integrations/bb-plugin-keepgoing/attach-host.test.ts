@@ -245,3 +245,16 @@ test("a full registry of unreadable loops parses, keeps the exact count and the 
     assert.deepEqual(await recognize(), { recognized: [], complete: false }, "the CLI refuses a registry this large; the card then says it could not be listed");
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
+
+test("the attach list carries each loop's shown name and marks one whose status cannot be read",async()=>{
+  const f=await fixture(); try {
+    f.setClient({schemaVersion:1,registrationId:f.entry.id,outcome:"available",issues:[],snapshot:{loop:f.entry.loop,naming:{displayName:"Example Notes \u00b7 Coordinator",nameSource:"set"},target:{alias:"primary",adapter:"bb",bbThread:f.target.threadId}}});
+    const named=await attachmentOnHost({...f.input,registryId:undefined},undefined,f.run);
+    assert.deepEqual(named.candidates,[{registryId:f.entry.id,loop:f.entry.loop,displayName:"Example Notes \u00b7 Coordinator"}]);
+    assert.deepEqual(f.calls.at(-1),["client","status","--id",f.entry.id,"--offline","--json"]);
+    f.setClient({schemaVersion:1,registrationId:f.entry.id,outcome:"unavailable",issues:["config_unreadable"]});
+    const broken=await attachmentOnHost({...f.input,registryId:undefined},undefined,f.run);
+    assert.deepEqual(broken.candidates,[{registryId:f.entry.id,loop:f.entry.loop,unreadable:true}]);
+    assert.equal(attachHostResult.safeParse(broken).success,true); assert.equal(JSON.stringify(broken).includes(f.root),false);
+  } finally { await rm(f.root,{recursive:true,force:true}); }
+});

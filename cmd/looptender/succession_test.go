@@ -72,8 +72,15 @@ func TestDeclaredSuccessionArchivesThePredecessorAfterTheFirstCheck(t *testing.T
 	if json.Unmarshal([]byte(js), &st) != nil || st.ContinuedFrom == nil || st.ContinuedFrom.Loop != "example-old" || st.ContinuedFrom.ArchivedAt == nil || len(st.Lineage) != 1 || st.Naming.DisplayName != "Example line of work" {
 		t.Fatalf("successor status: %s", js)
 	}
-	if _, text, _ := runWith("status", "-c", old); !strings.Contains(text, "continued in: loop example-loop") {
+	if _, text, _ := runWith("status", "-c", old); !strings.Contains(text, "continued in: Example line of work (loop example-loop)") {
 		t.Fatalf("predecessor status: %s", text)
+	}
+	_, oldJS, _ := runWith("status", "-c", old, "--json")
+	var oldSt struct {
+		Archived *archiveView `json:"archived"`
+	}
+	if json.Unmarshal([]byte(oldJS), &oldSt) != nil || oldSt.Archived == nil || oldSt.Archived.ContinuedIn == nil || oldSt.Archived.ContinuedIn.Loop != "example-loop" || oldSt.Archived.ContinuedIn.DisplayName != "Example line of work" {
+		t.Fatalf("predecessor status names its successor by ID only: %s", oldJS)
 	}
 	if err := state.NoteThreadTitle(newCfg.Loop.StateDir, "thr_primary", "Something else", nil, time.Now()); err != nil {
 		t.Fatal(err)

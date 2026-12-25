@@ -12,13 +12,13 @@ export const holdsSchema = z.object({
   enabled: z.boolean(), paused: z.boolean(), stop: z.boolean(), awaitingUser: z.boolean(), completed: z.boolean().default(false),
 });
 export const moveSummarySchema = z.object({
-  loop: z.string().max(4096), from: id, to: id, provider: id,
+  loop: z.string().max(4096), displayName: z.string().max(120).optional(), from: id, to: id, provider: id,
   holds: holdsSchema, owner: id.optional(),
   goal: z.object({ id, revision: z.number().int().positive(), state: z.literal("recorded") }).optional(),
 });
 export const transferResult = z.object({
   ok: z.boolean(), message: z.string(), ticket: id.optional(),
-  choices: z.array(z.object({ id, loop: z.string(), from: id, pending: z.boolean() })).max(32).optional(),
+  choices: z.array(z.object({ id, loop: z.string(), displayName: z.string().max(120).optional(), from: id, pending: z.boolean() })).max(32).optional(),
   summary: moveSummarySchema.optional(), canRecover: z.boolean().optional(), moved: z.boolean().optional(),
   recoveryTicket: id.optional(),
 });

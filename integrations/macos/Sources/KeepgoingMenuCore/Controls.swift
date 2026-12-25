@@ -172,8 +172,15 @@ public struct Confirmation: Equatable {
 }
 
 public enum ConfirmationBuilder {
+    static func shownName(in text: String, ending: String, review: Review, loop: PanelLoop?) -> String {
+        guard let loop, loop.key == review.key else { return Contract.text(text) }
+        let id = " " + loop.name + ending
+        guard text.hasSuffix(id) else { return Contract.text(text) }
+        return Contract.text(String(text.dropLast(id.count))) + " " + MenuBuilder.shortened(MenuBuilder.displayName(loop), to: 80) + ending
+    }
+
     public static func build(_ review: Review, loop: PanelLoop? = nil) -> Confirmation {
-        let name = review.action == "resume" ? "Resume" : Contract.text(review.confirm)
+        let name = review.action == "resume" ? "Resume" : shownName(in: review.confirm, ending: "", review: review, loop: loop)
         var buttons = [ConfirmButton(title: "Cancel", destructive: false, command: nil)]
         guard let action = LoopAction(rawValue: review.action) else {
             return Confirmation(messageText: Contract.text(review.title), informativeText: "", buttons: buttons)
@@ -194,7 +201,7 @@ public enum ConfirmationBuilder {
             buttons.append(ConfirmButton(title: name, destructive: false,
                                          command: .apply(action, key: review.key, expect: review.expect, lanes: false, immediately: false)))
         }
-        var title = Contract.text(review.title)
+        var title = shownName(in: review.title, ending: "?", review: review, loop: loop)
         if action == .resume, let loop, loop.key == review.key {
             let verb = review.title.hasPrefix("Resume checking ") ? "Resume checking" : "Resume"
             title = "\(verb) \(MenuBuilder.shortened(MenuBuilder.displayName(loop), to: 80))?"

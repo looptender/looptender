@@ -32,7 +32,7 @@ public struct OverdueNotices {
             if told[loop.key] != since { fresh.append((loop, since)) }
             told[loop.key] = since
         }
-        func name(_ loop: PanelLoop) -> String { MenuBuilder.shortened(Contract.text(loop.name), to: MenuBuilder.maxName) }
+        func name(_ loop: PanelLoop) -> String { MenuBuilder.shortened(MenuBuilder.displayName(loop), to: MenuBuilder.maxName) }
         func id(_ loop: PanelLoop, _ since: Date) -> String { "keepgoing.overdue.\(loop.key).\(Int(since.timeIntervalSince1970))" }
         if fresh.count <= Self.maxSeparate {
             return fresh.map { loop, since in

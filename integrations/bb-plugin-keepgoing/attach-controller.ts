@@ -7,7 +7,7 @@ import { MAX_SETUPS } from "./setup-controller.ts";
 export interface AttachDependencies {
   target(threadId: string): Promise<SetupTarget>;
   binary(): Promise<string>;
-  list(bin: string, target: SetupTarget): Promise<{ registryId: string; loop: string }[]>;
+  list(bin: string, target: SetupTarget): Promise<NonNullable<AttachResult["candidates"]>>;
   inspect(bin: string, target: SetupTarget, id: string): Promise<AttachSnapshot>;
   records(): Promise<SetupRecord[]>;
   save(records: SetupRecord[]): Promise<void>;

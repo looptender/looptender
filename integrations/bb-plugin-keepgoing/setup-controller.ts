@@ -4,6 +4,7 @@ import { publicationMessage, type Publication } from "./registry-contract.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { goalDetails } from "./status-details.ts";
+import { shownNameOf } from "./loop-label.ts";
 import { SetupProjectRequiredError, cleanDisplayName, conversationTask, checkSchema, failureMessage, refusalMessage, refusedReportSchema, setupInput, targetOf, statusFollowsStandard, type ContinuationCandidate, type HandoffRequestSummary, type Refusal, type SetupFailure, type SetupTarget, type SetupPlan, type SetupRecord, type SetupResult, type ThreadSetupMeta, type DecisionsChoice, type NamingFacts, type TitleChange, type TitleOutcome } from "./setup-contract.ts";
 import { planBounds, sameBounds, type Bounds } from "./new-thread-contract.ts";
 import type { TakeoverChoice } from "./setup-host.ts";
@@ -89,13 +90,15 @@ export function createSetupController(d: SetupDependencies) {
     }
     const result = await d.command(bin, r, "doctor");
     const report = doctorSchema.safeParse(result.data);
-    if (!report.success || !matches(report.data.targetAgent)) return { ok: true, record: r, canStart: false, message: "Setup is saved, but diagnostics could not verify this target. Check host access and retry diagnostics." };
+    const recordName = shownNameOf(status.data, r.loop);
+    const named = recordName ? { recordName } : {};
+    if (!report.success || !matches(report.data.targetAgent)) return { ok: true, record: r, ...named, canStart: false, message: "Setup is saved, but diagnostics could not verify this target. Check host access and retry diagnostics." };
     const checks = report.data.checks;
     const goal = goalDetails(s.data.goal, s.data.goalError);
     const blocking = checks.filter(c => c.status === "error" && c.id !== "supervisor.schedule");
     const onlyUnsupervised = result.code !== 0 && blocking.length === 0 && checks.some(c => c.status === "error");
     const canStart = !r.registryId && goal.goalState !== "unavailable" && (result.code === 0 || onlyUnsupervised) && checks.some(c => c.id === "agent.primary.target" && c.status === "ok") && blocking.length === 0 && ["disabled", "enabled"].includes(s.data.controlState) && s.data.daemon?.state !== "responsive";
-    return { ok: true, record: r, ...goal, checks, canStart, message: r.registryId ? "Imported loop reference saved. This panel does not start imported loops; inspect check evidence and use the host CLI separately when appropriate." : canStart ? "Review the diagnostics, then start background supervision when ready." : "Setup is saved. Existing holds, a responding daemon, or diagnostic failures prevent another start here." };
+    return { ok: true, record: r, ...named, ...goal, checks, canStart, message: r.registryId ? "Imported loop reference saved. This panel does not start imported loops; inspect check evidence and use the host CLI separately when appropriate." : canStart ? "Review the diagnostics, then start background supervision when ready." : "Setup is saved. Existing holds, a responding daemon, or diagnostic failures prevent another start here." };
   };
   const continueAfterCreate = async (bin: string, target: SetupTarget, record: SetupRecord, succeeds: string, meta: { loop: string; displayName?: string }, warnings: string[] | undefined, registration: Publication | undefined): Promise<SetupResult> => {
     const name = meta.displayName ?? meta.loop;

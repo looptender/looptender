@@ -153,6 +153,9 @@ func clientCommand(e env, args []string) int {
 		fmt.Fprintf(e.stdout, "Registration %s: %s (read %s; independent snapshots)\n", report.RegistrationID, report.Outcome, report.ReadAt.Format(time.RFC3339))
 		printDevice(e.stdout, "device: %s\n", report.Device)
 		if s := report.Snapshot; s != nil {
+			if s.Naming != nil && s.Naming.DisplayName != "" && s.Naming.DisplayName != s.Loop {
+				fmt.Fprintf(e.stdout, "name: %s\n", s.Naming.DisplayName)
+			}
 			fmt.Fprintf(e.stdout, "loop: %s\ncontrol: %s\ncompletion evidence: %s\n", s.Loop, s.ControlState, s.CompletionEvidence)
 			if s.Controls != nil {
 				fmt.Fprintf(e.stdout, "holds: paused=%t stop=%t awaiting-user=%t completed=%t\n", s.Controls.Paused, s.Controls.Stop, s.Controls.AwaitingUser, s.Controls.Completed)

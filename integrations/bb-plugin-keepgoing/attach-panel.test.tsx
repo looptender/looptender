@@ -59,3 +59,20 @@ test("no request carries an undefined value, which BB's RPC layer refuses before
     assert.ok(!("ticket" in seen[1]!)); assert.equal(seen[3]!.ticket,"example-ticket");
   }finally{cleanup();}
 });
+
+test("the attach list shows shown names, a plain label for a loop that cannot be read, and IDs only in the details of the chosen loop",async()=>{
+  const other="loop_fedcba9876543210fedcba9876543210", broken="loop_00000000000000000000000000000000";
+  const candidates=[{registryId:id,loop:"example-loop-oldprovider-2",displayName:"Example Notes"},{registryId:other,loop:"example-plain"},{registryId:broken,loop:"example-broken",unreadable:true as const}];
+  const ui=render(<AttachPanel threadId="thr_successor" call={async()=>({ok:true,message:"Choose",candidates})} onChanged={()=>{}}/>);
+  try{
+    fireEvent.click(ui.getByRole("button",{name:"Find registered loops"}));
+    await ui.findByLabelText("Registered loop");
+    assert.deepEqual([...ui.container.querySelectorAll("option")].map(o=>o.textContent),["Choose a loop","Example Notes","example-plain","A loop that cannot be read"]);
+    assert.equal(ui.container.querySelector("details"),null);
+    fireEvent.change(ui.getByLabelText("Registered loop"),{target:{value:broken}});
+    const details=ui.container.querySelector("details")!;
+    assert.equal(details.open,false);assert.equal(details.textContent,`DetailsLoop ID: example-brokenRegistration: ${broken}`);
+    fireEvent.change(ui.getByLabelText("Registered loop"),{target:{value:id}});
+    assert.equal(ui.container.querySelector("details")!.textContent,`DetailsLoop ID: example-loop-oldprovider-2Registration: ${id}`);
+  }finally{cleanup();}
+});

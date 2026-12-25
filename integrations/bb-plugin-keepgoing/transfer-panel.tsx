@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { z } from "zod";
 import type { transferInput, TransferResult } from "./transfer-contract.ts";
 import { SetupStyles } from "./setup-style.tsx";
+import { labelOf } from "./loop-label.ts";
 
 type Call = (input: z.infer<typeof transferInput>) => Promise<TransferResult>;
 export function TransferPanel({ threadId, call, onChanged }: { threadId: string; call: Call; onChanged(): void }) {
@@ -38,7 +39,7 @@ export function TransferPanel({ threadId, call, onChanged }: { threadId: string;
     <div className="field"><label htmlFor={`kgs-move-${threadId}`}>Existing loop</label>
       <select id={`kgs-move-${threadId}`} aria-label="Existing loop" disabled={busy} value={selected} onChange={e => { setSelected(e.target.value); setResult(undefined); }}>
         <option value="">Choose a loop</option>
-        {choices.map(c => <option key={c.id} value={c.id}>{c.loop} — {c.from}{c.pending ? " (move pending)" : ""}</option>)}
+        {choices.map(c => <option key={c.id} value={c.id}>{labelOf(c, choices)} — {c.from}{c.pending ? " (move pending)" : ""}</option>)}
       </select></div>
     <div className="actions"><div className="row">
       <button type="button" className="btn" disabled={busy} onClick={() => void act("list")}>Refresh move list</button>
@@ -49,7 +50,8 @@ export function TransferPanel({ threadId, call, onChanged }: { threadId: string;
     </div></div>
     {result?.summary && <div className="card" role="group" aria-label="Move preview">
       <dl>
-        <dt>Move</dt><dd>{result.summary.loop}: {result.summary.from} → {result.summary.to}</dd>
+        <dt>Move</dt><dd>{result.summary.displayName ?? result.summary.loop}: {result.summary.from} → {result.summary.to}</dd>
+        {result.summary.displayName && <><dt>Loop ID</dt><dd style={{ userSelect: "text" }}>{result.summary.loop}</dd></>}
         <dt>Provider</dt><dd>{result.summary.provider}; model and account identity unverified.</dd>
         <dt>Controls</dt><dd>{Object.entries(result.summary.holds).map(([k, v]) => `${k}=${v}`).join(", ")}</dd>
         {result.summary.owner && <><dt>Owner</dt><dd>{result.summary.owner}</dd></>}

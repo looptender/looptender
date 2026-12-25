@@ -194,7 +194,25 @@ export async function attachmentOnHost(raw: z.infer<typeof attachHostInput>, sig
     return { ...(matched ? { matched } : {}), recognition: { recognized, complete: unreadable.length === 0, ...(unreadable.length ? { unreadable } : {}) } };
   }
   const entries = await list();
-  if (!registryId) return { candidates: entries.map(e => ({ registryId: e.id, loop: e.loop })) };
+  if (!registryId) {
+    const named: { registryId: string; loop: string; displayName?: string; unreadable?: true }[] = entries.map(e => ({ registryId: e.id, loop: e.loop }));
+    let next = 0;
+    const nameWorker = async () => {
+      while (!signal?.aborted) {
+        const at = next++, entry = entries[at];
+        if (!entry) return;
+        try {
+          const client = await run(bin, ["client", "status", "--id", entry.id, "--offline", "--json"], "", target.threadId, signal);
+          const parsed = recognitionStatus.safeParse(client.data);
+          if (!parsed.success || parsed.data.registrationId !== entry.id || parsed.data.snapshot?.loop !== entry.loop) { named[at] = { ...named[at]!, unreadable: true }; continue; }
+          const dn = displayNameOf(parsed.data.snapshot.naming, entry.loop);
+          if (dn) named[at] = { ...named[at]!, displayName: dn };
+        } catch { named[at] = { ...named[at]!, unreadable: true }; }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, entries.length) }, nameWorker));
+    return { candidates: named };
+  }
   const entry = entries.find(e => e.id === registryId);
   if (!entry) throw bad();
   const project = await realpath(target.project);

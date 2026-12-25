@@ -7,6 +7,7 @@ import { usageEvents } from "./usage-events.ts";
 import { publicationSchema } from "./registry-contract.ts";
 import { BUILD_LABEL } from "./build-label.ts";
 import { cutAtWord, listingState, recordsUnreadable, isBuildLabel, pluginBuildLine, shortNote, notShownLine, registeredRow, lastLabel, limitWaitListingTag, checkSchema, movedSchema, runtimeSchema, daemonSchema, detailsSchema, goalDetails, limitWaitSchema, scheduleSchema } from "./status-details.ts";
+import { shownNameOf } from "./loop-label.ts";
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { hostContract } from "./host-contract.ts";
@@ -139,12 +140,13 @@ function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknow
     unparsed.push(name);
     return undefined;
   };
-  let archived: { at?: string; hold?: string; unreadable?: boolean; continuedIn?: { loop: string; thread?: string } } | undefined;
+  let archived: { at?: string; hold?: string; unreadable?: boolean; continuedIn?: { loop: string; displayName?: string; thread?: string } } | undefined;
   if (s.archived !== undefined && s.archived !== null) {
     const a = archivedShape.safeParse(s.archived);
     const dated = a.success && !a.data.unreadable && !!a.data.at && !Number.isNaN(Date.parse(a.data.at)) && !a.data.at.startsWith("0001-");
     const next = a.success ? continuedInShape.safeParse(a.data.continuedIn) : undefined;
-    const continuedIn = next?.success ? { loop: next.data.loop, ...(next.data.thread ? { thread: next.data.thread } : {}) } : undefined;
+    const successorName = next?.success ? displayName(next.data, next.data.loop) : undefined;
+    const continuedIn = next?.success ? { loop: next.data.loop, ...(successorName ? { displayName: successorName } : {}), ...(next.data.thread ? { thread: next.data.thread } : {}) } : undefined;
     if (a.success && dated) archived = { at: a.data.at, ...(a.data.hold ? { hold: a.data.hold } : {}), ...(continuedIn ? { continuedIn } : {}) };
     else { archived = { unreadable: true }; if (!a.success) unparsed.push("archived"); }
   }
@@ -858,6 +860,7 @@ export default async function plugin(bb: BbPluginApi) {
       if (blockingLoops(recognition).length) throw new Error("Existing or unverified supervision");
     },
     command: hostCommand,
+    shownName: async (bin, record) => shownNameOf((await hostCommand(bin, record, "status", undefined, AbortSignal.timeout(10_000))).data, record.loop),
     transfer: (intent, operation, recoveryId, via) => host.call("transfer", { bin: intent.bin, record: intent.record, destination: intent.destination, operation, ...(recoveryId ? { recoveryId } : {}), ...(via && operation !== "preview" ? { via } : {}) }, { hostId: intent.record.hostId, signal: AbortSignal.timeout(30_000) }),
     changed: publishChanged,
   });

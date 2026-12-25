@@ -4,9 +4,10 @@ import XCTest
 final class NoticesTests: XCTestCase {
     let at = Date(timeIntervalSince1970: 1_900_000_000)
 
-    func loop(_ index: Int, _ name: String, overdueSince: String? = nil) -> PanelLoop {
+    func loop(_ index: Int, _ name: String, overdueSince: String? = nil, shown: String? = nil) -> PanelLoop {
         PanelLoop(key: String(format: "l%012x", index), name: name, state: overdueSince == nil ? "supervising" : "waiting_for_you",
-                  phrase: overdueSince == nil ? "Supervising" : "Waiting for you", needsYou: overdueSince != nil, overdueSince: overdueSince)
+                  phrase: overdueSince == nil ? "Supervising" : "Waiting for you", needsYou: overdueSince != nil, overdueSince: overdueSince,
+                  naming: shown.map { PanelNaming(displayName: $0) })
     }
     func read(_ loops: [PanelLoop], complete: Bool = true) -> MenuReading {
         let needs = loops.filter(\.needsYou).count
@@ -14,6 +15,21 @@ final class NoticesTests: XCTestCase {
     }
     func stamp(_ s: String) -> String { "at " + s }
     func format(_ d: Date) -> String { ISO8601DateFormatter().string(from: d) }
+
+    func testAnOverdueNotificationUsesTheShownNameNotTheLoopID() {
+        let gap = "2030-01-01T09:00:00Z"
+        var one = OverdueNotices()
+        let single = one.next(read([loop(1, "example-api-oldprovider-2", overdueSince: gap, shown: "Example API")]), format: format)
+        XCTAssertEqual(single.map(\.title), ["Checks have stopped: Example API"])
+        var unnamed = OverdueNotices()
+        XCTAssertEqual(unnamed.next(read([loop(1, "bb-thr-example1", overdueSince: gap)]), format: format).map(\.title), ["Checks have stopped: A loop"])
+        var many = OverdueNotices()
+        let loops = (1...(OverdueNotices.maxSeparate + 1)).map { loop($0, "example-\($0)-oldprovider", overdueSince: gap, shown: "Example \($0)") }
+        let several = many.next(read(loops), format: format)
+        XCTAssertEqual(several.count, 1)
+        XCTAssertTrue(several[0].body.hasPrefix("Example 1, Example 2 and "), several[0].body)
+        XCTAssertFalse(several[0].body.contains("oldprovider"), several[0].body)
+    }
 
     func testOneNotificationPerGap() {
         var rule = OverdueNotices()

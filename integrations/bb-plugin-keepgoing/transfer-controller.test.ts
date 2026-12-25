@@ -134,3 +134,18 @@ test("registry imports use CLI transfer and explicit reconciliation rather than 
   const listed=await f.call("list");assert.deepEqual(listed.choices,[]);
   const refused=await f.call("preview");assert.equal(refused.ok,false);assert.match(refused.message,/Imported registry loops/);assert.equal(f.calls.length,0);
 });
+
+test("the move list and preview carry the loop's shown name when its status has one", async () => {
+  const f = fixture();
+  assert.equal((await f.call("list")).choices?.[0].displayName, undefined, "nothing to read a name from");
+  const asked: string[] = [];
+  f.d.shownName = async (bin, r) => { asked.push(`${bin}:${r.loop}:${r.threadId}`); return "Example Notes · Coordinator"; };
+  const list = await f.call("list");
+  assert.deepEqual(list.choices, [{ id: record.id, loop: "example-loop", displayName: "Example Notes · Coordinator", from: source.threadId, pending: false }]);
+  const p = await f.call("preview");
+  assert.equal(p.summary?.loop, "example-loop"); assert.equal(p.summary?.displayName, "Example Notes · Coordinator");
+  assert.deepEqual(asked, ["keepgoing:example-loop:thr_source", "keepgoing:example-loop:thr_source"]);
+  f.d.shownName = async () => { throw new Error("PRIVATE status failure"); };
+  const unnamed = await f.call("list");
+  assert.equal(unnamed.ok, true); assert.equal(unnamed.choices?.[0].displayName, undefined); assert.ok(!JSON.stringify(unnamed).includes("PRIVATE"));
+});
