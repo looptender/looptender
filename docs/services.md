@@ -236,7 +236,11 @@ keepgoing service remove --state-dir /private/example-loop/state
 
 Offline manager fixtures cover these operations and failures. Native macOS tests validate plist syntax, and a read-only check verified the missing-service exit code. No live LaunchAgent was installed or removed for this implementation, and no real provider call was used. Installed-service lifecycle and soak verification remain roadmap acceptance work.
 
-## Opt-in service entry budget (unreleased source)
+<a id="opt-in-service-entry-budget-unreleased-source"></a>
+
+## Opt-in service entry budget
+
+In v0.5.0.
 
 Existing services keep their previous behavior. A newly installed service can opt
 in with `looptender service install -c looptender.yaml --max-starts 5

@@ -1,41 +1,14 @@
 package main
 
 import (
-	"crypto/subtle"
-	"encoding/json"
 	"errors"
-	"net/http"
-	"strings"
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/lock"
 )
 
-const panelAccountCheckPrefix = "api/v1/account-checks/"
 const panelAccountCheckAction = "account_check"
 const panelAccountCheckBusy = "Another check or refresh is already running for this selection."
-
-func (c *panelChanges) serveAccountCheck(w http.ResponseWriter, r *http.Request, rest, session string) {
-	id, step, ok := strings.Cut(strings.TrimPrefix(rest, panelAccountCheckPrefix), "/")
-	if !ok || step != "run" || !panelAccountID.MatchString(id) {
-		http.NotFound(w, r)
-		return
-	}
-	value, want := r.Header.Get(panelFormHeader), c.prepareValue(session)
-	if len(value) != len(want) || subtle.ConstantTimeCompare([]byte(value), []byte(want)) != 1 {
-		http.Error(w, "refused", http.StatusForbidden)
-		return
-	}
-	req, ok := panelReadAction(http.MaxBytesReader(w, r.Body, panelMaxBody))
-	if !ok || req.Action != panelAccountCheckAction || req.Lanes || req.Immediately || req.DropQueued {
-		http.Error(w, "refused", http.StatusBadRequest)
-		return
-	}
-	reply := c.runAccountCheck(id)
-	reply.SchemaVersion = 1
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(reply)
-}
 
 func (c *panelChanges) runAccountCheck(id string) panelChangeReply {
 	dir, err := accountsDirectory(c.reader.accountsDir)

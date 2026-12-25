@@ -95,7 +95,7 @@ func writePausedPredecessorLoop(t *testing.T, root, project, name, ownerThread s
 
 func postHandoffPanel(t *testing.T, w panelChangeWorld, reqID, step, form, body string, edit func(*http.Request)) (*http.Response, panelChangeReply) {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodPost, w.page+panelHandoffRequestPrefix+reqID+"/"+step, strings.NewReader(body))
+	req, err := http.NewRequest(http.MethodPost, w.page+studioApprovalsPrefix+step, strings.NewReader(`{"kind":"handoff","id":"`+reqID+`",`+strings.TrimPrefix(body, "{")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,8 +302,7 @@ func TestPanelHandoffApprovalContinueFlow(t *testing.T) {
 		t.Fatalf("unexpected request view: %+v", created.Request)
 	}
 
-	t.Setenv("BB_THREAD_ID", "")
-	t.Setenv(control.SupervisedLoopVar, "")
+	asPerson(t)
 	done := panelServeAt(t, panelDir, regDir, true)
 	t.Cleanup(func() {
 		_, _ = panelControl(context.Background(), panelDir, panelRequest{Op: "stop"})
@@ -314,26 +313,23 @@ func TestPanelHandoffApprovalContinueFlow(t *testing.T) {
 		t.Fatal("panel unavailable")
 	}
 	page, cookie := panelSession(t, panelDir, rec)
-	_, srvBody := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(cookie))
-	var served dockServed
+	_, srvBody := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(cookie))
+	var served studioInfo
 	if err := json.Unmarshal([]byte(srvBody), &served); err != nil {
 		t.Fatal(err)
 	}
-	if !served.HandoffApprovals {
-		t.Fatalf("expected HandoffApprovals=true for panel started outside BB: %+v", served)
-	}
 	w := panelChangeWorld{dir: panelDir, root: root, page: page, rec: rec, cookie: cookie, origin: "http://127.0.0.1:" + strconv.Itoa(rec.Port), form: served.Form}
 
-	_, dockBody := dockRequest(t, http.MethodGet, page+dockAPIPath, withCookie(cookie))
-	if strings.Contains(dockBody, root) {
-		t.Fatalf("dock JSON leaked private filesystem path: %s", root)
+	_, listBody := dockRequest(t, http.MethodGet, page+studioApprovalsPath, withCookie(cookie))
+	if strings.Contains(listBody, root) {
+		t.Fatalf("the approvals list leaked a private filesystem path: %s", root)
 	}
-	var report dockReport
-	if err := json.Unmarshal([]byte(dockBody), &report); err != nil {
+	var list studioApprovalsDocument
+	if err := json.Unmarshal([]byte(listBody), &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(report.HandoffRequests) != 1 || report.HandoffRequests[0].ID != created.Request.ID || report.AllClear {
-		t.Fatalf("expected 1 handoff request and AllClear=false, got %+v (allClear=%v)", report.HandoffRequests, report.AllClear)
+	if !list.CanApprove || len(list.Items) != 1 || list.Items[0].ID != created.Request.ID {
+		t.Fatalf("expected one handoff request a person can approve, got %+v", list)
 	}
 
 	respBad, _ := postHandoffPanel(t, w, created.Request.ID, "prepare", "bad-form", `{"action":"approve"}`, nil)
@@ -417,8 +413,7 @@ func TestPanelHandoffApprovalArchiveDeadPredecessor(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Setenv("BB_THREAD_ID", "")
-	t.Setenv(control.SupervisedLoopVar, "")
+	asPerson(t)
 	done := panelServeAt(t, panelDir, regDir, true)
 	t.Cleanup(func() {
 		_, _ = panelControl(context.Background(), panelDir, panelRequest{Op: "stop"})
@@ -429,8 +424,8 @@ func TestPanelHandoffApprovalArchiveDeadPredecessor(t *testing.T) {
 		t.Fatal("panel unavailable")
 	}
 	page, cookie := panelSession(t, panelDir, rec)
-	_, srvBody := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(cookie))
-	var served dockServed
+	_, srvBody := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(cookie))
+	var served studioInfo
 	_ = json.Unmarshal([]byte(srvBody), &served)
 	w := panelChangeWorld{dir: panelDir, root: root, page: page, rec: rec, cookie: cookie, origin: "http://127.0.0.1:" + strconv.Itoa(rec.Port), form: served.Form}
 
@@ -502,22 +497,23 @@ func TestPanelHandoffApprovalRefusedInsideBBAndOnControlDrift(t *testing.T) {
 			t.Fatal("panel unavailable")
 		}
 		page, cookie := panelSession(t, bbPanelDir, rec)
-		_, srvBody := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(cookie))
-		var served dockServed
+		_, srvBody := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(cookie))
+		var served studioInfo
 		_ = json.Unmarshal([]byte(srvBody), &served)
-		if served.HandoffApprovals {
-			t.Fatal("expected HandoffApprovals=false when panel started inside BB")
+		_, listBody := dockRequest(t, http.MethodGet, page+studioApprovalsPath, withCookie(cookie))
+		var list studioApprovalsDocument
+		if json.Unmarshal([]byte(listBody), &list) != nil || list.CanApprove {
+			t.Fatalf("a panel started inside BB offers approvals: %s", listBody)
 		}
 		w := panelChangeWorld{dir: bbPanelDir, root: root, page: page, rec: rec, cookie: cookie, origin: "http://127.0.0.1:" + strconv.Itoa(rec.Port), form: served.Form}
-		_, prep := postHandoffPanel(t, w, created.Request.ID, "prepare", w.form, `{"action":"approve"}`, nil)
-		if prep.Preview != nil || prep.Result == nil || prep.Result.Outcome != "refused" {
-			t.Fatalf("expected refusal inside BB, got %+v", prep)
+		resp, prep := postHandoffPanel(t, w, created.Request.ID, "prepare", w.form, `{"action":"approve"}`, nil)
+		if resp.StatusCode != http.StatusForbidden || prep.Preview != nil {
+			t.Fatalf("expected refusal inside BB, got %d %+v", resp.StatusCode, prep)
 		}
 	})
 
 	t.Run("control-drift-and-reject", func(t *testing.T) {
-		t.Setenv("BB_THREAD_ID", "")
-		t.Setenv(control.SupervisedLoopVar, "")
+		asPerson(t)
 		done := panelServeAt(t, panelDir, regDir, true)
 		t.Cleanup(func() {
 			_, _ = panelControl(context.Background(), panelDir, panelRequest{Op: "stop"})
@@ -528,8 +524,8 @@ func TestPanelHandoffApprovalRefusedInsideBBAndOnControlDrift(t *testing.T) {
 			t.Fatal("panel unavailable")
 		}
 		page, cookie := panelSession(t, panelDir, rec)
-		_, srvBody := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(cookie))
-		var served dockServed
+		_, srvBody := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(cookie))
+		var served studioInfo
 		_ = json.Unmarshal([]byte(srvBody), &served)
 		w := panelChangeWorld{dir: panelDir, root: root, page: page, rec: rec, cookie: cookie, origin: "http://127.0.0.1:" + strconv.Itoa(rec.Port), form: served.Form}
 
@@ -644,8 +640,7 @@ func TestHandoffRequestSpoofedPredecessorRefused(t *testing.T) {
 		t.Fatalf("dock must not trust spoofed req.Predecessor label: %+v", projected)
 	}
 
-	t.Setenv("BB_THREAD_ID", "")
-	t.Setenv(control.SupervisedLoopVar, "")
+	asPerson(t)
 	done := panelServeAt(t, panelDir, regDir, true)
 	t.Cleanup(func() {
 		_, _ = panelControl(context.Background(), panelDir, panelRequest{Op: "stop"})
@@ -656,8 +651,8 @@ func TestHandoffRequestSpoofedPredecessorRefused(t *testing.T) {
 		t.Fatal("panel unavailable")
 	}
 	page, cookie := panelSession(t, panelDir, rec)
-	_, srvBody := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(cookie))
-	var served dockServed
+	_, srvBody := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(cookie))
+	var served studioInfo
 	_ = json.Unmarshal([]byte(srvBody), &served)
 	w := panelChangeWorld{dir: panelDir, root: root, page: page, rec: rec, cookie: cookie, origin: "http://127.0.0.1:" + strconv.Itoa(rec.Port), form: served.Form}
 
@@ -744,8 +739,7 @@ func TestPanelHandoffApprovalPreviewAndPathFreeRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Setenv("BB_THREAD_ID", "")
-	t.Setenv(control.SupervisedLoopVar, "")
+	asPerson(t)
 	done := panelServeAt(t, panelDir, regDir, true)
 	t.Cleanup(func() {
 		_, _ = panelControl(context.Background(), panelDir, panelRequest{Op: "stop"})
@@ -756,8 +750,8 @@ func TestPanelHandoffApprovalPreviewAndPathFreeRefusals(t *testing.T) {
 		t.Fatal("panel unavailable")
 	}
 	page, cookie := panelSession(t, panelDir, rec)
-	_, srvBody := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(cookie))
-	var served dockServed
+	_, srvBody := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(cookie))
+	var served studioInfo
 	_ = json.Unmarshal([]byte(srvBody), &served)
 	w := panelChangeWorld{dir: panelDir, root: root, page: page, rec: rec, cookie: cookie, origin: "http://127.0.0.1:" + strconv.Itoa(rec.Port), form: served.Form}
 

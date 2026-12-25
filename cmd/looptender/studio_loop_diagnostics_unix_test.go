@@ -43,7 +43,7 @@ func TestStudioLoopDiagnosticsRejectsSpecialRecords(t *testing.T) {
 		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &report) != nil || report.Loop != fx.bbOwnKey {
 			t.Fatalf("diagnostics returned %d", res.Code)
 		}
-		if r := w.request("GET", classic, "", nil); r.Code != 200 {
+		if r := w.dockPage("GET", classic, "", nil); r.Code != 200 {
 			t.Fatalf("classic read returned %d after diagnostics", r.Code)
 		}
 		return report.Usage

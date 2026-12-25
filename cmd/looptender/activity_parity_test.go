@@ -97,7 +97,7 @@ func TestQueuedNudgeUsage(t *testing.T) {
 func readActivityParity(t *testing.T, fx studioClassicParityFixture) (string, studioLoopUsage, statusOut) {
 	t.Helper()
 	before := snapshotTree(t, fx.root)
-	classic := fx.w.request("GET", dockUsagePath, "", nil)
+	classic := fx.w.dockPage("GET", dockUsagePath, "", nil)
 	var page dockUsagePage
 	if classic.Code != 200 || json.Unmarshal(classic.Body.Bytes(), &page) != nil {
 		t.Fatal("classic Usage unavailable")

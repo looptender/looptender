@@ -24,7 +24,7 @@ func TestClassicSavedPRAndRunsDelivery(t *testing.T) {
 			at := fx.now.Add(tc.age)
 			fx.w.h.page.reader.now = func() time.Time { return at }
 			runsClock(t, at)
-			resp := fx.w.request(http.MethodGet, dockPRDeliveryPath+"?loop="+tc.key+"&identifiers=1", "", nil)
+			resp := fx.w.dockPage(http.MethodGet, dockPRDeliveryPath+"?loop="+tc.key+"&identifiers=1", "", nil)
 			var panel dockPRDeliveryResponse
 			if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &panel) != nil || panel.LoopKey != tc.key {
 				t.Fatalf("classic selected loop read failed (HTTP %d)", resp.Code)

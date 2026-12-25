@@ -202,6 +202,18 @@ func (w studioWorld) request(method, rest, body string, mutate func(*http.Reques
 	return rec
 }
 
+func (w studioWorld) dockPage(method, rest, body string, mutate func(*http.Request)) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, "http://127.0.0.1:54329"+w.h.state.pagePath()+rest, strings.NewReader(body))
+	r.Host = "127.0.0.1:54329"
+	r.AddCookie(&http.Cookie{Name: panelCookieName, Value: w.session})
+	if mutate != nil {
+		mutate(r)
+	}
+	rec := httptest.NewRecorder()
+	w.h.page.ServeHTTP(rec, r)
+	return rec
+}
+
 func (w studioWorld) mustGet(t *testing.T, path string) []byte {
 	t.Helper()
 	rec := w.request(http.MethodGet, path, "", nil)
@@ -342,17 +354,6 @@ func TestStudioEventsSendTheSnapshotFirst(t *testing.T) {
 	}
 	if got := rec.Header().Get("Content-Type"); got != "text/event-stream" {
 		t.Errorf("content type %q", got)
-	}
-}
-
-func TestStudioClassicLinkOnlyForEmbeddedPages(t *testing.T) {
-	for _, dir := range []string{"", t.TempDir()} {
-		w, _ := newStudioWorld(t, dir)
-		rec := w.request(http.MethodGet, dockServerPath, "", nil)
-		var served dockServed
-		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &served) != nil || served.EmbeddedStudio != (dir == "") {
-			t.Fatalf("directory mode %v: unexpected Studio availability (status %d)", dir != "", rec.Code)
-		}
 	}
 }
 

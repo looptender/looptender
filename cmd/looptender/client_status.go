@@ -128,7 +128,7 @@ func clientCommand(e env, args []string) int {
 	private := fs.Bool("private", false, "include current private goal title and next-action summary")
 	offline := fs.Bool("offline", false, "skip the local daemon challenge")
 	staleAfter := fs.Duration("stale-after", defaultStaleAfter, "recorded-check freshness threshold")
-	client := fs.String("client", "", "the calling program's NAME@VERSION (bb-plugin, macos-menu), recorded for the panel's Versions view")
+	client := fs.String("client", "", "the calling program's NAME@VERSION (bb-plugin, macos-menu), recorded for looptender build list")
 	if err := fs.Parse(args[1:]); err != nil {
 		if err == flag.ErrHelp {
 			fs.SetOutput(e.stdout)

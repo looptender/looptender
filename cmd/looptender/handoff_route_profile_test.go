@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
-	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/registry"
 )
 
@@ -75,8 +74,7 @@ func TestRouteProfileApprovalKeepsToWhatThePersonReviewed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Setenv("BB_THREAD_ID", "")
-	t.Setenv(control.SupervisedLoopVar, "")
+	asPerson(t)
 	done := panelServeAt(t, panelDir, regDir, true)
 	t.Cleanup(func() {
 		_, _ = panelControl(context.Background(), panelDir, panelRequest{Op: "stop"})
@@ -87,8 +85,8 @@ func TestRouteProfileApprovalKeepsToWhatThePersonReviewed(t *testing.T) {
 		t.Fatal("panel unavailable")
 	}
 	page, cookie := panelSession(t, panelDir, rec)
-	_, body := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(cookie))
-	var served dockServed
+	_, body := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(cookie))
+	var served studioInfo
 	if err := json.Unmarshal([]byte(body), &served); err != nil {
 		t.Fatal(err)
 	}

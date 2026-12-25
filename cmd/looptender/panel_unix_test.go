@@ -159,7 +159,7 @@ func TestPanelServerWhoseLockFileIsDeletedExitsAndLeavesTheNewOneWorking(t *test
 		}
 	}
 	page, c := panelSession(t, w.dir, second)
-	if resp, _ := dockRequest(t, http.MethodGet, page+dockAPIPath, withCookie(c)); resp.StatusCode != http.StatusOK {
+	if resp, _ := dockRequest(t, http.MethodGet, page+studioSnapshotPath, withCookie(c)); resp.StatusCode != http.StatusOK {
 		t.Fatalf("the second server's page: %d", resp.StatusCode)
 	}
 	if code, out, _ := w.run("panel", "status", "--panel-directory", w.dir); code != exitOK || !strings.Contains(out, fmt.Sprintf("port %d", second.Port)) {

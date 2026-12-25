@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -72,18 +71,10 @@ func TestPanelAccountRemovePrepareConfirmAndSafety(t *testing.T) {
 
 	post := func(step, form string) panelChangeReply {
 		t.Helper()
-		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:1/s/"+panelAccountRemovePrefix+second.ID+"/"+step, strings.NewReader(`{"action":"remove_account"}`))
-		r.Header.Set(panelFormHeader, form)
-		w := httptest.NewRecorder()
-		c.serveAccountRemove(w, r, panelAccountRemovePrefix+second.ID+"/"+step, "sess-1")
-		if w.Code != http.StatusOK {
-			t.Fatalf("%s status = %d body=%s", step, w.Code, w.Body.String())
+		if step == "prepare" {
+			return c.prepareAccountRemove("sess-1", second.ID)
 		}
-		var reply panelChangeReply
-		if err := json.Unmarshal(w.Body.Bytes(), &reply); err != nil {
-			t.Fatal(err)
-		}
-		return reply
+		return c.confirmAccountRemove("sess-1", second.ID, form)
 	}
 
 	cCtrl, err := newPanelChanges(context.Background(), regDir, reader, now, func() time.Time { return now })
@@ -91,9 +82,9 @@ func TestPanelAccountRemovePrepareConfirmAndSafety(t *testing.T) {
 		t.Fatal(err)
 	}
 	cCtrl.controlsOnly = true
-	rBlocked := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:1/s/"+panelAccountRemovePrefix+second.ID+"/prepare", strings.NewReader(`{}`))
+	rBlocked := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:1/s/"+studioAccountsPrefix+"prepare", strings.NewReader(`{}`))
 	wBlocked := httptest.NewRecorder()
-	cCtrl.serve(wBlocked, rBlocked, panelAccountRemovePrefix+second.ID+"/prepare", "sess-1")
+	cCtrl.serve(wBlocked, rBlocked, studioAccountsPrefix+"prepare", "sess-1")
 	if wBlocked.Code != http.StatusForbidden {
 		t.Fatalf("controlsOnly should refuse remove with 403, got %d", wBlocked.Code)
 	}

@@ -1179,17 +1179,18 @@ func cortexInitCommand(e env, args []string, nowFn func() time.Time) int {
 	private := fl.Bool("private", false, "include private filesystem paths in output")
 	asJSON := fl.Bool("json", false, "machine-readable JSON report")
 	coordinatorFiles := fl.Bool("coordinator-files", false, "also create MEMORY.md, PROJECT.md, coordinator-takeover.md, coordinator/WORK.md, coordinator/DECISIONS.md and shared-owner-rules-record.md with headings only, leaving any that exist unchanged")
+	noPack := fl.Bool("no-pack", false, "do not offer the starter rules for AGENTS.md")
 	if err := fl.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fl.SetOutput(e.stdout)
 			fl.PrintDefaults()
 			return exitOK
 		}
-		e.errf("usage: looptender cortex init [--project DIR] [--slug NAME] [--coordinator-files] [--private] [--json]")
+		e.errf("usage: looptender cortex init [--project DIR] [--slug NAME] [--coordinator-files] [--no-pack] [--private] [--json]")
 		return exitUsage
 	}
 	if fl.NArg() != 0 {
-		e.errf("usage: looptender cortex init [--project DIR] [--slug NAME] [--coordinator-files] [--private] [--json]")
+		e.errf("usage: looptender cortex init [--project DIR] [--slug NAME] [--coordinator-files] [--no-pack] [--private] [--json]")
 		return exitUsage
 	}
 	visited := map[string]bool{}
@@ -1238,6 +1239,9 @@ func cortexInitCommand(e env, args []string, nowFn func() time.Time) int {
 		if json.NewEncoder(e.stdout).Encode(rep) != nil {
 			return exitFailed
 		}
+		if !*noPack {
+			offerCortexPack(e, proj.RepoPath, rep.Slug, *private, true)
+		}
 		return exitOK
 	}
 	if outcome == "initialized" {
@@ -1250,6 +1254,9 @@ func cortexInitCommand(e env, args []string, nowFn func() time.Time) int {
 		fmt.Fprintf(e.stdout, "  project: %s\n", control.MemoryDirPathText(rep.RepoPath))
 		fmt.Fprintf(e.stdout, "  memory: %s\n", control.MemoryDirPathText(rep.Canonical.Path))
 		fmt.Fprintf(e.stdout, "  registry: %s\n", control.MemoryDirPathText(rep.RegistryPath))
+	}
+	if !*noPack {
+		offerCortexPack(e, proj.RepoPath, rep.Slug, *private, false)
 	}
 	return exitOK
 }

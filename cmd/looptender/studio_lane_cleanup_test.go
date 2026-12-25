@@ -32,7 +32,7 @@ func studioCleanupWorld(t *testing.T, person bool) (*lanesFixture, studioWorld, 
 	return f, w, form, id
 }
 
-func TestStudioApprovesALaneCleanupLikeTheClassicPage(t *testing.T) {
+func TestStudioApprovesALaneCleanup(t *testing.T) {
 	f, w, form, id := studioCleanupWorld(t, true)
 	gocache := filepath.Join(f.storage, "thr_lane_b", "gocache")
 
@@ -57,11 +57,6 @@ func TestStudioApprovesALaneCleanupLikeTheClassicPage(t *testing.T) {
 		t.Fatalf("the pinned Studio does not list the request: %d", page.Code)
 	}
 
-	classic := w.request(http.MethodPost, panelHandoffRequestPrefix+id+"/prepare", `{"action":"approve"}`, func(r *http.Request) { r.Header.Set(panelFormHeader, form) })
-	var classicReply panelChangeReply
-	if classic.Code != http.StatusOK || json.Unmarshal(classic.Body.Bytes(), &classicReply) != nil || classicReply.Preview == nil {
-		t.Fatalf("classic review: %d %s", classic.Code, classic.Body)
-	}
 	body := studioApprovalRequest{Kind: item.Kind, Action: panelHandoffApprove, ID: id, Digest: item.Digest}
 	code, prep, raw := studioPostApproval(t, w, "prepare", form, body)
 	if code != http.StatusOK || prep.Preview == nil {
@@ -74,8 +69,8 @@ func TestStudioApprovesALaneCleanupLikeTheClassicPage(t *testing.T) {
 		}
 		return p.Title + "\n" + p.Confirm + "\n" + string(lines)
 	}
-	if review(prep.Preview) != review(classicReply.Preview) || !strings.Contains(review(prep.Preview), "never forced") {
-		t.Errorf("Studio review %s\nclassic review %s", review(prep.Preview), review(classicReply.Preview))
+	if !strings.Contains(review(prep.Preview), "never forced") {
+		t.Errorf("Studio review %s", review(prep.Preview))
 	}
 	if !exists(f.laneB) || !exists(gocache) {
 		t.Fatal("a review removed something")

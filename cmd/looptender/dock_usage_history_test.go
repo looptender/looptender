@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -85,9 +86,9 @@ func TestDeviceTotalsMixedEvidence(t *testing.T) {
 			t.Error("usage reads changed the fixture")
 		}
 	}()
-	get := func(path string, out any) {
+	get := func(read func(string, string, string, func(*http.Request)) *httptest.ResponseRecorder, path string, out any) {
 		t.Helper()
-		r := fx.w.request(http.MethodGet, path, "", nil)
+		r := read(http.MethodGet, path, "", nil)
 		if r.Code != http.StatusOK {
 			t.Fatalf("GET %s returned %d", path, r.Code)
 		}
@@ -96,7 +97,7 @@ func TestDeviceTotalsMixedEvidence(t *testing.T) {
 		}
 	}
 	var page dockUsagePage
-	get(dockUsagePath, &page)
+	get(fx.w.dockPage, dockUsagePath, &page)
 	if !page.ReadOnly || !page.Complete || len(page.Loops) != len(cases) {
 		t.Fatalf("usage readOnly=%t complete=%t loops=%d", page.ReadOnly, page.Complete, len(page.Loops))
 	}
@@ -108,12 +109,12 @@ func TestDeviceTotalsMixedEvidence(t *testing.T) {
 		t.Errorf("device totals = %q, want %q", page.Total, wantTotal)
 	}
 	var activity studioDeviceActivity
-	get(studioActivityPath, &activity)
+	get(fx.w.request, studioActivityPath, &activity)
 	if activity.Registered != len(cases) || activity.Counted != 2 || activity.Counts == nil || *activity.Counts != (studioActivityCounts{Sent: 1}) {
 		t.Errorf("Studio read %d of %d, totals %+v", activity.Counted, activity.Registered, activity.Counts)
 	}
 	var report dockReport
-	get(dockAPIPath, &report)
+	get(fx.w.dockPage, dockAPIPath, &report)
 	if !report.ReadOnly || !report.Complete || report.UsagePicker != "Nothing withheld this week" {
 		t.Errorf("dock readOnly=%t complete=%t picker=%q", report.ReadOnly, report.Complete, report.UsagePicker)
 	}

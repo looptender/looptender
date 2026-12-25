@@ -22,13 +22,6 @@ type removalAPI struct {
 	prefix, prepare, confirm, action, key string
 }
 
-type removalEvidence struct {
-	title   string
-	lines   []dockText
-	expires time.Time
-	catalog []byte
-}
-
 func TestMatchedCatalogRemoval(t *testing.T) {
 	for _, mode := range []string{"referenced", "empty", "incomplete", "busy", "expired", "drift"} {
 		t.Run(mode, func(t *testing.T) {
@@ -39,14 +32,6 @@ func TestMatchedCatalogRemoval(t *testing.T) {
 
 func (api removalAPI) sessionForm(t *testing.T) string {
 	t.Helper()
-	if api.action == panelAccountRemoveAction {
-		var served dockServed
-		rec := api.world.request(http.MethodGet, dockServerPath, "", nil)
-		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &served) != nil || served.Changes != "on" || !served.AccountRemove || served.Form == "" {
-			t.Fatal("classic removal unavailable")
-		}
-		return served.Form
-	}
 	var info studioInfo
 	rec := api.world.request(http.MethodGet, studioAPIPrefix, "", nil)
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &info) != nil || info.Changes != "all" || !info.Person || info.Form == "" {
@@ -164,7 +149,7 @@ func compareCatalogRemoval(t *testing.T, mode string) {
 		}
 		checkCompanions()
 	}
-	run := func(api removalAPI) removalEvidence {
+	run := func(api removalAPI) {
 		t.Helper()
 		t.Logf("testing %s", api.action)
 		now := dockNow
@@ -176,7 +161,6 @@ func compareCatalogRemoval(t *testing.T, mode string) {
 		check(seed)
 		p := api.preview(t, form, warning, now)
 		check(seed)
-		evidence := removalEvidence{title: p.Title, lines: p.Lines, expires: p.ExpiresAt}
 		prior := seed
 		switch mode {
 		case "busy":
@@ -219,28 +203,14 @@ func compareCatalogRemoval(t *testing.T, mode string) {
 		if err != nil || len(after.Entries) != 1 || !reflect.DeepEqual(after.Entries[0], original.Entries[0]) || after.Handle(after.Entries[0].ID) != survivor || accounts.Find(&after, id) != nil {
 			t.Fatal("wrong survivor")
 		}
-		evidence.catalog = mustRead(t, catalog)
+		final := mustRead(t, catalog)
 		checkCompanions()
 		api.confirmReview(t, p, "review_again")
-		check(evidence.catalog)
-		return evidence
+		check(final)
 	}
 
-	classic := run(removalAPI{
-		prefix: panelAccountRemovePrefix + id + "/", action: panelAccountRemoveAction, key: id,
-		prepare: `{"action":"remove_account"}`, confirm: `{"action":"remove_account"}`,
-	})
-	put(catalog, seed)
-	w.h.changes.reader.forget()
-	check(seed)
-	studio := run(removalAPI{
+	run(removalAPI{
 		prefix: studioAccountsPrefix, action: studioActionAccountRemove, key: handle,
 		prepare: fmt.Sprintf(`{"action":"remove","account":%q}`, handle), confirm: `{"action":"remove"}`,
 	})
-	if classic.title != studio.title || !classic.expires.Equal(studio.expires) || !reflect.DeepEqual(classic.lines, studio.lines) {
-		t.Fatal("classic and Studio reviews differ")
-	}
-	if !bytes.Equal(classic.catalog, studio.catalog) {
-		t.Fatal("classic and Studio saved different catalogs")
-	}
 }

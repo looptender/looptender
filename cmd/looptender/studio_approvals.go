@@ -261,7 +261,7 @@ func (s *studioAPI) serveApprovalsGet(w http.ResponseWriter, r *http.Request, h 
 
 func decodeStudioApprovalRequest(body io.Reader) (studioApprovalRequest, bool) {
 	raw, err := io.ReadAll(body)
-	if err != nil {
+	if err != nil || !strictJSONObjectKeys(raw, []string{"kind", "action", "id", "key", "digest"}, nil) {
 		return studioApprovalRequest{}, false
 	}
 	var req studioApprovalRequest

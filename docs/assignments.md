@@ -34,7 +34,11 @@ For parked, errored or stale lanes, follow the [coordinator reconciliation guide
 
 The coordinator explicitly requests a handoff where evidence is missing, using its existing authority to communicate with that lane. **looptender does not send that request**, spawn/restart/archive a lane, or infer permission. An unassigned observed child cannot disappear from review simply because it is idle.
 
-## Review a selected Antigravity runner (unreleased)
+<a id="review-a-selected-antigravity-runner-unreleased"></a>
+
+## Review a selected Antigravity runner
+
+In v0.5.0.
 
 A BB coordinator with assignment lifecycle enabled can bind an assignment to one explicitly selected Antigravity primary per review. The private inventory contains the BB direct-child scan and the selected runner observation in separate domains. To inspect a local runner that already has turn records, run:
 
@@ -56,7 +60,11 @@ The reader uses bounded configuration and local runner records from the existing
 
 A review with these domains promotes the private ledger to version 3. Coordinate upgrades of every reader before using the option. Older versions reject the promoted ledger. The offline project work register currently accepts assignment captures only from versions 1 and 2. Mixed reviews cannot satisfy assignment-based wake, whole-objective completion review, or the assignment precondition for declaring a person wait. The coordinator and actual execution hosts retain their existing authority. Live interoperability remains open; a non-BB owner is described next.
 
-## Non-BB coordinator under a local claim (unreleased)
+<a id="non-bb-coordinator-under-a-local-claim-unreleased"></a>
+
+## Non-BB coordinator under a local claim
+
+In v0.5.0.
 
 A coordinator that is not a BB thread, such as an Antigravity loop driven over ACP, gets its owner and generation from the loop's existing [tagged local claim](operations.md#restrictive-local-controls), never from a session ID. Set `loop.assignment_lifecycle: true` on the Antigravity coordinator configuration. Every write names the claim it means with `--owner-incarnation`, and runs with `BB_THREAD_ID` unset; a BB thread never writes for a local claim:
 

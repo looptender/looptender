@@ -964,7 +964,7 @@
         if (onOverview) window.location.hash = "#/loop/" + nItem.key;
         editAllowance(nItem.key, fpFull, fpBase, idsMode);
       }, !canAllow);
-      if (!canAllow) allowBtn.title = readPaused ? "Paused until a complete read confirms current state." : "Requires a panel started with looptender panel --classic --allow-changes outside a supervised thread.";
+      if (!canAllow) allowBtn.title = readPaused ? "Paused until a complete read confirms current state." : "Edit it in Studio on macOS or Linux: looptender studio --allow-changes, outside a supervised thread.";
       actRow.appendChild(allowBtn);
       if (!canAllow) actRow.appendChild(el("span", "sub", readPaused ? "Actions paused until a complete read confirms current state." : "Read-only or in-thread: editAllowance unavailable here."));
     } else if (cat === "checks") {
@@ -2579,7 +2579,7 @@
             accountQuotaRequest(cItem, false, true);
           }));
         } else {
-          acts.appendChild(el("span", "sub", "Requires a panel started with looptender panel --classic --allow-changes to review selection."));
+          acts.appendChild(el("span", "sub", "Review it in Studio on macOS or Linux: looptender studio --allow-changes."));
         }
         acts.appendChild(link("#/accounts/" + cItem.id, "Open account \u2192", "overview-jump"));
         li.appendChild(acts);
@@ -3629,12 +3629,12 @@
       p.appendChild(document.createTextNode("This page is an older build than " + than + ": reopen the panel with "));
       p.appendChild(el("code", null, "looptender panel stop"));
       p.appendChild(document.createTextNode(", then "));
-      p.appendChild(el("code", null, "looptender panel --classic"));
+      p.appendChild(el("code", null, "looptender panel"));
       p.appendChild(document.createTextNode("."));
     } else {
       p.appendChild(document.createTextNode("This page is an older build than " + than + ": start "));
       p.appendChild(el("code", null, "looptender dock"));
-      p.appendChild(document.createTextNode(" again on Windows and open the new address it prints; elsewhere run looptender panel --classic."));
+      p.appendChild(document.createTextNode(" again on Windows and open the new address it prints; elsewhere run looptender panel, which opens Studio."));
     }
     return p;
   }
@@ -3646,12 +3646,12 @@
     var again = el("p", null);
     if (served() === "panel") {
       again.appendChild(document.createTextNode("To reopen it, run "));
-      again.appendChild(el("code", null, "looptender panel --classic"));
-      again.appendChild(document.createTextNode(" in a terminal. It opens a new page; this one stays stopped. Plain looptender panel opens Studio."));
+      again.appendChild(el("code", null, "looptender panel"));
+      again.appendChild(document.createTextNode(" in a terminal. It opens Studio; this page stays stopped."));
     } else {
       again.appendChild(document.createTextNode("Start "));
       again.appendChild(el("code", null, "looptender dock"));
-      again.appendChild(document.createTextNode(" again on Windows and open the new address it prints; elsewhere run looptender panel --classic."));
+      again.appendChild(document.createTextNode(" again on Windows and open the new address it prints; elsewhere run looptender panel, which opens Studio."));
     }
     box.appendChild(again);
     return box;
@@ -4575,7 +4575,7 @@
     stopTitle.id = "acct-mgmt-stop-desc";
     termPath.appendChild(stopTitle);
     termPath.appendChild(copyCommand("div", "looptender panel stop", "acct-mgmt-copy-stop", stopTitle.id));
-    var allowCmd = targetCard ? "looptender panel --classic --allow-changes --account " + accountId(targetCard) : "looptender panel --classic --allow-changes";
+    var allowCmd = targetCard ? "looptender studio --allow-changes --account " + accountId(targetCard) : "looptender studio --allow-changes";
     var startTitle = el("p", "acct-mgmt-step", targetCard ? "2. Reopen in Full mode for this account:" : "2. Start in Full mode:");
     startTitle.id = "acct-mgmt-start-desc";
     termPath.appendChild(startTitle);
@@ -4666,7 +4666,7 @@
     var current = accountConnections[c.id];
     if (current && (current.busy || (current.connect && current.connect.state === "waiting"))) { render(false, true); focusOn("connect-result-" + c.id); return; }
     if (accountConnectSupported(c)) accountConnectRequest(c, "prepare");
-    else { accountConnections[c.id] = { card: c, result: { text: "Connecting an account needs a panel started with looptender panel --classic --allow-changes. If Connect is still unavailable, update looptender on this device." } }; render(false, true); focusOn("connect-result-" + c.id); }
+    else { accountConnections[c.id] = { card: c, result: { text: "Connect an account in Studio on macOS or Linux: looptender studio --allow-changes. If Connect is still unavailable, update looptender on this device." } }; render(false, true); focusOn("connect-result-" + c.id); }
   }
   function accountConnectBox(c) {
     var current = accountConnections[c.id];
@@ -6887,15 +6887,15 @@
     var isPanel = served() === "panel";
     wrap.appendChild(el("h3", null, "How to enable route editing"));
     if (!isPanel) {
-      wrap.appendChild(el("p", null, "looptender dock is always read-only. Start a full-mode panel in Terminal outside BB:"));
-      wrap.appendChild(howStep("loop-copy-panel-start", "Start a full-mode panel (run in Terminal outside BB):",
-        "looptender panel --classic --allow-changes", ""));
+      wrap.appendChild(el("p", null, "looptender dock is always read-only. On macOS or Linux, change routes in Studio, started in Terminal outside BB:"));
+      wrap.appendChild(howStep("loop-copy-panel-start", "Open Studio with changes allowed (run in Terminal outside BB):",
+        "looptender studio --allow-changes", ""));
     } else if (isBB) {
       wrap.appendChild(el("p", null, "This panel was started from a BB thread. Reopening a window cannot change its startup caller. Stop it and start a person-owned full-mode panel in Terminal outside BB:"));
       wrap.appendChild(howStep("loop-copy-panel-stop", "1. Stop the running panel (loop supervision continues):",
         "looptender panel stop", ""));
       wrap.appendChild(howStep("loop-copy-panel-allow", "2. Start full panel mode in Terminal outside BB:",
-        "looptender panel --classic --allow-changes", ""));
+        "looptender studio --allow-changes", ""));
     } else {
       wrap.appendChild(el("p", null, mode === "read_only"
         ? "This panel was started with --read-only. Route editing requires restarting the panel in full mode from Terminal outside BB:"
@@ -6903,7 +6903,7 @@
       wrap.appendChild(howStep("loop-copy-panel-stop", "1. Stop the running panel (loop supervision continues):",
         "looptender panel stop", ""));
       wrap.appendChild(howStep("loop-copy-panel-allow", "2. Start full panel mode in Terminal outside BB:",
-        "looptender panel --classic --allow-changes", ""));
+        "looptender studio --allow-changes", ""));
     }
     wrap.appendChild(link(ROUTE_DOCS, "Route configuration help", "more"));
     return wrap;
@@ -9080,7 +9080,7 @@
         if (!stdEditable) {
           emptyLadder.appendChild(el("p", "sub ladder-empty-note", changesOn() && state.server && state.server.routeChanges === "bb_caller"
             ? "Read-only for route edits (opened from BB). Open an owner panel outside BB to configure routes."
-            : "Read-only window. Start the panel with looptender panel --classic --allow-changes to add or reorder routes."));
+            : "Read-only window. Add or reorder routes in Studio on macOS or Linux: looptender studio --allow-changes."));
         }
         parent.appendChild(emptyLadder);
         return;

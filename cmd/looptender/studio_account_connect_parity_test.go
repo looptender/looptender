@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,26 +21,24 @@ func TestMatchedAccountConnect(t *testing.T) {
 		t.Skip("Codex account connection requires Darwin or Linux")
 	}
 	limit := strings.Repeat("ก", 40)
-	for _, surface := range []string{"classic", "studio"} {
-		for _, tc := range []struct {
-			name, label, outcome string
-			loseReply            bool
-		}{
-			{"120-bytes", limit, "connected", false},
-			{"121-bytes", limit + "a", "refused", false},
-			{"duplicate", "CODEX-B", "refused", false},
-			{"lost-start-reply", "second", "connected", true},
-			{"cancel", "second", "cancelled", false},
-			{"runner-error", "second", "failed", false},
-		} {
-			t.Run(surface+"/"+tc.name, func(t *testing.T) {
-				checkMatchedAccountConnect(t, surface, tc.label, tc.outcome, tc.loseReply)
-			})
-		}
+	for _, tc := range []struct {
+		name, label, outcome string
+		loseReply            bool
+	}{
+		{"120-bytes", limit, "connected", false},
+		{"121-bytes", limit + "a", "refused", false},
+		{"duplicate", "CODEX-B", "refused", false},
+		{"lost-start-reply", "second", "connected", true},
+		{"cancel", "second", "cancelled", false},
+		{"runner-error", "second", "failed", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkMatchedAccountConnect(t, tc.label, tc.outcome, tc.loseReply)
+		})
 	}
 }
 
-func checkMatchedAccountConnect(t *testing.T, surface, label, want string, loseReply bool) {
+func checkMatchedAccountConnect(t *testing.T, label, want string, loseReply bool) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -87,34 +84,17 @@ func checkMatchedAccountConnect(t *testing.T, surface, label, want string, loseR
 			return nil
 		}
 	}
-	prefix, confirm, read, form := panelAccountConnectPrefix+template+"/", "start", "", ""
-	prepare := fmt.Sprintf(`{"action":"connect_another_account","label":%q}`, label)
-	accept := `{"action":"connect_account"}`
-	query := `{"action":"connect_account","attemptId":%q}`
-	key, action := template, "connect_account"
-	if surface == "classic" {
-		var v dockServed
-		rec := w.request(http.MethodGet, dockServerPath, "", nil)
-		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &v) != nil || v.Changes != "on" || !slices.Contains(v.AccountConnectProviders, "codex") {
-			t.Fatal("classic form unavailable")
-		}
-		form = v.Form
-	} else {
-		var v studioInfo
-		rec := w.request(http.MethodGet, studioAPIPrefix, "", nil)
-		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &v) != nil || !v.Person || v.Changes != "all" {
-			t.Fatal("studio form unavailable")
-		}
-		form = v.Form
-		prefix, confirm, read = studioAccountsPrefix, "confirm", "connect/"
-		prepare = fmt.Sprintf(`{"action":"connect_another_account","provider":"codex","label":%q}`, label)
-		accept = `{"action":"connect_another_account"}`
-		query = `{"provider":"codex","attemptId":%q}`
-		key, action = "codex", "connect_another_account"
+	prefix, confirm, read := studioAccountsPrefix, "confirm", "connect/"
+	prepare := fmt.Sprintf(`{"action":"connect_another_account","provider":"codex","label":%q}`, label)
+	accept := `{"action":"connect_another_account"}`
+	query := `{"provider":"codex","attemptId":%q}`
+	key, action := "codex", "connect_another_account"
+	var v studioInfo
+	rec := w.request(http.MethodGet, studioAPIPrefix, "", nil)
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &v) != nil || !v.Person || v.Changes != "all" || v.Form == "" {
+		t.Fatal("studio form unavailable")
 	}
-	if form == "" {
-		t.Fatal("no form")
-	}
+	form := v.Form
 	send := func(step, body, value string) []byte {
 		t.Helper()
 		rec := w.request(http.MethodPost, prefix+step, body, func(r *http.Request) { r.Header.Set(panelFormHeader, value) })
@@ -135,9 +115,9 @@ func checkMatchedAccountConnect(t *testing.T, surface, label, want string, loseR
 			t.Fatalf("invalid %s reply", step)
 		}
 		wantPreview := step == "prepare" && want != "refused"
-		wantResult := step == "prepare" && want == "refused" || surface == "studio" && step == "confirm"
+		wantResult := step == "prepare" && want == "refused" || step == "confirm"
 		if (out.Preview != nil) != wantPreview || (out.Result != nil) != wantResult || (out.Connect != nil) != (step != "prepare") {
-			t.Fatalf("unexpected %s reply shape at %s", surface, step)
+			t.Fatalf("unexpected reply shape at %s", step)
 		}
 		if out.Result != nil && strings.TrimSpace(out.Result.Text) == "" {
 			t.Fatal("missing result text")
@@ -163,14 +143,10 @@ func checkMatchedAccountConnect(t *testing.T, surface, label, want string, loseR
 		t.Fatal("review must bind one admitted template, the label, a distinct form and an attempt ID")
 	}
 
-	lines := p.Lines
-	if surface == "studio" {
-		if !strings.Contains(p.Summary, label) || len(p.Lines) == 0 {
-			t.Fatal("missing Studio CLI review")
-		}
-		lines = p.Details
+	if !strings.Contains(p.Summary, label) || len(p.Lines) == 0 {
+		t.Fatal("missing Studio CLI review")
 	}
-	details := strings.Join(reviewTexts(lines), " ")
+	details := strings.Join(reviewTexts(p.Details), " ")
 	if !strings.Contains(details, original.Label) || !strings.Contains(details, label) || p.Lost == "" {
 		t.Fatal("review omitted template, new label or lost reply guidance")
 	}
@@ -181,7 +157,7 @@ func checkMatchedAccountConnect(t *testing.T, surface, label, want string, loseR
 		if res.Connect.ID != p.AttemptID || res.Connect.State != "waiting" {
 			t.Fatal("start did not return the reviewed waiting attempt")
 		}
-		if surface == "studio" && res.Result.Outcome != "done" {
+		if res.Result.Outcome != "done" {
 			t.Fatal("Studio did not acknowledge start")
 		}
 	}

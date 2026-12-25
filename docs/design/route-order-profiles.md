@@ -140,8 +140,9 @@ every file below.
 - docs/design/own-interface.md already records "Routes: standard routes …
   per-loop route arrangement — missing".
 
-**The classic panel can.** Open it outside BB with
-`looptender panel --classic --allow-changes`:
+**The classic panel could**, when this was written. That page is now
+[gone on macOS and Linux](../dock.md#if-you-used-the-old-page), and Studio adds
+both kinds of route. It had:
 
 - *Routes editor:* add a route to the standard list from an existing Claude
   Code or Codex account (docs/dock.md, "Configure routes in the panel");

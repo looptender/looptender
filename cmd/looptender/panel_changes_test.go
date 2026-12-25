@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -32,8 +33,8 @@ func newPanelChangeWorld(t *testing.T, changes bool) panelChangeWorld {
 	dir, rec, root := panelServeInProcessWith(t, time.Hour, changes)
 	page, c := panelSession(t, dir, rec)
 	w := panelChangeWorld{dir: dir, root: root, page: page, rec: rec, cookie: c, origin: "http://127.0.0.1:" + strconv.Itoa(rec.Port)}
-	_, body := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(c))
-	var served dockServed
+	_, body := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(c))
+	var served studioInfo
 	if err := json.Unmarshal([]byte(body), &served); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +59,7 @@ func (w panelChangeWorld) entry(t *testing.T, loop string) registry.Entry {
 
 func (w panelChangeWorld) post(t *testing.T, key, step, form, body string, edit func(*http.Request)) (*http.Response, panelChangeReply) {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodPost, w.page+"api/v1/loops/"+key+"/"+step, strings.NewReader(body))
+	req, err := http.NewRequest(http.MethodPost, w.page+studioLoopsPrefix+key+"/"+step, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,8 +138,8 @@ func newPanelControlsWorld(t *testing.T) panelChangeWorld {
 	dir, rec, root := panelServeInProcessMode(t, time.Hour, false, true)
 	page, c := panelSession(t, dir, rec)
 	w := panelChangeWorld{dir: dir, root: root, page: page, rec: rec, cookie: c, origin: "http://127.0.0.1:" + strconv.Itoa(rec.Port)}
-	_, body := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(c))
-	var served dockServed
+	_, body := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(c))
+	var served studioInfo
 	if err := json.Unmarshal([]byte(body), &served); err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +185,7 @@ func panelChangeRequestsPassEveryCheck(t *testing.T, w panelChangeWorld) {
 			t.Errorf("%s: %d %+v", name, resp.StatusCode, reply)
 		}
 	}
-	if resp, _ := dockRequest(t, http.MethodGet, w.page+"api/v1/loops/"+key+"/confirm", withCookie(w.cookie)); resp.StatusCode == http.StatusOK {
+	if resp, _ := dockRequest(t, http.MethodGet, w.page+studioLoopsPrefix+key+"/confirm", withCookie(w.cookie)); resp.StatusCode == http.StatusOK {
 		t.Errorf("GET confirm: %d", resp.StatusCode)
 	}
 	if after := controlOf(t, e); !reflect.DeepEqual(after, before) {
@@ -217,17 +218,17 @@ func TestPanelPauseAndResumeThroughThePage(t *testing.T) {
 	w := newPanelChangeWorld(t, true)
 	e := w.entry(t, "docs-site-refresh")
 	key := dockKey(e.ID)
-	dockRequest(t, http.MethodGet, w.page+dockAPIPath, withCookie(w.cookie))
+	dockRequest(t, http.MethodGet, w.page+studioSnapshotPath, withCookie(w.cookie))
 	_, p := w.post(t, key, "prepare", w.form, `{"action":"pause"}`, nil)
-	if p.Preview == nil || p.Preview.Title != "Pause docs-site-refresh?" || p.Preview.Confirm != "Pause docs-site-refresh" || len(p.Preview.Lines) < 3 {
-		t.Fatalf("%+v", p)
+	if p.Preview == nil || p.Preview.Title != "Pause docs-site-refresh?" || p.Preview.Confirm != "Pause" || len(p.Preview.Lines) < 2 {
+		t.Fatalf("%+v", p.Preview)
 	}
 	lines := []string{}
-	for _, l := range p.Preview.Lines {
+	for _, l := range append(slices.Clone(p.Preview.Lines), p.Preview.Details...) {
 		lines = append(lines, l.render(time.Now()))
 	}
-	if !strings.HasPrefix(lines[0], "Now: Supervising. Last check: ") || lines[1] != "looptender sends it nothing until it is resumed. A check already running finishes. Its route, note, other holds and ownership do not change." ||
-		!strings.HasPrefix(lines[len(lines)-1], "This review expires in 2 min") {
+	if lines[0] != "Nothing is sent until you resume it." || !slices.ContainsFunc(lines, func(l string) bool { return strings.HasPrefix(l, "Now: Supervising. Last check: ") }) ||
+		!slices.Contains(lines, "Its route, note, other holds and ownership do not change.") || !strings.HasPrefix(lines[len(lines)-1], "This review expires at ") {
 		t.Errorf("%q", lines)
 	}
 	_, done := w.post(t, key, "confirm", p.Preview.Form, `{"action":"pause"}`, nil)
@@ -237,9 +238,9 @@ func TestPanelPauseAndResumeThroughThePage(t *testing.T) {
 	if !controlOf(t, e).Paused || lastOperation(t, e) != "panel_pause" {
 		t.Fatalf("not saved as a panel pause: %+v %q", controlOf(t, e), lastOperation(t, e))
 	}
-	_, body := dockRequest(t, http.MethodGet, w.page+dockAPIPath, withCookie(w.cookie))
-	var r dockReport
-	if err := json.Unmarshal([]byte(body), &r); err != nil || dockLoopNamed(t, r, "docs-site-refresh").State != "paused" {
+	_, body := dockRequest(t, http.MethodGet, w.page+studioSnapshotPath, withCookie(w.cookie))
+	var r studioSnapshot
+	if err := json.Unmarshal([]byte(body), &r); err != nil || !slices.ContainsFunc(r.Loops, func(l studioLoop) bool { return l.Key == key && l.State == "paused" }) {
 		t.Fatalf("read after the change: %v", err)
 	}
 	resp, prep := w.post(t, key, "prepare", w.form, `{"action":"resume"}`, nil)
@@ -248,7 +249,7 @@ func TestPanelPauseAndResumeThroughThePage(t *testing.T) {
 		t.Fatalf("%d %s", resp.StatusCode, raw)
 	}
 	text := ""
-	for _, l := range prep.Preview.Lines {
+	for _, l := range append(slices.Clone(prep.Preview.Lines), prep.Preview.Details...) {
 		text += l.render(time.Now()) + "\n"
 	}
 	for _, want := range []string{"Resume clears: paused.", "Resume does not turn supervision on or start a turn; the next check decides what to send.", "Its current route: claude-opus-5-5.", "This review expires in 5 min"} {
@@ -379,27 +380,25 @@ func TestPanelModeIsFixedAndStatusSaysIt(t *testing.T) {
 	}
 	out.Reset()
 	errs.Reset()
-	if code := panelCommand(env{context.Background(), &out, &errs}, args); code != exitOK || !strings.Contains(out.String(), "Changes are allowed from the page") || !strings.Contains(out.String(), "classic Versions") {
+	if code := panelCommand(env{context.Background(), &out, &errs}, args); code != exitOK || !strings.Contains(out.String(), "Changes are allowed from the page") || !strings.Contains(out.String(), "looptender build replace") {
 		t.Fatalf("default open: %d %s %s", code, out.String(), errs.String())
 	}
 	out.Reset()
 	errs.Reset()
-	if code := panelCommand(env{context.Background(), &out, &errs}, append([]string{"--allow-changes"}, args...)); code != exitOK || !strings.Contains(out.String(), "Changes are allowed from the page") || !strings.Contains(out.String(), "classic Versions") {
+	if code := panelCommand(env{context.Background(), &out, &errs}, append([]string{"--allow-changes"}, args...)); code != exitOK || !strings.Contains(out.String(), "Changes are allowed from the page") || !strings.Contains(out.String(), "looptender build replace") {
 		t.Fatalf("%d %s %s", code, out.String(), errs.String())
 	}
 	out.Reset()
-	if code := panelStatusCommand(env{context.Background(), &out, &errs}, []string{"--panel-directory", w.dir}); code != exitOK || !strings.Contains(out.String(), "Changes allowed for") || !strings.Contains(out.String(), "classic Versions") || !strings.Contains(out.String(), "looptender panel stop turns them off") {
+	if code := panelStatusCommand(env{context.Background(), &out, &errs}, []string{"--panel-directory", w.dir}); code != exitOK || !strings.Contains(out.String(), "Changes allowed for") || !strings.Contains(out.String(), "looptender build replace") || !strings.Contains(out.String(), "looptender panel stop turns them off") {
 		t.Fatalf("%d %s", code, out.String())
 	}
 	out.Reset()
 	if panelStatusCommand(env{context.Background(), &out, &errs}, []string{"--json", "--panel-directory", w.dir}); !strings.Contains(out.String(), `"changesAllowed":true`) {
 		t.Fatalf("%s", out.String())
 	}
-	_, body := dockRequest(t, http.MethodGet, w.page+dockServerPath, withCookie(w.cookie))
-	var served dockServed
-	if err := json.Unmarshal([]byte(body), &served); err != nil || served.Changes != "on" || served.ChangesSince == nil ||
-		!strings.HasPrefix(served.ChangesText.render(time.Now()), "Changes allowed for under a minute: started with looptender panel --allow-changes at ") ||
-		!strings.HasSuffix(served.ChangesText.render(time.Now()), ". looptender panel stop turns them off.") {
+	_, body := dockRequest(t, http.MethodGet, w.page+studioAPIPrefix, withCookie(w.cookie))
+	var served studioInfo
+	if err := json.Unmarshal([]byte(body), &served); err != nil || served.Changes != "all" {
 		t.Fatalf("%s", body)
 	}
 }
@@ -581,10 +580,6 @@ func TestPanelChangeRequestChecksEachHoldAlone(t *testing.T) {
 	}
 	if controlOf(t, e).Paused || controlOf(t, other).Paused {
 		t.Fatal("a confirmation for one loop changed a loop")
-	}
-	_, body := dockRequest(t, http.MethodGet, w.page+dockServerPath, withCookie(w.cookie))
-	if !strings.Contains(body, panelExposure) {
-		t.Errorf("footer: %s", body)
 	}
 	if runtime.GOOS == "windows" {
 		t.Skip("documented in docs/dock.md: looptender panel does not start on Windows")

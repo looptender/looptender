@@ -22,11 +22,19 @@ func (w panelChangeWorld) timingPost(t *testing.T, key, step, form, body string)
 	t.Helper()
 	saved := w.form
 	w.form = form
-	code, raw := w.postRaw(t, panelTimingPrefix+key+"/"+step, body)
+	fields := map[string]any{}
+	if err := json.Unmarshal([]byte(body), &fields); err != nil {
+		t.Fatal(err)
+	}
+	if fields["action"] == panelTimingReserve {
+		fields["loop"] = key
+	}
+	sent, _ := json.Marshal(fields)
+	code, raw := w.postRaw(t, studioRoutesPrefix+step, string(sent))
 	w.form = saved
 	var reply panelChangeReply
 	if code == http.StatusOK {
-		if err := json.Unmarshal([]byte(raw), &reply); err != nil || reply.SchemaVersion != 1 {
+		if err := json.Unmarshal([]byte(raw), &reply); err != nil || reply.SchemaVersion != studioSchemaVersion {
 			t.Fatalf("reply %q: %v", raw, err)
 		}
 	}
@@ -40,16 +48,6 @@ func (w panelChangeWorld) timingChange(t *testing.T, key, body string) (prepared
 	}
 	_, done = w.timingPost(t, key, "confirm", prepared.Preview.Form, `{"action":"`+prepared.Preview.Action+`"}`)
 	return prepared, done
-}
-
-func servedTiming(t *testing.T, w panelChangeWorld) string {
-	t.Helper()
-	_, body := dockRequest(t, http.MethodGet, w.page+dockServerPath, withCookie(w.cookie))
-	var served dockServed
-	if err := json.Unmarshal([]byte(body), &served); err != nil {
-		t.Fatal(err)
-	}
-	return served.Timing
 }
 
 func linesText(p *panelPreview) string {
@@ -73,27 +71,31 @@ func TestPanelTimingSwitchAndReserve(t *testing.T) {
 		t.Fatal(err)
 	}
 	agent := forgedSession(t, person)
-	if got := servedTiming(t, person); got != "person" {
-		t.Fatalf("person session offers timing %q", got)
+	refusedForAgent := func(body string) {
+		t.Helper()
+		for _, step := range []string{"prepare", "confirm"} {
+			if code, _ := agent.timingPost(t, key, step, agent.form, body); code != http.StatusForbidden {
+				t.Fatalf("agent %s %s: %d", step, body, code)
+			}
+		}
 	}
-	if got := servedTiming(t, agent); got != "raise" {
-		t.Fatalf("agent session offers timing %q", got)
+	refusedForAgent(`{"action":"timing_off"}`)
+	if s, _ := config.LoadTimingSwitch(path); s.Off || len(s.History) != 0 {
+		t.Fatalf("a refused off changed the switch: %+v", s)
 	}
 
-	p, done := agent.timingChange(t, key, `{"action":"timing_off"}`)
+	p, done := person.timingChange(t, key, `{"action":"timing_off"}`)
 	if p.Preview == nil || !strings.Contains(linesText(p.Preview), "Timing: on → off, for every loop on this device.") || done.Result == nil || done.Result.Outcome != "done" {
 		t.Fatalf("off: %+v %+v", p, done)
 	}
 	s, err := config.LoadTimingSwitch(path)
-	if err != nil || !s.Off || len(s.History) != 1 || s.History[0].From != "on" || s.History[0].Caller != "unverified_session" || s.History[0].Via != "panel" {
+	if err != nil || !s.Off || len(s.History) != 1 || s.History[0].From != "on" || s.History[0].Caller != "person" || s.History[0].Via != "panel" {
 		t.Fatalf("off record: %+v %v", s, err)
 	}
 	if p, _ = person.timingChange(t, key, `{"action":"timing_off"}`); p.Result == nil || p.Result.Outcome != "unchanged" {
 		t.Fatalf("off again: %+v", p)
 	}
-	if p, _ = agent.timingChange(t, key, `{"action":"timing_on"}`); p.Result == nil || p.Result.Outcome != "refused" || !strings.Contains(p.Result.Text, "Only a person can turn timing back on") {
-		t.Fatalf("agent on: %+v", p)
-	}
+	refusedForAgent(`{"action":"timing_on"}`)
 	if s, _ := config.LoadTimingSwitch(path); !s.Off || len(s.History) != 1 {
 		t.Fatalf("a refused on changed the switch: %+v", s)
 	}
@@ -101,23 +103,22 @@ func TestPanelTimingSwitchAndReserve(t *testing.T) {
 	if _, done = person.timingChange(t, key, `{"action":"set_timing_reserve","reserve":20}`); done.Result == nil || done.Result.Outcome != "done" || !strings.Contains(done.Result.Text, "0% → 20%") {
 		t.Fatalf("raise: %+v", done)
 	}
-	if p, _ = agent.timingChange(t, key, `{"action":"set_timing_reserve","reserve":10}`); p.Result == nil || p.Result.Outcome != "refused" || !strings.Contains(p.Result.Text, "Only a person can lower a reserve") {
-		t.Fatalf("agent lower: %+v", p)
-	}
-	if _, done = agent.timingChange(t, key, `{"action":"set_timing_reserve","reserve":30}`); done.Result == nil || done.Result.Outcome != "done" {
-		t.Fatalf("agent raise: %+v", done)
+	refusedForAgent(`{"action":"set_timing_reserve","reserve":10}`)
+	refusedForAgent(`{"action":"set_timing_reserve","reserve":30}`)
+	if _, done = person.timingChange(t, key, `{"action":"set_timing_reserve","reserve":30}`); done.Result == nil || done.Result.Outcome != "done" {
+		t.Fatalf("raise again: %+v", done)
 	}
 	if got := loadFixture(t, e.ConfigPath).Loop.Timing.Reserve; got != 0.3 {
 		t.Fatalf("reserve %v", got)
 	}
 	r, err := config.LoadTimingReserveChanges(e.StateDir)
 	if err != nil || len(r.Changes) != 2 || r.Changes[0].From != 0 || r.Changes[0].To != 0.2 || r.Changes[0].Caller != "person" || r.Changes[0].Via != "panel" ||
-		r.Changes[1].From != 0.2 || r.Changes[1].To != 0.3 || r.Changes[1].Caller != "unverified_session" {
+		r.Changes[1].From != 0.2 || r.Changes[1].To != 0.3 || r.Changes[1].Caller != "person" {
 		t.Fatalf("reserve record: %+v %v", r, err)
 	}
 
 	_, p = person.timingPost(t, key, "prepare", person.form, `{"action":"set_timing_reserve","reserve":40}`)
-	if p.Preview == nil || !strings.Contains(linesText(p.Preview), "Reserve: 30% → 40% of each named window.") || !strings.Contains(linesText(p.Preview), "Recorded as made by you, from the panel") {
+	if p.Preview == nil || !strings.Contains(linesText(p.Preview), "Reserve: 30% → 40% of each named window.") {
 		t.Fatalf("review: %+v", p)
 	}
 	edited, _ := os.ReadFile(e.ConfigPath)
@@ -156,27 +157,23 @@ func TestPanelTimingControlsOnly(t *testing.T) {
 	dir, rec, root := panelServeInProcessMode(t, time.Hour, false, true)
 	page, cookie := panelSession(t, dir, rec)
 	w := panelChangeWorld{dir: dir, root: root, page: page, rec: rec, cookie: cookie, origin: "http://127.0.0.1:" + strconv.Itoa(rec.Port)}
-	_, body := dockRequest(t, http.MethodGet, page+dockServerPath, withCookie(cookie))
-	var served dockServed
+	_, body := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(cookie))
+	var served studioInfo
 	if err := json.Unmarshal([]byte(body), &served); err != nil || served.Form == "" {
 		t.Fatalf("served: %s %v", body, err)
 	}
 	w.form = served.Form
 	e := w.entry(t, "docs-site-refresh")
 	key := dockKey(e.ID)
-	if got := servedTiming(t, w); got != "off" {
-		t.Fatalf("controls-only panel offers timing %q", got)
-	}
-	for _, body := range []string{`{"action":"timing_on"}`, `{"action":"set_timing_reserve","reserve":20}`} {
-		if code, _ := w.timingPost(t, key, "prepare", w.form, body); code != http.StatusForbidden {
-			t.Errorf("%s: %d", body, code)
+	for _, body := range []string{`{"action":"timing_off"}`, `{"action":"timing_on"}`, `{"action":"set_timing_reserve","reserve":20}`} {
+		for _, step := range []string{"prepare", "confirm"} {
+			if code, _ := w.timingPost(t, key, step, w.form, body); code != http.StatusForbidden {
+				t.Errorf("%s %s: %d", step, body, code)
+			}
 		}
 	}
-	if _, done := w.timingChange(t, key, `{"action":"timing_off"}`); done.Result == nil || done.Result.Outcome != "done" {
-		t.Fatalf("off: %+v", done)
-	}
-	if s, _ := config.LoadTimingSwitch(path); !s.Off {
-		t.Fatal("not off")
+	if s, _ := config.LoadTimingSwitch(path); s.Off || len(s.History) != 0 {
+		t.Fatalf("a controls-only panel changed timing: %+v", s)
 	}
 }
 
@@ -237,7 +234,7 @@ func TestPanelTimingClientUnknownOutcome(t *testing.T) {
 	if err != nil {
 		t.Skip("Node unavailable: actual client runtime not executed")
 	}
-	b, err := dockUI.ReadFile("dockui/dock.js")
+	b, err := dockFileForTest("dockui/dock.js")
 	if err != nil {
 		t.Fatal(err)
 	}

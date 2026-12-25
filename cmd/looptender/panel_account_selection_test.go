@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -277,70 +275,5 @@ func TestPanelAccountSelectionUnsupportedProviderRefuses(t *testing.T) {
 	after, _ := os.ReadFile(filepath.Join(dir, accounts.FileName))
 	if r.Preview != nil || r.Result == nil || r.Result.Outcome != "refused" || !bytes.Equal(before, after) {
 		t.Fatal("unsupported provider recovery accepted", r)
-	}
-}
-
-func TestPanelAccountSelectionHTTPAuthorization(t *testing.T) {
-	dir, e := accountFixture(t, "codex")
-	c, _ := newPanelChanges(context.Background(), "", &dockReader{accountsDir: dir}, time.Now(), time.Now)
-	c.personSession = func(string) bool { return true }
-	s, _ := newPanelState(54321, time.Hour, time.Now)
-	session, _ := s.newSession()
-	h := &panelHandler{state: s, guard: newDockGuard(54321), page: newDockServer(54321, s, c.reader), changes: c}
-	before, _ := os.ReadFile(filepath.Join(dir, accounts.FileName))
-	for _, kind := range []string{"origin", "metadata", "cookie", "csrf", "read_only", "path_override", "alias", "wrong_action", "valid"} {
-		body := `{"action":"review_selection"}`
-		if kind == "path_override" {
-			body = `{"action":"review_selection","executable":"fictional"}`
-		}
-		if kind == "alias" {
-			body = `{"Action":"review_selection"}`
-		}
-		if kind == "wrong_action" {
-			body = `{"action":"subscription_quota"}`
-		}
-		r := httptest.NewRequest(http.MethodPost, s.base()+s.pagePath()+panelAccountSelectionPrefix+e.ID+"/prepare", strings.NewReader(body))
-		r.Header.Set("Origin", s.base())
-		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("Sec-Fetch-Site", "same-origin")
-		r.Header.Set("Sec-Fetch-Dest", "empty")
-		r.Header.Set("Sec-Fetch-Mode", "cors")
-		r.Header.Set(panelFormHeader, c.prepareValue(session))
-		r.AddCookie(&http.Cookie{Name: panelCookieName, Value: session})
-		switch kind {
-		case "origin":
-			r.Header.Set("Origin", "https://example.com")
-		case "metadata":
-			r.Header.Del("Sec-Fetch-Site")
-		case "cookie":
-			r.Header.Del("Cookie")
-		case "csrf":
-			r.Header.Set(panelFormHeader, "wrong")
-		case "read_only":
-			h.changes = nil
-		}
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		h.changes = c
-		if (w.Code == 200) != (kind == "valid") {
-			t.Fatal(kind, w.Code, w.Body.String())
-		}
-	}
-	after, _ := os.ReadFile(filepath.Join(dir, accounts.FileName))
-	if !bytes.Equal(before, after) {
-		t.Fatal("HTTP preparation wrote catalog")
-	}
-	for _, on := range []bool{false, true} {
-		h.changes = nil
-		if on {
-			h.changes = c
-		}
-		w := httptest.NewRecorder()
-		h.served(w)(session)
-		var v dockServed
-		_ = json.Unmarshal(w.Body.Bytes(), &v)
-		if v.AccountSelectionReview != on {
-			t.Fatal("wrong recovery capability")
-		}
 	}
 }
