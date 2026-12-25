@@ -1270,7 +1270,7 @@ The first live evidence of network-aware waiting and recovery comes from one inc
 - **The daemon.** The daemon's re-check within a minute of the network returning was not exercised, because an external scheduler ran the checks.
 - **The procedure's other steps.** The lid, a captive portal, a second network and the pass criteria above as a whole were not covered.
 
-The full procedure still has to be run once.
+The full procedure still has to be run once. Recovery with lanes, retried and left alone, was since seen live in the separate [network cut in a virtual machine](live-network-cut.md#results), for Claude Code on 2026-12-25.
 
 ## Run discovery tests (D1, D2)
 
